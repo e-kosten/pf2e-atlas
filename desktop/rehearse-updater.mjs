@@ -15,6 +15,7 @@ const manifests = new Map();
 const files = new Map();
 let stableTag;
 let nightlyTag;
+const nightlyPointer = process.env.ATLAS_UPDATER_REHEARSAL_NIGHTLY_POINTER;
 for (let index = 0; index < releases.length; index += 2) {
   const tag = releases[index];
   const directory = releases[index + 1];
@@ -40,7 +41,17 @@ createServer({ key: readFileSync(key), cert: readFileSync(cert) }, (request, res
   if (request.url === "/releases/latest") {
     response.writeHead(302, { location: stableTag ? `${root}/tag/${stableTag}` : root }).end();
   } else if (nightlyTag && request.url === "/releases/download/nightly/latest/nightly-version.txt") {
-    response.end(nightlyTag + "\n");
+    if (nightlyPointer) {
+      try {
+        response.setHeader("cache-control", "no-store");
+        response.end(readFileSync(nightlyPointer));
+      } catch (error) {
+        if (error.code !== "ENOENT") throw error;
+        response.writeHead(404).end();
+      }
+    } else {
+      response.end(nightlyTag + "\n");
+    }
   } else if (manifests.has(request.url)) {
     response.writeHead(200, { "content-type": "application/json" }).end(manifests.get(request.url));
   } else if (files.has(request.url)) {
