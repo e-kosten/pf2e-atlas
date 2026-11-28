@@ -16,6 +16,27 @@ use atlas_foundry_model::{
 use serde::{Deserialize, Serialize};
 use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
+use std::sync::LazyLock;
+
+static MAPPINGS: LazyLock<Result<BTreeMap<String, RecordKey>, String>> =
+    LazyLock::new(|| parse_mappings(include_str!("mappings.json")));
+
+fn parse_mappings(input: &str) -> Result<BTreeMap<String, RecordKey>, String> {
+    let pairs: Vec<(String, RecordKey)> = serde_json::from_str(input)
+        .map_err(|err| format!("invalid prerequisite mapping: {err}"))?;
+    let mut mappings = BTreeMap::new();
+    for (phrase, target) in pairs {
+        if phrase.is_empty() || phrase.ends_with('.') || normalize_title(&phrase) != phrase {
+            return Err(format!(
+                "prerequisite mapping phrase must be normalized: {phrase:?}"
+            ));
+        }
+        if mappings.insert(phrase.clone(), target).is_some() {
+            return Err(format!("duplicate prerequisite mapping phrase: {phrase:?}"));
+        }
+    }
+    Ok(mappings)
+}
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ProgressionRecord {
@@ -62,6 +83,7 @@ pub enum PrerequisiteExpression {
 #[serde(rename_all = "snake_case")]
 pub enum PrerequisiteEvidence {
     AuthoredReference,
+    ReviewedMapping,
     ExactTitle,
     SameArchetypeDedication,
     QualifiedTitle,
@@ -168,14 +190,18 @@ pub struct ProgressionCandidate {
 
 /// Retains compact identity evidence only. Excluded Item titles reserve their
 /// entire lookup key because an unavailable body cannot establish its family.
-#[derive(Debug, Default)]
+#[derive(Debug)]
 pub struct ProgressionIndex {
+    mappings: &'static BTreeMap<String, RecordKey>,
     candidates: BTreeMap<String, Vec<ProgressionCandidate>>,
     excluded: BTreeSet<String>,
 }
 
 impl ProgressionCandidate {
     pub fn from_record(record: &SourceBackedRecord, source_path: &str) -> Option<Self> {
+        if !participates_in_title_lookup(record.key().pack().as_str()) {
+            return None;
+        }
         let SourceNodeView::Item(item) = SourceNodeView::from(record.source()) else {
             return None;
         };
@@ -204,6 +230,15 @@ impl ProgressionCandidate {
 }
 
 impl ProgressionIndex {
+    pub fn new() -> Result<Self, &'static str> {
+        let mappings = MAPPINGS.as_ref().map_err(String::as_str)?;
+        Ok(Self {
+            mappings,
+            candidates: BTreeMap::new(),
+            excluded: BTreeSet::new(),
+        })
+    }
+
     pub fn insert(&mut self, record: &SourceBackedRecord, source_path: &str) {
         if let Some(candidate) = ProgressionCandidate::from_record(record, source_path) {
             self.insert_candidate(candidate);
@@ -217,8 +252,10 @@ impl ProgressionIndex {
             .push(candidate);
     }
 
-    pub fn exclude_name(&mut self, name: &str) {
-        self.excluded.insert(normalize_title(name));
+    pub fn exclude_name(&mut self, pack: &str, name: &str) {
+        if participates_in_title_lookup(pack) {
+            self.excluded.insert(normalize_title(name));
+        }
     }
 
     fn resolve(&self, title: &str, qualification: Qualification) -> Option<&ProgressionCandidate> {
@@ -235,6 +272,11 @@ impl ProgressionIndex {
         (candidates.next().is_none() && is_prerequisite_family(candidate.family))
             .then_some(candidate)
     }
+}
+
+fn participates_in_title_lookup(pack: &str) -> bool {
+    // Monster glossary reprints do not establish ambiguity in character options.
+    pack != "bestiary-ability-glossary-srd"
 }
 
 fn archetype_folder(path: &str) -> Option<&str> {

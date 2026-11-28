@@ -79,7 +79,7 @@ fn shared_archetype_alternatives_resolve_the_written_dedication_qualifier() {
         json!({"_id":"GuardianClas0001","type":"class","name":"Guardian","system":{}}),
     );
     let guardian_dedication = dedication("GuardianDedi0001", "Guardian Dedication");
-    let mut index = ProgressionIndex::default();
+    let mut index = ProgressionIndex::new().unwrap();
     for candidate in [
         &acrobat,
         &gladiator,
@@ -135,7 +135,7 @@ fn shared_archetype_alternatives_resolve_the_written_dedication_qualifier() {
     .unwrap();
     assert_eq!(result.record_targets()[0].target_key, guardian.key());
 
-    index.exclude_name("Acrobat Dedication");
+    index.exclude_name("feats-srd", "Acrobat Dedication");
     let result = progression_at(&fight, path, &index, &resolver).unwrap();
     assert_eq!(
         result.requirements[0].expression,
@@ -153,7 +153,7 @@ fn bare_capabilities_and_ancestry_variants_do_not_bind_to_one_record() {
         "Scurry!",
         "Scurry! (Gremlin)",
     ];
-    let mut index = ProgressionIndex::default();
+    let mut index = ProgressionIndex::new().unwrap();
     for (i, name) in names.into_iter().enumerate() {
         index.insert(
             &feat("feats-srd", &format!("Alternative{i:05}"), name, &[]),
@@ -197,7 +197,7 @@ fn alternative_spans_keep_the_exact_record_and_rank_structure() {
             "Charisma +2 or the ability to cast spells",
         ],
     );
-    let mut index = ProgressionIndex::default();
+    let mut index = ProgressionIndex::new().unwrap();
     index.insert(&medicine, "packs/pf2e/feats/skill/battle-medicine.json");
     index.insert(
         &heritage,
@@ -245,7 +245,7 @@ fn excluded_and_ambiguous_titles_remain_unresolved() {
         "Medic Dedication",
         &["Battle Medicine"],
     );
-    let mut index = ProgressionIndex::default();
+    let mut index = ProgressionIndex::new().unwrap();
     let resolver = SourceReferenceIndex::default();
     index.insert(&medicine, "packs/pf2e/feats/skill/battle-medicine.json");
     assert_eq!(
@@ -265,9 +265,9 @@ fn excluded_and_ambiguous_titles_remain_unresolved() {
             .record_targets()
             .is_empty()
     );
-    let mut index = ProgressionIndex::default();
+    let mut index = ProgressionIndex::new().unwrap();
     index.insert(&medicine, "packs/pf2e/feats/skill/battle-medicine.json");
-    index.exclude_name("Battle Medicine");
+    index.exclude_name("feats-srd", "Battle Medicine");
     assert!(
         progression(&source, &index, &resolver)
             .unwrap()
@@ -286,7 +286,7 @@ fn explicit_foundry_reference_retains_identity_despite_title_collision() {
         "Medic Dedication",
         &["@UUID[Compendium.pf2e.feats-srd.Item.MedicineFeat0001]{Medicine feat}"],
     );
-    let mut index = ProgressionIndex::default();
+    let mut index = ProgressionIndex::new().unwrap();
     let mut resolver = SourceReferenceIndex::default();
     for target in [&medicine, &duplicate] {
         index.insert(target, "packs/pf2e/feats/skill/battle-medicine.json");
@@ -302,6 +302,137 @@ fn explicit_foundry_reference_retains_identity_despite_title_collision() {
             ..
         }
     ));
+}
+
+#[test]
+fn mapping_catalog_rejects_invalid_keys_and_duplicate_phrases() {
+    for input in [
+        r#"[["shield block","missing-separator"]]"#,
+        r#"[["Shield Block","feats-srd:jM72TjJ965jocBV8"]]"#,
+        r#"[["shield block.","feats-srd:jM72TjJ965jocBV8"]]"#,
+        r#"[["","feats-srd:jM72TjJ965jocBV8"]]"#,
+        r#"[["shield block","feats-srd:jM72TjJ965jocBV8"],["shield block","classfeatures:feature"]]"#,
+    ] {
+        assert!(parse_mappings(input).is_err(), "{input}");
+    }
+}
+
+#[test]
+fn mapping_lookup_treats_curly_and_straight_apostrophes_as_the_same_title() {
+    let mappings = parse_mappings(r#"[["champion's reaction","classfeatures:reaction"]]"#).unwrap();
+    assert!(mappings.contains_key(&normalize_title("Champion’s Reaction")));
+}
+
+#[test]
+fn reviewed_mapping_resolves_whole_terms_and_preserves_authored_links() {
+    let shield = feat("feats-srd", "jM72TjJ965jocBV8", "Shield Block", &[]);
+    let feature = feat("classfeatures", "eZNCckLzbH3GyncH", "Shield Block", &[]);
+    let medicine = feat("feats-srd", "MedicineFeat0001", "Battle Medicine", &[]);
+    let source = feat(
+        "feats-srd",
+        "ShieldUser000001",
+        "Defender",
+        &[
+            "  SHIELD   BLOCK.",
+            "Shield Block or Battle Medicine",
+            "using Shield Block",
+            "@UUID[Compendium.pf2e.classfeatures.Item.eZNCckLzbH3GyncH]{Shield Block}",
+        ],
+    );
+    let mut index = ProgressionIndex::new().unwrap();
+    let mut resolver = SourceReferenceIndex::default();
+    for target in [&shield, &feature, &medicine] {
+        index.insert(target, "fixtures/item.json");
+        resolver.insert_source(target.key(), target.source());
+    }
+    index.exclude_name("unknown-pc-items", "Shield Block");
+    let result = progression(&source, &index, &resolver).unwrap();
+    assert_eq!(
+        result.requirements[0].expression,
+        PrerequisiteExpression::Record {
+            record_key: shield.key().clone(),
+            label: "SHIELD   BLOCK".into(),
+            evidence: PrerequisiteEvidence::ReviewedMapping,
+            text_range: Some(TextRange { start: 2, end: 16 }),
+        }
+    );
+    let targets: Vec<_> = result
+        .record_targets()
+        .into_iter()
+        .map(|target| target.target_key)
+        .collect();
+    assert_eq!(
+        targets,
+        [shield.key(), shield.key(), medicine.key(), feature.key()]
+    );
+    assert!(matches!(
+        result.requirements[2].expression,
+        PrerequisiteExpression::Unresolved { .. }
+    ));
+}
+
+#[test]
+fn unavailable_mapped_targets_do_not_redirect_to_a_namesake() {
+    let feature = feat("classfeatures", "eZNCckLzbH3GyncH", "Shield Block", &[]);
+    let renamed = feat("feats-srd", "jM72TjJ965jocBV8", "Guarded Shield", &[]);
+    let action = record(
+        "feats-srd",
+        json!({"_id":"jM72TjJ965jocBV8","type":"action","name":"Shield Block","system":{}}),
+    );
+    let source = feat(
+        "feats-srd",
+        "ShieldUser000001",
+        "Defender",
+        &["Shield Block"],
+    );
+    for inadmissible in [None, Some(&renamed), Some(&action)] {
+        let mut index = ProgressionIndex::new().unwrap();
+        index.insert(&feature, "fixtures/feature.json");
+        if let Some(target) = inadmissible {
+            index.insert(target, "fixtures/target.json");
+        }
+        assert!(
+            progression(&source, &index, &SourceReferenceIndex::default())
+                .unwrap()
+                .record_targets()
+                .is_empty()
+        );
+    }
+}
+
+#[test]
+fn only_the_monster_glossary_stops_blocking_character_title_lookup() {
+    let target = feat("feats-srd", "DodgingFeat00001", "Nimble Dodge", &[]);
+    let same_name = json!({
+        "_id": "DodgingActn00001", "type": "action", "name": "Nimble Dodge", "system": {}
+    });
+    let glossary = record("bestiary-ability-glossary-srd", same_name.clone());
+    let action = record("actionspf2e", same_name);
+    let source = feat(
+        "feats-srd",
+        "DodgingFeat00002",
+        "Nimble Roll",
+        &["Nimble Dodge"],
+    );
+    let resolver = SourceReferenceIndex::default();
+    let mut index = ProgressionIndex::new().unwrap();
+    index.insert(&target, "fixtures/feat.json");
+    index.insert(&glossary, "fixtures/glossary.json");
+    index.exclude_name("bestiary-ability-glossary-srd", "Nimble Dodge");
+    assert_eq!(
+        progression(&source, &index, &resolver)
+            .unwrap()
+            .record_targets()[0]
+            .target_key,
+        target.key()
+    );
+    index.insert(&action, "fixtures/player-action.json");
+    assert!(
+        progression(&source, &index, &resolver)
+            .unwrap()
+            .record_targets()
+            .is_empty()
+    );
 }
 
 #[test]
@@ -322,7 +453,7 @@ fn heritage_access_excludes_ignored_conditional_substituted_and_wrong_operation_
     );
     let result = progression(
         &source,
-        &ProgressionIndex::default(),
+        &ProgressionIndex::new().unwrap(),
         &SourceReferenceIndex::default(),
     )
     .unwrap();
@@ -346,7 +477,7 @@ fn shared_attribute_minimum_applies_to_every_named_alternative() {
     );
     let result = progression(
         &source,
-        &ProgressionIndex::default(),
+        &ProgressionIndex::new().unwrap(),
         &SourceReferenceIndex::default(),
     )
     .unwrap();
@@ -382,7 +513,7 @@ fn ambiguous_shared_qualifiers_do_not_create_record_edges() {
             "you follow a good-aligned deity or patron",
         ],
     );
-    let mut index = ProgressionIndex::default();
+    let mut index = ProgressionIndex::new().unwrap();
     index.insert(&medium, "packs/pf2e/class-features/medium.json");
     index.insert(&patron, "packs/pf2e/class-features/patron.json");
     let result = progression(&source, &index, &SourceReferenceIndex::default()).unwrap();

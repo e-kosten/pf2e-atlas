@@ -473,7 +473,8 @@ pub(crate) fn prepare(
     }
     tracing::info!(target: "atlas_progress", phase = "resolve_reference_links", "Resolving reference links and aliases");
     let mut resolver = SourceReferenceIndex::default();
-    let mut progression_index = ProgressionIndex::default();
+    let mut progression_index = ProgressionIndex::new()
+        .map_err(|error| index(atlas_index::IndexError::Invalid(error.to_owned())))?;
     let mut active = BTreeSet::new();
     let mut names = BTreeMap::new();
     let mut families = BTreeMap::new();
@@ -519,7 +520,7 @@ pub(crate) fn prepare(
                         &observation.pack,
                     )
                 {
-                    progression_index.exclude_name(&name);
+                    progression_index.exclude_name(&observation.pack, &name);
                 }
             }
             let reason = observation

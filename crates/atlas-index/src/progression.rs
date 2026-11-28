@@ -2,13 +2,15 @@
 
 use crate::{IndexError, SourceRelationshipDetails, SourceStoredRelationship, SqliteIndexReader};
 use atlas_domain::RecordKey;
-use atlas_record::progression::{PrerequisiteClause, PrerequisiteExpression, ProgressionRecord};
+use atlas_record::progression::{
+    PrerequisiteClause, PrerequisiteEvidence, PrerequisiteExpression, ProgressionRecord,
+};
 use atlas_record::source_content::{ContentReferenceResolution, ContentReferenceTarget};
 use atlas_record::source_record::{SourceBackedRecord, SourceContentOutcome, SourceContentStatus};
 use rusqlite::{Connection, OptionalExtension, params};
 use std::collections::{BTreeMap, BTreeSet};
 
-pub const PROGRESSION_RECIPE: &str = "record-progression/v3";
+pub const PROGRESSION_RECIPE: &str = "record-progression/v4";
 pub(crate) const PREREQUISITE_KIND: &str = "Prerequisite";
 pub(crate) const ORDINARY_RELATIONSHIP: &str = "o.kind<>'Prerequisite'";
 
@@ -382,16 +384,23 @@ fn validates_expression(
                     .zip(expected)
                     .all(|(a, b)| validates_expression(a, b))
         }
-        (Unresolved { text }, PrerequisiteExpression::Record { label, .. }) => text == label,
+        (
+            Unresolved { text },
+            PrerequisiteExpression::Record {
+                label, evidence, ..
+            },
+        ) => *evidence != PrerequisiteEvidence::ReviewedMapping && text == label,
         _ => stored == replayed,
     }
 }
 
-fn contains_record(expression: &PrerequisiteExpression) -> bool {
+fn contains_unreviewed_record(expression: &PrerequisiteExpression) -> bool {
     match expression {
-        PrerequisiteExpression::Record { .. } => true,
+        PrerequisiteExpression::Record { evidence, .. } => {
+            *evidence != PrerequisiteEvidence::ReviewedMapping
+        }
         PrerequisiteExpression::AllOf { children } | PrerequisiteExpression::AnyOf { children } => {
-            children.iter().any(contains_record)
+            children.iter().any(contains_unreviewed_record)
         }
         _ => false,
     }
@@ -406,10 +415,11 @@ fn validates_clause(
         return false;
     }
     if let PrerequisiteExpression::Unresolved { text } = &stored.expression
-        && contains_record(&replayed.expression)
+        && contains_unreviewed_record(&replayed.expression)
     {
         // A single excluded name can prevent an entire compound clause from
-        // becoming a group at ingest. Retain exactly the canonical fallback.
+        // becoming a group at ingest. Exact reviewed keys are unaffected by
+        // excluded names, so a mapping alone cannot justify fallback.
         return content
             .iter()
             .find_map(|outcome| match &outcome.status {
@@ -464,7 +474,11 @@ mod tests {
     #[test]
     fn compound_abstentions_keep_exact_text_when_standalone_replay_recovers_links() {
         use atlas_record::progression::{ProgressionIndex, prepare};
-        for clause in ["Alpha and Beta.", "Alpha, Beta, or Gamma."] {
+        for (clause, excluded) in [
+            ("Alpha and Beta.", "Alpha"),
+            ("Alpha, Beta, or Gamma.", "Alpha"),
+            ("Shield Block and Beta.", "Beta"),
+        ] {
             let owner = record(
                 "items",
                 "Item",
@@ -474,14 +488,15 @@ mod tests {
                     }
                 }),
             );
-            let mut index = ProgressionIndex::default();
-            for (id, name) in [
-                ("aaaaaaaaaaaaaaaa", "Alpha"),
-                ("bbbbbbbbbbbbbbbb", "Beta"),
-                ("cccccccccccccccc", "Gamma"),
+            let mut index = ProgressionIndex::new().unwrap();
+            for (pack, id, name) in [
+                ("items", "aaaaaaaaaaaaaaaa", "Alpha"),
+                ("items", "bbbbbbbbbbbbbbbb", "Beta"),
+                ("items", "cccccccccccccccc", "Gamma"),
+                ("feats-srd", "jM72TjJ965jocBV8", "Shield Block"),
             ] {
                 let candidate = record(
-                    "items",
+                    pack,
                     "Item",
                     json!({
                         "_id": id, "name": name, "type": "feat", "system": {"category": "skill"}
@@ -492,7 +507,7 @@ mod tests {
             let replayed =
                 prepare(&owner.record, &owner.source_path, &index, &owner.content).unwrap();
             assert!(replayed.record_targets().len() >= 2, "{clause}");
-            index.exclude_name("Alpha");
+            index.exclude_name("items", excluded);
             let mut stored =
                 prepare(&owner.record, &owner.source_path, &index, &owner.content).unwrap();
             assert_eq!(
@@ -518,12 +533,12 @@ mod tests {
     }
 
     #[test]
-    fn missing_progression_recipe_requires_source_preparation_with_passage_reuse() {
+    fn older_progression_recipe_requires_source_preparation_with_passage_reuse() {
         let input = fixture(true);
         let (_dir, path) = build(&input);
         let c = Connection::open(&path).unwrap();
         let mut old = input.context.clone();
-        old.progression_recipe.clear();
+        old.progression_recipe = "record-progression/v3".into();
         let old_json = serde_json::to_string(&old).unwrap();
         c.execute(
             "UPDATE artifact_context SET context_hash=?1, context_json=?2",
@@ -549,6 +564,25 @@ mod tests {
     #[test]
     fn progression_reuses_record_edges_without_entering_ordinary_graph() {
         let mut input = fixture(false);
+        for pack in ["feats-srd", "classfeatures"] {
+            input.packs.push(crate::IndexBuildPack {
+                pack_id: pack.into(),
+                label: pack.into(),
+                document_kind: "Item".into(),
+                declared_path: format!("packs/{pack}"),
+            });
+        }
+        let packs: Vec<_> = input
+            .packs
+            .iter()
+            .map(|pack| pack.pack_id.clone())
+            .collect();
+        input.inventory = crate::CompleteSourceInventory::checked(
+            &input.context.source_fingerprint,
+            packs.clone(),
+            packs,
+        )
+        .unwrap();
         let (expected_entry_count, entry_keys_sha256) =
             crate::reference_inventory_identity(std::iter::empty()).unwrap();
         input.context.reference_preparation = Some(crate::ReferencePreparation {
@@ -566,20 +600,34 @@ mod tests {
                 .preparation_context_hash
                 .clone_from(&preparation_hash);
         }
-        for (id, name, level, prerequisites) in [
-            ("prerequisitexxxx", "Battle Medicine", 1, json!([])),
+        for (pack, id, name, level, prerequisites) in [
             (
+                "feats-srd",
+                "jM72TjJ965jocBV8",
+                "Shield Block",
+                1,
+                json!([]),
+            ),
+            (
+                "classfeatures",
+                "eZNCckLzbH3GyncH",
+                "Shield Block",
+                1,
+                json!([]),
+            ),
+            (
+                "items",
                 "dependentxxxxxxx",
-                "Medic Dedication",
+                "Field Defender",
                 2,
                 json!([
-                    {"value": "Battle Medicine"},
+                    {"value": "Shield Block"},
                     {"value": "trained in Medicine"},
                 ]),
             ),
         ] {
             let mut prepared = record(
-                "items",
+                pack,
                 "Item",
                 json!({
                     "_id": id, "name": name, "type": "feat", "system": {
@@ -595,12 +643,19 @@ mod tests {
         synchronize_fixture_terms(&mut input);
         let (_dir, path) = build(&input);
         crate::validate_artifact(&path).unwrap();
-        let target = "items:prerequisitexxxx".parse().unwrap();
+        let target = "feats-srd:jM72TjJ965jocBV8".parse().unwrap();
         let dependant: RecordKey = "items:dependentxxxxxxx".parse().unwrap();
         let reader = crate::test_support::open_reader(&path).unwrap();
         assert!(reader.has_progression(&target).unwrap());
         let progression = reader.read_progression(&dependant).unwrap().unwrap();
         assert_eq!(progression.requirements.len(), 2);
+        assert!(matches!(
+            progression.requirements[0].expression,
+            PrerequisiteExpression::Record {
+                evidence: PrerequisiteEvidence::ReviewedMapping,
+                ..
+            }
+        ));
         let page = reader.read_prerequisite_dependents(&target, 0, 1).unwrap();
         assert!(!page.has_more);
         assert_eq!(page.entries[0].record_key, dependant);
@@ -646,11 +701,11 @@ mod tests {
             "items",
             "Item",
             json!({
-                "_id": "dependentxxxxxxx", "name": "Medic Dedication", "type": "feat",
+                "_id": "dependentxxxxxxx", "name": "Field Defender", "type": "feat",
                 "system": {
                     "category": "skill", "level": {"value": 2},
                     "prerequisites": {"value": [
-                        {"value": "Battle Medicine"}, {"value": "trained in Medicine"}
+                        {"value": "Shield Block"}, {"value": "trained in Medicine"}
                     ]},
                     "description": {"value": "<p>@UUID[Compendium.pf2e.items.Item.bbbbbbbbbbbbbbbb]{Dragon Staff}</p>"}
                 }
@@ -680,6 +735,21 @@ mod tests {
             .unwrap();
         assert_eq!(stored, (1, occurrence));
         crate::validate_artifact(&path).unwrap();
+
+        let corrupted = c.unchecked_transaction().unwrap();
+        corrupted.execute_batch(
+            "UPDATE record_progression
+             SET requirements_json = json_set(requirements_json, '$[0].expression',
+                 json('{\"kind\":\"unresolved\",\"text\":\"Shield Block\"}'))
+             WHERE record_id IN (SELECT record_id FROM relationship_occurrences WHERE kind='Prerequisite');
+             DELETE FROM relationship_occurrences WHERE kind='Prerequisite';",
+        ).unwrap();
+        let error = crate::validation::validate_reference(&corrupted).unwrap_err();
+        assert!(
+            error.to_string().contains("progression expression or edge"),
+            "{error}"
+        );
+        corrupted.rollback().unwrap();
 
         c.execute("UPDATE relationship_occurrences SET occurrence_path='/wrong' WHERE kind='Prerequisite'", []).unwrap();
         let error = crate::validate_artifact(&path).unwrap_err();
