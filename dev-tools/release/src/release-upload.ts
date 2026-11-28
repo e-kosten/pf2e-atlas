@@ -13,8 +13,10 @@ export interface Release {
   target_commitish: string;
   draft: boolean;
   prerelease: boolean;
+  published_at?: string | null;
+  immutable?: boolean;
   body?: string;
-  assets?: { id: number; name: string; digest?: string }[];
+  assets?: { id: number; name: string; size?: number; digest?: string }[];
 }
 
 export function releases(run: Run): Release[] {
