@@ -399,7 +399,7 @@ test("restores the browse order belonging to each Search history entry", async (
   await expect(relevance).toBeVisible();
   await page.goBack();
   await expect(relevance).toBeVisible();
-  await activate(clear, info);
+  await query.fill("");
   await expect(page).toHaveURL((url) => url.searchParams.get("seed") === "42");
 
   await page.goForward();
