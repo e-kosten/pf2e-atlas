@@ -50,7 +50,13 @@ save or independent bundled CLI session postpones the handoff. NSIS stages
 the host, CLI and runtime together and keeps the previous files until every
 replacement succeeds. Startup repeats admission to handle a concurrent change during
 that handoff. Protected bootstrap recovery is available before a workspace
-service starts.
+service starts. A user who resumed the previous app may cancel a pending
+switch. The host checks the approved selection revision and serializes cancel
+with claiming a retry. In protected startup, a user can explicitly direct a
+replacement build to the previously committed workspace, or opt into the
+original copy. Admission uses the installed build's migration ledger and
+verifies workspace identity again at launch. The pending record is cleared
+only when that recovery route has opened its workspace service.
 
 ## Consequences
 

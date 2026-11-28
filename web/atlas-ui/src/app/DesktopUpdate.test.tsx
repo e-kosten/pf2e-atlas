@@ -228,6 +228,7 @@ it("keeps a resumed installation on its original released version and destinatio
       active: "original",
       returning: null,
       pending_version: "0.2.4",
+      pending_revision: "24",
       busy: false,
     },
   };
@@ -253,6 +254,14 @@ it("keeps a resumed installation on its original released version and destinatio
     token: "current-document",
     action: { kind: "retry_pending" },
   });
+  invoke.mockResolvedValueOnce(null);
+  fireEvent.click(screen.getByRole("button", { name: "Cancel pending switch" }));
+  await waitFor(() =>
+    expect(invoke).toHaveBeenLastCalledWith("desktop_channel_action", {
+      token: "current-document",
+      action: { kind: "cancel_pending", revision: "24" },
+    }),
+  );
 });
 
 it("discards a late preflight when the offered version changes", async () => {

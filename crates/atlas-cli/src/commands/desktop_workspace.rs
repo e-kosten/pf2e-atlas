@@ -9,6 +9,7 @@ pub(crate) fn verify_expected_workspace(workspace: &Workspace) -> Result<(), Str
         workspace: PathBuf,
         key: Option<String>,
         file_id: Option<(u64, u64)>,
+        selection_revision: Option<u64>,
     }
     let Ok(expected) = std::env::var("ATLAS_DESKTOP_EXPECTED_WORKSPACE") else {
         return Ok(());
@@ -19,6 +20,11 @@ pub(crate) fn verify_expected_workspace(workspace: &Workspace) -> Result<(), Str
         "The selected workspace changed after the switch. Choose which workspace to open."
             .to_owned()
     };
+    if let Some(revision) = expected.selection_revision
+        && atlas_runtime::load_workspace_selection()?.revision != revision
+    {
+        return Err(changed());
+    }
     if current != expected.workspace {
         return Err(changed());
     }

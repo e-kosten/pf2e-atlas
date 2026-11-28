@@ -81,11 +81,26 @@ while waiting**. Atlas saves the choice across restarts and asks before
 installing a compatible Stable. Change or cancel the request under **Release channel**.
 
 Guided switching requires release builds with signed workspace compatibility.
-If an installer was interrupted, close it before resuming the previous workspace.
-Use **Retry pending install** in the release-channel settings to retry the same build and
-workspace selection. When a supported workspace needs an upgrade, Atlas uses its normal
+If an installer was interrupted, close it before resuming your previous workspace.
+In **Release channel**, choose **Retry pending install** to retry the same build
+and workspace selection. If the build has expired or you want to start over,
+choose **Cancel pending switch**. Atlas keeps both workspaces.
+
+If the app was already replaced, the startup recovery screen offers to open
+your previously selected workspace, including a separate copy if you were using
+one. Atlas checks that the installed build can open it before proceeding. If
+that build needs to upgrade the data, follow the usual
 [workspace backup and upgrade procedure](setup-and-maintenance.md#upgrade-an-older-prerelease-workspace).
-Older apps installed manually may reopen the original workspace.
+
+If Atlas 0.1.0 is stuck in a pending switch, close Atlas and any running Atlas
+installer or bundled CLI session. Install a Stable release that supports this
+recovery, starting with 0.2.0, in the existing app location. On macOS, replace
+the app with the one from the Stable DMG. On Windows, run the Stable installer
+and keep your existing app location. Reopen Atlas and select the workspace you
+were using. If Stable cannot open that workspace, keep it for a compatible
+Nightly or use the [saved workspace recovery guide](cli-examples.md#back-up-and-restore-saved-workspace-data)
+with a supported export or earlier copy. Older apps installed manually may
+reopen the original workspace.
 
 ## Windows desktop app
 

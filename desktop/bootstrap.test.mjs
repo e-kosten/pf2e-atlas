@@ -295,9 +295,13 @@ test("product links targeting another tab open in front and modified clicks stay
   }
 });
 
-for (const [name, resume, label] of [
-  ["missing selected data", false, "Open my original workspace"],
-  ["interrupted channel switch", true, "Resume my previous workspace"],
+for (const [name, pending, label, expected] of [
+  ["missing selected data", null, "Open my original workspace",
+    { kind: "open_original", revision: null }],
+  ["interrupted channel switch", { revision: "11", role: "original", previous_installed: true },
+    "Resume my previous workspace", { kind: "resume_previous", revision: "11" }],
+  ["missing previous build", { revision: "12", role: "separate", previous_installed: false },
+    "Open my separate workspace", { kind: "open_selected", revision: "12" }],
 ]) {
   test(`${name} displays selection recovery instead of leaving the opening screen`, async () => {
     const f = await fixture({ trace: false });
@@ -306,7 +310,7 @@ for (const [name, resume, label] of [
         generation: 4,
         probe: { status: "recovery_required" },
         selection_error: "The selected data cannot be opened.",
-        resume_previous_workspace: resume,
+        workspace_recovery: pending,
       });
       await setImmediate();
       const doc = f.window.document;
@@ -316,8 +320,13 @@ for (const [name, resume, label] of [
       const button = doc.getElementById("primary");
       assert.equal(button.hidden, false);
       assert.equal(button.textContent, label);
+      if (pending?.role === "separate") {
+        assert.equal(doc.getElementById("secondary").textContent, "Open my original workspace");
+      }
       button.click();
-      assert.equal(f.take("recover_workspace").args.previous, resume);
+      const { args } = f.take("recover_workspace");
+      assert.equal(args.generation, 4);
+      assert.deepEqual(JSON.parse(JSON.stringify(args.action)), expected);
     } finally {
       f.close();
     }
