@@ -720,3 +720,252 @@ fn class_choice_requires_the_correct_owner_and_a_complete_list_of_matching_optio
         }
     }
 }
+
+#[test]
+fn exact_proficiency_thresholds_keep_categories_distinct() {
+    use ClassProficiency as Category;
+    use ProficiencyRank::{Expert, Legendary, Master, Trained};
+    use ProficiencySubject::{ClassCategory, MartialFirearms, SavingThrow, Skill};
+
+    let cases = [
+        (
+            "expert in Fortitude saves",
+            Expert,
+            SavingThrow {
+                save: ActorSave::Fortitude,
+            },
+        ),
+        (
+            "expert in Will",
+            Expert,
+            SavingThrow {
+                save: ActorSave::Will,
+            },
+        ),
+        (
+            "trained in all martial weapons",
+            Trained,
+            ClassCategory {
+                category: Category::Martial,
+            },
+        ),
+        (
+            "trained in martial weapons",
+            Trained,
+            ClassCategory {
+                category: Category::Martial,
+            },
+        ),
+        ("trained in martial firearms", Trained, MartialFirearms),
+        (
+            "expert in unarmored defense",
+            Expert,
+            ClassCategory {
+                category: Category::Unarmored,
+            },
+        ),
+        (
+            "expert in unarmed attacks",
+            Expert,
+            ClassCategory {
+                category: Category::Unarmed,
+            },
+        ),
+        (
+            "master at Deception",
+            Master,
+            Skill {
+                name: "Deception".into(),
+            },
+        ),
+        (
+            "legendary Stealth",
+            Legendary,
+            Skill {
+                name: "Stealth".into(),
+            },
+        ),
+    ];
+    let statements = cases.iter().map(|(text, ..)| *text).collect::<Vec<_>>();
+    let source = feat("feats-srd", "ProficiencyFeat1", "Rank fixture", &statements);
+    let result = progression(
+        &source,
+        &ProgressionIndex::new().unwrap(),
+        &SourceReferenceIndex::default(),
+    )
+    .unwrap();
+    for (clause, (text, minimum, subject)) in result.requirements.into_iter().zip(cases) {
+        assert_eq!(
+            clause.expression,
+            PrerequisiteExpression::Proficiency { subject, minimum },
+            "{text}"
+        );
+    }
+}
+
+#[test]
+fn explicit_proficiency_lists_keep_their_rank_and_authored_operator() {
+    use ClassProficiency as Category;
+    use PrerequisiteExpression::{AllOf, AnyOf, Proficiency};
+    use ProficiencyRank::{Expert, Master, Trained};
+    use ProficiencySubject::{ClassCategory, SavingThrow, Skill};
+
+    let rank = |minimum, subject| Proficiency { subject, minimum };
+    let skill = |name: &str| Skill { name: name.into() };
+    let class_category = |category| ClassCategory { category };
+    let cases = [
+        (
+            "trained in light, medium, or heavy armor",
+            AnyOf {
+                children: [Category::Light, Category::Medium, Category::Heavy]
+                    .map(|category| rank(Trained, class_category(category)))
+                    .into(),
+            },
+        ),
+        (
+            "expert in light armor, medium armor, or unarmored defense",
+            AnyOf {
+                children: [Category::Light, Category::Medium, Category::Unarmored]
+                    .map(|category| rank(Expert, class_category(category)))
+                    .into(),
+            },
+        ),
+        (
+            "master in Fortitude or Reflex saves",
+            AnyOf {
+                children: [ActorSave::Fortitude, ActorSave::Reflex]
+                    .map(|save| rank(Master, SavingThrow { save }))
+                    .into(),
+            },
+        ),
+        (
+            "trained in Acrobatics and medium armor",
+            AllOf {
+                children: vec![
+                    rank(Trained, skill("Acrobatics")),
+                    rank(Trained, class_category(Category::Medium)),
+                ],
+            },
+        ),
+        (
+            "expert in one of Nature, Stealth, or Survival",
+            AnyOf {
+                children: ["Nature", "Stealth", "Survival"]
+                    .map(|name| rank(Expert, skill(name)))
+                    .into(),
+            },
+        ),
+        (
+            "master in Arcana or expert in Crafting",
+            AnyOf {
+                children: vec![
+                    rank(Master, skill("Arcana")),
+                    rank(Expert, skill("Crafting")),
+                ],
+            },
+        ),
+    ];
+    let statements = cases.iter().map(|(text, _)| *text).collect::<Vec<_>>();
+    let source = feat("feats-srd", "ProficiencyFeat1", "Rank fixture", &statements);
+    let result = progression(
+        &source,
+        &ProgressionIndex::new().unwrap(),
+        &SourceReferenceIndex::default(),
+    )
+    .unwrap();
+    for (clause, (text, expected)) in result.requirements.into_iter().zip(cases) {
+        assert_eq!(clause.expression, expected, "{text}");
+    }
+}
+
+#[test]
+fn a_rank_can_complete_an_alternative_with_an_exact_record_and_preserve_other_prose() {
+    let text = "powerful fist or expert in unarmed attacks";
+    let house = "member of a House of Perfection";
+    let source = feat(
+        "feats-srd",
+        "ProficiencyFeat1",
+        "Student of Perfection Dedication",
+        &[text, house],
+    );
+    let choice = feat("classfeatures", "SB8UJ8rZmvbcBweJ", "Powerful Fist", &[]);
+    let resolver = SourceReferenceIndex::default();
+    let mut index = ProgressionIndex::new().unwrap();
+    index.insert(&choice, "feature.json");
+    let result = progression(&source, &index, &resolver).unwrap();
+    assert_eq!(
+        result.requirements[0].expression,
+        PrerequisiteExpression::AnyOf {
+            children: vec![
+                PrerequisiteExpression::Record {
+                    record_key: choice.key().clone(),
+                    label: "powerful fist".into(),
+                    evidence: PrerequisiteEvidence::ExactTitle,
+                    text_range: Some(TextRange {
+                        start: 0,
+                        end: "powerful fist".len()
+                    }),
+                },
+                PrerequisiteExpression::Proficiency {
+                    subject: ProficiencySubject::ClassCategory {
+                        category: ClassProficiency::Unarmed
+                    },
+                    minimum: ProficiencyRank::Expert,
+                },
+            ]
+        }
+    );
+    assert_eq!(
+        result.requirements[1].expression,
+        PrerequisiteExpression::Unresolved { text: house.into() }
+    );
+
+    index.insert(
+        &feat("classfeatures", "AnotherFistFeat1", "Powerful Fist", &[]),
+        "duplicate.json",
+    );
+    let ambiguous = progression(&source, &index, &resolver).unwrap();
+    assert_eq!(
+        ambiguous.requirements[0].expression,
+        PrerequisiteExpression::Unresolved { text: text.into() }
+    );
+}
+
+#[test]
+fn new_rank_parsing_respects_reviewed_phrases_and_requires_complete_lists() {
+    static REVIEWED: LazyLock<BTreeMap<String, RecordKey>> = LazyLock::new(|| {
+        BTreeMap::from([(
+            "expert in fortitude".into(),
+            "feats-srd:ProficiencyFeat2".parse().unwrap(),
+        )])
+    });
+    let statements = [
+        "expert in Fortitude",
+        "expert in at least one saving throw",
+        "expert in one of Nature and Stealth",
+        "trained in martial weapons and either Diplomacy or Intimidation",
+        "trained in light, dark, or heavy armor",
+        "master in Arcana or Religion, depending on your chosen tradition",
+        "expert in your deity’s favored weapon",
+        "master proficiency in a weapon",
+    ];
+    let source = feat("feats-srd", "ProficiencyFeat1", "Rank fixture", &statements);
+    let resolver = SourceReferenceIndex::default();
+    let mut index = ProgressionIndex::new().unwrap();
+    index.mappings = &REVIEWED;
+    let result = progression(&source, &index, &resolver).unwrap();
+    for (clause, text) in result.requirements.into_iter().zip(statements) {
+        assert_eq!(
+            clause.expression,
+            PrerequisiteExpression::Unresolved { text: text.into() }
+        );
+    }
+
+    let mapped = feat("feats-srd", "ProficiencyFeat2", "Expert in Fortitude", &[]);
+    index.insert(&mapped, "reviewed.json");
+    let result = progression(&source, &index, &resolver).unwrap();
+    assert!(matches!(&result.requirements[0].expression,
+        PrerequisiteExpression::Record { record_key, evidence: PrerequisiteEvidence::ReviewedMapping, .. }
+            if record_key == mapped.key()
+    ));
+}

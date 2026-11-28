@@ -13,10 +13,104 @@ const MAESTRO = "classfeatures:YMBsi4bndRAk5CX4";
 const FULL_AUTOMATION = "feats-srd:6yJxUx0W2hwHckNi";
 const ARMOR_INNOVATION = "classfeatures:fpwtpm8pdwO1I6MO";
 const WATERS_OF_CREATION = "feats-srd:KGxGE0yv69ND2hct";
+const ARMORED_EXERCISE = "feats-srd:9zfcIXDG2mDpiypp";
+const WEAPON_IMPROVISER = "feats-srd:MndcBMz6I7e6SRqx";
+const STUDENT_OF_PERFECTION = "feats-srd:eHjqNXgylSuvA887";
+const POWERFUL_FIST = "classfeatures:SB8UJ8rZmvbcBweJ";
 
 function recordHref(key: string) {
   return new RegExp(key.replace(":", "(?::|%3A)"));
 }
+
+test("preserves authored martial proficiency and shows each typed armor alternative", async ({
+  page,
+}) => {
+  await page.goto("/records/" + WEAPON_IMPROVISER);
+  await expect(
+    page.getByText("trained in all martial weapons", { exact: true }),
+  ).toBeVisible();
+  await page.getByRole("button", { name: "Progression", exact: true }).click();
+  const explore = page.getByRole("region", { name: "Explore record", exact: true });
+  await expect(
+    explore.getByText("Trained in all martial weapons", { exact: true }),
+  ).toBeVisible();
+  await expect(
+    explore.getByRole("link", { name: "Trained in all martial weapons", exact: true }),
+  ).toHaveCount(0);
+
+  await page.goto("/records/" + ARMORED_EXERCISE);
+  await page.getByRole("button", { name: "Progression", exact: true }).click();
+  await expect(explore.getByText("Any of", { exact: true })).toBeVisible();
+  await expect(explore.getByText(/^Trained in (light|medium|heavy) armor$/)).toHaveText(
+    ["Trained in light armor", "Trained in medium armor", "Trained in heavy armor"],
+  );
+});
+
+test("opens Powerful Fist in the drawer and shows the reverse alternative on touch", async ({
+  browser,
+  baseURL,
+}) => {
+  const context = await browser.newContext({
+    baseURL,
+    viewport: { width: 390, height: 740 },
+    hasTouch: true,
+  });
+  try {
+    const page = await context.newPage();
+    await page.goto("/records/" + STUDENT_OF_PERFECTION);
+    const link = page.getByRole("link", { name: "powerful fist", exact: true });
+    await expect(link).toHaveAttribute("href", recordHref(POWERFUL_FIST));
+    const origin = page.url();
+    await link.tap();
+    const drawer = page.getByRole("dialog", { name: "Powerful Fist", exact: true });
+    await expect(drawer).toBeVisible();
+    await expect(page).toHaveURL(origin);
+    await drawer.getByRole("button", { name: "Close reference preview" }).tap();
+    await expect(drawer).toBeHidden();
+    await expect(link).toBeFocused();
+
+    await page.getByRole("button", { name: "Progression", exact: true }).tap();
+    const explore = page.getByRole("region", { name: "Explore record", exact: true });
+    await expect(explore.getByText("Any of", { exact: true })).toBeVisible();
+    await expect(
+      explore.getByText("Expert in unarmed attacks", { exact: true }),
+    ).toBeVisible();
+    await expect(
+      explore.getByText("member of a House of Perfection", { exact: true }),
+    ).toBeVisible();
+    await explore
+      .getByRole("link", { name: "Explore progression for powerful fist", exact: true })
+      .tap();
+    await expect(
+      explore.getByRole("heading", { name: "Required by", exact: true }),
+    ).toBeVisible();
+
+    const reverse = explore.getByRole("listitem").filter({
+      has: page.getByRole("link", {
+        name: "Student of Perfection Dedication",
+        exact: true,
+      }),
+    });
+    await expect(
+      reverse.getByText("Alternative prerequisite", { exact: true }),
+    ).toBeVisible();
+    await reverse
+      .getByRole("button", {
+        name: "Expand Student of Perfection Dedication",
+        exact: true,
+      })
+      .tap();
+    await expect(reverse.getByText("Any of", { exact: true })).toBeVisible();
+    await expect(
+      reverse.getByText("Expert in unarmed attacks", { exact: true }),
+    ).toBeVisible();
+    await expect(
+      reverse.getByText("member of a House of Perfection", { exact: true }),
+    ).toBeVisible();
+  } finally {
+    await context.close();
+  }
+});
 
 test("reads a class choice in a drawer and explores its level-ordered dependents", async ({
   page,

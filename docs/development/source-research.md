@@ -188,6 +188,12 @@ the same source revision. Inspect changed prerequisite links and confirm that
 each alternative list still preserves the written choices. The link diff may
 stay empty when a selector changes, so check the selectors directly.
 
+When proficiency text changes, compare the full prerequisite expressions as well
+as the link diff. Check that shared ranks and armor or save qualifiers still
+produce the authored conjunction or alternatives. Rank-only changes may have
+no record edge. For mixed alternatives, check that any linked operand still
+has a matching source title and that its reverse row is marked as alternative.
+
 ## Equipment family review during a source upgrade
 
 The [equipment family files](../../crates/atlas-search/families/equipment) are

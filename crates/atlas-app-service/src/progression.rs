@@ -9,7 +9,7 @@ use atlas_domain::RecordKey;
 use atlas_record::progression::{
     Attribute, PrerequisiteExpression, ProficiencyRank, ProficiencySubject, ProgressionRecord,
 };
-use atlas_record::source_record::SourceBackedRecord;
+use atlas_record::source_record::{ActorSave, ClassProficiency, SourceBackedRecord};
 use atlas_search::{AtlasRetrievalService, GetRecordsRequest, ProgressionPage};
 use std::collections::BTreeMap;
 
@@ -337,6 +337,22 @@ impl RequirementViews<'_> {
                 let subject = match subject {
                     ProficiencySubject::Skill { name } | ProficiencySubject::Lore { name } => name,
                     ProficiencySubject::Perception => "Perception",
+                    ProficiencySubject::SavingThrow { save } => match save {
+                        ActorSave::Fortitude => "Fortitude saves",
+                        ActorSave::Reflex => "Reflex saves",
+                        ActorSave::Will => "Will saves",
+                    },
+                    ProficiencySubject::ClassCategory { category } => match category {
+                        ClassProficiency::Simple => "simple weapons",
+                        ClassProficiency::Martial => "all martial weapons",
+                        ClassProficiency::Advanced => "advanced weapons",
+                        ClassProficiency::Unarmed => "unarmed attacks",
+                        ClassProficiency::Unarmored => "unarmored defense",
+                        ClassProficiency::Light => "light armor",
+                        ClassProficiency::Medium => "medium armor",
+                        ClassProficiency::Heavy => "heavy armor",
+                    },
+                    ProficiencySubject::MartialFirearms => "martial firearms",
                 };
                 let rank = match minimum {
                     ProficiencyRank::Trained => "Trained",

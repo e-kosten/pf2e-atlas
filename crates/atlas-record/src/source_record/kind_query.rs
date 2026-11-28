@@ -165,7 +165,8 @@ fn add_skill_choices(skills: &mut Vec<SkillSlug>, rules: &[RuleElementSource], k
     }
 }
 
-#[derive(Clone, Copy)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum ClassProficiency {
     Simple,
     Martial,

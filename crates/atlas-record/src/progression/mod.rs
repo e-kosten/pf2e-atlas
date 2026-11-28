@@ -7,8 +7,8 @@ mod title;
 
 use crate::source_content::{PreparedSourceContent, SourceContentLocator, prepared_plain_text};
 use crate::source_record::{
-    ItemSourceView, SourceBackedRecord, SourceContentOutcome, SourceContentRole,
-    SourceContentStatus, SourceNodeView,
+    ActorSave, ClassProficiency, ItemSourceView, SourceBackedRecord, SourceContentOutcome,
+    SourceContentRole, SourceContentStatus, SourceNodeView,
 };
 use atlas_domain::{RecordKey, TraitKey};
 use atlas_foundry_model::{
@@ -99,6 +99,9 @@ pub enum ProficiencySubject {
     Skill { name: String },
     Lore { name: String },
     Perception,
+    SavingThrow { save: ActorSave },
+    ClassCategory { category: ClassProficiency },
+    MartialFirearms,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
