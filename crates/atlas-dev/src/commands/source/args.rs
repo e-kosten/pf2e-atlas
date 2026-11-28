@@ -17,6 +17,8 @@ pub(crate) enum SourceCommand {
     Analyze(AnalyzeOptions),
     #[command(about = "Discover raw Foundry JSON paths, value shapes and samples")]
     AuditPaths(AuditPathsOptions),
+    /// Export the compiled prerequisite mappings as JSON.
+    PrerequisiteMappings,
 }
 
 #[derive(Debug, Args)]

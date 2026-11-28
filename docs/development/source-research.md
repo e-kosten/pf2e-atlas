@@ -172,11 +172,11 @@ mapping with zero uses may be obsolete or may have been replaced by an
 explicit Foundry reference.
 
 Keep one normalized prerequisite phrase and exact Foundry record key per line
-in [mappings.json](../../crates/atlas-record/src/progression/mappings.json).
+in [mappings.toml](../../crates/atlas-record/src/progression/mappings.toml).
 Add an entry when the same prerequisite phrase names the same target throughout
 the corpus. Explicit Foundry references take precedence. Review the source
 when a phrase becomes ambiguous or its target stops matching. Advance
-`PROGRESSION_RECIPE` with catalog or resolver changes so setup refreshes the
+`PROGRESSION_RECIPE` when mappings or resolution behavior change so setup refreshes the
 published prerequisites. Capture the baseline and candidate with the same
 catalog when testing a source-only change.
 

@@ -2,13 +2,14 @@
 mod parse;
 #[cfg(test)]
 mod tests;
+mod title;
 
 use crate::source_content::{PreparedSourceContent, SourceContentLocator, prepared_plain_text};
 use crate::source_record::{
     ItemSourceView, SourceBackedRecord, SourceContentOutcome, SourceContentRole,
     SourceContentStatus, SourceNodeView,
 };
-use atlas_domain::{RecordKey, TraitKey, normalize_record_name};
+use atlas_domain::{RecordKey, TraitKey};
 use atlas_foundry_model::{
     RuleSource, SourceContext, SourcePresence,
     generated::{FeatSystemSourceCategory, JSONValue, SourceFromSchemaAELikeSchemaMode},
@@ -17,25 +18,19 @@ use serde::{Deserialize, Serialize};
 use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::LazyLock;
+use title::normalize_title;
 
-static MAPPINGS: LazyLock<Result<BTreeMap<String, RecordKey>, String>> =
-    LazyLock::new(|| parse_mappings(include_str!("mappings.json")));
+static MAPPINGS: LazyLock<Result<BTreeMap<String, RecordKey>, String>> = LazyLock::new(|| {
+    serde_json::from_str(include_str!(concat!(
+        env!("OUT_DIR"),
+        "/prerequisite_mappings.json"
+    )))
+    .map_err(|err| format!("invalid bundled prerequisite mappings: {err}"))
+});
 
-fn parse_mappings(input: &str) -> Result<BTreeMap<String, RecordKey>, String> {
-    let pairs: Vec<(String, RecordKey)> = serde_json::from_str(input)
-        .map_err(|err| format!("invalid prerequisite mapping: {err}"))?;
-    let mut mappings = BTreeMap::new();
-    for (phrase, target) in pairs {
-        if phrase.is_empty() || phrase.ends_with('.') || normalize_title(&phrase) != phrase {
-            return Err(format!(
-                "prerequisite mapping phrase must be normalized: {phrase:?}"
-            ));
-        }
-        if mappings.insert(phrase.clone(), target).is_some() {
-            return Err(format!("duplicate prerequisite mapping phrase: {phrase:?}"));
-        }
-    }
-    Ok(mappings)
+/// The compiled catalog used by source preparation and contributor diagnostics.
+pub fn prerequisite_mappings() -> Result<&'static BTreeMap<String, RecordKey>, &'static str> {
+    MAPPINGS.as_ref().map_err(String::as_str)
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -231,7 +226,7 @@ impl ProgressionCandidate {
 
 impl ProgressionIndex {
     pub fn new() -> Result<Self, &'static str> {
-        let mappings = MAPPINGS.as_ref().map_err(String::as_str)?;
+        let mappings = prerequisite_mappings()?;
         Ok(Self {
             mappings,
             candidates: BTreeMap::new(),
@@ -283,10 +278,6 @@ fn archetype_folder(path: &str) -> Option<&str> {
     let (_, after) = path.split_once("/feats/archetype/")?;
     let (folder, _) = after.split_once('/')?;
     Some(folder)
-}
-
-fn normalize_title(text: &str) -> String {
-    normalize_record_name(&text.replace('’', "'"))
 }
 
 fn is_prerequisite_family(family: &str) -> bool {

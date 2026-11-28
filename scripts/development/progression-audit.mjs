@@ -3,10 +3,6 @@ import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 
-const catalog = new URL(
-  "../../crates/atlas-record/src/progression/mappings.json",
-  import.meta.url,
-);
 const targetTypes = new Set([
   "feat",
   "heritage",
@@ -93,8 +89,22 @@ function readMappings(db, context, clauses, pairs) {
   });
 }
 
-function snapshot(path) {
-  const bundled = readFileSync(catalog);
+function snapshot(path, catalogPath) {
+  const catalog = JSON.parse(readFileSync(catalogPath, "utf8"));
+  const mappingsByPhrase = catalog.data?.mappings;
+  if (
+    catalog.status !== "ok" ||
+    !mappingsByPhrase ||
+    typeof mappingsByPhrase !== "object" ||
+    Array.isArray(mappingsByPhrase) ||
+    !Object.values(mappingsByPhrase).every((key) => typeof key === "string")
+  )
+    throw new Error(
+      "Expected a catalog from atlas-dev source prerequisite-mappings",
+    );
+  const entries = Object.entries(mappingsByPhrase).sort(([left], [right]) =>
+    left < right ? -1 : left > right ? 1 : 0,
+  );
   const db = new DatabaseSync(path, { readOnly: true });
   try {
     db.exec("BEGIN");
@@ -105,7 +115,7 @@ function snapshot(path) {
       throw new Error("Workspace has no published reference artifact");
     const context = JSON.parse(contextRow.context_json);
     const clauses = readClauses(db);
-    const mappings = readMappings(db, context, clauses, JSON.parse(bundled));
+    const mappings = readMappings(db, context, clauses, entries);
     db.exec("COMMIT");
     return {
       format: 1,
@@ -114,7 +124,9 @@ function snapshot(path) {
         fingerprint: context.source_fingerprint,
         progressionRecipe: context.progression_recipe,
       },
-      catalogSha256: createHash("sha256").update(bundled).digest("hex"),
+      catalogSha256: createHash("sha256")
+        .update(JSON.stringify(entries))
+        .digest("hex"),
       mappings,
       clauses,
     };
@@ -175,12 +187,12 @@ function compare(beforePath, afterPath) {
 const [command, ...args] = process.argv.slice(2);
 try {
   let result;
-  if (command === "snapshot" && args.length === 1) result = snapshot(args[0]);
+  if (command === "snapshot" && args.length === 2) result = snapshot(...args);
   else if (command === "compare" && args.length === 2)
     result = compare(...args);
   else
     throw new Error(
-      "Usage: progression-audit.mjs snapshot WORKSPACE | compare BEFORE.json AFTER.json",
+      "Usage: progression-audit.mjs snapshot WORKSPACE MAPPINGS.json | compare BEFORE.json AFTER.json",
     );
   process.stdout.write(`${JSON.stringify(result, null, 2)}\n`);
 } catch (error) {

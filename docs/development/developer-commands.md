@@ -110,18 +110,21 @@ different corpus root and `--json` for the validation report.
 ## Review prerequisite links
 
 From the repository root, capture the current private workspace before setup
-refreshes its references. Capture it again after setup and compare the two
-snapshots with the repository's Node toolchain.
+refreshes its references. Export the compiled mappings with `atlas-dev` so
+the audit uses the same entries as ingest. Capture the workspace again after
+setup and compare the two snapshots with the repository's Node toolchain.
 
 ```bash
-node scripts/development/progression-audit.mjs snapshot .atlas/workspace.sqlite > before.json
+cargo run --locked -p atlas-dev -- source prerequisite-mappings > prerequisite-mappings.json
+node scripts/development/progression-audit.mjs snapshot .atlas/workspace.sqlite prerequisite-mappings.json > before.json
 # Rebuild the private workspace against the candidate source.
-node scripts/development/progression-audit.mjs snapshot .atlas/workspace.sqlite > after.json
+node scripts/development/progression-audit.mjs snapshot .atlas/workspace.sqlite prerequisite-mappings.json > after.json
 node scripts/development/progression-audit.mjs compare before.json after.json > progression-changes.json
 ```
 
 Snapshots use a single read-only transaction and retain compact clause and
-catalog evidence. The report lists changed links by exact record key and source
+catalog evidence. Export the mappings again if you edit the TOML catalog.
+The report lists changed links by exact record key and source
 field, plus mapping use, target status and title candidates. See
 [prerequisite mapping review](source-research.md#prerequisite-mapping-review-during-a-source-upgrade)
 for how to review the results.

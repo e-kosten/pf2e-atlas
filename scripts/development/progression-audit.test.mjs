@@ -16,11 +16,19 @@ const invoke = (...args) =>
 test("compares prerequisite links and notices new mapping competitors", (t) => {
   const dir = mkdtempSync(join(tmpdir(), "atlas-progression-audit-"));
   const workspace = join(dir, "fixture.sqlite");
+  const catalog = join(dir, "mappings.json");
   const db = new DatabaseSync(workspace);
   t.after(() => {
     db.close();
     rmSync(dir, { recursive: true, force: true });
   });
+  writeFileSync(
+    catalog,
+    JSON.stringify({
+      status: "ok",
+      data: { mappings: { "shield block": key } },
+    }),
+  );
   db.exec(`
     CREATE TABLE artifact_context(singleton, context_json);
     CREATE TABLE records(
@@ -75,7 +83,7 @@ test("compares prerequisite links and notices new mapping competitors", (t) => {
   }
   function snapshot(name) {
     const output = join(dir, `${name}.json`);
-    writeFileSync(output, invoke("snapshot", workspace));
+    writeFileSync(output, invoke("snapshot", workspace, catalog));
     return output;
   }
   const compare = (before, after) =>

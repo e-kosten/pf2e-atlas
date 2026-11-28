@@ -305,22 +305,11 @@ fn explicit_foundry_reference_retains_identity_despite_title_collision() {
 }
 
 #[test]
-fn mapping_catalog_rejects_invalid_keys_and_duplicate_phrases() {
-    for input in [
-        r#"[["shield block","missing-separator"]]"#,
-        r#"[["Shield Block","feats-srd:jM72TjJ965jocBV8"]]"#,
-        r#"[["shield block.","feats-srd:jM72TjJ965jocBV8"]]"#,
-        r#"[["","feats-srd:jM72TjJ965jocBV8"]]"#,
-        r#"[["shield block","feats-srd:jM72TjJ965jocBV8"],["shield block","classfeatures:feature"]]"#,
-    ] {
-        assert!(parse_mappings(input).is_err(), "{input}");
-    }
-}
-
-#[test]
 fn mapping_lookup_treats_curly_and_straight_apostrophes_as_the_same_title() {
-    let mappings = parse_mappings(r#"[["champion's reaction","classfeatures:reaction"]]"#).unwrap();
-    assert!(mappings.contains_key(&normalize_title("Champion’s Reaction")));
+    assert_eq!(
+        normalize_title("Champion’s Reaction"),
+        "champion's reaction"
+    );
 }
 
 #[test]
