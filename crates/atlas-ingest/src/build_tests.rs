@@ -2166,6 +2166,83 @@ fn incremental_preparation_reuses_admission_and_replays_missing_and_renamed_targ
 }
 
 #[test]
+fn class_choice_links_follow_source_admission_across_rebuilds() {
+    use atlas_record::progression::PrerequisiteExpression;
+    use serde_json::json;
+
+    let fixture = Fixture::new();
+    let options = fixture.options();
+    let features = fixture.0.join("packs/classfeatures");
+    fs::create_dir_all(&features).unwrap();
+    let manifest_path = fixture.0.join("system.pf2e.json");
+    let pf2e_manifest = json!({"id":"pf2e","version":atlas_foundry_model::generated::REFERENCE_SOURCE_VERSION,"packs":[
+        {"name":"items","label":"Items","type":"Item","path":"packs/items"},
+        {"name":"classfeatures","label":"Class Features","type":"Item","path":"packs/classfeatures"}
+    ]});
+    fs::write(&manifest_path, pf2e_manifest.to_string()).unwrap();
+    let owner = "items:aaaaaaaaaaaaaaaa".parse().unwrap();
+    let choice = "classfeatures:bbbbbbbbbbbbbbbb".parse().unwrap();
+    let feat = json!({"_id":"aaaaaaaaaaaaaaaa","type":"feat","name":"Harmonize","system":{
+        "category":"class","traits":{"value":["bard"]},"prerequisites":{"value":[{"value":"maestro muse"}]}
+    }});
+    fs::write(fixture.0.join("packs/items/useful.json"), feat.to_string()).unwrap();
+    let option = json!({"_id":"bbbbbbbbbbbbbbbb","type":"feat","name":"Maestro","system":{
+        "category":"classfeature","traits":{"value":["bard"],"otherTags":["bard-muse"]}
+    }});
+    fs::write(features.join("maestro.json"), option.to_string()).unwrap();
+    let competing = features.join("other-maestro.json");
+    let check = |expected_link| {
+        build_artifact(options.clone()).unwrap();
+        atlas_index::validate_artifact(&options.output_path).unwrap();
+        let reader = atlas_index::test_support::open_reader(&options.output_path).unwrap();
+        let prepared = reader.read_progression(&owner).unwrap().unwrap();
+        let reverse = reader.read_prerequisite_dependents(&choice, 0, 12).unwrap();
+        assert_eq!(reader.has_progression(&choice).unwrap(), expected_link);
+        if expected_link {
+            assert_eq!(prepared.record_targets()[0].target_key, &choice);
+            assert_eq!(reverse.entries.len(), 1);
+            assert_eq!(reverse.entries[0].record_key, owner);
+            assert_eq!(
+                reverse.entries[0].leaf_paths,
+                ["/requirements/0/expression"]
+            );
+        } else {
+            assert_eq!(
+                prepared.requirements[0].expression,
+                PrerequisiteExpression::Unresolved {
+                    text: "maestro muse".into(),
+                }
+            );
+            assert!(reverse.entries.is_empty());
+        }
+    };
+    check(true);
+    fs::write(&competing, r#"{"type":"feat","name":"Maestro"}"#).unwrap();
+    check(false);
+    let mut duplicate = option;
+    duplicate["_id"] = json!("cccccccccccccccc");
+    fs::write(&competing, duplicate.to_string()).unwrap();
+    check(false);
+    fs::remove_file(&competing).unwrap();
+    let mut other_system = pf2e_manifest.clone();
+    other_system["id"] = json!("other-system");
+    fs::write(&manifest_path, other_system.to_string()).unwrap();
+    build_artifact(options.clone()).unwrap();
+    let reader = atlas_index::test_support::open_reader(&options.output_path).unwrap();
+    assert!(reader.read_progression(&owner).unwrap().is_none());
+    drop(reader);
+    fs::write(&manifest_path, pf2e_manifest.to_string()).unwrap();
+    check(true);
+
+    let connection = rusqlite::Connection::open(&options.output_path).unwrap();
+    assert_eq!(connection.execute(
+        "UPDATE record_progression SET requirements_json=json_set(requirements_json,'$[0].expression.text_range.start',1)",
+        [],
+    ).unwrap(), 1);
+    assert!(atlas_index::validate_artifact(&options.output_path).is_err());
+}
+
+#[test]
 fn changed_preparation_reuses_admission_without_consuming_obsolete_html() {
     let fixture = Fixture::new();
     let options = fixture.options();

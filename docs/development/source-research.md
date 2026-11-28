@@ -180,6 +180,14 @@ when a phrase becomes ambiguous or its target stops matching. Advance
 published prerequisites. Capture the baseline and candidate with the same
 catalog when testing a source-only change.
 
+For [class-choice qualifiers](../../crates/atlas-record/src/progression/class_choice.rs),
+check that each class feature's `ChoiceSet` still filters on the expected
+`item:tag:` and that the paired `GrantItem` still uses that selection's UUID.
+Check the option records' class trait, `system.traits.otherTags` and exact names in
+the same source revision. Inspect changed prerequisite links and confirm that
+each alternative list still preserves the written choices. The link diff may
+stay empty when a selector changes, so check the selectors directly.
+
 ## Equipment family review during a source upgrade
 
 The [equipment family files](../../crates/atlas-search/families/equipment) are

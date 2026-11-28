@@ -1,4 +1,5 @@
 //! Root character-building progression prepared against a complete source inventory.
+mod class_choice;
 mod parse;
 #[cfg(test)]
 mod tests;
@@ -14,6 +15,7 @@ use atlas_foundry_model::{
     RuleSource, SourceContext, SourcePresence,
     generated::{FeatSystemSourceCategory, JSONValue, SourceFromSchemaAELikeSchemaMode},
 };
+use class_choice::ClassChoice;
 use serde::{Deserialize, Serialize};
 use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
@@ -181,6 +183,7 @@ pub struct ProgressionCandidate {
     name: String,
     archetype: Option<String>,
     dedication: bool,
+    class_choices: Vec<&'static ClassChoice>,
 }
 
 /// Retains compact identity evidence only. Excluded Item titles reserve their
@@ -213,6 +216,11 @@ impl ProgressionCandidate {
             .traits()
             .value()
             .is_some_and(|values| values.iter().any(|trait_key| trait_key == "dedication"));
+        let class_choices = if class_feature && record.key().pack().as_str() == "classfeatures" {
+            ClassChoice::for_feature(item)
+        } else {
+            Vec::new()
+        };
         Some(Self {
             key: record.key().clone(),
             family,
@@ -220,6 +228,7 @@ impl ProgressionCandidate {
             name,
             archetype: archetype_folder(source_path).map(str::to_owned),
             dedication,
+            class_choices,
         })
     }
 }
@@ -266,6 +275,25 @@ impl ProgressionIndex {
         let candidate = candidates.next()?;
         (candidates.next().is_none() && is_prerequisite_family(candidate.family))
             .then_some(candidate)
+    }
+
+    fn resolve_class_choice(
+        &self,
+        bare: &str,
+        qualified: &str,
+        choice: &ClassChoice,
+    ) -> Option<&ProgressionCandidate> {
+        let titles = [bare, qualified];
+        if titles.iter().any(|title| self.excluded.contains(*title)) {
+            return None;
+        }
+        let mut candidates = titles
+            .into_iter()
+            .filter_map(|title| self.candidates.get(title))
+            .flatten()
+            .filter(|candidate| candidate.class_choices.contains(&choice));
+        let candidate = candidates.next()?;
+        (!candidates.any(|other| other.key != candidate.key)).then_some(candidate)
     }
 }
 
@@ -325,6 +353,15 @@ pub fn prepare(
     };
     let mut requirements = Vec::new();
     if item.family() == "feat" {
+        let owner_class_traits = if item
+            .feat_category()
+            .value()
+            .is_some_and(|category| *category == FeatSystemSourceCategory::Class)
+        {
+            item.traits().value().unwrap_or_default()
+        } else {
+            &[]
+        };
         for outcome in content {
             if outcome.role != SourceContentRole::Prerequisite
                 || !outcome.locator().owners.is_empty()
@@ -349,6 +386,7 @@ pub fn prepare(
                 references: &prepared.references,
                 owner: record.key(),
                 owner_archetype: archetype_folder(source_path),
+                owner_class_traits,
                 index,
             };
             requirements.push(PrerequisiteClause {

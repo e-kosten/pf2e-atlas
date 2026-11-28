@@ -1,13 +1,14 @@
 use super::{
-    Attribute, PrerequisiteEvidence, PrerequisiteExpression as Expression, ProficiencyRank,
-    ProficiencySubject, ProgressionIndex, Qualification, TextRange, is_prerequisite_family,
-    normalize_title,
+    Attribute, ClassChoice, PrerequisiteEvidence, PrerequisiteExpression as Expression,
+    ProficiencyRank, ProficiencySubject, ProgressionIndex, Qualification, TextRange,
+    is_prerequisite_family, normalize_title,
 };
 use crate::source_content::{
     ContentReferenceKind, ContentReferenceOccurrence, ContentReferenceResolution,
     ContentReferenceTarget,
 };
 use atlas_domain::RecordKey;
+use std::collections::BTreeSet;
 
 pub(super) struct ClauseParser<'a> {
     pub source: &'a str,
@@ -15,6 +16,7 @@ pub(super) struct ClauseParser<'a> {
     pub references: &'a [ContentReferenceOccurrence],
     pub owner: &'a RecordKey,
     pub owner_archetype: Option<&'a str>,
+    pub owner_class_traits: &'a [String],
     pub index: &'a ProgressionIndex,
 }
 
@@ -79,11 +81,19 @@ impl ClauseParser<'_> {
             return self.unresolved();
         }
 
-        let Some((operator, parts)) = split_group(fragment) else {
-            return self.unresolved();
-        };
-        if let Some(children) = shared_rank(operator, &parts).or_else(|| shared_attribute(&parts)) {
-            return operator.group(children);
+        let group = split_group(fragment);
+        if let Some((operator, parts)) = &group
+            && let Some(expression) = self.group(*operator, parts)
+        {
+            return expression;
+        }
+        self.class_choice(fragment, group.as_ref())
+            .unwrap_or_else(|| self.unresolved())
+    }
+
+    fn group(&self, operator: Operator, parts: &[Fragment<'_>]) -> Option<Expression> {
+        if let Some(children) = shared_rank(operator, parts).or_else(|| shared_attribute(parts)) {
+            return Some(operator.group(children));
         }
         if operator == Operator::Or
             && self.owner_archetype == Some("shared-archetype-feats")
@@ -94,8 +104,7 @@ impl ClauseParser<'_> {
                 .iter()
                 .map(|part| self.shared_dedication(*part))
                 .collect::<Option<Vec<_>>>()
-                .map(|children| operator.group(children))
-                .unwrap_or_else(|| self.unresolved());
+                .map(|children| operator.group(children));
         }
         let children: Vec<_> = parts
             .iter()
@@ -111,9 +120,67 @@ impl ClauseParser<'_> {
         if known_count == children.len()
             || (operator == Operator::Or && standalone_casting_alternative(&children))
         {
-            operator.group(children)
+            Some(operator.group(children))
         } else {
-            self.unresolved()
+            None
+        }
+    }
+
+    fn class_choice(
+        &self,
+        fragment: Fragment<'_>,
+        group: Option<&(Operator, Vec<Fragment<'_>>)>,
+    ) -> Option<Expression> {
+        if self.owner_class_traits.is_empty()
+            || fragment
+                .text
+                .contains(['>', '@', '[', ']', '{', '}', '(', ')', ';'])
+        {
+            return None;
+        }
+        let title = normalize_title(fragment.text);
+        let choice = ClassChoice::for_requirement(&title, self.owner_class_traits)?;
+        if self.index.mappings.contains_key(&title) {
+            return None;
+        }
+        let mut seen = BTreeSet::new();
+        let mut resolve = |part: Fragment<'_>, has_qualifier| {
+            let (bare, qualified) = choice.required_names(part.text, has_qualifier)?;
+            if self.index.mappings.contains_key(&qualified)
+                || (!has_qualifier && self.index.mappings.contains_key(&bare))
+            {
+                return None;
+            }
+            let candidate = self.index.resolve_class_choice(&bare, &qualified, choice)?;
+            if &candidate.key == self.owner || !seen.insert(&candidate.key) {
+                return None;
+            }
+            Some(Expression::Record {
+                record_key: candidate.key.clone(),
+                label: if group.is_some() {
+                    candidate.name.clone()
+                } else {
+                    part.text.to_owned()
+                },
+                evidence: PrerequisiteEvidence::QualifiedTitle,
+                text_range: Some(part.range()),
+            })
+        };
+        match group {
+            Some((Operator::Or, parts)) if choice.shared_alternatives => parts
+                .iter()
+                .enumerate()
+                .map(|(index, part)| resolve(*part, index + 1 == parts.len()))
+                .collect::<Option<Vec<_>>>()
+                .map(|children| Operator::Or.group(children)),
+            None if !fragment.text.contains(',')
+                && !title
+                    .split_whitespace()
+                    .any(|word| matches!(word, "and" | "or")) =>
+            {
+                resolve(fragment, true)
+            }
+            _ => None,
         }
     }
 

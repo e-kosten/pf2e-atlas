@@ -8,10 +8,115 @@ const BUDDING_SPEAKER = "heritages:1FmcZqnmDm8H0DRB";
 const SPEAKER_TRAINING = "feats-srd:gVCP5lZEWviHMGdV";
 const AIUVARIN = "heritages:N36ZR4lh9eCazDaN";
 const ELVEN_LORE = "feats-srd:zki5qdM5IQcAiscM";
+const HARMONIZE = "feats-srd:21YWBdoXGmj60vdI";
+const MAESTRO = "classfeatures:YMBsi4bndRAk5CX4";
+const FULL_AUTOMATION = "feats-srd:6yJxUx0W2hwHckNi";
+const ARMOR_INNOVATION = "classfeatures:fpwtpm8pdwO1I6MO";
+const WATERS_OF_CREATION = "feats-srd:KGxGE0yv69ND2hct";
 
 function recordHref(key: string) {
   return new RegExp(key.replace(":", "(?::|%3A)"));
 }
+
+test("reads a class choice in a drawer and explores its level-ordered dependents", async ({
+  page,
+}) => {
+  await page.goto("/records/" + HARMONIZE);
+  const choice = page.getByRole("link", { name: "maestro muse", exact: true });
+  await expect(choice).toHaveAttribute("href", recordHref(MAESTRO));
+  const origin = page.url();
+  await choice.press("Enter");
+  const drawer = page.getByRole("dialog", { name: "Maestro", exact: true });
+  await expect(drawer).toBeVisible();
+  await expect(page).toHaveURL(origin);
+  await page.keyboard.press("Escape");
+  await expect(drawer).toBeHidden();
+  await expect(choice).toBeFocused();
+
+  await page.getByRole("button", { name: "Progression", exact: true }).click();
+  const explore = page.getByRole("region", { name: "Explore record", exact: true });
+  await expect(explore.getByRole("heading", { name: "Prerequisites" })).toBeVisible();
+  await explore
+    .getByRole("link", { name: "Explore progression for maestro muse" })
+    .click();
+  await expect(
+    explore.getByRole("heading", { name: "Required by", exact: true }),
+  ).toBeVisible();
+  await expect(
+    explore.getByRole("link", {
+      name: /^(Harmonize|Fortissimo Composition|Eternal Composition)$/,
+    }),
+  ).toHaveText(["Harmonize", "Fortissimo Composition", "Eternal Composition"]);
+});
+
+test("preserves a shared class qualifier and exposes every reverse alternative on touch", async ({
+  browser,
+  baseURL,
+}) => {
+  const context = await browser.newContext({
+    baseURL,
+    viewport: { width: 390, height: 740 },
+    hasTouch: true,
+  });
+  try {
+    const page = await context.newPage();
+    await page.goto("/records/" + FULL_AUTOMATION);
+    const armor = page.getByRole("link", { name: "armor", exact: true });
+    await expect(armor).toHaveAttribute("href", recordHref(ARMOR_INNOVATION));
+    await expect(
+      page.getByRole("link", { name: "construct", exact: true }),
+    ).toBeVisible();
+    await expect(
+      page.getByRole("link", { name: "weapon innovation", exact: true }),
+    ).toBeVisible();
+    const origin = page.url();
+    await armor.tap();
+    const drawer = page.getByRole("dialog", { name: "Armor Innovation", exact: true });
+    await expect(drawer).toBeVisible();
+    await expect(page).toHaveURL(origin);
+    await drawer.getByRole("button", { name: "Close reference preview" }).tap();
+    await expect(drawer).toBeHidden();
+    await expect(armor).toBeFocused();
+
+    await page.getByRole("button", { name: "Progression", exact: true }).tap();
+    const explore = page.getByRole("region", { name: "Explore record", exact: true });
+    await expect(explore.getByText("Any of", { exact: true })).toBeVisible();
+    const names = ["Armor Innovation", "Construct Innovation", "Weapon Innovation"];
+    for (const name of names) {
+      await expect(explore.getByRole("link", { name, exact: true })).toBeVisible();
+      await explore
+        .getByRole("link", { name: `Explore progression for ${name}`, exact: true })
+        .tap();
+      const reverse = explore.getByRole("listitem").filter({
+        has: page.getByRole("link", { name: "Full Automation", exact: true }),
+      });
+      await expect(
+        reverse.getByText("Alternative prerequisite", { exact: true }),
+      ).toBeVisible();
+      if (name === "Armor Innovation") {
+        await reverse
+          .getByRole("button", { name: "Expand Full Automation", exact: true })
+          .tap();
+        await expect(reverse.getByText("Any of", { exact: true })).toBeVisible();
+        for (const option of names) {
+          await expect(
+            reverse.getByRole("link", { name: option, exact: true }),
+          ).toBeVisible();
+        }
+      }
+      await page.goBack();
+    }
+    await page.goto("/records/" + WATERS_OF_CREATION);
+    await page.getByRole("button", { name: "Progression", exact: true }).tap();
+    await expect(explore.getByText("Any of", { exact: true })).toBeVisible();
+    await expect(explore.getByRole("link", { name: /^(Life|Tempest)$/ })).toHaveText([
+      "Life",
+      "Tempest",
+    ]);
+  } finally {
+    await context.close();
+  }
+});
 
 test("keeps compact branches open through a drawer visit and deliberate refocus", async ({
   page,

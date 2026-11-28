@@ -25,6 +25,26 @@ fn feat(pack: &str, id: &str, name: &str, clauses: &[&str]) -> SourceBackedRecor
     )
 }
 
+fn class_option(id: &str, name: &str, class_trait: &str, tag: &str) -> SourceBackedRecord {
+    record(
+        "classfeatures",
+        json!({"_id": id, "type": "feat", "name": name, "system": {
+            "category": "classfeature", "traits": {"value": [class_trait], "otherTags": [tag]}
+        }}),
+    )
+}
+
+fn class_feat(class_trait: &str, clauses: &[&str]) -> SourceBackedRecord {
+    let clauses: Vec<_> = clauses.iter().map(|text| json!({"value": text})).collect();
+    record(
+        "feats-srd",
+        json!({"_id": "ClassChoiceFeat1", "type": "feat", "name": "Class Feat", "system": {
+            "category": "class", "traits": {"value": [class_trait]},
+            "prerequisites": {"value": clauses}
+        }}),
+    )
+}
+
 fn progression(
     record: &SourceBackedRecord,
     index: &ProgressionIndex,
@@ -512,4 +532,191 @@ fn ambiguous_shared_qualifiers_do_not_create_record_edges() {
             matches!(clause.expression, PrerequisiteExpression::Unresolved { .. })
         })
     );
+}
+
+#[test]
+fn class_choice_resolves_a_qualified_name_and_preserves_other_requirements() {
+    let option = class_option("MastermindOpt001", "Mastermind", "rogue", "rogue-racket");
+    let mut index = ProgressionIndex::new().unwrap();
+    index.insert(&option, "feature.json");
+    let raw = "  Mastermind   Racket.  ";
+    let source = class_feat("rogue", &[raw, "expert in Society"]);
+    let prepared = progression(&source, &index, &SourceReferenceIndex::default()).unwrap();
+    assert_eq!(prepared.requirements.len(), 2);
+    assert_eq!(
+        prepared.requirements[0].expression,
+        PrerequisiteExpression::Record {
+            record_key: option.key().clone(),
+            label: "Mastermind   Racket".into(),
+            evidence: PrerequisiteEvidence::QualifiedTitle,
+            text_range: Some(TextRange { start: 2, end: 21 }),
+        }
+    );
+    assert!(matches!(
+        prepared.requirements[1].expression,
+        PrerequisiteExpression::Proficiency {
+            minimum: ProficiencyRank::Expert,
+            ..
+        }
+    ));
+}
+
+#[test]
+fn shared_class_choice_qualifiers_link_each_option_in_authored_order() {
+    for (class_trait, tag, raw, titles, spans) in [
+        (
+            "inventor",
+            "inventor-innovation",
+            "armor, construct, or weapon innovation",
+            &[
+                ("Armor Innovation", "ArmorOption00001"),
+                ("Construct Innovation", "ConstructOpt0001"),
+                ("Weapon Innovation", "WeaponOption0001"),
+            ][..],
+            &["armor", "construct", "weapon innovation"][..],
+        ),
+        (
+            "oracle",
+            "oracle-mystery",
+            "life or tempest mystery",
+            &[
+                ("Life", "LifeOption000001"),
+                ("Tempest", "TempestOption001"),
+            ][..],
+            &["life", "tempest mystery"][..],
+        ),
+        (
+            "investigator",
+            "investigator-methodology",
+            "empiricism or interrogation methodology",
+            &[
+                ("Empiricism Methodology", "EmpiricismOpt001"),
+                ("Interrogation Methodology", "Interrogation001"),
+            ][..],
+            &["empiricism", "interrogation methodology"][..],
+        ),
+    ] {
+        let mut index = ProgressionIndex::new().unwrap();
+        for (name, id) in titles.iter().rev() {
+            index.insert(&class_option(id, name, class_trait, tag), "feature.json");
+        }
+        let source = class_feat(class_trait, &[raw]);
+        let prepared = progression(&source, &index, &SourceReferenceIndex::default()).unwrap();
+        let PrerequisiteExpression::AnyOf { children } = &prepared.requirements[0].expression
+        else {
+            panic!("expected alternatives for {raw}");
+        };
+        assert_eq!(children.len(), titles.len());
+        for ((child, (name, id)), span) in children.iter().zip(titles).zip(spans) {
+            let start = raw.find(span).unwrap();
+            assert_eq!(
+                child,
+                &PrerequisiteExpression::Record {
+                    record_key: format!("classfeatures:{id}").parse().unwrap(),
+                    label: (*name).into(),
+                    evidence: PrerequisiteEvidence::QualifiedTitle,
+                    text_range: Some(TextRange {
+                        start,
+                        end: start + span.len()
+                    }),
+                }
+            );
+        }
+    }
+}
+
+#[test]
+fn class_choice_abstains_for_ambiguous_excluded_and_reviewed_names() {
+    static REVIEWED: LazyLock<BTreeMap<String, RecordKey>> = LazyLock::new(|| {
+        BTreeMap::from([(
+            "maestro muse".into(),
+            "classfeatures:MissingOption001".parse().unwrap(),
+        )])
+    });
+    let maestro = class_option("MaestroOpt000001", "Maestro", "bard", "bard-muse");
+    let namesake = class_option("NamesakeOption01", "Maestro Muse", "bard", "bard-muse");
+    let source = class_feat("bard", &["maestro muse"]);
+    let check = |index: &ProgressionIndex| {
+        progression(&source, index, &SourceReferenceIndex::default())
+            .unwrap()
+            .requirements
+            .remove(0)
+            .expression
+    };
+    for excluded in ["Maestro", "Maestro Muse"] {
+        let mut index = ProgressionIndex::new().unwrap();
+        index.insert(&maestro, "feature.json");
+        assert!(matches!(
+            check(&index),
+            PrerequisiteExpression::Record { .. }
+        ));
+        index.exclude_name("classfeatures", excluded);
+        assert_eq!(
+            check(&index),
+            PrerequisiteExpression::Unresolved {
+                text: "maestro muse".into()
+            }
+        );
+    }
+    let mut index = ProgressionIndex::new().unwrap();
+    index.insert(&maestro, "feature.json");
+    index.insert(&namesake, "namesake.json");
+    // An already resolvable literal title retains its existing precedence.
+    assert!(
+        matches!(check(&index), PrerequisiteExpression::Record { record_key, evidence: PrerequisiteEvidence::ExactTitle, .. } if &record_key == namesake.key())
+    );
+    index.insert(
+        &class_option("AnotherOption001", "Maestro Muse", "bard", "bard-muse"),
+        "second-namesake.json",
+    );
+    assert!(matches!(
+        check(&index),
+        PrerequisiteExpression::Unresolved { .. }
+    ));
+    index.mappings = &REVIEWED;
+    assert!(matches!(
+        check(&index),
+        PrerequisiteExpression::Unresolved { .. }
+    ));
+    let mut index = ProgressionIndex::new().unwrap();
+    index.insert(&maestro, "feature.json");
+    index.mappings = &REVIEWED;
+    assert!(matches!(
+        check(&index),
+        PrerequisiteExpression::Unresolved { .. }
+    ));
+}
+
+#[test]
+fn class_choice_requires_the_correct_owner_and_a_complete_list_of_matching_options() {
+    let life = class_option("LifeOption000001", "Life", "oracle", "oracle-mystery");
+    let wrong_class = class_option("WrongClass000001", "Tempest", "druid", "oracle-mystery");
+    let wrong_tag = class_option("WrongTagOption01", "Tempest", "oracle", "druid-order");
+    let wrong_category = feat("classfeatures", "WrongKindOpt0001", "Tempest", &[]);
+    let mut index = ProgressionIndex::new().unwrap();
+    for target in [&life, &wrong_class, &wrong_tag, &wrong_category] {
+        index.insert(target, "feature.json");
+    }
+    let resolver = SourceReferenceIndex::default();
+    let wrong_owner = class_feat("druid", &["life mystery"]);
+    let oracle = class_feat(
+        "oracle",
+        &[
+            "life or tempest mystery",
+            "life or life mystery",
+            "life and tempest mystery",
+            "life or bones, and cosmos mystery",
+            "any oracle mystery",
+            "flame stone storm or wave order",
+        ],
+    );
+    for owner in [&wrong_owner, &oracle] {
+        let result = progression(owner, &index, &resolver).unwrap();
+        for clause in result.requirements {
+            assert!(
+                matches!(clause.expression, PrerequisiteExpression::Unresolved { .. }),
+                "{clause:?}"
+            );
+        }
+    }
 }
