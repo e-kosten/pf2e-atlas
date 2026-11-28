@@ -167,7 +167,8 @@ fn spool_input_in(
         inventory,
         expected,
     )?;
-    let mut progression_index = atlas_record::progression::ProgressionIndex::new().unwrap();
+    let mut progression_index = atlas_record::progression::ProgressionIndex::new()
+        .map_err(|error| IndexError::Invalid(error.to_owned()))?;
     for source in &input.records {
         if crate::reference_pack_applies(
             input.context.reference_preparation.as_ref(),
