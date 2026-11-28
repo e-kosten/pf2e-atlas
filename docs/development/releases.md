@@ -163,6 +163,20 @@ and the assembled newer release.
 node desktop/rehearse-updater.mjs 5467 TLS_KEY TLS_CERT RELEASE_REF ASSEMBLED_DIRECTORY
 ```
 
+To rehearse macOS **Check for updates**, prepare an isolated debug Nightly app
+and disposable home. Create the local Foundry fixture at `source/module.json`
+using the [native smoke harness](../../desktop/smoke-macos.mjs) as a recipe.
+With the bundled CLI and that home, run
+`atlas setup --offline --no-embeddings --source /path/to/disposable/home/source`.
+Start the feed with the newer signed Nightly and set
+`ATLAS_UPDATER_REHEARSAL_NIGHTLY_POINTER` to `nightly-version.txt` in the disposable
+home. Write the installed Nightly tag there first. Run the app's bundled
+`atlas-desktop` with `ATLAS_PILOT_HOME` pointing to that home,
+`ATLAS_PILOT_SMOKE=manual-update`, and `ATLAS_PILOT_EXPECTED_VERSION` set to the
+newer Nightly's full version. The smoke check advances the pointer after a
+successful current-build check and confirms the newer offer appears in Settings
+and the toolbar.
+
 For channel switching, pass a second release ref and assembled directory to serve
 both feeds. Sign both releases with the same disposable publisher key. Reuse
 the same loopback address and TLS certificate when replacing the served Stable

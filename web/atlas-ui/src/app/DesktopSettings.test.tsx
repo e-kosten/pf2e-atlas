@@ -34,6 +34,7 @@ const desktop: DesktopAttachment = {
 };
 const invoke = vi.fn(
   async (command: string, args: { action?: string | { kind: string } }) => {
+    if (command === "desktop_check_for_updates") return "current";
     if (command === "desktop_update_action" && args.action === "details")
       return { kind: "restart" };
     if (
@@ -79,6 +80,32 @@ afterEach(() => {
   vi.unstubAllGlobals();
   vi.clearAllMocks();
 });
+
+it.each([false, true])(
+  "runs a check from App updates (Windows: %s)",
+  async (windows) => {
+    attach(
+      {
+        ...desktop,
+        settingsWindow: !windows,
+        channel: { ...desktop.channel!, check: { kind: "ready" } },
+      },
+      windows,
+    );
+    open(windows ? "/settings" : "/settings/updates", windows);
+
+    const updates = await screen.findByRole("region", { name: "App updates" });
+    const check = within(updates).getByRole("button", { name: "Check for updates" });
+    check.focus();
+    fireEvent.click(check);
+
+    expect(await within(updates).findByText("No newer update found.")).toBeVisible();
+    expect(check).toHaveFocus();
+    expect(invoke).toHaveBeenCalledWith("desktop_check_for_updates", {
+      token: desktop.token,
+    });
+  },
+);
 
 it.each([false, true])(
   "delivers an early Windows shortcut once and honors an existing destination (targeted: %s)",

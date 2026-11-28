@@ -30,8 +30,11 @@ To switch back, rerun the standalone installer.
 
 ## Desktop updates
 
-When a newer build is available on your installed channel, **Update available** appears
-in the workspace toolbar. Open it to see the version and any setup notice. Choose
+Atlas checks your installed release channel at launch and every four hours while
+it runs. To check on demand, open **Settings → Updates** on macOS or **App updates**
+in Windows Settings and choose **Check for updates**.
+
+When a newer build is available, **Update available** appears in the workspace toolbar. Open it to see the version and any setup notice. Choose
 **Install and restart** when you are ready to restart Atlas. If the update requires
 setup afterward, follow the instructions Atlas shows on restart. An interrupted
 download can be retried in Atlas.

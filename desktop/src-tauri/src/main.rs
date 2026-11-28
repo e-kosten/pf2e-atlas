@@ -1232,6 +1232,7 @@ fn main() {
             #[cfg(target_os = "macos")]
             settings::desktop_settings_pane,
             updates::desktop_update_action,
+            updates::desktop_check_for_updates,
             updates::desktop_channel_action,
             #[cfg(debug_assertions)]
             startup_trace::desktop_startup_trace,

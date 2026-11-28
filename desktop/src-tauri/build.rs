@@ -21,6 +21,7 @@ fn main() {
         "desktop_settings_ack",
         "desktop_settings_pane",
         "desktop_update_action",
+        "desktop_check_for_updates",
         "desktop_channel_action",
         "desktop_startup_trace",
         "desktop_tab_link",

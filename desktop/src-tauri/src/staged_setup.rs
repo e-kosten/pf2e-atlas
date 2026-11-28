@@ -134,6 +134,7 @@ impl StagedSetup {
             permission
                 .permission("allow-desktop-setup-action")
                 .permission("allow-desktop-update-action")
+                .permission("allow-desktop-check-for-updates")
                 .permission("allow-desktop-channel-action")
                 .permission("allow-desktop-settings-ack")
         } else {

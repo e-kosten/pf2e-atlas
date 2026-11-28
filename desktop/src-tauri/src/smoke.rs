@@ -108,6 +108,9 @@ pub fn start(app: &AppHandle) -> Result<(), String> {
             run_channels(&app)
         } else if std::env::var_os("ATLAS_PILOT_SMOKE").is_some_and(|mode| mode == "same-channel") {
             run_same_channel(&app)
+        } else if std::env::var_os("ATLAS_PILOT_SMOKE").is_some_and(|mode| mode == "manual-update")
+        {
+            run_manual_update(&app)
         } else if std::env::var_os("ATLAS_PILOT_SMOKE").is_some_and(|mode| mode == "upgrade") {
             run_upgrade(&app)
         } else if history_mode {
@@ -364,6 +367,53 @@ fn run_channels(app: &AppHandle) -> Result<(), String> {
     }
     verify_install_progress(&window, deadline)?;
     wait_for(deadline, "installer restart", || false)
+}
+
+fn run_manual_update(app: &AppHandle) -> Result<(), String> {
+    let expected = std::env::var("ATLAS_PILOT_EXPECTED_VERSION")
+        .map_err(|_| "Expected a target Nightly for the manual update smoke.")?;
+    let origin = app
+        .get_webview_window(PRIMARY)
+        .ok_or("Primary window unavailable.")?;
+    let deadline = Instant::now() + Duration::from_secs(45);
+    let settings = open_settings(app, &origin, Destination::Updates, deadline)?;
+    wait_for(deadline, "first manual update check", || {
+        click_settings_button(&settings, "Check for updates")
+    })?;
+    wait_for(deadline, "current Nightly result", || {
+        text_visible(&settings, "No newer update found.")
+    })?;
+    if text_visible(&origin, "Update available") {
+        return Err("The workspace already offered an update.".into());
+    }
+
+    let (_, target) = expected
+        .split_once("-nightly.")
+        .ok_or("Expected a Nightly version for the manual update smoke.")?;
+    // The disposable HTTPS feed serves this pointer on each request.
+    std::fs::write(
+        process::home()?.join("nightly-version.txt"),
+        format!("nightly/{target}\n"),
+    )
+    .map_err(display)?;
+    wait_for(
+        deadline,
+        "manual check after the Nightly pointer advances",
+        || click_settings_button(&settings, "Check for updates"),
+    )?;
+    wait_for(
+        deadline,
+        "new offer in Settings and workspace toolbar",
+        || {
+            text_visible(&settings, &format!("Atlas {expected} is available"))
+                && text_visible(&settings, "Install and restart")
+                && text_visible(&origin, "Update available")
+        },
+    )?;
+    if crate::workspace_switch::load(app)?.pending.is_some() {
+        return Err("A discovery check started an installation.".into());
+    }
+    Ok(())
 }
 
 fn run_same_channel(app: &AppHandle) -> Result<(), String> {
