@@ -1,0 +1,189 @@
+#!/usr/bin/env node
+import { createHash } from "node:crypto";
+import { readFileSync } from "node:fs";
+import { DatabaseSync } from "node:sqlite";
+
+const catalog = new URL(
+  "../../crates/atlas-record/src/progression/mappings.json",
+  import.meta.url,
+);
+const targetTypes = new Set([
+  "feat",
+  "heritage",
+  "ancestry",
+  "class",
+  "background",
+  "deity",
+]);
+
+function readClauses(db) {
+  return db
+    .prepare(
+      `
+    SELECT r.key AS owner, r.name, r.source_path AS sourcePath,
+           json_extract(clause.value, '$.locator.field') AS field,
+           json_extract(clause.value, '$.expression') AS expression
+    FROM record_progression p
+    JOIN records r USING (record_id), json_each(p.requirements_json) clause
+    ORDER BY r.key, CAST(clause.key AS INTEGER)
+  `,
+    )
+    .all()
+    .map(({ expression, ...owner }) => {
+      const links = [];
+      const unresolved = [];
+      function visit(node, path) {
+        if (node.kind === "record")
+          links.push({
+            path,
+            target: node.record_key,
+            label: node.label,
+            evidence: node.evidence,
+          });
+        if (node.kind === "unresolved") unresolved.push(node.text);
+        node.children?.forEach((child, i) =>
+          visit(child, `${path}/children/${i}`),
+        );
+      }
+      visit(JSON.parse(expression), "");
+      return { ...owner, links, unresolved };
+    });
+}
+
+function readMappings(db, context, clauses, pairs) {
+  const records = db
+    .prepare(
+      `
+    SELECT r.key, r.name, replace(r.name_lookup_key, '’', '''') AS title,
+           r.pack_id AS pack, r.document_kind AS documentKind,
+           r.source_type AS type, a.category, r.source_path AS sourcePath
+    FROM records r LEFT JOIN ability_projection a ON a.root_record_id = r.record_id
+    ORDER BY r.key
+  `,
+    )
+    .all();
+  const uses = new Map();
+  for (const clause of clauses)
+    for (const { target, evidence } of clause.links)
+      if (evidence === "reviewed_mapping")
+        uses.set(target, (uses.get(target) ?? 0) + 1);
+  const reference = context.reference_preparation;
+  return pairs.map(([phrase, target]) => {
+    const record = records.find(({ key }) => key === target) ?? null;
+    let status = "present";
+    if (!record) status = "missing";
+    else if (record.title !== phrase) status = "renamed";
+    else if (
+      record.documentKind !== "Item" ||
+      !targetTypes.has(record.type) ||
+      record.pack === "bestiary-ability-glossary-srd" ||
+      reference?.source_package !== "pf2e" ||
+      (Object.hasOwn(reference.pack_systems ?? {}, record.pack) &&
+        reference.pack_systems[record.pack] !== "pf2e")
+    )
+      status = "ineligible";
+    return {
+      phrase,
+      target,
+      status,
+      record,
+      uses: uses.get(target) ?? 0,
+      candidates: records.filter(({ title }) => title === phrase),
+    };
+  });
+}
+
+function snapshot(path) {
+  const bundled = readFileSync(catalog);
+  const db = new DatabaseSync(path, { readOnly: true });
+  try {
+    db.exec("BEGIN");
+    const contextRow = db
+      .prepare("SELECT context_json FROM artifact_context WHERE singleton = 1")
+      .get();
+    if (!contextRow)
+      throw new Error("Workspace has no published reference artifact");
+    const context = JSON.parse(contextRow.context_json);
+    const clauses = readClauses(db);
+    const mappings = readMappings(db, context, clauses, JSON.parse(bundled));
+    db.exec("COMMIT");
+    return {
+      format: 1,
+      source: {
+        revision: context.source_revision ?? null,
+        fingerprint: context.source_fingerprint,
+        progressionRecipe: context.progression_recipe,
+      },
+      catalogSha256: createHash("sha256").update(bundled).digest("hex"),
+      mappings,
+      clauses,
+    };
+  } finally {
+    db.close();
+  }
+}
+
+function diff(before, after, identity, equal) {
+  const previous = new Map(before.map((entry) => [identity(entry), entry]));
+  const current = new Map(after.map((entry) => [identity(entry), entry]));
+  return [...new Set([...previous.keys(), ...current.keys()])]
+    .sort()
+    .flatMap((key) => {
+      const left = previous.get(key) ?? null;
+      const right = current.get(key) ?? null;
+      return equal(left, right) ? [] : [{ before: left, after: right }];
+    });
+}
+
+function linkRows(clauses) {
+  return clauses.flatMap(({ links, unresolved, ...clause }) =>
+    links.map((link) => ({ ...clause, ...link })),
+  );
+}
+
+function compare(beforePath, afterPath) {
+  const [before, after] = [beforePath, afterPath].map((path) =>
+    JSON.parse(readFileSync(path, "utf8")),
+  );
+  if (before.format !== 1 || after.format !== 1)
+    throw new Error("Unsupported progression audit snapshot format");
+  const links = diff(
+    linkRows(before.clauses),
+    linkRows(after.clauses),
+    ({ owner, field, path }) => JSON.stringify([owner, field, path]),
+    (left, right) => left?.target === right?.target,
+  );
+  return {
+    before: { ...before.source, catalogSha256: before.catalogSha256 },
+    after: { ...after.source, catalogSha256: after.catalogSha256 },
+    counts: {
+      added: links.filter(({ before }) => before === null).length,
+      removed: links.filter(({ after }) => after === null).length,
+      changed: links.filter(({ before, after }) => before && after).length,
+    },
+    links,
+    mappings: after.mappings,
+    mappingChanges: diff(
+      before.mappings,
+      after.mappings,
+      ({ phrase }) => phrase,
+      (left, right) => JSON.stringify(left) === JSON.stringify(right),
+    ),
+  };
+}
+
+const [command, ...args] = process.argv.slice(2);
+try {
+  let result;
+  if (command === "snapshot" && args.length === 1) result = snapshot(args[0]);
+  else if (command === "compare" && args.length === 2)
+    result = compare(...args);
+  else
+    throw new Error(
+      "Usage: progression-audit.mjs snapshot WORKSPACE | compare BEFORE.json AFTER.json",
+    );
+  process.stdout.write(`${JSON.stringify(result, null, 2)}\n`);
+} catch (error) {
+  console.error(error.message);
+  process.exitCode = 1;
+}

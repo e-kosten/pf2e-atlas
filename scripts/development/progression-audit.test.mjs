@@ -1,0 +1,129 @@
+import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
+import { test } from "node:test";
+import { fileURLToPath } from "node:url";
+
+const script = fileURLToPath(new URL("progression-audit.mjs", import.meta.url));
+const key = "feats-srd:jM72TjJ965jocBV8";
+const owner = "feats-srd:shield-user";
+const invoke = (...args) =>
+  execFileSync(process.execPath, [script, ...args], { encoding: "utf8" });
+
+test("compares prerequisite links and notices new mapping competitors", (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "atlas-progression-audit-"));
+  const workspace = join(dir, "fixture.sqlite");
+  const db = new DatabaseSync(workspace);
+  t.after(() => {
+    db.close();
+    rmSync(dir, { recursive: true, force: true });
+  });
+  db.exec(`
+    CREATE TABLE artifact_context(singleton, context_json);
+    CREATE TABLE records(
+      record_id, key, name, name_lookup_key, pack_id, document_kind,
+      source_type, source_path
+    );
+    CREATE TABLE record_progression(record_id, requirements_json);
+    CREATE TABLE ability_projection(root_record_id, category);
+  `);
+  const context = {
+    source_fingerprint: "source",
+    progression_recipe: "record-progression/v3",
+    reference_preparation: { source_package: "pf2e" },
+  };
+  db.prepare("INSERT INTO artifact_context VALUES (1, ?)").run(
+    JSON.stringify(context),
+  );
+  const record = db.prepare(
+    "INSERT INTO records VALUES (?, ?, ?, ?, ?, 'Item', ?, ?)",
+  );
+  record.run(
+    1,
+    owner,
+    "Defender",
+    "defender",
+    "feats-srd",
+    "feat",
+    "defender.json",
+  );
+  const mapped = {
+    kind: "record",
+    record_key: key,
+    label: "Shield Block",
+    evidence: "reviewed_mapping",
+  };
+  const ordinary = {
+    kind: "record",
+    record_key: "feats-srd:older",
+    label: "Older",
+  };
+  const prose = { kind: "unresolved", text: "Shield Block" };
+  function prepare(...expressions) {
+    db.exec("DELETE FROM record_progression");
+    db.prepare("INSERT INTO record_progression VALUES (1, ?)").run(
+      JSON.stringify(
+        expressions.map((expression, i) => ({
+          locator: { field: `/system/prerequisites/value/${i}/value` },
+          expression,
+        })),
+      ),
+    );
+  }
+  function snapshot(name) {
+    const output = join(dir, `${name}.json`);
+    writeFileSync(output, invoke("snapshot", workspace));
+    return output;
+  }
+  const compare = (before, after) =>
+    JSON.parse(invoke("compare", before, after));
+
+  prepare(prose, ordinary);
+  const before = snapshot("before");
+  record.run(
+    2,
+    key,
+    "Shield Block",
+    "shield block",
+    "feats-srd",
+    "feat",
+    "shield-block.json",
+  );
+  prepare({ kind: "any_of", children: [mapped, prose] }, prose);
+  const after = snapshot("after");
+  const changes = compare(before, after);
+  assert.deepEqual(changes.counts, { added: 1, removed: 1, changed: 0 });
+  assert.ok(
+    changes.links.some(
+      ({ after }) => after?.target === key && after.path === "/children/0",
+    ),
+  );
+  assert.equal(changes.mappingChanges[0].before.status, "missing");
+  assert.equal(changes.mappingChanges[0].after.status, "present");
+  assert.equal(changes.mappings[0].uses, 1);
+  assert.deepEqual(compare(after, after).links, []);
+  assert.deepEqual(compare(after, after).mappingChanges, []);
+
+  record.run(
+    3,
+    "classfeatures:shield-block",
+    "Shield Block",
+    "shield block",
+    "classfeatures",
+    "feat",
+    "class-shield.json",
+  );
+  const competitor = compare(after, snapshot("competitor"));
+  assert.deepEqual(competitor.links, []);
+  assert.equal(competitor.mappingChanges[0].after.candidates.length, 2);
+
+  db.prepare("UPDATE records SET source_type = 'spell' WHERE key = ?").run(key);
+  prepare(prose, prose);
+  assert.equal(
+    compare(after, snapshot("ineligible")).mappings[0].status,
+    "ineligible",
+  );
+});
