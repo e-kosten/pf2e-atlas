@@ -436,6 +436,7 @@ describe("useSearchWorkspace", () => {
   });
 
   it("opens a submitted canonical key immediately without running text inference", async () => {
+    history.replaceState(null, "", "/search?sort=random&seed=42");
     const key = "pathfinder-bestiary:j1mm6bb3hZ56jSrK";
     apiMocks.getRecordDetail.mockResolvedValue(detailFixture(key));
     const { result } = renderHook(
@@ -452,9 +453,93 @@ describe("useSearchWorkspace", () => {
     );
     expect(apiMocks.searchPage).not.toHaveBeenCalled();
     expect(result.current.search.query).toBe("");
+    expect(result.current.search.sort).toEqual({ kind: "random", seed: 42 });
   });
 
-  it("resets paging for explicit order, keeps it across semantic transitions and recovery", async () => {
+  it.each([
+    "",
+    "sort=name_asc",
+    "sort=level_desc&sort=unit_price_asc",
+    "sort=random&seed=42",
+  ])(
+    "uses Relevance for the first text query and restores the browse order (%s)",
+    async (sort) => {
+      history.replaceState(null, "", `/search?${sort}`);
+      const { result } = renderHook(
+        () => useSearchWorkspace({ searchProfile: "bge-base" }),
+        { wrapper: queryClientWrapper() },
+      );
+      const browseOrder = result.current.search.sort;
+      const submit = (query: string) =>
+        act(() =>
+          result.current.setSearch({ ...result.current.search, query }, "submit"),
+        );
+
+      submit("  fire  ");
+      expect(effectiveResultSort(result.current.search)).toEqual({ kind: "relevance" });
+      await waitFor(() =>
+        expect(apiMocks.searchPage.mock.lastCall?.[0]).toMatchObject({
+          criteria: { kind: "text_search", query: "fire" },
+          page: { number: 1 },
+        }),
+      );
+      expect(apiMocks.searchPage.mock.lastCall?.[0]).not.toHaveProperty("sort");
+      expect(new URLSearchParams(location.search).has("seed")).toBe(false);
+
+      const textOrder = {
+        kind: "attributes",
+        rules: [{ field: "level", direction: "asc" }],
+      } satisfies ResultSort;
+      act(() =>
+        result.current.setSearch({ ...result.current.search, sort: textOrder }),
+      );
+      submit("ice");
+      await waitFor(() =>
+        expect(apiMocks.searchPage.mock.lastCall?.[0]).toMatchObject({
+          criteria: { kind: "text_search", query: "ice" },
+          sort: textOrder,
+        }),
+      );
+      submit("   ");
+      expect(result.current.search.sort).toEqual(browseOrder);
+      await waitFor(() =>
+        expect(new URLSearchParams(location.search).getAll("sort")).toEqual(
+          new URLSearchParams(sort).getAll("sort"),
+        ),
+      );
+      expect(new URLSearchParams(location.search).get("seed")).toBe(
+        new URLSearchParams(sort).get("seed"),
+      );
+    },
+  );
+
+  it("uses Relevance when text replaces a sorted Similar search, then restores browse order", async () => {
+    const browseOrder = { kind: "random", seed: 42 } as const;
+    history.replaceState(
+      { atlasSearchBrowseSort: browseOrder },
+      "",
+      "/search?similar=items:seed&sort=level_desc",
+    );
+    const { result } = renderHook(
+      () => useSearchWorkspace({ searchProfile: "bge-base" }),
+      { wrapper: queryClientWrapper() },
+    );
+    act(() =>
+      result.current.setSearch({ ...result.current.search, query: "dragon" }, "submit"),
+    );
+    expect(result.current.search.similarSeed).toBeNull();
+    expect(effectiveResultSort(result.current.search)).toEqual({ kind: "relevance" });
+    await waitFor(() =>
+      expect(new URLSearchParams(location.search).get("q")).toBe("dragon"),
+    );
+
+    act(() =>
+      result.current.setSearch({ ...result.current.search, query: "" }, "submit"),
+    );
+    expect(result.current.search.sort).toEqual(browseOrder);
+  });
+
+  it("resets paging for explicit order and keeps linked order through recovery", async () => {
     history.replaceState(null, "", "/search?q=fire");
     apiMocks.searchPage.mockImplementation(async (request: SearchResultsRequest) => ({
       ...searchResultsPage(["items:witness"], { pageNumber: request.page.number }),

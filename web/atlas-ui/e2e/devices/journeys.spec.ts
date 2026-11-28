@@ -72,6 +72,40 @@ test("browse controls share one desktop toolbar above independently scrollable p
   await noPageOverflow(page);
 });
 
+test(
+  "fresh Similar uses Relevance and restores the originating browse sort",
+  {
+    tag: "@engine",
+  },
+  async ({ page }, info) => {
+    const key = "browser-rules:rule000000000001";
+    await page.goto(`/search/records/${key}?sort=random&seed=99`);
+    await activate(
+      page.getByRole("button", { name: "Explore related records", exact: true }),
+      info,
+    );
+    await activate(page.getByRole("tab", { name: "Similar", exact: true }), info);
+    const action = page.getByRole("link", {
+      name: "Search similar records",
+      exact: true,
+    });
+    await expect(action).toBeEnabled();
+    await activate(action, info);
+    await expect(
+      page.getByRole("button", { name: "Sort: Relevance", exact: true }),
+    ).toBeVisible();
+    expect(new URL(page.url()).searchParams.get("seed")).toBeNull();
+    await activate(
+      page.getByRole("button", { name: "Clear similar criterion", exact: true }),
+      info,
+    );
+    await expect(
+      page.getByRole("button", { name: "Sort: Random", exact: true }),
+    ).toBeVisible();
+    await expect(page).toHaveURL((url) => url.searchParams.get("seed") === "99");
+  },
+);
+
 test("Explore keeps header geometry stable and restores mode and tab through browser history", async ({
   page,
 }, info) => {

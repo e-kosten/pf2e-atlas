@@ -55,8 +55,11 @@ registries, identifiers, expiration, open/read operations and recovery are remov
 
 Requests also carry an optional result order and responses report its effective
 value. Omission preserves the workflow default: Name A–Z for browse, Relevance for
-text/Similar, Saved order for lists. Explicit attribute intent remains distinct
-from an automatic default across mode transitions and URL restoration. Order
+text/Similar, Saved order for lists. In the browser, starting a text query or a
+fresh Similar comparison selects Relevance. The Search history entry remembers
+any explicit browse order while matching, so clearing the criterion restores it.
+The existing URL and request carry the active order. Opening a copied link
+recreates its active order and uses the browse default when cleared. Order
 changes reset paging without discarding criteria or mutable drafts; invalid
 orders and incompatible modes fail before inference.
 

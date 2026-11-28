@@ -36,6 +36,7 @@ import { RelatedRecords } from "./RelatedRecords";
 import {
   DEFAULT_SEARCH_STATE,
   decodeSearchStateFromParams,
+  effectiveResultSort,
   searchStateQueryString,
 } from "../filters/searchState";
 
@@ -459,7 +460,7 @@ it.each([false, true])(
   },
 );
 
-it("retains active Search filters and explicit order in the Similar handoff", async () => {
+it("retains active Search filters and starts the Similar handoff at Relevance", async () => {
   const state = {
     ...DEFAULT_SEARCH_STATE,
     query: "fire",
@@ -476,8 +477,9 @@ it("retains active Search filters and explicit order in the Similar handoff", as
       "link-0",
     ),
   };
+  const browseOrder = { kind: "random", seed: 42 };
   history.replaceState(
-    null,
+    { atlasSearchBrowseSort: browseOrder },
     "",
     "/search/records/actors:seed" + searchStateQueryString(state),
   );
@@ -491,7 +493,6 @@ it("retains active Search filters and explicit order in the Similar handoff", as
   expect(restored).toMatchObject({
     query: "",
     similarSeed: "actors:seed",
-    sort: state.sort,
     filter: {
       kind: "relationship",
       clause_id: expect.any(String),
@@ -501,6 +502,12 @@ it("retains active Search filters and explicit order in the Similar handoff", as
   expect(
     api.searchPage.mock.calls.find(([r]) => r.criteria.kind === "similar_records")?.[0],
   ).not.toHaveProperty("sort");
+  expect(effectiveResultSort(restored)).toEqual({ kind: "relevance" });
+  expect(fireEvent.click(link, { metaKey: true })).toBe(true);
+  expect(location.pathname).toBe("/search/records/actors:seed");
+  fireEvent.click(link);
+  await waitFor(() => expect(location.pathname).toBe("/search"));
+  expect(history.state.atlasSearchBrowseSort).toEqual(browseOrder);
 });
 
 it("uses the current tab's Search URL for Similar previews and their Search handoff", async () => {
