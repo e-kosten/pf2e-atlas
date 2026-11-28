@@ -1,3 +1,4 @@
+import { ConfigProvider } from "antd";
 import { RecordReferenceDrawer } from "./RecordReferenceDrawer";
 import type { RecordPreviewContentProps } from "./recordPreviewTypes";
 import type { useRecordPreview } from "./useRecordPreview";
@@ -11,10 +12,20 @@ export function RecordPreviewDrawer({
 > & {
   preview: ReturnType<typeof useRecordPreview>;
 }) {
-  if (!preview.destination) return null;
+  if (!preview.destination || !preview.showDrawer) return null;
   return (
     <RecordReferenceDrawer
       {...options}
+      actions={
+        options.actions && (
+          <ConfigProvider componentDisabled={preview.navigationPending || undefined}>
+            {options.actions}
+          </ConfigProvider>
+        )
+      }
+      openingStatus={preview.openingStatus}
+      navigationStatus={preview.navigationStatus}
+      onStartClose={preview.startClosing}
       destination={preview.destination}
       definition={preview.definition}
       help={preview.help}

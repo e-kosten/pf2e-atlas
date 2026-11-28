@@ -1,15 +1,16 @@
 import { Spin } from "antd";
 import { useEffect, useState } from "react";
 
-export function useDelayedLoading(loading: boolean) {
-  const [status, setStatus] = useState({ loading, visible: false });
-  if (status.loading !== loading) setStatus({ loading, visible: false });
+export function useDelayedLoading(loading: boolean, request?: object | null) {
+  const [status, setStatus] = useState({ loading, request, visible: false });
+  const current = status.loading === loading && status.request === request;
+  if (!current) setStatus({ loading, request, visible: false });
   useEffect(() => {
     if (!loading) return;
-    const timer = setTimeout(() => setStatus({ loading, visible: true }), 500);
+    const timer = setTimeout(() => setStatus({ loading, request, visible: true }), 500);
     return () => clearTimeout(timer);
-  }, [loading]);
-  return status.loading === loading && status.visible;
+  }, [loading, request]);
+  return current && status.visible;
 }
 
 /** Mount only while loading. Reserve the slot, but delay the entire announcement. */

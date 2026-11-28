@@ -1,3 +1,4 @@
+import * as api from "../../api/atlasApi";
 import { atlasRouter } from "../../app/router";
 import {
   act,
@@ -6,30 +7,33 @@ import {
   renderHook,
   screen,
   waitFor,
+  within,
 } from "@testing-library/react";
-import { ConfigProvider, Grid } from "antd";
+import { Button, ConfigProvider, Grid } from "antd";
+import { useState } from "react";
+import type { RecordDetailView } from "../../generated/atlas";
 import { useRecordPreview } from "./useRecordPreview";
 import { EffectReferenceLink } from "./EffectReferenceLink";
 import { detailFixture } from "../../test/fixtures";
 import { RecordPreviewDrawer } from "./RecordPreviewDrawer";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-function queryWrapper({ children }: { children: import("react").ReactNode }) {
-  return (
-    <QueryClientProvider client={new QueryClient()}>{children}</QueryClientProvider>
+function QueryWrapper({ children }: { children: import("react").ReactNode }) {
+  const [client] = useState(
+    () => new QueryClient({ defaultOptions: { queries: { retry: false } } }),
   );
+  return <QueryClientProvider client={client}>{children}</QueryClientProvider>;
 }
 
-vi.mock("./useRecordDetail", () => ({
-  useRecordDetail: () => ({
-    data: undefined,
-    error: null,
-    isLoading: false,
-    isFetching: false,
-  }),
-}));
+beforeEach(() => {
+  vi.spyOn(api, "getRecordDetail").mockImplementation(async (key, request) => ({
+    ...detailFixture(key, key === "actors:ghoul" ? "Ghoul" : undefined),
+    artifact_generation: request?.expected_artifact_generation ?? "test-generation",
+  }));
+});
+afterEach(() => vi.restoreAllMocks());
 
 function PreviewFlow() {
-  const preview = useRecordPreview();
+  const preview = useRecordPreview(undefined, undefined, "inline");
   const selection = detailFixture("actors:ghoul").selected;
   return (
     <>
@@ -77,13 +81,13 @@ it("suppresses effect tooltips while reading and restores them after closing", a
     <ConfigProvider theme={{ token: { motion: false } }}>
       <EffectFlow />
     </ConfigProvider>,
-    { wrapper: queryWrapper },
+    { wrapper: QueryWrapper },
   );
   const link = screen.getByRole("link", { name: "Preview Spell Effect: Success" });
   fireEvent.mouseEnter(link);
   await screen.findByRole("tooltip");
   fireEvent.click(link);
-  expect(link).toHaveAttribute("aria-expanded", "true");
+  await waitFor(() => expect(link).toHaveAttribute("aria-expanded", "true"));
   vi.useFakeTimers();
   try {
     fireEvent.mouseLeave(link);
@@ -100,7 +104,7 @@ it("suppresses effect tooltips while reading and restores them after closing", a
 });
 
 it("returns focus to the original live trigger after following nested references", () => {
-  render(<PreviewFlow />, { wrapper: queryWrapper });
+  render(<PreviewFlow />, { wrapper: QueryWrapper });
   const original = screen.getByRole("button", { name: "Original reference" });
   act(() => original.focus());
   fireEvent.click(original);
@@ -139,15 +143,15 @@ it("returns focus to the original trigger after dismissing a narrow reference dr
       <ConfigProvider theme={{ token: { motion: false } }}>
         <NarrowPreviewFlow />
       </ConfigProvider>,
-      { wrapper: queryWrapper },
+      { wrapper: QueryWrapper },
     );
     const original = screen.getByRole("button", { name: "Ghoul reference" });
     act(() => original.focus());
     fireEvent.click(original);
     await waitFor(() =>
-      expect(screen.getByRole("heading", { name: "Reference" })).toHaveFocus(),
+      expect(screen.getByRole("heading", { name: "Ghoul" })).toHaveFocus(),
     );
-    const heading = screen.getByRole("heading", { name: "Reference" });
+    const heading = screen.getByRole("heading", { name: "Ghoul" });
     act(() => heading.focus());
     fireEvent.keyDown(heading, { key: "Escape", keyCode: 27 });
     await waitFor(() =>
@@ -161,8 +165,13 @@ it("returns focus to the original trigger after dismissing a narrow reference dr
   }
 });
 
-it("bounds preview history and restores exact selected copy, landing, source link and scroll before final opener dismissal", () => {
-  const { result } = renderHook(() => useRecordPreview(), { wrapper: queryWrapper });
+it("bounds inline preview history and restores exact selected copy, landing, source link and scroll before final opener dismissal", () => {
+  const { result } = renderHook(
+    () => useRecordPreview(undefined, undefined, "inline"),
+    {
+      wrapper: QueryWrapper,
+    },
+  );
   const opener = document.createElement("button");
   document.body.append(opener);
   const first = {
@@ -229,7 +238,7 @@ it("retains an exact contextual document during canonical refresh, replaces fres
     presentation: initial.presentation,
   };
   const { result, rerender } = renderHook((props) => useRecordPreview(props), {
-    wrapper: queryWrapper,
+    wrapper: QueryWrapper,
     initialProps: context,
   });
   act(() => result.current.open("actors:mage", undefined, initial.selected));
@@ -250,7 +259,7 @@ it("retains an exact contextual document during canonical refresh, replaces fres
 });
 
 it("closes a retained linked preview on an explicit reading departure to the current href", () => {
-  const { result } = renderHook(() => useRecordPreview(), { wrapper: queryWrapper });
+  const { result } = renderHook(() => useRecordPreview(), { wrapper: QueryWrapper });
   act(() => result.current.open("actors:ghoul"));
   expect(result.current.destination).toMatchObject({
     kind: "record",
@@ -277,7 +286,7 @@ it("closes a retained linked preview on an explicit reading departure to the cur
 });
 
 it("retains the original owner callback through nested record/help reading and returns only once", () => {
-  const { result } = renderHook(() => useRecordPreview(), { wrapper: queryWrapper });
+  const { result } = renderHook(() => useRecordPreview(), { wrapper: QueryWrapper });
   const firstOwner = vi.fn();
   const nestedOwner = vi.fn();
   const anchor = document.createElement("a");
@@ -310,7 +319,7 @@ it("retains the original owner callback through nested record/help reading and r
 });
 
 it("abandons a suspended owner on explicit navigation without resuming or focusing its opener", () => {
-  const { result } = renderHook(() => useRecordPreview(), { wrapper: queryWrapper });
+  const { result } = renderHook(() => useRecordPreview(), { wrapper: QueryWrapper });
   const finish = vi.fn();
   const anchor = document.createElement("a");
   const focus = vi.spyOn(anchor, "focus");
@@ -348,7 +357,7 @@ it("abandons a suspended owner on explicit navigation without resuming or focusi
   expect(result.current.destination).toBeNull();
 });
 
-it("keeps mixed trait and record history with exact owned addresses and original opener", async () => {
+it("keeps mixed trait and record history in the inline reader with exact owned addresses and original opener", async () => {
   const api = await import("../../api/atlasApi");
   const help = {
     definition_key: "trait:agile",
@@ -367,7 +376,12 @@ it("keeps mixed trait and record history with exact owned addresses and original
     related_filters: [],
     publications: [],
   });
-  const { result } = renderHook(() => useRecordPreview(), { wrapper: queryWrapper });
+  const { result } = renderHook(
+    () => useRecordPreview(undefined, undefined, "inline"),
+    {
+      wrapper: QueryWrapper,
+    },
+  );
   const opener = document.createElement("button");
   document.body.append(opener);
   const selection = {
@@ -398,4 +412,283 @@ it("keeps mixed trait and record history with exact owned addresses and original
     opener.remove();
     read.mockRestore();
   }
+});
+
+function deferRecord() {
+  let resolve!: (data: RecordDetailView) => void;
+  let reject!: (error: Error) => void;
+  const promise = new Promise<RecordDetailView>((success, failure) => {
+    resolve = success;
+    reject = failure;
+  });
+  return { promise, resolve, reject };
+}
+
+function DrawerFlow() {
+  const preview = useRecordPreview();
+  return (
+    <ConfigProvider theme={{ token: { motion: false } }}>
+      <button onClick={(event) => preview.open("rules:first", event.currentTarget)}>
+        Read first
+      </button>
+      <RecordPreviewDrawer
+        preview={preview}
+        actions={
+          preview.detail && (
+            <Button onClick={() => preview.open("rules:third")}>Read third</Button>
+          )
+        }
+      />
+    </ConfigProvider>
+  );
+}
+
+it("opens a fast first read with complete content and skips the pending shell", async () => {
+  const first = deferRecord();
+  vi.mocked(api.getRecordDetail).mockReturnValueOnce(first.promise);
+  render(<DrawerFlow />, { wrapper: QueryWrapper });
+  const trigger = screen.getByRole("button", { name: "Read first" });
+  fireEvent.click(trigger);
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(trigger).not.toHaveAttribute("aria-expanded");
+
+  await act(async () =>
+    first.resolve(detailFixture("rules:first", "First rule", "rules:second")),
+  );
+  const drawer = await screen.findByRole("dialog", { name: "First rule" });
+  expect(within(drawer).getByRole("link", { name: "Nested Rule" })).toBeVisible();
+  expect(trigger).toHaveAttribute("aria-expanded", "true");
+  expect(within(drawer).queryByRole("status")).toBeNull();
+});
+
+it("shows visible progress at the first opening threshold and opens no Drawer after a pre-open Escape", async () => {
+  const abandoned = deferRecord();
+  const slow = deferRecord();
+  vi.mocked(api.getRecordDetail)
+    .mockReturnValueOnce(abandoned.promise)
+    .mockReturnValueOnce(slow.promise);
+  vi.useFakeTimers();
+  try {
+    render(<DrawerFlow />, { wrapper: QueryWrapper });
+    const trigger = screen.getByRole("button", { name: "Read first" });
+    act(() => trigger.focus());
+    fireEvent.click(trigger);
+    fireEvent.keyDown(trigger, { key: "Escape" });
+    await act(async () => {
+      abandoned.resolve(detailFixture("rules:first", "Abandoned"));
+      await vi.advanceTimersByTimeAsync(600);
+    });
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(trigger).toHaveFocus();
+
+    fireEvent.click(trigger);
+    await act(async () => vi.advanceTimersByTimeAsync(499));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    await act(async () => vi.advanceTimersByTimeAsync(1));
+    const drawer = screen.getByRole("dialog", { name: "Reference" });
+    expect(within(drawer).getByText("Loading record…")).toBeVisible();
+
+    await act(async () => {
+      slow.resolve(detailFixture("rules:first", "Slow rule"));
+      await vi.advanceTimersByTimeAsync(30);
+    });
+    expect(screen.getByRole("dialog", { name: "Slow rule" })).toBe(drawer);
+    expect(within(drawer).queryByText("Loading record…")).toBeNull();
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it("keeps the visible document and its destinations while a nested read is pending, then restores them with Back after failure", async () => {
+  const second = deferRecord();
+  vi.mocked(api.getRecordDetail).mockImplementation((key) =>
+    key === "rules:first"
+      ? Promise.resolve(detailFixture(key, "First rule", "rules:second"))
+      : second.promise,
+  );
+  render(<DrawerFlow />, { wrapper: QueryWrapper });
+  fireEvent.click(screen.getByRole("button", { name: "Read first" }));
+  const drawer = await screen.findByRole("dialog", { name: "First rule" });
+  const nested = within(drawer).getByRole("link", { name: "Nested Rule" });
+  act(() => nested.focus());
+  fireEvent.click(nested);
+  expect(nested).toHaveFocus();
+  expect(
+    within(drawer).getByRole("link", { name: "Open reference full page" }),
+  ).toHaveAttribute("href", "/records/rules:first");
+  expect(within(drawer).getByRole("button", { name: "Read third" })).toBeDisabled();
+  expect(within(drawer).queryByRole("button", { name: "Back" })).toBeNull();
+  const status = await within(drawer).findByRole("status", {
+    name: "Loading linked reference…",
+  });
+  expect(status).toBeVisible();
+  expect(screen.getByRole("dialog", { name: "First rule" })).toBe(drawer);
+  await act(async () => second.reject(new Error("Read failed")));
+  expect(await within(drawer).findByText("Unable to load this record")).toBeVisible();
+  expect(within(drawer).getByRole("button", { name: "Retry" })).toBeVisible();
+  expect(
+    within(drawer).getByRole("link", { name: "Open reference full page" }),
+  ).toHaveAttribute("href", "/records/rules:second");
+  fireEvent.click(within(drawer).getByRole("button", { name: "Back" }));
+  expect(
+    await within(drawer).findByRole("link", { name: "Nested Rule" }),
+  ).toHaveFocus();
+});
+
+it("abandons a hidden first read when its collection owner changes", async () => {
+  const pending = deferRecord();
+  vi.mocked(api.getRecordDetail).mockReturnValueOnce(pending.promise);
+  const { result, rerender } = renderHook(
+    ({ generation }) => useRecordPreview(undefined, generation),
+    { initialProps: { generation: "test-generation" }, wrapper: QueryWrapper },
+  );
+  act(() => result.current.open("rules:first"));
+  expect(result.current.showDrawer).toBe(false);
+  rerender({ generation: "new-generation" });
+  expect(result.current.destination).toBeNull();
+  await act(async () => pending.resolve(detailFixture("rules:first", "Old rule")));
+  expect(result.current.showDrawer).toBe(false);
+});
+
+it("does not promote an unresolved first read or nested read during exit", async () => {
+  const first = deferRecord();
+  const second = deferRecord();
+  vi.mocked(api.getRecordDetail)
+    .mockReturnValueOnce(first.promise)
+    .mockResolvedValueOnce(detailFixture("rules:first", "First rule"))
+    .mockReturnValueOnce(second.promise);
+  vi.useFakeTimers();
+  try {
+    const { result } = renderHook(() => useRecordPreview(), { wrapper: QueryWrapper });
+    act(() => result.current.open("rules:first"));
+    await act(async () => vi.advanceTimersByTimeAsync(500));
+    expect(result.current.openingStatus).toBe(true);
+    act(() => result.current.startClosing());
+    await act(async () => {
+      first.resolve(detailFixture("rules:first", "Exited first rule"));
+      await vi.advanceTimersByTimeAsync(30);
+    });
+    expect(result.current.openingStatus).toBe(true);
+    expect(result.current.detail).toBeUndefined();
+
+    act(() => result.current.close());
+    act(() => result.current.open("rules:first"));
+    await act(async () => vi.advanceTimersByTimeAsync(30));
+    expect(result.current.detail?.record.title).toBe("First rule");
+    act(() => result.current.open("rules:second"));
+    expect(result.current.navigationPending).toBe(true);
+    act(() => result.current.startClosing());
+    await act(async () => {
+      second.resolve(detailFixture("rules:second", "Exited second rule"));
+      await vi.advanceTimersByTimeAsync(30);
+    });
+    expect(result.current.detail?.record.title).toBe("First rule");
+    expect(result.current.readingHistory.canGoBack).toBe(false);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it("promotes a successful nested record and cancels a pending definition when Back is pressed", async () => {
+  const second = deferRecord();
+  const anchor = document.createElement("a");
+  const help = {
+    definition_key: "trait:agile",
+    destination: { kind: "definition" as const, key: "trait:agile" },
+  };
+  const definition = {
+    definition_key: "trait:agile",
+    label: "Agile",
+    artifact_generation: "test-generation",
+    help,
+    content: { body: { kind: "plain" as const, text: "Agile rules." }, references: [] },
+    notices: [],
+    related_filters: [],
+    publications: [],
+  };
+  let finish!: (value: typeof definition) => void;
+  const readDefinition = vi
+    .spyOn(api, "getDefinitionDetail")
+    .mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          finish = resolve;
+        }),
+    )
+    .mockResolvedValue(definition);
+  vi.mocked(api.getRecordDetail)
+    .mockResolvedValueOnce(detailFixture("rules:first", "First rule"))
+    .mockReturnValueOnce(second.promise);
+  const { result } = renderHook(() => useRecordPreview(), { wrapper: QueryWrapper });
+  act(() => result.current.open("rules:first"));
+  await waitFor(() => expect(result.current.detail?.record.title).toBe("First rule"));
+  act(() => result.current.open("rules:second"));
+  expect(result.current.detail?.record.title).toBe("First rule");
+  await act(async () => second.resolve(detailFixture("rules:second", "Second rule")));
+  await waitFor(() => expect(result.current.detail?.record.title).toBe("Second rule"));
+
+  act(() => result.current.openHelp(help, anchor, "test-generation"));
+  expect(result.current.navigationPending).toBe(true);
+  act(() => result.current.readingHistory.onBack());
+  expect(result.current.detail?.record.title).toBe("Second rule");
+  expect(result.current.readingHistory.canGoBack).toBe(true);
+  expect(result.current.navigationPending).toBe(false);
+  await act(async () => finish(definition));
+  expect(result.current.definition).toBeUndefined();
+
+  act(() => result.current.openHelp(help, anchor, "test-generation"));
+  await waitFor(() => expect(result.current.definition?.label).toBe("Agile"));
+  expect(result.current.destination).toEqual(help.destination);
+  expect(readDefinition).toHaveBeenCalledTimes(2);
+});
+
+it("drops retired Back history if a nested target reports a changed collection", async () => {
+  const changed = new api.AtlasApiError(409, "The reference collection changed.", {
+    code: "artifact_generation_changed",
+    message: "The reference collection changed.",
+    recoverable_action: "refresh_results",
+  });
+  vi.mocked(api.getRecordDetail)
+    .mockResolvedValueOnce(detailFixture("rules:first", "First rule"))
+    .mockResolvedValueOnce(detailFixture("rules:second", "Second rule"))
+    .mockRejectedValueOnce(changed);
+  const { result } = renderHook(() => useRecordPreview(), { wrapper: QueryWrapper });
+  act(() => result.current.open("rules:first"));
+  await waitFor(() => expect(result.current.detail?.record.title).toBe("First rule"));
+  act(() => result.current.open("rules:second"));
+  await waitFor(() => expect(result.current.detail?.record.title).toBe("Second rule"));
+  expect(result.current.readingHistory.canGoBack).toBe(true);
+  act(() => result.current.open("rules:third"));
+  await waitFor(() => expect(result.current.error).toBe(changed));
+  expect(result.current.detail).toBeUndefined();
+  expect(result.current.retryLabel).toBe("Refresh record");
+  expect(result.current.readingHistory.canGoBack).toBe(false);
+});
+
+it("keeps only the latest nested read and a rank change cancels it", async () => {
+  const second = deferRecord();
+  const third = deferRecord();
+  const first = detailFixture("spells:first", "First spell");
+  vi.mocked(api.getRecordDetail).mockImplementation((key, request) => {
+    if (key === "rules:second") return second.promise;
+    if (key === "rules:third") return third.promise;
+    return Promise.resolve({
+      ...first,
+      selected: { ...first.selected, spell_rank: request?.spell_rank ?? undefined },
+    });
+  });
+  const { result } = renderHook(() => useRecordPreview(), { wrapper: QueryWrapper });
+  act(() => result.current.open(first.record.record_key));
+  await waitFor(() => expect(result.current.detail?.record.title).toBe("First spell"));
+  act(() => result.current.open("rules:second"));
+  act(() => result.current.open("rules:third"));
+  await act(async () => second.resolve(detailFixture("rules:second", "Second rule")));
+  expect(result.current.detail?.record.title).toBe("First spell");
+  expect(result.current.navigationPending).toBe(true);
+  act(() => result.current.changeRank(4));
+  await waitFor(() => expect(result.current.detail?.selected.spell_rank).toBe(4));
+  await act(async () => third.resolve(detailFixture("rules:third", "Third rule")));
+  expect(result.current.detail?.record.title).toBe("First spell");
+  expect(result.current.navigationPending).toBe(false);
+  expect(result.current.readingHistory.canGoBack).toBe(false);
 });

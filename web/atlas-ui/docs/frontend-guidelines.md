@@ -1490,9 +1490,16 @@ reachable. Transient references omit Explore;
 full pages retain relationship discovery. The Drawer body owns one content
 inset; the embedded detail/family presentation does not add another.
 
-Preserve valid same-identity content through fetching and local failure. Delay
-progress feedback by 500 ms and never replace readable content with a loading
-skeleton. Retained content must be distinguished from a successful refresh.
+Start the first reference read on activation. Open the Drawer with its title and
+body when ready, or with visible loading feedback if the request is still
+pending after 500 ms. A terminal failure opens the Drawer with its recovery
+action. During a nested link read, keep the current document and its exact
+destination visible. Delay non-shifting feedback by 500 ms. Commit the incoming
+title, body and local history together, with Back available after a terminal
+failure. Keep editing controls in place and disable them while that link loads.
+The compact choice reader uses its existing immediate opening behavior.
+
+Preserve valid same-identity content through fetching and local failure. Retained content must be distinguished from a successful refresh.
 Invalidated generations and different sources/owners cannot lend stale content.
 Encounter previews keep their separate participant/presentation-bound cache and
 Rust-composed facts; they never seed immutable reference caches. Gameplay controls

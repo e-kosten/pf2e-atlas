@@ -101,7 +101,7 @@ it("shows supplied rarity and edition even without traits", () => {
   );
 });
 
-it("keeps retained spell content read-only after a contextual refresh fails and enables it only after a successful retry", () => {
+it("keeps retained spell content read-only during refresh failure and pending navigation", () => {
   const onSpellAction = vi.fn();
   const spell = detailFixture("actors:mage");
   spell.presentation.body = { kind: "spell", value: spellFixture() };
@@ -117,6 +117,7 @@ it("keeps retained spell content read-only after a contextual refresh fails and 
     preview: {
       destination: { kind: "record", navigation: rootNavigation("actors:mage") },
       detail: spell,
+      showDrawer: true,
       loading: false,
     } satisfies Partial<ComponentProps<typeof EncounterInspectorPane>["preview"]>,
     onSpellAction,
@@ -132,6 +133,13 @@ it("keeps retained spell content read-only after a contextual refresh fails and 
   expect(onSpellAction).not.toHaveBeenCalled();
   rerender(
     <EncounterInspectorPane {...props} preview={{ ...props.preview, loading: true }} />,
+  );
+  expect(screen.getByRole("button", { name: "Cast" })).toBeDisabled();
+  rerender(
+    <EncounterInspectorPane
+      {...props}
+      preview={{ ...props.preview, navigationPending: true }}
+    />,
   );
   expect(screen.getByRole("button", { name: "Cast" })).toBeDisabled();
   rerender(<EncounterInspectorPane {...props} />);

@@ -14,6 +14,17 @@
   overflow: auto;
 }
 
+.record-preview-drawer__navigation-status {
+  position: sticky;
+  inset-block-start: 0;
+  z-index: 1;
+  display: flex;
+  justify-content: flex-end;
+  align-items: flex-start;
+  block-size: 0;
+  pointer-events: none;
+}
+
 .record-comparison {
   min-height: 0;
   flex: 1;
