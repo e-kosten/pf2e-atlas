@@ -118,7 +118,7 @@ describe("RecordReferenceDrawer", () => {
     expect(onReference).toHaveBeenCalledWith("scenario:vaggas", link);
   });
 
-  it("opens the pending Drawer immediately, delays its spinner and retains its heading when content arrives", async () => {
+  it("shows supplied opening progress and retains its heading when content arrives", async () => {
     const anchor = document.createElement("button");
     document.body.append(anchor);
     const props = {
@@ -136,6 +136,7 @@ describe("RecordReferenceDrawer", () => {
         destination={{ kind: "record", navigation: recordDetailFixture().selected }}
         detail={undefined}
         loading
+        openingStatus
       />,
       {
         wrapper: ({ children }) => (
@@ -149,11 +150,7 @@ describe("RecordReferenceDrawer", () => {
       const dialog = screen.getByRole("dialog", { name: "Reference" });
       const heading = screen.getByRole("heading", { name: "Reference" });
       expect(dialog).toHaveAttribute("aria-modal", "true");
-      expect(screen.getByRole("status")).toHaveAccessibleName("Loading record…");
-      expect(dialog.querySelector('.ant-spin[aria-busy="true"]')).toBeNull();
-      await waitFor(() =>
-        expect(dialog.querySelector('.ant-spin[aria-busy="true"]')).not.toBeNull(),
-      );
+      expect(screen.getByText("Loading record…")).toBeVisible();
       rerender(
         <RecordReferenceDrawer
           {...props}

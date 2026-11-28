@@ -3,6 +3,7 @@ import { AtlasApiError, getRecordDetail } from "../../api/atlasApi";
 import { referenceQueryMeta } from "../queries/referenceQueries";
 import type {
   RecordDetailRequest,
+  RecordDetailView,
   RecordNavigationView,
   RecordSelection,
 } from "../../generated/atlas";
@@ -38,7 +39,7 @@ export function recordDetailQueryOptions(
           includeSectionRendering,
         )
       : undefined;
-  return queryOptions({
+  return queryOptions<RecordDetailView>({
     queryKey: [
       "record-detail",
       recordKey,

@@ -268,7 +268,12 @@ export function EncounterInspectorPane({
                 encounterRevision={encounterRevision}
                 participant={participant}
                 detail={preview.detail}
-                disabled={disabled || preview.loading || !!preview.error}
+                disabled={
+                  disabled ||
+                  preview.loading ||
+                  preview.navigationPending ||
+                  !!preview.error
+                }
                 pending={pending}
                 error={spellError}
                 recovery={recovery}

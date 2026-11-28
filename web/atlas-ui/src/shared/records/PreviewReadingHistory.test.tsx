@@ -220,12 +220,16 @@ it.each([
       let finish: (() => void) | undefined;
       if (kind === "ability" && reading === "landed") {
         client.removeQueries({ queryKey: ["embedded-reading"] });
-        getAbilities.mockImplementationOnce(
-          () =>
-            new Promise((resolve) => {
-              finish = () => resolve(batch);
-            }),
-        );
+        // Back may remount the held read under StrictMode. Keep every attempt
+        // pending until the test releases the ability content.
+        let release!: () => void;
+        const pending = new Promise<EmbeddedReadingBatchView>((resolve) => {
+          release = () => resolve(batch);
+        });
+        getAbilities.mockImplementation(() => {
+          finish = release;
+          return pending;
+        });
       }
       fireEvent.click(screen.getByRole("button", { name: "Back" }));
       if (kind === "ability" && reading === "landed") {

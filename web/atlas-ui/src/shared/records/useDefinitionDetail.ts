@@ -3,7 +3,11 @@ import { AtlasApiError, getDefinitionDetail } from "../../api/atlasApi";
 import { referenceQueryMeta } from "../queries/referenceQueries";
 import { useReferenceQueryRetirement } from "../queries/useReferenceQueryRetirement";
 import { useRetainedRecord } from "./useRetainedRecord";
-import type { RecordNavigationView, ReferenceHelpView } from "../../generated/atlas";
+import type {
+  DefinitionDetailView,
+  RecordNavigationView,
+  ReferenceHelpView,
+} from "../../generated/atlas";
 import { recordNavigationIdentity } from "./recordNavigationIdentity";
 
 export function definitionDetailQueryOptions(
@@ -11,7 +15,7 @@ export function definitionDetailQueryOptions(
   generation?: string | null,
 ) {
   const queryKey = ["definition-detail", key, generation ?? null];
-  return queryOptions({
+  return queryOptions<DefinitionDetailView>({
     queryKey,
     meta: referenceQueryMeta,
     enabled: key !== null,
