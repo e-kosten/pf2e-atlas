@@ -191,6 +191,24 @@ impl ClauseParser<'_> {
 
     fn named_reference(&self, fragment: Fragment<'_>) -> Option<Expression> {
         let normalized = normalize_title(fragment.text);
+        if let Some(key) = self.index.mappings.get(&normalized) {
+            // The reviewed key resolves only while the admitted target still has
+            // this title and is a valid prerequisite record.
+            let candidate = self
+                .index
+                .candidates
+                .get(&normalized)?
+                .iter()
+                .find(|candidate| {
+                    &candidate.key == key && is_prerequisite_family(candidate.family)
+                })?;
+            return (&candidate.key != self.owner).then(|| Expression::Record {
+                record_key: candidate.key.clone(),
+                label: fragment.text.to_owned(),
+                evidence: PrerequisiteEvidence::ReviewedMapping,
+                text_range: Some(fragment.range()),
+            });
+        }
         if ambiguous_record_title(&normalized) {
             return None;
         }

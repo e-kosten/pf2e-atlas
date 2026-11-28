@@ -10,6 +10,12 @@ use atlas_runtime::{AtlasPathOverrides, AtlasRuntime, AtlasRuntimeOptions};
 pub(crate) mod args;
 use args::{AnalyzeOptions, AuditPathsOptions, LoadOptions};
 
+pub(crate) fn run_prerequisite_mappings() -> Result<ExitCode, String> {
+    let mappings = atlas_record::progression::prerequisite_mappings()?;
+    write_json_data(serde_json::json!({ "mappings": mappings }))?;
+    Ok(ExitCode::SUCCESS)
+}
+
 pub(crate) fn run_source_load(options: LoadOptions) -> Result<ExitCode, String> {
     let runtime = AtlasRuntime::resolve(AtlasRuntimeOptions {
         default_search_profile: Some(atlas_domain::SearchProfileId::new("bge-base")),

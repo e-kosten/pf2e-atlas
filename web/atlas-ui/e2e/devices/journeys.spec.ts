@@ -391,7 +391,11 @@ test("a long saved-list choice stays bounded through a pending and failed Add", 
     const selector = dialog.getByRole("combobox", { name: "Saved list", exact: true });
     await expect(selector).toBeEnabled();
     await activate(selector, info);
-    const option = page.getByText(name, { exact: true });
+    const dropdown = page.locator(".ant-select-dropdown:visible");
+    await expect(selector).toHaveAttribute("aria-expanded", "true");
+    await expect(dropdown).toBeVisible();
+    await expect(dropdown).not.toHaveClass(/ant-slide-up-(?:appear|enter)(?:[-\s]|$)/);
+    const option = dropdown.getByText(name, { exact: true });
     await expect
       .poll(async () => {
         const choice = await option.boundingBox();
@@ -401,8 +405,23 @@ test("a long saved-list choice stays bounded through a pending and failed Add", 
         return choice && field ? field.width - choice.width : Infinity;
       })
       .toBeLessThan(48);
-    await activate(option, info);
-    await expect(page.getByRole("listbox")).toBeHidden();
+    if (info.project.use.hasTouch) {
+      // Locator.tap can scroll the body portal and move it away from the tap point.
+      const visibleCenter = () =>
+        option.evaluate((node) => {
+          const rect = node.getBoundingClientRect();
+          const x = rect.left + rect.width / 2;
+          const y = rect.top + rect.height / 2;
+          return node.contains(document.elementFromPoint(x, y)) ? { x, y } : null;
+        });
+      await expect.poll(visibleCenter).not.toBeNull();
+      const point = await visibleCenter();
+      expect(point).not.toBeNull();
+      await page.touchscreen.tap(point!.x, point!.y);
+    } else {
+      await activate(option, info);
+    }
+    await expect(dropdown).toBeHidden();
     await expect(selector.locator("..")).toHaveText(name);
     const assertBounds = async () => {
       const bounds = (await dialog.boundingBox())!;

@@ -161,6 +161,25 @@ Setup and index build can reclaim substantial free SQLite pages after publicatio
 Run `atlas setup` to reclaim space after a storage upgrade. A failed reclamation
 retains complete reference data and can be retried using the published vectors.
 
+## Prerequisite mapping review during a source upgrade
+
+Capture a [progression audit](developer-commands.md#review-prerequisite-links)
+before rebuilding a private workspace for the new Foundry pin. Compare it with
+the rebuilt workspace. Check added, removed and retargeted links against the
+authored prerequisites. Review mapping targets that disappeared, changed
+title or kind, or gained a namesake even if their links stayed the same. A
+mapping with zero uses may be obsolete or may have been replaced by an
+explicit Foundry reference.
+
+Keep one normalized prerequisite phrase and exact Foundry record key per line
+in [mappings.toml](../../crates/atlas-record/src/progression/mappings.toml).
+Add an entry when the same prerequisite phrase names the same target throughout
+the corpus. Explicit Foundry references take precedence. Review the source
+when a phrase becomes ambiguous or its target stops matching. Advance
+`PROGRESSION_RECIPE` when mappings or resolution behavior change so setup refreshes the
+published prerequisites. Capture the baseline and candidate with the same
+catalog when testing a source-only change.
+
 ## Equipment family review during a source upgrade
 
 The [equipment family files](../../crates/atlas-search/families/equipment) are

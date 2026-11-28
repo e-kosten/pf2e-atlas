@@ -78,6 +78,22 @@ fn data(output: Output) -> Value {
     assert_eq!(v["status"], "ok");
     v["data"].clone()
 }
+
+#[test]
+fn prerequisite_mappings_exports_the_compiled_ingest_catalog_without_a_workspace() {
+    let output = Command::new(env!("CARGO_BIN_EXE_atlas-dev"))
+        .current_dir(std::env::temp_dir())
+        .args(["source", "prerequisite-mappings"])
+        .env("PATH", "")
+        .output()
+        .unwrap();
+    let catalog = data(output);
+    assert_eq!(
+        catalog["mappings"]["shield block"],
+        "feats-srd:jM72TjJ965jocBV8"
+    );
+}
+
 #[test]
 fn rust_source_commands_need_no_node_and_report_discovery_without_model_owner_receipts() {
     let f = Fixture::new();

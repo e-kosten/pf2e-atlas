@@ -71,6 +71,7 @@ pub(crate) fn main() -> ExitCode {
             SourceCommand::Load(options) => options.json,
             SourceCommand::Analyze(options) => options.json,
             SourceCommand::AuditPaths(options) => options.json,
+            SourceCommand::PrerequisiteMappings => true,
         },
         Command::Index(args) => match &args.command {
             IndexCommand::Inspect(options) => options.json,
@@ -98,6 +99,7 @@ pub(crate) fn main() -> ExitCode {
             SourceCommand::Load(options) => commands::source::run_source_load(options),
             SourceCommand::Analyze(options) => commands::source::run_source_analyze(options),
             SourceCommand::AuditPaths(options) => commands::source::run_source_audit_paths(options),
+            SourceCommand::PrerequisiteMappings => commands::source::run_prerequisite_mappings(),
         },
         Command::Index(args) => match args.command {
             IndexCommand::Inspect(options) => commands::index::run_index_inspect(options),
