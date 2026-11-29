@@ -2191,13 +2191,16 @@ fn class_choice_links_follow_source_admission_across_rebuilds() {
     }});
     fs::write(features.join("maestro.json"), option.to_string()).unwrap();
     let competing = features.join("other-maestro.json");
-    let check = |expected_link| {
+    let check = |expected_link: bool| {
         build_artifact(options.clone()).unwrap();
         atlas_index::validate_artifact(&options.output_path).unwrap();
         let reader = atlas_index::test_support::open_reader(&options.output_path).unwrap();
         let prepared = reader.read_progression(&owner).unwrap().unwrap();
         let reverse = reader.read_prerequisite_dependents(&choice, 0, 12).unwrap();
-        assert_eq!(reader.has_progression(&choice).unwrap(), expected_link);
+        assert_eq!(
+            reader.progression_availability(&choice).unwrap(),
+            expected_link.then_some(true)
+        );
         if expected_link {
             assert_eq!(prepared.record_targets()[0].target_key, &choice);
             assert_eq!(reverse.entries.len(), 1);

@@ -5404,6 +5404,7 @@ export interface RecordDetailRequest {
 }
 
 export interface RecordProgressionHintView {
+  has_prerequisite_dependents: boolean;
   inline_links: ProgressionInlineLinkView[];
 }
 

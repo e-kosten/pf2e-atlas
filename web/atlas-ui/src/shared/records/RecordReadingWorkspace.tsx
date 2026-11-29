@@ -1,6 +1,8 @@
 import { Activity, useRef, useState, useLayoutEffect, type ReactNode } from "react";
 import { PaneIconButton } from "../ui/actions/PaneAction";
 import { BookOpen, Compass } from "lucide-react";
+import { AtlasLink } from "../../app/AtlasLink";
+import { isPrimaryActivation } from "../../app/navigation";
 import type { RecordExploreTab } from "../../app/urlState";
 import {
   OpenRecordProgression,
@@ -17,7 +19,7 @@ export function RecordReadingWorkspace({
 }: {
   children: ReactNode;
   explore: ReactNode;
-  identity?: (action: ReactNode) => ReactNode;
+  identity?: (action: ReactNode, dependentFeatsLink: ReactNode) => ReactNode;
   status?: ReactNode;
   readingNotice?: ReactNode;
 }) {
@@ -54,6 +56,24 @@ export function RecordReadingWorkspace({
           onClick={() => changeMode(mode === "read" ? "explore" : "read")}
           icon={mode === "read" ? <Compass size={16} /> : <BookOpen size={16} />}
         />,
+        mode === "read" && (
+          <AtlasLink
+            to="."
+            search={(current) => ({
+              ...current,
+              record_view: "explore",
+              record_tab: "progression",
+            })}
+            hash={true}
+            onClick={(event) => {
+              if (!isPrimaryActivation(event)) return;
+              event.preventDefault();
+              changeMode("explore", "progression");
+            }}
+          >
+            Feats that use this as a prerequisite
+          </AtlasLink>
+        ),
       )}
       {status}
       {mode === "read" && readingNotice}

@@ -140,9 +140,10 @@ pub(crate) fn record_hint(
     retrieval: &AtlasRetrievalService,
     source: &SourceBackedRecord,
 ) -> AppServiceResult<Option<RecordProgressionHintView>> {
-    if !retrieval.has_progression(source.key())? {
+    let Some(has_prerequisite_dependents) = retrieval.progression_availability(source.key())?
+    else {
         return Ok(None);
-    }
+    };
     let mut inline_links = Vec::new();
     if let Some(progression) = retrieval.read_progression(source.key())? {
         for clause in &progression.requirements {
@@ -157,7 +158,10 @@ pub(crate) fn record_hint(
             }
         }
     }
-    Ok(Some(RecordProgressionHintView { inline_links }))
+    Ok(Some(RecordProgressionHintView {
+        inline_links,
+        has_prerequisite_dependents,
+    }))
 }
 
 fn collect_inline_links(

@@ -26,10 +26,37 @@ const ARCANE_SIGHT = "feats-srd:EIyazsXwM7Zc2XGO";
 const DETECT_MAGIC = "spells-srd:gpzpAAAJ1Lza2JVl";
 const SHORY_AERIALIST = "feats-srd:plhQDES7yb6xDAXL";
 const FLY = "spells-srd:A2JfEKe6BZcTG1S8";
+const FIREBALL = "spells-srd:sxQZ6yqTn0czJxVd";
+const DEPENDENT_FEATS_LINK = "Feats that use this as a prerequisite";
 
 function recordHref(key: string) {
   return new RegExp(key.replace(":", "(?::|%3A)"));
 }
+
+test("opens reverse-only progression from the record attribution", async ({ page }) => {
+  await page.goto("/records/" + FIREBALL + "?rank=4");
+  const link = page.getByRole("link", { name: DEPENDENT_FEATS_LINK, exact: true });
+  await expect(link).toHaveAttribute("href", /record_tab=progression/);
+  await expect(link).toHaveAttribute("href", /rank=4/);
+  await expect(
+    page.getByRole("button", { name: "Progression", exact: true }),
+  ).toHaveCount(0);
+  await link.press("Enter");
+
+  const explore = page.getByRole("region", { name: "Explore record", exact: true });
+  await expect(
+    explore.getByRole("tab", { name: "Progression", exact: true }),
+  ).toHaveAttribute("aria-selected", "true");
+  await expect(
+    explore.getByRole("link", { name: "Lingering Flames", exact: true }),
+  ).toBeVisible();
+  await expect(link).toHaveCount(0);
+  await page.goBack();
+  await expect(link).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: "Spell 4: Change rank", exact: true }),
+  ).toBeVisible();
+});
 
 test("opens the casting prerequisite in a spell drawer and follows its reverse edge", async ({
   page,
@@ -362,7 +389,15 @@ test("keeps compact branches open through a drawer visit and deliberate refocus"
   page,
 }) => {
   await page.goto("/records/" + BATTLE_MEDICINE);
-  await page.getByRole("button", { name: "Progression", exact: true }).press("Enter");
+  const prerequisiteShortcut = page.getByRole("button", {
+    name: "Progression",
+    exact: true,
+  });
+  await expect(prerequisiteShortcut).toBeVisible();
+  await expect(
+    page.getByRole("link", { name: DEPENDENT_FEATS_LINK, exact: true }),
+  ).toHaveCount(0);
+  await prerequisiteShortcut.press("Enter");
   const explore = page.getByRole("region", { name: "Explore record", exact: true });
   await expect(
     explore.getByRole("heading", { name: "Required by", exact: true }),

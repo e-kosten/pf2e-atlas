@@ -75,7 +75,10 @@ function setup(key: string, onReload?: () => void) {
           <RecordReadingWorkspace
             explore={
               <RecordProgression
-                detail={{ ...detailFixture(key), progression: { inline_links: [] } }}
+                detail={{
+                  ...detailFixture(key),
+                  progression: { inline_links: [], has_prerequisite_dependents: false },
+                }}
                 onReference={onReference}
                 onReload={onReload}
               />

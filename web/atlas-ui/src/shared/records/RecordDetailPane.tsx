@@ -12,7 +12,11 @@ import { Button, Empty, Space, Spin } from "antd";
 import type { ReactNode } from "react";
 import type { AtlasApiError } from "../../api/atlasApi";
 import type { RecordDetailView } from "../../generated/atlas";
-import { RecordPresentation, RecordPresentationIdentity } from "./RecordPresentation";
+import {
+  RecordPresentation,
+  RecordPresentationIdentity,
+  isVisiblePrerequisite,
+} from "./RecordPresentation";
 import { RecordReadingWorkspace } from "./RecordReadingWorkspace";
 import { recordReadingIdentity } from "./useRetainedRecord";
 import type { RecordReferenceHandler } from "./PreparedContent";
@@ -113,7 +117,7 @@ export function RecordDetailPane({
           enabled={showRelated && (Boolean(detail) || Boolean(identityActions))}
           identity={
             !identityInHost
-              ? (exploreAction) => (
+              ? (exploreAction, dependentFeatsLink) => (
                   <RecordPresentationIdentity
                     presentation={detail?.presentation}
                     equipmentFamily={detail?.equipment_family}
@@ -121,6 +125,12 @@ export function RecordDetailPane({
                     creatureLinkPlacement={detail?.creature_link_placement}
                     canonicalRecord={detail?.canonical_record}
                     namedCreatureLinks={detail?.named_creature_links}
+                    dependentFeatsLink={
+                      detail?.progression?.has_prerequisite_dependents &&
+                      !detail.presentation.content.some(isVisiblePrerequisite)
+                        ? dependentFeatsLink
+                        : undefined
+                    }
                     root={detail?.record}
                     selection={detail?.selected}
                     relationships={detail?.relationships}
@@ -287,7 +297,7 @@ function RecordReadingContent({
   enabled: boolean;
   explore: ReactNode;
   children: ReactNode;
-  identity?: (action: ReactNode) => ReactNode;
+  identity?: (action: ReactNode, dependentFeatsLink: ReactNode) => ReactNode;
   status?: ReactNode;
   readingNotice?: ReactNode;
 }) {

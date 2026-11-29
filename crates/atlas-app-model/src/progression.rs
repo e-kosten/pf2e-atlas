@@ -13,6 +13,7 @@ pub struct ProgressionInlineLinkView {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct RecordProgressionHintView {
     pub inline_links: Vec<ProgressionInlineLinkView>,
+    pub has_prerequisite_dependents: bool,
 }
 
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]

@@ -92,16 +92,17 @@ export function ContentFields({
   showProgression?: boolean;
 }) {
   const open = useContext(OpenRecordProgression);
-  const openProgression = showProgression ? open : undefined;
+  const openProgression =
+    showProgression && fields.some(isVisiblePrerequisite) ? open : undefined;
   const visibleFields = fields.filter(contentFieldVisible);
   const prerequisites = visibleFields.filter((field) => field.role === "prerequisite");
   return (
     <>
-      {(prerequisites.length > 0 || openProgression) && (
+      {prerequisites.length > 0 && (
         <div className="record-fact record-reference__prerequisites">
           {openProgression ? (
             <div className="record-reference__prerequisite-heading">
-              {prerequisites.length > 0 && <strong>Prerequisites</strong>}
+              <strong>Prerequisites</strong>
               <Button
                 type="text"
                 className="record-reference__progression-action"
@@ -114,22 +115,20 @@ export function ContentFields({
           ) : (
             <strong>Prerequisites</strong>
           )}
-          {prerequisites.length > 0 && (
-            <ul>
-              {prerequisites.map((field) => (
-                <li key={JSON.stringify(field.locator)}>
-                  <PrerequisiteContent
-                    content={field}
-                    documentNavigation={documentNavigation}
-                    sectionLanding={sectionLanding}
-                    relationships={relationships}
-                    onReference={onReference}
-                    links={progressionLinks}
-                  />
-                </li>
-              ))}
-            </ul>
-          )}
+          <ul>
+            {prerequisites.map((field) => (
+              <li key={JSON.stringify(field.locator)}>
+                <PrerequisiteContent
+                  content={field}
+                  documentNavigation={documentNavigation}
+                  sectionLanding={sectionLanding}
+                  relationships={relationships}
+                  onReference={onReference}
+                  links={progressionLinks}
+                />
+              </li>
+            ))}
+          </ul>
         </div>
       )}
       {visibleFields
@@ -173,6 +172,14 @@ export function ContentFields({
     </>
   );
 }
+export function isVisiblePrerequisite(field: PreparedContentFieldView) {
+  return (
+    field.role === "prerequisite" &&
+    field.body.kind !== "unavailable" &&
+    contentFieldVisible(field)
+  );
+}
+
 export function contentFieldVisible(field: PreparedContentFieldView) {
   if (field.body.kind === "unavailable" && field.body.state === "not_applicable")
     return false;
@@ -268,6 +275,7 @@ export function RecordIdentity({
   creatureLinkPlacement,
   canonicalRecord,
   namedCreatureLinks,
+  dependentFeatsLink,
   onIdentityReference,
   onEquipmentFamilyNavigate,
   classification,
@@ -292,6 +300,7 @@ export function RecordIdentity({
   creatureLinkPlacement?: CreatureLinkPlacementView;
   canonicalRecord?: RecordTitleLinkView;
   namedCreatureLinks?: NamedCreatureLinksView;
+  dependentFeatsLink?: ReactNode;
   onIdentityReference?: RecordReferenceHandler;
   onEquipmentFamilyNavigate?: () => void;
   stacked?: boolean;
@@ -392,6 +401,11 @@ export function RecordIdentity({
               )}
             </div>
           )}
+          {dependentFeatsLink && (
+            <div className="record-reference__context">
+              <p>Progression: {dependentFeatsLink}</p>
+            </div>
+          )}
           {canonicalRecord && (
             <RecordIdentityLinks
               label="Canonical record"
@@ -464,6 +478,7 @@ export function RecordPresentationIdentity({
   creatureLinkPlacement,
   canonicalRecord,
   namedCreatureLinks,
+  dependentFeatsLink,
   onIdentityReference,
   onEquipmentFamilyNavigate,
   root,
@@ -484,6 +499,7 @@ export function RecordPresentationIdentity({
   creatureLinkPlacement?: CreatureLinkPlacementView;
   canonicalRecord?: RecordTitleLinkView;
   namedCreatureLinks?: NamedCreatureLinksView;
+  dependentFeatsLink?: ReactNode;
   onIdentityReference?: RecordReferenceHandler;
   onEquipmentFamilyNavigate?: () => void;
   root?: RecordSummaryView;
@@ -546,6 +562,7 @@ export function RecordPresentationIdentity({
       creatureLinkPlacement={creatureLinkPlacement}
       canonicalRecord={canonicalRecord}
       namedCreatureLinks={namedCreatureLinks}
+      dependentFeatsLink={dependentFeatsLink}
       onIdentityReference={onIdentityReference}
       onEquipmentFamilyNavigate={onEquipmentFamilyNavigate}
       badgeExplanations={
@@ -688,7 +705,7 @@ export function RecordPresentation({
       (body.kind !== "hazard" || field.role === "description"),
   );
   const flavor =
-    flavorFields.length > 0 || showInlineTitle || showProgression ? (
+    flavorFields.length > 0 || showInlineTitle ? (
       <div className="record-reference__flavor">
         {showInlineTitle && <h3>{inlineTitle}</h3>}
         <ContentFields

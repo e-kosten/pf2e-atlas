@@ -77,31 +77,36 @@ impl SqliteIndexReader {
         )
     }
 
-    pub fn has_progression(&self, key: &RecordKey) -> Result<bool, IndexError> {
+    /// Returns whether the record has prerequisite dependents when any progression is available.
+    pub fn progression_availability(&self, key: &RecordKey) -> Result<Option<bool>, IndexError> {
         if !crate::reference_pack_applies(
             self.context().reference_preparation.as_ref(),
             "pf2e",
             key.pack().as_str(),
         ) {
-            return Ok(false);
+            return Ok(None);
         }
         self.count_statement();
-        Ok(self.native()?.query_row(
-            &format!(
-                "SELECT EXISTS(
-                SELECT 1 FROM records r WHERE r.key=?1 AND (
-                    EXISTS(SELECT 1 FROM record_progression p WHERE p.record_id=r.record_id)
-                    OR {HAS_PREREQUISITE_DEPENDENTS}
-                    OR (({ANCESTRY_FEAT_MATCH}) AND EXISTS(
-                        SELECT 1 FROM record_progression pool
-                        WHERE pool.ancestry_access_json IS NOT NULL AND {HERITAGE_ACCESS_MATCH}
-                    ))
-                )
-            )"
-            ),
-            [key.to_string()],
-            |row| row.get(0),
-        )?)
+        let availability = self
+            .native()?
+            .query_row(
+                &format!(
+                    "SELECT {HAS_PREREQUISITE_DEPENDENTS},
+                        EXISTS(SELECT 1 FROM record_progression p WHERE p.record_id=r.record_id)
+                        OR (({ANCESTRY_FEAT_MATCH}) AND EXISTS(
+                            SELECT 1 FROM record_progression pool
+                            WHERE pool.ancestry_access_json IS NOT NULL AND {HERITAGE_ACCESS_MATCH}
+                        ))
+                     FROM records r WHERE r.key=?1"
+                ),
+                [key.to_string()],
+                |row| Ok((row.get::<_, bool>(0)?, row.get::<_, bool>(1)?)),
+            )
+            .optional()?;
+        Ok(
+            availability
+                .and_then(|(dependents, other)| (dependents || other).then_some(dependents)),
+        )
     }
 
     pub fn related_progression_keys(
@@ -750,7 +755,20 @@ mod tests {
         let target = "feats-srd:jM72TjJ965jocBV8".parse().unwrap();
         let dependant: RecordKey = "items:dependentxxxxxxx".parse().unwrap();
         let reader = crate::test_support::open_reader(&path).unwrap();
-        assert!(reader.has_progression(&target).unwrap());
+        assert_eq!(
+            reader.progression_availability(&target).unwrap(),
+            Some(true)
+        );
+        assert_eq!(
+            reader.progression_availability(&dependant).unwrap(),
+            Some(false)
+        );
+        assert_eq!(
+            reader
+                .progression_availability(&"classfeatures:eZNCckLzbH3GyncH".parse().unwrap())
+                .unwrap(),
+            None
+        );
         let progression = reader.read_progression(&dependant).unwrap().unwrap();
         assert_eq!(progression.requirements.len(), 2);
         assert!(matches!(

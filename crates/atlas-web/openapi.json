@@ -16283,6 +16283,9 @@
       },
       "RecordProgressionHintView": {
         "properties": {
+          "has_prerequisite_dependents": {
+            "type": "boolean"
+          },
           "inline_links": {
             "items": {
               "$ref": "#/components/schemas/ProgressionInlineLinkView"
@@ -16291,7 +16294,8 @@
           }
         },
         "required": [
-          "inline_links"
+          "inline_links",
+          "has_prerequisite_dependents"
         ],
         "type": "object"
       },

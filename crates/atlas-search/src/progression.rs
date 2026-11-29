@@ -12,8 +12,8 @@ impl AtlasRetrievalService {
         Ok(self.index.read_progression(key)?)
     }
 
-    pub fn has_progression(&self, key: &RecordKey) -> Result<bool, SearchError> {
-        Ok(self.index.has_progression(key)?)
+    pub fn progression_availability(&self, key: &RecordKey) -> Result<Option<bool>, SearchError> {
+        Ok(self.index.progression_availability(key)?)
     }
 
     pub fn related_progression_keys(
