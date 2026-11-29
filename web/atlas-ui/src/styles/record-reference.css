@@ -915,10 +915,12 @@
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: var(--space-micro) var(--space-control);
+  gap: var(--space-micro);
 }
 .record-reference__prerequisite-heading .record-reference__progression-action {
   min-block-size: 34px;
+  padding-inline: var(--space-micro);
+  gap: var(--space-micro);
   color: var(--link);
 }
 
