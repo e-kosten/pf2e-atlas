@@ -28,11 +28,33 @@ const SHORY_AERIALIST = "feats-srd:plhQDES7yb6xDAXL";
 const FLY = "spells-srd:A2JfEKe6BZcTG1S8";
 const FIREBALL = "spells-srd:sxQZ6yqTn0czJxVd";
 const HALCYON_ADEPT = "feats-srd:LDv6RVuDXJ9nOfhj";
+const MAGICAL_KNOWLEDGE = "feats-srd:yOybxBkebeeuHWuy";
 const DEPENDENT_FEATS_LINK = "Dependent feats";
 
 function recordHref(key: string) {
   return new RegExp(key.replace(":", "(?::|%3A)"));
 }
+
+test("preserves both minimums in the authored Magical Knowledge wording", async ({
+  page,
+}) => {
+  await page.goto("/records/" + MAGICAL_KNOWLEDGE);
+  await expect(
+    page.getByText(
+      "trained in at least one of Arcana, Nature, Occultism, or Religion and expert in at least one other",
+      { exact: true },
+    ),
+  ).toBeVisible();
+  await page.getByRole("button", { name: "Progression", exact: true }).click();
+  await expect(
+    page
+      .getByRole("region", { name: "Explore record", exact: true })
+      .getByText(
+        "Trained in at least one of Arcana, Nature, Occultism, or Religion and expert in at least one other",
+        { exact: true },
+      ),
+  ).toBeVisible();
+});
 
 test("keeps the two-skill requirement together when expanding a dependent feat", async ({
   page,

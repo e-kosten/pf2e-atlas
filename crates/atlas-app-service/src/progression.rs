@@ -342,22 +342,22 @@ impl RequirementViews<'_> {
                     ProficiencySubject::SkillGroup { group } => match group {
                         SkillGroup::AnySkill => "at least one skill",
                         SkillGroup::AnyLore => "a Lore skill",
-                        SkillGroup::TerrainLore => "Lore for a specific terrain",
-                        SkillGroup::RecallKnowledge => "a skill used for Recall Knowledge",
+                        SkillGroup::TerrainLore => "Lore about a specific terrain",
+                        SkillGroup::RecallKnowledge => "a skill used to Recall Knowledge",
                         SkillGroup::DecipherWriting => "a skill used for Decipher Writing",
                     },
                     ProficiencySubject::TraditionSkill { source } => match source {
                         TraditionSkillSource::BloodragerTradition => {
-                            "Arcana or Religion, depending on your bloodrager tradition"
+                            "Arcana or Religion, depending on your chosen tradition"
                         }
                         TraditionSkillSource::SorcererBloodline => {
-                            "the skill for your bloodline’s tradition"
+                            "Arcana, Nature, Occultism, or Religion, depending on bloodline"
                         }
                         TraditionSkillSource::SummonerEidolon => {
-                            "the skill for your eidolon’s tradition"
+                            "the skill associated with your eidolon’s tradition"
                         }
                         TraditionSkillSource::WitchPatron => {
-                            "the skill for your patron’s tradition"
+                            "the skill associated with your patron’s tradition"
                         }
                     },
                     ProficiencySubject::Perception => "Perception",
@@ -392,7 +392,7 @@ impl RequirementViews<'_> {
                         format!("{first} in either Arcana or Nature and {second} in the other")
                     }
                     DistinctSkillSet::MagicalTraditions => format!(
-                        "{first} in one of Arcana, Nature, Occultism, or Religion and {second} in a different one"
+                        "{first} in at least one of Arcana, Nature, Occultism, or Religion and {second} in at least one other"
                     ),
                 };
                 (Kind::Proficiency, label)
