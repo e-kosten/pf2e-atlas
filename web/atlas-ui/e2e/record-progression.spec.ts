@@ -641,8 +641,20 @@ test("explores Aiuvarin’s elf feat access on a narrow touch viewport", async (
   try {
     const page = await context.newPage();
     await page.goto("/records/" + AIUVARIN);
-    await page.getByRole("button", { name: "Progression", exact: true }).tap();
+    const exploreButton = page.getByRole("button", {
+      name: "Explore related records",
+      exact: true,
+    });
+    await expect(exploreButton).toBeVisible();
+    await expect(
+      page.getByRole("button", { name: "Progression", exact: true }),
+    ).toHaveCount(0);
+    await expect(
+      page.getByRole("link", { name: DEPENDENT_FEATS_LINK, exact: true }),
+    ).toHaveCount(0);
+    await exploreButton.tap();
     const explore = page.getByRole("region", { name: "Explore record", exact: true });
+    await explore.getByRole("tab", { name: "Progression", exact: true }).tap();
     await expect(
       explore.getByRole("heading", { name: "Ancestry feat access", exact: true }),
     ).toBeVisible();
