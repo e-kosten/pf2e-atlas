@@ -138,8 +138,6 @@ function GraphWorkspace({
   const fullscreenActive = useRef(false);
   const activeBody = useRef<HTMLDivElement>(null);
   const fullscreenButton = useRef<HTMLButtonElement>(null);
-  const viewLink = useRef<HTMLAnchorElement>(null);
-  const referenceAfterClose = useRef<RecordNavigationView | null>(null);
   const inspectorHeading = useRef<HTMLHeadingElement>(null);
   const focusInspector = useRef(false);
   const {
@@ -352,22 +350,7 @@ function GraphWorkspace({
   function showReference(event: MouseEvent<HTMLElement>, record: RecordNavigationView) {
     if (!onReference || !isPrimaryActivation(event)) return;
     event.preventDefault();
-    if (placement.fullscreen) {
-      referenceAfterClose.current = record;
-      transfer(false);
-    } else {
-      onReference(record.record_key, event.currentTarget, record);
-    }
-  }
-
-  function afterFullscreen() {
-    const record = referenceAfterClose.current;
-    referenceAfterClose.current = null;
-    if (record && viewLink.current) {
-      onReference?.(record.record_key, viewLink.current, record);
-    } else {
-      fullscreenButton.current?.focus({ preventScroll: true });
-    }
+    onReference(record.record_key, event.currentTarget, record);
   }
 
   const canvas = (
@@ -402,83 +385,75 @@ function GraphWorkspace({
   const details = (
     <aside className="progression-graph__inspector" aria-label="Selected graph entry">
       <h4 ref={inspectorHeading} tabIndex={-1}>
-        {item.label}
-      </h4>
-      {item.level != null && (
-        <div className="progression-graph__meta">Level {item.level}</div>
-      )}
-      {navigation && (
-        <>
+        {navigation ? (
           <AtlasLink
-            ref={viewLink}
             {...recordDestination({
               recordKey: navigation.record_key,
               selection: navigation,
             })}
             onClick={(event) => showReference(event, navigation)}
           >
-            View {item.label}
+            {item.label}
           </AtlasLink>
-          {!!inspector.size && (
-            <Flex className="progression-graph__actions" wrap gap="small">
-              {directions.map((direction) => {
-                const branch = inspector.get(direction);
-                if (!branch || branch.status === "exhausted") return null;
-                if (branch.status === "checking")
-                  return (
-                    <LoadingStatus
-                      key={direction}
-                      className="progression-graph__meta"
-                      label={
-                        direction === "up"
-                          ? "Checking prerequisites…"
-                          : "Checking dependents…"
-                      }
-                    />
-                  );
-                const operation = JSON.stringify([selected, direction]);
-                const error =
-                  errors.get(operation) ??
-                  (branch.status === "failed" ? branch.error : undefined);
-                const label =
-                  direction === "up"
-                    ? "Expand prerequisites"
-                    : neighbors?.shown
-                      ? "More dependents"
-                      : "Expand required by";
-                return (
-                  <div key={direction} className="progression-graph__expansion">
-                    <Button
-                      size="small"
-                      icon={
-                        direction === "up" ? (
-                          <ArrowUp size={14} />
-                        ) : (
-                          <ArrowDown size={14} />
-                        )
-                      }
-                      loading={pending.has(operation)}
-                      onClick={(event) =>
-                        expand(selected, direction, event.currentTarget)
-                      }
-                    >
-                      {error
-                        ? `Retry ${direction === "up" ? "prerequisites" : "dependents"}`
-                        : label}
-                    </Button>
-                    {error != null && (
-                      <ProgressionError
-                        error={error}
-                        onReload={onReload}
-                        reloadLabel={reloadLabel}
-                      />
-                    )}
-                  </div>
-                );
-              })}
-            </Flex>
-          )}
-        </>
+        ) : (
+          item.label
+        )}
+      </h4>
+      {item.level != null && (
+        <div className="progression-graph__meta">Level {item.level}</div>
+      )}
+      {navigation && !!inspector.size && (
+        <Flex className="progression-graph__actions" wrap gap="small">
+          {directions.map((direction) => {
+            const branch = inspector.get(direction);
+            if (!branch || branch.status === "exhausted") return null;
+            if (branch.status === "checking")
+              return (
+                <LoadingStatus
+                  key={direction}
+                  className="progression-graph__meta"
+                  label={
+                    direction === "up"
+                      ? "Checking prerequisites…"
+                      : "Checking dependents…"
+                  }
+                />
+              );
+            const operation = JSON.stringify([selected, direction]);
+            const error =
+              errors.get(operation) ??
+              (branch.status === "failed" ? branch.error : undefined);
+            const label =
+              direction === "up"
+                ? "Expand prerequisites"
+                : neighbors?.shown
+                  ? "More dependents"
+                  : "Expand required by";
+            return (
+              <div key={direction} className="progression-graph__expansion">
+                <Button
+                  size="small"
+                  icon={
+                    direction === "up" ? <ArrowUp size={14} /> : <ArrowDown size={14} />
+                  }
+                  loading={pending.has(operation)}
+                  onClick={(event) => expand(selected, direction, event.currentTarget)}
+                >
+                  {error
+                    ? `Retry ${direction === "up" ? "prerequisites" : "dependents"}`
+                    : label}
+                </Button>
+                {error != null && (
+                  <ProgressionError
+                    error={error}
+                    onReload={onReload}
+                    reloadLabel={reloadLabel}
+                  />
+                )}
+              </div>
+            );
+          })}
+        </Flex>
       )}
       {inputs.length > 0 ? (
         <section className="progression-graph__requirements">
@@ -548,7 +523,7 @@ function GraphWorkspace({
         destroyOnHidden
         footer={null}
         onCancel={() => transfer(false)}
-        afterClose={afterFullscreen}
+        afterClose={() => fullscreenButton.current?.focus({ preventScroll: true })}
       >
         {placement.fullscreen && (
           <div className="progression-graph progression-graph--fullscreen">

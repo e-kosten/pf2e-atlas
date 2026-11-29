@@ -1051,7 +1051,7 @@ test("ends graph panning when the mouse release is missed or the window loses fo
   await expect(surface).toHaveCSS("cursor", "grab");
 });
 
-test("opens the graph fullscreen, reveals a card branch, and returns through the record drawer", async ({
+test("keeps the expanded fullscreen graph open beneath the record drawer", async ({
   page,
 }) => {
   await page.setViewportSize({ width: 1440, height: 1000 });
@@ -1084,17 +1084,29 @@ test("opens the graph fullscreen, reveals a card branch, and returns through the
   await expect(
     inspector.getByRole("button", { name: "Expand required by" }),
   ).toHaveCount(0);
-  await inspector.getByRole("link", { name: "View Treat Condition" }).click();
+  const title = inspector
+    .getByRole("heading", { name: "Treat Condition" })
+    .getByRole("link", { name: "Treat Condition", exact: true });
+  const viewport = dialog.locator(".x6-graph-svg-viewport");
+  const camera = (await viewport.getAttribute("transform"))!;
+  await title.click();
   const record = page.getByRole("dialog", { name: /^Treat Condition/ });
   await expect(record).toBeVisible();
-  await expect(dialog).toBeHidden();
+  await expect(dialog).toBeVisible();
+  await record
+    .getByRole("button", { name: "Close reference preview" })
+    .click({ trial: true });
   await page.keyboard.press("Escape");
   await expect(record).toBeHidden();
+  await expect(dialog).toBeVisible();
+  await expect(viewport).toHaveAttribute("transform", camera);
   await expect(
-    page
-      .getByRole("complementary", { name: "Selected graph entry" })
-      .getByRole("link", { name: "View Treat Condition" }),
-  ).toBeFocused();
+    dialog.getByRole("button", { name: "Holistic Care, Level 6" }),
+  ).toBeVisible();
+  await expect(title).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(dialog).toBeHidden();
+  await expect(fullscreen).toBeFocused();
 });
 
 test("keeps cards and their expansion arrows clickable after fitting an expanded graph", async ({

@@ -135,7 +135,7 @@ it("opens the record page from the graph when no contextual opener is available"
     </QueryClientProvider>,
   );
 
-  const link = await screen.findByRole("link", { name: "View Speaker’s Defense" });
+  const link = await screen.findByRole("link", { name: "Speaker’s Defense" });
   expect(link).toHaveAttribute("href", path);
   fireEvent.click(link);
   await waitFor(() => expect(router.latestLocation.href).toBe(path));
