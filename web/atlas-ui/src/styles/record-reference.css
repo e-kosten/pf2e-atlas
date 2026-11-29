@@ -1070,18 +1070,36 @@
 .record-progression__route-step {
   display: inline-flex;
   flex-wrap: wrap;
-  align-items: baseline;
+  align-items: center;
   column-gap: var(--space-control);
   max-inline-size: 100%;
 }
 
 .record-progression__route-step {
-  align-items: center;
   color: var(--muted);
-  font-size: 0.9em;
   margin-inline-end: var(--space-control);
 }
 
 .record-progression__route-step > svg {
   flex: none;
+}
+
+.record-progression__companion-meta {
+  color: var(--muted);
+}
+
+.record-progression__companion-level {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.record-progression .record-progression__context-link {
+  color: var(--muted);
+  text-decoration: underline solid color-mix(in srgb, currentcolor 55%, transparent) 1px;
+  text-underline-offset: 0.15em;
+}
+
+.record-progression .record-progression__context-link:is(:hover, :focus-visible) {
+  color: var(--link);
+  text-decoration-color: currentcolor;
 }

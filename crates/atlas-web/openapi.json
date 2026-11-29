@@ -1795,8 +1795,28 @@
         ],
         "type": "string"
       },
+      "CompanionOptionContextView": {
+        "properties": {
+          "label": {
+            "type": "string"
+          },
+          "navigation": {
+            "$ref": "#/components/schemas/RecordNavigationView"
+          }
+        },
+        "required": [
+          "label"
+        ],
+        "type": "object"
+      },
       "CompanionOptionView": {
         "properties": {
+          "contexts": {
+            "items": {
+              "$ref": "#/components/schemas/CompanionOptionContextView"
+            },
+            "type": "array"
+          },
           "label": {
             "type": "string"
           },

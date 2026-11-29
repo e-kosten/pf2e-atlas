@@ -889,3 +889,40 @@ test("lists ways to acquire all three companion capabilities and preserves the o
   ).toBeVisible();
   await expect(page.getByText("Choose", { exact: true }).first()).toBeVisible();
 });
+
+test("opens ancestry and class context in the existing drawer at the same row text size", async ({
+  page,
+}) => {
+  await page.goto("/records/feats-srd:N7dTFxpjXGn4ddq8");
+  await page.getByRole("button", { name: "Progression", exact: true }).click();
+  await page.getByText("Ways to get a familiar", { exact: true }).click();
+  const origin = page.url();
+
+  for (const [name, key, feat] of [
+    ["Sprite", "ancestries:TRqoeYfGAFjQbviF", "Corgi Mount"],
+    ["Lizardfolk", "ancestries:HWEgF7Gmoq55VhTL", "Crocodile's Twin"],
+    ["Alchemist", "classes:XwfcJuskrhI9GIjX", "Alchemical Familiar"],
+  ]) {
+    const row = page.locator(".record-progression__provider").filter({
+      has: page.getByRole("link", { name: feat, exact: true }),
+    });
+    const owner = row.getByRole("link", { name, exact: true });
+    const title = row.getByRole("link", { name: feat, exact: true });
+    const fontSize = await title.evaluate(
+      (element) => getComputedStyle(element).fontSize,
+    );
+    await expect(owner).toHaveAttribute("href", recordHref(key));
+    await expect(owner).toHaveCSS("font-size", fontSize);
+    await expect(row.getByText("Level 1", { exact: true })).toHaveCSS(
+      "font-size",
+      fontSize,
+    );
+    await owner.click();
+    const drawer = page.getByRole("dialog", { name, exact: true });
+    await expect(drawer.getByRole("heading", { name, exact: true })).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(drawer).toBeHidden();
+    await expect(owner).toBeFocused();
+    await expect(page).toHaveURL(origin);
+  }
+});

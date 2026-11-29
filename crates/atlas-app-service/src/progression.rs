@@ -1,12 +1,12 @@
 use crate::{AppServiceError, AppServiceResult, AtlasAppService, ReadExecutionContext};
 use atlas_app_model::{
-    AppErrorCode, AppRecoverableAction, CompanionAcquisitionView, CompanionOptionView,
-    CompanionProviderView, CompanionRouteView, ProgressionDirection, ProgressionEntryView,
-    ProgressionInlineLinkView, ProgressionPageView, ProgressionPoolView, ProgressionRequest,
-    ProgressionRequirementKind, ProgressionRequirementView, ProgressionView,
+    AppErrorCode, AppRecoverableAction, CompanionAcquisitionView, CompanionOptionContextView,
+    CompanionOptionView, CompanionProviderView, CompanionRouteView, ProgressionDirection,
+    ProgressionEntryView, ProgressionInlineLinkView, ProgressionPageView, ProgressionPoolView,
+    ProgressionRequest, ProgressionRequirementKind, ProgressionRequirementView, ProgressionView,
     ProgressionWitnessView, RecordProgressionHintView,
 };
-use atlas_domain::{CompanionCapability, RecordKey, SourceRecordSummary};
+use atlas_domain::{CompanionCapability, RecordKey, SourceRecordSummary, normalize_record_name};
 use atlas_record::progression::companions::{RouteKind, catalogs};
 use atlas_record::progression::{
     Attribute, CastingRequirement, PrerequisiteExpression, ProficiencyRank, ProficiencySubject,
@@ -447,11 +447,29 @@ fn companion_acquisition(
         .map(|summary| (summary.key.clone(), summary))
         .collect::<BTreeMap<_, _>>();
 
+    let mut owners = BTreeMap::new();
+    for summary in retrieval.progression_owner_records()? {
+        let (Some(name), Some(kind)) = (summary.name.as_value(), summary.source_type.as_value())
+        else {
+            continue;
+        };
+        if matches!(
+            (summary.key.pack().as_str(), kind.as_str()),
+            ("ancestries", "ancestry") | ("classes", "class")
+        ) {
+            owners
+                .entry((kind.clone(), normalize_record_name(name)))
+                .and_modify(|key| *key = None)
+                .or_insert(Some(summary.key));
+        }
+    }
+
     let option = |key: &RecordKey, label| -> Option<CompanionOptionView> {
         let summary = summaries.get(key)?;
         Some(CompanionOptionView {
             navigation: navigation(key, retrieval),
             title: summary.name.as_value()?.clone(),
+            contexts: Vec::new(),
             label,
             level: display_level(summary),
         })
@@ -464,14 +482,11 @@ fn companion_acquisition(
                 .into_iter()
                 .filter_map(|provider| {
                     let summary = summaries.get(&provider.key)?;
-                    let note = catalog.note(&provider.key);
-                    let context = companion_option_context(summary, retrieval);
-                    let label = match (context, note) {
-                        (Some(context), Some(note)) => Some(format!("{context} · {note}")),
-                        (Some(context), None) => Some(context),
-                        (None, note) => note.map(str::to_owned),
-                    };
-                    let record = option(&provider.key, label)?;
+                    let mut record = option(
+                        &provider.key,
+                        catalog.note(&provider.key).map(str::to_owned),
+                    )?;
+                    record.contexts = companion_option_context(summary, retrieval, &owners);
                     let routes = provider
                         .paths
                         .into_iter()
@@ -532,23 +547,43 @@ fn companion_acquisition(
 fn companion_option_context(
     summary: &SourceRecordSummary,
     retrieval: &AtlasRetrievalService,
-) -> Option<String> {
-    let (_, option) = summary.source_path.split_once("/feats/")?;
-    let (category, tail) = option.split_once('/')?;
-    let (owner, _) = tail.split_once('/')?;
-    let traits = summary.traits.as_value()?;
-    let labels = if category == "class" && owner == "shared-class-feats" {
-        traits
-            .iter()
-            .filter_map(|value| retrieval.trait_label(value))
-            .collect::<Vec<_>>()
-    } else if matches!(category, "ancestry" | "class") && traits.iter().any(|value| value == owner)
-    {
-        retrieval.trait_label(owner).into_iter().collect()
-    } else {
-        Vec::new()
+    owners: &BTreeMap<(String, String), Option<RecordKey>>,
+) -> Vec<CompanionOptionContextView> {
+    let Some((_, option)) = summary.source_path.split_once("/feats/") else {
+        return Vec::new();
     };
-    (!labels.is_empty()).then(|| labels.join(", "))
+    let Some((category, owner)) = option
+        .split_once('/')
+        .and_then(|(category, tail)| tail.split_once('/').map(|(owner, _)| (category, owner)))
+    else {
+        return Vec::new();
+    };
+    if !matches!(category, "ancestry" | "class") {
+        return Vec::new();
+    }
+    summary
+        .traits
+        .as_value()
+        .into_iter()
+        .flatten()
+        .filter(|trait_key| {
+            trait_key.as_str() == owner || (category == "class" && owner == "shared-class-feats")
+        })
+        .filter_map(|trait_key| {
+            let label = retrieval.trait_label(trait_key)?;
+            let target = owners.get(&(category.to_owned(), normalize_record_name(label)));
+            // A shared class feat can carry other traits, which are not class labels.
+            if owner == "shared-class-feats" && target.is_none() {
+                return None;
+            }
+            Some(CompanionOptionContextView {
+                label: label.to_owned(),
+                navigation: target
+                    .and_then(Option::as_ref)
+                    .map(|key| navigation(key, retrieval)),
+            })
+        })
+        .collect()
 }
 
 fn display_level(summary: &SourceRecordSummary) -> Option<u8> {

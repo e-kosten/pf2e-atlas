@@ -5,6 +5,22 @@ use atlas_record::progression::ProgressionRecord;
 use std::collections::BTreeSet;
 
 impl AtlasRetrievalService {
+    /// Return the admitted roots that can be offered as class and ancestry context.
+    pub fn progression_owner_records(
+        &self,
+    ) -> Result<Vec<atlas_domain::SourceRecordSummary>, SearchError> {
+        let reference = self.artifact_context().reference_preparation.as_ref();
+        let mut keys = Vec::new();
+        for pack in ["ancestries", "classes"] {
+            if atlas_index::reference_pack_applies(reference, "pf2e", pack)
+                && let Some(records) = self.index.item_names_in_pack(pack, 256)?
+            {
+                keys.extend(records.into_iter().map(|(key, _)| key));
+            }
+        }
+        self.summaries(&keys)
+    }
+
     pub fn read_progression(
         &self,
         key: &RecordKey,

@@ -1708,7 +1708,13 @@ export const CompanionCapability = {
   construct_companion: 'construct_companion',
 } as const;
 
+export interface CompanionOptionContextView {
+  label: string;
+  navigation?: RecordNavigationView;
+}
+
 export interface CompanionOptionView {
+  contexts?: CompanionOptionContextView[];
   label?: string;
   /** @minimum 0 */
   level?: number;

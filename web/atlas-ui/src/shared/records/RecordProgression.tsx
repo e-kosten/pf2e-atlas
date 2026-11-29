@@ -1,5 +1,5 @@
 import { Button } from "antd";
-import type { ReactNode } from "react";
+import { Fragment, type ReactNode } from "react";
 import { ChevronDown, ChevronRight, Compass } from "lucide-react";
 import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
 import { AtlasLink } from "../../app/AtlasLink";
@@ -637,8 +637,30 @@ function CompanionOption({
 }) {
   return (
     <span className="record-progression__companion-option">
-      {option.label && (
-        <span className="record-progression__witness">{option.label}</span>
+      {!!option.contexts?.length && (
+        <span className="record-progression__companion-meta">
+          {option.contexts.map(({ label, navigation }, index) => (
+            <Fragment key={navigation?.record_key ?? label}>
+              {index > 0 && ", "}
+              {navigation ? (
+                <ProgressionRecordLink
+                  navigation={navigation}
+                  onReference={context.onReference}
+                  secondary
+                >
+                  {label}
+                </ProgressionRecordLink>
+              ) : (
+                label
+              )}
+            </Fragment>
+          ))}
+          {option.label && " · "}
+          {option.label}
+        </span>
+      )}
+      {!option.contexts?.length && option.label && (
+        <span className="record-progression__companion-meta">{option.label}</span>
       )}
       <ProgressionRecordLink
         navigation={option.navigation}
@@ -647,7 +669,9 @@ function CompanionOption({
         {option.title}
       </ProgressionRecordLink>
       {option.level != null && option.level > 0 && (
-        <span className="record-progression__level">Level {option.level}</span>
+        <span className="record-progression__companion-meta record-progression__companion-level">
+          Level {option.level}
+        </span>
       )}
     </span>
   );
@@ -657,10 +681,12 @@ function ProgressionRecordLink({
   navigation,
   onReference,
   children,
+  secondary = false,
 }: {
   navigation: RecordNavigationView;
   onReference: RecordReferenceHandler;
   children: ReactNode;
+  secondary?: boolean;
 }) {
   return (
     <AtlasLink
@@ -668,7 +694,11 @@ function ProgressionRecordLink({
         recordKey: navigation.record_key,
         selection: navigation,
       })}
-      className="record-progression__title"
+      className={
+        secondary
+          ? "record-progression__title record-progression__context-link"
+          : "record-progression__title"
+      }
       onClick={(event) => {
         if (!isPrimaryActivation(event)) return;
         event.preventDefault();
