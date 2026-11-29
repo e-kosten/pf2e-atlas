@@ -1000,6 +1000,49 @@ test("keeps the graph drawing as wide as its frame when reopening and resizing",
   await expect.poll(gap).toBeLessThan(3);
 });
 
+test("ends graph panning when the mouse release is missed or the window loses focus", async ({
+  page,
+}) => {
+  await page.addInitScript(() => {
+    // A mouse release may never reach the gesture handler after leaving the window.
+    window.addEventListener(
+      "mouseup",
+      (event) => event.stopImmediatePropagation(),
+      true,
+    );
+  });
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  await page.goto("/records/" + MEDIC + "?record_view=explore&record_tab=progression");
+  await page.getByText("Graph", { exact: true }).click();
+  const surface = page.locator(".progression-graph__viewport");
+  const drawing = surface.locator(".x6-graph-svg-viewport");
+  await expect(
+    surface.getByRole("button", { name: "Medic Dedication, Level 2" }),
+  ).toBeVisible();
+  const box = (await surface.boundingBox())!;
+  const point = { x: box.x + 35, y: box.y + 40 };
+  const camera = async () => (await drawing.getAttribute("transform")) ?? "";
+
+  const initial = await camera();
+  await page.mouse.move(point.x, point.y);
+  await page.mouse.down();
+  await page.mouse.move(point.x + 60, point.y + 16);
+  const released = await camera();
+  expect(released).not.toBe(initial);
+  await page.mouse.up();
+  await page.mouse.move(point.x + 90, point.y + 32);
+  await expect(drawing).toHaveAttribute("transform", released);
+
+  await page.mouse.down();
+  await page.mouse.move(point.x + 110, point.y + 42);
+  const blurred = await camera();
+  expect(blurred).not.toBe(released);
+  await page.evaluate(() => window.dispatchEvent(new Event("blur")));
+  await page.mouse.move(point.x + 140, point.y + 55);
+  await page.mouse.up();
+  await expect(drawing).toHaveAttribute("transform", blurred);
+});
+
 test("shows both alternatives and identifies the matching reverse branch", async ({
   page,
 }) => {

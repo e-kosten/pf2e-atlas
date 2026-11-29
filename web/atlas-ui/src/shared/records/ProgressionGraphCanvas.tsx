@@ -6,7 +6,7 @@ import {
   type TerminalData,
 } from "@antv/x6";
 import { select } from "d3-selection";
-import { zoom, zoomIdentity } from "d3-zoom";
+import { zoom, zoomIdentity, zoomTransform } from "d3-zoom";
 import { Maximize, Minus, Plus } from "lucide-react";
 import { useEffectEvent, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
@@ -83,11 +83,11 @@ export function ProgressionGraphCanvas({
     });
     graph.current = instance;
     const surface = select(element);
+    let pan: { id: number; x: number; y: number } | undefined;
     const gestures = zoom<HTMLDivElement, unknown>()
       .scaleExtent(zoomBounds)
       .filter((event: MouseEvent) => {
-        if (event.target instanceof Element && event.target.closest("button"))
-          return false;
+        if (event.type === "mousedown" || startsOnButton(event)) return false;
         return event.type === "wheel"
           ? event.ctrlKey || event.metaKey
           : !event.button && !event.ctrlKey;
@@ -96,12 +96,62 @@ export function ProgressionGraphCanvas({
         if (instance.scale().sx !== transform.k)
           instance.scale(transform.k, transform.k);
         instance.translate(transform.x, transform.y);
-        saveCamera({ x: transform.x, y: transform.y, zoom: transform.k }, false);
+        reportCamera(false, transform);
       })
       .on("end.atlas", ({ transform }) => {
-        saveCamera({ x: transform.x, y: transform.y, zoom: transform.k }, true);
+        if (!pan) reportCamera(true, transform);
       });
     surface.call(gestures);
+
+    // Keep mouse and pen drag lifetime on the canvas, even if mouseup is missed.
+    const listeners = new AbortController();
+    const options = { signal: listeners.signal };
+    element.addEventListener("pointerdown", startPan, options);
+    element.addEventListener("pointermove", movePan, options);
+    element.addEventListener("pointerup", finishPointerPan, options);
+    element.addEventListener("pointercancel", finishPointerPan, options);
+    element.addEventListener("lostpointercapture", finishPointerPan, options);
+    window.addEventListener("blur", finishPan, options);
+
+    function startPan(event: PointerEvent) {
+      if (
+        pan ||
+        event.pointerType === "touch" ||
+        event.button ||
+        event.ctrlKey ||
+        startsOnButton(event)
+      )
+        return;
+      event.preventDefault();
+      element.setPointerCapture(event.pointerId);
+      pan = { id: event.pointerId, x: event.clientX, y: event.clientY };
+    }
+    function movePan(event: PointerEvent) {
+      if (event.pointerId !== pan?.id) return;
+      if (!(event.buttons & 1)) {
+        finishPan();
+        return;
+      }
+      const { k } = zoomTransform(element);
+      const dx = (event.clientX - pan.x) / k;
+      const dy = (event.clientY - pan.y) / k;
+      pan.x = event.clientX;
+      pan.y = event.clientY;
+      surface.call(gestures.translateBy, dx, dy);
+    }
+    function finishPointerPan(event: PointerEvent) {
+      if (event.pointerId === pan?.id) finishPan();
+    }
+    function finishPan() {
+      if (!pan) return;
+      const { id } = pan;
+      pan = undefined;
+      if (element.hasPointerCapture(id)) element.releasePointerCapture(id);
+      reportCamera(true);
+    }
+    function reportCamera(settled: boolean, transform = zoomTransform(element)) {
+      saveCamera({ x: transform.x, y: transform.y, zoom: transform.k }, settled);
+    }
     function move(view: GraphViewport) {
       surface.call(
         gestures.transform,
@@ -137,6 +187,7 @@ export function ProgressionGraphCanvas({
     if (restore.current) move(restore.current);
     const edges = renderedEdges.current;
     return () => {
+      listeners.abort();
       surface.on(".zoom", null);
       gestures.on(".atlas", null);
       initialized.current = false;
@@ -292,6 +343,10 @@ export function ProgressionGraphCanvas({
       </ul>
     </>
   );
+}
+
+function startsOnButton(event: Event) {
+  return event.target instanceof Element && event.target.closest("button");
 }
 
 function ProgressionCard({
