@@ -1,0 +1,190 @@
+.progression-graph {
+  container-type: inline-size;
+  min-width: 0;
+}
+.progression-graph__body {
+  display: grid;
+  gap: 12px;
+  align-items: start;
+  grid-template-columns: minmax(0, 1fr);
+}
+.progression-graph__canvas {
+  height: clamp(360px, 56dvh, 690px);
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  overflow: clip;
+  background: var(--panel);
+}
+.progression-graph__canvas .react-flow {
+  --xy-edge-stroke: var(--muted);
+  --xy-edge-stroke-width: 1.5;
+}
+.progression-graph__canvas .react-flow__handle {
+  opacity: 0;
+  pointer-events: none;
+}
+.progression-graph__canvas .react-flow__node {
+  transition: transform var(--progression-motion) ease-out;
+}
+.progression-graph__canvas .react-flow__controls {
+  display: flex;
+  flex-direction: row;
+  gap: 1px;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  overflow: hidden;
+  background: var(--line);
+}
+.progression-graph__canvas .react-flow__controls-button {
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  padding: 6px;
+  border: 0;
+  cursor: pointer;
+  color: var(--text);
+  background: var(--panel);
+}
+.progression-graph__canvas .react-flow__controls-button:hover {
+  background: var(--selection-bg);
+}
+.progression-graph__canvas .react-flow__controls-button svg {
+  width: 15px;
+  height: 15px;
+  fill: currentColor;
+}
+.progression-graph__card {
+  box-sizing: border-box;
+  block-size: 100%;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  padding: 5px 8px;
+  gap: 2px;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  color: var(--text);
+  background: var(--panel);
+  line-height: 1.15;
+  animation: progression-reveal var(--progression-motion) ease-out;
+}
+.progression-graph__card[data-kind="all_of"],
+.progression-graph__card[data-kind="any_of"] {
+  align-items: center;
+  border-radius: 20px;
+  border-color: var(--selection-border);
+  background: var(--bg);
+  color: var(--text);
+}
+.progression-graph__card[data-kind="all_of"] .progression-graph__label,
+.progression-graph__card[data-kind="any_of"] .progression-graph__label {
+  font-size: 0.7rem;
+}
+.progression-graph__card[data-kind="unresolved"] {
+  border-style: dashed;
+}
+.progression-graph__canvas .react-flow__node.selected .progression-graph__card,
+.progression-graph__canvas .react-flow__node:focus-visible .progression-graph__card {
+  outline: 2px solid var(--selection-border);
+  outline-offset: 1px;
+  background: var(--selection-bg);
+}
+.progression-graph__label {
+  display: -webkit-box;
+  flex-shrink: 0;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  font-size: 0.85rem;
+  font-weight: 640;
+  overflow-wrap: anywhere;
+}
+.progression-graph__meta {
+  color: var(--muted);
+  font-size: 0.75rem;
+}
+.progression-graph__alternative .react-flow__edge-path {
+  stroke-dasharray: 2 4;
+}
+.progression-graph__inspector {
+  min-width: 0;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: var(--panel);
+}
+.progression-graph__inspector h4,
+.progression-graph__inspector h5 {
+  margin-block: 0 6px;
+}
+.progression-graph__inspector h4 {
+  font-size: 0.95rem;
+}
+.progression-graph__inspector p {
+  margin-block: 8px 0;
+}
+.progression-graph__actions,
+.progression-graph__requirements {
+  margin-block-start: 10px;
+}
+.progression-graph__requirements ul {
+  list-style: none;
+  margin: 0;
+  padding: 0 0 0 8px;
+  border-inline-start: 1px solid var(--line);
+}
+.progression-graph__requirements li {
+  margin-block: 4px;
+}
+.progression-graph__requirements .ant-btn {
+  min-height: 29px;
+  height: auto;
+  text-wrap: wrap;
+  text-align: start;
+}
+.progression-graph__legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 14px;
+  padding-block-start: 8px;
+  color: var(--muted);
+  font-size: 0.75rem;
+}
+.progression-graph__legend span {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+.progression-graph__legend span::before {
+  content: "";
+  width: 13px;
+  border-block-start: 2px solid var(--muted);
+}
+.progression-graph__legend .progression-graph__legend-alternative::before {
+  border-block-start-style: dotted;
+}
+@container (min-width: 740px) {
+  .progression-graph__body {
+    grid-template-columns: minmax(0, 1fr) minmax(185px, 24%);
+  }
+}
+@media (pointer: coarse) {
+  .progression-graph__canvas .react-flow__controls-button {
+    width: 41px;
+    height: 41px;
+  }
+}
+@keyframes progression-reveal {
+  from {
+    opacity: 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .progression-graph__canvas .react-flow__node {
+    transition: none;
+  }
+  .progression-graph__card {
+    animation: none;
+  }
+}
