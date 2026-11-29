@@ -7,6 +7,7 @@ import type { ProgressionRequest, ProgressionView } from "../../generated/atlas"
 import { RouterTestContext } from "../../test/router";
 import { detailFixture } from "../../test/fixtures";
 import { ContentFields } from "./RecordPresentation";
+import ProgressionGraph from "./ProgressionGraph";
 import { RecordProgression } from "./RecordProgression";
 import { RecordReadingWorkspace } from "./RecordReadingWorkspace";
 import { OpenRecordProgression } from "./recordExploreLocation";
@@ -103,6 +104,36 @@ beforeEach(() => {
   getRelatedRecords.mockImplementation(async ({ artifact_generation }) => ({
     artifact_generation,
   }));
+});
+
+it("opens the record page from the graph when no contextual opener is available", async () => {
+  getProgression.mockImplementation(async (request: ProgressionRequest) =>
+    response(request, { prerequisites: requirement }),
+  );
+  const path = "/records/" + speaker.record_key;
+  const router = createAtlasRouter(
+    createMemoryHistory({
+      initialEntries: [path + "?record_view=explore&record_tab=progression"],
+    }),
+  );
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  render(
+    <QueryClientProvider client={client}>
+      <RouterTestContext router={router}>
+        <ProgressionGraph
+          detail={detailFixture(speaker.record_key, "Speaker’s Defense")}
+          visit="graph"
+          surface={{ current: null }}
+          onList={() => {}}
+        />
+      </RouterTestContext>
+    </QueryClientProvider>,
+  );
+
+  const link = await screen.findByRole("link", { name: "View Speaker’s Defense" });
+  expect(link).toHaveAttribute("href", path);
+  fireEvent.click(link);
+  await waitFor(() => expect(router.latestLocation.href).toBe(path));
 });
 
 it("uses the supplied name casing and restores the written text when links change", () => {

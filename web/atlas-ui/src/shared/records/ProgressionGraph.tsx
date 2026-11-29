@@ -65,7 +65,7 @@ type Props = {
   detail: RecordDetailView;
   visit: string;
   surface: RefObject<HTMLDivElement | null>;
-  onReference: RecordReferenceHandler;
+  onReference?: RecordReferenceHandler;
   onReload?: () => void;
   reloadLabel?: string;
   onList: () => void;
@@ -411,7 +411,8 @@ function GraphWorkspace({
                   selection: navigation,
                 })}
                 onClick={(event) => {
-                  if (!isPrimaryActivation(event)) return;
+                  if (typeof onReference !== "function" || !isPrimaryActivation(event))
+                    return;
                   event.preventDefault();
                   onReference(navigation.record_key, event.currentTarget, navigation);
                 }}
