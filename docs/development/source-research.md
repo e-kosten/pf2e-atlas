@@ -232,7 +232,17 @@ have their own `named_base`.
 ## Creature family review during a source upgrade
 
 The creature family files in [the retrieval catalog](../../crates/atlas-search/families/creatures)
-use one stable ID per TOML file. Verify each exact actor key and expected title
+use one stable ID per TOML file. Use the compact form for alternate blocks
+of one subject. Define `[[peers]]` with a stable family-local `id` and a
+display `name` when the family contains distinct individuals or roles. Assign
+each exact block to its `peer`. One block is enough for a member, and
+version coordinates distinguish blocks within that member. The
+[Kasesh Triarchs](../../crates/atlas-search/families/creatures/kasesh-triarchs.toml)
+have one block each. The
+[Smokesight Wights](../../crates/atlas-search/families/creatures/smokesight-wights.toml)
+have Standard and Elite blocks for each role.
+
+Verify each exact actor key and expected title
 against the candidate source. Set a named member's `named_base = { key = "...", name = "..." }`
 to connect it to an exact base actor. Atlas shows the link in both record readers.
 The base may be in any family or have no family. A named member whose base is
@@ -247,10 +257,17 @@ sibling links.
 
 1. Run the [creature audit](developer-commands.md#review-creature-families) against
    the Foundry revision under review. Compare by exact actor key. A shared token
-   name within a publication is a discovery signal. Compare the actor records,
+   name within a publication, a shared descriptive blurb within a source
+   directory, or an explicit **Variant** blurb can identify a candidate.
+   Descriptor grouping ignores a leading Variant marker and recognized leading
+   gender descriptors. The report preserves original blurbs and source paths.
+   Compare the actor records,
    including signature abilities, strikes, and equipment. Matching stat blocks
    can establish a named-base relationship. Consult the adventure for claims
-   about which stat block to use in a specific encounter.
+   about which stat block to use in a specific encounter. Use source evidence
+   to distinguish separate individuals or roles from alternate blocks of one
+   member. A renamed or unavailable record is omitted until its declaration
+   can be verified again.
 2. Check the [family TOMLs](../../crates/atlas-search/families/creatures) and
    [review notes](../../crates/atlas-search/families/creature-review.md). A group
    whose actors all belong to one verified family is covered. Carry forward

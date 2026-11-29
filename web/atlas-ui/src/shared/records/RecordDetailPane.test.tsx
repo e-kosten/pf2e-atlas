@@ -183,8 +183,9 @@ describe("RecordDetailPane", () => {
     detail.creature_family = {
       id: "eltha",
       name: "Eltha",
-      versions: [identity],
-      named_creatures: [],
+      explicit_peers: false,
+      show_reader_link: true,
+      members: [{ id: "default", name: "Eltha", named: false, records: [identity] }],
     };
     detail.presentation = {
       classification: "Creature 11",

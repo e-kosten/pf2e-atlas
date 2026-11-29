@@ -154,9 +154,6 @@ fn reference(
         });
         output["relationships"] = json!(record.relationships);
         output["relationships_truncated"] = json!(record.relationships_truncated);
-        if let Some(placement) = &record.creature_link_placement {
-            output["creature_link_placement"] = json!(placement);
-        }
         if let Some(family) = &record.creature_family {
             output["creature_family"] = json!(family);
         }

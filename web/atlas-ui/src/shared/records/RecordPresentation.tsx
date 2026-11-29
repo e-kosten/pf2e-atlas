@@ -26,7 +26,6 @@ import { RecordProvenanceAction } from "./RecordProvenanceAction";
 import type { ReactNode, Ref } from "react";
 import { Button, Collapse, ConfigProvider } from "antd";
 import type {
-  CreatureLinkPlacementView,
   NamedCreatureLinksView,
   RecordTitleLinkView,
   PreparedContentFieldView,
@@ -227,22 +226,20 @@ function RecordIdentityLinks({
   );
 }
 
-export function NamedCreatureLinkRows({
+function NamedCreatureLinkRows({
   links,
-  include,
   onReference,
   contextFor,
 }: {
   links?: NamedCreatureLinksView;
-  include: (recordKey: string) => boolean;
   onReference?: RecordReferenceHandler;
   contextFor?: (recordKey: string) => string | undefined;
 }) {
   const base = links?.base;
-  const named = links?.named.filter((record) => include(record.record_key)) ?? [];
+  const named = links?.named ?? [];
   return (
     <>
-      {base && include(base.record_key) && (
+      {base && (
         <RecordIdentityLinks
           label="Base creature"
           records={[base]}
@@ -265,7 +262,6 @@ export function RecordIdentity({
   identity,
   equipmentFamily,
   creatureFamily,
-  creatureLinkPlacement,
   canonicalRecord,
   namedCreatureLinks,
   onIdentityReference,
@@ -289,7 +285,6 @@ export function RecordIdentity({
   identity?: RecordSummaryView;
   equipmentFamily?: EquipmentFamilyReferenceView;
   creatureFamily?: CreatureFamilyView;
-  creatureLinkPlacement?: CreatureLinkPlacementView;
   canonicalRecord?: RecordTitleLinkView;
   namedCreatureLinks?: NamedCreatureLinksView;
   onIdentityReference?: RecordReferenceHandler;
@@ -318,8 +313,7 @@ export function RecordIdentity({
   const source = identity?.publication?.trim();
   const scenario = identity?.creature_display;
   const scenarioContext = scenario?.scenario_context;
-  const showFamily =
-    equipmentFamily || (creatureFamily && !creatureLinkPlacement?.hide_family);
+  const showFamily = equipmentFamily || creatureFamily?.show_reader_link;
   const showSource =
     source &&
     !(
@@ -401,8 +395,28 @@ export function RecordIdentity({
           )}
           <NamedCreatureLinkRows
             links={namedCreatureLinks}
-            include={(key) => !creatureLinkPlacement?.version_record_keys.includes(key)}
             onReference={onIdentityReference}
+            contextFor={(key) => {
+              const link = namedCreatureLinks?.named.find(
+                (entry) => entry.record_key === key,
+              );
+              if (
+                !link ||
+                !namedCreatureLinks?.named.some(
+                  (entry) => entry !== link && entry.title === link.title,
+                )
+              ) {
+                return undefined;
+              }
+              const record = creatureFamily?.members
+                .flatMap((member) => member.records)
+                .find((entry) => entry.record_key === key);
+              return (
+                record?.creature_display?.scenario_context ??
+                record?.level_label ??
+                undefined
+              );
+            }}
           />
           {showSource && (
             <p className="muted record-reference__source">
@@ -461,7 +475,6 @@ export function RecordPresentationIdentity({
   presentation,
   equipmentFamily,
   creatureFamily,
-  creatureLinkPlacement,
   canonicalRecord,
   namedCreatureLinks,
   onIdentityReference,
@@ -481,7 +494,6 @@ export function RecordPresentationIdentity({
   presentation?: RecordPresentationView;
   equipmentFamily?: EquipmentFamilyReferenceView;
   creatureFamily?: CreatureFamilyView;
-  creatureLinkPlacement?: CreatureLinkPlacementView;
   canonicalRecord?: RecordTitleLinkView;
   namedCreatureLinks?: NamedCreatureLinksView;
   onIdentityReference?: RecordReferenceHandler;
@@ -543,7 +555,6 @@ export function RecordPresentationIdentity({
       identity={presentation?.identity}
       equipmentFamily={equipmentFamily}
       creatureFamily={creatureFamily}
-      creatureLinkPlacement={creatureLinkPlacement}
       canonicalRecord={canonicalRecord}
       namedCreatureLinks={namedCreatureLinks}
       onIdentityReference={onIdentityReference}

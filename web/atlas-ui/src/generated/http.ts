@@ -2345,6 +2345,13 @@ export interface RecordSummaryView {
   unit_price_label?: string;
 }
 
+export interface CreatureFamilyMemberView {
+  id: string;
+  name: string;
+  named: boolean;
+  records: RecordSummaryView[];
+}
+
 export interface VariantAxisSliceView {
   heading: string;
   members: string[];
@@ -2368,17 +2375,14 @@ export type VariantFamilyView = {
 
 export interface CreatureFamilyView {
   all_variants_by_default?: boolean;
+  explicit_peers: boolean;
   groupings?: CreatureFamilyGroupingView[];
   id: string;
+  members: CreatureFamilyMemberView[];
   name: string;
-  named_creatures: RecordSummaryView[];
+  selected_member_id?: string;
+  show_reader_link: boolean;
   version_context?: VariantFamilyView;
-  versions: RecordSummaryView[];
-}
-
-export interface CreatureLinkPlacementView {
-  hide_family: boolean;
-  version_record_keys: string[];
 }
 
 export interface CreatureOverrideView {
@@ -5471,7 +5475,6 @@ export interface RecordDetailView {
   artifact_generation: string;
   canonical_record?: RecordTitleLinkView;
   creature_family?: CreatureFamilyView;
-  creature_link_placement?: CreatureLinkPlacementView;
   creature_overrides?: CreatureOverrideView[];
   /** Default adjustment for adding this root creature to an encounter. */
   encounter_adjustment?: EncounterParticipantVariantView;

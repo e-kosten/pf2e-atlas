@@ -14,8 +14,9 @@ pub use family_axis_projection::FamilyGrouping;
 mod creature_families;
 mod discovery;
 pub use creature_families::{
-    CreatureAdjustment, CreatureDisplay, CreatureFamilyRecord, CreatureFamilyRecords,
-    CreatureScenarioUse, NamedCreatureLinks, creature_display, creature_token_name,
+    CreatureAdjustment, CreatureDisplay, CreatureFamilyMember, CreatureFamilyRecord,
+    CreatureFamilyRecords, CreatureScenarioUse, NamedCreatureLinks, creature_display,
+    creature_token_name,
 };
 mod error;
 mod graph;

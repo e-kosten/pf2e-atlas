@@ -770,17 +770,9 @@ impl<'a> LoadedRecordDetail<'a> {
         } else {
             None
         };
-        let (creature_family, creature_link_placement) = match creature_family {
-            Some(family) => {
-                let declared_member_count = family.declared_member_count;
-                let family = crate::creature_family::family_view(r, family);
-                let placement = named_creature_links.as_ref().and_then(|links| {
-                    crate::creature_family::link_placement(&family, declared_member_count, links)
-                });
-                (Some(family), placement)
-            }
-            None => (None, None),
-        };
+        let creature_family = creature_family.map(|family| {
+            crate::creature_family::family_view(r, family, named_creature_links.as_ref())
+        });
         let progression = if whole_document
             && whole_reference
             && request.address.owners.is_empty()
@@ -811,7 +803,6 @@ impl<'a> LoadedRecordDetail<'a> {
             has_remaster_versions: false,
             canonical_record,
             named_creature_links,
-            creature_link_placement,
             creature_family,
             creature_overrides,
             equipment_family,

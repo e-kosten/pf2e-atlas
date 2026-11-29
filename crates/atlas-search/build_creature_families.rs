@@ -116,22 +116,60 @@ fn validate(family: &CreatureFamily) -> Result<(), String> {
             .iter()
             .all(|member| family.local_named_base(member).is_some())
     {
-        return Err("a family needs a name, a source note and at least two members".into());
+        return Err("a family needs a name, a source note and at least two records".into());
     }
-    crate::family_axis_validation::ValidatedAxes::new(&family.axes)?.validate_members(
-        family
-            .members
-            .iter()
-            .filter(|member| family.local_named_base(member).is_none())
-            .map(|member| (&member.key, &member.coordinates)),
-    )?;
+    let minimum_axes = if family.peers.is_empty() { 2 } else { 1 };
+    let axes = crate::family_axis_validation::ValidatedAxes::new(&family.axes, minimum_axes)?;
+    if family.peers.is_empty() {
+        if family.members.iter().any(|member| member.peer.is_some()) {
+            return Err("peer assignments require peer declarations".into());
+        }
+        axes.validate_members(
+            family
+                .members
+                .iter()
+                .filter(|member| family.local_named_base(member).is_none())
+                .map(|member| (&member.key, &member.coordinates)),
+        )?;
+    } else {
+        let mut peer_ids = BTreeSet::new();
+        for peer in &family.peers {
+            if !super::catalog::valid_family_id(&peer.id)
+                || peer.name.trim().is_empty()
+                || !peer_ids.insert(peer.id.as_str())
+            {
+                return Err(format!("invalid or repeated peer {}", peer.id));
+            }
+            let blocks: Vec<_> = family
+                .members
+                .iter()
+                .filter(|member| member.peer.as_deref() == Some(peer.id.as_str()))
+                .map(|member| (&member.key, &member.coordinates))
+                .collect();
+            if blocks.is_empty() {
+                return Err(format!("peer {} has no records", peer.id));
+            }
+            axes.validate_members(blocks)?;
+        }
+        for member in &family.members {
+            if !member
+                .peer
+                .as_deref()
+                .is_some_and(|id| peer_ids.contains(id))
+            {
+                return Err(format!("record {} needs a declared peer", member.key));
+            }
+        }
+    }
     let members: BTreeMap<_, _> = family
         .members
         .iter()
         .map(|member| (&member.key, member))
         .collect();
     for member in &family.members {
-        if (family.local_named_base(member).is_some() && !member.coordinates.is_empty())
+        if (family.peers.is_empty()
+            && family.local_named_base(member).is_some()
+            && !member.coordinates.is_empty())
             || (!member.coordinates.is_empty() && member.qualifier.is_some())
         {
             return Err(format!(
@@ -188,6 +226,7 @@ fn validate(family: &CreatureFamily) -> Result<(), String> {
         };
         if family.local_named_base(base).is_some()
             || family.local_named_base(target).is_some()
+            || base.peer != target.peer
             || entry.base == entry.target
             || entry.source_note.trim().is_empty()
             || !target.uses.iter().any(|use_| {

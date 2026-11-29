@@ -70,8 +70,12 @@ pub struct CreatureScenarioUseView {
 pub struct CreatureFamilyView {
     pub id: String,
     pub name: String,
-    pub versions: Vec<RecordSummaryView>,
-    pub named_creatures: Vec<RecordSummaryView>,
+    pub explicit_peers: bool,
+    pub show_reader_link: bool,
+    pub members: Vec<CreatureFamilyMemberView>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "openapi", schema(nullable = false))]
+    pub selected_member_id: Option<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     #[cfg_attr(feature = "openapi", schema(required = false))]
     pub groupings: Vec<CreatureFamilyGroupingView>,
@@ -81,6 +85,15 @@ pub struct CreatureFamilyView {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "openapi", schema(nullable = false))]
     pub version_context: Option<crate::VariantFamilyView>,
+}
+
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct CreatureFamilyMemberView {
+    pub id: String,
+    pub name: String,
+    pub named: bool,
+    pub records: Vec<RecordSummaryView>,
 }
 
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
@@ -238,13 +251,6 @@ pub struct NamedCreatureLinksView {
 
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct CreatureLinkPlacementView {
-    pub hide_family: bool,
-    pub version_record_keys: Vec<String>,
-}
-
-#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct RecordDetailView {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "openapi", schema(nullable = false))]
@@ -260,9 +266,6 @@ pub struct RecordDetailView {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "openapi", schema(nullable = false))]
     pub named_creature_links: Option<NamedCreatureLinksView>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[cfg_attr(feature = "openapi", schema(nullable = false))]
-    pub creature_link_placement: Option<CreatureLinkPlacementView>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "openapi", schema(nullable = false))]
     pub creature_family: Option<CreatureFamilyView>,
