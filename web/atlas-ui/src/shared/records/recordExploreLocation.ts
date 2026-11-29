@@ -1,9 +1,11 @@
-import { createContext, useCallback, useRef } from "react";
+import { createContext, useCallback, useRef, type MouseEventHandler } from "react";
 import { useRouter, useRouterState } from "@tanstack/react-router";
 import { atlasRouter } from "../../app/router";
 import { readingView, type RecordExploreTab } from "../../app/urlState";
 
-export const OpenRecordProgression = createContext<(() => void) | undefined>(undefined);
+export const OpenRecordProgression = createContext<
+  MouseEventHandler<HTMLElement> | undefined
+>(undefined);
 
 /** The reader and Atlas browser history use the same short-lived visit identity. */
 export function useRecordReadingVisit() {

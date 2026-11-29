@@ -13,9 +13,11 @@ import { OpenRecordProgression } from "./recordExploreLocation";
 import { rootNavigation } from "./useReferenceReading";
 
 const getProgression = vi.hoisted(() => vi.fn());
+const getRelatedRecords = vi.hoisted(() => vi.fn());
 vi.mock("../../api/atlasApi", async (original) => ({
   ...(await original<typeof import("../../api/atlasApi")>()),
   getProgression,
+  getRelatedRecords,
 }));
 
 const speaker = rootNavigation("feats:SpeakerDefense01");
@@ -66,6 +68,10 @@ function setup(key: string, onReload?: () => void) {
   );
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   const onReference = vi.fn();
+  const detail = {
+    ...detailFixture(key),
+    progression: { inline_links: [], has_prerequisite_dependents: false },
+  };
   return {
     router,
     onReference,
@@ -73,12 +79,11 @@ function setup(key: string, onReload?: () => void) {
       <QueryClientProvider client={client}>
         <RouterTestContext router={router}>
           <RecordReadingWorkspace
+            detail={detail}
+            onReload={onReload}
             explore={
               <RecordProgression
-                detail={{
-                  ...detailFixture(key),
-                  progression: { inline_links: [], has_prerequisite_dependents: false },
-                }}
+                detail={detail}
                 onReference={onReference}
                 onReload={onReload}
               />
@@ -94,6 +99,10 @@ function setup(key: string, onReload?: () => void) {
 
 beforeEach(() => {
   getProgression.mockReset();
+  getRelatedRecords.mockReset();
+  getRelatedRecords.mockImplementation(async ({ artifact_generation }) => ({
+    artifact_generation,
+  }));
 });
 
 it("keeps original prerequisite text and links only the resolved occurrence", () => {

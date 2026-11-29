@@ -27,26 +27,71 @@ const DETECT_MAGIC = "spells-srd:gpzpAAAJ1Lza2JVl";
 const SHORY_AERIALIST = "feats-srd:plhQDES7yb6xDAXL";
 const FLY = "spells-srd:A2JfEKe6BZcTG1S8";
 const FIREBALL = "spells-srd:sxQZ6yqTn0czJxVd";
-const DEPENDENT_FEATS_LINK = "Feats that use this as a prerequisite";
+const DEPENDENT_FEATS_LINK = "Dependent feats";
 
 function recordHref(key: string) {
   return new RegExp(key.replace(":", "(?::|%3A)"));
 }
 
-test("opens reverse-only progression from the record attribution", async ({ page }) => {
+test("keeps Read visible until the progression results and tabs are ready", async ({
+  page,
+}) => {
+  const related = Promise.withResolvers<void>();
+  const overview = Promise.withResolvers<void>();
+  const relatedStarted = Promise.withResolvers<void>();
+  const overviewStarted = Promise.withResolvers<void>();
+  let relatedRequests = 0;
+  let overviewRequests = 0;
+  await page.route("**/api/related", async (route) => {
+    relatedRequests++;
+    relatedStarted.resolve();
+    await related.promise;
+    await route.continue();
+  });
+  await page.route("**/api/records/progression", async (route) => {
+    overviewRequests++;
+    overviewStarted.resolve();
+    await overview.promise;
+    await route.continue();
+  });
   await page.goto("/records/" + FIREBALL + "?rank=4");
   const link = page.getByRole("link", { name: DEPENDENT_FEATS_LINK, exact: true });
+  const explore = page.getByRole("region", { name: "Explore record", exact: true });
   await expect(link).toHaveAttribute("href", /record_tab=progression/);
   await expect(link).toHaveAttribute("href", /rank=4/);
   await expect(
     page.getByRole("button", { name: "Progression", exact: true }),
   ).toHaveCount(0);
-  await link.press("Enter");
-
-  const explore = page.getByRole("region", { name: "Explore record", exact: true });
+  const origin = page.url();
+  const rules = page.getByText(/A roaring blast of fire/);
+  const readingPosition = await rules.boundingBox();
+  try {
+    await link.press("Enter");
+    await Promise.all([relatedStarted.promise, overviewStarted.promise]);
+    const relatedResponse = page.waitForResponse("**/api/related");
+    related.resolve();
+    await relatedResponse;
+    await expect(
+      page.getByRole("status", { name: "Loading progression…" }),
+    ).toBeVisible();
+    await expect(rules).toBeVisible();
+    expect(await rules.boundingBox()).toEqual(readingPosition);
+    await expect(link).toBeFocused();
+    await expect(explore).toBeHidden();
+    await expect(page).toHaveURL(origin);
+  } finally {
+    related.resolve();
+    overview.resolve();
+  }
   await expect(
     explore.getByRole("tab", { name: "Progression", exact: true }),
   ).toHaveAttribute("aria-selected", "true");
+  await expect(
+    explore.getByRole("tab", { name: "Progression", exact: true }),
+  ).toBeFocused();
+  await expect(
+    explore.getByRole("tab", { name: "References", exact: true }),
+  ).toHaveCount(0);
   await expect(
     explore.getByRole("link", { name: "Lingering Flames", exact: true }),
   ).toBeVisible();
@@ -56,6 +101,108 @@ test("opens reverse-only progression from the record attribution", async ({ page
   await expect(
     page.getByRole("button", { name: "Spell 4: Change rank", exact: true }),
   ).toBeVisible();
+  await link.press("Enter");
+  await expect(
+    explore.getByRole("link", { name: "Lingering Flames", exact: true }),
+  ).toBeVisible();
+  expect(relatedRequests).toBe(1);
+  expect(overviewRequests).toBe(1);
+});
+
+test("retries progression from Read and still opens with an ordinary Related failure", async ({
+  page,
+}) => {
+  await page.route("**/api/related", (route) =>
+    route.fulfill({
+      status: 400,
+      json: { code: "invalid_request", message: "Could not check references." },
+    }),
+  );
+  await page.route(
+    "**/api/records/progression",
+    (route) =>
+      route.fulfill({
+        status: 400,
+        json: { code: "invalid_request", message: "Could not load progression." },
+      }),
+    { times: 1 },
+  );
+  await page.goto("/records/" + FIREBALL);
+  const origin = page.url();
+  await page.getByRole("link", { name: DEPENDENT_FEATS_LINK, exact: true }).click();
+  const retry = page.getByRole("button", { name: "Retry", exact: true });
+  await expect(retry).toBeVisible();
+  await expect(page.getByText(/A roaring blast of fire/)).toBeVisible();
+  await expect(page).toHaveURL(origin);
+  await retry.click();
+  await expect(
+    page.getByRole("link", { name: "Lingering Flames", exact: true }),
+  ).toBeVisible();
+});
+
+test("requires reload when preparing Progression encounters a changed generation", async ({
+  page,
+}) => {
+  await page.route("**/api/related", (route) =>
+    route.fulfill({
+      status: 409,
+      headers: {
+        "x-atlas-api-contract": route.request().headers()["x-atlas-api-contract"],
+      },
+      json: { code: "artifact_generation_changed", message: "Reference data changed." },
+    }),
+  );
+  await page.goto("/records/" + FIREBALL);
+  const origin = page.url();
+  await page.getByRole("link", { name: DEPENDENT_FEATS_LINK, exact: true }).click();
+  await expect(
+    page.getByRole("button", { name: "Reload record", exact: true }),
+  ).toBeVisible();
+  await expect(page.getByText(/A roaring blast of fire/)).toBeVisible();
+  await expect(page).toHaveURL(origin);
+});
+
+test("abandons the pending shortcut when the displayed spell rank changes", async ({
+  page,
+}) => {
+  const started = Promise.withResolvers<void>();
+  const held = Promise.withResolvers<void>();
+  await page.route(
+    "**/api/related",
+    async (route) => {
+      started.resolve();
+      await held.promise;
+      await route.continue();
+    },
+    { times: 1 },
+  );
+  await page.goto("/records/" + FIREBALL + "?rank=4");
+  const link = page.getByRole("link", { name: DEPENDENT_FEATS_LINK, exact: true });
+  try {
+    await link.click();
+    await started.promise;
+    await page
+      .getByRole("button", { name: "Spell 4: Change rank", exact: true })
+      .click();
+    await page.getByRole("menuitem", { name: "Rank 5" }).click();
+    await expect(
+      page.getByRole("button", { name: "Spell 5: Change rank", exact: true }),
+    ).toBeVisible();
+    const response = page.waitForResponse("**/api/related");
+    held.resolve();
+    await response;
+  } finally {
+    held.resolve();
+  }
+  await expect(link).toHaveAttribute("href", /rank=5/);
+  await expect(
+    page.getByRole("region", { name: "Explore record", exact: true }),
+  ).toBeHidden();
+  await link.click();
+  await expect(
+    page.getByRole("link", { name: "Lingering Flames", exact: true }),
+  ).toBeVisible();
+  await expect(page).toHaveURL(/rank=5/);
 });
 
 test("opens the casting prerequisite in a spell drawer and follows its reverse edge", async ({

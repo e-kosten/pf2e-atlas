@@ -115,6 +115,9 @@ export function RecordDetailPane({
             ])
           }
           enabled={showRelated && (Boolean(detail) || Boolean(identityActions))}
+          detail={detail}
+          onReload={onReload}
+          reloadLabel={reloadLabel}
           identity={
             !identityInHost
               ? (exploreAction, dependentFeatsLink) => (
@@ -293,6 +296,9 @@ function RecordReadingContent({
   identity,
   status,
   readingNotice,
+  detail,
+  onReload,
+  reloadLabel,
 }: {
   enabled: boolean;
   explore: ReactNode;
@@ -300,6 +306,9 @@ function RecordReadingContent({
   identity?: (action: ReactNode, dependentFeatsLink: ReactNode) => ReactNode;
   status?: ReactNode;
   readingNotice?: ReactNode;
+  detail?: RecordDetailView;
+  onReload?: () => void;
+  reloadLabel?: string;
 }) {
   return enabled ? (
     <RecordReadingWorkspace
@@ -307,6 +316,9 @@ function RecordReadingContent({
       identity={identity}
       status={status}
       readingNotice={readingNotice}
+      detail={detail}
+      onReload={onReload}
+      reloadLabel={reloadLabel}
     >
       {children}
     </RecordReadingWorkspace>

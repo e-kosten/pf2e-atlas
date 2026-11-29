@@ -1,7 +1,6 @@
 import { Button } from "antd";
 import { ChevronDown, ChevronRight, Compass } from "lucide-react";
 import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
-import { AtlasApiError, getProgression } from "../../api/atlasApi";
 import { AtlasLink } from "../../app/AtlasLink";
 import { recordDestination } from "../../app/destinations";
 import {
@@ -12,7 +11,6 @@ import {
 import { useAtlasRouter } from "../../app/router";
 import type {
   ProgressionPageView,
-  ProgressionRequest,
   ProgressionRequirementView,
   RecordDetailView,
   RecordNavigationView,
@@ -27,6 +25,12 @@ import { InlineContext, InlineIconLink } from "../ui/actions/InlineAction";
 import { PaneIconButton } from "../ui/actions/PaneAction";
 import type { RecordReferenceHandler } from "./PreparedContent";
 import { useRecordReadingVisit } from "./recordExploreLocation";
+import {
+  loadProgression,
+  progressionNeedsReload,
+  progressionOverviewQueryOptions,
+  progressionSelection,
+} from "./recordExploreQueries";
 
 interface ProgressionContext {
   generation: string;
@@ -81,8 +85,7 @@ export function RecordProgression({
     );
   }
 
-  // Looking up a spell's progression uses its record identity at every reading rank.
-  const selection = { ...detail.selected, spell_rank: undefined };
+  const selection = progressionSelection(detail.selected);
   return (
     <ProgressionOverview
       selection={selection}
@@ -99,20 +102,6 @@ export function RecordProgression({
   );
 }
 
-async function loadProgression(request: ProgressionRequest, signal: AbortSignal) {
-  const result = await getProgression(request, signal);
-  if (result.artifact_generation !== request.artifact_generation) {
-    throw new AtlasApiError(409, "Reference data changed", {
-      code: "artifact_generation_changed",
-      message: "Reference data changed.",
-    });
-  }
-  if (result.selection.record_key !== request.selection.record_key) {
-    throw new AtlasApiError(200, "Invalid progression response");
-  }
-  return result;
-}
-
 function ProgressionOverview({
   selection,
   requirements,
@@ -125,14 +114,7 @@ function ProgressionOverview({
 }) {
   const { generation, ancestors } = context;
   const Heading = ancestors.length ? "h4" : "h3";
-  const query = useQuery({
-    meta: referenceQueryMeta,
-    queryKey: ["progression", generation, selection, "overview"],
-    queryFn: ({ signal }) =>
-      loadProgression({ selection, artifact_generation: generation }, signal),
-    staleTime: Infinity,
-    retry: false,
-  });
+  const query = useQuery(progressionOverviewQueryOptions(selection, generation));
   const branch = {
     ...context,
     ancestors: [...ancestors, selection.record_key],
@@ -250,10 +232,7 @@ function ProgressionError({
   retry: () => void;
   context: ProgressionContext;
 }) {
-  const reload =
-    isArtifactGenerationChanged(error) ||
-    (error instanceof AtlasApiError &&
-      error.appError?.recoverable_action === "reload_record");
+  const reload = progressionNeedsReload(error);
   return (
     <ErrorNotice
       error={error}
