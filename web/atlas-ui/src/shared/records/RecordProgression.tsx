@@ -81,9 +81,11 @@ export function RecordProgression({
     );
   }
 
+  // Looking up a spell's progression uses its record identity at every reading rank.
+  const selection = { ...detail.selected, spell_rank: undefined };
   return (
     <ProgressionOverview
-      selection={detail.selected}
+      selection={selection}
       generation={generation}
       ancestors={[]}
       path={[]}
