@@ -1,16 +1,16 @@
-import type { RouterHistory } from "@tanstack/react-router";
+import { createBrowserHistory, type RouterHistory } from "@tanstack/react-router";
 import {
   invokeDesktop,
-  macHistoryEnabled,
   readDesktopAttachment,
   type HistoryDirection,
 } from "./desktopBridge";
 
-type Snapshot = { back: boolean; forward: boolean };
+type Snapshot = { back: boolean; forward: boolean; traversal?: number | null };
 type Request =
   | { action: "status" }
   | { action: "go"; direction: HistoryDirection }
-  | { action: "finish"; sequence: number };
+  | { action: "rollback"; id: number }
+  | { action: "finish"; id: number; superseded: boolean };
 
 const empty: Snapshot = { back: false, forward: false };
 let snapshot = empty;
@@ -28,9 +28,7 @@ export const macHistory = {
   getSnapshot: () => snapshot,
   subscribe(listener: () => void) {
     listeners.add(listener);
-    return () => {
-      listeners.delete(listener);
-    };
+    return () => listeners.delete(listener);
   },
   traverse(direction: HistoryDirection) {
     if (snapshot[direction]) void request({ action: "go", direction }).catch(report);
@@ -53,92 +51,298 @@ function report(error: unknown) {
   console.error("Atlas history command failed", error);
 }
 
-export function connectMacHistory(history: RouterHistory) {
-  if (!macHistoryEnabled()) return;
+type Entry = Pick<RouterHistory["location"], "href" | "state">;
+type Pop = {
+  token: string;
+  source: Entry;
+  destination: Entry;
+  receipt?: Promise<number | undefined>;
+  finish?: { superseded: boolean };
+};
 
-  type Pop = {
-    token: string;
-    key: string | undefined;
-    index: number | undefined;
-    href: string;
-    sequence: number;
-  };
-  let pop: Pop | undefined;
-  let nextPop = 0;
-  let attached: string | undefined;
-
-  const acknowledge = () => {
-    const event = pop;
-    const state = history.location.state;
-    if (
-      !event ||
-      !(event.index !== undefined
-        ? event.index === state.__TSR_index && event.key === state.__TSR_key
-        : event.href === history.location.href)
-    )
-      return;
-    pop = undefined;
-    const complete = { action: "finish", sequence: event.sequence } as const;
-    // The host acknowledges each observed pop once. A lost reply can be
-    // retried even if a later traversal has already begun.
-    const send = (delay: number) => {
-      void request(complete, event.token).catch((error) => {
-        if (readDesktopAttachment()?.token !== event.token) return;
-        if (delay === 1000) report(error);
-        window.setTimeout(() => send(Math.min(delay * 2, 8000)), delay);
-      });
-    };
-    send(1000);
-  };
-
-  window.addEventListener(
-    "popstate",
-    (event) => {
-      const token = readDesktopAttachment()?.token;
-      if (!token) return;
-      pop = {
-        token,
-        key: event.state?.__TSR_key,
-        index: event.state?.__TSR_index,
-        href: window.location.pathname + window.location.search + window.location.hash,
-        sequence: ++nextPop,
-      };
-      void request({ action: "status" }, token).catch(report);
-      // TanStack consumes the compensating pop without notifying subscribers.
-      queueMicrotask(acknowledge);
-    },
-    { capture: true },
+function sameEntry(a: Entry, b: Entry) {
+  if (a.href !== b.href) return false;
+  // A fragment navigation can leave an entry without Router state. The
+  // renderer can match its href while the host still checks the exact item.
+  if (a.state?.__TSR_index == null || b.state?.__TSR_index == null) return true;
+  return (
+    a.state.__TSR_index === b.state.__TSR_index &&
+    (a.state.__TSR_key ?? a.state.key) === (b.state.__TSR_key ?? b.state.key)
   );
+}
 
-  history.subscribe(({ action }) => {
+function browserEntry(): Entry {
+  const { pathname, search, hash } = window.location;
+  return { href: pathname + search + hash, state: window.history.state };
+}
+
+export function createMacBrowserHistory(): RouterHistory {
+  let pop: Pop | undefined;
+  let returning: Pop | undefined;
+  let attached: string | undefined;
+  let destroyed = false;
+  const deferredWrites: Array<() => void> = [];
+  const browser = window.history;
+
+  function writeHistory(write: () => void) {
+    if (returning) deferredWrites.push(write);
+    else write();
+  }
+
+  function historyWriter(name: "pushState" | "replaceState") {
+    const original = browser[name];
+    const stage: History[typeof name] = (...args) =>
+      writeHistory(() => original.apply(browser, args));
+    let port = stage;
+    return {
+      get: () => port,
+      set: (method: typeof original) => {
+        port = method;
+        // A direct History write also needs to defer Router's notification.
+        // Router's own port writes already publish their optimistic location.
+        browser[name] =
+          method === stage
+            ? original
+            : (...args) => writeHistory(() => method.apply(browser, args));
+      },
+    };
+  }
+
+  const pushState = historyWriter("pushState");
+  const replaceState = historyWriter("replaceState");
+  // Router keeps its browser history, blockers and pop handling. Its private
+  // compensation reaches this port after it is ready to consume the return pop.
+  const history = createBrowserHistory({
+    window: {
+      location: window.location,
+      document: window.document,
+      addEventListener: window.addEventListener.bind(window),
+      removeEventListener: window.removeEventListener.bind(window),
+      history: {
+        get length() {
+          return browser.length;
+        },
+        get state() {
+          return browser.state;
+        },
+        get pushState() {
+          return pushState.get();
+        },
+        set pushState(method: History["pushState"]) {
+          pushState.set(method);
+        },
+        get replaceState() {
+          return replaceState.get();
+        },
+        set replaceState(method: History["replaceState"]) {
+          replaceState.set(method);
+        },
+        back: browser.back.bind(browser),
+        forward: browser.forward.bind(browser),
+        go(offset?: number) {
+          const observed = returning;
+          if (observed) {
+            void receipt(observed).then((id) => {
+              if (id !== undefined) {
+                return exchange(observed, () => ({ action: "rollback", id }));
+              }
+            });
+          } else {
+            browser.go(offset);
+          }
+        },
+      },
+    },
+  });
+
+  const owns = (observed: Pop) =>
+    !destroyed && pop === observed && readDesktopAttachment()?.token === observed.token;
+
+  async function exchange(
+    observed: Pop,
+    next: () => Request,
+    complete: (reply: Snapshot) => boolean = () => true,
+  ) {
+    let delay = 1000;
+    while (owns(observed)) {
+      let timeout = 0;
+      try {
+        const reply = await Promise.race([
+          request(next(), observed.token),
+          new Promise<never>((_, reject) => {
+            timeout = window.setTimeout(
+              () => reject(new Error("Atlas history reply timed out")),
+              3000,
+            );
+          }),
+        ]);
+        if (!reply || complete(reply)) return reply;
+      } catch (error) {
+        if (delay === 1000 && owns(observed)) report(error);
+      } finally {
+        window.clearTimeout(timeout);
+      }
+      if (!owns(observed)) return;
+      await new Promise((resolve) => window.setTimeout(resolve, delay));
+      delay = Math.min(delay * 2, 8000);
+    }
+  }
+
+  function receipt(observed: Pop) {
+    return (observed.receipt ??= exchange(observed, () => ({ action: "status" })).then(
+      (reply) => {
+        if (reply?.traversal != null) return reply.traversal;
+        // An ordinary pop, such as a fragment jump, has no native decision.
+        if (owns(observed)) pop = undefined;
+        return undefined;
+      },
+    ));
+  }
+
+  function finish(observed: Pop, superseded = false) {
+    if (observed.finish) {
+      observed.finish.superseded ||= superseded;
+      return;
+    }
+    const finish = { superseded };
+    observed.finish = finish;
+    void receipt(observed).then(async (id) => {
+      if (id !== undefined) {
+        await exchange(
+          observed,
+          () => ({ action: "finish", id, superseded: finish.superseded }),
+          (reply) => reply.traversal !== id,
+        );
+      }
+      if (!owns(observed)) return;
+      pop = undefined;
+    });
+  }
+
+  function capturePop() {
+    const token = readDesktopAttachment()?.token;
+    if (!token) return;
+    const destination = browserEntry();
+    if (returning) {
+      const observed = returning;
+      if (sameEntry(observed.source, destination)) {
+        // Router's own listener consumes its ignore flag in this dispatch.
+        queueMicrotask(() => {
+          if (!owns(observed)) return;
+          returning = undefined;
+          const writes = deferredWrites.splice(0);
+          for (const write of writes) {
+            try {
+              write();
+            } catch (error) {
+              report(error);
+            }
+          }
+          // A queued write may now own the native item. Its commit and this
+          // return pop both settle the same traversal, never a later one.
+          finish(observed, !sameEntry(observed.source, browserEntry()));
+        });
+      }
+      return;
+    }
+    const observed = { token, source: history.location, destination };
+    pop = observed;
+    void receipt(observed);
+  }
+
+  window.addEventListener("popstate", capturePop, true);
+  const unsubscribe = history.subscribe(({ action, location }) => {
+    const observed = pop;
     if (action.type === "PUSH" || action.type === "REPLACE") {
       queueMicrotask(() => {
+        if (destroyed) return;
         history.flush();
-        void request({ action: "status" }).catch(report);
+        if (returning) return;
+        if (
+          observed &&
+          owns(observed) &&
+          !sameEntry(observed.destination, browserEntry())
+        ) {
+          finish(observed, true);
+        } else {
+          void request({ action: "status" }).catch(report);
+        }
       });
-    } else {
-      acknowledge();
+    } else if (observed && !returning && sameEntry(observed.destination, location)) {
+      finish(observed);
     }
   });
 
-  // Public app commands go through the native gate. TanStack's private
-  // compensation continues to use the underlying History API directly.
+  const decisions = new WeakMap<Entry, Pop | null>();
+  const block = history.block;
+  history.block = ({ blockerFn, ...options }) =>
+    block({
+      ...options,
+      async blockerFn(args) {
+        if (args.action === "PUSH" || args.action === "REPLACE" || !attached) {
+          return blockerFn(args);
+        }
+        let observed = decisions.get(args.nextLocation);
+        if (observed === undefined) {
+          observed = pop ?? null;
+          decisions.set(args.nextLocation, observed);
+        }
+        if (!observed) return false;
+        const current = () =>
+          owns(observed) &&
+          !observed.finish &&
+          sameEntry(observed.source, history.location) &&
+          sameEntry(observed.destination, args.nextLocation) &&
+          sameEntry(observed.destination, browserEntry());
+        if (
+          !current() ||
+          (await receipt(observed)) === undefined ||
+          !current() ||
+          !(await blockerFn(args)) ||
+          !current()
+        )
+          return false;
+        returning = observed;
+        return true;
+      },
+    });
+
+  const { push, replace } = history;
+  history.push = (...args) => writeHistory(() => push(...args));
+  history.replace = (...args) => writeHistory(() => replace(...args));
+  // Public traversal must not arm Router's next-pop flags during a native move.
+  const go = history.go;
+  history.go = (...args) => {
+    if (!pop) go(...args);
+  };
   history.canGoBack = () => snapshot.back;
   history.back = () => macHistory.traverse("back");
   history.forward = () => macHistory.traverse("forward");
 
+  const status = () => void request({ action: "status" }).catch(report);
   const attach = () => {
     const token = readDesktopAttachment()?.token;
     if (token === attached) return;
     attached = token;
     pop = undefined;
+    returning = undefined;
+    deferredWrites.length = 0;
     publish(empty);
-    void request({ action: "status" }, token).catch(report);
+    status();
   };
   window.addEventListener("atlas-desktop-setup", attach);
-  attach();
   // The primary workspace document can attach before startup admits its render.
-  window.addEventListener("atlas-opening-committed", () => {
-    void request({ action: "status" }).catch(report);
-  });
+  window.addEventListener("atlas-opening-committed", status);
+  attach();
+
+  const destroy = history.destroy;
+  history.destroy = () => {
+    destroyed = true;
+    unsubscribe();
+    window.removeEventListener("popstate", capturePop, true);
+    window.removeEventListener("atlas-desktop-setup", attach);
+    window.removeEventListener("atlas-opening-committed", status);
+    destroy();
+  };
+  return history;
 }

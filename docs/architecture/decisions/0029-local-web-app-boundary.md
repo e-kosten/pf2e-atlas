@@ -163,10 +163,16 @@ Both platforms use the same workspace service lease.
 Desktop workspace navigation uses the selected tab's existing history. On
 Windows the native View menu targets a verified tab activation in the React
 shell. On macOS each native WebView owns its back/forward list and gestures.
-The host bounds traversal to the attached product document and serializes it
-through Router draft decisions, including a rejected navigation's return to
-its original entry. The desktop attachment exposes the history controls in
-the workspace header.
+The host bounds traversal to the attached product document and leaves WebKit
+gesture snapshot recording enabled after the matching renderer attaches.
+While a traversal is pending, the host admits a return only after the Router
+explicitly requests rollback for that traversal. The host returns to the
+original native history entry once. The renderer waits for the actual return
+before committing intervening history writes. A committed in-app navigation can
+supersede a draft decision while it is still pending. The injected macOS history
+revision gates attachment to this local IPC contract so a reused worker with a
+different renderer revision leaves native history disabled. The desktop
+attachment exposes the history controls in the workspace header.
 
 ## Browser/backend compatibility
 

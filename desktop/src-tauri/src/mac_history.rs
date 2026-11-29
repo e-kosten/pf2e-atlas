@@ -25,7 +25,7 @@ thread_local! {
 
 struct Document {
     visited: Vec<Weak<WKBackForwardListItem>>,
-    last_settled_pop: u64,
+    next_traversal: u64,
     binding: Option<Binding>,
     traversal: Option<Traversal>,
 }
@@ -37,6 +37,7 @@ struct Binding {
 }
 
 struct Traversal {
+    id: u64,
     source: Retained<WKBackForwardListItem>,
     destination: Retained<WKBackForwardListItem>,
     phase: Phase,
@@ -45,6 +46,7 @@ struct Traversal {
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Phase {
     Navigating,
+    ReturnRequested,
     Returning,
 }
 
@@ -146,9 +148,9 @@ impl HistoryDelegate {
             return false;
         };
         if let Some(traversal) = document.traversal.as_mut() {
-            // With native gestures and commands suspended, the only admitted
-            // traversal is the Router's exact, one-use compensation.
-            if traversal.phase != Phase::Navigating
+            // Keep snapshot recording enabled. A reverse gesture alone does
+            // not authorize the Router's exact, one-use compensation.
+            if traversal.phase != Phase::ReturnRequested
                 || !ptr::eq(&*traversal.destination, &*source)
                 || !ptr::eq(&*traversal.source, destination)
             {
@@ -158,33 +160,44 @@ impl HistoryDelegate {
             return true;
         }
 
-        if !eligible(document, destination, &binding.origin) {
+        if ptr::eq(&*source, destination) || !eligible(document, destination, &binding.origin) {
             return false;
         }
         remember_current(document, view);
+        document.next_traversal += 1;
         document.traversal = Some(Traversal {
+            id: document.next_traversal,
             source,
             destination: destination.retain(),
             phase: Phase::Navigating,
         });
-        unsafe { view.setAllowsBackForwardNavigationGestures(false) };
         true
     }
 
     fn snapshot(&self, view: &WKWebView) -> Snapshot {
         let document = self.ivars().document.borrow();
-        let mut snapshot = Snapshot::default();
-        if let Some(document) = document.as_ref()
-            && let Some(binding) = document.binding.as_ref()
-            && document.traversal.is_none()
-        {
-            let list = unsafe { view.backForwardList() };
-            snapshot.back = unsafe { list.backItem() }
-                .is_some_and(|item| eligible(document, &item, &binding.origin));
-            snapshot.forward = unsafe { list.forwardItem() }
-                .is_some_and(|item| eligible(document, &item, &binding.origin));
+        let Some(document) = document.as_ref() else {
+            return Snapshot::default();
+        };
+        if let Some(traversal) = &document.traversal {
+            return Snapshot {
+                traversal: Some(traversal.id),
+                ..Snapshot::default()
+            };
         }
-        snapshot
+        if let Some(binding) = document.binding.as_ref() {
+            let list = unsafe { view.backForwardList() };
+            let back = unsafe { list.backItem() }
+                .is_some_and(|item| eligible(document, &item, &binding.origin));
+            let forward = unsafe { list.forwardItem() }
+                .is_some_and(|item| eligible(document, &item, &binding.origin));
+            return Snapshot {
+                back,
+                forward,
+                traversal: None,
+            };
+        }
+        Snapshot::default()
     }
 
     fn go(&self, view: &WKWebView, direction: Direction) {
@@ -204,28 +217,50 @@ impl HistoryDelegate {
         }
     }
 
-    fn finish(&self, view: &WKWebView, sequence: u64) {
+    fn rollback(&self, view: &WKWebView, id: u64) {
+        let target = {
+            let mut document = self.ivars().document.borrow_mut();
+            let Some(traversal) = document.as_mut().and_then(|doc| doc.traversal.as_mut()) else {
+                return;
+            };
+            let current = unsafe { view.backForwardList().currentItem() };
+            if traversal.id != id
+                || traversal.phase != Phase::Navigating
+                || !current.is_some_and(|item| ptr::eq(&*item, &*traversal.destination))
+            {
+                return;
+            }
+            traversal.phase = Phase::ReturnRequested;
+            traversal.source.clone()
+        };
+        // WebKit can reenter the delegate to consume the return permit.
+        unsafe { view.goToBackForwardListItem(&target) };
+    }
+
+    fn finish(&self, view: &WKWebView, id: u64, superseded: bool) {
         let mut document = self.ivars().document.borrow_mut();
         let Some(document) = document.as_mut() else {
             return;
         };
-        if sequence <= document.last_settled_pop {
+        let Some(traversal) = &document.traversal else {
+            return;
+        };
+        if traversal.id != id {
             return;
         }
         let Some(current) = (unsafe { view.backForwardList().currentItem() }) else {
             return;
         };
-        if document.traversal.as_ref().is_none_or(|traversal| {
-            let expected = match traversal.phase {
-                Phase::Navigating => &traversal.destination,
-                Phase::Returning => &traversal.source,
-            };
-            ptr::eq(&**expected, &*current)
-        }) {
-            document.last_settled_pop = sequence;
+        let settled = match traversal.phase {
+            Phase::Navigating => superseded || ptr::eq(&*traversal.destination, &*current),
+            Phase::ReturnRequested => false,
+            // The renderer can flush a queued write after observing the
+            // compensating pop, before acknowledging this same traversal.
+            Phase::Returning => superseded || ptr::eq(&*traversal.source, &*current),
+        };
+        if settled {
             document.traversal = None;
             remember_current(document, view);
-            unsafe { view.setAllowsBackForwardNavigationGestures(true) };
         }
     }
 }
@@ -264,7 +299,7 @@ pub fn document_committed(window: &WebviewWindow, workspace: bool) {
                 .into_iter()
                 .map(|item| Weak::new(&*item))
                 .collect(),
-            last_settled_pop: 0,
+            next_traversal: 0,
             binding: None,
             traversal: None,
         });
@@ -306,13 +341,15 @@ pub fn menu(app: &AppHandle, direction: Direction) {
 pub enum HistoryRequest {
     Status,
     Go { direction: Direction },
-    Finish { sequence: u64 },
+    Rollback { id: u64 },
+    Finish { id: u64, superseded: bool },
 }
 
 #[derive(Default, Serialize)]
 pub struct Snapshot {
     back: bool,
     forward: bool,
+    traversal: Option<u64>,
 }
 
 #[tauri::command]
@@ -347,6 +384,7 @@ pub async fn desktop_history(
                         .as_ref()
                         .is_none_or(|binding| binding.token != token)
                     {
+                        document.traversal = None;
                         document.binding = Some(Binding {
                             instance,
                             token,
@@ -364,7 +402,10 @@ pub async fn desktop_history(
                         }
                     }
                     HistoryRequest::Go { direction } => proxy.go(view, direction),
-                    HistoryRequest::Finish { sequence } => proxy.finish(view, sequence),
+                    HistoryRequest::Rollback { id } => proxy.rollback(view, id),
+                    HistoryRequest::Finish { id, superseded } => {
+                        proxy.finish(view, id, superseded);
+                    }
                 }
                 Ok(proxy.snapshot(view))
             })();

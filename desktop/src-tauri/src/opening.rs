@@ -140,7 +140,7 @@ pub fn with_cover<R: tauri::Runtime, M: Manager<R>>(
     #[cfg(windows)]
     let builder = builder.initialization_script("window.__ATLAS_WINDOWS_TABS__ = true;");
     #[cfg(target_os = "macos")]
-    let builder = builder.initialization_script("window.__ATLAS_MAC_HISTORY__ = true;");
+    let builder = builder.initialization_script("window.__ATLAS_MAC_HISTORY__ = 2;");
     builder
         .background_color(crate::appearance::canvas(dark))
         .initialization_script(crate::tab_links::SCRIPT)
