@@ -83,12 +83,9 @@ test("keeps Read visible until the progression results and tabs are ready", asyn
     related.resolve();
     overview.resolve();
   }
-  await expect(
-    explore.getByRole("tab", { name: "Progression", exact: true }),
-  ).toHaveAttribute("aria-selected", "true");
-  await expect(
-    explore.getByRole("tab", { name: "Progression", exact: true }),
-  ).toBeFocused();
+  const progressionTab = explore.getByRole("tab", { name: /\bProgression$/ });
+  await expect(progressionTab).toHaveAttribute("aria-selected", "true");
+  await expect(progressionTab).toBeFocused();
   await expect(
     explore.getByRole("tab", { name: "References", exact: true }),
   ).toHaveCount(0);
