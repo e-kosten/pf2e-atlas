@@ -201,6 +201,7 @@ impl CapturedBuildInputs {
                 reference_supplement.identity.as_str(),
                 reference_notices.identity.as_str(),
                 atlas_record::progression::companions::catalog_input(),
+                atlas_record::progression::GROUPED_SKILL_PREPARATION,
                 options.locale.as_str(),
                 package,
                 pack_systems.as_str(),

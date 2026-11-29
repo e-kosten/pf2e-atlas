@@ -1,4 +1,5 @@
 mod casting;
+mod skill_groups;
 
 use super::{
     Attribute, ClassChoice, PrerequisiteEvidence, PrerequisiteExpression as Expression,
@@ -85,6 +86,9 @@ impl ClauseParser<'_> {
         }
 
         let group = split_group(fragment);
+        if let Some(expression) = self.grouped_skill_clause(fragment, group.as_ref()) {
+            return expression;
+        }
         if let Some((operator, parts)) = &group
             && let Some(expression) = self.group(*operator, parts)
         {
@@ -274,6 +278,14 @@ impl ClauseParser<'_> {
             return Some(attribute);
         }
         if !self.has_reviewed_mapping(fragment) {
+            if let Some((minimum, subject)) = proficiency_parts(fragment.text)
+                && let Some(group) = skill_groups::skill_group(subject)
+            {
+                return Some(rank_requirement(
+                    minimum,
+                    ProficiencySubject::SkillGroup { group },
+                ));
+            }
             if let Some(capability) = companion_capability(fragment.text, self.owner) {
                 return Some(Expression::Companion {
                     capability,

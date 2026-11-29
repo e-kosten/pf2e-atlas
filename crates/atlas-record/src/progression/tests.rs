@@ -962,6 +962,349 @@ fn exact_proficiency_thresholds_keep_categories_distinct() {
 }
 
 #[test]
+fn grouped_skill_thresholds_keep_their_scope_and_rank_floors() {
+    use PrerequisiteExpression::{
+        AllOf, AnyOf, DistinctSkillProficiencies, Proficiency, Unresolved,
+    };
+    use ProficiencyRank::{Expert, Legendary, Master, Trained};
+    use SkillGroup::{AnyLore, AnySkill, DecipherWriting, RecallKnowledge, TerrainLore};
+
+    let rank = |minimum, subject| Proficiency { subject, minimum };
+    let group = |minimum, group| rank(minimum, ProficiencySubject::SkillGroup { group });
+    let skill = |name: &str| ProficiencySubject::Skill { name: name.into() };
+    let cases = [
+        (
+            "Legendary in a Recall Knowledge Skill.",
+            group(Legendary, RecallKnowledge),
+        ),
+        (
+            "expert in a skill used to Recall Knowledge",
+            group(Expert, RecallKnowledge),
+        ),
+        (
+            "trained in a skill with the recall knowledge action",
+            group(Trained, RecallKnowledge),
+        ),
+        (
+            "trained in at least one skill to Decipher Writing",
+            group(Trained, DecipherWriting),
+        ),
+        (
+            "master in a Decipher Writing skill",
+            group(Master, DecipherWriting),
+        ),
+        ("expert in any Lore skill", group(Expert, AnyLore)),
+        ("trained in Lore", group(Trained, AnyLore)),
+        (
+            "trained in Lore about a specific terrain",
+            group(Trained, TerrainLore),
+        ),
+        ("trained in at least one skill", group(Trained, AnySkill)),
+        (
+            "master in Crafting, Performance, or a Lore skill",
+            AnyOf {
+                children: vec![
+                    rank(Master, skill("Crafting")),
+                    rank(Master, skill("Performance")),
+                    group(Master, AnyLore),
+                ],
+            },
+        ),
+        (
+            "trained in at least one skill and expert in at least one skill",
+            AllOf {
+                children: vec![group(Trained, AnySkill), group(Expert, AnySkill)],
+            },
+        ),
+        (
+            "master in either Arcana or Nature and expert in the other",
+            DistinctSkillProficiencies {
+                skills: DistinctSkillSet::ArcanaOrNature,
+                minimums: [Master, Expert],
+            },
+        ),
+        (
+            "legendary in either Arcana or Nature and master in the other",
+            DistinctSkillProficiencies {
+                skills: DistinctSkillSet::ArcanaOrNature,
+                minimums: [Legendary, Master],
+            },
+        ),
+        (
+            "trained in at least one of Arcana, Nature, Occultism, or Religion and expert in at least one other",
+            DistinctSkillProficiencies {
+                skills: DistinctSkillSet::MagicalTraditions,
+                minimums: [Trained, Expert],
+            },
+        ),
+        (
+            "trained in one Lore of your choice",
+            Unresolved {
+                text: "trained in one Lore of your choice".into(),
+            },
+        ),
+        (
+            "expert in a weapon group",
+            Unresolved {
+                text: "expert in a weapon group".into(),
+            },
+        ),
+        (
+            "trained in your deity's divine skill",
+            Unresolved {
+                text: "trained in your deity's divine skill".into(),
+            },
+        ),
+        (
+            "at least expert in a Lore skill",
+            Unresolved {
+                text: "at least expert in a Lore skill".into(),
+            },
+        ),
+        (
+            "master in either Arcana or Nature and expert in both",
+            Unresolved {
+                text: "master in either Arcana or Nature and expert in both".into(),
+            },
+        ),
+    ];
+    let statements = cases.each_ref().map(|(text, _)| *text);
+    let source = feat(
+        "feats-srd",
+        "RankGroupFixture",
+        "Skill group fixture",
+        &statements,
+    );
+    let result = progression(
+        &source,
+        &ProgressionIndex::new().unwrap(),
+        &SourceReferenceIndex::default(),
+    )
+    .unwrap();
+    assert!(result.record_targets().is_empty());
+    assert_eq!(result.requirements.len(), cases.len());
+    for (index, (clause, (text, expected))) in
+        result.requirements.into_iter().zip(cases).enumerate()
+    {
+        assert_eq!(clause.expression, expected, "{text}");
+        assert_eq!(
+            clause.locator.field,
+            format!("/system/prerequisites/value/{index}/value")
+        );
+    }
+}
+
+#[test]
+fn tradition_skills_bind_only_to_the_written_archetype_selector_even_in_a_partial_corpus() {
+    use TraditionSkillSource::*;
+
+    let cases = [
+        (
+            "bloodrager",
+            "Master in Arcana or Religion, depending on your chosen tradition",
+            BloodragerTradition,
+        ),
+        (
+            "sorcerer",
+            "Master in Arcana, Nature, Occultism, or Religion, depending on bloodline",
+            SorcererBloodline,
+        ),
+        (
+            "sorcerer",
+            "Master in Arcana, Nature, Occultism, or Religion depending on bloodline",
+            SorcererBloodline,
+        ),
+        (
+            "summoner",
+            "Master in the skill associated with your eidolon’s tradition.",
+            SummonerEidolon,
+        ),
+        (
+            "witch",
+            "Master in the skill associated with your patron's tradition",
+            WitchPatron,
+        ),
+    ];
+    let index = ProgressionIndex::new().unwrap();
+    let resolver = SourceReferenceIndex::default();
+    for (archetype, text, source) in cases {
+        let owner = feat(
+            "feats-srd",
+            "TraditionFixture",
+            "Tradition fixture",
+            &[text],
+        );
+        let path = format!("packs/pf2e/feats/archetype/{archetype}/fixture.json");
+        let result = progression_at(&owner, &path, &index, &resolver).unwrap();
+        assert_eq!(
+            result.requirements[0].expression,
+            PrerequisiteExpression::Proficiency {
+                subject: ProficiencySubject::TraditionSkill { source },
+                minimum: ProficiencyRank::Master,
+            }
+        );
+        assert!(result.record_targets().is_empty());
+        let unrelated = progression(&owner, &index, &resolver).unwrap();
+        assert_eq!(
+            unrelated.requirements[0].expression,
+            PrerequisiteExpression::Unresolved { text: text.into() }
+        );
+    }
+}
+
+#[test]
+fn grouped_skill_prose_respects_reviewed_mappings() {
+    const WHOLE: &str = "trained in at least one skill";
+    static MAPPINGS: LazyLock<BTreeMap<String, RecordKey>> = LazyLock::new(|| {
+        [WHOLE, "expert in the other"]
+            .map(|text| (text.into(), "feats-srd:MappedRank000001".parse().unwrap()))
+            .into()
+    });
+    let pair = "master in either Arcana or Nature and expert in the other";
+    let target = feat("feats-srd", "MappedRank000001", WHOLE, &[]);
+    let owner = feat(
+        "feats-srd",
+        "GroupedRank00001",
+        "Grouped Rank",
+        &[WHOLE, pair],
+    );
+    let mut index = ProgressionIndex::new().unwrap();
+    let resolver = SourceReferenceIndex::default();
+    index.mappings = &MAPPINGS;
+    let missing = progression(&owner, &index, &resolver).unwrap();
+    assert!(
+        missing
+            .requirements
+            .iter()
+            .all(|clause| matches!(clause.expression, PrerequisiteExpression::Unresolved { .. }))
+    );
+
+    index.insert(&target, "fixture.json");
+    let result = progression(&owner, &index, &resolver).unwrap();
+    assert!(
+        matches!(&result.requirements[0].expression, PrerequisiteExpression::Record { record_key, evidence: PrerequisiteEvidence::ReviewedMapping, .. } if record_key == target.key())
+    );
+    assert!(matches!(
+        result.requirements[1].expression,
+        PrerequisiteExpression::Unresolved { .. }
+    ));
+}
+
+#[test]
+#[ignore = "requires ATLAS_PF2E_SOURCE pointing at the pinned PF2e export"]
+fn pinned_grouped_skill_tradition_selectors_match_authored_source() {
+    let source = std::path::PathBuf::from(
+        std::env::var_os("ATLAS_PF2E_SOURCE")
+            .expect("set ATLAS_PF2E_SOURCE to the pinned source export"),
+    );
+    let read = |document: &str| -> Value {
+        let path = source.join("packs/pf2e").join(document);
+        let bytes =
+            std::fs::read(&path).unwrap_or_else(|error| panic!("{}: {error}", path.display()));
+        serde_json::from_slice(&bytes).unwrap()
+    };
+    let rules = |document: &str| {
+        read(document)["system"]["rules"]
+            .as_array()
+            .unwrap()
+            .clone()
+    };
+    let unconditional = |rule: &Value| {
+        rule["ignored"] != true
+            && (rule.get("predicate").is_none() || rule["predicate"] == json!([]))
+    };
+    let bloodrager_rules = rules("feats/archetype/bloodrager/bloodrager-dedication.json");
+    let skill_choice = bloodrager_rules
+        .iter()
+        .find(|rule| rule["key"] == "ChoiceSet" && rule["flag"] == "skill")
+        .unwrap();
+    assert!(unconditional(skill_choice));
+    assert_eq!(
+        skill_choice["choices"],
+        json!([
+            {"label": "PF2E.TraitArcane", "value": "arcana"},
+            {"label": "PF2E.TraitDivine", "value": "religion"},
+        ])
+    );
+    assert!(bloodrager_rules.iter().any(|rule| unconditional(rule)
+        && rule["key"] == "ActiveEffectLike"
+        && rule["mode"] == "upgrade"
+        && rule["path"] == "system.skills.{item|flags.system.rulesSelections.skill}.rank"
+        && rule["value"] == 1));
+
+    assert!(
+        rules("feats/archetype/summoner/summoner-dedication.json")
+            .iter()
+            .any(|rule| unconditional(rule)
+                && rule["key"] == "GrantItem"
+                && rule["uuid"] == "Compendium.pf2e.classfeatures.Item.Eidolon")
+    );
+    for (document, selector, choices) in [
+        (
+            "feats/archetype/sorcerer/sorcerer-dedication.json",
+            "bloodline",
+            json!({"filter": ["item:tag:sorcerer-bloodline", {"not": "item:tag:class-archetype"}]}),
+        ),
+        (
+            "class-features/summoner/eidolon.json",
+            "eidolon",
+            json!({"filter": ["item:tag:summoner-eidolon"], "itemType": "feat"}),
+        ),
+        (
+            "feats/archetype/witch/witch-dedication.json",
+            "patron",
+            json!({"filter": ["item:tag:witch-patron", {"not": "item:tag:class-archetype"}]}),
+        ),
+    ] {
+        let rules = rules(document);
+        assert!(
+            rules.iter().any(|rule| unconditional(rule)
+                && rule["key"] == "ChoiceSet"
+                && rule["flag"] == selector
+                && rule["choices"] == choices),
+            "{document} selector"
+        );
+        let grant = format!("{{item|flags.system.rulesSelections.{selector}}}");
+        assert!(
+            rules.iter().any(|rule| unconditional(rule)
+                && rule["key"] == "GrantItem"
+                && rule["uuid"] == grant),
+            "{document} grant"
+        );
+    }
+
+    let bloodline = rules("class-features/bloodline-imperial.json");
+    assert!(bloodline.iter().any(|rule| rule["key"] == "RollOption"
+        && rule["option"] == "feature:bloodline:tradition:arcane"));
+    for path in ["system.skills.arcana.rank", "system.skills.society.rank"] {
+        assert!(
+            bloodline
+                .iter()
+                .any(|rule| rule["key"] == "ActiveEffectLike"
+                    && rule["path"] == path
+                    && rule["value"] == 1)
+        );
+    }
+    for document in [
+        "src/module/item/identification.ts",
+        "src/module/item/spellcasting-entry/trick.ts",
+    ] {
+        let text = std::fs::read_to_string(source.join(document)).unwrap();
+        for (tradition, skill) in [
+            ("arcane", "arcana"),
+            ("divine", "religion"),
+            ("occult", "occultism"),
+            ("primal", "nature"),
+        ] {
+            assert!(
+                text.contains(&format!("{tradition}: \"{skill}\"")),
+                "{document} {tradition}"
+            );
+        }
+    }
+}
+
+#[test]
 fn explicit_proficiency_lists_keep_their_rank_and_authored_operator() {
     use ClassProficiency as Category;
     use PrerequisiteExpression::{AllOf, AnyOf, Proficiency};

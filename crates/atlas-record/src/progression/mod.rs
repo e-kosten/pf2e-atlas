@@ -36,6 +36,9 @@ pub fn prerequisite_mappings() -> Result<&'static BTreeMap<String, RecordKey>, &
     MAPPINGS.as_ref().map_err(String::as_str)
 }
 
+/// Identity input for the grouped-skill expressions added within progression recipe v4.
+pub const GROUPED_SKILL_PREPARATION: &str = "grouped-skill-prerequisites/v1";
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ProgressionRecord {
     /// Separate source clauses are cumulative.
@@ -67,6 +70,11 @@ pub enum PrerequisiteExpression {
     Proficiency {
         subject: ProficiencySubject,
         minimum: ProficiencyRank,
+    },
+    /// Two different skills in the named set must meet the respective floors.
+    DistinctSkillProficiencies {
+        skills: DistinctSkillSet,
+        minimums: [ProficiencyRank; 2],
     },
     AttributeMinimum {
         attribute: Attribute,
@@ -152,10 +160,40 @@ impl PrerequisiteExpression {
 pub enum ProficiencySubject {
     Skill { name: String },
     Lore { name: String },
+    SkillGroup { group: SkillGroup },
+    TraditionSkill { source: TraditionSkillSource },
     Perception,
     SavingThrow { save: ActorSave },
     ClassCategory { category: ClassProficiency },
     MartialFirearms,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SkillGroup {
+    AnySkill,
+    AnyLore,
+    TerrainLore,
+    RecallKnowledge,
+    DecipherWriting,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum DistinctSkillSet {
+    ArcanaOrNature,
+    MagicalTraditions,
+}
+
+/// A choice of tradition selects Arcana (arcane), Nature (primal), Occultism
+/// (occult), or Religion (divine). Bloodrager only allows arcane or divine.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TraditionSkillSource {
+    BloodragerTradition,
+    SorcererBloodline,
+    SummonerEidolon,
+    WitchPatron,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

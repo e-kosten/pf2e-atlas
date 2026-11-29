@@ -107,6 +107,16 @@ ATLAS_PF2E_SOURCE=/path/to/pinned/pf2e cargo nextest run -p atlas-record \
   --run-ignored ignored-only -E 'test(pinned_actor_corpus_matches_authored_values)'
 ```
 
+Progression parses bounded skill proficiency phrases for any skill, Lore, terrain
+Lore, and skills used with Recall Knowledge or Decipher Writing. Wording such as
+"the other" creates a two-skill requirement with separate rank floors. Only the
+reviewed archetype and phrase combinations imply a tradition-dependent skill.
+These conditions add no prerequisite relationships. When updating the pin, use
+`pinned_grouped_skill_tradition_selectors_match_authored_source` with
+`ATLAS_PF2E_SOURCE` to verify the choice and grant rules and tradition-to-skill
+correspondence. Compare the prepared expressions by record key and source field
+alongside `Prerequisite` relationship occurrences before and after preparation.
+
 The database-independent record enrichment handoff is
 `atlas-ingest::enrich_loaded_source`. It consumes admitted models, retains source
 bytes/provenance and diagnostics, and calls `atlas-record::source_record` for

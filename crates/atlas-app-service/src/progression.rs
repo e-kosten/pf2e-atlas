@@ -9,8 +9,8 @@ use atlas_app_model::{
 use atlas_domain::{CompanionCapability, RecordKey, SourceRecordSummary, normalize_record_name};
 use atlas_record::progression::companions::{RouteKind, catalogs};
 use atlas_record::progression::{
-    Attribute, CastingRequirement, PrerequisiteExpression, ProficiencyRank, ProficiencySubject,
-    ProgressionRecord, SpellQualification,
+    Attribute, CastingRequirement, DistinctSkillSet, PrerequisiteExpression, ProficiencyRank,
+    ProficiencySubject, ProgressionRecord, SkillGroup, SpellQualification, TraditionSkillSource,
 };
 use atlas_record::source_record::{ActorSave, ClassProficiency, SourceBackedRecord};
 use atlas_search::{AtlasRetrievalService, GetRecordsRequest, ProgressionPage};
@@ -339,6 +339,27 @@ impl RequirementViews<'_> {
             Expr::Proficiency { subject, minimum } => {
                 let subject = match subject {
                     ProficiencySubject::Skill { name } | ProficiencySubject::Lore { name } => name,
+                    ProficiencySubject::SkillGroup { group } => match group {
+                        SkillGroup::AnySkill => "at least one skill",
+                        SkillGroup::AnyLore => "a Lore skill",
+                        SkillGroup::TerrainLore => "Lore for a specific terrain",
+                        SkillGroup::RecallKnowledge => "a skill used for Recall Knowledge",
+                        SkillGroup::DecipherWriting => "a skill used for Decipher Writing",
+                    },
+                    ProficiencySubject::TraditionSkill { source } => match source {
+                        TraditionSkillSource::BloodragerTradition => {
+                            "Arcana or Religion, depending on your bloodrager tradition"
+                        }
+                        TraditionSkillSource::SorcererBloodline => {
+                            "the skill for your bloodline’s tradition"
+                        }
+                        TraditionSkillSource::SummonerEidolon => {
+                            "the skill for your eidolon’s tradition"
+                        }
+                        TraditionSkillSource::WitchPatron => {
+                            "the skill for your patron’s tradition"
+                        }
+                    },
                     ProficiencySubject::Perception => "Perception",
                     ProficiencySubject::SavingThrow { save } => match save {
                         ActorSave::Fortitude => "Fortitude saves",
@@ -357,13 +378,24 @@ impl RequirementViews<'_> {
                     },
                     ProficiencySubject::MartialFirearms => "martial firearms",
                 };
-                let rank = match minimum {
-                    ProficiencyRank::Trained => "Trained",
-                    ProficiencyRank::Expert => "Expert",
-                    ProficiencyRank::Master => "Master",
-                    ProficiencyRank::Legendary => "Legendary",
-                };
+                let rank = proficiency_rank_label(*minimum);
                 (Kind::Proficiency, format!("{rank} in {subject}"))
+            }
+            Expr::DistinctSkillProficiencies {
+                skills,
+                minimums: [first, second],
+            } => {
+                let first = proficiency_rank_label(*first);
+                let second = proficiency_rank_label(*second).to_ascii_lowercase();
+                let label = match skills {
+                    DistinctSkillSet::ArcanaOrNature => {
+                        format!("{first} in either Arcana or Nature and {second} in the other")
+                    }
+                    DistinctSkillSet::MagicalTraditions => format!(
+                        "{first} in one of Arcana, Nature, Occultism, or Religion and {second} in a different one"
+                    ),
+                };
+                (Kind::Proficiency, label)
             }
             Expr::AttributeMinimum { attribute, minimum } => {
                 let attribute = match attribute {
@@ -592,6 +624,15 @@ fn display_level(summary: &SourceRecordSummary) -> Option<u8> {
         .as_value()
         .and_then(serde_json::Number::as_u64)
         .and_then(|level| u8::try_from(level).ok())
+}
+
+fn proficiency_rank_label(rank: ProficiencyRank) -> &'static str {
+    match rank {
+        ProficiencyRank::Trained => "Trained",
+        ProficiencyRank::Expert => "Expert",
+        ProficiencyRank::Master => "Master",
+        ProficiencyRank::Legendary => "Legendary",
+    }
 }
 
 fn casting_label(requirement: &CastingRequirement) -> String {

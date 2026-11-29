@@ -27,11 +27,39 @@ const DETECT_MAGIC = "spells-srd:gpzpAAAJ1Lza2JVl";
 const SHORY_AERIALIST = "feats-srd:plhQDES7yb6xDAXL";
 const FLY = "spells-srd:A2JfEKe6BZcTG1S8";
 const FIREBALL = "spells-srd:sxQZ6yqTn0czJxVd";
+const HALCYON_ADEPT = "feats-srd:LDv6RVuDXJ9nOfhj";
 const DEPENDENT_FEATS_LINK = "Dependent feats";
 
 function recordHref(key: string) {
   return new RegExp(key.replace(":", "(?::|%3A)"));
 }
+
+test("keeps the two-skill requirement together when expanding a dependent feat", async ({
+  page,
+}) => {
+  await page.goto("/records/" + HALCYON_ADEPT);
+  await expect(
+    page.getByText("master in either Arcana or Nature and expert in the other", {
+      exact: true,
+    }),
+  ).toBeVisible();
+  await page.getByRole("button", { name: "Progression", exact: true }).click();
+  const explore = page.getByRole("region", { name: "Explore record", exact: true });
+  await expect(
+    explore.getByText("Master in either Arcana or Nature and expert in the other", {
+      exact: true,
+    }),
+  ).toBeVisible();
+  await explore
+    .getByRole("button", { name: "Expand Halcyon Spellcasting Sage", exact: true })
+    .click();
+  await expect(explore.getByText("Also requires", { exact: true })).toBeVisible();
+  await expect(
+    explore.getByText("Legendary in either Arcana or Nature and master in the other", {
+      exact: true,
+    }),
+  ).toBeVisible();
+});
 
 test("keeps Read visible until the progression results and tabs are ready", async ({
   page,
