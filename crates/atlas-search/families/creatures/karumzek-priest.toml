@@ -1,14 +1,29 @@
 name = "Karumzek Priest"
-source_note = "Singer, Stalker, Skinsaw Man supplies three level 15 Karumzek priests. They share their prepared spells and carry different rank 7 wands, as named in their titles."
+source_note = "Singer, Stalker, Skinsaw Man, room C12 on page 71, places three Karumzek priests together and gives each a different rank 7 wand. The pinned actor titles name those wands."
+
+[[peers]]
+id = "dispel-magic"
+name = "Dispel Magic"
+
+[[peers]]
+id = "divine-immolation"
+name = "Divine Immolation"
+
+[[peers]]
+id = "eclipse-burst"
+name = "Eclipse Burst"
 
 [[members]]
 key = "curtain-call-bestiary:BgPshRvqaBvy4ulr"
 name = "Karumzek Priest (Dispel Magic)"
+peer = "dispel-magic"
 
 [[members]]
 key = "curtain-call-bestiary:9qFTRSaEYnrYDVHH"
 name = "Karumzek Priest (Divine Immolation)"
+peer = "divine-immolation"
 
 [[members]]
 key = "curtain-call-bestiary:REOHdavtL7k20KQc"
 name = "Karumzek Priest (Eclipse Burst)"
+peer = "eclipse-burst"

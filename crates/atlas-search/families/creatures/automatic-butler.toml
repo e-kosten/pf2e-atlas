@@ -1,0 +1,47 @@
+name = "Automatic Butlers"
+source_note = "The Disgraced Dollmaker (pp. 60–71, 120) describes five separate bodies with fragments of the same soul. Bitter, Cruel, Studious, and Whimsical have individual combat blocks. The toolbox supplies the generic Automatic Butler, and the Dutiful butler in area A2 is a noncombatant."
+
+[[peers]]
+id = "automatic-butler"
+name = "Automatic Butler"
+
+[[peers]]
+id = "bitter"
+name = "Bitter Butler"
+
+[[peers]]
+id = "cruel"
+name = "Cruel Automatic Butler"
+
+[[peers]]
+id = "studious"
+name = "Studious Butler"
+
+[[peers]]
+id = "whimsical"
+name = "Whimsical Butler"
+
+[[members]]
+key = "troubles-in-grayce-bestiary:mLRU9uQeanf96GCP"
+name = "Automatic Butler"
+peer = "automatic-butler"
+
+[[members]]
+key = "troubles-in-grayce-bestiary:L2Nea3jwrjyijHFW"
+name = "Bitter Butler"
+peer = "bitter"
+
+[[members]]
+key = "troubles-in-grayce-bestiary:O5l94Emum5hWTiZ8"
+name = "Cruel Automatic Butler"
+peer = "cruel"
+
+[[members]]
+key = "troubles-in-grayce-bestiary:dnP7hXNE1CuhT6Zt"
+name = "Studious Butler"
+peer = "studious"
+
+[[members]]
+key = "troubles-in-grayce-bestiary:LU5gXvTWKZKB4OXL"
+name = "Whimsical Butler"
+peer = "whimsical"

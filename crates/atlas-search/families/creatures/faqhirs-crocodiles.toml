@@ -1,0 +1,37 @@
+name = "Faqhir’s Crocodiles"
+source_note = "The Crocodile’s Smile places Carcaras and Pampla together in B2 at party levels 3–4. Carcaras appears at 1–2, with Pampla added at 16–18 Challenge Points for at least five players. Both use the Bestiary crocodile as their published starting point (pp. 14, 22–23, 31)."
+
+[[peers]]
+id = "carcaras"
+name = "Carcaras"
+
+[[peers]]
+id = "pampla"
+name = "Pampla"
+
+[[members]]
+key = "pfs-season-5-bestiary:GJXz9twOPUjoCBsY"
+name = "Carcaras"
+peer = "carcaras"
+
+[[members.uses]]
+id = "party-1-2"
+party_levels = [1, 2]
+
+[[members.uses]]
+id = "party-3-4"
+party_levels = [3, 4]
+
+[[members]]
+key = "pfs-season-5-bestiary:6H1jqrmwgQhOECTD"
+name = "Pampla"
+peer = "pampla"
+
+[[members.uses]]
+id = "party-3-4"
+party_levels = [3, 4]
+
+[[members.uses]]
+id = "party-1-2-16-18-cp"
+party_levels = [1, 2]
+qualifier = "16–18 Challenge Points (5+ players)"

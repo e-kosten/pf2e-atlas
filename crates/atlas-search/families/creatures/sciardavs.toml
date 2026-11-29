@@ -1,0 +1,20 @@
+name = "Sciardavs"
+source_note = "Vaultlines supplies separate sciardav roles. The hive mother’s Frenzy Pheromone grants extra actions to other sciardavs. Both blocks retain Armor-Rending Bite and Spray Acid from their ankhrav counterparts."
+
+[[peers]]
+id = "sciardav"
+name = "Sciardav"
+
+[[peers]]
+id = "hive-mother"
+name = "Hive Mother"
+
+[[members]]
+key = "vaultlines-bestiary:iuDx6ENtP38Hly2W"
+name = "Sciardav"
+peer = "sciardav"
+
+[[members]]
+key = "vaultlines-bestiary:Qhv1o0Ca8Ngqidq6"
+name = "Sciardav Hive Mother"
+peer = "hive-mother"

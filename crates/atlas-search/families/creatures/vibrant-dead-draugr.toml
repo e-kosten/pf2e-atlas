@@ -1,0 +1,33 @@
+name = "Draugr of the Vibrant Dead"
+source_note = "The Island of the Vibrant Dead uses Raised Draugr in A4 at party levels 3–4 and Draugr Captain at 5–6. Upper-tier A6 can also add Raised Draugr. Both are variants of the Bestiary 2 draugr and have Grotesque Gift and Swipe."
+
+[[peers]]
+id = "captain"
+name = "Draugr Captain"
+
+[[peers]]
+id = "raised"
+name = "Raised Draugr"
+
+[[members]]
+key = "pfs-season-5-bestiary:k59XSuksLe81FTRe"
+name = "Draugr Captain"
+peer = "captain"
+
+[[members.uses]]
+id = "party-5-6"
+party_levels = [5, 6]
+
+[[members]]
+key = "pfs-season-5-bestiary:meKJ9hL6pDye46XR"
+name = "Raised Draugr"
+peer = "raised"
+
+[[members.uses]]
+id = "party-3-4"
+party_levels = [3, 4]
+
+[[members.uses]]
+id = "party-5-6-scaling"
+party_levels = [5, 6]
+qualifier = "19–22 or 28–32 Challenge Points"

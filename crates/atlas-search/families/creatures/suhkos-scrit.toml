@@ -1,0 +1,35 @@
+name = "Suhko’s Scrits"
+source_note = "Within the Prairies (C, pp. 14, 21–22, 26–27) uses Meddlesome or Troublesome for Suhko’s assistant depending on party tier. At 3–4, resting for the night adds the Troublesome Scrit, and 28–32 Challenge Points can add Meddlesome Scrits alongside it."
+
+[[peers]]
+id = "meddlesome"
+name = "Meddlesome Scrit"
+
+[[peers]]
+id = "troublesome"
+name = "Troublesome Scrit"
+
+[[members]]
+key = "pfs-season-4-bestiary:4Kll3POFvVeSNVkH"
+name = "Meddlesome Scrit"
+peer = "meddlesome"
+
+[[members.uses]]
+id = "party-1-2"
+party_levels = [1, 2]
+qualifier = "After resting for the night or through encounter scaling"
+
+[[members.uses]]
+id = "party-3-4-28-32-cp"
+party_levels = [3, 4]
+qualifier = "28–32 Challenge Points"
+
+[[members]]
+key = "pfs-season-4-bestiary:tihsW2usCLrMwa2Y"
+name = "Troublesome Scrit"
+peer = "troublesome"
+
+[[members.uses]]
+id = "party-3-4"
+party_levels = [3, 4]
+qualifier = "After resting for the night or through encounter scaling"

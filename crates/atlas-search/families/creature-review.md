@@ -31,6 +31,17 @@ changes or the source establishes a relationship.
 - Shulgurk (`the-dead-gods-hand-bestiary:oFK6kZAsaCe2Th41`)
 - Zulgara (`the-dead-gods-hand-bestiary:zFTfx1Q0oJxk8Bno`)
 
+### Sandpoint bards
+
+*Seven Dooms for Sandpoint* identifies Arika Avertin as a mercenary working
+for Kaleb Valdemar and Jordus Munt as the leader of the Devil's Disciples.
+The two actors share a class and ancestry descriptor. Their biographies,
+affiliations, and stat blocks support keeping the records separate.
+[Published adventure](https://pt.scribd.com/document/862240884/A1-Seven-Dooms-for-Sandpoint-Campanha-Nivel-4-a-12-PF2E)
+
+- Arika Avertin (`seven-dooms-for-sandpoint-bestiary:LKg7AOq8OsUp0Ulm`)
+- Jordus Munt (`seven-dooms-for-sandpoint-bestiary:icF60MINRdmMu5Li`)
+
 ### Reviewed cross-publication comparisons
 
 - **Human Bandit.** The *Lost on the Spirit Road* actor
@@ -39,6 +50,42 @@ changes or the source establishes a relationship.
   and `pfs-season-1-bestiary:mWzScgUiWAGEb0RE`). Their strikes and abilities
   differ. Keep separate unless a source or a distinctive stat-block match
   establishes a relationship.
+
+## Open source questions
+
+### Guardian’s Covenant
+
+The pinned PF2e revision `52dfeee703b887237f5e454747bcae45b136f9af`
+has four Flaming Animated Armor actors with different weapons or attack
+effects. Their titles say 1–2. Paizo lists the scenario for party levels 3–6.
+The encounter and scaling tables would establish where each armor is used,
+whether multiple armors appear together, and which party ranges apply.
+[Paizo scenario listing](https://store.paizo.com/pfs-scenario-3-13-guardians-covenant/)
+
+- Flaming Animated Armor (Ashgrip) (1-2) (`pfs-season-3-bestiary:9RI0biNpRaZBU1de`)
+- Flaming Animated Armor (Firecutter) (1-2) (`pfs-season-3-bestiary:dYcDARPuNmLlGNuG`)
+- Flaming Animated Armor (Holy Hand) (1-2) (`pfs-season-3-bestiary:4paPYhdN4HHT3Orz`)
+- Flaming Animated Armor (Leadroar) (1-2) (`pfs-season-3-bestiary:PhnmHglnmoiIb3Al`)
+
+The same encounter material would clarify the roles and selection conditions
+for the other shared-token groups from the scenario.
+
+- [Cinder Rat](creatures/cinder-rat.toml) (Ashgrip `S9v8OCktGEL0k6sC`, Leadroar `ATBFj4El0uLXDrjb`)
+- [Ghast](creatures/ghast.toml) (Arctic `uJe5OEPDuvIG6eg6`, Heretical `3eowuKJaQ99K8Ofp`)
+- [Peryton](creatures/peryton.toml) (Arctic `wqJDAf89wSAdG0qy`, Heretical `ffzfTw9KfaJopkCx`, Rifle Mutation `WpdOwEpoWwxrBUpF`)
+- [Thundering Wihsaak](creatures/thundering-wihsaak.toml) (Arctic `gzMCaAr2Bd2gbhrF`, Heretical `BcSac9voqpoDjMTy`, Rifle Mutation `hGu2JDWOAHHMLYeH`)
+- [Wasp Swarm](creatures/wasp-swarm.toml) (Arctic `xShj7KlFATzm397y`, Heretical `JZtLQye4QlfFjrYT`, PFS 3-13 `dCljcVK6RAc0Y8Z7`)
+
+All of these scenario actors use the `pfs-season-3-bestiary` pack.
+
+### Risen Runelord of Envy (Prison)
+
+The pinned actor `revenge-of-the-runelords-bestiary:TCnACzhKgO1NB0Zv`
+is a level 16 risen runelord. It shares Manifest Runelord's Polearm and
+Vanishing Death with the named risen runelords. The prison encounter in
+*Crypt of Runes* would establish whose legacy the actor represents and
+whether Atlas should present it alongside another block for that individual.
+[Paizo adventure listing](https://store.paizo.com/pathfinder-adventure-path-220-crypt-of-runes-revenge-of-the-runelords-2-of-3-p2/)
 
 ## Deferred decisions
 
@@ -96,6 +143,16 @@ values of both typed Elite actors. Encounter A uses those loadouts as
 Keep both loadouts selectable and recheck the source titles when the pin changes.
 [Published scenario](https://www.scribd.com/document/655349423/PF2-S01-20-The-Lost-Legend)
 
+**Rimesnap.** The [family](creatures/rimesnap.toml) uses the two party tiers
+printed for encounter A1 of *Upon Wheels and Rime*. The Foundry level 2
+Rimesnap (`pfs-season-6-bestiary:GMKVSvtmRxBacSKH`) has AC 21. Both printed
+level 2 branches have AC 17 (pp. 19–20). King Rimesnap
+(`pfs-season-6-bestiary:MuYMHGLDgd3qBaMB`) has AC 21 and Pine Spray damage
+matching Rimesnap's Forces, with Reflex +14 and Will +8 matching Rimesnap
+Abandoned (pp. 25–26). Recheck the pinned records if Foundry supplies separate
+blocks for the encounter branches.
+[Published scenario](https://www.scribd.com/document/863958584/08-Upon-Wheels-and-Rime)
+
 **Gosterion.** The [Phistophilus family](creatures/phistophilus.toml) links
 the *Things Go to Hell* actor to the *Monster Core* base as a named
 variant. The published encounter names Gosterion and gives him two
@@ -112,6 +169,24 @@ Summoned trait. The pinned 9–10 Shadow Double
 the pinned Foundry source changes.
 
 ### Published adjustments and scaling
+
+**Possessed Clockworks.** The [family](creatures/possessed-clockworks.toml)
+uses the tier assignments in encounter C3. In *Signal from the Electric
+Laboratory*, p. 16 and the upper-tier stat block on p. 24 name the Possessed
+Clockwork Heap (`pfs-season-4-bestiary:c3YWo3zyPsybTYhC`). The 9–10 scaling
+sidebar on p. 24 calls the extra heaps Infested Clockwork Heaps
+(`pfs-season-4-bestiary:zmOYvFVhxA6zDEBg`). The declaration records the
+encounter’s listed tier uses.
+[Published scenario](https://www.scribd.com/document/911522564/PF2-S04-06-Signal-From-the-Electric-Laboratory)
+
+**Suhko’s Scrits.** The [family](creatures/suhkos-scrit.toml) uses the
+two published blocks from *Within the Prairies*. The encounter introduction
+lists Troublesome Scrit (`pfs-season-4-bestiary:tihsW2usCLrMwa2Y`) as
+level 3 on p. 14. Both the appendix on p. 27 and the pinned actor report
+level 1. The scaling table also adds Meddlesome Scrits at 28–32 Challenge
+Points in the upper tier.
+[Published scenario](https://www.scribd.com/document/911522548/PF2-S04-13-Within-the-Prairies)
+
 
 **Cosmic Amoeba.** The [family](creatures/cosmic-amoeba.toml) records both
 tiers for the ordinary block (encounter B) and 1–2 for the Weak block

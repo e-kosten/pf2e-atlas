@@ -1,0 +1,29 @@
+name = "Floodslain"
+source_note = "The Resurrection Flood describes the floodslain as undead raised by the Deluge. Floodslain Spawn explicitly covers both animals and humanoids. Mage, orc, and wolf share Drowning Touch, Sodden Ground, and Vomit Flotsam."
+
+[[peers]]
+id = "orc"
+name = "Floodslain Orc"
+
+[[peers]]
+id = "mage"
+name = "Floodslain Mage"
+
+[[peers]]
+id = "wolf"
+name = "Floodslain Wolf"
+
+[[members]]
+key = "triumph-of-the-tusk-bestiary:AjJojjUbSMjcjUDr"
+name = "Floodslain Orc"
+peer = "orc"
+
+[[members]]
+key = "triumph-of-the-tusk-bestiary:igzD3pYQ0MEHP3zs"
+name = "Floodslain Mage"
+peer = "mage"
+
+[[members]]
+key = "triumph-of-the-tusk-bestiary:vyWDZoZ6TVIVBB0e"
+name = "Floodslain Wolf"
+peer = "wolf"
