@@ -30,6 +30,7 @@ export const UNKNOWN_RESULT_SORT = "Unknown result order";
 export const INVALID_RESULT_SORT = "Choose an order available for this search";
 export const INVALID_SIMILARITY_SETTINGS =
   "Invalid similarity settings in this search link";
+export type BrowseResultSort = Extract<ResultSort, { kind: "attributes" | "random" }>;
 export type SearchFormState = {
   sort?: ResultSort;
   ranking?: SearchRanking;
@@ -447,6 +448,16 @@ export function effectiveResultSort(
         ? { kind: "relevance" }
         : { kind: "attributes", rules: [{ field: "name", direction: "asc" }] })
   );
+}
+
+/** Keep the browse order while text or Similar has its own active order. */
+export function browseSortForRankedSearch(
+  search: SearchFormState,
+  remembered: BrowseResultSort | undefined,
+): BrowseResultSort | undefined {
+  if (search.query.trim() || search.similarSeed) return remembered;
+  const { sort } = search;
+  return sort?.kind === "attributes" || sort?.kind === "random" ? sort : undefined;
 }
 
 /** Removing a semantic criterion retires Relevance; explicit attributes stay sticky. */

@@ -1,4 +1,5 @@
 import type React from "react";
+import type { HistoryState } from "@tanstack/react-router";
 import { atlasRouter, type AtlasRouter } from "./router";
 import * as destinations from "./destinations";
 import { recordDestination } from "./destinations";
@@ -18,7 +19,10 @@ export function destinationHref(destination: Destination) {
 /** Full-page embedded reading remembers its checked parent context. */
 export function navigateDestination(
   destination: Destination,
-  options: { dismissReadingOverlays?: boolean } = {},
+  options: {
+    dismissReadingOverlays?: boolean;
+    searchBrowseSort?: HistoryState["atlasSearchBrowseSort"];
+  } = {},
   router: AtlasRouter = atlasRouter,
 ) {
   const next = router.buildLocation(destination);
@@ -49,6 +53,9 @@ export function navigateDestination(
     ...destination,
     state: {
       atlasOwnerOrigin: origin,
+      ...(options.searchBrowseSort
+        ? { atlasSearchBrowseSort: options.searchBrowseSort }
+        : {}),
       ...(options.dismissReadingOverlays
         ? { atlasReadingDismissal: crypto.randomUUID() }
         : {}),

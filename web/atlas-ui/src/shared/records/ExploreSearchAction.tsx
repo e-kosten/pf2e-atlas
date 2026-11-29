@@ -3,6 +3,7 @@ import { Button } from "antd";
 import { Search } from "lucide-react";
 import type { ReactNode } from "react";
 import { searchDestination } from "../../app/destinations";
+import type { BrowseResultSort } from "../filters/searchState";
 import {
   destinationHref,
   isPrimaryActivation,
@@ -14,11 +15,13 @@ export function ExploreSearchAction({
   route,
   children,
   summary,
+  browseSort,
   disabled = false,
 }: {
   route: ReturnType<typeof searchDestination>;
   children: ReactNode;
   summary?: ReactNode;
+  browseSort?: BrowseResultSort;
   disabled?: boolean;
 }) {
   const atlasRouter = useAtlasRouter();
@@ -33,7 +36,7 @@ export function ExploreSearchAction({
         onClick={(event) => {
           if (!isPrimaryActivation(event)) return;
           event.preventDefault();
-          navigateDestination(route, undefined, atlasRouter);
+          navigateDestination(route, { searchBrowseSort: browseSort }, atlasRouter);
         }}
       >
         {children}

@@ -41,6 +41,7 @@ import {
 import { currentSearchLocation } from "../../app/searchLocation";
 import {
   DEFAULT_SEARCH_STATE,
+  browseSortForRankedSearch,
   decodeSearchStateFromParams,
   searchStateQueryString,
 } from "../filters/searchState";
@@ -258,6 +259,11 @@ function ReferencePreview({
     <div className="record-explore__task">
       <ExploreSearchAction
         route={relationshipSearchRoute(filter, profile.id, atlasRouter)}
+        browseSort={
+          currentSearchLocation(atlasRouter)
+            ? atlasRouter.latestLocation.state.atlasSearchBrowseSort
+            : undefined
+        }
         summary={
           data
             ? `${data.rows.length} of ${data.page.total.toString()} ${data.page.total === 1 ? "record" : "records"}`
@@ -788,8 +794,15 @@ function SimilarPreview({ detail, onReference, onReload, reloadLabel }: ExploreP
     inventoryGenerationChanged || isArtifactGenerationChanged(similar.error);
   const data = changedGeneration ? undefined : similar.data;
   const previewError = seedInventory.error ?? similar.error;
+  const browseSort = currentSearch
+    ? browseSortForRankedSearch(
+        currentSearch,
+        atlasRouter.latestLocation.state.atlasSearchBrowseSort,
+      )
+    : undefined;
   const comparisonSearch = {
     ...(currentSearch ?? DEFAULT_SEARCH_STATE),
+    sort: undefined,
     query: "",
     mode: "similar_records" as const,
     ...seedSearchFields(seed),
@@ -809,6 +822,7 @@ function SimilarPreview({ detail, onReference, onReload, reloadLabel }: ExploreP
       <ExploreSearchAction
         route={route}
         summary="Top matches"
+        browseSort={browseSort}
         disabled={
           profile.keywordSearch || changedGeneration || (needsFamily && !inventory)
         }
@@ -831,7 +845,10 @@ function SimilarPreview({ detail, onReference, onReload, reloadLabel }: ExploreP
           onRecover={(state, open) => {
             void atlasRouter.navigate({
               ...destination(state),
-              state: open ? { atlasComparisonControl: { seed, open } } : {},
+              state: {
+                atlasSearchBrowseSort: browseSort,
+                atlasComparisonControl: open ? { seed, open } : undefined,
+              },
             });
           }}
           fallback={

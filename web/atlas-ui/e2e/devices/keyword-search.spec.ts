@@ -295,7 +295,7 @@ test("keeps submitted text and newer drafts through readiness and results", asyn
 test("cancels a pager edit and clears a submission while readiness is pending", async ({
   page,
 }) => {
-  await page.goto(`/search?filter=${creatureFilter}`);
+  await page.goto(`/search?filter=${creatureFilter}&sort=random&seed=42`);
   await expect(page.getByText("Keyword search", { exact: true })).toBeVisible();
   const current = page.getByRole("textbox", { name: "Current page" });
   await expect(current).toHaveValue("1");
@@ -324,6 +324,7 @@ test("cancels a pager edit and clears a submission while readiness is pending", 
     await readiness.arrived;
     await expect(page).toHaveURL(/[?&]q=Atlas(?:\+|%20)Sentinel/);
     await expect(current).toBeHidden();
+    await expect(page.getByRole("button", { name: "Sort: Relevance" })).toBeVisible();
     await query.fill("");
     await expect.poll(() => new URL(page.url()).searchParams.get("q")).toBeNull();
   } finally {
@@ -335,8 +336,81 @@ test("cancels a pager edit and clears a submission while readiness is pending", 
   await expect(page).toHaveURL(/[?&]page=2(?:&|$)/);
   await expect(current).toHaveValue("2");
   await expect(query).toHaveValue("");
+  await expect(page.getByRole("button", { name: "Sort: Random" })).toBeVisible();
+  expect(new URL(page.url()).searchParams.get("seed")).toBe("42");
   expect(new URL(page.url()).searchParams.get("q")).toBeNull();
   expect(pageRequests.filter((number) => number === 2)).toHaveLength(1);
+});
+
+test("restores the browse order belonging to each Search history entry", async ({
+  page,
+  context,
+}, info) => {
+  await page.goto(`/search?filter=${creatureFilter}&limit=5&sort=random&seed=42`);
+  const random = page.getByRole("button", { name: "Sort: Random", exact: true });
+  const relevance = page.getByRole("button", { name: "Sort: Relevance", exact: true });
+  const query = page.getByRole("combobox", { name: "Search records" });
+  const clear = page.getByRole("button", { name: "Clear search", exact: true });
+  async function submit() {
+    await query.fill("Watchtower Patrol");
+    await expect(random).toBeVisible();
+    await query.press("Enter");
+    await expect(relevance).toBeVisible();
+    await expect(page).toHaveURL(
+      (url) => url.searchParams.get("q") === "Watchtower Patrol",
+    );
+  }
+
+  await submit();
+  const firstSearch = page.url();
+  await activate(page.getByRole("button", { name: "Next page", exact: true }), info);
+  await expect(page.getByRole("textbox", { name: "Current page" })).toHaveValue("2");
+  await activate(clear, info);
+  await expect(random).toBeVisible();
+  await expect(page).toHaveURL((url) => url.searchParams.get("seed") === "42");
+
+  await activate(random, info);
+  await activate(page.getByRole("button", { name: "Shuffle", exact: true }), info);
+  await expect(page).toHaveURL((url) => url.searchParams.get("seed") !== "42");
+  const secondSeed = new URL(page.url()).searchParams.get("seed");
+  expect(secondSeed).not.toBeNull();
+  await page.keyboard.press("Escape");
+  await submit();
+  await expect(page).toHaveURL(firstSearch);
+
+  const copied = await context.newPage();
+  try {
+    await copied.goto(firstSearch);
+    await expect(
+      copied.getByRole("button", { name: "Sort: Relevance", exact: true }),
+    ).toBeVisible();
+    await activate(
+      copied.getByRole("button", { name: "Clear search", exact: true }),
+      info,
+    );
+    await expect(
+      copied.getByRole("button", { name: "Sort: Name ↑", exact: true }),
+    ).toBeVisible();
+  } finally {
+    await copied.close();
+  }
+
+  await page.reload();
+  await expect(relevance).toBeVisible();
+  await page.goBack();
+  await expect(relevance).toBeVisible();
+  await query.fill("");
+  await expect(page).toHaveURL((url) => url.searchParams.get("seed") === "42");
+
+  await page.goForward();
+  await expect(relevance).toBeVisible();
+  await activate(page.getByRole("link", { name: "Lists", exact: true }), info);
+  await expect(page).toHaveURL(/\/lists$/);
+  await activate(page.getByRole("link", { name: "PF2e Atlas", exact: true }), info);
+  await expect(page).toHaveURL(firstSearch);
+  await expect(relevance).toBeVisible();
+  await activate(clear, info);
+  await expect(page).toHaveURL((url) => url.searchParams.get("seed") === secondSeed);
 });
 
 test("opens a name suggestion without submitting the draft", async ({ page }, info) => {
