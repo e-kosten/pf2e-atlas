@@ -166,7 +166,7 @@
 }
 @container (min-width: 740px) {
   .progression-graph__body {
-    grid-template-columns: minmax(0, 1fr) minmax(185px, 24%);
+    grid-template-columns: minmax(0, 1fr) clamp(185px, 24%, 15rem);
   }
 }
 @media (pointer: coarse) {

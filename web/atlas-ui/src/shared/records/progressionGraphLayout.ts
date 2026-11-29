@@ -1,5 +1,10 @@
 import { MarkerType, type Edge, type Node, type XYPosition } from "@xyflow/react";
-import { isJoin, type GraphItem, type GraphModel } from "./progressionGraphModel";
+import {
+  canvasProgression,
+  isJoin,
+  type GraphItem,
+  type GraphModel,
+} from "./progressionGraphModel";
 
 export type ProgressionNode = Node<GraphItem, "progression">;
 export type ProgressionEdge = Edge<{ route?: XYPosition[]; targetOffset?: number }>;
@@ -16,12 +21,15 @@ function size(item: GraphItem) {
 }
 
 export async function layoutProgression(
-  graph: GraphModel,
+  sourceGraph: GraphModel,
   previous?: GraphLayout,
   anchor?: string,
 ): Promise<GraphLayout> {
+  const graph = canvasProgression(sourceGraph);
   const boxes = new Map(
-    previous?.nodes.map((node) => [node.id, { ...node.position, ...size(node.data) }]),
+    previous?.nodes
+      .filter(({ id }) => graph.items.has(id))
+      .map((node) => [node.id, { ...node.position, ...size(node.data) }]),
   );
   const added = [...graph.items.keys()].filter((id) => !boxes.has(id));
   if (added.length) {
@@ -167,7 +175,10 @@ function localReflow(boxes: Map<string, Box>, added: Box[], anchor: string) {
   return positioned;
 }
 
-async function preferredPositions(graph: GraphModel, ids: Set<string>) {
+async function preferredPositions(
+  graph: ReturnType<typeof canvasProgression>,
+  ids: Set<string>,
+) {
   const { default: ELK } = await import("elkjs/lib/elk.bundled.js");
   const elk = new ELK();
   const { children } = await elk.layout({

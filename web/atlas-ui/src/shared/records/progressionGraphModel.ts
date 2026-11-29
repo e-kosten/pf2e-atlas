@@ -171,6 +171,81 @@ export function isJoin(item: GraphItem) {
   return item.kind === "all_of" || item.kind === "any_of";
 }
 
+/** Simplify the canvas while retaining the source expression for the inspector. */
+export function canvasProgression({ items, relations }: GraphModel) {
+  const incoming = new Map<string, GraphRelation[]>();
+  const owners = new Map<string, string>();
+  for (const edge of relations.values()) {
+    const inputs = incoming.get(edge.target) ?? [];
+    inputs.push(edge);
+    incoming.set(edge.target, inputs);
+    if (isJoin(items.get(edge.source)!)) owners.set(edge.source, edge.target);
+  }
+
+  function requires(node: string, prerequisite: string, excluded?: Set<string>) {
+    const visited = new Set(excluded);
+    const remaining = [node];
+    while (remaining.length) {
+      const next = remaining.pop()!;
+      if (visited.has(next)) continue;
+      if (next === prerequisite) return true;
+      visited.add(next);
+      for (const input of incoming.get(next) ?? []) {
+        if (!input.alternative) remaining.push(input.source);
+      }
+    }
+    return false;
+  }
+
+  const redundant = new Set<string>();
+  const collapsed = new Map<string, string>();
+  for (const [target, inputs] of incoming) {
+    const kind = items.get(target)!.kind;
+    if (inputs.length < 2 || (kind !== "all_of" && kind !== "record")) continue;
+    // A proof must not depend on the feat whose prerequisites we are simplifying.
+    const excluded = new Set([target]);
+    let owner = target;
+    for (
+      let parent = owners.get(owner);
+      parent && !excluded.has(parent);
+      parent = owners.get(owner)
+    ) {
+      owner = parent;
+      excluded.add(parent);
+    }
+    const retained = inputs.filter((input) => {
+      if (items.get(input.source)!.kind !== "record") return true;
+      if (
+        !inputs.some(
+          ({ source }) =>
+            source !== input.source &&
+            requires(source, input.source, excluded) &&
+            !requires(input.source, source, excluded) &&
+            // Cyclic dependents cannot act as each other's reason to drop a shared prerequisite.
+            !requires(source, owner),
+        )
+      )
+        return true;
+      redundant.add(input.id);
+      return false;
+    });
+    if (kind === "all_of" && retained.length === 1)
+      collapsed.set(target, retained[0].source);
+  }
+  if (!redundant.size) return { items, relations };
+
+  const canvasItems = new Map([...items].filter(([id]) => !collapsed.has(id)));
+  const canvasRelations = new Map<string, GraphRelation>();
+  for (const edge of relations.values()) {
+    if (redundant.has(edge.id) || collapsed.has(edge.target)) continue;
+    let source = edge.source;
+    while (collapsed.has(source)) source = collapsed.get(source)!;
+    const id = source === edge.source ? edge.id : JSON.stringify([edge.id, source]);
+    canvasRelations.set(id, { ...edge, id, source });
+  }
+  return { items: canvasItems, relations: canvasRelations };
+}
+
 /** Follow occurrence joins to each visible record that names the starting card. */
 export function shownDependents(graph: GraphModel, id: string) {
   const records = new Set<string>();

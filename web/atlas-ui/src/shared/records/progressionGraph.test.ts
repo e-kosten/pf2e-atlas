@@ -9,6 +9,7 @@ import { layoutProgression, type GraphLayout } from "./progressionGraphLayout";
 import {
   addRequirements,
   canRevealDependents,
+  canvasProgression,
   copyGraph,
   recordId,
   revealDependents,
@@ -119,7 +120,74 @@ describe("Progression graph relationships", () => {
       ),
     ).toBe(true);
   });
+
+  it("collapses an ALL made redundant by a visible chain and keeps the source requirements", () => {
+    const graph = sharedPrerequisites();
+    const join = JSON.stringify(["record:branch", "/all"]);
+    expect(canvasProgression(graph).items.has(join)).toBe(true);
+
+    addRequirements(graph, "record:near", [requirement("root", "/medic")]);
+    const canvas = canvasProgression(graph);
+
+    expect(canvas.items.has(join)).toBe(false);
+    expect([...canvas.relations.values()]).toEqual([
+      expect.objectContaining({ source: "record:near", target: "record:branch" }),
+      expect.objectContaining({ source: "record:root", target: "record:near" }),
+    ]);
+    expect(graph.items.has(join)).toBe(true);
+    expect(
+      [...graph.relations.values()].filter(({ target }) => target === join),
+    ).toHaveLength(2);
+  });
+
+  it("keeps an explicit requirement when the other input reaches it through an alternative", () => {
+    const graph = sharedPrerequisites();
+    addRequirements(graph, "record:near", [
+      { kind: "any_of", label: "Any of", path: "/any", depth: 0 },
+      requirement("root", "/medic", 1),
+      requirement("other", "/other", 1),
+    ]);
+    expect(canvasProgression(graph).relations).toEqual(graph.relations);
+  });
+
+  it("keeps both inputs when the prerequisites refer to each other", () => {
+    const cyclic = startGraph(
+      {
+        ...overview([dependentWithSharedPrerequisites()]),
+        prerequisites: [requirement("near", "/near")],
+      },
+      "Root",
+    );
+    addRequirements(cyclic, "record:near", [requirement("root", "/medic")]);
+
+    expect(canvasProgression(cyclic).relations).toEqual(cyclic.relations);
+  });
+
+  it("retains a prerequisite shared by records in a cycle", () => {
+    const cyclic = sharedPrerequisites();
+    addRequirements(cyclic, "record:near", [
+      { kind: "all_of", label: "All of", path: "/all", depth: 0 },
+      requirement("root", "/root", 1),
+      requirement("branch", "/branch", 1),
+    ]);
+
+    expect(canvasProgression(cyclic).relations).toEqual(cyclic.relations);
+  });
 });
+
+function sharedPrerequisites() {
+  return startGraph(overview([dependentWithSharedPrerequisites()]), "Root");
+}
+
+function dependentWithSharedPrerequisites() {
+  const branch = dependent("branch");
+  branch.requirements = [
+    { kind: "all_of", label: "All of", path: "/all", depth: 0 },
+    requirement("root", "/root", 1),
+    requirement("near", "/near", 1),
+  ];
+  return branch;
+}
 
 function placeObstacles(columns: number[]) {
   const graph = startGraph(overview(), "Root");
@@ -154,13 +222,7 @@ function coordinates(layout: GraphLayout) {
 
 describe("Progression graph layout", () => {
   it("keeps detouring and direct inputs separate at a shared join", async () => {
-    const branch = dependent("branch");
-    branch.requirements = [
-      { kind: "all_of", label: "All of", path: "/all", depth: 0 },
-      requirement("root", "/root", 1),
-      requirement("near", "/near", 1),
-    ];
-    const graph = startGraph(overview([dependent("near"), branch]), "Root");
+    const graph = sharedPrerequisites();
     const join = JSON.stringify(["record:branch", "/all"]);
     const positions = new Map([
       ["record:root", { x: 52, y: 168 }],
@@ -186,7 +248,9 @@ describe("Progression graph layout", () => {
     );
     expect(detour?.targetHandle).toBe("up");
     expect(direct?.targetHandle).toBe("up");
-    expect(detour!.data!.route!.at(-1)!.x).toBeLessThan(direct!.data!.route!.at(-1)!.x);
+    expect(detour?.data?.route?.slice(-1)[0].x).toBeLessThan(
+      direct?.data?.route?.slice(-1)[0].x ?? Number.NaN,
+    );
   });
 
   it("uses nearby open space while keeping established positions", async () => {

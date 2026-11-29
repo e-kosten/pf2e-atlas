@@ -77,12 +77,31 @@
 /* The page frame and every part of its document share one reading column. */
 .record-view__pane--document {
   width: 100%;
-  max-width: calc(var(--document-measure) + 2 * var(--space-section));
+  max-width: min(
+    100%,
+    var(
+      --progression-frame-width,
+      calc(var(--document-measure) + 2 * var(--record-page-inset))
+    )
+  );
   justify-self: center;
 }
-@media (max-width: 600px) {
-  .record-view__pane--document {
-    max-width: calc(var(--document-measure) + 2 * var(--space-group));
+
+:is(
+  .record-view__pane--document,
+  .reference-reader--document .reference-reader__scroll > .detail-panel
+):has(
+  .record-workspace[data-reading-mode="explore"]
+    .record-progression__view[data-mode="graph"]
+) {
+  --progression-frame-width: 86rem;
+}
+@media (min-width: 601px) and (prefers-reduced-motion: no-preference) {
+  :is(
+    .record-view__pane--document,
+    .reference-reader--document .reference-reader__scroll > .detail-panel
+  ) {
+    transition: max-width 220ms ease-in-out;
   }
 }
 

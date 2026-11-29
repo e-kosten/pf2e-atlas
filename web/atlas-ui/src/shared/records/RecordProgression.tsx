@@ -155,7 +155,7 @@ export function RecordProgression({
   }
 
   return (
-    <div className="record-progression__view" ref={surface}>
+    <div className="record-progression__view" data-mode={view.mode} ref={surface}>
       <Segmented<ProgressionMode>
         aria-label="Progression view"
         value={view.mode}
@@ -185,6 +185,7 @@ export function RecordProgression({
             key={JSON.stringify(viewKey)}
             detail={detail}
             visit={visit}
+            surface={surface}
             onReference={onReference}
             onReload={onReload}
             reloadLabel={reloadLabel}

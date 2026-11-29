@@ -14,7 +14,14 @@ import "@xyflow/react/base.css";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Button, Empty, Flex } from "antd";
 import { ArrowDown, ArrowUp } from "lucide-react";
-import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
+import {
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type CSSProperties,
+  type RefObject,
+} from "react";
 import { AtlasLink } from "../../app/AtlasLink";
 import { recordDestination } from "../../app/destinations";
 import { isPrimaryActivation } from "../../app/navigation";
@@ -57,6 +64,7 @@ import "./progressionGraph.css";
 type Props = {
   detail: RecordDetailView;
   visit: string;
+  surface: RefObject<HTMLDivElement | null>;
   onReference: RecordReferenceHandler;
   onReload?: () => void;
   reloadLabel?: string;
@@ -111,6 +119,7 @@ export default function ProgressionGraph(props: Props) {
 function GraphWorkspace({
   detail,
   visit,
+  surface,
   onReference,
   onReload,
   reloadLabel,
@@ -161,8 +170,9 @@ function GraphWorkspace({
     let live = true;
     const label = detail.record.title;
     const graph = startGraph(overview, label, detail.record.level ?? undefined);
-    void layoutProgression(graph).then(
-      (layout) => {
+    // Fit a new camera to the expanded frame. A saved camera skips this setup.
+    void Promise.all([layoutProgression(graph), waitForWidth(surface.current)]).then(
+      ([layout]) => {
         if (live)
           client.setQueryData<SavedView>(key, (current) => ({
             ...current,
@@ -176,7 +186,7 @@ function GraphWorkspace({
     return () => {
       live = false;
     };
-  }, [attempt, client, detail.record, key, overview]);
+  }, [attempt, client, detail.record, key, overview, surface]);
 
   useEffect(() => {
     if (!focusInspector.current) return;
@@ -247,8 +257,8 @@ function GraphWorkspace({
         const layout = await layoutProgression(graph, current.layout, id);
         if (session.signal.aborted) return;
         const activeElement = document.activeElement;
-        const sameSelection =
-          (client.getQueryData<SavedView>(key)?.selected ?? root) === id;
+        const selection = client.getQueryData<SavedView>(key)?.selected ?? root;
+        const sameSelection = selection === id;
         const actionEnds =
           direction === "up" || !canRevealDependents(graph.dependents.get(id));
         if (
@@ -262,8 +272,24 @@ function GraphWorkspace({
           ? new Set<string>()
           : movingEdges(current.layout, layout);
         if (affected.size) setMotion(affected);
+        // A selected join can disappear when newly disclosed prerequisites make it redundant.
+        let nextSelection = selection;
+        while (!layout.nodes.some(({ id }) => id === nextSelection)) {
+          const next = [...graph.relations.values()].find(
+            ({ source }) => source === nextSelection,
+          );
+          nextSelection = next?.target ?? root;
+        }
+        if (
+          nextSelection !== selection &&
+          activeElement?.closest(".react-flow__node")?.getAttribute("data-id") ===
+            selection
+        ) {
+          focusInspector.current = true;
+        }
         client.setQueryData<SavedView>(key, (last) => ({
           ...last,
+          selected: nextSelection,
           canvas: { graph, layout },
         }));
         if (affected.size) {
@@ -479,6 +505,20 @@ function GraphWorkspace({
       </div>
     </section>
   );
+}
+
+function waitForWidth(surface: HTMLElement | null) {
+  const frame = surface?.closest(
+    ".record-view__pane--document, .reference-reader--document .reference-reader__scroll > .detail-panel",
+  );
+  const widthChanges = frame
+    ?.getAnimations?.()
+    .filter(
+      (animation) =>
+        "transitionProperty" in animation &&
+        animation.transitionProperty === "max-width",
+    );
+  return Promise.allSettled(widthChanges?.map(({ finished }) => finished) ?? []);
 }
 
 function GraphRequirements({
