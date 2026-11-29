@@ -1,11 +1,12 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Button, Empty, Flex } from "antd";
-import { ArrowDown, ArrowUp } from "lucide-react";
+import { ArrowDown, ArrowUp, Maximize2 } from "lucide-react";
 import {
   useEffect,
   useMemo,
   useRef,
   useState,
+  type MouseEvent,
   type CSSProperties,
   type RefObject,
 } from "react";
@@ -22,25 +23,20 @@ import {
   referenceQueryMeta,
 } from "../queries/referenceQueries";
 import { LoadingStatus } from "../ui/LoadingStatus";
+import { PaneIconButton } from "../ui/actions/PaneAction";
+import { AtlasModal } from "../ui/overlays/AtlasModal";
 import type { RecordReferenceHandler } from "./PreparedContent";
 import {
-  addRequirements,
-  appendDependentPage,
-  canRevealDependents,
-  copyGraph,
   recordId,
-  revealDependents,
-  seedDependents,
   shownDependents,
   startGraph,
+  type GraphDirection,
   type GraphModel,
 } from "./progressionGraphModel";
 import { layoutProgression, type GraphLayout } from "./progressionGraphLayout";
-import {
-  loadProgression,
-  progressionOverview,
-  ProgressionError,
-} from "./progressionReads";
+import { progressionQuery, ProgressionError } from "./progressionReads";
+import { measureProgressionCards } from "./progressionGraphCards";
+import { useGraphBranches } from "./progressionGraphBranches";
 import { ProgressionGraphCanvas, type GraphViewport } from "./ProgressionGraphCanvas";
 import "./progressionGraph.css";
 
@@ -54,16 +50,17 @@ type Props = {
   onList: () => void;
 };
 
-type Direction = "up" | "down";
 type Canvas = { graph: GraphModel; layout: GraphLayout };
 type SavedView = { canvas?: Canvas; selected?: string; viewport?: GraphViewport };
 const initialView: SavedView = {};
 const motionTime = 180;
+const directions: readonly GraphDirection[] = ["up", "down"];
+const graphStyle = { "--progression-motion": `${motionTime}ms` } as CSSProperties;
 
 export default function ProgressionGraph(props: Props) {
   const { detail, onReload, reloadLabel, onList } = props;
   const overview = useQuery(
-    progressionOverview(detail.selected, detail.artifact_generation),
+    progressionQuery(detail.selected, detail.artifact_generation),
   );
   if (overview.error) {
     return (
@@ -127,13 +124,30 @@ function GraphWorkspace({
   const [pending, setPending] = useState(new Set<string>());
   const [errors, setErrors] = useState(new Map<string, unknown>());
   const [motion, setMotion] = useState<Set<string>>();
+  const [placement, setPlacement] = useState<{
+    fullscreen: boolean;
+    center?: GraphViewport;
+    inlineHeight?: number;
+  }>({ fullscreen: false });
+  const [visible, setVisible] = useState<string[]>([]);
   const queue = useRef(Promise.resolve());
   const requests = useRef(new Set<string>());
   const active = useRef<AbortController | undefined>(undefined);
   const selected = saved.selected ?? root;
   const viewport = useRef(saved.viewport);
+  const fullscreenActive = useRef(false);
+  const activeBody = useRef<HTMLDivElement>(null);
+  const fullscreenButton = useRef<HTMLButtonElement>(null);
+  const viewLink = useRef<HTMLAnchorElement>(null);
+  const referenceAfterClose = useRef<RecordNavigationView | null>(null);
   const inspectorHeading = useRef<HTMLHeadingElement>(null);
   const focusInspector = useRef(false);
+  const {
+    branches,
+    inspector,
+    scan,
+    retry: retryBranch,
+  } = useGraphBranches(saved.canvas?.graph, selected, visible, generation);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -154,7 +168,13 @@ function GraphWorkspace({
     const label = detail.record.title;
     const graph = startGraph(overview, label, detail.record.level ?? undefined);
     // Fit a new camera to the expanded frame. A saved camera skips this setup.
-    void Promise.all([layoutProgression(graph), waitForWidth(surface.current)]).then(
+    const measurementHost = surface.current ?? document.body;
+    void Promise.all([
+      measureProgressionCards(graph, measurementHost).then((sizes) =>
+        layoutProgression(graph, sizes),
+      ),
+      waitForWidth(measurementHost),
+    ]).then(
       ([layout]) => {
         if (live)
           client.setQueryData<SavedView>(key, (current) => ({
@@ -183,15 +203,18 @@ function GraphWorkspace({
     client.setQueryData<SavedView>(key, (current) => ({ ...current, selected: id }));
   }
 
-  function expand(
-    id: string,
-    navigation: RecordNavigationView,
-    direction: Direction,
-    trigger: HTMLElement,
-  ) {
+  function expand(id: string, direction: GraphDirection, trigger: HTMLElement) {
     const operation = JSON.stringify([id, direction]);
     const session = active.current;
-    if (!session || requests.current.has(operation)) return;
+    const current = client.getQueryData<SavedView>(key)?.canvas;
+    if (!session || !current || requests.current.has(operation)) return;
+    const branch = scan(current.graph, id, direction);
+    if (branch.status === "failed") {
+      retryBranch(branch.read);
+      return;
+    }
+    if (branch.status !== "ready") return;
+    if (trigger.hasAttribute("data-direction")) select(id);
     const hadFocus = document.activeElement === trigger;
     requests.current.add(operation);
     setPending(new Set(requests.current));
@@ -205,48 +228,33 @@ function GraphWorkspace({
         if (session.signal.aborted) return;
         const current = client.getQueryData<SavedView>(key)?.canvas;
         if (!current) return;
-        const graph = copyGraph(current.graph);
-        let neighbors = graph.dependents.get(id);
-        if (direction === "up" || !neighbors) {
-          const result = await client.fetchQuery(
-            progressionOverview(navigation, generation),
-          );
-          if (session.signal.aborted) return;
-          seedDependents(graph, id, result.required_by);
-          if (direction === "up") addRequirements(graph, id, result.prerequisites);
-          neighbors = graph.dependents.get(id);
-        }
-        if (direction === "down") {
-          if (
-            neighbors &&
-            neighbors.shown >= neighbors.entries.length &&
-            neighbors.nextOffset != null
-          ) {
-            const result = await loadProgression(
-              {
-                selection: navigation,
-                artifact_generation: generation,
-                direction: "required_by",
-                offset: neighbors.nextOffset,
-              },
-              session.signal,
-            );
-            if (session.signal.aborted) return;
-            appendDependentPage(graph, id, result.required_by);
-          }
-          revealDependents(graph, id);
-        }
-
-        const layout = await layoutProgression(graph, current.layout, id);
+        const next = scan(current.graph, id, direction);
+        if (next.status !== "ready") return;
+        const { graph } = next;
+        const measurementHost = surface.current ?? document.body;
+        const sizes = await measureProgressionCards(graph, measurementHost);
+        if (session.signal.aborted) return;
+        const layout = await layoutProgression(graph, sizes, current.layout, id);
         if (session.signal.aborted) return;
         const activeElement = document.activeElement;
         const selection = client.getQueryData<SavedView>(key)?.selected ?? root;
-        const sameSelection = selection === id;
-        const actionEnds =
-          direction === "up" || !canRevealDependents(graph.dependents.get(id));
+        const focusedDirection = activeElement?.getAttribute("data-direction");
+        const focusedCard = activeElement
+          ?.closest(".progression-graph__node")
+          ?.querySelector<HTMLButtonElement>("[data-graph-node]");
+        const focusedId = focusedCard?.dataset.graphNode;
         if (
-          actionEnds &&
-          sameSelection &&
+          focusedId &&
+          (focusedDirection === "up" || focusedDirection === "down") &&
+          scan(graph, focusedId, focusedDirection).status !== "ready"
+        ) {
+          focusedCard.focus({ preventScroll: true });
+        }
+        if (
+          !focusedDirection &&
+          !trigger.hasAttribute("data-direction") &&
+          selection === id &&
+          scan(graph, id, direction).status !== "ready" &&
           (activeElement === trigger || (hadFocus && activeElement === document.body))
         ) {
           inspectorHeading.current?.focus({ preventScroll: true });
@@ -301,7 +309,10 @@ function GraphWorkspace({
         }}
       />
     );
-  const stale = [...errors.values()].find(isArtifactGenerationChanged);
+  const readErrors = [...inspector.values()].flatMap((branch) =>
+    branch.status === "failed" ? [branch.error] : [],
+  );
+  const stale = [...errors.values(), ...readErrors].find(isArtifactGenerationChanged);
   if (stale)
     return (
       <ProgressionError error={stale} onReload={onReload} reloadLabel={reloadLabel} />
@@ -316,143 +327,240 @@ function GraphWorkspace({
   const inputs = [...graph.relations.values()].filter(
     (relation) => relation.target === selected,
   );
-  const buttons: { direction: Direction; label: string; available: boolean }[] = [
-    { direction: "up", label: "Expand prerequisites", available: !requirementsKnown },
-    {
-      direction: "down",
-      label: neighbors?.shown ? "More dependents" : "Expand required by",
-      available: canRevealDependents(neighbors),
-    },
-  ];
   const navigation = item.navigation;
+
+  function transfer(fullscreen: boolean) {
+    const body = activeBody.current;
+    const frame = body?.querySelector(".progression-graph__viewport");
+    const camera = viewport.current;
+    const center =
+      frame && camera
+        ? {
+            x: (frame.clientWidth / 2 - camera.x) / camera.zoom,
+            y: (frame.clientHeight / 2 - camera.y) / camera.zoom,
+            zoom: camera.zoom,
+          }
+        : undefined;
+    fullscreenActive.current = fullscreen;
+    setPlacement({
+      fullscreen,
+      center,
+      inlineHeight: fullscreen ? body?.getBoundingClientRect().height : undefined,
+    });
+  }
+
+  function showReference(event: MouseEvent<HTMLElement>, record: RecordNavigationView) {
+    if (!onReference || !isPrimaryActivation(event)) return;
+    event.preventDefault();
+    if (placement.fullscreen) {
+      referenceAfterClose.current = record;
+      transfer(false);
+    } else {
+      onReference(record.record_key, event.currentTarget, record);
+    }
+  }
+
+  function afterFullscreen() {
+    const record = referenceAfterClose.current;
+    referenceAfterClose.current = null;
+    if (record && viewLink.current) {
+      onReference?.(record.record_key, viewLink.current, record);
+    } else {
+      fullscreenButton.current?.focus({ preventScroll: true });
+    }
+  }
+
+  const canvas = (
+    <ProgressionGraphCanvas
+      layout={layout}
+      hiddenEdges={motion}
+      selected={selected}
+      initialViewport={saved.viewport}
+      initialCenter={placement.center}
+      branches={branches}
+      onVisible={(ids) => {
+        if (fullscreenActive.current !== placement.fullscreen) return;
+        setVisible((old) =>
+          ids.length === old.length && ids.every((id, index) => id === old[index])
+            ? old
+            : ids,
+        );
+      }}
+      onExpand={expand}
+      onSelect={select}
+      onCamera={(camera, settled) => {
+        if (fullscreenActive.current !== placement.fullscreen) return;
+        viewport.current = camera;
+        if (settled)
+          client.setQueryData<SavedView>(key, (current) => ({
+            ...current,
+            viewport: camera,
+          }));
+      }}
+    />
+  );
+  const details = (
+    <aside className="progression-graph__inspector" aria-label="Selected graph entry">
+      <h4 ref={inspectorHeading} tabIndex={-1}>
+        {item.label}
+      </h4>
+      {item.level != null && (
+        <div className="progression-graph__meta">Level {item.level}</div>
+      )}
+      {navigation && (
+        <>
+          <AtlasLink
+            ref={viewLink}
+            {...recordDestination({
+              recordKey: navigation.record_key,
+              selection: navigation,
+            })}
+            onClick={(event) => showReference(event, navigation)}
+          >
+            View {item.label}
+          </AtlasLink>
+          {!!inspector.size && (
+            <Flex className="progression-graph__actions" wrap gap="small">
+              {directions.map((direction) => {
+                const branch = inspector.get(direction);
+                if (!branch || branch.status === "exhausted") return null;
+                if (branch.status === "checking")
+                  return (
+                    <LoadingStatus
+                      key={direction}
+                      className="progression-graph__meta"
+                      label={
+                        direction === "up"
+                          ? "Checking prerequisites…"
+                          : "Checking dependents…"
+                      }
+                    />
+                  );
+                const operation = JSON.stringify([selected, direction]);
+                const error =
+                  errors.get(operation) ??
+                  (branch.status === "failed" ? branch.error : undefined);
+                const label =
+                  direction === "up"
+                    ? "Expand prerequisites"
+                    : neighbors?.shown
+                      ? "More dependents"
+                      : "Expand required by";
+                return (
+                  <div key={direction} className="progression-graph__expansion">
+                    <Button
+                      size="small"
+                      icon={
+                        direction === "up" ? (
+                          <ArrowUp size={14} />
+                        ) : (
+                          <ArrowDown size={14} />
+                        )
+                      }
+                      loading={pending.has(operation)}
+                      onClick={(event) =>
+                        expand(selected, direction, event.currentTarget)
+                      }
+                    >
+                      {error
+                        ? `Retry ${direction === "up" ? "prerequisites" : "dependents"}`
+                        : label}
+                    </Button>
+                    {error != null && (
+                      <ProgressionError
+                        error={error}
+                        onReload={onReload}
+                        reloadLabel={reloadLabel}
+                      />
+                    )}
+                  </div>
+                );
+              })}
+            </Flex>
+          )}
+        </>
+      )}
+      {inputs.length > 0 ? (
+        <section className="progression-graph__requirements">
+          <h5>
+            {item.kind === "any_of"
+              ? "Any one"
+              : item.kind === "all_of"
+                ? "All of"
+                : "Prerequisites"}
+          </h5>
+          <GraphRequirements
+            graph={graph}
+            target={selected}
+            onSelect={(id) => select(id, true)}
+          />
+        </section>
+      ) : navigation &&
+        (requirementsKnown || inspector.get("up")?.status === "exhausted") ? (
+        <p className="progression-graph__meta">No prerequisites listed.</p>
+      ) : null}
+      {shown.length > 0 && (
+        <section className="progression-graph__requirements">
+          <h5>Required by</h5>
+          <ul>
+            {shown.map((id) => (
+              <li key={id}>
+                <Button size="small" type="text" onClick={() => select(id, true)}>
+                  {graph.items.get(id)?.label}
+                </Button>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+      {navigation && inspector.get("down")?.status === "exhausted" && !shown.length && (
+        <p className="progression-graph__meta">No dependent records linked.</p>
+      )}
+    </aside>
+  );
+
   return (
     <section className="progression-graph" aria-label="Progression graph">
-      <div className="progression-graph__body">
-        <div
-          className="progression-graph__canvas"
-          style={{ "--progression-motion": `${motionTime}ms` } as CSSProperties}
-        >
-          <ProgressionGraphCanvas
-            layout={layout}
-            hiddenEdges={motion}
-            selected={selected}
-            initialViewport={saved.viewport}
-            onSelect={select}
-            onCamera={(camera, settled) => {
-              viewport.current = camera;
-              if (settled)
-                client.setQueryData<SavedView>(key, (current) => ({
-                  ...current,
-                  viewport: camera,
-                }));
-            }}
+      <div
+        className="progression-graph__body"
+        ref={placement.fullscreen ? undefined : activeBody}
+        style={{ minHeight: placement.inlineHeight }}
+      >
+        <div className="progression-graph__canvas" style={graphStyle}>
+          {!placement.fullscreen && canvas}
+          <PaneIconButton
+            ref={fullscreenButton}
+            className="progression-graph__fullscreen"
+            label="Open fullscreen graph"
+            icon={<Maximize2 size={16} />}
+            tooltip={false}
+            onClick={() => transfer(true)}
           />
         </div>
-        <aside
-          className="progression-graph__inspector"
-          aria-label="Selected graph entry"
-        >
-          <h4 ref={inspectorHeading} tabIndex={-1}>
-            {item.label}
-          </h4>
-          {item.level != null && (
-            <div className="progression-graph__meta">Level {item.level}</div>
-          )}
-          {navigation && (
-            <>
-              <AtlasLink
-                {...recordDestination({
-                  recordKey: navigation.record_key,
-                  selection: navigation,
-                })}
-                onClick={(event) => {
-                  if (typeof onReference !== "function" || !isPrimaryActivation(event))
-                    return;
-                  event.preventDefault();
-                  onReference(navigation.record_key, event.currentTarget, navigation);
-                }}
-              >
-                View {item.label}
-              </AtlasLink>
-              <Flex className="progression-graph__actions" wrap gap="small">
-                {buttons
-                  .filter(({ available }) => available)
-                  .map(({ direction, label }) => {
-                    const operation = JSON.stringify([selected, direction]);
-                    const error = errors.get(operation);
-                    return (
-                      <div key={direction} className="progression-graph__expansion">
-                        <Button
-                          size="small"
-                          icon={
-                            direction === "up" ? (
-                              <ArrowUp size={14} />
-                            ) : (
-                              <ArrowDown size={14} />
-                            )
-                          }
-                          loading={pending.has(operation)}
-                          onClick={(event) =>
-                            expand(selected, navigation, direction, event.currentTarget)
-                          }
-                        >
-                          {error
-                            ? `Retry ${direction === "up" ? "prerequisites" : "dependents"}`
-                            : label}
-                        </Button>
-                        {error != null && (
-                          <ProgressionError
-                            error={error}
-                            onReload={onReload}
-                            reloadLabel={reloadLabel}
-                          />
-                        )}
-                      </div>
-                    );
-                  })}
-              </Flex>
-            </>
-          )}
-          {inputs.length > 0 ? (
-            <section className="progression-graph__requirements">
-              <h5>
-                {item.kind === "any_of"
-                  ? "Any one"
-                  : item.kind === "all_of"
-                    ? "All of"
-                    : "Prerequisites"}
-              </h5>
-              <GraphRequirements
-                graph={graph}
-                target={selected}
-                onSelect={(id) => select(id, true)}
-              />
-            </section>
-          ) : navigation && requirementsKnown ? (
-            <p className="progression-graph__meta">No prerequisites listed.</p>
-          ) : null}
-          {shown.length > 0 && (
-            <section className="progression-graph__requirements">
-              <h5>Required by</h5>
-              <ul>
-                {shown.map((id) => (
-                  <li key={id}>
-                    <Button size="small" type="text" onClick={() => select(id, true)}>
-                      {graph.items.get(id)?.label}
-                    </Button>
-                  </li>
-                ))}
-              </ul>
-            </section>
-          )}
-          {navigation &&
-            neighbors &&
-            !canRevealDependents(neighbors) &&
-            !neighbors.shown && (
-              <p className="progression-graph__meta">No dependent records linked.</p>
-            )}
-        </aside>
+        {!placement.fullscreen && details}
       </div>
+      <AtlasModal
+        title="Progression graph"
+        open={placement.fullscreen}
+        layout="document"
+        width="100%"
+        className="progression-graph-modal"
+        destroyOnHidden
+        footer={null}
+        onCancel={() => transfer(false)}
+        afterClose={afterFullscreen}
+      >
+        {placement.fullscreen && (
+          <div className="progression-graph progression-graph--fullscreen">
+            <div className="progression-graph__body" ref={activeBody}>
+              <div className="progression-graph__canvas" style={graphStyle}>
+                {canvas}
+              </div>
+              {details}
+            </div>
+          </div>
+        )}
+      </AtlasModal>
       <div className="progression-graph__legend">
         <span>Prerequisite</span>
         {layout.edges.some(({ alternative }) => alternative) && (
@@ -514,11 +622,17 @@ function GraphRequirements({
 }
 
 function movingEdges(before: GraphLayout, after: GraphLayout) {
-  const positions = new Map(before.nodes.map((node) => [node.id, node.position]));
+  const positions = new Map(before.nodes.map((node) => [node.id, node]));
   const moved = new Set(
-    after.nodes.flatMap(({ id, position }) => {
+    after.nodes.flatMap(({ id, position, size }) => {
       const old = positions.get(id);
-      return old && (old.x !== position.x || old.y !== position.y) ? [id] : [];
+      return old &&
+        (old.position.x !== position.x ||
+          old.position.y !== position.y ||
+          old.size.width !== size.width ||
+          old.size.height !== size.height)
+        ? [id]
+        : [];
     }),
   );
   if (!moved.size) return moved;

@@ -25,15 +25,26 @@ export async function loadProgression(
   return result;
 }
 
-export function progressionOverview(
+export function progressionQuery(
   selection: RecordNavigationView,
   generation: string,
+  offset?: number,
 ) {
   return queryOptions({
     meta: referenceQueryMeta,
-    queryKey: ["progression", generation, selection, "overview"],
+    queryKey:
+      offset == null
+        ? ["progression", generation, selection, "overview"]
+        : ["progression", generation, selection, "required_by", offset],
     queryFn: ({ signal }) =>
-      loadProgression({ selection, artifact_generation: generation }, signal),
+      loadProgression(
+        {
+          selection,
+          artifact_generation: generation,
+          ...(offset == null ? {} : { direction: "required_by", offset }),
+        },
+        signal,
+      ),
     staleTime: Infinity,
     retry: false,
   });

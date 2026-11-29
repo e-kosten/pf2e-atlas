@@ -11,6 +11,7 @@ export type ProgressionNode = {
   id: string;
   data: GraphItem;
   position: GraphPoint;
+  size: CardSize;
   ariaLabel: string;
 };
 export type ProgressionEdge = GraphRelation & {
@@ -22,18 +23,16 @@ export type ProgressionEdge = GraphRelation & {
 };
 export type GraphLayout = { nodes: ProgressionNode[]; edges: ProgressionEdge[] };
 
-type Box = GraphPoint & { width: number; height: number };
+export type CardSize = { width: number; height: number };
+type Box = GraphPoint & CardSize;
 export type Side = "up" | "down" | "left" | "right";
 const clearance = 10;
 const edgeClearance = 6;
 const localShifts = [0, -56, 56, -112, 112];
 
-export function progressionNodeSize(item: GraphItem) {
-  return isJoin(item) ? { width: 58, height: 26 } : { width: 158, height: 58 };
-}
-
 export async function layoutProgression(
   sourceGraph: GraphModel,
+  sizes: ReadonlyMap<string, CardSize>,
   previous?: GraphLayout,
   anchor?: string,
 ): Promise<GraphLayout> {
@@ -41,15 +40,34 @@ export async function layoutProgression(
   const boxes = new Map(
     previous?.nodes
       .filter(({ id }) => graph.items.has(id))
-      .map((node) => [
-        node.id,
-        { ...node.position, ...progressionNodeSize(node.data) },
-      ]),
+      .map((node) => [node.id, { ...node.position, ...node.size }]),
   );
+  // Resize around the card center. Move only colliding cards, keeping the
+  // expansion anchor's center fixed whenever its metadata changes.
+  for (const [id, box] of [...boxes].sort(
+    ([a], [b]) => Number(b === anchor) - Number(a === anchor),
+  )) {
+    const size = sizes.get(id)!;
+    const current = boxes.get(id)!;
+    if (size.width === box.width && size.height === box.height) continue;
+    const resized = {
+      x: current.x + (box.width - size.width) / 2,
+      y: current.y + (box.height - size.height) / 2,
+      ...size,
+    };
+    boxes.delete(id);
+    if (id === anchor) {
+      for (const [otherId, moved] of placeObstructions(boxes, [resized], Infinity)!)
+        boxes.set(otherId, moved);
+      boxes.set(id, resized);
+    } else {
+      fitExpansion(boxes, [[id, resized]], anchor);
+    }
+  }
   const added = [...graph.items.keys()].filter((id) => !boxes.has(id));
   if (added.length) {
     const subset = new Set(anchor ? [anchor, ...added] : added);
-    const proposed = await preferredPositions(graph, subset);
+    const proposed = await preferredPositions(graph, sizes, subset);
     const pinned = anchor && boxes.get(anchor);
     if (pinned && anchor) {
       const from = proposed.get(anchor)!;
@@ -71,11 +89,12 @@ export async function layoutProgression(
   }
 
   const nodes = [...graph.items].map(([id, data]): ProgressionNode => {
-    const { x, y } = boxes.get(id)!;
+    const { x, y, width, height } = boxes.get(id)!;
     return {
       id,
       data,
       position: { x, y },
+      size: { width, height },
       ariaLabel: data.level != null ? `${data.label}, Level ${data.level}` : data.label,
     };
   });
@@ -92,7 +111,7 @@ export async function layoutProgression(
     };
   });
   const previousNodes = new Map(
-    previous?.nodes.map((node) => [node.id, node.position]),
+    previous?.nodes.map((node) => [node.id, { ...node.position, ...node.size }]),
   );
   const oldEdges = new Map(
     previous?.edges
@@ -100,7 +119,14 @@ export async function layoutProgression(
         [source, target].every((id) => {
           const before = previousNodes.get(id);
           const after = boxes.get(id);
-          return before && after && before.x === after.x && before.y === after.y;
+          return (
+            before &&
+            after &&
+            before.x === after.x &&
+            before.y === after.y &&
+            before.width === after.width &&
+            before.height === after.height
+          );
         }),
       )
       .map((edge) => [edge.id, edge]),
@@ -112,7 +138,7 @@ export async function layoutProgression(
 function fitExpansion(
   boxes: Map<string, Box>,
   added: readonly (readonly [string, Box])[],
-  anchor: string,
+  anchor?: string,
 ) {
   const occupied = [...boxes.values()];
   const open = localShifts.find((offset) =>
@@ -125,9 +151,10 @@ function fitExpansion(
     return;
   }
 
-  const reflow = localReflow(
+  const reflow = placeObstructions(
     boxes,
     added.map(([, box]) => box),
+    212,
     anchor,
   );
   if (reflow) {
@@ -148,11 +175,20 @@ function fitExpansion(
   for (const [id, box] of added) boxes.set(id, { ...box, x: box.x + offset });
 }
 
-function localReflow(boxes: Map<string, Box>, added: Box[], anchor: string) {
+function placeObstructions(
+  boxes: Map<string, Box>,
+  added: Box[],
+  distance: number,
+  anchor?: string,
+) {
   const affected = [...boxes].filter(([, box]) =>
     added.some((next) => overlaps(box, next)),
   );
-  if (affected.length > 4 || affected.some(([id]) => id === anchor)) return;
+  if (
+    Number.isFinite(distance) &&
+    (affected.length > 4 || affected.some(([id]) => id === anchor))
+  )
+    return;
   const moving = new Set(affected.map(([id]) => id));
   const occupied = [
     ...added,
@@ -167,7 +203,7 @@ function localReflow(boxes: Map<string, Box>, added: Box[], anchor: string) {
           other.y + other.height + clearance > box.y,
       )
       .flatMap((other) => [other.x - box.width - 22, other.x + other.width + 22])
-      .filter((x) => Math.abs(x - box.x) <= 212)
+      .filter((x) => Math.abs(x - box.x) <= distance)
       .sort((left, right) => Math.abs(left - box.x) - Math.abs(right - box.x));
     const x = slots.find((candidate) =>
       occupied.every((spot) => !overlaps({ ...box, x: candidate }, spot)),
@@ -182,6 +218,7 @@ function localReflow(boxes: Map<string, Box>, added: Box[], anchor: string) {
 
 async function preferredPositions(
   graph: ReturnType<typeof canvasProgression>,
+  sizes: ReadonlyMap<string, CardSize>,
   ids: Set<string>,
 ) {
   const { default: ELK } = await import("elkjs/lib/elk.bundled.js");
@@ -196,7 +233,7 @@ async function preferredPositions(
     },
     children: [...ids].map((id) => ({
       id,
-      ...progressionNodeSize(graph.items.get(id)!),
+      ...sizes.get(id)!,
     })),
     edges: [...graph.relations.values()].flatMap(({ id, source, target }) =>
       ids.has(source) && ids.has(target)
@@ -210,7 +247,7 @@ async function preferredPositions(
       {
         x: Math.round(x ?? 0),
         y: Math.round(y ?? 0),
-        ...progressionNodeSize(graph.items.get(id)!),
+        ...sizes.get(id)!,
       },
     ]),
   );

@@ -6,9 +6,9 @@ import type {
   RecordNavigationView,
 } from "../../generated/atlas";
 import { layoutProgression, type GraphLayout } from "./progressionGraphLayout";
+import { scanGraphBranch } from "./progressionGraphBranches";
 import {
   addRequirements,
-  canRevealDependents,
   canvasProgression,
   copyGraph,
   recordId,
@@ -58,6 +58,30 @@ function dependent(record: string): ProgressionEntryView {
 }
 
 describe("Progression graph relationships", () => {
+  it("checks past duplicates and invalid witnesses for a visible relationship to an existing card", () => {
+    const malformed = dependent("skipped");
+    malformed.witnesses = [{ path: "/different", alternative: false }];
+    const root = overview(["a", "b", "c", "b"].map(dependent).concat(malformed));
+    root.required_by.next_offset = 5;
+    root.prerequisites = [requirement("elsewhere", "/earlier")];
+    const graph = startGraph(root, "Root");
+    expect(scanGraphBranch(graph, "record:root", "down", () => undefined)).toEqual({
+      offset: 5,
+    });
+    const branch = scanGraphBranch(graph, "record:root", "down", (offset) =>
+      offset === 5 ? overview([dependent("elsewhere")]) : undefined,
+    );
+    expect(branch).toMatchObject({ added: 1 });
+    if (!("graph" in branch)) throw new Error("Expected a confirmed branch");
+    expect(branch.graph.items.size).toBe(graph.items.size);
+    expect([...branch.graph.relations.values()]).toContainEqual(
+      expect.objectContaining({ source: "record:root", target: "record:elsewhere" }),
+    );
+    expect(
+      scanGraphBranch(branch.graph, "record:root", "down", () => undefined),
+    ).toMatchObject({ added: 0 });
+  });
+
   it("keeps the exact reverse witness inside ANY and shows the other requirement", () => {
     const branch = dependent("branch");
     branch.requirements = [
@@ -104,10 +128,14 @@ describe("Progression graph relationships", () => {
     root.prerequisites = [requirement("e", "/earlier")];
     const graph = startGraph(root, "Root");
     expect(graph.items.has("record:d")).toBe(false);
-    expect(canRevealDependents(graph.dependents.get("record:root"))).toBe(true);
+    expect(
+      scanGraphBranch(graph, "record:root", "down", () => undefined),
+    ).toMatchObject({ added: 2 });
     revealDependents(graph, "record:root");
     expect(graph.items.has("record:d")).toBe(true);
-    expect(canRevealDependents(graph.dependents.get("record:root"))).toBe(false);
+    expect(
+      scanGraphBranch(graph, "record:root", "down", () => undefined),
+    ).toMatchObject({ added: 0 });
     const links = [...graph.relations.values()];
     expect(
       links.some(
@@ -197,7 +225,13 @@ function placeObstacles(columns: number[]) {
     const id = recordId(record);
     const data = { kind: "record" as const, label: name, navigation: record };
     graph.items.set(id, data);
-    layout.nodes.push({ id, data, position: { x, y }, ariaLabel: name });
+    layout.nodes.push({
+      id,
+      data,
+      position: { x, y },
+      ariaLabel: name,
+      size: fixtureSize(data.kind),
+    });
   };
   place("root", 0, 0);
   columns.forEach((x, index) => place(`obstacle-${index}`, x, 94));
@@ -220,7 +254,41 @@ function coordinates(layout: GraphLayout) {
   return Object.fromEntries(layout.nodes.map(({ id, position }) => [id, position]));
 }
 
+function fixtureSize(kind: string) {
+  return kind === "all_of" || kind === "any_of"
+    ? { width: 58, height: 26 }
+    : { width: 158, height: 58 };
+}
+
+function fixtureLayout(graph: GraphModel, previous: GraphLayout, anchor?: string) {
+  return layoutProgression(
+    graph,
+    new Map([...graph.items].map(([id, item]) => [id, fixtureSize(item.kind)])),
+    previous,
+    anchor,
+  );
+}
+
 describe("Progression graph layout", () => {
+  it("keeps the expanded card centered when its dimensions change", async () => {
+    const { graph, layout } = placeObstacles([0]);
+    const sizes = new Map(layout.nodes.map(({ id, size }) => [id, size]));
+    const size = { width: 178, height: 66 };
+    sizes.set("record:root", size);
+    sizes.set("record:new", { width: 128, height: 36 });
+    const result = await layoutProgression(
+      addBranch(graph),
+      sizes,
+      layout,
+      "record:root",
+    );
+    expect(result.nodes.find(({ id }) => id === "record:root")).toMatchObject({
+      position: { x: -10, y: -4 },
+      size,
+    });
+    expect(coordinates(result)["record:unrelated"]).toEqual({ x: 800, y: 800 });
+  });
+
   it("keeps detouring and direct inputs separate at a shared join", async () => {
     const graph = sharedPrerequisites();
     const join = JSON.stringify(["record:branch", "/all"]);
@@ -234,12 +302,13 @@ describe("Progression graph layout", () => {
       nodes: [...graph.items].map(([id, data]) => ({
         id,
         data,
+        size: fixtureSize(data.kind),
         position: positions.get(id)!,
         ariaLabel: data.label,
       })),
       edges: [],
     };
-    const { edges } = await layoutProgression(graph, previous);
+    const { edges } = await fixtureLayout(graph, previous);
     const detour = edges.find(
       ({ source, target }) => source === "record:root" && target === join,
     );
@@ -256,7 +325,7 @@ describe("Progression graph layout", () => {
   it("uses nearby open space while keeping established positions", async () => {
     const { graph, layout } = placeObstacles([-240]);
     const result = coordinates(
-      await layoutProgression(addBranch(graph), layout, "record:root"),
+      await fixtureLayout(addBranch(graph), layout, "record:root"),
     );
     expect(result).toMatchObject(coordinates(layout));
     expect(result["record:new"].x).toBe(0);
@@ -265,7 +334,7 @@ describe("Progression graph layout", () => {
   it("moves a local obstruction while preserving the anchor and unrelated geometry", async () => {
     const { graph, layout } = placeObstacles([0]);
     const result = coordinates(
-      await layoutProgression(addBranch(graph), layout, "record:root"),
+      await fixtureLayout(addBranch(graph), layout, "record:root"),
     );
     expect(result["record:root"]).toEqual({ x: 0, y: 0 });
     expect(result["record:unrelated"]).toEqual({ x: 800, y: 800 });
@@ -276,7 +345,7 @@ describe("Progression graph layout", () => {
   it("uses outward space when a bounded local rearrangement cannot fit", async () => {
     const { graph, layout } = placeObstacles([-180, 0, 180]);
     const result = coordinates(
-      await layoutProgression(addBranch(graph), layout, "record:root"),
+      await fixtureLayout(addBranch(graph), layout, "record:root"),
     );
     expect(result).toMatchObject(coordinates(layout));
     expect(Math.abs(result["record:new"].x)).toBeGreaterThan(330);

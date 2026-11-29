@@ -27,6 +27,8 @@ type Neighbors = {
   shown: number;
 };
 
+export type GraphDirection = "up" | "down";
+
 export type GraphModel = {
   items: Map<string, GraphItem>;
   relations: Map<string, GraphRelation>;
@@ -138,18 +140,10 @@ export function appendDependentPage(
   });
 }
 
-export function canRevealDependents(neighbors: Neighbors | undefined) {
-  return (
-    !neighbors ||
-    neighbors.shown < neighbors.entries.length ||
-    neighbors.nextOffset != null
-  );
-}
-
-export function revealDependents(graph: GraphModel, id: string) {
+export function revealDependents(graph: GraphModel, id: string, batch = PAGE_REVEAL) {
   const neighbors = graph.dependents.get(id);
   if (!neighbors) return;
-  const shown = Math.min(neighbors.entries.length, neighbors.shown + PAGE_REVEAL);
+  const shown = Math.min(neighbors.entries.length, neighbors.shown + batch);
   for (const entry of neighbors.entries.slice(neighbors.shown, shown)) {
     // Reverse results point at exact occurrence paths in the dependent's expression.
     // The graph never adds a shortcut edge in place of an alternative or group.

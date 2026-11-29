@@ -7,12 +7,13 @@ import {
 } from "@antv/x6";
 import { select } from "d3-selection";
 import { zoom, zoomIdentity, zoomTransform } from "d3-zoom";
-import { Maximize, Minus, Plus } from "lucide-react";
+import { ChevronDown, ChevronUp, Maximize, Minus, Plus } from "lucide-react";
 import { useEffectEvent, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { PaneIconButton } from "../ui/actions/PaneAction";
+import { cardLabel, cardMetadata } from "./progressionGraphCards";
+import type { GraphDirection } from "./progressionGraphModel";
 import {
-  progressionNodeSize,
   type GraphLayout,
   type ProgressionEdge,
   type ProgressionNode,
@@ -24,6 +25,7 @@ type CameraActions = {
   fit: () => void;
   by: (factor: number) => void;
   reveal: (node: ProgressionNode) => void;
+  refreshVisibility: () => void;
 };
 
 const cardShape = "atlas-progression-card";
@@ -48,6 +50,10 @@ export function ProgressionGraphCanvas({
   hiddenEdges,
   selected,
   initialViewport,
+  initialCenter,
+  branches,
+  onVisible,
+  onExpand,
   onSelect,
   onCamera,
 }: {
@@ -55,6 +61,10 @@ export function ProgressionGraphCanvas({
   hiddenEdges?: Set<string>;
   selected: string;
   initialViewport?: GraphViewport;
+  initialCenter?: GraphViewport;
+  branches: ReadonlyMap<string, ReadonlySet<GraphDirection>>;
+  onVisible: (ids: string[]) => void;
+  onExpand: (id: string, direction: GraphDirection, trigger: HTMLElement) => void;
   onSelect: (id: string) => void;
   onCamera: (camera: GraphViewport, settled: boolean) => void;
 }) {
@@ -62,11 +72,32 @@ export function ProgressionGraphCanvas({
   const drawing = useRef<HTMLDivElement>(null);
   const graph = useRef<Graph>(null);
   const camera = useRef<CameraActions>(null);
-  const restore = useRef(initialViewport);
+  const restore = useRef({ initialViewport, initialCenter });
   const initialized = useRef(false);
   const renderedEdges = useRef(new Map<string, ProgressionEdge>());
   const [portals, setPortals] = useState(new Map<string, HTMLElement>());
   const saveCamera = useEffectEvent(onCamera);
+  const reportVisibleNodes = useEffectEvent(
+    (transform: GraphViewport, width: number, height: number) => {
+      if (!width || !height) {
+        onVisible([]);
+        return;
+      }
+      onVisible(
+        layout.nodes.flatMap(({ id, data, position, size }) => {
+          if (!data.navigation) return [];
+          const x = position.x * transform.zoom + transform.x;
+          const y = position.y * transform.zoom + transform.y;
+          return x < width &&
+            y < height &&
+            x + size.width * transform.zoom > 0 &&
+            y + size.height * transform.zoom > 0
+            ? [id]
+            : [];
+        }),
+      );
+    },
+  );
 
   useLayoutEffect(() => {
     const element = host.current!;
@@ -84,6 +115,8 @@ export function ProgressionGraphCanvas({
     graph.current = instance;
     const surface = select(element);
     let pan: { id: number; x: number; y: number } | undefined;
+    let frame = 0;
+    let center = restore.current.initialCenter;
     const gestures = zoom<HTMLDivElement, unknown>()
       .scaleExtent(zoomBounds)
       .filter((event: MouseEvent) => {
@@ -125,6 +158,7 @@ export function ProgressionGraphCanvas({
       event.preventDefault();
       element.setPointerCapture(event.pointerId);
       pan = { id: event.pointerId, x: event.clientX, y: event.clientY };
+      element.dataset.panning = "";
     }
     function movePan(event: PointerEvent) {
       if (event.pointerId !== pan?.id) return;
@@ -146,11 +180,25 @@ export function ProgressionGraphCanvas({
       if (!pan) return;
       const { id } = pan;
       pan = undefined;
+      delete element.dataset.panning;
       if (element.hasPointerCapture(id)) element.releasePointerCapture(id);
       reportCamera(true);
     }
     function reportCamera(settled: boolean, transform = zoomTransform(element)) {
       saveCamera({ x: transform.x, y: transform.y, zoom: transform.k }, settled);
+      refreshVisibility();
+    }
+    function refreshVisibility() {
+      if (frame) return;
+      frame = requestAnimationFrame(() => {
+        frame = 0;
+        const { k, x, y } = zoomTransform(element);
+        reportVisibleNodes(
+          { x, y, zoom: k },
+          element.clientWidth,
+          element.clientHeight,
+        );
+      });
     }
     function move(view: GraphViewport) {
       surface.call(
@@ -166,7 +214,7 @@ export function ProgressionGraphCanvas({
     function reveal(node: ProgressionNode) {
       const { tx, ty } = instance.translate();
       const scale = instance.scale().sx;
-      const { width, height } = progressionNodeSize(node.data);
+      const { width, height } = node.size;
       const x = overflowDelta(
         node.position.x * scale + tx,
         width * scale,
@@ -183,11 +231,31 @@ export function ProgressionGraphCanvas({
       fit,
       by: (factor) => surface.call(gestures.scaleBy, factor),
       reveal,
+      refreshVisibility,
     };
-    if (restore.current) move(restore.current);
+    if (!center && restore.current.initialViewport)
+      move(restore.current.initialViewport);
+    function resize() {
+      if (center && element.clientWidth && element.clientHeight) {
+        const { x, y, zoom } = center;
+        center = undefined;
+        move({
+          x: element.clientWidth / 2 - x * zoom,
+          y: element.clientHeight / 2 - y * zoom,
+          zoom,
+        });
+      }
+      refreshVisibility();
+    }
+    const observer = new ResizeObserver(resize);
+    observer.observe(element);
+    resize();
     const edges = renderedEdges.current;
     return () => {
       listeners.abort();
+      observer.disconnect();
+      cancelAnimationFrame(frame);
+      delete element.dataset.panning;
       surface.on(".zoom", null);
       gestures.on(".atlas", null);
       initialized.current = false;
@@ -209,26 +277,32 @@ export function ProgressionGraphCanvas({
           renderedEdges.current.delete(cell.id);
         }
       }
-      for (const { id, data, position } of layout.nodes) {
-        const bounds = progressionNodeSize(data);
+      for (const { id, position, size } of layout.nodes) {
         const existing = instance.getCellById(id);
         if (existing?.isNode()) {
           const current = existing.position();
+          const bounds = existing.size();
+          const portal = cardHosts.get(existing)!;
           if (current.x !== position.x || current.y !== position.y)
             existing.position(position.x, position.y);
-          nextPortals.set(id, cardHosts.get(existing)!);
+          if (bounds.width !== size.width || bounds.height !== size.height) {
+            existing.resize(size.width, size.height);
+            portal.style.width = `${size.width}px`;
+            portal.style.height = `${size.height}px`;
+          }
+          nextPortals.set(id, portal);
           continue;
         }
         const cell = instance.createNode({
           id,
           shape: cardShape,
           ...position,
-          ...bounds,
+          ...size,
           zIndex: 1,
         });
         const portal = document.createElement("div");
-        portal.style.width = `${bounds.width}px`;
-        portal.style.height = `${bounds.height}px`;
+        portal.style.width = `${size.width}px`;
+        portal.style.height = `${size.height}px`;
         cardHosts.set(cell, portal);
         nextPortals.set(id, portal);
         instance.addNode(cell);
@@ -285,13 +359,19 @@ export function ProgressionGraphCanvas({
 
     if (!initialized.current) {
       initialized.current = true;
-      if (!restore.current) camera.current?.fit();
+      if (!restore.current.initialViewport && !restore.current.initialCenter)
+        camera.current?.fit();
     }
+    camera.current?.refreshVisibility();
   }, [hiddenEdges, layout]);
 
   return (
     <>
-      <div className="progression-graph__viewport" ref={host}>
+      <div
+        className="progression-graph__viewport"
+        data-layout-motion={hiddenEdges?.size ? "" : undefined}
+        ref={host}
+      >
         <div ref={drawing} />
       </div>
       <div
@@ -322,8 +402,10 @@ export function ProgressionGraphCanvas({
           createPortal(
             <ProgressionCard
               node={node}
+              directions={branches.get(node.id)}
               selected={selected === node.id}
               onSelect={() => onSelect(node.id)}
+              onExpand={(direction, trigger) => onExpand(node.id, direction, trigger)}
               onFocus={(event) => {
                 if (event.currentTarget.matches(":focus-visible"))
                   camera.current?.reveal(node);
@@ -352,36 +434,67 @@ function startsOnButton(event: Event) {
 function ProgressionCard({
   node: { id, ariaLabel, data },
   selected,
+  directions,
   onSelect,
+  onExpand,
   onFocus,
 }: {
   node: ProgressionNode;
   selected: boolean;
+  directions?: ReadonlySet<GraphDirection>;
   onSelect: () => void;
+  onExpand: (direction: GraphDirection, trigger: HTMLElement) => void;
   onFocus: React.FocusEventHandler<HTMLButtonElement>;
 }) {
-  const join = data.kind === "all_of" || data.kind === "any_of";
+  const metadata = cardMetadata(data);
   return (
-    <button
-      type="button"
-      className="progression-graph__card"
-      data-graph-node={id}
+    <div
+      className="progression-graph__node"
       data-kind={data.kind}
-      aria-label={ariaLabel}
-      aria-pressed={selected}
-      onClick={onSelect}
-      onFocus={onFocus}
+      data-selected={selected ? "" : undefined}
+      data-directions={data.navigation ? "" : undefined}
     >
-      <span className="progression-graph__label" title={data.label}>
-        {join ? (data.kind === "all_of" ? "ALL" : "ANY") : data.label}
-      </span>
-      {data.level != null && (
-        <span className="progression-graph__meta">Level {data.level}</span>
+      <button
+        type="button"
+        className="progression-graph__card"
+        data-graph-node={id}
+        aria-label={ariaLabel}
+        aria-pressed={selected}
+        onClick={onSelect}
+        onFocus={onFocus}
+      >
+        <span className="progression-graph__label" title={data.label}>
+          {cardLabel(data)}
+        </span>
+        {metadata && <span className="progression-graph__meta">{metadata}</span>}
+      </button>
+      {data.navigation && (
+        <div className="progression-graph__directions">
+          {directions &&
+            [...directions].map((direction) => (
+              <PaneIconButton
+                key={direction}
+                data-direction={direction}
+                label={
+                  direction === "up"
+                    ? `Expand prerequisites for ${data.label}`
+                    : `Expand dependents of ${data.label}`
+                }
+                icon={
+                  direction === "up" ? (
+                    <ChevronUp size={15} />
+                  ) : (
+                    <ChevronDown size={15} />
+                  )
+                }
+                onFocus={onFocus}
+                tooltip={false}
+                onClick={(event) => onExpand(direction, event.currentTarget)}
+              />
+            ))}
+        </div>
       )}
-      {data.kind === "unresolved" && (
-        <span className="progression-graph__meta">Source text</span>
-      )}
-    </button>
+    </div>
   );
 }
 

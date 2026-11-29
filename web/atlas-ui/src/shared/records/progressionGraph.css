@@ -20,8 +20,16 @@
   position: absolute;
   inset: 0;
   touch-action: none;
+  cursor: grab;
 }
-.progression-graph__viewport .x6-node {
+.progression-graph__viewport .x6-edge [cursor] {
+  cursor: inherit;
+}
+.progression-graph__viewport[data-panning],
+.progression-graph__viewport[data-panning] * {
+  cursor: grabbing;
+}
+.progression-graph__viewport[data-layout-motion] .x6-node {
   transition: transform var(--progression-motion) ease-out;
 }
 .progression-graph__viewport .x6-node foreignObject {
@@ -55,6 +63,28 @@
 .progression-graph__controls .pane-toggle:focus-visible {
   outline-offset: -2px;
 }
+.progression-graph__canvas .progression-graph__fullscreen {
+  position: absolute;
+  inset-block-start: 10px;
+  inset-inline-end: 10px;
+  color: var(--text);
+  background: var(--panel);
+  border: 1px solid var(--line);
+}
+.progression-graph--fullscreen {
+  block-size: 100%;
+}
+.progression-graph--fullscreen .progression-graph__canvas {
+  height: max(230px, 100%);
+}
+.progression-graph--fullscreen .progression-graph__body {
+  grid-template-rows: minmax(230px, 2fr) minmax(126px, 1fr);
+  block-size: 100%;
+  align-items: stretch;
+}
+.progression-graph--fullscreen .progression-graph__inspector {
+  overflow: auto;
+}
 .progression-graph__relation-text {
   position: absolute;
   width: 1px;
@@ -65,9 +95,6 @@
   white-space: nowrap;
 }
 .progression-graph__card {
-  box-sizing: border-box;
-  block-size: 100%;
-  inline-size: 100%;
   font: inherit;
   text-align: start;
   cursor: pointer;
@@ -76,33 +103,87 @@
   justify-content: center;
   padding: 5px 8px;
   gap: 2px;
+  border: 0;
+  border-radius: inherit;
+  color: var(--text);
+  background: transparent;
+  line-height: 1.15;
+}
+.progression-graph__measure {
+  position: absolute;
+  width: 0;
+  height: 0;
+  overflow: hidden;
+  visibility: hidden;
+  pointer-events: none;
+}
+.progression-graph__measure .progression-graph__node {
+  inline-size: max-content;
+  min-inline-size: 72px;
+  max-inline-size: 196px;
+  block-size: auto;
+  min-block-size: 32px;
+}
+.progression-graph__measure .progression-graph__node[data-directions] {
+  min-block-size: 50px;
+}
+.progression-graph__node {
+  box-sizing: border-box;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  block-size: 100%;
   border: 1px solid var(--line);
   border-radius: 7px;
-  color: var(--text);
   background: var(--panel);
-  line-height: 1.15;
   animation: progression-reveal var(--progression-motion) ease-out;
 }
-.progression-graph__card[data-kind="all_of"],
-.progression-graph__card[data-kind="any_of"] {
+.progression-graph__node[data-directions] {
+  grid-template-columns: minmax(0, 1fr) 28px;
+}
+.progression-graph__directions {
+  display: grid;
+  grid-template-rows: 1fr 1fr;
   align-items: center;
+}
+.progression-graph__directions .pane-toggle {
+  /* Positioned buttons inside a foreignObject lose the SVG transform in WebKit. */
+  position: static;
+  padding: 0;
+  width: 24px;
+  height: 24px;
+  color: var(--text);
+}
+.progression-graph__directions [data-direction="up"] {
+  grid-row: 1;
+}
+.progression-graph__directions [data-direction="down"] {
+  grid-row: 2;
+}
+.progression-graph__node[data-kind="all_of"],
+.progression-graph__node[data-kind="any_of"] {
   border-radius: 20px;
   border-color: var(--selection-border);
   background: var(--bg);
-  color: var(--text);
 }
-.progression-graph__card[data-kind="all_of"] .progression-graph__label,
-.progression-graph__card[data-kind="any_of"] .progression-graph__label {
+.progression-graph__node[data-kind="all_of"] .progression-graph__card,
+.progression-graph__node[data-kind="any_of"] .progression-graph__card {
+  align-items: center;
+}
+.progression-graph__node[data-kind="all_of"] .progression-graph__label,
+.progression-graph__node[data-kind="any_of"] .progression-graph__label {
   font-size: 0.7rem;
 }
-.progression-graph__card[data-kind="unresolved"] {
+.progression-graph__node[data-kind="unresolved"] {
   border-style: dashed;
 }
-.progression-graph__card[aria-pressed="true"],
-.progression-graph__card:focus-visible {
+.progression-graph__node[data-selected],
+.progression-graph__node:has(> .progression-graph__card:focus-visible) {
   outline: 2px solid var(--selection-border);
   outline-offset: -2px;
   background: var(--selection-bg);
+}
+.progression-graph__card:focus-visible {
+  outline: none;
 }
 .progression-graph__label {
   display: -webkit-box;
@@ -179,11 +260,24 @@
   .progression-graph__body {
     grid-template-columns: minmax(0, 1fr) clamp(185px, 24%, 15rem);
   }
+  .progression-graph--fullscreen .progression-graph__body {
+    grid-template-rows: minmax(0, 1fr);
+  }
 }
 @media (pointer: coarse) {
   .progression-graph__controls .pane-toggle {
     width: 41px;
     height: 41px;
+  }
+  .progression-graph__node[data-directions] {
+    grid-template-columns: minmax(0, 1fr) 34px;
+  }
+  .progression-graph__measure .progression-graph__node[data-directions] {
+    min-block-size: 66px;
+  }
+  .progression-graph__directions .pane-toggle {
+    width: 32px;
+    height: 32px;
   }
 }
 @keyframes progression-reveal {
@@ -195,7 +289,7 @@
   .progression-graph__viewport .x6-node {
     transition: none;
   }
-  .progression-graph__card {
+  .progression-graph__node {
     animation: none;
   }
 }

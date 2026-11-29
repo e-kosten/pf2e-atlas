@@ -1025,12 +1025,19 @@ test("ends graph panning when the mouse release is missed or the window loses fo
 
   const initial = await camera();
   await page.mouse.move(point.x, point.y);
+  await expect(surface).toHaveCSS("cursor", "grab");
+  await expect(surface.locator(".x6-edge [cursor]").first()).toHaveCSS(
+    "cursor",
+    "grab",
+  );
   await page.mouse.down();
   await page.mouse.move(point.x + 60, point.y + 16);
+  await expect(surface).toHaveCSS("cursor", "grabbing");
   const released = await camera();
   expect(released).not.toBe(initial);
   await page.mouse.up();
   await page.mouse.move(point.x + 90, point.y + 32);
+  await expect(surface).toHaveCSS("cursor", "grab");
   await expect(drawing).toHaveAttribute("transform", released);
 
   await page.mouse.down();
@@ -1041,6 +1048,53 @@ test("ends graph panning when the mouse release is missed or the window loses fo
   await page.mouse.move(point.x + 140, point.y + 55);
   await page.mouse.up();
   await expect(drawing).toHaveAttribute("transform", blurred);
+  await expect(surface).toHaveCSS("cursor", "grab");
+});
+
+test("opens the graph fullscreen, reveals a card branch, and returns through the record drawer", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  await page.goto("/records/" + MEDIC + "?record_view=explore&record_tab=progression");
+  await page.getByText("Graph", { exact: true }).click();
+
+  const fullscreen = page.getByRole("button", { name: "Open fullscreen graph" });
+  await fullscreen.press("Enter");
+  const dialog = page.getByRole("dialog", { name: "Progression graph", exact: true });
+  await expect(dialog).toBeVisible();
+  await expect(page.locator(".x6-graph-svg:visible")).toHaveCount(1);
+  for (const name of [
+    "Expand prerequisites for Battle Medicine",
+    "Expand dependents of Battle Medicine",
+  ]) {
+    await expect(dialog.getByRole("button", { name, exact: true })).toBeVisible();
+  }
+
+  const expand = dialog.getByRole("button", {
+    name: "Expand dependents of Treat Condition",
+  });
+  const treat = dialog.getByRole("button", { name: "Treat Condition, Level 4" });
+  await expand.press("Enter");
+  await expect(
+    dialog.getByRole("button", { name: "Holistic Care, Level 6" }),
+  ).toBeVisible();
+  await expect(expand).toHaveCount(0);
+  await expect(treat).toBeFocused();
+  const inspector = dialog.getByRole("complementary", { name: "Selected graph entry" });
+  await expect(
+    inspector.getByRole("button", { name: "Expand required by" }),
+  ).toHaveCount(0);
+  await inspector.getByRole("link", { name: "View Treat Condition" }).click();
+  const record = page.getByRole("dialog", { name: /^Treat Condition/ });
+  await expect(record).toBeVisible();
+  await expect(dialog).toBeHidden();
+  await page.keyboard.press("Escape");
+  await expect(record).toBeHidden();
+  await expect(
+    page
+      .getByRole("complementary", { name: "Selected graph entry" })
+      .getByRole("link", { name: "View Treat Condition" }),
+  ).toBeFocused();
 });
 
 test("shows both alternatives and identifies the matching reverse branch", async ({
