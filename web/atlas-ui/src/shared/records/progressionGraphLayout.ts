@@ -1,22 +1,34 @@
-import { MarkerType, type Edge, type Node, type XYPosition } from "@xyflow/react";
 import {
   canvasProgression,
   isJoin,
   type GraphItem,
   type GraphModel,
+  type GraphRelation,
 } from "./progressionGraphModel";
 
-export type ProgressionNode = Node<GraphItem, "progression">;
-export type ProgressionEdge = Edge<{ route?: XYPosition[]; targetOffset?: number }>;
+export type GraphPoint = { x: number; y: number };
+export type ProgressionNode = {
+  id: string;
+  data: GraphItem;
+  position: GraphPoint;
+  ariaLabel: string;
+};
+export type ProgressionEdge = GraphRelation & {
+  ariaLabel: string;
+  arrow: boolean;
+  sourceHandle?: Side;
+  targetHandle?: Side;
+  data?: { route?: GraphPoint[]; targetOffset?: number };
+};
 export type GraphLayout = { nodes: ProgressionNode[]; edges: ProgressionEdge[] };
 
-type Box = XYPosition & { width: number; height: number };
-type Side = "up" | "down" | "left" | "right";
+type Box = GraphPoint & { width: number; height: number };
+export type Side = "up" | "down" | "left" | "right";
 const clearance = 10;
 const edgeClearance = 6;
 const localShifts = [0, -56, 56, -112, 112];
 
-function size(item: GraphItem) {
+export function progressionNodeSize(item: GraphItem) {
   return isJoin(item) ? { width: 58, height: 26 } : { width: 158, height: 58 };
 }
 
@@ -29,7 +41,10 @@ export async function layoutProgression(
   const boxes = new Map(
     previous?.nodes
       .filter(({ id }) => graph.items.has(id))
-      .map((node) => [node.id, { ...node.position, ...size(node.data) }]),
+      .map((node) => [
+        node.id,
+        { ...node.position, ...progressionNodeSize(node.data) },
+      ]),
   );
   const added = [...graph.items.keys()].filter((id) => !boxes.has(id));
   if (added.length) {
@@ -56,13 +71,11 @@ export async function layoutProgression(
   }
 
   const nodes = [...graph.items].map(([id, data]): ProgressionNode => {
-    const { x, y, width, height } = boxes.get(id)!;
+    const { x, y } = boxes.get(id)!;
     return {
       id,
-      type: "progression",
       data,
       position: { x, y },
-      style: { width, height },
       ariaLabel: data.level != null ? `${data.label}, Level ${data.level}` : data.label,
     };
   });
@@ -72,18 +85,10 @@ export async function layoutProgression(
     return {
       ...relation,
       data: {},
-      className: relation.alternative ? "progression-graph__alternative" : undefined,
       ariaLabel: relation.alternative
         ? `${source.label} is an alternative for ${target.label}`
         : `${source.label} is required by ${target.label}`,
-      markerEnd: isJoin(target)
-        ? undefined
-        : {
-            type: MarkerType.Arrow,
-            color: "var(--muted)",
-            width: 15,
-            height: 15,
-          },
+      arrow: !isJoin(target),
     };
   });
   const previousNodes = new Map(
@@ -189,7 +194,10 @@ async function preferredPositions(
       "elk.spacing.nodeNode": "28",
       "elk.layered.spacing.nodeNodeBetweenLayers": "36",
     },
-    children: [...ids].map((id) => ({ id, ...size(graph.items.get(id)!) })),
+    children: [...ids].map((id) => ({
+      id,
+      ...progressionNodeSize(graph.items.get(id)!),
+    })),
     edges: [...graph.relations.values()].flatMap(({ id, source, target }) =>
       ids.has(source) && ids.has(target)
         ? [{ id, sources: [source], targets: [target] }]
@@ -199,7 +207,11 @@ async function preferredPositions(
   return new Map(
     children?.map(({ id, x, y }) => [
       id,
-      { x: Math.round(x ?? 0), y: Math.round(y ?? 0), ...size(graph.items.get(id)!) },
+      {
+        x: Math.round(x ?? 0),
+        y: Math.round(y ?? 0),
+        ...progressionNodeSize(graph.items.get(id)!),
+      },
     ]),
   );
 }
@@ -213,7 +225,7 @@ function overlaps(a: Box, b: Box) {
   );
 }
 
-function hitsBox(points: XYPosition[], box: Box, padding = edgeClearance) {
+function hitsBox(points: GraphPoint[], box: Box, padding = edgeClearance) {
   return points.slice(1).some((to, index) => {
     const from = points[index];
     return (
@@ -225,7 +237,7 @@ function hitsBox(points: XYPosition[], box: Box, padding = edgeClearance) {
   });
 }
 
-function port(box: Box, side: Side, offset = 0): [XYPosition, XYPosition] {
+function port(box: Box, side: Side, offset = 0): [GraphPoint, GraphPoint] {
   const x =
     box.x +
     (side === "left" ? 0 : side === "right" ? box.width : box.width / 2 + offset);
@@ -283,7 +295,7 @@ function joinPortOffsets(
 type RoutedEdge = {
   sourceHandle: Side;
   targetHandle: Side;
-  points: XYPosition[];
+  points: GraphPoint[];
   targetOffset: number;
   cost: number;
 };
@@ -296,14 +308,14 @@ function routeEdges(
 ) {
   const routes = new Map<string, ProgressionEdge>();
   const painted: PaintedRoute[] = [];
-  const paintedRoute = (edge: ProgressionEdge, route: XYPosition[]): PaintedRoute => ({
+  const paintedRoute = (edge: ProgressionEdge, route: GraphPoint[]): PaintedRoute => ({
     source: edge.source,
-    className: edge.className,
+    alternative: edge.alternative,
     segments: segments(route),
   });
   const accept = (
     edge: ProgressionEdge,
-    route: XYPosition[],
+    route: GraphPoint[],
     targetOffset?: number,
   ) => {
     routes.set(edge.id, { ...edge, data: { route, targetOffset } });
@@ -488,7 +500,7 @@ function chooseRoute(
   return best ?? fallback;
 }
 
-function cleanTurns(points: XYPosition[]) {
+function cleanTurns(points: GraphPoint[]) {
   return points.slice(2).every((point, index) => {
     const a = points[index];
     const b = points[index + 1];
@@ -497,11 +509,11 @@ function cleanTurns(points: XYPosition[]) {
 }
 
 type Segment = { vertical: boolean; lane: number; start: number; end: number };
-type PaintedRoute = Pick<ProgressionEdge, "source" | "className"> & {
+type PaintedRoute = Pick<ProgressionEdge, "source" | "alternative"> & {
   segments: Segment[];
 };
 
-function segments(points: XYPosition[]): Segment[] {
+function segments(points: GraphPoint[]): Segment[] {
   return points.slice(1).map((point, index) => {
     const prev = points[index];
     const vertical = point.x === prev.x;
@@ -531,7 +543,7 @@ function routeInterference(
           if (overlap <= 0) continue;
           const sharedTrunk =
             edge.source === other.source &&
-            edge.className === other.className &&
+            edge.alternative === other.alternative &&
             i < 2 &&
             j < 2 &&
             a.lane === b.lane;
@@ -558,8 +570,8 @@ function routeInterference(
   return cost;
 }
 
-function compactPoints(points: XYPosition[]) {
-  const result: XYPosition[] = [];
+function compactPoints(points: GraphPoint[]) {
+  const result: GraphPoint[] = [];
   for (const point of points) {
     const last = result[result.length - 1];
     if (last?.x === point.x && last.y === point.y) continue;

@@ -9,54 +9,68 @@
   grid-template-columns: minmax(0, 1fr);
 }
 .progression-graph__canvas {
+  position: relative;
   height: clamp(360px, 56dvh, 690px);
   border: 1px solid var(--line);
   border-radius: 9px;
   overflow: clip;
   background: var(--panel);
 }
-.progression-graph__canvas .react-flow {
-  --xy-edge-stroke: var(--muted);
-  --xy-edge-stroke-width: 1.5;
+.progression-graph__viewport {
+  position: absolute;
+  inset: 0;
+  touch-action: none;
 }
-.progression-graph__canvas .react-flow__handle {
-  opacity: 0;
-  pointer-events: none;
-}
-.progression-graph__canvas .react-flow__node {
+.progression-graph__viewport .x6-node {
   transition: transform var(--progression-motion) ease-out;
 }
-.progression-graph__canvas .react-flow__controls {
+.progression-graph__viewport .x6-node foreignObject {
+  overflow: visible;
+}
+.progression-graph__controls {
+  position: absolute;
+  inset-inline-start: 15px;
+  inset-block-end: 15px;
   display: flex;
-  flex-direction: row;
   gap: 1px;
   border: 1px solid var(--line);
   border-radius: 7px;
   overflow: hidden;
   background: var(--line);
 }
-.progression-graph__canvas .react-flow__controls-button {
+.progression-graph__controls .pane-toggle {
   display: grid;
   place-items: center;
   width: 34px;
   height: 34px;
   padding: 6px;
   border: 0;
-  cursor: pointer;
+  border-radius: 0;
   color: var(--text);
   background: var(--panel);
 }
-.progression-graph__canvas .react-flow__controls-button:hover {
+.progression-graph__controls .pane-toggle:hover {
   background: var(--selection-bg);
 }
-.progression-graph__canvas .react-flow__controls-button svg {
-  width: 15px;
-  height: 15px;
-  fill: currentColor;
+.progression-graph__controls .pane-toggle:focus-visible {
+  outline-offset: -2px;
+}
+.progression-graph__relation-text {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
 }
 .progression-graph__card {
   box-sizing: border-box;
   block-size: 100%;
+  inline-size: 100%;
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
   display: flex;
   flex-direction: column;
   justify-content: center;
@@ -84,10 +98,10 @@
 .progression-graph__card[data-kind="unresolved"] {
   border-style: dashed;
 }
-.progression-graph__canvas .react-flow__node.selected .progression-graph__card,
-.progression-graph__canvas .react-flow__node:focus-visible .progression-graph__card {
+.progression-graph__card[aria-pressed="true"],
+.progression-graph__card:focus-visible {
   outline: 2px solid var(--selection-border);
-  outline-offset: 1px;
+  outline-offset: -2px;
   background: var(--selection-bg);
 }
 .progression-graph__label {
@@ -103,9 +117,6 @@
 .progression-graph__meta {
   color: var(--muted);
   font-size: 0.75rem;
-}
-.progression-graph__alternative .react-flow__edge-path {
-  stroke-dasharray: 2 4;
 }
 .progression-graph__inspector {
   min-width: 0;
@@ -170,7 +181,7 @@
   }
 }
 @media (pointer: coarse) {
-  .progression-graph__canvas .react-flow__controls-button {
+  .progression-graph__controls .pane-toggle {
     width: 41px;
     height: 41px;
   }
@@ -181,7 +192,7 @@
   }
 }
 @media (prefers-reduced-motion: reduce) {
-  .progression-graph__canvas .react-flow__node {
+  .progression-graph__viewport .x6-node {
     transition: none;
   }
   .progression-graph__card {

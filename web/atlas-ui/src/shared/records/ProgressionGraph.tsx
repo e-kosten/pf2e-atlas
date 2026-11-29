@@ -1,16 +1,3 @@
-import {
-  BaseEdge,
-  Controls,
-  Handle,
-  Position,
-  ReactFlow,
-  SmoothStepEdge,
-  type EdgeProps,
-  type NodeProps,
-  type Viewport,
-  type XYPosition,
-} from "@xyflow/react";
-import "@xyflow/react/base.css";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Button, Empty, Flex } from "antd";
 import { ArrowDown, ArrowUp } from "lucide-react";
@@ -48,17 +35,13 @@ import {
   startGraph,
   type GraphModel,
 } from "./progressionGraphModel";
-import {
-  layoutProgression,
-  type GraphLayout,
-  type ProgressionEdge,
-  type ProgressionNode,
-} from "./progressionGraphLayout";
+import { layoutProgression, type GraphLayout } from "./progressionGraphLayout";
 import {
   loadProgression,
   progressionOverview,
   ProgressionError,
 } from "./progressionReads";
+import { ProgressionGraphCanvas, type GraphViewport } from "./ProgressionGraphCanvas";
 import "./progressionGraph.css";
 
 type Props = {
@@ -73,7 +56,7 @@ type Props = {
 
 type Direction = "up" | "down";
 type Canvas = { graph: GraphModel; layout: GraphLayout };
-type SavedView = { canvas?: Canvas; selected?: string; viewport?: Viewport };
+type SavedView = { canvas?: Canvas; selected?: string; viewport?: GraphViewport };
 const initialView: SavedView = {};
 const motionTime = 180;
 
@@ -282,8 +265,9 @@ function GraphWorkspace({
         }
         if (
           nextSelection !== selection &&
-          activeElement?.closest(".react-flow__node")?.getAttribute("data-id") ===
-            selection
+          activeElement
+            ?.closest("[data-graph-node]")
+            ?.getAttribute("data-graph-node") === selection
         ) {
           focusInspector.current = true;
         }
@@ -348,50 +332,21 @@ function GraphWorkspace({
           className="progression-graph__canvas"
           style={{ "--progression-motion": `${motionTime}ms` } as CSSProperties}
         >
-          <ReactFlow
-            nodes={layout.nodes.map((node) => ({
-              ...node,
-              selected: node.id === selected,
-            }))}
-            edges={
-              motion
-                ? layout.edges.map((edge) =>
-                    motion.has(edge.id) ? { ...edge, hidden: true } : edge,
-                  )
-                : layout.edges
-            }
-            nodeTypes={nodeTypes}
-            edgeTypes={edgeTypes}
-            defaultEdgeOptions={edgeOptions}
-            defaultViewport={saved.viewport}
-            fitView={!saved.viewport}
-            fitViewOptions={fitOptions}
-            onMoveEnd={(_, camera) => {
+          <ProgressionGraphCanvas
+            layout={layout}
+            hiddenEdges={motion}
+            selected={selected}
+            initialViewport={saved.viewport}
+            onSelect={select}
+            onCamera={(camera, settled) => {
               viewport.current = camera;
-              client.setQueryData<SavedView>(key, (current) => ({
-                ...current,
-                viewport: camera,
-              }));
+              if (settled)
+                client.setQueryData<SavedView>(key, (current) => ({
+                  ...current,
+                  viewport: camera,
+                }));
             }}
-            onNodesChange={(changes) => {
-              const next = changes
-                .getByType("select")
-                .find((change) => change.selected);
-              if (next) select(next.id);
-            }}
-            nodesDraggable={false}
-            nodesConnectable={false}
-            edgesReconnectable={false}
-            edgesFocusable={false}
-            deleteKeyCode={null}
-            selectionKeyCode={null}
-            multiSelectionKeyCode={null}
-            zoomOnScroll={false}
-            minZoom={0.23}
-            maxZoom={1.5}
-          >
-            <Controls showInteractive={false} fitViewOptions={fitOptions} />
-          </ReactFlow>
+          />
         </div>
         <aside
           className="progression-graph__inspector"
@@ -500,7 +455,7 @@ function GraphWorkspace({
       </div>
       <div className="progression-graph__legend">
         <span>Prerequisite</span>
-        {layout.edges.some(({ className }) => className) && (
+        {layout.edges.some(({ alternative }) => alternative) && (
           <span className="progression-graph__legend-alternative">Alternative</span>
         )}
       </div>
@@ -567,73 +522,15 @@ function movingEdges(before: GraphLayout, after: GraphLayout) {
     }),
   );
   if (!moved.size) return moved;
+  const previousEdges = new Set(before.edges.map(({ id }) => id));
   return new Set(
     after.edges
-      .filter((edge) => moved.has(edge.source) || moved.has(edge.target))
+      .filter(
+        (edge) =>
+          !previousEdges.has(edge.id) ||
+          moved.has(edge.source) ||
+          moved.has(edge.target),
+      )
       .map((edge) => edge.id),
   );
-}
-
-const fitOptions = { padding: 26, maxZoom: 1 };
-const nodeTypes = { progression: ProgressionCard };
-const edgeTypes = { progression: ProgressionConnector };
-const edgeOptions = { type: "progression" };
-
-function ProgressionCard({ data }: NodeProps<ProgressionNode>) {
-  const join = data.kind === "all_of" || data.kind === "any_of";
-  return (
-    <div className="progression-graph__card" data-kind={data.kind}>
-      <Handle type="target" id="up" position={Position.Top} />
-      <Handle type="target" id="down" position={Position.Bottom} />
-      <Handle type="target" id="left" position={Position.Left} />
-      <Handle type="target" id="right" position={Position.Right} />
-      <span className="progression-graph__label" title={data.label}>
-        {join ? (data.kind === "all_of" ? "ALL" : "ANY") : data.label}
-      </span>
-      {data.level != null && (
-        <span className="progression-graph__meta">Level {data.level}</span>
-      )}
-      {data.kind === "unresolved" && (
-        <span className="progression-graph__meta">Source text</span>
-      )}
-      <Handle type="source" id="up" position={Position.Top} />
-      <Handle type="source" id="down" position={Position.Bottom} />
-      <Handle type="source" id="left" position={Position.Left} />
-      <Handle type="source" id="right" position={Position.Right} />
-    </div>
-  );
-}
-
-function ProgressionConnector(props: EdgeProps<ProgressionEdge>) {
-  if (!props.data?.route?.length) return <SmoothStepEdge {...props} />;
-  return (
-    <BaseEdge
-      id={props.id}
-      markerEnd={props.markerEnd}
-      path={roundedPath(props.data.route)}
-    />
-  );
-}
-
-function roundedPath(points: XYPosition[]) {
-  const [first, ...rest] = points;
-  let path = `M ${first.x} ${first.y}`;
-  for (const [index, point] of rest.entries()) {
-    const next = rest[index + 1];
-    if (!next) return path + ` L ${point.x} ${point.y}`;
-    const previous = points[index];
-    const enter = Math.hypot(previous.x - point.x, previous.y - point.y);
-    const leave = Math.hypot(next.x - point.x, next.y - point.y);
-    const radius = Math.min(6, enter / 2, leave / 2);
-    const approaching = {
-      x: point.x + ((previous.x - point.x) * radius) / enter,
-      y: point.y + ((previous.y - point.y) * radius) / enter,
-    };
-    const leaving = {
-      x: point.x + ((next.x - point.x) * radius) / leave,
-      y: point.y + ((next.y - point.y) * radius) / leave,
-    };
-    path += ` L ${approaching.x} ${approaching.y} Q ${point.x} ${point.y} ${leaving.x} ${leaving.y}`;
-  }
-  return path;
 }

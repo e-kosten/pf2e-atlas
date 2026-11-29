@@ -13,6 +13,11 @@ import { RecordReadingWorkspace } from "./RecordReadingWorkspace";
 import { OpenRecordProgression } from "./recordExploreLocation";
 import { rootNavigation } from "./useReferenceReading";
 
+// The reader interaction tests do not need X6's browser-only SVG canvas.
+vi.mock("./ProgressionGraphCanvas", () => ({
+  ProgressionGraphCanvas: () => null,
+}));
+
 const getProgression = vi.hoisted(() => vi.fn());
 const getRelatedRecords = vi.hoisted(() => vi.fn());
 vi.mock("../../api/atlasApi", async (original) => ({

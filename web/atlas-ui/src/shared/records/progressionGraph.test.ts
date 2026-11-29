@@ -197,7 +197,7 @@ function placeObstacles(columns: number[]) {
     const id = recordId(record);
     const data = { kind: "record" as const, label: name, navigation: record };
     graph.items.set(id, data);
-    layout.nodes.push({ id, type: "progression", data, position: { x, y } });
+    layout.nodes.push({ id, data, position: { x, y }, ariaLabel: name });
   };
   place("root", 0, 0);
   columns.forEach((x, index) => place(`obstacle-${index}`, x, 94));
@@ -234,8 +234,8 @@ describe("Progression graph layout", () => {
       nodes: [...graph.items].map(([id, data]) => ({
         id,
         data,
-        type: "progression",
         position: positions.get(id)!,
+        ariaLabel: data.label,
       })),
       edges: [],
     };
