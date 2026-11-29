@@ -41,6 +41,7 @@ const directions: Record<Side, string> = {
   right: "right",
 };
 const zoomBounds: [number, number] = [0.23, 1.5];
+const arrowClearance = 3;
 
 export function ProgressionGraphCanvas({
   layout,
@@ -58,6 +59,7 @@ export function ProgressionGraphCanvas({
   onCamera: (camera: GraphViewport, settled: boolean) => void;
 }) {
   const host = useRef<HTMLDivElement>(null);
+  const drawing = useRef<HTMLDivElement>(null);
   const graph = useRef<Graph>(null);
   const camera = useRef<CameraActions>(null);
   const restore = useRef(initialViewport);
@@ -69,9 +71,11 @@ export function ProgressionGraphCanvas({
   useLayoutEffect(() => {
     const element = host.current!;
     const instance = new Graph({
-      container: element,
+      container: drawing.current!,
       width: element.clientWidth || 1,
       height: element.clientHeight || 1,
+      // X6 writes dimensions to its container. Observe the surrounding frame.
+      autoResize: element,
       interacting: false,
       preventDefaultBlankAction: false,
       preventDefaultMouseDown: false,
@@ -131,15 +135,8 @@ export function ProgressionGraphCanvas({
       reveal,
     };
     if (restore.current) move(restore.current);
-    const observer = new ResizeObserver(() => {
-      if (element.clientWidth && element.clientHeight) {
-        instance.resize(element.clientWidth, element.clientHeight);
-      }
-    });
-    observer.observe(element);
     const edges = renderedEdges.current;
     return () => {
-      observer.disconnect();
       surface.on(".zoom", null);
       gestures.on(".atlas", null);
       initialized.current = false;
@@ -210,7 +207,15 @@ export function ProgressionGraphCanvas({
                 strokeWidth: 1.5,
                 strokeDasharray: edge.alternative ? "2 4" : null,
                 targetMarker: edge.arrow
-                  ? { name: "path", d: "M 5 -4 L 0 0 L 5 4", fill: "none" }
+                  ? {
+                      tagName: "path",
+                      d: "M -5 -4 L 0 0 L -5 4",
+                      transform: "rotate(0)",
+                      refX: 0,
+                      fill: "none",
+                      strokeLinecap: "round",
+                      strokeLinejoin: "round",
+                    }
                   : null,
               },
             },
@@ -235,7 +240,9 @@ export function ProgressionGraphCanvas({
 
   return (
     <>
-      <div className="progression-graph__viewport" ref={host} />
+      <div className="progression-graph__viewport" ref={host}>
+        <div ref={drawing} />
+      </div>
       <div
         className="progression-graph__controls"
         role="group"
@@ -340,9 +347,16 @@ function edgeGeometry(edge: ProgressionEdge): Required<
   const route = edge.data?.route;
   const connector = { name: "rounded", args: { radius: 6 } };
   if (route && route.length >= 2) {
+    const target = route[route.length - 1];
+    const approach = route[route.length - 2];
+    const distance = Math.hypot(approach.x - target.x, approach.y - target.y);
+    const trim = edge.arrow && distance ? Math.min(arrowClearance / distance, 0.5) : 0;
     return {
       source: route[0],
-      target: route[route.length - 1],
+      target: {
+        x: target.x + (approach.x - target.x) * trim,
+        y: target.y + (approach.y - target.y) * trim,
+      },
       vertices: route.slice(1, -1),
       router: "normal",
       connector,
@@ -352,7 +366,14 @@ function edgeGeometry(edge: ProgressionEdge): Required<
   const to = directions[edge.targetHandle ?? "up"];
   return {
     source: { cell: edge.source, anchor: { name: from }, connectionPoint: "anchor" },
-    target: { cell: edge.target, anchor: { name: to }, connectionPoint: "anchor" },
+    target: {
+      cell: edge.target,
+      anchor: { name: to },
+      connectionPoint: {
+        name: "anchor",
+        args: { offset: edge.arrow ? arrowClearance : 0 },
+      },
+    },
     vertices: [],
     router: {
       name: "manhattan",

@@ -963,6 +963,43 @@ test("keeps a deep branch aligned with the full progression width", async ({
   expect(Math.abs(topRight - deepRight)).toBeLessThanOrEqual(2);
 });
 
+test("keeps the graph drawing as wide as its frame when reopening and resizing", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  await page.goto("/records/" + MEDIC + "?record_view=explore&record_tab=progression");
+  const graph = page.getByText("Graph", { exact: true });
+  const canvas = page.locator(".progression-graph__canvas");
+  const drawing = canvas.locator(".x6-graph-svg");
+  const viewport = drawing.locator(".x6-graph-svg-viewport");
+  const width = (element: Element) => element.getBoundingClientRect().width;
+  const gap = async () =>
+    Math.abs((await canvas.evaluate(width)) - (await drawing.evaluate(width)));
+
+  await graph.click();
+  await expect(
+    canvas.getByRole("button", { name: "Medic Dedication, Level 2" }),
+  ).toBeVisible();
+  const currentCamera = (await viewport.getAttribute("transform")) ?? "";
+  expect(currentCamera).toBeTruthy();
+  const reader = page.locator(".record-view__pane--document").filter({ has: graph });
+  const wide = await reader.evaluate(width);
+  await page.getByText("List", { exact: true }).click();
+  await expect.poll(() => reader.evaluate(width)).toBeLessThan(wide - 100);
+
+  await graph.click();
+  await expect.poll(() => reader.evaluate(width)).toBeGreaterThan(wide - 2);
+  await expect.poll(gap).toBeLessThan(3);
+  await expect(viewport).toHaveAttribute("transform", currentCamera);
+
+  await page.setViewportSize({ width: 980, height: 800 });
+  await expect.poll(() => reader.evaluate(width)).toBeLessThan(wide - 100);
+  await expect.poll(gap).toBeLessThan(3);
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  await expect.poll(() => reader.evaluate(width)).toBeGreaterThan(wide - 2);
+  await expect.poll(gap).toBeLessThan(3);
+});
+
 test("shows both alternatives and identifies the matching reverse branch", async ({
   page,
 }) => {
