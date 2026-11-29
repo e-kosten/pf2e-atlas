@@ -1366,3 +1366,75 @@ fn casting_respects_unavailable_reviewed_whole_clauses_and_operands() {
             .all(|clause| matches!(clause.expression, PrerequisiteExpression::Unresolved { .. }))
     );
 }
+
+#[test]
+fn companion_possession_has_no_record_target_and_preserves_alternatives() {
+    use CompanionCapability::{AnimalCompanion, ConstructCompanion, Familiar};
+    use PrerequisiteExpression::{AnyOf, Companion, Unresolved};
+
+    let dependent = feat(
+        "feats-srd",
+        "espST21gwaZQFxpw",
+        "Undead Companion",
+        &[
+            "an animal companion or familiar",
+            "a construct companion",
+            "Animal Companion",
+            "a mature animal companion",
+        ],
+    );
+    let index = ProgressionIndex::new().unwrap();
+    let resolver = SourceReferenceIndex::default();
+    let output = progression(&dependent, &index, &resolver).unwrap();
+    let expressions: Vec<_> = output
+        .requirements
+        .iter()
+        .map(|item| &item.expression)
+        .collect();
+    assert!(matches!(expressions.as_slice(), [
+        AnyOf { children },
+        Companion { capability: ConstructCompanion, .. },
+        Unresolved { .. },
+        Unresolved { .. },
+    ] if matches!(children.as_slice(), [
+        Companion { capability: AnimalCompanion, .. },
+        Companion { capability: Familiar, .. },
+    ]) && children.iter().all(|leaf| leaf.linked_record().is_none())));
+}
+
+#[test]
+fn reviewed_companion_chain_does_not_retarget_to_a_namesake() {
+    let dependent = feat(
+        "feats-srd",
+        "Fai5VMyrtOrYC5JL",
+        "Specialized Companion (Ranger)",
+        &["Incredible Companion"],
+    );
+    let namesake = feat("feats-srd", "DifferentFeat001", "Incredible Companion", &[]);
+    let ranger = feat(
+        "feats-srd",
+        "U52NMdeSNbjSSRHE",
+        "Incredible Companion (Ranger)",
+        &[],
+    );
+    let mut index = ProgressionIndex::new().unwrap();
+    let resolver = SourceReferenceIndex::default();
+    index.insert(
+        &namesake,
+        "packs/pf2e/feats/archetype/other/incredible.json",
+    );
+    let before = progression(&dependent, &index, &resolver).unwrap();
+    assert!(matches!(
+        before.requirements[0].expression,
+        PrerequisiteExpression::Unresolved { .. }
+    ));
+    index.insert(&ranger, "packs/pf2e/feats/class/ranger/incredible.json");
+    let after = progression(&dependent, &index, &resolver).unwrap();
+    assert_eq!(
+        after.requirements[0]
+            .expression
+            .linked_record()
+            .map(|(key, _)| key),
+        Some(ranger.key())
+    );
+}

@@ -1,0 +1,106 @@
+# Exact Foundry roots reviewed against the authored acquisition rules.
+# Contributor workflow: docs/development/source-research.md.
+
+[familiar]
+grants = [
+    "feats-srd:rTjGshtUMHnlBUfH", # Marine Ally
+    "feats-srd:ED58GzldWb82yc2q", # Animal Accomplice
+    "feats-srd:jWbrF2dW6tyJEolk", # Bug Friends
+    "feats-srd:5vipJDU5hGs0SejD", # Hyena Familiar
+    "feats-srd:d1FTY5ai9KjpkX59", # Star Orb
+    "feats-srd:jRtQgOVZMr3QobG1", # Crocodile's Twin
+    "feats-srd:o8yyVn1dWVHo2axZ", # Bonded Companion
+    "feats-srd:LKkX8Ft92u0ax6Yh", # Minuscule Mentee
+    "feats-srd:W2LmEXJH75tyeCSn", # Rat Familiar
+    "feats-srd:9OdLdxvH5M9FyYSm", # Corgi Mount
+    "feats-srd:loC0wIyIrsG43Zrd", # Alchemical Familiar
+    "feats-srd:8VvRnIQI2x9bmlmQ", # Spirit Familiar (Animist)
+    "feats-srd:IrR9DjX72s5RVCBs", # Undead Familiar
+    "feats-srd:jabzOhd6ltoiQLpz", # Glyph Familiar
+    "feats-srd:iLpFiNZthfd08srv", # Elemental Familiar (Kineticist)
+    "feats-srd:7y1BCJLrdk9mKXlc", # Leshy Familiar
+    "feats-srd:bcxIg7wi8ZAhvhOD", # Familiar
+    "classfeatures:yksPhweBZYVCsE1A", # Familiar (Witch)
+    "feats-srd:9fTmP4NuLwSoNl8f", # Draconic Familiar
+    "feats-srd:4zaU3GlTGMNqLFS8", # Familiar Master Dedication
+    "feats-srd:GByIIkeHN3JWkZIZ", # Mask Familiar
+    "feats-srd:GIMHF8VV1KKjuQRE", # Emissary Familiar
+]
+special_grants = ["boons-and-curses:Ks1HaYEuSRybaq8U"]
+
+[familiar.declared]
+"classes:bYDXk9HUMKOuym9h" = ["classfeatures:yksPhweBZYVCsE1A"] # Witch
+"feats-srd:y0vdu6DGhKKElmE6" = ["classfeatures:yksPhweBZYVCsE1A"] # Witch Dedication
+"classfeatures:u4nlOzPj2WHkIj9l" = ["feats-srd:7y1BCJLrdk9mKXlc"] # Leaf Order
+"classfeatures:IiYUhFGqq2Nw0b5Y" = ["feats-srd:7y1BCJLrdk9mKXlc"] # Cultivation Order
+"classfeatures:X0k3njLOLX0322Po" = ["feats-srd:7y1BCJLrdk9mKXlc"] # Spore Order
+"classfeatures:SNZ46g3u7U6x0XJj" = ["feats-srd:bcxIg7wi8ZAhvhOD"] # Improved Familiar Attunement
+"classfeatures:haYJQRVJ8RaA74nt" = ["feats-srd:8VvRnIQI2x9bmlmQ"] # Shaman
+"classes:7s57JDCaiYYCAdFx" = ["classfeatures:8STJEFVJISujgpMR"] # Druid
+"classes:RwjIZzIxzPpUglnK" = ["classfeatures:M89l9FOnjHe63wD7"] # Wizard
+"classes:9KiqZVG9r5g8mC4V" = ["classfeatures:P3rO6yeGY7YbccRG"] # Animist
+
+[familiar.choices]
+"classfeatures:8STJEFVJISujgpMR" = ["classfeatures:u4nlOzPj2WHkIj9l", "classfeatures:IiYUhFGqq2Nw0b5Y", "classfeatures:X0k3njLOLX0322Po"] # Druidic Order
+"feats-srd:9onf3uGvZRnNLPR6" = ["classfeatures:u4nlOzPj2WHkIj9l"] # Order Explorer
+"classfeatures:M89l9FOnjHe63wD7" = ["classfeatures:SNZ46g3u7U6x0XJj"] # Arcane Thesis
+"classfeatures:P3rO6yeGY7YbccRG" = ["classfeatures:haYJQRVJ8RaA74nt"] # Animistic Practice
+
+[familiar.special_choices]
+"pathfinder-society-boons:Mu5GQ9ZEz3geAYxK" = ["feats-srd:7y1BCJLrdk9mKXlc"] # Leshy Companion
+
+# Only restrictions that change how to read the route.
+[familiar.notes]
+"boons-and-curses:Ks1HaYEuSRybaq8U" = "While in Calistria’s grace"
+"pathfinder-society-boons:Mu5GQ9ZEz3geAYxK" = "Pathfinder Society · 4 AcP"
+"classfeatures:X0k3njLOLX0322Po" = "Fungus leshy"
+"feats-srd:9onf3uGvZRnNLPR6" = "Choose a different order"
+"feats-srd:8VvRnIQI2x9bmlmQ" = "Manifest an apparition during daily preparations"
+
+[animal_companion]
+grants = [
+    "feats-srd:f2Pl5dWEL9ZvEyI1", # Animal Companion
+    "feats-srd:1JnERVwnPtX620f2", # Animal Companion (Ranger)
+    "feats-srd:9umJBQEcV1Fax4bd", # Faithful Steed
+    "feats-srd:cxWEBBu8oyKTrqbi", # Commander's Companion
+    "feats-srd:m3ANSHYfBrFyFUvo", # Animal Trainer Dedication
+    "feats-srd:wdmUH6hdat7jpEWt", # Beastmaster Dedication
+    "feats-srd:5Q69PI8jdQVkb1ZT", # Cavalier Dedication
+    "feats-srd:hh2aqd0TGsrcSXl0", # Drake Rider Dedication
+    "feats-srd:SVhyfYNAphQPxFjd", # Mammoth Lord Dedication
+    "feats-srd:dpkGYM2QObR5QbBH", # Apocalypse Rider Dedication
+    "feats-srd:QCs1P1yEDITX0fld", # Unicorn Rider Dedication
+    "feats-srd:RJjQ3Jh5ErQgOfGJ", # Spirit Companion
+    "feats-srd:cTTOH6yJibgvRlLX", # Demon-Hunting Companion
+]
+
+[animal_companion.declared]
+"classes:7s57JDCaiYYCAdFx" = ["classfeatures:8STJEFVJISujgpMR"] # Druid
+"classfeatures:POBvoXifa9HaejAg" = ["feats-srd:f2Pl5dWEL9ZvEyI1"] # Animal Order
+
+[animal_companion.choices]
+"classfeatures:8STJEFVJISujgpMR" = ["classfeatures:POBvoXifa9HaejAg"] # Druidic Order
+"feats-srd:9onf3uGvZRnNLPR6" = ["classfeatures:POBvoXifa9HaejAg"] # Order Explorer
+
+[animal_companion.notes]
+"feats-srd:9umJBQEcV1Fax4bd" = "Mount"
+"feats-srd:5Q69PI8jdQVkb1ZT" = "Mount"
+"feats-srd:hh2aqd0TGsrcSXl0" = "Dragon companion"
+"feats-srd:SVhyfYNAphQPxFjd" = "Megafauna companion"
+"feats-srd:dpkGYM2QObR5QbBH" = "Mythic · Mount"
+"feats-srd:9onf3uGvZRnNLPR6" = "Choose a different order"
+
+[construct_companion]
+grants = [
+    "feats-srd:8zHsIubGREIrGfAA", # Prototype Companion
+    "classfeatures:o70O2FysDd7BS9e0", # Construct Innovation
+    "feats-srd:jm8kchZRznjxRy0C", # Clockwork Reanimator Dedication
+    "feats-srd:LlA78rVpi6F85CWG", # Rise, My Creature!
+]
+
+[construct_companion.declared]
+"classes:30qVs46dVNflgQNx" = ["classfeatures:jIAgXe2FetAKBwt7"] # Inventor
+
+[construct_companion.choices]
+"classfeatures:jIAgXe2FetAKBwt7" = ["classfeatures:o70O2FysDd7BS9e0"] # Innovation
+"feats-srd:JIpjpZ8VneQomkZw" = ["classfeatures:o70O2FysDd7BS9e0"] # Inventor Dedication

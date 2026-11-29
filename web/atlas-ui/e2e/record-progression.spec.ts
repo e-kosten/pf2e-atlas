@@ -848,3 +848,44 @@ test("explores Aiuvarin’s elf feat access on a narrow touch viewport", async (
     await context.close();
   }
 });
+
+test("lists ways to acquire all three companion capabilities and preserves the originating branch", async ({
+  page,
+}) => {
+  await page.goto("/records/feats-srd:espST21gwaZQFxpw");
+  await page.getByRole("button", { name: "Progression", exact: true }).click();
+  await expect(page.getByText("Any of", { exact: true })).toBeVisible();
+  const familiar = page.getByText("Ways to get a familiar", { exact: true });
+  const animal = page.getByText("Ways to get an animal companion", { exact: true });
+  await familiar.click();
+  await animal.click();
+  const companion = page.getByRole("link", {
+    name: "Unicorn Rider Dedication",
+    exact: true,
+  });
+  await expect(
+    page.getByRole("link", { name: "Animal Accomplice", exact: true }),
+  ).toBeVisible();
+  await expect(companion).toBeVisible();
+  const origin = page.url();
+  await companion.click();
+  const drawer = page.getByRole("dialog");
+  await expect(
+    drawer.getByRole("heading", { name: "Unicorn Rider Dedication", exact: true }),
+  ).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(drawer).toBeHidden();
+  await expect(companion).toBeFocused();
+  await expect(page).toHaveURL(origin);
+
+  await page.goto("/records/feats-srd:cTR67ZKDD1EKntXw");
+  await page.getByRole("button", { name: "Progression", exact: true }).click();
+  await page.getByText("Ways to get a construct companion", { exact: true }).click();
+  await expect(
+    page.getByRole("link", { name: "Prototype Companion", exact: true }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("link", { name: "Inventor Dedication", exact: true }),
+  ).toBeVisible();
+  await expect(page.getByText("Choose", { exact: true }).first()).toBeVisible();
+});

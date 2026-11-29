@@ -1,4 +1,5 @@
 use crate::RecordNavigationView;
+use atlas_domain::CompanionCapability;
 use serde::{Deserialize, Serialize};
 
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
@@ -54,6 +55,7 @@ pub enum ProgressionRequirementKind {
     Proficiency,
     AttributeMinimum,
     Casting,
+    Companion,
     Unresolved,
 }
 
@@ -67,6 +69,9 @@ pub struct ProgressionRequirementView {
     #[serde(skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "openapi", schema(nullable = false))]
     pub navigation: Option<RecordNavigationView>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "openapi", schema(nullable = false))]
+    pub companion: Option<CompanionCapability>,
 }
 
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
@@ -108,6 +113,42 @@ pub struct ProgressionPoolView {
 
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct CompanionAcquisitionView {
+    pub capability: CompanionCapability,
+    pub label: String,
+    pub providers: Vec<CompanionProviderView>,
+}
+
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct CompanionProviderView {
+    pub record: CompanionOptionView,
+    pub special: bool,
+    pub routes: Vec<CompanionRouteView>,
+}
+
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct CompanionRouteView {
+    pub special: bool,
+    pub steps: Vec<CompanionOptionView>,
+}
+
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct CompanionOptionView {
+    pub navigation: RecordNavigationView,
+    pub title: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "openapi", schema(nullable = false))]
+    pub label: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "openapi", schema(nullable = false))]
+    pub level: Option<u8>,
+}
+
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ProgressionView {
     pub selection: RecordNavigationView,
     pub artifact_generation: String,
@@ -116,4 +157,6 @@ pub struct ProgressionView {
     pub ancestry_feat_pools: Vec<ProgressionPoolView>,
     pub pool: ProgressionPageView,
     pub available_through: ProgressionPageView,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub companion_acquisition: Vec<CompanionAcquisitionView>,
 }

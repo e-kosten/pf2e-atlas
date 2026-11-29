@@ -10,7 +10,7 @@ use crate::source_content::{
     ContentReferenceTarget,
 };
 use crate::source_record::{ActorSave, ClassProficiency};
-use atlas_domain::RecordKey;
+use atlas_domain::{CompanionCapability, RecordKey};
 use std::collections::BTreeSet;
 
 pub(super) struct ClauseParser<'a> {
@@ -273,7 +273,70 @@ impl ClauseParser<'_> {
         if let Some(attribute) = attribute_minimum(fragment.text) {
             return Some(attribute);
         }
+        if !self.has_reviewed_mapping(fragment) {
+            if let Some(capability) = companion_capability(fragment.text, self.owner) {
+                return Some(Expression::Companion {
+                    capability,
+                    label: fragment.text.to_owned(),
+                });
+            }
+            if let Some((target, target_id)) = self.companion_chain(fragment) {
+                let candidate = self
+                    .index
+                    .candidates
+                    .get(&normalize_title(target))?
+                    .iter()
+                    .find(|candidate| {
+                        candidate.family == "feat"
+                            && candidate.key.pack().as_str() == "feats-srd"
+                            && candidate.key.id().as_str() == target_id
+                    })?;
+                return Some(Expression::Record {
+                    record_key: candidate.key.clone(),
+                    label: fragment.text.to_owned(),
+                    evidence: PrerequisiteEvidence::QualifiedTitle,
+                    text_range: Some(fragment.range()),
+                });
+            }
+        }
         self.named_reference(fragment)
+    }
+
+    fn companion_chain(&self, fragment: Fragment<'_>) -> Option<(&'static str, &'static str)> {
+        if self.owner.pack().as_str() != "feats-srd" {
+            return None;
+        }
+        // The same three titles also appear as capabilities and in other archetype chains.
+        let (authored, target, target_id) = match self.owner.id().as_str() {
+            "3r5rg0BCqSh5RBNS" => (
+                "Incredible Companion",
+                "Incredible Companion (Druid)",
+                "qgW8uHJXJGl3DKBS",
+            ),
+            "Fai5VMyrtOrYC5JL" => (
+                "Incredible Companion",
+                "Incredible Companion (Ranger)",
+                "U52NMdeSNbjSSRHE",
+            ),
+            "U52NMdeSNbjSSRHE" => (
+                "Mature Animal Companion",
+                "Mature Animal Companion (Ranger)",
+                "tpkJXDpSuGznfzGJ",
+            ),
+            "qgW8uHJXJGl3DKBS" => (
+                "Mature Animal Companion",
+                "Mature Animal Companion (Druid)",
+                "yozSCfdLFHVBbTxj",
+            ),
+            "tpkJXDpSuGznfzGJ" => (
+                "Animal Companion",
+                "Animal Companion (Ranger)",
+                "1JnERVwnPtX620f2",
+            ),
+            "yozSCfdLFHVBbTxj" => ("Animal Companion", "Animal Companion", "f2Pl5dWEL9ZvEyI1"),
+            _ => return None,
+        };
+        (normalize_title(fragment.text) == normalize_title(authored)).then_some((target, target_id))
     }
 
     fn authored_reference(&self, text: &str) -> Option<Expression> {
@@ -412,6 +475,26 @@ impl ClauseParser<'_> {
 
 fn dedication_title(text: &str) -> bool {
     normalize_title(text).ends_with(" dedication")
+}
+
+fn companion_capability(text: &str, owner: &RecordKey) -> Option<CompanionCapability> {
+    use CompanionCapability::*;
+    match normalize_title(text).as_str() {
+        "a familiar" | "you have a familiar" => Some(Familiar),
+        "an animal companion" => Some(AnimalCompanion),
+        "a construct companion" => Some(ConstructCompanion),
+        bare if owner.pack().as_str() == "feats-srd" => match (bare, owner.id().as_str()) {
+            ("familiar", "GkPbsX5RZWyI0qFj" | "espST21gwaZQFxpw" | "rAbfuZ1mc3lUYH41") => {
+                Some(Familiar)
+            }
+            ("animal companion", "mXNwdRSM9kZrT2Um" | "rAbfuZ1mc3lUYH41") => Some(AnimalCompanion),
+            ("construct companion", "XHy9inDi3oGZNd43" | "cTR67ZKDD1EKntXw") => {
+                Some(ConstructCompanion)
+            }
+            _ => None,
+        },
+        _ => None,
+    }
 }
 
 fn ambiguous_record_title(normalized: &str) -> bool {

@@ -72,6 +72,18 @@ pub use similarity_component::{
     SIMILARITY_COMPONENT_RECIPE, SimilarityComparisonKey, SimilarityComponent,
 };
 
+/// A companion capability referenced by a character option.
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, serde::Serialize, serde::Deserialize,
+)]
+#[serde(rename_all = "snake_case")]
+pub enum CompanionCapability {
+    Familiar,
+    AnimalCompanion,
+    ConstructCompanion,
+}
+
 /// Position relative to a target in an ordered collection.
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]

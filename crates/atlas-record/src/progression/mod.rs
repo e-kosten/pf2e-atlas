@@ -1,5 +1,6 @@
 //! Root character-building progression prepared against a complete source inventory.
 mod class_choice;
+pub mod companions;
 mod parse;
 #[cfg(test)]
 mod tests;
@@ -10,7 +11,7 @@ use crate::source_record::{
     ActorSave, ClassProficiency, ItemSourceView, SourceBackedRecord, SourceContentOutcome,
     SourceContentRole, SourceContentStatus, SourceFieldView, SourceNodeView,
 };
-use atlas_domain::{RecordKey, TraitKey};
+use atlas_domain::{CompanionCapability, RecordKey, TraitKey};
 use atlas_foundry_model::{
     RuleSource, SourceContext, SourcePresence,
     generated::{FeatSystemSourceCategory, JSONValue, SourceFromSchemaAELikeSchemaMode},
@@ -73,6 +74,10 @@ pub enum PrerequisiteExpression {
     },
     Casting {
         requirement: CastingRequirement,
+    },
+    Companion {
+        capability: CompanionCapability,
+        label: String,
     },
     Unresolved {
         text: String,

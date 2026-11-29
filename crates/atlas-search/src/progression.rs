@@ -54,3 +54,54 @@ impl AtlasRetrievalService {
         Ok(self.index.read_ancestry_feat_access(key, offset, limit)?)
     }
 }
+
+impl AtlasRetrievalService {
+    pub fn companion_evidence(
+        &self,
+        keys: &[RecordKey],
+        declared_sources: &std::collections::BTreeSet<&RecordKey>,
+    ) -> Result<
+        std::collections::BTreeMap<
+            RecordKey,
+            atlas_record::progression::companions::CompanionEvidence,
+        >,
+        SearchError,
+    > {
+        use atlas_index::{SourceRelationshipDirection, SourceRelationshipRequest};
+        use atlas_record::progression::companions::CompanionEvidence;
+        let mut evidence = std::collections::BTreeMap::new();
+        let reference = self.artifact_context().reference_preparation.as_ref();
+        let keys = keys
+            .iter()
+            .filter(|key| {
+                atlas_index::reference_pack_applies(reference, "pf2e", key.pack().as_str())
+            })
+            .cloned()
+            .collect::<Vec<_>>();
+        for record in self.index.read_source_records(&keys)? {
+            let relationships = if declared_sources.contains(record.key()) {
+                self.index
+                    .read_non_content_relationships(&SourceRelationshipRequest {
+                        record: record.key().clone(),
+                        owners: Some(vec![]),
+                        fields: vec![],
+                        direction: SourceRelationshipDirection::Outgoing,
+                        limit: 128,
+                    })?
+                    .occurrences
+            } else {
+                Vec::new()
+            };
+            if let Some(facts) = CompanionEvidence::from_record(
+                &record,
+                relationships
+                    .iter()
+                    .filter(|link| link.kind == "DeclaredGrant")
+                    .map(|link| (link.locator.field.as_str(), &link.resolution)),
+            ) {
+                evidence.insert(record.key().clone(), facts);
+            }
+        }
+        Ok(evidence)
+    }
+}

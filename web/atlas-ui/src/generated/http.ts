@@ -1696,6 +1696,43 @@ export interface ClassReferenceView {
   will: FactViewString;
 }
 
+/**
+ * A companion capability referenced by a character option.
+ */
+export type CompanionCapability = typeof CompanionCapability[keyof typeof CompanionCapability];
+
+
+export const CompanionCapability = {
+  familiar: 'familiar',
+  animal_companion: 'animal_companion',
+  construct_companion: 'construct_companion',
+} as const;
+
+export interface CompanionOptionView {
+  label?: string;
+  /** @minimum 0 */
+  level?: number;
+  navigation: RecordNavigationView;
+  title: string;
+}
+
+export interface CompanionRouteView {
+  special: boolean;
+  steps: CompanionOptionView[];
+}
+
+export interface CompanionProviderView {
+  record: CompanionOptionView;
+  routes: CompanionRouteView[];
+  special: boolean;
+}
+
+export interface CompanionAcquisitionView {
+  capability: CompanionCapability;
+  label: string;
+  providers: CompanionProviderView[];
+}
+
 export interface CompatibilityConflict {
   message: string;
 }
@@ -5320,10 +5357,12 @@ export const ProgressionRequirementKind = {
   proficiency: 'proficiency',
   attribute_minimum: 'attribute_minimum',
   casting: 'casting',
+  companion: 'companion',
   unresolved: 'unresolved',
 } as const;
 
 export interface ProgressionRequirementView {
+  companion?: CompanionCapability;
   /** @minimum 0 */
   depth: number;
   kind: ProgressionRequirementKind;
@@ -5378,6 +5417,7 @@ export interface ProgressionView {
   ancestry_feat_pools: ProgressionPoolView[];
   artifact_generation: string;
   available_through: ProgressionPageView;
+  companion_acquisition?: CompanionAcquisitionView[];
   pool: ProgressionPageView;
   prerequisites: ProgressionRequirementView[];
   required_by: ProgressionPageView;

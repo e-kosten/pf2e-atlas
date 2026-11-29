@@ -1032,3 +1032,56 @@
   padding-block: var(--space-micro);
   cursor: pointer;
 }
+
+.record-progression
+  > .record-progression__additional:has(.record-progression__acquisition) {
+  display: grid;
+}
+
+.record-progression__acquisition > summary {
+  inline-size: fit-content;
+  min-block-size: 34px;
+  align-content: center;
+  color: var(--link);
+  cursor: pointer;
+  font-size: 0.9em;
+}
+
+.record-progression__acquisition-body {
+  border-inline-start: 1px solid var(--line);
+  padding-inline-start: var(--space-control);
+}
+
+.record-progression__provider + .record-progression__provider,
+.record-progression__special-access {
+  border-block-start: 1px solid var(--line);
+}
+
+.record-progression__special-access {
+  padding-block-start: var(--space-control);
+}
+
+.record-progression .record-progression__acquisition-routes {
+  margin-block-end: var(--space-micro);
+  padding-inline-start: var(--space-control);
+}
+
+.record-progression__companion-option,
+.record-progression__route-step {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  column-gap: var(--space-control);
+  max-inline-size: 100%;
+}
+
+.record-progression__route-step {
+  align-items: center;
+  color: var(--muted);
+  font-size: 0.9em;
+  margin-inline-end: var(--space-control);
+}
+
+.record-progression__route-step > svg {
+  flex: none;
+}

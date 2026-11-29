@@ -206,6 +206,26 @@ including choices that pair a spell with a feat or an attribute threshold.
 Review remaster name changes separately, since a renamed or merged spell can
 change which record the original wording refers to.
 
+### Companion acquisition routes
+
+Review [the companion catalog](../../crates/atlas-record/src/progression/companions.toml)
+alongside the prerequisite link audit when changing the Foundry pin. Use one
+exact root key per option that supplies a familiar, animal companion, or
+construct companion. Keep conditional choices and special-access paths on
+their own entries, and reuse literal grant declarations for the verified
+steps. Cite the affected source description or rule in the source-update
+review. Keep full prose in the source record.
+
+Compare each catalog key and its authored description against the new pin.
+Search new and changed class features, feats and boons for companion grants.
+Verify the selector, selected option tag, grant target and any predicate
+that controls acquisition. In particular, check Druid Dedication's order
+membership against Animal Order's actual feat grant. A link to Pet, an
+ability upgrade or access to a companion form alone does not establish the
+capability. Confirm the three acquisition lists on the full-corpus preview.
+The compiled catalog participates in reference freshness, so ordinary
+source-aware setup republishes the private preview when it changes.
+
 ## Equipment family review during a source upgrade
 
 The [equipment family files](../../crates/atlas-search/families/equipment) are

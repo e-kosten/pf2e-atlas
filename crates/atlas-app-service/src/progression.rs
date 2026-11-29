@@ -1,18 +1,20 @@
 use crate::{AppServiceError, AppServiceResult, AtlasAppService, ReadExecutionContext};
 use atlas_app_model::{
-    AppErrorCode, AppRecoverableAction, ProgressionDirection, ProgressionEntryView,
+    AppErrorCode, AppRecoverableAction, CompanionAcquisitionView, CompanionOptionView,
+    CompanionProviderView, CompanionRouteView, ProgressionDirection, ProgressionEntryView,
     ProgressionInlineLinkView, ProgressionPageView, ProgressionPoolView, ProgressionRequest,
     ProgressionRequirementKind, ProgressionRequirementView, ProgressionView,
     ProgressionWitnessView, RecordProgressionHintView,
 };
-use atlas_domain::RecordKey;
+use atlas_domain::{CompanionCapability, RecordKey, SourceRecordSummary};
+use atlas_record::progression::companions::{RouteKind, catalogs};
 use atlas_record::progression::{
     Attribute, CastingRequirement, PrerequisiteExpression, ProficiencyRank, ProficiencySubject,
     ProgressionRecord, SpellQualification,
 };
 use atlas_record::source_record::{ActorSave, ClassProficiency, SourceBackedRecord};
 use atlas_search::{AtlasRetrievalService, GetRecordsRequest, ProgressionPage};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 const PAGE_SIZE: usize = 12;
 
@@ -71,6 +73,7 @@ impl AtlasAppService {
                 ancestry_feat_pools: Vec::new(),
                 pool: ProgressionPageView::default(),
                 available_through: ProgressionPageView::default(),
+                companion_acquisition: Vec::new(),
             };
 
             if direction == ProgressionDirection::Overview
@@ -131,6 +134,18 @@ impl AtlasAppService {
                     offset,
                 )?;
             }
+            let capabilities = view
+                .prerequisites
+                .iter()
+                .chain(
+                    [&view.required_by, &view.pool, &view.available_through]
+                        .into_iter()
+                        .flat_map(|page| page.entries.iter())
+                        .flat_map(|entry| &entry.requirements),
+                )
+                .filter_map(|requirement| requirement.companion)
+                .collect();
+            view.companion_acquisition = companion_acquisition(retrieval, capabilities)?;
             Ok(view)
         })
     }
@@ -254,11 +269,7 @@ fn project_page(
                 .as_value()
                 .cloned()
                 .unwrap_or_else(|| "Unnamed record".to_owned()),
-            level: summary
-                .level
-                .as_value()
-                .and_then(serde_json::Number::as_u64)
-                .and_then(|level| u8::try_from(level).ok()),
+            level: display_level(summary),
             has_related_progression: related.contains(&key),
             requirements,
             witnesses: witnesses
@@ -290,6 +301,7 @@ fn requirement_views(
             label: "All of".to_owned(),
             path: "/requirements".to_owned(),
             navigation: None,
+            companion: None,
         });
     }
     for (index, clause) in record.requirements.iter().enumerate() {
@@ -367,6 +379,7 @@ impl RequirementViews<'_> {
                     format!("{attribute} {minimum:+} or higher"),
                 )
             }
+            Expr::Companion { label, .. } => (Kind::Companion, label.clone()),
             Expr::Unresolved { text } => (Kind::Unresolved, text.clone()),
         };
         let destination = expression.linked_record().map(|(record_key, _)| {
@@ -382,6 +395,10 @@ impl RequirementViews<'_> {
             label,
             path: path.to_owned(),
             navigation: destination,
+            companion: match expression {
+                Expr::Companion { capability, .. } => Some(*capability),
+                _ => None,
+            },
         });
         if let Expr::AllOf { children } | Expr::AnyOf { children } = expression {
             for (index, child) in children.iter().enumerate() {
@@ -394,6 +411,152 @@ impl RequirementViews<'_> {
             }
         }
     }
+}
+
+fn companion_acquisition(
+    retrieval: &AtlasRetrievalService,
+    capabilities: BTreeSet<CompanionCapability>,
+) -> AppServiceResult<Vec<CompanionAcquisitionView>> {
+    if capabilities.is_empty() {
+        return Ok(Vec::new());
+    }
+    let catalogs = catalogs().map_err(atlas_search::SearchError::artifact_contract_violation)?;
+    let catalogs = capabilities
+        .into_iter()
+        .filter_map(|capability| {
+            catalogs
+                .get(&capability)
+                .map(|catalog| (capability, catalog))
+        })
+        .collect::<Vec<_>>();
+    let keys = catalogs
+        .iter()
+        .flat_map(|(_, catalog)| catalog.keys().cloned())
+        .collect::<BTreeSet<_>>()
+        .into_iter()
+        .collect::<Vec<_>>();
+    let declared_sources = catalogs
+        .iter()
+        .flat_map(|(_, catalog)| catalog.declared_sources())
+        .collect();
+    let evidence = retrieval.companion_evidence(&keys, &declared_sources)?;
+    let summaries = retrieval
+        .get_records(GetRecordsRequest { record_keys: &keys })?
+        .records
+        .into_iter()
+        .map(|summary| (summary.key.clone(), summary))
+        .collect::<BTreeMap<_, _>>();
+
+    let option = |key: &RecordKey, label| -> Option<CompanionOptionView> {
+        let summary = summaries.get(key)?;
+        Some(CompanionOptionView {
+            navigation: navigation(key, retrieval),
+            title: summary.name.as_value()?.clone(),
+            label,
+            level: display_level(summary),
+        })
+    };
+    Ok(catalogs
+        .into_iter()
+        .filter_map(|(capability, catalog)| {
+            let mut providers = catalog
+                .providers(&evidence)
+                .into_iter()
+                .filter_map(|provider| {
+                    let summary = summaries.get(&provider.key)?;
+                    let note = catalog.note(&provider.key);
+                    let context = companion_option_context(summary, retrieval);
+                    let label = match (context, note) {
+                        (Some(context), Some(note)) => Some(format!("{context} · {note}")),
+                        (Some(context), None) => Some(context),
+                        (None, note) => note.map(str::to_owned),
+                    };
+                    let record = option(&provider.key, label)?;
+                    let routes = provider
+                        .paths
+                        .into_iter()
+                        .filter_map(|path| {
+                            let first = path.first()?;
+                            let special = first.kind == RouteKind::SpecialChoice;
+                            let mut steps = vec![option(
+                                &first.source,
+                                catalog.note(&first.source).map(str::to_owned),
+                            )?];
+                            for edge in path {
+                                let caption = match edge.kind {
+                                    RouteKind::Choice => {
+                                        Some(catalog.note(&edge.target).map_or_else(
+                                            || "Choose".to_owned(),
+                                            |note| format!("Choose · {note}"),
+                                        ))
+                                    }
+                                    RouteKind::SpecialChoice => {
+                                        Some("Select as a 2nd-level class feat".to_owned())
+                                    }
+                                    RouteKind::Grant if edge.target == provider.key => continue,
+                                    RouteKind::Grant => None,
+                                };
+                                steps.push(option(&edge.target, caption)?);
+                            }
+                            Some(CompanionRouteView { special, steps })
+                        })
+                        .collect();
+                    Some(CompanionProviderView {
+                        record,
+                        routes,
+                        special: provider.special,
+                    })
+                })
+                .collect::<Vec<_>>();
+            providers.sort_by(|a, b| {
+                (a.special, a.record.level, &a.record.title).cmp(&(
+                    b.special,
+                    b.record.level,
+                    &b.record.title,
+                ))
+            });
+            let label = match capability {
+                CompanionCapability::Familiar => "Ways to get a familiar",
+                CompanionCapability::AnimalCompanion => "Ways to get an animal companion",
+                CompanionCapability::ConstructCompanion => "Ways to get a construct companion",
+            };
+            (!providers.is_empty()).then(|| CompanionAcquisitionView {
+                capability,
+                label: label.to_owned(),
+                providers,
+            })
+        })
+        .collect())
+}
+
+fn companion_option_context(
+    summary: &SourceRecordSummary,
+    retrieval: &AtlasRetrievalService,
+) -> Option<String> {
+    let (_, option) = summary.source_path.split_once("/feats/")?;
+    let (category, tail) = option.split_once('/')?;
+    let (owner, _) = tail.split_once('/')?;
+    let traits = summary.traits.as_value()?;
+    let labels = if category == "class" && owner == "shared-class-feats" {
+        traits
+            .iter()
+            .filter_map(|value| retrieval.trait_label(value))
+            .collect::<Vec<_>>()
+    } else if matches!(category, "ancestry" | "class") && traits.iter().any(|value| value == owner)
+    {
+        retrieval.trait_label(owner).into_iter().collect()
+    } else {
+        Vec::new()
+    };
+    (!labels.is_empty()).then(|| labels.join(", "))
+}
+
+fn display_level(summary: &SourceRecordSummary) -> Option<u8> {
+    summary
+        .level
+        .as_value()
+        .and_then(serde_json::Number::as_u64)
+        .and_then(|level| u8::try_from(level).ok())
 }
 
 fn casting_label(requirement: &CastingRequirement) -> String {
