@@ -1097,6 +1097,42 @@ test("opens the graph fullscreen, reveals a card branch, and returns through the
   ).toBeFocused();
 });
 
+test("keeps cards and their expansion arrows clickable after fitting an expanded graph", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1337, height: 1100 });
+  await page.goto("/records/" + MEDIC + "?record_view=explore&record_tab=progression");
+  await page.getByText("Graph", { exact: true }).click();
+  await page.getByRole("button", { name: "Open fullscreen graph" }).press("Enter");
+
+  const dialog = page.getByRole("dialog", { name: "Progression graph", exact: true });
+  const surface = dialog.locator(".progression-graph__viewport");
+  await surface
+    .getByRole("button", { name: "Expand prerequisites for Battle Medicine" })
+    .press("Enter");
+  await surface
+    .getByRole("button", { name: "Expand dependents of Battle Medicine" })
+    .press("Enter");
+  await surface.getByRole("button", { name: /^War Mage Dedication/ }).press("Enter");
+  await dialog.getByRole("button", { name: "Fit View", exact: true }).click();
+
+  const inspector = dialog.getByRole("complementary", { name: "Selected graph entry" });
+  await expect(
+    inspector.getByRole("heading", { name: "War Mage Dedication" }),
+  ).toBeVisible();
+  await surface.getByRole("button", { name: "Doctor's Visitation, Level 4" }).click();
+  await expect(
+    inspector.getByRole("heading", { name: "Doctor's Visitation" }),
+  ).toBeVisible();
+
+  await surface
+    .getByRole("button", { name: "Expand dependents of Treat Condition" })
+    .click();
+  await expect(
+    surface.getByRole("button", { name: "Holistic Care, Level 6" }),
+  ).toBeVisible();
+});
+
 test("shows both alternatives and identifies the matching reverse branch", async ({
   page,
 }) => {

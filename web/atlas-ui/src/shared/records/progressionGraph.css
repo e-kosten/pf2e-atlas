@@ -33,7 +33,8 @@
   transition: transform var(--progression-motion) ease-out;
 }
 .progression-graph__viewport .x6-node foreignObject {
-  overflow: visible;
+  /* X6's transparent HTML wrappers can intercept clicks outside the card. */
+  overflow: hidden;
 }
 .progression-graph__controls {
   position: absolute;
