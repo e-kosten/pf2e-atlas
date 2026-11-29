@@ -20,10 +20,12 @@ vi.mock("./ProgressionGraphCanvas", () => ({
 
 const getProgression = vi.hoisted(() => vi.fn());
 const getRelatedRecords = vi.hoisted(() => vi.fn());
+const getRecordDetail = vi.hoisted(() => vi.fn());
 vi.mock("../../api/atlasApi", async (original) => ({
   ...(await original<typeof import("../../api/atlasApi")>()),
   getProgression,
   getRelatedRecords,
+  getRecordDetail,
 }));
 
 const speaker = rootNavigation("feats:SpeakerDefense01");
@@ -105,28 +107,30 @@ function setup(key: string, onReload?: () => void) {
 
 beforeEach(() => {
   getProgression.mockReset();
+  getRecordDetail.mockReset();
   getRelatedRecords.mockReset();
   getRelatedRecords.mockImplementation(async ({ artifact_generation }) => ({
     artifact_generation,
   }));
 });
 
-it("opens the record page from the graph when no contextual opener is available", async () => {
+it("opens a record drawer from the graph even without an inherited reference handler", async () => {
   getProgression.mockImplementation(async (request: ProgressionRequest) =>
     response(request, { prerequisites: requirement }),
   );
+  const detail = detailFixture(speaker.record_key, "Speaker’s Defense");
+  getRecordDetail.mockResolvedValue(detail);
   const path = "/records/" + speaker.record_key;
+  const graphPath = path + "?record_view=explore&record_tab=progression";
   const router = createAtlasRouter(
-    createMemoryHistory({
-      initialEntries: [path + "?record_view=explore&record_tab=progression"],
-    }),
+    createMemoryHistory({ initialEntries: [graphPath] }),
   );
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   render(
     <QueryClientProvider client={client}>
       <RouterTestContext router={router}>
         <ProgressionGraph
-          detail={detailFixture(speaker.record_key, "Speaker’s Defense")}
+          detail={detail}
           visit="graph"
           surface={{ current: null }}
           onList={() => {}}
@@ -138,7 +142,10 @@ it("opens the record page from the graph when no contextual opener is available"
   const link = await screen.findByRole("link", { name: "Speaker’s Defense" });
   expect(link).toHaveAttribute("href", path);
   fireEvent.click(link);
-  await waitFor(() => expect(router.latestLocation.href).toBe(path));
+  expect(
+    await screen.findByRole("dialog", { name: "Speaker’s Defense" }),
+  ).toBeVisible();
+  expect(router.latestLocation.href).toBe(graphPath);
 });
 
 it("uses the supplied name casing and restores the written text when links change", () => {

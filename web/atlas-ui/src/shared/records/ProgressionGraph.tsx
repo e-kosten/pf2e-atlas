@@ -26,6 +26,8 @@ import { LoadingStatus } from "../ui/LoadingStatus";
 import { PaneIconButton } from "../ui/actions/PaneAction";
 import { AtlasModal } from "../ui/overlays/AtlasModal";
 import type { RecordReferenceHandler } from "./PreparedContent";
+import { useReferenceRecordNavigation } from "./ReferenceHelp";
+import { ReferenceHelpHost } from "./ReferenceHelpHost";
 import {
   recordId,
   shownDependents,
@@ -59,6 +61,8 @@ const graphStyle = { "--progression-motion": `${motionTime}ms` } as CSSPropertie
 
 export default function ProgressionGraph(props: Props) {
   const { detail, onReload, reloadLabel, onList } = props;
+  const inheritedReference = useReferenceRecordNavigation();
+  const onReference = props.onReference ?? inheritedReference;
   const overview = useQuery(
     progressionQuery(detail.selected, detail.artifact_generation),
   );
@@ -93,19 +97,33 @@ export default function ProgressionGraph(props: Props) {
       </Empty>
     );
   }
-  return <GraphWorkspace {...props} overview={overview.data} />;
+  const graph = (
+    <GraphWorkspace {...props} onReference={onReference} overview={overview.data} />
+  );
+  return onReference ? (
+    graph
+  ) : (
+    <ReferenceHelpHost
+      generation={detail.artifact_generation}
+      visibleOwnerRecordKey={detail.record.record_key}
+    >
+      {graph}
+    </ReferenceHelpHost>
+  );
 }
 
 function GraphWorkspace({
   detail,
   visit,
   surface,
-  onReference,
+  onReference: readerReference,
   onReload,
   reloadLabel,
   overview,
 }: Omit<Props, "onList"> & { overview: ProgressionView }) {
   const client = useQueryClient();
+  const inheritedReference = useReferenceRecordNavigation();
+  const onReference = readerReference ?? inheritedReference;
   const root = recordId(detail.selected);
   const generation = detail.artifact_generation;
   const key = useMemo(
