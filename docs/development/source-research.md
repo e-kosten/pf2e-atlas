@@ -199,6 +199,13 @@ produce the authored conjunction or alternatives. Rank-only changes may have
 no record edge. For mixed alternatives, check that any linked operand still
 has a matching source title and that its reverse row is marked as alternative.
 
+When casting prerequisites change, confirm the exact spell title in
+`spells-srd` and check any written cantrip or focus qualifier against the
+spell's traits. Check the full expressions for preserved AND and OR grouping,
+including choices that pair a spell with a feat or an attribute threshold.
+Review remaster name changes separately, since a renamed or merged spell can
+change which record the original wording refers to.
+
 ## Equipment family review during a source upgrade
 
 The [equipment family files](../../crates/atlas-search/families/equipment) are

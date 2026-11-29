@@ -8,7 +8,7 @@ mod title;
 use crate::source_content::{PreparedSourceContent, SourceContentLocator, prepared_plain_text};
 use crate::source_record::{
     ActorSave, ClassProficiency, ItemSourceView, SourceBackedRecord, SourceContentOutcome,
-    SourceContentRole, SourceContentStatus, SourceNodeView,
+    SourceContentRole, SourceContentStatus, SourceFieldView, SourceNodeView,
 };
 use atlas_domain::{RecordKey, TraitKey};
 use atlas_foundry_model::{
@@ -71,6 +71,9 @@ pub enum PrerequisiteExpression {
         attribute: Attribute,
         minimum: i8,
     },
+    Casting {
+        requirement: CastingRequirement,
+    },
     Unresolved {
         text: String,
     },
@@ -91,6 +94,52 @@ pub enum PrerequisiteEvidence {
 pub struct TextRange {
     pub start: usize,
     pub end: usize,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum CastingRequirement {
+    FocusPool,
+    SpellSlots,
+    Spells,
+    FocusSpells,
+    SpellcastingClassFeature,
+    NamedSpell {
+        record_key: RecordKey,
+        name: String,
+        qualification: Option<SpellQualification>,
+        operand_range: TextRange,
+        text_range: TextRange,
+    },
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SpellQualification {
+    Cantrip,
+    Focus,
+}
+
+impl PrerequisiteExpression {
+    /// The exact destination and, for inline navigation, the written name.
+    pub fn linked_record(&self) -> Option<(&RecordKey, Option<TextRange>)> {
+        match self {
+            Self::Record {
+                record_key,
+                text_range,
+                ..
+            } => Some((record_key, *text_range)),
+            Self::Casting {
+                requirement:
+                    CastingRequirement::NamedSpell {
+                        record_key,
+                        text_range,
+                        ..
+                    },
+            } => Some((record_key, Some(*text_range))),
+            _ => None,
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -154,14 +203,15 @@ impl ProgressionRecord {
                         path.truncate(length);
                     }
                 }
-                PrerequisiteExpression::Record { record_key, .. } => {
-                    output.push(PrerequisiteTarget {
-                        locator,
-                        leaf_path: path.clone(),
-                        target_key: record_key,
-                    });
+                _ => {
+                    if let Some((target_key, _)) = expression.linked_record() {
+                        output.push(PrerequisiteTarget {
+                            locator,
+                            leaf_path: path.clone(),
+                            target_key,
+                        });
+                    }
                 }
-                _ => {}
             }
         }
 
@@ -187,6 +237,13 @@ pub struct ProgressionCandidate {
     archetype: Option<String>,
     dedication: bool,
     class_choices: Vec<&'static ClassChoice>,
+    spell_traits: Option<SpellTraits>,
+}
+
+#[derive(Debug)]
+struct SpellTraits {
+    cantrip: bool,
+    focus: bool,
 }
 
 /// Retains compact identity evidence only. Excluded Item titles reserve their
@@ -224,6 +281,21 @@ impl ProgressionCandidate {
         } else {
             Vec::new()
         };
+        let spell_traits = match item {
+            ItemSourceView::SpellSource(spell)
+                if matches!(spell.system, SourcePresence::Value(_))
+                    && matches!(
+                        item.spell_ritual(),
+                        SourceFieldView::Missing | SourceFieldView::Value(false)
+                    ) =>
+            {
+                Some(SpellTraits {
+                    cantrip: item.spell_cantrip().value() == Some(true),
+                    focus: item.spell_focus().value() == Some(true),
+                })
+            }
+            _ => None,
+        };
         Some(Self {
             key: record.key().clone(),
             family,
@@ -232,6 +304,7 @@ impl ProgressionCandidate {
             archetype: archetype_folder(source_path).map(str::to_owned),
             dedication,
             class_choices,
+            spell_traits,
         })
     }
 }
@@ -298,6 +371,28 @@ impl ProgressionIndex {
         let candidate = candidates.next()?;
         (!candidates.any(|other| other.key != candidate.key)).then_some(candidate)
     }
+
+    fn resolve_spell(
+        &self,
+        name: &str,
+        qualification: Option<SpellQualification>,
+    ) -> Option<&ProgressionCandidate> {
+        let title = normalize_title(name);
+        if self.excluded.contains(&title) {
+            return None;
+        }
+        let mut spells = self.candidates.get(&title)?.iter().filter(|candidate| {
+            candidate.family == "spell" && candidate.key.pack().as_str() == "spells-srd"
+        });
+        let candidate = spells.next()?;
+        let traits = candidate.spell_traits.as_ref()?;
+        let qualified = match qualification {
+            Some(SpellQualification::Cantrip) => traits.cantrip,
+            Some(SpellQualification::Focus) => traits.focus,
+            None => true,
+        };
+        (qualified && spells.next().is_none()).then_some(candidate)
+    }
 }
 
 fn participates_in_title_lookup(pack: &str) -> bool {
@@ -343,6 +438,15 @@ pub fn clause_text(prepared: &PreparedSourceContent) -> Option<Cow<'_, str>> {
     } else {
         Some(Cow::Borrowed(prepared.text.as_str()))
     }
+}
+
+/// A complete written casting operand can stand beside an attribute threshold
+/// even when source preparation cannot resolve that operand.
+pub fn is_standalone_casting_operand(text: &str) -> bool {
+    let text = text.to_ascii_lowercase();
+    let text = text.strip_prefix("the ").unwrap_or(&text);
+    text.strip_prefix("ability to cast ")
+        .is_some_and(|tail| !tail.is_empty())
 }
 
 pub fn prepare(

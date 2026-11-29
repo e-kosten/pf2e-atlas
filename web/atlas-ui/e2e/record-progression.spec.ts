@@ -22,10 +22,75 @@ const SPELLSTRIKE = "actionspf2e:QDW9H8XLIjuW2fE4";
 const QUICK_VENGEANCE = "feats-srd:VeejX9bGhI9di1eL";
 const INTERCEPT_ATTACK = "actionspf2e:vhO1f7oTD2s3Ncg9";
 const SHIELD_BLOCK = "feats-srd:jM72TjJ965jocBV8";
+const ARCANE_SIGHT = "feats-srd:EIyazsXwM7Zc2XGO";
+const DETECT_MAGIC = "spells-srd:gpzpAAAJ1Lza2JVl";
+const SHORY_AERIALIST = "feats-srd:plhQDES7yb6xDAXL";
+const FLY = "spells-srd:A2JfEKe6BZcTG1S8";
 
 function recordHref(key: string) {
   return new RegExp(key.replace(":", "(?::|%3A)"));
 }
+
+test("opens the casting prerequisite in a spell drawer and follows its reverse edge", async ({
+  page,
+}) => {
+  await page.goto("/records/" + ARCANE_SIGHT);
+  const read = page.getByRole("link", { name: "detect magic", exact: true });
+  await expect(read).toHaveAttribute("href", recordHref(DETECT_MAGIC));
+  const origin = page.url();
+  await read.press("Enter");
+  const drawer = page.getByRole("dialog", { name: /^Detect Magic\b/ });
+  await expect(drawer).toBeVisible();
+  await expect(page).toHaveURL(origin);
+  await page.keyboard.press("Escape");
+  await expect(read).toBeFocused();
+  await page.getByRole("button", { name: "Progression", exact: true }).click();
+  const explore = page.getByRole("region", { name: "Explore record", exact: true });
+  await expect(
+    explore.getByRole("link", {
+      name: "Can cast the Detect Magic cantrip",
+      exact: true,
+    }),
+  ).toHaveAttribute("href", recordHref(DETECT_MAGIC));
+  await explore
+    .getByRole("link", {
+      name: "Explore progression for Can cast the Detect Magic cantrip",
+      exact: true,
+    })
+    .click();
+  await expect(
+    explore.getByRole("link", { name: "Arcane Sight", exact: true }),
+  ).toHaveAttribute("href", recordHref(ARCANE_SIGHT));
+  await expect(
+    explore.getByRole("button", { name: "Expand Arcane Sight", exact: true }),
+  ).toHaveCount(0);
+});
+
+test("retains both branches of a feat or casting alternative in reverse", async ({
+  page,
+}) => {
+  await page.goto("/records/" + FLY + "?record_view=explore&record_tab=progression");
+  const explore = page.getByRole("region", { name: "Explore record", exact: true });
+  const row = explore.getByRole("listitem").filter({
+    has: page.getByRole("link", { name: "Shory Aerialist", exact: true }),
+  });
+  await expect(
+    row.getByRole("link", { name: "Shory Aerialist", exact: true }),
+  ).toHaveAttribute("href", recordHref(SHORY_AERIALIST));
+  await expect(
+    row.getByText("Alternative prerequisite", { exact: true }),
+  ).toBeVisible();
+  await row
+    .getByRole("button", { name: "Expand Shory Aerialist", exact: true })
+    .click();
+  await expect(row.getByText("Any of", { exact: true })).toBeVisible();
+  await expect(
+    row.getByRole("link", { name: "Shory Aeromancer", exact: true }),
+  ).toBeVisible();
+  await expect(
+    row.getByRole("link", { name: "Can cast Fly", exact: true }),
+  ).toBeVisible();
+});
 
 test("opens the reviewed Spellstrike action and explores its dependent feats", async ({
   page,

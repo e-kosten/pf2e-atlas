@@ -1127,3 +1127,242 @@ fn new_rank_parsing_respects_reviewed_phrases_and_requires_complete_lists() {
             if record_key == mapped.key()
     ));
 }
+
+fn spell(id: &str, name: &str, system: Value) -> SourceBackedRecord {
+    record(
+        "spells-srd",
+        json!({"_id": id, "type": "spell", "name": name, "system": system}),
+    )
+}
+
+#[test]
+fn casting_capabilities_keep_separate_meanings_and_the_attribute_alternative() {
+    use CastingRequirement::*;
+    let owner = feat(
+        "feats-srd",
+        "CastingFeat00001",
+        "Casting Feat",
+        &[
+            "you have a focus pool",
+            "able to cast spells using spell slots",
+            "you're able to cast spells",
+            "ability to cast focus spells",
+            "you have a spellcasting class feature",
+            "Charisma +2 or ability to cast spells from spell slots",
+        ],
+    );
+    let index = ProgressionIndex::new().unwrap();
+    let result = progression(&owner, &index, &SourceReferenceIndex::default()).unwrap();
+    let expected = [
+        FocusPool,
+        SpellSlots,
+        Spells,
+        FocusSpells,
+        SpellcastingClassFeature,
+    ];
+    for (clause, requirement) in result.requirements.iter().zip(expected) {
+        assert_eq!(
+            clause.expression,
+            PrerequisiteExpression::Casting { requirement }
+        );
+    }
+    assert_eq!(
+        result.requirements[5].expression,
+        PrerequisiteExpression::AnyOf {
+            children: vec![
+                PrerequisiteExpression::AttributeMinimum {
+                    attribute: Attribute::Charisma,
+                    minimum: 2,
+                },
+                PrerequisiteExpression::Casting {
+                    requirement: SpellSlots
+                },
+            ],
+        }
+    );
+    assert!(result.record_targets().is_empty());
+}
+
+#[test]
+fn casting_groups_link_only_exact_spell_names_and_keep_written_spans() {
+    use PrerequisiteExpression as Expr;
+    let detect = spell(
+        "DetectSpell00001",
+        "Détect Magic",
+        json!({"traits": {"value": ["cantrip"]}}),
+    );
+    let detect_action = record(
+        "actionspf2e",
+        json!({"_id": "DetectAction0001", "type": "action", "name": "Détect Magic", "system": {}}),
+    );
+    let heal = spell("HealSpell0000001", "Heal", json!({"ritual": null}));
+    let harm = spell("HarmSpell0000001", "Harm", json!({}));
+    let focus = spell(
+        "FocusSpell000001",
+        "Dimensional Assault",
+        json!({"traits": {"value": ["focus"]}}),
+    );
+    let feat_option = feat("feats-srd", "CastingOther0001", "Shory Aeromancer", &[]);
+    let raw = [
+        "  ability to cast the détect magic cantrip.",
+        "ability to cast heal and harm",
+        "ability to cast heal or harm",
+        "Shory Aeromancer or ability to cast heal",
+        "dimensional assault focus spell",
+    ];
+    let owner = feat("feats-srd", "CastingFeat00001", "Casting Feat", &raw);
+    let mut index = ProgressionIndex::new().unwrap();
+    for record in [&detect, &detect_action, &heal, &harm, &focus, &feat_option] {
+        index.insert(record, "fixture.json");
+    }
+    let result = progression(&owner, &index, &SourceReferenceIndex::default()).unwrap();
+    let expressions: Vec<_> = result
+        .requirements
+        .iter()
+        .map(|clause| &clause.expression)
+        .collect();
+    assert!(matches!(
+        expressions[0],
+        Expr::Casting { requirement: CastingRequirement::NamedSpell {
+            qualification: Some(SpellQualification::Cantrip), operand_range, ..
+        }} if &raw[0][operand_range.start..operand_range.end] == "ability to cast the détect magic cantrip"
+    ));
+    assert!(matches!(expressions[1], Expr::AllOf { .. }));
+    assert!(matches!(expressions[2], Expr::AnyOf { .. }));
+    assert!(
+        matches!(expressions[3], Expr::AnyOf { children } if matches!(children[0], Expr::Record { .. }))
+    );
+    assert!(matches!(
+        expressions[4],
+        Expr::Casting {
+            requirement: CastingRequirement::NamedSpell {
+                qualification: Some(SpellQualification::Focus),
+                ..
+            }
+        }
+    ));
+    let spans: Vec<_> = raw
+        .iter()
+        .zip(expressions)
+        .flat_map(|(source, expression)| {
+            let operands = match expression {
+                Expr::AnyOf { children } | Expr::AllOf { children } => children.as_slice(),
+                _ => std::slice::from_ref(expression),
+            };
+            operands.iter().map(move |operand| {
+                let (key, range) = operand.linked_record().unwrap();
+                let range = range.unwrap();
+                (key, &source[range.start..range.end])
+            })
+        })
+        .collect();
+    assert_eq!(
+        spans,
+        [
+            (detect.key(), "détect magic"),
+            (heal.key(), "heal"),
+            (harm.key(), "harm"),
+            (heal.key(), "heal"),
+            (harm.key(), "harm"),
+            (feat_option.key(), "Shory Aeromancer"),
+            (heal.key(), "heal"),
+            (focus.key(), "dimensional assault"),
+        ]
+    );
+}
+
+#[test]
+fn casting_abstains_on_ambiguous_ineligible_and_partial_spell_requirements() {
+    let mut index = ProgressionIndex::new().unwrap();
+    for (id, name, system) in [
+        ("HealSpell0000001", "Heal", json!({})),
+        ("HealSpell0000002", "Heal", json!({})),
+        ("FlySpell00000001", "Fly", json!({})),
+        (
+            "RitualSpell00001",
+            "Call Spirit",
+            json!({"ritual": {"primary": {"check": "Religion"}}}),
+        ),
+        (
+            "BadRitualSpell01",
+            "Bad Ritual",
+            json!({"ritual": "invalid"}),
+        ),
+        ("NoSystemSpell001", "Missing System", Value::Null),
+        ("HarmSpell0000001", "Harm", json!({})),
+    ] {
+        index.insert(&spell(id, name, system), "fixture.json");
+    }
+    index.exclude_name("spells-srd", "Fly");
+    let shield_block = feat("feats-srd", "jM72TjJ965jocBV8", "Shield Block", &[]);
+    index.insert(&shield_block, "fixture.json");
+    let owner = feat(
+        "feats-srd",
+        "CastingFeat00001",
+        "Casting Feat",
+        &[
+            "ability to cast heal",
+            "ability to cast fly",
+            "ability to cast call spirit",
+            "ability to cast bad ritual",
+            "ability to cast missing system",
+            "ability to cast the harm cantrip",
+            "harm focus spell",
+            "ability to cast harm and harm",
+            "ability to cast harm or shield block",
+            "ability to cast harm or unknown spell",
+            "ability to cast 6th-rank spells",
+            "ability to cast divine spells",
+            "ability to cast mage hand",
+        ],
+    );
+    let result = progression(&owner, &index, &SourceReferenceIndex::default()).unwrap();
+    assert!(result.record_targets().is_empty());
+    for clause in &result.requirements {
+        assert!(
+            matches!(clause.expression, PrerequisiteExpression::Unresolved { .. }),
+            "{clause:?}"
+        );
+    }
+}
+
+#[test]
+fn casting_respects_unavailable_reviewed_whole_clauses_and_operands() {
+    static REVIEWED: LazyLock<BTreeMap<String, RecordKey>> = LazyLock::new(|| {
+        ["ability to cast harm", "fly"]
+            .into_iter()
+            .map(|phrase| (phrase.into(), "feats-srd:MissingFeat00001".parse().unwrap()))
+            .collect()
+    });
+    let mut index = ProgressionIndex::new().unwrap();
+    for (id, name) in [
+        ("HarmSpell0000001", "Harm"),
+        ("HealSpell0000001", "Heal"),
+        ("FlySpell00000001", "Fly"),
+    ] {
+        index.insert(&spell(id, name, json!({})), "fixture.json");
+    }
+    let owner = feat(
+        "feats-srd",
+        "CastingFeat00001",
+        "Casting Feat",
+        &["ability to cast harm", "ability to cast heal or fly"],
+    );
+    let resolver = SourceReferenceIndex::default();
+    assert_eq!(
+        progression(&owner, &index, &resolver)
+            .unwrap()
+            .record_targets()
+            .len(),
+        3
+    );
+    index.mappings = &REVIEWED;
+    let reserved = progression(&owner, &index, &resolver).unwrap();
+    assert!(reserved.record_targets().is_empty());
+    assert!(
+        reserved
+            .requirements
+            .iter()
+            .all(|clause| matches!(clause.expression, PrerequisiteExpression::Unresolved { .. }))
+    );
+}

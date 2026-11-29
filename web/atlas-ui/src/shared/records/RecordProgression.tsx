@@ -410,6 +410,7 @@ function flatPrerequisites(entries: ProgressionRequirementView[] | undefined) {
 }
 
 function prerequisiteKey({ kind, label, navigation }: ProgressionRequirementView) {
+  if (kind === "casting") return JSON.stringify([kind, navigation?.record_key, label]);
   if (navigation) return `record:${navigation.record_key}`;
   if (kind === "proficiency" || kind === "attribute_minimum") return `${kind}:${label}`;
 }
@@ -425,7 +426,7 @@ function alsoRequires(
     witnesses?.length !== 1 ||
     !match ||
     match.alternative ||
-    !leaves.some(({ path, kind }) => path === match.path && kind === "record")
+    !leaves.some(({ path, navigation }) => path === match.path && navigation)
   )
     return;
   return leaves

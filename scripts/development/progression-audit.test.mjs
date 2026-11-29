@@ -113,6 +113,7 @@ test("compares prerequisite links and notices new mapping competitors", (t) => {
   assert.equal(changes.mappingChanges[0].after.status, "present");
   assert.equal(changes.mappings[0].uses, 1);
   assert.deepEqual(compare(after, after).links, []);
+  assert.deepEqual(compare(after, after).expressions, []);
   assert.deepEqual(compare(after, after).mappingChanges, []);
 
   record.run(
@@ -127,6 +128,21 @@ test("compares prerequisite links and notices new mapping competitors", (t) => {
   const competitor = compare(after, snapshot("competitor"));
   assert.deepEqual(competitor.links, []);
   assert.equal(competitor.mappingChanges[0].after.candidates.length, 2);
+
+  const spell = "spells-srd:sxQZ6yqTn0czJxVd";
+  prepare(
+    { kind: "casting", requirement: { kind: "focus_pool" } },
+    {
+      kind: "casting",
+      requirement: { kind: "named_spell", record_key: spell, name: "Fireball" },
+    },
+  );
+  const casting = compare(after, snapshot("casting"));
+  assert.equal(casting.expressions.length, 2);
+  assert.equal(
+    casting.links.find(({ after }) => after?.target === spell)?.after.evidence,
+    "named_spell",
+  );
 
   db.prepare("UPDATE records SET source_type = 'spell' WHERE key = ?").run(key);
   prepare(prose, prose);

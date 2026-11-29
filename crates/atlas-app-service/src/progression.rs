@@ -7,7 +7,8 @@ use atlas_app_model::{
 };
 use atlas_domain::RecordKey;
 use atlas_record::progression::{
-    Attribute, PrerequisiteExpression, ProficiencyRank, ProficiencySubject, ProgressionRecord,
+    Attribute, CastingRequirement, PrerequisiteExpression, ProficiencyRank, ProficiencySubject,
+    ProgressionRecord, SpellQualification,
 };
 use atlas_record::source_record::{ActorSave, ClassProficiency, SourceBackedRecord};
 use atlas_search::{AtlasRetrievalService, GetRecordsRequest, ProgressionPage};
@@ -172,12 +173,10 @@ fn collect_inline_links(
                 collect_inline_links(child, field, text, retrieval, links);
             }
         }
-        PrerequisiteExpression::Record {
-            record_key,
-            text_range: Some(range),
-            ..
-        } => {
-            if let Some(fragment) = text.get(range.start..range.end) {
+        _ => {
+            if let Some((record_key, Some(range))) = expression.linked_record()
+                && let Some(fragment) = text.get(range.start..range.end)
+            {
                 links.push(ProgressionInlineLinkView {
                     field: field.to_owned(),
                     text: fragment.to_owned(),
@@ -185,7 +184,6 @@ fn collect_inline_links(
                 });
             }
         }
-        _ => {}
     }
 }
 
@@ -317,22 +315,11 @@ impl RequirementViews<'_> {
     ) {
         use PrerequisiteExpression as Expr;
         use ProgressionRequirementKind as Kind;
-        let (kind, label, destination) = match expression {
-            Expr::AllOf { .. } => (Kind::AllOf, "All of".to_owned(), None),
-            Expr::AnyOf { .. } => (Kind::AnyOf, "Any of".to_owned(), None),
-            Expr::Record {
-                record_key, label, ..
-            } => {
-                self.witnesses.push(ProgressionWitnessView {
-                    path: path.to_owned(),
-                    alternative,
-                });
-                (
-                    Kind::Record,
-                    label.clone(),
-                    Some(navigation(record_key, self.retrieval)),
-                )
-            }
+        let (kind, label) = match expression {
+            Expr::AllOf { .. } => (Kind::AllOf, "All of".to_owned()),
+            Expr::AnyOf { .. } => (Kind::AnyOf, "Any of".to_owned()),
+            Expr::Record { label, .. } => (Kind::Record, label.clone()),
+            Expr::Casting { requirement } => (Kind::Casting, casting_label(requirement)),
             Expr::Proficiency { subject, minimum } => {
                 let subject = match subject {
                     ProficiencySubject::Skill { name } | ProficiencySubject::Lore { name } => name,
@@ -360,7 +347,7 @@ impl RequirementViews<'_> {
                     ProficiencyRank::Master => "Master",
                     ProficiencyRank::Legendary => "Legendary",
                 };
-                (Kind::Proficiency, format!("{rank} in {subject}"), None)
+                (Kind::Proficiency, format!("{rank} in {subject}"))
             }
             Expr::AttributeMinimum { attribute, minimum } => {
                 let attribute = match attribute {
@@ -374,11 +361,17 @@ impl RequirementViews<'_> {
                 (
                     Kind::AttributeMinimum,
                     format!("{attribute} {minimum:+} or higher"),
-                    None,
                 )
             }
-            Expr::Unresolved { text } => (Kind::Unresolved, text.clone(), None),
+            Expr::Unresolved { text } => (Kind::Unresolved, text.clone()),
         };
+        let destination = expression.linked_record().map(|(record_key, _)| {
+            self.witnesses.push(ProgressionWitnessView {
+                path: path.to_owned(),
+                alternative,
+            });
+            navigation(record_key, self.retrieval)
+        });
         self.requirements.push(ProgressionRequirementView {
             kind,
             depth,
@@ -396,5 +389,26 @@ impl RequirementViews<'_> {
                 );
             }
         }
+    }
+}
+
+fn casting_label(requirement: &CastingRequirement) -> String {
+    match requirement {
+        CastingRequirement::FocusPool => "Has a focus pool".to_owned(),
+        CastingRequirement::SpellSlots => "Can cast spells from spell slots".to_owned(),
+        CastingRequirement::Spells => "Can cast spells".to_owned(),
+        CastingRequirement::FocusSpells => "Can cast focus spells".to_owned(),
+        CastingRequirement::SpellcastingClassFeature => {
+            "Has a spellcasting class feature".to_owned()
+        }
+        CastingRequirement::NamedSpell {
+            name,
+            qualification,
+            ..
+        } => match qualification {
+            Some(SpellQualification::Cantrip) => format!("Can cast the {name} cantrip"),
+            Some(SpellQualification::Focus) => format!("Can cast the {name} focus spell"),
+            None => format!("Can cast {name}"),
+        },
     }
 }

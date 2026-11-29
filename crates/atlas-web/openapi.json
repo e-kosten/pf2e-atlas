@@ -14408,6 +14408,7 @@
           "record",
           "proficiency",
           "attribute_minimum",
+          "casting",
           "unresolved"
         ],
         "type": "string"

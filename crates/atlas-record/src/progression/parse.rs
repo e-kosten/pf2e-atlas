@@ -1,7 +1,9 @@
+mod casting;
+
 use super::{
     Attribute, ClassChoice, PrerequisiteEvidence, PrerequisiteExpression as Expression,
     ProficiencyRank, ProficiencySubject, ProgressionIndex, Qualification, TextRange,
-    is_prerequisite_family, normalize_title,
+    is_prerequisite_family, is_standalone_casting_operand, normalize_title,
 };
 use crate::source_content::{
     ContentReferenceKind, ContentReferenceOccurrence, ContentReferenceResolution,
@@ -86,6 +88,11 @@ impl ClauseParser<'_> {
         if let Some((operator, parts)) = &group
             && let Some(expression) = self.group(*operator, parts)
         {
+            if matches!(&expression, Expression::AnyOf { children } if standalone_casting_alternative(children))
+                && let Some(casting) = self.casting(fragment, group.as_ref())
+            {
+                return casting;
+            }
             return expression;
         }
         if fragment
@@ -96,6 +103,7 @@ impl ClauseParser<'_> {
         }
         self.class_choice(fragment, group.as_ref())
             .or_else(|| self.extended_rank(fragment, group.as_ref()))
+            .or_else(|| self.casting(fragment, group.as_ref()))
             .unwrap_or_else(|| self.unresolved())
     }
 
@@ -197,12 +205,7 @@ impl ClauseParser<'_> {
         group: Option<&(Operator, Vec<Fragment<'_>>)>,
     ) -> Option<Expression> {
         // A reviewed phrase reserves its exact meaning even if its target cannot be admitted.
-        let reserved = |part: Fragment<'_>| {
-            self.index
-                .mappings
-                .contains_key(&normalize_title(part.text))
-        };
-        if reserved(fragment) {
+        if self.has_reviewed_mapping(fragment) {
             return None;
         }
         let Some((operator, parts)) = group else {
@@ -213,7 +216,7 @@ impl ClauseParser<'_> {
                 Some(rank_requirement(rank, core_skill_subject(skill)?))
             });
         };
-        if parts.iter().copied().any(reserved) {
+        if parts.iter().any(|part| self.has_reviewed_mapping(*part)) {
             return None;
         }
         extended_shared_rank(*operator, parts)
@@ -232,6 +235,12 @@ impl ClauseParser<'_> {
                 added_rank.then_some(children)
             })
             .map(|children| operator.group(children))
+    }
+
+    fn has_reviewed_mapping(&self, fragment: Fragment<'_>) -> bool {
+        self.index
+            .mappings
+            .contains_key(&normalize_title(fragment.text))
     }
 
     fn unresolved(&self) -> Expression {
@@ -453,10 +462,7 @@ fn standalone_casting_alternative(children: &[Expression]) -> bool {
     else {
         return false;
     };
-    let text = text.to_ascii_lowercase();
-    let text = text.strip_prefix("the ").unwrap_or(&text);
-    text.strip_prefix("ability to cast ")
-        .is_some_and(|tail| !tail.is_empty())
+    is_standalone_casting_operand(text)
 }
 
 fn split_group(fragment: Fragment<'_>) -> Option<(Operator, Vec<Fragment<'_>>)> {

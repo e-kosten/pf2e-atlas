@@ -5319,6 +5319,7 @@ export const ProgressionRequirementKind = {
   record: 'record',
   proficiency: 'proficiency',
   attribute_minimum: 'attribute_minimum',
+  casting: 'casting',
   unresolved: 'unresolved',
 } as const;
 

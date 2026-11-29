@@ -3,14 +3,15 @@
 use crate::{IndexError, SourceRelationshipDetails, SourceStoredRelationship, SqliteIndexReader};
 use atlas_domain::RecordKey;
 use atlas_record::progression::{
-    PrerequisiteClause, PrerequisiteEvidence, PrerequisiteExpression, ProgressionRecord,
+    CastingRequirement, PrerequisiteClause, PrerequisiteEvidence, PrerequisiteExpression,
+    ProgressionRecord, is_standalone_casting_operand,
 };
 use atlas_record::source_content::{ContentReferenceResolution, ContentReferenceTarget};
 use atlas_record::source_record::{SourceBackedRecord, SourceContentOutcome, SourceContentStatus};
 use rusqlite::{Connection, OptionalExtension, params};
 use std::collections::{BTreeMap, BTreeSet};
 
-pub const PROGRESSION_RECIPE: &str = "record-progression/v7";
+pub const PROGRESSION_RECIPE: &str = "record-progression/v4";
 pub(crate) const PREREQUISITE_KIND: &str = "Prerequisite";
 pub(crate) const ORDINARY_RELATIONSHIP: &str = "o.kind<>'Prerequisite'";
 
@@ -399,6 +400,9 @@ fn contains_unreviewed_record(expression: &PrerequisiteExpression) -> bool {
         PrerequisiteExpression::Record { evidence, .. } => {
             *evidence != PrerequisiteEvidence::ReviewedMapping
         }
+        PrerequisiteExpression::Casting {
+            requirement: CastingRequirement::NamedSpell { .. },
+        } => true,
         PrerequisiteExpression::AllOf { children } | PrerequisiteExpression::AnyOf { children } => {
             children.iter().any(contains_unreviewed_record)
         }
@@ -410,8 +414,24 @@ fn validates_clause(
     stored: &PrerequisiteClause,
     replayed: &PrerequisiteClause,
     content: &[SourceContentOutcome],
+    authored: Option<&str>,
 ) -> bool {
     if stored.locator != replayed.locator {
+        return false;
+    }
+    if let Some(authored) = authored
+        && let Some(operand) = partial_casting_operand(&replayed.expression, authored)
+    {
+        if let PrerequisiteExpression::AnyOf { children } = &stored.expression
+            && let PrerequisiteExpression::AnyOf { children: expected } = &replayed.expression
+            && children.len() == expected.len()
+        {
+            return children.iter().zip(expected).enumerate().all(|(i, (a, b))| {
+                a == b
+                    || (i == operand.0
+                        && matches!(a, PrerequisiteExpression::Unresolved { text } if text == operand.1))
+            });
+        }
         return false;
     }
     if let PrerequisiteExpression::Unresolved { text } = &stored.expression
@@ -433,6 +453,32 @@ fn validates_clause(
     validates_expression(&stored.expression, &replayed.expression)
 }
 
+/// An excluded spell can leave the casting operand unresolved, while the
+/// earlier parser still retains the independent attribute threshold.
+fn partial_casting_operand<'a>(
+    expression: &PrerequisiteExpression,
+    authored: &'a str,
+) -> Option<(usize, &'a str)> {
+    use PrerequisiteExpression::{AnyOf, AttributeMinimum, Casting};
+    let AnyOf { children } = expression else {
+        return None;
+    };
+    let ([AttributeMinimum { .. }, casting] | [casting, AttributeMinimum { .. }]) =
+        children.as_slice()
+    else {
+        return None;
+    };
+    let Casting {
+        requirement: CastingRequirement::NamedSpell { operand_range, .. },
+    } = casting
+    else {
+        return None;
+    };
+    let text = authored.get(operand_range.start..operand_range.end)?;
+    let index = usize::from(matches!(children[0], AttributeMinimum { .. }));
+    is_standalone_casting_operand(text).then_some((index, text))
+}
+
 pub(crate) fn validate(
     c: &Connection,
     id: i64,
@@ -450,7 +496,14 @@ pub(crate) fn validate(
                     .requirements
                     .iter()
                     .zip(&expected.requirements)
-                    .all(|(a, b)| validates_clause(a, b, content))
+                    .all(|(a, b)| {
+                        validates_clause(
+                            a,
+                            b,
+                            content,
+                            record.authored_content_at(&a.locator).value(),
+                        )
+                    })
         }
         _ => false,
     };
@@ -519,7 +572,8 @@ mod tests {
             assert!(validates_clause(
                 &stored.requirements[0],
                 &replayed.requirements[0],
-                &owner.content
+                &owner.content,
+                None,
             ));
             stored.requirements[0].expression = PrerequisiteExpression::Unresolved {
                 text: clause.trim_end_matches('.').into(),
@@ -527,7 +581,8 @@ mod tests {
             assert!(!validates_clause(
                 &stored.requirements[0],
                 &replayed.requirements[0],
-                &owner.content
+                &owner.content,
+                None,
             ));
         }
     }
@@ -538,7 +593,7 @@ mod tests {
         let (_dir, path) = build(&input);
         let c = Connection::open(&path).unwrap();
         let mut old = input.context.clone();
-        old.progression_recipe = "record-progression/v6".into();
+        old.progression_recipe = "record-progression/v3".into();
         let old_json = serde_json::to_string(&old).unwrap();
         c.execute(
             "UPDATE artifact_context SET context_hash=?1, context_json=?2",
@@ -559,6 +614,55 @@ mod tests {
                 .unwrap()
                 .is_empty()
         );
+    }
+
+    #[test]
+    fn casting_abstention_requires_the_exact_written_operand_and_other_branch() {
+        use atlas_record::progression::{ProgressionIndex, prepare};
+        let clause = "Charisma +2 or ability to cast fireball.";
+        let owner = record(
+            "items",
+            "Item",
+            json!({
+                "_id": "dependentxxxxxxx", "name": "Compound", "type": "feat", "system": {
+                    "category": "skill", "prerequisites": {"value": [{"value": clause}]}
+                }
+            }),
+        );
+        let spell = record(
+            "spells-srd",
+            "Item",
+            json!({"_id": "sxQZ6yqTn0czJxVd", "name": "Fireball", "type": "spell", "system": {}}),
+        );
+        let mut index = ProgressionIndex::new().unwrap();
+        index.insert(&spell.record, &spell.source_path);
+        let replayed = prepare(&owner.record, &owner.source_path, &index, &owner.content).unwrap();
+        assert_eq!(replayed.record_targets().len(), 1);
+        index.exclude_name("spells-srd", "Fireball");
+        let mut stored =
+            prepare(&owner.record, &owner.source_path, &index, &owner.content).unwrap();
+        assert!(stored.record_targets().is_empty());
+        let replay = |stored: &ProgressionRecord| {
+            validates_clause(
+                &stored.requirements[0],
+                &replayed.requirements[0],
+                &owner.content,
+                Some(clause),
+            )
+        };
+        assert!(replay(&stored));
+        let PrerequisiteExpression::AnyOf { children } = &mut stored.requirements[0].expression
+        else {
+            panic!("expected the existing partial alternative");
+        };
+        children[1] = PrerequisiteExpression::Unresolved {
+            text: "fireball".into(),
+        };
+        assert!(!replay(&stored));
+        stored.requirements[0].expression = PrerequisiteExpression::Unresolved {
+            text: clause.into(),
+        };
+        assert!(!replay(&stored));
     }
 
     #[test]

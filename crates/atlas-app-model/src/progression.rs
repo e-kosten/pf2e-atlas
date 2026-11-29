@@ -52,6 +52,7 @@ pub enum ProgressionRequirementKind {
     Record,
     Proficiency,
     AttributeMinimum,
+    Casting,
     Unresolved,
 }
 

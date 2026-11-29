@@ -26,6 +26,7 @@ function readClauses(db) {
     )
     .all()
     .map(({ expression, ...owner }) => {
+      const tree = JSON.parse(expression);
       const links = [];
       const unresolved = [];
       function visit(node, path) {
@@ -36,13 +37,25 @@ function readClauses(db) {
             label: node.label,
             evidence: node.evidence,
           });
+        if (
+          node.kind === "casting" &&
+          node.requirement.kind === "named_spell"
+        ) {
+          const { record_key, name } = node.requirement;
+          links.push({
+            path,
+            target: record_key,
+            label: name,
+            evidence: "named_spell",
+          });
+        }
         if (node.kind === "unresolved") unresolved.push(node.text);
         node.children?.forEach((child, i) =>
           visit(child, `${path}/children/${i}`),
         );
       }
-      visit(JSON.parse(expression), "");
-      return { ...owner, links, unresolved };
+      visit(tree, "");
+      return { ...owner, expression: tree, links, unresolved };
     });
 }
 
@@ -120,7 +133,7 @@ function snapshot(path, catalogPath) {
     const mappings = readMappings(db, context, clauses, entries);
     db.exec("COMMIT");
     return {
-      format: 1,
+      format: 2,
       source: {
         revision: context.source_revision ?? null,
         fingerprint: context.source_fingerprint,
@@ -150,8 +163,8 @@ function diff(before, after, identity, equal) {
 }
 
 function linkRows(clauses) {
-  return clauses.flatMap(({ links, unresolved, ...clause }) =>
-    links.map((link) => ({ ...clause, ...link })),
+  return clauses.flatMap(({ owner, name, sourcePath, field, links }) =>
+    links.map((link) => ({ owner, name, sourcePath, field, ...link })),
   );
 }
 
@@ -159,7 +172,7 @@ function compare(beforePath, afterPath) {
   const [before, after] = [beforePath, afterPath].map((path) =>
     JSON.parse(readFileSync(path, "utf8")),
   );
-  if (before.format !== 1 || after.format !== 1)
+  if (before.format !== 2 || after.format !== 2)
     throw new Error("Unsupported progression audit snapshot format");
   const links = diff(
     linkRows(before.clauses),
@@ -176,6 +189,13 @@ function compare(beforePath, afterPath) {
       changed: links.filter(({ before, after }) => before && after).length,
     },
     links,
+    expressions: diff(
+      before.clauses,
+      after.clauses,
+      ({ owner, field }) => JSON.stringify([owner, field]),
+      (left, right) =>
+        JSON.stringify(left?.expression) === JSON.stringify(right?.expression),
+    ),
     mappings: after.mappings,
     mappingChanges: diff(
       before.mappings,
