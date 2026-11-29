@@ -163,6 +163,10 @@ Both platforms use the same workspace service lease.
 Desktop workspace navigation uses the selected tab's existing history. On
 Windows the native View menu targets a verified tab activation in the React
 shell. On macOS each native WebView owns its back/forward list and gestures.
+Atlas paints the native window and WebKit's overscroll area separately from the
+opaque page so WebKit can record the themed canvas with each swipe image. The
+native opening canvas covers the provisional WebView until the themed document
+has painted. WebKit can use the recorded color when a preview image is absent.
 The host bounds traversal to the attached product document and leaves WebKit
 gesture snapshot recording enabled after the matching renderer attaches.
 While a traversal is pending, the host admits a return only after the Router

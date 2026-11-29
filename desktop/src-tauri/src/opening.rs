@@ -100,6 +100,15 @@ pub fn build(app: &AppHandle) -> tauri::Result<WebviewWindow> {
             (primary.allows(url), primary.is_product(), admitted)
         };
         if let Some((_, admitted)) = admitted {
+            #[cfg(target_os = "macos")]
+            if let Some(window) = handle.get_webview_window(PRIMARY)
+                && let Err(error) = crate::mac_opening_cover::prepare_handoff(
+                    &window,
+                    crate::mac_opening_cover::Destination::Workspace(url.origin()),
+                )
+            {
+                eprintln!("Could not cover the Atlas opening view: {error}");
+            }
             let _ = admitted.send(());
         }
         if allowed {
@@ -119,7 +128,14 @@ pub fn build(app: &AppHandle) -> tauri::Result<WebviewWindow> {
     });
     #[cfg(all(debug_assertions, target_os = "macos"))]
     let builder = crate::smoke::configure(builder);
-    builder.build()
+    let window = builder.build()?;
+    #[cfg(target_os = "macos")]
+    crate::window_host::prepare_canvas(
+        &window,
+        dark,
+        crate::mac_opening_cover::Destination::Bundled,
+    )?;
+    Ok(window)
 }
 
 pub fn with_cover<R: tauri::Runtime, M: Manager<R>>(
@@ -141,13 +157,24 @@ pub fn with_cover<R: tauri::Runtime, M: Manager<R>>(
     let builder = builder.initialization_script("window.__ATLAS_WINDOWS_TABS__ = true;");
     #[cfg(target_os = "macos")]
     let builder = builder.initialization_script("window.__ATLAS_MAC_HISTORY__ = 2;");
+    // Wry makes the macOS WebView transparent when the builder supplies a
+    // background color. WebKit then omits the canvas color from swipe previews.
+    #[cfg(not(target_os = "macos"))]
+    let builder = builder.background_color(crate::appearance::canvas(dark));
     builder
-        .background_color(crate::appearance::canvas(dark))
         .initialization_script(crate::tab_links::SCRIPT)
         .initialization_script(format!(
             "window.__atlasOpeningStarted = {started}; window.__atlasOpeningDark = {dark}; window.__atlasPrimaryOpening = {primary};"
         ))
         .initialization_script(include_str!("../../.generated/bootstrap/opening-handoff.js"))
+}
+
+pub fn page_load(window: WebviewWindow, payload: tauri::webview::PageLoadPayload<'_>) {
+    // Try at commit for an early first paint, and again after the document
+    // finishes if its script context was not ready for that first check.
+    #[cfg(target_os = "macos")]
+    crate::mac_opening_cover::page_committed(&window, payload.url());
+    crate::copy_link::page_load(window, payload);
 }
 
 pub fn open(app: &AppHandle, job: &BootstrapJob) -> Result<(), String> {
@@ -302,7 +329,7 @@ pub fn restore_setup_if_needed(app: &AppHandle) -> tauri::Result<()> {
     if let Some(window) = app.get_webview_window(PRIMARY)
         && !window.url().is_ok_and(|url| bundled_origin(&url))
     {
-        window.navigate(bundled)?;
+        navigate_to_bundled(&window, bundled)?;
     }
     Ok(())
 }
@@ -337,7 +364,7 @@ pub fn retry_before_navigation(app: &AppHandle, job: &BootstrapJob, error: &str)
 }
 
 fn return_to_bundled(window: &WebviewWindow, bundled: Url, error: &str) {
-    if let Err(recovery_error) = window.navigate(bundled) {
+    if let Err(recovery_error) = navigate_to_bundled(window, bundled) {
         if window.url().is_ok_and(|url| bundled_origin(&url))
             && window
                 .eval("window.dispatchEvent(new Event('atlas-opening-retry'))")
@@ -350,6 +377,24 @@ fn return_to_bundled(window: &WebviewWindow, bundled: Url, error: &str) {
             crate::window_host::report("Atlas couldn’t open", &detail);
         });
     }
+}
+
+fn navigate_to_bundled(window: &WebviewWindow, bundled: Url) -> tauri::Result<()> {
+    #[cfg(target_os = "macos")]
+    let cover = crate::mac_opening_cover::prepare_handoff(
+        window,
+        crate::mac_opening_cover::Destination::Bundled,
+    )
+    .inspect_err(|error| eprintln!("Could not cover the Atlas setup view: {error}"))
+    .ok();
+    let result = window.navigate(bundled);
+    #[cfg(target_os = "macos")]
+    if result.is_err()
+        && let Some(generation) = cover
+    {
+        crate::mac_opening_cover::cancel(window, generation);
+    }
+    result
 }
 
 fn wait_until_rendered(

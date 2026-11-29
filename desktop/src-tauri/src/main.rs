@@ -8,6 +8,8 @@ mod find_macos;
 mod history;
 #[cfg(target_os = "macos")]
 mod mac_history;
+#[cfg(target_os = "macos")]
+mod mac_opening_cover;
 mod opening;
 mod process;
 mod settings;
@@ -206,7 +208,7 @@ fn bootstrap_page_load()
             && bundled_origin(payload.url())
             && lock(&window.state::<Desktop>().presented_bootstrap)
                 .insert(window.label().to_owned());
-        copy_link::page_load(window.clone(), payload);
+        opening::page_load(window.clone(), payload);
         // Wait for the bundled document and styles instead of displaying WebKit's
         // provisional page under the native window.
         if display && let Err(error) = window.show().and_then(|()| window.set_focus()) {
@@ -832,6 +834,8 @@ fn build_product(
     let desktop = app.state::<Desktop>();
     let url = base.join(route).map_err(display)?;
     let origin = base.origin();
+    #[cfg(target_os = "macos")]
+    let opening_origin = origin.clone();
     if url.origin() != origin {
         return Err("The destination is outside the current Atlas workspace.".into());
     }
@@ -847,12 +851,13 @@ fn build_product(
     desktop
         .staged_setup
         .attach_window(app, &label, &base, instance)?;
+    let dark = appearance::product_dark(app);
     let window = opening::with_cover(
         WebviewWindowBuilder::new(app, &label, WebviewUrl::External(url)),
-        appearance::product_dark(app),
+        dark,
         false,
     )
-    .on_page_load(copy_link::page_load)
+    .on_page_load(opening::page_load)
     .title("PF2e Atlas")
     .visible(false)
     .inner_size(width, height)
@@ -883,7 +888,14 @@ fn build_product(
         }
     });
     #[cfg(target_os = "macos")]
-    let placement = window_host::configure(&window, true).and_then(|()| {
+    let placement = window_host::prepare_canvas(
+        &window,
+        dark,
+        mac_opening_cover::Destination::Workspace(opening_origin),
+    )
+    .map_err(display)
+    .and_then(|()| window_host::configure(&window, true))
+    .and_then(|()| {
         if let Some((source, foreground)) = tab {
             window_host::attach(source, &window, foreground)
         } else {
@@ -1277,6 +1289,8 @@ fn main() {
                 find_macos::forget(window.label());
                 #[cfg(target_os = "macos")]
                 mac_history::forget(window.label());
+                #[cfg(target_os = "macos")]
+                mac_opening_cover::forget(window.label());
                 #[cfg(windows)]
                 let interrupted_delivery = windows_tabs::forget(app, window.label());
                 let desktop = app.state::<Desktop>();
