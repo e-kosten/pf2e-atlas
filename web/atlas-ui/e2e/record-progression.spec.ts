@@ -17,10 +17,91 @@ const ARMORED_EXERCISE = "feats-srd:9zfcIXDG2mDpiypp";
 const WEAPON_IMPROVISER = "feats-srd:MndcBMz6I7e6SRqx";
 const STUDENT_OF_PERFECTION = "feats-srd:eHjqNXgylSuvA887";
 const POWERFUL_FIST = "classfeatures:SB8UJ8rZmvbcBweJ";
+const MAGUSS_ANALYSIS = "feats-srd:0yPbPVEESwB6Bdfw";
+const SPELLSTRIKE = "actionspf2e:QDW9H8XLIjuW2fE4";
+const QUICK_VENGEANCE = "feats-srd:VeejX9bGhI9di1eL";
+const INTERCEPT_ATTACK = "actionspf2e:vhO1f7oTD2s3Ncg9";
+const SHIELD_BLOCK = "feats-srd:jM72TjJ965jocBV8";
 
 function recordHref(key: string) {
   return new RegExp(key.replace(":", "(?::|%3A)"));
 }
+
+test("opens the reviewed Spellstrike action and explores its dependent feats", async ({
+  page,
+}) => {
+  await page.goto("/records/" + MAGUSS_ANALYSIS);
+  const spellstrike = page.getByRole("link", { name: "Spellstrike", exact: true });
+  await expect(spellstrike).toHaveAttribute("href", recordHref(SPELLSTRIKE));
+  const origin = page.url();
+  await spellstrike.press("Enter");
+  const drawer = page.getByRole("dialog", { name: /^Spellstrike\b/ });
+  await expect(drawer).toBeVisible();
+  await expect(page).toHaveURL(origin);
+  await page.keyboard.press("Escape");
+  await expect(drawer).toBeHidden();
+  await expect(spellstrike).toBeFocused();
+
+  await page.getByRole("button", { name: "Progression", exact: true }).click();
+  const explore = page.getByRole("region", { name: "Explore record", exact: true });
+  await explore
+    .getByRole("link", { name: "Explore progression for Spellstrike", exact: true })
+    .click();
+  await expect(
+    explore.getByRole("heading", { name: "Required by", exact: true }),
+  ).toBeVisible();
+  await expect(
+    explore.getByRole("link", { name: "Magus's Analysis", exact: true }),
+  ).toHaveAttribute("href", recordHref(MAGUSS_ANALYSIS));
+});
+
+test("shows both Quick Vengeance alternatives through drawers and reverse progression on touch", async ({
+  browser,
+  baseURL,
+}) => {
+  const context = await browser.newContext({
+    baseURL,
+    viewport: { width: 390, height: 740 },
+    hasTouch: true,
+  });
+  try {
+    const page = await context.newPage();
+    await page.goto("/records/" + QUICK_VENGEANCE);
+    await page.getByRole("button", { name: "Progression", exact: true }).tap();
+    const explore = page.getByRole("region", { name: "Explore record", exact: true });
+    await expect(explore.getByText("Any of", { exact: true })).toBeVisible();
+
+    for (const [name, key] of [
+      ["Intercept Attack", INTERCEPT_ATTACK],
+      ["Shield Block", SHIELD_BLOCK],
+    ]) {
+      const alternative = explore.getByRole("link", { name, exact: true });
+      await expect(alternative).toHaveAttribute("href", recordHref(key));
+      const origin = page.url();
+      await alternative.tap();
+      const drawer = page.getByRole("dialog", { name: new RegExp(`^${name}\\b`) });
+      await expect(drawer).toBeVisible();
+      await expect(page).toHaveURL(origin);
+      await drawer.getByRole("button", { name: "Close reference preview" }).tap();
+      await expect(drawer).toBeHidden();
+      await expect(alternative).toBeFocused();
+
+      await explore
+        .getByRole("link", { name: `Explore progression for ${name}`, exact: true })
+        .tap();
+      const row = explore.getByRole("listitem").filter({
+        has: page.getByRole("link", { name: "Quick Vengeance", exact: true }),
+      });
+      await expect(
+        row.getByText("Alternative prerequisite", { exact: true }),
+      ).toBeVisible();
+      await page.goBack();
+      await expect(alternative).toBeVisible();
+    }
+  } finally {
+    await context.close();
+  }
+});
 
 test("preserves authored martial proficiency and shows each typed armor alternative", async ({
   page,

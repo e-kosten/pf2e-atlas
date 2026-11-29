@@ -134,4 +134,69 @@ test("compares prerequisite links and notices new mapping competitors", (t) => {
     compare(after, snapshot("ineligible")).mappings[0].status,
     "ineligible",
   );
+
+  const action = "actionspf2e:QDW9H8XLIjuW2fE4";
+  const wrongKind = "actionspf2e:wrong-kind";
+  const wrongPack = "classfeatures:wrong-pack";
+  writeFileSync(
+    catalog,
+    JSON.stringify({
+      status: "ok",
+      data: {
+        mappings: {
+          spellstrike: action,
+          "wrong kind": wrongKind,
+          "wrong pack": wrongPack,
+        },
+      },
+    }),
+  );
+  record.run(
+    4,
+    action,
+    "Spellstrike",
+    "spellstrike",
+    "actionspf2e",
+    "action",
+    "action.json",
+  );
+  record.run(
+    5,
+    wrongKind,
+    "Wrong Kind",
+    "wrong kind",
+    "actionspf2e",
+    "feat",
+    "wrong-kind.json",
+  );
+  record.run(
+    6,
+    wrongPack,
+    "Wrong Pack",
+    "wrong pack",
+    "classfeatures",
+    "action",
+    "wrong-pack.json",
+  );
+  const statuses = () =>
+    Object.fromEntries(
+      JSON.parse(invoke("snapshot", workspace, catalog)).mappings.map(
+        ({ phrase, status }) => [phrase, status],
+      ),
+    );
+  assert.deepEqual(statuses(), {
+    spellstrike: "present",
+    "wrong kind": "ineligible",
+    "wrong pack": "ineligible",
+  });
+  db.prepare("UPDATE artifact_context SET context_json = ?").run(
+    JSON.stringify({
+      ...context,
+      reference_preparation: {
+        source_package: "pf2e",
+        pack_systems: { actionspf2e: "other-system" },
+      },
+    }),
+  );
+  assert.equal(statuses().spellstrike, "ineligible");
 });

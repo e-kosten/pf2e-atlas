@@ -71,7 +71,9 @@ function readMappings(db, context, clauses, pairs) {
     else if (record.title !== phrase) status = "renamed";
     else if (
       record.documentKind !== "Item" ||
-      !targetTypes.has(record.type) ||
+      !(record.pack === "actionspf2e"
+        ? record.type === "action"
+        : targetTypes.has(record.type)) ||
       record.pack === "bestiary-ability-glossary-srd" ||
       reference?.source_package !== "pf2e" ||
       (Object.hasOwn(reference.pack_systems ?? {}, record.pack) &&

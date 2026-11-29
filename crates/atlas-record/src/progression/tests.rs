@@ -410,6 +410,164 @@ fn unavailable_mapped_targets_do_not_redirect_to_a_namesake() {
 }
 
 #[test]
+fn reviewed_action_mapping_targets_the_action_without_overriding_authored_references() {
+    static EMPTY_MAPPINGS: BTreeMap<String, RecordKey> = BTreeMap::new();
+    let action = record(
+        "actionspf2e",
+        json!({"_id":"QDW9H8XLIjuW2fE4","type":"action","name":"Spellstrike","system":{}}),
+    );
+    let feature = feat("classfeatures", "KVj5ofUwu3VJSrVw", "Spellstrike", &[]);
+    let source = feat(
+        "feats-srd",
+        "ActionPrereq0001",
+        "Magus Feat",
+        &[
+            "Spellstrike",
+            "@UUID[Compendium.pf2e.classfeatures.Item.KVj5ofUwu3VJSrVw]{Spellstrike}",
+            "@UUID[Compendium.pf2e.actionspf2e.Item.QDW9H8XLIjuW2fE4]{Spellstrike}",
+            "using Spellstrike",
+        ],
+    );
+    let mut index = ProgressionIndex::new().unwrap();
+    let mut resolver = SourceReferenceIndex::default();
+    for target in [&action, &feature] {
+        index.insert(target, "fixtures/item.json");
+        resolver.insert_source(target.key(), target.source());
+    }
+    let result = progression(&source, &index, &resolver).unwrap();
+    assert_eq!(
+        result.requirements[0].expression,
+        PrerequisiteExpression::Record {
+            record_key: action.key().clone(),
+            label: "Spellstrike".into(),
+            evidence: PrerequisiteEvidence::ReviewedMapping,
+            text_range: Some(TextRange { start: 0, end: 11 }),
+        }
+    );
+    assert!(matches!(&result.requirements[1].expression,
+        PrerequisiteExpression::Record { record_key, evidence: PrerequisiteEvidence::AuthoredReference, .. }
+        if record_key == feature.key()
+    ));
+    assert!(
+        result.requirements[2..]
+            .iter()
+            .all(|clause| matches!(clause.expression, PrerequisiteExpression::Unresolved { .. }))
+    );
+
+    let mut ordinary = ProgressionIndex::new().unwrap();
+    ordinary.mappings = &EMPTY_MAPPINGS;
+    for target in [&action, &feature] {
+        ordinary.insert(target, "fixtures/item.json");
+        let result = progression(&source, &ordinary, &resolver).unwrap();
+        assert_eq!(
+            result.requirements[0].expression,
+            PrerequisiteExpression::Unresolved {
+                text: "Spellstrike".into(),
+            }
+        );
+    }
+}
+
+#[test]
+fn reviewed_action_entries_require_the_original_title_kind_pack_and_identity() {
+    static WRONG_PACK: LazyLock<BTreeMap<String, RecordKey>> = LazyLock::new(|| {
+        BTreeMap::from([(
+            "spellstrike".into(),
+            "classfeatures:QDW9H8XLIjuW2fE4".parse().unwrap(),
+        )])
+    });
+    let feature = feat("classfeatures", "KVj5ofUwu3VJSrVw", "Spellstrike", &[]);
+    let wrong_kind = feat("actionspf2e", "QDW9H8XLIjuW2fE4", "Spellstrike", &[]);
+    let named_action = |pack, name| {
+        record(
+            pack,
+            json!({"_id":"QDW9H8XLIjuW2fE4","type":"action","name":name,"system":{}}),
+        )
+    };
+    let renamed = named_action("actionspf2e", "Updated Spellstrike");
+    let wrong_pack = named_action("classfeatures", "Spellstrike");
+    let source = feat(
+        "feats-srd",
+        "ActionPrereq0001",
+        "Magus Feat",
+        &["Spellstrike"],
+    );
+    let resolver = SourceReferenceIndex::default();
+    for candidate in [None, Some(&wrong_kind), Some(&renamed), Some(&wrong_pack)] {
+        let mut index = ProgressionIndex::new().unwrap();
+        index.insert(&feature, "fixtures/feature.json");
+        if let Some(target) = candidate {
+            index.insert(target, "fixtures/target.json");
+            if target.key() == wrong_pack.key() {
+                index.mappings = &WRONG_PACK;
+            }
+        }
+        assert!(
+            progression(&source, &index, &resolver)
+                .unwrap()
+                .record_targets()
+                .is_empty()
+        );
+    }
+
+    let mut index = ProgressionIndex::new().unwrap();
+    index.insert(
+        &named_action("actionspf2e", "Spellstrike"),
+        "fixtures/action.json",
+    );
+    let self_reference = feat(
+        "actionspf2e",
+        "QDW9H8XLIjuW2fE4",
+        "Spellstrike",
+        &["Spellstrike"],
+    );
+    assert!(
+        progression(&self_reference, &index, &resolver)
+            .unwrap()
+            .record_targets()
+            .is_empty()
+    );
+}
+
+#[test]
+fn reviewed_action_and_feat_remain_separate_witnesses_in_an_alternative() {
+    let action = record(
+        "actionspf2e",
+        json!({"_id":"vhO1f7oTD2s3Ncg9","type":"action","name":"Intercept Attack","system":{}}),
+    );
+    let shield = feat("feats-srd", "jM72TjJ965jocBV8", "Shield Block", &[]);
+    let raw = "Intercept Attack or Shield Block";
+    let source = feat("feats-srd", "VeejX9bGhI9di1eL", "Quick Vengeance", &[raw]);
+    let mut index = ProgressionIndex::new().unwrap();
+    for target in [&action, &shield] {
+        index.insert(target, "fixtures/item.json");
+    }
+    let prepared = progression(&source, &index, &SourceReferenceIndex::default()).unwrap();
+    let PrerequisiteExpression::AnyOf { children } = &prepared.requirements[0].expression else {
+        panic!("expected two independent alternatives");
+    };
+    assert_eq!(children.len(), 2);
+    for (leaf, (label, key)) in children.iter().zip([
+        ("Intercept Attack", action.key()),
+        ("Shield Block", shield.key()),
+    ]) {
+        let start = raw.find(label).unwrap();
+        assert_eq!(
+            leaf,
+            &PrerequisiteExpression::Record {
+                record_key: key.clone(),
+                label: label.into(),
+                evidence: PrerequisiteEvidence::ReviewedMapping,
+                text_range: Some(TextRange {
+                    start,
+                    end: start + label.len()
+                }),
+            }
+        );
+    }
+}
+
+#[test]
 fn only_the_monster_glossary_stops_blocking_character_title_lookup() {
     let target = feat("feats-srd", "DodgingFeat00001", "Nimble Dodge", &[]);
     let same_name = json!({

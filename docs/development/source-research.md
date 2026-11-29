@@ -180,6 +180,11 @@ when a phrase becomes ambiguous or its target stops matching. Advance
 published prerequisites. Capture the baseline and candidate with the same
 catalog when testing a source-only change.
 
+For reviewed action mappings, verify the exact title and root action in
+`actionspf2e`. Check the dependent feat's wording when an action shares its
+name with a class feature or feat. A source record that grants the action can
+be a separate character option. Check it independently from the prerequisite.
+
 For [class-choice qualifiers](../../crates/atlas-record/src/progression/class_choice.rs),
 check that each class feature's `ChoiceSet` still filters on the expected
 `item:tag:` and that the paired `GrantItem` still uses that selection's UUID.

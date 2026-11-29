@@ -317,7 +317,12 @@ impl ClauseParser<'_> {
                 .get(&normalized)?
                 .iter()
                 .find(|candidate| {
-                    &candidate.key == key && is_prerequisite_family(candidate.family)
+                    &candidate.key == key
+                        && if key.pack().as_str() == "actionspf2e" {
+                            candidate.family == "action"
+                        } else {
+                            is_prerequisite_family(candidate.family)
+                        }
                 })?;
             return (&candidate.key != self.owner).then(|| Expression::Record {
                 record_key: candidate.key.clone(),
