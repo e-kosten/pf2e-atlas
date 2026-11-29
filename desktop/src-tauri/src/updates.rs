@@ -450,6 +450,7 @@ pub(crate) struct ChannelSnapshot {
     returning: Option<workspace_switch::ReturnChoice>,
     ready: bool,
     pending_version: Option<String>,
+    pending_revision: Option<String>,
     busy: bool,
     error: Option<String>,
     check: Option<CheckAvailability>,
@@ -537,31 +538,35 @@ fn selection_views(
                     .is_some_and(|choice| choice.updates == Waiting::Hold)
         })
     });
-    let channel = installed.map(|installed| ChannelSnapshot {
-        active,
-        workspace_path: Some(pinned),
-        other_exists: selection
-            .workspaces
-            .iter()
-            .any(|workspace| workspace.role == active.other() && workspace.exists),
-        returning: config.returning,
-        ready: state.return_version.is_some(),
-        pending_version: config
+    let channel = installed.map(|installed| {
+        let pending = config
             .pending
-            .filter(|pending| pending.previous_resumed && pending.before == installed)
-            .map(|pending| pending.target.version),
-        installed,
-        busy: changed || state.active().is_some(),
-        check,
-        error: if changed {
-            Some(workspace_switch::CHANGED_WORKSPACE.into())
-        } else {
-            state
-                .attempt
-                .as_ref()
-                .filter(|attempt| attempt.switching)
-                .and_then(|attempt| attempt.error.clone())
-        },
+            .as_ref()
+            .filter(|pending| pending.previous_resumed && pending.before == installed);
+        ChannelSnapshot {
+            active,
+            workspace_path: Some(pinned),
+            other_exists: selection
+                .workspaces
+                .iter()
+                .any(|workspace| workspace.role == active.other() && workspace.exists),
+            returning: config.returning,
+            ready: state.return_version.is_some(),
+            pending_version: pending.map(|pending| pending.target.version.clone()),
+            pending_revision: pending.map(|_| config.revision.to_string()),
+            installed,
+            busy: changed || state.active().is_some(),
+            check,
+            error: if changed {
+                Some(workspace_switch::CHANGED_WORKSPACE.into())
+            } else {
+                state
+                    .attempt
+                    .as_ref()
+                    .filter(|attempt| attempt.switching)
+                    .and_then(|attempt| attempt.error.clone())
+            },
+        }
     });
     BroadcastUpdates { update, channel }
 }
@@ -1128,28 +1133,36 @@ fn begin_install(
         if state.active().is_some() {
             return Err("Atlas is already installing an update.".into());
         }
-        let current = if switching {
-            &state.channel_offer
-        } else {
-            &state.offer
-        };
-        if offer_version(current) != Some(&offer.update.version) {
-            return Err("A different update is available. Review the update again.".into());
-        }
         if desktop.staged_setup.active() || lock(&desktop.ordinary_setup).is_some() {
             return Err("Wait for Atlas setup to finish and try again.".into());
         }
         let config = workspace_switch::load_current(app)?;
-        if config
-            .pending
+        if offer
+            .switch
             .as_ref()
-            .is_some_and(|pending| !retries_pending(&offer, pending))
+            .is_some_and(|switch| switch.config != config)
+            || config
+                .pending
+                .as_ref()
+                .is_some_and(|pending| !retries_pending(&offer, pending))
             || (offer.switch.is_none()
                 && (config.active != Role::Original || config.returning.is_some()))
         {
             return Err(
                 "The workspace or update preference changed. Review the update again.".into(),
             );
+        }
+        if config.pending.is_some() {
+            state.channel_offer = Some(offer.clone());
+        } else {
+            let current = if switching {
+                &state.channel_offer
+            } else {
+                &state.offer
+            };
+            if offer_version(current) != Some(&offer.update.version) {
+                return Err("A different update is available. Review the update again.".into());
+            }
         }
         state.attempt = Some(Snapshot {
             version: offer.update.version.clone(),
@@ -1253,6 +1266,9 @@ pub(crate) enum ChannelAction {
     },
     CancelWait,
     RetryPending,
+    CancelPending {
+        revision: String,
+    },
     Install {
         token: String,
     },
@@ -1322,6 +1338,39 @@ pub(crate) async fn desktop_channel_action(
     if lock(&desktop.updates.state).active().is_some() {
         return Err("Atlas is already installing an update.".into());
     }
+    if let ChannelAction::CancelPending { revision } = &action {
+        {
+            let _operation = desktop
+                .operation
+                .try_lock()
+                .map_err(|_| "Atlas is already working.")?;
+            let mut state = lock(&desktop.updates.state);
+            if state.active().is_some()
+                || desktop.staged_setup.active()
+                || lock(&desktop.ordinary_setup).is_some()
+            {
+                return Err("Wait for Atlas to finish and try again.".into());
+            }
+            if config.revision.to_string() != *revision
+                || current_product(&app)?.1 != instance
+                || !config
+                    .pending
+                    .as_ref()
+                    .is_some_and(|pending| pending.before == installed && pending.previous_resumed)
+            {
+                return Err("The pending switch changed. Review the release channel again.".into());
+            }
+            config.pending = None;
+            workspace_switch::save(&app, &mut config)?;
+            state.preference_generation += 1;
+            state.offer = None;
+            state.channel_offer = None;
+            state.return_version = None;
+            state.attempt = None;
+        }
+        refresh(&app);
+        return Ok(None);
+    }
     if let Some(pending) = &config.pending {
         if !matches!(action, ChannelAction::RetryPending)
             || !pending.previous_resumed
@@ -1363,7 +1412,6 @@ pub(crate) async fn desktop_channel_action(
         {
             return Err("The previously confirmed release or workspace changed. Atlas kept both workspaces.".into());
         }
-        lock(&desktop.updates.state).channel_offer = Some(offer.clone());
         begin_install(&app, offer, instance, true)?;
         return Ok(None);
     }

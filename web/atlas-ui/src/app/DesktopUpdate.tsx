@@ -24,6 +24,7 @@ type ChannelAction =
   | { kind: "wait"; workspace: Role; updates: Waiting }
   | { kind: "cancel_wait" }
   | { kind: "retry_pending" }
+  | { kind: "cancel_pending"; revision: string }
   | { kind: "install"; token: string };
 
 type UpdateCheckAvailability = { kind: "ready" } | { kind: "blocked"; reason: string };
@@ -38,6 +39,7 @@ export type UpdateAttachment = {
     returning: { workspace: Role; updates: Waiting } | null;
     ready: boolean;
     pending_version?: string | null;
+    pending_revision?: string | null;
     busy: boolean;
     error?: string | null;
     check?: UpdateCheckAvailability | null;
@@ -488,6 +490,7 @@ function ChannelOptions({
   const missingSelection =
     installedNightly && workspace !== channel.active && !channel.other_exists;
   const other: Role = channel.active === "original" ? "separate" : "original";
+  const pendingRevision = channel.pending_revision;
   async function request(action: ChannelAction, button?: HTMLElement) {
     if (disabled) return;
     const targetVersion =
@@ -542,16 +545,29 @@ function ChannelOptions({
           <Alert
             type="info"
             title={`Atlas ${channel.pending_version} still has a pending installation.`}
+            description="You can retry this build or cancel the switch and keep both workspaces."
           />
-          <Button
-            type="primary"
-            disabled={disabled}
-            onClick={(event) =>
-              void request({ kind: "retry_pending" }, event.currentTarget)
-            }
-          >
-            Retry pending install
-          </Button>
+          <Flex gap="small" wrap>
+            <Button
+              type="primary"
+              disabled={disabled}
+              onClick={(event) =>
+                void request({ kind: "retry_pending" }, event.currentTarget)
+              }
+            >
+              Retry pending install
+            </Button>
+            {pendingRevision && (
+              <Button
+                disabled={disabled}
+                onClick={() =>
+                  void request({ kind: "cancel_pending", revision: pendingRevision })
+                }
+              >
+                Cancel pending switch
+              </Button>
+            )}
+          </Flex>
         </>
       ) : selection === null && !channel.returning ? (
         <Button disabled={disabled} onClick={() => setSelection(channel.active)}>

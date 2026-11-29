@@ -299,3 +299,77 @@ fn setup_stream_reports_progress_without_changing_json_result() {
     assert!(events.iter().all(|event| event["version"] == 1));
     assert!(events.iter().any(|event| event["phase"] == "check_setup"));
 }
+
+#[cfg(any(target_os = "macos", feature = "web"))]
+#[test]
+fn recovery_setup_refuses_stale_selection_and_a_removed_workspace() {
+    use atlas_desktop_protocol::workspace_selection::{Config, Role, SelectionSnapshot};
+    use atlas_runtime::{Workspace, desktop_migration_ledger, workspace_file_id};
+
+    let home = tempfile::tempdir().unwrap();
+    let command = || {
+        let mut command = Command::new(env!("CARGO_BIN_EXE_atlas"));
+        command
+            .env("HOME", home.path())
+            .env("LOCALAPPDATA", home.path())
+            .current_dir(home.path());
+        command
+    };
+    let snapshot = command()
+        .args(["desktop-probe", "--workspace-selection", "get"])
+        .output()
+        .unwrap();
+    assert!(snapshot.status.success(), "{snapshot:?}");
+    let envelope: serde_json::Value = serde_json::from_slice(&snapshot.stdout).unwrap();
+    let state: SelectionSnapshot = serde_json::from_value(envelope["data"].clone()).unwrap();
+    let path = &state
+        .workspaces
+        .iter()
+        .find(|workspace| workspace.role == Role::Separate)
+        .unwrap()
+        .path;
+    atlas_runtime::initialize_workspace(path).unwrap();
+    let workspace = Workspace::existing(path).unwrap();
+    let (key, _) = workspace
+        .check_update_history(&desktop_migration_ledger())
+        .unwrap();
+    let identity = workspace_file_id(path).unwrap();
+    let setup = |revision| {
+        command()
+            .args(["setup", "--json", "--offline", "--no-embeddings", "--index"])
+            .arg(path)
+            .env(
+                "ATLAS_DESKTOP_EXPECTED_WORKSPACE",
+                serde_json::json!({
+                    "workspace": workspace.path(),
+                    "key": key,
+                    "file_id": identity,
+                    "selection_revision": revision,
+                })
+                .to_string(),
+            )
+            .output()
+            .unwrap()
+    };
+    let config = Config {
+        revision: state.config.revision + 1,
+        active: Role::Separate,
+        ..state.config
+    };
+    std::fs::write(
+        path.with_file_name("workspace-selection.json"),
+        serde_json::to_vec(&config).unwrap(),
+    )
+    .unwrap();
+    let stale = setup(config.revision - 1);
+    assert!(!stale.status.success(), "{stale:?}");
+    assert!(
+        String::from_utf8_lossy(&stale.stdout).contains("selected workspace changed"),
+        "{stale:?}"
+    );
+
+    std::fs::remove_file(path).unwrap();
+    let missing = setup(config.revision);
+    assert!(!missing.status.success(), "{missing:?}");
+    assert!(!path.exists(), "setup recreated the selected workspace");
+}

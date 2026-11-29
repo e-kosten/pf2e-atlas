@@ -96,8 +96,7 @@ struct Inspection {
     opening_error: Option<String>,
     selection_error: Option<String>,
     terminal_requested: bool,
-    recovery_release: Option<String>,
-    resume_previous_workspace: bool,
+    workspace_recovery: Option<workspace_switch::RecoveryInfo>,
 }
 
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -249,7 +248,8 @@ fn show_error(app: &AppHandle, error: String) {
 async fn recover_workspace(
     window: WebviewWindow,
     app: AppHandle,
-    previous: bool,
+    generation: u64,
+    action: workspace_switch::RecoveryAction,
 ) -> Result<(), String> {
     guard(&window)?;
     tauri::async_runtime::spawn_blocking(move || {
@@ -258,13 +258,21 @@ async fn recover_workspace(
             .operation
             .try_lock()
             .map_err(|_| "Atlas is already working.")?;
+        guard(&window)?;
+        if lock(&desktop.bootstrap_jobs).generation(window.label()) != Some(generation) {
+            return Err(
+                "Open Atlas again to review the current workspace recovery choices.".into(),
+            );
+        }
         if lock(&desktop.launcher).is_some()
+            || desktop.staged_setup.active()
+            || lock(&desktop.ordinary_setup).is_some()
             || (desktop.workspace_route.index().is_ok()
-                && workspace_switch::recovery_release(&app).is_none())
+                && workspace_switch::recovery_info(&app).is_none())
         {
             return Err("This workspace does not require selection recovery.".into());
         }
-        workspace_switch::recover(&app, previous)
+        workspace_switch::recover(&app, action)
     })
     .await
     .map_err(display)?
@@ -309,8 +317,7 @@ async fn inspect(window: WebviewWindow, app: AppHandle) -> Result<Inspection, St
             recovery: desktop.recovery.load(Ordering::Acquire),
             selection_error,
             terminal_requested: desktop.bootstrap_terminal.swap(false, Ordering::AcqRel),
-            recovery_release: workspace_switch::recovery_release(&app),
-            resume_previous_workspace: workspace_switch::can_resume_previous(&app),
+            workspace_recovery: workspace_switch::recovery_info(&app),
             opening_error: if initial {
                 lock(&desktop.primary).error().map(str::to_owned)
             } else {

@@ -284,23 +284,34 @@ function show(inspection, auto) {
   ui.diagnostic.hidden = true;
   action(ui.primary);
   action(ui.secondary);
-  const recoverWorkspace = async (previous) => {
+  const recoverWorkspace = async (action) => {
     try {
-      await invoke("recover_workspace", { previous });
+      await invoke("recover_workspace", { generation, action });
       await refresh(true);
     } catch (error) {
       failure(error, "workspace-selection");
     }
   };
+  const pending = inspection.workspace_recovery;
+  const revision = pending?.revision ?? null;
+  const original = () => recoverWorkspace({ kind: "open_original", revision });
+  const selected = () => recoverWorkspace({ kind: "open_selected", revision });
+  const selectedLabel = pending?.role === "separate"
+    ? "Open my separate workspace"
+    : "Open my original workspace";
   if (inspection.terminal_requested) showTerminal();
   if (inspection.selection_error) {
     showWorkspace();
     if (inspection.terminal_requested) ui.bin.focus();
-    status("Choose a workspace", [inspection.selection_error, inspection.recovery_release].filter(Boolean).join(" "));
-    if (inspection.resume_previous_workspace) {
-      action(ui.primary, "Resume my previous workspace", () => recoverWorkspace(true));
+    status("Choose a workspace", inspection.selection_error);
+    if (pending?.previous_installed) {
+      action(ui.primary, "Resume my previous workspace", () =>
+        recoverWorkspace({ kind: "resume_previous", revision }));
+    } else if (pending) {
+      action(ui.primary, selectedLabel, selected);
+      if (pending.role === "separate") action(ui.secondary, "Open my original workspace", original);
     } else {
-      action(ui.primary, "Open my original workspace", () => recoverWorkspace(false));
+      action(ui.primary, "Open my original workspace", original);
     }
     return;
   }
@@ -321,6 +332,9 @@ function show(inspection, auto) {
   }
   showWorkspace();
   if (inspection.terminal_requested) ui.bin.focus();
+  if (pending && !pending.previous_installed && !running) {
+    action(ui.secondary, selectedLabel, selected);
+  }
   switch (probe.status) {
     case "ready":
     case "browsable": {
@@ -361,10 +375,7 @@ function show(inspection, auto) {
     case "upgrade_required":
       status(
         "Update your workspace",
-        [
-          "Atlas will back up your saved work before upgrading.",
-          inspection.recovery_release,
-        ].filter(Boolean).join(" "),
+        "Atlas will back up your saved work before upgrading.",
       );
       action(
         ui.primary,
@@ -374,7 +385,6 @@ function show(inspection, auto) {
           "",
         ),
       );
-      if (inspection.recovery_release) action(ui.secondary, "Open my original workspace", () => recoverWorkspace(false));
       break;
     case "busy":
       status("Workspace in use", probe.message);
