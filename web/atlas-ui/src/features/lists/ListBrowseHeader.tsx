@@ -146,7 +146,7 @@ function ListAbout({
         open={open}
         onClose={() => setOpen(false)}
         title="About"
-        size="min(760px, 100vw)"
+        size="var(--document-drawer-size)"
         extra={
           editable && (
             <Button

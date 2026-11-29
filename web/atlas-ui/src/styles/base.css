@@ -2,7 +2,19 @@
   box-sizing: border-box;
 }
 
+/* Resolve the measure before Ant's smaller drawer font takes effect. */
+@property --document-drawer-measure {
+  syntax: "<length>";
+  inherits: true;
+  initial-value: 0px;
+}
+
 body {
+  --document-drawer-measure: var(--document-measure);
+  --document-drawer-size: min(
+    100%,
+    calc(var(--document-drawer-measure) + 2 * var(--space-section))
+  );
   margin: 0;
   min-width: 320px;
   min-height: 100vh;
