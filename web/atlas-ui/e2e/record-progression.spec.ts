@@ -1054,6 +1054,37 @@ test("ends graph panning when the mouse release is missed or the window loses fo
   await expect(surface).toHaveCSS("cursor", "grab");
 });
 
+test("keeps the graph camera steady after two quick drags", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  await page.goto("/records/" + MEDIC + "?record_view=explore&record_tab=progression");
+  await page.getByText("Graph", { exact: true }).click();
+  const surface = page.locator(".progression-graph__viewport");
+  const drawing = surface.locator(".x6-graph-svg-viewport");
+  await expect(
+    surface.getByRole("button", { name: "Medic Dedication, Level 2" }),
+  ).toBeVisible();
+  const box = (await surface.boundingBox())!;
+  const point = { x: box.x + 35, y: box.y + 40 };
+  await page.clock.install();
+
+  const initial = (await drawing.getAttribute("transform"))!;
+  let dragged = initial;
+  for (const clickCount of [1, 2]) {
+    await page.mouse.move(point.x, point.y);
+    await page.mouse.down({ clickCount });
+    await page.mouse.move(point.x + 45, point.y + 15);
+    dragged = (await drawing.getAttribute("transform"))!;
+    await page.mouse.up({ clickCount });
+  }
+  await page.clock.runFor(350);
+  expect(dragged).not.toBe(initial);
+  await expect(drawing).toHaveAttribute("transform", dragged);
+
+  await page.mouse.dblclick(point.x, point.y);
+  await page.clock.runFor(350);
+  await expect(drawing).not.toHaveAttribute("transform", dragged);
+});
+
 test("keeps the expanded fullscreen graph open beneath the record drawer", async ({
   page,
 }) => {

@@ -263,6 +263,7 @@ function GraphWorkspace({
   const canvas = (
     <ProgressionGraphCanvas
       layout={layout}
+      animateLayout={frame.routerStatus !== "reflow"}
       selected={selected}
       getCamera={graph.getCamera}
       initialCenter={placement.center}

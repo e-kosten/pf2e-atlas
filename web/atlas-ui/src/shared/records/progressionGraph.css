@@ -139,6 +139,9 @@
   background: var(--panel);
   animation: progression-reveal var(--progression-motion) ease-out;
 }
+.progression-graph__viewport[data-instant-layout] .progression-graph__node {
+  animation-duration: 0s;
+}
 .progression-graph__node[data-directions] {
   grid-template-columns: minmax(0, 1fr) 28px;
 }

@@ -69,6 +69,7 @@ const viewportStyle = { "--progression-motion": `${motionTime}ms` } as CSSProper
 
 export function ProgressionGraphCanvas({
   layout,
+  animateLayout,
   selected,
   getCamera,
   initialCenter,
@@ -79,6 +80,7 @@ export function ProgressionGraphCanvas({
   onCamera,
 }: {
   layout: GraphLayout;
+  animateLayout: boolean;
   selected: string;
   getCamera: () => GraphViewport | undefined;
   initialCenter?: GraphViewport;
@@ -127,6 +129,7 @@ export function ProgressionGraphCanvas({
       // X6 writes dimensions to its container. Observe the surrounding frame.
       autoResize: element,
       interacting: false,
+      panning: false,
       preventDefaultBlankAction: false,
       preventDefaultMouseDown: false,
       async: false,
@@ -134,6 +137,8 @@ export function ProgressionGraphCanvas({
     graph.current = instance;
     const surface = select(element);
     let pan: { id: number; x: number; y: number } | undefined;
+    let panMoved = false;
+    let clickSequenceDragged = false;
     let frame = 0;
     let center = transferred.current ? undefined : transferCenter();
     transferred.current ||= !!center;
@@ -142,7 +147,14 @@ export function ProgressionGraphCanvas({
     const gestures = zoom<HTMLDivElement, unknown>()
       .scaleExtent(zoomBounds)
       .filter((event: MouseEvent) => {
-        if (event.type === "mousedown" || startsOnButton(event)) return false;
+        if (pan || event.type === "mousedown") return false;
+        const button = buttonAtEvent(event);
+        if (
+          button &&
+          (event.type !== "touchstart" || !button.hasAttribute("data-graph-node"))
+        )
+          return false;
+        if (event.type === "dblclick" && clickSequenceDragged) return false;
         return event.type === "wheel"
           ? event.ctrlKey || event.metaKey
           : !event.button && !event.ctrlKey;
@@ -166,15 +178,17 @@ export function ProgressionGraphCanvas({
     element.addEventListener("pointerup", finishPointerPan, options);
     element.addEventListener("pointercancel", finishPointerPan, options);
     element.addEventListener("lostpointercapture", finishPointerPan, options);
+    element.addEventListener("click", trackDragClick, { ...options, capture: true });
     window.addEventListener("blur", finishPan, options);
 
     function startPan(event: PointerEvent) {
+      if (pan) return;
+      panMoved = false;
       if (
-        pan ||
         event.pointerType === "touch" ||
         event.button ||
         event.ctrlKey ||
-        startsOnButton(event)
+        buttonAtEvent(event)
       )
         return;
       event.preventDefault();
@@ -193,7 +207,15 @@ export function ProgressionGraphCanvas({
       const dy = (event.clientY - pan.y) / k;
       pan.x = event.clientX;
       pan.y = event.clientY;
+      if (!dx && !dy) return;
+      panMoved = true;
       surface.call(gestures.translateBy, dx, dy);
+    }
+    function trackDragClick(event: MouseEvent) {
+      if (!event.detail) return;
+      // Pointer capture can make drag releases count toward a native double-click.
+      clickSequenceDragged = panMoved || (event.detail > 1 && clickSequenceDragged);
+      panMoved = false;
     }
     function finishPointerPan(event: PointerEvent) {
       if (event.pointerId === pan?.id) finishPan();
@@ -297,7 +319,9 @@ export function ProgressionGraphCanvas({
     const element = host.current!;
     const previous = renderedLayout.current;
     const hiddenEdges =
-      previous && !window.matchMedia("(prefers-reduced-motion: reduce)").matches
+      animateLayout &&
+      previous &&
+      !window.matchMedia("(prefers-reduced-motion: reduce)").matches
         ? movingEdges(previous, layout)
         : new Set<string>();
     window.clearTimeout(motionTimer.current);
@@ -412,11 +436,16 @@ export function ProgressionGraphCanvas({
       }, motionTime);
     }
     camera.current?.refreshVisibility();
-  }, [layout]);
+  }, [layout, animateLayout]);
 
   return (
     <>
-      <div className="progression-graph__viewport" ref={host} style={viewportStyle}>
+      <div
+        className="progression-graph__viewport"
+        data-instant-layout={animateLayout ? undefined : ""}
+        ref={host}
+        style={viewportStyle}
+      >
         <div ref={drawing} />
       </div>
       <div
@@ -476,7 +505,7 @@ export function ProgressionGraphCanvas({
   );
 }
 
-function startsOnButton(event: Event) {
+function buttonAtEvent(event: Event) {
   return event.target instanceof Element && event.target.closest("button");
 }
 
