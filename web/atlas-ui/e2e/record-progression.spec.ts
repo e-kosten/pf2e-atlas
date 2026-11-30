@@ -819,7 +819,11 @@ for (const { key, target, targetRecord, surface } of [
     await page.goto("/records/" + key);
     const origin = page.url();
     const action = page.getByRole("button", { name: "Progression", exact: true });
-    const reference = page
+    const referenceSurface =
+      surface === "class"
+        ? page.getByRole("paragraph").filter({ hasText: /^Class ·/ })
+        : page;
+    const reference = referenceSurface
       .getByRole("link", { name: target, exact: true })
       .and(page.locator(`a[href="/records/${targetRecord}"]`));
     const drawer = page.getByRole("dialog", { name: target, exact: true });
