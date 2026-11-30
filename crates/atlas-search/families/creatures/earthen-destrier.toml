@@ -1,0 +1,20 @@
+name = "Earthen Destriers"
+source_note = "Gatewalkers gives the Demonic Muckrager the actual earthen knight-and-mount form, with distinct demonic rules. It retains Earth Glide, Lancing Charge and Tilting Strike alongside the generic Earthen Destrier."
+
+[[peers]]
+id = "earthen-destrier"
+name = "Earthen Destrier"
+
+[[peers]]
+id = "muckrager"
+name = "Demonic Muckrager"
+
+[[members]]
+key = "pathfinder-monster-core-2:WrczIpL6U4KotDD0"
+name = "Earthen Destrier"
+peer = "earthen-destrier"
+
+[[members]]
+key = "gatewalkers-bestiary:SbJe7zmuevvBFhad"
+name = "Demonic Muckrager"
+peer = "muckrager"

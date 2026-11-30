@@ -1,0 +1,29 @@
+name = "Aluums"
+source_note = "The Destiny War identifies the Guardian Aluum as a member of the Pactmasters’ construct line. Against the Scarlet Triad describes the ordinary Aluum Enforcer and the distinct elite Spiritbound Aluum. The guardian keeps the enforcer’s Aluum Antimagic, Paralyzing Force and Soul Shriek."
+
+[[peers]]
+id = "enforcer"
+name = "Aluum Enforcer"
+
+[[peers]]
+id = "guardian"
+name = "Guardian Aluum"
+
+[[peers]]
+id = "spiritbound"
+name = "Spiritbound Aluum"
+
+[[members]]
+key = "age-of-ashes-bestiary:j4BCcTvIMtoUPRzw"
+name = "Aluum Enforcer"
+peer = "enforcer"
+
+[[members]]
+key = "stolen-fate-bestiary:KPwAtJ0wFmMTFfWV"
+name = "Guardian Aluum"
+peer = "guardian"
+
+[[members]]
+key = "age-of-ashes-bestiary:n6FQeNsDgKaDIF7b"
+name = "Spiritbound Aluum"
+peer = "spiritbound"

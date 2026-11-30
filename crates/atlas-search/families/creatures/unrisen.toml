@@ -1,5 +1,5 @@
 name = "Unrisen"
-source_note = "The Mistake in Bastion of Blasphemies and Unrisen Slithermaw in The Secret of Deathstalk Tower are two authored unrisen. Each has its own block with Awful Approach and Death Grip."
+source_note = "The Mistake in Bastion of Blasphemies and Unrisen Slithermaw in The Secret of Deathstalk Tower are two authored unrisen. Each has its own block with Awful Approach and Death Grip. Crown of the Kobold King identifies the Disciples as unrisen. Their distinct block for the encounter retains Rise Again and Awful Approach."
 
 [[peers]]
 id = "unrisen"
@@ -12,6 +12,10 @@ name = "The Mistake"
 [[peers]]
 id = "unrisen-slithermaw"
 name = "Unrisen Slithermaw"
+
+[[peers]]
+id = "the-disciples"
+name = "The Disciples"
 
 [[members]]
 key = "pathfinder-monster-core-2:n40ubwOuMGF7HHZ6"
@@ -28,3 +32,8 @@ named_base = { key = "pathfinder-monster-core-2:n40ubwOuMGF7HHZ6", name = "Unris
 key = "spore-war-bestiary:rIoJXbPU9sqw9lm5"
 name = "Unrisen Slithermaw"
 peer = "unrisen-slithermaw"
+
+[[members]]
+key = "crown-of-the-kobold-king-bestiary:IYrz3P4rsRr0TnmK"
+name = "The Disciples"
+peer = "the-disciples"

@@ -1,0 +1,10 @@
+name = "Goat Eidolon"
+source_note = "Escorting a Mirage supplies two blocks for its elemental goat eidolon. Both retain their Markhor and Saanen bites, hoof and elemental rules. The higher-level block adds a Boer bite and increases its Headed and Opportunity actions from two to three."
+
+[[members]]
+key = "pfs-season-5-bestiary:FQI8cKxD4A6bG8sJ"
+name = "Two-Headed Goat Eidolon"
+
+[[members]]
+key = "pfs-season-5-bestiary:tVEpi32axSPlmIjL"
+name = "Three-Headed Goat Eidolon"

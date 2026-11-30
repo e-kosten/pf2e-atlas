@@ -326,3 +326,113 @@ source_note = "Audit case 1158. packs/pf2e/pfs-season-7-bestiary/7-03/naiad-comm
 adapted = { key = "pfs-season-7-bestiary:WzBMIigC3lfvZyhJ", name = "Claws of Choral" }
 template = { key = "pathfinder-npc-core:WzBMIigC3lfvZyhJ", name = "Legbreaker" }
 source_note = "Audit case 1163. packs/pf2e/pfs-season-7-bestiary/7-19/claws-of-choral.json (Pathfinder Society Scenario #7-19: The Lost Legacy). Foundry blurb: Variant legbreaker. The authored Variant legbreaker retains Break Legs, Stampeding Shove and the distinctive maul and fist chassis. It adds dragonblood traits and Breath of the Dragon."
+
+[[adaptations]]
+adapted = { key = "pfs-season-6-bestiary:XMtgZP2i1lttMf15", name = "Elite Congealed Magic" }
+template = { key = "pathfinder-monster-core:r3EXyntNIazKf2gP", name = "String Slime" }
+source_note = "Audit case 308. packs/pf2e/pfs-season-6-bestiary/6-15/elite-congealed-magic.json (Pathfinder Society Scenario #6-15: Lost and Forgotten). The String Slime blurb and exact owned IDs for Pseudopod, Motion Sense, Split and Tag Team identify the Monster Core block. Lost and Forgotten drops Weak Acid. The exact-title Beginner Box reprint postdates the scenario."
+
+[[adaptations]]
+adapted = { key = "pfs-season-6-bestiary:gjeL6QJBoniPAm4M", name = "Congealed Magic" }
+template = { key = "pathfinder-monster-core:r3EXyntNIazKf2gP", name = "String Slime" }
+source_note = "Audit case 308. packs/pf2e/pfs-season-6-bestiary/6-15/congealed-magic.json (Pathfinder Society Scenario #6-15: Lost and Forgotten). The String Slime blurb and exact owned IDs for Pseudopod, Motion Sense, Split and Tag Team identify the Monster Core block. Lost and Forgotten drops Weak Acid. The exact-title Beginner Box reprint postdates the scenario."
+
+[[adaptations]]
+adapted = { key = "pfs-season-6-bestiary:agYSQuaxGkFQVBus", name = "Concentrated Congealed Magic" }
+template = { key = "pathfinder-monster-core:C1MfXltrIJRnFaZg", name = "Tomb Jelly" }
+source_note = "Audit case 309. packs/pf2e/pfs-season-6-bestiary/6-15/concentrated-congealed-magic.json (Pathfinder Society Scenario #6-15: Lost and Forgotten). The Tomb Jelly blurb and exact owned IDs for Pseudopod, Motion Sense, Bound in Death, Flesh-dissolving Acid and Tomb Curse identify the Monster Core block. The scenario rewrites the last action as Shadow Curse."
+
+[[adaptations]]
+adapted = { key = "pfs-season-6-bestiary:tiPPgdHWXNWE7LKF", name = "Elite Concentrated Congealed Magic" }
+template = { key = "pathfinder-monster-core:C1MfXltrIJRnFaZg", name = "Tomb Jelly" }
+source_note = "Audit case 309. packs/pf2e/pfs-season-6-bestiary/6-15/elite-concentrated-congealed-magic.json (Pathfinder Society Scenario #6-15: Lost and Forgotten). The Tomb Jelly blurb and exact owned IDs for Pseudopod, Motion Sense, Bound in Death, Flesh-dissolving Acid and Tomb Curse identify the Monster Core block. The scenario rewrites the last action as Shadow Curse."
+
+[[adaptations]]
+adapted = { key = "stolen-fate-bestiary:KPwAtJ0wFmMTFfWV", name = "Guardian Aluum" }
+template = { key = "age-of-ashes-bestiary:j4BCcTvIMtoUPRzw", name = "Aluum Enforcer" }
+source_note = "Audit case 399. packs/pf2e/stolen-fate-bestiary/book-2-the-destiny-war/guardian-aluum.json (Pathfinder #191: The Destiny War). The alt name is Aluum Enforcer. Both aluum blocks carry identical owned IDs for Aluum Antimagic, Paralyzing Force, Soul Shriek and fist; the guardian has its own higher statistics. The combination and publication order identify the earlier Enforcer chassis with high confidence."
+
+[[adaptations]]
+adapted = { key = "curtain-call-bestiary:Mmg3SDdcpcgX311I", name = "Skinsaw Trophy" }
+template = { key = "pathfinder-bestiary-3:LjpOnADaKe9ormfL", name = "Kuchisake-Onna" }
+source_note = "Audit case 494. packs/pf2e/curtain-call-bestiary/book-3-bring-the-house-down/skinsaw-trophy.json (Pathfinder #206: Bring the House Down). The Skinsaw Trophy retains seven exact owned IDs, legacy traits and the legacy Rend compendium source. The remastered Dark Archive comparator postdates the adventure. The Bestiary 3 edition is the high-confidence exact template."
+
+[[adaptations]]
+adapted = { key = "spore-war-bestiary:mp4ovsYcXGRncFCR", name = "Ulugurnix" }
+template = { key = "pathfinder-monster-core:5lbXQ6MSn4AndglU", name = "Horned Dragon (Young)" }
+source_note = "Audit case 509. packs/pf2e/spore-war-bestiary/book-1-whispers-in-the-dirt/ulugurnix.json (Pathfinder #210: Whispers in the Dirt). Whispers in the Dirt pp. 10–11 explicitly uses young horned dragon for Frightful Presence, Draconic Frenzy, Draconic Momentum, Forest Passage and Impaling Charge. The undead mount also incorporates ghoul rules."
+
+[[adaptations]]
+adapted = { key = "spore-war-bestiary:E976If3eDLtsZfdB", name = "Boggard Cultist" }
+template = { key = "pathfinder-monster-core:EH84J9FedbK3ax50", name = "Boggard Warrior" }
+source_note = "Audit case 515. packs/pf2e/spore-war-bestiary/book-2-the-secret-of-deathstalk-tower/boggard-cultist.json (Pathfinder #211: The Secret of Deathstalk Tower). The Secret of Deathstalk Tower cites Monster Core p. 44. The variant copies the Boggard Warrior lore and the exact Tongue, Swamp Passage, Terrifying Croak and Tongue Grab item IDs and adds greataxe strikes."
+
+[[adaptations]]
+adapted = { key = "spore-war-bestiary:lXy7rMV1QMT37xTp", name = "Pukwudgie Scribe" }
+template = { key = "pathfinder-monster-core:1ZRHjuGOluR4IUrs", name = "Pukwudgie" }
+source_note = "Audit case 525. packs/pf2e/spore-war-bestiary/book-2-the-secret-of-deathstalk-tower/pukwudgie-scribe.json (Pathfinder #211: The Secret of Deathstalk Tower). The Secret of Deathstalk Tower area H1, p. 56, cites Monster Core p. 279 and specifically uses Pukwudgie's Defensive Quills, Change Shape and Pukwudgie Poison. The two assistant clerics share this one stat block, with cleric features added to the base."
+
+[[adaptations]]
+adapted = { key = "shades-of-blood-bestiary:7xaJIYGhyJD31lfG", name = "Dero Punk" }
+template = { key = "pathfinder-monster-core:BxOlYmZiwLRpxGWp", name = "Dero Stalker" }
+source_note = "Audit case 537. packs/pf2e/shades-of-blood-bestiary/book-2-the-broken-palace/dero-punk.json (Pathfinder #214: The Broken Palace). Identical Dero Stalker public notes, copied Occult Innate Spells, Sneak Attack and sunlight vulnerability IDs, remastered Medicine and reduced ability scores identify the Monster Core Stalker with high confidence. The punk replaces the stalker's weapons with daggers and adds Gang Up."
+
+[[adaptations]]
+adapted = { key = "shades-of-blood-bestiary:2CTbUmwKQUL2Wlqm", name = "Idebilor" }
+template = { key = "pathfinder-bestiary-2:8IyfadYYpYXBvlXN", name = "Vrykolakas Spawn" }
+source_note = "Audit case 543. packs/pf2e/shades-of-blood-bestiary/book-2-the-broken-palace/idebilor.json (Pathfinder #214: The Broken Palace). The Vrykolakas Spawn-only lore and seven copied owned IDs, including Feral Possession and Vrykolakas Vulnerabilities, identify this template with high confidence. Idebilor adds cleric spells and Feral Corruption."
+
+[[adaptations]]
+adapted = { key = "shades-of-blood-bestiary:NDX3PsmoxgHuLdVN", name = "Vool" }
+template = { key = "pathfinder-bestiary-2:DYBZniwR1Ip4inVr", name = "Morlock" }
+source_note = "Audit case 544. packs/pf2e/shades-of-blood-bestiary/book-2-the-broken-palace/vool.json (Pathfinder #214: The Broken Palace). The variant copies the exact Instinctual Tinker, Leap Attack, Swarming Stance, Jaws, Light Blindness and Sneak Attack items from legacy Morlock. The Broken Palace predates Monster Core 2, and Vool adds a wooden stake pick and Mobility. This identifies the Bestiary 2 actor with high confidence."
+
+[[adaptations]]
+adapted = { key = "myth-speaker-bestiary:UtrPweFaxQSDsST9", name = "Enraged Spirit" }
+template = { key = "pathfinder-npc-core:LbSA6uGVafcosT0X", name = "Fisher" }
+source_note = "Audit case 550. packs/pf2e/myth-speaker-bestiary/book-1-the-acropolis-pyre/enraged-spirit.json (Pathfinder #216: The Acropolis Pyre). The Fisher blurb, identical public notes, two owned Fishing and Sailing Lore IDs unique to this pair, level, skills and five ability modifiers identify the NPC Core Fisher with high confidence. The spirit changes Strength and gains Ghostly Hand."
+
+[[adaptations]]
+adapted = { key = "revenge-of-the-runelords-bestiary:lY8sJYRA3P6Honx4", name = "Kraken Caller" }
+template = { key = "pathfinder-monster-core:qRUezfNovWdrZtdt", name = "Sedacthy Scout" }
+source_note = "Audit case 580. packs/pf2e/revenge-of-the-runelords-bestiary/book-2-crypt-of-runes/kraken-caller.json (Pathfinder #220: Crypt of Runes). The variant carries Scout-specific lore and copied Jaws, Claw, Sea Speech, Wavesense and Shared Feast IDs. The other exact-ID comparator is the earlier Acropolis Pyre scenario copy, which adds a bonded Clingy Octopus absent from Kraken Caller. The generic Monster Core Scout is the high-confidence source."
+
+[[adaptations]]
+adapted = { key = "revenge-of-the-runelords-bestiary:jcWh8ro0ZSDmVw3N", name = "Lythazossa" }
+template = { key = "pathfinder-bestiary-2:Wtok8DP7ybbEJ1fB", name = "Cairn Linnorm" }
+source_note = "Audit case 585. packs/pf2e/revenge-of-the-runelords-bestiary/book-3-into-the-apocalypse-archive/lythazossa.json (Pathfinder #221: Into the Apocalypse Archive). The Cairn Linnorm Ghost blurb identifies the form. The variant rewrites the 60-foot acid cone as spirit damage while retaining next-turn life sap, shifts the on-death curse to its jaws, retains true sight and freedom of movement, and adds spectral and mythic abilities. The Bestiary 2 Cairn Linnorm is the high-confidence match."
+
+[[adaptations]]
+adapted = { key = "vaultlines-bestiary:DeHq6FQO3ESrLvsP", name = "Yig's Faithful" }
+template = { key = "book-of-the-dead-bestiary:abnTemoEnsqZPbKZ", name = "Last Guard" }
+source_note = "Audit case 606. packs/pf2e/vaultlines-bestiary/chapter-8-a-name-that-means-death/yigs-faithful.json (Pathfinder Adventure Path #225: Vaultlines). The authored Last Guardian descriptor refers to the Book of the Dead Last Guard. The block repeats the Frightful Battle Cry and Spectral Charge damage, defenses and thresholds and rewrites Ghostly Blades as Ghostly Fangs with the same three damage schedules. Sanctum Bound and its allegiance are authored changes."
+
+[[adaptations]]
+adapted = { key = "kingmaker-bestiary:NMCee869vhJjP5Ri", name = "The Wriggling Man" }
+template = { key = "pathfinder-bestiary-2:WjZCNuHNKfeeHCQS", name = "Worm That Walks Cultist" }
+source_note = "Audit case 806. packs/pf2e/kingmaker-bestiary/the-wriggling-man.json (Pathfinder Kingmaker). The worm-that-walks wizard retains copied owned IDs for Discorporate, Squirming Embrace, Swarm Shape and Tendril as well as the Cultist's role-specific lore. It adds wizard spellcasting. The only other equally close match is the later named Zalavexus variant, which supports the Bestiary 2 Cultist as the exact donor with high confidence."
+
+[[adaptations]]
+adapted = { key = "pfs-season-5-bestiary:5b0fdcM8fB8DZMz7", name = "Salted Ghost Pirate Captain" }
+template = { key = "book-of-the-dead-bestiary:UMDBlaViAdaw2lnN", name = "Ghost Pirate Captain" }
+source_note = "Audit case 1049. packs/pf2e/pfs-season-5-bestiary/5-11/salted-ghost-pirate-captain.json (Pathfinder Society Scenario #5-11: The Hidden Current). The Ghost Pirate Captain blurb is corroborated by the exact IDs for both attacks, Rejuvenation, Combat Current and Savvy Joinin' Me Crew. The scenario changes the combat statistics and removes Ship Bound and Curse Ye Scallywags."
+
+[[adaptations]]
+adapted = { key = "pfs-season-5-bestiary:yDoN1wYdKb3Wlp22", name = "Ulfen Ghost Pirate Captain" }
+template = { key = "book-of-the-dead-bestiary:UMDBlaViAdaw2lnN", name = "Ghost Pirate Captain" }
+source_note = "Audit case 1050. packs/pf2e/pfs-season-5-bestiary/5-11/ulfen-ghost-pirate-captain.json (Pathfinder Society Scenario #5-11: The Hidden Current). The Ghost Pirate Captain blurb is corroborated by the exact IDs for both attacks, Rejuvenation, Combat Current and Savvy Joinin' Me Crew. The scenario removes Ship Bound and Curse Ye Scallywags."
+
+[[adaptations]]
+adapted = { key = "pfs-season-7-bestiary:UEz33lWdku8n0Mhr", name = "Naiad Water Guardian" }
+template = { key = "pathfinder-npc-core:CCxgC3FIPsEZqZEo", name = "Unsanctioned Sheriff" }
+source_note = "Audit case 1159. packs/pf2e/pfs-season-7-bestiary/7-03/naiad-water-guardian.json (Pathfinder Society Scenario #7-03: A Foot in the Door). The Variant unsanctioned sheriff blurb, verbatim public notes and the distinctive DC 22 command after a successful strike identify the exact donor. At My Command rewrites Lay Down the Law for the naiad and the block replaces the sheriff's weapons with aqueous attacks."
+
+[[adaptations]]
+adapted = { key = "pfs-season-7-bestiary:wFQyPlsanAsARNJf", name = "Greater Demonologist" }
+template = { key = "pathfinder-npc-core:hR9n5d0tfyOkeZFb", name = "Demonologist" }
+source_note = "Audit case 1160. packs/pf2e/pfs-season-7-bestiary/7-07/greater-demonologist.json (Pathfinder Society Scenario #7-07: Draconic Folly). The actor retains the exact Demon Summoning text and owned ID from NPC Core, along with Demonic Temptation, Breach the Outer Rifts and the spellbook. The other scenario Demonologist instead specifies a Nucol. This identifies the NPC Core template with high confidence."
+
+[[adaptations]]
+adapted = { key = "the-dead-gods-hand-bestiary:Ytp0kRaG8iexmPfN", name = "Orthux Guard" }
+template = { key = "pathfinder-monster-core:Ytp0kRaG8iexmPfN", name = "Hryngar Sharpshooter" }
+source_note = "Audit case 1172. packs/pf2e/the-dead-gods-hand-bestiary/1-captives-of-clan-orthux/orthux-guard.json (The Dead God's Hand). The exact shared actor ID, copied Light Mace and crossbow equipment, Sigil and Light Blindness IDs identify Hryngar Sharpshooter with high confidence. The guard changes level and spells, adds dagger strikes and omits Bola Bolt."

@@ -1,0 +1,29 @@
+name = "Ankou and Ozthoom"
+source_note = "Kingmaker names its legacy ankou assassin. Monster Core 2 supplies the creature as Ozthoom with the same distinctive creature lore and Shadow Doubles. The published Shadow Double is a summoned creature with independent statistics."
+
+[[peers]]
+id = "assassin"
+name = "Ankou Assassin"
+
+[[peers]]
+id = "ozthoom"
+name = "Ozthoom"
+
+[[peers]]
+id = "shadow-double"
+name = "Ozthoom Shadow Double"
+
+[[members]]
+key = "kingmaker-bestiary:m8kwG6NskYDlBSCy"
+name = "Ankou Assassin"
+peer = "assassin"
+
+[[members]]
+key = "pathfinder-monster-core-2:EG8jLZfIfTwA0b5g"
+name = "Ozthoom"
+peer = "ozthoom"
+
+[[members]]
+key = "pathfinder-monster-core-2:wNa8UPQqSepdxscG"
+name = "Ozthoom Shadow Double"
+peer = "shadow-double"

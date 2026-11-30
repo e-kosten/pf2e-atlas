@@ -1,0 +1,20 @@
+name = "Wraithvine"
+source_note = "In Pactbreaker areas B1–B2, the Wraithvine releases offshoots from its seed pods. They are separate creatures from the parent. The offshoot uses a mandragora-derived block."
+
+[[peers]]
+id = "wraithvine"
+name = "Wraithvine"
+
+[[peers]]
+id = "offshoot"
+name = "Wraithvine Offshoot"
+
+[[members]]
+key = "wardens-of-wildwood-bestiary:ibgHT0HBOi6eB26U"
+name = "Wraithvine"
+peer = "wraithvine"
+
+[[members]]
+key = "wardens-of-wildwood-bestiary:xV8QIBCeKOm2GQXL"
+name = "Wraithvine Offshoot"
+peer = "offshoot"
