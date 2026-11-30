@@ -18,7 +18,7 @@ import type {
   RecordNavigationView,
 } from "../../generated/atlas";
 import { isArtifactGenerationChanged } from "../queries/referenceQueries";
-import { LoadingStatus } from "../ui/LoadingStatus";
+import { LoadingStatus, loadingFeedbackDelay } from "../ui/LoadingStatus";
 import { PaneIconButton } from "../ui/actions/PaneAction";
 import { AtlasModal } from "../ui/overlays/AtlasModal";
 import type { RecordReferenceHandler } from "./PreparedContent";
@@ -367,7 +367,9 @@ function GraphWorkspace({
           <Button
             type="text"
             size="small"
-            loading={hiding?.status === "pending"}
+            loading={
+              hiding?.status === "pending" ? { delay: loadingFeedbackDelay } : false
+            }
             onClick={(event) => operate(selected, "hide", event.currentTarget)}
           >
             Hide other branches
@@ -478,7 +480,7 @@ function DirectionSection({
               aria-label={
                 status === "failed" ? `Retry ${readLabel}` : `Expand ${directionLabel}`
               }
-              loading={status === "pending"}
+              loading={status === "pending" ? { delay: loadingFeedbackDelay } : false}
               onClick={(event) => operate(direction, event.currentTarget)}
             >
               {status === "failed" ? "Retry" : "Expand"}
@@ -490,7 +492,11 @@ function DirectionSection({
               size="small"
               data-collapse={direction}
               aria-label={`Collapse ${directionLabel}`}
-              loading={operation?.status === "pending"}
+              loading={
+                operation?.status === "pending"
+                  ? { delay: loadingFeedbackDelay }
+                  : false
+              }
               onClick={(event) => operate(fold, event.currentTarget)}
             >
               Collapse

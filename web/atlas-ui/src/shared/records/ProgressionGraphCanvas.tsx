@@ -16,6 +16,7 @@ import {
   type CSSProperties,
 } from "react";
 import { createPortal } from "react-dom";
+import { loadingFeedbackDelay } from "../ui/LoadingStatus";
 import { PaneIconButton } from "../ui/actions/PaneAction";
 import { cardLabel, cardMetadata } from "./progressionGraphCards";
 import { graphDirections, type GraphDirection } from "./progressionGraphModel";
@@ -532,7 +533,9 @@ function ProgressionCard({
                 key={direction}
                 data-direction={direction}
                 label={label}
-                loading={branch.status === "pending"}
+                loading={
+                  branch.status === "pending" ? { delay: loadingFeedbackDelay } : false
+                }
                 icon={
                   direction === "up" ? (
                     <ChevronUp size={15} />
