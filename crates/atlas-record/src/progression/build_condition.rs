@@ -1,8 +1,9 @@
-use super::TextRange;
+use super::{ProficiencyRank, TextRange};
 use atlas_domain::{RecordKey, TraitKey};
 use atlas_foundry_model::generated::{
-    LabeledSpeedType, Language, PhysicalSystemSourceSize, Sanctification,
-    SenseConstructorParamsType,
+    ArmorSystemSourceBaseItem, LabeledSpeedType, Language, PhysicalSystemSourceSize,
+    Sanctification, SenseConstructorParamsType, WeaponSystemSourceBaseItem,
+    WeaponSystemSourceGroup, WeaponSystemSourceUsageValue,
 };
 use serde::{Deserialize, Serialize};
 
@@ -12,6 +13,98 @@ pub enum BuildCondition {
     Selection(SelectionRequirement),
     Divine(DivineRequirement),
     Character(CharacterRequirement),
+    QualifiedProficiency {
+        subject: QualifiedProficiencySubject,
+        minimum: ProficiencyRank,
+    },
+    QualifiedCompanion(QualifiedCompanionRequirement),
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum QualifiedProficiencySubject {
+    WeaponBase {
+        base: WeaponSystemSourceBaseItem,
+    },
+    ArmorBases {
+        any_of: Vec<ArmorSystemSourceBaseItem>,
+    },
+    AnyWeapon,
+    AnyWeaponOrUnarmed,
+    WeaponsInGroups {
+        any_of: Vec<WeaponSystemSourceGroup>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        usage: Option<WeaponSystemSourceUsageValue>,
+    },
+    WeaponsByBaseOrGroup {
+        bases: [WeaponSystemSourceBaseItem; 3],
+        groups: [WeaponSystemSourceGroup; 2],
+    },
+    /// The effective proficiency of the weapon selected through Unconventional Weaponry.
+    UnconventionalWeaponrySelection,
+    AnySavingThrow,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum QualifiedCompanionRequirement {
+    /// The companion kind and qualification must be satisfied by the same companion.
+    Has {
+        companion: CompanionKind,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        qualification: Option<CompanionQualification>,
+    },
+    /// Counts distinct owned companions, including those that are currently inactive.
+    Count {
+        companion: CompanionKind,
+        count: CountRequirement,
+    },
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CompanionKind {
+    Animal,
+    Construct,
+    DragonAnimal,
+    Eidolon,
+    PhantomEidolon,
+    /// The companion chosen through Beast Lord Dedication.
+    United,
+    Pet,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum CompanionQualification {
+    Mature,
+    Advanced,
+    NimbleOrSavage,
+    Specialized,
+    MinimumSize { size: PhysicalSystemSourceSize },
+    Horse,
+    Wings,
+    UnarmedAttackName { any_of: Vec<CompanionAttackName> },
+    UnarmedAttackTrait { any_of: Vec<TraitKey> },
+    DamagingSupportBenefit,
+    MountSpecialAbility,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CompanionAttackName {
+    Antlers,
+    Claw,
+    Fangs,
+    Fist,
+    Foot,
+    Head,
+    Hoof,
+    Horn,
+    Jaws,
+    Pincer,
+    Tail,
+    Talon,
 }
 
 impl BuildCondition {
@@ -183,5 +276,8 @@ pub enum CharacterRequirement {
     },
     Trait {
         trait_key: TraitKey,
+    },
+    KnownDiacriticRunes {
+        count: CountRequirement,
     },
 }

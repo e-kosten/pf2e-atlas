@@ -1,5 +1,6 @@
 mod build_conditions;
 mod qualified_casting;
+mod qualified_requirements;
 
 use super::*;
 use crate::source_content::{ContentAudience, ContentVisibilityRule};
@@ -1461,13 +1462,10 @@ fn new_rank_parsing_respects_reviewed_phrases_and_requires_complete_lists() {
     });
     let statements = [
         "expert in Fortitude",
-        "expert in at least one saving throw",
         "expert in one of Nature and Stealth",
-        "trained in martial weapons and either Diplomacy or Intimidation",
         "trained in light, dark, or heavy armor",
         "master in Arcana or Religion, depending on your chosen tradition",
         "expert in your deity’s favored weapon",
-        "master proficiency in a weapon",
     ];
     let source = feat("feats-srd", "ProficiencyFeat1", "Rank fixture", &statements);
     let resolver = SourceReferenceIndex::default();

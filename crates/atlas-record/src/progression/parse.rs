@@ -1,5 +1,7 @@
 mod build_conditions;
 mod casting;
+mod qualified_companions;
+mod qualified_proficiency;
 mod skill_groups;
 
 use super::{
@@ -85,6 +87,8 @@ impl ClauseParser<'_> {
             && let Some(expression) = self
                 .build_condition(fragment)
                 .or_else(|| self.qualified_casting(fragment))
+                .or_else(|| self.qualified_proficiency(fragment))
+                .or_else(|| self.qualified_companion(fragment))
         {
             return expression;
         }
@@ -373,6 +377,11 @@ impl ClauseParser<'_> {
                 "1JnERVwnPtX620f2",
             ),
             "yozSCfdLFHVBbTxj" => ("Animal Companion", "Animal Companion", "f2Pl5dWEL9ZvEyI1"),
+            "lGB1C4r2EtqDY9oy" => (
+                "Spirit Familiar",
+                "Spirit Familiar (Animist)",
+                "8VvRnIQI2x9bmlmQ",
+            ),
             _ => return None,
         };
         (normalize_title(fragment.text) == normalize_title(authored)).then_some((target, target_id))

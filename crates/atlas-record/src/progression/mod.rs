@@ -19,9 +19,10 @@ use atlas_foundry_model::{
     generated::{FeatSystemSourceCategory, JSONValue, SourceFromSchemaAELikeSchemaMode},
 };
 pub use build_condition::{
-    BuildCondition, CharacterRequirement, ConditionReference, CountRequirement, DivineFont,
-    DivineRequirement, Element, ElementalPhilosophy, MagaambyanBranch, NecromancerSelector,
-    SelectionRequirement, Werecreature,
+    BuildCondition, CharacterRequirement, CompanionAttackName, CompanionKind,
+    CompanionQualification, ConditionReference, CountRequirement, DivineFont, DivineRequirement,
+    Element, ElementalPhilosophy, MagaambyanBranch, NecromancerSelector,
+    QualifiedCompanionRequirement, QualifiedProficiencySubject, SelectionRequirement, Werecreature,
 };
 pub use casting_requirement::{
     CastingCriterion, CastingMode, CastingRequirement, InnateSpellOrigin, NamedSpellAccess,
@@ -51,6 +52,8 @@ pub fn prerequisite_mappings() -> Result<&'static BTreeMap<String, RecordKey>, &
 pub const GROUPED_SKILL_PREPARATION: &str = "grouped-skill-prerequisites/v1";
 pub const BUILD_CONDITION_PREPARATION: &str = "build-condition-prerequisites/v1";
 pub const QUALIFIED_CASTING_PREPARATION: &str = "qualified-casting-prerequisites/v1";
+pub const QUALIFIED_PROFICIENCY_COMPANION_PREPARATION: &str =
+    "qualified-proficiency-companion-prerequisites/v1";
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ProgressionRecord {

@@ -399,7 +399,7 @@ impl ClauseParser<'_> {
     }
 }
 
-fn leaf(condition: BuildCondition, label: &str) -> Expression {
+pub(super) fn leaf(condition: BuildCondition, label: &str) -> Expression {
     Expression::BuildCondition {
         condition,
         label: label.to_owned(),
