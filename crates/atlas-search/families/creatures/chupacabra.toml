@@ -1,5 +1,5 @@
 name = "Chupacabra"
-source_note = "Seven Dooms for Sandpoint area F1 identifies the False Devil as a winged chupacabra. The Broken Palace uses a distinct amphibious chupacabra. Each keeps Pounce and has its own movement and attacks."
+source_note = "Seven Dooms for Sandpoint area F1 identifies the named False Devil as a winged chupacabra. Monster Core describes the generic Winged Chupacabra as a mutation, and its pinned block shares all five owned items with the ordinary block and adds a fly Speed. The Broken Palace uses the amphibious block. The generic forms use alternate blocks, and the False Devil is a named peer."
 
 [[peers]]
 id = "false-devil"
@@ -12,6 +12,11 @@ name = "Chupacabra"
 [[members]]
 key = "pathfinder-monster-core:Hl1Nnnda8KSf0Obp"
 name = "Chupacabra"
+peer = "chupacabra"
+
+[[members]]
+key = "pathfinder-monster-core:K0mtYv1v0J1utap1"
+name = "Winged Chupacabra"
 peer = "chupacabra"
 
 [[members]]

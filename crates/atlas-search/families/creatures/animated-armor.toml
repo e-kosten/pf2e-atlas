@@ -1,5 +1,5 @@
 name = "Animated Armor"
-source_note = "The Beginner Box armor uses a longsword and Armored Fist. The Monster Core armor uses a glaive and Gauntlet. The Animated Panoply retains the animated armor’s Construct Armor and adds Shield Block. The Animated Leather Armor retains the glaive, gauntlet and Construct Armor of the animated armor with leather-specific Hardness 3."
+source_note = "The Beginner Box armor uses a longsword and Armored Fist. The Monster Core armor uses a glaive and Gauntlet. The Animated Panoply retains the animated armor’s Construct Armor and adds Shield Block. The Animated Leather Armor blocks in The Arclord Who Never Was and Blessings of the Forest share the exact Glaive, Gauntlet, and Construct Armor item IDs. Blessings of the Forest raises the leather armor's Hardness from 3 to 5 and changes its AC."
 
 [[peers]]
 id = "animated-panoply"
@@ -32,4 +32,9 @@ peer = "animated-panoply"
 [[members]]
 key = "pfs-season-4-bestiary:jV3wANLbZbv6S5Mv"
 name = "Animated Leather Armor"
+peer = "animated-leather-armor"
+
+[[members]]
+key = "pfs-season-4-bestiary:qdUFJOVrItZjjl6j"
+name = "Animated Leather Armor (4-99)"
 peer = "animated-leather-armor"

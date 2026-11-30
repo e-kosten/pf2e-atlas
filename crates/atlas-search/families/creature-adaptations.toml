@@ -3,6 +3,16 @@
 # evidence if either actor title, source, or distinguishing rules change.
 
 [[adaptations]]
+adapted = { key = "gatewalkers-bestiary:MmyFD8SI0IvzCTuR", name = "Oaksteward Enforcer (Gatehouse)" }
+template = { key = "gatewalkers-bestiary:kneoApQfhlRhhp1R", name = "Oaksteward Enforcer" }
+source_note = "Review of the Oakstewards family from audit case 47. packs/pf2e/gatewalkers-bestiary/book-1-the-seventh-arch/oaksteward-enforcer-gatehouse.json. The Seventh Arch area A1, p. 20, uses the enforcer from p. 14 for Rifon and Menelimus and specifies a heavy crossbow. The Foundry block retains the base Primal Prepared Spells and Untamed Shift item IDs and uses the listed crossbow strike."
+
+[[adaptations]]
+adapted = { key = "pfs-season-6-bestiary:sasMJfCAbcQYz9mn", name = "Demonbred Bottlenose Dolphin" }
+template = { key = "pathfinder-monster-core:YZ4G7eRQ49dTVtjb", name = "Bottlenose Dolphin" }
+source_note = "Audit case 1066. packs/pf2e/pfs-season-6-bestiary/6-00/demonbred-bottlenose-dolphin.json (Salt of the Ocean). Act 4, Mission 2 cites Monster Core pp. 7, 71 for the altered dolphin. Foundry preserves the Jaws, Snout, Aquatic Echolocation, Ramming Speed, and Deep Breath item IDs. The Demonbred block uses higher statistics and a different creature level."
+
+[[adaptations]]
 adapted = { key = "age-of-ashes-bestiary:t5mX2rkcKzcOzJXQ", name = "Spawn of Dahak" }
 template = { key = "age-of-ashes-bestiary:60aeSJvu09ZM3SPx", name = "Racharak" }
 source_note = "Audit case 322. packs/pf2e/age-of-ashes-bestiary/book-2-cult-of-cinders/spawn-of-dahak.json (Pathfinder #146: Cult of Cinders). Foundry blurb: Variant Racharak. Cult of Cinders areas A5 and C4 identify Racharak and other Cinderclaw Spawn of Dahak. The Foundry Variant Racharak actor copies Draconic Frenzy, Shrieking Frenzy and Thrown Weapon Mastery and replaces Racharak's jaws, claw, tail and thrown rock strikes with a warhammer."

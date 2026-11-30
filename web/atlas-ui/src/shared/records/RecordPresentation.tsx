@@ -14,6 +14,7 @@ import {
   recordDestination,
 } from "../../app/destinations";
 import { ReferenceProfiles } from "./ReferenceProfiles";
+import { useReferenceRecordNavigation } from "./ReferenceHelp";
 import { RecordGrants } from "./RecordGrants";
 import { JournalContents } from "./JournalContents";
 import { DocumentIdentityHeader } from "./DocumentIdentityHeader";
@@ -312,6 +313,7 @@ export function RecordIdentity({
   ) => void;
 }) {
   const atlasRouter = useAtlasRouter();
+  const onContextualReference = useReferenceRecordNavigation();
   const source = identity?.publication?.trim();
   const scenario = identity?.creature_display;
   const scenarioContext = scenario?.scenario_context;
@@ -399,7 +401,7 @@ export function RecordIdentity({
             <RecordIdentityLinks
               label="Adapted from"
               records={[adaptedFrom]}
-              onReference={onIdentityReference}
+              onReference={onIdentityReference ?? onContextualReference}
             />
           )}
           <NamedCreatureLinkRows
