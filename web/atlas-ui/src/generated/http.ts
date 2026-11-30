@@ -5381,6 +5381,8 @@ export interface ProgressionRequirementView {
 export interface ProgressionWitnessView {
   alternative: boolean;
   path: string;
+  /** The linked record alone omits a qualification on this requirement. */
+  retain_requirement?: boolean;
 }
 
 export interface ProgressionEntryView {

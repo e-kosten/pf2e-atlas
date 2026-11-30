@@ -1,5 +1,6 @@
 //! Root character-building progression prepared against a complete source inventory.
 mod build_condition;
+mod casting_requirement;
 mod class_choice;
 pub mod companions;
 mod parse;
@@ -21,6 +22,10 @@ pub use build_condition::{
     BuildCondition, CharacterRequirement, ConditionReference, CountRequirement, DivineFont,
     DivineRequirement, Element, ElementalPhilosophy, MagaambyanBranch, NecromancerSelector,
     SelectionRequirement, Werecreature,
+};
+pub use casting_requirement::{
+    CastingCriterion, CastingMode, CastingRequirement, InnateSpellOrigin, NamedSpellAccess,
+    RankComparison, SpellGrant, SpellQualification, SpellTradition,
 };
 use class_choice::ClassChoice;
 use serde::{Deserialize, Serialize};
@@ -45,6 +50,7 @@ pub fn prerequisite_mappings() -> Result<&'static BTreeMap<String, RecordKey>, &
 /// Identity input for the grouped-skill expressions added within progression recipe v4.
 pub const GROUPED_SKILL_PREPARATION: &str = "grouped-skill-prerequisites/v1";
 pub const BUILD_CONDITION_PREPARATION: &str = "build-condition-prerequisites/v1";
+pub const QUALIFIED_CASTING_PREPARATION: &str = "qualified-casting-prerequisites/v1";
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ProgressionRecord {
@@ -118,30 +124,6 @@ pub enum PrerequisiteEvidence {
 pub struct TextRange {
     pub start: usize,
     pub end: usize,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(tag = "kind", rename_all = "snake_case")]
-pub enum CastingRequirement {
-    FocusPool,
-    SpellSlots,
-    Spells,
-    FocusSpells,
-    SpellcastingClassFeature,
-    NamedSpell {
-        record_key: RecordKey,
-        name: String,
-        qualification: Option<SpellQualification>,
-        operand_range: TextRange,
-        text_range: TextRange,
-    },
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum SpellQualification {
-    Cantrip,
-    Focus,
 }
 
 impl PrerequisiteExpression {

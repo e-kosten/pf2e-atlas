@@ -223,6 +223,15 @@ including choices that pair a spell with a feat or an attribute threshold.
 Review remaster name changes separately, since a renamed or merged spell can
 change which record the original wording refers to.
 
+Use `pinned_qualified_casting_uses_the_written_grants_and_separate_casting_facts`
+to check the casting source witnesses on the new pin. Verify a qualified
+spell's exact identity and the grant's written category, including prose
+grants such as Blessed One's devotion spell and Dragon Disciple's bloodline
+spells. Check spell-list choice and casting tradition separately. Innate
+origins and whether a spell is in a repertoire are facts about the character's
+grant or casting entry. Compare both the full expression and its exact target,
+since the same destination can occur with different requirements.
+
 ### Companion acquisition routes
 
 Review [the companion catalog](../../crates/atlas-record/src/progression/companions.toml)

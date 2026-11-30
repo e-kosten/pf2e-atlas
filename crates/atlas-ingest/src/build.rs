@@ -203,6 +203,7 @@ impl CapturedBuildInputs {
                 atlas_record::progression::companions::catalog_input(),
                 atlas_record::progression::GROUPED_SKILL_PREPARATION,
                 atlas_record::progression::BUILD_CONDITION_PREPARATION,
+                atlas_record::progression::QUALIFIED_CASTING_PREPARATION,
                 options.locale.as_str(),
                 package,
                 pack_systems.as_str(),

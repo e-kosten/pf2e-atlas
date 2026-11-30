@@ -80,6 +80,9 @@ pub struct ProgressionRequirementView {
 pub struct ProgressionWitnessView {
     pub path: String,
     pub alternative: bool,
+    /// The linked record alone omits a qualification on this requirement.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub retain_requirement: bool,
 }
 
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]

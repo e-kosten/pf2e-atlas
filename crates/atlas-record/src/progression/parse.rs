@@ -82,7 +82,9 @@ impl ClauseParser<'_> {
             && !self.has_reviewed_mapping(fragment)
             && !self.source.contains('<')
             && self.source.len() <= 1024
-            && let Some(expression) = self.build_condition(fragment)
+            && let Some(expression) = self
+                .build_condition(fragment)
+                .or_else(|| self.qualified_casting(fragment))
         {
             return expression;
         }

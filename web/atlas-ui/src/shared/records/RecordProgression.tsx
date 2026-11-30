@@ -436,6 +436,7 @@ function alsoRequires(
     witnesses?.length !== 1 ||
     !match ||
     match.alternative ||
+    match.retain_requirement ||
     !leaves.some(({ path, navigation }) => path === match.path && navigation)
   )
     return;
@@ -513,7 +514,7 @@ function RequirementNodes({
                 path={item.path}
               />
             )}
-            {witness && (
+            {witness && (witness.alternative || !witness.retain_requirement) && (
               <span className="record-progression__witness">
                 {witness.alternative
                   ? "Alternative prerequisite"

@@ -419,6 +419,15 @@ impl RequirementViews<'_> {
             self.witnesses.push(ProgressionWitnessView {
                 path: path.to_owned(),
                 alternative,
+                retain_requirement: matches!(
+                    expression,
+                    Expr::Casting {
+                        requirement: CastingRequirement::NamedSpell {
+                            access: Some(_),
+                            ..
+                        },
+                    }
+                ),
             });
             navigation(record_key, self.retrieval)
         });
@@ -645,6 +654,10 @@ fn casting_label(requirement: &CastingRequirement) -> String {
         CastingRequirement::SpellcastingClassFeature => {
             "Has a spellcasting class feature".to_owned()
         }
+        CastingRequirement::Qualified { label, .. }
+        | CastingRequirement::NamedSpell {
+            label: Some(label), ..
+        } => label.clone(),
         CastingRequirement::NamedSpell {
             name,
             qualification,

@@ -1,4 +1,6 @@
-use super::super::{CastingRequirement, SpellQualification};
+mod qualified;
+
+use super::super::{CastingRequirement, NamedSpellAccess, SpellQualification};
 use super::{ClauseParser, Expression, Fragment, Operator, normalize_title};
 use std::collections::BTreeSet;
 
@@ -104,6 +106,17 @@ impl ClauseParser<'_> {
         name: Fragment<'_>,
         qualification: Option<SpellQualification>,
     ) -> Option<Expression> {
+        self.resolved_spell(operand, name, qualification, None, None)
+    }
+
+    fn resolved_spell(
+        &self,
+        operand: Fragment<'_>,
+        name: Fragment<'_>,
+        qualification: Option<SpellQualification>,
+        access: Option<NamedSpellAccess>,
+        label: Option<String>,
+    ) -> Option<Expression> {
         let candidate = self.index.resolve_spell(name.text, qualification)?;
         (&candidate.key != self.owner).then(|| Expression::Casting {
             requirement: CastingRequirement::NamedSpell {
@@ -112,6 +125,8 @@ impl ClauseParser<'_> {
                 qualification,
                 operand_range: operand.range(),
                 text_range: name.range(),
+                access,
+                label,
             },
         })
     }

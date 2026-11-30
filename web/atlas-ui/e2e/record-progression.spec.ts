@@ -33,11 +33,81 @@ const FORGE_BLESSED_SHOT = "feats-srd:9cq4j15EbVyrHKFX";
 const TORAG = "deities:sZrdzh0ANQnZGXJb";
 const BRIGHT_LION_DEDICATION = "feats-srd:rJ1XxUEACaQA9Lyo";
 const CASCADE_BEARERS_FLEXIBILITY = "feats-srd:YOU5eCD5S4cS6Qeu";
+const DISPEL_MAGIC = "spells-srd:9HpwDN4MYQJnW0LG";
+const INTERWEAVE_DISPEL = "feats-srd:bjNeSAldeTzRcEaQ";
+const KIJIMUNA_GNOME = "heritages:8Uw1E3L2Mgo6PxwB";
+const KIJIMUNA_WHISTLE = "feats-srd:Bekco7lCUkqyLi6S";
 const DEPENDENT_FEATS_LINK = "Dependent feats";
 
 function recordHref(key: string) {
   return new RegExp(key.replace(":", "(?::|%3A)"));
 }
+
+test("keeps the spell repertoire qualifier visible when browsing the spell's dependents", async ({
+  page,
+}) => {
+  await page.goto("/records/" + INTERWEAVE_DISPEL);
+  const prerequisite = page
+    .locator(".record-reference__prerequisites")
+    .getByRole("link", { name: "dispel magic", exact: true });
+  await expect(prerequisite).toHaveAttribute("href", recordHref(DISPEL_MAGIC));
+  await prerequisite.click();
+  const drawer = page.getByRole("dialog", { name: "Dispel Magic", exact: true });
+  await expect(drawer).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(prerequisite).toBeFocused();
+
+  await page.goto("/records/" + DISPEL_MAGIC);
+  await page.getByRole("link", { name: DEPENDENT_FEATS_LINK, exact: true }).click();
+  const explore = page.getByRole("region", { name: "Explore record", exact: true });
+  await explore
+    .getByRole("button", { name: "Expand Interweave Dispel", exact: true })
+    .click();
+  await expect(
+    explore.getByRole("link", {
+      name: "dispel magic in your spell repertoire",
+      exact: true,
+    }),
+  ).toBeVisible();
+  await expect(explore.getByText("Matching prerequisite", { exact: true })).toHaveCount(
+    0,
+  );
+});
+
+test("preserves the heritage and innate casting alternatives in both directions", async ({
+  page,
+}) => {
+  await page.goto(
+    "/records/" + KIJIMUNA_WHISTLE + "?record_view=explore&record_tab=progression",
+  );
+  const explore = page.getByRole("region", { name: "Explore record", exact: true });
+  await expect(explore.getByText("Any of", { exact: true })).toBeVisible();
+  const heritage = explore.getByRole("link", {
+    name: "kijimuna gnome heritage",
+    exact: true,
+  });
+  await expect(heritage).toHaveAttribute("href", recordHref(KIJIMUNA_GNOME));
+  await expect(
+    explore.getByText(
+      "at least one primal innate spell from a gnome heritage or feat",
+      {
+        exact: true,
+      },
+    ),
+  ).toBeVisible();
+  await explore
+    .getByRole("link", {
+      name: "Explore progression for kijimuna gnome heritage",
+      exact: true,
+    })
+    .click();
+  const dependent = explore.getByRole("listitem").filter({
+    has: page.getByRole("link", { name: "Kijimuna Whistle", exact: true }),
+  });
+  await expect(
+    dependent.getByText("Alternative prerequisite", { exact: true }),
+  ).toBeVisible();
+});
 
 test("opens exact deity alternatives in the drawer and exposes their reverse branch", async ({
   page,

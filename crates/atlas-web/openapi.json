@@ -14613,6 +14613,10 @@
           },
           "path": {
             "type": "string"
+          },
+          "retain_requirement": {
+            "description": "The linked record alone omits a qualification on this requirement.",
+            "type": "boolean"
           }
         },
         "required": [

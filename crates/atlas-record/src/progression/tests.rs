@@ -1,4 +1,5 @@
 mod build_conditions;
+mod qualified_casting;
 
 use super::*;
 use crate::source_content::{ContentAudience, ContentVisibilityRule};
@@ -1673,7 +1674,7 @@ fn casting_abstains_on_ambiguous_ineligible_and_partial_spell_requirements() {
             "ability to cast harm or shield block",
             "ability to cast harm or unknown spell",
             "ability to cast 6th-rank spells",
-            "ability to cast divine spells",
+            "ability to cast occult spells",
             "ability to cast mage hand",
         ],
     );

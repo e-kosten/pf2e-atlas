@@ -533,6 +533,56 @@ mod tests {
     use serde_json::json;
 
     #[test]
+    fn named_casting_replay_checks_access_and_allows_excluded_spell_abstention() {
+        use atlas_record::progression::{NamedSpellAccess, ProgressionIndex, prepare};
+
+        let text = "dispel magic in your spell repertoire";
+        let owner = record(
+            "feats-srd",
+            "Item",
+            json!({"_id":"dispelownerxxxxx", "name":"Dispel fixture", "type":"feat", "system":{
+                "category":"class", "traits":{"value":["sorcerer"]},
+                "prerequisites":{"value":[{"value":text}]}
+            }}),
+        );
+        let spell = record(
+            "spells-srd",
+            "Item",
+            json!({"_id":"dispelspellxxxxx", "name":"Dispel Magic", "type":"spell", "system":{}}),
+        );
+        let mut index = ProgressionIndex::new().unwrap();
+        index.insert(&spell.record, &spell.source_path);
+        let replay = || prepare(&owner.record, &owner.source_path, &index, &owner.content).unwrap();
+        let replayed = replay();
+        let clause = &replayed.requirements[0];
+        let mut modified = clause.clone();
+        let PrerequisiteExpression::Casting {
+            requirement: CastingRequirement::NamedSpell { access, .. },
+        } = &mut modified.expression
+        else {
+            panic!("expected a named spell with an access qualifier");
+        };
+        assert_eq!(*access, Some(NamedSpellAccess::InRepertoire));
+        *access = None;
+        assert!(!validates_clause(
+            &modified,
+            clause,
+            &owner.content,
+            Some(text)
+        ));
+
+        index.exclude_name("spells-srd", "Dispel Magic");
+        let excluded = prepare(&owner.record, &owner.source_path, &index, &owner.content).unwrap();
+        assert!(excluded.record_targets().is_empty());
+        assert!(validates_clause(
+            &excluded.requirements[0],
+            clause,
+            &owner.content,
+            Some(text)
+        ));
+    }
+
+    #[test]
     fn compound_abstentions_keep_exact_text_when_standalone_replay_recovers_links() {
         use atlas_record::progression::{ProgressionIndex, prepare};
         for (clause, excluded) in [
