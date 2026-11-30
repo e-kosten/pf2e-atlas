@@ -1,5 +1,5 @@
 import { referenceRecordTarget } from "./recordReferenceDestination";
-import { fireEvent, render, screen, within, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
 import { RecordPresentation } from "./RecordPresentation";
 import {
   ActorActivities,
@@ -679,7 +679,6 @@ describe("semantic family presentation", () => {
     "retains unavailable enclosing spell and defense qualifier states (%s)",
     (state) => {
       const spell = spellFixture();
-      spell.heightening = unavailableFact(state);
       spell.forms = unavailableFact(state);
       spell.defense = knownFact({
         statistic: knownFact("Reflex"),
@@ -698,9 +697,6 @@ describe("semantic family presentation", () => {
           onReference={vi.fn()}
         />,
       );
-      expect(screen.getByText("Heightening").parentElement).toHaveTextContent(
-        `[${state}]`,
-      );
       expect(screen.getByText("Spell forms").parentElement).toHaveTextContent(
         `[${state}]`,
       );
@@ -711,7 +707,7 @@ describe("semantic family presentation", () => {
     },
   );
 
-  it("renders authored interval heightening and partial form changes without calculating or fabricating missing fields", () => {
+  it("renders partial casting-form changes and the form’s damage increase", () => {
     const spell = spellFixture();
     const missing = <T,>() => unavailableFact<T>();
     const changes: SpellChangeView = {
@@ -733,12 +729,6 @@ describe("semantic family presentation", () => {
         levels: missing(),
       }),
     };
-    spell.heightening = knownFact({
-      kind: "interval",
-      interval: numberFact(1),
-      area: { state: "not_applicable", value: null, adjustment: null },
-      damage: knownFact([{ id: "0", formula: knownFact("1d8") }]),
-    });
     spell.forms = knownFact([
       {
         id: "living",
@@ -925,52 +915,6 @@ describe("semantic family presentation", () => {
     expect(screen.getByText("held in one hand")).toBeVisible();
     expect(screen.getByText("L")).toBeVisible();
     expect(screen.getByText("10 gp")).toBeVisible();
-  });
-  it("shows fixed-rank authored changes as reference data", async () => {
-    const spell = spellFixture();
-    const missing = <T,>() => unavailableFact<T>();
-    const changes: SpellChangeView = {
-      cast: missing(),
-      range: knownFact("60 feet"),
-      target: missing(),
-      area: missing(),
-      defense: knownFact({
-        statistic: missing(),
-        basic: knownFact(false),
-        passive: missing(),
-      }),
-      duration: missing(),
-      sustained: missing(),
-      traits: missing(),
-      traditions: missing(),
-      damage: missing(),
-      heightening: missing(),
-    };
-    spell.heightening = knownFact({
-      kind: "fixed",
-      levels: knownFact([{ rank: 5, changes: knownFact(changes) }]),
-    });
-    render(
-      <RecordPresentation
-        presentation={{
-          classification: "Reference",
-          identity: summaryFixture("spells:mantis", "Mantis's Grasp"),
-          content: [],
-          embedded: [],
-          body: { kind: "spell", value: spell },
-        }}
-        onReference={vi.fn()}
-      />,
-    );
-    fireEvent.click(screen.getByRole("button", { name: "Heightening details" }));
-    const change = screen.getByRole("heading", {
-      name: "Rank 5",
-    }).parentElement!;
-    await waitFor(() => expect(within(change).getByText("60 feet")).toBeVisible());
-    expect(within(change).getByText("No")).toBeVisible();
-    expect(within(change).queryByText("—")).toBeNull();
-    expect(screen.getByText("500 feet")).toBeVisible();
-    expect(screen.queryByRole("combobox")).toBeNull();
   });
 });
 
@@ -1232,33 +1176,6 @@ describe("optional authored reference facts", () => {
     expect(container).not.toHaveTextContent("Damage component");
     expect(container).not.toHaveTextContent("p36zyj2o94q5m2av6t6a");
     expect(container).not.toHaveTextContent("Damage 0");
-  });
-
-  it("gives single and multiple heightening increments meaningful ordered captions", () => {
-    const spell = spellFixture();
-    spell.heightening = knownFact({
-      kind: "interval",
-      interval: numberFact(1),
-      area: { state: "not_applicable", value: null, adjustment: null },
-      damage: knownFact([{ id: "0", formula: knownFact("2d6") }]),
-    });
-    const { rerender } = render(<SpellReference spell={spell} />);
-    fireEvent.click(screen.getByRole("button", { name: "Heightening details" }));
-    expect(screen.getByText("Damage increase").parentElement).toHaveTextContent("2d6");
-    if (!spell.heightening.value || spell.heightening.value.kind !== "interval")
-      throw new Error("fixture heightening");
-    spell.heightening.value.damage = knownFact([
-      { id: "0", formula: knownFact("2d6") },
-      { id: "generated-id", formula: knownFact("1d4") },
-    ]);
-    rerender(<SpellReference spell={spell} />);
-    expect(screen.getByText("Damage increase 1").parentElement).toHaveTextContent(
-      "2d6",
-    );
-    expect(screen.getByText("Damage increase 2").parentElement).toHaveTextContent(
-      "1d4",
-    );
-    expect(screen.queryByText("Damage 0")).toBeNull();
   });
 });
 

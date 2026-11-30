@@ -220,7 +220,7 @@ positive example. Linked sections define detailed behavior and shared owners.
 | Entity hierarchy         | Lead a single-entity page with its identity; group related metadata below it.                                                                                                  | Allfood's name, classification/rank, aligned traits and attribution.                                                                                                                                                              | A generic Reference bar above the name or detached trait pills floating beside unrelated controls.                                                                                              |
 | Reading and editing      | Keep compact editable values readable. Use an outline on hover, keyboard focus and touch. Keep fields visible when entry is the primary task.                                  | Current page, roster initiative, participant name and current/temp HP share the inline edit cue. Spell rank has a visible dropdown arrow. See [Reading and editing values](#reading-and-editing-values).                          | Filled controls throughout a reading view, or touch targets that depend on hover.                                                                                                               |
 | Actions and copy         | Keep frequent actions near their context. Use named icons for familiar compact actions and text for unfamiliar choices; each note must add a fact, consequence or next action. | An accessible icon with a concise tooltip; base rank shown inside the picker. See [Choosing an interaction surface](#choosing-an-interaction-surface).                                                                            | Cryptic unfamiliar icons, tooltips repeating clear labels, duplicate Base rank captions or a checkmark repeating selected-row fill.                                                             |
-| Disclosures              | Keep essential rules inline; disclose secondary material only for a selective-reading task, with a clear title and enclosing boundary.                                         | Bordered Ant Heightening details around related extra facts, with authored heightening prose still inline. See [Record presentation](#record-presentation).                                                                       | Bare expanding text, nested accordions, hiding essential rules, or adding a disclosure merely because another section uses one.                                                                 |
+| Disclosures              | Keep essential rules inline; disclose secondary material only for a selective-reading task, with a clear title and enclosing boundary.                                         | Bordered Ant Prepared at export around a character’s spell preparations. See [Record presentation](#record-presentation).                                                                                                         | Bare expanding text, nested accordions, hiding essential rules, or adding a disclosure merely because another section uses one.                                                                 |
 | Rules and current values | Distinguish selected results from their rules; preserve qualifiers, clears and unavailable facts.                                                                              | Fireball's current damage changes with rank; its per-rank increase stays constant.                                                                                                                                                | Presenting a constant increase as current damage, or inferring that Animal Form's replacement statistics stack like Sound Body's benefits.                                                      |
 | Updates and failures     | Preserve controls, focus, drafts, scroll and valid same-identity content; keep loading/failure local and allow deliberate content growth.                                      | Initial filter placeholders occupy control slots; rank changes preserve the trigger; retained content has a local refresh error and Retry.                                                                                        | Replacing search chrome with a spinner, remounting on value changes, treating unavailable data as empty, borrowing another identity's content, or clipping substantial detail to freeze height. |
 | Navigation and focus     | Reuse shared navigation and exact native destinations; restore the initiating context.                                                                                         | Linked records open one Drawer with local nested history; full-page/modified links stay native; initial focus goes to the heading and close returns to the opener. See [In-place reference reading](#in-place-reference-reading). | Stacked document Drawers, guessed destinations, a separate reader mode, focus jumping to Add to list, or resetting host scroll.                                                                 |
@@ -1717,33 +1717,20 @@ Sound Body inherits earlier benefits, Animal Form replaces statistics, and
 Enlarge permits alternative versions; ordinal headings cannot establish their
 effective combination. Never parse prose or infer those mechanics in the browser.
 
-Structured rank changes supplement the prose and supplied selected-rank facts.
-Keep them under one optional Heightening details disclosure rather than another
-expanded account of the same spell. Allfood's current Target and Fireball's current
-damage remain inline; their full authored heightening text stays visible. Do not
-infer which source facts duplicate prose: less common unique structured facts
-must remain reachable. Inside the disclosure, use compact rank/change rows and
-mark only an exact selected row, without marking all lower rows active or claiming
-a complete effective spell. The selected fill and aria-current identify that row;
-do not add a redundant checkmark. Omit an empty sparse patch such as Dancing Shield's
-rank-4 patch, while retaining its prose, explicit clears and unavailable facts.
-Keep unique structured facts even when no Heightened prose heading exists.
-Put supplied selected-rank damage with the casting facts: Fireball's 6d6 at rank 3
-becomes 10d6 at rank 5 through the existing backend projection. Its per-rank 2d6
-increase is a rule and stays constant; it is not the selected-rank result. Omit a
-known zero area increase in this baseline rule summary, retaining nonzero and
-unavailable values and explicit patch clears. Do not infer which structured
-changes duplicate prose or add instructions merely to explain both displays.
+Show the selected rank’s supported values with the casting facts. Allfood’s
+current Target reflects the selected rank. Fireball shows 6d6 damage at rank 3
+and 10d6 at rank 5, while its authored prose gives the per-rank increase.
+Provide the base value through existing per-value explanations when the
+backend reports a change. Casting forms can show their own sparse changes
+when a preview is unavailable.
 
 Spell descriptions stay authored when the selected rank changes. Inline-expression
 evaluation is a separate workstream; do not substitute formulas or infer prose
 heightening during presentation changes.
 
 Optional reference accordions use a clear title and a visible boundary around
-their related content. The current Heightening details panel is a positive visual
-example: the header, enclosing border and body form one recognizable section;
-its usefulness as a section is a separate product decision. Prefer Ant Collapse's
-bordered composition. Avoid a bare chevron or heading that expands unbounded text
+their related content. Use Ant Collapse’s bordered composition so the header
+and body read as one section. Avoid a bare chevron or heading that expands unbounded text
 into the surrounding document. Do not wrap the Collapse in another Card: the
 reading host owns its page/pane inset, Collapse owns header/body insets, and child
 content adds only its own internal row spacing. A single bounded section may hold
@@ -2142,8 +2129,7 @@ the saved character has been edited.
 
 In Magic, read each caster’s ordinary spells by rank. When that caster also has
 preparations, put **Prepared at export** after the list in one bordered Ant
-Collapse. Follow the Heightening details panel for the header, boundary and
-body inset. Preserve the rank and count of each preparation, including spells
+Collapse. Preserve the rank and count of each preparation, including spells
 prepared at a higher rank. When preparations are the caster’s only spell list,
 show them inline under **Prepared at export**. Keep slot-only ranks and focus
 spells available in the main view. Show the character's focus pool as one inline value.
