@@ -55,7 +55,7 @@ pub(crate) fn record_summary_view_with_display(
     let label = if journal {
         "Journal".into()
     } else if let Some(selector) = kind {
-        crate::kind_choices::label(selector)
+        crate::kind_choices::record_label(selector)
     } else {
         kind_label(
             record

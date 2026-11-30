@@ -62,8 +62,11 @@ atlas search --kind creature --trait undead --where 'defenses.hp.maximum >= 80'
 ```
 
 Choose a Kind group to search all its children, or use the specific type shown on a result.
-`all_spells` includes `cantrip`, `spell`, and `ritual`. Use `--kind cantrip` to
-browse just cantrips, including composition cantrips. `all_equipment` includes
+`all_spells` includes `cantrip`, `focus_spell`, `spell`, and `ritual`. Use
+`--kind cantrip` to browse cantrips, including focus cantrips. Use
+`--kind focus_spell` to browse focus spells such as Lay on Hands. Repeat
+`--kind` with both `spell` and `focus_spell` to recover the previous Spell
+selection. `all_equipment` includes
 `weapon`, `container`, and `general_equipment`. Journal packs are children of
 `journal`.
 Use the current workspace to find available packs and their counts.
@@ -715,7 +718,7 @@ atlas search --kind creature --where '"common" in languages'
 atlas search --kind creature --where 'movement.speeds.exists(s, s.type == "fly" && s.feet >= 30)'
 atlas search --kind creature --where 'defenses.resistances.exists(r, r.type == "fire" && r.value >= 10)'
 atlas search --where 'embedded.spells.exists(s, "fire" in s.traits && s.spell.rank >= 3)'
-atlas search --where 'kind == "spell" && "fire" in traits'
+atlas search --where 'kind == "all_spells" && "fire" in traits'
 atlas search --where 'defenses.saves.fortitude >= 12' --print-filter --json
 ```
 
@@ -747,7 +750,7 @@ standalone entry on the other end of the reference. For example, find entries
 that link to a rare spell, or entries linked from a creature of level 5 or higher.
 
 ```bash
-atlas search --where 'links_to_matching(kind == "spell" && rarity == "rare")'
+atlas search --where 'links_to_matching(kind == "all_spells" && rarity == "rare")'
 atlas search --where 'linked_from_matching(kind == "creature" && level_or_rank >= 5, "main_entry")'
 ```
 

@@ -1795,6 +1795,9 @@ fn spell_subtype_labels_match_root_and_embedded_records_at_selected_ranks() {
     let cantrip = json!({"_id":"cccccccccccccccc","name":"Dirge of Doom","type":"spell","system":{
         "level":{"value":3},"traits":{"value":["bard","cantrip","composition"],"traditions":[]},"ritual":null
     }});
+    let focus = json!({"_id":"ffffffffffffffff","name":"Lay on Hands","type":"spell","system":{
+        "level":{"value":1},"traits":{"value":["champion","focus"],"traditions":[]},"ritual":null
+    }});
     let f = fixture_worker_with_executor(RetrievalExecutor::from_test_fixture_factory(
         1,
         16,
@@ -1803,10 +1806,11 @@ fn spell_subtype_labels_match_root_and_embedded_records_at_selected_ranks() {
                 vec![
                     record("spells", "Item", ritual.clone()),
                     record("spells", "Item", cantrip.clone()),
+                    record("spells", "Item", focus.clone()),
                     record(
                         "actors",
                         "Actor",
-                        json!({"_id":"aaaaaaaaaaaaaaaa","type":"npc","name":"Caster","items":[ritual,cantrip]}),
+                        json!({"_id":"aaaaaaaaaaaaaaaa","type":"npc","name":"Caster","items":[ritual,cantrip,focus]}),
                     ),
                 ],
                 false,
@@ -1816,6 +1820,7 @@ fn spell_subtype_labels_match_root_and_embedded_records_at_selected_ranks() {
     for (id, root_kind, label, base_rank) in [
         ("ssssssssssssssss", "ritual", "Ritual", 5),
         ("cccccccccccccccc", "cantrip", "Cantrip", 3),
+        ("ffffffffffffffff", "focus_spell", "Focus", 1),
     ] {
         let root_key = format!("spells:{id}");
         let owner = OwnedContentLocator {

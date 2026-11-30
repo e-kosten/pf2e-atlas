@@ -319,9 +319,10 @@ combine conditions inside one CEL `exists`, for example
 `movement.speeds.exists(s, s.type == "fly" && s.feet >= 30)`.
 Use `embedded.spells.exists(s, "fire" in s.traits)` for records containing a fire
 spell. This does not match a standalone spell itself; use
-`kind == "spell" && "fire" in traits` for those. Root Kind selectors include types such as
-`background`, `class_feature` and `ritual` and groups such as `all_equipment`,
-`all_spells` and `journal`. Discover journal packs in the current workspace.
+`kind == "all_spells" && "fire" in traits` for those. Use `--kind focus_spell`
+for focus spells or `--kind cantrip` for cantrips, including focus cantrips.
+Root Kind groups also include `all_equipment` and `journal`. Discover journal
+packs in the current workspace.
 When a journal row has exact page-title matches, read the intended page with
 `record get --navigation` and its `exact_journal_pages.pages[].navigation` object.
 Equipment predicates use

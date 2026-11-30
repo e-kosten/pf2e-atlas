@@ -22,6 +22,7 @@ CASE
                 SELECT 1 FROM trait_members t
                 WHERE t.record_key = r.key AND t.owners_json = '[]' AND t.value = 'cantrip'
             ) THEN 'cantrip'
+            WHEN (SELECT focus FROM spell_projection WHERE root_record_id = r.record_id) = 1 THEN 'focus_spell'
             ELSE 'spell'
         END
         WHEN r.source_type = 'feat' THEN CASE

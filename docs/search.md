@@ -36,9 +36,10 @@ on the button shows how many conditions are applied.
 Open **Kind** and type the label from a result, such as **Background** or
 **Class Feature**. You can also expand a group or select its name to include every
 kind beneath it. Expand **All spells** and choose **Cantrip** to browse cantrips,
-including composition cantrips. Choose **Spell** or **Ritual** for those records,
-or select **All spells** to include all three. The rank in **Cantrip 1** is the
-entry’s printed base rank.
+including composition and other focus cantrips. Choose **Focus Spell** for
+spells such as Lay on Hands, **Spell** for ordinary spells, or **Ritual** for
+rituals. Select **All spells** to include all four. The rank in **Cantrip 1**
+or **Focus 1** is the entry’s printed base rank.
 To browse equipment except weapons, include **All equipment** and exclude **Weapon**.
 
 **All journals** contains the journal packs provided by Foundry. To find the

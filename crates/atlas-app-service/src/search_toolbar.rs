@@ -42,7 +42,7 @@ fn specialists(kind: &str) -> &'static [&'static str] {
         "heritage" => &["heritage.ancestry.slug", "heritage.versatile"],
         "ritual" => &[CAST_TIME],
         "shield" => &["shield.hardness", "shield.broken_threshold", PRICE],
-        "cantrip" | "spell" => &[TRADITION, CAST_ACTIONS],
+        "cantrip" | "focus_spell" | "spell" => &[TRADITION, CAST_ACTIONS],
         "vehicle" => &["body.size"],
         "weapon" => &[
             "weapon.category",
@@ -116,7 +116,7 @@ fn family(kind: &str) -> Option<&'static str> {
 
 fn covers(field: &FilterEditorFieldView, kind: &str) -> bool {
     let usable = match field.definition.id.as_str() {
-        TRADITION | CAST_ACTIONS => matches!(kind, "cantrip" | "spell"),
+        TRADITION | CAST_ACTIONS => matches!(kind, "cantrip" | "focus_spell" | "spell"),
         CAST_TIME => kind == "ritual",
         LEVEL => !matches!(kind, "army_war_action" | "kingdom_activity"),
         _ => true,
@@ -472,7 +472,7 @@ mod tests {
             "treasure",
             "weapon",
         ];
-        let spell_kinds = ["cantrip", "spell", "ritual"];
+        let spell_kinds = ["cantrip", "focus_spell", "spell", "ritual"];
         for (selection, expected) in [
             (
                 &["armor", "weapon"][..],
@@ -492,7 +492,7 @@ mod tests {
             (&spell_kinds[..], vec!["kind", RANK, RARITY, TRAITS]),
             (&["spell", "ritual"], vec!["kind", RANK, RARITY, TRAITS]),
             (
-                &["cantrip", "spell"],
+                &["cantrip", "focus_spell", "spell"],
                 vec!["kind", RANK, RARITY, TRAITS, TRADITION, CAST_ACTIONS],
             ),
             (&["cantrip", "ritual"], vec!["kind", RANK, RARITY, TRAITS]),
@@ -583,7 +583,7 @@ mod tests {
         assert_eq!(serde_json::to_value(toolbar.kind_scope).unwrap(), exclusion);
         assert!(!toolbar.has_refinements);
         let only_rituals = view(json!({"kind":"all_of","children":[kind(&["all_spells"]),
-            {"kind":"not","predicate":kind(&["spell", "cantrip"])}]}));
+            {"kind":"not","predicate":kind(&["spell", "cantrip", "focus_spell"])}]}));
         assert_eq!(
             ids(&only_rituals),
             vec!["kind", RANK, RARITY, TRAITS, CAST_TIME]
@@ -651,6 +651,10 @@ mod tests {
             ),
             ("bonus_feat", &[LEVEL, TRAITS, "action.type"]),
             ("cantrip", &[RANK, RARITY, TRAITS, TRADITION, CAST_ACTIONS]),
+            (
+                "focus_spell",
+                &[RANK, RARITY, TRAITS, TRADITION, CAST_ACTIONS],
+            ),
             ("character", &[LEVEL, "languages"]),
             (
                 "character_advancement",

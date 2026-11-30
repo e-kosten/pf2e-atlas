@@ -280,6 +280,16 @@ fn class_spell_searches_apply_the_projected_filters_and_verify_feature_provenanc
                     [].as_slice(),
                 ),
             ),
+            record(
+                "spells",
+                "Item",
+                spell(
+                    "spellFocusCantrp",
+                    "Wizard focus cantrip",
+                    &["cantrip", "wizard"],
+                    &[],
+                ),
+            ),
             record("spells", "Item", ritual),
         ],
         false,
@@ -312,7 +322,10 @@ fn class_spell_searches_apply_the_projected_filters_and_verify_feature_provenanc
         matching(&wizard.traditions[0]),
         ["Arcane cantrip", "Arcane spell"]
     );
-    assert_eq!(matching(&wizard.focus.unwrap()), ["Wizard focus"]);
+    assert_eq!(
+        matching(&wizard.focus.unwrap()),
+        ["Wizard focus", "Wizard focus cantrip"]
+    );
     let witch = search("bYDXk9HUMKOuym9h").unwrap();
     assert_eq!(
         witch.tradition_choice.as_deref(),

@@ -73,13 +73,14 @@ fn verified_spellcasting(
 }
 
 fn spell_filter(focus: bool, scope: QueryPredicate) -> QueryPredicate {
+    let spell_kind = if focus { "focus_spell" } else { "spell" };
     QueryPredicate::new(QueryExpression::AllOf {
         children: vec![
             QueryPredicate::new(QueryExpression::In {
                 field: "kind".into(),
                 values: vec![
                     QueryLiteral::String("cantrip".into()),
-                    QueryLiteral::String("spell".into()),
+                    QueryLiteral::String(spell_kind.into()),
                 ],
             }),
             QueryPredicate::new(QueryExpression::Compare {
