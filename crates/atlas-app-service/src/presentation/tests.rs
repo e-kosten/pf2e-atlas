@@ -2460,6 +2460,71 @@ fn class_reference_combines_feature_levels_and_elective_schedules() {
 }
 
 #[test]
+fn modified_gunslinger_keeps_authored_weapon_training_and_omits_canonical_feat_search() {
+    let fixture = fixture_worker_with_executor(RetrievalExecutor::from_test_fixture_factory(
+        1,
+        16,
+        || {
+            let rules: Vec<_> = ["simple", "martial", "advanced"]
+                .into_iter()
+                .map(|category| {
+                    json!({
+                        "key":"MartialProficiency",
+                        "definition":[format!("item:category:{category}"), {
+                            "or":["item:group:firearm","item:group:crossbow"]
+                        }],
+                        "value":1
+                    })
+                })
+                .collect();
+            Ok(open_source_fixture(
+                vec![record(
+                    "classes",
+                    "Item",
+                    json!({
+                        "_id":"Z9li154CPNmun29Q",
+                        "name":"Gunslinger",
+                        "type":"class",
+                        "system":{
+                            "description":{"value":"<p>Modified class.</p>"},
+                            "attacks":{"other":{"name":"Simple Firearms, Martial Firearms","rank":2}},
+                            "classFeatLevels":{"value":[2]},
+                            "skillFeatLevels":{"value":[2]},
+                            "rules":rules
+                        }
+                    }),
+                )],
+                false,
+            )?)
+        },
+    ));
+    let detail = fixture
+        .worker
+        .record_detail("classes:Z9li154CPNmun29Q")
+        .unwrap();
+    let RecordBodyView::Class(view) = detail.presentation.body else {
+        panic!("class");
+    };
+    assert_eq!(
+        view.other_weapons.value.as_deref(),
+        Some("Simple Firearms, Martial Firearms")
+    );
+    assert_eq!(view.other_weapon_rank.value.as_deref(), Some("Expert"));
+    assert_eq!(view.weapon_exceptions.len(), 3);
+    assert!(
+        view.weapon_exceptions
+            .iter()
+            .all(|item| item.rank == "Trained")
+    );
+    assert!(view.feat_search.is_none());
+    let choices = &view.advancement.levels[0].choices;
+    assert_eq!(choices[0].kind, ClassScheduleKind::ClassFeat);
+    assert!(choices[0].search.is_none());
+    assert_eq!(choices[1].kind, ClassScheduleKind::SkillFeat);
+    assert!(choices[1].search.is_some());
+}
+
+#[test]
 fn reference_profile_links_use_exact_source_identity_and_granted_spell_rank() {
     let (retrieval, _artifact)=open_source_fixture(vec![
         record("spells","Item",json!({"_id":"aaaaaaaaaaaaaaaa","name":"Fireball","type":"spell","system":{"level":{"value":3}}})),

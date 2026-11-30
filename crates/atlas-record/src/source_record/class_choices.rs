@@ -20,6 +20,20 @@ fn unconditional(
         || predicate.as_value().is_some_and(Vec::is_empty))
 }
 
+fn pending_choice(choice: &ChoiceSetRule) -> bool {
+    unconditional(
+        &choice.ignored,
+        &choice.predicate,
+        &choice.requires_equipped,
+        &choice.requires_investment,
+    ) && !matches!(choice.actor_flag, SourcePresence::Value(true))
+        && !matches!(choice.allow_no_selection, SourcePresence::Value(true))
+        && matches!(
+            choice.selection,
+            SourcePresence::Missing | SourcePresence::Null
+        )
+}
+
 fn rules(item: ItemSourceView<'_>) -> Option<Vec<RuleSource>> {
     let retained = item.rules().value()?;
     retained
@@ -44,14 +58,7 @@ pub fn class_option_tag(item: ItemSourceView<'_>) -> Option<String> {
         let RuleSource::ChoiceSet(choice) = rule else {
             return None;
         };
-        if !unconditional(
-            &choice.ignored,
-            &choice.predicate,
-            &choice.requires_equipped,
-            &choice.requires_investment,
-        ) || matches!(choice.actor_flag, SourcePresence::Value(true))
-            || matches!(choice.allow_no_selection, SourcePresence::Value(true))
-        {
+        if !pending_choice(choice) {
             return None;
         }
         let ChoiceSetPackQuery(query) = choice.choices.as_value()? else {
@@ -111,10 +118,7 @@ pub fn class_skill_choice(item: ItemSourceView<'_>) -> Option<Vec<String>> {
     let rules = rules(item)?;
     let mut prompts = rules.iter().filter_map(|rule| {
         let RuleSource::ChoiceSet(choice) = rule else { return None };
-        if !unconditional(&choice.ignored, &choice.predicate, &choice.requires_equipped, &choice.requires_investment)
-            || matches!(choice.actor_flag, SourcePresence::Value(true))
-            || matches!(choice.allow_no_selection, SourcePresence::Value(true))
-        {
+        if !pending_choice(choice) {
             return None;
         }
         let SourceFromSchemaChoiceSetSchemaChoices::Array(options) = choice.choices.as_value()? else { return None };
@@ -122,7 +126,9 @@ pub fn class_skill_choice(item: ItemSourceView<'_>) -> Option<Vec<String>> {
         if !rules.iter().any(|rule| matches!(rule, RuleSource::ActiveEffectLike(effect)
             if effect.path.as_value().and_then(|path| skill_binding(path)) == Some((flag.as_str(), false))
             && unconditional(&effect.ignored, &effect.predicate, &effect.requires_equipped, &effect.requires_investment)
+            && matches!(effect.phase, SourcePresence::Missing | SourcePresence::Value(SourceFromSchemaAELikeSchemaPhase::ApplyAEs))
             && effect.mode.as_value() == Some(&SourceFromSchemaAELikeSchemaMode::Upgrade)
+            && !matches!(effect.merge, SourcePresence::Value(true))
             && matches!(effect.value.as_value(), Some(JSONValue::Number(value)) if value.as_u64() == Some(1))))
         {
             return None;
@@ -161,7 +167,13 @@ pub fn class_firearms_and_crossbows(item: ItemSourceView<'_>) -> Vec<(&'static s
                 &proficiency.predicate,
                 &proficiency.requires_equipped,
                 &proficiency.requires_investment,
-            ) {
+            ) || !matches!(
+                proficiency.kind,
+                SourcePresence::Missing
+                    | SourcePresence::Value(SourceFromSchemaMartialProficiencySchemaKind::Attack)
+            ) || !matches!(proficiency.same_as, SourcePresence::Missing)
+                || !matches!(proficiency.max_rank, SourcePresence::Missing)
+            {
                 return None;
             }
             let [
@@ -205,10 +217,10 @@ mod tests {
     use serde_json::json;
 
     #[test]
-    fn choice_tag_requires_the_grant_to_follow_the_selected_option() {
-        let make_item = |flag: &str| {
+    fn choice_tag_requires_an_open_choice_granted_by_the_same_feature() {
+        let make_item = |flag: &str, selection: serde_json::Value| {
             let source = json!({"type":"feat","system":{"rules":[
-                {"key":"ChoiceSet","flag":"example","choices":{"filter":["item:tag:example-options"]}},
+                {"key":"ChoiceSet","flag":"example","choices":{"filter":["item:tag:example-options"]},"selection":selection},
                 {"key":"GrantItem","uuid":format!("{{item|flags.system.rulesSelections.{flag}}}")}
             ]}});
             parse_item_source_pf2e(
@@ -218,21 +230,28 @@ mod tests {
             .unwrap()
         };
         assert_eq!(
-            class_option_tag(ItemSourceView::from(&make_item("example"))).as_deref(),
+            class_option_tag(ItemSourceView::from(&make_item("example", json!(null)))).as_deref(),
             Some("example-options")
         );
         assert_eq!(
-            class_option_tag(ItemSourceView::from(&make_item("other"))),
+            class_option_tag(ItemSourceView::from(&make_item("other", json!(null)))),
+            None
+        );
+        assert_eq!(
+            class_option_tag(ItemSourceView::from(&make_item(
+                "example",
+                json!("chosen-option")
+            ))),
             None
         );
     }
 
     #[test]
-    fn literal_skill_choices_require_canonical_skills_and_their_rank_write() {
-        let make_item = |token: &str| {
+    fn literal_skill_choices_require_an_open_choice_and_starting_rank_write() {
+        let make_item = |token: &str, selection: serde_json::Value, phase: &str| {
             let source = json!({"type":"class","system":{"rules":[
-                {"key":"ChoiceSet","flag":"selectSkill","choices":[{"label":"Skill","value":token}]},
-                {"key":"ActiveEffectLike","path":"system.skills.{item|flags.system.rulesSelections.selectSkill}.rank","mode":"upgrade","value":1}
+                {"key":"ChoiceSet","flag":"selectSkill","choices":[{"label":"Skill","value":token}],"selection":selection},
+                {"key":"ActiveEffectLike","path":"system.skills.{item|flags.system.rulesSelections.selectSkill}.rank","mode":"upgrade","value":1,"phase":phase}
             ]}});
             parse_item_source_pf2e(
                 SourceContext::new("classes", "fixture.json", "$"),
@@ -240,13 +259,59 @@ mod tests {
             )
             .unwrap()
         };
+        let valid = make_item("athletics", json!(null), "applyAEs");
         assert_eq!(
-            class_skill_choice(ItemSourceView::from(&make_item("athletics"))),
+            class_skill_choice(ItemSourceView::from(&valid)),
             Some(vec!["athletics".into()])
         );
-        assert_eq!(
-            class_skill_choice(ItemSourceView::from(&make_item("unknown"))),
-            None
-        );
+        for (skill, selection, phase) in [
+            ("unknown", json!(null), "applyAEs"),
+            ("athletics", json!("athletics"), "applyAEs"),
+            ("athletics", json!(null), "beforeRoll"),
+        ] {
+            let item = make_item(skill, selection, phase);
+            assert_eq!(
+                class_skill_choice(ItemSourceView::from(&item)),
+                None,
+                "{skill}: {phase}"
+            );
+        }
+    }
+
+    #[test]
+    fn firearms_exceptions_require_a_literal_starting_attack_rank() {
+        let make_item = |extra: Option<(&str, &str)>| {
+            let mut rule = json!({
+                "key":"MartialProficiency",
+                "definition":["item:category:simple",{"or":["item:group:firearm","item:group:crossbow"]}],
+                "value":2
+            });
+            if let Some((field, value)) = extra {
+                rule[field] = json!(value);
+            }
+            let source = json!({"type":"class","system":{"rules":[rule]}});
+            parse_item_source_pf2e(
+                SourceContext::new("classes", "fixture.json", "$"),
+                source.to_string().as_bytes(),
+            )
+            .unwrap()
+        };
+        for extra in [None, Some(("kind", "attack"))] {
+            assert_eq!(
+                class_firearms_and_crossbows(ItemSourceView::from(&make_item(extra))),
+                [("Simple firearms and crossbows", 2)]
+            );
+        }
+        for extra in [
+            ("kind", "defense"),
+            ("sameAs", "martial"),
+            ("maxRank", "trained"),
+        ] {
+            let item = make_item(Some(extra));
+            assert!(
+                class_firearms_and_crossbows(ItemSourceView::from(&item)).is_empty(),
+                "{extra:?}"
+            );
+        }
     }
 }

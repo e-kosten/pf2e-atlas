@@ -32,6 +32,11 @@ pub(crate) fn attach(
     let SourceNodeView::Item(item) = SourceNodeView::from(detail.source.source()) else {
         return Ok(());
     };
+    let key = detail.source.key();
+    let origin = sources::CLASSES
+        .iter()
+        .find(|origin| key.pack().as_str() == "classes" && key.id().as_str() == origin.id);
+    let verified_class = origin.filter(|origin| detail.summary.content_hash == origin.sha256);
     if let Some(skills) = class_skill_choice(item) {
         view.starting_skill = Some(ClassChoiceView {
             label: "Trained in".into(),
@@ -40,7 +45,8 @@ pub(crate) fn attach(
         });
     }
     let weapons = class_firearms_and_crossbows(item);
-    if weapons.len() == 3
+    if verified_class.is_some_and(|class| class.slug == "gunslinger")
+        && weapons.len() == 3
         && view.other_weapons.value.as_deref() == Some("Simple Firearms, Martial Firearms")
         && view.other_weapon_rank.value.as_deref() == Some("Expert")
     {
@@ -62,11 +68,6 @@ pub(crate) fn attach(
         })
         .collect();
 
-    let key = detail.source.key();
-    let origin = sources::CLASSES
-        .iter()
-        .find(|origin| key.pack().as_str() == "classes" && key.id().as_str() == origin.id);
-    let verified_class = origin.filter(|origin| detail.summary.content_hash == origin.sha256);
     for row in &mut view.advancement.levels {
         for choice in &mut row.choices {
             choice.search = feat_slot_search(
