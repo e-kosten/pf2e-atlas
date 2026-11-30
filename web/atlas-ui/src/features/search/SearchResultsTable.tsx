@@ -124,14 +124,15 @@ function SearchTableName({
     previewOnEnter: true,
   });
   const source = record.publication ?? record.pack;
-  const qualifiers = record.creature_display?.qualifiers.filter(
-    (value) => value !== source,
-  );
+  const display = record.creature_display;
+  const qualifiers = [
+    ...new Set([display?.scenario_context, ...(display?.qualifiers ?? [])]),
+  ].filter((value) => value && value !== source);
   return (
     <th scope="row" className="search-results-table__name">
       <a {...link}>{record.title}</a>
       {source && <span className="search-results-table__secondary">{source}</span>}
-      {!!qualifiers?.length && (
+      {qualifiers.length > 0 && (
         <span className="search-results-table__secondary">
           {qualifiers.join(" · ")}
         </span>

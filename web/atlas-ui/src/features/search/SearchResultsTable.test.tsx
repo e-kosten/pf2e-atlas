@@ -177,7 +177,11 @@ const meaning = (value: string, label: string) => ({ value, label });
 it("compares creature defenses and movement without an Excerpt column", () => {
   const row = sourceRow("actor:pool", "Still Pool Hunter");
   row.record.publication = "Monster Core";
-  row.record.creature_display = { qualifiers: ["Cavern"], uses: [] };
+  row.record.creature_display = {
+    scenario_context: "Party levels 3–4",
+    qualifiers: ["Cavern"],
+    uses: [],
+  };
   renderTable(
     [row],
     [
@@ -201,7 +205,7 @@ it("compares creature defenses and movement without an Excerpt column", () => {
   expect(screen.getAllByRole("cell")).toHaveLength(7);
   const name = screen.getByRole("rowheader");
   expect(within(name).getByText("Monster Core")).toBeVisible();
-  expect(within(name).getByText("Cavern")).toBeVisible();
+  expect(within(name).getByText("Party levels 3–4 · Cavern")).toBeVisible();
   expect(
     screen.getByRole("cell", { name: "Fort +0 · Ref +4 · Will -1" }),
   ).toBeVisible();
