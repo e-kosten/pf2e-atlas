@@ -3,7 +3,10 @@
 use std::{
     path::PathBuf,
     process::Command,
-    sync::atomic::{AtomicUsize, Ordering},
+    sync::{
+        OnceLock,
+        atomic::{AtomicUsize, Ordering},
+    },
     thread,
     time::{Duration, Instant},
 };
@@ -21,6 +24,76 @@ const FIXTURE_LINK: &str = "pf2e-atlas://v1/record/actions%3Aaaaaaaaaaaaaaaaa";
 const FIXTURE_RECORD: &str = "/records/actions:aaaaaaaaaaaaaaaa";
 const FIXTURE_PREVIEW: &str = "/search/records/actions:aaaaaaaaaaaaaaaa";
 static SETUP_RUNS: AtomicUsize = AtomicUsize::new(0);
+// The runner reads this section without executing the candidate. The marker
+// belongs to the debug-only code that implements the presentation contract.
+#[used]
+#[expect(
+    unsafe_code,
+    reason = "macOS smoke capability is read from a private Mach-O section"
+)]
+#[unsafe(link_section = "__TEXT,__atlas_smoke")]
+static BACKGROUND_CAPABILITY: [u8; 25] = *b"atlas-background-smoke-v2";
+static BACKGROUND: OnceLock<()> = OnceLock::new();
+static BACKGROUND_FAILURE: OnceLock<String> = OnceLock::new();
+
+pub fn prepare_presentation() -> Result<bool, String> {
+    let Some(presentation) = std::env::var_os("ATLAS_PILOT_SMOKE_PRESENTATION") else {
+        return Ok(false);
+    };
+    if presentation != "background" {
+        return Err("Unknown native smoke presentation mode.".into());
+    }
+    let scenario = std::env::var("ATLAS_PILOT_SMOKE").map_err(display)?;
+    if !matches!(
+        scenario.as_str(),
+        "selector" | "normal" | "retry" | "preflight" | "reference"
+    ) {
+        return Err("That native smoke scenario requires foreground presentation.".into());
+    }
+    let home = process::home()?.canonicalize().map_err(display)?;
+    let inherited_home = std::env::var_os("HOME")
+        .map(PathBuf::from)
+        .and_then(|path| path.canonicalize().ok());
+    let executable = std::env::current_exe()
+        .and_then(|path| path.canonicalize())
+        .map_err(display)?;
+    if inherited_home.as_deref() != Some(&home) {
+        return Err("Background smoke requires HOME to resolve to the smoke home.".into());
+    }
+    if !home
+        .file_name()
+        .and_then(|name| name.to_str())
+        .is_some_and(|name| name.starts_with("atlas-native-smoke-"))
+        || !executable.starts_with(&home)
+    {
+        return Err(format!(
+            "Background smoke must run a bundle inside its disposable home ({})",
+            home.display()
+        ));
+    }
+    BACKGROUND
+        .set(())
+        .map_err(|()| "Smoke presentation is already configured.")?;
+    Ok(true)
+}
+
+pub fn is_background() -> bool {
+    BACKGROUND.get().is_some()
+}
+
+pub fn block_background_escape(message: &str, detail: &str) -> bool {
+    if !is_background() {
+        return false;
+    }
+    let _ = BACKGROUND_FAILURE.set(format!("{message}: {detail}"));
+    true
+}
+
+fn background_status() -> Result<(), String> {
+    BACKGROUND_FAILURE
+        .get()
+        .map_or(Ok(()), |error| Err(error.clone()))
+}
 
 pub fn record_setup() {
     SETUP_RUNS.fetch_add(1, Ordering::Relaxed);
@@ -102,9 +175,15 @@ pub fn start(app: &AppHandle) -> Result<(), String> {
         )
         .map_err(display)?;
     }
+    if is_background() {
+        let capability =
+            std::str::from_utf8(std::hint::black_box(&BACKGROUND_CAPABILITY)).map_err(display)?;
+        println!("Atlas native smoke presentation: background ({capability})");
+    }
     let app = app.clone();
     thread::spawn(move || {
-        match if std::env::var_os("ATLAS_PILOT_SMOKE").is_some_and(|mode| mode == "channels") {
+        let result = if std::env::var_os("ATLAS_PILOT_SMOKE").is_some_and(|mode| mode == "channels")
+        {
             run_channels(&app)
         } else if std::env::var_os("ATLAS_PILOT_SMOKE").is_some_and(|mode| mode == "same-channel") {
             run_same_channel(&app)
@@ -123,7 +202,8 @@ pub fn start(app: &AppHandle) -> Result<(), String> {
             run_reference(&app)
         } else {
             run(&app)
-        } {
+        };
+        match background_status().and(result) {
             Ok(()) => {
                 println!("Atlas native smoke passed");
                 app.exit(0);
@@ -596,24 +676,33 @@ fn run(app: &AppHandle) -> Result<(), String> {
     if forces_retry() || forces_preflight_retry() {
         check_history_boundary(&window, deadline)?;
     }
-    // Directly launched smoke bundles can remain behind another Atlas instance.
-    // The Edit menu follows the key window, as it does during normal use.
-    let focused = window.clone();
-    crate::run_on_main(app, move |_| {
-        let _ = crate::window_host::select(&focused);
-    })?;
+    let check_native_focus = !is_background();
+    if check_native_focus {
+        // The native Edit menu follows the key window.
+        let focused = window.clone();
+        crate::run_on_main(app, move |_| {
+            let _ = crate::window_host::select(&focused);
+        })?;
+    }
     wait_for(
         deadline,
-        "loaded record copy control and enabled Edit menu",
+        if check_native_focus {
+            "loaded record copy control and enabled Edit menu"
+        } else {
+            "loaded record copy control"
+        },
         || {
-            crate::copy_link::menu_item(app).is_some_and(|item| item.is_enabled().unwrap_or(false))
+            (!check_native_focus
+                || crate::copy_link::menu_item(app)
+                    .is_some_and(|item| item.is_enabled().unwrap_or(false)))
                 && evaluates_true(
                     &window,
                     r#"Boolean(document.querySelector('button[aria-label="Copy link"]'))"#,
                 )
         },
     )?;
-    let check_find = std::env::var_os("ATLAS_PILOT_SMOKE").is_some_and(|mode| mode == "normal");
+    let check_find = check_native_focus
+        && std::env::var_os("ATLAS_PILOT_SMOKE").is_some_and(|mode| mode == "normal");
     if check_find {
         find_in_scrolling_pane(app, &window)?;
     }
@@ -706,10 +795,9 @@ fn run(app: &AppHandle) -> Result<(), String> {
     wait_for(deadline, "cancel setup from Settings", || {
         click_settings_button(&settings, "Cancel setup")
     })?;
-    settings.close().map_err(display)?;
-    wait_for(deadline, "Settings closes", || {
-        app.get_webview_window(settings::WINDOW).is_none()
-    })?;
+    // Let the Settings webview finish the cancellation request before
+    // destroying it. Closing immediately can race the asynchronous invoke.
+    let deadline = Instant::now() + Duration::from_secs(5);
     wait_for(deadline, "cancel releases edit admission", || {
         evaluates_true(
             &window,
@@ -735,8 +823,24 @@ fn run(app: &AppHandle) -> Result<(), String> {
         })()"#,
         )
     })?;
+    settings.close().map_err(display)?;
+    wait_for(deadline, "Settings closes", || {
+        app.get_webview_window(settings::WINDOW).is_none()
+    })?;
     if !forces_retry() && !forces_preflight_retry() {
         check_tabs_and_zoom(app, &window)?;
+    }
+    if is_background() {
+        println!(
+            "Background checks passed: setup and same-window record handoff, attachment and Back boundary after reload, setup cancellation and resumed editing."
+        );
+        if forces_retry() || forces_preflight_retry() {
+            println!("Background checks passed: opening retry after the injected failure.");
+        } else {
+            println!(
+                "Background checks passed: native tab grouping, zoom persistence, and navigation within a tab."
+            );
+        }
     }
     Ok(())
 }
@@ -768,10 +872,18 @@ fn check_tabs_and_zoom(app: &AppHandle, primary: &WebviewWindow) -> Result<(), S
         let result: Result<(), String> = (|| {
             crate::window_host::select(&primary)?;
             app.state::<Desktop>().zoom.change(app, "zoom-in")?;
-            crate::new_search(app, true)?;
+            if is_background() {
+                crate::open_product(app, "/search", Some((&primary, false)))?;
+            } else {
+                crate::new_search(app, true)?;
+            }
             let tab = app
                 .get_webview_window("atlas-0")
                 .ok_or("New Search tab unavailable")?;
+            if is_background() {
+                crate::window_host::verify_group(&tab, &primary)?;
+                crate::window_host::select(&tab)?;
+            }
             crate::window_host::verify_group(&primary, &tab)?;
             if !tab.url().is_ok_and(|url| url.path() == "/search") {
                 return Err("New tab did not open Search".into());
@@ -854,6 +966,11 @@ fn check_tabs_and_zoom(app: &AppHandle, primary: &WebviewWindow) -> Result<(), S
             )
         },
     )?;
+    // A native history traversal waits for the destination to paint. Keep
+    // this coverage in the foreground, where WebKit drives paint callbacks.
+    if is_background() {
+        return Ok(());
+    }
     primary
         .eval(r#"document.querySelector('button[aria-label="Back"]').click()"#)
         .map_err(display)?;
@@ -1054,10 +1171,16 @@ fn run_reference(app: &AppHandle) -> Result<(), String> {
         click_settings_button(&terminal, "Install terminal command")
     })?;
     let linked = home.join(".local/bin/atlas");
+    let expected_cli = process::bundled_cli()?.canonicalize().map_err(display)?;
     wait_for(deadline, "bundled terminal command linked", || {
-        linked
-            .read_link()
-            .is_ok_and(|path| process::bundled_cli().is_ok_and(|cli| path == cli))
+        linked.read_link().is_ok_and(|path| path == expected_cli)
+    })
+    .map_err(|error| {
+        format!(
+            "{error}; expected {}, observed {:?}",
+            expected_cli.display(),
+            linked.read_link()
+        )
     })?;
     wait_for(deadline, "terminal link status", || {
         text_visible(&terminal, "The terminal command is installed.")
@@ -1195,7 +1318,13 @@ fn run_reference(app: &AppHandle) -> Result<(), String> {
         deadline,
         "Settings remembers the data pane and result",
         || text_visible(&restored, "Reference data updated."),
-    )
+    )?;
+    if is_background() {
+        println!(
+            "Background checks passed: reference maintenance across two workspace windows, Settings reuse and restored pane, CLI linkage and cancellation."
+        );
+    }
+    Ok(())
 }
 
 fn run_selector(app: &AppHandle) -> Result<(), String> {
@@ -1220,7 +1349,23 @@ fn run_selector(app: &AppHandle) -> Result<(), String> {
         Destination::Data,
         Instant::now() + Duration::from_secs(10),
     )?;
-    check_model_selector(&settings)
+    check_model_selector(&settings)?;
+    if is_background() {
+        println!(
+            "Background checks passed: native startup and Settings selector interaction and sizing."
+        );
+        if std::env::var_os("ATLAS_PILOT_SMOKE_FORCE_ALERT").is_some_and(|value| value == "1") {
+            crate::run_on_main(app, |_| {
+                crate::window_host::report("Deliberate smoke failure", "Native modal suppressed.");
+            })?;
+            wait_for(
+                Instant::now() + Duration::from_secs(1),
+                "blocked native alert",
+                || false,
+            )?;
+        }
+    }
+    Ok(())
 }
 
 fn check_model_selector(window: &WebviewWindow) -> Result<(), String> {
@@ -1309,10 +1454,24 @@ fn open_settings(
                 && evaluates_true(origin, "Boolean(window.__ATLAS_DESKTOP_SETUP__?.token)")
         },
     )?;
+    let by_shortcut = pane == Destination::General && !is_background();
+    if by_shortcut {
+        // Settings has just closed in the reference smoke. Reestablish the
+        // target key window before delivering its real menu shortcut.
+        let workspace = origin.clone();
+        crate::run_on_main(app, move |_| {
+            let _ = crate::window_host::select(&workspace);
+        })?;
+        wait_for(
+            deadline,
+            "key workspace window for the Settings shortcut",
+            || origin.is_focused().unwrap_or(false),
+        )?;
+    }
     let origin = origin.clone();
     let (send, receive) = std::sync::mpsc::channel();
     crate::run_on_main(app, move |app| {
-        let result = if pane == Destination::General {
+        let result = if by_shortcut {
             menu_shortcut(",", 43)
         } else {
             settings::open(app, Some(&origin), pane)
@@ -1554,6 +1713,7 @@ fn wait_for(
     mut condition: impl FnMut() -> bool,
 ) -> Result<(), String> {
     while Instant::now() < deadline {
+        background_status()?;
         if condition() {
             return Ok(());
         }

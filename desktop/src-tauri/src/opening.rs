@@ -68,7 +68,8 @@ pub fn build(app: &AppHandle) -> tauri::Result<WebviewWindow> {
     let builder = with_cover(
         WebviewWindowBuilder::new(app, PRIMARY, WebviewUrl::App("index.html".into()))
             .title("PF2e Atlas")
-            .visible(false),
+            .visible(false)
+            .focused(crate::focus_new_window()),
         dark,
         true,
     )

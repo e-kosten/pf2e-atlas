@@ -169,6 +169,11 @@ pub fn attach(
             }
             if !foreground {
                 group.setSelectedWindow(Some(source));
+                #[cfg(debug_assertions)]
+                if crate::smoke::is_background() {
+                    source.orderBack(None);
+                    return Ok(());
+                }
                 source.makeKeyAndOrderFront(None);
             }
             Ok::<(), String>(())
@@ -180,7 +185,30 @@ pub fn attach(
     Ok(())
 }
 
+#[cfg(debug_assertions)]
+pub fn enable_background_windows() -> Result<(), String> {
+    use objc2_app_kit::NSApplicationActivationPolicy;
+    NSApplication::sharedApplication(main_thread()?)
+        .setActivationPolicy(NSApplicationActivationPolicy::Accessory)
+        .then_some(())
+        .ok_or_else(|| "Could not enable native background smoke windows.".into())
+}
+
+#[cfg(debug_assertions)]
+pub fn present_in_background(window: &WebviewWindow) -> Result<(), String> {
+    with_window(window, |native| {
+        if let Some(group) = native.tabGroup() {
+            group.setSelectedWindow(Some(native));
+        }
+        native.orderBack(None);
+    })
+}
+
 pub fn select(window: &WebviewWindow) -> Result<(), String> {
+    #[cfg(debug_assertions)]
+    if crate::smoke::is_background() {
+        return present_in_background(window);
+    }
     let main = main_thread()?;
     with_window(window, |native| {
         let app = NSApplication::sharedApplication(main);
@@ -229,6 +257,10 @@ pub fn offer_retry(message: &str, detail: &str) -> bool {
 
 fn alert(message: &str, detail: &str) -> Option<objc2::rc::Retained<NSAlert>> {
     eprintln!("{message}: {detail}");
+    #[cfg(debug_assertions)]
+    if crate::smoke::block_background_escape(message, detail) {
+        return None;
+    }
     let alert = NSAlert::new(main_thread().ok()?);
     alert.setMessageText(&NSString::from_str(message));
     alert.setInformativeText(&NSString::from_str(detail));
