@@ -11,7 +11,11 @@ import type { ProgressionView, RecordDetailView } from "../../generated/atlas";
 import { referenceQueryMeta } from "../queries/referenceQueries";
 import type { GraphViewport } from "./ProgressionGraphCanvas";
 import { measureProgressionCards } from "./progressionGraphCards";
-import { layoutProgression, type GraphLayout } from "./progressionGraphLayout";
+import {
+  layoutProgression,
+  type GraphLayout,
+  type LayoutIntent,
+} from "./progressionGraphLayout";
 import {
   branchAdditions,
   canvasProgression,
@@ -118,15 +122,21 @@ async function arrange(
   surface: HTMLElement,
   current?: Frame,
   id?: string,
-  revealNew = false,
+  intent: LayoutIntent = "expand",
 ): Promise<Frame> {
   const contents = graphContents(graph);
   const canvas = canvasProgression(contents);
   const sizes = await measureProgressionCards(canvas, surface);
   const anchor = id && canvas.items.has(id) ? id : graph.anchor;
-  const layout = await layoutProgression(canvas, sizes, current?.layout, anchor);
+  const layout = await layoutProgression(
+    canvas,
+    sizes,
+    current?.layout,
+    anchor,
+    intent,
+  );
   let reveal: string[] | undefined;
-  if (revealNew && current) {
+  if (intent === "expand" && current) {
     reveal = [...canvas.items.keys()].filter((item) => !current.canvas.items.has(item));
     const records = reveal.filter((id) => canvas.items.get(id)?.navigation);
     if (records.length) reveal = records;
@@ -341,7 +351,7 @@ export function useProgressionGraph(
           surface.current ?? document.body,
           frame,
           id,
-          !!direction,
+          direction ? "expand" : "compact",
         );
         if (!valid()) return;
         const selected = client.getQueryData<SavedView>(key)?.selected ?? root;

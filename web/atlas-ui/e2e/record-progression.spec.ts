@@ -1281,6 +1281,66 @@ test("keeps the join feeders away from the arrowheads in the expanded Medic and 
     expect(marker).toMatchObject({ downward: true, clear: true });
 });
 
+test("fits the full War Mage sequence closer and preserves its camera through either collapse", async ({
+  page,
+}) => {
+  await page.goto("/records/" + MEDIC + "?record_view=explore&record_tab=progression");
+  await page.getByText("Graph", { exact: true }).click();
+  await page.getByRole("button", { name: "Open fullscreen graph" }).press("Enter");
+  const dialog = page.getByRole("dialog", { name: "Progression graph", exact: true });
+  const viewport = dialog.locator(".progression-graph__viewport");
+  const sidebar = dialog.getByRole("complementary", { name: "Selected graph entry" });
+  const card = (name: string) => viewport.getByRole("button", { name, exact: true });
+  const action = (name: string) => sidebar.getByRole("button", { name, exact: true });
+  await card("Expand dependents of Battle Medicine").press("Enter");
+  await card("War Mage Dedication").press("Enter");
+  await action("Expand prerequisites").click();
+  const spellcasting = card("You have a spellcasting class feature.");
+  await expect(spellcasting).toBeVisible();
+
+  const selectedCard = viewport.locator(`[data-graph-node="record:${WAR_MAGE}"]`);
+  const selectedPosition = () =>
+    selectedCard.evaluate((node) =>
+      node.closest(".x6-node")?.getAttribute("transform"),
+    );
+  const anchor = await selectedPosition();
+  await action("Expand required by").click();
+  await expect(card("Arcana of Iron, Level 6")).toBeVisible();
+  expect(await selectedPosition()).toBe(anchor);
+
+  const cameraTransform = viewport.locator(".x6-graph-svg-viewport");
+  const camera = (await cameraTransform.getAttribute("transform"))!;
+  await action("Hide other branches").click();
+  await expect(viewport.locator("[data-graph-node]")).toHaveCount(15);
+  const width = await viewport.evaluate((root) => {
+    const boxes = [
+      ...root.querySelectorAll<SVGForeignObjectElement>(".x6-node foreignObject"),
+    ].map((element) => {
+      const group = element.closest<SVGGElement>(".x6-node")!;
+      const x = group.transform.baseVal.consolidate()!.matrix.e;
+      return { x, right: x + element.width.baseVal.value };
+    });
+    return (
+      Math.max(...boxes.map(({ right }) => right)) -
+      Math.min(...boxes.map(({ x }) => x))
+    );
+  });
+  expect(width).toBeLessThan(1400);
+  await expect(cameraTransform).toHaveAttribute("transform", camera);
+  expect(await selectedPosition()).toBe(anchor);
+
+  await action("Collapse prerequisites").click();
+  await expect(spellcasting).toHaveCount(0);
+  await expect(card("Mage's Field Dressing, Level 4")).toBeVisible();
+  await expect(cameraTransform).toHaveAttribute("transform", camera);
+  expect(await selectedPosition()).toBe(anchor);
+
+  await action("Collapse required by").click();
+  await expect(viewport.locator("[data-graph-node]")).toHaveCount(1);
+  await expect(cameraTransform).toHaveAttribute("transform", camera);
+  expect(await selectedPosition()).toBe(anchor);
+});
+
 test("hides other branches, then collapses and reopens a retained direction", async ({
   page,
 }) => {

@@ -5,7 +5,11 @@ import type {
   ProgressionView,
   RecordNavigationView,
 } from "../../generated/atlas";
-import { layoutProgression, type GraphLayout } from "./progressionGraphLayout";
+import {
+  layoutProgression,
+  type GraphLayout,
+  type LayoutIntent,
+} from "./progressionGraphLayout";
 import {
   branchAdditions,
   canvasProgression,
@@ -305,7 +309,7 @@ function dependentWithSharedPrerequisites() {
   return branch;
 }
 
-function placeObstacles(columns: number[]) {
+function placeObstacles(columns: number[], blockAbove = false) {
   const graph = graphContents(startGraph(overview(), "Root"));
   const layout: GraphLayout = { nodes: [], edges: [] };
   const place = (name: string, x: number, y: number) => {
@@ -323,6 +327,7 @@ function placeObstacles(columns: number[]) {
   };
   place("root", 0, 0);
   columns.forEach((x, index) => place(`obstacle-${index}`, x, 94));
+  if (blockAbove) place("above", 0, -78);
   place("unrelated", 800, 800);
   return { graph, layout };
 }
@@ -353,12 +358,18 @@ function fixtureSize(kind: string) {
     : { width: 158, height: 58 };
 }
 
-function fixtureLayout(graph: GraphContents, previous: GraphLayout, anchor?: string) {
+function fixtureLayout(
+  graph: GraphContents,
+  previous: GraphLayout,
+  anchor?: string,
+  intent?: LayoutIntent,
+) {
   return layoutProgression(
     graph,
     new Map([...graph.items].map(([id, item]) => [id, fixtureSize(item.kind)])),
     previous,
     anchor,
+    intent,
   );
 }
 
@@ -435,12 +446,93 @@ describe("Progression graph layout", () => {
     expect(result["record:obstacle-0"].x).not.toBe(0);
   });
 
-  it("uses outward space when a bounded local rearrangement cannot fit", async () => {
+  it("tries a wider anchored reflow before spilling a new branch outward", async () => {
     const { graph, layout } = placeObstacles([-180, 0, 180]);
+    const result = coordinates(
+      await fixtureLayout(addBranch(graph), layout, "record:root"),
+    );
+    expect(result["record:root"]).toEqual({ x: 0, y: 0 });
+    expect(result["record:unrelated"]).toEqual({ x: 800, y: 800 });
+    expect(result["record:new"]).toEqual({ x: 0, y: 94 });
+    expect(result["record:obstacle-1"]).not.toEqual({ x: 0, y: 94 });
+  });
+
+  it("uses outward space when neither the local nor the wider candidate fits", async () => {
+    const { graph, layout } = placeObstacles([-180, 0, 180], true);
     const result = coordinates(
       await fixtureLayout(addBranch(graph), layout, "record:root"),
     );
     expect(result).toMatchObject(coordinates(layout));
     expect(Math.abs(result["record:new"].x)).toBeGreaterThan(330);
+  });
+
+  it.each(["collapse-up", "collapse-down", "hide"] as const)(
+    "compacts the surviving neighborhood after %s and keeps the anchor fixed",
+    async (action) => {
+      const root = overview([
+        dependentWithSharedPrerequisites(),
+        dependent("down-only"),
+      ]);
+      root.prerequisites = [
+        requirement("near", "/near"),
+        requirement("up-only", "/up"),
+      ];
+      const graph = openNear(withDependents(root), [
+        requirement("outside", "/outside"),
+      ]);
+      const before = canvasProgression(graphContents(graph));
+      const previous: GraphLayout = {
+        nodes: [...before.items].map(([id, data], index) => ({
+          id,
+          data,
+          ariaLabel: data.label,
+          size: fixtureSize(data.kind),
+          position:
+            id === "record:root"
+              ? { x: 12, y: 30 }
+              : { x: 290 * (index + 1), y: index % 2 ? 158 : -150 },
+        })),
+        edges: [],
+      };
+      const pruned =
+        action === "hide"
+          ? hide(graph, "root")
+          : collapse(graph, "root", action === "collapse-up" ? "up" : "down")!;
+      const survivors = canvasProgression(graphContents(pruned));
+      const result = await fixtureLayout(survivors, previous, "record:root", "compact");
+      const width = (nodes: GraphLayout["nodes"]) =>
+        Math.max(...nodes.map(({ position, size }) => position.x + size.width)) -
+        Math.min(...nodes.map(({ position }) => position.x));
+      expect(coordinates(result)["record:root"]).toEqual({ x: 12, y: 30 });
+      expect(width(result.nodes)).toBeLessThan(
+        width(previous.nodes.filter(({ id }) => survivors.items.has(id))) - 96,
+      );
+      expect(result.nodes.map(({ id }) => id).sort()).toEqual(
+        [...survivors.items.keys()].sort(),
+      );
+      expect(result.edges.map(({ id }) => id).sort()).toEqual(
+        [...survivors.relations.keys()].sort(),
+      );
+      expect(pruned.requirements.get("record:branch")).toEqual(
+        root.required_by.entries[0].requirements,
+      );
+      expect(result.nodes.some(({ id }) => id === "record:near")).toBe(true);
+    },
+  );
+
+  it("retains a compact neighborhood that has no material gain from moving", async () => {
+    const graph = canvasProgression(graphContents(sharedPrerequisites()));
+    const sizes = new Map(
+      [...graph.items].map(([id, item]) => [id, fixtureSize(item.kind)]),
+    );
+    const before = await layoutProgression(graph, sizes);
+    const after = await layoutProgression(
+      graph,
+      sizes,
+      before,
+      "record:root",
+      "compact",
+    );
+    expect(coordinates(after)).toEqual(coordinates(before));
   });
 });
