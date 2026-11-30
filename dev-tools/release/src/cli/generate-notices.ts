@@ -21,8 +21,9 @@ cli(import.meta.url, (args) => {
   const metadata = { packages: [...new Map(rows.map((row) => [row.id, row])).values()] };
   const pf2eNotices = readFileSync(path.join(repoRoot, 'web/atlas-ui/public/third-party-notices.txt'), 'utf8');
   const content = notices(metadata, pf2eNotices, readJson(path.join(repoRoot, 'dev-tools/source-contracts/source-pin.json')));
+  const libavoidLicense = readFileSync(path.join(repoRoot, 'web/atlas-ui/public/licenses/libavoid-lgpl-2.1.txt'), 'utf8');
   mkdirSync(path.dirname(file), { recursive: true });
-  writeFileSync(file, content);
+  writeFileSync(file, `${content}\n## libavoid-js License\n\n${libavoidLicense}`);
   console.log(file);
   return 0;
 });

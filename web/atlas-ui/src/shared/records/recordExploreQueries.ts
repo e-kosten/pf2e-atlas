@@ -44,21 +44,23 @@ export async function loadProgression(
   return result;
 }
 
-export function progressionOverviewQueryOptions(
+export function progressionQuery(
   selection: RecordNavigationView,
   generation: string,
-  branch = false,
+  { branch = false, offset }: { branch?: boolean; offset?: number } = {},
 ) {
-  const direction = branch ? "branch" : "overview";
+  const record = progressionSelection(selection);
+  const direction = offset != null ? "required_by" : branch ? "branch" : undefined;
   return queryOptions({
     meta: referenceQueryMeta,
-    queryKey: ["progression", generation, selection, direction],
+    queryKey: ["progression", generation, record, direction ?? "overview", offset],
     queryFn: ({ signal }) =>
       loadProgression(
         {
-          selection,
+          selection: record,
           artifact_generation: generation,
-          direction: branch ? "branch" : undefined,
+          direction,
+          offset,
         },
         signal,
       ),
@@ -86,10 +88,7 @@ export async function prepareProgression(
   selection: RecordNavigationView,
   generation: string,
 ) {
-  const overview = progressionOverviewQueryOptions(
-    progressionSelection(selection),
-    generation,
-  );
+  const overview = progressionQuery(selection, generation);
   const related = relatedRecordQueryOptions(selection, generation);
   const overviewRequest = client.fetchQuery(overview);
   const relatedRequest = client.fetchQuery(related);

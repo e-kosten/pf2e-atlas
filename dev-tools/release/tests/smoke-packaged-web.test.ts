@@ -17,6 +17,7 @@ for (const mode of ['ok', 'missing', 'wrong-bytes', 'wrong-type', 'exit', 'hang'
     await writeFile(path.join(bundle, 'index.html'), html);
     await writeFile(path.join(bundle, 'assets/app.js'), 'console.log("fixture");');
     await writeFile(path.join(bundle, 'assets/app.css'), 'body { color: red; }');
+    await writeFile(path.join(bundle, 'assets/libavoid-fixture.wasm'), Buffer.from([0, 97, 115, 109, 1, 0, 0, 0]));
     const fixture = path.join(root, 'server.mjs');
     await writeFile(fixture, `
       import { createServer } from 'node:http';
@@ -31,8 +32,8 @@ for (const mode of ['ok', 'missing', 'wrong-bytes', 'wrong-type', 'exit', 'hang'
         const server = createServer((request, response) => {
           const asset = request.url;
           if (mode === 'missing' && asset.endsWith('.js')) { response.writeHead(404); response.end(); return; }
-          const mime = asset === '/' ? 'text/html' : asset.endsWith('.js') ? 'text/javascript' : 'text/css';
-          response.setHeader('content-type', mode === 'wrong-type' && asset.endsWith('.js') ? 'text/plain' : mime);
+          const mime = asset === '/' ? 'text/html' : asset.endsWith('.js') ? 'text/javascript' : asset.endsWith('.wasm') ? 'application/wasm' : 'text/css';
+          response.setHeader('content-type', mode === 'wrong-type' && asset.endsWith('.wasm') ? 'text/plain' : mime);
           const bytes = readFileSync(path.join(${JSON.stringify(bundle)}, asset === '/' ? 'index.html' : asset.slice(1)));
           response.end(mode === 'wrong-bytes' && asset.endsWith('.css') ? 'stale bundle' : bytes);
         });

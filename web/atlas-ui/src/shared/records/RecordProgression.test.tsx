@@ -11,17 +11,25 @@ import type {
 import { RouterTestContext } from "../../test/router";
 import { detailFixture } from "../../test/fixtures";
 import { ContentFields } from "./RecordPresentation";
+import ProgressionGraph from "./ProgressionGraph";
 import { RecordProgression } from "./RecordProgression";
 import { RecordReadingWorkspace } from "./RecordReadingWorkspace";
 import { OpenRecordProgression } from "./recordExploreLocation";
 import { rootNavigation } from "./useReferenceReading";
 
+// The reader interaction tests do not need X6's browser-only SVG canvas.
+vi.mock("./ProgressionGraphCanvas", () => ({
+  ProgressionGraphCanvas: () => null,
+}));
+
 const getProgression = vi.hoisted(() => vi.fn());
 const getRelatedRecords = vi.hoisted(() => vi.fn());
+const getRecordDetail = vi.hoisted(() => vi.fn());
 vi.mock("../../api/atlasApi", async (original) => ({
   ...(await original<typeof import("../../api/atlasApi")>()),
   getProgression,
   getRelatedRecords,
+  getRecordDetail,
 }));
 
 const speaker = rootNavigation("feats:SpeakerDefense01");
@@ -106,10 +114,45 @@ function setup(key: string, onReload?: () => void) {
 
 beforeEach(() => {
   getProgression.mockReset();
+  getRecordDetail.mockReset();
   getRelatedRecords.mockReset();
   getRelatedRecords.mockImplementation(async ({ artifact_generation }) => ({
     artifact_generation,
   }));
+});
+
+it("opens a record drawer from the graph even without an inherited reference handler", async () => {
+  getProgression.mockImplementation(async (request: ProgressionRequest) =>
+    response(request, { prerequisites: requirement }),
+  );
+  const detail = detailFixture(speaker.record_key, "Speaker’s Defense");
+  getRecordDetail.mockResolvedValue(detail);
+  const path = "/records/" + speaker.record_key;
+  const graphPath = path + "?record_view=explore&record_tab=progression";
+  const router = createAtlasRouter(
+    createMemoryHistory({ initialEntries: [graphPath] }),
+  );
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  render(
+    <QueryClientProvider client={client}>
+      <RouterTestContext router={router}>
+        <ProgressionGraph
+          detail={detail}
+          visit="graph"
+          surface={{ current: null }}
+          onList={() => {}}
+        />
+      </RouterTestContext>
+    </QueryClientProvider>,
+  );
+
+  const link = await screen.findByRole("link", { name: "Speaker’s Defense" });
+  expect(link).toHaveAttribute("href", path);
+  fireEvent.click(link);
+  expect(
+    await screen.findByRole("dialog", { name: "Speaker’s Defense" }),
+  ).toBeVisible();
+  expect(router.latestLocation.href).toBe(graphPath);
 });
 
 it("uses the supplied name casing and restores the written text when links change", () => {

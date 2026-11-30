@@ -1,0 +1,626 @@
+import ELK from "elkjs/lib/elk.bundled.js";
+import { describe, expect, it, vi } from "vitest";
+import type {
+  ProgressionEntryView,
+  ProgressionRequirementView,
+  ProgressionView,
+  RecordNavigationView,
+} from "../../generated/atlas";
+import {
+  layoutProgression,
+  type GraphLayout,
+  type LayoutChange,
+  type GraphPoint,
+} from "./progressionGraphLayout";
+import {
+  branchAdditions,
+  canvasProgression,
+  collapseGraphBranch,
+  expandGraphBranch,
+  graphContents,
+  hideOtherBranches,
+  shownDependents,
+  startGraph,
+  type GraphContents,
+  type GraphDirection,
+  type GraphModel,
+} from "./progressionGraphModel";
+
+function navigation(record_key: string): RecordNavigationView {
+  return {
+    record_key,
+    embedded_path: [],
+    field: null,
+    passage: null,
+    source_fingerprint: null,
+  };
+}
+
+function requirement(
+  record: string,
+  path: string,
+  depth = 0,
+): ProgressionRequirementView {
+  return { kind: "record", label: record, navigation: navigation(record), path, depth };
+}
+
+function overview(required: ProgressionEntryView[] = []): ProgressionView {
+  return {
+    selection: navigation("root"),
+    artifact_generation: "test",
+    prerequisites: [],
+    required_by: { entries: required },
+    ancestry_feat_pools: [],
+    access_routes: { entries: [] },
+    access_pools: [],
+    access_pool: { entries: [] },
+    available_through: { entries: [] },
+    pool: { entries: [] },
+  };
+}
+
+function dependent(record: string): ProgressionEntryView {
+  return {
+    navigation: navigation(record),
+    title: record,
+    has_related_progression: false,
+    requirements: [requirement("root", "/root")],
+    witnesses: [{ path: "/root", alternative: false }],
+  };
+}
+
+function expand(
+  graph: GraphModel,
+  record: string,
+  direction: GraphDirection,
+  ...pages: ProgressionView[]
+) {
+  const item = graphContents(graph).items.get(`record:${record}`)!;
+  const next = expandGraphBranch(graph, item, direction, pages);
+  if (!next) throw new Error(`Expected ${record} to expand ${direction}`);
+  return next;
+}
+
+function collapse(graph: GraphModel, record: string, direction: GraphDirection) {
+  const contents = graphContents(graph);
+  return collapseGraphBranch(
+    graph,
+    `record:${record}`,
+    direction,
+    contents,
+    canvasProgression(contents),
+  );
+}
+
+function hide(graph: GraphModel, record: string) {
+  const contents = graphContents(graph);
+  const result = hideOtherBranches(
+    graph,
+    `record:${record}`,
+    contents,
+    canvasProgression(contents),
+  );
+  if (!result) throw new Error(`Expected to hide other branches around ${record}`);
+  return result;
+}
+
+function withDependents(view: ProgressionView) {
+  return expand(startGraph(view, "Root"), "root", "down", view);
+}
+
+describe("Progression graph relationships", () => {
+  it("keeps the authored muse qualifier next to the linked record title", () => {
+    const view = overview();
+    view.prerequisites = [
+      { ...requirement("maestro", "/muse"), label: "Maestro", link_suffix: " muse" },
+    ];
+    const graph = graphContents(startGraph(view, "Harmonize"));
+    expect(graph.items.get("record:maestro")).toMatchObject({
+      label: "Maestro muse",
+      linkLabel: "Maestro",
+    });
+  });
+
+  it("keeps separate qualified uses of the same spell through a reverse Any group", () => {
+    const casting = (label: string, path: string): ProgressionRequirementView => ({
+      kind: "casting",
+      label,
+      path,
+      depth: 1,
+      navigation: navigation("root"),
+    });
+    const slots = casting("Root in your spell repertoire", "/any/slots");
+    const innate = casting("Root as an innate spell", "/any/innate");
+    const graph = withDependents(
+      overview([
+        {
+          ...dependent("benefit"),
+          requirements: [
+            { kind: "any_of", depth: 0, label: "Any of", path: "/any" },
+            slots,
+            innate,
+          ],
+          witnesses: [slots, innate].map(({ path }) => ({
+            path,
+            alternative: true,
+            retain_requirement: true,
+          })),
+        },
+      ]),
+    );
+    const canvas = canvasProgression(graphContents(graph));
+    expect(canvas.items.get("record:root")?.label).toBe("Root");
+    const references = [...canvas.relations.values()].filter((edge) => edge.reference);
+    expect(references.map(({ target }) => canvas.items.get(target)?.label)).toEqual([
+      slots.label,
+      innate.label,
+    ]);
+    expect(
+      [...canvas.relations.values()].filter((edge) => edge.alternative),
+    ).toHaveLength(2);
+    expect(shownDependents(canvas, "record:root")).toEqual(["record:benefit"]);
+    expect(collapse(graph, "root", "down")?.requirements.size).toBe(0);
+  });
+
+  it("preserves whole prerequisites for a dependent connected through another open path", () => {
+    const branch = dependentWithSharedPrerequisites();
+    const source = withDependents(overview([branch, dependent("near")]));
+    const another = dependent("another");
+    another.requirements = [requirement("near", "/root")];
+    const expanded = expand(
+      source,
+      "near",
+      "down",
+      overview([
+        { ...branch, witnesses: [{ path: "/near", alternative: false }] },
+        another,
+      ]),
+    );
+    const remaining = collapse(expanded, "near", "down")!;
+    expect(graphContents(remaining).items.has("record:branch")).toBe(true);
+    expect(remaining.requirements.get("record:branch")).toEqual(branch.requirements);
+    expect(graphContents(remaining).items.has("record:another")).toBe(false);
+    expect(collapse(remaining, "near", "down")).toBeUndefined();
+  });
+
+  it("rebuilds hidden dependents from the cached page without duplicating visible records", () => {
+    const root = overview([
+      dependent("near"),
+      dependentWithSharedPrerequisites(),
+      dependent("other"),
+    ]);
+    const hidden = hide(withDependents(root), "root");
+    expect([...graphContents(hidden).items.keys()].sort()).toEqual([
+      "record:near",
+      "record:other",
+      "record:root",
+    ]);
+    const expanded = expand(hidden, "root", "down", root);
+    expect(graphContents(expanded).items.has("record:branch")).toBe(true);
+    expect(graphContents(collapse(expanded, "root", "down")!).items.size).toBe(1);
+  });
+
+  it("removes a former Hide focus when it is connected only through the collapsed side", () => {
+    const root = overview([dependent("doctor"), dependent("another")]);
+    root.prerequisites = [requirement("earlier", "/earlier")];
+    const focused = hide(withDependents(root), "doctor");
+    const reopened = expand(focused, "root", "down", root);
+    const collapsed = collapse(reopened, "root", "down")!;
+    expect([...graphContents(collapsed).items.keys()]).toEqual(["record:root"]);
+    const doctor = collapse(focused, "doctor", "up")!;
+    expect([...graphContents(doctor).items.keys()]).toEqual(["record:doctor"]);
+  });
+
+  it("drops a detached cycle when the branch connecting it to the selection collapses", () => {
+    const source = withDependents(overview([dependentWithSharedPrerequisites()]));
+    const opened = expand(source, "near", "up", {
+      ...overview(),
+      prerequisites: [requirement("branch", "/branch")],
+    });
+    const collapsed = collapse(opened, "root", "down")!;
+    expect([...graphContents(collapsed).items.keys()]).toEqual(["record:root"]);
+    expect(collapsed.requirements.size).toBe(0);
+  });
+
+  it("rejects invalid witnesses and adds a valid relationship to an existing card", () => {
+    const malformed = dependent("skipped");
+    malformed.witnesses = [{ path: "/different", alternative: false }];
+    const first = overview(["a", "b"].map(dependent));
+    first.prerequisites = [requirement("elsewhere", "/earlier")];
+    const graph = withDependents(first);
+    const root = graphContents(graph).items.get("record:root")!;
+    const duplicates = overview(["a", "b", "a"].map(dependent).concat(malformed));
+    const following = overview([dependent("elsewhere")]);
+    expect([...branchAdditions(graph, root, "down", duplicates)]).toEqual([]);
+    const expanded = expand(graph, "root", "down", duplicates, following);
+    expect(graphContents(expanded).items.size).toBe(graphContents(graph).items.size);
+    expect([...graphContents(expanded).relations.values()]).toContainEqual(
+      expect.objectContaining({ source: "record:root", target: "record:elsewhere" }),
+    );
+    expect(expandGraphBranch(expanded, root, "down", [following])).toBeUndefined();
+  });
+
+  it("keeps the exact reverse witness inside ANY and shows the other requirement", () => {
+    const branch = dependent("branch");
+    branch.requirements = [
+      { kind: "all_of", label: "All of", path: "/all", depth: 0 },
+      { kind: "any_of", label: "Any of", path: "/any", depth: 1 },
+      requirement("root", "/root", 2),
+      requirement("alternative", "/alternative", 2),
+      requirement("other", "/other", 1),
+    ];
+    branch.witnesses = [{ path: "/root", alternative: true }];
+    const graph = graphContents(withDependents(overview([branch])));
+    const all = JSON.stringify(["record:branch", "/all"]);
+    const any = JSON.stringify(["record:branch", "/any"]);
+    expect([...graph.relations.values()]).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          source: "record:root",
+          target: any,
+          alternative: true,
+        }),
+        expect.objectContaining({
+          source: "record:alternative",
+          target: any,
+          alternative: true,
+        }),
+        expect.objectContaining({ source: any, target: all, alternative: false }),
+        expect.objectContaining({
+          source: "record:other",
+          target: all,
+          alternative: false,
+        }),
+        expect.objectContaining({
+          source: all,
+          target: "record:branch",
+          alternative: false,
+        }),
+      ]),
+    );
+    expect([...graph.relations.values()]).toHaveLength(5);
+  });
+
+  it("starts with prerequisites only and adds a complete direction across pages", () => {
+    const first = overview(["a", "b", "c"].map(dependent));
+    const second = overview(["b", "d", "e"].map(dependent));
+    first.prerequisites = [requirement("e", "/earlier")];
+    const initial = startGraph(first, "Root");
+    expect([...graphContents(initial).items.keys()]).toEqual([
+      "record:root",
+      "record:e",
+    ]);
+    const expanded = expand(initial, "root", "down", first, second);
+    const { items, relations } = graphContents(expanded);
+    expect([...items.keys()].sort()).toEqual(
+      ["a", "b", "c", "d", "e", "root"].map((id) => `record:${id}`),
+    );
+    expect(
+      [...relations.values()].filter(({ source }) => source === "record:root"),
+    ).toHaveLength(5);
+  });
+
+  it("collapses an ALL made redundant by a visible chain and keeps the source requirements", () => {
+    const source = sharedPrerequisites();
+    const join = JSON.stringify(["record:branch", "/all"]);
+    expect(canvasProgression(graphContents(source)).items.has(join)).toBe(true);
+    const graph = graphContents(openNear(source, [requirement("root", "/medic")]));
+    const canvas = canvasProgression(graph);
+    expect(canvas.items.has(join)).toBe(false);
+    expect([...canvas.relations.values()]).toEqual([
+      expect.objectContaining({ source: "record:near", target: "record:branch" }),
+      expect.objectContaining({ source: "record:root", target: "record:near" }),
+    ]);
+    expect(graph.items.has(join)).toBe(true);
+    expect(
+      [...graph.relations.values()].filter(({ target }) => target === join),
+    ).toHaveLength(2);
+  });
+
+  it("keeps an explicit requirement when the other input reaches it through an alternative", () => {
+    const graph = graphContents(
+      openNear(sharedPrerequisites(), [
+        { kind: "any_of", label: "Any of", path: "/any", depth: 0 },
+        requirement("root", "/medic", 1),
+        requirement("other", "/other", 1),
+      ]),
+    );
+    expect(canvasProgression(graph).relations).toEqual(graph.relations);
+  });
+
+  it("keeps both inputs when the prerequisites refer to each other", () => {
+    const source = withDependents({
+      ...overview([dependentWithSharedPrerequisites()]),
+      prerequisites: [requirement("near", "/near")],
+    });
+    const graph = graphContents(openNear(source, [requirement("root", "/medic")]));
+    expect(canvasProgression(graph).relations).toEqual(graph.relations);
+  });
+
+  it("retains a prerequisite shared by records in a cycle", () => {
+    const graph = graphContents(
+      openNear(sharedPrerequisites(), [
+        { kind: "all_of", label: "All of", path: "/all", depth: 0 },
+        requirement("root", "/root", 1),
+        requirement("branch", "/branch", 1),
+      ]),
+    );
+    expect(canvasProgression(graph).relations).toEqual(graph.relations);
+  });
+});
+
+function sharedPrerequisites() {
+  return withDependents(overview([dependentWithSharedPrerequisites()]));
+}
+
+function openNear(graph: GraphModel, prerequisites: ProgressionRequirementView[]) {
+  return expand(graph, "near", "up", { ...overview(), prerequisites });
+}
+
+function dependentWithSharedPrerequisites() {
+  const branch = dependent("branch");
+  branch.requirements = [
+    { kind: "all_of", label: "All of", path: "/all", depth: 0 },
+    requirement("root", "/root", 1),
+    requirement("near", "/near", 1),
+  ];
+  return branch;
+}
+
+function addBranch(graph: GraphContents) {
+  const next = structuredClone(graph);
+  next.items.set("record:new", {
+    kind: "record",
+    label: "New",
+    navigation: navigation("new"),
+  });
+  next.relations.set("root-to-new", {
+    id: "root-to-new",
+    source: "record:root",
+    target: "record:new",
+    alternative: false,
+  });
+  return next;
+}
+
+function coordinates(layout: GraphLayout) {
+  return Object.fromEntries(layout.nodes.map(({ id, position }) => [id, position]));
+}
+
+function fixtureSize(kind: string) {
+  return kind === "all_of" || kind === "any_of"
+    ? { width: 58, height: 26 }
+    : { width: 158, height: 58 };
+}
+
+function fixtureLayout(
+  graph: GraphContents,
+  previous: GraphLayout,
+  anchor = "record:root",
+  change: LayoutChange = "down",
+) {
+  return layoutProgression(
+    graph,
+    new Map([...graph.items].map(([id, item]) => [id, fixtureSize(item.kind)])),
+    previous,
+    anchor,
+    change,
+  );
+}
+
+function placedGraph(
+  graph: GraphContents,
+  positions: Record<string, GraphPoint>,
+): GraphLayout {
+  return {
+    nodes: [...graph.items].map(([id, data]) => ({
+      id,
+      data,
+      ariaLabel: data.label,
+      position: positions[id],
+      size: fixtureSize(data.kind),
+    })),
+    edges: [],
+  };
+}
+
+describe("Progression graph layout", () => {
+  it("keeps the expanded card centered when its dimensions change", async () => {
+    const graph = graphContents(startGraph(overview(), "Root"));
+    const baseSize = fixtureSize("record");
+    const sizes = new Map([["record:root", baseSize]]);
+    const layout = await layoutProgression(graph, sizes);
+    const { x, y } = coordinates(layout)["record:root"];
+    const size = { width: 178, height: 66 };
+    sizes.set("record:root", size);
+    sizes.set("record:new", { width: 128, height: 36 });
+    const result = await layoutProgression(
+      addBranch(graph),
+      sizes,
+      layout,
+      "record:root",
+    );
+    expect(result.nodes.find(({ id }) => id === "record:root")).toMatchObject({
+      position: { x: x - 10, y: y - 4 },
+      size,
+    });
+  });
+
+  it("keeps detouring and direct inputs separate at a shared join", async () => {
+    const graph = graphContents(sharedPrerequisites());
+    const join = JSON.stringify(["record:branch", "/all"]);
+    const positions = new Map([
+      ["record:root", { x: 52, y: 168 }],
+      ["record:near", { x: 12, y: 262 }],
+      [join, { x: -8, y: 356 }],
+      ["record:branch", { x: -158, y: 418 }],
+    ]);
+    const elk = vi.spyOn(ELK.prototype, "layout").mockResolvedValueOnce({
+      id: "progression",
+      children: [...positions].map(([id, position]) => ({ id, ...position })),
+    });
+    const { edges } = await layoutProgression(
+      graph,
+      new Map([...graph.items].map(([id, data]) => [id, fixtureSize(data.kind)])),
+    ).finally(() => elk.mockRestore());
+    const detour = edges.find(
+      ({ source, target }) => source === "record:root" && target === join,
+    );
+    const direct = edges.find(
+      ({ source, target }) => source === "record:near" && target === join,
+    );
+    expect(detour?.targetHandle).toBe("up");
+    expect(direct?.targetHandle).toBe("up");
+    expect(detour?.data?.route?.slice(-1)[0].x).toBeLessThan(
+      direct?.data?.route?.slice(-1)[0].x ?? Number.NaN,
+    );
+  });
+
+  it.each(["hide", "reflow"] as const)(
+    "lays out the full graph for %s regardless of previous positions or order",
+    async (change) => {
+      const graph = graphContents(sharedPrerequisites());
+      const expanded = addBranch(graph);
+      const previous = await layoutProgression(
+        graph,
+        new Map([...graph.items].map(([id, data]) => [id, fixtureSize(data.kind)])),
+      );
+      const history = {
+        ...previous,
+        nodes: previous.nodes.map((node, index) => ({
+          ...node,
+          position: { x: 200 * (index + 1), y: 150 * (index + 1) },
+        })),
+      };
+      const reordered = {
+        items: new Map([...expanded.items].reverse()),
+        relations: new Map([...expanded.relations].reverse()),
+      };
+      const anchor = "record:near";
+      const fromFirst = await fixtureLayout(expanded, previous, anchor, change);
+      const fromSecond = await fixtureLayout(reordered, history, anchor, change);
+      expect(coordinates(fromFirst)[anchor]).toEqual(coordinates(previous)[anchor]);
+      expect(coordinates(fromSecond)[anchor]).toEqual(coordinates(history)[anchor]);
+      const relative = (layout: GraphLayout) => {
+        const { x, y } = coordinates(layout)[anchor];
+        return Object.fromEntries(
+          layout.nodes.map(({ id, position }) => [
+            id,
+            { x: position.x - x, y: position.y - y },
+          ]),
+        );
+      };
+      expect(relative(fromFirst)).toEqual(relative(fromSecond));
+    },
+  );
+
+  it.each([false, true])(
+    "only compacts when collapsing leaves an interior gap (%s)",
+    async (interior) => {
+      const graph = withDependents(
+        overview([dependentWithSharedPrerequisites(), dependent("down-only")]),
+      );
+      const before = canvasProgression(graphContents(graph));
+      const retained = {
+        items: new Map([...before.items].filter(([id]) => id !== "record:down-only")),
+        relations: new Map(
+          [...before.relations].filter(
+            ([, edge]) => edge.target !== "record:down-only",
+          ),
+        ),
+      };
+      const join = JSON.stringify(["record:branch", "/all"]);
+      const prior = placedGraph(before, {
+        "record:root": { x: 0, y: 0 },
+        "record:near": { x: 190, y: 0 },
+        [join]: { x: 50, y: 310 },
+        "record:branch": { x: 0, y: 376 },
+        "record:down-only": { x: interior ? 0 : 420, y: 140 },
+      });
+      const result = await fixtureLayout(retained, prior, "record:root", "collapse");
+      const resultBoxes = coordinates(result);
+      expect(resultBoxes["record:root"]).toEqual({ x: 0, y: 0 });
+      if (interior) {
+        expect(resultBoxes[join].y).toBeLessThanOrEqual(310 - 58);
+      } else {
+        const expected = coordinates(prior);
+        delete expected["record:down-only"];
+        expect(resultBoxes).toEqual(expected);
+      }
+    },
+  );
+
+  it("adds a branch in open space without moving previously placed cards", async () => {
+    const graph = graphContents(withDependents(overview([dependent("side")])));
+    const previous = placedGraph(graph, {
+      "record:root": { x: 0, y: 0 },
+      "record:side": { x: -350, y: 94 },
+    });
+    const result = await fixtureLayout(addBranch(graph), previous);
+    expect(coordinates(result)).toMatchObject(coordinates(previous));
+    expect(coordinates(result)["record:new"]).toEqual({ x: 0, y: 94 });
+  });
+
+  it("uses full reflow when the anchored neighborhood still collides with a fixed card", async () => {
+    const source = withDependents(
+      overview([
+        dependent("blocker"),
+        dependent("lower"),
+        dependent("lower2"),
+        dependent("lower3"),
+      ]),
+    );
+    const blocker = dependent("middle");
+    blocker.requirements = [requirement("blocker", "/root")];
+    const middle = dependent("far");
+    middle.requirements = [requirement("middle", "/root")];
+    const graph = graphContents(
+      expand(
+        expand(source, "blocker", "down", overview([blocker])),
+        "middle",
+        "down",
+        overview([middle]),
+      ),
+    );
+    const previous = placedGraph(graph, {
+      "record:root": { x: 0, y: 0 },
+      "record:blocker": { x: 0, y: 94 },
+      "record:lower": { x: 0, y: 188 },
+      "record:lower2": { x: 0, y: 282 },
+      "record:lower3": { x: 0, y: 376 },
+      "record:middle": { x: 400, y: 94 },
+      "record:far": { x: 400, y: 188 },
+    });
+    const positions = {
+      "record:root": { x: 0, y: 0 },
+      "record:new": { x: 0, y: 94 },
+      "record:blocker": { x: 0, y: 188 },
+      "record:lower": { x: 0, y: 282 },
+      "record:lower2": { x: 0, y: 376 },
+      "record:lower3": { x: 0, y: 470 },
+      "record:middle": { x: 400, y: 188 },
+      "record:far": { x: 400, y: 282 },
+    };
+    const elk = vi.spyOn(ELK.prototype, "layout").mockImplementation(async (input) => {
+      const graph = input as { id: string; children: { id: keyof typeof positions }[] };
+      return {
+        ...graph,
+        children: graph.children.map((node) => ({ ...node, ...positions[node.id] })),
+      };
+    });
+    const result = await fixtureLayout(addBranch(graph), previous).finally(() =>
+      elk.mockRestore(),
+    );
+    expect(coordinates(result)).toEqual(positions);
+  });
+
+  it("keeps the same geometry when the visible graph is unchanged", async () => {
+    const graph = canvasProgression(graphContents(sharedPrerequisites()));
+    const sizes = new Map(
+      [...graph.items].map(([id, item]) => [id, fixtureSize(item.kind)]),
+    );
+    const before = await layoutProgression(graph, sizes);
+    const after = await layoutProgression(graph, sizes, before, "record:root");
+    expect(coordinates(after)).toEqual(coordinates(before));
+  });
+});

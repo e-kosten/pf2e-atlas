@@ -41,7 +41,7 @@ export default defineConfig({
           environment: "jsdom",
           include: ["src/**/*.test.{ts,tsx}"],
           exclude: nodeTests,
-          server: { deps: { inline: [/@react-querybuilder/, /antd/] } },
+          server: { deps: { inline: [/@react-querybuilder/, /antd/, /@antv\/x6/] } },
           setupFiles: ["./src/test/setup.ts"],
         },
       },

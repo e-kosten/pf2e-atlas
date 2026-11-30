@@ -359,7 +359,13 @@
 /* Keep workspace chrome full width; center the complete document inside it. */
 .reference-reader--document .reference-reader__scroll > .detail-panel {
   width: 100%;
-  max-width: calc(var(--document-measure) + 2 * var(--space-section));
+  max-width: min(
+    100%,
+    var(
+      --progression-frame-width,
+      calc(var(--document-measure) + 2 * var(--record-inset))
+    )
+  );
   margin-inline: auto;
 }
 .reference-reader {
@@ -369,9 +375,6 @@
   --record-inset: var(--browse-pane-inset);
 }
 @media (max-width: 600px) {
-  .reference-reader--document .reference-reader__scroll > .detail-panel {
-    max-width: calc(var(--document-measure) + 2 * var(--space-group));
-  }
   .reference-reader {
     --browse-pane-inset: var(--space-group);
   }

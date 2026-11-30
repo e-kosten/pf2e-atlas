@@ -1,0 +1,1098 @@
+import {
+  isJoin,
+  type GraphItem,
+  type GraphContents,
+  type GraphRelation,
+} from "./progressionGraphModel";
+
+export type GraphPoint = { x: number; y: number };
+export type ProgressionNode = {
+  id: string;
+  data: GraphItem;
+  position: GraphPoint;
+  size: CardSize;
+  ariaLabel: string;
+};
+export type ProgressionEdge = GraphRelation & {
+  ariaLabel: string;
+  arrow: boolean;
+  sourceHandle?: Side;
+  targetHandle?: Side;
+  data?: { route?: GraphPoint[]; targetOffset?: number };
+};
+export type GraphLayout = { nodes: ProgressionNode[]; edges: ProgressionEdge[] };
+
+export type CardSize = { width: number; height: number };
+export type Box = GraphPoint & CardSize;
+export type Side = "up" | "down" | "left" | "right";
+export const edgeStyle = {
+  cornerRadius: 6,
+  strokeWidth: 1.5,
+  arrowLength: 5,
+  arrowHalfWidth: 4,
+  arrowGap: 3,
+};
+const arrowApproach = Math.ceil(
+  edgeStyle.cornerRadius +
+    edgeStyle.strokeWidth +
+    edgeStyle.arrowLength +
+    edgeStyle.arrowGap +
+    2,
+);
+const edgeClearance = 6;
+
+export type LayoutChange = "up" | "down" | "collapse" | "hide" | "reflow";
+
+export function connectorTarget(route: GraphPoint[], arrow: boolean): GraphPoint {
+  const target = route[route.length - 1];
+  const approach = route[route.length - 2];
+  const distance = Math.hypot(approach.x - target.x, approach.y - target.y);
+  const trim = arrow && distance ? Math.min(edgeStyle.arrowGap / distance, 0.5) : 0;
+  return {
+    x: target.x + (approach.x - target.x) * trim,
+    y: target.y + (approach.y - target.y) * trim,
+  };
+}
+
+export async function layoutProgression(
+  graph: GraphContents,
+  sizes: ReadonlyMap<string, CardSize>,
+  previous?: GraphLayout,
+  anchor?: string,
+  change: LayoutChange = "down",
+): Promise<GraphLayout> {
+  const previousBoxes = new Map(
+    previous?.nodes.map((node) => [node.id, { ...node.position, ...node.size }]),
+  );
+  const pinned = anchor ? previousBoxes.get(anchor) : undefined;
+  const boxes = new Map<string, Box>();
+  for (const [id, size] of sizes) {
+    const old = previousBoxes.get(id);
+    if (old && graph.items.has(id)) {
+      boxes.set(id, {
+        x: old.x + (old.width - size.width) / 2,
+        y: old.y + (old.height - size.height) / 2,
+        ...size,
+      });
+    }
+  }
+  const render = (positions: Map<string, Box>) =>
+    renderLayout(graph, positions, previousBoxes, previous?.edges);
+
+  if (!previous || !anchor || !pinned || change === "hide" || change === "reflow") {
+    const initial = await elkPositions(graph, sizes);
+    if (pinned && anchor && initial.has(anchor))
+      alignPositions(initial, anchor, pinned);
+    return render(initial);
+  }
+
+  const added = [...graph.items.keys()].filter((id) => !boxes.has(id));
+  const width = typicalCard(graph, sizes, "width");
+  const height = typicalCard(graph, sizes, "height");
+  const links = graphNeighbors(graph);
+  const component = new Set([anchor]);
+  for (const id of component)
+    for (const other of links.get(id) ?? []) component.add(other);
+
+  const seeds = new Set([anchor, ...added, ...collidingCards(boxes)]);
+  let proposed: Map<string, Box> | undefined;
+  let nearby: Map<string, Box> | undefined = boxes;
+  if (added.length) {
+    proposed = await placement(
+      graph,
+      sizes,
+      new Set([anchor, ...added]),
+      anchor,
+      pinned,
+    );
+    proposed?.delete(anchor);
+    if (proposed) {
+      for (const [id, box] of boxes)
+        if ([...proposed.values()].some((other) => overlaps(box, other))) seeds.add(id);
+      nearby = fitNewCards(
+        boxes,
+        proposed,
+        width,
+        change === "collapse" ? 0 : change === "up" ? -1 : 1,
+      );
+    } else {
+      nearby = undefined;
+    }
+  }
+
+  const oldRoutes = measuredRoutes(previous.edges, previousBoxes);
+  const inspect = (positions: Map<string, Box>) => {
+    if (collidingCards(positions).size || positions.size !== graph.items.size) return;
+    const layout = render(positions);
+    const routes = measuredRoutes(layout.edges, positions);
+    const outside = new Set(
+      !nearby && proposed
+        ? added.filter(
+            (id) => Math.abs(positions.get(id)!.x - proposed.get(id)!.x) > width,
+          )
+        : [],
+    );
+    return { layout, ...placementIssues(routes, oldRoutes, outside, width) };
+  };
+  let best = nearby && inspect(nearby);
+
+  if (change === "collapse" && best) {
+    const removed = [...previousBoxes].flatMap(([id, box]) =>
+      graph.items.has(id) ? [] : [box],
+    );
+    const gaps = collapseGaps(graph, boxes, removed, width, height);
+    if (!gaps.length) return best.layout;
+    for (const { source, target } of gaps) {
+      seeds.add(source);
+      seeds.add(target);
+    }
+    const ids = localCards(graph, links, seeds);
+    const compact = await placeAmongFixed(graph, sizes, boxes, ids, anchor, pinned);
+    const next = compact && inspect(compact);
+    if (
+      next &&
+      gaps.some(({ source, target }) =>
+        closesGap(
+          boxes.get(source)!,
+          boxes.get(target)!,
+          compact!.get(source)!,
+          compact!.get(target)!,
+          width,
+          height,
+        ),
+      ) &&
+      introducesNoProblems(next, best)
+    ) {
+      return next.layout;
+    }
+    return best.layout;
+  }
+
+  if (best && !hasIssues(best)) return best.layout;
+  if (best) {
+    for (const id of best.stranded.keys()) {
+      const { source, target } = graph.relations.get(id)!;
+      seeds.add(source);
+      seeds.add(target);
+    }
+    for (const pair of best.crossings.values()) {
+      for (const edge of pair) {
+        seeds.add(edge.source);
+        seeds.add(edge.target);
+      }
+    }
+  }
+  const neighborhood = localCards(graph, links, seeds);
+  // A neighborhood that includes the entire component is a full reflow.
+  if ([...component].some((id) => !neighborhood.has(id))) {
+    const local = await placeAmongFixed(
+      graph,
+      sizes,
+      boxes,
+      neighborhood,
+      anchor,
+      pinned,
+    );
+    const next = local && inspect(local);
+    if (next && (!best || improvesPlacement(next, best, width))) best = next;
+    if (best && !hasIssues(best)) return best.layout;
+  }
+
+  const full = await placeAmongFixed(graph, sizes, boxes, component, anchor, pinned);
+  if (full && (!best || withinMovementBudget(full, previousBoxes, width))) {
+    const next = inspect(full);
+    if (next && (!best || improvesPlacement(next, best, width))) return next.layout;
+  }
+  if (best) return best.layout;
+
+  // If ELK cannot fit a legal candidate, leave the prior frame usable on retry.
+  throw new Error("Unable to arrange this progression branch.");
+}
+
+const cardClearance = 10;
+
+function typicalCard(
+  graph: GraphContents,
+  sizes: ReadonlyMap<string, CardSize>,
+  axis: keyof CardSize,
+) {
+  const values = [...graph.items]
+    .filter(([, item]) => item.kind === "record")
+    .map(([id]) => sizes.get(id)![axis])
+    .sort((a, b) => a - b);
+  return values[Math.floor(values.length / 2)] ?? 1;
+}
+
+function overlaps(a: Box, b: Box) {
+  return (
+    a.x < b.x + b.width + cardClearance &&
+    a.x + a.width + cardClearance > b.x &&
+    a.y < b.y + b.height + cardClearance &&
+    a.y + a.height + cardClearance > b.y
+  );
+}
+
+function collidingCards(boxes: Map<string, Box>) {
+  const collisions = new Set<string>();
+  const entries = [...boxes];
+  for (const [index, [id, box]] of entries.entries()) {
+    for (let other = index + 1; other < entries.length; other++) {
+      const [otherId, otherBox] = entries[other];
+      if (!overlaps(box, otherBox)) continue;
+      collisions.add(id);
+      collisions.add(otherId);
+    }
+  }
+  return collisions;
+}
+
+function fitNewCards(
+  fixed: Map<string, Box>,
+  added: Map<string, Box>,
+  limit: number,
+  verticalDirection: number,
+) {
+  const obstacles = [...fixed.values()];
+  const vertical = new Set([0]);
+  for (const box of added.values()) {
+    for (const other of obstacles) {
+      if (horizontalGap(box, other) >= limit + cardClearance) continue;
+      vertical.add(
+        verticalDirection > 0
+          ? other.y + other.height + cardClearance - box.y
+          : other.y - box.y - box.height - cardClearance,
+      );
+    }
+  }
+  const rows = [...vertical]
+    .filter(
+      (dy) => dy === 0 || (dy * verticalDirection > 0 && Math.abs(dy) <= 2 * limit),
+    )
+    .sort((a, b) => Math.abs(a) - Math.abs(b));
+  for (const dy of rows) {
+    const moved = [...added].map(
+      ([id, box]) => [id, { ...box, y: box.y + dy }] as const,
+    );
+    const horizontal = new Set([0]);
+    for (const [, box] of moved) {
+      for (const other of obstacles) {
+        if (verticalGap(box, other) >= cardClearance) continue;
+        horizontal.add(other.x - box.x - box.width - cardClearance);
+        horizontal.add(other.x + other.width + cardClearance - box.x);
+      }
+    }
+    const shifts = [...horizontal]
+      .filter((dx) => Math.abs(dx) <= limit)
+      .sort((a, b) => Math.abs(a) - Math.abs(b));
+    for (const dx of shifts) {
+      const candidate = moved.map(
+        ([id, box]) => [id, { ...box, x: box.x + dx }] as const,
+      );
+      if (
+        candidate.every(([, box]) => obstacles.every((other) => !overlaps(box, other)))
+      )
+        return new Map([...fixed, ...candidate]);
+    }
+  }
+}
+
+function graphNeighbors(graph: GraphContents) {
+  const neighbors = new Map(
+    [...graph.items.keys()].map((id) => [id, new Set<string>()]),
+  );
+  for (const { source, target } of graph.relations.values()) {
+    neighbors.get(source)!.add(target);
+    neighbors.get(target)!.add(source);
+  }
+  return neighbors;
+}
+
+function localCards(
+  graph: GraphContents,
+  neighbors: ReadonlyMap<string, Set<string>>,
+  seeds: Set<string>,
+) {
+  const local = new Set(seeds);
+  for (const id of seeds)
+    for (const adjacent of neighbors.get(id) ?? []) local.add(adjacent);
+  // Never move a join without including its input and output cards.
+  for (const id of local) {
+    if (isJoin(graph.items.get(id)!))
+      for (const adjacent of neighbors.get(id) ?? []) local.add(adjacent);
+  }
+  return local;
+}
+
+async function placement(
+  graph: GraphContents,
+  sizes: ReadonlyMap<string, CardSize>,
+  ids: Set<string>,
+  anchor: string,
+  pinned: Box,
+) {
+  const boxes = await elkPositions(graph, sizes, ids).catch(() => undefined);
+  if (boxes?.size !== ids.size || !boxes.has(anchor)) return;
+  alignPositions(boxes, anchor, pinned);
+  return boxes;
+}
+
+async function placeAmongFixed(
+  graph: GraphContents,
+  sizes: ReadonlyMap<string, CardSize>,
+  fixed: Map<string, Box>,
+  ids: Set<string>,
+  anchor: string,
+  pinned: Box,
+) {
+  const proposal = await placement(graph, sizes, ids, anchor, pinned);
+  if (!proposal) return;
+  return new Map([...fixed, ...proposal]);
+}
+
+function horizontalGap(a: Box, b: Box) {
+  return Math.max(0, a.x - (b.x + b.width), b.x - (a.x + a.width));
+}
+
+function verticalGap(a: Box, b: Box) {
+  return Math.max(0, a.y - (b.y + b.height), b.y - (a.y + a.height));
+}
+
+function collapseGaps(
+  graph: GraphContents,
+  boxes: Map<string, Box>,
+  removed: Box[],
+  width: number,
+  height: number,
+) {
+  return [...graph.relations.values()].filter(({ source, target }) => {
+    const a = boxes.get(source);
+    const b = boxes.get(target);
+    if (!a || !b) return false;
+    const horizontal = horizontalGap(a, b);
+    const vertical = verticalGap(a, b);
+    const x = Math.min(a.x + a.width, b.x + b.width);
+    const y = Math.min(a.y + a.height, b.y + b.height);
+    return removed.some(
+      (box) =>
+        (horizontal >= width &&
+          box.x < x + horizontal &&
+          box.x + box.width > x &&
+          box.y < Math.max(a.y + a.height, b.y + b.height) &&
+          box.y + box.height > Math.min(a.y, b.y)) ||
+        (vertical >= height &&
+          box.y < y + vertical &&
+          box.y + box.height > y &&
+          box.x < Math.max(a.x + a.width, b.x + b.width) &&
+          box.x + box.width > Math.min(a.x, b.x)),
+    );
+  });
+}
+
+function closesGap(
+  a: Box,
+  b: Box,
+  nextA: Box,
+  nextB: Box,
+  width: number,
+  height: number,
+) {
+  const across = horizontalGap(a, b) - horizontalGap(nextA, nextB);
+  const down = verticalGap(a, b) - verticalGap(nextA, nextB);
+  return (across >= width && down >= 0) || (down >= height && across >= 0);
+}
+
+function withinMovementBudget(
+  boxes: Map<string, Box>,
+  previous: Map<string, Box>,
+  width: number,
+) {
+  let moved = 0;
+  let surviving = 0;
+  for (const [id, box] of boxes) {
+    const before = previous.get(id);
+    if (!before) continue;
+    surviving++;
+    if (
+      Math.hypot(
+        box.x - before.x + (box.width - before.width) / 2,
+        box.y - before.y + (box.height - before.height) / 2,
+      ) > width
+    )
+      moved++;
+  }
+  return moved <= surviving / 2;
+}
+
+type MeasuredRoute = {
+  edge: ProgressionEdge;
+  points: GraphPoint[];
+  segments: Segment[];
+  span: number;
+};
+
+function measuredRoutes(edges: ProgressionEdge[], boxes: Map<string, Box>) {
+  const routes = new Map<string, MeasuredRoute | undefined>();
+  for (const edge of edges) {
+    const points = edge.data?.route;
+    // X6 chooses the geometry of fallback routes. They cannot prove a legibility gain.
+    if (
+      !points ||
+      [...boxes].some(
+        ([id, box]) => id !== edge.source && id !== edge.target && hitsBox(points, box),
+      )
+    ) {
+      routes.set(edge.id, undefined);
+      continue;
+    }
+    const xs = points.map(({ x }) => x);
+    routes.set(edge.id, {
+      edge,
+      points,
+      segments: segments(points),
+      span: Math.max(...xs) - Math.min(...xs),
+    });
+  }
+  return routes;
+}
+
+function routesCross(a: MeasuredRoute, b: MeasuredRoute) {
+  return a.segments.some((v) =>
+    b.segments.some(
+      (w) =>
+        v.vertical !== w.vertical &&
+        v.start < w.lane &&
+        w.lane < v.end &&
+        w.start < v.lane &&
+        v.lane < w.end,
+    ),
+  );
+}
+
+type RouteMap = ReturnType<typeof measuredRoutes>;
+type PlacementIssues = {
+  routes: RouteMap;
+  crossings: Map<string, [ProgressionEdge, ProgressionEdge]>;
+  stranded: Map<string, number>;
+};
+
+function placementIssues(
+  routes: RouteMap,
+  prior: RouteMap,
+  outside: Set<string>,
+  width: number,
+): PlacementIssues {
+  const crossings = new Map<string, [ProgressionEdge, ProgressionEdge]>();
+  const stranded = new Map<string, number>();
+  const measured = [...routes.values()].filter((route) => route !== undefined);
+  for (const [index, route] of measured.entries()) {
+    const { id, source, target } = route.edge;
+    const before = prior.get(id);
+    if (
+      route.span > 3 * width &&
+      (before
+        ? route.span - before.span >= width
+        : !prior.has(id) && (outside.has(source) || outside.has(target)))
+    )
+      stranded.set(id, route.span);
+
+    for (let other = index + 1; other < measured.length; other++) {
+      const peer = measured[other];
+      const oldPeer = prior.get(peer.edge.id);
+      if (
+        (route.points === before?.points && peer.points === oldPeer?.points) ||
+        (prior.has(id) && !before) ||
+        (prior.has(peer.edge.id) && !oldPeer) ||
+        !routesCross(route, peer) ||
+        (before && oldPeer && routesCross(before, oldPeer))
+      )
+        continue;
+      const key = JSON.stringify([id, peer.edge.id].sort());
+      crossings.set(key, [route.edge, peer.edge]);
+    }
+  }
+  return { routes, crossings, stranded };
+}
+
+function hasIssues(issues: PlacementIssues) {
+  return issues.crossings.size > 0 || issues.stranded.size > 0;
+}
+
+function introducesNoProblems(next: PlacementIssues, before: PlacementIssues) {
+  return (
+    [...before.routes].every(([id, route]) => !route || next.routes.get(id)) &&
+    [...next.crossings.keys()].every((key) => before.crossings.has(key)) &&
+    [...next.stranded.keys()].every((key) => before.stranded.has(key))
+  );
+}
+
+function improvesPlacement(
+  next: PlacementIssues,
+  before: PlacementIssues,
+  width: number,
+) {
+  if (!introducesNoProblems(next, before)) return false;
+  return (
+    [...before.crossings].some(
+      ([key, edges]) =>
+        !next.crossings.has(key) && edges.every(({ id }) => next.routes.get(id)),
+    ) ||
+    [...before.stranded].some(
+      ([id, span]) => span - (next.routes.get(id)?.span ?? Infinity) >= width,
+    )
+  );
+}
+
+function renderLayout(
+  graph: GraphContents,
+  boxes: Map<string, Box>,
+  previousNodes: Map<string, Box>,
+  previousEdges?: ProgressionEdge[],
+): GraphLayout {
+  const nodes = [...graph.items].map(([id, data]): ProgressionNode => {
+    const { x, y, width, height } = boxes.get(id)!;
+    return {
+      id,
+      data,
+      position: { x, y },
+      size: { width, height },
+      ariaLabel: data.level != null ? `${data.label}, Level ${data.level}` : data.label,
+    };
+  });
+  const edges = [...graph.relations.values()].map((relation): ProgressionEdge => {
+    const source = graph.items.get(relation.source)!;
+    const target = graph.items.get(relation.target)!;
+    return {
+      ...relation,
+      data: {},
+      ariaLabel: relation.reference
+        ? `${target.label} references ${source.label}`
+        : relation.alternative
+          ? `${source.label} is an alternative for ${target.label}`
+          : `${source.label} is required by ${target.label}`,
+      arrow: !relation.reference && !isJoin(target),
+    };
+  });
+  const oldEdges = new Map(
+    previousEdges
+      ?.filter(({ source, target }) =>
+        [source, target].every((id) => {
+          const before = previousNodes.get(id);
+          const after = boxes.get(id);
+          return (
+            before &&
+            after &&
+            before.x === after.x &&
+            before.y === after.y &&
+            before.width === after.width &&
+            before.height === after.height
+          );
+        }),
+      )
+      .map((edge) => [edge.id, edge]),
+  );
+  const joins = new Set(nodes.filter(({ data }) => isJoin(data)).map(({ id }) => id));
+  return { nodes, edges: routeEdges(edges, boxes, oldEdges, joins) };
+}
+
+function alignPositions(positions: Map<string, Box>, anchor: string, pinned: Box) {
+  const from = positions.get(anchor)!;
+  const x = pinned.x + (pinned.width - from.width) / 2 - from.x;
+  const y = pinned.y + (pinned.height - from.height) / 2 - from.y;
+  for (const [id, box] of positions)
+    positions.set(id, { ...box, x: box.x + x, y: box.y + y });
+}
+
+async function elkPositions(
+  graph: GraphContents,
+  sizes: ReadonlyMap<string, CardSize>,
+  ids: ReadonlySet<string> = new Set(graph.items.keys()),
+) {
+  const { default: ELK } = await import("elkjs/lib/elk.bundled.js");
+  const elk = new ELK();
+  const { children } = await elk.layout({
+    id: "progression",
+    layoutOptions: {
+      "elk.algorithm": "layered",
+      "elk.direction": "DOWN",
+      "elk.spacing.nodeNode": "28",
+      "elk.layered.spacing.nodeNodeBetweenLayers": "36",
+    },
+    children: [...ids].sort().map((id) => ({
+      id,
+      ...sizes.get(id)!,
+    })),
+    // ELK can break placement ties using input order. IDs stay stable across visits.
+    edges: [...graph.relations.keys()].sort().flatMap((id) => {
+      const { source, target } = graph.relations.get(id)!;
+      return ids.has(source) && ids.has(target)
+        ? [{ id, sources: [source], targets: [target] }]
+        : [];
+    }),
+  });
+  return new Map(
+    children?.map(({ id, x, y }) => [
+      id,
+      {
+        x: Math.round(x ?? 0),
+        y: Math.round(y ?? 0),
+        ...sizes.get(id)!,
+      },
+    ]),
+  );
+}
+
+export function hitsBox(points: GraphPoint[], box: Box, padding = edgeClearance) {
+  return points.slice(1).some((to, index) => {
+    const from = points[index];
+    return (
+      Math.min(from.x, to.x) < box.x + box.width + padding &&
+      Math.max(from.x, to.x) > box.x - padding &&
+      Math.min(from.y, to.y) < box.y + box.height + padding &&
+      Math.max(from.y, to.y) > box.y - padding
+    );
+  });
+}
+
+export function port(
+  box: Box,
+  side: Side,
+  offset = 0,
+  stub = 10,
+): [GraphPoint, GraphPoint] {
+  const x =
+    box.x +
+    (side === "left" ? 0 : side === "right" ? box.width : box.width / 2 + offset);
+  const y =
+    box.y +
+    (side === "up" ? 0 : side === "down" ? box.height : box.height / 2 + offset / 2);
+  return [
+    { x, y },
+    {
+      x: x + (side === "left" ? -stub : side === "right" ? stub : 0),
+      y: y + (side === "up" ? -stub : side === "down" ? stub : 0),
+    },
+  ];
+}
+
+function joinPortOffsets(
+  incoming: Map<string, ProgressionEdge[]>,
+  boxes: Map<string, Box>,
+) {
+  const center = ({ x, width }: Box) => x + width / 2;
+  const offsets = new Map<string, number>();
+  const reach = 13;
+  for (const [target, edges] of incoming) {
+    if (edges.length < 2) continue;
+    const inputs = edges
+      .map(({ id, source }) => ({ id, center: center(boxes.get(source)!) }))
+      .sort((a, b) => a.center - b.center);
+    const targetCenter = center(boxes.get(target)!);
+    const keepStraight =
+      inputs.length === 2
+        ? inputs.findIndex((input, index) => {
+            const offset = input.center - targetCenter;
+            return (
+              Math.abs(offset) <= reach &&
+              (index === 0 ? offset <= reach - 7 : offset >= 7 - reach)
+            );
+          })
+        : inputs.findIndex((input) => input.center === targetCenter);
+    for (const [index, input] of inputs.entries()) {
+      let offset = (index / (inputs.length - 1) - 0.5) * 2 * reach;
+      if (index === keepStraight) {
+        offset = input.center - targetCenter;
+      } else if (keepStraight >= 0 && inputs.length > 2) {
+        const span =
+          index < keepStraight ? keepStraight : inputs.length - 1 - keepStraight;
+        offset = ((index - keepStraight) / span) * reach;
+      }
+      offsets.set(input.id, offset);
+    }
+  }
+  return offsets;
+}
+
+type RoutedEdge = {
+  sourceHandle: Side;
+  targetHandle: Side;
+  points: GraphPoint[];
+  targetOffset: number;
+  cost: number;
+};
+
+function routeEdges(
+  edges: ProgressionEdge[],
+  boxes: Map<string, Box>,
+  previous: Map<string, ProgressionEdge>,
+  groups: Set<string>,
+) {
+  const routes = new Map<string, ProgressionEdge>();
+  const painted: PaintedRoute[] = [];
+  const paintedRoute = (edge: ProgressionEdge, route: GraphPoint[]): PaintedRoute => ({
+    source: edge.source,
+    alternative: edge.alternative,
+    segments: segments(route),
+  });
+  const accept = (
+    edge: ProgressionEdge,
+    route: GraphPoint[],
+    targetOffset?: number,
+  ) => {
+    routes.set(edge.id, { ...edge, data: { route, targetOffset } });
+    painted.push(paintedRoute(edge, route));
+  };
+  const approaches = new Map<string, Map<Side, Box>>();
+  for (const edge of edges) {
+    if (!edge.arrow) continue;
+    const target = boxes.get(edge.target)!;
+    const side =
+      previous.get(edge.id)?.targetHandle ??
+      edgeSides(boxes.get(edge.source)!, target).primary[1];
+    const sides = approaches.get(edge.target) ?? new Map<Side, Box>();
+    if (!sides.has(side)) sides.set(side, arrowheadBox(target, side));
+    approaches.set(edge.target, sides);
+  }
+  const obstaclesFor = ({ source, target }: ProgressionEdge) =>
+    [...boxes].flatMap(([id, box]) => (id === source || id === target ? [] : [box]));
+  const arrowheadsFor = ({ source, target }: ProgressionEdge) =>
+    [...approaches].flatMap(([id, sides]) =>
+      id === source || id === target ? [] : [...sides.values()],
+    );
+  for (const edge of edges) {
+    const old = previous.get(edge.id);
+    const route = old?.data?.route;
+    if (
+      old &&
+      route &&
+      ![...obstaclesFor(edge), ...arrowheadsFor(edge)].some((box) =>
+        hitsBox(route, box),
+      )
+    ) {
+      accept(
+        { ...edge, sourceHandle: old.sourceHandle, targetHandle: old.targetHandle },
+        route,
+        old.data?.targetOffset,
+      );
+    }
+  }
+
+  const incoming = new Map<string, ProgressionEdge[]>();
+  for (const edge of edges) {
+    if (!groups.has(edge.target)) continue;
+    const inputs = incoming.get(edge.target) ?? [];
+    inputs.push(edge);
+    incoming.set(edge.target, inputs);
+  }
+  const offsets = joinPortOffsets(incoming, boxes);
+
+  const path = (edge: ProgressionEdge, offset: number, pending?: PaintedRoute) =>
+    chooseRoute(
+      edge,
+      boxes.get(edge.source)!,
+      boxes.get(edge.target)!,
+      obstaclesFor(edge),
+      arrowheadsFor(edge),
+      pending ? [...painted, pending] : painted,
+      offset,
+    );
+  const finish = (edge: ProgressionEdge, route?: RoutedEdge) => {
+    if (route) {
+      accept(
+        { ...edge, sourceHandle: route.sourceHandle, targetHandle: route.targetHandle },
+        route.points,
+        route.targetOffset,
+      );
+    } else {
+      routes.set(edge.id, edge);
+    }
+  };
+
+  // Establish the marked endpoints before routing the feeders between them.
+  const ordered = [
+    ...edges.filter(({ arrow }) => arrow),
+    ...edges.filter(({ arrow }) => !arrow),
+  ];
+  for (const edge of ordered) {
+    if (routes.has(edge.id)) continue;
+    const inputs = incoming.get(edge.target);
+    const peer = inputs?.length === 2 && inputs.find(({ id }) => id !== edge.id);
+    const offset = offsets.get(edge.id) ?? 0;
+    if (!peer || routes.has(peer.id)) {
+      // A retained peer may have swapped ports during its original layout.
+      const oldOffset = previous.get(edge.id)?.data?.targetOffset;
+      finish(edge, path(edge, oldOffset ?? offset));
+      continue;
+    }
+
+    // An obstacle can send the geometrically right-hand input around the left.
+    // Score both entry orders so the two paths do not appear to merge outside the join.
+    const otherOffset = offsets.get(peer.id) ?? 0;
+    const first = path(edge, offset);
+    const second = path(peer, otherOffset, first && paintedRoute(edge, first.points));
+    const swappedFirst = path(edge, otherOffset);
+    const swappedSecond = path(
+      peer,
+      offset,
+      swappedFirst && paintedRoute(edge, swappedFirst.points),
+    );
+    const total = (a?: RoutedEdge, b?: RoutedEdge) =>
+      (a?.cost ?? Infinity) + (b?.cost ?? Infinity);
+    if (total(swappedFirst, swappedSecond) + 8 < total(first, second)) {
+      finish(edge, swappedFirst);
+      finish(peer, swappedSecond);
+    } else {
+      finish(edge, first);
+      finish(peer, second);
+    }
+  }
+  return edges.map(({ id }) => routes.get(id)!);
+}
+
+export function arrowheadBox(target: Box, side: Side, offset = 0): Box {
+  const depth = edgeStyle.arrowGap + edgeStyle.strokeWidth + edgeStyle.arrowLength;
+  const radius = edgeStyle.arrowHalfWidth;
+  const [point, back] = port(target, side, offset, depth);
+  // Include the arrowhead and the gap to its card. Normal obstacle padding
+  // also leaves room between the marker and a passing line.
+  return point.x === back.x
+    ? {
+        x: point.x - radius,
+        y: Math.min(point.y, back.y),
+        width: 2 * radius,
+        height: depth,
+      }
+    : {
+        x: Math.min(point.x, back.x),
+        y: point.y - radius,
+        width: depth,
+        height: 2 * radius,
+      };
+}
+
+function edgeSides(source: Box, target: Box) {
+  const down = target.y >= source.y;
+  const right = target.x >= source.x;
+  const vertical: [Side, Side] = down ? ["down", "up"] : ["up", "down"];
+  const horizontal: [Side, Side] = right ? ["right", "left"] : ["left", "right"];
+  const primary =
+    target.y >= source.y + source.height + 12 ||
+    source.y >= target.y + target.height + 12
+      ? vertical
+      : horizontal;
+  return { down, vertical, horizontal, primary };
+}
+
+function chooseRoute(
+  edge: ProgressionEdge,
+  source: Box,
+  target: Box,
+  obstacles: Box[],
+  arrowheads: Box[],
+  painted: PaintedRoute[],
+  offset: number,
+) {
+  const { down, vertical, horizontal, primary } = edgeSides(source, target);
+  const pairs: [Side, Side][] = [
+    primary,
+    [vertical[0], horizontal[1]],
+    [horizontal[0], vertical[1]],
+    primary === vertical ? horizontal : vertical,
+  ];
+  let best: RoutedEdge | undefined;
+  let fallback: RoutedEdge | undefined;
+  for (const [sourceHandle, targetHandle] of pairs) {
+    const [start, from] = port(source, sourceHandle);
+    const [end, to] = port(target, targetHandle, offset);
+    // Text measurement can put otherwise aligned card centers half a pixel apart.
+    if (
+      edge.arrow &&
+      sourceHandle === vertical[0] &&
+      targetHandle === vertical[1] &&
+      Math.abs(start.x - end.x) <= 1
+    ) {
+      start.x = end.x;
+      from.x = end.x;
+    } else if (
+      edge.arrow &&
+      sourceHandle === horizontal[0] &&
+      targetHandle === horizontal[1] &&
+      Math.abs(start.y - end.y) <= 1
+    ) {
+      start.y = end.y;
+      from.y = end.y;
+    }
+    const [, landing] = edge.arrow
+      ? port(target, targetHandle, offset, arrowApproach)
+      : [end, to];
+    const midY = (from.y + to.y) / 2;
+    const preferredY =
+      from.y + Math.sign(to.y - from.y) * Math.min(13, Math.abs(midY - from.y));
+    const xs = new Set([
+      (from.x + to.x) / 2,
+      to.x,
+      from.x,
+      landing.x,
+      ...obstacles.flatMap((box) => [box.x - 16, box.x + box.width + 16]),
+    ]);
+    const ys = new Set([
+      preferredY,
+      midY,
+      from.y,
+      to.y,
+      landing.y,
+      ...obstacles.flatMap((box) => [box.y - 16, box.y + box.height + 16]),
+    ]);
+    const paths = [
+      ...[...ys].map((y) => [
+        { x: from.x, y },
+        { x: to.x, y },
+      ]),
+      ...[...xs].map((x) => [
+        { x, y: from.y },
+        { x, y: to.y },
+      ]),
+    ];
+    if (sourceHandle === vertical[0] && targetHandle === vertical[1]) {
+      const leave = from.y + (down ? 10 : -10);
+      const arrive = to.y + (down ? -10 : 10);
+      for (const x of xs) {
+        paths.push([
+          { x: from.x, y: leave },
+          { x, y: leave },
+          { x, y: arrive },
+          { x: to.x, y: arrive },
+        ]);
+      }
+    }
+    for (const through of paths) {
+      const middle = [from, ...through, to];
+      if (hitsBox(middle, source, 0) || hitsBox(middle, target, 0)) continue;
+      const points = compactPoints([start, ...middle, end]);
+      if (!cleanTurns(points)) continue;
+      const blocked = obstacles.filter((box) => hitsBox(points, box)).length;
+      if (blocked && best) continue;
+      const routeSegments = segments(points);
+      const approach = routeSegments[routeSegments.length - 1];
+      // The rounded corner and X6's marker inset both shorten the final shaft.
+      const shortfall = edge.arrow
+        ? Math.max(0, arrowApproach - (approach.end - approach.start))
+        : 0;
+      const cost =
+        blocked * 100_000 +
+        shortfall * 24 +
+        arrowheads.filter((box) => hitsBox(points, box)).length * 500 +
+        routeInterference(edge, routeSegments, painted) +
+        points
+          .slice(1)
+          .reduce(
+            (distance, point, index) =>
+              distance +
+              Math.abs(point.x - points[index].x) +
+              Math.abs(point.y - points[index].y),
+            0,
+          ) +
+        (points.length - 2) * 18 +
+        (sourceHandle === primary[0] ? 0 : 140) +
+        (targetHandle === primary[1] ? 0 : 180);
+      const route = { sourceHandle, targetHandle, points, targetOffset: offset, cost };
+      if (blocked) {
+        if (!fallback || cost < fallback.cost) fallback = route;
+      } else if (!best || cost < best.cost) {
+        best = route;
+      }
+    }
+  }
+  return best ?? fallback;
+}
+
+function cleanTurns(points: GraphPoint[]) {
+  return points.slice(2).every((point, index) => {
+    const a = points[index];
+    const b = points[index + 1];
+    return (b.x - a.x) * (point.x - b.x) + (b.y - a.y) * (point.y - b.y) >= 0;
+  });
+}
+
+type Segment = { vertical: boolean; lane: number; start: number; end: number };
+type PaintedRoute = Pick<ProgressionEdge, "source" | "alternative"> & {
+  segments: Segment[];
+};
+
+function segments(points: GraphPoint[]): Segment[] {
+  return points.slice(1).map((point, index) => {
+    const prev = points[index];
+    const vertical = point.x === prev.x;
+    const a = vertical ? point.y : point.x;
+    const b = vertical ? prev.y : prev.x;
+    return {
+      vertical,
+      lane: vertical ? point.x : point.y,
+      start: Math.min(a, b),
+      end: Math.max(a, b),
+    };
+  });
+}
+
+function routeInterference(
+  edge: ProgressionEdge,
+  candidate: Segment[],
+  painted: PaintedRoute[],
+) {
+  let cost = 0;
+  for (const other of painted) {
+    for (const [i, a] of candidate.entries()) {
+      for (const [j, b] of other.segments.entries()) {
+        if (a.vertical === b.vertical) {
+          if (Math.abs(a.lane - b.lane) >= 7) continue;
+          const overlap = Math.min(a.end, b.end) - Math.max(a.start, b.start);
+          if (overlap <= 0) continue;
+          const sharedTrunk =
+            edge.source === other.source &&
+            edge.alternative === other.alternative &&
+            i < 2 &&
+            j < 2 &&
+            a.lane === b.lane;
+          if (!sharedTrunk) cost += 42 + overlap * 0.8;
+        } else if (
+          a.start < b.lane &&
+          b.lane < a.end &&
+          b.start < a.lane &&
+          a.lane < b.end
+        ) {
+          cost += 52;
+        } else if (
+          edge.source !== other.source &&
+          a.start - 2 <= b.lane &&
+          b.lane <= a.end + 2 &&
+          b.start - 2 <= a.lane &&
+          a.lane <= b.end + 2
+        ) {
+          cost += 32;
+        }
+      }
+    }
+  }
+  return cost;
+}
+
+export function compactPoints(points: GraphPoint[]) {
+  const result: GraphPoint[] = [];
+  for (const point of points) {
+    const last = result[result.length - 1];
+    if (last?.x === point.x && last.y === point.y) continue;
+    const before = result[result.length - 2];
+    if (
+      last &&
+      before &&
+      ((before.x === last.x &&
+        last.x === point.x &&
+        (last.y - before.y) * (point.y - last.y) >= 0) ||
+        (before.y === last.y &&
+          last.y === point.y &&
+          (last.x - before.x) * (point.x - last.x) >= 0))
+    )
+      result.pop();
+    result.push(point);
+  }
+  return result;
+}
