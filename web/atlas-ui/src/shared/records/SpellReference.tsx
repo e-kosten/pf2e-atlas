@@ -1,6 +1,5 @@
 import { ReferenceValues } from "./ReferenceHelp";
 import type { ReactNode } from "react";
-import { Collapse } from "antd";
 import type {
   FactView,
   HeighteningDamageView,
@@ -9,7 +8,6 @@ import type {
   SpellDefenseView,
   SpellFixedLevelView,
   SpellHeighteningChangeView,
-  SpellHeighteningView,
   SpellPresentationView,
   SpellRankFactView,
   SpellRankChangeView,
@@ -136,19 +134,11 @@ function Defense({
   );
   return <FactRow label="Defense">{renderValue ? renderValue(value) : value}</FactRow>;
 }
-function HeighteningDamage({
-  fact,
-  patch = false,
-}: {
-  fact: FactView<HeighteningDamageView[]>;
-  patch?: boolean;
-}) {
-  if (fact.state !== "value" || !fact.value)
-    return <FactLine label="Heightening damage" fact={fact} patch={patch} />;
-  if (patch && !fact.value.length)
+function HeighteningDamage({ fact }: { fact: FactView<HeighteningDamageView[]> }) {
+  if (fact.state !== "value" || !fact.value?.length)
     return <FactLine label="Heightening damage" fact={fact} patch />;
   const components = fact.value.filter((component) =>
-    hasReadingFact(component.formula, { patch }),
+    hasReadingFact(component.formula, { patch: true }),
   );
   return (
     <>
@@ -159,34 +149,20 @@ function HeighteningDamage({
             components.length === 1 ? "Damage increase" : `Damage increase ${index + 1}`
           }
           fact={component.formula}
-          patch={patch}
+          patch
         />
       ))}
     </>
   );
 }
-function FixedLevels({
-  fact,
-  patch = false,
-  selectedRank,
-}: {
-  fact: FactView<SpellFixedLevelView[]>;
-  patch?: boolean;
-  selectedRank?: number;
-}) {
-  if (!hasReadingFact(fact, { patch })) return null;
-  if (fact.state !== "value" || !fact.value)
-    return <FactLine label="Fixed ranks" fact={fact} patch={patch} />;
-  if (!fact.value.length)
-    return <FactLine label="Fixed ranks" fact={fact} patch={patch} />;
+function FixedLevels({ fact }: { fact: FactView<SpellFixedLevelView[]> }) {
+  if (!hasReadingFact(fact, { patch: true })) return null;
+  if (fact.state !== "value" || !fact.value?.length)
+    return <FactLine label="Fixed ranks" fact={fact} patch />;
   return (
     <>
       {fact.value.filter(hasLevelChanges).map((level) => (
-        <section
-          key={level.rank}
-          className="spell-reference__rank-change"
-          aria-current={level.rank === selectedRank ? "true" : undefined}
-        >
+        <section key={level.rank} className="spell-reference__rank-change">
           <h4>Rank {level.rank}</h4>
           <div>
             {level.changes.value ? (
@@ -217,8 +193,8 @@ function HeighteningChanges({ fact }: { fact: FactView<SpellHeighteningChangeVie
       <FactLine label="Heightening kind" fact={value.kind} patch />
       <FactLine label="Interval" fact={value.interval} patch />
       <FactLine label="Area increase" fact={value.area} patch />
-      <HeighteningDamage fact={value.damage} patch />
-      <FixedLevels fact={value.levels} patch />
+      <HeighteningDamage fact={value.damage} />
+      <FixedLevels fact={value.levels} />
     </div>
   );
 }
@@ -358,58 +334,6 @@ export function SpellChanges({
       )}
       <HeighteningChanges fact={changes.heightening} />
     </>
-  );
-}
-function Heightening({
-  fact,
-  selectedRank,
-}: {
-  fact: FactView<SpellHeighteningView>;
-  selectedRank?: number;
-}) {
-  if (fact.state !== "value" || !fact.value)
-    return <FactLine label="Heightening" fact={fact} />;
-  const heightening = fact.value;
-  if (heightening.kind === "fixed" && !hasReadingFact(heightening.levels)) return null;
-  if (
-    heightening.kind === "fixed" &&
-    heightening.levels.state === "value" &&
-    heightening.levels.value &&
-    !heightening.levels.value.some(hasLevelChanges)
-  )
-    return null;
-  return (
-    <Collapse
-      className="spell-reference__heightening"
-      size="small"
-      items={[
-        {
-          key: "heightening",
-          label: "Heightening details",
-          children:
-            heightening.kind === "interval" ? (
-              <>
-                <FactRow label="Heightened">
-                  (+
-                  <NumberFact fact={heightening.interval} />)
-                </FactRow>
-                {!["missing", "not_applicable"].includes(heightening.area.state) &&
-                  !(
-                    heightening.area.state === "value" &&
-                    Number(heightening.area.value) === 0
-                  ) && (
-                    <FactRow label="Area increase">
-                      <NumberFact fact={heightening.area} unit=" feet" />
-                    </FactRow>
-                  )}
-                <HeighteningDamage fact={heightening.damage} />
-              </>
-            ) : (
-              <FixedLevels fact={heightening.levels} selectedRank={selectedRank} />
-            ),
-        },
-      ]}
-    />
   );
 }
 export function SpellReference({
@@ -615,43 +539,35 @@ export function SpellReference({
         )}
       </div>
       {children}
-      {
-        <>
-          <Heightening
-            fact={spell.heightening}
-            selectedRank={spell.rank.value ?? undefined}
-          />
-          {spell.forms.value?.length ? (
-            <section className="spell-reference__forms">
-              <h3>Spell forms</h3>
-              {spell.forms.value.map((form, index) => (
-                <section className="spell-reference__change" key={form.id}>
-                  <h4>
-                    {form.name.state === "value" && form.name.value?.trim()
-                      ? form.name.value
-                      : `Spell form ${index + 1}`}
-                  </h4>
-                  {["null", "invalid"].includes(form.name.state) && (
-                    <FactLine label="Form name" fact={form.name} />
-                  )}
-                  {form.rank_note && <p>{form.rank_note}</p>}
-                  {form.changes.value ? (
-                    <SpellChanges
-                      changes={form.changes.value}
-                      rankChanges={form.rank_changes}
-                      effective={form.effective_rank != null}
-                    />
-                  ) : (
-                    <FactLine label="Other changes" fact={form.changes} patch />
-                  )}
-                </section>
-              ))}
+      {spell.forms.value?.length ? (
+        <section className="spell-reference__forms">
+          <h3>Spell forms</h3>
+          {spell.forms.value.map((form, index) => (
+            <section className="spell-reference__change" key={form.id}>
+              <h4>
+                {form.name.state === "value" && form.name.value?.trim()
+                  ? form.name.value
+                  : `Spell form ${index + 1}`}
+              </h4>
+              {["null", "invalid"].includes(form.name.state) && (
+                <FactLine label="Form name" fact={form.name} />
+              )}
+              {form.rank_note && <p>{form.rank_note}</p>}
+              {form.changes.value ? (
+                <SpellChanges
+                  changes={form.changes.value}
+                  rankChanges={form.rank_changes}
+                  effective={form.effective_rank != null}
+                />
+              ) : (
+                <FactLine label="Other changes" fact={form.changes} patch />
+              )}
             </section>
-          ) : (
-            <FactLine label="Spell forms" fact={spell.forms} />
-          )}
-        </>
-      }
+          ))}
+        </section>
+      ) : (
+        <FactLine label="Spell forms" fact={spell.forms} />
+      )}
     </div>
   );
 }
