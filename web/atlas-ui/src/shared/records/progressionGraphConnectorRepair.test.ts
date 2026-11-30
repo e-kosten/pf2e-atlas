@@ -154,11 +154,21 @@ describe("Targeted progression connector repair", () => {
     expect(result.repaired).toBe(1);
   });
 
-  it("rejects individually clear repairs that share a track from distinct inputs", async () => {
+  it("uses Atlas routing when proposed repairs share a track from distinct inputs", async () => {
     routeLibavoidCandidates.mockReset();
     routeLibavoidCandidates.mockResolvedValueOnce([aDetour, bShared]);
     const layout = fixture([aBlocked, bBlocked]);
-    await expect(repairProgressionConnectors(layout)).rejects.toThrow("more clearance");
-    expect(layout.edges).toEqual([aBlocked, bBlocked]);
+    const result = await repairProgressionConnectors(layout);
+    expect(result.status).toBe("clearance");
+    expect(result.layout).toBe(layout);
+  });
+
+  it("uses Atlas routing when the optional router cannot load", async () => {
+    routeLibavoidCandidates.mockReset();
+    routeLibavoidCandidates.mockRejectedValueOnce(new Error("WASM unavailable"));
+    const layout = fixture([aBlocked]);
+    const result = await repairProgressionConnectors(layout);
+    expect(result.status).toBe("unavailable");
+    expect(result.layout).toBe(layout);
   });
 });

@@ -10,7 +10,6 @@ import {
   type GraphPoint,
   type ProgressionEdge,
 } from "./progressionGraphLayout";
-import { ProgressionGraphRepairError } from "./progressionGraphRepairError";
 
 // X6's rounded preset is a pure path builder. Its registry type also
 // describes connectors that require an EdgeView.
@@ -22,25 +21,31 @@ const rounded = roundedPreset as (
 ) => Path;
 const minimumPaintedApproach = 7;
 
-export async function repairProgressionConnectors(layout: GraphLayout) {
+type RepairResult =
+  | { status: "repair"; layout: GraphLayout; repaired: number }
+  | { status: "clearance" | "unavailable"; layout: GraphLayout; repaired?: never };
+
+export async function repairProgressionConnectors(
+  layout: GraphLayout,
+): Promise<RepairResult> {
   const boxes = new Map(
     layout.nodes.map(({ id, position, size }) => [id, { ...position, ...size }]),
   );
   const invalid = invalidConnectors(layout.edges, boxes);
-  if (!invalid.size) return { layout, repaired: 0 };
+  if (!invalid.size) return { status: "repair", layout, repaired: 0 };
 
   const proposals = await import("./progressionGraphLibavoidPreview")
     .then(({ routeLibavoidCandidates }) => routeLibavoidCandidates(layout))
-    .catch(() => {
-      throw new ProgressionGraphRepairError("unavailable");
-    });
+    .catch(() => undefined);
+  if (!proposals) return { status: "unavailable", layout };
   const replacements = new Map(proposals.map((edge) => [edge.id, edge]));
   const mix = (affected: ReadonlySet<string>) =>
     layout.edges.map((edge) =>
       affected.has(edge.id) ? (replacements.get(edge.id) ?? edge) : edge,
     );
 
-  const result = (edges: ProgressionEdge[]) => ({
+  const result = (edges: ProgressionEdge[]): RepairResult => ({
+    status: "repair",
     layout: { ...layout, edges },
     repaired: edges.filter((edge, index) => edge !== layout.edges[index]).length,
   });
@@ -67,7 +72,7 @@ export async function repairProgressionConnectors(layout: GraphLayout) {
     if (!invalidConnectors(expanded, boxes).size) return result(expanded);
   }
 
-  throw new ProgressionGraphRepairError("clearance");
+  return { status: "clearance", layout };
 }
 
 function invalidConnectors(edges: ProgressionEdge[], boxes: ReadonlyMap<string, Box>) {

@@ -143,14 +143,15 @@ async function arrange(
   );
   const frame = { graph, contents, canvas, layout };
   if (import.meta.env.DEV && trial === "repair") {
-    const { repairProgressionConnectors } =
-      await import("./progressionGraphConnectorRepair");
-    const result = await repairProgressionConnectors(layout);
+    const result = await import("./progressionGraphConnectorRepair")
+      .then(({ repairProgressionConnectors }) => repairProgressionConnectors(layout))
+      .catch(() => undefined);
+    if (!result) return { ...frame, routerStatus: "unavailable" };
     return {
       ...frame,
       atlasLayout: layout,
       layout: result.layout,
-      routerStatus: "repair",
+      routerStatus: result.status,
       repaired: result.repaired,
     };
   }
