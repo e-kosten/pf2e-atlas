@@ -8,6 +8,15 @@ Attribution: Copyright 2011 The Lora Project Authors
 License: SIL Open Font License, Version 1.1
 Complete license text: licenses/lora-ofl.txt
 
+libavoid-js connector routing
+
+Package: libavoid-js 0.5.0
+Source and build scripts: https://github.com/Aksem/libavoid-js/tree/463f313458eecc7da6ba6cb703049832573edda8
+Native library source: https://github.com/Aksem/adaptagrams/tree/v1.0.9/cola/libavoid
+License: GNU Lesser General Public License, version 2.1 or later
+Complete license text: licenses/libavoid-lgpl-2.1.txt
+Atlas uses the package's browser build and distributes its compiled WebAssembly unchanged.
+
 PF2e-derived source models and trait metadata
 
 Source project: Pathfinder 2nd Edition system for Foundry Virtual Tabletop

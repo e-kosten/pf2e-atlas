@@ -1,36 +1,36 @@
-import {
-  Graph,
-  Shape,
-  type Cell,
-  type EdgeMetadata,
-  type TerminalData,
-} from "@antv/x6";
+import { Graph, Shape, type Cell } from "@antv/x6";
 import { select } from "d3-selection";
 import { zoom, zoomIdentity, zoomTransform } from "d3-zoom";
 import { ChevronDown, ChevronUp, Maximize, Minus, Plus } from "lucide-react";
 import {
   useEffectEvent,
+  useImperativeHandle,
   useLayoutEffect,
   useRef,
   useState,
   type CSSProperties,
+  type Ref,
 } from "react";
 import { createPortal } from "react-dom";
 import { loadingFeedbackDelay } from "../ui/LoadingStatus";
 import { PaneIconButton } from "../ui/actions/PaneAction";
 import { cardLabel, cardMetadata } from "./progressionGraphCards";
+import {
+  connectorGeometry,
+  connectorMayCross,
+} from "./progressionGraphConnectorRepair";
 import { graphDirections, type GraphDirection } from "./progressionGraphModel";
 import type { BranchStatus } from "./progressionGraphSession";
 import {
-  connectorTarget,
   edgeStyle,
+  type Box,
   type GraphLayout,
   type ProgressionEdge,
   type ProgressionNode,
-  type Side,
 } from "./progressionGraphLayout";
 
 export type GraphViewport = { x: number; y: number; zoom: number };
+export type ProgressionCanvasActions = { revealCard: (id: string) => void };
 type CameraActions = {
   fit: () => void;
   by: (factor: number) => void;
@@ -57,19 +57,13 @@ Shape.HTML.register({
   html: (cell) => cardHosts.get(cell)!,
 });
 
-const directions: Record<Side, string> = {
-  up: "top",
-  down: "bottom",
-  left: "left",
-  right: "right",
-};
 const zoomBounds: [number, number] = [0.23, 1.5];
 const motionTime = 180;
 const viewportStyle = { "--progression-motion": `${motionTime}ms` } as CSSProperties;
 
 export function ProgressionGraphCanvas({
   layout,
-  animateLayout,
+  ref,
   selected,
   getCamera,
   initialCenter,
@@ -80,7 +74,7 @@ export function ProgressionGraphCanvas({
   onCamera,
 }: {
   layout: GraphLayout;
-  animateLayout: boolean;
+  ref?: Ref<ProgressionCanvasActions>;
   selected: string;
   getCamera: () => GraphViewport | undefined;
   initialCenter?: GraphViewport;
@@ -111,13 +105,24 @@ export function ProgressionGraphCanvas({
       }
       onVisible(
         layout.nodes.flatMap(({ id, data, position, size }) => {
-          if (!data.navigation) return [];
+          if (data.kind !== "record" || !data.navigation) return [];
           return intersectsViewport(position, size, transform, width, height)
             ? [id]
             : [];
         }),
       );
     },
+  );
+
+  useImperativeHandle(
+    ref,
+    () => ({
+      revealCard(id) {
+        const node = layout.nodes.find((entry) => entry.id === id);
+        if (node) camera.current?.reveal(node);
+      },
+    }),
+    [layout],
   );
 
   useLayoutEffect(() => {
@@ -130,6 +135,7 @@ export function ProgressionGraphCanvas({
       autoResize: element,
       interacting: false,
       panning: false,
+      scaling: { min: 0, max: zoomBounds[1] },
       preventDefaultBlankAction: false,
       preventDefaultMouseDown: false,
       async: false,
@@ -250,28 +256,40 @@ export function ProgressionGraphCanvas({
         zoomIdentity.translate(view.x, view.y).scale(view.zoom),
       );
     }
-    function fit() {
-      instance.zoomToFit({ padding: 26, minScale: zoomBounds[0], maxScale: 1 });
-      const { tx, ty } = instance.translate();
-      move({ x: tx, y: ty, zoom: instance.scale().sx });
+    function restore(view: GraphViewport) {
+      gestures.scaleExtent([Math.min(zoomBounds[0], view.zoom), zoomBounds[1]]);
+      move(view);
     }
-    function revealDistance(node: ProgressionNode, view: GraphViewport) {
-      return {
-        x: overflowDelta(
-          node.position.x * view.zoom + view.x,
-          node.size.width * view.zoom,
-          element.clientWidth,
-        ),
-        y: overflowDelta(
-          node.position.y * view.zoom + view.y,
-          node.size.height * view.zoom,
-          element.clientHeight,
-        ),
-      };
+    function fit() {
+      const { x, y, width, height } = instance.getContentArea({
+        useCellGeometry: false,
+      });
+      const { clientWidth, clientHeight } = element;
+      if (!width || !height || !clientWidth || !clientHeight) return;
+      const padding = 26;
+      const scale = Math.min(
+        1,
+        Math.max(1, clientWidth - 2 * padding) / width,
+        Math.max(1, clientHeight - 2 * padding) / height,
+      );
+      restore({
+        x: (clientWidth - width * scale) / 2 - x * scale,
+        y: (clientHeight - height * scale) / 2 - y * scale,
+        zoom: scale,
+      });
     }
     function reveal(node: ProgressionNode) {
       const view = zoomTransform(element);
-      const { x, y } = revealDistance(node, { x: view.x, y: view.y, zoom: view.k });
+      const x = overflowDelta(
+        node.position.x * view.k + view.x,
+        node.size.width * view.k,
+        element.clientWidth,
+      );
+      const y = overflowDelta(
+        node.position.y * view.k + view.y,
+        node.size.height * view.k,
+        element.clientHeight,
+      );
       if (x || y) move({ x: view.x + x, y: view.y + y, zoom: view.k });
     }
     camera.current = {
@@ -280,12 +298,12 @@ export function ProgressionGraphCanvas({
       reveal,
       refreshVisibility,
     };
-    if (savedCamera) move(savedCamera);
+    if (savedCamera) restore(savedCamera);
     function resize() {
       if (center && element.clientWidth && element.clientHeight) {
         const { x, y, zoom } = center;
         center = undefined;
-        move({
+        restore({
           x: element.clientWidth / 2 - x * zoom,
           y: element.clientHeight / 2 - y * zoom,
           zoom,
@@ -319,14 +337,14 @@ export function ProgressionGraphCanvas({
     const element = host.current!;
     const previous = renderedLayout.current;
     const hiddenEdges =
-      animateLayout &&
       previous &&
+      !element.hasAttribute("data-layout-motion") &&
       !window.matchMedia("(prefers-reduced-motion: reduce)").matches
         ? movingEdges(previous, layout)
-        : new Set<string>();
+        : undefined;
     window.clearTimeout(motionTimer.current);
-    if (hiddenEdges.size) element.dataset.layoutMotion = "";
-    else delete element.dataset.layoutMotion;
+    element.toggleAttribute("data-instant-layout", !!previous && !hiddenEdges);
+    element.toggleAttribute("data-layout-motion", !!hiddenEdges?.size);
     const desired = new Set([...layout.nodes, ...layout.edges].map(({ id }) => id));
     const nextPortals = new Map<string, HTMLElement>();
     instance.batchUpdate("progression", () => {
@@ -367,6 +385,7 @@ export function ProgressionGraphCanvas({
         instance.addNode(cell);
       }
       for (const edge of layout.edges) {
+        const geometry = connectorGeometry(edge)!;
         const visible = !hiddenEdges?.has(edge.id);
         const cell = instance.getCellById(edge.id);
         if (cell?.isEdge()) {
@@ -377,7 +396,7 @@ export function ProgressionGraphCanvas({
             old.sourceHandle !== edge.sourceHandle ||
             old.targetHandle !== edge.targetHandle
           ) {
-            const { source, target, vertices, router, connector } = edgeGeometry(edge);
+            const { source, target, vertices, router, connector } = geometry;
             cell.setSource(source);
             cell.setTarget(target);
             cell.setVertices(vertices);
@@ -388,14 +407,18 @@ export function ProgressionGraphCanvas({
         } else {
           instance.addEdge({
             id: edge.id,
-            ...edgeGeometry(edge),
+            ...geometry,
             visible,
             zIndex: 0,
             attrs: {
               line: {
                 stroke: "var(--muted)",
                 strokeWidth: edgeStyle.strokeWidth,
-                strokeDasharray: edge.alternative ? "2 4" : null,
+                strokeDasharray: edge.reference
+                  ? "1 3"
+                  : edge.alternative
+                    ? "2 4"
+                    : null,
                 targetMarker: edge.arrow
                   ? {
                       tagName: "path",
@@ -427,7 +450,7 @@ export function ProgressionGraphCanvas({
       fitOnMount.current = false;
       camera.current?.fit();
     }
-    if (hiddenEdges.size) {
+    if (hiddenEdges?.size) {
       motionTimer.current = window.setTimeout(() => {
         delete element.dataset.layoutMotion;
         instance.batchUpdate("progression-motion", () => {
@@ -436,16 +459,11 @@ export function ProgressionGraphCanvas({
       }, motionTime);
     }
     camera.current?.refreshVisibility();
-  }, [layout, animateLayout]);
+  }, [layout]);
 
   return (
     <>
-      <div
-        className="progression-graph__viewport"
-        data-instant-layout={animateLayout ? undefined : ""}
-        ref={host}
-        style={viewportStyle}
-      >
+      <div className="progression-graph__viewport" ref={host} style={viewportStyle}>
         <div ref={drawing} />
       </div>
       <div
@@ -525,12 +543,13 @@ function ProgressionCard({
   onFocus: React.FocusEventHandler<HTMLButtonElement>;
 }) {
   const metadata = cardMetadata(data);
+  const hasDirections = data.kind === "record" && !!data.navigation;
   return (
     <div
       className="progression-graph__node"
       data-kind={data.kind}
       data-selected={selected ? "" : undefined}
-      data-directions={data.navigation ? "" : undefined}
+      data-directions={hasDirections ? "" : undefined}
     >
       <button
         type="button"
@@ -546,7 +565,7 @@ function ProgressionCard({
         </span>
         {metadata && <span className="progression-graph__meta">{metadata}</span>}
       </button>
-      {data.navigation && (
+      {hasDirections && (
         <div className="progression-graph__directions">
           {graphDirections.map((direction) => {
             const branch = directions?.get(direction);
@@ -585,49 +604,12 @@ function ProgressionCard({
 }
 
 function overflowDelta(start: number, size: number, viewport: number) {
+  if (start >= 0 && start + size <= viewport) return 0;
   const gutter = 12;
   if (size + 2 * gutter > viewport) return (viewport - size) / 2 - start;
   if (start < gutter) return gutter - start;
   if (start + size > viewport - gutter) return viewport - gutter - start - size;
   return 0;
-}
-
-function edgeGeometry(edge: ProgressionEdge): Required<
-  Pick<EdgeMetadata, "vertices" | "router" | "connector">
-> & {
-  source: TerminalData;
-  target: TerminalData;
-} {
-  const route = edge.data?.route;
-  const connector = { name: "rounded", args: { radius: edgeStyle.cornerRadius } };
-  if (route && route.length >= 2) {
-    return {
-      source: route[0],
-      target: connectorTarget(route, edge.arrow),
-      vertices: route.slice(1, -1),
-      router: "normal",
-      connector,
-    };
-  }
-  const from = directions[edge.sourceHandle ?? "down"];
-  const to = directions[edge.targetHandle ?? "up"];
-  return {
-    source: { cell: edge.source, anchor: { name: from }, connectionPoint: "anchor" },
-    target: {
-      cell: edge.target,
-      anchor: { name: to },
-      connectionPoint: {
-        name: "anchor",
-        args: { offset: edge.arrow ? edgeStyle.arrowGap : 0 },
-      },
-    },
-    vertices: [],
-    router: {
-      name: "manhattan",
-      args: { startDirections: [from], endDirections: [to] },
-    },
-    connector,
-  };
 }
 
 function intersectsViewport(
@@ -649,26 +631,40 @@ function intersectsViewport(
 
 function movingEdges(before: GraphLayout, after: GraphLayout) {
   const positions = new Map(before.nodes.map((node) => [node.id, node]));
-  const moved = new Set(
-    after.nodes.flatMap(({ id, position, size }) => {
-      const old = positions.get(id);
-      return old &&
-        (old.position.x !== position.x ||
-          old.position.y !== position.y ||
-          old.size.width !== size.width ||
-          old.size.height !== size.height)
-        ? [id]
-        : [];
-    }),
-  );
-  if (!moved.size) return moved;
+  const swept = new Map<string, Box>();
+  for (const { id, position, size } of after.nodes) {
+    const old = positions.get(id);
+    if (
+      !old ||
+      (old.position.x === position.x &&
+        old.position.y === position.y &&
+        old.size.width === size.width &&
+        old.size.height === size.height)
+    )
+      continue;
+    const x = Math.min(old.position.x, position.x);
+    const y = Math.min(old.position.y, position.y);
+    swept.set(id, {
+      x,
+      y,
+      width: Math.max(old.position.x + old.size.width, position.x + size.width) - x,
+      height: Math.max(old.position.y + old.size.height, position.y + size.height) - y,
+    });
+  }
+  const hidden = new Set<string>();
+  if (!swept.size) return hidden;
   const previousEdges = new Set(before.edges.map(({ id }) => id));
-  return new Set(
-    after.edges
-      .filter(
-        ({ id, source, target }) =>
-          !previousEdges.has(id) || moved.has(source) || moved.has(target),
-      )
-      .map(({ id }) => id),
-  );
+  for (const edge of after.edges) {
+    if (
+      !previousEdges.has(edge.id) ||
+      swept.has(edge.source) ||
+      swept.has(edge.target)
+    ) {
+      hidden.add(edge.id);
+    } else if ([...swept.values()].some((box) => connectorMayCross(edge, box))) {
+      return;
+    }
+  }
+  if (hidden.size && hidden.size === after.edges.length) return;
+  return hidden;
 }

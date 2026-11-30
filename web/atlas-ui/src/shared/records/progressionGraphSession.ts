@@ -1,6 +1,6 @@
 import { useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
-import { useLocation } from "@tanstack/react-router";
 import {
+  useCallback,
   useEffect,
   useLayoutEffect,
   useMemo,
@@ -9,8 +9,12 @@ import {
   type RefObject,
 } from "react";
 import type { ProgressionView, RecordDetailView } from "../../generated/atlas";
-import { referenceQueryMeta } from "../queries/referenceQueries";
+import {
+  isArtifactGenerationChanged,
+  referenceQueryMeta,
+} from "../queries/referenceQueries";
 import type { GraphViewport } from "./ProgressionGraphCanvas";
+import { repairProgressionConnectors } from "./progressionGraphConnectorRepair";
 import { measureProgressionCards } from "./progressionGraphCards";
 import {
   layoutProgression,
@@ -45,16 +49,21 @@ type Frame = {
   contents: GraphContents;
   canvas: GraphContents;
   layout: GraphLayout;
-  atlasLayout?: GraphLayout;
-  routerStatus?:
-    "libavoid" | "clearance" | "unavailable" | "repair" | "reflow" | "retained";
-  repaired?: number;
+  atlasLayout: GraphLayout;
 };
-type SavedView = { frame?: Frame; selected?: string; viewport?: GraphViewport };
+type SavedView = {
+  frame?: Frame;
+  selected?: string;
+  viewport?: GraphViewport;
+  staleError?: Error;
+};
 type Attachment = {
   queue: Promise<void>;
   requests: Map<string, { token: symbol; expanding: boolean }>;
+  probing: Set<string>;
+  stale: boolean;
 };
+export class GraphClearanceError extends Error {}
 type BranchRead = ReturnType<typeof progressionQuery>;
 const initialView: SavedView = {};
 const idle: ReadonlyMap<string, Operation> = new Map();
@@ -83,14 +92,23 @@ function checkBranch(
   client: QueryClient,
   generation: string,
 ): { branch: BranchStatus; read?: BranchRead } {
-  if (!item.navigation || (direction === "up" && frame.graph.requirements.has(id)))
+  if (
+    item.kind !== "record" ||
+    !item.navigation ||
+    (direction === "up" && frame.graph.requirements.has(id))
+  )
     return { branch: { status: "exhausted" } };
   let offset: number | undefined;
   for (;;) {
     const read = progressionQuery(item.navigation, generation, offset);
-    const page = client.getQueryData(read.queryKey);
+    const query = client.getQueryState(read.queryKey);
+    if (isArtifactGenerationChanged(query?.error))
+      return {
+        branch: { status: "checking" },
+        read: { ...read, staleTime: 0 },
+      };
+    const page = query?.data;
     if (!page) {
-      const query = client.getQueryState(read.queryKey);
       if (query?.status === "error" && query.fetchStatus !== "fetching")
         return {
           branch: { status: "failed", error: asError(query.error), confirmed: false },
@@ -121,75 +139,32 @@ function prune(frame: Frame, id: string, action: GraphAction) {
   if (action === "hide") return hideOtherBranches(graph, id, contents, canvas);
 }
 
-type RoutingTrial = "libavoid" | "repair" | undefined;
-
 async function arrange(
   graph: GraphModel,
   surface: HTMLElement,
   current?: Frame,
   id?: string,
   change?: LayoutChange,
-  trial?: RoutingTrial,
-): Promise<Frame> {
+): Promise<Frame | undefined> {
   const contents = graphContents(graph);
   const canvas = canvasProgression(contents);
   const sizes = await measureProgressionCards(canvas, surface);
   const anchor = id && canvas.items.has(id) ? id : graph.anchor;
-  const previous = current?.atlasLayout ?? current?.layout;
-  const layout = await layoutProgression(canvas, sizes, previous, anchor, change);
-  const frame = { graph, contents, canvas, layout };
-  if (import.meta.env.DEV && trial === "repair") {
-    const router = await import("./progressionGraphConnectorRepair").catch(
-      () => undefined,
+  const previous = current?.atlasLayout;
+  async function candidate(placement?: LayoutChange) {
+    const atlasLayout = await layoutProgression(
+      canvas,
+      sizes,
+      previous,
+      anchor,
+      placement,
     );
-    const result = await router
-      ?.repairProgressionConnectors(layout)
-      .catch(() => undefined);
-    if (result?.status === "repair") {
-      return {
-        ...frame,
-        atlasLayout: layout,
-        layout: result.layout,
-        routerStatus: "repair",
-        repaired: result.repaired,
-      };
-    }
-    // The same anchor and camera apply to the wider reflow. An initial or Hide
-    // layout already used a fresh ELK placement.
-    if (router && result && previous && change !== "hide") {
-      const reflow = await layoutProgression(canvas, sizes, previous, anchor, "reflow")
-        .then(async (layout) => ({
-          layout,
-          result: await router.repairProgressionConnectors(layout),
-        }))
-        .catch(() => undefined);
-      if (reflow?.result.status === "repair") {
-        return {
-          ...frame,
-          atlasLayout: reflow.layout,
-          layout: reflow.result.layout,
-          routerStatus: "reflow",
-        };
-      }
-    }
-    if (current) return { ...current, routerStatus: "retained" };
-    return { ...frame, routerStatus: result?.status ?? "unavailable" };
+    const layout = await repairProgressionConnectors(atlasLayout);
+    if (layout) return { graph, contents, canvas, layout, atlasLayout };
   }
-  if (import.meta.env.DEV && trial === "libavoid") {
-    const result = await import("./progressionGraphLibavoidPreview")
-      .then(({ routeLibavoidPreview }) => routeLibavoidPreview(layout))
-      .catch(() => undefined);
-    if (result) {
-      return {
-        ...frame,
-        atlasLayout: layout,
-        layout: result.layout,
-        routerStatus: result.status === "libavoid" ? "libavoid" : result.reason,
-      };
-    }
-    return { ...frame, routerStatus: "unavailable" };
-  }
-  return frame;
+  const local = await candidate(change);
+  if (local || !previous || change === "hide") return local;
+  return candidate("reflow");
 }
 
 /** The committed view survives the visit; requests and queued commits belong to the attachment. */
@@ -200,25 +175,11 @@ export function useProgressionGraph(
   surface: RefObject<HTMLDivElement | null>,
 ) {
   const client = useQueryClient();
-  const trial = useLocation({
-    select: ({ searchStr }): RoutingTrial => {
-      if (!import.meta.env.DEV) return;
-      const mode = new URLSearchParams(searchStr).get("graph_router");
-      return mode === "libavoid" || mode === "repair" ? mode : undefined;
-    },
-  });
   const generation = detail.artifact_generation;
   const root = recordId(detail.selected);
   const key = useMemo(
-    () => [
-      "progression-graph",
-      "expressions",
-      generation,
-      detail.selected,
-      visit,
-      trial,
-    ],
-    [detail.selected, generation, visit, trial],
+    () => ["progression-graph", "expressions", generation, detail.selected, visit],
+    [detail.selected, generation, visit],
   );
   const { data: saved } = useQuery({
     queryKey: key,
@@ -227,11 +188,10 @@ export function useProgressionGraph(
     enabled: false,
     meta: referenceQueryMeta,
   });
-  const { frame } = saved;
+  const { frame, staleError } = saved;
   const selected = saved.selected ?? root;
   const currentCamera = useRef(saved.viewport);
   const attachment = useRef<Attachment | undefined>(undefined);
-  const probing = useRef(new Set<string>());
   const [cacheVersion, refreshCache] = useState(0);
   const [visible, setVisible] = useState<string[]>([]);
   const [operations, setOperations] = useState(idle);
@@ -239,7 +199,12 @@ export function useProgressionGraph(
   const [attempt, setAttempt] = useState(0);
 
   useLayoutEffect(() => {
-    const owner: Attachment = { queue: Promise.resolve(), requests: new Map() };
+    const owner: Attachment = {
+      queue: Promise.resolve(),
+      requests: new Map(),
+      probing: new Set(),
+      stale: !!client.getQueryData<SavedView>(key)?.staleError,
+    };
     attachment.current = owner;
     return () => {
       attachment.current = undefined;
@@ -254,8 +219,24 @@ export function useProgressionGraph(
     };
   }, [client, key]);
 
+  const invalidate = useCallback(
+    (owner: Attachment, error: unknown) => {
+      if (attachment.current !== owner || !isArtifactGenerationChanged(error)) return;
+      if (owner.stale) return;
+      owner.stale = true;
+      owner.requests.clear();
+      setOperations(idle);
+      client.setQueryData<SavedView>(key, (old) => ({
+        ...old,
+        staleError: asError(error),
+      }));
+    },
+    [client, key],
+  );
+
   useEffect(() => {
-    if (client.getQueryData<SavedView>(key)?.frame) return;
+    const owner = attachment.current;
+    if (!owner || owner.stale || client.getQueryData<SavedView>(key)?.frame) return;
     let live = true;
     const host = surface.current ?? document.body;
     const graph = startGraph(
@@ -263,30 +244,29 @@ export function useProgressionGraph(
       detail.record.title,
       detail.record.level ?? undefined,
     );
-    void Promise.all([
-      arrange(graph, host, undefined, undefined, undefined, trial),
-      waitForWidth(host),
-    ]).then(
+    void Promise.all([arrange(graph, host), waitForWidth(host)]).then(
       ([frame]) => {
-        if (live) client.setQueryData<SavedView>(key, (old) => ({ ...old, frame }));
+        if (!live || owner.stale || attachment.current !== owner) return;
+        if (frame) client.setQueryData<SavedView>(key, (old) => ({ ...old, frame }));
+        else setInitialError(new GraphClearanceError());
       },
       (error: unknown) => {
-        if (live) setInitialError(asError(error));
+        if (live && !owner.stale) setInitialError(asError(error));
       },
     );
     return () => {
       live = false;
     };
-  }, [attempt, client, detail.record, key, overview, surface, trial]);
+  }, [attempt, client, detail.record, key, overview, surface]);
 
   const { branches, reads } = useMemo(() => {
     const branches = new Map<string, Map<GraphDirection, BranchStatus>>();
     const reads = new Map<string, BranchRead>();
-    if (!frame) return { branches, reads, cacheVersion };
+    if (!frame || staleError) return { branches, reads, cacheVersion };
     const priority = new Set([selected, ...visible]);
     for (const id of new Set([...priority, ...frame.canvas.items.keys()])) {
       const item = frame.canvas.items.get(id);
-      if (!item?.navigation) continue;
+      if (item?.kind !== "record" || !item.navigation) continue;
       const statuses = new Map<GraphDirection, BranchStatus>();
       branches.set(id, statuses);
       for (const direction of graphDirections) {
@@ -312,22 +292,34 @@ export function useProgressionGraph(
       }
     }
     return { branches, reads, cacheVersion };
-  }, [cacheVersion, client, frame, generation, operations, selected, visible]);
+  }, [
+    cacheVersion,
+    client,
+    frame,
+    generation,
+    operations,
+    selected,
+    staleError,
+    visible,
+  ]);
 
   useEffect(() => {
+    const owner = attachment.current;
+    if (!owner || owner.stale) return;
     for (const [id, read] of reads) {
-      if (probing.current.size >= concurrentReads) break;
-      if (probing.current.has(id)) continue;
-      probing.current.add(id);
+      if (owner.probing.size >= concurrentReads) break;
+      if (owner.probing.has(id)) continue;
+      owner.probing.add(id);
       void client
         .fetchQuery(read)
-        .catch(() => undefined)
+        .catch((error: unknown) => invalidate(owner, error))
         .finally(() => {
-          probing.current.delete(id);
-          if (attachment.current) refreshCache((value) => value + 1);
+          owner.probing.delete(id);
+          if (attachment.current === owner && !owner.stale)
+            refreshCache((value) => value + 1);
         });
     }
-  }, [client, reads]);
+  }, [client, invalidate, reads]);
 
   const pruning = useMemo(() => {
     const actions = new Set<GraphAction>();
@@ -349,14 +341,16 @@ export function useProgressionGraph(
   }
 
   function operate(id: string, action: GraphAction, beforeCommit: () => void) {
-    const owner = attachment.current;
+    const attached = attachment.current;
     const current = client.getQueryData<SavedView>(key)?.frame;
     const item = current?.canvas.items.get(id);
     const operation = actionKey(id, action);
-    if (!owner || !item || owner.requests.has(operation)) return;
+    if (!attached || attached.stale || !item || attached.requests.has(operation))
+      return;
+    const owner = attached;
     const direction = action === "up" || action === "down" ? action : undefined;
     const navigation = item.navigation;
-    if (direction && !navigation) return;
+    if (direction && (item.kind !== "record" || !navigation)) return;
 
     const token = Symbol();
     const canceled: string[] = [];
@@ -374,16 +368,22 @@ export function useProgressionGraph(
       return next.set(operation, { status: "pending" });
     });
     const valid = () =>
-      attachment.current === owner && owner.requests.get(operation)?.token === token;
+      attachment.current === owner &&
+      !owner.stale &&
+      owner.requests.get(operation)?.token === token;
 
     async function run() {
       const pages: ProgressionView[] = [];
       if (navigation && direction) {
         let offset: number | undefined;
         while (valid()) {
-          const page = await client.fetchQuery(
-            progressionQuery(navigation, generation, offset),
-          );
+          const page = await client
+            .fetchQuery(progressionQuery(navigation, generation, offset))
+            .catch((error: unknown) => {
+              invalidate(owner, error);
+              throw error;
+            });
+          if (!valid()) return;
           pages.push(page);
           const next = direction === "down" ? continuation(page, offset) : undefined;
           if (next == null) break;
@@ -407,16 +407,16 @@ export function useProgressionGraph(
           frame,
           id,
           direction ?? (action === "hide" ? "hide" : "collapse"),
-          trial,
         );
         if (!valid()) return;
+        if (!next) throw new GraphClearanceError();
         const selected = client.getQueryData<SavedView>(key)?.selected ?? root;
         const nextSelection = next.canvas.items.has(selected)
           ? selected
           : next.canvas.items.has(id)
             ? id
             : graph.anchor;
-        if (!import.meta.env.DEV || next.routerStatus !== "retained") beforeCommit();
+        beforeCommit();
         client.setQueryData<SavedView>(key, (old) => ({
           ...old,
           frame: next,
@@ -461,6 +461,7 @@ export function useProgressionGraph(
     updateCamera,
     operate,
     initialError,
+    staleError,
     retryInitial: () => {
       setInitialError(undefined);
       setAttempt((value) => value + 1);

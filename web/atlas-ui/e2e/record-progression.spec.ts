@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test, type Locator } from "@playwright/test";
 
 // Exact RecordKeys from the managed PF2e source pin.
 const BATTLE_MEDICINE = "feats-srd:wYerMk6F1RZb0Fwt";
@@ -45,6 +45,218 @@ const DEPENDENT_FEATS_LINK = "Dependent feats";
 function recordHref(key: string) {
   return new RegExp(key.replace(":", "(?::|%3A)"));
 }
+
+async function routesThroughCards(canvas: Locator) {
+  return canvas.evaluate((root) => {
+    const cards = [
+      ...root.querySelectorAll<SVGForeignObjectElement>(".x6-node foreignObject"),
+    ].map((card) => ({
+      id: card.closest(".x6-node")!.getAttribute("data-cell-id"),
+      bounds: card.getBoundingClientRect(),
+    }));
+    return [
+      ...root.querySelectorAll<SVGPathElement>(".x6-edge path[stroke-width='1.5']"),
+    ].flatMap((stroke) => {
+      const id = stroke.closest(".x6-edge")!.getAttribute("data-cell-id")!;
+      const parts = JSON.parse(id) as string[];
+      // Expression routes, reference links, and routes whose join was simplified.
+      const [source, target] =
+        parts.length === 4
+          ? parts.slice(2)
+          : parts[0].startsWith("record:")
+            ? parts
+            : [parts[1], JSON.parse(parts[0])[3]];
+      const transform = stroke.getScreenCTM()!;
+      const length = stroke.getTotalLength();
+      const crossed = new Set<string | null>();
+      for (let distance = 0; distance < length; distance += 1) {
+        const { x, y } = stroke.getPointAtLength(distance).matrixTransform(transform);
+        for (const { id, bounds } of cards) {
+          if (
+            id !== source &&
+            id !== target &&
+            x > bounds.left + 0.4 &&
+            x < bounds.right - 0.4 &&
+            y > bounds.top + 0.4 &&
+            y < bounds.bottom - 0.4
+          )
+            crossed.add(id);
+        }
+      }
+      return [...crossed].map((card) => ({ source, target, card }));
+    });
+  });
+}
+
+test("draws the qualified prerequisite beside its spell in the reverse graph", async ({
+  page,
+}) => {
+  await page.goto(
+    `/records/${DISPEL_MAGIC}?record_view=explore&record_tab=progression`,
+  );
+  await page.getByText("Graph", { exact: true }).click();
+  await page
+    .getByRole("button", { name: "Expand dependents of Dispel Magic", exact: true })
+    .press("Enter");
+  const canvas = page.locator(".progression-graph__viewport");
+  const qualification = canvas.getByRole("button", {
+    name: "Dispel Magic in your spell repertoire",
+    exact: true,
+  });
+  await expect(
+    canvas.getByRole("button", { name: /^Dispel Magic(?:, Level \d+)?$/ }),
+  ).toBeVisible();
+  await qualification.press("Enter");
+  const inspector = page.getByRole("complementary", { name: "Selected graph entry" });
+  await expect(
+    inspector.getByRole("link", { name: "Dispel Magic in your spell repertoire" }),
+  ).toHaveAttribute("href", recordHref(DISPEL_MAGIC));
+  await expect(
+    inspector.getByRole("button", { name: "Interweave Dispel", exact: true }),
+  ).toBeVisible();
+});
+
+for (const order of [
+  ["War Mage Dedication", "Medic Dedication"],
+  ["Medic Dedication", "War Mage Dedication"],
+]) {
+  test(`clears painted connectors after Battle Medicine through ${order.join(" then ")}`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 960, height: 1000 });
+    await page.goto(
+      `/records/${BATTLE_MEDICINE}?record_view=explore&record_tab=progression`,
+    );
+    await page.getByText("Graph", { exact: true }).click();
+    const canvas = page.locator(".progression-graph__viewport");
+    const firstDependents: Record<string, string> = {
+      "Battle Medicine": "Mage's Field Dressing, Level 4",
+      "War Mage Dedication": "Arcana of Iron, Level 6",
+      "Medic Dedication": "Resuscitate, Level 16",
+    };
+    for (const name of ["Battle Medicine", ...order]) {
+      const expand = canvas.getByRole("button", {
+        name: `Expand dependents of ${name}`,
+        exact: true,
+      });
+      await expand.press("Enter");
+      await expect(
+        canvas.getByRole("button", { name: firstDependents[name], exact: true }),
+      ).toBeVisible();
+      await expect(expand).toHaveCount(0);
+      await expect(canvas).not.toHaveAttribute("data-layout-motion", "");
+      expect(await routesThroughCards(canvas)).toEqual([]);
+    }
+  });
+}
+
+test("fits the full Werecreature drawing below the ordinary zoom floor", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto(
+    `/records/${WERECREATURE}?record_view=explore&record_tab=progression`,
+  );
+  await page.getByText("Graph", { exact: true }).click();
+  const expand = page.getByRole("button", {
+    name: "Expand dependents of Werecreature Dedication",
+    exact: true,
+  });
+  await expand.press("Enter");
+  await expect(expand).toHaveCount(0);
+  await page.getByRole("button", { name: "Fit View", exact: true }).click();
+  const canvas = page.locator(".progression-graph__viewport");
+  const drawing = canvas.locator(".x6-graph-svg-viewport");
+  const readZoom = () =>
+    drawing.evaluate(
+      (svg) => new DOMMatrix(svg.getAttribute("transform") ?? undefined).a,
+    );
+  const fitted = await readZoom();
+  expect(fitted).toBeLessThan(0.23);
+  expect(
+    await drawing.evaluate((drawing) => {
+      const canvas = drawing
+        .closest(".progression-graph__viewport")!
+        .getBoundingClientRect();
+      const bounds = drawing.getBoundingClientRect();
+      return (
+        bounds.left >= canvas.left &&
+        bounds.right <= canvas.right &&
+        bounds.top >= canvas.top &&
+        bounds.bottom <= canvas.bottom
+      );
+    }),
+  ).toBe(true);
+  await page.getByRole("button", { name: "Zoom In", exact: true }).click();
+  expect(await readZoom()).toBeCloseTo(fitted * 1.2, 5);
+});
+
+test("retires the graph visit on a late generation mismatch from another card", async ({
+  page,
+}) => {
+  let release!: () => void;
+  const gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  let announce!: () => void;
+  const requested = new Promise<void>((resolve) => {
+    announce = resolve;
+  });
+  let pending = true;
+  await page.route("**/api/records/progression", async (route) => {
+    const body = route.request().postDataJSON();
+    if (
+      pending &&
+      body.selection?.record_key === PATHFINDER_AGENT &&
+      body.offset === 12
+    ) {
+      pending = false;
+      announce();
+      await gate;
+      await route.fulfill({
+        status: 409,
+        headers: {
+          "x-atlas-api-contract": route.request().headers()["x-atlas-api-contract"],
+        },
+        json: {
+          code: "artifact_generation_changed",
+          message: "Reference data changed.",
+        },
+      });
+      return;
+    }
+    await route.continue();
+  });
+  try {
+    await page.goto(
+      `/records/${PATHFINDER_AGENT}?record_view=explore&record_tab=progression`,
+    );
+    await page.getByText("Graph", { exact: true }).click();
+    const inspector = page.getByRole("complementary", { name: "Selected graph entry" });
+    await inspector
+      .getByRole("button", { name: "Expand required by", exact: true })
+      .click();
+    await requested;
+    await inspector.locator(".progression-graph__relationship").first().click();
+    await expect(inspector.locator("h4")).not.toHaveText("Pathfinder Agent Dedication");
+    const reload = page.getByRole("button", { name: "Reload record", exact: true });
+    release();
+    await expect(reload).toBeVisible();
+    await expect(page.locator(".progression-graph__viewport")).toHaveCount(0);
+    await page.getByRole("button", { name: "Read document", exact: true }).click();
+    await page.goBack();
+    await expect(reload).toBeVisible();
+    await reload.click();
+    await expect(reload).toHaveCount(0);
+    const graph = page.getByText("Graph", { exact: true });
+    await graph.click();
+    await expect(
+      inspector.getByRole("button", { name: "Expand required by", exact: true }),
+    ).toBeVisible();
+  } finally {
+    release();
+  }
+});
 
 test("keeps the spell repertoire qualifier visible when browsing the spell's dependents", async ({
   page,
@@ -1326,7 +1538,7 @@ test("anchors War Mage and holds the camera through expand, Hide and both collap
   await card("Expand dependents of Battle Medicine").press("Enter");
   await card("War Mage Dedication").press("Enter");
   await action("Expand prerequisites").click();
-  const spellcasting = card("You have a spellcasting class feature.");
+  const spellcasting = card("Has a spellcasting class feature");
   await expect(spellcasting).toBeVisible();
 
   const selectedCard = viewport.locator(`[data-graph-node="record:${WAR_MAGE}"]`);

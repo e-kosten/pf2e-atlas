@@ -17,7 +17,6 @@ import type {
   RecordDetailView,
   RecordNavigationView,
 } from "../../generated/atlas";
-import { isArtifactGenerationChanged } from "../queries/referenceQueries";
 import { LoadingStatus, loadingFeedbackDelay } from "../ui/LoadingStatus";
 import { PaneIconButton } from "../ui/actions/PaneAction";
 import { AtlasModal } from "../ui/overlays/AtlasModal";
@@ -33,8 +32,10 @@ import {
   ProgressionGraphCanvas,
   restoreGraphCardFocus,
   type GraphViewport,
+  type ProgressionCanvasActions,
 } from "./ProgressionGraphCanvas";
 import {
+  GraphClearanceError,
   useProgressionGraph,
   type BranchStatus,
   type GraphAction,
@@ -52,14 +53,6 @@ type Props = {
   onReload?: () => void;
   reloadLabel?: string;
   onList: () => void;
-};
-
-const routingStatusLabel = {
-  libavoid: "libavoid routing",
-  clearance: "Atlas routing · libavoid needs more clearance",
-  unavailable: "Atlas routing · libavoid unavailable",
-  reflow: "ELK reflow · active card held in place",
-  retained: "Previous graph kept · update couldn’t be drawn clearly",
 };
 
 export default function ProgressionGraph(props: Props) {
@@ -122,8 +115,9 @@ function GraphWorkspace({
   onReference: readerReference,
   onReload,
   reloadLabel,
+  onList,
   overview,
-}: Omit<Props, "onList"> & { overview: ProgressionView }) {
+}: Props & { overview: ProgressionView }) {
   const inheritedReference = useReferenceRecordNavigation();
   const onReference = readerReference ?? inheritedReference;
   const graph = useProgressionGraph(detail, overview, visit, surface);
@@ -135,6 +129,7 @@ function GraphWorkspace({
   }>({ fullscreen: false });
   const fullscreenActive = useRef(false);
   const activeBody = useRef<HTMLDivElement>(null);
+  const canvasActions = useRef<ProgressionCanvasActions>(null);
   const fullscreenButton = useRef<HTMLButtonElement>(null);
   const inspectorHeading = useRef<HTMLHeadingElement>(null);
   const focusInspector = useRef(false);
@@ -177,6 +172,7 @@ function GraphWorkspace({
   }, [frame, graph.branches]);
 
   function select(id: string, fromInspector = false) {
+    if (fromInspector) canvasActions.current?.revealCard(id);
     if (selected === id) return;
     focusInspector.current = fromInspector;
     graph.select(id);
@@ -236,20 +232,26 @@ function GraphWorkspace({
     onReference(record.record_key, event.currentTarget, record);
   }
 
-  if (graph.initialError)
-    return <ProgressionError error={graph.initialError} retry={graph.retryInitial} />;
-  const statuses = graph.branches.get(selected);
-  const stale = [...(statuses?.values() ?? [])].find(
-    (status) => status.status === "failed" && isArtifactGenerationChanged(status.error),
-  );
-  if (stale?.status === "failed")
+  if (graph.staleError)
     return (
       <ProgressionError
-        error={stale.error}
+        error={graph.staleError}
         onReload={onReload}
         reloadLabel={reloadLabel}
       />
     );
+  if (graph.initialError instanceof GraphClearanceError)
+    return (
+      <Empty
+        image={Empty.PRESENTED_IMAGE_SIMPLE}
+        description="Graph could not be drawn."
+      >
+        <Button onClick={onList}>Show list</Button>
+      </Empty>
+    );
+  if (graph.initialError)
+    return <ProgressionError error={graph.initialError} retry={graph.retryInitial} />;
+  const statuses = graph.branches.get(selected);
   if (!frame) return <LoadingStatus label="Arranging progression graph…" />;
 
   const { contents, layout } = frame;
@@ -258,13 +260,13 @@ function GraphWorkspace({
   const dependents = shownDependents(contents, selected);
   const hiding = graph.operation("hide");
   const inputs = [...contents.relations.values()].some(
-    (link) => link.target === selected,
+    (link) => link.target === selected && !link.reference,
   );
 
   const canvas = (
     <ProgressionGraphCanvas
       layout={layout}
-      animateLayout={frame.routerStatus !== "reflow"}
+      ref={canvasActions}
       selected={selected}
       getCamera={graph.getCamera}
       initialCenter={placement.center}
@@ -300,19 +302,6 @@ function GraphWorkspace({
         </h4>
         {item.level != null && (
           <div className="progression-graph__meta">Level {item.level}</div>
-        )}
-        {import.meta.env.DEV && frame.routerStatus && (
-          <div
-            className="progression-graph__meta"
-            role="status"
-            data-graph-router={frame.routerStatus}
-          >
-            {frame.routerStatus === "repair"
-              ? frame.repaired
-                ? `Targeted repair · ${frame.repaired} ${frame.repaired === 1 ? "connector" : "connectors"}`
-                : "Targeted repair · Atlas connectors kept"
-              : routingStatusLabel[frame.routerStatus]}
-          </div>
         )}
       </div>
       <div className="progression-graph__sections">
@@ -376,7 +365,7 @@ function GraphWorkspace({
           >
             Hide other branches
           </Button>
-          {hiding?.status === "failed" && <ProgressionError error={hiding.error} />}
+          {hiding?.status === "failed" && <GraphActionError error={hiding.error} />}
         </div>
       )}
     </aside>
@@ -384,6 +373,9 @@ function GraphWorkspace({
   const legend = (
     <div className="progression-graph__legend">
       <span>Prerequisite</span>
+      {layout.edges.some(({ reference }) => reference) && (
+        <span className="progression-graph__legend-reference">Referenced record</span>
+      )}
       {layout.edges.some(({ alternative }) => alternative) && (
         <span className="progression-graph__legend-alternative">Alternative</span>
       )}
@@ -432,6 +424,26 @@ function GraphWorkspace({
       </AtlasModal>
       {legend}
     </section>
+  );
+}
+
+function GraphActionError({
+  error,
+  onReload,
+  reloadLabel,
+}: {
+  error: Error;
+  onReload?: () => void;
+  reloadLabel?: string;
+}) {
+  if (error instanceof GraphClearanceError)
+    return (
+      <div className="progression-graph__meta" role="status">
+        Previous graph kept. This update couldn’t be drawn clearly.
+      </div>
+    );
+  return (
+    <ProgressionError error={error} onReload={onReload} reloadLabel={reloadLabel} />
   );
 }
 
@@ -513,7 +525,7 @@ function DirectionSection({
         </div>
       </div>
       {error && (
-        <ProgressionError error={error} onReload={onReload} reloadLabel={reloadLabel} />
+        <GraphActionError error={error} onReload={onReload} reloadLabel={reloadLabel} />
       )}
       {children}
     </section>
@@ -544,7 +556,7 @@ function GraphRequirements({
   onSelect: (id: string) => void;
 }) {
   const entries = [...graph.relations.values()].filter(
-    (edge) => edge.target === target,
+    (edge) => edge.target === target && !edge.reference,
   );
   return (
     <ul className="progression-graph__rows">

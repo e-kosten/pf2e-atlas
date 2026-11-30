@@ -20,7 +20,9 @@ cli(import.meta.url, (args) => {
   if (args[2] === '--desktop') rows.push(...packages('desktop/src-tauri/Cargo.toml'));
   const metadata = { packages: [...new Map(rows.map((row) => [row.id, row])).values()] };
   const pf2eNotices = readFileSync(path.join(repoRoot, 'web/atlas-ui/public/third-party-notices.txt'), 'utf8');
-  const content = notices(metadata, pf2eNotices, readJson(path.join(repoRoot, 'dev-tools/source-contracts/source-pin.json')));
+  const libavoidLicense = readFileSync(path.join(repoRoot, 'web/atlas-ui/public/licenses/libavoid-lgpl-2.1.txt'), 'utf8');
+  const frontendNotices = `${pf2eNotices.trimEnd()}\n\nlibavoid-js license\n\n${libavoidLicense}`;
+  const content = notices(metadata, frontendNotices, readJson(path.join(repoRoot, 'dev-tools/source-contracts/source-pin.json')));
   mkdirSync(path.dirname(file), { recursive: true });
   writeFileSync(file, content);
   console.log(file);

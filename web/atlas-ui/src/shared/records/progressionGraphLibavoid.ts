@@ -1,8 +1,6 @@
 import { AvoidLib } from "libavoid-js";
 import {
-  arrowheadBox,
   compactPoints,
-  edgeStyle,
   hitsBox,
   port,
   type Box,
@@ -10,10 +8,6 @@ import {
   type ProgressionEdge,
   type Side,
 } from "./progressionGraphLayout";
-
-type TrialRouting =
-  | { status: "libavoid"; layout: GraphLayout }
-  | { status: "fallback"; reason: "unavailable" | "clearance"; layout: GraphLayout };
 
 const obstacleBuffer = 3;
 const portStub = obstacleBuffer + 0.5;
@@ -29,37 +23,6 @@ export async function routeLibavoidCandidates(layout: GraphLayout) {
     throw error;
   }
   return routeFrame(layout);
-}
-
-export async function routeLibavoidPreview(layout: GraphLayout): Promise<TrialRouting> {
-  try {
-    const edges = await routeLibavoidCandidates(layout);
-    if (edges.length !== layout.edges.length)
-      return { status: "fallback", reason: "clearance", layout };
-    const boxes = new Map(
-      layout.nodes.map(({ id, position, size }) => [id, { ...position, ...size }]),
-    );
-    for (const edge of edges) {
-      if (!edge.arrow) continue;
-      const envelope = arrowheadBox(
-        boxes.get(edge.target)!,
-        edge.targetHandle!,
-        edge.data?.targetOffset,
-      );
-      if (
-        edges.some(
-          (other) =>
-            other.id !== edge.id &&
-            hitsBox(other.data!.route!, envelope, edgeStyle.strokeWidth / 2),
-        )
-      ) {
-        return { status: "fallback", reason: "clearance", layout };
-      }
-    }
-    return { status: "libavoid", layout: { ...layout, edges } };
-  } catch {
-    return { status: "fallback", reason: "unavailable", layout };
-  }
 }
 
 function routeFrame(layout: GraphLayout): ProgressionEdge[] {

@@ -27,7 +27,7 @@ export async function measureProgressionCards(
     const node = document.createElement("div");
     node.className = "progression-graph__node";
     node.dataset.kind = item.kind;
-    if (item.navigation) node.dataset.directions = "";
+    if (item.kind === "record" && item.navigation) node.dataset.directions = "";
     const card = document.createElement("button");
     card.className = "progression-graph__card";
     const label = document.createElement("span");

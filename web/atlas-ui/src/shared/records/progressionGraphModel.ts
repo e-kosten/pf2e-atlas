@@ -17,6 +17,7 @@ export type GraphRelation = {
   source: string;
   target: string;
   alternative: boolean;
+  reference?: true;
 };
 
 export type GraphContents = {
@@ -58,15 +59,17 @@ export function startGraph(
 export function graphContents(graph: GraphModel): GraphContents {
   const items = new Map([[graph.anchor, graph.records.get(graph.anchor)!]]);
   const relations = new Map<string, GraphRelation>();
+  const references: { source: string; target: string }[] = [];
   for (const [owner, entries] of graph.requirements) {
     items.set(owner, graph.records.get(owner)!);
     const parents: { id: string; any: boolean }[] = [];
     for (const entry of entries) {
       parents.length = Math.min(parents.length, entry.depth);
       const parent = parents[parents.length - 1];
-      const id = entry.navigation
-        ? recordId(entry.navigation)
-        : JSON.stringify([owner, entry.path]);
+      const id =
+        entry.kind === "record" && entry.navigation
+          ? recordId(entry.navigation)
+          : JSON.stringify([owner, entry.path]);
       if (!items.has(id)) {
         items.set(
           id,
@@ -77,6 +80,10 @@ export function graphContents(graph: GraphModel): GraphContents {
             navigation: entry.navigation ?? undefined,
           },
         );
+      }
+      if (entry.kind !== "record" && entry.navigation) {
+        const source = recordId(entry.navigation);
+        if (source !== owner) references.push({ source, target: id });
       }
       const target = parent?.id ?? owner;
       if (id !== target) {
@@ -90,6 +97,13 @@ export function graphContents(graph: GraphModel): GraphContents {
       }
       parents.push({ id, any: entry.kind === "any_of" });
     }
+  }
+  // When the referenced record is visible in its own right, link it to each
+  // qualified occurrence without turning the record into proof of that condition.
+  for (const { source, target } of references) {
+    if (!items.has(source)) continue;
+    const id = JSON.stringify([source, target]);
+    relations.set(id, { id, source, target, alternative: false, reference: true });
   }
   return { items, relations };
 }
@@ -123,7 +137,7 @@ export function* branchAdditions(
   direction: GraphDirection,
   view: ProgressionView,
 ): Generator<GraphAddition> {
-  if (!item.navigation) return;
+  if (item.kind !== "record" || !item.navigation) return;
   const id = recordId(item.navigation);
   if (direction === "up") {
     if (!graph.requirements.has(id) && view.prerequisites.length)
@@ -178,7 +192,7 @@ export function collapseGraphBranch(
   contents: GraphContents,
   canvas: GraphContents,
 ) {
-  if (!contents.items.get(id)?.navigation) return;
+  if (contents.items.get(id)?.kind !== "record") return;
   if (direction === "up" && !graph.requirements.has(id)) return;
   const adjacency = new Map<string, Set<string>>();
   const link = (from: string, to: string) => {
@@ -192,6 +206,7 @@ export function collapseGraphBranch(
     for (const { navigation } of requirements) {
       if (!navigation) continue;
       const input = recordId(navigation);
+      if (!contents.items.has(input)) continue;
       if (input === id && owner !== id && direction === "down") {
         cutsDependent = true;
         continue;
@@ -217,9 +232,10 @@ export function hideOtherBranches(
   contents: GraphContents,
   canvas: GraphContents,
 ) {
-  const anchor = contents.items.get(selected)?.navigation
-    ? selected
-    : shownDependents(contents, selected)[0];
+  const anchor =
+    contents.items.get(selected)?.kind === "record"
+      ? selected
+      : shownDependents(contents, selected)[0];
   if (!anchor) return;
   const retained =
     anchor === selected ? [anchor, ...shownDependents(canvas, anchor)] : [anchor];
@@ -245,7 +261,8 @@ function pruneGraph(
   for (const [owner, entries] of requirements) {
     keepRecord(owner);
     for (const { navigation } of entries) {
-      if (navigation) keepRecord(recordId(navigation));
+      if (navigation && contents.items.has(recordId(navigation)))
+        keepRecord(recordId(navigation));
     }
   }
   if (losesVisibleRelationships(canvas, canvasProgression(graphContents(next))))
@@ -261,6 +278,7 @@ export function canvasProgression({ items, relations }: GraphContents) {
   const incoming = new Map<string, GraphRelation[]>();
   const owners = new Map<string, string>();
   for (const edge of relations.values()) {
+    if (edge.reference) continue;
     const inputs = incoming.get(edge.target) ?? [];
     inputs.push(edge);
     incoming.set(edge.target, inputs);
@@ -340,8 +358,8 @@ export function shownDependents(graph: GraphContents, id: string) {
       if (relation.source !== source || visited.has(relation.target)) continue;
       visited.add(relation.target);
       const target = graph.items.get(relation.target)!;
-      if (isJoin(target)) visit(relation.target);
-      else if (target.navigation) records.add(relation.target);
+      if (isJoin(target) || relation.reference) visit(relation.target);
+      else if (target.kind === "record") records.add(relation.target);
     }
   };
   visit(id);

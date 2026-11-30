@@ -79,13 +79,7 @@ export async function layoutProgression(
   const render = (positions: Map<string, Box>) =>
     renderLayout(graph, positions, previousBoxes, previous?.edges);
 
-  if (
-    !previous ||
-    !anchor ||
-    !pinned ||
-    change === "hide" ||
-    (import.meta.env.DEV && change === "reflow")
-  ) {
+  if (!previous || !anchor || !pinned || change === "hide" || change === "reflow") {
     const initial = await elkPositions(graph, sizes);
     if (pinned && anchor && initial.has(anchor))
       alignPositions(initial, anchor, pinned);
@@ -570,10 +564,12 @@ function renderLayout(
     return {
       ...relation,
       data: {},
-      ariaLabel: relation.alternative
-        ? `${source.label} is an alternative for ${target.label}`
-        : `${source.label} is required by ${target.label}`,
-      arrow: !isJoin(target),
+      ariaLabel: relation.reference
+        ? `${target.label} references ${source.label}`
+        : relation.alternative
+          ? `${source.label} is an alternative for ${target.label}`
+          : `${source.label} is required by ${target.label}`,
+      arrow: !relation.reference && !isJoin(target),
     };
   });
   const oldEdges = new Map(

@@ -19,6 +19,7 @@ import {
   expandGraphBranch,
   graphContents,
   hideOtherBranches,
+  shownDependents,
   startGraph,
   type GraphContents,
   type GraphDirection,
@@ -105,6 +106,47 @@ function withDependents(view: ProgressionView) {
 }
 
 describe("Progression graph relationships", () => {
+  it("keeps separate qualified uses of the same spell through a reverse Any group", () => {
+    const casting = (label: string, path: string): ProgressionRequirementView => ({
+      kind: "casting",
+      label,
+      path,
+      depth: 1,
+      navigation: navigation("root"),
+    });
+    const slots = casting("Root in your spell repertoire", "/any/slots");
+    const innate = casting("Root as an innate spell", "/any/innate");
+    const graph = withDependents(
+      overview([
+        {
+          ...dependent("benefit"),
+          requirements: [
+            { kind: "any_of", depth: 0, label: "Any of", path: "/any" },
+            slots,
+            innate,
+          ],
+          witnesses: [slots, innate].map(({ path }) => ({
+            path,
+            alternative: true,
+            retain_requirement: true,
+          })),
+        },
+      ]),
+    );
+    const canvas = canvasProgression(graphContents(graph));
+    expect(canvas.items.get("record:root")?.label).toBe("Root");
+    const references = [...canvas.relations.values()].filter((edge) => edge.reference);
+    expect(references.map(({ target }) => canvas.items.get(target)?.label)).toEqual([
+      slots.label,
+      innate.label,
+    ]);
+    expect(
+      [...canvas.relations.values()].filter((edge) => edge.alternative),
+    ).toHaveLength(2);
+    expect(shownDependents(canvas, "record:root")).toEqual(["record:benefit"]);
+    expect(collapse(graph, "root", "down")?.requirements.size).toBe(0);
+  });
+
   it("preserves whole prerequisites for a dependent connected through another open path", () => {
     const branch = dependentWithSharedPrerequisites();
     const source = withDependents(overview([branch, dependent("near")]));

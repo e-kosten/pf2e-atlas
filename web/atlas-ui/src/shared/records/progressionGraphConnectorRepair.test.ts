@@ -3,7 +3,7 @@ import { repairProgressionConnectors } from "./progressionGraphConnectorRepair";
 import type { GraphLayout, ProgressionEdge } from "./progressionGraphLayout";
 
 const routeLibavoidCandidates = vi.hoisted(() => vi.fn());
-vi.mock("./progressionGraphLibavoidPreview", () => ({ routeLibavoidCandidates }));
+vi.mock("./progressionGraphLibavoid", () => ({ routeLibavoidCandidates }));
 
 function route(id: string, points: [number, number][]): ProgressionEdge {
   return {
@@ -76,8 +76,7 @@ describe("Targeted progression connector repair", () => {
     routeLibavoidCandidates.mockReset();
     const layout = fixture([aDetour, bDetour]);
     const result = await repairProgressionConnectors(layout);
-    expect(result.layout).toBe(layout);
-    expect(result.repaired).toBe(0);
+    expect(result).toBe(layout);
     expect(routeLibavoidCandidates).not.toHaveBeenCalled();
   });
 
@@ -86,10 +85,9 @@ describe("Targeted progression connector repair", () => {
     routeLibavoidCandidates.mockResolvedValueOnce([aDetour]);
     const layout = fixture([aBlocked, bDetour]);
     const result = await repairProgressionConnectors(layout);
-    expect(result.layout.nodes).toBe(layout.nodes);
-    expect(result.layout.edges[0]).toBe(aDetour);
-    expect(result.layout.edges[1]).toBe(bDetour);
-    expect(result.repaired).toBe(1);
+    expect(result?.nodes).toBe(layout.nodes);
+    expect(result?.edges[0]).toBe(aDetour);
+    expect(result?.edges[1]).toBe(bDetour);
   });
 
   it("repairs a short arrow approach after the X6 trim and corner radius", async () => {
@@ -104,8 +102,7 @@ describe("Targeted progression connector repair", () => {
       [20, 200],
     ]);
     const result = await repairProgressionConnectors(fixture([short, bDetour]));
-    expect(result.layout.edges[0]).toBe(aDetour);
-    expect(result.repaired).toBe(1);
+    expect(result?.edges[0]).toBe(aDetour);
   });
 
   it("repairs a rounded stroke that enters a card between clear orthogonal legs", async () => {
@@ -141,34 +138,31 @@ describe("Targeted progression connector repair", () => {
     obstacle.position = { x: 40.5, y: 80 };
     obstacle.size = { width: 40, height: 9.5 };
     const result = await repairProgressionConnectors(layout);
-    expect(result.layout.edges[0]).toBe(after);
+    expect(result?.edges[0]).toBe(after);
   });
 
-  it("reports one changed connector when moving only one side clears the shared track", async () => {
+  it("keeps the healthy connector when moving one side clears the shared track", async () => {
     routeLibavoidCandidates.mockReset();
     routeLibavoidCandidates.mockResolvedValueOnce([bDetour]);
     const layout = fixture([aDetour, bShared]);
     const result = await repairProgressionConnectors(layout);
-    expect(result.layout.edges[0]).toBe(aDetour);
-    expect(result.layout.edges[1]).toBe(bDetour);
-    expect(result.repaired).toBe(1);
+    expect(result?.edges[0]).toBe(aDetour);
+    expect(result?.edges[1]).toBe(bDetour);
   });
 
-  it("uses Atlas routing when proposed repairs share a track from distinct inputs", async () => {
+  it("rejects repairs that share a track from distinct inputs", async () => {
     routeLibavoidCandidates.mockReset();
     routeLibavoidCandidates.mockResolvedValueOnce([aDetour, bShared]);
     const layout = fixture([aBlocked, bBlocked]);
     const result = await repairProgressionConnectors(layout);
-    expect(result.status).toBe("clearance");
-    expect(result.layout).toBe(layout);
+    expect(result).toBeUndefined();
   });
 
-  it("uses Atlas routing when the optional router cannot load", async () => {
+  it("rejects a blocked path when the repair router cannot load", async () => {
     routeLibavoidCandidates.mockReset();
     routeLibavoidCandidates.mockRejectedValueOnce(new Error("WASM unavailable"));
     const layout = fixture([aBlocked]);
     const result = await repairProgressionConnectors(layout);
-    expect(result.status).toBe("unavailable");
-    expect(result.layout).toBe(layout);
+    expect(result).toBeUndefined();
   });
 });

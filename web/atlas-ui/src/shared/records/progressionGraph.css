@@ -323,6 +323,9 @@
 .progression-graph__legend .progression-graph__legend-alternative::before {
   border-block-start-style: dotted;
 }
+.progression-graph__legend .progression-graph__legend-reference::before {
+  border-block-start: 1px dotted var(--muted);
+}
 @container (min-width: 740px) {
   .progression-graph__body {
     grid-template-columns: minmax(0, 1fr) clamp(185px, 24%, 15rem);
