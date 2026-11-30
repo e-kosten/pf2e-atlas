@@ -61,12 +61,27 @@ export function focusGraphCard(
   node: ProgressionNode,
   viewport: CardSize,
 ): GraphViewport {
+  return focusBox({ ...node.position, ...node.size }, viewport);
+}
+
+export function focusGraphConnector(
+  path: Box,
+  endpoints: readonly ProgressionNode[],
+  viewport: CardSize,
+): GraphViewport {
+  const box = endpoints.reduce(
+    (region, node) => union(region, { ...node.position, ...node.size }),
+    path,
+  );
+  return focusBox(box, viewport);
+}
+
+function focusBox(box: Box, viewport: CardSize): GraphViewport {
   const bounds = viewportBounds(viewport);
-  const { position, size } = node;
-  const zoom = Math.min(1, bounds.width / size.width, bounds.height / size.height);
+  const zoom = Math.min(1, bounds.width / box.width, bounds.height / box.height);
   return {
-    x: viewport.width / 2 - (position.x + size.width / 2) * zoom,
-    y: viewport.height / 2 - (position.y + size.height / 2) * zoom,
+    x: viewport.width / 2 - (box.x + box.width / 2) * zoom,
+    y: viewport.height / 2 - (box.y + box.height / 2) * zoom,
     zoom,
   };
 }

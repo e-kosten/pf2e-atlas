@@ -138,6 +138,124 @@ test("draws the qualified prerequisite beside its spell in the reverse graph", a
   ).toBeVisible();
 });
 
+test("traces one painted connector and preserves the graph view on selection", async ({
+  page,
+}) => {
+  await page.goto(`/records/${MEDIC}?record_view=explore&record_tab=progression`);
+  await page.getByText("Graph", { exact: true }).click();
+  const canvas = page.locator(".progression-graph__viewport");
+  const paths = canvas.locator(".x6-edge path[stroke-width='1.5']");
+  await expect(paths).toHaveCount(3);
+  const connectors = await paths.evaluateAll((elements) =>
+    elements.map((element) => {
+      const path = element as SVGPathElement;
+      const edge = path.closest(".x6-edge")!;
+      const { x, y } = path
+        .getPointAtLength(path.getTotalLength() / 2)
+        .matrixTransform(path.getScreenCTM()!);
+      return {
+        x,
+        y,
+        id: edge.getAttribute("data-cell-id"),
+        path: path.getAttribute("d")!,
+      };
+    }),
+  );
+  const joinToRecord = connectors.find(({ id }) => id?.endsWith(`"record:${MEDIC}"]`))!;
+  const camera = await graphCamera(canvas);
+  // Select just beside the thin visible stroke.
+  await page.mouse.click(joinToRecord.x + 3, joinToRecord.y);
+  const highlight = canvas.locator(".progression-graph__selected-connector");
+  await expect(highlight).toHaveAttribute("d", joinToRecord.path);
+  expect(await graphCamera(canvas)).toEqual(camera);
+  const details = page.getByRole("complementary", {
+    name: "Selected graph connection",
+  });
+  await expect(
+    details.getByRole("button", { name: "All of", exact: true }),
+  ).toBeVisible();
+  await expect(
+    details.getByRole("button", { name: "Medic Dedication", exact: true }),
+  ).toBeVisible();
+  await expect(canvas.locator("[data-connector-endpoint]")).toHaveCount(2);
+
+  const another = connectors.find(({ id }) => id !== joinToRecord.id)!;
+  await page.mouse.click(another.x, another.y);
+  await expect(highlight).toHaveCount(1);
+  await expect(highlight).toHaveAttribute("d", another.path);
+
+  // A drag beginning on the selected line pans without clearing the highlight.
+  await page.mouse.move(another.x, another.y);
+  await page.mouse.down();
+  await page.mouse.move(another.x + 30, another.y + 20, { steps: 5 });
+  await page.mouse.up();
+  expect(await graphCamera(canvas)).not.toEqual(camera);
+  await expect(highlight).toHaveCount(1);
+
+  await page.getByRole("button", { name: "Open fullscreen graph" }).click();
+  const fullscreen = page.getByRole("dialog", { name: "Progression graph" });
+  await expect(
+    fullscreen.locator(".progression-graph__selected-connector"),
+  ).toHaveAttribute("d", another.path);
+  await page.keyboard.press("Escape");
+  await expect(highlight).toHaveCount(1);
+  const bounds = (await canvas.boundingBox())!;
+  await page.mouse.click(bounds.x + 20, bounds.y + 20);
+  await expect(highlight).toHaveCount(0);
+});
+
+test("selects a qualified reference by keyboard and keeps its two drawn endpoints", async ({
+  page,
+}) => {
+  await page.goto(
+    `/records/${DISPEL_MAGIC}?record_view=explore&record_tab=progression`,
+  );
+  await page.getByText("Graph", { exact: true }).click();
+  const canvas = page.locator(".progression-graph__viewport");
+  await canvas
+    .getByRole("button", { name: "Expand dependents of Dispel Magic", exact: true })
+    .press("Enter");
+  await expect(
+    canvas.getByRole("button", {
+      name: "Dispel Magic in your spell repertoire",
+      exact: true,
+    }),
+  ).toBeVisible();
+  const entry = page.getByRole("complementary", { name: "Selected graph entry" });
+  await entry.locator("summary").filter({ hasText: "Connections" }).press("Enter");
+  await entry
+    .getByRole("button", {
+      name: "Dispel Magic in your spell repertoire references Dispel Magic",
+    })
+    .press("Enter");
+  const details = page.getByRole("complementary", {
+    name: "Selected graph connection",
+  });
+  await expect(details.getByRole("heading")).toBeFocused();
+  await expect(
+    details.getByRole("button", { name: "Dispel Magic", exact: true }),
+  ).toBeVisible();
+  const qualified = details.getByRole("button", {
+    name: "Dispel Magic in your spell repertoire",
+    exact: true,
+  });
+  await qualified.press("Enter");
+  await expect(
+    canvas.getByRole("button", {
+      name: "Dispel Magic in your spell repertoire",
+      exact: true,
+    }),
+  ).toBeFocused();
+  const highlight = canvas.locator(".progression-graph__selected-connector");
+  await expect(highlight).toHaveAttribute("stroke-dasharray", /\S/);
+  expect(await highlight.getAttribute("marker-end")).toBeNull();
+  await details.getByRole("button", { name: "Clear selection" }).press("Enter");
+  await expect(highlight).toHaveCount(0);
+  await expect(
+    entry.getByRole("heading", { name: "Dispel Magic", exact: true }),
+  ).toBeFocused();
+});
+
 for (const order of [
   ["War Mage Dedication", "Medic Dedication"],
   ["Medic Dedication", "War Mage Dedication"],

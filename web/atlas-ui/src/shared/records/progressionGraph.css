@@ -27,6 +27,10 @@
 .progression-graph__viewport .x6-edge [cursor] {
   cursor: inherit;
 }
+.progression-graph__selected-connector {
+  /* Use SVG paint so the model's marker offset and route stay fixed. */
+  stroke-width: 2.5px;
+}
 .progression-graph__viewport[data-panning],
 .progression-graph__viewport[data-panning] * {
   cursor: grabbing;
@@ -235,6 +239,10 @@
   outline-offset: -2px;
   background: var(--selection-bg);
 }
+.progression-graph__node[data-connector-endpoint] {
+  box-shadow: inset 0 0 0 1px var(--selection-border);
+  border-color: var(--selection-border);
+}
 .progression-graph__card:focus-visible {
   outline: none;
 }
@@ -291,6 +299,17 @@
 }
 .progression-graph__requirements + .progression-graph__requirements {
   border-block-start: 1px solid var(--line);
+}
+.progression-graph__requirements > summary {
+  cursor: pointer;
+  font-size: 0.8125rem;
+  font-weight: 600;
+  padding-block: 4px;
+}
+.progression-graph__endpoint-role {
+  color: var(--muted);
+  font-size: 0.75rem;
+  padding: 4px 6px 0;
 }
 .progression-graph__section-heading {
   display: flex;
