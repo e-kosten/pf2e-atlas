@@ -206,9 +206,10 @@ it("compares creature defenses and movement without an Excerpt column", () => {
   const name = screen.getByRole("rowheader");
   expect(within(name).getByText("Monster Core")).toBeVisible();
   expect(within(name).getByText("Party levels 3–4 · Cavern")).toBeVisible();
-  expect(
-    screen.getByRole("cell", { name: "Fort +0 · Ref +4 · Will -1" }),
-  ).toBeVisible();
+  const saves = screen.getByRole("cell", { name: "Fort +0 Ref +4 Will -1" });
+  for (const label of ["Fort +0", "Ref +4", "Will -1"]) {
+    expect(within(saves).getByText(label)).toBeVisible();
+  }
   expect(screen.getByRole("cell", { name: "0 ft., swim 25 ft." })).toBeVisible();
 });
 
@@ -248,6 +249,7 @@ it("keeps feat action glyphs, prerequisites and the Excerpt aligned", () => {
 
 it("shows the hazard baseline when Stealth is zero and defers incomplete Disable text", () => {
   const row = sourceRow("actor:rune", "Rune Trap");
+  row.record.traits = [{ kind: "trait", value: "magical", label: "Magical" }];
   renderTable(
     [row],
     [
@@ -263,12 +265,24 @@ it("shows the hazard baseline when Stealth is zero and defers incomplete Disable
       },
     ],
   );
+  expect(
+    screen.getAllByRole("columnheader").map((header) => header.textContent),
+  ).toEqual([
+    "Name",
+    "Level",
+    "Complexity",
+    "Detection",
+    "Traits",
+    "Disable",
+    "Excerpt",
+  ]);
   const cells = screen.getAllByRole("cell");
   expect(cells).toHaveLength(6);
   expect(cells[1]).toHaveTextContent("Simple");
   expect(within(cells[2]).getByText("DC 10")).toBeVisible();
   expect(within(cells[2]).getByText("Stealth +0")).toBeVisible();
-  expect(cells[3]).toHaveTextContent("See record");
+  expect(cells[3]).toHaveTextContent("Magical");
+  expect(cells[4]).toHaveTextContent("See record");
 });
 
 it("keeps ancestry boost slots and flaws distinct and omits Excerpt", () => {
@@ -302,6 +316,6 @@ it("keeps ancestry boost slots and flaws distinct and omits Excerpt", () => {
     screen.getAllByRole("columnheader").map((header) => header.textContent),
   ).toEqual(["Name", "HP", "Size", "Speed", "Vision", "Boosts and Flaws", "Traits"]);
   expect(screen.getAllByRole("cell")).toHaveLength(6);
-  expect(screen.getByText("Boosts: Free, Strength or Dexterity")).toBeVisible();
+  expect(screen.getByText("Free, Strength or Dexterity")).toBeVisible();
   expect(screen.getByText("Flaws: Constitution")).toBeVisible();
 });

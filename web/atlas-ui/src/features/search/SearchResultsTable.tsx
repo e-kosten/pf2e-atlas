@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { Fragment, type ReactNode } from "react";
 import type {
   AttributeChoiceView,
   NumberFactView,
@@ -28,7 +28,7 @@ const columns = {
   backgrounds: ["Name", "Attribute Boosts", "Trained Skills", "Lore", "Excerpt"],
   creatures: ["Name", "Level", "Size", "AC", "HP", "Saves", "Speed", "Traits"],
   feats: ["Name", "Level", "Kind", "Actions", "Prerequisites", "Traits", "Excerpt"],
-  hazards: ["Name", "Level", "Complexity", "Detection", "Disable", "Traits", "Excerpt"],
+  hazards: ["Name", "Level", "Complexity", "Detection", "Traits", "Disable", "Excerpt"],
   ancestries: ["Name", "HP", "Size", "Speed", "Vision", "Boosts and Flaws", "Traits"],
 } satisfies Record<SearchTableKind, string[]>;
 
@@ -265,11 +265,17 @@ function SearchTableFactsCells({
           <TableCell>{facts.armor_class.value}</TableCell>
           <TableCell>{facts.hit_points.value}</TableCell>
           <TableCell>
-            {saves.some(([, fact]) => fact.value !== null)
-              ? saves
-                  .map(([label, fact]) => label + " " + (signed(fact) ?? "—"))
-                  .join(" · ")
-              : null}
+            {saves.some(([, fact]) => fact.value !== null) ? (
+              <span className="search-results-table__saves">
+                {saves.map(([label, fact]) => (
+                  <Fragment key={label}>
+                    <span>
+                      {label} {signed(fact) ?? "—"}
+                    </span>{" "}
+                  </Fragment>
+                ))}
+              </span>
+            ) : null}
           </TableCell>
           <TableCell>{[land, ...speeds].filter(Boolean).join(", ")}</TableCell>
           <TraitsCell row={row} />
@@ -314,8 +320,8 @@ function SearchTableFactsCells({
               </>
             )}
           </TableCell>
-          <RulesCell value={facts.disable} />
           <TraitsCell row={row} />
+          <RulesCell value={facts.disable} />
         </>
       );
     }
@@ -331,7 +337,7 @@ function SearchTableFactsCells({
           <TableCell>
             {boosts || flaws ? (
               <>
-                {boosts && <>Boosts: {boosts}</>}
+                {boosts}
                 {flaws && (
                   <span
                     className={boosts ? "search-results-table__secondary" : undefined}

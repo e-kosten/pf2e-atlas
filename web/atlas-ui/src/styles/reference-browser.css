@@ -551,6 +551,13 @@
   margin-block-start: var(--space-control);
 }
 
+.search-results-table__saves {
+  display: flex;
+  flex-wrap: wrap;
+  column-gap: var(--space-control);
+  white-space: nowrap;
+}
+
 .search-results-table .search-results-table__traits {
   min-inline-size: 11rem;
   max-inline-size: 14rem;
