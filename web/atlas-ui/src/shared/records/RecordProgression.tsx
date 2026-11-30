@@ -108,6 +108,19 @@ export function RecordProgression({
   );
 }
 
+function progressionBranch(
+  context: ProgressionContext,
+  recordKey: string,
+  companionAcquisition = context.companionAcquisition,
+): ProgressionContext {
+  return {
+    ...context,
+    ancestors: [...context.ancestors, recordKey],
+    shownPrerequisiteKeys: NO_SHOWN_PREREQUISITES,
+    companionAcquisition,
+  };
+}
+
 function ProgressionOverview({
   selection,
   requirements,
@@ -123,14 +136,11 @@ function ProgressionOverview({
   const query = useQuery(progressionOverviewQueryOptions(selection, generation));
   const generationChanged = isArtifactGenerationChanged(query.error);
   const data = generationChanged ? undefined : query.data;
-  const branch = {
-    ...context,
-    ancestors: [...ancestors, selection.record_key],
-    shownPrerequisiteKeys: NO_SHOWN_PREREQUISITES,
-    companionAcquisition: generationChanged
-      ? []
-      : (data?.companion_acquisition ?? context.companionAcquisition),
-  };
+  const branch = progressionBranch(
+    context,
+    selection.record_key,
+    generationChanged ? [] : data?.companion_acquisition,
+  );
   const shownRequirements = generationChanged
     ? undefined
     : (requirements ?? data?.prerequisites);
@@ -160,22 +170,12 @@ function ProgressionOverview({
 
   return (
     <div className="record-progression">
-      {visibleRequirements && visibleRequirements.length > 0 && (
-        <section
-          className={
-            additionalRequirements ? "record-progression__additional" : undefined
-          }
-        >
-          <Heading>
-            {additionalRequirements ? "Also requires" : "Prerequisites"}
-          </Heading>
-          <RequirementList
-            entries={visibleRequirements}
-            context={branch}
-            witnesses={additionalRequirements ? undefined : witnesses}
-          />
-        </section>
-      )}
+      <ProgressionRequirements
+        entries={visibleRequirements}
+        additional={additionalRequirements !== undefined}
+        context={branch}
+        witnesses={witnesses}
+      />
       {query.isPending && <LoadingStatus label="Loading progression…" />}
       {query.error && (
         <ProgressionError
@@ -449,6 +449,31 @@ function alsoRequires(
       );
     })
     .map((leaf) => ({ ...leaf, depth: 0 }));
+}
+
+function ProgressionRequirements({
+  entries,
+  additional,
+  context,
+  witnesses,
+}: {
+  entries?: ProgressionRequirementView[];
+  additional: boolean;
+  context: ProgressionContext;
+  witnesses?: ProgressionWitness[];
+}) {
+  if (!entries?.length) return null;
+  const Heading = context.ancestors.length > 1 ? "h4" : "h3";
+  return (
+    <section className={additional ? "record-progression__additional" : undefined}>
+      <Heading>{additional ? "Also requires" : "Prerequisites"}</Heading>
+      <RequirementList
+        entries={entries}
+        context={context}
+        witnesses={additional ? undefined : witnesses}
+      />
+    </section>
+  );
 }
 
 function RequirementList({
@@ -731,13 +756,14 @@ function ProgressionReference({
 }) {
   const router = useAtlasRouter();
   const key = JSON.stringify(context.path);
-  const visibleRequirements = hasRelatedProgression
+  const additionalRequirements = hasRelatedProgression
     ? undefined
-    : (alsoRequires(
+    : alsoRequires(
         flatPrerequisites(requirements),
         witnesses,
         context.shownPrerequisiteKeys,
-      ) ?? requirements);
+      );
+  const visibleRequirements = additionalRequirements ?? requirements;
   const canExpand =
     !context.ancestors.includes(navigation.record_key) &&
     (hasRelatedProgression || Boolean(visibleRequirements?.length));
@@ -796,12 +822,23 @@ function ProgressionReference({
       </div>
       {expanded && (
         <div className="record-progression__branches">
-          <ProgressionOverview
-            {...context}
-            selection={navigation}
-            requirements={requirements}
-            witnesses={witnesses}
-          />
+          {hasRelatedProgression ? (
+            <ProgressionOverview
+              {...context}
+              selection={navigation}
+              requirements={requirements}
+              witnesses={witnesses}
+            />
+          ) : (
+            <div className="record-progression">
+              <ProgressionRequirements
+                entries={visibleRequirements}
+                additional={additionalRequirements !== undefined}
+                context={progressionBranch(context, navigation.record_key)}
+                witnesses={witnesses}
+              />
+            </div>
+          )}
         </div>
       )}
     </div>

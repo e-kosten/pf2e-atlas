@@ -177,6 +177,7 @@ it("opens a reverse alternative in place and preserves the progression history",
   expect(router.latestLocation.search.record_tab).toBe("progression");
   fireEvent.click(screen.getByRole("button", { name: "Expand Speaker’s Defense" }));
   expect(await screen.findByText("Any of")).toBeVisible();
+  expect(getProgression).toHaveBeenCalledTimes(1);
   expect(screen.getByRole("link", { name: "Speaker in Training" })).toBeVisible();
   expect(
     screen.queryByRole("button", { name: "Expand Budding Speaker" }),
@@ -198,7 +199,7 @@ it("opens a reverse alternative in place and preserves the progression history",
   expect(await screen.findByText("Any of")).toBeVisible();
 });
 
-it("shows only the additional conditions for a flat mandatory match", async () => {
+it("shows a terminal match’s additional conditions without loading the branch", async () => {
   const mandatory = [
     { kind: "all_of", path: "/requirements", depth: 0, label: "All of" },
     { ...requirement[1], depth: 1 },
@@ -209,32 +210,43 @@ it("shows only the additional conditions for a flat mandatory match", async () =
       label: "can't have a patron deity",
     },
   ] satisfies ProgressionView["prerequisites"];
+  const reload = vi.fn();
+  const stalledBranch = new Promise<ProgressionView>(() => {});
   getProgression.mockImplementation(async (request: ProgressionRequest) =>
-    request.selection.record_key === heritage.record_key
-      ? response(request, {
-          required_by: {
-            entries: [
-              {
-                title: "Dependent feat",
-                navigation: speaker,
-                has_related_progression: false,
-                requirements: mandatory,
-                witnesses: [{ path: "/0/0", alternative: false }],
-              },
-            ],
-          },
-        })
-      : response(request, { prerequisites: mandatory }),
+    request.offset
+      ? response(request, { artifact_generation: "changed" })
+      : request.selection.record_key === heritage.record_key
+        ? response(request, {
+            required_by: {
+              next_offset: 1,
+              entries: [
+                {
+                  title: "Dependent feat",
+                  navigation: speaker,
+                  has_related_progression: false,
+                  requirements: mandatory,
+                  witnesses: [{ path: "/0/0", alternative: false }],
+                },
+              ],
+            },
+          })
+        : stalledBranch,
   );
-  setup(heritage.record_key);
+  setup(heritage.record_key, reload);
   fireEvent.click(screen.getByRole("button", { name: "Progression" }));
   fireEvent.click(await screen.findByRole("button", { name: "Expand Dependent feat" }));
   expect(await screen.findByRole("heading", { name: "Also requires" })).toBeVisible();
+  expect(getProgression).toHaveBeenCalledTimes(1);
   expect(screen.getByText("can't have a patron deity")).toBeVisible();
   expect(
     screen.queryByRole("link", { name: "Budding Speaker" }),
   ).not.toBeInTheDocument();
   expect(screen.queryByText("All of")).not.toBeInTheDocument();
+
+  fireEvent.click(screen.getByRole("button", { name: "Show more" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Reload record" }));
+  expect(reload).toHaveBeenCalledOnce();
+  expect(screen.queryByText("can't have a patron deity")).not.toBeInTheDocument();
 });
 
 it("loads a pool on demand and continues it with the returned offset", async () => {
