@@ -383,7 +383,9 @@ test("opens the casting prerequisite in a spell drawer and follows its reverse e
   page,
 }) => {
   await page.goto("/records/" + ARCANE_SIGHT);
-  const read = page.getByRole("link", { name: "Detect Magic", exact: true });
+  const read = page
+    .locator(".record-reference__prerequisites")
+    .getByRole("link", { name: "Detect Magic", exact: true });
   await expect(read).toHaveAttribute("href", recordHref(DETECT_MAGIC));
   const origin = page.url();
   await read.press("Enter");
