@@ -21,6 +21,7 @@ import type {
   ClassFeatureView,
   ClassJournalView,
   ClassReferenceView,
+  ClassSpellSearchView,
   ClassScheduleKind,
   RecordNavigationView,
   QueryPredicate,
@@ -316,12 +317,12 @@ function ClassFeature({
   );
 }
 
-const classFeatSort: BrowseResultSort = {
+const classBrowseSort: BrowseResultSort = {
   kind: "attributes",
   rules: [{ field: "level", direction: "asc" }],
 };
 
-function ClassFeatSearchLink({
+function ClassBrowseLink({
   predicate,
   children,
 }: {
@@ -332,7 +333,7 @@ function ClassFeatSearchLink({
   const router = useAtlasRouter();
   const route = searchDestination({
     query: searchStateQueryString(
-      { ...DEFAULT_SEARCH_STATE, filter: predicate, sort: classFeatSort },
+      { ...DEFAULT_SEARCH_STATE, filter: predicate, sort: classBrowseSort },
       profile.id ?? profile.pendingUrlProfile,
     ),
   });
@@ -344,13 +345,40 @@ function ClassFeatSearchLink({
         event.preventDefault();
         void navigateDestination(
           route,
-          { searchBrowseSort: classFeatSort, dismissReadingOverlays: true },
+          { searchBrowseSort: classBrowseSort, dismissReadingOverlays: true },
           router,
         );
       }}
     >
       {children}
     </Typography.Link>
+  );
+}
+
+function ClassSpellSearchLinks({ search }: { search: ClassSpellSearchView }) {
+  const traditions = search.traditions.map(({ label, predicate }) => (
+    <ClassBrowseLink key={label} predicate={predicate}>
+      {label}
+    </ClassBrowseLink>
+  ));
+  const focus = search.focus && (
+    <ClassBrowseLink predicate={search.focus.predicate}>
+      {search.focus.label}
+    </ClassBrowseLink>
+  );
+  return search.tradition_choice ? (
+    <>
+      <div>
+        <span className="muted">{search.tradition_choice}</span>
+        <div className="reference-profile__class-links">{traditions}</div>
+      </div>
+      {focus}
+    </>
+  ) : (
+    <div className="reference-profile__class-links">
+      {traditions}
+      {focus}
+    </div>
   );
 }
 
@@ -389,9 +417,9 @@ function ClassAdvancement({
               </ClassRecordLink>
             )}
             {value.feat_search && (
-              <ClassFeatSearchLink predicate={value.feat_search.predicate}>
+              <ClassBrowseLink predicate={value.feat_search.predicate}>
                 {value.feat_search.label}
-              </ClassFeatSearchLink>
+              </ClassBrowseLink>
             )}
           </div>
         )}
@@ -426,9 +454,9 @@ function ClassAdvancement({
                     <Fragment key={kind}>
                       {(level.features.length > 0 || index > 0) && ", "}
                       {search ? (
-                        <ClassFeatSearchLink predicate={search}>
+                        <ClassBrowseLink predicate={search}>
                           {scheduleLabels[kind]}
-                        </ClassFeatSearchLink>
+                        </ClassBrowseLink>
                       ) : (
                         scheduleLabels[kind]
                       )}
@@ -685,6 +713,7 @@ export function ReferenceProfiles({
                   Spell slots by level
                 </ClassRecordLink>
               ),
+              v.spell_search && <ClassSpellSearchLinks search={v.spell_search} />,
             ]),
             renderFactGroup([
               renderReferenceFact({

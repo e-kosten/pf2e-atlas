@@ -71,6 +71,20 @@ pub struct ClassReferenceView {
     pub class_dc: Option<String>,
     pub journal: Option<ClassJournalView>,
     pub feat_search: Option<crate::ReferenceFilterActionView>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "openapi", schema(nullable = false))]
+    pub spell_search: Option<ClassSpellSearchView>,
+}
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ClassSpellSearchView {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "openapi", schema(nullable = false))]
+    pub tradition_choice: Option<String>,
+    pub traditions: Vec<crate::ReferenceFilterActionView>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "openapi", schema(nullable = false))]
+    pub focus: Option<crate::ReferenceFilterActionView>,
 }
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

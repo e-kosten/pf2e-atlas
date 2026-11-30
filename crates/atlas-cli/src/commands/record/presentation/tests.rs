@@ -383,6 +383,7 @@ fn detail(body: RecordBodyView) -> RecordDetailView {
         record: summary("Local Caster", "creature"),
         presentation: RecordPresentationView {
             grants: None,
+            class_feature_class: None,
             classification: "creature 2".into(),
             identity: summary("Custom Fireball", "spell"),
             content: vec![],

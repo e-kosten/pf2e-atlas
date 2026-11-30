@@ -462,6 +462,16 @@ authored reference identifies the class's journal page. Section links carry a
 checked passage address alongside the whole page address and land only when the
 current prepared field has the same identity. These are read-time projections.
 
+Class-feature backlinks use the existing reverse relationship index and the
+exact feature lists declared by class records. With no declaring class, one
+authored class trait can identify a verified class from the pinned source.
+Class spell links open editable Search filters. A focus-spell link uses the
+class trait and the indexed focus flag. A base tradition comes from verified
+spellcasting rules, so the mapping checks both the class and its granted
+spellcasting feature against their reviewed source hashes. For choice-based
+classes, the reader offers the tradition options. Character-specific access
+and extra grants remain governed by those choices and the individual rules.
+
 Campaign-feature prerequisites share attributed rich-field selection with feat
 prerequisites. Content interpretation version 9 includes that selection; existing
 artifacts require normal republication. Reference profile additions themselves

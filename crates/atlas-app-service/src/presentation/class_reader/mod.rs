@@ -1,8 +1,9 @@
 //! Class reference qualifications and exact links over the current checked snapshot.
 mod sources;
+mod spell_search;
 
 use super::reference_profiles::attribute_label;
-use crate::AppServiceResult;
+use crate::{AppServiceError, AppServiceResult};
 use atlas_app_model::*;
 use atlas_domain::{
     OwnedContentIdentity, OwnedContentLocator, QueryCompare, QueryExpression, QueryFieldState,
@@ -10,7 +11,7 @@ use atlas_domain::{
 };
 use atlas_record::source_content::SourceContentLocator;
 use atlas_record::source_record::{
-    SourceNodeView, class_chapter_addresses, class_firearms_and_crossbows,
+    ItemSourceView, SourceNodeView, class_chapter_addresses, class_firearms_and_crossbows,
     class_option_key_attributes, class_option_tag, class_skill_choice,
     without_standalone_reference,
 };
@@ -84,6 +85,7 @@ pub(crate) fn attach(
     if class_verified {
         view.standard_hit_points = true;
         view.feat_search = Some(feat_search(origin.slug));
+        view.spell_search = spell_search::project(view, origin.slug, retrieval)?;
         attach_key_choice(view, origin.slug, retrieval)?;
     }
     let Some((reference, navigation)) = journal_reference(relationships, origin.page) else {
@@ -190,6 +192,64 @@ pub(crate) fn attach(
     Ok(())
 }
 
+pub(crate) fn class_for_feature(
+    key: &RecordKey,
+    node: SourceNodeView<'_>,
+    retrieval: &AtlasRetrievalService,
+) -> AppServiceResult<Option<RecordTitleLinkView>> {
+    use atlas_foundry_model::generated::FeatSystemSourceCategory::Classfeature;
+
+    let SourceNodeView::Item(item @ ItemSourceView::FeatSource(_)) = node else {
+        return Ok(None);
+    };
+    if item.feat_category().value() != Some(&Classfeature) {
+        return Ok(None);
+    }
+    let classes = retrieval.declaring_classes(key)?;
+    let (class_key, expected_hash) = match classes.as_slice() {
+        [class] => (class.clone(), None),
+        [] => {
+            let Some(origin) = class_from_trait(item) else {
+                return Ok(None);
+            };
+            (
+                RecordKey::parse(&format!("classes:{}", origin.id)).map_err(|error| {
+                    AppServiceError::new(AppErrorCode::InternalError, error.to_string())
+                })?,
+                Some(origin.sha256),
+            )
+        }
+        _ => return Ok(None),
+    };
+    let classes = retrieval.get_records(GetRecordsRequest {
+        record_keys: &[class_key],
+    })?;
+    Ok(classes
+        .records
+        .first()
+        .filter(|class| expected_hash.is_none_or(|hash| class.content_hash == hash))
+        .map(|class| {
+            let summary = crate::projection::localized_summary_view(class, retrieval);
+            RecordTitleLinkView {
+                record_key: summary.record_key,
+                title: summary.title,
+            }
+        }))
+}
+
+fn class_from_trait(item: ItemSourceView<'_>) -> Option<&'static sources::ClassSource> {
+    let traits = item.traits().value()?;
+    if traits.iter().any(|value| value == "archetype") {
+        return None;
+    }
+    let mut classes = traits.iter().filter(|value| {
+        atlas_foundry_model::generated::trait_definition(value)
+            .is_some_and(|definition| definition.catalogs.contains(&"classTraits"))
+    });
+    let class = classes.next().filter(|_| classes.next().is_none())?;
+    sources::CLASSES.iter().find(|origin| origin.slug == class)
+}
+
 fn journal_reference<'a>(
     relationships: &'a [RecordRelationshipView],
     page: &str,
@@ -241,7 +301,7 @@ fn feat_slot_search(
                     .map(|kind| QueryLiteral::String(kind.into()))
                     .into(),
             }),
-            feat_trait(QuerySetMatch::IncludesAny, "general"),
+            trait_filter(QuerySetMatch::IncludesAny, "general"),
         ],
         ClassScheduleKind::SkillFeat => vec![feat_kind("skill_feat")],
         ClassScheduleKind::SkillIncrease => return None,
@@ -257,8 +317,8 @@ fn feat_slot_search(
 fn class_feat_filters(slug: &str) -> [QueryPredicate; 3] {
     [
         feat_kind("class_feat"),
-        feat_trait(QuerySetMatch::IncludesAny, slug),
-        feat_trait(QuerySetMatch::ExcludesAny, "archetype"),
+        trait_filter(QuerySetMatch::IncludesAny, slug),
+        trait_filter(QuerySetMatch::ExcludesAny, "archetype"),
     ]
 }
 
@@ -270,7 +330,7 @@ fn feat_kind(kind: &str) -> QueryPredicate {
     })
 }
 
-fn feat_trait(op: QuerySetMatch, name: &str) -> QueryPredicate {
+fn trait_filter(op: QuerySetMatch, name: &str) -> QueryPredicate {
     QueryPredicate::new(QueryExpression::SetMatch {
         field: "traits".into(),
         op,
@@ -486,3 +546,6 @@ fn add_authored_qualifications(view: &mut ClassReferenceView, slug: &str) {
         }
     }
 }
+
+#[cfg(test)]
+mod tests;
