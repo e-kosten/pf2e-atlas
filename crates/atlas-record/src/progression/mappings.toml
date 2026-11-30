@@ -36,3 +36,28 @@
 
 [scoped."feats-srd:lGB1C4r2EtqDY9oy"]
 "spirit familiar" = { target = "feats-srd:8VvRnIQI2x9bmlmQ", title = "Spirit Familiar (Animist)" }
+
+# Use publication and the upgrade rules to distinguish the Tengu feat from
+# the legacy action. The latter supplies a different duration and mechanic.
+[scoped."feats-srd:WZC2XXQo6Pu2GQeo"]
+"soaring flight" = { target = "feats-srd:Tl8yckXeTCHnwrlM", title = "Soaring Flight" }
+
+[scoped."feats-srd:bGCQg3XAF0twCU9w"]
+"efficient alchemy" = { target = "feats-srd:c7jNms3ZQ8eaMUqv", title = "Efficient Alchemy (Alchemist)" }
+
+# Liberating Stride explicitly labels its Exalted Reaction link as Exalt.
+[scoped."feats-srd:Ice8oNOTbPFXyOww"]
+"exalt" = { target = "classfeatures:uptzvOLrZ3fctrl2", title = "Exalted Reaction" }
+
+[scoped."feats-srd:RqccUKf8DCPnsYXJ"]
+"predictive purchase" = { target = "feats-srd:QSuwyX84U26OLzZI", title = "Predictive Purchase (Investigator)" }
+
+[scoped."feats-srd:zCASpQconMmtJKQN"]
+"predictive purchase" = { target = "feats-srd:Yw0qVCDu94Y5TgxQ", title = "Predictive Purchase (Rogue)" }
+
+# The feat teaches the action to the companion.
+[scoped."feats-srd:RkaE55TeCvwmQq7E"]
+"winged leap" = { target = "feats-srd:YtL4Q55dAM1GzdDh", title = "Winged Leap" }
+
+[scoped."feats-srd:T4fzPM7BHasKlI6P"]
+"scurry!" = { target = "feats-srd:mzSKb12YVNN8U0NC", title = "Scurry! (Gremlin)" }

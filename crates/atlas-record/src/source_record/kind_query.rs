@@ -104,7 +104,21 @@ pub(super) fn choice_skill(value: &StringOrNumberOrObject, nested: bool) -> Opti
     }
 }
 
-fn add_skill_choices(skills: &mut Vec<SkillSlug>, rules: &[RuleElementSource], key: &RecordKey) {
+pub struct BackgroundSkillChoice {
+    pub skills: Vec<SkillSlug>,
+    pub conditional: bool,
+}
+
+fn visit_skill_choices(
+    rules: &[RuleElementSource],
+    key: &RecordKey,
+    mut visit: impl FnMut(
+        &SourceFromSchemaAELikeSchema,
+        &SourceFromSchemaChoiceSetSchema,
+        &[SourceFromSchemaChoiceSetSchemaChoicesAlternative1EntryPickableThing],
+        Vec<SkillSlug>,
+    ),
+) {
     let interpreted = rules
         .iter()
         .enumerate()
@@ -155,12 +169,12 @@ fn add_skill_choices(skills: &mut Vec<SkillSlug>, rules: &[RuleElementSource], k
         else {
             continue;
         };
-        let options = options
+        let skills = options
             .iter()
             .map(|option| choice_skill(option.value.as_value()?, nested))
             .collect::<Option<Vec<_>>>();
-        if let Some(options) = options {
-            skills.extend(options);
+        if let Some(skills) = skills {
+            visit(upgrade, choice, options, skills);
         }
     }
 }
@@ -253,11 +267,66 @@ impl<'a> ItemSourceView<'a> {
                 .map(|skills| {
                     let mut options = skills.clone();
                     if let Some(rules) = system.rules.as_value() {
-                        add_skill_choices(&mut options, rules, key);
+                        visit_skill_choices(rules, key, |_, _, _, skills| {
+                            options.extend(skills);
+                        });
                     }
                     options
                 })
         })
+    }
+
+    /// Authored grants tied to a fixed ChoiceSet of named skills.
+    pub fn background_skill_choices(self, key: &RecordKey) -> Vec<BackgroundSkillChoice> {
+        let Self::BackgroundSource(source) = self else {
+            return Vec::new();
+        };
+        let mut result = Vec::new();
+        if let Some(rules) = source
+            .system
+            .as_value()
+            .and_then(|system| system.rules.as_value())
+        {
+            visit_skill_choices(rules, key, |upgrade, choice, options, skills| {
+                if skills.is_empty() {
+                    return;
+                }
+                let conditional =
+                    [&upgrade.predicate, &choice.predicate]
+                        .into_iter()
+                        .any(|predicate| match predicate {
+                            SourcePresence::Missing => false,
+                            SourcePresence::Value(value) => !value.is_empty(),
+                            _ => true,
+                        })
+                        || [
+                            &choice.allow_no_selection,
+                            &choice.requires_equipped,
+                            &choice.requires_investment,
+                            &upgrade.requires_equipped,
+                            &upgrade.requires_investment,
+                        ]
+                        .into_iter()
+                        .any(|condition| {
+                            !matches!(
+                                condition,
+                                SourcePresence::Missing | SourcePresence::Value(false)
+                            )
+                        })
+                        || options.iter().any(|option| match &option.predicate {
+                            SourcePresence::Missing => false,
+                            SourcePresence::Value(PredicateInput::Array(values)) => {
+                                !values.is_empty()
+                            }
+                            _ => true,
+                        });
+                result.push(BackgroundSkillChoice {
+                    skills,
+                    conditional,
+                });
+            });
+        }
+        result
     }
 
     item_fact!(ancestry_vision, AncestrySource, &'a AncestryVision, system => (&system.vision).into());

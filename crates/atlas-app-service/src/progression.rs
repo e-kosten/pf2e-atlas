@@ -194,27 +194,39 @@ pub(crate) fn record_hint(
         let titles = prerequisite_titles(retrieval, std::iter::once(&progression))?;
         for (index, clause) in progression.requirements.iter().enumerate() {
             if let Some(text) = source.authored_content_at(&clause.locator).value() {
+                let mut spans = BTreeMap::new();
                 clause.visit_nodes(index, |expression, _, _, _| {
-                    if let Some((record_key, Some(range))) = expression.linked_record()
-                        && let Some(fragment) = text.get(range.start..range.end)
-                    {
-                        let title = titles.get(record_key);
-                        let written_name = title
-                            .and_then(|title| qualified_muse_name(expression, fragment, title))
-                            .map_or(fragment, |(name, _)| name);
-                        inline_links.push(ProgressionInlineLinkView {
-                            field: clause.locator.field.clone(),
-                            text: written_name.to_owned(),
-                            label: title
-                                .filter(|title| {
-                                    title.as_str() != written_name
-                                        && equal_case(title, written_name)
-                                })
-                                .cloned(),
-                            navigation: navigation(record_key, retrieval),
-                        });
+                    if let Some((key, Some(range))) = expression.linked_record() {
+                        spans
+                            .entry((range.start, range.end))
+                            .and_modify(|candidate| *candidate = None)
+                            .or_insert(Some((key, expression)));
                     }
                 });
+                // One authored name can refer to multiple qualifying variants.
+                // Progression exposes each destination, and Read keeps that name as prose.
+                for ((start, end), candidate) in spans {
+                    let Some((record_key, expression)) = candidate else {
+                        continue;
+                    };
+                    let Some(fragment) = text.get(start..end) else {
+                        continue;
+                    };
+                    let title = titles.get(record_key);
+                    let written_name = title
+                        .and_then(|title| qualified_muse_name(expression, fragment, title))
+                        .map_or(fragment, |(name, _)| name);
+                    inline_links.push(ProgressionInlineLinkView {
+                        field: clause.locator.field.clone(),
+                        text: written_name.to_owned(),
+                        label: title
+                            .filter(|title| {
+                                title.as_str() != written_name && equal_case(title, written_name)
+                            })
+                            .cloned(),
+                        navigation: navigation(record_key, retrieval),
+                    });
+                }
             }
         }
     }
@@ -464,7 +476,7 @@ impl RequirementViews<'_> {
         let mut link_suffix = None;
         let destination = expression.linked_record().map(|(record_key, _)| {
             if let Some(title) = self.titles.get(record_key) {
-                if let Some((_, suffix)) = qualified_muse_name(expression, &label, title) {
+                if let Some(suffix) = qualified_requirement_suffix(expression, &label, title) {
                     link_suffix = Some(suffix.to_owned());
                     label.clone_from(title);
                 } else if let Some(range) = linked_name_range(expression, &label, title) {
@@ -482,6 +494,9 @@ impl RequirementViews<'_> {
                             ..
                         },
                     }
+                ) || matches!(
+                    expression,
+                    Expr::BuildCondition { condition, .. } if condition.linked_choice_requires_qualification()
                 ),
             });
             navigation(record_key, self.retrieval)
@@ -499,6 +514,27 @@ impl RequirementViews<'_> {
             },
         });
     }
+}
+
+fn qualified_requirement_suffix<'a>(
+    expression: &PrerequisiteExpression,
+    label: &'a str,
+    title: &str,
+) -> Option<&'a str> {
+    if let Some((_, suffix)) = qualified_muse_name(expression, label, title) {
+        return Some(suffix);
+    }
+    if !matches!(
+        expression,
+        PrerequisiteExpression::BuildCondition { condition, .. }
+            if condition.linked_choice_requires_qualification()
+    ) {
+        return None;
+    }
+    let (_, range) = expression.linked_record()?;
+    let range = range?;
+    let (name, suffix) = label.split_at_checked(range.end.checked_sub(range.start)?)?;
+    (equal_case(name, title) && !suffix.is_empty()).then_some(suffix)
 }
 
 fn qualified_muse_name<'a>(

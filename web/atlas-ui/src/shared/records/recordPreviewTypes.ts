@@ -9,6 +9,7 @@ export type RecordPreviewContentProps = {
   help?: import("../../generated/atlas").ReferenceHelpView;
   onHelp?: import("./ReferenceHelp").ReferenceHelpHandler;
   actions?: import("react").ReactNode;
+  readingContext?: import("react").ReactNode;
   context?: "reference" | "encounter";
   visibleOwnerRecordKey?: string;
   readingHistory?: {
@@ -30,6 +31,7 @@ export type RecordPreviewContentProps = {
   onClose: () => void;
   onNavigateAway?: () => void;
   restoreAnchorFocus?: boolean;
+  fallbackFocus?: () => HTMLElement | null | undefined;
   onReference: RecordReferenceHandler;
   onRankChange?: (rank: number | undefined) => void;
 };

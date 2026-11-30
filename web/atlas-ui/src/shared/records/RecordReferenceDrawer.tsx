@@ -32,6 +32,7 @@ export function RecordReferenceDrawer({
   onHelp,
   context = "reference",
   actions: recordActions,
+  readingContext,
   detail,
   loading,
   error,
@@ -42,6 +43,7 @@ export function RecordReferenceDrawer({
   onClose,
   onNavigateAway,
   restoreAnchorFocus = true,
+  fallbackFocus,
   onReference,
   onRankChange,
   requestedNavigation,
@@ -128,8 +130,10 @@ export function RecordReferenceDrawer({
             target.focus({ preventScroll: true });
         } else {
           onClose();
-          if (restoreAnchorFocus && anchor?.isConnected)
-            anchor.focus({ preventScroll: true });
+          if (restoreAnchorFocus)
+            (anchor?.isConnected ? anchor : fallbackFocus?.())?.focus({
+              preventScroll: true,
+            });
         }
       }}
       focusable={{ focusTriggerAfterClose: false }}
@@ -263,6 +267,7 @@ export function RecordReferenceDrawer({
           <>
             <RecordDetailPane
               identityInHost
+              readingContext={detail && readingContext}
               visibleOwnerRecordKey={visibleOwnerRecordKey}
               showRelated={false}
               showOwnerReturn={context !== "encounter"}

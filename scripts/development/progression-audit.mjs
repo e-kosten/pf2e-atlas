@@ -130,8 +130,11 @@ function readMappings(db, context, clauses, pairs) {
     reference?.source_package === "pf2e" &&
     (!Object.hasOwn(reference.pack_systems ?? {}, record.pack) ||
       reference.pack_systems[record.pack] === "pf2e");
-  const scopedFeat = (record) =>
-    applies(record) && record.pack === "feats-srd" && record.type === "feat";
+  const scopedFeat = (record) => applies(record) && record.type === "feat";
+  const scopedTarget = (record) =>
+    scopedFeat(record) &&
+    (record.pack === "feats-srd" ||
+      (record.pack === "classfeatures" && record.category === "classfeature"));
 
   return pairs.map(([phrase, target, owner, title]) => {
     const record = byKey.get(target) ?? null;
@@ -142,7 +145,9 @@ function readMappings(db, context, clauses, pairs) {
     else if (record.title !== expectedTitle) status = "renamed";
     else if (
       owner
-        ? !scopedFeat(record) || !scopedFeat(ownerRecord)
+        ? !scopedTarget(record) ||
+          !scopedFeat(ownerRecord) ||
+          ownerRecord.pack !== "feats-srd"
         : !applies(record) ||
           !(record.pack === "actionspf2e"
             ? record.type === "action"

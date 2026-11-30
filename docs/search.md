@@ -83,6 +83,24 @@ all kinds. The search box has its own clear action. Applied filters stay
 visible when their quick control moves out of the toolbar, and **Advanced**
 can edit the full expression.
 
+### Compare results in a table
+
+Choose **Table** beside Sort after selecting **All spells**, **All equipment**,
+or **Background** in Kind. You can also select kinds that share a table, such as
+Weapon and Shield. Choose **List** to return to the cards. Switching views keeps
+your sort and page.
+
+The table uses the full results area. On smaller screens, scroll sideways to
+see more columns. Select a record name to open its details in the shared drawer.
+Close the drawer or press Escape to return to the same row. If a record was open
+in List when you switched to Table, it opens in the drawer and is still selected
+when you return to List.
+
+The spell table shows actions or casting time in **Cast**. The equipment table
+shows authored **Category** and, for weapons and armor, **Group** beneath it.
+**Excerpt** offers a short passage from the public description when one is
+available. Open the record for its complete description.
+
 ### Find backgrounds by boost or skill
 
 Select **Background** in **Kind**. In **Advanced filters**, add a group and

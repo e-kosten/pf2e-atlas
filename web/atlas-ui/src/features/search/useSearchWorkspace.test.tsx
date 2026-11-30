@@ -31,6 +31,8 @@ import type {
   FilterEditorView,
   SearchResultsRequest,
   SearchResultsPage,
+  SearchTablePage,
+  SearchTableRequest,
   RecordDetailRequest,
   RecordDetailView,
   RecordNavigationView,
@@ -60,6 +62,7 @@ const apiMocks = vi.hoisted(() => ({
   getRecordDetail: vi.fn(),
   getReadiness: vi.fn(),
   searchPage: vi.fn(),
+  searchTable: vi.fn(),
   getRelationshipOccurrences: vi.fn(),
   getSimilarityParts: vi.fn(),
   getSimilaritySource: vi.fn(),
@@ -79,6 +82,7 @@ vi.mock("../../api/atlasApi", async (original) => ({
   getReadiness: apiMocks.getReadiness,
   getRecordDetail: apiMocks.getRecordDetail,
   searchPage: apiMocks.searchPage,
+  searchTable: apiMocks.searchTable,
   getRelationshipOccurrences: apiMocks.getRelationshipOccurrences,
   getSimilarityParts: apiMocks.getSimilarityParts,
   getSimilaritySource: apiMocks.getSimilaritySource,
@@ -105,6 +109,164 @@ describe("useSearchWorkspace", () => {
     });
     apiMocks.searchPage.mockResolvedValue(searchResultsPage());
     history.replaceState(null, "", "/");
+  });
+
+  it("loads table facts only for the accepted page and keeps ranking and selection", async () => {
+    const kind: QueryPredicate = { kind: "in", field: "kind", values: ["all_spells"] };
+    const query = searchStateQueryString({
+      ...DEFAULT_SEARCH_STATE,
+      query: "fire",
+      filter: kind,
+    });
+    history.replaceState(null, "", `/search${query}`);
+    apiMocks.discoverFilterEditor.mockResolvedValue(spellTableEditor());
+    apiMocks.getRecordDetail.mockResolvedValue({
+      ...detailFixture("spell:fireball"),
+      artifact_generation: "generation-a",
+    });
+    apiMocks.searchPage.mockResolvedValueOnce(searchResultsPage(["spell:fireball"]));
+    const nextPage = deferred<SearchResultsPage>();
+    apiMocks.searchPage.mockReturnValueOnce(nextPage.promise);
+    apiMocks.searchTable.mockImplementation((request: SearchTableRequest) =>
+      Promise.resolve(spellTablePage(request.record_keys)),
+    );
+    const { result } = renderHook(
+      () => useSearchWorkspace({ searchProfile: "bge-base" }),
+      {
+        wrapper: queryClientWrapper(),
+      },
+    );
+    await waitFor(() => expect(result.current.resultTable?.showTable).toBe(false));
+    await waitFor(() =>
+      expect(result.current.resultPage?.rows[0].record.record_key).toBe(
+        "spell:fireball",
+      ),
+    );
+    act(() => result.current.selectRecord("spell:fireball"));
+    const before = apiMocks.searchPage.mock.calls.length;
+    expect(apiMocks.searchTable).not.toHaveBeenCalled();
+    act(() => result.current.resultTable?.setShowTable(true));
+    await waitFor(() =>
+      expect(result.current.resultTable?.rows?.has("spell:fireball")).toBe(true),
+    );
+    expect(apiMocks.searchTable).toHaveBeenCalledWith(
+      {
+        table_kind: "spells",
+        record_keys: ["spell:fireball"],
+        expected_artifact_generation: "generation-a",
+      },
+      expect.any(AbortSignal),
+    );
+    expect(apiMocks.searchPage).toHaveBeenCalledTimes(before);
+    expect(result.current.selectedRecordKey).toBe("spell:fireball");
+
+    act(() => result.current.setPageNumber(2));
+    await waitFor(() => expect(result.current.resultsPending).toBe("page"));
+    expect(result.current.resultTable?.rows?.has("spell:fireball")).toBe(true);
+    await act(async () =>
+      nextPage.resolve(searchResultsPage(["spell:shatter"], { pageNumber: 2 })),
+    );
+    await waitFor(() =>
+      expect(result.current.resultTable?.rows?.has("spell:shatter")).toBe(true),
+    );
+    expect(result.current.resultTable?.rows?.has("spell:fireball")).toBe(false);
+    expect(apiMocks.searchTable).toHaveBeenCalledTimes(2);
+  });
+
+  it("never uses placeholder Kind metadata to read a newly accepted page", async () => {
+    const kind: QueryPredicate = { kind: "in", field: "kind", values: ["all_spells"] };
+    const rank: QueryPredicate = {
+      kind: "compare",
+      field: "spell.rank",
+      op: "eq",
+      value: 2,
+    };
+    const refined: QueryPredicate = { kind: "all_of", children: [kind, rank] };
+    const delayedEditor = deferred<FilterEditorView>();
+    const query = searchStateQueryString({
+      ...DEFAULT_SEARCH_STATE,
+      query: "heal",
+      filter: kind,
+    });
+    history.replaceState(null, "", `/search${query}`);
+    apiMocks.discoverFilterEditor.mockImplementation(({ filter }) =>
+      JSON.stringify(filter)?.includes("spell.rank")
+        ? delayedEditor.promise
+        : Promise.resolve(spellTableEditor()),
+    );
+    apiMocks.searchPage.mockImplementation(async ({ criteria }: SearchResultsRequest) =>
+      searchResultsPage([
+        JSON.stringify(criteria.filter).includes("spell.rank")
+          ? "spell:new"
+          : "spell:old",
+      ]),
+    );
+    apiMocks.searchTable.mockImplementation((request: SearchTableRequest) =>
+      Promise.resolve(spellTablePage(request.record_keys)),
+    );
+    const { result } = renderHook(
+      () => useSearchWorkspace({ searchProfile: "bge-base" }),
+      {
+        wrapper: queryClientWrapper(),
+      },
+    );
+    await waitFor(() => expect(result.current.resultTable?.showTable).toBe(false));
+    act(() => result.current.resultTable?.setShowTable(true));
+    await waitFor(() =>
+      expect(result.current.resultTable?.rows?.has("spell:old")).toBe(true),
+    );
+    act(() => result.current.setSearch({ ...result.current.search, filter: refined }));
+    await waitFor(() =>
+      expect(result.current.resultPage?.rows[0].record.record_key).toBe("spell:new"),
+    );
+    expect(result.current.filterApplicabilityCurrent).toBe(false);
+    expect(result.current.resultTable?.showTable).toBe(true);
+    expect(result.current.resultTable?.rows).toBeUndefined();
+    expect(apiMocks.searchTable).toHaveBeenCalledTimes(1);
+    await act(async () => delayedEditor.resolve(spellTableEditor()));
+    await waitFor(() =>
+      expect(result.current.resultTable?.rows?.has("spell:new")).toBe(true),
+    );
+    expect(apiMocks.searchTable).toHaveBeenCalledTimes(2);
+  });
+
+  it("keeps the table toggle with zero results and resets to List on an ineligible scope", async () => {
+    const kind: QueryPredicate = { kind: "in", field: "kind", values: ["all_spells"] };
+    const mixed: QueryPredicate = {
+      kind: "in",
+      field: "kind",
+      values: ["all_spells", "weapon"],
+    };
+    const query = searchStateQueryString({
+      ...DEFAULT_SEARCH_STATE,
+      query: "fire",
+      filter: kind,
+    });
+    history.replaceState(null, "", `/search${query}`);
+    apiMocks.discoverFilterEditor.mockImplementation(async ({ filter }) =>
+      filter?.values.length === 1 ? spellTableEditor() : editorFixture(),
+    );
+    const { result } = renderHook(
+      () => useSearchWorkspace({ searchProfile: "bge-base" }),
+      {
+        wrapper: queryClientWrapper(),
+      },
+    );
+    await waitFor(() => expect(result.current.resultPage?.page.total).toBe(0));
+    await waitFor(() => expect(result.current.resultTable?.showTable).toBe(false));
+    act(() => result.current.resultTable?.setShowTable(true));
+    expect(result.current.resultTable?.showTable).toBe(true);
+    expect(apiMocks.searchTable).not.toHaveBeenCalled();
+    act(() => result.current.setSearch({ ...result.current.search, filter: mixed }));
+    await waitFor(() =>
+      expect(result.current.resultFilter).toMatchObject({
+        values: ["all_spells", "weapon"],
+      }),
+    );
+    await waitFor(() => expect(result.current.filterApplicabilityCurrent).toBe(true));
+    expect(result.current.resultTable).toBeUndefined();
+    act(() => result.current.setSearch({ ...result.current.search, filter: kind }));
+    await waitFor(() => expect(result.current.resultTable?.showTable).toBe(false));
   });
 
   it("restores copied pages from the URL and pushes page history for Back and Forward", async () => {
@@ -2937,6 +3099,29 @@ function searchResultsPage(
       matches: [],
     })),
     coverage: null,
+  };
+}
+
+function spellTableEditor(): FilterEditorView {
+  return {
+    ...editorFixture(),
+    search_toolbar: {
+      fields: [],
+      retained_fields: [],
+      has_refinements: false,
+      table_kind: "spells",
+    },
+  };
+}
+
+function spellTablePage(keys: string[]): SearchTablePage {
+  return {
+    artifact_generation: "generation-a",
+    table_kind: "spells",
+    rows: keys.map((record_key) => ({
+      record_key,
+      facts: { kind: "spells", traditions: [] },
+    })),
   };
 }
 

@@ -112,6 +112,9 @@ pub struct SearchFilterToolbarView {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "openapi", schema(nullable = false))]
     pub kind_scope: Option<QueryPredicate>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "openapi", schema(nullable = false))]
+    pub table_kind: Option<crate::SearchTableKind>,
     pub has_refinements: bool,
 }
 

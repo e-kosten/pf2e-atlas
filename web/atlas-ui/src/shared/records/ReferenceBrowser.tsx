@@ -1,4 +1,4 @@
-import { ReferenceHelpHost } from "./ReferenceHelpHost";
+import { ReferenceHelpHost, type ReferencePreviewOptions } from "./ReferenceHelpHost";
 import { DEFAULT_MATCH_DISPLAY, type MatchDisplay } from "../search/searchPreferences";
 import { Empty } from "antd";
 import { LoadingStatus } from "../ui/LoadingStatus";
@@ -52,6 +52,10 @@ export function ReferenceBrowser({
   showMatchContext = true,
   loadingLabel = "Searching…",
   resultsFooter,
+  resultsStatus,
+  resultsLayout,
+  renderResults,
+  recordPreview,
 }: {
   rows: SearchResultRow[];
   query?: string;
@@ -63,7 +67,11 @@ export function ReferenceBrowser({
   suspendResultsScroll?: boolean;
   restoreResultsFocusOnRemoval?: boolean;
   selectedRecordKey: string | null;
-  onSelect: (row: SearchResultRow, request: ReadingRequest) => void;
+  onSelect: (
+    row: SearchResultRow,
+    request: ReadingRequest,
+    anchor?: HTMLElement,
+  ) => void;
   reading: ReferenceReading;
   resultsHeader?: ReactNode;
   clearBesideSelection?: boolean;
@@ -86,9 +94,19 @@ export function ReferenceBrowser({
   showMatchContext?: boolean;
   loadingLabel?: string;
   resultsFooter?: ReactNode;
+  resultsStatus?: ReactNode;
+  resultsLayout?: "list" | "table";
+  renderResults?: (
+    rowAction: ReactNode,
+    onPreview: (row: SearchResultRow, anchor: HTMLElement) => void,
+  ) => ReactNode;
+  recordPreview?: ReferencePreviewOptions;
 }) {
   const selected = rows.find((row) => row.record.record_key === selectedRecordKey);
   const detail = reading.detail;
+  function previewRow(row: SearchResultRow, anchor: HTMLElement) {
+    onSelect(row, { navigation: rootNavigation(row.record.record_key) }, anchor);
+  }
   const showContext =
     showMatchContext &&
     selected &&
@@ -99,11 +117,17 @@ export function ReferenceBrowser({
     !detail.selected.field &&
     !detail.selected.passage;
   return (
-    <ReferenceHelpHost generation={generation} recordActions={recordActions}>
+    <ReferenceHelpHost
+      generation={generation}
+      recordActions={recordActions}
+      recordPreview={recordPreview}
+    >
       <BrowseReader
         reading={reading}
         selectedRecordKey={selectedRecordKey}
         resultsHeader={resultsHeader}
+        resultsStatus={resultsStatus}
+        resultsLayout={resultsLayout}
         resultsLabel="Search results"
         resultsIdentity={rows}
         resultsLoading={resultsBusy}
@@ -144,27 +168,27 @@ export function ReferenceBrowser({
             ) : !rows.length && emptyMessage ? (
               <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={emptyMessage} />
             ) : null}
-            {rows.map((row) => (
-              <ReferenceResult
-                key={row.record.record_key}
-                row={row}
-                actions={selected === row ? rowAction : null}
-                searchCard={searchCards}
-                relationshipClauses={relationshipClauses}
-                filter={filter}
-                generation={generation}
-                onRefreshResults={onRefreshResults}
-                selected={row.record.record_key === selectedRecordKey}
-                disabled={disabled}
-                previewOnEnter={previewOnEnter}
-                onOpenPage={
-                  query ? (navigation) => onSelect(row, { navigation }) : undefined
-                }
-                onPreview={() => {
-                  onSelect(row, { navigation: rootNavigation(row.record.record_key) });
-                }}
-              />
-            ))}
+            {renderResults
+              ? renderResults(rowAction, previewRow)
+              : rows.map((row) => (
+                  <ReferenceResult
+                    key={row.record.record_key}
+                    row={row}
+                    actions={selected === row ? rowAction : null}
+                    searchCard={searchCards}
+                    relationshipClauses={relationshipClauses}
+                    filter={filter}
+                    generation={generation}
+                    onRefreshResults={onRefreshResults}
+                    selected={row.record.record_key === selectedRecordKey}
+                    disabled={disabled}
+                    previewOnEnter={previewOnEnter}
+                    onOpenPage={
+                      query ? (navigation) => onSelect(row, { navigation }) : undefined
+                    }
+                    onPreview={(anchor) => previewRow(row, anchor)}
+                  />
+                ))}
             {resultsFooter}
           </>
         )}

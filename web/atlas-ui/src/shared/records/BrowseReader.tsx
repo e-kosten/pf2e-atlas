@@ -14,6 +14,8 @@ import { BrowsePaneHeader } from "./BrowsePaneHeader";
 export function BrowseReader({
   children,
   resultsHeader,
+  resultsStatus,
+  resultsLayout,
   renderResultsPaneHeader,
   resultsLabel,
   resultsIdentity,
@@ -40,6 +42,8 @@ export function BrowseReader({
 }: {
   children: ReactNode | ((rowAction: ReactNode) => ReactNode);
   resultsHeader?: ReactNode;
+  resultsStatus?: ReactNode;
+  resultsLayout?: "list" | "table";
   renderResultsPaneHeader?: (actions: ReactNode) => ReactNode;
   resultsLabel: string;
   resultsIdentity: unknown;
@@ -65,6 +69,7 @@ export function BrowseReader({
   returnLabel?: string;
 }) {
   const atlasRouter = useAtlasRouter();
+  const tableLayout = resultsLayout === "table";
   const paneHeader = Boolean(renderResultsPaneHeader);
   const viewportNarrow = !Grid.useBreakpoint().lg;
   const browserRef = useRef<HTMLDivElement>(null);
@@ -85,6 +90,8 @@ export function BrowseReader({
   const localPositions = useBrowsePositions();
   const saved = positions ?? localPositions;
   const listRef = useRef<HTMLDivElement>(null);
+  const previousLayout = useRef(resultsLayout);
+  const rowAnchor = useRef<ResultAnchor | undefined>(undefined);
   // Activity can keep this DOM while suspending its layout effects.
   const layoutActive = useRef(false);
   const navigationPending = useRef(false);
@@ -97,7 +104,8 @@ export function BrowseReader({
   }, []);
   const beforePreview = useRef<HTMLElement | null>(null);
   const focusedResult = useRef<HTMLElement | null>(null);
-  const readerOpen = reading.request !== null && closedRequest !== reading.request;
+  const readerOpen =
+    !tableLayout && reading.request !== null && closedRequest !== reading.request;
   const listOnly = fullWidthUntilSelection && !readerOpen;
   useLayoutEffect(() => {
     // Capture before route rendering removes scroll content. Native scroll events
@@ -123,19 +131,37 @@ export function BrowseReader({
     };
   }, [saved, narrow, readerOpen, atlasRouter, suspendResultsScroll]);
   useLayoutEffect(() => {
-    if (listRef.current && !suspendResultsScroll && (!narrow || !readerOpen))
-      listRef.current.scrollTop = saved.readList();
-  }, [resultsIdentity, saved, narrow, readerOpen, suspendResultsScroll]);
+    const scroller = listRef.current;
+    if (!scroller || suspendResultsScroll || (narrow && readerOpen)) return;
+    const changed = previousLayout.current !== resultsLayout;
+    previousLayout.current = resultsLayout;
+    const anchor = changed ? rowAnchor.current : undefined;
+    const row = anchor && resultRow(scroller, anchor.key);
+    const savedTop = saved.readList();
+    if (row && savedTop > 0) {
+      scroller.scrollTop +=
+        row.getBoundingClientRect().top - visibleResultsTop(scroller) - anchor.offset;
+      saved.saveList(scroller.scrollTop);
+    } else {
+      scroller.scrollTop = savedTop;
+    }
+    if (resultsLayout) rowAnchor.current = firstVisibleResult(scroller);
+  }, [resultsIdentity, resultsLayout, saved, narrow, readerOpen, suspendResultsScroll]);
   useLayoutEffect(() => {
     const focused = focusedResult.current;
     if (!focused || focused.isConnected) return;
     focusedResult.current = null;
     if ((!narrow || !readerOpen) && document.activeElement === document.body) {
-      listRef.current
-        ?.closest<HTMLElement>(".reference-results")
-        ?.focus({ preventScroll: true });
+      const scroller = listRef.current;
+      const replacement =
+        resultsLayout && focused.dataset.recordKey
+          ? resultLink(scroller, focused.dataset.recordKey)
+          : undefined;
+      (replacement ?? scroller?.closest<HTMLElement>(".reference-results"))?.focus({
+        preventScroll: true,
+      });
     }
-  }, [resultsIdentity, narrow, readerOpen]);
+  }, [resultsIdentity, resultsLayout, narrow, readerOpen]);
   function rememberOpener(target: EventTarget) {
     const element =
       target instanceof Element
@@ -212,7 +238,7 @@ export function BrowseReader({
     return (
       <BrowsePaneHeader
         className={
-          narrow
+          narrow || tableLayout
             ? "reference-browser__toolbar reference-results__header"
             : "reference-browser__toolbar"
         }
@@ -222,9 +248,10 @@ export function BrowseReader({
       </BrowsePaneHeader>
     );
   }
-  const resultsOnlyClear = narrow && Boolean(narrowClearPlacement);
+  const resultsOnlyClear = !tableLayout && narrow && Boolean(narrowClearPlacement);
   const rowClear = resultsOnlyClear && narrowClearPlacement === "row";
-  const resultsAction = rowClear ? null : clearSelectionAction(resultsOnlyClear);
+  const resultsAction =
+    tableLayout || rowClear ? null : clearSelectionAction(resultsOnlyClear);
   const rows =
     typeof children === "function"
       ? children(rowClear ? clearSelectionAction(true) : null)
@@ -258,9 +285,10 @@ export function BrowseReader({
       }}
     >
       {!renderResultsPaneHeader &&
-        narrow &&
+        (narrow || tableLayout) &&
         (resultsHeader || resultsAction) &&
         toolbar(resultsAction)}
+      {resultsStatus}
       <div
         className="reference-results__scroll"
         ref={listRef}
@@ -273,6 +301,8 @@ export function BrowseReader({
             (!narrow || !readerOpen)
           )
             saved.saveList(event.currentTarget.scrollTop);
+          if (resultsLayout)
+            rowAnchor.current = firstVisibleResult(event.currentTarget);
         }}
       >
         {renderResultsPaneHeader ? (
@@ -374,9 +404,12 @@ export function BrowseReader({
       ref={browserRef}
       className="reference-browser"
       data-list-only={listOnly || undefined}
+      data-results-layout={tableLayout ? "table" : undefined}
       data-reading={narrow && readerOpen ? "true" : undefined}
     >
-      {narrow && !paneHeader ? (
+      {tableLayout ? (
+        results
+      ) : narrow && !paneHeader ? (
         <>
           <div className="reference-browser__pane" hidden={readerOpen}>
             {results}
@@ -390,4 +423,45 @@ export function BrowseReader({
       )}
     </div>
   );
+}
+
+type ResultAnchor = { key: string; offset: number };
+
+function resultLink(scroller: HTMLElement | null, key: string) {
+  return Array.from(
+    scroller?.querySelectorAll<HTMLElement>("[data-record-key]") ?? [],
+  ).find((link) => link.dataset.recordKey === key);
+}
+
+function resultRow(scroller: HTMLElement, key: string) {
+  return resultLink(scroller, key)?.closest("tr, .reference-result");
+}
+
+function visibleResultsTop(scroller: HTMLElement) {
+  const top = scroller.getBoundingClientRect().top;
+  const header = scroller.querySelector("[data-results-sticky-header]");
+  return header ? Math.max(top, header.getBoundingClientRect().bottom) : top;
+}
+
+function firstVisibleResult(scroller: HTMLElement): ResultAnchor | undefined {
+  const links = scroller.querySelectorAll<HTMLElement>("[data-record-key]");
+  if (!links.length) return undefined;
+  const top = visibleResultsTop(scroller);
+  let low = 0;
+  let high = links.length;
+  while (low < high) {
+    const middle = (low + high) >>> 1;
+    const row = links[middle].closest("tr, .reference-result");
+    // Scroll rounding can leave a subpixel sliver of the preceding row exposed.
+    if (row && row.getBoundingClientRect().bottom <= top + 1) low = middle + 1;
+    else high = middle;
+  }
+  const link = links[low];
+  const row = link?.closest("tr, .reference-result");
+  if (!link?.dataset.recordKey || !row) return undefined;
+  // A partially clipped card can be taller than its entire table row.
+  return {
+    key: link.dataset.recordKey,
+    offset: Math.max(0, row.getBoundingClientRect().top - top),
+  };
 }

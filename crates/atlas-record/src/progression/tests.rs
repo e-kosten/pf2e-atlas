@@ -1,4 +1,5 @@
 mod build_conditions;
+mod build_facts;
 mod qualified_casting;
 mod qualified_requirements;
 
@@ -877,7 +878,7 @@ fn class_choice_requires_the_correct_owner_and_a_complete_list_of_matching_optio
         index.insert(target, "feature.json");
     }
     let resolver = SourceReferenceIndex::default();
-    let wrong_owner = class_feat("druid", &["life mystery"]);
+    let wrong_owner = class_feat("druid", &["life mystery", "any oracle mystery"]);
     let oracle = class_feat(
         "oracle",
         &[
@@ -885,7 +886,6 @@ fn class_choice_requires_the_correct_owner_and_a_complete_list_of_matching_optio
             "life or life mystery",
             "life and tempest mystery",
             "life or bones, and cosmos mystery",
-            "any oracle mystery",
             "flame stone storm or wave order",
         ],
     );

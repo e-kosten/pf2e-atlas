@@ -174,6 +174,11 @@ pub use reference_profiles::{
 mod readiness;
 mod record;
 mod search;
+mod search_table;
+pub use search_table::{
+    SearchTableBoost, SearchTableExcerpt, SearchTableFacts, SearchTableKind, SearchTablePage,
+    SearchTableRequest, SearchTableRow, SearchTableSkillChoice,
+};
 mod similarity;
 pub use similarity::{
     SimilarityComponentView, SimilarityConfigurationView, SimilarityDiagnosticsView,

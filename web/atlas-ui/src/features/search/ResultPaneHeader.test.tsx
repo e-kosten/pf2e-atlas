@@ -1,21 +1,28 @@
 import { RouterTestContext } from "../../test/router";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import type { ReactElement, ReactNode } from "react";
+import { useState, type ReactElement, type ReactNode } from "react";
 import {
   act,
   fireEvent,
   render as rtlRender,
   screen,
+  waitFor,
   within,
 } from "@testing-library/react";
 import { ReferenceHelpProvider } from "../../shared/records/ReferenceHelp";
-import { summaryFixture } from "../../test/fixtures";
-import type { SearchResultsPage } from "../../generated/atlas";
+import { detailFixture, summaryFixture } from "../../test/fixtures";
+import type { SearchResultsPage, SearchTableRow } from "../../generated/atlas";
 import { DEFAULT_SEARCH_STATE } from "../../shared/filters/searchState";
 import { ResultPaneHeader } from "./ResultPaneHeader";
 import type { SearchWorkspaceState } from "./useSearchWorkspace";
 import { SearchView } from "./SearchView";
 import { SearchProfileProvider } from "../../test/SearchProfileProvider";
+import { getRecordDetail } from "../../api/atlasApi";
+
+vi.mock("../../api/atlasApi", async (original) => ({
+  ...(await original<typeof import("../../api/atlasApi")>()),
+  getRecordDetail: vi.fn(),
+}));
 
 function render(ui: ReactElement) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -29,6 +36,91 @@ function render(ui: ReactElement) {
 }
 
 describe("search pane composition", () => {
+  it("previews a Table title in the shared drawer without selecting a List record", async () => {
+    const record = summaryFixture("spell:heal", "Heal");
+    const projection: SearchTableRow = {
+      record_key: record.record_key,
+      facts: { kind: "spells", traditions: [] },
+    };
+    const state = workspace({
+      resultPage: {
+        ...searchResultsPage(),
+        rows: [{ record, matches: [], relationship_evidence: [] }],
+      },
+      resultTable: {
+        showTable: true,
+        tableLayout: true,
+        active: true,
+        setShowTable: vi.fn(),
+        rows: new Map([[record.record_key, projection]]),
+        retry: vi.fn(),
+        loading: false,
+        error: null,
+      },
+    });
+    vi.mocked(getRecordDetail).mockResolvedValue({
+      ...detailFixture("spell:heal", "Heal"),
+      artifact_generation: "generation-a",
+    });
+    render(
+      <SearchProfileProvider>
+        <SearchView workspace={state} />
+      </SearchProfileProvider>,
+    );
+    const table = screen.getByRole("table", { name: "Search results" });
+    const opener = within(table).getByRole("link", { name: "Heal" });
+    opener.focus();
+    fireEvent.keyDown(opener, { key: "Enter" });
+    const drawer = await screen.findByRole("dialog");
+    expect(within(drawer).getByRole("heading", { name: "Heal" })).toBeVisible();
+    expect(
+      screen.queryByRole("region", { name: "Record preview" }),
+    ).not.toBeInTheDocument();
+    expect(state.selectRecord).not.toHaveBeenCalled();
+    expect(opener).toHaveAttribute("href", "/records/spell:heal");
+    fireEvent.click(
+      within(drawer).getByRole("button", {
+        name: "Close reference preview",
+      }),
+    );
+    await waitFor(() => expect(opener).toHaveFocus());
+  });
+
+  it("keeps keyboard focus on the view toggle when the results shell changes", () => {
+    const state = workspace();
+    function PresentationSwitch() {
+      const [table, setTable] = useState(false);
+      return (
+        <SearchProfileProvider>
+          <SearchView
+            workspace={{
+              ...state,
+              resultTable: {
+                showTable: table,
+                tableLayout: table,
+                active: true,
+                setShowTable: setTable,
+                retry: vi.fn(),
+                loading: false,
+                error: null,
+              },
+            }}
+          />
+        </SearchProfileProvider>
+      );
+    }
+    render(<PresentationSwitch />);
+    const tableOption = screen.getByRole("radio", { name: "Table" });
+    tableOption.focus();
+    fireEvent.click(tableOption);
+    const mountedTableOption = screen.getByRole("radio", { name: "Table" });
+    expect(mountedTableOption).toBeChecked();
+    expect(mountedTableOption).toHaveFocus();
+
+    fireEvent.click(screen.getByRole("radio", { name: "List" }));
+    expect(screen.getByRole("radio", { name: "List" })).toHaveFocus();
+  });
+
   it("does not request or render an automatic remaster panel for ordinary completed text search", async () => {
     const resultPage = {
       ...searchResultsPage(),
