@@ -1,7 +1,8 @@
 import { useRouter } from "@tanstack/react-router";
 import { createRouter, type RouterHistory } from "@tanstack/react-router";
 import { routeTree } from "../routeTree.gen";
-import { connectMacHistory } from "./desktopMacHistory";
+import { macHistoryEnabled } from "./desktopBridge";
+import { createMacBrowserHistory } from "./desktopMacHistory";
 import { parseSearchParams, stringifySearchParams } from "./urlState";
 
 export function createAtlasRouter(
@@ -26,8 +27,9 @@ export function createAtlasRouter(
   return router;
 }
 
-export const atlasRouter = createAtlasRouter();
-connectMacHistory(atlasRouter.history);
+export const atlasRouter = createAtlasRouter(
+  macHistoryEnabled() ? createMacBrowserHistory() : undefined,
+);
 export function useAtlasRouter() {
   return useRouter({ warn: false }) ?? atlasRouter;
 }

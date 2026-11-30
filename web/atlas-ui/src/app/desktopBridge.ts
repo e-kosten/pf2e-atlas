@@ -39,12 +39,12 @@ export type DesktopAttachment = Pick<UpdateAttachment, "channel" | "update"> & {
 type DesktopWindow = Window & {
   __ATLAS_DESKTOP_SETUP__?: DesktopAttachment;
   __ATLAS_WINDOWS_TABS__?: boolean;
-  __ATLAS_MAC_HISTORY__?: boolean;
+  __ATLAS_MAC_HISTORY__?: number;
   __TAURI__?: { core: { invoke<T>(command: string, args: object): Promise<T> } };
 };
 
 export function macHistoryEnabled() {
-  return (window as DesktopWindow).__ATLAS_MAC_HISTORY__ === true;
+  return (window as DesktopWindow).__ATLAS_MAC_HISTORY__ === 2;
 }
 
 export function windowsTabsEnabled() {
