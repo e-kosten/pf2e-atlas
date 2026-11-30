@@ -2420,11 +2420,19 @@ fn class_reference_combines_feature_levels_and_elective_schedules() {
         [0, 2, 3, 4]
     );
     assert_eq!(
-        advancement.levels[1].choices,
+        advancement.levels[1]
+            .choices
+            .iter()
+            .map(|choice| choice.kind)
+            .collect::<Vec<_>>(),
         [ClassScheduleKind::ClassFeat]
     );
     assert_eq!(
-        advancement.levels[2].choices,
+        advancement.levels[2]
+            .choices
+            .iter()
+            .map(|choice| choice.kind)
+            .collect::<Vec<_>>(),
         [
             ClassScheduleKind::GeneralFeat,
             ClassScheduleKind::SkillIncrease

@@ -1674,68 +1674,6 @@ export const ClassScheduleKind = {
   skill_increase: 'skill_increase',
 } as const;
 
-export interface ClassChoiceView {
-  label: string;
-  navigation?: RecordNavigationView | null;
-  options: ReferenceValueView[];
-}
-
-export interface ReferenceGrantView {
-  level: NumberFactView;
-  name: FactViewString;
-  navigation: RecordNavigationView | null;
-  target: FactViewString;
-}
-
-export type ClassFeatureKind = typeof ClassFeatureKind[keyof typeof ClassFeatureKind];
-
-
-export const ClassFeatureKind = {
-  listed_feature: 'listed_feature',
-  choice: 'choice',
-  choice_benefit: 'choice_benefit',
-} as const;
-
-export interface ClassFeatureView {
-  depends_on?: ClassChoiceView | null;
-  grant: ReferenceGrantView;
-  kind: ClassFeatureKind;
-}
-
-export interface ClassLevelView {
-  choices: ClassScheduleKind[];
-  features: ClassFeatureView[];
-  /** @minimum 0 */
-  level: number;
-}
-
-export interface ClassUnavailableScheduleView {
-  kind: ClassScheduleKind;
-  state: QueryFieldState;
-}
-
-export interface ClassAdvancementView {
-  features_state: QueryFieldState;
-  levels: ClassLevelView[];
-  unavailable_schedules: ClassUnavailableScheduleView[];
-  unplaced_features: ClassFeatureView[];
-}
-
-export interface ClassJournalChoiceView {
-  /** @nullable */
-  feature_key?: string | null;
-  label: string;
-  landing: RecordNavigationView;
-}
-
-export interface ClassJournalView {
-  advancement?: RecordNavigationView | null;
-  choices: ClassJournalChoiceView[];
-  navigation: RecordNavigationView;
-  spell_slots?: RecordNavigationView | null;
-  starting_skills?: RecordNavigationView | null;
-}
-
 export type QueryRelationshipDirection = typeof QueryRelationshipDirection[keyof typeof QueryRelationshipDirection];
 
 
@@ -1834,6 +1772,73 @@ export type QueryExpression = {
 export type QueryPredicate = QueryExpression & {
   clause_id?: string;
 };
+
+export interface ClassScheduleChoiceView {
+  kind: ClassScheduleKind;
+  search?: QueryPredicate | null;
+}
+
+export interface ClassChoiceView {
+  label: string;
+  navigation?: RecordNavigationView | null;
+  options: ReferenceValueView[];
+}
+
+export interface ReferenceGrantView {
+  level: NumberFactView;
+  name: FactViewString;
+  navigation: RecordNavigationView | null;
+  target: FactViewString;
+}
+
+export type ClassFeatureKind = typeof ClassFeatureKind[keyof typeof ClassFeatureKind];
+
+
+export const ClassFeatureKind = {
+  listed_feature: 'listed_feature',
+  choice: 'choice',
+  choice_benefit: 'choice_benefit',
+} as const;
+
+export interface ClassFeatureView {
+  depends_on?: ClassChoiceView | null;
+  grant: ReferenceGrantView;
+  kind: ClassFeatureKind;
+}
+
+export interface ClassLevelView {
+  choices: ClassScheduleChoiceView[];
+  features: ClassFeatureView[];
+  /** @minimum 0 */
+  level: number;
+}
+
+export interface ClassUnavailableScheduleView {
+  kind: ClassScheduleKind;
+  state: QueryFieldState;
+}
+
+export interface ClassAdvancementView {
+  features_state: QueryFieldState;
+  levels: ClassLevelView[];
+  unavailable_schedules: ClassUnavailableScheduleView[];
+  unplaced_features: ClassFeatureView[];
+}
+
+export interface ClassJournalChoiceView {
+  /** @nullable */
+  feature_key?: string | null;
+  label: string;
+  landing: RecordNavigationView;
+}
+
+export interface ClassJournalView {
+  advancement?: RecordNavigationView | null;
+  choices: ClassJournalChoiceView[];
+  navigation: RecordNavigationView;
+  spell_slots?: RecordNavigationView | null;
+  starting_skills?: RecordNavigationView | null;
+}
 
 export interface ReferenceFilterActionView {
   label: string;

@@ -141,8 +141,8 @@ fn class_advancement(
         if let Some(levels) = schedule.value {
             for level in levels {
                 let choices = &mut rows.entry(level).or_insert_with(|| row(level)).choices;
-                if !choices.contains(&kind) {
-                    choices.push(kind);
+                if !choices.iter().any(|choice| choice.kind == kind) {
+                    choices.push(ClassScheduleChoiceView { kind, search: None });
                 }
             }
         } else {

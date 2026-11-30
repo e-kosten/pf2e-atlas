@@ -1,6 +1,11 @@
 import { Fragment } from "react";
 import { ReferenceValue, ReferenceValues } from "./ReferenceHelp";
-import { destinationHref, isPrimaryActivation } from "../../app/navigation";
+import {
+  destinationHref,
+  isPrimaryActivation,
+  navigateDestination,
+} from "../../app/navigation";
+import { useAtlasRouter } from "../../app/router";
 import { recordDestination, searchDestination } from "../../app/destinations";
 import {
   DEFAULT_SEARCH_STATE,
@@ -8,8 +13,7 @@ import {
   type BrowseResultSort,
 } from "../filters/searchState";
 import { useSearchProfile } from "../search/SearchProfileContext";
-import { ExploreSearchAction } from "./ExploreSearchAction";
-import { Table, Typography } from "antd";
+import { Typography } from "antd";
 import { Children, cloneElement, isValidElement, type ReactNode } from "react";
 import type {
   RecordBodyView,
@@ -19,7 +23,7 @@ import type {
   ClassReferenceView,
   ClassScheduleKind,
   RecordNavigationView,
-  ReferenceFilterActionView,
+  QueryPredicate,
   FactView,
   NumberFactView,
   ReferenceGrantView,
@@ -317,22 +321,36 @@ const classFeatSort: BrowseResultSort = {
   rules: [{ field: "level", direction: "asc" }],
 };
 
-function ClassFeatSearch({ action }: { action: ReferenceFilterActionView }) {
+function ClassFeatSearchLink({
+  predicate,
+  children,
+}: {
+  predicate: QueryPredicate;
+  children: ReactNode;
+}) {
   const profile = useSearchProfile();
+  const router = useAtlasRouter();
   const route = searchDestination({
     query: searchStateQueryString(
-      { ...DEFAULT_SEARCH_STATE, filter: action.predicate, sort: classFeatSort },
+      { ...DEFAULT_SEARCH_STATE, filter: predicate, sort: classFeatSort },
       profile.id ?? profile.pendingUrlProfile,
     ),
   });
   return (
-    <ExploreSearchAction
-      route={route}
-      browseSort={classFeatSort}
-      dismissReadingOverlays
+    <Typography.Link
+      href={destinationHref(route)}
+      onClick={(event) => {
+        if (!isPrimaryActivation(event)) return;
+        event.preventDefault();
+        void navigateDestination(
+          route,
+          { searchBrowseSort: classFeatSort, dismissReadingOverlays: true },
+          router,
+        );
+      }}
     >
-      {action.label}
-    </ExploreSearchAction>
+      {children}
+    </Typography.Link>
   );
 }
 
@@ -350,40 +368,50 @@ function ClassAdvancement({
     levels.length === 0 &&
     unplaced_features.length === 0 &&
     unavailable_schedules.length === 0 &&
-    features_state === "value"
+    features_state === "value" &&
+    !value.feat_search &&
+    !journal?.advancement
   )
     return null;
   return (
     <section className="reference-profile__section">
-      <h3>Advancement by level</h3>
-      {journal?.advancement && (
-        <ClassRecordLink
-          navigation={journal.navigation}
-          landing={journal.advancement}
-          onReference={onReference}
-        >
-          Full advancement table
-        </ClassRecordLink>
-      )}
+      <div className="reference-profile__advancement-heading">
+        <h3>Advancement by level</h3>
+        {(value.feat_search || journal?.advancement) && (
+          <div className="reference-profile__class-links">
+            {journal?.advancement && (
+              <ClassRecordLink
+                navigation={journal.navigation}
+                landing={journal.advancement}
+                onReference={onReference}
+              >
+                Full advancement table
+              </ClassRecordLink>
+            )}
+            {value.feat_search && (
+              <ClassFeatSearchLink predicate={value.feat_search.predicate}>
+                {value.feat_search.label}
+              </ClassFeatSearchLink>
+            )}
+          </div>
+        )}
+      </div>
       {levels.length > 0 && (
-        <Table
+        <table
+          className="reference-profile__advancement"
           aria-label="Advancement by level"
-          pagination={false}
-          size="small"
-          rowKey="level"
-          dataSource={levels}
-          columns={[
-            {
-              title: "Level",
-              dataIndex: "level",
-              width: 72,
-              rowScope: "row",
-              onCell: () => ({ style: { verticalAlign: "top" } }),
-            },
-            {
-              title: "Listed features and choices",
-              render: (_, level) => (
-                <div className="reference-profile__advancement">
+        >
+          <thead>
+            <tr>
+              <th scope="col">Level</th>
+              <th scope="col">Features and choices</th>
+            </tr>
+          </thead>
+          <tbody>
+            {levels.map((level) => (
+              <tr key={level.level}>
+                <th scope="row">{level.level}</th>
+                <td>
                   {level.features.length > 0 && (
                     <ul>
                       {level.features.map((feature, index) => (
@@ -398,15 +426,26 @@ function ClassAdvancement({
                     </ul>
                   )}
                   {level.choices.length > 0 && (
-                    <div>
-                      {level.choices.map((kind) => scheduleLabels[kind]).join(", ")}
+                    <div className="reference-profile__advancement-choices">
+                      {level.choices.map(({ kind, search }, index) => (
+                        <Fragment key={kind}>
+                          {index > 0 && ", "}
+                          {search ? (
+                            <ClassFeatSearchLink predicate={search}>
+                              {scheduleLabels[kind]}
+                            </ClassFeatSearchLink>
+                          ) : (
+                            scheduleLabels[kind]
+                          )}
+                        </Fragment>
+                      ))}
                     </div>
                   )}
-                </div>
-              ),
-            },
-          ]}
-        />
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
       )}
       {unplaced_features.length > 0 && (
         <>
@@ -545,17 +584,14 @@ export function ReferenceProfiles({
     return (
       <div className="reference-profile">
         {children}
-        {(v.journal || v.feat_search) && (
-          <div className="reference-profile__class-links">
-            {v.journal && (
-              <ClassRecordLink
-                navigation={v.journal.navigation}
-                onReference={onReference}
-              >
-                Full class rules
-              </ClassRecordLink>
-            )}
-            {v.feat_search && <ClassFeatSearch action={v.feat_search} />}
+        {v.journal && (
+          <div>
+            <ClassRecordLink
+              navigation={v.journal.navigation}
+              onReference={onReference}
+            >
+              Full class rules
+            </ClassRecordLink>
           </div>
         )}
         <Group

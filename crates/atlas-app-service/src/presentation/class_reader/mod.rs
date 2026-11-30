@@ -63,13 +63,23 @@ pub(crate) fn attach(
         .collect();
 
     let key = detail.source.key();
-    let Some(origin) = sources::CLASSES
+    let origin = sources::CLASSES
         .iter()
-        .find(|origin| key.pack().as_str() == "classes" && key.id().as_str() == origin.id)
-    else {
+        .find(|origin| key.pack().as_str() == "classes" && key.id().as_str() == origin.id);
+    let verified_class = origin.filter(|origin| detail.summary.content_hash == origin.sha256);
+    for row in &mut view.advancement.levels {
+        for choice in &mut row.choices {
+            choice.search = feat_slot_search(
+                choice.kind,
+                row.level,
+                verified_class.map(|origin| origin.slug),
+            );
+        }
+    }
+    let Some(origin) = origin else {
         return Ok(());
     };
-    let class_verified = detail.summary.content_hash == origin.sha256;
+    let class_verified = verified_class.is_some();
     if class_verified {
         view.standard_hit_points = true;
         view.feat_search = Some(feat_search(origin.slug));
@@ -207,27 +217,64 @@ fn journal_reference<'a>(
 }
 
 fn feat_search(slug: &str) -> ReferenceFilterActionView {
-    let traits = |op, name: &str| {
-        QueryPredicate::new(QueryExpression::SetMatch {
-            field: "traits".into(),
-            op,
-            values: vec![name.into()],
-        })
-    };
     ReferenceFilterActionView {
         label: "Browse class feats".into(),
         predicate: QueryPredicate::new(QueryExpression::AllOf {
-            children: vec![
-                QueryPredicate::new(QueryExpression::Compare {
-                    field: "kind".into(),
-                    op: QueryCompare::Eq,
-                    value: QueryLiteral::String("class_feat".into()),
-                }),
-                traits(QuerySetMatch::IncludesAny, slug),
-                traits(QuerySetMatch::ExcludesAny, "archetype"),
-            ],
+            children: class_feat_filters(slug).into(),
         }),
     }
+}
+
+fn feat_slot_search(
+    kind: ClassScheduleKind,
+    level: u8,
+    class_slug: Option<&str>,
+) -> Option<QueryPredicate> {
+    let mut children = match kind {
+        ClassScheduleKind::AncestryFeat => vec![feat_kind("ancestry_feat")],
+        ClassScheduleKind::ClassFeat => class_feat_filters(class_slug?).into(),
+        ClassScheduleKind::GeneralFeat => vec![
+            QueryPredicate::new(QueryExpression::In {
+                field: "kind".into(),
+                values: ["general_feat", "skill_feat"]
+                    .map(|kind| QueryLiteral::String(kind.into()))
+                    .into(),
+            }),
+            feat_trait(QuerySetMatch::IncludesAny, "general"),
+        ],
+        ClassScheduleKind::SkillFeat => vec![feat_kind("skill_feat")],
+        ClassScheduleKind::SkillIncrease => return None,
+    };
+    children.push(QueryPredicate::new(QueryExpression::Compare {
+        field: "level".into(),
+        op: QueryCompare::Lte,
+        value: QueryLiteral::Number(level.into()),
+    }));
+    Some(QueryPredicate::new(QueryExpression::AllOf { children }))
+}
+
+fn class_feat_filters(slug: &str) -> [QueryPredicate; 3] {
+    [
+        feat_kind("class_feat"),
+        feat_trait(QuerySetMatch::IncludesAny, slug),
+        feat_trait(QuerySetMatch::ExcludesAny, "archetype"),
+    ]
+}
+
+fn feat_kind(kind: &str) -> QueryPredicate {
+    QueryPredicate::new(QueryExpression::Compare {
+        field: "kind".into(),
+        op: QueryCompare::Eq,
+        value: QueryLiteral::String(kind.into()),
+    })
+}
+
+fn feat_trait(op: QuerySetMatch, name: &str) -> QueryPredicate {
+    QueryPredicate::new(QueryExpression::SetMatch {
+        field: "traits".into(),
+        op,
+        values: vec![name.into()],
+    })
 }
 
 fn skill_value(value: String) -> ReferenceValueView {

@@ -113,7 +113,7 @@ impl ClassAdvancementView {
 pub struct ClassLevelView {
     pub level: u8,
     pub features: Vec<ClassFeatureView>,
-    pub choices: Vec<ClassScheduleKind>,
+    pub choices: Vec<ClassScheduleChoiceView>,
 }
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -150,6 +150,12 @@ impl ClassScheduleKind {
             Self::SkillIncrease => "Skill increase",
         }
     }
+}
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ClassScheduleChoiceView {
+    pub kind: ClassScheduleKind,
+    pub search: Option<atlas_domain::QueryPredicate>,
 }
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

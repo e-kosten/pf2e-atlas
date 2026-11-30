@@ -1823,7 +1823,7 @@
         "properties": {
           "choices": {
             "items": {
-              "$ref": "#/components/schemas/ClassScheduleKind"
+              "$ref": "#/components/schemas/ClassScheduleChoiceView"
             },
             "type": "array"
           },
@@ -1997,6 +1997,27 @@
           "additional_skills",
           "advancement",
           "weapon_exceptions"
+        ],
+        "type": "object"
+      },
+      "ClassScheduleChoiceView": {
+        "properties": {
+          "kind": {
+            "$ref": "#/components/schemas/ClassScheduleKind"
+          },
+          "search": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/QueryPredicate"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "kind"
         ],
         "type": "object"
       },

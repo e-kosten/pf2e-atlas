@@ -193,7 +193,11 @@ pub(super) fn render(out: &mut String, body: &RecordBodyView) {
                             ClassFeatureKind::ListedFeature => name.to_owned(),
                         }
                     })
-                    .chain(row.choices.iter().map(|kind| kind.label().to_owned()))
+                    .chain(
+                        row.choices
+                            .iter()
+                            .map(|choice| choice.kind.label().to_owned()),
+                    )
                     .collect::<Vec<_>>();
                 line(out, format!("Level {}: {}", row.level, entries.join(", ")));
             }
