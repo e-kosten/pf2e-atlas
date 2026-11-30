@@ -5473,6 +5473,8 @@ export interface ProgressionRequirementView {
   depth: number;
   kind: ProgressionRequirementKind;
   label: string;
+  /** Authored text following the linked label, rendered outside the link. */
+  link_suffix?: string;
   navigation?: RecordNavigationView;
   path: string;
 }

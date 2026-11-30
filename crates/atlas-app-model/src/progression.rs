@@ -146,6 +146,10 @@ pub struct ProgressionRequirementView {
     pub kind: ProgressionRequirementKind,
     pub depth: usize,
     pub label: String,
+    /// Authored text following the linked label, rendered outside the link.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "openapi", schema(nullable = false))]
+    pub link_suffix: Option<String>,
     pub path: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "openapi", schema(nullable = false))]

@@ -727,6 +727,7 @@ function RequirementNodes({
             {item.navigation ? (
               <ProgressionReference
                 label={item.label}
+                linkSuffix={item.link_suffix}
                 navigation={item.navigation}
                 context={{
                   ...context,
@@ -946,6 +947,7 @@ function ProgressionRecordLink({
 function ProgressionReference({
   context,
   label,
+  linkSuffix,
   navigation,
   requirements,
   witnesses,
@@ -956,6 +958,7 @@ function ProgressionReference({
 }: {
   context: ProgressionContext;
   label: string;
+  linkSuffix?: string;
   navigation: RecordNavigationView;
   requirements?: ProgressionRequirementView[];
   witnesses?: ProgressionWitness[];
@@ -1000,17 +1003,25 @@ function ProgressionReference({
     />
   );
 
+  const recordLink = (
+    <ProgressionRecordLink navigation={navigation} onReference={context.onReference}>
+      {label}
+    </ProgressionRecordLink>
+  );
+
   return (
     <div className="record-progression__branch">
       <div className="record-progression__relation">
         <div className="record-progression__identity">
           <InlineContext actions={explore}>
-            <ProgressionRecordLink
-              navigation={navigation}
-              onReference={context.onReference}
-            >
-              {label}
-            </ProgressionRecordLink>
+            {linkSuffix ? (
+              <span>
+                {recordLink}
+                {linkSuffix}
+              </span>
+            ) : (
+              recordLink
+            )}
           </InlineContext>
           {metadata}
           {Boolean(alternatives) && !expanded && (

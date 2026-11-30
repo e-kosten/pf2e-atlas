@@ -198,13 +198,17 @@ pub(crate) fn record_hint(
                     if let Some((record_key, Some(range))) = expression.linked_record()
                         && let Some(fragment) = text.get(range.start..range.end)
                     {
+                        let title = titles.get(record_key);
+                        let written_name = title
+                            .and_then(|title| qualified_muse_name(expression, fragment, title))
+                            .map_or(fragment, |(name, _)| name);
                         inline_links.push(ProgressionInlineLinkView {
                             field: clause.locator.field.clone(),
-                            text: fragment.to_owned(),
-                            label: titles
-                                .get(record_key)
+                            text: written_name.to_owned(),
+                            label: title
                                 .filter(|title| {
-                                    title.as_str() != fragment && equal_case(title, fragment)
+                                    title.as_str() != written_name
+                                        && equal_case(title, written_name)
                                 })
                                 .cloned(),
                             navigation: navigation(record_key, retrieval),
@@ -342,6 +346,7 @@ fn requirement_views(
             kind: ProgressionRequirementKind::AllOf,
             depth: 0,
             label: "All of".to_owned(),
+            link_suffix: None,
             path: "/requirements".to_owned(),
             navigation: None,
             companion: None,
@@ -456,11 +461,15 @@ impl RequirementViews<'_> {
             Expr::BuildCondition { label, .. } => (Kind::Condition, label.clone()),
             Expr::Unresolved { text } => (Kind::Unresolved, text.clone()),
         };
+        let mut link_suffix = None;
         let destination = expression.linked_record().map(|(record_key, _)| {
-            if let Some(title) = self.titles.get(record_key)
-                && let Some(range) = linked_name_range(expression, &label, title)
-            {
-                label.replace_range(range, title);
+            if let Some(title) = self.titles.get(record_key) {
+                if let Some((_, suffix)) = qualified_muse_name(expression, &label, title) {
+                    link_suffix = Some(suffix.to_owned());
+                    label.clone_from(title);
+                } else if let Some(range) = linked_name_range(expression, &label, title) {
+                    label.replace_range(range, title);
+                }
             }
             self.witnesses.push(ProgressionWitnessView {
                 path: path.to_owned(),
@@ -481,6 +490,7 @@ impl RequirementViews<'_> {
             kind,
             depth,
             label,
+            link_suffix,
             path: path.to_owned(),
             navigation: destination,
             companion: match expression {
@@ -489,6 +499,29 @@ impl RequirementViews<'_> {
             },
         });
     }
+}
+
+fn qualified_muse_name<'a>(
+    expression: &PrerequisiteExpression,
+    label: &'a str,
+    title: &str,
+) -> Option<(&'a str, &'a str)> {
+    let PrerequisiteExpression::Record {
+        record_key,
+        evidence: atlas_record::progression::PrerequisiteEvidence::QualifiedTitle,
+        ..
+    } = expression
+    else {
+        return None;
+    };
+    if record_key.pack().as_str() != "classfeatures" {
+        return None;
+    }
+    let (name, suffix) = label.split_at_checked(title.len())?;
+    (equal_case(name, title)
+        && suffix.starts_with(char::is_whitespace)
+        && suffix.trim().eq_ignore_ascii_case("muse"))
+    .then_some((name, suffix))
 }
 
 fn equal_case(first: &str, second: &str) -> bool {
@@ -766,6 +799,22 @@ fn casting_label(requirement: &CastingRequirement) -> String {
 mod tests {
     use super::*;
     use atlas_record::progression::TextRange;
+
+    #[test]
+    fn a_qualified_muse_links_only_the_verified_record_name() {
+        let expression = PrerequisiteExpression::Record {
+            record_key: "classfeatures:YMBsi4bndRAk5CX4".parse().unwrap(),
+            label: "maestro muse".into(),
+            evidence: atlas_record::progression::PrerequisiteEvidence::QualifiedTitle,
+            text_range: Some(TextRange { start: 0, end: 12 }),
+        };
+        assert_eq!(
+            qualified_muse_name(&expression, "maestro muse", "Maestro"),
+            Some(("maestro", " muse"))
+        );
+        assert!(qualified_muse_name(&expression, "maestro muse", "Maestro Muse").is_none());
+        assert!(qualified_muse_name(&expression, "maestro muse", "Warrior").is_none());
+    }
 
     #[test]
     fn linked_spell_casing_uses_only_the_authored_name_span() {

@@ -673,8 +673,11 @@ test("reads a class choice in a drawer and explores its level-ordered dependents
   page,
 }) => {
   await page.goto("/records/" + HARMONIZE);
-  const choice = page.getByRole("link", { name: "maestro muse", exact: true });
+  const choice = page
+    .locator(".record-reference__prerequisites")
+    .getByRole("link", { name: "Maestro", exact: true });
   await expect(choice).toHaveAttribute("href", recordHref(MAESTRO));
+  await expect(choice.locator("..")).toHaveText("Maestro muse");
   const origin = page.url();
   await choice.press("Enter");
   const drawer = page.getByRole("dialog", { name: "Maestro", exact: true });
@@ -686,10 +689,16 @@ test("reads a class choice in a drawer and explores its level-ordered dependents
 
   await page.getByRole("button", { name: "Progression", exact: true }).click();
   const explore = page.getByRole("region", { name: "Explore record", exact: true });
-  await expect(explore.getByRole("heading", { name: "Prerequisites" })).toBeVisible();
-  await explore
-    .getByRole("link", { name: "Explore progression for maestro muse" })
-    .click();
+  const requirements = explore
+    .getByRole("heading", { name: "Prerequisites" })
+    .locator("..");
+  const progressionChoice = requirements.getByRole("link", {
+    name: "Maestro",
+    exact: true,
+  });
+  await expect(progressionChoice).toHaveAttribute("href", recordHref(MAESTRO));
+  await expect(progressionChoice.locator("..")).toHaveText("Maestro muse");
+  await explore.getByRole("link", { name: "Explore progression for Maestro" }).click();
   await expect(
     explore.getByRole("heading", { name: "Required by", exact: true }),
   ).toBeVisible();

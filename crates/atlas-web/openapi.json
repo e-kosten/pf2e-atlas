@@ -15047,6 +15047,10 @@
           "label": {
             "type": "string"
           },
+          "link_suffix": {
+            "description": "Authored text following the linked label, rendered outside the link.",
+            "type": "string"
+          },
           "navigation": {
             "$ref": "#/components/schemas/RecordNavigationView"
           },
