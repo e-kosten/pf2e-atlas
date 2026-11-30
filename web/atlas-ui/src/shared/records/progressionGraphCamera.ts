@@ -2,6 +2,7 @@ import type {
   Box,
   CardSize,
   GraphLayout,
+  ProgressionEdge,
   ProgressionNode,
 } from "./progressionGraphLayout";
 import type { GraphOrientation } from "./progressionGraphOrientation";
@@ -19,12 +20,16 @@ function viewportBounds({ width, height }: CardSize): Box {
   return { x, y, width: width - 2 * x, height: height - 2 * y };
 }
 
-function screenBox({ position, size }: ProgressionNode, view: GraphViewport): Box {
+function nodeBox({ position, size }: ProgressionNode): Box {
+  return { ...position, ...size };
+}
+
+function screenBox(box: Box, view: GraphViewport): Box {
   return {
-    x: position.x * view.zoom + view.x,
-    y: position.y * view.zoom + view.y,
-    width: size.width * view.zoom,
-    height: size.height * view.zoom,
+    x: box.x * view.zoom + view.x,
+    y: box.y * view.zoom + view.y,
+    width: box.width * view.zoom,
+    height: box.height * view.zoom,
   };
 }
 
@@ -57,7 +62,7 @@ export function revealGraphCard(
   viewport: CardSize,
   view: GraphViewport,
 ) {
-  return revealBox(screenBox(node, view), viewportBounds(viewport), view);
+  return revealBox(screenBox(nodeBox(node), view), viewportBounds(viewport), view);
 }
 
 export function reorientGraphCamera(
@@ -66,32 +71,80 @@ export function reorientGraphCamera(
   viewport: CardSize,
   view: GraphViewport,
 ): GraphViewport {
-  if (!before) return revealGraphCard(after, viewport, view);
-  const oldCenter = {
-    x: before.position.x + before.size.width / 2,
-    y: before.position.y + before.size.height / 2,
-  };
-  const newCenter = {
-    x: after.position.x + after.size.width / 2,
-    y: after.position.y + after.size.height / 2,
-  };
-  return revealGraphCard(after, viewport, {
-    x: view.x + (oldCenter.x - newCenter.x) * view.zoom,
-    y: view.y + (oldCenter.y - newCenter.y) * view.zoom,
-    zoom: view.zoom,
-  });
+  return reorientBox(before && nodeBox(before), nodeBox(after), viewport, view);
+}
+
+export function reorientGraphConnector(
+  before: ProgressionEdge | undefined,
+  after: ProgressionEdge,
+  viewport: CardSize,
+  view: GraphViewport,
+): GraphViewport {
+  const bounds = connectorRouteBounds(after);
+  return bounds
+    ? reorientBox(before && connectorRouteBounds(before), bounds, viewport, view)
+    : view;
+}
+
+function connectorRouteBounds(edge: ProgressionEdge) {
+  const points = edge.data?.route;
+  if (!points?.length) return;
+  const [first, ...rest] = points;
+  return rest.reduce<Box>(
+    (box, point) => union(box, { ...point, width: 0, height: 0 }),
+    {
+      ...first,
+      width: 0,
+      height: 0,
+    },
+  );
+}
+
+function reorientBox(
+  before: Box | undefined,
+  after: Box,
+  viewport: CardSize,
+  view: GraphViewport,
+): GraphViewport {
+  const anchored = before
+    ? {
+        x:
+          view.x +
+          (before.x + before.width / 2 - after.x - after.width / 2) * view.zoom,
+        y:
+          view.y +
+          (before.y + before.height / 2 - after.y - after.height / 2) * view.zoom,
+        zoom: view.zoom,
+      }
+    : view;
+  return revealBox(screenBox(after, anchored), viewportBounds(viewport), anchored);
 }
 
 export function focusGraphCard(
   node: ProgressionNode,
   viewport: CardSize,
 ): GraphViewport {
+  return focusBox(nodeBox(node), viewport);
+}
+
+export function focusGraphConnector(
+  path: Box,
+  endpoints: readonly ProgressionNode[],
+  viewport: CardSize,
+  view?: GraphViewport,
+): GraphViewport {
+  const box = endpoints.reduce((region, node) => union(region, nodeBox(node)), path);
+  const fitted = focusBox(box, viewport, view?.zoom);
+  if (!view || fitted.zoom < view.zoom) return fitted;
+  return revealBox(screenBox(box, view), viewportBounds(viewport), view);
+}
+
+function focusBox(box: Box, viewport: CardSize, maxZoom = 1): GraphViewport {
   const bounds = viewportBounds(viewport);
-  const { position, size } = node;
-  const zoom = Math.min(1, bounds.width / size.width, bounds.height / size.height);
+  const zoom = Math.min(maxZoom, bounds.width / box.width, bounds.height / box.height);
   return {
-    x: viewport.width / 2 - (position.x + size.width / 2) * zoom,
-    y: viewport.height / 2 - (position.y + size.height / 2) * zoom,
+    x: viewport.width / 2 - (box.x + box.width / 2) * zoom,
+    y: viewport.height / 2 - (box.y + box.height / 2) * zoom,
     zoom,
   };
 }
@@ -117,9 +170,9 @@ export function frameGraphExpansion(
   );
   if (!byExpansion.length) return;
   const bounds = viewportBounds(viewport);
-  const anchorBox = screenBox(origin, view);
+  const anchorBox = screenBox(nodeBox(origin), view);
   const region = byExpansion.reduce(
-    (box, node) => union(box, screenBox(node, view)),
+    (box, node) => union(box, screenBox(nodeBox(node), view)),
     anchorBox,
   );
   const oversized = region.width > bounds.width || region.height > bounds.height;
@@ -127,7 +180,7 @@ export function frameGraphExpansion(
   const offscreen =
     oversized &&
     byExpansion.some((node) => {
-      const box = screenBox(node, next);
+      const box = screenBox(nodeBox(node), next);
       return (
         box.x < bounds.x ||
         box.y < bounds.y ||

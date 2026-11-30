@@ -63,6 +63,7 @@ type Frame = {
 type SavedView = {
   frame?: Frame;
   selected?: string;
+  connectorId?: string;
   camera?: GraphCamera;
   staleError?: Error;
 };
@@ -220,6 +221,9 @@ export function useProgressionGraph(
   });
   const { frame, staleError } = saved;
   const selected = saved.selected ?? root;
+  const connector = saved.connectorId
+    ? frame?.layout.edges.find(({ id }) => id === saved.connectorId)
+    : undefined;
   const currentCamera = useRef(saved.camera);
   const attachment = useRef<Attachment | undefined>(undefined);
   const [cacheVersion, refreshCache] = useState(0);
@@ -372,7 +376,19 @@ export function useProgressionGraph(
   }, [frame, selected]);
 
   function select(id: string) {
-    client.setQueryData<SavedView>(key, (old) => ({ ...old, selected: id }));
+    client.setQueryData<SavedView>(key, (old) => ({
+      ...old,
+      selected: id,
+      connectorId: undefined,
+    }));
+  }
+
+  function selectConnector(id?: string) {
+    client.setQueryData<SavedView>(key, (old) => {
+      if (!old || (id && !old.frame?.layout.edges.some((edge) => edge.id === id)))
+        return old;
+      return { ...old, connectorId: id };
+    });
   }
 
   function updateCamera(camera: GraphCamera, settled: boolean) {
@@ -491,18 +507,22 @@ export function useProgressionGraph(
         );
         if (!valid()) return;
         if (!next) throw new GraphClearanceError();
-        const selected = client.getQueryData<SavedView>(key)?.selected ?? root;
-        const nextSelection = next.canvas.items.has(selected)
-          ? selected
-          : next.canvas.items.has(id)
-            ? id
-            : graph.anchor;
         beforeCommit(frame, next);
-        client.setQueryData<SavedView>(key, (old) => ({
-          ...old,
-          frame: next,
-          selected: nextSelection,
-        }));
+        client.setQueryData<SavedView>(key, (old) => {
+          const selected = old?.selected ?? root;
+          return {
+            ...old,
+            frame: next,
+            selected: next.canvas.items.has(selected)
+              ? selected
+              : next.canvas.items.has(id)
+                ? id
+                : graph.anchor,
+            connectorId: next.layout.edges.some((edge) => edge.id === old?.connectorId)
+              ? old?.connectorId
+              : undefined,
+          };
+        });
       });
       owner.queue = commit.catch(() => undefined);
       await commit;
@@ -529,6 +549,8 @@ export function useProgressionGraph(
     frame,
     selected,
     select,
+    connector,
+    selectConnector,
     branches,
     pruning,
     operation: (action: GraphAction) => operations.get(actionKey(selected, action)),

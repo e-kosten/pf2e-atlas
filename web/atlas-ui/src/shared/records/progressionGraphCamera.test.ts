@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   focusGraphCard,
+  focusGraphConnector,
   frameGraphExpansion,
   reorientGraphCamera,
 } from "./progressionGraphCamera";
@@ -116,5 +117,32 @@ it("focuses a card at natural scale or fits it to a narrower viewport", () => {
     x: 12,
     y: 178,
     zoom: 0.5,
+  });
+});
+
+describe("connector framing on selection", () => {
+  const path = { x: 160, y: 100, width: 80, height: 51 };
+  const endpoints = [card("source", 120, 52), card("target", 200, 151)];
+
+  it("preserves a view that already contains the path and cards", () => {
+    const view = { x: 5, y: 10, zoom: 0.5 };
+    expect(focusGraphConnector(path, endpoints, viewport, view)).toEqual(view);
+  });
+
+  it("pans just far enough at the current zoom when possible", () => {
+    const view = { x: 60, y: 0, zoom: 1 };
+    expect(focusGraphConnector(path, endpoints, viewport, view)).toEqual({
+      ...view,
+      x: 32,
+    });
+  });
+
+  it("zooms out to fit the entire route including a detour past both endpoint cards", () => {
+    const view = { x: 0, y: 0, zoom: 1.5 };
+    const detour = { ...path, width: 560 };
+    const framed = focusGraphConnector(detour, endpoints, viewport, view);
+    expect(framed.zoom).toBe(0.5);
+    expect(framed.x + endpoints[0].position.x * framed.zoom).toBe(12);
+    expect(framed.x + (detour.x + detour.width) * framed.zoom).toBe(312);
   });
 });
