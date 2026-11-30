@@ -37,6 +37,9 @@ test("compares prerequisite links and notices new mapping competitors", (t) => {
     );
     CREATE TABLE record_progression(record_id, requirements_json);
     CREATE TABLE ability_projection(root_record_id, category);
+    CREATE TABLE relationship_occurrences(
+      record_id, field_path, occurrence_path, kind, target_record_id
+    );
   `);
   const context = {
     source_fingerprint: "source",
@@ -58,6 +61,15 @@ test("compares prerequisite links and notices new mapping competitors", (t) => {
     "feat",
     "defender.json",
   );
+  record.run(
+    7,
+    "feats-srd:older",
+    "Older",
+    "older",
+    "feats-srd",
+    "feat",
+    "older.json",
+  );
   const mapped = {
     kind: "record",
     record_key: key,
@@ -71,7 +83,9 @@ test("compares prerequisite links and notices new mapping competitors", (t) => {
   };
   const prose = { kind: "unresolved", text: "Shield Block" };
   function prepare(...expressions) {
-    db.exec("DELETE FROM record_progression");
+    db.exec(
+      "DELETE FROM record_progression; DELETE FROM relationship_occurrences",
+    );
     db.prepare("INSERT INTO record_progression VALUES (1, ?)").run(
       JSON.stringify(
         expressions.map((expression, i) => ({
@@ -79,6 +93,15 @@ test("compares prerequisite links and notices new mapping competitors", (t) => {
           expression,
         })),
       ),
+    );
+  }
+  function publish(index, target, path = "") {
+    db.prepare(
+      "INSERT INTO relationship_occurrences VALUES (1, ?, ?, 'Prerequisite', ?)",
+    ).run(
+      `/system/prerequisites/value/${index}/value`,
+      `/requirements/${index}/expression${path}`,
+      target,
     );
   }
   function snapshot(name) {
@@ -90,6 +113,7 @@ test("compares prerequisite links and notices new mapping competitors", (t) => {
     JSON.parse(invoke("compare", before, after));
 
   prepare(prose, ordinary);
+  publish(1, 7);
   const before = snapshot("before");
   record.run(
     2,
@@ -101,6 +125,7 @@ test("compares prerequisite links and notices new mapping competitors", (t) => {
     "shield-block.json",
   );
   prepare({ kind: "any_of", children: [mapped, prose] }, prose);
+  publish(0, 2, "/children/0");
   const after = snapshot("after");
   const changes = compare(before, after);
   assert.deepEqual(changes.counts, { added: 1, removed: 1, changed: 0 });
@@ -130,6 +155,15 @@ test("compares prerequisite links and notices new mapping competitors", (t) => {
   assert.equal(competitor.mappingChanges[0].after.candidates.length, 2);
 
   const spell = "spells-srd:sxQZ6yqTn0czJxVd";
+  record.run(
+    8,
+    spell,
+    "Fireball",
+    "fireball",
+    "spells-srd",
+    "spell",
+    "fireball.json",
+  );
   prepare(
     { kind: "casting", requirement: { kind: "focus_pool" } },
     {
@@ -137,12 +171,51 @@ test("compares prerequisite links and notices new mapping competitors", (t) => {
       requirement: { kind: "named_spell", record_key: spell, name: "Fireball" },
     },
   );
+  publish(1, 8);
   const casting = compare(after, snapshot("casting"));
   assert.equal(casting.expressions.length, 2);
   assert.equal(
     casting.links.find(({ after }) => after?.target === spell)?.after.evidence,
     "named_spell",
   );
+
+  const deity = "deities:example";
+  record.run(
+    9,
+    deity,
+    "Example",
+    "example",
+    "deities",
+    "deity",
+    "example.json",
+  );
+  const worship = {
+    kind: "build_condition",
+    label: "worships Example",
+    condition: {
+      kind: "divine",
+      requirement: { kind: "worships", deity: { record_key: deity } },
+    },
+  };
+  const exclusion = {
+    kind: "build_condition",
+    label: "does not worship Example",
+    condition: {
+      kind: "divine",
+      requirement: { kind: "does_not_worship", deity },
+    },
+  };
+  prepare({ kind: "any_of", children: [worship, exclusion] });
+  publish(0, 9, "/children/0");
+  const conditions = JSON.parse(invoke("snapshot", workspace, catalog));
+  assert.deepEqual(conditions.clauses[0].links, [
+    {
+      path: "/children/0",
+      target: deity,
+      label: "worships Example",
+      evidence: "worships",
+    },
+  ]);
 
   db.prepare("UPDATE records SET source_type = 'spell' WHERE key = ?").run(key);
   prepare(prose, prose);

@@ -13,40 +13,56 @@ const targetTypes = new Set([
 ]);
 
 function readClauses(db) {
-  return db
+  const published = new Map(
+    db
+      .prepare(
+        `
+    SELECT r.key AS owner, o.field_path AS field, o.occurrence_path AS path,
+           target.key AS target
+    FROM relationship_occurrences o
+    JOIN records r ON r.record_id = o.record_id
+    JOIN records target ON target.record_id = o.target_record_id
+    WHERE o.kind = 'Prerequisite'
+  `,
+      )
+      .all()
+      .map(({ owner, field, path, target }) => [
+        JSON.stringify([owner, field, path]),
+        target,
+      ]),
+  );
+  const clauses = db
     .prepare(
       `
     SELECT r.key AS owner, r.name, r.source_path AS sourcePath,
            json_extract(clause.value, '$.locator.field') AS field,
-           json_extract(clause.value, '$.expression') AS expression
+           json_extract(clause.value, '$.expression') AS expression,
+           CAST(clause.key AS INTEGER) AS requirementIndex
     FROM record_progression p
     JOIN records r USING (record_id), json_each(p.requirements_json) clause
     ORDER BY r.key, CAST(clause.key AS INTEGER)
   `,
     )
     .all()
-    .map(({ expression, ...owner }) => {
+    .map(({ expression, requirementIndex, ...owner }) => {
       const tree = JSON.parse(expression);
       const links = [];
       const unresolved = [];
+      const prefix = `/requirements/${requirementIndex}/expression`;
       function visit(node, path) {
-        if (node.kind === "record")
+        const key = JSON.stringify([owner.owner, owner.field, prefix + path]);
+        const target = published.get(key);
+        if (target !== undefined) {
+          published.delete(key);
           links.push({
             path,
-            target: node.record_key,
-            label: node.label,
-            evidence: node.evidence,
-          });
-        if (
-          node.kind === "casting" &&
-          node.requirement.kind === "named_spell"
-        ) {
-          const { record_key, name } = node.requirement;
-          links.push({
-            path,
-            target: record_key,
-            label: name,
-            evidence: "named_spell",
+            target,
+            label: node.kind === "casting" ? node.requirement.name : node.label,
+            evidence:
+              node.evidence ??
+              node.requirement?.kind ??
+              node.condition?.requirement?.kind ??
+              node.kind,
           });
         }
         if (node.kind === "unresolved") unresolved.push(node.text);
@@ -57,6 +73,11 @@ function readClauses(db) {
       visit(tree, "");
       return { ...owner, expression: tree, links, unresolved };
     });
+  if (published.size > 0)
+    throw new Error(
+      "Published prerequisite occurrence has no matching expression",
+    );
+  return clauses;
 }
 
 function readMappings(db, context, clauses, pairs) {
