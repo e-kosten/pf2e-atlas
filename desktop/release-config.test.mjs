@@ -1,5 +1,9 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { test } from "node:test";
 import { releaseConfig } from "./release-config.mjs";
 
@@ -21,3 +25,52 @@ test("the Windows installer template tracks the locked Tauri CLI", () => {
   const version = JSON.parse(read("./package-lock.json")).packages["node_modules/@tauri-apps/cli"].version;
   assert.ok(read("./src-tauri/installer.nsi").startsWith("; Adapted from Tauri CLI " + version + "'s "));
 });
+
+test("background smoke refuses unsupported cases and unverified bundles before launch",
+  { skip: process.platform !== "darwin" }, () => {
+    const home = mkdtempSync(join(tmpdir(), "atlas-receipt-test-"));
+    try {
+      const bundle = join(home, "Test.app");
+      const binaries = join(bundle, "Contents/MacOS");
+      mkdirSync(binaries, { recursive: true });
+      for (const name of ["atlas", "atlas-desktop"]) {
+        writeFileSync(join(binaries, name), "#!/bin/sh\nprintf 'unexpected child launch'\n", { mode: 0o755 });
+      }
+
+      const script = (name, ...args) => spawnSync(process.execPath, [
+        fileURLToPath(new URL(name, import.meta.url)), ...args,
+      ], { encoding: "utf8" });
+      const smoke = (scenario) => script("./smoke-macos.mjs", "--background", bundle, scenario);
+      const missing = smoke("selector");
+      assert.equal(missing.status, 1);
+      assert.match(missing.stderr, /needs a verified debug bundle/);
+      assert.equal(missing.stdout, "");
+
+      const unsupportedBinary = script("./smoke-bundle-receipt.mjs", bundle);
+      assert.equal(unsupportedBinary.status, 1);
+      const host = spawnSync("/usr/bin/clang", ["-x", "c", "-o", join(binaries, "atlas-desktop"), "-"], {
+        encoding: "utf8",
+        input: [
+          '__attribute__((used, section("__TEXT,__atlas_smoke")))',
+          'static const char capability[25] = "atlas-background-smoke-v1";',
+          'int main(void) { return 1; }',
+        ].join("\n"),
+      });
+      assert.equal(host.status, 0, host.stderr);
+      const receipt = script("./smoke-bundle-receipt.mjs", bundle);
+      assert.equal(receipt.status, 0, receipt.stderr);
+      const unsupported = smoke("history");
+      assert.equal(unsupported.status, 1);
+      assert.match(unsupported.stderr, /unsupported background smoke scenario/);
+      assert.equal(unsupported.stdout, "");
+
+      writeFileSync(join(binaries, "atlas"), "#!/bin/sh\nexit 1\n");
+      const stale = smoke("selector");
+      assert.equal(stale.status, 1);
+      assert.match(stale.stderr, /receipt does not match/);
+      assert.equal(stale.stdout, "");
+    } finally {
+      rmSync(home, { recursive: true, force: true });
+    }
+  },
+);

@@ -137,8 +137,7 @@ fn show_bootstrap(app: &AppHandle) -> tauri::Result<()> {
         if window.is_minimized()? {
             window.unminimize()?;
         }
-        window.show()?;
-        window.set_focus()?;
+        present_bootstrap(&window)?;
         if window.url().is_ok_and(|url| bundled_origin(&url)) {
             let _ = window.emit("atlas-inspect", ());
         }
@@ -211,10 +210,19 @@ fn bootstrap_page_load()
         opening::page_load(window.clone(), payload);
         // Wait for the bundled document and styles instead of displaying WebKit's
         // provisional page under the native window.
-        if display && let Err(error) = window.show().and_then(|()| window.set_focus()) {
+        if display && let Err(error) = present_bootstrap(&window) {
             eprintln!("Could not present the Atlas opening view: {error}");
         }
     }
+}
+
+fn present_bootstrap(window: &WebviewWindow) -> tauri::Result<()> {
+    #[cfg(all(debug_assertions, target_os = "macos"))]
+    if smoke::is_background() {
+        return window_host::present_in_background(window)
+            .map_err(|error| tauri::Error::Io(std::io::Error::other(error)));
+    }
+    window.show().and_then(|()| window.set_focus())
 }
 
 fn setup_window_label(app: &AppHandle) -> &'static str {
@@ -953,6 +961,10 @@ fn new_search(app: &AppHandle, as_tab: bool) -> Result<(), String> {
 
 fn open_external(destination: &Url) {
     if matches!(destination.scheme(), "https" | "http" | "mailto") {
+        #[cfg(all(debug_assertions, target_os = "macos"))]
+        if smoke::block_background_escape("Unexpected external URL", destination.as_str()) {
+            return;
+        }
         #[cfg(windows)]
         window_host::open_external(destination);
         #[cfg(target_os = "macos")]
@@ -1226,6 +1238,15 @@ fn reopen(app: &AppHandle, has_visible_windows: bool) {
 
 fn main() {
     let builder = tauri::Builder::default();
+    #[cfg(all(debug_assertions, target_os = "macos"))]
+    let builder = match smoke::prepare_presentation() {
+        Ok(true) => builder.activate_ignoring_other_apps(false),
+        Ok(false) => builder,
+        Err(error) => {
+            eprintln!("Atlas native smoke could not start: {error}");
+            std::process::exit(1);
+        }
+    };
     #[cfg(windows)]
     let builder = builder.plugin(tauri_plugin_single_instance::init(|app, args, _| {
         if args.len() == 1 {

@@ -178,6 +178,18 @@ relax assertions or remove cases.
 
 ## Local browser checks and the CI matrix
 
+Use headless Playwright for automated checks and routine agent inspection.
+Point a focused script at the task preview when inspecting a flow that the
+maintained tests do not cover. Capture screenshots or a trace alongside the
+interaction evidence. Share the preview URL separately for human review.
+
+If a visible Chrome session is needed, reuse one tab and target it directly.
+In Chrome DevTools MCP, use `background: true` when creating it and
+`bringToFront: false` when selecting it. Use a private browser session or
+headless viewport for window resizing and timing-sensitive checks. Give the
+user a heads-up before a test needs to take desktop focus. For genuine macOS
+window and menu behavior, see [macOS native smoke](../../desktop/README.md#macos-native-smoke).
+
 Chromium projects use Playwright's `chromium` channel to run the full browser in
 new headless mode. This avoids the legacy headless shell's
 [native-tab regression](https://github.com/microsoft/playwright/issues/42142)

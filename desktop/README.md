@@ -171,6 +171,34 @@ for ownership and transport details.
 Run the bootstrap and bundle configuration tests with
 `node --test desktop/bootstrap.test.mjs desktop/release-config.test.mjs`.
 
+### macOS native smoke
+
+On a graphical Mac, the Settings model-selector smoke can use an
+experimental background mode. Build the debug bundle with
+`sh desktop/bundle-macos.sh` to generate its smoke receipt.
+
+```sh
+node desktop/smoke-macos.mjs --background
+```
+
+The runner checks the debug bundle and bundled CLI before opening windows.
+The smoke uses a separate debug app copy and disposable workspace.
+To verify activation and window order, leave a regular app window large
+enough to overlap Atlas in front and use:
+
+```sh
+node desktop/smoke-macos.mjs --background --observe-window-order 'target/debug/bundle/macos/PF2e Atlas.app' selector
+```
+
+Use foreground coverage for the complete suite, including native menus,
+keyboard focus, tab selection, history and macOS link activation. Give the user a heads-up before foreground
+testing on their desktop, or use an available isolated graphical session.
+The existing no-flag invocation also runs the foreground suite.
+
+```sh
+node desktop/smoke-macos.mjs --foreground
+```
+
 From a macOS desktop session, run `node desktop/smoke-macos.mjs` against the
 built debug bundle. The smoke test creates a fresh temporary workspace and uses
 one local fixture record. It verifies setup opens Search in the same native

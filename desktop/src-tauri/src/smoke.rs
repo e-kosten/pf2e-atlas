@@ -3,7 +3,10 @@
 use std::{
     path::PathBuf,
     process::Command,
-    sync::atomic::{AtomicUsize, Ordering},
+    sync::{
+        OnceLock,
+        atomic::{AtomicUsize, Ordering},
+    },
     thread,
     time::{Duration, Instant},
 };
@@ -21,6 +24,73 @@ const FIXTURE_LINK: &str = "pf2e-atlas://v1/record/actions%3Aaaaaaaaaaaaaaaaa";
 const FIXTURE_RECORD: &str = "/records/actions:aaaaaaaaaaaaaaaa";
 const FIXTURE_PREVIEW: &str = "/search/records/actions:aaaaaaaaaaaaaaaa";
 static SETUP_RUNS: AtomicUsize = AtomicUsize::new(0);
+// The runner reads this section without executing the candidate. The marker
+// belongs to the debug-only code that implements the presentation contract.
+#[used]
+#[expect(
+    unsafe_code,
+    reason = "macOS smoke capability is read from a private Mach-O section"
+)]
+#[unsafe(link_section = "__TEXT,__atlas_smoke")]
+static BACKGROUND_CAPABILITY: [u8; 25] = *b"atlas-background-smoke-v1";
+static BACKGROUND: OnceLock<()> = OnceLock::new();
+static BACKGROUND_FAILURE: OnceLock<String> = OnceLock::new();
+
+pub fn prepare_presentation() -> Result<bool, String> {
+    let Some(presentation) = std::env::var_os("ATLAS_PILOT_SMOKE_PRESENTATION") else {
+        return Ok(false);
+    };
+    if presentation != "background" {
+        return Err("Unknown native smoke presentation mode.".into());
+    }
+    let scenario = std::env::var("ATLAS_PILOT_SMOKE").map_err(display)?;
+    if scenario != "selector" {
+        return Err("That native smoke scenario requires foreground presentation.".into());
+    }
+    let home = process::home()?.canonicalize().map_err(display)?;
+    let inherited_home = std::env::var_os("HOME")
+        .map(PathBuf::from)
+        .and_then(|path| path.canonicalize().ok());
+    let executable = std::env::current_exe()
+        .and_then(|path| path.canonicalize())
+        .map_err(display)?;
+    if inherited_home.as_deref() != Some(&home) {
+        return Err("Background smoke requires HOME to resolve to the smoke home.".into());
+    }
+    if !home
+        .file_name()
+        .and_then(|name| name.to_str())
+        .is_some_and(|name| name.starts_with("atlas-native-smoke-"))
+        || !executable.starts_with(&home)
+    {
+        return Err(format!(
+            "Background smoke must run a bundle inside its disposable home ({})",
+            home.display()
+        ));
+    }
+    BACKGROUND
+        .set(())
+        .map_err(|()| "Smoke presentation is already configured.")?;
+    Ok(true)
+}
+
+pub fn is_background() -> bool {
+    BACKGROUND.get().is_some()
+}
+
+pub fn block_background_escape(message: &str, detail: &str) -> bool {
+    if !is_background() {
+        return false;
+    }
+    let _ = BACKGROUND_FAILURE.set(format!("{message}: {detail}"));
+    true
+}
+
+fn background_status() -> Result<(), String> {
+    BACKGROUND_FAILURE
+        .get()
+        .map_or(Ok(()), |error| Err(error.clone()))
+}
 
 pub fn record_setup() {
     SETUP_RUNS.fetch_add(1, Ordering::Relaxed);
@@ -102,9 +172,15 @@ pub fn start(app: &AppHandle) -> Result<(), String> {
         )
         .map_err(display)?;
     }
+    if is_background() {
+        let capability =
+            std::str::from_utf8(std::hint::black_box(&BACKGROUND_CAPABILITY)).map_err(display)?;
+        println!("Atlas native smoke presentation: background ({capability})");
+    }
     let app = app.clone();
     thread::spawn(move || {
-        match if std::env::var_os("ATLAS_PILOT_SMOKE").is_some_and(|mode| mode == "channels") {
+        let result = if std::env::var_os("ATLAS_PILOT_SMOKE").is_some_and(|mode| mode == "channels")
+        {
             run_channels(&app)
         } else if std::env::var_os("ATLAS_PILOT_SMOKE").is_some_and(|mode| mode == "same-channel") {
             run_same_channel(&app)
@@ -123,7 +199,8 @@ pub fn start(app: &AppHandle) -> Result<(), String> {
             run_reference(&app)
         } else {
             run(&app)
-        } {
+        };
+        match background_status().and(result) {
             Ok(()) => {
                 println!("Atlas native smoke passed");
                 app.exit(0);
@@ -1220,7 +1297,13 @@ fn run_selector(app: &AppHandle) -> Result<(), String> {
         Destination::Data,
         Instant::now() + Duration::from_secs(10),
     )?;
-    check_model_selector(&settings)
+    check_model_selector(&settings)?;
+    if is_background() {
+        println!(
+            "Background checks passed: native startup and Settings selector interaction and sizing."
+        );
+    }
+    Ok(())
 }
 
 fn check_model_selector(window: &WebviewWindow) -> Result<(), String> {
@@ -1554,6 +1637,7 @@ fn wait_for(
     mut condition: impl FnMut() -> bool,
 ) -> Result<(), String> {
     while Instant::now() < deadline {
+        background_status()?;
         if condition() {
             return Ok(());
         }

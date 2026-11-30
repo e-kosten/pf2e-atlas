@@ -4,6 +4,8 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync,
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { setTimeout as delay } from "node:timers/promises";
+import { readSmokeReceipt, verifySmokeBundle } from "./smoke-bundle-receipt.mjs";
 
 if (process.platform !== "darwin") {
   throw new Error("Run the native smoke test in a macOS desktop session.");
@@ -12,17 +14,43 @@ if (process.platform !== "darwin") {
 const defaultBundle = fileURLToPath(
   new URL("../target/debug/bundle/macos/PF2e Atlas.app", import.meta.url),
 );
-const bundle = resolve(process.argv[2] ?? defaultBundle);
+const [first, ...rest] = process.argv.slice(2);
+const presentation = first === "--background" ? "background" : "foreground";
+const args = first === "--background" || first === "--foreground" ? rest : process.argv.slice(2);
+const observe = presentation === "background" && args[0] === "--observe-window-order";
+if (observe) args.shift();
+const [bundleArgument, selected] = args;
+const bundle = resolve(bundleArgument ?? defaultBundle);
 
 const pin = JSON.parse(readFileSync(new URL("../dev-tools/source-contracts/source-pin.json", import.meta.url))).commit;
 const modes = ["normal", "retry", "preflight", "reference", "selector", "links", "history"];
-const selected = process.argv[3];
-if (selected && !modes.includes(selected)) throw new Error("Unknown native smoke scenario");
-for (const mode of selected ? [selected] : modes) {
-  run(mode);
+const backgroundModes = ["selector"];
+const supported = presentation === "background" ? backgroundModes : modes;
+if (args.length > 2 || args.some((argument) => argument.startsWith("--"))) {
+  throw new Error("Usage: node desktop/smoke-macos.mjs [--background [--observe-window-order]|--foreground] [bundle [scenario]]");
+}
+if (selected && !supported.includes(selected)) {
+  throw new Error(`Unknown or unsupported ${presentation} smoke scenario: ${selected}`);
+}
+const receipt = presentation === "background" ? await readSmokeReceipt(bundle) : null;
+const toolsDirectory = observe ? mkdtempSync(join(tmpdir(), "atlas-smoke-observer-")) : null;
+try {
+  const observer = toolsDirectory ? join(toolsDirectory, "observe") : null;
+  if (observer) {
+    execFileSync("/usr/bin/swiftc", [
+      "-module-cache-path", join(toolsDirectory, "modules"),
+      fileURLToPath(new URL("observe-smoke-window-order.swift", import.meta.url)),
+      "-o", observer,
+    ], { stdio: "inherit" });
+  }
+  for (const mode of selected ? [selected] : supported) {
+    await run(mode, observer);
+  }
+} finally {
+  if (toolsDirectory) rmSync(toolsDirectory, { recursive: true, force: true });
 }
 
-function run(mode) {
+async function run(mode, observer) {
   const home = mkdtempSync(join(realpathSync(tmpdir()), "atlas-native-smoke-"));
   const source = mode === "reference"
     ? join(home, "Library/Caches/pf2e-atlas/pf2e", pin)
@@ -34,6 +62,10 @@ function run(mode) {
     ATLAS_PILOT_HOME: home,
     ATLAS_PILOT_SMOKE: mode,
   };
+
+  // An inherited smoke mode must not change an explicitly foreground invocation.
+  delete env.ATLAS_PILOT_SMOKE_PRESENTATION;
+  let isolated;
 
   function writeFixture(path, value) {
     writeFileSync(join(source, path), JSON.stringify(value));
@@ -55,8 +87,13 @@ function run(mode) {
         traits: { value: [] },
       },
     });
+    if (receipt) {
+      isolated = await isolateBundle(home, "background", receipt);
+      env.ATLAS_PILOT_SMOKE_PRESENTATION = "background";
+    }
+    const caseBundle = isolated ?? bundle;
     if (mode === "reference" || mode === "selector" || mode === "links" || mode === "history") {
-      const seeded = spawnSync(join(bundle, "Contents/MacOS/atlas"), [
+      const seeded = spawnSync(join(caseBundle, "Contents/MacOS/atlas"), [
         "setup", "--offline", "--no-embeddings", "--json",
         ...(mode !== "reference" ? ["--source", source] : []),
       ], { cwd: home, env, encoding: "utf8", timeout: 8_000 });
@@ -65,40 +102,79 @@ function run(mode) {
       }
       if (mode === "reference") writeFixture(".hold-reference", true);
     }
-    const result = mode === "links" ? runLinks(home, env) : spawnSync(join(bundle, "Contents/MacOS/atlas-desktop"), {
+    process.stdout.write(`Atlas native smoke scenario: ${mode} (${presentation})\n`);
+    const host = join(caseBundle, "Contents/MacOS/atlas-desktop");
+    const observerArgs = observer ? [host, "2"] : [];
+    const result = mode === "links" ? await runLinks(home, env) : spawnSync(observer ?? host, observerArgs, {
       cwd: home,
       env,
       encoding: "utf8",
-      timeout: 15_000,
+      timeout: observer ? 23_000 : 15_000,
       killSignal: "SIGKILL",
     });
     process.stdout.write(result.stdout ?? "");
     process.stderr.write(result.stderr ?? "");
     if (result.error) throw result.error;
     if (result.status !== 0 || !result.stdout.includes("Atlas native smoke passed")) {
-      throw new Error("The native smoke test requires a debug bundle and a working macOS desktop session.");
+      throw new Error(`Native smoke did not pass for ${mode} (${presentation}). See the diagnostics above.`);
+    }
+    if (receipt && !result.stdout.split("\n")
+      .includes(`Atlas native smoke presentation: background (${receipt.backgroundSmoke})`)) {
+      throw new Error("The desktop app did not report background presentation.");
     }
   } finally {
+    if (isolated) await waitForBundleExit(isolated);
     rmSync(home, { recursive: true, force: true });
   }
 }
 
-function runLinks(home, env) {
-  const isolated = join(home, "Atlas Link Smoke.app");
-  const plist = join(isolated, "Contents/Info.plist");
-  const pidPath = join(home, "link-smoke.pid");
-  const stdout = join(home, "link-smoke.stdout");
-  const stderr = join(home, "link-smoke.stderr");
+async function waitForBundleExit(isolated) {
+  const binaryDirectory = join(isolated, "Contents/MacOS") + "/";
+  const owned = () => execFileSync("/bin/ps", ["-ww", "-axo", "pid=,comm="], { encoding: "utf8" })
+    .split("\n").flatMap((line) => {
+      const match = /^\s*(\d+)\s+(.+)$/u.exec(line);
+      return match?.[2].startsWith(binaryDirectory) ? [Number(match[1])] : [];
+    });
+  // Allow ordinary lease shutdown, then stop an isolated host that outlived
+  // its observer or a child that failed to notice the lease closing.
+  for (let attempt = 0; attempt < 60; attempt += 1) {
+    const pids = owned();
+    if (pids.length === 0) return;
+    const signal = attempt === 30 ? "SIGTERM" : attempt === 50 ? "SIGKILL" : null;
+    if (signal) {
+      for (const pid of pids) {
+        try {
+          process.kill(pid, signal);
+        } catch (error) {
+          if (error.code !== "ESRCH") throw error;
+        }
+      }
+    }
+    await delay(100);
+  }
+  throw new Error(`Smoke processes still use ${isolated}. The fixture was retained.`);
+}
 
+async function isolateBundle(home, purpose, receipt) {
+  const isolated = join(home, "Atlas Smoke.app");
+  const plist = join(isolated, "Contents/Info.plist");
   execFileSync("/usr/bin/ditto", [bundle, isolated]);
+  if (receipt) await verifySmokeBundle(isolated, receipt);
   // Address only this app by path without registering another default handler for the scheme.
   execFileSync("/usr/libexec/PlistBuddy", [
-    "-c", `Set :CFBundleIdentifier com.ekosten.pf2e-atlas.link-smoke-${randomUUID()}`,
+    "-c", `Set :CFBundleIdentifier com.ekosten.pf2e-atlas.${purpose}-smoke-${randomUUID()}`,
     "-c", "Delete :CFBundleURLTypes",
     plist,
   ]);
   execFileSync("/usr/bin/codesign", ["--force", "--sign", "-", isolated]);
+  return isolated;
+}
 
+async function runLinks(home, env) {
+  const isolated = await isolateBundle(home, "link");
+  const pidPath = join(home, "link-smoke.pid");
+  const stdout = join(home, "link-smoke.stdout");
+  const stderr = join(home, "link-smoke.stderr");
   const result = spawnSync("/usr/bin/open", [
     "-W", "-n", "-a", isolated,
     "--stdout", stdout, "--stderr", stderr,

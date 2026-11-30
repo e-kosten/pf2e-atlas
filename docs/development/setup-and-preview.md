@@ -331,6 +331,12 @@ feedback timing with the people reviewing the change. An unrelated CLI change
 does not require a browser preview. Required final checks and independent review
 still apply before merge readiness.
 
+Start and verify previews from the terminal. Share the preview URL so the
+reviewer can open it when ready. The standard developer preview commands serve
+the application without opening a browser. When invoking Atlas directly, use
+`atlas web` and share the printed URL. Agents can inspect the served preview
+with a [headless browser](validation.md#local-browser-checks-and-the-ci-matrix).
+
 Use one published localhost URL per active task. Keep that URL across iterations
 and related follow-ups, and tell the user which branch/commit it now serves, including uncommitted
 differences and sample-data limitations. Build a replacement before switching the
