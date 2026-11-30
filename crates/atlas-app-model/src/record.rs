@@ -263,6 +263,10 @@ pub struct RecordDetailView {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "openapi", schema(nullable = false))]
     pub canonical_record: Option<RecordTitleLinkView>,
+    /// The verified template for an authored adaptation of this stat block.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "openapi", schema(nullable = false))]
+    pub adapted_from: Option<RecordTitleLinkView>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "openapi", schema(nullable = false))]
     pub named_creature_links: Option<NamedCreatureLinksView>,

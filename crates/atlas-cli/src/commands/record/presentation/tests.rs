@@ -372,6 +372,7 @@ fn detail(body: RecordBodyView) -> RecordDetailView {
         has_remaster_versions: false,
         selected_fields: vec![],
         canonical_record: None,
+        adapted_from: None,
         named_creature_links: None,
         creature_family: None,
         creature_overrides: Vec::new(),

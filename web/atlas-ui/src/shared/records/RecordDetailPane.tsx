@@ -119,6 +119,7 @@ export function RecordDetailPane({
                     equipmentFamily={detail?.equipment_family}
                     creatureFamily={detail?.creature_family}
                     canonicalRecord={detail?.canonical_record}
+                    adaptedFrom={detail?.adapted_from}
                     namedCreatureLinks={detail?.named_creature_links}
                     root={detail?.record}
                     selection={detail?.selected}

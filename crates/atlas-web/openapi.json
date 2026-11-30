@@ -16012,6 +16012,10 @@
       },
       "RecordDetailView": {
         "properties": {
+          "adapted_from": {
+            "$ref": "#/components/schemas/RecordTitleLinkView",
+            "description": "The verified template for an authored adaptation of this stat block."
+          },
           "artifact_generation": {
             "type": "string"
           },

@@ -5472,6 +5472,8 @@ export type RelatedCategoryViewRemasterSourceContextView = {
 };
 
 export interface RecordDetailView {
+  /** The verified template for an authored adaptation of this stat block. */
+  adapted_from?: RecordTitleLinkView;
   artifact_generation: string;
   canonical_record?: RecordTitleLinkView;
   creature_family?: CreatureFamilyView;

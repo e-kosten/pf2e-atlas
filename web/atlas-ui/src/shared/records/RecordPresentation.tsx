@@ -263,6 +263,7 @@ export function RecordIdentity({
   equipmentFamily,
   creatureFamily,
   canonicalRecord,
+  adaptedFrom,
   namedCreatureLinks,
   onIdentityReference,
   onEquipmentFamilyNavigate,
@@ -286,6 +287,7 @@ export function RecordIdentity({
   equipmentFamily?: EquipmentFamilyReferenceView;
   creatureFamily?: CreatureFamilyView;
   canonicalRecord?: RecordTitleLinkView;
+  adaptedFrom?: RecordTitleLinkView;
   namedCreatureLinks?: NamedCreatureLinksView;
   onIdentityReference?: RecordReferenceHandler;
   onEquipmentFamilyNavigate?: () => void;
@@ -393,6 +395,13 @@ export function RecordIdentity({
               onReference={onIdentityReference}
             />
           )}
+          {adaptedFrom && (
+            <RecordIdentityLinks
+              label="Adapted from"
+              records={[adaptedFrom]}
+              onReference={onIdentityReference}
+            />
+          )}
           <NamedCreatureLinkRows
             links={namedCreatureLinks}
             onReference={onIdentityReference}
@@ -476,6 +485,7 @@ export function RecordPresentationIdentity({
   equipmentFamily,
   creatureFamily,
   canonicalRecord,
+  adaptedFrom,
   namedCreatureLinks,
   onIdentityReference,
   onEquipmentFamilyNavigate,
@@ -495,6 +505,7 @@ export function RecordPresentationIdentity({
   equipmentFamily?: EquipmentFamilyReferenceView;
   creatureFamily?: CreatureFamilyView;
   canonicalRecord?: RecordTitleLinkView;
+  adaptedFrom?: RecordTitleLinkView;
   namedCreatureLinks?: NamedCreatureLinksView;
   onIdentityReference?: RecordReferenceHandler;
   onEquipmentFamilyNavigate?: () => void;
@@ -556,6 +567,7 @@ export function RecordPresentationIdentity({
       equipmentFamily={equipmentFamily}
       creatureFamily={creatureFamily}
       canonicalRecord={canonicalRecord}
+      adaptedFrom={adaptedFrom}
       namedCreatureLinks={namedCreatureLinks}
       onIdentityReference={onIdentityReference}
       onEquipmentFamilyNavigate={onEquipmentFamilyNavigate}

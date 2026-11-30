@@ -751,14 +751,14 @@ impl<'a> LoadedRecordDetail<'a> {
                 title: record.title,
             }
         };
-        let canonical_record =
-            if whole_reference && whole_document && request.address.owners.is_empty() {
-                r.canonical_creature_copy(&detail.summary)?
-                    .as_ref()
-                    .map(title_link)
-            } else {
-                None
-            };
+        let root_reference = whole_reference && whole_document && request.address.owners.is_empty();
+        let canonical_record = if root_reference {
+            r.canonical_creature_copy(&detail.summary)?
+                .as_ref()
+                .map(title_link)
+        } else {
+            None
+        };
         let named_creature_links = if whole_reference && request.address.owners.is_empty() {
             let links = r.named_creature_links(&detail.summary)?;
             (links.base.is_some() || !links.named.is_empty()).then(|| {
@@ -767,6 +767,22 @@ impl<'a> LoadedRecordDetail<'a> {
                     named: links.named.iter().map(title_link).collect(),
                 }
             })
+        } else {
+            None
+        };
+        let adapted_from = if root_reference {
+            r.creature_adapted_from(&detail.summary)?
+                .as_ref()
+                .map(title_link)
+                .filter(|template| {
+                    let named_base = named_creature_links
+                        .as_ref()
+                        .and_then(|links| links.base.as_ref());
+                    [canonical_record.as_ref(), named_base]
+                        .into_iter()
+                        .flatten()
+                        .all(|link| link.record_key != template.record_key)
+                })
         } else {
             None
         };
@@ -802,6 +818,7 @@ impl<'a> LoadedRecordDetail<'a> {
             },
             has_remaster_versions: false,
             canonical_record,
+            adapted_from,
             named_creature_links,
             creature_family,
             creature_overrides,

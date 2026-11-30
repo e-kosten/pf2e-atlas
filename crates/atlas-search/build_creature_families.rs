@@ -1,5 +1,6 @@
 use crate::creature_catalog::{CreatureCatalog, CreatureFamily};
-use crate::creature_copy_catalog::CreatureCopyDeclaration;
+use crate::creature_link_catalog::{CreatureAdaptation, CreatureCopyDeclaration};
+use serde::Deserialize;
 use std::{
     collections::{BTreeMap, BTreeSet},
     error::Error,
@@ -76,7 +77,7 @@ fn validate_named_bases(families: &CreatureCatalog) -> Result<(), Box<dyn Error>
 pub(super) fn bundle_copy_links() -> Result<(), Box<dyn Error>> {
     let root = Path::new("families/creature-copy-links");
     println!("cargo:rerun-if-changed={}", root.display());
-    println!("cargo:rerun-if-changed=src/creature_copy_catalog.rs");
+    println!("cargo:rerun-if-changed=src/creature_link_catalog.rs");
     let mut paths = Vec::new();
     super::family_files(root, &mut paths)?;
     paths.sort();
@@ -104,6 +105,41 @@ pub(super) fn bundle_copy_links() -> Result<(), Box<dyn Error>> {
     let destination = PathBuf::from(std::env::var_os("OUT_DIR").ok_or("missing OUT_DIR")?)
         .join("creature_copy_links.json");
     fs::write(destination, serde_json::to_vec(&declarations)?)?;
+    Ok(())
+}
+
+pub(super) fn bundle_adaptations() -> Result<(), Box<dyn Error>> {
+    #[derive(Deserialize)]
+    #[serde(deny_unknown_fields)]
+    struct Catalog {
+        adaptations: Vec<CreatureAdaptation>,
+    }
+
+    let path = Path::new("families/creature-adaptations.toml");
+    println!("cargo:rerun-if-changed={}", path.display());
+    println!("cargo:rerun-if-changed=src/creature_link_catalog.rs");
+    let Catalog { adaptations } = super::read(path)?;
+    let mut by_actor = BTreeMap::new();
+    for entry in adaptations {
+        let key = entry.adapted.key.clone();
+        if key == entry.template.key {
+            return Err(super::invalid(path, format!("self-link for {key}")).into());
+        }
+        if entry.adapted.name.trim().is_empty()
+            || entry.template.name.trim().is_empty()
+            || entry.source_note.trim().is_empty()
+        {
+            return Err(
+                super::invalid(path, format!("missing title or evidence for {key}")).into(),
+            );
+        }
+        if by_actor.insert(key.clone(), entry).is_some() {
+            return Err(super::invalid(path, format!("repeated adapted actor {key}")).into());
+        }
+    }
+    let destination = PathBuf::from(std::env::var_os("OUT_DIR").ok_or("missing OUT_DIR")?)
+        .join("creature_adaptations.json");
+    fs::write(destination, serde_json::to_vec(&by_actor)?)?;
     Ok(())
 }
 

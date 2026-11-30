@@ -1,0 +1,7 @@
+# Foundry PF2e 8.7.0, 52dfeee703b887237f5e454747bcae45b136f9af.
+# Recheck the stated evidence if either actor's title, source, or shared rules change.
+
+[[adaptations]]
+adapted = { key = "pfs-season-7-bestiary:Boi0rYXIXLQ2gee5", name = "Naiad Water Defender" }
+template = { key = "pathfinder-npc-core:AdZ4EklEmpHViycl", name = "Gang Leader" }
+source_note = "Audit case 1154. A Foot in the Door labels the defender a Variant gang leader. It retains Brutal Rally, Gang Up, and Quick Draw while using aqueous Strikes and Animal Empathy."

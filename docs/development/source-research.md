@@ -323,3 +323,23 @@ Atlas checks those facts against the indexed source summaries when opening the
 copy. If either record is renamed or disappears, Atlas omits the link. Source
 text updates can keep the link as long as the declared identity still matches.
 Both records retain their exact identity in discovery and saved references.
+
+## Review creature adaptations
+
+Use [Adapted from](../../crates/atlas-search/families/creature-adaptations.toml)
+when an authored creature stat block modifies a verified template. For example,
+*A Foot in the Door* labels Naiad Water Defender a gang leader variant. The
+actor retains the NPC Core Gang Leader's Brutal Rally, Gang Up, and Quick Draw
+and uses aqueous Strikes and Animal Empathy.
+
+Verify the exact actor keys and titles at both ends. Establish the relationship
+from a source citation or corroborate the authored Variant line with
+distinctive mechanics. Check the source when several records have the same
+title or mechanics. Record the audit case, source location, and evidence in the
+declaration. Keep unresolved donors in the audit review notes.
+
+The link points from the adaptation to its template in the record reader and
+CLI. Family membership needs separate supporting evidence. An existing named
+base link to the same actor already gives the reader the source destination.
+Use the canonical-copy declaration for unchanged reuse. Recheck an adaptation
+when either pinned actor's title, source, or relevant rules change.
