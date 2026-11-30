@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test, type Locator } from "@playwright/test";
 import { encodeFilterUrl } from "../src/shared/filters/filterUrl";
 
 function tableSearch(kind: string[], extra = "") {
@@ -35,6 +35,7 @@ test("switches the ranked Spell page without reordering or reopening the reader"
   await page.getByText("Table", { exact: true }).click();
   const table = results.getByRole("table", { name: "Search results" });
   await expect(table.getByRole("columnheader", { name: "Cast" })).toBeVisible();
+  await expectFirstRowBelowHeader(results);
   expect((await projection).postDataJSON()).toMatchObject({
     table_kind: "spells",
     record_keys: acceptedKeys,
@@ -56,6 +57,18 @@ test("switches the ranked Spell page without reordering or reopening the reader"
   await expect(links.first()).toHaveAttribute("aria-current", "true");
   await expect(title).toHaveText(selectedTitle);
   expect(rankings).toHaveLength(ranked);
+
+  const scroller = results.locator(".reference-results__scroll");
+  await scroller.evaluate((element) => (element.scrollTop = 600));
+  await expect.poll(() => firstReadableResult(scroller)).not.toBe(acceptedKeys[0]);
+  const anchoredKey = await firstReadableResult(scroller);
+  expect(anchoredKey).toBeDefined();
+  await page.getByText("Table", { exact: true }).click();
+  await expect(table).toBeVisible();
+  await expect.poll(() => firstReadableResult(scroller)).toBe(anchoredKey);
+  await page.getByText("List", { exact: true }).click();
+  await expect(table).toHaveCount(0);
+  await expect.poll(() => firstReadableResult(scroller)).toBe(anchoredKey);
 });
 
 test("contains narrow table scrolling and keeps the selected Equipment row reachable", async ({
@@ -69,6 +82,7 @@ test("contains narrow table scrolling and keeps the selected Equipment row reach
   await expect(table.getByRole("columnheader", { name: "Category" })).toBeVisible();
   const first = table.locator("[data-record-key]").first();
   await expect(first).toBeVisible();
+  await expectFirstRowBelowHeader(pane);
   const scroller = pane.locator(".reference-results__scroll");
   expect(
     await scroller.evaluate((element) => element.scrollWidth > element.clientWidth),
@@ -112,3 +126,39 @@ test("shows Background facts without Traits and hides Table for incompatible kin
   ).toBeVisible();
   await expect(page.getByRole("radiogroup", { name: "Result view" })).toHaveCount(0);
 });
+
+async function expectFirstRowBelowHeader(pane: Locator) {
+  const geometry = await pane
+    .locator(".reference-results__scroll")
+    .evaluate((scroller) => {
+      const table = scroller.querySelector("table")!;
+      const header = table.querySelector("thead th")!.getBoundingClientRect();
+      const firstRow = table.querySelector("tbody tr")!.getBoundingClientRect();
+      const firstLink = table.querySelector("tbody a")!.getBoundingClientRect();
+      return {
+        scrollTop: scroller.scrollTop,
+        headerBottom: header.bottom,
+        firstRowTop: firstRow.top,
+        firstLinkTop: firstLink.top,
+      };
+    });
+  expect(geometry.scrollTop).toBe(0);
+  expect(geometry.firstRowTop).toBeGreaterThanOrEqual(geometry.headerBottom - 1);
+  expect(geometry.firstLinkTop).toBeGreaterThanOrEqual(geometry.headerBottom);
+}
+
+function firstReadableResult(scroller: Locator) {
+  return scroller.evaluate((element) => {
+    const header = element.querySelector("thead th");
+    const top = Math.max(
+      element.getBoundingClientRect().top,
+      header?.getBoundingClientRect().bottom ?? 0,
+    );
+    return Array.from(element.querySelectorAll("[data-record-key]"))
+      .find((link) => {
+        const row = link.closest("tr, .reference-result")!;
+        return row.getBoundingClientRect().bottom > top + 1;
+      })
+      ?.getAttribute("data-record-key");
+  });
+}

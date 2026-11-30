@@ -135,14 +135,13 @@ export function BrowseReader({
     previousLayout.current = resultsLayout;
     const anchor = changed ? rowAnchor.current : undefined;
     const row = anchor && resultRow(scroller, anchor.key);
-    if (row) {
+    const savedTop = saved.readList();
+    if (row && savedTop > 0) {
       scroller.scrollTop +=
-        row.getBoundingClientRect().top -
-        scroller.getBoundingClientRect().top -
-        anchor.offset;
+        row.getBoundingClientRect().top - visibleResultsTop(scroller) - anchor.offset;
       saved.saveList(scroller.scrollTop);
     } else {
-      scroller.scrollTop = saved.readList();
+      scroller.scrollTop = savedTop;
     }
     if (resultsLayout) rowAnchor.current = firstVisibleResult(scroller);
   }, [resultsIdentity, resultsLayout, saved, narrow, readerOpen, suspendResultsScroll]);
@@ -432,10 +431,16 @@ function resultRow(scroller: HTMLElement, key: string) {
   return resultLink(scroller, key)?.closest("tr, .reference-result");
 }
 
+function visibleResultsTop(scroller: HTMLElement) {
+  const top = scroller.getBoundingClientRect().top;
+  const header = scroller.querySelector("[data-results-sticky-header]");
+  return header ? Math.max(top, header.getBoundingClientRect().bottom) : top;
+}
+
 function firstVisibleResult(scroller: HTMLElement): ResultAnchor | undefined {
   const links = scroller.querySelectorAll<HTMLElement>("[data-record-key]");
   if (!links.length) return undefined;
-  const top = scroller.getBoundingClientRect().top;
+  const top = visibleResultsTop(scroller);
   let low = 0;
   let high = links.length;
   while (low < high) {
@@ -446,7 +451,10 @@ function firstVisibleResult(scroller: HTMLElement): ResultAnchor | undefined {
   }
   const link = links[low];
   const row = link?.closest("tr, .reference-result");
-  return link?.dataset.recordKey && row
-    ? { key: link.dataset.recordKey, offset: row.getBoundingClientRect().top - top }
-    : undefined;
+  if (!link?.dataset.recordKey || !row) return undefined;
+  // A partially clipped card can be taller than its entire table row.
+  return {
+    key: link.dataset.recordKey,
+    offset: Math.max(0, row.getBoundingClientRect().top - top),
+  };
 }

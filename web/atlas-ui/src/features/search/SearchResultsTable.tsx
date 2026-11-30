@@ -48,6 +48,7 @@ export function SearchResultsTable({
             <th
               key={name}
               scope="col"
+              data-results-sticky-header={name === "Name" || undefined}
               className={
                 name === "Name"
                   ? "search-results-table__name"
