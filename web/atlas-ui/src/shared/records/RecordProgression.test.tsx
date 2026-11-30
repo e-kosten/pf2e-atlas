@@ -105,9 +105,9 @@ beforeEach(() => {
   }));
 });
 
-it("keeps original prerequisite text and links only the resolved occurrence", () => {
+it("uses the supplied name casing and restores the written text when links change", () => {
   const onReference = vi.fn();
-  render(
+  const view = (label?: string) => (
     <ContentFields
       fields={[
         {
@@ -120,18 +120,19 @@ it("keeps original prerequisite text and links only the resolved occurrence", ()
           source_fingerprint: null,
           body: {
             kind: "html",
-            html: "<strong>Budding Speaker</strong> heritage or Speaker in Training",
+            html: "<strong>budding speaker</strong> heritage or Speaker in Training",
             controls: [],
             inclusions: [],
           },
         },
       ]}
       progressionLinks={[
-        { field: authoredField, text: "Budding Speaker", navigation: heritage },
+        { field: authoredField, text: "budding speaker", label, navigation: heritage },
       ]}
       onReference={onReference}
-    />,
+    />
   );
+  const { rerender } = render(view("Budding Speaker"));
   expect(screen.getByText("Prerequisites").parentElement).toHaveTextContent(
     "Budding Speaker heritage or Speaker in Training",
   );
@@ -142,6 +143,11 @@ it("keeps original prerequisite text and links only the resolved occurrence", ()
   ).not.toBeInTheDocument();
   fireEvent.click(link);
   expect(onReference).toHaveBeenCalledWith(heritage.record_key, link, heritage);
+  rerender(view());
+  expect(screen.getByRole("link", { name: "budding speaker" })).toBeVisible();
+  expect(screen.getByText("Prerequisites").parentElement).toHaveTextContent(
+    "budding speaker heritage or Speaker in Training",
+  );
 });
 
 it("opens a reverse alternative in place and preserves the progression history", async () => {

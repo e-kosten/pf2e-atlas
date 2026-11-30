@@ -49,8 +49,11 @@ test("keeps the spell repertoire qualifier visible when browsing the spell's dep
   await page.goto("/records/" + INTERWEAVE_DISPEL);
   const prerequisite = page
     .locator(".record-reference__prerequisites")
-    .getByRole("link", { name: "dispel magic", exact: true });
+    .getByRole("link", { name: "Dispel Magic", exact: true });
   await expect(prerequisite).toHaveAttribute("href", recordHref(DISPEL_MAGIC));
+  await expect(
+    page.locator(".record-reference__prerequisites").getByRole("listitem"),
+  ).toHaveText("Dispel Magic in your spell repertoire");
   await prerequisite.click();
   const drawer = page.getByRole("dialog", { name: "Dispel Magic", exact: true });
   await expect(drawer).toBeVisible();
@@ -65,7 +68,7 @@ test("keeps the spell repertoire qualifier visible when browsing the spell's dep
     .click();
   await expect(
     explore.getByRole("link", {
-      name: "dispel magic in your spell repertoire",
+      name: "Dispel Magic in your spell repertoire",
       exact: true,
     }),
   ).toBeVisible();
@@ -83,7 +86,7 @@ test("preserves the heritage and innate casting alternatives in both directions"
   const explore = page.getByRole("region", { name: "Explore record", exact: true });
   await expect(explore.getByText("Any of", { exact: true })).toBeVisible();
   const heritage = explore.getByRole("link", {
-    name: "kijimuna gnome heritage",
+    name: "Kijimuna Gnome heritage",
     exact: true,
   });
   await expect(heritage).toHaveAttribute("href", recordHref(KIJIMUNA_GNOME));
@@ -97,7 +100,7 @@ test("preserves the heritage and innate casting alternatives in both directions"
   ).toBeVisible();
   await explore
     .getByRole("link", {
-      name: "Explore progression for kijimuna gnome heritage",
+      name: "Explore progression for Kijimuna Gnome heritage",
       exact: true,
     })
     .click();
@@ -380,7 +383,7 @@ test("opens the casting prerequisite in a spell drawer and follows its reverse e
   page,
 }) => {
   await page.goto("/records/" + ARCANE_SIGHT);
-  const read = page.getByRole("link", { name: "detect magic", exact: true });
+  const read = page.getByRole("link", { name: "Detect Magic", exact: true });
   await expect(read).toHaveAttribute("href", recordHref(DETECT_MAGIC));
   const origin = page.url();
   await read.press("Enter");
@@ -549,7 +552,7 @@ test("opens Powerful Fist in the drawer and shows the reverse alternative on tou
   try {
     const page = await context.newPage();
     await page.goto("/records/" + STUDENT_OF_PERFECTION);
-    const link = page.getByRole("link", { name: "powerful fist", exact: true });
+    const link = page.getByRole("link", { name: "Powerful Fist", exact: true });
     await expect(link).toHaveAttribute("href", recordHref(POWERFUL_FIST));
     const origin = page.url();
     await link.tap();
@@ -570,7 +573,7 @@ test("opens Powerful Fist in the drawer and shows the reverse alternative on tou
       explore.getByText("member of a House of Perfection", { exact: true }),
     ).toBeVisible();
     await explore
-      .getByRole("link", { name: "Explore progression for powerful fist", exact: true })
+      .getByRole("link", { name: "Explore progression for Powerful Fist", exact: true })
       .tap();
     await expect(
       explore.getByRole("heading", { name: "Required by", exact: true }),
@@ -652,7 +655,7 @@ test("preserves a shared class qualifier and exposes every reverse alternative o
       page.getByRole("link", { name: "construct", exact: true }),
     ).toBeVisible();
     await expect(
-      page.getByRole("link", { name: "weapon innovation", exact: true }),
+      page.getByRole("link", { name: "Weapon Innovation", exact: true }),
     ).toBeVisible();
     const origin = page.url();
     await armor.tap();

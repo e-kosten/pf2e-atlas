@@ -7,6 +7,10 @@ use serde::{Deserialize, Serialize};
 pub struct ProgressionInlineLinkView {
     pub field: String,
     pub text: String,
+    /// Display casing when it differs from the written text used to locate the link.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "openapi", schema(nullable = false))]
+    pub label: Option<String>,
     pub navigation: RecordNavigationView,
 }
 

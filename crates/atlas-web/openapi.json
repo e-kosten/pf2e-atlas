@@ -14442,6 +14442,10 @@
           "field": {
             "type": "string"
           },
+          "label": {
+            "description": "Display casing when it differs from the written text used to locate the link.",
+            "type": "string"
+          },
           "navigation": {
             "$ref": "#/components/schemas/RecordNavigationView"
           },

@@ -5398,6 +5398,8 @@ export interface ProgressionEntryView {
 
 export interface ProgressionInlineLinkView {
   field: string;
+  /** Display casing when it differs from the written text used to locate the link. */
+  label?: string;
   navigation: RecordNavigationView;
   text: string;
 }
