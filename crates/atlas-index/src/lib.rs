@@ -71,6 +71,7 @@ pub use build_spool::{
     PublicationSpool,
 };
 pub use publication_source::{PreparedRecordRef, SemanticOccurrence};
+mod feat_access;
 mod numeric;
 mod persistence;
 #[cfg(test)]

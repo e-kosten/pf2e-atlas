@@ -47,21 +47,20 @@ export async function loadProgression(
 export function progressionQuery(
   selection: RecordNavigationView,
   generation: string,
-  offset?: number,
+  { branch = false, offset }: { branch?: boolean; offset?: number } = {},
 ) {
   const record = progressionSelection(selection);
+  const direction = offset != null ? "required_by" : branch ? "branch" : undefined;
   return queryOptions({
     meta: referenceQueryMeta,
-    queryKey:
-      offset == null
-        ? ["progression", generation, record, "overview"]
-        : ["progression", generation, record, "required_by", offset],
+    queryKey: ["progression", generation, record, direction ?? "overview", offset],
     queryFn: ({ signal }) =>
       loadProgression(
         {
           selection: record,
           artifact_generation: generation,
-          ...(offset == null ? {} : { direction: "required_by", offset }),
+          direction,
+          offset,
         },
         signal,
       ),

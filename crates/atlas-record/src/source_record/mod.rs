@@ -3,9 +3,10 @@
 mod actor_presentation;
 mod actor_query;
 mod availability;
-mod class_choices;
+pub(crate) mod class_choices;
 pub use class_choices::{
-    class_firearms_and_crossbows, class_option_key_attributes, class_option_tag, class_skill_choice,
+    class_firearms_and_crossbows, class_option_key_attributes, class_option_selector,
+    class_option_tag, class_skill_choice,
 };
 mod content;
 mod core_sections;

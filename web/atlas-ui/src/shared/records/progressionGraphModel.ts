@@ -7,6 +7,7 @@ import type {
 
 export type GraphItem = {
   label: string;
+  linkLabel?: string;
   kind: ProgressionRequirementView["kind"];
   navigation?: RecordNavigationView;
   level?: number;
@@ -76,7 +77,8 @@ export function graphContents(graph: GraphModel): GraphContents {
           graph.records.get(id) ?? {
             kind:
               entry.kind === "record" && !entry.navigation ? "unresolved" : entry.kind,
-            label: entry.label,
+            label: entry.label + (entry.link_suffix ?? ""),
+            linkLabel: entry.link_suffix ? entry.label : undefined,
             navigation: entry.navigation ?? undefined,
           },
         );

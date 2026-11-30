@@ -51,6 +51,9 @@ function overview(required: ProgressionEntryView[] = []): ProgressionView {
     prerequisites: [],
     required_by: { entries: required },
     ancestry_feat_pools: [],
+    access_routes: { entries: [] },
+    access_pools: [],
+    access_pool: { entries: [] },
     available_through: { entries: [] },
     pool: { entries: [] },
   };
@@ -106,6 +109,18 @@ function withDependents(view: ProgressionView) {
 }
 
 describe("Progression graph relationships", () => {
+  it("keeps the authored muse qualifier next to the linked record title", () => {
+    const view = overview();
+    view.prerequisites = [
+      { ...requirement("maestro", "/muse"), label: "Maestro", link_suffix: " muse" },
+    ];
+    const graph = graphContents(startGraph(view, "Harmonize"));
+    expect(graph.items.get("record:maestro")).toMatchObject({
+      label: "Maestro muse",
+      linkLabel: "Maestro",
+    });
+  });
+
   it("keeps separate qualified uses of the same spell through a reverse Any group", () => {
     const casting = (label: string, path: string): ProgressionRequirementView => ({
       kind: "casting",

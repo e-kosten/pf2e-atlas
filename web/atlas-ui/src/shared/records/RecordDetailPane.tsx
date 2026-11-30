@@ -138,7 +138,8 @@ export function RecordDetailPane({
                     adaptedFrom={detail?.adapted_from}
                     namedCreatureLinks={detail?.named_creature_links}
                     dependentFeatsLink={
-                      detail?.progression?.has_prerequisite_dependents &&
+                      (detail?.progression?.has_prerequisite_dependents ||
+                        detail?.progression?.has_access) &&
                       !detail.presentation.content.some(isVisiblePrerequisite)
                         ? dependentFeatsLink
                         : undefined

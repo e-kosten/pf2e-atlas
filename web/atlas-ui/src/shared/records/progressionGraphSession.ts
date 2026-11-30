@@ -13,7 +13,7 @@ import {
   isArtifactGenerationChanged,
   referenceQueryMeta,
 } from "../queries/referenceQueries";
-import type { GraphViewport } from "./ProgressionGraphCanvas";
+import type { GraphViewport } from "./progressionGraphCamera";
 import { progressionConnectorsAreClear } from "./progressionGraphConnectors";
 import { measureProgressionCards } from "./progressionGraphCards";
 import {
@@ -45,6 +45,7 @@ export type BranchStatus =
   | { status: "failed"; error: Error; confirmed: boolean };
 
 type Frame = {
+  version: symbol;
   graph: GraphModel;
   contents: GraphContents;
   canvas: GraphContents;
@@ -99,7 +100,10 @@ function checkBranch(
     return { branch: { status: "exhausted" } };
   let offset: number | undefined;
   for (;;) {
-    const read = progressionQuery(item.navigation, generation, offset);
+    const read = progressionQuery(item.navigation, generation, {
+      branch: true,
+      offset,
+    });
     const query = client.getQueryState(read.queryKey);
     if (isArtifactGenerationChanged(query?.error))
       return {
@@ -153,7 +157,7 @@ async function arrange(
   async function candidate(placement?: LayoutChange) {
     const layout = await layoutProgression(canvas, sizes, previous, anchor, placement);
     if (progressionConnectorsAreClear(layout))
-      return { graph, contents, canvas, layout };
+      return { version: Symbol(), graph, contents, canvas, layout };
   }
   const local = await candidate(change);
   if (local || !previous || change === "hide") return local;
@@ -333,7 +337,11 @@ export function useProgressionGraph(
     if (settled) client.setQueryData<SavedView>(key, (old) => ({ ...old, viewport }));
   }
 
-  function operate(id: string, action: GraphAction, beforeCommit: () => void) {
+  function operate(
+    id: string,
+    action: GraphAction,
+    beforeCommit: (before: Frame, after: Frame) => void,
+  ) {
     const attached = attachment.current;
     const current = client.getQueryData<SavedView>(key)?.frame;
     const item = current?.canvas.items.get(id);
@@ -371,7 +379,9 @@ export function useProgressionGraph(
         let offset: number | undefined;
         while (valid()) {
           const page = await client
-            .fetchQuery(progressionQuery(navigation, generation, offset))
+            .fetchQuery(
+              progressionQuery(navigation, generation, { branch: true, offset }),
+            )
             .catch((error: unknown) => {
               invalidate(owner, error);
               throw error;
@@ -409,7 +419,7 @@ export function useProgressionGraph(
           : next.canvas.items.has(id)
             ? id
             : graph.anchor;
-        beforeCommit();
+        beforeCommit(frame, next);
         client.setQueryData<SavedView>(key, (old) => ({
           ...old,
           frame: next,

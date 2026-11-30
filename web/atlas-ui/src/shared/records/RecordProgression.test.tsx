@@ -3,7 +3,11 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createMemoryHistory } from "@tanstack/react-router";
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { createAtlasRouter } from "../../app/router";
-import type { ProgressionRequest, ProgressionView } from "../../generated/atlas";
+import type {
+  ProgressionRequest,
+  ProgressionView,
+  RecordNavigationView,
+} from "../../generated/atlas";
 import { RouterTestContext } from "../../test/router";
 import { detailFixture } from "../../test/fixtures";
 import { ContentFields } from "./RecordPresentation";
@@ -59,6 +63,9 @@ function response(request: ProgressionRequest, fields: Partial<ProgressionView> 
     prerequisites: [],
     required_by: { entries: [] },
     ancestry_feat_pools: [],
+    access_routes: { entries: [], next_offset: null },
+    access_pools: [],
+    access_pool: { entries: [], next_offset: null },
     pool: { entries: [] },
     available_through: { entries: [] },
     ...fields,
@@ -133,6 +140,7 @@ it("opens a record drawer from the graph even without an inherited reference han
           detail={detail}
           visit="graph"
           surface={{ current: null }}
+          getScroller={() => null}
           onList={() => {}}
         />
       </RouterTestContext>
@@ -343,4 +351,45 @@ it("offers record reload when the progression response is from another generatio
   fireEvent.click(await screen.findByRole("button", { name: "Reload record" }));
   expect(reload).toHaveBeenCalledOnce();
   expect(screen.queryByText("Any of")).not.toBeInTheDocument();
+});
+
+it("pages access routes independently and opens a route's record in the drawer", async () => {
+  const route = (navigation: RecordNavigationView, title: string, level: number) => ({
+    id: navigation.record_key,
+    navigation,
+    title,
+    level,
+    slot: "Class feat",
+    has_related_progression: false,
+    context: [],
+    notes: [],
+    requirements: [],
+    witnesses: [],
+  });
+  getProgression.mockImplementation(async (request: ProgressionRequest) =>
+    response(request, {
+      access_routes:
+        request.direction === "access_routes"
+          ? { entries: [route(training, "Second route", 4)] }
+          : { entries: [route(speaker, "First route", 1)], next_offset: 12 },
+    }),
+  );
+
+  const { onReference, router } = setup(heritage.record_key);
+  fireEvent.click(screen.getByRole("button", { name: "Progression" }));
+  expect(
+    await screen.findByRole("heading", { name: "Available through" }),
+  ).toBeVisible();
+  const first = screen.getByRole("link", { name: "First route" });
+  fireEvent.click(screen.getByRole("button", { name: "Show more" }));
+  expect(await screen.findByRole("link", { name: "Second route" })).toBeVisible();
+  expect(first).toBeVisible();
+  expect(getProgression.mock.calls[1]?.[0]).toMatchObject({
+    direction: "access_routes",
+    offset: 12,
+  });
+
+  fireEvent.click(first);
+  expect(onReference).toHaveBeenCalledWith(speaker.record_key, first, speaker);
+  expect(router.latestLocation.pathname).toBe("/records/" + heritage.record_key);
 });

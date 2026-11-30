@@ -47,6 +47,39 @@ it.each(["click", "Enter", " "])(
 );
 
 describe("prepared source HTML", () => {
+  it("trims blank unordered list items and omits lists left empty", () => {
+    const content = detailFixture("feats:source", "Source", "rules:other").presentation
+      .content[0];
+    content.body = {
+      kind: "html",
+      inclusions: [],
+      controls: [],
+      html: `
+        <ul>
+          <li>archetype</li><li>dedication</li><li><p></p></li>
+          <li>&nbsp;<span><br></span></li>
+          <li><ul><li></li></ul></li>
+          <li><a id="feat-section-anchor"></a></li>
+          <li><img src="/crest.png" alt="Crest"></li>
+        </ul>
+        <ul><li><p></p></li></ul>
+        <ol start="4"><li></li><li>Later step</li></ol>
+      `,
+    };
+    const { container } = render(
+      <PreparedContent content={content} onReference={vi.fn()} />,
+    );
+
+    expect(container.querySelectorAll("ul")).toHaveLength(1);
+    expect(container.querySelectorAll("ul > li")).toHaveLength(4);
+    expect(screen.getByText("archetype")).toBeInTheDocument();
+    expect(screen.getByText("dedication")).toBeInTheDocument();
+    expect(container.querySelector("#feat-section-anchor")).toBeInTheDocument();
+    expect(screen.getByRole("img", { name: "Crest" })).toBeInTheDocument();
+    expect(container.querySelector("ol")).toHaveAttribute("start", "4");
+    expect(container.querySelectorAll("ol > li")).toHaveLength(2);
+  });
+
   it("renders an implicit effect as a named link with its native destination", () => {
     const detail = detailFixture("spells:source", "Source", "effects:target");
     const field = detail.presentation.content[0];

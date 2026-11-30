@@ -1,3 +1,5 @@
+mod access;
+
 use crate::{AppServiceError, AppServiceResult, AtlasAppService, ReadExecutionContext};
 use atlas_app_model::{
     AppErrorCode, AppRecoverableAction, CompanionAcquisitionView, CompanionOptionContextView,
@@ -35,9 +37,18 @@ impl AtlasAppService {
         })?;
         let direction = request.direction.unwrap_or_default();
         let offset = request.offset.unwrap_or_default();
+        let overview = matches!(
+            direction,
+            ProgressionDirection::Overview | ProgressionDirection::Branch
+        );
         if offset > i64::MAX as usize - PAGE_SIZE
-            || (direction == ProgressionDirection::Overview && offset != 0)
+            || (overview && offset != 0)
             || (direction == ProgressionDirection::Pool) != request.trait_key.is_some()
+            || (direction == ProgressionDirection::AccessPool) != request.access_pool.is_some()
+            || (matches!(
+                direction,
+                ProgressionDirection::AccessPool | ProgressionDirection::AccessRoutes
+            ) && (!offset.is_multiple_of(PAGE_SIZE) || offset > u32::MAX as usize - PAGE_SIZE))
         {
             return Err(AppServiceError::invalid_request(
                 "Invalid progression page.",
@@ -52,18 +63,17 @@ impl AtlasAppService {
                     AppRecoverableAction::ReloadRecord,
                 ));
             }
-            if retrieval
+            let mut selected = retrieval
                 .get_records(GetRecordsRequest {
                     record_keys: std::slice::from_ref(&key),
                 })?
-                .records
-                .is_empty()
-            {
-                return Err(AppServiceError::new(
+                .records;
+            let record = selected.pop().ok_or_else(|| {
+                AppServiceError::new(
                     AppErrorCode::RecordNotFound,
                     "Progression record not found.",
-                ));
-            }
+                )
+            })?;
             let progression = retrieval.read_progression(&key)?;
             let mut view = ProgressionView {
                 selection,
@@ -71,14 +81,15 @@ impl AtlasAppService {
                 prerequisites: Vec::new(),
                 required_by: ProgressionPageView::default(),
                 ancestry_feat_pools: Vec::new(),
+                access_routes: Default::default(),
+                access_pools: Vec::new(),
+                access_pool: Default::default(),
                 pool: ProgressionPageView::default(),
                 available_through: ProgressionPageView::default(),
                 companion_acquisition: Vec::new(),
             };
 
-            if direction == ProgressionDirection::Overview
-                && let Some(progression) = &progression
-            {
+            if overview && let Some(progression) = &progression {
                 let titles = prerequisite_titles(retrieval, std::iter::once(progression))?;
                 view.prerequisites = requirement_views(progression, retrieval, &titles).0;
                 view.ancestry_feat_pools = progression
@@ -95,9 +106,19 @@ impl AtlasAppService {
             }
             if matches!(
                 direction,
-                ProgressionDirection::Overview | ProgressionDirection::RequiredBy
+                ProgressionDirection::Overview
+                    | ProgressionDirection::Branch
+                    | ProgressionDirection::RequiredBy
+                    | ProgressionDirection::OverviewDependents
             ) {
-                let page = retrieval.read_prerequisite_dependents(&key, offset, PAGE_SIZE)?;
+                let page = if matches!(
+                    direction,
+                    ProgressionDirection::Overview | ProgressionDirection::OverviewDependents
+                ) {
+                    retrieval.read_other_progression_dependents(&key, offset, PAGE_SIZE)?
+                } else {
+                    retrieval.read_prerequisite_dependents(&key, offset, PAGE_SIZE)?
+                };
                 view.required_by = project_page(
                     retrieval,
                     page.entries
@@ -108,10 +129,7 @@ impl AtlasAppService {
                     page.has_more,
                 )?;
             }
-            if matches!(
-                direction,
-                ProgressionDirection::Overview | ProgressionDirection::AvailableThrough
-            ) {
+            if overview || direction == ProgressionDirection::AvailableThrough {
                 view.available_through = record_page(
                     retrieval,
                     retrieval.read_ancestry_feat_access(&key, offset, PAGE_SIZE)?,
@@ -135,6 +153,15 @@ impl AtlasAppService {
                     offset,
                 )?;
             }
+            if overview {
+                view.access_pools = access::pools(retrieval, &record)?;
+            }
+            if overview || direction == ProgressionDirection::AccessRoutes {
+                view.access_routes = access::reverse(retrieval, &record, offset)?;
+            }
+            if let Some(pool) = request.access_pool {
+                view.access_pool = access::from_pool(retrieval, &record, pool, offset)?;
+            }
             let capabilities = view
                 .prerequisites
                 .iter()
@@ -155,11 +182,13 @@ impl AtlasAppService {
 pub(crate) fn record_hint(
     retrieval: &AtlasRetrievalService,
     source: &SourceBackedRecord,
+    summary: &SourceRecordSummary,
 ) -> AppServiceResult<Option<RecordProgressionHintView>> {
-    let Some(has_prerequisite_dependents) = retrieval.progression_availability(source.key())?
-    else {
+    let prerequisite_availability = retrieval.progression_availability(source.key())?;
+    let has_access = access::available(retrieval, summary)?;
+    if prerequisite_availability.is_none() && !has_access {
         return Ok(None);
-    };
+    }
     let mut inline_links = Vec::new();
     if let Some(progression) = retrieval.read_progression(source.key())? {
         let titles = prerequisite_titles(retrieval, std::iter::once(&progression))?;
@@ -169,13 +198,17 @@ pub(crate) fn record_hint(
                     if let Some((record_key, Some(range))) = expression.linked_record()
                         && let Some(fragment) = text.get(range.start..range.end)
                     {
+                        let title = titles.get(record_key);
+                        let written_name = title
+                            .and_then(|title| qualified_muse_name(expression, fragment, title))
+                            .map_or(fragment, |(name, _)| name);
                         inline_links.push(ProgressionInlineLinkView {
                             field: clause.locator.field.clone(),
-                            text: fragment.to_owned(),
-                            label: titles
-                                .get(record_key)
+                            text: written_name.to_owned(),
+                            label: title
                                 .filter(|title| {
-                                    title.as_str() != fragment && equal_case(title, fragment)
+                                    title.as_str() != written_name
+                                        && equal_case(title, written_name)
                                 })
                                 .cloned(),
                             navigation: navigation(record_key, retrieval),
@@ -187,7 +220,8 @@ pub(crate) fn record_hint(
     }
     Ok(Some(RecordProgressionHintView {
         inline_links,
-        has_prerequisite_dependents,
+        has_prerequisite_dependents: prerequisite_availability.unwrap_or(false),
+        has_access,
     }))
 }
 
@@ -245,13 +279,17 @@ fn project_page(
         .iter()
         .map(|(key, _)| key.clone())
         .collect::<Vec<_>>();
-    let summaries = retrieval
+    let records = retrieval
         .get_records(GetRecordsRequest { record_keys: &keys })?
-        .records
+        .records;
+    // A dependent's other access sources are available from its full Progression
+    // view. Keep this branch focused on additional requirements and onward paths.
+    let mut related = retrieval.related_progression_keys(&keys, false)?;
+    access::add_native_continuations(retrieval, &records, &mut related)?;
+    let summaries = records
         .into_iter()
         .map(|summary| (summary.key.clone(), summary))
         .collect::<BTreeMap<_, _>>();
-    let related = retrieval.related_progression_keys(&keys)?;
     let progressions = keys
         .iter()
         .map(|key| retrieval.read_progression(key))
@@ -308,6 +346,7 @@ fn requirement_views(
             kind: ProgressionRequirementKind::AllOf,
             depth: 0,
             label: "All of".to_owned(),
+            link_suffix: None,
             path: "/requirements".to_owned(),
             navigation: None,
             companion: None,
@@ -422,11 +461,15 @@ impl RequirementViews<'_> {
             Expr::BuildCondition { label, .. } => (Kind::Condition, label.clone()),
             Expr::Unresolved { text } => (Kind::Unresolved, text.clone()),
         };
+        let mut link_suffix = None;
         let destination = expression.linked_record().map(|(record_key, _)| {
-            if let Some(title) = self.titles.get(record_key)
-                && let Some(range) = linked_name_range(expression, &label, title)
-            {
-                label.replace_range(range, title);
+            if let Some(title) = self.titles.get(record_key) {
+                if let Some((_, suffix)) = qualified_muse_name(expression, &label, title) {
+                    link_suffix = Some(suffix.to_owned());
+                    label.clone_from(title);
+                } else if let Some(range) = linked_name_range(expression, &label, title) {
+                    label.replace_range(range, title);
+                }
             }
             self.witnesses.push(ProgressionWitnessView {
                 path: path.to_owned(),
@@ -447,6 +490,7 @@ impl RequirementViews<'_> {
             kind,
             depth,
             label,
+            link_suffix,
             path: path.to_owned(),
             navigation: destination,
             companion: match expression {
@@ -455,6 +499,29 @@ impl RequirementViews<'_> {
             },
         });
     }
+}
+
+fn qualified_muse_name<'a>(
+    expression: &PrerequisiteExpression,
+    label: &'a str,
+    title: &str,
+) -> Option<(&'a str, &'a str)> {
+    let PrerequisiteExpression::Record {
+        record_key,
+        evidence: atlas_record::progression::PrerequisiteEvidence::QualifiedTitle,
+        ..
+    } = expression
+    else {
+        return None;
+    };
+    if record_key.pack().as_str() != "classfeatures" {
+        return None;
+    }
+    let (name, suffix) = label.split_at_checked(title.len())?;
+    (equal_case(name, title)
+        && suffix.starts_with(char::is_whitespace)
+        && suffix.trim().eq_ignore_ascii_case("muse"))
+    .then_some((name, suffix))
 }
 
 fn equal_case(first: &str, second: &str) -> bool {
@@ -732,6 +799,22 @@ fn casting_label(requirement: &CastingRequirement) -> String {
 mod tests {
     use super::*;
     use atlas_record::progression::TextRange;
+
+    #[test]
+    fn a_qualified_muse_links_only_the_verified_record_name() {
+        let expression = PrerequisiteExpression::Record {
+            record_key: "classfeatures:YMBsi4bndRAk5CX4".parse().unwrap(),
+            label: "maestro muse".into(),
+            evidence: atlas_record::progression::PrerequisiteEvidence::QualifiedTitle,
+            text_range: Some(TextRange { start: 0, end: 12 }),
+        };
+        assert_eq!(
+            qualified_muse_name(&expression, "maestro muse", "Maestro"),
+            Some(("maestro", " muse"))
+        );
+        assert!(qualified_muse_name(&expression, "maestro muse", "Maestro Muse").is_none());
+        assert!(qualified_muse_name(&expression, "maestro muse", "Warrior").is_none());
+    }
 
     #[test]
     fn linked_spell_casing_uses_only_the_authored_name_span() {

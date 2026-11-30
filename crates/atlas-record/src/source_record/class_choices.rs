@@ -5,7 +5,7 @@ use super::{
 };
 use atlas_foundry_model::{SourceContext, SourcePresence, generated::*};
 
-fn unconditional(
+pub(crate) fn unconditional(
     ignored: &SourcePresence<bool>,
     predicate: &SourcePresence<AlternativeDenialNand>,
     equipped: &SourcePresence<bool>,
@@ -20,7 +20,7 @@ fn unconditional(
         || predicate.as_value().is_some_and(Vec::is_empty))
 }
 
-fn pending_choice(choice: &ChoiceSetRule) -> bool {
+pub(crate) fn pending_choice(choice: &ChoiceSetRule) -> bool {
     unconditional(
         &choice.ignored,
         &choice.predicate,
@@ -34,7 +34,7 @@ fn pending_choice(choice: &ChoiceSetRule) -> bool {
         )
 }
 
-fn rules(item: ItemSourceView<'_>) -> Option<Vec<RuleSource>> {
+pub(crate) fn rules(item: ItemSourceView<'_>) -> Option<Vec<RuleSource>> {
     let retained = item.rules().value()?;
     retained
         .iter()
@@ -52,9 +52,13 @@ fn rules(item: ItemSourceView<'_>) -> Option<Vec<RuleSource>> {
 
 /// Recognizes a single other-tag choice whose selection is granted by the same feature.
 pub fn class_option_tag(item: ItemSourceView<'_>) -> Option<String> {
+    class_option_selector(item).map(|(_, tag)| tag)
+}
+
+pub fn class_option_selector(item: ItemSourceView<'_>) -> Option<(usize, String)> {
     use SourceFromSchemaChoiceSetSchemaChoices::ChoiceSetPackQuery;
     let rules = rules(item)?;
-    let mut choices = rules.iter().filter_map(|rule| {
+    let mut choices = rules.iter().enumerate().filter_map(|(index, rule)| {
         let RuleSource::ChoiceSet(choice) = rule else {
             return None;
         };
@@ -68,26 +72,36 @@ pub fn class_option_tag(item: ItemSourceView<'_>) -> Option<String> {
             return None;
         };
         if !matches!(query.pack, SourcePresence::Missing)
-            || !matches!(query.item_type, SourcePresence::Missing)
+            || !matches!(
+                query.item_type,
+                SourcePresence::Missing | SourcePresence::Value(ChoiceSetPackQueryItemType::Feat)
+            )
             || matches!(query.slugs_as_values, SourcePresence::Value(true))
         {
             return None;
         }
-        Some((choice.flag.as_value()?, tag.strip_prefix("item:tag:")?))
+        Some((
+            index,
+            choice.flag.as_value()?,
+            tag.strip_prefix("item:tag:")?,
+        ))
     });
-    let (flag, tag) = choices.next()?;
+    let (index, flag, tag) = choices.next()?;
     if choices.next().is_some() {
         return None;
     }
+    (selected_grant(&rules, flag)).then(|| (index, tag.to_owned()))
+}
+
+pub(crate) fn selected_grant(rules: &[RuleSource], flag: &str) -> bool {
     let selected = format!("{{item|flags.system.rulesSelections.{flag}}}");
-    let grant_count = rules.iter().filter(|rule| {
+    rules.iter().filter(|rule| {
         matches!(rule, RuleSource::GrantItem(grant)
             if grant.uuid.as_value() == Some(&selected)
             && matches!(grant.alterations, SourcePresence::Missing)
             && matches!(grant.preselect_choices, SourcePresence::Missing)
             && unconditional(&grant.ignored, &grant.predicate, &grant.requires_equipped, &grant.requires_investment))
-    }).count();
-    (grant_count == 1).then(|| tag.to_owned())
+    }).count() == 1
 }
 
 pub fn class_option_key_attributes<'a>(

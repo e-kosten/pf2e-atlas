@@ -89,6 +89,21 @@ function source(
   );
 }
 
+it("omits blank list items even when annotated for source section selection", () => {
+  const field = {
+    ...content,
+    section_rendering: {
+      ...content.section_rendering!,
+      html: '<ul><li data-atlas-source-section="0"><p></p></li><li data-atlas-source-section="0">archetype</li></ul>',
+    },
+  };
+  render(source(["part-0"], field));
+
+  const item = screen.getByRole("listitem");
+  expect(item).toHaveTextContent("archetype");
+  expect(item).toHaveAttribute("data-atlas-source-section", "0");
+});
+
 it("keeps rendered grant references outside selected source sections without losing links or focus", () => {
   const presentation = detailFixture(location.record, "Source").presentation;
   presentation.content = [content];

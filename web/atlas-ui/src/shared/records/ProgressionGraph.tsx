@@ -31,7 +31,6 @@ import {
 import {
   ProgressionGraphCanvas,
   restoreGraphCardFocus,
-  type GraphViewport,
   type ProgressionCanvasActions,
 } from "./ProgressionGraphCanvas";
 import {
@@ -41,6 +40,8 @@ import {
   type GraphAction,
   type Operation,
 } from "./progressionGraphSession";
+import type { ExpansionFraming, GraphViewport } from "./progressionGraphCamera";
+import { edgePatterns, edgeStyle } from "./progressionGraphLayout";
 import { ProgressionError } from "./ProgressionError";
 import { progressionQuery } from "./recordExploreQueries";
 import "./progressionGraph.css";
@@ -49,6 +50,7 @@ type Props = {
   detail: RecordDetailView;
   visit: string;
   surface: RefObject<HTMLDivElement | null>;
+  getScroller: () => Element | null;
   onReference?: RecordReferenceHandler;
   onReload?: () => void;
   reloadLabel?: string;
@@ -60,7 +62,7 @@ export default function ProgressionGraph(props: Props) {
   const inheritedReference = useReferenceRecordNavigation();
   const onReference = props.onReference ?? inheritedReference;
   const overview = useQuery(
-    progressionQuery(detail.selected, detail.artifact_generation),
+    progressionQuery(detail.selected, detail.artifact_generation, { branch: true }),
   );
   if (overview.error) {
     return (
@@ -80,16 +82,20 @@ export default function ProgressionGraph(props: Props) {
     const ancestry =
       overview.data.ancestry_feat_pools.length ||
       overview.data.available_through.entries.length;
+    const featAccess =
+      overview.data.access_pools.length || overview.data.access_routes.entries.length;
     return (
       <Empty
         image={Empty.PRESENTED_IMAGE_SIMPLE}
         description={
           ancestry
             ? "Ancestry feat access is available in List."
-            : "No linked prerequisites or dependent records."
+            : featAccess
+              ? "Feat access is available in List."
+              : "No linked prerequisites or dependent records."
         }
       >
-        {!!ancestry && <Button onClick={onList}>Show list</Button>}
+        {Boolean(ancestry || featAccess) && <Button onClick={onList}>Show list</Button>}
       </Empty>
     );
   }
@@ -112,6 +118,7 @@ function GraphWorkspace({
   detail,
   visit,
   surface,
+  getScroller,
   onReference: readerReference,
   onReload,
   reloadLabel,
@@ -128,6 +135,15 @@ function GraphWorkspace({
     inlineHeight?: number;
   }>({ fullscreen: false });
   const fullscreenActive = useRef(false);
+  const cameraIntent = useRef(0);
+  const pendingExpansion = useRef<(ExpansionFraming & { version: symbol }) | undefined>(
+    undefined,
+  );
+  const [expansionOverflow, setExpansionOverflow] = useState(false);
+  const inspectorButton = useRef<HTMLButtonElement>(null);
+  const readerReturn = useRef<{ scroller: Element; top: number } | undefined>(
+    undefined,
+  );
   const activeBody = useRef<HTMLDivElement>(null);
   const canvasActions = useRef<ProgressionCanvasActions>(null);
   const fullscreenButton = useRef<HTMLButtonElement>(null);
@@ -171,7 +187,51 @@ function GraphWorkspace({
     else (action ?? inspectorHeading.current)?.focus({ preventScroll: true });
   }, [frame, graph.branches]);
 
+  function registerCameraIntent() {
+    cameraIntent.current++;
+    pendingExpansion.current = undefined;
+    setExpansionOverflow(false);
+  }
+
+  function consumeExpansion(version: symbol) {
+    const request = pendingExpansion.current;
+    if (
+      request?.version !== version ||
+      fullscreenActive.current !== placement.fullscreen
+    )
+      return;
+    pendingExpansion.current = undefined;
+    return request;
+  }
+
+  function showInspector() {
+    const heading = inspectorHeading.current;
+    const scroller = getScroller();
+    if (!heading || !scroller) return;
+    registerCameraIntent();
+    readerReturn.current = { scroller, top: scroller.scrollTop };
+    const top =
+      scroller === document.scrollingElement
+        ? 0
+        : scroller.getBoundingClientRect().top + scroller.clientTop;
+    scroller.scrollTop += heading.getBoundingClientRect().top - top - 12;
+    heading.focus({ preventScroll: true });
+  }
+
+  function returnToGraph() {
+    const trigger = inspectorButton.current;
+    if (!trigger) return;
+    registerCameraIntent();
+    const previous = readerReturn.current;
+    readerReturn.current = undefined;
+    if (previous?.scroller === getScroller())
+      previous.scroller.scrollTop = previous.top;
+    trigger.scrollIntoView({ block: "nearest" });
+    trigger.focus({ preventScroll: true });
+  }
+
   function select(id: string, fromInspector = false) {
+    if (fromInspector || selected !== id) registerCameraIntent();
     if (fromInspector) canvasActions.current?.revealCard(id);
     if (selected === id) return;
     focusInspector.current = fromInspector;
@@ -180,8 +240,20 @@ function GraphWorkspace({
 
   function operate(id: string, action: GraphAction, trigger: HTMLElement) {
     if (trigger.hasAttribute("data-direction")) select(id);
+    const expanding = action === "up" || action === "down";
+    if (!expanding) registerCameraIntent();
+    const intent = cameraIntent.current;
     const hadFocus = document.activeElement === trigger;
-    graph.operate(id, action, () => {
+    graph.operate(id, action, (before, after) => {
+      if (expanding && intent === cameraIntent.current) {
+        // Several queued commits can reach the canvas in a single React render.
+        const queued = pendingExpansion.current;
+        pendingExpansion.current = {
+          version: after.version,
+          anchor: id,
+          before: queued?.before ?? before.layout,
+        };
+      }
       const active = document.activeElement;
       const focused =
         active === document.body && hadFocus
@@ -207,6 +279,7 @@ function GraphWorkspace({
   }
 
   function transfer(fullscreen: boolean) {
+    registerCameraIntent();
     const body = activeBody.current;
     const frame = body?.querySelector(".progression-graph__viewport");
     const camera = graph.getCamera();
@@ -229,6 +302,7 @@ function GraphWorkspace({
   function showReference(event: MouseEvent<HTMLElement>, record: RecordNavigationView) {
     if (!onReference || !isPrimaryActivation(event)) return;
     event.preventDefault();
+    registerCameraIntent();
     onReference(record.record_key, event.currentTarget, record);
   }
 
@@ -266,6 +340,45 @@ function GraphWorkspace({
   const canvas = (
     <ProgressionGraphCanvas
       layout={layout}
+      frameVersion={frame.version}
+      consumeExpansion={consumeExpansion}
+      toolbar={
+        <>
+          <div className="progression-graph__overflow">
+            {/* Reserve the message's space so showing it cannot shift the canvas. */}
+            <span aria-hidden="true" className="progression-graph__overflow-measure">
+              More entries off screen
+            </span>
+            <span role="status">
+              {expansionOverflow && (
+                <>
+                  More entries off screen
+                  <span className="sr-only">. See the selected entry.</span>
+                </>
+              )}
+            </span>
+          </div>
+          {!placement.fullscreen && (
+            <>
+              <Button
+                ref={inspectorButton}
+                className="progression-graph__inspector-jump"
+                onClick={showInspector}
+              >
+                Selected entry
+              </Button>
+              <PaneIconButton
+                ref={fullscreenButton}
+                className="progression-graph__fullscreen"
+                label="Open fullscreen graph"
+                icon={<Maximize2 size={16} />}
+                tooltip={false}
+                onClick={() => transfer(true)}
+              />
+            </>
+          )}
+        </>
+      }
       ref={canvasActions}
       selected={selected}
       getCamera={graph.getCamera}
@@ -276,6 +389,8 @@ function GraphWorkspace({
       }}
       onExpand={operate}
       onSelect={select}
+      onCameraInput={registerCameraIntent}
+      onExpansionOverflow={setExpansionOverflow}
       onCamera={(camera, settled) => {
         if (fullscreenActive.current === placement.fullscreen)
           graph.updateCamera(camera, settled);
@@ -294,14 +409,24 @@ function GraphWorkspace({
               })}
               onClick={(event) => showReference(event, navigation)}
             >
-              {item.label}
+              {item.linkLabel ?? item.label}
             </AtlasLink>
           ) : (
             item.label
           )}
+          {navigation && item.linkLabel && item.label.slice(item.linkLabel.length)}
         </h4>
         {item.level != null && (
           <div className="progression-graph__meta">Level {item.level}</div>
+        )}
+        {!placement.fullscreen && (
+          <Button
+            type="text"
+            className="progression-graph__inspector-jump"
+            onClick={returnToGraph}
+          >
+            Back to graph
+          </Button>
         )}
       </div>
       <div className="progression-graph__sections">
@@ -372,13 +497,9 @@ function GraphWorkspace({
   );
   const legend = (
     <div className="progression-graph__legend">
-      <span>Prerequisite</span>
-      {layout.edges.some(({ reference }) => reference) && (
-        <span className="progression-graph__legend-reference">Referenced record</span>
-      )}
-      {layout.edges.some(({ alternative }) => alternative) && (
-        <span className="progression-graph__legend-alternative">Alternative</span>
-      )}
+      <LegendItem kind="prerequisite">Prerequisite</LegendItem>
+      <LegendItem kind="reference">Referenced record</LegendItem>
+      <LegendItem kind="alternative">Alternative</LegendItem>
     </div>
   );
 
@@ -391,14 +512,6 @@ function GraphWorkspace({
       >
         <div className="progression-graph__canvas">
           {!placement.fullscreen && canvas}
-          <PaneIconButton
-            ref={fullscreenButton}
-            className="progression-graph__fullscreen"
-            label="Open fullscreen graph"
-            icon={<Maximize2 size={16} />}
-            tooltip={false}
-            onClick={() => transfer(true)}
-          />
         </div>
         {!placement.fullscreen && details}
       </div>
@@ -415,6 +528,7 @@ function GraphWorkspace({
       >
         {placement.fullscreen && (
           <div className="progression-graph progression-graph--fullscreen">
+            {legend}
             <div className="progression-graph__body" ref={activeBody}>
               <div className="progression-graph__canvas">{canvas}</div>
               {details}
@@ -422,8 +536,33 @@ function GraphWorkspace({
           </div>
         )}
       </AtlasModal>
-      {legend}
+      {!placement.fullscreen && legend}
     </section>
+  );
+}
+
+function LegendItem({
+  kind,
+  children,
+}: {
+  kind: keyof typeof edgePatterns;
+  children: ReactNode;
+}) {
+  return (
+    <span>
+      <svg width="23" height="8" aria-hidden="true">
+        <line
+          x1="0"
+          y1="4"
+          x2="23"
+          y2="4"
+          stroke="currentColor"
+          strokeWidth={edgeStyle.strokeWidth}
+          strokeDasharray={edgePatterns[kind]}
+        />
+      </svg>
+      {children}
+    </span>
   );
 }
 
