@@ -29,6 +29,7 @@ export const edgeStyle = {
   cornerRadius: 6,
   strokeWidth: 1.5,
   arrowLength: 5,
+  arrowHalfWidth: 4,
   arrowGap: 3,
 };
 const arrowApproach = Math.ceil(
@@ -368,12 +369,33 @@ function routeEdges(
     routes.set(edge.id, { ...edge, data: { route, targetOffset } });
     painted.push(paintedRoute(edge, route));
   };
+  const approaches = new Map<string, Map<Side, Box>>();
+  for (const edge of edges) {
+    if (!edge.arrow) continue;
+    const target = boxes.get(edge.target)!;
+    const side =
+      previous.get(edge.id)?.targetHandle ??
+      edgeSides(boxes.get(edge.source)!, target).primary[1];
+    const sides = approaches.get(edge.target) ?? new Map<Side, Box>();
+    if (!sides.has(side)) sides.set(side, arrowheadBox(target, side));
+    approaches.set(edge.target, sides);
+  }
   const obstaclesFor = ({ source, target }: ProgressionEdge) =>
     [...boxes].flatMap(([id, box]) => (id === source || id === target ? [] : [box]));
+  const arrowheadsFor = ({ source, target }: ProgressionEdge) =>
+    [...approaches].flatMap(([id, sides]) =>
+      id === source || id === target ? [] : [...sides.values()],
+    );
   for (const edge of edges) {
     const old = previous.get(edge.id);
     const route = old?.data?.route;
-    if (old && route && !obstaclesFor(edge).some((box) => hitsBox(route, box))) {
+    if (
+      old &&
+      route &&
+      ![...obstaclesFor(edge), ...arrowheadsFor(edge)].some((box) =>
+        hitsBox(route, box),
+      )
+    ) {
       accept(
         { ...edge, sourceHandle: old.sourceHandle, targetHandle: old.targetHandle },
         route,
@@ -397,6 +419,7 @@ function routeEdges(
       boxes.get(edge.source)!,
       boxes.get(edge.target)!,
       obstaclesFor(edge),
+      arrowheadsFor(edge),
       pending ? [...painted, pending] : painted,
       offset,
     );
@@ -412,7 +435,12 @@ function routeEdges(
     }
   };
 
-  for (const edge of edges) {
+  // Establish the marked endpoints before routing the feeders between them.
+  const ordered = [
+    ...edges.filter(({ arrow }) => arrow),
+    ...edges.filter(({ arrow }) => !arrow),
+  ];
+  for (const edge of ordered) {
     if (routes.has(edge.id)) continue;
     const inputs = incoming.get(edge.target);
     const peer = inputs?.length === 2 && inputs.find(({ id }) => id !== edge.id);
@@ -448,14 +476,28 @@ function routeEdges(
   return edges.map(({ id }) => routes.get(id)!);
 }
 
-function chooseRoute(
-  edge: ProgressionEdge,
-  source: Box,
-  target: Box,
-  obstacles: Box[],
-  painted: PaintedRoute[],
-  offset: number,
-) {
+function arrowheadBox(target: Box, side: Side): Box {
+  const depth = edgeStyle.arrowGap + edgeStyle.strokeWidth + edgeStyle.arrowLength;
+  const radius = edgeStyle.arrowHalfWidth;
+  const [point, back] = port(target, side, 0, depth);
+  // Include the arrowhead and the gap to its card. Normal obstacle padding
+  // also leaves room between the marker and a passing line.
+  return point.x === back.x
+    ? {
+        x: point.x - radius,
+        y: Math.min(point.y, back.y),
+        width: 2 * radius,
+        height: depth,
+      }
+    : {
+        x: Math.min(point.x, back.x),
+        y: point.y - radius,
+        width: depth,
+        height: 2 * radius,
+      };
+}
+
+function edgeSides(source: Box, target: Box) {
   const down = target.y >= source.y;
   const right = target.x >= source.x;
   const vertical: [Side, Side] = down ? ["down", "up"] : ["up", "down"];
@@ -465,6 +507,19 @@ function chooseRoute(
     source.y >= target.y + target.height + 12
       ? vertical
       : horizontal;
+  return { down, vertical, horizontal, primary };
+}
+
+function chooseRoute(
+  edge: ProgressionEdge,
+  source: Box,
+  target: Box,
+  obstacles: Box[],
+  arrowheads: Box[],
+  painted: PaintedRoute[],
+  offset: number,
+) {
+  const { down, vertical, horizontal, primary } = edgeSides(source, target);
   const pairs: [Side, Side][] = [
     primary,
     [vertical[0], horizontal[1]],
@@ -553,6 +608,7 @@ function chooseRoute(
       const cost =
         blocked * 100_000 +
         shortfall * 24 +
+        arrowheads.filter((box) => hitsBox(points, box)).length * 500 +
         routeInterference(edge, routeSegments, painted) +
         points
           .slice(1)

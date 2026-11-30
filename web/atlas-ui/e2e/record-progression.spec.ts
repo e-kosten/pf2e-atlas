@@ -1208,6 +1208,79 @@ test("leaves room for arrowheads on War Mage's crowded downstream row", async ({
   for (const { length } of approaches) expect(length).toBeGreaterThanOrEqual(7);
 });
 
+test("keeps the join feeders away from the arrowheads in the expanded Medic and War Mage graph", async ({
+  page,
+}) => {
+  await page.goto("/records/" + MEDIC + "?record_view=explore&record_tab=progression");
+  await page.getByText("Graph", { exact: true }).click();
+  await page.getByRole("button", { name: "Open fullscreen graph" }).press("Enter");
+  const graph = page.getByRole("dialog", { name: "Progression graph", exact: true });
+  await graph
+    .getByRole("button", { name: "Expand dependents of Battle Medicine", exact: true })
+    .press("Enter");
+  await graph
+    .getByRole("button", {
+      name: "Expand dependents of War Mage Dedication",
+      exact: true,
+    })
+    .press("Enter");
+  await expect(
+    graph.getByRole("button", { name: "Arcana of Iron, Level 6", exact: true }),
+  ).toBeVisible();
+
+  const labels = [
+    "Intimidating Spell, Level 6",
+    "Shielding Formation, Level 8",
+    "Spellshield, Level 8",
+    "Siege Ritualist, Level 4",
+  ];
+  const markers = await graph.evaluate((root, names) => {
+    const targetIds = new Map(
+      [...root.querySelectorAll<HTMLElement>("[data-graph-node]")]
+        .filter((node) => names.includes(node.getAttribute("aria-label") ?? ""))
+        .map((node) => [node.dataset.graphNode, node.getAttribute("aria-label")]),
+    );
+    const paths = [
+      ...root.querySelectorAll<SVGPathElement>(".x6-edge path[stroke-width='1.5']"),
+    ];
+    const samples = new Map(
+      paths.map((path) => {
+        const length = path.getTotalLength();
+        const points = Array.from({ length: Math.ceil(length) }, (_, index) =>
+          path.getPointAtLength(index),
+        );
+        return [path, points];
+      }),
+    );
+    return paths.flatMap((path) => {
+      const id = JSON.parse(
+        path.closest(".x6-edge")?.getAttribute("data-cell-id") ?? "[]",
+      );
+      const label = targetIds.get(id[3]);
+      if (!label || !path.hasAttribute("marker-end")) return [];
+      const length = path.getTotalLength();
+      const tip = path.getPointAtLength(length);
+      const tail = path.getPointAtLength(length - 8);
+      return [
+        {
+          label,
+          downward: tip.y - tail.y > 7,
+          clear: [...samples].every(
+            ([other, points]) =>
+              other === path ||
+              points.every(
+                ({ x, y }) => Math.abs(x - tip.x) > 5 || y < tip.y - 8 || y > tip.y + 1,
+              ),
+          ),
+        },
+      ];
+    });
+  }, labels);
+  expect(markers.map(({ label }) => label).sort()).toEqual(labels.sort());
+  for (const marker of markers)
+    expect(marker).toMatchObject({ downward: true, clear: true });
+});
+
 test("hides other branches, then collapses and reopens a retained direction", async ({
   page,
 }) => {

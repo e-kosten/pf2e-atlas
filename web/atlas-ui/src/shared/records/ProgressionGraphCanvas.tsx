@@ -400,7 +400,7 @@ export function ProgressionGraphCanvas({
                 targetMarker: edge.arrow
                   ? {
                       tagName: "path",
-                      d: `M -${edgeStyle.arrowLength} -4 L 0 0 L -${edgeStyle.arrowLength} 4`,
+                      d: `M -${edgeStyle.arrowLength} -${edgeStyle.arrowHalfWidth} L 0 0 L -${edgeStyle.arrowLength} ${edgeStyle.arrowHalfWidth}`,
                       transform: "rotate(0)",
                       refX: 0,
                       fill: "none",
