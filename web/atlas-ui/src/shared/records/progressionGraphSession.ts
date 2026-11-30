@@ -14,7 +14,7 @@ import {
   referenceQueryMeta,
 } from "../queries/referenceQueries";
 import type { GraphViewport } from "./ProgressionGraphCanvas";
-import { repairProgressionConnectors } from "./progressionGraphConnectorRepair";
+import { progressionConnectorsAreClear } from "./progressionGraphConnectors";
 import { measureProgressionCards } from "./progressionGraphCards";
 import {
   layoutProgression,
@@ -49,7 +49,6 @@ type Frame = {
   contents: GraphContents;
   canvas: GraphContents;
   layout: GraphLayout;
-  atlasLayout: GraphLayout;
 };
 type SavedView = {
   frame?: Frame;
@@ -150,17 +149,11 @@ async function arrange(
   const canvas = canvasProgression(contents);
   const sizes = await measureProgressionCards(canvas, surface);
   const anchor = id && canvas.items.has(id) ? id : graph.anchor;
-  const previous = current?.atlasLayout;
+  const previous = current?.layout;
   async function candidate(placement?: LayoutChange) {
-    const atlasLayout = await layoutProgression(
-      canvas,
-      sizes,
-      previous,
-      anchor,
-      placement,
-    );
-    const layout = await repairProgressionConnectors(atlasLayout);
-    if (layout) return { graph, contents, canvas, layout, atlasLayout };
+    const layout = await layoutProgression(canvas, sizes, previous, anchor, placement);
+    if (progressionConnectorsAreClear(layout))
+      return { graph, contents, canvas, layout };
   }
   const local = await candidate(change);
   if (local || !previous || change === "hide") return local;

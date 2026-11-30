@@ -1571,7 +1571,7 @@ test("anchors War Mage and holds the camera through expand, Hide and both collap
   expect(await selectedPosition()).toBe(anchor);
 });
 
-test("keeps the expanded Medic neighborhood fixed when opening the War Mage branch", async ({
+test("anchors War Mage and keeps Medic connectors clear when expanding a crowded graph", async ({
   page,
 }) => {
   await page.emulateMedia({ reducedMotion: "reduce" });
@@ -1607,7 +1607,6 @@ test("keeps the expanded Medic neighborhood fixed when opening the War Mage bran
   expect(await positions()).toEqual(beforeSelection);
   await dialog.getByRole("button", { name: "Fit View", exact: true }).click();
 
-  const existingPositions = await positions();
   const warMage = card("War Mage Dedication");
   const before = (await warMage.boundingBox())!;
   const camera = viewport.locator(".x6-graph-svg-viewport");
@@ -1618,7 +1617,7 @@ test("keeps the expanded Medic neighborhood fixed when opening the War Mage bran
   const after = (await warMage.boundingBox())!;
   expect(after.x).toBeCloseTo(before.x, 0);
   expect(after.y).toBeCloseTo(before.y, 0);
-  expect(await positions()).toMatchObject(existingPositions);
+  expect(await routesThroughCards(viewport)).toEqual([]);
   await expect(
     connections.getByText("Legendary in Medicine is required by All of"),
   ).toBeAttached();

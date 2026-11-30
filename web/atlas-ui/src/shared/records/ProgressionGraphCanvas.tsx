@@ -15,10 +15,7 @@ import { createPortal } from "react-dom";
 import { loadingFeedbackDelay } from "../ui/LoadingStatus";
 import { PaneIconButton } from "../ui/actions/PaneAction";
 import { cardLabel, cardMetadata } from "./progressionGraphCards";
-import {
-  connectorGeometry,
-  connectorMayCross,
-} from "./progressionGraphConnectorRepair";
+import { connectorGeometry, connectorMayCross } from "./progressionGraphConnectors";
 import { graphDirections, type GraphDirection } from "./progressionGraphModel";
 import type { BranchStatus } from "./progressionGraphSession";
 import {
