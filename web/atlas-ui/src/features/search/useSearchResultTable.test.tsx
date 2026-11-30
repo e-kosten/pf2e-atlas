@@ -129,3 +129,64 @@ it("retains List fallback on an unexpected record key and allows a projection-on
   await waitFor(() => expect(result.current?.rows?.has("spell:heal")).toBe(true));
   expect(getTable).toHaveBeenCalledTimes(2);
 });
+
+it("waits for initial table facts but keeps a committed table through compatible recovery", async () => {
+  let finish: (page: SearchTablePage) => void;
+  getTable
+    .mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          finish = resolve;
+        }),
+    )
+    .mockResolvedValueOnce(tablePage("spell:second", "generation-b"));
+  const initialProps: Parameters<typeof useSearchResultTable>[0] = {
+    offeredKind: "spells",
+    confirmedKind: "spells",
+    page: acceptedPage("spell:first"),
+    epoch: 0,
+  };
+  const { result, rerender } = renderHook((props) => useSearchResultTable(props), {
+    wrapper: wrapper(),
+    initialProps,
+  });
+  act(() => result.current?.setShowTable(true));
+  await waitFor(() => expect(getTable).toHaveBeenCalledTimes(1));
+  expect(result.current?.showTable).toBe(true);
+  expect(result.current?.tableLayout).toBe(false);
+  await act(async () => finish(tablePage("spell:first")));
+  await waitFor(() => expect(result.current?.tableLayout).toBe(true));
+
+  rerender({ offeredKind: null, confirmedKind: undefined, page: undefined, epoch: 1 });
+  expect(result.current?.tableLayout).toBe(true);
+  expect(result.current?.rows).toBeUndefined();
+  rerender({
+    offeredKind: "spells",
+    confirmedKind: "spells",
+    page: acceptedPage("spell:second", "generation-b"),
+    epoch: 1,
+  });
+  await waitFor(() => expect(result.current?.rows?.has("spell:second")).toBe(true));
+  expect(result.current?.tableLayout).toBe(true);
+
+  rerender({ offeredKind: null, confirmedKind: null, page: undefined, epoch: 1 });
+  expect(result.current).toBeUndefined();
+});
+
+it("shows a full-width table host for a settled eligible empty page", () => {
+  const page = acceptedPage("spell:fireball");
+  const empty = { ...page, rows: [], page: { ...page.page, total: 0, count: 0 } };
+  const { result } = renderHook(
+    () =>
+      useSearchResultTable({
+        offeredKind: "spells",
+        confirmedKind: "spells",
+        page: empty,
+        epoch: 0,
+      }),
+    { wrapper: wrapper() },
+  );
+  act(() => result.current?.setShowTable(true));
+  expect(result.current?.tableLayout).toBe(true);
+  expect(getTable).not.toHaveBeenCalled();
+});

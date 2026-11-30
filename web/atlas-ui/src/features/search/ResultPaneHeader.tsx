@@ -20,9 +20,11 @@ export function searchResultsCaption(workspace: SearchWorkspaceState) {
 export function ResultPaneHeader({
   workspace,
   pendingLabel,
+  onViewChange,
 }: {
   workspace: SearchWorkspaceState;
   pendingLabel?: string;
+  onViewChange?: (table: boolean) => void;
 }) {
   const page = workspace.resultPage?.page;
   const pageCount = page ? totalPages(page) : 0n;
@@ -97,13 +99,18 @@ export function ResultPaneHeader({
         {workspace.resultTable && (
           <Segmented<"list" | "table">
             aria-label="Result view"
+            data-results-view-toggle
             size="small"
             value={workspace.resultTable.showTable ? "table" : "list"}
             options={[
               { value: "list", label: "List" },
               { value: "table", label: "Table" },
             ]}
-            onChange={(view) => workspace.resultTable?.setShowTable(view === "table")}
+            onChange={(view) => {
+              const table = view === "table";
+              if (onViewChange) onViewChange(table);
+              else workspace.resultTable?.setShowTable(table);
+            }}
           />
         )}
         {page && page.total > 0 && (

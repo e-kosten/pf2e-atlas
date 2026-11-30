@@ -12,6 +12,8 @@ import { assertSearchIdentity } from "../../shared/search/searchIdentity";
 
 export type SearchResultTableState = {
   showTable: boolean;
+  tableLayout: boolean;
+  active: boolean;
   setShowTable: (show: boolean) => void;
   rows?: ReadonlyMap<string, SearchTableRow>;
   loading: boolean;
@@ -20,11 +22,13 @@ export type SearchResultTableState = {
 };
 
 export function useSearchResultTable({
+  active = true,
   offeredKind,
   confirmedKind,
   page,
   epoch,
 }: {
+  active?: boolean;
   offeredKind: SearchTableKind | null;
   // Undefined means the current filter has not been verified against this page.
   confirmedKind: SearchTableKind | null | undefined;
@@ -32,11 +36,15 @@ export function useSearchResultTable({
   epoch: number;
 }): SearchResultTableState | undefined {
   const [preferredKind, setPreferredKind] = useState<SearchTableKind | null>(null);
-  if (preferredKind && confirmedKind !== undefined && preferredKind !== confirmedKind)
+  const [establishedKind, setEstablishedKind] = useState<SearchTableKind | null>(null);
+  const eligible = confirmedKind === undefined || confirmedKind === preferredKind;
+  if (preferredKind && !eligible) {
     setPreferredKind(null);
+    setEstablishedKind(null);
+  }
 
-  const showTable = preferredKind !== null && preferredKind === offeredKind;
-  const generation = showTable ? page?.artifact_generation : undefined;
+  const requested = active && preferredKind !== null && preferredKind === offeredKind;
+  const generation = requested ? page?.artifact_generation : undefined;
   const keys = generation ? page?.rows.map((row) => row.record.record_key) : undefined;
   const queryKey = ["search-table", epoch, generation, offeredKind, keys] as const;
   const enabled = Boolean(
@@ -74,11 +82,24 @@ export function useSearchResultTable({
   });
   useReferenceQueryRetirement(queryKey);
 
-  if (!offeredKind) return undefined;
+  const ready =
+    requested &&
+    (table.data !== undefined ||
+      (confirmedKind === offeredKind && page?.page.total === 0));
+  if (ready && establishedKind !== preferredKind) setEstablishedKind(preferredKind);
+  const tableLayout =
+    eligible && preferredKind !== null && (ready || establishedKind === preferredKind);
+
+  if (!offeredKind && !tableLayout) return undefined;
   return {
-    showTable,
-    setShowTable: (show) => setPreferredKind(show ? offeredKind : null),
-    rows: showTable ? table.data : undefined,
+    showTable: requested || tableLayout,
+    tableLayout,
+    active,
+    setShowTable: (show) => {
+      setPreferredKind(show ? offeredKind : null);
+      if (!show) setEstablishedKind(null);
+    },
+    rows: requested ? table.data : undefined,
     loading: enabled && table.isPending,
     error: enabled ? table.error : null,
     retry: () => {

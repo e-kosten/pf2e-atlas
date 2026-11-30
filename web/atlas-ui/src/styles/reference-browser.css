@@ -480,6 +480,8 @@
   min-inline-size: 100%;
   inline-size: max-content;
   border-spacing: 0;
+  color: var(--text);
+  font: 14px/1.5 var(--theme-font);
   text-align: start;
 }
 
@@ -517,7 +519,18 @@
 
 .search-results-table .search-results-table__name a {
   display: inline-block;
+  color: var(--link);
   font-weight: 600;
+  text-decoration: none;
+}
+
+.search-results-table .search-results-table__name a:is(:hover, :focus-visible) {
+  text-decoration: underline;
+}
+
+.search-results-table .search-results-table__name a:focus-visible {
+  outline: 2px solid var(--link);
+  outline-offset: 2px;
 }
 
 .search-results-table .search-results-table__selected > * {

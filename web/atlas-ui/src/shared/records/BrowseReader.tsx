@@ -69,6 +69,7 @@ export function BrowseReader({
   returnLabel?: string;
 }) {
   const atlasRouter = useAtlasRouter();
+  const tableLayout = resultsLayout === "table";
   const paneHeader = Boolean(renderResultsPaneHeader);
   const viewportNarrow = !Grid.useBreakpoint().lg;
   const browserRef = useRef<HTMLDivElement>(null);
@@ -103,7 +104,8 @@ export function BrowseReader({
   }, []);
   const beforePreview = useRef<HTMLElement | null>(null);
   const focusedResult = useRef<HTMLElement | null>(null);
-  const readerOpen = reading.request !== null && closedRequest !== reading.request;
+  const readerOpen =
+    !tableLayout && reading.request !== null && closedRequest !== reading.request;
   const listOnly = fullWidthUntilSelection && !readerOpen;
   useLayoutEffect(() => {
     // Capture before route rendering removes scroll content. Native scroll events
@@ -236,7 +238,7 @@ export function BrowseReader({
     return (
       <BrowsePaneHeader
         className={
-          narrow
+          narrow || tableLayout
             ? "reference-browser__toolbar reference-results__header"
             : "reference-browser__toolbar"
         }
@@ -246,9 +248,10 @@ export function BrowseReader({
       </BrowsePaneHeader>
     );
   }
-  const resultsOnlyClear = narrow && Boolean(narrowClearPlacement);
+  const resultsOnlyClear = !tableLayout && narrow && Boolean(narrowClearPlacement);
   const rowClear = resultsOnlyClear && narrowClearPlacement === "row";
-  const resultsAction = rowClear ? null : clearSelectionAction(resultsOnlyClear);
+  const resultsAction =
+    tableLayout || rowClear ? null : clearSelectionAction(resultsOnlyClear);
   const rows =
     typeof children === "function"
       ? children(rowClear ? clearSelectionAction(true) : null)
@@ -282,7 +285,7 @@ export function BrowseReader({
       }}
     >
       {!renderResultsPaneHeader &&
-        narrow &&
+        (narrow || tableLayout) &&
         (resultsHeader || resultsAction) &&
         toolbar(resultsAction)}
       {resultsStatus}
@@ -401,9 +404,12 @@ export function BrowseReader({
       ref={browserRef}
       className="reference-browser"
       data-list-only={listOnly || undefined}
+      data-results-layout={tableLayout ? "table" : undefined}
       data-reading={narrow && readerOpen ? "true" : undefined}
     >
-      {narrow && !paneHeader ? (
+      {tableLayout ? (
+        results
+      ) : narrow && !paneHeader ? (
         <>
           <div className="reference-browser__pane" hidden={readerOpen}>
             {results}

@@ -80,7 +80,7 @@ it("keeps accepted spell order, renders Cast and Traits, and previews through na
   fireEvent.keyDown(link, { key: "ArrowDown" });
   expect(next).toHaveFocus();
   fireEvent.keyDown(next, { key: "Enter" });
-  expect(onPreview).toHaveBeenCalledWith(second);
+  expect(onPreview).toHaveBeenCalledWith(second, next);
 });
 
 it("shows Equipment Category before Level and keeps Group, light Bulk, and missing facts distinct", () => {

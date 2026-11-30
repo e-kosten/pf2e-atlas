@@ -1089,13 +1089,15 @@ export function useSearchWorkspace({
     resultsPending = evidencePending ? "evidence" : "refresh";
   }
   const editor = filterDiscovery.filterEditor;
-  const matchingEditor = Boolean(
+  const currentEditor = Boolean(
     editor &&
     editor.artifact_generation === retrieval.generation &&
+    filterDiscovery.filterApplicabilityCurrent,
+  );
+  const matchingPage =
     result?.page.artifact_generation === retrieval.generation &&
     JSON.stringify(result?.request.criteria.filter ?? null) ===
-      JSON.stringify(filterDiscoveryContext.filter ?? null),
-  );
+      JSON.stringify(filterDiscoveryContext.filter ?? null);
   const tableKind =
     editor?.artifact_generation === retrieval.generation
       ? (editor?.search_toolbar?.table_kind ?? null)
@@ -1107,6 +1109,7 @@ export function useSearchWorkspace({
     !resultsError &&
     !search.filterError;
   const resultTable = useSearchResultTable({
+    active: tableEnabled && canUseSearch,
     offeredKind:
       tableActive && filterDiscovery.filterToolbarKindMatches ? tableKind : null,
     confirmedKind:
@@ -1117,7 +1120,7 @@ export function useSearchWorkspace({
       !search.filterWasReset
         ? !hasExecutableSearch(search)
           ? null
-          : tableActive && matchingEditor && filterDiscovery.filterApplicabilityCurrent
+          : tableActive && currentEditor && (tableKind === null || matchingPage)
             ? tableKind
             : undefined
         : undefined,

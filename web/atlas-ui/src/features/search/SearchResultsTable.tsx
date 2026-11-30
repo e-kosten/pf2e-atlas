@@ -35,7 +35,7 @@ export function SearchResultsTable({
   rows: SearchResultRow[];
   factsByKey: ReadonlyMap<string, SearchTableRow>;
   selectedRecordKey: string | null;
-  onPreview: (row: SearchResultRow) => void;
+  onPreview: (row: SearchResultRow, anchor: HTMLElement) => void;
   rowAction: ReactNode;
 }) {
   const kind = factsByKey.values().next().value?.facts.kind;
@@ -76,7 +76,7 @@ export function SearchResultsTable({
               <SearchTableName
                 row={row}
                 selected={selected}
-                onPreview={() => onPreview(row)}
+                onPreview={(anchor) => onPreview(row, anchor)}
                 action={selected ? rowAction : undefined}
               />
               <SearchTableFactsCells row={row} facts={projection.facts} />
@@ -101,7 +101,7 @@ function SearchTableName({
 }: {
   row: SearchResultRow;
   selected: boolean;
-  onPreview: () => void;
+  onPreview: (anchor: HTMLElement) => void;
   action?: ReactNode;
 }) {
   const { record } = row;

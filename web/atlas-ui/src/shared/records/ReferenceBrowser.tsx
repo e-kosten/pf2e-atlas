@@ -1,4 +1,4 @@
-import { ReferenceHelpHost } from "./ReferenceHelpHost";
+import { ReferenceHelpHost, type ReferencePreviewOptions } from "./ReferenceHelpHost";
 import { DEFAULT_MATCH_DISPLAY, type MatchDisplay } from "../search/searchPreferences";
 import { Empty } from "antd";
 import { LoadingStatus } from "../ui/LoadingStatus";
@@ -55,6 +55,7 @@ export function ReferenceBrowser({
   resultsStatus,
   resultsLayout,
   renderResults,
+  recordPreview,
 }: {
   rows: SearchResultRow[];
   query?: string;
@@ -66,7 +67,11 @@ export function ReferenceBrowser({
   suspendResultsScroll?: boolean;
   restoreResultsFocusOnRemoval?: boolean;
   selectedRecordKey: string | null;
-  onSelect: (row: SearchResultRow, request: ReadingRequest) => void;
+  onSelect: (
+    row: SearchResultRow,
+    request: ReadingRequest,
+    anchor?: HTMLElement,
+  ) => void;
   reading: ReferenceReading;
   resultsHeader?: ReactNode;
   clearBesideSelection?: boolean;
@@ -93,13 +98,14 @@ export function ReferenceBrowser({
   resultsLayout?: "list" | "table";
   renderResults?: (
     rowAction: ReactNode,
-    onPreview: (row: SearchResultRow) => void,
+    onPreview: (row: SearchResultRow, anchor: HTMLElement) => void,
   ) => ReactNode;
+  recordPreview?: ReferencePreviewOptions;
 }) {
   const selected = rows.find((row) => row.record.record_key === selectedRecordKey);
   const detail = reading.detail;
-  function previewRow(row: SearchResultRow) {
-    onSelect(row, { navigation: rootNavigation(row.record.record_key) });
+  function previewRow(row: SearchResultRow, anchor: HTMLElement) {
+    onSelect(row, { navigation: rootNavigation(row.record.record_key) }, anchor);
   }
   const showContext =
     showMatchContext &&
@@ -111,7 +117,11 @@ export function ReferenceBrowser({
     !detail.selected.field &&
     !detail.selected.passage;
   return (
-    <ReferenceHelpHost generation={generation} recordActions={recordActions}>
+    <ReferenceHelpHost
+      generation={generation}
+      recordActions={recordActions}
+      recordPreview={recordPreview}
+    >
       <BrowseReader
         reading={reading}
         selectedRecordKey={selectedRecordKey}
@@ -176,7 +186,7 @@ export function ReferenceBrowser({
                     onOpenPage={
                       query ? (navigation) => onSelect(row, { navigation }) : undefined
                     }
-                    onPreview={() => previewRow(row)}
+                    onPreview={(anchor) => previewRow(row, anchor)}
                   />
                 ))}
             {resultsFooter}
