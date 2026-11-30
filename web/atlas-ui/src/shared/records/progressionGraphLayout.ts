@@ -41,14 +41,14 @@ const arrowApproach = Math.ceil(
 );
 const edgeClearance = 6;
 
-export type LayoutChange = "expand" | "collapse" | "hide";
+export type LayoutChange = "up" | "down" | "collapse" | "hide";
 
 export async function layoutProgression(
   graph: GraphContents,
   sizes: ReadonlyMap<string, CardSize>,
   previous?: GraphLayout,
   anchor?: string,
-  change: LayoutChange = "expand",
+  change: LayoutChange = "down",
 ): Promise<GraphLayout> {
   const previousBoxes = new Map(
     previous?.nodes.map((node) => [node.id, { ...node.position, ...node.size }]),
@@ -98,7 +98,12 @@ export async function layoutProgression(
     if (proposed) {
       for (const [id, box] of boxes)
         if ([...proposed.values()].some((other) => overlaps(box, other))) seeds.add(id);
-      nearby = fitNewCards(boxes, proposed, width);
+      nearby = fitNewCards(
+        boxes,
+        proposed,
+        width,
+        change === "collapse" ? 0 : change === "up" ? -1 : 1,
+      );
     } else {
       nearby = undefined;
     }
@@ -230,39 +235,53 @@ function collidingCards(boxes: Map<string, Box>) {
   return collisions;
 }
 
-function shiftedCards(
+function fitNewCards(
   fixed: Map<string, Box>,
   added: Map<string, Box>,
-  offset: number,
+  limit: number,
+  verticalDirection: number,
 ) {
-  const result = new Map(fixed);
-  for (const [id, box] of added) result.set(id, { ...box, x: box.x + offset });
-  return result;
-}
-
-function fitNewCards(fixed: Map<string, Box>, added: Map<string, Box>, limit: number) {
-  const shifts = new Set([0]);
+  const obstacles = [...fixed.values()];
+  const vertical = new Set([0]);
   for (const box of added.values()) {
-    for (const other of fixed.values()) {
-      if (
-        box.y >= other.y + other.height + cardClearance ||
-        other.y >= box.y + box.height + cardClearance
-      )
-        continue;
-      shifts.add(other.x - box.x - box.width - cardClearance);
-      shifts.add(other.x + other.width + cardClearance - box.x);
+    for (const other of obstacles) {
+      if (horizontalGap(box, other) >= limit + cardClearance) continue;
+      vertical.add(
+        verticalDirection > 0
+          ? other.y + other.height + cardClearance - box.y
+          : other.y - box.y - box.height - cardClearance,
+      );
     }
   }
-  const ordered = [...shifts]
-    .filter((shift) => Math.abs(shift) <= limit)
+  const rows = [...vertical]
+    .filter(
+      (dy) => dy === 0 || (dy * verticalDirection > 0 && Math.abs(dy) <= 2 * limit),
+    )
     .sort((a, b) => Math.abs(a) - Math.abs(b));
-  for (const shift of ordered) {
-    const overlapsFixed = [...added.values()].some((box) =>
-      [...fixed.values()].some((other) =>
-        overlaps({ ...box, x: box.x + shift }, other),
-      ),
+  for (const dy of rows) {
+    const moved = [...added].map(
+      ([id, box]) => [id, { ...box, y: box.y + dy }] as const,
     );
-    if (!overlapsFixed) return shiftedCards(fixed, added, shift);
+    const horizontal = new Set([0]);
+    for (const [, box] of moved) {
+      for (const other of obstacles) {
+        if (verticalGap(box, other) >= cardClearance) continue;
+        horizontal.add(other.x - box.x - box.width - cardClearance);
+        horizontal.add(other.x + other.width + cardClearance - box.x);
+      }
+    }
+    const shifts = [...horizontal]
+      .filter((dx) => Math.abs(dx) <= limit)
+      .sort((a, b) => Math.abs(a) - Math.abs(b));
+    for (const dx of shifts) {
+      const candidate = moved.map(
+        ([id, box]) => [id, { ...box, x: box.x + dx }] as const,
+      );
+      if (
+        candidate.every(([, box]) => obstacles.every((other) => !overlaps(box, other)))
+      )
+        return new Map([...fixed, ...candidate]);
+    }
   }
 }
 

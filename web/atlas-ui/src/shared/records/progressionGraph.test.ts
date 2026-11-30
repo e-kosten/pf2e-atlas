@@ -340,7 +340,7 @@ function fixtureLayout(
   graph: GraphContents,
   previous: GraphLayout,
   anchor = "record:root",
-  change: LayoutChange = "expand",
+  change: LayoutChange = "down",
 ) {
   return layoutProgression(
     graph,
@@ -502,7 +502,14 @@ describe("Progression graph layout", () => {
   });
 
   it("uses full reflow when the anchored neighborhood still collides with a fixed card", async () => {
-    const source = withDependents(overview([dependent("blocker")]));
+    const source = withDependents(
+      overview([
+        dependent("blocker"),
+        dependent("lower"),
+        dependent("lower2"),
+        dependent("lower3"),
+      ]),
+    );
     const blocker = dependent("middle");
     blocker.requirements = [requirement("blocker", "/root")];
     const middle = dependent("far");
@@ -518,6 +525,9 @@ describe("Progression graph layout", () => {
     const previous = placedGraph(graph, {
       "record:root": { x: 0, y: 0 },
       "record:blocker": { x: 0, y: 94 },
+      "record:lower": { x: 0, y: 188 },
+      "record:lower2": { x: 0, y: 282 },
+      "record:lower3": { x: 0, y: 376 },
       "record:middle": { x: 400, y: 94 },
       "record:far": { x: 400, y: 188 },
     });
@@ -525,6 +535,9 @@ describe("Progression graph layout", () => {
       "record:root": { x: 0, y: 0 },
       "record:new": { x: 0, y: 94 },
       "record:blocker": { x: 0, y: 188 },
+      "record:lower": { x: 0, y: 282 },
+      "record:lower2": { x: 0, y: 376 },
+      "record:lower3": { x: 0, y: 470 },
       "record:middle": { x: 400, y: 188 },
       "record:far": { x: 400, y: 282 },
     };

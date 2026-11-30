@@ -1328,7 +1328,7 @@ test("anchors War Mage and holds the camera through expand, Hide and both collap
   expect(await selectedPosition()).toBe(anchor);
 });
 
-test("anchors the clicked arrow instead of the previous selection in the expanded Medic graph", async ({
+test("keeps the expanded Medic neighborhood fixed when opening the War Mage branch", async ({
   page,
 }) => {
   await page.emulateMedia({ reducedMotion: "reduce" });
@@ -1344,7 +1344,14 @@ test("anchors the clicked arrow instead of the previous selection in the expande
   const positions = () =>
     viewport
       .locator(".x6-node")
-      .evaluateAll((nodes) => nodes.map((node) => node.getAttribute("transform")));
+      .evaluateAll((nodes) =>
+        Object.fromEntries(
+          nodes.map((node) => [
+            node.getAttribute("data-cell-id"),
+            node.getAttribute("transform"),
+          ]),
+        ),
+      );
 
   for (const name of ["Battle Medicine", "Godless Healing", "Medic Dedication"]) {
     const arrow = card("Expand dependents of " + name);
@@ -1357,6 +1364,7 @@ test("anchors the clicked arrow instead of the previous selection in the expande
   expect(await positions()).toEqual(beforeSelection);
   await dialog.getByRole("button", { name: "Fit View", exact: true }).click();
 
+  const existingPositions = await positions();
   const warMage = card("War Mage Dedication");
   const before = (await warMage.boundingBox())!;
   const camera = viewport.locator(".x6-graph-svg-viewport");
@@ -1367,6 +1375,7 @@ test("anchors the clicked arrow instead of the previous selection in the expande
   const after = (await warMage.boundingBox())!;
   expect(after.x).toBeCloseTo(before.x, 0);
   expect(after.y).toBeCloseTo(before.y, 0);
+  expect(await positions()).toMatchObject(existingPositions);
   await expect(
     connections.getByText("Legendary in Medicine is required by All of"),
   ).toBeAttached();

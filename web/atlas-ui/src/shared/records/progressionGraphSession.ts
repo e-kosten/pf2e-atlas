@@ -334,7 +334,7 @@ export function useProgressionGraph(
           surface.current ?? document.body,
           frame,
           id,
-          direction ? "expand" : action === "hide" ? "hide" : "collapse",
+          direction ?? (action === "hide" ? "hide" : "collapse"),
         );
         if (!valid()) return;
         const selected = client.getQueryData<SavedView>(key)?.selected ?? root;
