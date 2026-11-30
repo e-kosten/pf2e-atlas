@@ -199,6 +199,7 @@ function AtlasWorkspace({
   );
   const workspace = useSearchWorkspace({
     enabled: !routeError && section === "search",
+    tableEnabled: active && !routeError && section === "search",
     referenceReady: readiness.data?.status === "ready",
     initialReferenceGeneration: readiness.data?.artifact_generation ?? undefined,
     searchProfile: searchProfile.id,

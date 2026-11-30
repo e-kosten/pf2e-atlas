@@ -8,10 +8,17 @@ import {
 import { RecordPreviewDrawer } from "./RecordPreviewDrawer";
 import { useRecordPreview } from "./useRecordPreview";
 
+export type ReferencePreviewOptions = {
+  preview: ReturnType<typeof useRecordPreview>;
+  readingContext?: ReactNode;
+  fallbackFocus?: () => HTMLElement | null | undefined;
+};
+
 type HelpHostProps = {
   children: ReactNode;
   generation?: string;
   visibleOwnerRecordKey?: string;
+  recordPreview?: ReferencePreviewOptions;
   recordActions?: (
     record: import("../../generated/atlas").RecordSummaryView,
   ) => ReactNode;
@@ -23,9 +30,21 @@ export function ReferenceHelpHost({
   generation,
   recordActions,
   visibleOwnerRecordKey,
+  recordPreview,
 }: HelpHostProps) {
   const onHelp = useReferenceHelpHandler();
   const onReference = useReferenceRecordNavigation();
+  if (recordPreview)
+    return (
+      <ReferenceHelpSession
+        {...recordPreview}
+        generation={generation}
+        recordActions={recordActions}
+        visibleOwnerRecordKey={visibleOwnerRecordKey}
+      >
+        {children}
+      </ReferenceHelpSession>
+    );
   return (onHelp || onReference) &&
     !recordActions &&
     visibleOwnerRecordKey === undefined ? (
@@ -41,14 +60,21 @@ export function ReferenceHelpHost({
   );
 }
 
-function LocalReferenceHelpHost({
+function LocalReferenceHelpHost(props: HelpHostProps) {
+  const preview = useRecordPreview(undefined, props.generation);
+  return <ReferenceHelpSession {...props} preview={preview} />;
+}
+
+function ReferenceHelpSession({
   children,
   generation,
   recordActions,
   visibleOwnerRecordKey,
-}: HelpHostProps) {
+  preview,
+  readingContext,
+  fallbackFocus,
+}: HelpHostProps & ReferencePreviewOptions) {
   const atlasRouter = useAtlasRouter();
-  const preview = useRecordPreview(undefined, generation);
   const { destination, closeForNavigation } = preview;
   useEffect(() => {
     if (!destination) return;
@@ -68,7 +94,9 @@ function LocalReferenceHelpHost({
         preview={preview}
         actions={preview.detail && recordActions?.(preview.detail.record)}
         visibleOwnerRecordKey={visibleOwnerRecordKey}
-        restoreAnchorFocus={false}
+        readingContext={readingContext}
+        fallbackFocus={fallbackFocus}
+        restoreAnchorFocus={Boolean(fallbackFocus)}
       />
     </ReferenceHelpProvider>
   );

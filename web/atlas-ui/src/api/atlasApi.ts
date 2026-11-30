@@ -38,6 +38,8 @@ import type {
   ReorderSavedListItemRequest,
   SavedListMutationView,
   SearchResultsPage,
+  SearchTablePage,
+  SearchTableRequest,
   SimilarityPartsRequest,
   SimilarityPartsView,
   SimilaritySourceRequest,
@@ -107,6 +109,13 @@ export async function searchPage(
   return checkSearchResults(
     await http.searchPage(checkRequest(request), { signal, intent: "read" }),
   );
+}
+
+export function searchTable(
+  request: SearchTableRequest,
+  signal?: AbortSignal,
+): Promise<SearchTablePage> {
+  return http.searchTable(checkRequest(request), { signal, intent: "read" });
 }
 
 export function searchExact(

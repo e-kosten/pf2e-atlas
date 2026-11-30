@@ -5,6 +5,8 @@ import type { ReactNode } from "react";
 import type { FactView, NumberFactView } from "../../generated/atlas";
 import { ReferenceValue } from "./ReferenceHelp";
 
+export const bulkText = (value: number) => (value === 0.1 ? "L" : String(value));
+
 export type FactValueRenderer = (value: ReactNode) => ReactNode;
 
 /** Scalar facts render the label supplied by Rust; the token remains identity. */

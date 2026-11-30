@@ -1,16 +1,10 @@
-import { useAtlasRouter } from "../../app/router";
 import { RecordEditionBadge } from "./RecordEditionBadge";
-import {
-  destinationHref,
-  isPrimaryActivation,
-  navigatePath,
-} from "../../app/navigation";
-import { recordDestination } from "../../app/destinations";
 import { Button } from "antd";
 import type { ReactNode } from "react";
 import type { RecordSummaryView } from "../../generated/atlas";
 import { RecordIdentityBadges } from "./RecordIdentityBadges";
 import { RecordRarity } from "./RecordRarity";
+import { useRecordResultLink } from "./useRecordResultLink";
 export function RecordBrowseSummary({
   record,
   selected,
@@ -32,17 +26,17 @@ export function RecordBrowseSummary({
   searchCard?: boolean;
   previewOnEnter?: boolean;
 }) {
-  const atlasRouter = useAtlasRouter();
+  const link = useRecordResultLink({
+    recordKey: record.record_key,
+    selected,
+    disabled,
+    href,
+    previewOnEnter,
+    onPreview,
+  });
   const classification = [record.kind_label, record.level?.toString()]
     .filter(Boolean)
     .join(" ");
-  const recordHref =
-    href ??
-    destinationHref(
-      recordDestination({
-        recordKey: record.record_key,
-      }),
-    );
   const scenario = qualifiers === undefined ? record.creature_display : undefined;
   const source = record.publication ?? record.pack;
   const showSource =
@@ -83,52 +77,11 @@ export function RecordBrowseSummary({
           color: selected ? "var(--selection-text)" : undefined,
         },
       }}
-      data-record-key={record.record_key}
-      href={recordHref}
+      {...link}
       block
       color="default"
       variant="text"
       disabled={disabled}
-      aria-current={selected ? "true" : undefined}
-      onClick={(event) => {
-        if (!isPrimaryActivation(event)) return;
-        event.preventDefault();
-        onPreview(event.currentTarget);
-      }}
-      onKeyDown={(event) => {
-        if (disabled) return;
-        if (event.key === "Enter" && isPrimaryActivation(event)) {
-          event.preventDefault();
-          if (previewOnEnter) onPreview(event.currentTarget);
-          else navigatePath(recordHref, atlasRouter);
-          return;
-        }
-        if (event.key === " " && isPrimaryActivation(event)) {
-          event.preventDefault();
-          onPreview(event.currentTarget);
-        }
-        if (
-          ["ArrowDown", "ArrowUp", "j", "k"].includes(event.key) &&
-          isPrimaryActivation(event)
-        ) {
-          event.preventDefault();
-          const links = Array.from(
-            event.currentTarget
-              .closest('[role="list"], .reference-results')
-              ?.querySelectorAll<HTMLElement>("[data-record-key]") ?? [],
-          );
-          const index = links.indexOf(event.currentTarget);
-          links[
-            Math.max(
-              0,
-              Math.min(
-                links.length - 1,
-                index + (["ArrowDown", "j"].includes(event.key) ? 1 : -1),
-              ),
-            )
-          ]?.focus();
-        }
-      }}
     >
       <div className="reference-result__title">
         <strong>{record.title}</strong> <span>{classification}</span>

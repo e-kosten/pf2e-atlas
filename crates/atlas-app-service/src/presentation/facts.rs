@@ -53,7 +53,7 @@ pub(super) fn unavailable<T>() -> FactView<T> {
 }
 // Enum serialization owns the upstream identifier spelling. Tagged singleton
 // unions carry exactly one identifier in `$value`; no authored object is queried.
-pub(super) fn token(v: &impl Serialize) -> Option<String> {
+pub(crate) fn token(v: &impl Serialize) -> Option<String> {
     let v = serde_json::to_value(v).ok()?;
     v.as_str()
         .or_else(|| v.get("$value").and_then(serde_json::Value::as_str))

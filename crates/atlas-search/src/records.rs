@@ -109,6 +109,14 @@ impl AtlasRetrievalService {
         }
         Ok(result)
     }
+    /// Read a bounded batch of checked product snapshots in one statement.
+    pub fn read_source_records(
+        &self,
+        keys: &[RecordKey],
+    ) -> Result<Vec<SourceBackedRecord>, SearchError> {
+        Ok(self.index.read_source_records(keys)?)
+    }
+
     pub fn get_record(
         &self,
         request: GetRecordRequest<'_>,

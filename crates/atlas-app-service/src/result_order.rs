@@ -55,10 +55,14 @@ pub(crate) fn price_labels(
             .iter()
             .find(|p| p.key.to_string() == record.record_key)
             .and_then(|p| p.copper.as_value())
-            .map(|v| format!("{} gp each", gold_label(*v)));
+            .map(|v| unit_price_label(*v));
     }
     Ok(())
 }
+pub(crate) fn unit_price_label(copper: f64) -> String {
+    format!("{} gp each", gold_label(copper))
+}
+
 /// Shift the stored copper's shortest decimal representation, avoiding another rounded numeric conversion.
 fn gold_label(copper: f64) -> String {
     let raw = copper.to_string();

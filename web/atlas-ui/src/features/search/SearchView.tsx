@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef } from "react";
 import { useAtlasRouter } from "../../app/router";
 import { ErrorNotice } from "../../shared/feedback/ErrorNotice";
 import { type HistoryState } from "@tanstack/react-router";
@@ -15,7 +15,7 @@ import {
 } from "../../shared/filters/FilterPanel";
 import { ReferenceBrowser } from "../../shared/records/ReferenceBrowser";
 import { ResultPaneHeader, searchResultsCaption } from "./ResultPaneHeader";
-import { useDelayedLoading } from "../../shared/ui/LoadingStatus";
+import { LoadingStatus, useDelayedLoading } from "../../shared/ui/LoadingStatus";
 import type { SearchResultRow } from "../../generated/atlas";
 import type { SearchWorkspaceState } from "./useSearchWorkspace";
 import { appError } from "../../shared/feedback/errorMessages";
@@ -36,6 +36,10 @@ import {
   INVALID_SIMILARITY_SOURCE,
 } from "../../shared/filters/searchState";
 import { ReferenceHelpHost } from "../../shared/records/ReferenceHelpHost";
+import { SearchResultsTable } from "./SearchResultsTable";
+import { useSearchTablePreview } from "./useSearchTablePreview";
+import { SearchMatchContext } from "../../shared/records/SearchMatchContext";
+import { ReaderMatchNavigation } from "../../shared/records/ReaderMatchNavigation";
 
 export function SearchView({
   workspace,
@@ -97,6 +101,68 @@ export function SearchView({
   }, [request, seed, atlasRouter]);
   const page = workspace.resultPage;
   const early = workspace.earlyExactMatches;
+  const table = workspace.resultTable;
+  const tableRows = table?.rows;
+  const tableLayout = table?.tableLayout ?? false;
+  const workspaceElement = useRef<HTMLElement>(null);
+  const pendingViewFocus = useRef<{ table: boolean; opener: HTMLElement } | undefined>(
+    undefined,
+  );
+  function changeResultView(nextTable: boolean) {
+    const toggle = workspaceElement.current?.querySelector<HTMLElement>(
+      "[data-results-view-toggle]",
+    );
+    const active = toggle?.ownerDocument.activeElement;
+    if (
+      toggle &&
+      active instanceof HTMLElement &&
+      (active === toggle.ownerDocument.body || toggle.contains(active))
+    )
+      pendingViewFocus.current = { table: nextTable, opener: active };
+    else pendingViewFocus.current = undefined;
+    table?.setShowTable(nextTable);
+  }
+  useLayoutEffect(() => {
+    const pending = pendingViewFocus.current;
+    if (!pending) return;
+    if (pending.table !== Boolean(table?.showTable)) {
+      pendingViewFocus.current = undefined;
+      return;
+    }
+    if (pending.table !== tableLayout) return;
+    pendingViewFocus.current = undefined;
+    const { activeElement, body } = pending.opener.ownerDocument;
+    if (activeElement === body || activeElement === pending.opener)
+      workspaceElement.current
+        ?.querySelector<HTMLInputElement>("[data-results-view-toggle] input:checked")
+        ?.focus({ preventScroll: true });
+  }, [table?.showTable, tableLayout]);
+  const generation = page?.artifact_generation ?? early?.artifact_generation;
+  const tablePreview = useSearchTablePreview({
+    tableLayout,
+    active: Boolean(
+      table?.active && !workspace.resultsRecovering && !workspace.resultsPaused,
+    ),
+    generation: generation ?? workspace.referenceGeneration ?? undefined,
+    selectedRecordKey: workspace.selectedRecordKey,
+    reading: workspace.reading,
+    workspaceElement,
+  });
+  const tableStatus = table?.error ? (
+    <ErrorNotice
+      className="search-results-table__failure"
+      compact
+      error={table.error}
+      title="Unable to load table"
+      action={
+        <Button size="small" onClick={table.retry}>
+          Retry
+        </Button>
+      }
+    />
+  ) : table?.loading ? (
+    <LoadingStatus label="Loading table…" className="search-results-table__loading" />
+  ) : undefined;
   const rows = useMemo<SearchResultRow[]>(
     () =>
       page?.rows ??
@@ -118,6 +184,41 @@ export function SearchView({
         : `Page ${page.page.number}, ${searchResultsCaption(workspace)}`
       : undefined;
   const mode = page?.mode;
+  const matchDisplay = effectiveMatchDisplay(
+    profile.preferences.matchDisplay,
+    mode?.kind === "similar_records",
+  );
+  const query = mode?.kind === "text_search" ? mode.query : undefined;
+  const drawerDetail = tablePreview.preview.detail;
+  const evidenceRow =
+    tablePreview.rootKey &&
+    drawerDetail?.record.record_key === tablePreview.rootKey &&
+    drawerDetail?.artifact_generation === page?.artifact_generation &&
+    !drawerDetail?.selected.embedded_path.length &&
+    !drawerDetail?.selected.field &&
+    !drawerDetail?.selected.passage &&
+    !tablePreview.preview.readingHistory.canGoBack
+      ? page?.rows.find((row) => row.record.record_key === tablePreview.rootKey)
+      : undefined;
+  const readingContext =
+    evidenceRow && !workspace.evidencePending ? (
+      <ReaderMatchNavigation.Provider
+        value={(navigation, anchor) =>
+          tablePreview.preview.open(navigation.record_key, anchor, navigation)
+        }
+      >
+        <SearchMatchContext
+          row={evidenceRow}
+          matchDisplay={matchDisplay}
+          showSmallerWeights={profile.preferences.showSmallerWeights}
+          query={query}
+          clauses={page?.relationship_clauses}
+          filter={workspace.resultFilter}
+          generation={page?.artifact_generation}
+          onRefresh={workspace.refreshResults}
+        />
+      </ReaderMatchNavigation.Provider>
+    ) : undefined;
   const acknowledged =
     page &&
     mode?.kind === "similar_records" &&
@@ -172,7 +273,7 @@ export function SearchView({
   );
   return (
     <ReferenceHelpHost generation={workspace.filterEditor?.artifact_generation}>
-      <main className="search-workspace">
+      <main className="search-workspace" ref={workspaceElement}>
         <div role="status" className="sr-only" aria-label={pendingLabel}>
           {pendingLabel ?? settledAnnouncement}
         </div>
@@ -294,20 +395,36 @@ export function SearchView({
                 : "Search or choose filters."
           }
           rows={rows}
-          showMatchContext={!workspace.evidencePending}
-          matchDisplay={effectiveMatchDisplay(
-            profile.preferences.matchDisplay,
-            mode?.kind === "similar_records",
-          )}
-          showSmallerWeights={profile.preferences.showSmallerWeights}
-          query={
-            workspace.resultPage?.mode.kind === "text_search"
-              ? workspace.resultPage.mode.query
+          resultsLayout={tableLayout ? "table" : "list"}
+          resultsStatus={tableStatus}
+          renderResults={
+            tableLayout
+              ? (rowAction, onPreview) =>
+                  tableRows && (
+                    <SearchResultsTable
+                      rows={rows}
+                      factsByKey={tableRows}
+                      selectedRecordKey={tablePreview.rootKey ?? null}
+                      rowAction={rowAction}
+                      onPreview={onPreview}
+                    />
+                  )
               : undefined
           }
+          recordPreview={{
+            preview: tablePreview.preview,
+            readingContext,
+            fallbackFocus: tablePreview.rootKey
+              ? () => tablePreview.fallbackFocus(tablePreview.rootKey!)
+              : undefined,
+          }}
+          showMatchContext={!workspace.evidencePending}
+          matchDisplay={matchDisplay}
+          showSmallerWeights={profile.preferences.showSmallerWeights}
+          query={query}
           relationshipClauses={workspace.resultPage?.relationship_clauses}
           filter={workspace.resultFilter}
-          generation={page?.artifact_generation ?? early?.artifact_generation}
+          generation={generation}
           onRefreshResults={workspace.refreshResults}
           resultsBusy={Boolean(pending && !early && pending !== "evidence")}
           suspendResultsScroll={pending === "search"}
@@ -324,20 +441,26 @@ export function SearchView({
             )
           }
           readerStatus={pending === "evidence" ? pendingLabel : undefined}
-          selectedRecordKey={workspace.selectedRecordKey}
-          onSelect={(row, request) =>
-            workspace.selectRecord(
-              row.record.record_key,
-              request,
-              early?.artifact_generation,
-            )
+          selectedRecordKey={tableLayout ? null : workspace.selectedRecordKey}
+          onSelect={(row, request, anchor) => {
+            if (tableLayout)
+              tablePreview.open(row.record.record_key, anchor, request.navigation);
+            else
+              workspace.selectRecord(
+                row.record.record_key,
+                request,
+                early?.artifact_generation,
+              );
+          }}
+          onClearSelection={
+            tableLayout ? undefined : () => workspace.selectRecord(null)
           }
-          onClearSelection={() => workspace.selectRecord(null)}
           reading={workspace.reading}
           positions={workspace.positions}
           resultsHeader={
             <ResultPaneHeader
               workspace={workspace}
+              onViewChange={changeResultView}
               pendingLabel={
                 pending === "search" || pending === "evidence"
                   ? undefined

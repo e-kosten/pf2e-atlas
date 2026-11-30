@@ -1391,9 +1391,13 @@ prerequisite for an ordinary at-table roll.
 ### In-place reference reading
 
 There is one record page and one contextual reference Drawer. There is no separate
-Reader mode, companion layout or reader route. Search results, saved-list members
-and Add candidates keep their primary selected-record detail pane; following a
-reference does not replace that selection or commit a mutation.
+Reader mode, companion layout or reader route. Search List results, saved-list members
+and Add candidates keep their primary selected-record detail pane. Following a
+reference preserves that selection and leaves saved state intact. In Search
+Table, give the results the full width at every viewport size. Open result links
+in the same contextual Drawer and keep the Table host in place while it loads
+eligible pages. If List already has a record open, open its exact record address
+in the Drawer and retain the reading bookmark for the return to List.
 
 Use `RecordReferenceDrawer` for linked records, contextual definitions and Original
 record links on every viewport outside a compact choice picker. Trait badges and trait Similar seeds with readable

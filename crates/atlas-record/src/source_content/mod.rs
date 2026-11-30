@@ -48,6 +48,9 @@ pub use parser::LocalizationResolver;
 pub use preparation::{is_safe_content_url, prepare_reference_definition, prepare_source_content};
 pub use text_projection::plain_text as prepared_plain_text;
 
+mod excerpt;
+pub use excerpt::public_description_excerpt;
+
 mod definition_references;
 pub use definition_references::{
     AuthoredLocalizationOccurrence, authored_localization_occurrences,
