@@ -6,7 +6,7 @@ import type {
   WeaponDamageReferenceView,
   KitEntryReferenceView,
 } from "../../generated/atlas";
-import { FactLine, FactRow, NumberFact, factText } from "./presentationFacts";
+import { FactLine, FactRow, NumberFact, bulkText, factText } from "./presentationFacts";
 
 const optional = (fact: FactView<unknown>) =>
   !["missing", "null", "not_applicable"].includes(fact.state);
@@ -22,7 +22,6 @@ const secondaryFact = (fact: FactView<unknown>) =>
     : !["missing", "not_applicable"].includes(fact.state);
 const words = (value: string) =>
   value.replace(/([a-z])([A-Z])/g, "$1 $2").replace(/[-_]/g, " ");
-const bulk = (value: number) => (value === 0.1 ? "L" : String(value));
 
 function BaseDamage({ fact }: { fact: FactView<WeaponDamageReferenceView> }) {
   if (!fact.value) return <FactLine label="Base damage" fact={fact} required />;
@@ -297,11 +296,11 @@ export function PhysicalDetails({ details }: { details: PhysicalDetailsView }) {
       return (
         <div className="record-fact-list">
           <FactLine label="Capacity" fact={c.capacity} format={(v) => `${v} Bulk`} />
-          <FactLine label="Ignored Bulk" fact={c.ignored_bulk} format={bulk} />
+          <FactLine label="Ignored Bulk" fact={c.ignored_bulk} format={bulkText} />
           <FactLine
             label="Held or stowed Bulk"
             fact={c.held_or_stowed_bulk}
-            format={bulk}
+            format={bulkText}
           />
           <FactLine
             label="Stowing"

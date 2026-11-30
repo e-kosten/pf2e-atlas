@@ -1,7 +1,9 @@
 mod build_conditions;
+mod build_selections;
 mod casting;
 mod qualified_companions;
 mod qualified_proficiency;
+mod remaining_build_facts;
 mod skill_groups;
 
 use super::{
@@ -24,6 +26,8 @@ pub(super) struct ClauseParser<'a> {
     pub owner: &'a RecordKey,
     pub owner_archetype: Option<&'a str>,
     pub owner_class_traits: &'a [String],
+    pub owner_traits: &'a [String],
+    pub assurance_skill_scope: bool,
     pub index: &'a ProgressionIndex,
 }
 
@@ -47,6 +51,14 @@ impl<'a> Fragment<'a> {
             start: self.start,
             end: self.start + self.text.len(),
         }
+    }
+
+    fn resolved_operand(self, name: &str, resolved: Option<Expression>) -> Expression {
+        resolved.unwrap_or_else(|| {
+            build_conditions::name_fragment(self, name)
+                .unwrap_or(self)
+                .unresolved()
+        })
     }
 
     fn unresolved(self) -> Expression {
@@ -89,6 +101,8 @@ impl ClauseParser<'_> {
                 .or_else(|| self.qualified_casting(fragment))
                 .or_else(|| self.qualified_proficiency(fragment))
                 .or_else(|| self.qualified_companion(fragment))
+                .or_else(|| self.build_selections(fragment))
+                .or_else(|| self.remaining_build_facts(fragment))
         {
             return expression;
         }
@@ -335,7 +349,10 @@ impl ClauseParser<'_> {
                     .get(&normalize_title(&mapping.title))?
                     .iter()
                     .find(|candidate| {
-                        candidate.family == "feat" && candidate.key == mapping.target
+                        candidate.family == "feat"
+                            && candidate.key == mapping.target
+                            && (candidate.key.pack().as_str() != "classfeatures"
+                                || candidate.class_feature)
                     })?;
                 return Some(Expression::Record {
                     record_key: candidate.key.clone(),

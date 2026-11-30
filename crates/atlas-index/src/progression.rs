@@ -11,7 +11,7 @@ use atlas_record::source_record::{SourceBackedRecord, SourceContentOutcome, Sour
 use rusqlite::{Connection, OptionalExtension, params};
 use std::collections::{BTreeMap, BTreeSet};
 
-pub const PROGRESSION_RECIPE: &str = "record-progression/v5";
+pub const PROGRESSION_RECIPE: &str = "record-progression/v6";
 pub(crate) const PREREQUISITE_KIND: &str = "Prerequisite";
 pub(crate) const ORDINARY_RELATIONSHIP: &str = "o.kind NOT IN ('Prerequisite','FeatAccess')";
 
@@ -419,6 +419,7 @@ pub(crate) fn replace(
 fn validates_expression(
     stored: &PrerequisiteExpression,
     replayed: &PrerequisiteExpression,
+    authored: Option<&str>,
 ) -> bool {
     use PrerequisiteExpression::{AllOf, AnyOf, Unresolved};
     match (stored, replayed) {
@@ -428,14 +429,16 @@ fn validates_expression(
                 && children
                     .iter()
                     .zip(expected)
-                    .all(|(a, b)| validates_expression(a, b))
+                    .all(|(a, b)| validates_expression(a, b, authored))
         }
-        (
-            Unresolved { text },
-            PrerequisiteExpression::Record {
-                label, evidence, ..
-            },
-        ) => *evidence != PrerequisiteEvidence::ReviewedMapping && text == label,
+        (Unresolved { text }, expected) if contains_unreviewed_record(expected) => {
+            let written = expected.linked_record().and_then(|(_, range)| {
+                let range = range?;
+                authored?.get(range.start..range.end)
+            });
+            written == Some(text.as_str())
+                || matches!(expected, PrerequisiteExpression::Record { label, .. } if text == label)
+        }
         _ => stored == replayed,
     }
 }
@@ -484,11 +487,9 @@ fn validates_clause(
     }
     if let PrerequisiteExpression::Unresolved { text } = &stored.expression
         && contains_unreviewed_record(&replayed.expression)
-    {
-        // A single excluded name can prevent an entire compound clause from
-        // becoming a group at ingest. Exact reviewed keys are unaffected by
-        // excluded names, so a mapping alone cannot justify fallback.
-        return content
+        // An excluded name can prevent a whole clause from resolving. Exact
+        // reviewed keys are unaffected and cannot justify this fallback.
+        && content
             .iter()
             .find_map(|outcome| match &outcome.status {
                 SourceContentStatus::Prepared(prepared) if prepared.locator == stored.locator => {
@@ -496,9 +497,11 @@ fn validates_clause(
                 }
                 _ => None,
             })
-            .is_some_and(|visible| text == visible.trim());
+            .is_some_and(|visible| text == visible.trim())
+    {
+        return true;
     }
-    validates_expression(&stored.expression, &replayed.expression)
+    validates_expression(&stored.expression, &replayed.expression, authored)
 }
 
 /// An excluded spell can leave the casting operand unresolved, while the
@@ -571,6 +574,32 @@ mod tests {
     use crate::{SourceRelationshipDirection, SourceRelationshipRequest};
     use atlas_domain::{QueryRecordSelection, QueryRelationship, QueryRelationshipDirection};
     use serde_json::json;
+
+    #[test]
+    fn excluded_operand_replays_against_authored_span_not_presentation_label() {
+        use atlas_record::progression::TextRange;
+        let authored = "abyssal or carcharodon merfolk heritage";
+        let expected = PrerequisiteExpression::Record {
+            record_key: "heritages:AbyssalMerfolk01".parse().unwrap(),
+            label: "Abyssal Merfolk".into(),
+            evidence: PrerequisiteEvidence::QualifiedTitle,
+            text_range: Some(TextRange {
+                start: 0,
+                end: "abyssal".len(),
+            }),
+        };
+        let abstention = PrerequisiteExpression::Unresolved {
+            text: "abyssal".into(),
+        };
+        assert!(validates_expression(&abstention, &expected, Some(authored)));
+        assert!(!validates_expression(
+            &PrerequisiteExpression::Unresolved {
+                text: "carcharodon".into()
+            },
+            &expected,
+            Some(authored)
+        ));
+    }
 
     #[test]
     fn named_casting_replay_checks_access_and_allows_excluded_spell_abstention() {

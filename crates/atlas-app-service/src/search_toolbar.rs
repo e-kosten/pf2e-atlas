@@ -422,7 +422,11 @@ pub(crate) fn resolve(
         .filter_map(|id| fields.get(id).map(|field| quick_view(field)))
         .collect();
     let has_refinements = scope.as_ref().is_some_and(|scope| scope.has_refinements);
+    let table_kind = scope
+        .as_ref()
+        .and_then(|scope| crate::search_table::table_kind_for_scope(&scope.atoms));
     SearchFilterToolbarView {
+        table_kind,
         fields: toolbar_fields,
         retained_fields,
         kind_scope: scope.map(|scope| scope.kind_filter),
@@ -457,6 +461,37 @@ mod tests {
             .iter()
             .map(|field| field.field_id.as_str())
             .collect()
+    }
+
+    #[test]
+    fn comparison_tables_follow_the_complete_committed_kind_scope() {
+        use atlas_app_model::SearchTableKind::*;
+        for (filter, expected) in [
+            (kind(&["all_spells"]), Some(Spells)),
+            (kind(&["all_equipment"]), Some(Equipment)),
+            (kind(&["background"]), Some(Backgrounds)),
+            (kind(&["all_spells", "background"]), None),
+            (kind(&["weapon", "shield"]), Some(Equipment)),
+            (kind(&["all_spells", "journal"]), None),
+            (
+                json!({"kind":"any_of","children":[kind(&["spell"]),kind(&["focus_spell"])]}),
+                None,
+            ),
+            (
+                json!({"kind":"all_of","children":[kind(&["all_spells"]),
+                    {"kind":"not","predicate":kind(&["spell","cantrip","focus_spell"])}
+                ]}),
+                Some(Spells),
+            ),
+            (
+                json!({"kind":"all_of","children":[kind(&["all_spells"]),
+                    {"kind":"not","predicate":kind(&["all_spells"])}
+                ]}),
+                None,
+            ),
+        ] {
+            assert_eq!(view(filter).table_kind, expected);
+        }
     }
 
     #[test]

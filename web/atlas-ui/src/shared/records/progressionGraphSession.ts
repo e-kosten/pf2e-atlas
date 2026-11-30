@@ -14,7 +14,7 @@ import {
   referenceQueryMeta,
 } from "../queries/referenceQueries";
 import type { GraphCamera } from "./progressionGraphCamera";
-import { repairProgressionConnectors } from "./progressionGraphConnectorRepair";
+import { progressionConnectorsAreClear } from "./progressionGraphConnectors";
 import { measureProgressionCards } from "./progressionGraphCards";
 import {
   layoutProgression,
@@ -58,7 +58,7 @@ type Frame = {
   contents: GraphContents;
   canvas: GraphContents;
   layout: GraphLayout;
-  atlasLayout: GraphLayout;
+  logicalLayout: GraphLayout;
 };
 type SavedView = {
   frame?: Frame;
@@ -172,25 +172,24 @@ async function arrange(
   );
   const anchor = id && canvas.items.has(id) ? id : graph.anchor;
   const previous =
-    current?.orientation === orientation ? current.atlasLayout : undefined;
+    current?.orientation === orientation ? current.logicalLayout : undefined;
   async function candidate(placement?: LayoutChange) {
-    const atlasLayout = await layoutProgression(
+    const logicalLayout = await layoutProgression(
       canvas,
       sizes,
       previous,
       anchor,
       placement,
     );
-    const layout = await repairProgressionConnectors(atlasLayout);
-    if (layout)
+    if (progressionConnectorsAreClear(logicalLayout))
       return {
         version: Symbol(),
         orientation,
         graph,
         contents,
         canvas,
-        layout: orientGraphLayout(layout, orientation),
-        atlasLayout,
+        layout: orientGraphLayout(logicalLayout, orientation),
+        logicalLayout,
       };
   }
   const local = await candidate(change);

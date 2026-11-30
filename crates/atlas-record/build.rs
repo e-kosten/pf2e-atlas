@@ -63,7 +63,7 @@ fn bundle_mappings() -> Result<(), Box<dyn Error>> {
     for (owner, entries) in &scoped {
         for (phrase, entry) in entries {
             if owner.pack().as_str() != "feats-srd"
-                || entry.target.pack().as_str() != "feats-srd"
+                || !matches!(entry.target.pack().as_str(), "feats-srd" | "classfeatures")
                 || owner == &entry.target
                 || title::normalize_title(&entry.title).is_empty()
                 || mappings.contains_key(phrase)

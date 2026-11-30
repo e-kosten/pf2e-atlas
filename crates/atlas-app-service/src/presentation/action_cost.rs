@@ -3,7 +3,7 @@ use super::*;
 use atlas_foundry_model::generated::AbilitySystemSourceActionTypeSourceFromSchemaValue as ActionType;
 use atlas_record::source_record::spell_casting_form;
 
-pub(super) fn casting_cost(value: &str) -> ActionCostView {
+pub(crate) fn casting_cost(value: &str) -> ActionCostView {
     let (glyph, label) = match spell_casting_form(value) {
         "one_action" => (Some(ActionGlyphView::OneAction), "1 action"),
         "two_actions" => (Some(ActionGlyphView::TwoActions), "2 actions"),

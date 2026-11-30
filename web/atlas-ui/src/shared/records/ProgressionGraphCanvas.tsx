@@ -36,10 +36,7 @@ import {
   type PaintedGraph,
 } from "./progressionGraphCamera";
 import { cardLabel, cardMetadata } from "./progressionGraphCards";
-import {
-  connectorGeometry,
-  connectorMayCross,
-} from "./progressionGraphConnectorRepair";
+import { connectorGeometry, connectorMayCross } from "./progressionGraphConnectors";
 import { graphDirections, type GraphDirection } from "./progressionGraphModel";
 import type { GraphOrientation } from "./progressionGraphOrientation";
 import type { BranchStatus } from "./progressionGraphSession";

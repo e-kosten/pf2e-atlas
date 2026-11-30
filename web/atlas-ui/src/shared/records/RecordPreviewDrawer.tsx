@@ -8,7 +8,12 @@ export function RecordPreviewDrawer({
   ...options
 }: Pick<
   RecordPreviewContentProps,
-  "actions" | "context" | "restoreAnchorFocus" | "visibleOwnerRecordKey"
+  | "actions"
+  | "context"
+  | "restoreAnchorFocus"
+  | "fallbackFocus"
+  | "visibleOwnerRecordKey"
+  | "readingContext"
 > & {
   preview: ReturnType<typeof useRecordPreview>;
 }) {

@@ -98,6 +98,11 @@ export const ActionGlyphView = {
   free_action: 'free_action',
 } as const;
 
+export interface ActionCostView {
+  glyph: ActionGlyphView | null;
+  label: string;
+}
+
 /**
  * Reading groups derived from authored activation/category, never prose.
  */
@@ -4876,6 +4881,15 @@ export interface SearchQuickFieldView {
   label: string;
 }
 
+export type SearchTableKind = typeof SearchTableKind[keyof typeof SearchTableKind];
+
+
+export const SearchTableKind = {
+  spells: 'spells',
+  equipment: 'equipment',
+  backgrounds: 'backgrounds',
+} as const;
+
 /**
  * Main Search presentation for the committed filter in the editor request.
  */
@@ -4884,6 +4898,7 @@ export interface SearchFilterToolbarView {
   has_refinements: boolean;
   kind_scope?: QueryPredicate;
   retained_fields: SearchQuickFieldView[];
+  table_kind?: SearchTableKind;
 }
 
 export interface SenseQualifierView {
@@ -6391,6 +6406,63 @@ export interface SearchResultsRequest {
   result_detail?: SearchResultDetail;
   search_profile?: SearchProfileId | null;
   sort?: ResultSort | null;
+}
+
+export interface SearchTableBoost {
+  attributes: ReferenceValueView[];
+  free: boolean;
+}
+
+export interface SearchTableExcerpt {
+  text: string;
+  truncated: boolean;
+}
+
+export interface SearchTableSkillChoice {
+  conditional: boolean;
+  skills: ReferenceValueView[];
+}
+
+export type SearchTableFacts = {
+  cast?: ActionCostView;
+  kind: 'spells';
+  range?: string;
+  rank?: number;
+  traditions: ReferenceValueView[];
+} | {
+  bulk?: number;
+  category?: ReferenceValueView;
+  group?: ReferenceValueView;
+  kind: 'equipment';
+  unit_price?: string;
+} | {
+  boosts: SearchTableBoost[];
+  kind: 'backgrounds';
+  lore: string[];
+  skill_choices: SearchTableSkillChoice[];
+  trained_skills: ReferenceValueView[];
+};
+
+export interface SearchTableRow {
+  excerpt?: SearchTableExcerpt;
+  facts: SearchTableFacts;
+  record_key: string;
+}
+
+export interface SearchTablePage {
+  artifact_generation: string;
+  rows: SearchTableRow[];
+  table_kind: SearchTableKind;
+}
+
+/**
+ * Facts for the record keys in a Search page the browser already received.
+ */
+export interface SearchTableRequest {
+  expected_artifact_generation: string;
+  /** @maxItems 100 */
+  record_keys: string[];
+  table_kind: SearchTableKind;
 }
 
 export interface SetEncounterDifficultyRequest {
@@ -10339,6 +10411,41 @@ return fetchGenerated<SimilaritySourceView>(getSimilaritySourceUrl(),
     method: 'POST',
     headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
     body: JSON.stringify(similaritySourceRequest)
+  }
+);}
+
+
+
+export const getSearchTableUrl = () => {
+
+
+
+
+  return `/api/search/table`
+}
+
+export const searchTable = async (searchTableRequest: SearchTableRequest, options?: Parameters<typeof fetchGenerated>[1]): Promise<SearchTablePage> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return fetchGenerated<SearchTablePage>(getSearchTableUrl(),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(searchTableRequest)
   }
 );}
 

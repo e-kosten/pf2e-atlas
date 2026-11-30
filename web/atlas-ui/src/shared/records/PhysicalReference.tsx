@@ -20,6 +20,7 @@ import type {
 import type { RecordReferenceHandler } from "./PreparedContent";
 import {
   FactLine,
+  bulkText,
   FactRow,
   NumberFact,
   factText,
@@ -171,11 +172,7 @@ export function PhysicalReference({
             (item.price_per.state !== "value" || (item.price_per.value ?? 1) < 1) && (
               <FactLine label="Price per" fact={item.price_per} />
             )}
-          <FactLine
-            label="Bulk"
-            fact={item.bulk}
-            format={(value) => (value === 0.1 ? "L" : String(value))}
-          />
+          <FactLine label="Bulk" fact={item.bulk} format={bulkText} />
           <FactLine label="Usage" fact={item.usage} />
           {baseRoute && baseType ? (
             <FactRow label="Base type">
