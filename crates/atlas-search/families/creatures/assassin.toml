@@ -1,9 +1,5 @@
 name = "Assassin"
-source_note = "NPC Core’s Assassin and the Hell’s Destiny Thrune Assassin share Assassin’s Poison and their core strikes. The Thrune record adds Marked for Death and a Black Tendril Shot. The Ambush Assassin retains the NPC Core Assassin’s Deny Advantage, Quick Draw, and Swift Sneak, with a different poison action."
-
-[[peers]]
-id = "ambush-assassin"
-name = "Ambush Assassin"
+source_note = "NPC Core’s Assassin and the Hell’s Destiny Thrune Assassin share Assassin’s Poison and their core strikes. The Thrune record adds Marked for Death and a Black Tendril Shot."
 
 [[peers]]
 id = "assassin"
@@ -18,8 +14,3 @@ peer = "assassin"
 key = "hells-destiny-bestiary:jOASgCgSyk3enLfP"
 name = "Thrune Assassin"
 peer = "assassin"
-
-[[members]]
-key = "pfs-season-4-bestiary:2rEw46Ye8jWPkXys"
-name = "Ambush Assassin"
-peer = "ambush-assassin"

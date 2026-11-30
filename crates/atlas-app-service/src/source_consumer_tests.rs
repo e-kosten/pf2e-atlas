@@ -1840,6 +1840,12 @@ fn adaptation_is_a_whole_record_reference() {
                 "Naiad Water Defender",
             ),
             fixture("pathfinder-npc-core", "AdZ4EklEmpHViycl", "Gang Leader"),
+            fixture(
+                "pfs-season-7-bestiary",
+                "rooOa7FSBuJhAm9Z",
+                "Captain Conziva",
+            ),
+            fixture("pathfinder-npc-core", "XrXTfNGxEWLE9Qqb", "Bosun"),
         ],
         false,
     )
@@ -1877,4 +1883,32 @@ fn adaptation_is_a_whole_record_reference() {
             .get("adapted_from")
             .is_none()
     );
+
+    for (key, base) in [
+        ("pathfinder-npc-core:AdZ4EklEmpHViycl", None),
+        (
+            "pfs-season-7-bestiary:rooOa7FSBuJhAm9Z",
+            Some("pathfinder-npc-core:XrXTfNGxEWLE9Qqb"),
+        ),
+    ] {
+        let request: RecordDetailRequest =
+            serde_json::from_value(json!({"record_key": key})).unwrap();
+        let selection = request.into_selection();
+        let (record, _) = LoadedRecordDetail::load(&retrieval, &selection)
+            .unwrap()
+            .project_with_excerpt(selection, ReadingProjection::Full, false)
+            .unwrap();
+        assert!(record.adapted_from.is_none());
+        assert_eq!(
+            record
+                .named_creature_links
+                .as_ref()
+                .and_then(|links| links.base.as_ref())
+                .map(|link| link.record_key.as_str()),
+            base,
+        );
+        if base.is_none() {
+            assert!(record.creature_family.is_none());
+        }
+    }
 }

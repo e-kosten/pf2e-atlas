@@ -1,21 +1,9 @@
 name = "Giant Animated Statue"
-source_note = "Pactbreaker gives the Usher the giant animated statue’s Brazier, Burn Alive, and Construct Armor, and adds Fey Fire. Severed at the Root gives the Timber Titan the giant animated statue’s Construct Armor, Burn Alive, and Grab. The Shadowbound Monk Statue retains the giant animated statue’s Construct Armor and Grab, and adds Clinging Gloom and Cowl of Shadow. Shadowpact Statue retains a giant animated statue’s Brazier, Burn Alive, Construct Armor, and Grab, with Mythic Ferocity."
+source_note = "The Ghouls Hunger uses the Shadowbound Monk Statue as a giant animated stone statue. Its elite variant has its own shadowbound encounter role."
 
 [[peers]]
 id = "giant-animated-statue"
 name = "Giant Animated Statue"
-
-[[peers]]
-id = "usher"
-name = "Usher"
-
-[[peers]]
-id = "timber-titan"
-name = "Timber Titan"
-
-[[peers]]
-id = "shadowpact-statue"
-name = "Shadowpact Statue"
 
 [[peers]]
 id = "shadowbound-monk-statue"
@@ -27,21 +15,6 @@ name = "Giant Animated Statue"
 peer = "giant-animated-statue"
 
 [[members]]
-key = "wardens-of-wildwood-bestiary:dkg9CbjEjjOlpCkX"
-name = "Usher"
-peer = "usher"
-
-[[members]]
-key = "wardens-of-wildwood-bestiary:vOeCcqkOZsYalDol"
-name = "Timber Titan"
-peer = "timber-titan"
-
-[[members]]
 key = "blood-lords-bestiary:yfyh7TkvcQuyWyie"
 name = "Shadowbound Monk Statue"
 peer = "shadowbound-monk-statue"
-
-[[members]]
-key = "pfs-season-6-bestiary:WN5zrToyxuA72kT0"
-name = "Shadowpact Statue"
-peer = "shadowpact-statue"

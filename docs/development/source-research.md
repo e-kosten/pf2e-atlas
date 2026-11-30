@@ -328,9 +328,10 @@ Both records retain their exact identity in discovery and saved references.
 
 Use [Adapted from](../../crates/atlas-search/families/creature-adaptations.toml)
 when an authored creature stat block modifies a verified template. For example,
-*A Foot in the Door* labels Naiad Water Defender a gang leader variant. The
-actor retains the NPC Core Gang Leader's Brutal Rally, Gang Up, and Quick Draw
-and uses aqueous Strikes and Animal Empathy.
+the Foundry actor for Naiad Water Defender in *A Foot in the Door* has the
+`system.details.blurb` value `Variant gang leader`. Its block retains the
+NPC Core Gang Leader's Brutal Rally, Gang Up, and Quick Draw and uses aqueous
+strikes and Animal Empathy.
 
 Verify the exact actor keys and titles at both ends. Establish the relationship
 from a source citation or corroborate the authored Variant line with

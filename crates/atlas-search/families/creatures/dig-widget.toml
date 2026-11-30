@@ -1,13 +1,9 @@
 name = "Dig-Widget"
-source_note = "The Foundry actor Grinder-Widget from Pathfinder Adventure Path: Bastion of Blasphemies is labeled a variant. Its block retains Fastening Leap, Infiltration Tools and Mechanical Vulnerability from Dig-Widget. The Foundry actor Dig-Widget (PFS 4-07) from Pathfinder Society Scenario #4-07: A Most Wondrous Exchange! is labeled a variant. Its block retains Fastening Leap, Infiltration Tools and Mechanical Vulnerability from Dig-Widget."
+source_note = "A Most Wondrous Exchange! uses a version of the Dig-Widget with Fastening Leap, Infiltration Tools, and Mechanical Vulnerability."
 
 [[peers]]
 id = "dig-widget"
 name = "Dig-Widget"
-
-[[peers]]
-id = "grinder-widget"
-name = "Grinder-Widget"
 
 [[members]]
 key = "pathfinder-monster-core-2:AybkJlxPivzb1cJb"
@@ -18,8 +14,3 @@ peer = "dig-widget"
 key = "pfs-season-4-bestiary:Y2mjAL3OGIuof4mz"
 name = "Dig-Widget (PFS 4-07)"
 peer = "dig-widget"
-
-[[members]]
-key = "bastion-of-blasphemies-bestiary:Gxn47A5xWacBglVu"
-name = "Grinder-Widget"
-peer = "grinder-widget"

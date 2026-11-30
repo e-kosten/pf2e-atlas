@@ -1,13 +1,9 @@
 name = "Wight"
-source_note = "The Monster Core block has additional undead immunities and actions including Fueled by Spite and Grave Weapon. The Deathless Smith retains the wight’s Final Spite, Fueled by Spite, and Grave Weapon. Its source title identifies the smith as a separate wight role. The Pathfinder Guardian retains the wight’s Corrupting Spite, Final Spite, and Fueled by Spite. The legacy Wight Cultist has Drain Life, Dreadful Spite, and Wight Spawn. The wight family distinguishes the cultist’s ranseur role. The legacy Raptor Guard Wight uses Drain Life and Wight Spawn with its own spear kit and Death Stench, establishing a separate guard role."
+source_note = "The Beginner Box and Monster Core present different wight blocks. The wight cultist and raptor guard are distinct wight roles. Salt of the Ocean gives the Pathfinder Guardian the wight trait and an amphibious guardian role."
 
 [[peers]]
 id = "pathfinder-guardian"
 name = "Pathfinder Guardian"
-
-[[peers]]
-id = "deathless-smith"
-name = "Deathless Smith"
 
 [[peers]]
 id = "wight"
@@ -31,11 +27,6 @@ key = "menace-under-otari-bestiary:DBTbqI9QQRtlJwWh"
 name = "Wight (BB)"
 peer = "wight"
 label = "Wight"
-
-[[members]]
-key = "vaultlines-bestiary:DBTbqI9QQRtlJwWh"
-name = "Deathless Smith"
-peer = "deathless-smith"
 
 [[members]]
 key = "pfs-season-6-bestiary:7fpoma6F3bwK9tBQ"

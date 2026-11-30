@@ -1,5 +1,5 @@
 name = "Animated Statue"
-source_note = "The Foundry actor Sandswept Statue from Pathfinder Society Scenario #3-09: The Secluded Siege is labeled a variant. Its block retains Construct Armor (Hardness 6) and its fist Strike from Animated Statue. The Living Statue retains the animated statue’s Grab and construct armor kit at Hardness 8. The Mechanical Laborer retains the animated statue’s Fist, Grab, and Construct Armor. Its construct armor uses Hardness 8. The Statue of Alaznist is an authored animated statue variant with its own ranseur and Hardness 7 construct armor."
+source_note = "The Secluded Siege gives the Sandswept Statue the same animated stone guardian role. Titanbane uses the Living Statue as a different animated stone guardian. Seven Dooms for Sandpoint area B4c identifies the Statue of Alaznist as an animated stone guardian that carries a ranseur. Each has its own block and armor hardness."
 
 [[peers]]
 id = "animated-statue"
@@ -12,10 +12,6 @@ name = "Sandswept Statue"
 [[peers]]
 id = "living-statue"
 name = "Living Statue"
-
-[[peers]]
-id = "mechanical-laborer"
-name = "Mechanical Laborer"
 
 [[peers]]
 id = "statue-of-alaznist"
@@ -35,11 +31,6 @@ peer = "sandswept-statue"
 key = "myth-speaker-bestiary:EWiCbl82e6BMvcPG"
 name = "Living Statue"
 peer = "living-statue"
-
-[[members]]
-key = "blood-lords-bestiary:c8OrFlroChWV6ad4"
-name = "Mechanical Laborer"
-peer = "mechanical-laborer"
 
 [[members]]
 key = "seven-dooms-for-sandpoint-bestiary:RM9NdjSOuLqKwWPn"

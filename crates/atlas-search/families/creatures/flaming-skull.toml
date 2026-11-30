@@ -1,5 +1,5 @@
 name = "Flaming Skull"
-source_note = "The Foundry actor Blazing Skull from Pathfinder Society Scenario #5-05: The Island of the Vibrant Dead is labeled a variant. Its block retains Fiery Explosion and Flaming Shroud from Flaming Skull. The Sporeborn Skull has the flaming skull’s forehead strike, void healing, and an on-destruction explosion. Its Spore Explosion and Stir the Spores give it a distinct fungal role."
+source_note = "The Island of the Vibrant Dead identifies the Blazing Skull as another fiery skull. Its block uses Fiery Explosion and Flaming Shroud."
 
 [[peers]]
 id = "flaming-skull"
@@ -8,10 +8,6 @@ name = "Flaming Skull"
 [[peers]]
 id = "blazing-skull"
 name = "Blazing Skull"
-
-[[peers]]
-id = "sporeborn-skull"
-name = "Sporeborn Skull"
 
 [[members]]
 key = "pathfinder-monster-core-2:UfiWHXnDg13Gqyyu"
@@ -22,8 +18,3 @@ peer = "flaming-skull"
 key = "pfs-season-5-bestiary:EEYXxfc4SFh0JGec"
 name = "Blazing Skull"
 peer = "blazing-skull"
-
-[[members]]
-key = "sky-kings-tomb-bestiary:YZAlF4mBzvVB4WBU"
-name = "Sporeborn Skull"
-peer = "sporeborn-skull"

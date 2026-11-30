@@ -1,9 +1,5 @@
 name = "Goblin Warrior"
-source_note = "The Beginner Box goblin uses a shortsword. Monster Core uses a dogslicer. Both keep Goblin Scuttle. The Pirate Goblin retains the goblin warrior’s dogslicer, shortbow and Goblin Scuttle, with Boarding Action and an authored tail."
-
-[[peers]]
-id = "pirate-goblin"
-name = "Pirate Goblin"
+source_note = "The Beginner Box goblin uses a shortsword. Monster Core uses a dogslicer. Both keep Goblin Scuttle."
 
 [[peers]]
 id = "goblin-warrior"
@@ -19,8 +15,3 @@ key = "menace-under-otari-bestiary:fLLKuOXwPq1Iq0U4"
 name = "Goblin Warrior (BB)"
 peer = "goblin-warrior"
 label = "Goblin Warrior"
-
-[[members]]
-key = "pfs-season-7-bestiary:42CDa8VdpSxgdooS"
-name = "Pirate Goblin"
-peer = "pirate-goblin"

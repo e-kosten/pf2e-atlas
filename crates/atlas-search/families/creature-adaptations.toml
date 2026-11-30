@@ -1,7 +1,328 @@
 # Foundry PF2e 8.7.0, 52dfeee703b887237f5e454747bcae45b136f9af.
-# Recheck the stated evidence if either actor's title, source, or shared rules change.
+# Actor paths locate the Foundry blurb and source stat block. Recheck the
+# evidence if either actor title, source, or distinguishing rules change.
+
+[[adaptations]]
+adapted = { key = "age-of-ashes-bestiary:t5mX2rkcKzcOzJXQ", name = "Spawn of Dahak" }
+template = { key = "age-of-ashes-bestiary:60aeSJvu09ZM3SPx", name = "Racharak" }
+source_note = "Audit case 322. packs/pf2e/age-of-ashes-bestiary/book-2-cult-of-cinders/spawn-of-dahak.json (Pathfinder #146: Cult of Cinders). Foundry blurb: Variant Racharak. Cult of Cinders areas A5 and C4 identify Racharak and other Cinderclaw Spawn of Dahak. The Foundry Variant Racharak actor copies Draconic Frenzy, Shrieking Frenzy and Thrown Weapon Mastery and replaces Racharak's jaws, claw, tail and thrown rock strikes with a warhammer."
+
+[[adaptations]]
+adapted = { key = "abomination-vaults-bestiary:eoQgRltsgJWa4aeC", name = "Nhimbaloth's Cutter" }
+template = { key = "pathfinder-bestiary-2:ABMn623izSLHA0sx", name = "Glass Golem" }
+source_note = "Audit case 340. packs/pf2e/abomination-vaults-bestiary/book-3-eyes-of-empty-death/nhimbaloths-cutter.json (Pathfinder #165: Eyes of Empty Death). Foundry blurb: Variant glass golem. Shared distinctive actions include Golem Antimagic, Spell Reflection, Vulnerable to Shatter."
+
+[[adaptations]]
+adapted = { key = "strength-of-thousands-bestiary:xFzKEbOTulrhOsF4", name = "Thorn Guardian" }
+template = { key = "pathfinder-bestiary-3:FjiovYhLSHDX0ODl", name = "Tattoo Guardian" }
+source_note = "Audit case 366. packs/pf2e/strength-of-thousands-bestiary/book-6-shadows-of-the-ancients/thorn-guardian.json (Pathfinder #174: Shadows of the Ancients). Foundry blurb: Variant tattoo guardian. Shared distinctive actions include Retaliate, Bond with Ward, Fly Free, Interpose."
+
+[[adaptations]]
+adapted = { key = "quest-for-the-frozen-flame-bestiary:lJJ81JBAIuI72Fq2", name = "Zombie Megaloceros" }
+template = { key = "quest-for-the-frozen-flame-bestiary:ZZkuo6mOh0SQWC3T", name = "Megaloceros" }
+source_note = "Audit case 368. packs/pf2e/quest-for-the-frozen-flame-bestiary/book-2-lost-mammoth-valley/zombie-megaloceros.json (Pathfinder #176: Lost Mammoth Valley). Foundry blurb: Variant megaloceros. Lost Mammoth Valley supplies both exact blocks. They share Furious Charge, hoof and antler strikes, and the original ability and strike IDs. The zombie has Slow and Void Healing."
+
+[[adaptations]]
+adapted = { key = "outlaws-of-alkenstar-bestiary:omcS9Zvq7ZDd35A2", name = "Glass Buccaneer" }
+template = { key = "outlaws-of-alkenstar-bestiary:oriWalYkx3CUSPdN", name = "Clockwork Buccaneer" }
+source_note = "Audit case 369. packs/pf2e/outlaws-of-alkenstar-bestiary/book-3-the-smoking-gun/glass-buccaneer.json (Pathfinder #180: The Smoking Gun). Foundry blurb: Variant clockwork buccaneer. The Smoking Gun area F20, p. 53, identifies these as glass clockwork buccaneer prototypes and refers to the ordinary clockwork buccaneer on p. 80. The variant keeps Water Jet, Water Jump, and Wind-Up."
+
+[[adaptations]]
+adapted = { key = "stolen-fate-bestiary:zw2JQhb4cHkDk2zb", name = "Blood-Pear Tree" }
+template = { key = "book-of-the-dead-bestiary:Y2Fiu9T1xwSBPVTV", name = "Corpseroot" }
+source_note = "Audit case 401. packs/pf2e/stolen-fate-bestiary/book-2-the-destiny-war/blood-pear-tree.json (Pathfinder #191: The Destiny War). Foundry blurb: Variant corpseroot. Shared distinctive actions include Axe Vulnerability, Plant, Take Root."
+
+[[adaptations]]
+adapted = { key = "stolen-fate-bestiary:2J1wbM7u7rU7yDzo", name = "Crystal Sentinel" }
+template = { key = "pathfinder-bestiary-2:ABMn623izSLHA0sx", name = "Glass Golem" }
+source_note = "Audit case 403. packs/pf2e/stolen-fate-bestiary/book-2-the-destiny-war/crystal-sentinel.json (Pathfinder #191: The Destiny War). Foundry blurb: Variant glass golem. Shared distinctive actions include Golem Antimagic, Spell Reflection, Vulnerable to Shatter, Dazzling Brilliance."
+
+[[adaptations]]
+adapted = { key = "stolen-fate-bestiary:mcCHcnMN1gYBHbqA", name = "Speaker Of Svaryr" }
+template = { key = "pathfinder-bestiary-3:sp0CZ8B2IPw3bBVi", name = "Huldra" }
+source_note = "Audit case 428. packs/pf2e/stolen-fate-bestiary/book-3-worst-of-all-possible-worlds/speaker-of-svaryr.json (Pathfinder #192: Worst of All Possible Worlds). Foundry blurb: Variant female huldra. Shared distinctive actions include Befuddling Lash, Manipulate Luck."
+
+[[adaptations]]
+adapted = { key = "sky-kings-tomb-bestiary:T4hNSZSA9XGokGL0", name = "Alchemist Ivy" }
+template = { key = "pathfinder-bestiary-2:DWQzgPL1WjXfu4rV", name = "Assassin Vine" }
+source_note = "Audit case 433. packs/pf2e/sky-kings-tomb-bestiary/book-1-mantle-of-gold/alchemist-ivy.json (Pathfinder #193: Mantle of Gold). Foundry blurb: Variant Assassin Vine. Shared distinctive actions include Tremorsense 30 feet, Camouflage, Grasping Foliage, Constrict."
+
+[[adaptations]]
+adapted = { key = "sky-kings-tomb-bestiary:AngiDlZ45l632ZrI", name = "Corrupted Blade Spirit" }
+template = { key = "pathfinder-bestiary-3:uP6dE5adlWJ9DrFY", name = "Corrupted Relic" }
+source_note = "Audit case 435. packs/pf2e/sky-kings-tomb-bestiary/book-1-mantle-of-gold/corrupted-blade-spirit.json (Pathfinder #193: Mantle of Gold). Foundry blurb: Variant Corrupted Relic. Shared distinctive actions include Lifesense (Imprecise) 60 feet, Sudden Manifestation, Death Gaze, Manifest."
+
+[[adaptations]]
+adapted = { key = "wardens-of-wildwood-bestiary:dkg9CbjEjjOlpCkX", name = "Usher" }
+template = { key = "pathfinder-monster-core:I00S3LWnDJfCn4zv", name = "Giant Animated Statue" }
+source_note = "Audit case 463. packs/pf2e/wardens-of-wildwood-bestiary/book-1-packbreaker/usher.json (Pathfinder #201: Pactbreaker). Foundry blurb: Variant giant animated statue. Shared distinctive actions include Construct Armor (Hardness 10), Brazier, Burn Alive."
+
+[[adaptations]]
+adapted = { key = "wardens-of-wildwood-bestiary:vOeCcqkOZsYalDol", name = "Timber Titan" }
+template = { key = "pathfinder-monster-core:I00S3LWnDJfCn4zv", name = "Giant Animated Statue" }
+source_note = "Audit case 468. packs/pf2e/wardens-of-wildwood-bestiary/book-2-severed-at-the-root/timber-titan.json (Pathfinder #202: Severed at the Root). Foundry blurb: Variant giant animated statue. Shared distinctive actions include Construct Armor (Hardness 10), Burn Alive."
+
+[[adaptations]]
+adapted = { key = "curtain-call-bestiary:q7jRJq8kl9JXDPWY", name = "Rooftop Guardian" }
+template = { key = "pathfinder-bestiary-2:pxlZ8QbxMK6b3l5w", name = "Leng Spider" }
+source_note = "Audit case 482. packs/pf2e/curtain-call-bestiary/book-2-singer-stalker-skinsaw-man/rooftop-guardian.json (Pathfinder #205: Singer, Stalker, Skinsaw Man). Foundry blurb: Variant elite Leng spider. Shared distinctive actions include Greater Web Sense, +1 Status to All Saves vs. Magic, Create Web Weaponry, Descend on a Web."
+
+[[adaptations]]
+adapted = { key = "curtain-call-bestiary:iaQrKM85V4hWWmxw", name = "Operatic Stone Bulwark" }
+template = { key = "pathfinder-monster-core:6FW3MILVXOy6mMrY", name = "Stone Bulwark" }
+source_note = "Audit case 492. packs/pf2e/curtain-call-bestiary/book-2-singer-stalker-skinsaw-man/operatic-stone-bulwark.json (Pathfinder #205: Singer, Stalker, Skinsaw Man). Foundry blurb: Variant stone bulwark. Shared distinctive actions include Statuary Aura, Binding Stone, Inexorable March, Throw Rock."
+
+[[adaptations]]
+adapted = { key = "curtain-call-bestiary:RUuUJtm8jAJ66z0Q", name = "Risen Nemesis" }
+template = { key = "curtain-call-bestiary:RB1DZPTjSC0mnw95", name = "Echopsyvne" }
+source_note = "Audit case 493. packs/pf2e/curtain-call-bestiary/book-3-bring-the-house-down/risen-nemesis.json (Pathfinder #206: Bring the House Down). Foundry blurb: Variant echopsyvne. Shared distinctive actions include Backward Speakers, Distort Perception, Predestined Defeat, Reaction Reversal."
+
+[[adaptations]]
+adapted = { key = "triumph-of-the-tusk-bestiary:B2ulbcq6lrWXFe0G", name = "Skeletal Drummer" }
+template = { key = "book-of-the-dead-bestiary:jIypNMJE7rVYpItG", name = "Fiddling Bones" }
+source_note = "Audit case 501. packs/pf2e/triumph-of-the-tusk-bestiary/book-2-hoof-cinder-and-storm/skeletal-drummer.json (Pathfinder #208: Hoof, Cinder, and Storm). Foundry blurb: Variant fiddling bones. Shared distinctive actions include Rhapsodic Flourish, Destructive Finale."
+
+[[adaptations]]
+adapted = { key = "spore-war-bestiary:rJ7yZpv0nUWMYEOF", name = "Sporespawn of Treerazer" }
+template = { key = "pathfinder-monster-core:P8pNcpNeXQcj6lBB", name = "Treerazer" }
+source_note = "Audit case 530. packs/pf2e/spore-war-bestiary/book-3-a-voice-in-the-blight/sporespawn-of-treerazer.json (Pathfinder #212: A Voice in the Blight). Foundry blurb: Variant Treerazer. The authored Variant Treerazer actor retains Treerazer's jaws, reactive strike, constant spells, aura and holy-suppressed regeneration item IDs. The Sporespawn has modified fungal abilities."
+
+[[adaptations]]
+adapted = { key = "shades-of-blood-bestiary:tX6i3kDDxV14T5uk", name = "Lesser Shadow Scamp" }
+template = { key = "pathfinder-monster-core:MSm1im7lZA5i82rz", name = "Air Scamp" }
+source_note = "Audit case 532. packs/pf2e/shades-of-blood-bestiary/book-1-thirst-for-blood/lesser-shadow-scamp.json (Pathfinder #213: Thirst for Blood). Foundry blurb: Variant air scamp. The authored Variant air scamp actor retains air scamp public notes and copied jaws, fast healing, and breath item IDs. Shadow Jump and Shade Breath change the inherited air kit."
+
+[[adaptations]]
+adapted = { key = "myth-speaker-bestiary:A79ZvqR5YHdrr9Bo", name = "Sylirican Phalanx" }
+template = { key = "pathfinder-npc-core:VpWPOE31dJc6vOsB", name = "Phalanx Formation" }
+source_note = "Audit case 562. packs/pf2e/myth-speaker-bestiary/book-3-titanbane/sylirican-phalanx.json (Pathfinder #218: Titanbane). Foundry blurb: Variant phalanx formation. Titanbane calls this a Variant phalanx formation. It retains the original troop material and distinctive three-action pike maneuver, renamed Lower Pikes from Spears Out! The new formation is incorporeal."
+
+[[adaptations]]
+adapted = { key = "vaultlines-bestiary:eXjb0bH0DuUInEwR", name = "Clockwork Serpent Mage" }
+template = { key = "pathfinder-monster-core-2:wHtddmyDuL1l2E6I", name = "Clockwork Mage" }
+source_note = "Audit case 595. packs/pf2e/vaultlines-bestiary/chapter-3-five-hundred-feet-to-freedom/clockwork-serpent-mage.json (Pathfinder Adventure Path #225: Vaultlines). Foundry blurb: Variant clockwork mage. Shared distinctive actions include Wind-Up, Clockwork Wand, Energize Clockwork Wand."
+
+[[adaptations]]
+adapted = { key = "vaultlines-bestiary:trStjkh65uH0PQrW", name = "Palace Fleshwarper" }
+template = { key = "pathfinder-npc-core:kbZstaIc8R4Ce9A3", name = "Fleshwarper" }
+source_note = "Audit case 598. packs/pf2e/vaultlines-bestiary/chapter-2-the-palace-of-screaming/palace-fleshwarper.json (Pathfinder Adventure Path #225: Vaultlines). Foundry blurb: Variant elf fleshwarper. The authored Variant elf fleshwarper actor retains Conduct the Experiment, Flesh Mutation, and distinctive fleshwarping gear. The Palace Fleshwarper has adapted elf traits and combat statistics."
+
+[[adaptations]]
+adapted = { key = "vaultlines-bestiary:K7v1B9PG2wag1Diz", name = "Warpigrade" }
+template = { key = "howl-of-the-wild-bestiary:K7v1B9PG2wag1Diz", name = "Giant Tardigrade" }
+source_note = "Audit case 602. packs/pf2e/vaultlines-bestiary/chapter-2-the-palace-of-screaming/warpigrade.json (Pathfinder Adventure Path #225: Vaultlines). Foundry blurb: Variant giant tardigrade. Shared distinctive actions include Eyespots, Tun State, Vacuum Mouth."
+
+[[adaptations]]
+adapted = { key = "vaultlines-bestiary:mu3hGjDHB4ztcU9Y", name = "Primordial Echo" }
+template = { key = "rage-of-elements-bestiary:kzczIOOaDfPlFc03", name = "Lithic Locus" }
+source_note = "Audit case 609. packs/pf2e/vaultlines-bestiary/chapter-8-a-name-that-means-death/primordial-echo.json (Pathfinder Adventure Path #225: Vaultlines). Foundry blurb: Variant lithic locus. Shared distinctive actions include Tremorsense (Imprecise) 60 Feet, Antiques, Bury, Echo the Past."
+
+[[adaptations]]
+adapted = { key = "vaultlines-bestiary:02LnpU7UxBZhlORY", name = "Sekmin Mummy" }
+template = { key = "pathfinder-monster-core:XZWUQklzWF6YFPmG", name = "Mummy Guardian" }
+source_note = "Audit case 610. packs/pf2e/vaultlines-bestiary/chapter-4-a-vast-abyss-above/sekmin-mummy.json (Pathfinder Adventure Path #225: Vaultlines). Foundry blurb: Variant mummy guardian. Shared distinctive actions include Alchemical Weakness, Blighted Consumption, Choking Pain."
+
+[[adaptations]]
+adapted = { key = "vaultlines-bestiary:GpkvCYGu1F9GWGTU", name = "Vat Needler" }
+template = { key = "pathfinder-monster-core:eqHTr6Wj1JadHSa1", name = "Noxious Needler" }
+source_note = "Audit case 611. packs/pf2e/vaultlines-bestiary/chapter-7-coils-of-the-king/vat-needler.json (Pathfinder Adventure Path #225: Vaultlines). Foundry blurb: Variant noxious needler. Shared distinctive actions include Alchemical Chambers, Alchemical Rupture, Alchemical Injection, Generate Bomb."
+
+[[adaptations]]
+adapted = { key = "vaultlines-bestiary:JzzGOet0bLWyDDcx", name = "Skeletal Thruneosaurus Rex" }
+template = { key = "howl-of-the-wild-bestiary:NlG7uRoG4hPE5ink", name = "Thruneosaurus Rex" }
+source_note = "Audit case 617. packs/pf2e/vaultlines-bestiary/chapter-7-coils-of-the-king/skeletal-thruneosaurus-rex.json (Pathfinder Adventure Path #225: Vaultlines). Foundry blurb: Variant thruneosaurus rex. Shared distinctive actions include Instinctive Teleportation, Hellfire Blast, Trample."
+
+[[adaptations]]
+adapted = { key = "vaultlines-bestiary:npVtMi7oVCCyn98J", name = "Yiggite Serpentsworn" }
+template = { key = "pathfinder-monster-core:llSpQyOTaylpqgnW", name = "Warsworn" }
+source_note = "Audit case 619. packs/pf2e/vaultlines-bestiary/chapter-9-rotten-to-the-core/yiggite-serpentsworn.json (Pathfinder Adventure Path #225: Vaultlines). Foundry blurb: Variant warsworn. Shared distinctive actions include +1 Status to All Saves vs. Vitality, Animated Weapons, Plummet."
+
+[[adaptations]]
+adapted = { key = "vaultlines-bestiary:DBTbqI9QQRtlJwWh", name = "Deathless Smith" }
+template = { key = "pathfinder-monster-core:DBTbqI9QQRtlJwWh", name = "Wight" }
+source_note = "Audit case 620. packs/pf2e/vaultlines-bestiary/darklands-dangers/deathless-smith.json (Pathfinder Adventure Path #225: Vaultlines). Foundry blurb: Variant wight. The variant wight carries the Monster Core actor's ID and the exact item IDs for Grave Weapon, Final Spite, Fueled by Spite, and Corrupting Spite. It has a distinct Deathless Smith role and light hammer strikes."
+
+[[adaptations]]
+adapted = { key = "bastion-of-blasphemies-bestiary:br1fuSnpsRfkYW1z", name = "Ghostlight Sister" }
+template = { key = "book-of-the-dead-bestiary:jIypNMJE7rVYpItG", name = "Fiddling Bones" }
+source_note = "Audit case 639. packs/pf2e/bastion-of-blasphemies-bestiary/chapter-4-the-reception-halls/ghostlight-sister.json (Pathfinder Adventure Path: Bastion of Blasphemies). Foundry blurb: Variant fiddling bones. The variant fiddling bones retains Rhapsodic Flourish, Dissonant Chord, Stamping Foot, and Theater Lore. The Ghostlight Sister has authored ghostlight abilities."
+
+[[adaptations]]
+adapted = { key = "bastion-of-blasphemies-bestiary:KkvwNJShZzZQxGgN", name = "Vault Bats" }
+template = { key = "pathfinder-monster-core:YAGc6gQ5VrvWyR37", name = "Phantom Beast" }
+source_note = "Audit case 661. packs/pf2e/bastion-of-blasphemies-bestiary/chapter-8-the-vault/vault-bats.json (Pathfinder Adventure Path: Bastion of Blasphemies). Foundry blurb: Variant phantom beast. Shared distinctive actions include Susceptible to Death, Phantom Touch, Grab Item."
+
+[[adaptations]]
+adapted = { key = "bastion-of-blasphemies-bestiary:YG6fgp2Kv0WtP8RH", name = "Taxidermy Allosaurus" }
+template = { key = "pathfinder-monster-core:2p7MEk4SdXfLbzxO", name = "Scarecrow" }
+source_note = "Audit case 662. packs/pf2e/bastion-of-blasphemies-bestiary/chapter-5-the-dungeon/taxidermy-allosaurus.json (Pathfinder Adventure Path: Bastion of Blasphemies). Foundry blurb: Variant scarecrow. Shared distinctive actions include Scarecrow's Leer, Baleful Glow, Mundane Appearance."
+
+[[adaptations]]
+adapted = { key = "bastion-of-blasphemies-bestiary:XbaIHmvgqjLChTKq", name = "Sanctum Guardian" }
+template = { key = "pathfinder-monster-core-2:XbaIHmvgqjLChTKq", name = "Tomb Giant" }
+source_note = "Audit case 663. packs/pf2e/bastion-of-blasphemies-bestiary/chapter-7-the-fallen-temple/sanctum-guardian.json (Pathfinder Adventure Path: Bastion of Blasphemies). Foundry blurb: Variant tomb giant. The variant tomb giant carries the same actor ID and exact IDs for Dooming Touch, Font of Death, and its scythe. It has the fiend trait and Broken Statuary instead of Rock."
+
+[[adaptations]]
+adapted = { key = "bastion-of-blasphemies-bestiary:Gxn47A5xWacBglVu", name = "Grinder-Widget" }
+template = { key = "pathfinder-monster-core-2:AybkJlxPivzb1cJb", name = "Dig-Widget" }
+source_note = "Audit case 665. packs/pf2e/bastion-of-blasphemies-bestiary/chapter-3-the-cellars/grinder-widget.json (Pathfinder Adventure Path: Bastion of Blasphemies). Foundry blurb: Variant weak dig-widget. Shared distinctive actions include Tremorsense 30 feet, Infiltration Tools, Mechanical Vulnerability, Fastening Leap."
+
+[[adaptations]]
+adapted = { key = "gatewalkers-bestiary:eRRWMgdYHwNIm6zp", name = "Aspect of Ruun" }
+template = { key = "gatewalkers-bestiary:DWT0VLHV9MCbbjbx", name = "Stone-Breasted Owl" }
+source_note = "Audit case 671. packs/pf2e/gatewalkers-bestiary/book-2-they-watched-the-stars/aspect-of-ruun.json (Pathfinder Adventure Path: Gatewalkers). Foundry blurb: Variant stone-breasted owl. They Watched the Stars, Test of the God Caller, identifies these as extensions of Ruun and refers to the exact Stone-Breasted Owl block on p. 91. The scenario distinguishes the Aspects by their cold immunity."
+
+[[adaptations]]
+adapted = { key = "hells-destiny-bestiary:NZOqqzi4ThvJfpm8", name = "Champion of Asmodeus" }
+template = { key = "pathfinder-npc-core:NZOqqzi4ThvJfpm8", name = "Deific Champion of Iomedae" }
+source_note = "Audit case 677. packs/pf2e/hells-destiny-bestiary/champion-of-asmodeus.json (Pathfinder Adventure Path: Hell's Destiny). Foundry blurb: Variant deific champion of Iomedae. Hellbreakers labels this actor Variant Deific Champion of Iomedae. The two exact records share Blessed Shield, champion aura and courage, and the chassis. The variant replaces the original holy reaction and healing kit with authored unholy rules."
+
+[[adaptations]]
+adapted = { key = "hells-destiny-bestiary:02AGznZTv5jjcnOg", name = "Hellknight Sea Brigade" }
+template = { key = "pathfinder-npc-core:02AGznZTv5jjcnOg", name = "Hellknight Cavalry Brigade" }
+source_note = "Audit case 680. packs/pf2e/hells-destiny-bestiary/hellknight-sea-brigade.json (Pathfinder Adventure Path: Hell's Destiny). Foundry blurb: Variant elite Hellknight cavalry brigade. Shared distinctive actions include Arrow Volley, Stab from the Saddle."
+
+[[adaptations]]
+adapted = { key = "hells-destiny-bestiary:rDPyK576gsRLZFeL", name = "Golden Fiend Sister" }
+template = { key = "pathfinder-npc-core:iOAX2QVvgaBdGc0B", name = "Grandmaster" }
+source_note = "Audit case 684. packs/pf2e/hells-destiny-bestiary/golden-fiend-sister.json (Pathfinder Adventure Path: Hell's Destiny). Foundry blurb: Variant grandmaster. Shared distinctive actions include Disrupt Qi, Flurry of Blows, One-Millimeter Punch, Powerful Fists."
+
+[[adaptations]]
+adapted = { key = "hells-destiny-bestiary:15TyWlbDQWNjMKeL", name = "Fog Hound" }
+template = { key = "pathfinder-monster-core:15TyWlbDQWNjMKeL", name = "Greater Hell Hound" }
+source_note = "Audit case 685. packs/pf2e/hells-destiny-bestiary/fog-hound.json (Pathfinder Adventure Path: Hell's Destiny). Foundry blurb: Variant greater hell hound. The variant copies the Greater Hell Hound actor ID and retains the exact Jaws, Hellish Revenge, Hellfire Breath, and Pack Attack item IDs. It gains the cold trait and Fog Born."
+
+[[adaptations]]
+adapted = { key = "hells-destiny-bestiary:nN1fOQT8FDgbmQdx", name = "Ulat-Kini Kidnappers" }
+template = { key = "pathfinder-npc-core:nN1fOQT8FDgbmQdx", name = "Mercenary Band" }
+source_note = "Audit case 689. packs/pf2e/hells-destiny-bestiary/ulat-kini-kidnappers.json (Pathfinder Adventure Path: Hell's Destiny). Foundry blurb: Variant mercenary band. Shared distinctive actions include Ready... Fire!, Spoils of War."
+
+[[adaptations]]
+adapted = { key = "hells-destiny-bestiary:6OtvMTyXhxUdZI44", name = "Torment Binder" }
+template = { key = "pathfinder-npc-core:6OtvMTyXhxUdZI44", name = "Spirit Binder" }
+source_note = "Audit case 693. packs/pf2e/hells-destiny-bestiary/torment-binder.json (Pathfinder Adventure Path: Hell's Destiny). Foundry blurb: Variant spirit binder. Shared distinctive actions include Spiritsense, Haunting Spirits, Spirit Scrying, Succumb to the Void."
+
+[[adaptations]]
+adapted = { key = "hellbreakers-bestiary:lxCHRvzbqZEzwCI4", name = "Gredress Tilnanos" }
+template = { key = "pathfinder-npc-core:hR9n5d0tfyOkeZFb", name = "Demonologist" }
+source_note = "Audit case 699. packs/pf2e/hellbreakers-bestiary/gredress-tilnanos.json (Pathfinder Adventure Path: Hellbreakers). Foundry blurb: Variant demonologist. Hellbreakers Mission 1 cites NPC Core p. 100 for Gredress Tilnanos. The printed diabolic spells and abilities are changes to the cited Demonologist. Published source https://anyflip.com/dlwnm/rxaz/basic/151-200"
+
+[[adaptations]]
+adapted = { key = "hellbreakers-bestiary:ULjbbnq7HdZhp2IF", name = "Zombie Giant Bat" }
+template = { key = "pathfinder-monster-core:xnpuGO8jEMba9wy5", name = "Giant Bat" }
+source_note = "Audit case 700. packs/pf2e/hellbreakers-bestiary/zombie-giant-bat.json (Pathfinder Adventure Path: Hellbreakers). Foundry blurb: Variant giant bat. The authored Variant giant bat retains the giant bat's fangs and public notes. The variant has a rotting wing and aura, the undead trait, and Slow."
+
+[[adaptations]]
+adapted = { key = "hellbreakers-bestiary:ZZAxu68icExP415I", name = "Hellknight Field-Maralictor" }
+template = { key = "pathfinder-npc-core:fSwCwS75z9FeUazU", name = "Knight" }
+source_note = "Audit case 701. packs/pf2e/hellbreakers-bestiary/hellknight-field-maralictor.json (Pathfinder Adventure Path: Hellbreakers). Foundry blurb: Variant knight. Shared distinctive actions include Intimidating Strike, Warding Shift."
+
+[[adaptations]]
+adapted = { key = "hellbreakers-bestiary:ZSdPRhQGLI1LQKpM", name = "Skirmancer Mage" }
+template = { key = "pathfinder-npc-core:SK7BA4K7ALWtfNBe", name = "Watchmage" }
+source_note = "Audit case 702. packs/pf2e/hellbreakers-bestiary/skirmancer-mage.json (Pathfinder Adventure Path: Hellbreakers). Foundry blurb: Variant watchmage. Shared distinctive actions include Arcane Watch, Counter Escape, Eldritch Arms, Spellbound Strike."
+
+[[adaptations]]
+adapted = { key = "prey-for-death-bestiary:40uSe7QRh13lfQUj", name = "Agent of Taraksun" }
+template = { key = "pathfinder-bestiary-3:HEgGta4uVmwdkw3E", name = "Nikaramsa" }
+source_note = "Audit case 719. packs/pf2e/prey-for-death-bestiary/agent-of-taraksun.json (Pathfinder Adventure: Prey for Death). Foundry blurb: Variant nikaramsa. Prey for Death area B13, pp. 72–73, identifies the Agents of Taraksun as four nikaramsas and refers to Bestiary 3 p. 25 for their variant block. The actor keeps Pervert Miracle, Sap Mind, and Towering Stance."
+
+[[adaptations]]
+adapted = { key = "season-of-ghosts-bestiary:ZzKbQTDlUuyCd0PF", name = "Corpse Sugi" }
+template = { key = "book-of-the-dead-bestiary:Y2Fiu9T1xwSBPVTV", name = "Corpseroot" }
+source_note = "Audit case 748. packs/pf2e/season-of-ghosts-bestiary/season-of-ghosts-hardcover-compilation/corpse-sugi.json (Pathfinder Book of the Dead). Foundry blurb: Variant corpseroot. Shared distinctive actions include Axe Vulnerability, Take Root."
+
+[[adaptations]]
+adapted = { key = "season-of-ghosts-bestiary:oe7BIYlQXZas3TNE", name = "Shrine Caretaker" }
+template = { key = "book-of-the-dead-bestiary:vaVIJeQnKFUeaC8K", name = "Combusted" }
+source_note = "Audit case 848. packs/pf2e/season-of-ghosts-bestiary/season-of-ghosts-hardcover-compilation/shrine-caretaker.json (Pathfinder Season of Ghosts Hardcover Compilation). Foundry blurb: Variant combusted. Shared distinctive actions include Intense Heat, Water Vulnerability, Blazing Howl."
+
+[[adaptations]]
+adapted = { key = "season-of-ghosts-bestiary:WenuepXKIpftu95Z", name = "Heart-Eating Vulture" }
+template = { key = "pathfinder-bestiary-3:01alXdlOUvAC6woS", name = "Giant Vulture" }
+source_note = "Audit case 853. packs/pf2e/season-of-ghosts-bestiary/book-2-let-the-leaves-fall/heart-eating-vulture.json (Pathfinder Season of Ghosts Hardcover Compilation). Foundry blurb: Variant giant vulture. Shared distinctive actions include Carrion Fever, Projectile Vomit."
+
+[[adaptations]]
+adapted = { key = "pfs-season-4-bestiary:xKCWrQM7tgIz5vTx", name = "Giant Fetid Familiar" }
+template = { key = "pathfinder-bestiary-3:nr4E59Xu10nWYsyO", name = "Giant Skunk" }
+source_note = "Audit case 868. packs/pf2e/pfs-season-4-bestiary/4-01/giant-fetid-familiar.json (Pathfinder Society Intro: Year of Boundless Wonder). Foundry blurb: Variant giant skunk. The variant giant skunk retains the exact Jaws, Claw, and renamed Spray Blinding Musk item IDs. The summoned creature uses Evil Blinding Musk."
+
+[[adaptations]]
+adapted = { key = "pfs-season-4-bestiary:R6aEJWeDH1DFfP0z", name = "Fetid Familiar" }
+template = { key = "pathfinder-bestiary-3:CFzeAzMfGHkzCF7h", name = "Skunk" }
+source_note = "Audit case 869. packs/pf2e/pfs-season-4-bestiary/4-01/fetid-familiar.json (Pathfinder Society Intro: Year of Boundless Wonder). Foundry blurb: Variant skunk. The variant skunk retains the exact Jaws and renamed Spray Musk item IDs. The summoned fiend uses Evil Musk."
+
+[[adaptations]]
+adapted = { key = "pfs-season-2-bestiary:o13KISidrNovd4jp", name = "Cyclops Bodak" }
+template = { key = "pathfinder-bestiary-2:jCJUvzs1FaL6PAkq", name = "Bodak" }
+source_note = "Audit case 907. packs/pf2e/pfs-season-2-bestiary/2-22/cyclops-bodak.json (Pathfinder Society Scenario #2-22: Breaking the Storm: Excising Ruination). Foundry blurb: Variant Bodak. Shared distinctive actions include Sunlight Vulnerability, Bodak Spawn, Death Gaze."
+
+[[adaptations]]
+adapted = { key = "pfs-season-3-bestiary:Y5ZcwtbKxA1BImQq", name = "Umbral Cu Sith" }
+template = { key = "extinction-curse-bestiary:N8ekzW9snBA2YAKv", name = "Cu Sith" }
+source_note = "Audit case 946. packs/pf2e/pfs-season-3-bestiary/3-14/umbral-cu-sith.json (Pathfinder Society Scenario #3-14: The Tomb Between Worlds). Foundry blurb: Variant cu sith. The scenario's author identifies Life's Long Shadows as the origin of the cu sith used in The Tomb Between Worlds. The variant copies the exact original jaws, Dooming Bark, and Worry Prey item IDs. https://paizo.com/blog/meet-the-authors-year-of-shattered-sanctuaries"
+
+[[adaptations]]
+adapted = { key = "pfs-season-3-bestiary:YsF8TteK6XsThooV", name = "Shanrigol Mound" }
+template = { key = "abomination-vaults-bestiary:qXT1SQDtGqMkVl7Q", name = "Shanrigol Heap" }
+source_note = "Audit case 948. packs/pf2e/pfs-season-3-bestiary/3-14/shanrigol-mound.json (Pathfinder Society Scenario #3-14: The Tomb Between Worlds). Foundry blurb: Variant shanrigol heap. Shared distinctive actions include Tremorsense (Imprecise) 30 feet, All-Around Vision, Sapping Squeeze, Shred Flesh."
+
+[[adaptations]]
+adapted = { key = "pfs-season-6-bestiary:8quXVZUPAj0GVApE", name = "Halfling Shadower" }
+template = { key = "pathfinder-monster-core:FWLTPQZzrVsokXHb", name = "Halfling Street Watcher" }
+source_note = "Audit case 1085. packs/pf2e/pfs-season-6-bestiary/6-05/halfling-shadower.json (Pathfinder Society Scenario #6-05: Silver Bark, Golden Blades). Foundry blurb: Variant Halfling Street Watcher. The authored Variant Halfling Street Watcher retains Keen Eyes and the distinctive copied frying pan and halfling sling staff item IDs. The variant has its own role and adjusted statistics."
+
+[[adaptations]]
+adapted = { key = "pfs-season-6-bestiary:WN5zrToyxuA72kT0", name = "Shadowpact Statue" }
+template = { key = "pathfinder-monster-core:I00S3LWnDJfCn4zv", name = "Giant Animated Statue" }
+source_note = "Audit case 1097. packs/pf2e/pfs-season-6-bestiary/6-09/shadowpact-statue.json (Pathfinder Society Scenario #6-09: The Power of Legends). Foundry blurb: Variant giant animated statue. Shared distinctive actions include Construct Armor (Hardness 10), Brazier, Burn Alive."
+
+[[adaptations]]
+adapted = { key = "pfs-season-6-bestiary:YTVWLsn6i8OukstI", name = "Shadowpact Vampire" }
+template = { key = "pathfinder-monster-core:TZt3H39oxVdZRKs9", name = "Vampire Mastermind" }
+source_note = "Audit case 1105. packs/pf2e/pfs-season-6-bestiary/6-09/shadowpact-vampire.json (Pathfinder Society Scenario #6-09: The Power of Legends). Foundry blurb: Variant vampire mastermind. Shared distinctive actions include Children of the Night, Coffin Restoration, Mist Escape, Vampire Vulnerabilities."
+
+[[adaptations]]
+adapted = { key = "pfs-season-6-bestiary:NvtcMnREnPrHEUjA", name = "Hobgoblin Mercenary" }
+template = { key = "pathfinder-monster-core:JwOlSrHk1pkAKMRn", name = "Hobgoblin Archer" }
+source_note = "Audit case 1120. packs/pf2e/pfs-season-6-bestiary/6-11/hobgoblin-mercenary.json (Pathfinder Society Scenario #6-11: The Godsrain and the Dragon). Foundry blurb: Variant Weak Hobgoblin Archer. Shared distinctive actions include Formation, Crossbow Precision, Perfect Aim, Running Reload."
+
+[[adaptations]]
+adapted = { key = "pfs-season-6-bestiary:RqMuQNzW5qQ7elW8", name = "Ghoul Commando" }
+template = { key = "pathfinder-monster-core:2KUe0AMwqswKivRo", name = "Ghoul Soldier" }
+source_note = "Audit case 1145. packs/pf2e/pfs-season-6-bestiary/6-99/ghoul-commando.json (Pathfinder Society Scenario #6-99: Under the Eye of the Mantis). Foundry blurb: Variant ghoul soldier. Shared distinctive actions include Stench, Consume Flesh, Ghoul Whispers, Grave Knowledge."
+
+[[adaptations]]
+adapted = { key = "pfs-season-7-bestiary:ioKbBqdvygylDQOM", name = "Goblin Rigger" }
+template = { key = "pathfinder-monster-core:sA2dFdRUwiapo69Z", name = "Goblin Commando" }
+source_note = "Audit case 1149. packs/pf2e/pfs-season-7-bestiary/7-02/goblin-rigger.json (Pathfinder Society Scenario #7-02: Shipyard Sabotage). Foundry blurb: Variant goblin commando. Shipyard Sabotage identifies a Variant goblin commando. The Monster Core entry supplies the copied shortbow, Goblin Scuttle, and equipment IDs. The rigger adds Boarding Action and replaces its melee weapon with a scimitar."
+
+[[adaptations]]
+adapted = { key = "pfs-season-7-bestiary:42CDa8VdpSxgdooS", name = "Pirate Goblin" }
+template = { key = "pathfinder-monster-core:fLLKuOXwPq1Iq0U4", name = "Goblin Warrior" }
+source_note = "Audit case 1150. packs/pf2e/pfs-season-7-bestiary/7-02/pirate-goblin.json (Pathfinder Society Scenario #7-02: Shipyard Sabotage). Foundry blurb: Variant goblin warrior. Shipyard Sabotage identifies a Variant goblin warrior. The Monster Core entry supplies the copied dogslicer, shortbow, and Goblin Scuttle item IDs. The pirate adds Boarding Action and an authored tail strike."
+
+[[adaptations]]
+adapted = { key = "pfs-season-7-bestiary:fy5aCyFumedLL4x8", name = "Naiad Ship Hunter" }
+template = { key = "pathfinder-npc-core:dNATu2RQLFYY3hYn", name = "Bounty Hunter" }
+source_note = "Audit case 1153. packs/pf2e/pfs-season-7-bestiary/7-03/naiad-ship-hunter.json (Pathfinder Society Scenario #7-03: A Foot in the Door). Foundry blurb: Variant bounty hunter. Shared distinctive actions include Hunt Prey, Posse's Edge, Precision Edge."
 
 [[adaptations]]
 adapted = { key = "pfs-season-7-bestiary:Boi0rYXIXLQ2gee5", name = "Naiad Water Defender" }
 template = { key = "pathfinder-npc-core:AdZ4EklEmpHViycl", name = "Gang Leader" }
-source_note = "Audit case 1154. A Foot in the Door labels the defender a Variant gang leader. It retains Brutal Rally, Gang Up, and Quick Draw while using aqueous Strikes and Animal Empathy."
+source_note = "Audit case 1154. packs/pf2e/pfs-season-7-bestiary/7-03/naiad-water-defender.json (Pathfinder Society Scenario #7-03: A Foot in the Door). Foundry blurb: Variant gang leader. It retains Brutal Rally, Gang Up, and Quick Draw while using aqueous strikes and Animal Empathy."
+
+[[adaptations]]
+adapted = { key = "pfs-season-7-bestiary:zqTfhL6DJ2mNCvuG", name = "Naiad Raider" }
+template = { key = "pathfinder-npc-core:WzBMIigC3lfvZyhJ", name = "Legbreaker" }
+source_note = "Audit case 1155. packs/pf2e/pfs-season-7-bestiary/7-03/naiad-raider.json (Pathfinder Society Scenario #7-03: A Foot in the Door). Foundry blurb: Variant legbreaker. Shared distinctive actions include Break Legs!, Rushing Strike, Stampeding Shove."
+
+[[adaptations]]
+adapted = { key = "pfs-season-7-bestiary:IZEACOQ6B09yLtTa", name = "Naiad Commander" }
+template = { key = "pathfinder-npc-core:bMKM6SKTBN8M4I8K", name = "Ship Captain" }
+source_note = "Audit case 1158. packs/pf2e/pfs-season-7-bestiary/7-03/naiad-commander.json (Pathfinder Society Scenario #7-03: A Foot in the Door). Foundry blurb: Variant ship captain. Shared distinctive actions include Bravery, Dual Disarm, No Quarter!."
+
+[[adaptations]]
+adapted = { key = "pfs-season-7-bestiary:WzBMIigC3lfvZyhJ", name = "Claws of Choral" }
+template = { key = "pathfinder-npc-core:WzBMIigC3lfvZyhJ", name = "Legbreaker" }
+source_note = "Audit case 1163. packs/pf2e/pfs-season-7-bestiary/7-19/claws-of-choral.json (Pathfinder Society Scenario #7-19: The Lost Legacy). Foundry blurb: Variant legbreaker. The authored Variant legbreaker retains Break Legs, Stampeding Shove and the distinctive maul and fist chassis. It adds dragonblood traits and Breath of the Dragon."

@@ -1,9 +1,5 @@
 name = "Zombie Shambler"
-source_note = "Both retain Grab and Slow. The Monster Core block has Void Healing and additional undead immunities. The Clockwork Shambler retains the zombie shambler’s fist, jaws, Grab, and Slow. The clockwork construct has a separate authored creature type."
-
-[[peers]]
-id = "clockwork-shambler"
-name = "Clockwork Shambler"
+source_note = "The Beginner Box and Monster Core give different blocks for a zombie shambler. Both have Grab and Slow. Monster Core adds Void Healing and other undead immunities."
 
 [[peers]]
 id = "zombie-shambler"
@@ -19,8 +15,3 @@ key = "menace-under-otari-bestiary:Xo4IGzw28hivgMmM"
 name = "Zombie Shambler (BB)"
 peer = "zombie-shambler"
 label = "Zombie Shambler"
-
-[[members]]
-key = "outlaws-of-alkenstar-bestiary:V3la31QNaidyHUnU"
-name = "Clockwork Shambler"
-peer = "clockwork-shambler"

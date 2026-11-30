@@ -1,5 +1,5 @@
 name = "Chupacabra"
-source_note = "The Foundry actor Amphibious Chupacabra from Pathfinder #214: The Broken Palace is labeled a variant. Its block retains Pounce and Suck Blood from Chupacabra. The False Devil is a mimic of a devil with the chupacabra’s Chupar, Pounce, and claw and jaws kit."
+source_note = "Seven Dooms for Sandpoint area F1 identifies the False Devil as a winged chupacabra. The Broken Palace uses a distinct amphibious chupacabra. Each keeps Pounce and has its own movement and attacks."
 
 [[peers]]
 id = "false-devil"

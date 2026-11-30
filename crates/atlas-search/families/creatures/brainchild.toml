@@ -1,5 +1,5 @@
 name = "Brainchild"
-source_note = "The Destiny War gives the Shadow Prince the brainchild’s Urban Legend and Universal Language. Stage Fright gives Nemesis the brainchild’s Persistence of Memory, Universal Language, and Urban Legend, with two additional abilities. The Phantom of Desire retains Universal Language and Urban Legend and has Delusional Aspiration and Enticing Charade."
+source_note = "The Destiny War gives the Shadow Prince the brainchild’s Urban Legend and Universal Language. Stage Fright gives Nemesis the brainchild’s Persistence of Memory, Universal Language, and Urban Legend, with two additional abilities."
 
 [[peers]]
 id = "brainchild"
@@ -12,10 +12,6 @@ name = "The Shadow Prince"
 [[peers]]
 id = "nemesis"
 name = "Nemesis"
-
-[[peers]]
-id = "phantom-of-desire"
-name = "Phantom of Desire"
 
 [[members]]
 key = "pathfinder-monster-core-2:6WgGNVcmuwNlGDJP"
@@ -33,8 +29,3 @@ key = "curtain-call-bestiary:d4uqDeZ03CKl43zF"
 name = "Nemesis"
 peer = "nemesis"
 named_base = { key = "pathfinder-monster-core-2:6WgGNVcmuwNlGDJP", name = "Brainchild" }
-
-[[members]]
-key = "revenge-of-the-runelords-bestiary:AfmWLF5xxPJtrmua"
-name = "Phantom of Desire"
-peer = "phantom-of-desire"

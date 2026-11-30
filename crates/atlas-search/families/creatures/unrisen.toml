@@ -1,5 +1,5 @@
 name = "Unrisen"
-source_note = "The Foundry actor The Mistake from Pathfinder Adventure Path: Bastion of Blasphemies is labeled a variant. Its block retains Agonized Howl, Awful Approach and Death Grip from Unrisen. The Foundry actor Unrisen Slithermaw from Pathfinder #211: The Secret of Deathstalk Tower is labeled a variant. Its block retains Awful Approach, Death Grip and Lifesense 30 feet from Unrisen. The Foundry actor The Disciples from Pathfinder Adventure: Crown of the Kobold King is labeled a variant. Its block retains Agonized Howl, Awful Approach and Lifesense 30 feet from Unrisen."
+source_note = "The Mistake in Bastion of Blasphemies and Unrisen Slithermaw in The Secret of Deathstalk Tower are two authored unrisen. Each has its own block with Awful Approach and Death Grip."
 
 [[peers]]
 id = "unrisen"
@@ -12,10 +12,6 @@ name = "The Mistake"
 [[peers]]
 id = "unrisen-slithermaw"
 name = "Unrisen Slithermaw"
-
-[[peers]]
-id = "the-disciples"
-name = "The Disciples"
 
 [[members]]
 key = "pathfinder-monster-core-2:n40ubwOuMGF7HHZ6"
@@ -32,8 +28,3 @@ named_base = { key = "pathfinder-monster-core-2:n40ubwOuMGF7HHZ6", name = "Unris
 key = "spore-war-bestiary:rIoJXbPU9sqw9lm5"
 name = "Unrisen Slithermaw"
 peer = "unrisen-slithermaw"
-
-[[members]]
-key = "crown-of-the-kobold-king-bestiary:IYrz3P4rsRr0TnmK"
-name = "The Disciples"
-peer = "the-disciples"
