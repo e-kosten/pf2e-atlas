@@ -29,11 +29,65 @@ const FLY = "spells-srd:A2JfEKe6BZcTG1S8";
 const FIREBALL = "spells-srd:sxQZ6yqTn0czJxVd";
 const HALCYON_ADEPT = "feats-srd:LDv6RVuDXJ9nOfhj";
 const MAGICAL_KNOWLEDGE = "feats-srd:yOybxBkebeeuHWuy";
+const FORGE_BLESSED_SHOT = "feats-srd:9cq4j15EbVyrHKFX";
+const TORAG = "deities:sZrdzh0ANQnZGXJb";
+const BRIGHT_LION_DEDICATION = "feats-srd:rJ1XxUEACaQA9Lyo";
+const CASCADE_BEARERS_FLEXIBILITY = "feats-srd:YOU5eCD5S4cS6Qeu";
 const DEPENDENT_FEATS_LINK = "Dependent feats";
 
 function recordHref(key: string) {
   return new RegExp(key.replace(":", "(?::|%3A)"));
 }
+
+test("opens exact deity alternatives in the drawer and exposes their reverse branch", async ({
+  page,
+}) => {
+  await page.goto("/records/" + FORGE_BLESSED_SHOT);
+  const torag = page.getByRole("link", { name: "Torag", exact: true });
+  await expect(torag).toHaveAttribute("href", recordHref(TORAG));
+  const origin = page.url();
+  await torag.press("Enter");
+  const drawer = page.getByRole("dialog", { name: "Torag", exact: true });
+  await expect(drawer).toBeVisible();
+  await expect(page).toHaveURL(origin);
+  await page.keyboard.press("Escape");
+  await expect(torag).toBeFocused();
+
+  await page.getByRole("button", { name: "Progression", exact: true }).click();
+  const explore = page.getByRole("region", { name: "Explore record", exact: true });
+  await expect(explore.getByText("Any of", { exact: true })).toBeVisible();
+  await expect(
+    explore.getByRole("link", { name: "Worshipper of Angradd", exact: true }),
+  ).toBeVisible();
+  await explore
+    .getByRole("link", {
+      name: "Explore progression for Worshipper of Torag",
+      exact: true,
+    })
+    .click();
+  const dependent = explore.getByRole("listitem").filter({
+    has: page.getByRole("link", { name: "Forge-Blessed Shot", exact: true }),
+  });
+  await expect(
+    dependent.getByText("Alternative prerequisite", { exact: true }),
+  ).toBeVisible();
+});
+
+test("shows an exclusion and affiliation without presenting them as record prerequisites", async ({
+  page,
+}) => {
+  const explore = page.getByRole("region", { name: "Explore record", exact: true });
+  for (const [key, label] of [
+    [BRIGHT_LION_DEDICATION, "not a worshipper of Walkena"],
+    [CASCADE_BEARERS_FLEXIBILITY, "Cascade Bearers affiliation"],
+  ]) {
+    await page.goto("/records/" + key + "?record_view=explore&record_tab=progression");
+    await expect(explore.getByText(label, { exact: true })).toBeVisible();
+    await expect(explore.getByRole("link", { name: label, exact: true })).toHaveCount(
+      0,
+    );
+  }
+});
 
 test("preserves both minimums in the authored Magical Knowledge wording", async ({
   page,

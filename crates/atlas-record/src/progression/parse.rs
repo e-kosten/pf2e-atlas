@@ -1,3 +1,4 @@
+mod build_conditions;
 mod casting;
 mod skill_groups;
 
@@ -75,6 +76,16 @@ impl ClauseParser<'_> {
             start: self.source.len() - self.source.trim_start().len(),
         };
         let fragment = source.sub(0, source.text.trim_end_matches(['.', ' ']).len());
+        // Complete written conditions reserve their meaning ahead of bare-title
+        // lookup. Explicit references and reviewed mappings keep priority.
+        if !looks_like_reference(fragment.text)
+            && !self.has_reviewed_mapping(fragment)
+            && !self.source.contains('<')
+            && self.source.len() <= 1024
+            && let Some(expression) = self.build_condition(fragment)
+        {
+            return expression;
+        }
         if let Some(atom) = self.atom(fragment) {
             return atom;
         }
@@ -173,6 +184,20 @@ impl ClauseParser<'_> {
             let candidate = self.index.resolve_class_choice(&bare, &qualified, choice)?;
             if &candidate.key == self.owner || !seen.insert(&candidate.key) {
                 return None;
+            }
+            if let Some(selector) = choice.necromancer_selector() {
+                return Some(Expression::BuildCondition {
+                    condition: super::BuildCondition::Selection(
+                        super::SelectionRequirement::NecromancerOption {
+                            selector,
+                            option: super::ConditionReference {
+                                record_key: candidate.key.clone(),
+                                name_range: build_conditions::name_fragment(part, &bare)?.range(),
+                            },
+                        },
+                    ),
+                    label: part.text.to_owned(),
+                });
             }
             Some(Expression::Record {
                 record_key: candidate.key.clone(),

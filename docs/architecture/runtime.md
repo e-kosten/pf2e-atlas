@@ -130,7 +130,11 @@ possession is a typed leaf without a record destination. A bundled catalog
 supplies the reviewed routes, using admitted records, literal grants and
 checked source choices. Its identity is part of the combined reference inputs.
 The app service projects routes for the capability leaves in a progression
-response.
+response. Build conditions retain the distinction between selected options,
+character facts and deity permissions. Exact positive selections can have
+prerequisite edges. Exclusions and affiliations without an equivalent source
+record remain conditions. Progression displays these requirements without
+checking a character's eligibility.
 
 `BuildArtifactOptions` composes source paths, locale, selected profile configurations, batching/reuse and output paths.
 `CapturedBuildInputs` owns those options, the source capture and verified supplement

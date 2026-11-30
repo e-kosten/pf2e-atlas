@@ -1,4 +1,4 @@
-use super::normalize_title;
+use super::{NecromancerSelector, normalize_title};
 use crate::source_record::{ItemSourceView, SourceFieldView};
 
 #[derive(Debug, PartialEq, Eq)]
@@ -34,6 +34,18 @@ const CLASS_CHOICES: &[ClassChoice] = &[
         true,
     ),
     ClassChoice::new("inventor", "innovation", "inventor-innovation", true),
+    ClassChoice::new(
+        "necromancer",
+        "grim fascination",
+        "necromancer-grim-fascination",
+        false,
+    ),
+    ClassChoice::new(
+        "necromancer",
+        "fatal method",
+        "necromancer-fatal-method",
+        false,
+    ),
 ];
 
 impl ClassChoice {
@@ -60,6 +72,14 @@ impl ClassChoice {
 
     pub(super) fn bare_title<'a>(&self, normalized: &'a str) -> Option<&'a str> {
         normalized.strip_suffix(self.qualifier)?.strip_suffix(' ')
+    }
+
+    pub(super) fn necromancer_selector(&self) -> Option<NecromancerSelector> {
+        match self.tag {
+            "necromancer-grim-fascination" => Some(NecromancerSelector::GrimFascination),
+            "necromancer-fatal-method" => Some(NecromancerSelector::FatalMethod),
+            _ => None,
+        }
     }
 
     pub(super) fn for_feature(item: ItemSourceView<'_>) -> Vec<&'static Self> {

@@ -117,6 +117,13 @@ These conditions add no prerequisite relationships. When updating the pin, use
 correspondence. Compare the prepared expressions by record key and source field
 alongside `Prerequisite` relationship occurrences before and after preparation.
 
+Use `pinned_build_condition_sources_preserve_their_selection_boundaries` with
+`ATLAS_PF2E_SOURCE` when updating the pin for build conditions. The proof checks
+the werecreature, Elementalist, Kineticist, Necromancer and Magaambya choices
+and the separation of deity permissions from character selection. Verify new
+edges by exact source field, target and leaf path. An excluded deity and a
+same-named Wizard curriculum are not positive prerequisite targets.
+
 The database-independent record enrichment handoff is
 `atlas-ingest::enrich_loaded_source`. It consumes admitted models, retains source
 bytes/provenance and diagnostics, and calls `atlas-record::source_record` for

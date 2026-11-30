@@ -5364,6 +5364,7 @@ export const ProgressionRequirementKind = {
   attribute_minimum: 'attribute_minimum',
   casting: 'casting',
   companion: 'companion',
+  condition: 'condition',
   unresolved: 'unresolved',
 } as const;
 

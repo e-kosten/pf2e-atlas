@@ -1,4 +1,5 @@
 //! Root character-building progression prepared against a complete source inventory.
+mod build_condition;
 mod class_choice;
 pub mod companions;
 mod parse;
@@ -15,6 +16,11 @@ use atlas_domain::{CompanionCapability, RecordKey, TraitKey};
 use atlas_foundry_model::{
     RuleSource, SourceContext, SourcePresence,
     generated::{FeatSystemSourceCategory, JSONValue, SourceFromSchemaAELikeSchemaMode},
+};
+pub use build_condition::{
+    BuildCondition, CharacterRequirement, ConditionReference, CountRequirement, DivineFont,
+    DivineRequirement, Element, ElementalPhilosophy, MagaambyanBranch, NecromancerSelector,
+    SelectionRequirement, Werecreature,
 };
 use class_choice::ClassChoice;
 use serde::{Deserialize, Serialize};
@@ -38,6 +44,7 @@ pub fn prerequisite_mappings() -> Result<&'static BTreeMap<String, RecordKey>, &
 
 /// Identity input for the grouped-skill expressions added within progression recipe v4.
 pub const GROUPED_SKILL_PREPARATION: &str = "grouped-skill-prerequisites/v1";
+pub const BUILD_CONDITION_PREPARATION: &str = "build-condition-prerequisites/v1";
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ProgressionRecord {
@@ -85,6 +92,10 @@ pub enum PrerequisiteExpression {
     },
     Companion {
         capability: CompanionCapability,
+        label: String,
+    },
+    BuildCondition {
+        condition: BuildCondition,
         label: String,
     },
     Unresolved {
@@ -150,6 +161,7 @@ impl PrerequisiteExpression {
                         ..
                     },
             } => Some((record_key, Some(*text_range))),
+            Self::BuildCondition { condition, .. } => condition.linked_record(),
             _ => None,
         }
     }

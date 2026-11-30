@@ -56,6 +56,7 @@ pub enum ProgressionRequirementKind {
     AttributeMinimum,
     Casting,
     Companion,
+    Condition,
     Unresolved,
 }
 

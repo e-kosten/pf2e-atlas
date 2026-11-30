@@ -408,6 +408,9 @@ fn contains_unreviewed_record(expression: &PrerequisiteExpression) -> bool {
         PrerequisiteExpression::Casting {
             requirement: CastingRequirement::NamedSpell { .. },
         } => true,
+        PrerequisiteExpression::BuildCondition { condition, .. } => {
+            condition.uses_record_resolution()
+        }
         PrerequisiteExpression::AllOf { children } | PrerequisiteExpression::AnyOf { children } => {
             children.iter().any(contains_unreviewed_record)
         }
@@ -619,6 +622,67 @@ mod tests {
                 .unwrap()
                 .is_empty()
         );
+    }
+
+    #[test]
+    fn deity_condition_replay_allows_authored_abstention_but_rejects_reversed_polarity() {
+        use atlas_record::progression::{
+            BuildCondition, ConditionReference, DivineRequirement, ProgressionIndex, TextRange,
+            prepare,
+        };
+        let clause = "not a worshipper of Walkena.";
+        let owner = record(
+            "items",
+            "Item",
+            json!({"_id":"dependentxxxxxxx", "name":"Exclusion", "type":"feat", "system":{
+                "category":"skill", "prerequisites":{"value":[{"value":clause}]}
+            }}),
+        );
+        let deity = record(
+            "deities",
+            "Item",
+            json!({"_id":"walkenaxxxxxxxxx", "name":"Walkena", "type":"deity", "system":{}}),
+        );
+        let mut index = ProgressionIndex::new().unwrap();
+        index.insert(&deity.record, &deity.source_path);
+        let replayed = prepare(&owner.record, &owner.source_path, &index, &owner.content).unwrap();
+        assert!(
+            projected_edges(owner.record.key(), Some(&replayed))
+                .unwrap()
+                .is_empty()
+        );
+        index.exclude_name("deities", "Walkena");
+        let stored = prepare(&owner.record, &owner.source_path, &index, &owner.content).unwrap();
+        assert_eq!(
+            stored.requirements[0].expression,
+            PrerequisiteExpression::Unresolved {
+                text: clause.into()
+            }
+        );
+        assert!(validates_clause(
+            &stored.requirements[0],
+            &replayed.requirements[0],
+            &owner.content,
+            Some(clause)
+        ));
+
+        let mut tampered = replayed.requirements[0].clone();
+        let PrerequisiteExpression::BuildCondition { condition, .. } = &mut tampered.expression
+        else {
+            panic!("expected a typed deity exclusion");
+        };
+        *condition = BuildCondition::Divine(DivineRequirement::Worships {
+            deity: ConditionReference {
+                record_key: deity.record.key().clone(),
+                name_range: TextRange { start: 20, end: 27 },
+            },
+        });
+        assert!(!validates_clause(
+            &tampered,
+            &replayed.requirements[0],
+            &owner.content,
+            Some(clause)
+        ));
     }
 
     #[test]

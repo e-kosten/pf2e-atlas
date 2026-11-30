@@ -419,7 +419,8 @@ function prerequisiteKey({
   companion,
 }: ProgressionRequirementView) {
   if (companion) return `companion:${companion}`;
-  if (kind === "casting") return JSON.stringify([kind, navigation?.record_key, label]);
+  if (kind === "casting" || kind === "condition")
+    return JSON.stringify([kind, navigation?.record_key, label]);
   if (navigation) return `record:${navigation.record_key}`;
   if (kind === "proficiency" || kind === "attribute_minimum") return `${kind}:${label}`;
 }

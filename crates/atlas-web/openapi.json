@@ -14524,6 +14524,7 @@
           "attribute_minimum",
           "casting",
           "companion",
+          "condition",
           "unresolved"
         ],
         "type": "string"

@@ -1,3 +1,5 @@
+mod build_conditions;
+
 use super::*;
 use crate::source_content::{ContentAudience, ContentVisibilityRule};
 use crate::source_record::{SourceReferenceIndex, prepare_record_content};

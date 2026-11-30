@@ -412,6 +412,7 @@ impl RequirementViews<'_> {
                 )
             }
             Expr::Companion { label, .. } => (Kind::Companion, label.clone()),
+            Expr::BuildCondition { label, .. } => (Kind::Condition, label.clone()),
             Expr::Unresolved { text } => (Kind::Unresolved, text.clone()),
         };
         let destination = expression.linked_record().map(|(record_key, _)| {
