@@ -33,6 +33,7 @@ import type { ProgressionGraphCanvas } from "./ProgressionGraphCanvas";
 
 // The reader interaction tests do not need X6's browser-only SVG canvas.
 vi.mock("./ProgressionGraphCanvas", () => ({
+  ignorePointerFocusForTooltip: () => {},
   ProgressionGraphCanvas: ({
     orientation,
     layoutControl,

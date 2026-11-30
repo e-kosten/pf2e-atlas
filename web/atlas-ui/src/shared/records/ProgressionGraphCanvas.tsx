@@ -18,6 +18,7 @@ import {
   useRef,
   useState,
   type CSSProperties,
+  type FocusEvent,
   type ReactNode,
   type Ref,
 } from "react";
@@ -73,6 +74,11 @@ export function restoreGraphCardFocus(card: HTMLButtonElement) {
   }
 }
 
+export function ignorePointerFocusForTooltip(event: FocusEvent<HTMLButtonElement>) {
+  // Pointer and programmatic focus can put a tooltip across another toolbar row.
+  if (!event.currentTarget.matches(":focus-visible")) event.stopPropagation();
+}
+
 const cardShape = "atlas-progression-card";
 const cardHosts = new WeakMap<Cell, HTMLElement>();
 Shape.HTML.register({
@@ -90,6 +96,7 @@ export function ProgressionGraphCanvas({
   orientation,
   frameVersion,
   consumeExpansion,
+  showTooltips,
   layoutControl,
   toolbar,
   ref,
@@ -108,6 +115,7 @@ export function ProgressionGraphCanvas({
   orientation: GraphOrientation;
   frameVersion: symbol;
   consumeExpansion: (version: symbol) => ExpansionFraming | undefined;
+  showTooltips: boolean;
   layoutControl: ReactNode;
   toolbar: ReactNode;
   ref?: Ref<ProgressionCanvasActions>;
@@ -558,25 +566,29 @@ export function ProgressionGraphCanvas({
           >
             <PaneIconButton
               label="Zoom In"
-              tooltip={false}
+              tooltip={showTooltips}
+              onFocusCapture={ignorePointerFocusForTooltip}
               icon={<Plus size={15} />}
               onClick={() => adjustCamera((controls) => controls.by(1.2))}
             />
             <PaneIconButton
               label="Zoom Out"
-              tooltip={false}
+              tooltip={showTooltips}
+              onFocusCapture={ignorePointerFocusForTooltip}
               icon={<Minus size={15} />}
               onClick={() => adjustCamera((controls) => controls.by(1 / 1.2))}
             />
             <PaneIconButton
               label="Fit View"
-              tooltip={false}
+              tooltip={showTooltips}
+              onFocusCapture={ignorePointerFocusForTooltip}
               icon={<Maximize size={15} />}
               onClick={() => adjustCamera((controls) => controls.fit())}
             />
             <PaneIconButton
               label="Focus selected"
-              tooltip={false}
+              tooltip={showTooltips}
+              onFocusCapture={ignorePointerFocusForTooltip}
               icon={<LocateFixed size={15} />}
               onClick={() =>
                 adjustCamera((controls) => {

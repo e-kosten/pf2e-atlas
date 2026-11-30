@@ -360,6 +360,19 @@ test("switches the expanded graph in place and remembers the choice across recor
   await expect(layoutTooltip).toBeVisible();
   await page.mouse.move(0, 0);
   await expect(layoutTooltip).toBeHidden();
+  const focusSelected = page.getByRole("button", { name: "Focus selected" });
+  await focusSelected.hover();
+  await expect(page.getByRole("tooltip", { name: "Focus selected" })).toBeVisible();
+  await page.mouse.move(0, 0);
+  const fullscreen = page.getByRole("button", { name: "Open fullscreen graph" });
+  await fullscreen.focus();
+  await fullscreen.press("Shift+Tab");
+  await page.keyboard.press("Tab");
+  await expect(fullscreen).toBeFocused();
+  await expect(
+    page.getByRole("tooltip", { name: "Open fullscreen graph" }),
+  ).toBeVisible();
+
   await canvas
     .getByRole("button", { name: "Expand dependents of Battle Medicine" })
     .click();
@@ -408,6 +421,17 @@ test("switches the expanded graph in place and remembers the choice across recor
   await page.reload();
   await page.getByText("Graph", { exact: true }).click();
   await expect(canvas).toHaveAttribute("data-orientation", "top-down");
+
+  await page.setViewportSize({ width: 320, height: 844 });
+  const selectedEntry = page.getByRole("button", {
+    name: "Selected entry",
+    exact: true,
+  });
+  await selectedEntry.click();
+  await page.getByRole("button", { name: "Back to graph" }).click();
+  await expect(selectedEntry).toBeFocused();
+  await leftToRight.locator("..").click();
+  await expect(canvas).toHaveAttribute("data-orientation", "left-to-right");
 });
 
 test("keeps the live camera when an expansion queues during a layout switch", async ({

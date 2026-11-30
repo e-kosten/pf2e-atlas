@@ -11,6 +11,7 @@ import {
   useEffect,
   useRef,
   useState,
+  useSyncExternalStore,
   type MouseEvent,
   type ReactNode,
   type RefObject,
@@ -40,6 +41,7 @@ import {
 } from "./progressionGraphModel";
 import {
   ProgressionGraphCanvas,
+  ignorePointerFocusForTooltip,
   restoreGraphCardFocus,
   type ProgressionCanvasActions,
 } from "./ProgressionGraphCanvas";
@@ -56,6 +58,18 @@ import type { GraphOrientation } from "./progressionGraphOrientation";
 import { ProgressionError } from "./ProgressionError";
 import { progressionQuery } from "./recordExploreQueries";
 import "./progressionGraph.css";
+
+const graphTooltipMedia = "(hover: hover)";
+
+function subscribeToGraphTooltipMedia(notify: () => void) {
+  const media = window.matchMedia(graphTooltipMedia);
+  media.addEventListener("change", notify);
+  return () => media.removeEventListener("change", notify);
+}
+
+function canHoverGraphControls() {
+  return window.matchMedia(graphTooltipMedia).matches;
+}
 
 const layoutTooltipTrigger: TooltipProps["trigger"] = ["hover", "focus"];
 const layoutOptions = (
@@ -149,6 +163,11 @@ function GraphWorkspace({
   onList,
   overview,
 }: Props & { overview: ProgressionView }) {
+  // A touch tap or restored focus can leave a tooltip over neighboring controls.
+  const showTooltips = useSyncExternalStore(
+    subscribeToGraphTooltipMedia,
+    canHoverGraphControls,
+  );
   const inheritedReference = useReferenceRecordNavigation();
   const onReference = readerReference ?? inheritedReference;
   const graph = useProgressionGraph(detail, overview, visit, surface);
@@ -433,6 +452,7 @@ function GraphWorkspace({
       orientation={frame.orientation}
       frameVersion={frame.version}
       consumeExpansion={consumeExpansion}
+      showTooltips={showTooltips}
       layoutControl={layoutChoice}
       toolbar={
         <>
@@ -456,14 +476,16 @@ function GraphWorkspace({
                 className="progression-graph__inspector-jump"
                 label="Selected entry"
                 icon={<PanelBottom size={16} aria-hidden="true" />}
-                tooltip={false}
+                tooltip={showTooltips}
+                onFocusCapture={ignorePointerFocusForTooltip}
                 onClick={showInspector}
               />
               <PaneIconButton
                 ref={fullscreenButton}
                 label="Open fullscreen graph"
                 icon={<Maximize2 size={16} />}
-                tooltip={false}
+                tooltip={showTooltips}
+                onFocusCapture={ignorePointerFocusForTooltip}
                 onClick={() => transfer(true)}
               />
             </div>
