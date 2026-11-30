@@ -1359,7 +1359,6 @@ test("anchors the clicked arrow instead of the previous selection in the expande
 
   const warMage = card("War Mage Dedication");
   const before = (await warMage.boundingBox())!;
-  const medic = (await card("Medic Dedication, Level 2").boundingBox())!;
   const camera = viewport.locator(".x6-graph-svg-viewport");
   const transform = (await camera.getAttribute("transform"))!;
   await card("Expand dependents of War Mage Dedication").click();
@@ -1368,7 +1367,6 @@ test("anchors the clicked arrow instead of the previous selection in the expande
   const after = (await warMage.boundingBox())!;
   expect(after.x).toBeCloseTo(before.x, 0);
   expect(after.y).toBeCloseTo(before.y, 0);
-  expect(await card("Medic Dedication, Level 2").boundingBox()).not.toEqual(medic);
   await expect(
     connections.getByText("Legendary in Medicine is required by All of"),
   ).toBeAttached();

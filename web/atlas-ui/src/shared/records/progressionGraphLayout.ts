@@ -41,19 +41,483 @@ const arrowApproach = Math.ceil(
 );
 const edgeClearance = 6;
 
+export type LayoutChange = "expand" | "collapse" | "hide";
+
 export async function layoutProgression(
   graph: GraphContents,
   sizes: ReadonlyMap<string, CardSize>,
   previous?: GraphLayout,
   anchor?: string,
+  change: LayoutChange = "expand",
 ): Promise<GraphLayout> {
-  const boxes = await elkPositions(graph, sizes);
-  const previousNodes = new Map(
+  const previousBoxes = new Map(
     previous?.nodes.map((node) => [node.id, { ...node.position, ...node.size }]),
   );
-  const pinned = anchor && previousNodes.get(anchor);
-  if (anchor && pinned && boxes.has(anchor)) alignPositions(boxes, anchor, pinned);
+  const pinned = anchor ? previousBoxes.get(anchor) : undefined;
+  const boxes = new Map<string, Box>();
+  for (const [id, size] of sizes) {
+    const old = previousBoxes.get(id);
+    if (old && graph.items.has(id)) {
+      boxes.set(id, {
+        x: old.x + (old.width - size.width) / 2,
+        y: old.y + (old.height - size.height) / 2,
+        ...size,
+      });
+    }
+  }
+  const render = (positions: Map<string, Box>) =>
+    renderLayout(graph, positions, previousBoxes, previous?.edges);
 
+  if (!previous || !anchor || !pinned || change === "hide") {
+    const initial = await elkPositions(graph, sizes);
+    if (pinned && anchor && initial.has(anchor))
+      alignPositions(initial, anchor, pinned);
+    return render(initial);
+  }
+
+  const added = [...graph.items.keys()].filter((id) => !boxes.has(id));
+  const width = typicalCard(graph, sizes, "width");
+  const height = typicalCard(graph, sizes, "height");
+  const links = graphNeighbors(graph);
+  const component = new Set([anchor]);
+  for (const id of component)
+    for (const other of links.get(id) ?? []) component.add(other);
+
+  const seeds = new Set([anchor, ...added, ...collidingCards(boxes)]);
+  let proposed: Map<string, Box> | undefined;
+  let nearby: Map<string, Box> | undefined = boxes;
+  if (added.length) {
+    proposed = await placement(
+      graph,
+      sizes,
+      new Set([anchor, ...added]),
+      anchor,
+      pinned,
+    );
+    proposed?.delete(anchor);
+    if (proposed) {
+      for (const [id, box] of boxes)
+        if ([...proposed.values()].some((other) => overlaps(box, other))) seeds.add(id);
+      nearby = fitNewCards(boxes, proposed, width);
+    } else {
+      nearby = undefined;
+    }
+  }
+
+  const oldRoutes = measuredRoutes(previous.edges, previousBoxes);
+  const inspect = (positions: Map<string, Box>) => {
+    if (collidingCards(positions).size || positions.size !== graph.items.size) return;
+    const layout = render(positions);
+    const routes = measuredRoutes(layout.edges, positions);
+    const outside = new Set(
+      !nearby && proposed
+        ? added.filter(
+            (id) => Math.abs(positions.get(id)!.x - proposed.get(id)!.x) > width,
+          )
+        : [],
+    );
+    return { layout, ...placementIssues(routes, oldRoutes, outside, width) };
+  };
+  let best = nearby && inspect(nearby);
+
+  if (change === "collapse" && best) {
+    const removed = [...previousBoxes].flatMap(([id, box]) =>
+      graph.items.has(id) ? [] : [box],
+    );
+    const gaps = collapseGaps(graph, boxes, removed, width, height);
+    if (!gaps.length) return best.layout;
+    for (const { source, target } of gaps) {
+      seeds.add(source);
+      seeds.add(target);
+    }
+    const ids = localCards(graph, links, seeds);
+    const compact = await placeAmongFixed(graph, sizes, boxes, ids, anchor, pinned);
+    const next = compact && inspect(compact);
+    if (
+      next &&
+      gaps.some(({ source, target }) =>
+        closesGap(
+          boxes.get(source)!,
+          boxes.get(target)!,
+          compact!.get(source)!,
+          compact!.get(target)!,
+          width,
+          height,
+        ),
+      ) &&
+      introducesNoProblems(next, best)
+    ) {
+      return next.layout;
+    }
+    return best.layout;
+  }
+
+  if (best && !hasIssues(best)) return best.layout;
+  if (best) {
+    for (const id of best.stranded.keys()) {
+      const { source, target } = graph.relations.get(id)!;
+      seeds.add(source);
+      seeds.add(target);
+    }
+    for (const pair of best.crossings.values()) {
+      for (const edge of pair) {
+        seeds.add(edge.source);
+        seeds.add(edge.target);
+      }
+    }
+  }
+  const neighborhood = localCards(graph, links, seeds);
+  // A neighborhood that includes the entire component is a full reflow.
+  if ([...component].some((id) => !neighborhood.has(id))) {
+    const local = await placeAmongFixed(
+      graph,
+      sizes,
+      boxes,
+      neighborhood,
+      anchor,
+      pinned,
+    );
+    const next = local && inspect(local);
+    if (next && (!best || improvesPlacement(next, best, width))) best = next;
+    if (best && !hasIssues(best)) return best.layout;
+  }
+
+  const full = await placeAmongFixed(graph, sizes, boxes, component, anchor, pinned);
+  if (full && (!best || withinMovementBudget(full, previousBoxes, width))) {
+    const next = inspect(full);
+    if (next && (!best || improvesPlacement(next, best, width))) return next.layout;
+  }
+  if (best) return best.layout;
+
+  // If ELK cannot fit a legal candidate, leave the prior frame usable on retry.
+  throw new Error("Unable to arrange this progression branch.");
+}
+
+const cardClearance = 10;
+
+function typicalCard(
+  graph: GraphContents,
+  sizes: ReadonlyMap<string, CardSize>,
+  axis: keyof CardSize,
+) {
+  const values = [...graph.items]
+    .filter(([, item]) => item.kind === "record")
+    .map(([id]) => sizes.get(id)![axis])
+    .sort((a, b) => a - b);
+  return values[Math.floor(values.length / 2)] ?? 1;
+}
+
+function overlaps(a: Box, b: Box) {
+  return (
+    a.x < b.x + b.width + cardClearance &&
+    a.x + a.width + cardClearance > b.x &&
+    a.y < b.y + b.height + cardClearance &&
+    a.y + a.height + cardClearance > b.y
+  );
+}
+
+function collidingCards(boxes: Map<string, Box>) {
+  const collisions = new Set<string>();
+  const entries = [...boxes];
+  for (const [index, [id, box]] of entries.entries()) {
+    for (let other = index + 1; other < entries.length; other++) {
+      const [otherId, otherBox] = entries[other];
+      if (!overlaps(box, otherBox)) continue;
+      collisions.add(id);
+      collisions.add(otherId);
+    }
+  }
+  return collisions;
+}
+
+function shiftedCards(
+  fixed: Map<string, Box>,
+  added: Map<string, Box>,
+  offset: number,
+) {
+  const result = new Map(fixed);
+  for (const [id, box] of added) result.set(id, { ...box, x: box.x + offset });
+  return result;
+}
+
+function fitNewCards(fixed: Map<string, Box>, added: Map<string, Box>, limit: number) {
+  const shifts = new Set([0]);
+  for (const box of added.values()) {
+    for (const other of fixed.values()) {
+      if (
+        box.y >= other.y + other.height + cardClearance ||
+        other.y >= box.y + box.height + cardClearance
+      )
+        continue;
+      shifts.add(other.x - box.x - box.width - cardClearance);
+      shifts.add(other.x + other.width + cardClearance - box.x);
+    }
+  }
+  const ordered = [...shifts]
+    .filter((shift) => Math.abs(shift) <= limit)
+    .sort((a, b) => Math.abs(a) - Math.abs(b));
+  for (const shift of ordered) {
+    const overlapsFixed = [...added.values()].some((box) =>
+      [...fixed.values()].some((other) =>
+        overlaps({ ...box, x: box.x + shift }, other),
+      ),
+    );
+    if (!overlapsFixed) return shiftedCards(fixed, added, shift);
+  }
+}
+
+function graphNeighbors(graph: GraphContents) {
+  const neighbors = new Map(
+    [...graph.items.keys()].map((id) => [id, new Set<string>()]),
+  );
+  for (const { source, target } of graph.relations.values()) {
+    neighbors.get(source)!.add(target);
+    neighbors.get(target)!.add(source);
+  }
+  return neighbors;
+}
+
+function localCards(
+  graph: GraphContents,
+  neighbors: ReadonlyMap<string, Set<string>>,
+  seeds: Set<string>,
+) {
+  const local = new Set(seeds);
+  for (const id of seeds)
+    for (const adjacent of neighbors.get(id) ?? []) local.add(adjacent);
+  // Never move a join without including its input and output cards.
+  for (const id of local) {
+    if (isJoin(graph.items.get(id)!))
+      for (const adjacent of neighbors.get(id) ?? []) local.add(adjacent);
+  }
+  return local;
+}
+
+async function placement(
+  graph: GraphContents,
+  sizes: ReadonlyMap<string, CardSize>,
+  ids: Set<string>,
+  anchor: string,
+  pinned: Box,
+) {
+  const boxes = await elkPositions(graph, sizes, ids).catch(() => undefined);
+  if (boxes?.size !== ids.size || !boxes.has(anchor)) return;
+  alignPositions(boxes, anchor, pinned);
+  return boxes;
+}
+
+async function placeAmongFixed(
+  graph: GraphContents,
+  sizes: ReadonlyMap<string, CardSize>,
+  fixed: Map<string, Box>,
+  ids: Set<string>,
+  anchor: string,
+  pinned: Box,
+) {
+  const proposal = await placement(graph, sizes, ids, anchor, pinned);
+  if (!proposal) return;
+  return new Map([...fixed, ...proposal]);
+}
+
+function horizontalGap(a: Box, b: Box) {
+  return Math.max(0, a.x - (b.x + b.width), b.x - (a.x + a.width));
+}
+
+function verticalGap(a: Box, b: Box) {
+  return Math.max(0, a.y - (b.y + b.height), b.y - (a.y + a.height));
+}
+
+function collapseGaps(
+  graph: GraphContents,
+  boxes: Map<string, Box>,
+  removed: Box[],
+  width: number,
+  height: number,
+) {
+  return [...graph.relations.values()].filter(({ source, target }) => {
+    const a = boxes.get(source);
+    const b = boxes.get(target);
+    if (!a || !b) return false;
+    const horizontal = horizontalGap(a, b);
+    const vertical = verticalGap(a, b);
+    const x = Math.min(a.x + a.width, b.x + b.width);
+    const y = Math.min(a.y + a.height, b.y + b.height);
+    return removed.some(
+      (box) =>
+        (horizontal >= width &&
+          box.x < x + horizontal &&
+          box.x + box.width > x &&
+          box.y < Math.max(a.y + a.height, b.y + b.height) &&
+          box.y + box.height > Math.min(a.y, b.y)) ||
+        (vertical >= height &&
+          box.y < y + vertical &&
+          box.y + box.height > y &&
+          box.x < Math.max(a.x + a.width, b.x + b.width) &&
+          box.x + box.width > Math.min(a.x, b.x)),
+    );
+  });
+}
+
+function closesGap(
+  a: Box,
+  b: Box,
+  nextA: Box,
+  nextB: Box,
+  width: number,
+  height: number,
+) {
+  const across = horizontalGap(a, b) - horizontalGap(nextA, nextB);
+  const down = verticalGap(a, b) - verticalGap(nextA, nextB);
+  return (across >= width && down >= 0) || (down >= height && across >= 0);
+}
+
+function withinMovementBudget(
+  boxes: Map<string, Box>,
+  previous: Map<string, Box>,
+  width: number,
+) {
+  let moved = 0;
+  let surviving = 0;
+  for (const [id, box] of boxes) {
+    const before = previous.get(id);
+    if (!before) continue;
+    surviving++;
+    if (
+      Math.hypot(
+        box.x - before.x + (box.width - before.width) / 2,
+        box.y - before.y + (box.height - before.height) / 2,
+      ) > width
+    )
+      moved++;
+  }
+  return moved <= surviving / 2;
+}
+
+type MeasuredRoute = {
+  edge: ProgressionEdge;
+  points: GraphPoint[];
+  segments: Segment[];
+  span: number;
+};
+
+function measuredRoutes(edges: ProgressionEdge[], boxes: Map<string, Box>) {
+  const routes = new Map<string, MeasuredRoute | undefined>();
+  for (const edge of edges) {
+    const points = edge.data?.route;
+    // X6 chooses the geometry of fallback routes. They cannot prove a legibility gain.
+    if (
+      !points ||
+      [...boxes].some(
+        ([id, box]) => id !== edge.source && id !== edge.target && hitsBox(points, box),
+      )
+    ) {
+      routes.set(edge.id, undefined);
+      continue;
+    }
+    const xs = points.map(({ x }) => x);
+    routes.set(edge.id, {
+      edge,
+      points,
+      segments: segments(points),
+      span: Math.max(...xs) - Math.min(...xs),
+    });
+  }
+  return routes;
+}
+
+function routesCross(a: MeasuredRoute, b: MeasuredRoute) {
+  return a.segments.some((v) =>
+    b.segments.some(
+      (w) =>
+        v.vertical !== w.vertical &&
+        v.start < w.lane &&
+        w.lane < v.end &&
+        w.start < v.lane &&
+        v.lane < w.end,
+    ),
+  );
+}
+
+type RouteMap = ReturnType<typeof measuredRoutes>;
+type PlacementIssues = {
+  routes: RouteMap;
+  crossings: Map<string, [ProgressionEdge, ProgressionEdge]>;
+  stranded: Map<string, number>;
+};
+
+function placementIssues(
+  routes: RouteMap,
+  prior: RouteMap,
+  outside: Set<string>,
+  width: number,
+): PlacementIssues {
+  const crossings = new Map<string, [ProgressionEdge, ProgressionEdge]>();
+  const stranded = new Map<string, number>();
+  const measured = [...routes.values()].filter((route) => route !== undefined);
+  for (const [index, route] of measured.entries()) {
+    const { id, source, target } = route.edge;
+    const before = prior.get(id);
+    if (
+      route.span > 3 * width &&
+      (before
+        ? route.span - before.span >= width
+        : !prior.has(id) && (outside.has(source) || outside.has(target)))
+    )
+      stranded.set(id, route.span);
+
+    for (let other = index + 1; other < measured.length; other++) {
+      const peer = measured[other];
+      const oldPeer = prior.get(peer.edge.id);
+      if (
+        (route.points === before?.points && peer.points === oldPeer?.points) ||
+        (prior.has(id) && !before) ||
+        (prior.has(peer.edge.id) && !oldPeer) ||
+        !routesCross(route, peer) ||
+        (before && oldPeer && routesCross(before, oldPeer))
+      )
+        continue;
+      const key = JSON.stringify([id, peer.edge.id].sort());
+      crossings.set(key, [route.edge, peer.edge]);
+    }
+  }
+  return { routes, crossings, stranded };
+}
+
+function hasIssues(issues: PlacementIssues) {
+  return issues.crossings.size > 0 || issues.stranded.size > 0;
+}
+
+function introducesNoProblems(next: PlacementIssues, before: PlacementIssues) {
+  return (
+    [...before.routes].every(([id, route]) => !route || next.routes.get(id)) &&
+    [...next.crossings.keys()].every((key) => before.crossings.has(key)) &&
+    [...next.stranded.keys()].every((key) => before.stranded.has(key))
+  );
+}
+
+function improvesPlacement(
+  next: PlacementIssues,
+  before: PlacementIssues,
+  width: number,
+) {
+  if (!introducesNoProblems(next, before)) return false;
+  return (
+    [...before.crossings].some(
+      ([key, edges]) =>
+        !next.crossings.has(key) && edges.every(({ id }) => next.routes.get(id)),
+    ) ||
+    [...before.stranded].some(
+      ([id, span]) => span - (next.routes.get(id)?.span ?? Infinity) >= width,
+    )
+  );
+}
+
+function renderLayout(
+  graph: GraphContents,
+  boxes: Map<string, Box>,
+  previousNodes: Map<string, Box>,
+  previousEdges?: ProgressionEdge[],
+): GraphLayout {
   const nodes = [...graph.items].map(([id, data]): ProgressionNode => {
     const { x, y, width, height } = boxes.get(id)!;
     return {
@@ -77,8 +541,8 @@ export async function layoutProgression(
     };
   });
   const oldEdges = new Map(
-    previous?.edges
-      .filter(({ source, target }) =>
+    previousEdges
+      ?.filter(({ source, target }) =>
         [source, target].every((id) => {
           const before = previousNodes.get(id);
           const after = boxes.get(id);
@@ -109,6 +573,7 @@ function alignPositions(positions: Map<string, Box>, anchor: string, pinned: Box
 async function elkPositions(
   graph: GraphContents,
   sizes: ReadonlyMap<string, CardSize>,
+  ids: ReadonlySet<string> = new Set(graph.items.keys()),
 ) {
   const { default: ELK } = await import("elkjs/lib/elk.bundled.js");
   const elk = new ELK();
@@ -120,14 +585,16 @@ async function elkPositions(
       "elk.spacing.nodeNode": "28",
       "elk.layered.spacing.nodeNodeBetweenLayers": "36",
     },
-    children: [...graph.items.keys()].sort().map((id) => ({
+    children: [...ids].sort().map((id) => ({
       id,
       ...sizes.get(id)!,
     })),
     // ELK can break placement ties using input order. IDs stay stable across visits.
-    edges: [...graph.relations.keys()].sort().map((id) => {
+    edges: [...graph.relations.keys()].sort().flatMap((id) => {
       const { source, target } = graph.relations.get(id)!;
-      return { id, sources: [source], targets: [target] };
+      return ids.has(source) && ids.has(target)
+        ? [{ id, sources: [source], targets: [target] }]
+        : [];
     }),
   });
   return new Map(

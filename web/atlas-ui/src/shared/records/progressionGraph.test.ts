@@ -6,7 +6,12 @@ import type {
   ProgressionView,
   RecordNavigationView,
 } from "../../generated/atlas";
-import { layoutProgression, type GraphLayout } from "./progressionGraphLayout";
+import {
+  layoutProgression,
+  type GraphLayout,
+  type LayoutChange,
+  type GraphPoint,
+} from "./progressionGraphLayout";
 import {
   branchAdditions,
   canvasProgression,
@@ -331,13 +336,35 @@ function fixtureSize(kind: string) {
     : { width: 158, height: 58 };
 }
 
-function fixtureLayout(graph: GraphContents, previous: GraphLayout, anchor?: string) {
+function fixtureLayout(
+  graph: GraphContents,
+  previous: GraphLayout,
+  anchor = "record:root",
+  change: LayoutChange = "expand",
+) {
   return layoutProgression(
     graph,
     new Map([...graph.items].map(([id, item]) => [id, fixtureSize(item.kind)])),
     previous,
     anchor,
+    change,
   );
+}
+
+function placedGraph(
+  graph: GraphContents,
+  positions: Record<string, GraphPoint>,
+): GraphLayout {
+  return {
+    nodes: [...graph.items].map(([id, data]) => ({
+      id,
+      data,
+      ariaLabel: data.label,
+      position: positions[id],
+      size: fixtureSize(data.kind),
+    })),
+    edges: [],
+  };
 }
 
 describe("Progression graph layout", () => {
@@ -392,7 +419,7 @@ describe("Progression graph layout", () => {
     );
   });
 
-  it("lays out the whole visible graph regardless of prior positions or expansion order", async () => {
+  it("lays out the retained graph after Hide regardless of its previous positions or order", async () => {
     const graph = graphContents(sharedPrerequisites());
     const expanded = addBranch(graph);
     const previous = await layoutProgression(
@@ -411,8 +438,8 @@ describe("Progression graph layout", () => {
       relations: new Map([...expanded.relations].reverse()),
     };
     const anchor = "record:near";
-    const fromFirst = await fixtureLayout(expanded, previous, anchor);
-    const fromSecond = await fixtureLayout(reordered, history, anchor);
+    const fromFirst = await fixtureLayout(expanded, previous, anchor, "hide");
+    const fromSecond = await fixtureLayout(reordered, history, anchor, "hide");
     expect(coordinates(fromFirst)[anchor]).toEqual(coordinates(previous)[anchor]);
     expect(coordinates(fromSecond)[anchor]).toEqual(coordinates(history)[anchor]);
     const relative = (layout: GraphLayout) => {
@@ -427,59 +454,92 @@ describe("Progression graph layout", () => {
     expect(relative(fromFirst)).toEqual(relative(fromSecond));
   });
 
-  it.each(["collapse-up", "collapse-down", "hide"] as const)(
-    "compacts the surviving neighborhood after %s and keeps the anchor fixed",
-    async (action) => {
-      const root = overview([
-        dependentWithSharedPrerequisites(),
-        dependent("down-only"),
-      ]);
-      root.prerequisites = [
-        requirement("near", "/near"),
-        requirement("up-only", "/up"),
-      ];
-      const graph = openNear(withDependents(root), [
-        requirement("outside", "/outside"),
-      ]);
+  it.each([false, true])(
+    "only compacts when collapsing leaves an interior gap (%s)",
+    async (interior) => {
+      const graph = withDependents(
+        overview([dependentWithSharedPrerequisites(), dependent("down-only")]),
+      );
       const before = canvasProgression(graphContents(graph));
-      const previous: GraphLayout = {
-        nodes: [...before.items].map(([id, data], index) => ({
-          id,
-          data,
-          ariaLabel: data.label,
-          size: fixtureSize(data.kind),
-          position:
-            id === "record:root"
-              ? { x: 12, y: 30 }
-              : { x: 290 * (index + 1), y: index % 2 ? 158 : -150 },
-        })),
-        edges: [],
+      const retained = {
+        items: new Map([...before.items].filter(([id]) => id !== "record:down-only")),
+        relations: new Map(
+          [...before.relations].filter(
+            ([, edge]) => edge.target !== "record:down-only",
+          ),
+        ),
       };
-      const pruned =
-        action === "hide"
-          ? hide(graph, "root")
-          : collapse(graph, "root", action === "collapse-up" ? "up" : "down")!;
-      const survivors = canvasProgression(graphContents(pruned));
-      const result = await fixtureLayout(survivors, previous, "record:root");
-      const width = (nodes: GraphLayout["nodes"]) =>
-        Math.max(...nodes.map(({ position, size }) => position.x + size.width)) -
-        Math.min(...nodes.map(({ position }) => position.x));
-      expect(coordinates(result)["record:root"]).toEqual({ x: 12, y: 30 });
-      expect(width(result.nodes)).toBeLessThan(
-        width(previous.nodes.filter(({ id }) => survivors.items.has(id))) - 96,
-      );
-      expect(result.nodes.map(({ id }) => id).sort()).toEqual(
-        [...survivors.items.keys()].sort(),
-      );
-      expect(result.edges.map(({ id }) => id).sort()).toEqual(
-        [...survivors.relations.keys()].sort(),
-      );
-      expect(pruned.requirements.get("record:branch")).toEqual(
-        root.required_by.entries[0].requirements,
-      );
-      expect(result.nodes.some(({ id }) => id === "record:near")).toBe(true);
+      const join = JSON.stringify(["record:branch", "/all"]);
+      const prior = placedGraph(before, {
+        "record:root": { x: 0, y: 0 },
+        "record:near": { x: 190, y: 0 },
+        [join]: { x: 50, y: 310 },
+        "record:branch": { x: 0, y: 376 },
+        "record:down-only": { x: interior ? 0 : 420, y: 140 },
+      });
+      const result = await fixtureLayout(retained, prior, "record:root", "collapse");
+      const resultBoxes = coordinates(result);
+      expect(resultBoxes["record:root"]).toEqual({ x: 0, y: 0 });
+      if (interior) {
+        expect(resultBoxes[join].y).toBeLessThanOrEqual(310 - 58);
+      } else {
+        const expected = coordinates(prior);
+        delete expected["record:down-only"];
+        expect(resultBoxes).toEqual(expected);
+      }
     },
   );
+
+  it("adds a branch in open space without moving previously placed cards", async () => {
+    const graph = graphContents(withDependents(overview([dependent("side")])));
+    const previous = placedGraph(graph, {
+      "record:root": { x: 0, y: 0 },
+      "record:side": { x: -350, y: 94 },
+    });
+    const result = await fixtureLayout(addBranch(graph), previous);
+    expect(coordinates(result)).toMatchObject(coordinates(previous));
+    expect(coordinates(result)["record:new"]).toEqual({ x: 0, y: 94 });
+  });
+
+  it("uses full reflow when the anchored neighborhood still collides with a fixed card", async () => {
+    const source = withDependents(overview([dependent("blocker")]));
+    const blocker = dependent("middle");
+    blocker.requirements = [requirement("blocker", "/root")];
+    const middle = dependent("far");
+    middle.requirements = [requirement("middle", "/root")];
+    const graph = graphContents(
+      expand(
+        expand(source, "blocker", "down", overview([blocker])),
+        "middle",
+        "down",
+        overview([middle]),
+      ),
+    );
+    const previous = placedGraph(graph, {
+      "record:root": { x: 0, y: 0 },
+      "record:blocker": { x: 0, y: 94 },
+      "record:middle": { x: 400, y: 94 },
+      "record:far": { x: 400, y: 188 },
+    });
+    const positions = {
+      "record:root": { x: 0, y: 0 },
+      "record:new": { x: 0, y: 94 },
+      "record:blocker": { x: 0, y: 188 },
+      "record:middle": { x: 400, y: 188 },
+      "record:far": { x: 400, y: 282 },
+    };
+    const elk = vi.spyOn(ELK.prototype, "layout").mockImplementation(async (input) => {
+      const graph = input as { id: string; children: { id: keyof typeof positions }[] };
+      return {
+        ...graph,
+        children: graph.children.map((node) => ({ ...node, ...positions[node.id] })),
+      };
+    });
+    const result = await fixtureLayout(addBranch(graph), previous).finally(() =>
+      elk.mockRestore(),
+    );
+    expect(coordinates(result)).toEqual(positions);
+  });
 
   it("keeps the same geometry when the visible graph is unchanged", async () => {
     const graph = canvasProgression(graphContents(sharedPrerequisites()));
