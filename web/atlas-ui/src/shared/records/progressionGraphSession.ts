@@ -46,7 +46,8 @@ type Frame = {
   canvas: GraphContents;
   layout: GraphLayout;
   atlasLayout?: GraphLayout;
-  routerStatus?: "libavoid" | "clearance" | "unavailable" | "repair";
+  routerStatus?:
+    "libavoid" | "clearance" | "unavailable" | "repair" | "reflow" | "retained";
   repaired?: number;
 };
 type SavedView = { frame?: Frame; selected?: string; viewport?: GraphViewport };
@@ -134,26 +135,45 @@ async function arrange(
   const canvas = canvasProgression(contents);
   const sizes = await measureProgressionCards(canvas, surface);
   const anchor = id && canvas.items.has(id) ? id : graph.anchor;
-  const layout = await layoutProgression(
-    canvas,
-    sizes,
-    current?.atlasLayout ?? current?.layout,
-    anchor,
-    change,
-  );
+  const previous = current?.atlasLayout ?? current?.layout;
+  const layout = await layoutProgression(canvas, sizes, previous, anchor, change);
   const frame = { graph, contents, canvas, layout };
   if (import.meta.env.DEV && trial === "repair") {
-    const result = await import("./progressionGraphConnectorRepair")
-      .then(({ repairProgressionConnectors }) => repairProgressionConnectors(layout))
+    const router = await import("./progressionGraphConnectorRepair").catch(
+      () => undefined,
+    );
+    const result = await router
+      ?.repairProgressionConnectors(layout)
       .catch(() => undefined);
-    if (!result) return { ...frame, routerStatus: "unavailable" };
-    return {
-      ...frame,
-      atlasLayout: layout,
-      layout: result.layout,
-      routerStatus: result.status,
-      repaired: result.repaired,
-    };
+    if (result?.status === "repair") {
+      return {
+        ...frame,
+        atlasLayout: layout,
+        layout: result.layout,
+        routerStatus: "repair",
+        repaired: result.repaired,
+      };
+    }
+    // The same anchor and camera apply to the wider reflow. An initial or Hide
+    // layout already used a fresh ELK placement.
+    if (router && result && previous && change !== "hide") {
+      const reflow = await layoutProgression(canvas, sizes, previous, anchor, "reflow")
+        .then(async (layout) => ({
+          layout,
+          result: await router.repairProgressionConnectors(layout),
+        }))
+        .catch(() => undefined);
+      if (reflow?.result.status === "repair") {
+        return {
+          ...frame,
+          atlasLayout: reflow.layout,
+          layout: reflow.result.layout,
+          routerStatus: "reflow",
+        };
+      }
+    }
+    if (current) return { ...current, routerStatus: "retained" };
+    return { ...frame, routerStatus: result?.status ?? "unavailable" };
   }
   if (import.meta.env.DEV && trial === "libavoid") {
     const result = await import("./progressionGraphLibavoidPreview")
@@ -396,7 +416,7 @@ export function useProgressionGraph(
           : next.canvas.items.has(id)
             ? id
             : graph.anchor;
-        beforeCommit();
+        if (!import.meta.env.DEV || next.routerStatus !== "retained") beforeCommit();
         client.setQueryData<SavedView>(key, (old) => ({
           ...old,
           frame: next,

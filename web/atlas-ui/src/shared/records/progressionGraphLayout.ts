@@ -41,7 +41,7 @@ const arrowApproach = Math.ceil(
 );
 const edgeClearance = 6;
 
-export type LayoutChange = "up" | "down" | "collapse" | "hide";
+export type LayoutChange = "up" | "down" | "collapse" | "hide" | "reflow";
 
 export function connectorTarget(route: GraphPoint[], arrow: boolean): GraphPoint {
   const target = route[route.length - 1];
@@ -79,7 +79,13 @@ export async function layoutProgression(
   const render = (positions: Map<string, Box>) =>
     renderLayout(graph, positions, previousBoxes, previous?.edges);
 
-  if (!previous || !anchor || !pinned || change === "hide") {
+  if (
+    !previous ||
+    !anchor ||
+    !pinned ||
+    change === "hide" ||
+    (import.meta.env.DEV && change === "reflow")
+  ) {
     const initial = await elkPositions(graph, sizes);
     if (pinned && anchor && initial.has(anchor))
       alignPositions(initial, anchor, pinned);

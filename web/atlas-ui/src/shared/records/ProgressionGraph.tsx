@@ -53,6 +53,14 @@ type Props = {
   onList: () => void;
 };
 
+const routingStatusLabel = {
+  libavoid: "libavoid routing",
+  clearance: "Atlas routing · libavoid needs more clearance",
+  unavailable: "Atlas routing · libavoid unavailable",
+  reflow: "ELK reflow · active card held in place",
+  retained: "Previous graph kept · update couldn’t be drawn clearly",
+};
+
 export default function ProgressionGraph(props: Props) {
   const { detail, onReload, reloadLabel, onList } = props;
   const inheritedReference = useReferenceRecordNavigation();
@@ -301,11 +309,7 @@ function GraphWorkspace({
               ? frame.repaired
                 ? `Targeted repair · ${frame.repaired} ${frame.repaired === 1 ? "connector" : "connectors"}`
                 : "Targeted repair · Atlas connectors kept"
-              : frame.routerStatus === "libavoid"
-                ? "libavoid routing"
-                : frame.routerStatus === "clearance"
-                  ? "Atlas routing · libavoid needs more clearance"
-                  : "Atlas routing · libavoid unavailable"}
+              : routingStatusLabel[frame.routerStatus]}
           </div>
         )}
       </div>

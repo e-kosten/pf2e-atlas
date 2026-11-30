@@ -419,40 +419,43 @@ describe("Progression graph layout", () => {
     );
   });
 
-  it("lays out the retained graph after Hide regardless of its previous positions or order", async () => {
-    const graph = graphContents(sharedPrerequisites());
-    const expanded = addBranch(graph);
-    const previous = await layoutProgression(
-      graph,
-      new Map([...graph.items].map(([id, data]) => [id, fixtureSize(data.kind)])),
-    );
-    const history = {
-      ...previous,
-      nodes: previous.nodes.map((node, index) => ({
-        ...node,
-        position: { x: 200 * (index + 1), y: 150 * (index + 1) },
-      })),
-    };
-    const reordered = {
-      items: new Map([...expanded.items].reverse()),
-      relations: new Map([...expanded.relations].reverse()),
-    };
-    const anchor = "record:near";
-    const fromFirst = await fixtureLayout(expanded, previous, anchor, "hide");
-    const fromSecond = await fixtureLayout(reordered, history, anchor, "hide");
-    expect(coordinates(fromFirst)[anchor]).toEqual(coordinates(previous)[anchor]);
-    expect(coordinates(fromSecond)[anchor]).toEqual(coordinates(history)[anchor]);
-    const relative = (layout: GraphLayout) => {
-      const { x, y } = coordinates(layout)[anchor];
-      return Object.fromEntries(
-        layout.nodes.map(({ id, position }) => [
-          id,
-          { x: position.x - x, y: position.y - y },
-        ]),
+  it.each(["hide", "reflow"] as const)(
+    "lays out the full graph for %s regardless of previous positions or order",
+    async (change) => {
+      const graph = graphContents(sharedPrerequisites());
+      const expanded = addBranch(graph);
+      const previous = await layoutProgression(
+        graph,
+        new Map([...graph.items].map(([id, data]) => [id, fixtureSize(data.kind)])),
       );
-    };
-    expect(relative(fromFirst)).toEqual(relative(fromSecond));
-  });
+      const history = {
+        ...previous,
+        nodes: previous.nodes.map((node, index) => ({
+          ...node,
+          position: { x: 200 * (index + 1), y: 150 * (index + 1) },
+        })),
+      };
+      const reordered = {
+        items: new Map([...expanded.items].reverse()),
+        relations: new Map([...expanded.relations].reverse()),
+      };
+      const anchor = "record:near";
+      const fromFirst = await fixtureLayout(expanded, previous, anchor, change);
+      const fromSecond = await fixtureLayout(reordered, history, anchor, change);
+      expect(coordinates(fromFirst)[anchor]).toEqual(coordinates(previous)[anchor]);
+      expect(coordinates(fromSecond)[anchor]).toEqual(coordinates(history)[anchor]);
+      const relative = (layout: GraphLayout) => {
+        const { x, y } = coordinates(layout)[anchor];
+        return Object.fromEntries(
+          layout.nodes.map(({ id, position }) => [
+            id,
+            { x: position.x - x, y: position.y - y },
+          ]),
+        );
+      };
+      expect(relative(fromFirst)).toEqual(relative(fromSecond));
+    },
+  );
 
   it.each([false, true])(
     "only compacts when collapsing leaves an interior gap (%s)",
