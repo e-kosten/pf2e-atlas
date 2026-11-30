@@ -482,7 +482,7 @@ function FilterChoicePicker({
     }
   }
 
-  const preview = useRecordPreview();
+  const preview = useRecordPreview(undefined, undefined, "inline");
   return (
     <ReferenceHelpProvider onHelp={preview.openHelp} onReference={preview.open}>
       <ChoicePicker

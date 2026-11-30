@@ -1,0 +1,20 @@
+name = "Giant Flytrap"
+source_note = "The Foundry actor Fungal Flytrap from Pathfinder #210: Whispers in the Dirt is labeled a variant. Its block retains Focused Assault, Hungry Flurry and Quick Capture from Giant Flytrap."
+
+[[peers]]
+id = "giant-flytrap"
+name = "Giant Flytrap"
+
+[[peers]]
+id = "fungal-flytrap"
+name = "Fungal Flytrap"
+
+[[members]]
+key = "pathfinder-monster-core:ka7bXO7HIfBxk8Gy"
+name = "Giant Flytrap"
+peer = "giant-flytrap"
+
+[[members]]
+key = "spore-war-bestiary:67FHrUbWeN8uZva9"
+name = "Fungal Flytrap"
+peer = "fungal-flytrap"

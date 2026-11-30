@@ -1,0 +1,10 @@
+name = "Alchemical Golem"
+source_note = "Life’s Long Shadows gives the Darklands Alchemical Golem the Bestiary golem’s Alchemical Injection and Alchemical Rupture, with Crystalline Construction."
+
+[[members]]
+key = "pathfinder-bestiary:Tpuqwt6Af29EMtqX"
+name = "Alchemical Golem"
+
+[[members]]
+key = "extinction-curse-bestiary:bJUlb2DxT1xyaYAp"
+name = "Darklands Alchemical Golem"

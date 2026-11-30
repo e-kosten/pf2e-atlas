@@ -1,0 +1,16 @@
+name = "Dockhand"
+source_note = "Under the Eye of the Mantis identifies the Tired Dockhand as a version of the dockhand role. Both blocks use Heft Crate, Swig, and Labor Lore."
+
+[[peers]]
+id = "dockhand"
+name = "Dockhand"
+
+[[members]]
+key = "pathfinder-npc-core:Wv4jaiD6X8negvH2"
+name = "Dockhand"
+peer = "dockhand"
+
+[[members]]
+key = "pfs-season-6-bestiary:0wxHVbaEm9GDm8Bd"
+name = "Tired Dockhand"
+peer = "dockhand"

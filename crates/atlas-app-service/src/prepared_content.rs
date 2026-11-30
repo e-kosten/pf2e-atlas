@@ -408,21 +408,28 @@ fn section_rendering(
     use atlas_record::source_record::{
         SOURCE_CONTENT_SELECTION_VERSION, section_annotated_prepared_html,
     };
-    let html = match body {
+    let (html, canonical_html_sha256) = match body {
         PreparedFieldBodyView::Html { html, .. } => {
-            section_annotated_prepared_html(html).map_err(|error| {
+            use sha2::{Digest, Sha256};
+            let hash = format!("{:x}", Sha256::digest(html.as_bytes()));
+            let html = section_annotated_prepared_html(html).map_err(|error| {
                 AppServiceError::new(AppErrorCode::ArtifactIncompatible, error.to_string())
-            })?
+            })?;
+            (html, Some(hash))
         }
-        PreparedFieldBodyView::Plain { text } => format!(
-            "<span data-atlas-source-section=\"0\">{}</span>",
-            atlas_record::source_content::escape_content_text(text)
+        PreparedFieldBodyView::Plain { text } => (
+            format!(
+                "<span data-atlas-source-section=\"0\">{}</span>",
+                atlas_record::source_content::escape_content_text(text)
+            ),
+            None,
         ),
         _ => return Ok(None),
     };
     Ok(Some(PreparedSectionRenderingView {
         html,
         selection_version: SOURCE_CONTENT_SELECTION_VERSION.into(),
+        canonical_html_sha256,
     }))
 }
 
@@ -643,6 +650,7 @@ pub(crate) fn reference_body(
                 &content.html,
             ),
             selection_version: selection_version.into(),
+            canonical_html_sha256: None,
         }),
         body: PreparedFieldBodyView::Html {
             inclusions: vec![],

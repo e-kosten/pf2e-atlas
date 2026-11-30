@@ -1,0 +1,20 @@
+name = "Red Mantis Clerics"
+source_note = "Prey for Death identifies Maeri as the hospice leader and conspirator and Saviya as the high priest of Achaekek who recruited allies against Jakalyn. They are separate clerics with distinct combat blocks."
+
+[[peers]]
+id = "sister-maeri"
+name = "Sister Maeri"
+
+[[peers]]
+id = "saviya"
+name = "Saviya"
+
+[[members]]
+key = "prey-for-death-bestiary:MWO2vF8WchOdQl7s"
+name = "Sister Maeri"
+peer = "sister-maeri"
+
+[[members]]
+key = "prey-for-death-bestiary:O0RkhEkF2Ba7lBBo"
+name = "Saviya"
+peer = "saviya"

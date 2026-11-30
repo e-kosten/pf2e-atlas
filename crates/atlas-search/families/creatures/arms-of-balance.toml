@@ -1,0 +1,38 @@
+name = "Arms of Balance"
+source_note = "Ready? Fight! gives each named member of the Arms of Balance a signature elemental technique. Their actor titles identify the team."
+
+[[peers]]
+id = "ranya"
+name = "Ranya Shibhatesh"
+
+[[peers]]
+id = "pravan"
+name = "Pravan Majinapti"
+
+[[peers]]
+id = "jivati"
+name = "Jivati Rovat"
+
+[[peers]]
+id = "usvani"
+name = "Usvani"
+
+[[members]]
+key = "fists-of-the-ruby-phoenix-bestiary:2ZnZ0d61CQHMHtHN"
+name = "Arms of Balance (Ranya Shibhatesh)"
+peer = "ranya"
+
+[[members]]
+key = "fists-of-the-ruby-phoenix-bestiary:xBSLIoVsZ6I4LOZc"
+name = "Arms of Balance (Pravan Majinapti)"
+peer = "pravan"
+
+[[members]]
+key = "fists-of-the-ruby-phoenix-bestiary:5cMbN10QKGS06Zhy"
+name = "Arms of Balance (Jivati Rovat)"
+peer = "jivati"
+
+[[members]]
+key = "fists-of-the-ruby-phoenix-bestiary:65LJVPu9DFkF0YNX"
+name = "Arms of Balance (Usvani)"
+peer = "usvani"

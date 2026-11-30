@@ -467,6 +467,24 @@ impl SqliteIndexReader {
             )?
             .collect::<Result<Vec<_>, _>>()?)
     }
+    /// Find distinct class roots that list this exact root feature. Two keys prove sharing.
+    pub fn declaring_classes(&self, feature: &RecordKey) -> Result<Vec<RecordKey>, IndexError> {
+        self.count_statement();
+        let mut statement = self.native()?.prepare_cached(
+            "SELECT DISTINCT class.key
+             FROM records target
+             JOIN relationship_occurrences o ON o.target_record_id=target.record_id
+             JOIN records class ON class.record_id=o.record_id
+             WHERE target.key=? AND o.origin='structured' AND o.kind='DeclaredGrant'
+               AND o.resolution='resolved_record' AND o.owners_json='[]'
+               AND o.field_path GLOB '/system/items/*/uuid'
+               AND class.document_kind='Item' AND class.source_type='class'
+             LIMIT 2",
+        )?;
+        let rows = statement.query_map([feature.to_string()], |row| row.get(0))?;
+        rows.map(|row| crate::read_units::parse_key(row?)).collect()
+    }
+
     pub fn read_relationships(
         &self,
         request: &SourceRelationshipRequest,

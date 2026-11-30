@@ -1,5 +1,5 @@
 name = "Omen Dragon"
-source_note = "Monster Core supplies the young, adult, and ancient stat blocks. Draconic Codex supplies the archdragon. Each stage has standard and spellcaster forms."
+source_note = "Monster Core supplies the young, adult, and ancient stat blocks. Draconic Codex supplies the archdragon. Each stage has standard and spellcaster forms. Prophetic Wings retains the adult martial form's 6th-rank Augury and one-month horizon. The ancient uses 8th rank with a year-long horizon, and younger and spellcaster variants lack distinguishing pieces of Kandirvek's martial kit. His authored Omen Dragon identity independently supports family membership."
 
 all_variants_by_default = true
 
@@ -55,3 +55,8 @@ coordinates = { age = "archdragon", form = "standard" }
 key = "lost-omens-bestiary:C0ZTnGjASP3PehPX"
 name = "Omen Archdragon (Spellcaster)"
 coordinates = { age = "archdragon", form = "spellcaster" }
+
+[[members]]
+key = "revenge-of-the-runelords-bestiary:YQti84LNgXtaYASl"
+name = "Kandirvek"
+named_base = { key = "pathfinder-monster-core:awrILpXoGooQKEui", name = "Omen Dragon (Adult)" }

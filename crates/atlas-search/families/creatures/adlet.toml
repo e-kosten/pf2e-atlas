@@ -1,0 +1,20 @@
+name = "Adlet"
+source_note = "The Foundry actor Roc Rider from Pathfinder Adventure: Prey for Death is labeled a variant. Its block retains Avenging Bite, Frozen Weapons and Pack Attack from Adlet."
+
+[[peers]]
+id = "adlet"
+name = "Adlet"
+
+[[peers]]
+id = "roc-rider"
+name = "Roc Rider"
+
+[[members]]
+key = "pathfinder-monster-core-2:Zaixy2G1NHnaYhEo"
+name = "Adlet"
+peer = "adlet"
+
+[[members]]
+key = "prey-for-death-bestiary:ll6U1Rcxz6LBLfId"
+name = "Roc Rider"
+peer = "roc-rider"

@@ -1,22 +1,11 @@
 import { useDismissOnReadingNavigation } from "../ui/overlays/useDismissOnReadingNavigation";
-import { referenceQueryMeta } from "../queries/referenceQueries";
 import { RecordContextError } from "./recordContextError";
-import { recordReadingIdentity, useRetainedRecord } from "./useRetainedRecord";
+import { recordReadingIdentity } from "./useRetainedRecord";
 import { useCallback, useLayoutEffect, useRef, useState } from "react";
 import type { RecordPreviewAnchor } from "./recordPreviewTypes";
-import type {
-  RecordNavigationView,
-  ReferenceDestinationView,
-  ReferenceHelpView,
-  RecordPresentationView,
-} from "../../generated/atlas";
-import { useRecordDetail } from "./useRecordDetail";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { getEncounterReference } from "../../api/atlasApi";
-import {
-  useDefinitionDetail,
-  definitionDetailQueryOptions,
-} from "./useDefinitionDetail";
+import type { RecordNavigationView } from "../../generated/atlas";
+import { useQueryClient } from "@tanstack/react-query";
+import { definitionDetailQueryOptions } from "./useDefinitionDetail";
 import type {
   ReferenceHelpHandler,
   ReferenceHelpReturn,
@@ -26,18 +15,13 @@ import {
   isArtifactGenerationChanged,
   retireReferenceQueries,
 } from "../queries/referenceQueries";
-import { recordDetailQueryOptions, recordSelection } from "./recordDetailQuery";
-
-type EncounterPreviewContext = {
-  encounterRef: string;
-  identity: string;
-  generation: string | null;
-  parentRecordKey: string | undefined;
-  revision?: number;
-  conditions?: { condition_id: number; condition_key?: string | null }[];
-  presentation: RecordPresentationView | undefined;
-  reloadEncounter?: () => Promise<unknown>;
-};
+import { recordDetailQueryOptions } from "./recordDetailQuery";
+import { useDelayedLoading } from "../ui/LoadingStatus";
+import {
+  useRecordPreviewQueries,
+  type EncounterPreviewContext,
+  type ReadingFrame,
+} from "./useRecordPreviewQueries";
 
 function previewBookmark(anchor?: HTMLElement) {
   const drawer = anchor?.closest<HTMLElement>(
@@ -60,17 +44,23 @@ function previewBookmark(anchor?: HTMLElement) {
   };
 }
 
-type ReadingFrame = {
-  destination: ReferenceDestinationView;
-  help?: ReferenceHelpView;
+type ReadingBookmark = ReturnType<typeof previewBookmark> & { scroll: number };
+
+type PendingReference = {
+  frame: ReadingFrame;
+  anchor?: HTMLElement;
+  bookmark: ReturnType<typeof previewBookmark>;
+  activeAtStart?: Element | null;
+  owner: string;
+  retirement: number;
   generation?: string;
-  selection?: RecordNavigationView;
-  fields?: string[];
-  landing?: RecordNavigationView;
-  context?: { identity: string; generation: string | null; conditionId?: number };
 };
 
-type ReadingBookmark = ReturnType<typeof previewBookmark> & { scroll: number };
+const startOfDocument: ReadingBookmark = {
+  scroll: 0,
+  focusHref: undefined,
+  focusRegion: undefined,
+};
 
 function sameDocument(current: ReadingFrame, next: ReadingFrame) {
   if (
@@ -99,9 +89,15 @@ function sameDocument(current: ReadingFrame, next: ReadingFrame) {
 export function useRecordPreview(
   encounterContext?: EncounterPreviewContext,
   originGeneration?: string | null,
+  surface: "drawer" | "inline" = "drawer",
 ) {
   const queryClient = useQueryClient();
   const [frame, setFrame] = useState<ReadingFrame | null>(null);
+  const [pending, setPending] = useState<PendingReference | null>(null);
+  const [openingOwner, setOpeningOwner] = useState<string | null>(null);
+  const opening = openingOwner !== null;
+  const [presented, setPresented] = useState(false);
+  const [closing, setClosing] = useState(false);
   const {
     help,
     generation,
@@ -116,110 +112,142 @@ export function useRecordPreview(
   const [history, setHistory] = useState<
     { frame: ReadingFrame; bookmark: ReadingBookmark }[]
   >([]);
-  const [restore, setRestore] = useState<ReadingBookmark>({
-    scroll: 0,
-    focusHref: undefined,
-    focusRegion: undefined,
-  });
+  const [restore, setRestore] = useState(startOfDocument);
   const [restoringHistory, setRestoringHistory] = useState(false);
   const opener = useRef<HTMLElement | null>(null);
   const returnToOwner = useRef<ReferenceHelpReturn | undefined>(undefined);
-  // Openers include prepared HTML links outside React's prop ownership. Keep
-  // their expanded state with the preview owner, including nested navigation.
+  const session = useRef(0);
+  const [reloadState, setReloadState] = useState<
+    { kind: "loading" } | { kind: "finished" } | { kind: "failed"; error: Error } | null
+  >(null);
+  const owner = JSON.stringify([
+    originGeneration,
+    encounterContext?.encounterRef,
+    encounterContext?.identity,
+    encounterContext?.generation,
+  ]);
+  const abandonedOpening =
+    surface === "drawer" && !!frame && !presented && openingOwner !== owner;
+  const query = useRecordPreviewQueries(
+    abandonedOpening || (opening && closing) ? null : frame,
+    pending?.owner === owner && !closing ? pending.frame : null,
+    encounterContext,
+    reloadState?.kind === "loading" || (!!requestedContext && !!reloadState),
+  );
+  const contextualError =
+    reloadState?.kind === "finished"
+      ? new RecordContextError("refreshed")
+      : query.contextualError;
+  const detail = reloadState ? undefined : query.detail;
+  const definition = query.definition;
+  const error =
+    reloadState?.kind === "failed"
+      ? reloadState.error
+      : (contextualError ?? query.error);
+  const loading = reloadState?.kind === "loading" || query.fetching;
+  const generationChanged = isArtifactGenerationChanged(error);
+  if (surface === "drawer" && generationChanged && history.length) setHistory([]);
+  const displayedGeneration =
+    detail?.artifact_generation ?? definition?.artifact_generation ?? generation;
+  const activePending =
+    pending &&
+    pending.owner === owner &&
+    pending.retirement === query.retirement &&
+    pending.generation === displayedGeneration &&
+    !contextualError &&
+    !generationChanged &&
+    !closing
+      ? pending
+      : null;
+  if (pending && !activePending) setPending(null);
+
+  const initialLoading =
+    surface === "drawer" && !!frame && opening && !detail && !definition && !error;
+  const showProgress = useDelayedLoading(
+    initialLoading || Boolean(activePending),
+    activePending ?? (initialLoading ? frame : null),
+  );
+  const showDrawer =
+    surface === "drawer" &&
+    !!frame &&
+    !abandonedOpening &&
+    (presented || !initialLoading || showProgress);
+  if (showDrawer && !presented) setPresented(true);
+  if (opening && showDrawer && !initialLoading) setOpeningOwner(null);
+  const expanded = surface === "inline" ? !!destination : showDrawer;
+
+  // Prepared links can live outside React's ownership. Mark expansion when the
+  // reading surface opens rather than when a hidden first read begins.
   useLayoutEffect(() => {
     const element = opener.current;
-    if (!destination || !element) return;
+    if (!expanded || !element) return;
     const previous = element.getAttribute("aria-expanded");
     element.setAttribute("aria-expanded", "true");
     return () => {
       if (previous === null) element.removeAttribute("aria-expanded");
       else element.setAttribute("aria-expanded", previous);
     };
-  }, [destination]);
-  const session = useRef(0);
-  const [reloadState, setReloadState] = useState<
-    { kind: "loading" } | { kind: "finished" } | { kind: "failed"; error: Error } | null
-  >(null);
-  const contextualError = requestedContext
-    ? reloadState?.kind === "finished"
-      ? new RecordContextError("refreshed")
-      : requestedContext.identity !== encounterContext?.identity
-        ? new RecordContextError("participantChanged")
-        : requestedContext.conditionId !== undefined &&
-            encounterContext?.conditions &&
-            !encounterContext.conditions.some(
-              (c) => c.condition_id === requestedContext.conditionId,
-            )
-          ? new RecordContextError("conditionRemoved")
-          : !requestedContext.generation
-            ? new RecordContextError("referenceUnavailable")
-            : requestedContext.generation !== encounterContext?.generation
-              ? new RecordContextError("generationChanged")
-              : !encounterContext?.presentation &&
-                  requestedContext.conditionId === undefined
-                ? new RecordContextError("participantReferenceRemoved")
-                : undefined
-    : undefined;
-  // Runtime views never seed immutable reference caches. A changed participant
-  // presentation starts a new request; composition stays in Rust app-service.
-  const contextual = useQuery({
-    meta: referenceQueryMeta,
-    queryKey: [
-      "encounter-record-detail",
-      encounterContext?.encounterRef,
-      requestedContext?.identity,
-      requestedContext?.generation,
-      recordKey,
-      requestedContext?.conditionId?.toString(),
-      encounterContext?.revision?.toString(),
-      JSON.stringify(encounterContext?.presentation),
-      selection,
-    ],
-    enabled: Boolean(requestedContext && !contextualError && !reloadState && selection),
-    queryFn: ({ signal }) =>
-      getEncounterReference(
-        encounterContext!.encounterRef,
-        requestedContext!.identity,
-        {
-          artifact_generation: requestedContext!.generation!,
-          condition_id: requestedContext!.conditionId,
-          selection: recordSelection({ ...selection!, record_key: recordKey! }),
-        },
-        signal,
-      ),
-    staleTime: 0,
-    gcTime: 0,
-    retry: false,
-  });
-  // Runtime refresh is a new request, not a new source document. Retain the
-  // addressed content while Rust prepares fresh context; identity/generation and
-  // exact navigation still prevent borrowing content across sources.
-  const retainedContextual = useRetainedRecord(
-    JSON.stringify([
-      encounterContext?.encounterRef,
-      requestedContext,
-      recordReadingIdentity(recordKey, selection),
-    ]),
-    contextual.data,
-    contextual.error,
+  }, [expanded, anchor]);
+
+  const commitFrame = useCallback(
+    (
+      next: ReadingFrame,
+      previous?: { frame: ReadingFrame; bookmark: ReturnType<typeof previewBookmark> },
+    ) => {
+      if (previous)
+        setHistory((prior) =>
+          [
+            ...prior,
+            {
+              frame: previous.frame,
+              bookmark: { ...previous.bookmark, scroll: previous.bookmark.scroll ?? 0 },
+            },
+          ].slice(-24),
+        );
+      session.current += 1;
+      setPending(null);
+      setReloadState(null);
+      setFrame(next);
+      setRestore(startOfDocument);
+      setRestoringHistory(false);
+    },
+    [],
   );
-  const detail = useRecordDetail(
-    requestedContext || reloadState?.kind === "loading" ? null : recordKey,
-    selection,
-    generation,
-    frame?.fields,
-  );
-  const definition = useDefinitionDetail(
-    reloadState?.kind === "loading"
-      ? null
-      : destination?.kind === "definition"
-        ? destination.key
-        : null,
-    generation,
-  );
+
+  useLayoutEffect(() => {
+    if (!frame || !activePending || !query.pendingSettled) return;
+    const trigger = activePending.anchor;
+    const focused = trigger?.ownerDocument.activeElement;
+    const current = previewBookmark(trigger);
+    const deliberateFocus =
+      focused &&
+      focused !== activePending.activeAtStart &&
+      focused !== focused.ownerDocument.body;
+    const focus =
+      deliberateFocus && focused instanceof HTMLElement
+        ? previewBookmark(focused)
+        : activePending.bookmark;
+    const previous = {
+      frame,
+      bookmark: { ...focus, scroll: current.scroll ?? activePending.bookmark.scroll },
+    };
+    // Read the live DOM bookmark before the document and its links are replaced.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    commitFrame(
+      activePending.frame,
+      query.pendingGenerationChanged ? undefined : previous,
+    );
+  }, [
+    activePending,
+    commitFrame,
+    frame,
+    query.pendingGenerationChanged,
+    query.pendingSettled,
+  ]);
 
   const refreshReference = async () => {
     if (!destination || reloadState?.kind === "loading") return;
+    setPending(null);
     const currentSession = session.current;
     const focused = document.activeElement;
     const bookmark = previewBookmark(
@@ -265,9 +293,9 @@ export function useRecordPreview(
         const current = await queryClient.fetchQuery(
           recordDetailQueryOptions(
             recordKey,
-            selection ?? detail.data?.selected,
+            selection ?? detail?.selected,
             undefined,
-            detail.data?.selected_fields ?? frame?.fields,
+            detail?.selected_fields ?? frame?.fields,
           ),
         );
         if (session.current !== currentSession) return;
@@ -299,6 +327,7 @@ export function useRecordPreview(
       return;
     }
     if (!encounterContext?.reloadEncounter || reloadState?.kind === "loading") return;
+    setPending(null);
     const currentSession = session.current;
     setReloadState({ kind: "loading" });
     try {
@@ -321,6 +350,10 @@ export function useRecordPreview(
     opener.current = null;
     session.current += 1;
     setReloadState(null);
+    setPending(null);
+    setOpeningOwner(null);
+    setPresented(false);
+    setClosing(false);
     setFrame(null);
     setAnchor(null);
     setHistory([]);
@@ -335,36 +368,78 @@ export function useRecordPreview(
 
   useDismissOnReadingNavigation(destination !== null, closeForNavigation);
 
+  useLayoutEffect(() => {
+    if (!abandonedOpening) return;
+    // Release the opener's session along with the abandoned request.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    closeForNavigation();
+  }, [abandonedOpening, closeForNavigation]);
+
+  useLayoutEffect(() => {
+    const element = opener.current;
+    if (!initialLoading || showDrawer || !element) return;
+    const dismissPending = (event: KeyboardEvent) => {
+      if (event.key !== "Escape" || event.defaultPrevented) return;
+      event.preventDefault();
+      event.stopPropagation();
+      close();
+    };
+    element.addEventListener("keydown", dismissPending);
+    return () => element.removeEventListener("keydown", dismissPending);
+  }, [anchor, close, frame, initialLoading, showDrawer]);
+
+  const startClosing = useCallback(() => {
+    setPending(null);
+    setClosing(true);
+  }, []);
+
   const openFrame = useCallback(
-    (next: ReadingFrame, anchor?: HTMLElement) => {
-      if (frame && !sameDocument(frame, next)) {
-        const bookmark = previewBookmark(anchor);
-        setHistory((prior) =>
-          [
-            ...prior,
-            { frame, bookmark: { ...bookmark, scroll: bookmark.scroll ?? 0 } },
-          ].slice(-24),
-        );
+    (next: ReadingFrame, trigger?: HTMLElement) => {
+      if (closing) return;
+      const distinct = frame && !sameDocument(frame, next);
+      if (surface === "drawer" && presented && distinct && frame) {
+        setPending({
+          frame: next,
+          anchor: trigger,
+          bookmark: previewBookmark(trigger),
+          activeAtStart: trigger?.ownerDocument.activeElement,
+          owner,
+          retirement: query.retirement,
+          generation: displayedGeneration,
+        });
+        return;
       }
-      opener.current ??=
-        anchor ??
-        (document.activeElement instanceof HTMLElement ? document.activeElement : null);
-      session.current += 1;
-      setReloadState(null);
-      setFrame(next);
-      setAnchor((current) => current ?? anchor ?? null);
-      setRestore({ scroll: 0, focusHref: undefined, focusRegion: undefined });
-      setRestoringHistory(false);
+      // A second initial activation may replace a hidden request and its opener.
+      if (!frame || (surface === "drawer" && !presented)) {
+        opener.current =
+          trigger ??
+          (document.activeElement instanceof HTMLElement
+            ? document.activeElement
+            : null);
+        setAnchor(trigger ?? null);
+        if (surface === "drawer") setOpeningOwner(owner);
+      }
+      commitFrame(
+        next,
+        distinct && surface === "inline" && frame
+          ? { frame, bookmark: previewBookmark(trigger) }
+          : undefined,
+      );
     },
-    [frame],
+    [
+      closing,
+      commitFrame,
+      displayedGeneration,
+      frame,
+      owner,
+      presented,
+      query.retirement,
+      surface,
+    ],
   );
 
   const sourceGeneration =
-    (requestedContext
-      ? contextual.data?.artifact_generation
-      : detail.data?.artifact_generation) ??
-    definition.data?.artifact_generation ??
-    generation ??
+    displayedGeneration ??
     originGeneration ??
     encounterContext?.generation ??
     undefined;
@@ -430,76 +505,36 @@ export function useRecordPreview(
   );
 
   const standalone = destination?.kind === "definition";
-  const referenceError =
-    reloadState?.kind === "failed"
-      ? reloadState.error
-      : standalone
-        ? definition.error
-        : detail.error;
-  const refreshRequired =
-    isArtifactGenerationChanged(referenceError) || reloadState?.kind === "failed";
+  const refreshRequired = generationChanged || reloadState?.kind === "failed";
 
   return {
     anchor,
     close,
     closeForNavigation,
+    startClosing,
+    showDrawer,
+    openingStatus: initialLoading && showDrawer,
+    navigationPending: Boolean(activePending),
+    navigationStatus: Boolean(activePending && showProgress),
     destination,
-    help: standalone
-      ? definition.data
-        ? (definition.data.help ?? undefined)
-        : help
-      : help,
-    definition: standalone ? definition.data : undefined,
+    help: standalone && definition ? (definition.help ?? undefined) : help,
+    definition,
     openHelp,
-    detail: requestedContext
-      ? contextualError || reloadState
-        ? undefined
-        : retainedContextual
-      : reloadState
-        ? undefined
-        : detail.data,
-    error: standalone
-      ? referenceError
-      : requestedContext
-        ? reloadState?.kind === "loading"
-          ? null
-          : reloadState?.kind === "failed"
-            ? reloadState.error
-            : contextualError
-              ? contextualError
-              : contextual.error
-        : referenceError,
-    retry: standalone
-      ? () => {
-          if (refreshRequired) void refreshReference();
-          else void definition.refetch();
-        }
-      : !requestedContext && refreshRequired
+    detail,
+    error,
+    retry:
+      !requestedContext && refreshRequired
         ? () => void refreshReference()
         : reloadState?.kind === "failed" && encounterContext?.reloadEncounter
-          ? () => {
-              void reloadOwner();
-            }
+          ? () => void reloadOwner()
           : contextualError || reloadState
             ? undefined
-            : requestedContext && isArtifactGenerationChanged(contextual.error)
+            : requestedContext && generationChanged
               ? encounterContext?.reloadEncounter
-                ? () => {
-                    void reloadOwner();
-                  }
+                ? () => void reloadOwner()
                 : undefined
-              : () => {
-                  if (requestedContext) void contextual.refetch();
-                  else void detail.refetch();
-                },
-    loading: standalone
-      ? reloadState?.kind === "loading" || definition.isFetching
-      : requestedContext
-        ? reloadState?.kind === "loading" ||
-          (!reloadState &&
-            !contextualError &&
-            (contextual.isLoading || contextual.isFetching))
-        : reloadState?.kind === "loading" || detail.isLoading || detail.isFetching,
+              : () => void query.refetch?.(),
+    loading,
     reload:
       requestedContext && !encounterContext?.reloadEncounter
         ? undefined
@@ -512,8 +547,7 @@ export function useRecordPreview(
         ? "Refresh definition"
         : "Refresh record",
     retryLabel:
-      requestedContext &&
-      (reloadState?.kind === "failed" || isArtifactGenerationChanged(contextual.error))
+      requestedContext && (reloadState?.kind === "failed" || generationChanged)
         ? "Reload encounter"
         : refreshRequired
           ? help?.definition_key || standalone
@@ -522,19 +556,19 @@ export function useRecordPreview(
           : "Retry",
     open,
     changeRank: (spell_rank: number | undefined) => {
-      const current =
-        selection ??
-        (requestedContext ? contextual.data?.selected : detail.data?.selected);
-      if (current)
+      const current = selection ?? detail?.selected;
+      if (current) {
+        setPending(null);
         setFrame(
           (prior) =>
             prior && {
               ...prior,
               selection: { ...current, spell_rank },
               generation: sourceGeneration,
-              fields: detail.data?.selected_fields ?? prior.fields,
+              fields: detail?.selected_fields ?? prior.fields,
             },
         );
+      }
     },
     selection,
     landing,
@@ -552,6 +586,10 @@ export function useRecordPreview(
       restore,
       canGoBack: history.length > 0,
       onBack: () => {
+        if (activePending) {
+          setPending(null);
+          return;
+        }
         const prior = history[history.length - 1];
         if (!prior) return;
         session.current += 1;

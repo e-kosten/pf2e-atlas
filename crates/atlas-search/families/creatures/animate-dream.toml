@@ -1,5 +1,5 @@
 name = "Animate Dream"
-source_note = "All five actors share Nightmare Tendril and Endless Nightmare. Prisoners of the Electric Castle supplies Faded and Elite blocks, and Mean Streets of Shadow Absalom supplies a Lesser block. The Gatewalkers and Monster Core 2 actors share creature level 8 and 110 HP, but the Monster Core 2 resistance also lists void as an exception."
+source_note = "Stage Fright pp. 24–25 identifies Living Nightmares as animate dreams and cites Bestiary 2 p. 18. The other family records include the Gatewalkers and Monster Core 2 standard blocks, Faded and Elite blocks in Prisoners of the Electric Castle, and a Lesser block in Mean Streets of Shadow Absalom. Each shares Nightmare Tendril and Endless Nightmare."
 
 [[members]]
 key = "pathfinder-monster-core-2:r3PNRpEir4BVjnCC"
@@ -21,3 +21,7 @@ name = "Faded Animate Dream"
 key = "pfs-season-4-bestiary:eWJwFmEasIOSGQgu"
 name = "Elite Animate Dream (PFS 4-11)"
 label = "Elite Animate Dream"
+
+[[members]]
+key = "curtain-call-bestiary:WFZpAABKj85MK8y8"
+name = "Living Nightmare"

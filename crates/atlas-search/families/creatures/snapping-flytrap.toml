@@ -1,0 +1,20 @@
+name = "Snapping Flytrap"
+source_note = "The Foundry actor Blood-Soaked Flytrap from Pathfinder Society Scenario #6-03: Godsrain in a Godless Land is labeled a variant. Its block retains Hungry Flurry, Quick Capture and Swallow Whole from Snapping Flytrap."
+
+[[peers]]
+id = "snapping-flytrap"
+name = "Snapping Flytrap"
+
+[[peers]]
+id = "blood-soaked-flytrap"
+name = "Blood-Soaked Flytrap"
+
+[[members]]
+key = "pathfinder-monster-core:vRAdYovWcy2euwuL"
+name = "Snapping Flytrap"
+peer = "snapping-flytrap"
+
+[[members]]
+key = "pfs-season-6-bestiary:1C7g3TZ5gnIS3mSK"
+name = "Blood-Soaked Flytrap"
+peer = "blood-soaked-flytrap"

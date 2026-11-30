@@ -1657,6 +1657,195 @@
         ],
         "type": "object"
       },
+      "ClassAdvancementView": {
+        "properties": {
+          "features_state": {
+            "$ref": "#/components/schemas/QueryFieldState"
+          },
+          "levels": {
+            "items": {
+              "$ref": "#/components/schemas/ClassLevelView"
+            },
+            "type": "array"
+          },
+          "unavailable_schedules": {
+            "items": {
+              "$ref": "#/components/schemas/ClassUnavailableScheduleView"
+            },
+            "type": "array"
+          },
+          "unplaced_features": {
+            "items": {
+              "$ref": "#/components/schemas/ClassFeatureView"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "levels",
+          "unplaced_features",
+          "features_state",
+          "unavailable_schedules"
+        ],
+        "type": "object"
+      },
+      "ClassChoiceView": {
+        "properties": {
+          "label": {
+            "type": "string"
+          },
+          "navigation": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/RecordNavigationView"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "options": {
+            "items": {
+              "$ref": "#/components/schemas/ReferenceValueView"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "label",
+          "options"
+        ],
+        "type": "object"
+      },
+      "ClassFeatureKind": {
+        "enum": [
+          "listed_feature",
+          "choice",
+          "choice_benefit"
+        ],
+        "type": "string"
+      },
+      "ClassFeatureView": {
+        "properties": {
+          "depends_on": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ClassChoiceView"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "grant": {
+            "$ref": "#/components/schemas/ReferenceGrantView"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/ClassFeatureKind"
+          }
+        },
+        "required": [
+          "grant",
+          "kind"
+        ],
+        "type": "object"
+      },
+      "ClassJournalChoiceView": {
+        "properties": {
+          "feature_key": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "label": {
+            "type": "string"
+          },
+          "landing": {
+            "$ref": "#/components/schemas/RecordNavigationView"
+          }
+        },
+        "required": [
+          "label",
+          "landing"
+        ],
+        "type": "object"
+      },
+      "ClassJournalView": {
+        "properties": {
+          "advancement": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/RecordNavigationView"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "choices": {
+            "items": {
+              "$ref": "#/components/schemas/ClassJournalChoiceView"
+            },
+            "type": "array"
+          },
+          "navigation": {
+            "$ref": "#/components/schemas/RecordNavigationView"
+          },
+          "spell_slots": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/RecordNavigationView"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "starting_skills": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/RecordNavigationView"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "navigation",
+          "choices"
+        ],
+        "type": "object"
+      },
+      "ClassLevelView": {
+        "properties": {
+          "choices": {
+            "items": {
+              "$ref": "#/components/schemas/ClassScheduleChoiceView"
+            },
+            "type": "array"
+          },
+          "features": {
+            "items": {
+              "$ref": "#/components/schemas/ClassFeatureView"
+            },
+            "type": "array"
+          },
+          "level": {
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "level",
+          "features",
+          "choices"
+        ],
+        "type": "object"
+      },
       "ClassReferenceView": {
         "properties": {
           "additional_skills": {
@@ -1665,26 +1854,63 @@
           "advanced_weapons": {
             "$ref": "#/components/schemas/FactView_String"
           },
-          "ancestry_feat_levels": {
-            "$ref": "#/components/schemas/FactView_Vec_u8"
+          "advancement": {
+            "$ref": "#/components/schemas/ClassAdvancementView"
           },
-          "class_feat_levels": {
-            "$ref": "#/components/schemas/FactView_Vec_u8"
+          "casting_choice": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ClassChoiceView"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "class_dc": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "feat_search": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ReferenceFilterActionView"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "fortitude": {
             "$ref": "#/components/schemas/FactView_String"
-          },
-          "general_feat_levels": {
-            "$ref": "#/components/schemas/FactView_Vec_u8"
-          },
-          "grants": {
-            "$ref": "#/components/schemas/FactView_Vec_ReferenceGrantView"
           },
           "heavy_armor": {
             "$ref": "#/components/schemas/FactView_String"
           },
           "hit_points": {
             "$ref": "#/components/schemas/NumberFactView"
+          },
+          "journal": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ClassJournalView"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "key_attribute_choice": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ClassChoiceView"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "key_attributes": {
             "$ref": "#/components/schemas/FactView_Vec_ReferenceValueView"
@@ -1713,14 +1939,24 @@
           "simple_weapons": {
             "$ref": "#/components/schemas/FactView_String"
           },
-          "skill_feat_levels": {
-            "$ref": "#/components/schemas/FactView_Vec_u8"
-          },
-          "skill_increase_levels": {
-            "$ref": "#/components/schemas/FactView_Vec_u8"
+          "spell_search": {
+            "$ref": "#/components/schemas/ClassSpellSearchView"
           },
           "spellcasting": {
             "$ref": "#/components/schemas/FactView_String"
+          },
+          "standard_hit_points": {
+            "type": "boolean"
+          },
+          "starting_skill": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ClassChoiceView"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "trained_skills": {
             "$ref": "#/components/schemas/FactView_Vec_ReferenceValueView"
@@ -1731,12 +1967,19 @@
           "unarmored": {
             "$ref": "#/components/schemas/FactView_String"
           },
+          "weapon_exceptions": {
+            "items": {
+              "$ref": "#/components/schemas/ClassWeaponProficiencyView"
+            },
+            "type": "array"
+          },
           "will": {
             "$ref": "#/components/schemas/FactView_String"
           }
         },
         "required": [
           "hit_points",
+          "standard_hit_points",
           "key_attributes",
           "perception",
           "fortitude",
@@ -1755,12 +1998,89 @@
           "spellcasting",
           "trained_skills",
           "additional_skills",
-          "grants",
-          "ancestry_feat_levels",
-          "class_feat_levels",
-          "general_feat_levels",
-          "skill_feat_levels",
-          "skill_increase_levels"
+          "advancement",
+          "weapon_exceptions"
+        ],
+        "type": "object"
+      },
+      "ClassScheduleChoiceView": {
+        "properties": {
+          "kind": {
+            "$ref": "#/components/schemas/ClassScheduleKind"
+          },
+          "search": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/QueryPredicate"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "kind"
+        ],
+        "type": "object"
+      },
+      "ClassScheduleKind": {
+        "enum": [
+          "ancestry_feat",
+          "class_feat",
+          "general_feat",
+          "skill_feat",
+          "skill_increase"
+        ],
+        "type": "string"
+      },
+      "ClassSpellSearchView": {
+        "properties": {
+          "focus": {
+            "$ref": "#/components/schemas/ReferenceFilterActionView"
+          },
+          "tradition_choice": {
+            "type": "string"
+          },
+          "traditions": {
+            "items": {
+              "$ref": "#/components/schemas/ReferenceFilterActionView"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "traditions"
+        ],
+        "type": "object"
+      },
+      "ClassUnavailableScheduleView": {
+        "properties": {
+          "kind": {
+            "$ref": "#/components/schemas/ClassScheduleKind"
+          },
+          "state": {
+            "$ref": "#/components/schemas/QueryFieldState"
+          }
+        },
+        "required": [
+          "kind",
+          "state"
+        ],
+        "type": "object"
+      },
+      "ClassWeaponProficiencyView": {
+        "properties": {
+          "label": {
+            "type": "string"
+          },
+          "rank": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "label",
+          "rank"
         ],
         "type": "object"
       },
@@ -4225,9 +4545,38 @@
         ],
         "type": "object"
       },
+      "CreatureFamilyMemberView": {
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "named": {
+            "type": "boolean"
+          },
+          "records": {
+            "items": {
+              "$ref": "#/components/schemas/RecordSummaryView"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "named",
+          "records"
+        ],
+        "type": "object"
+      },
       "CreatureFamilyView": {
         "properties": {
           "all_variants_by_default": {
+            "type": "boolean"
+          },
+          "explicit_peers": {
             "type": "boolean"
           },
           "groupings": {
@@ -4239,48 +4588,31 @@
           "id": {
             "type": "string"
           },
+          "members": {
+            "items": {
+              "$ref": "#/components/schemas/CreatureFamilyMemberView"
+            },
+            "type": "array"
+          },
           "name": {
             "type": "string"
           },
-          "named_creatures": {
-            "items": {
-              "$ref": "#/components/schemas/RecordSummaryView"
-            },
-            "type": "array"
+          "selected_member_id": {
+            "type": "string"
+          },
+          "show_reader_link": {
+            "type": "boolean"
           },
           "version_context": {
             "$ref": "#/components/schemas/VariantFamilyView"
-          },
-          "versions": {
-            "items": {
-              "$ref": "#/components/schemas/RecordSummaryView"
-            },
-            "type": "array"
           }
         },
         "required": [
           "id",
           "name",
-          "versions",
-          "named_creatures"
-        ],
-        "type": "object"
-      },
-      "CreatureLinkPlacementView": {
-        "properties": {
-          "hide_family": {
-            "type": "boolean"
-          },
-          "version_record_keys": {
-            "items": {
-              "type": "string"
-            },
-            "type": "array"
-          }
-        },
-        "required": [
-          "hide_family",
-          "version_record_keys"
+          "explicit_peers",
+          "show_reader_link",
+          "members"
         ],
         "type": "object"
       },
@@ -10400,33 +10732,6 @@
         ],
         "type": "object"
       },
-      "FactView_Vec_u8": {
-        "properties": {
-          "state": {
-            "$ref": "#/components/schemas/QueryFieldState"
-          },
-          "value": {
-            "anyOf": [
-              {
-                "items": {
-                  "format": "int32",
-                  "minimum": 0,
-                  "type": "integer"
-                },
-                "type": "array"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          }
-        },
-        "required": [
-          "state",
-          "value"
-        ],
-        "type": "object"
-      },
       "FactView_WeaponAmmunitionReferenceView": {
         "properties": {
           "state": {
@@ -14310,6 +14615,9 @@
       "PreparedSectionRenderingView": {
         "description": "Optional, transient rendering copy. Canonical section ordinals annotate the\noriginal block topology; persisted prepared HTML and its hashes stay separate.",
         "properties": {
+          "canonical_html_sha256": {
+            "type": "string"
+          },
           "html": {
             "type": "string"
           },
@@ -16134,6 +16442,10 @@
       },
       "RecordDetailView": {
         "properties": {
+          "adapted_from": {
+            "$ref": "#/components/schemas/RecordTitleLinkView",
+            "description": "The verified template for an authored adaptation of this stat block."
+          },
           "artifact_generation": {
             "type": "string"
           },
@@ -16142,9 +16454,6 @@
           },
           "creature_family": {
             "$ref": "#/components/schemas/CreatureFamilyView"
-          },
-          "creature_link_placement": {
-            "$ref": "#/components/schemas/CreatureLinkPlacementView"
           },
           "creature_overrides": {
             "items": {
@@ -16381,6 +16690,10 @@
         "properties": {
           "body": {
             "$ref": "#/components/schemas/RecordBodyView"
+          },
+          "class_feature_class": {
+            "$ref": "#/components/schemas/RecordTitleLinkView",
+            "description": "A uniquely supported class destination for the selected root class feature."
           },
           "classification": {
             "type": "string"
@@ -16942,6 +17255,36 @@
         "required": [
           "label",
           "predicate"
+        ],
+        "type": "object"
+      },
+      "ReferenceGrantView": {
+        "properties": {
+          "level": {
+            "$ref": "#/components/schemas/NumberFactView"
+          },
+          "name": {
+            "$ref": "#/components/schemas/FactView_String"
+          },
+          "navigation": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/RecordNavigationView"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "target": {
+            "$ref": "#/components/schemas/FactView_String"
+          }
+        },
+        "required": [
+          "name",
+          "target",
+          "level",
+          "navigation"
         ],
         "type": "object"
       },

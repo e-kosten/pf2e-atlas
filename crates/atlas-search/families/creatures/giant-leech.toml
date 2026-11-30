@@ -1,0 +1,30 @@
+name = "Giant Leech"
+source_note = "Mantle of Gold gives Lady Shimmersnip a pair of Giant Leeches burrowed into her body. Their Parasitizing and Gnash actions distinguish them from the Monster Core 2 Giant Leech. Both use Blood Drain. The Alchemy-Gorged Giant Leech retains Blood Drain, Grab, and the giant leech’s mouth attack and tremorsense in Sodden Stories."
+
+[[peers]]
+id = "giant-leech"
+name = "Giant Leech"
+
+[[peers]]
+id = "parasitizing"
+name = "Parasitizing Giant Leech"
+
+[[peers]]
+id = "alchemy-gorged-giant-leech"
+name = "Alchemy-Gorged Giant Leech"
+
+[[members]]
+key = "pathfinder-monster-core-2:jREewNN2JDyTawa7"
+name = "Giant Leech"
+peer = "giant-leech"
+
+[[members]]
+key = "sky-kings-tomb-bestiary:8mPOfXAKoc5FcPVI"
+name = "Giant Leech"
+peer = "parasitizing"
+label = "Parasitizing Giant Leech"
+
+[[members]]
+key = "pfs-season-3-bestiary:umiKZDfhNO3mXvEb"
+name = "Alchemy-Gorged Giant Leech"
+peer = "alchemy-gorged-giant-leech"

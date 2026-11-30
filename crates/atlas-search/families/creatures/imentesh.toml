@@ -1,0 +1,11 @@
+name = "Imentesh"
+source_note = "Singer, Stalker, Skinsaw Man gives Grandmama the imentesh’s Inflict Warpwave, Protean Anatomy, and Warpwave Strike."
+
+[[members]]
+key = "pathfinder-monster-core-2:GiQhtWnKBE90D3Lr"
+name = "Imentesh"
+
+[[members]]
+key = "curtain-call-bestiary:aMPcSiJMjxnqqvgT"
+name = "Grandmama"
+named_base = { key = "pathfinder-monster-core-2:GiQhtWnKBE90D3Lr", name = "Imentesh" }

@@ -1,0 +1,20 @@
+name = "Flash Beetle"
+source_note = "The Hiss Beetle retains the flash beetle’s mandibles and pinned creature lore. Its Unnerving Hiss replaces the flash-focused ability."
+
+[[peers]]
+id = "flash-beetle"
+name = "Flash Beetle"
+
+[[peers]]
+id = "hiss-beetle"
+name = "Hiss Beetle"
+
+[[members]]
+key = "pathfinder-monster-core:E2XL2egIA3QaSDBM"
+name = "Flash Beetle"
+peer = "flash-beetle"
+
+[[members]]
+key = "shades-of-blood-bestiary:uu1vOPgc0ZJ3AuRE"
+name = "Hiss Beetle"
+peer = "hiss-beetle"

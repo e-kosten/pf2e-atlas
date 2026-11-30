@@ -1,0 +1,29 @@
+name = "Radiant Wardens"
+source_note = "The Destiny War identifies the Demongate Colossus as a radiant warden twisted by Abyssal energy and cites Bestiary 3 p. 220. Kingmaker identifies the Numerian Radiant Warden as a robotic counterpart. Each has its own encounter role and the associated radiance and teleport ward mechanics."
+
+[[peers]]
+id = "radiant-warden"
+name = "Radiant Warden"
+
+[[peers]]
+id = "colossus"
+name = "Demongate Colossus"
+
+[[peers]]
+id = "numerian"
+name = "Numerian Radiant Warden"
+
+[[members]]
+key = "pathfinder-monster-core-2:qF9hjssrMjHuVFYK"
+name = "Radiant Warden"
+peer = "radiant-warden"
+
+[[members]]
+key = "stolen-fate-bestiary:2crt0oeOnu3G3Nhw"
+name = "Demongate Colossus"
+peer = "colossus"
+
+[[members]]
+key = "kingmaker-bestiary:ASevlX00GdHGNWrS"
+name = "Numerian Radiant Warden"
+peer = "numerian"

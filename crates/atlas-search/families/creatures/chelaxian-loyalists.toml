@@ -1,0 +1,20 @@
+name = "Chelaxian Loyalists"
+source_note = "Hellbreakers distinguishes loyalists from their leader. Both use Gang Determination, and For Cheliax! lets the leader advance alongside other loyalists."
+
+[[peers]]
+id = "loyalist"
+name = "Chelaxian Loyalist"
+
+[[peers]]
+id = "leader"
+name = "Chelaxian Loyalist Leader"
+
+[[members]]
+key = "hellbreakers-bestiary:SWUOiOIO3w8BOebM"
+name = "Chelaxian Loyalist"
+peer = "loyalist"
+
+[[members]]
+key = "hellbreakers-bestiary:SwY28t0BD69pQfTL"
+name = "Chelaxian Loyalist Leader"
+peer = "leader"

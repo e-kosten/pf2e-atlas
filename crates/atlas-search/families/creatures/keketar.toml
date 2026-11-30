@@ -1,0 +1,11 @@
+name = "Keketar"
+source_note = "Alktherisa and Omprisgor are named in the single published block, which retains the keketar’s Protean Anatomy, Change Shape, and Reshape Reality."
+
+[[members]]
+key = "pathfinder-monster-core:z1TEwL0plpK4l2uf"
+name = "Keketar"
+
+[[members]]
+key = "prey-for-death-bestiary:HY9CxgBtWQv7nYob"
+name = "Alktherisa and Omprisgor"
+named_base = { key = "pathfinder-monster-core:z1TEwL0plpK4l2uf", name = "Keketar" }

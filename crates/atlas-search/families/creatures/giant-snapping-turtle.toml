@@ -1,0 +1,20 @@
+name = "Giant Snapping Turtle"
+source_note = "Despair on Danger Island gives the Mammoth Turtle the giant snapping turtle’s Capsize, Shell Defense, and Swallow Whole, with Fling."
+
+[[peers]]
+id = "giant-snapping-turtle"
+name = "Giant Snapping Turtle"
+
+[[peers]]
+id = "mammoth-turtle"
+name = "Mammoth Turtle"
+
+[[members]]
+key = "pathfinder-bestiary-2:fVvRASaKa6SkQkYG"
+name = "Giant Snapping Turtle"
+peer = "giant-snapping-turtle"
+
+[[members]]
+key = "fists-of-the-ruby-phoenix-bestiary:rAsJXFWr1IJatEUm"
+name = "Mammoth Turtle"
+peer = "mammoth-turtle"

@@ -1,18 +1,44 @@
 name = "Living Rune"
-source_note = "Bestiary 3 supplies four living runes with distinct innate spell lists. Each retains Truescript, Backdrop, and Surface-Bound."
+source_note = "Bestiary 3 supplies four living runes with distinct innate spell lists. Each retains Truescript, Backdrop, and Surface-Bound. Lich Ritual Runes use the Arcane Living Rune’s Backdrop, Surface-Bound, and Truescript. The ritual is a distinct role. Prey for Death’s Divine Living Rune uses Living Rune (Divine) as the closest authored comparator, with Backdrop, Surface-Bound and its Truescript."
+
+[[peers]]
+id = "lich-ritual-runes"
+name = "Lich Ritual Runes"
+
+[[peers]]
+id = "living-rune"
+name = "Living Rune"
+
+[[peers]]
+id = "divine-living-rune"
+name = "Divine Living Rune"
 
 [[members]]
 key = "pathfinder-bestiary-3:EMT6L7RarzkSiEOq"
 name = "Living Rune (Arcane)"
+peer = "living-rune"
 
 [[members]]
 key = "pathfinder-bestiary-3:tvAlNMQluKDpfXMz"
 name = "Living Rune (Divine)"
+peer = "living-rune"
 
 [[members]]
 key = "pathfinder-bestiary-3:pCDp2hdim12wonW5"
 name = "Living Rune (Occult)"
+peer = "living-rune"
 
 [[members]]
 key = "pathfinder-bestiary-3:WfCLrFwwWSA7KRUu"
 name = "Living Rune (Primal)"
+peer = "living-rune"
+
+[[members]]
+key = "vaultlines-bestiary:2wgdPtpDGMX8xX02"
+name = "Lich Ritual Runes"
+peer = "lich-ritual-runes"
+
+[[members]]
+key = "prey-for-death-bestiary:3j34FTWLjUIE5lCV"
+name = "Divine Living Rune"
+peer = "divine-living-rune"

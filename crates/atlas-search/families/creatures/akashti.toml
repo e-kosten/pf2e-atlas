@@ -1,0 +1,11 @@
+name = "Akashti"
+source_note = "No Breath to Cry p. 82 names Akashti as a Sobbing Nindoru. The False Governor is a separately named Akashti with Soul Shred, Manifest Body, and Stunning Despair from that exact block."
+
+[[members]]
+key = "season-of-ghosts-bestiary:ozi0MnBHVjQQbfNJ"
+name = "Akashti"
+
+[[members]]
+key = "season-of-ghosts-bestiary:HxgtQw1rldkMf83o"
+name = "False Governor"
+named_base = { key = "season-of-ghosts-bestiary:ozi0MnBHVjQQbfNJ", name = "Akashti" }

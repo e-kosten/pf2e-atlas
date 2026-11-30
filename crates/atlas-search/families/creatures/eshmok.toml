@@ -1,0 +1,10 @@
+name = "Eshmok"
+source_note = "The Foundry actor Sickly Eshmok from Pathfinder Adventure Path: Gatewalkers is labeled a variant. Its block retains Eshmok Infection, Harmony Vulnerability and Infesting Exhalation from Eshmok."
+
+[[members]]
+key = "spore-war-bestiary:F3cUooitFUS4nX1e"
+name = "Eshmok"
+
+[[members]]
+key = "gatewalkers-bestiary:41cLllp5tBGim7Cp"
+name = "Sickly Eshmok"

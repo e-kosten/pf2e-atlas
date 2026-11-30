@@ -1,10 +1,34 @@
+name = "Banyan Boys"
+source_note = "Siege of the Dinosaurs identifies Ledorick, Stirvyn, and Tashlock as siblings and Willowside’s protectors. In room B13, Lyrt possesses Ledorick while both siblings remain nearby."
+
+[[peers]]
+id = "ledorick"
 name = "Ledorick Banyan"
-source_note = "Siege of the Dinosaurs (B13) identifies the possessed form as Ledorick controlled by Lyrt, with Bokrug's Lashing Tail."
+
+[[peers]]
+id = "stirvyn"
+name = "Stirvyn Banyan"
+
+[[peers]]
+id = "tashlock"
+name = "Tashlock Banyan"
 
 [[members]]
 key = "extinction-curse-bestiary:lh3pcyJlUUtNpWcI"
 name = "Ledorick Banyan"
+peer = "ledorick"
 
 [[members]]
 key = "extinction-curse-bestiary:xGTl3DVCD0etE6MU"
 name = "Ledorick Banyan (Possessed)"
+peer = "ledorick"
+
+[[members]]
+key = "extinction-curse-bestiary:tPvr9zvUfktMIvYU"
+name = "Stirvyn Banyan"
+peer = "stirvyn"
+
+[[members]]
+key = "extinction-curse-bestiary:j31HXlZiUqQrAHSB"
+name = "Tashlock Banyan"
+peer = "tashlock"

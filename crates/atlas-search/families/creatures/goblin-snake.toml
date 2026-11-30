@@ -1,0 +1,11 @@
+name = "Goblin Snake"
+source_note = "The Foundry actor King Stankus from Pathfinder Game Night: The Dragon's Crown is labeled a variant. Its block retains Coil, Coiled Strike and Goblin Breath from Goblin Snake."
+
+[[members]]
+key = "pathfinder-monster-core-2:S4jkgQ7Ni3w8kZ7I"
+name = "Goblin Snake"
+
+[[members]]
+key = "dawn-of-the-frogs:YPyw9jQlFnb5iHwq"
+name = "King Stankus"
+named_base = { key = "pathfinder-monster-core-2:S4jkgQ7Ni3w8kZ7I", name = "Goblin Snake" }

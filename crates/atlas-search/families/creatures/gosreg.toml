@@ -1,0 +1,11 @@
+name = "Gosreg"
+source_note = "Seven Dooms for Sandpoint gives Pthuminin the gosreg’s Mind Bolt, Thoughtsense, and Unsettled Aura."
+
+[[members]]
+key = "pathfinder-monster-core:TwFcW5O5J1SdsYv3"
+name = "Gosreg"
+
+[[members]]
+key = "seven-dooms-for-sandpoint-bestiary:m221Ars4KPC1j7VT"
+name = "Pthuminin"
+named_base = { key = "pathfinder-monster-core:TwFcW5O5J1SdsYv3", name = "Gosreg" }

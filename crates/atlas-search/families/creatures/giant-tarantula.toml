@@ -1,0 +1,38 @@
+name = "Giant Tarantula"
+source_note = "Cult of Cinders gives the Mud Spider the Giant Tarantula’s venom, Hair Barrage, and Knockdown. The Bristle Spider uses the giant tarantula’s Hair Barrage and Knockdown and has its own Bristle Spider Venom and Web Sense. The Shadowpact Tarantula retains the giant tarantula’s venom and Hair Barrage. It adds Hazard Immunity."
+
+[[peers]]
+id = "giant-tarantula"
+name = "Giant Tarantula"
+
+[[peers]]
+id = "mud-spider"
+name = "Mud Spider"
+
+[[peers]]
+id = "shadowpact-tarantula"
+name = "Shadowpact Tarantula"
+
+[[peers]]
+id = "bristle-spider"
+name = "Bristle Spider"
+
+[[members]]
+key = "pathfinder-monster-core:4ISm82EYQeOndynw"
+name = "Giant Tarantula"
+peer = "giant-tarantula"
+
+[[members]]
+key = "age-of-ashes-bestiary:ZtSb3mHZ5sD2uqHd"
+name = "Mud Spider"
+peer = "mud-spider"
+
+[[members]]
+key = "vaultlines-bestiary:4ISm82EYQeOndynw"
+name = "Bristle Spider"
+peer = "bristle-spider"
+
+[[members]]
+key = "pfs-season-6-bestiary:gAUi1o6aCiOHnt8e"
+name = "Shadowpact Tarantula"
+peer = "shadowpact-tarantula"

@@ -1,0 +1,20 @@
+name = "Cythnigot"
+source_note = "The Foundry actor Vlorian Cythnigot from Pathfinder Adventure: Rusthenge is labeled a variant. Its block retains Sickening Display and its bite Strike from Cythnigot."
+
+[[peers]]
+id = "cythnigot"
+name = "Cythnigot"
+
+[[peers]]
+id = "vlorian-cythnigot"
+name = "Vlorian Cythnigot"
+
+[[members]]
+key = "pathfinder-monster-core:YhVYGhzNrOFQROui"
+name = "Cythnigot"
+peer = "cythnigot"
+
+[[members]]
+key = "rusthenge-bestiary:heYhZGnVa9XSFuUN"
+name = "Vlorian Cythnigot"
+peer = "vlorian-cythnigot"

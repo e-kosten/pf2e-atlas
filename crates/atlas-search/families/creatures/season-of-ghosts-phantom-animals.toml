@@ -1,0 +1,38 @@
+name = "Season of Ghosts Phantom Animals"
+source_note = "Season of Ghosts depicts four phantom animals with distinct bodies and attack kits. They all retain Walk the Ethereal Line and Susceptible to Death."
+
+[[peers]]
+id = "phantom-boar"
+name = "Phantom Boar"
+
+[[peers]]
+id = "phantom-gecko"
+name = "Phantom Gecko"
+
+[[peers]]
+id = "phantom-wolf"
+name = "Phantom Wolf"
+
+[[peers]]
+id = "phantom-raven"
+name = "Phantom Raven"
+
+[[members]]
+key = "season-of-ghosts-bestiary:I9BbG4LH6LP4zlhK"
+name = "Phantom Boar"
+peer = "phantom-boar"
+
+[[members]]
+key = "season-of-ghosts-bestiary:OV671fn8SuClbJip"
+name = "Phantom Gecko"
+peer = "phantom-gecko"
+
+[[members]]
+key = "season-of-ghosts-bestiary:R805QpID53EycZ5E"
+name = "Phantom Wolf"
+peer = "phantom-wolf"
+
+[[members]]
+key = "season-of-ghosts-bestiary:dGKC9fWrGLTI7zP3"
+name = "Phantom Raven"
+peer = "phantom-raven"

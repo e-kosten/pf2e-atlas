@@ -1,0 +1,20 @@
+name = "Bog Mummy"
+source_note = "The Foundry actor Bog Mummy Cultist from Pathfinder Kingmaker is labeled a variant. Its block retains Bog Rot, Breath of the Bog and Rise Up from Bog Mummy."
+
+[[peers]]
+id = "bog-mummy"
+name = "Bog Mummy"
+
+[[peers]]
+id = "bog-mummy-cultist"
+name = "Bog Mummy Cultist"
+
+[[members]]
+key = "pathfinder-bestiary-2:hIWzgjW2E2K6ImPA"
+name = "Bog Mummy"
+peer = "bog-mummy"
+
+[[members]]
+key = "kingmaker-bestiary:bjMn6cRNFK9jgfe0"
+name = "Bog Mummy Cultist"
+peer = "bog-mummy-cultist"

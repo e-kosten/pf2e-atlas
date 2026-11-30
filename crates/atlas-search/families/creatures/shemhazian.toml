@@ -1,0 +1,10 @@
+name = "Shemhazian"
+source_note = "The Foundry actor Hatched Shemhazian from Pathfinder Society Scenario #6-19: What Walks Again is labeled a variant. Its block retains Enfeebling Bite, Focused Gaze and Paralyzing Gaze from Shemhazian."
+
+[[members]]
+key = "pathfinder-monster-core:3vkQLclK0z4LhAh7"
+name = "Shemhazian"
+
+[[members]]
+key = "pfs-season-6-bestiary:UjJWeKnLso56k10X"
+name = "Hatched Shemhazian"

@@ -1,0 +1,11 @@
+name = "Spirit Naga"
+source_note = "The Foundry actor Engelidis from Pathfinder Kingmaker is labeled a variant. Its block retains Coven and Spirit Naga Venom from Spirit Naga."
+
+[[members]]
+key = "pathfinder-bestiary-2:h4SZ3U9at7aT0ASv"
+name = "Spirit Naga"
+
+[[members]]
+key = "kingmaker-bestiary:UPESZZbXchcuqI1r"
+name = "Engelidis"
+named_base = { key = "pathfinder-bestiary-2:h4SZ3U9at7aT0ASv", name = "Spirit Naga" }

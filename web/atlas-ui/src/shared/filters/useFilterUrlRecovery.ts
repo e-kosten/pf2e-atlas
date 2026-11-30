@@ -28,6 +28,7 @@ export function useFilterUrlRecovery(
         state: (state) => ({
           ...state,
           atlasSearchReset: crypto.randomUUID(),
+          atlasSearchBrowseSort: undefined,
           atlasFilterResetNotice: true,
         }),
       })

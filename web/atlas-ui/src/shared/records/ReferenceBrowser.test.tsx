@@ -733,12 +733,8 @@ it("shows text and reference-link evidence in the selected reader without a resu
   expect(view.container).not.toHaveTextContent("Text reference");
   const targetLink = screen.getByRole("link", { name: "Leather Armor" });
   fireEvent.click(targetLink);
-  const reference = await screen.findByRole("dialog", {
-    name: "Reference",
-  });
-  expect(
-    await within(reference).findByRole("heading", { name: "Leather Armor" }),
-  ).toBeVisible();
+  const reference = await screen.findByRole("dialog", { name: "Leather Armor" });
+  expect(reference).toBeVisible();
   fireEvent.click(
     within(reference).getByRole("button", {
       name: "Close reference preview",
@@ -790,10 +786,8 @@ it("keeps similarity evidence in the selected reader and uses shared exact match
   const seedLink = within(context).getByRole("link", { name: "Seed description" });
   seedLink.focus();
   fireEvent.click(seedLink);
-  const drawer = await screen.findByRole("dialog", { name: "Reference" });
-  expect(
-    await within(drawer).findByRole("heading", { name: "Brown Mold" }),
-  ).toBeVisible();
+  const drawer = await screen.findByRole("dialog", { name: "Brown Mold" });
+  expect(drawer).toBeVisible();
   expect(getDetail).toHaveBeenCalledWith(
     seed.record_key,
     expect.objectContaining({

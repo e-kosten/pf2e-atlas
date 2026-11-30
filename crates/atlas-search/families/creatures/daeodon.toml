@@ -1,0 +1,10 @@
+name = "Daeodon"
+source_note = "The Foundry actor Empowered Daeodon from Pathfinder Society Scenario #5-15: Cleansing the Flame is labeled a variant. Its block retains Daeodon Charge and Ferocity from Daeodon."
+
+[[members]]
+key = "pathfinder-monster-core:v4KP0HYaygoFOIlo"
+name = "Daeodon"
+
+[[members]]
+key = "pfs-season-5-bestiary:YtmA0Qpc4NrAKIfv"
+name = "Empowered Daeodon"

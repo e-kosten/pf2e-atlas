@@ -41,6 +41,7 @@ import {
 import { currentSearchLocation } from "../../app/searchLocation";
 import {
   DEFAULT_SEARCH_STATE,
+  browseSortForRankedSearch,
   decodeSearchStateFromParams,
   searchStateQueryString,
 } from "../filters/searchState";
@@ -58,7 +59,6 @@ import {
   type RemasterReferencePart,
 } from "./RemasterInformation";
 import { RecordDetailPane } from "./RecordDetailPane";
-import { NamedCreatureLinkRows } from "./RecordPresentation";
 import { useRecordDetail } from "./useRecordDetail";
 import { isArtifactGenerationChanged } from "../queries/referenceQueries";
 import { relationshipSearchRoute } from "./relationshipSearch";
@@ -90,17 +90,8 @@ export function RelatedRecords(props: ExploreProps) {
     unknown ||
     (graph.kind === "content" &&
       (graph.content.outgoing || graph.content.additional_outgoing.length > 0));
-  const creatureFamily = props.detail.creature_family;
-  const currentCreature = props.detail.record.record_key;
-  const namedCreature = creatureFamily?.named_creatures.some(
-    (record) => record.record_key === currentCreature,
-  );
-  const creatureVersions =
-    !namedCreature &&
-    creatureFamily?.versions.some((record) => record.record_key !== currentCreature);
   const versions =
-    creatureVersions ||
-    Boolean(props.detail.creature_link_placement?.version_record_keys.length) ||
+    Boolean(props.detail.creature_family?.version_context) ||
     props.detail.has_remaster_versions ||
     related.data?.show_versions;
   useEffect(() => {
@@ -259,6 +250,11 @@ function ReferencePreview({
     <div className="record-explore__task">
       <ExploreSearchAction
         route={relationshipSearchRoute(filter, profile.id, atlasRouter)}
+        browseSort={
+          currentSearchLocation(atlasRouter)
+            ? atlasRouter.latestLocation.state.atlasSearchBrowseSort
+            : undefined
+        }
         summary={
           data
             ? `${data.rows.length} of ${data.page.total.toString()} ${data.page.total === 1 ? "record" : "records"}`
@@ -516,17 +512,10 @@ function Versions({ detail, onReference, onReload, reloadLabel }: ExploreProps) 
   const family = related.data?.family_context;
   const creatureFamily = detail.creature_family;
   const current = detail.record.record_key;
-  const named = creatureFamily?.named_creatures.some(
-    (record) => record.record_key === current,
-  );
-  const creatureVersions = named
-    ? []
-    : (creatureFamily?.versions.filter((record) => record.record_key !== current) ??
-      []);
-  const versionLinkKeys = detail.creature_link_placement?.version_record_keys ?? [];
-  const namedVersionLinks = (detail.named_creature_links?.named ?? []).filter((link) =>
-    versionLinkKeys.includes(link.record_key),
-  );
+  const creatureVersions =
+    creatureFamily?.members
+      .find((member) => member.id === creatureFamily.selected_member_id)
+      ?.records.filter((record) => record.record_key !== current) ?? [];
 
   const verified = variants?.kind === "content" && variants.content.verified;
   const variantLabels = new Map(
@@ -583,29 +572,6 @@ function Versions({ detail, onReference, onReload, reloadLabel }: ExploreProps) 
         onReload={onReload}
         referenceActions={compareReferences}
         showExplanations={false}
-      />
-      <NamedCreatureLinkRows
-        links={detail.named_creature_links}
-        include={(key) => versionLinkKeys.includes(key)}
-        onReference={onReference}
-        contextFor={(key) => {
-          const link = namedVersionLinks.find((entry) => entry.record_key === key);
-          if (
-            !link ||
-            !namedVersionLinks.some(
-              (entry) => entry !== link && entry.title === link.title,
-            )
-          )
-            return undefined;
-          const record = creatureFamily?.named_creatures.find(
-            (entry) => entry.record_key === key,
-          );
-          return (
-            record?.creature_display?.scenario_context ??
-            record?.level_label ??
-            undefined
-          );
-        }}
       />
       {creatureVersions.length > 0 && detail.creature_family?.version_context && (
         <>
@@ -781,8 +747,15 @@ function SimilarPreview({ detail, onReference, onReload, reloadLabel }: ExploreP
     inventoryGenerationChanged || isArtifactGenerationChanged(similar.error);
   const data = changedGeneration ? undefined : similar.data;
   const previewError = seedInventory.error ?? similar.error;
+  const browseSort = currentSearch
+    ? browseSortForRankedSearch(
+        currentSearch,
+        atlasRouter.latestLocation.state.atlasSearchBrowseSort,
+      )
+    : undefined;
   const comparisonSearch = {
     ...(currentSearch ?? DEFAULT_SEARCH_STATE),
+    sort: undefined,
     query: "",
     mode: "similar_records" as const,
     ...seedSearchFields(seed),
@@ -802,6 +775,7 @@ function SimilarPreview({ detail, onReference, onReload, reloadLabel }: ExploreP
       <ExploreSearchAction
         route={route}
         summary="Top matches"
+        browseSort={browseSort}
         disabled={
           profile.keywordSearch || changedGeneration || (needsFamily && !inventory)
         }
@@ -824,7 +798,10 @@ function SimilarPreview({ detail, onReference, onReload, reloadLabel }: ExploreP
           onRecover={(state, open) => {
             void atlasRouter.navigate({
               ...destination(state),
-              state: open ? { atlasComparisonControl: { seed, open } } : {},
+              state: {
+                atlasSearchBrowseSort: browseSort,
+                atlasComparisonControl: open ? { seed, open } : undefined,
+              },
             });
           }}
           fallback={

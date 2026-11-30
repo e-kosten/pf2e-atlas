@@ -1,0 +1,16 @@
+name = "War Horse"
+source_note = "The Foundry actor Windchaser from Pathfinder Kingmaker is labeled a variant. Its block retains Buck and Gallop from War Horse. Nulferion retains the War Horse’s Buck, Gallop, and hoof strike. The source identifies him by name."
+
+[[members]]
+key = "pathfinder-monster-core:ExVmw8bSvUd2wYkI"
+name = "War Horse"
+
+[[members]]
+key = "kingmaker-bestiary:F0uz9YV8ILAM8fIg"
+name = "Windchaser"
+named_base = { key = "pathfinder-monster-core:ExVmw8bSvUd2wYkI", name = "War Horse" }
+
+[[members]]
+key = "bastion-of-blasphemies-bestiary:ExVmw8bSvUd2wYkI"
+name = "Nulferion"
+named_base = { key = "pathfinder-monster-core:ExVmw8bSvUd2wYkI", name = "War Horse" }

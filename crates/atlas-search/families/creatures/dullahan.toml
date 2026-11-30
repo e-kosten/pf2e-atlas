@@ -1,0 +1,30 @@
+name = "Dullahan"
+source_note = "The Foundry actor Jinnivere Arudora from Pathfinder Adventure Path: Bastion of Blasphemies is labeled a variant. Its block retains Frightful Presence, Head Hunter and Reap from Dullahan. The Headless Rustler retains the dullahan’s Frightful Presence, Head Hunter, and fist strike. Its block acts as a distinct rustler."
+
+[[peers]]
+id = "dullahan"
+name = "Dullahan"
+
+[[peers]]
+id = "jinnivere-arudora"
+name = "Jinnivere Arudora"
+
+[[peers]]
+id = "headless-rustler"
+name = "Headless Rustler"
+
+[[members]]
+key = "pathfinder-monster-core:GNwLVbfFx8EPz7xO"
+name = "Dullahan"
+peer = "dullahan"
+
+[[members]]
+key = "bastion-of-blasphemies-bestiary:xDNjxFXDFtl9thUa"
+name = "Jinnivere Arudora"
+peer = "jinnivere-arudora"
+named_base = { key = "pathfinder-monster-core:GNwLVbfFx8EPz7xO", name = "Dullahan" }
+
+[[members]]
+key = "outlaws-of-alkenstar-bestiary:hm6S6xdvn0pL2t3D"
+name = "Headless Rustler"
+peer = "headless-rustler"

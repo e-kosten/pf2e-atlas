@@ -1,0 +1,20 @@
+name = "Snapdrake"
+source_note = "The Foundry actor Elite Mutant Cryptid Snapdrake from Pathfinder Society Scenario #5-11: The Hidden Current is labeled a variant. Its block retains Alluring Scent, Greater Forest Passage and Snapdrake Pollen from Snapdrake."
+
+[[peers]]
+id = "snapdrake"
+name = "Snapdrake"
+
+[[peers]]
+id = "elite-mutant-cryptid-snapdrake"
+name = "Elite Mutant Cryptid Snapdrake"
+
+[[members]]
+key = "rage-of-elements-bestiary:NhmmvWicMmhXuKJo"
+name = "Snapdrake"
+peer = "snapdrake"
+
+[[members]]
+key = "pfs-season-5-bestiary:Hfh8jRPyXBw4B4ic"
+name = "Elite Mutant Cryptid Snapdrake"
+peer = "elite-mutant-cryptid-snapdrake"

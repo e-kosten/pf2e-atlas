@@ -1,0 +1,38 @@
+name = "Leng Spider"
+source_note = "Singer, Stalker, Skinsaw Man gives the Rooftop Guardian the Leng Spider’s Web Weaponry, Lay Web Trap, and Leng Spider Venom. The Tanglebriar Creeper retains the Bestiary 2 Leng Spider’s Descend on a Web, Greater Web Sense, and Ranged Trip, with stronger fast healing. The Maze-Weaver retains the Bestiary 2 Leng Spider’s Create Web Weaponry and Lay Web Trap, with Web Step and Interdimensional Web Sense."
+
+[[peers]]
+id = "leng-spider"
+name = "Leng Spider"
+
+[[peers]]
+id = "rooftop-guardian"
+name = "Rooftop Guardian"
+
+[[peers]]
+id = "maze-weaver"
+name = "Maze-Weaver"
+
+[[peers]]
+id = "tanglebriar-creeper"
+name = "Tanglebriar Creeper"
+
+[[members]]
+key = "pathfinder-bestiary-2:pxlZ8QbxMK6b3l5w"
+name = "Leng Spider"
+peer = "leng-spider"
+
+[[members]]
+key = "curtain-call-bestiary:q7jRJq8kl9JXDPWY"
+name = "Rooftop Guardian"
+peer = "rooftop-guardian"
+
+[[members]]
+key = "spore-war-bestiary:DBJgwqVDuM44Wd7Z"
+name = "Tanglebriar Creeper"
+peer = "tanglebriar-creeper"
+
+[[members]]
+key = "revenge-of-the-runelords-bestiary:2Trva9wzJsfYgUbI"
+name = "Maze-Weaver"
+peer = "maze-weaver"

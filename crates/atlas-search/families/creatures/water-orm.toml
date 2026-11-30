@@ -1,5 +1,5 @@
 name = "Water Orm"
-source_note = "Bastion of Blasphemies links Voldrak to the Monster Core 2 Water Orm and describes how the Bastardhall curse changed this named lake monster."
+source_note = "Bastion of Blasphemies links Voldrak to the Monster Core 2 Water Orm and describes how the Bastardhall curse changed this named lake monster. The Foundry actor Old Herok from Pathfinder #209: Destroyer's Doom is labeled a variant. Its block retains Slow Metabolism, Swallow Whole and Undetectable from Water Orm. The Foundry actor Hooktongue from Pathfinder Kingmaker is labeled a variant. Its block retains Slow Metabolism, Swallow Whole and Undetectable from Water Orm."
 
 [[members]]
 key = "pathfinder-monster-core-2:ZdQfNuQQjytFzuyd"
@@ -8,4 +8,14 @@ name = "Water Orm"
 [[members]]
 key = "bastion-of-blasphemies-bestiary:ZNSDataoZlnuv8eP"
 name = "Voldrak"
+named_base = { key = "pathfinder-monster-core-2:ZdQfNuQQjytFzuyd", name = "Water Orm" }
+
+[[members]]
+key = "triumph-of-the-tusk-bestiary:cZ3wMHWjWpUwZTQb"
+name = "Old Herok"
+named_base = { key = "pathfinder-monster-core-2:ZdQfNuQQjytFzuyd", name = "Water Orm" }
+
+[[members]]
+key = "kingmaker-bestiary:BEo6xNEhEKPsUzIn"
+name = "Hooktongue"
 named_base = { key = "pathfinder-monster-core-2:ZdQfNuQQjytFzuyd", name = "Water Orm" }

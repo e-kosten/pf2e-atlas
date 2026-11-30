@@ -21,6 +21,103 @@ function publish(update: object) {
   fireEvent(window, new Event("atlas-desktop-setup"));
 }
 
+it("reports a failed manual check and retries without installing the discovered update", async () => {
+  const channel = {
+    installed: {
+      tag: "nightly/20261128000000.g123456789abc",
+      version: "0.1.0-nightly.20261128000000.g123456789abc",
+    },
+    active: "original",
+    returning: null,
+    busy: false,
+    check: { kind: "ready" },
+  };
+  const publishOffer = (update?: object) => {
+    desktopWindow.__TAURI__ = { core: { invoke } };
+    desktopWindow.__ATLAS_DESKTOP_SETUP__ = {
+      token: "current-document",
+      channel,
+      update,
+    };
+    fireEvent(window, new Event("atlas-desktop-setup"));
+  };
+  publishOffer();
+  render(
+    <>
+      <DesktopUpdateSection />
+      <DesktopUpdateShortcut onOpen={vi.fn()} />
+    </>,
+  );
+  let fail!: (reason: string) => void;
+  invoke.mockImplementationOnce(
+    () =>
+      new Promise((_, reject) => {
+        fail = reject;
+      }),
+  );
+  const check = screen.getByRole("button", { name: "Check for updates" });
+  check.focus();
+  fireEvent.click(check);
+  expect(check).toHaveTextContent("Checking for updates");
+  fireEvent.click(check);
+  expect(invoke).toHaveBeenCalledTimes(1);
+
+  await act(async () => fail("Atlas couldn’t reach the update service."));
+  expect(screen.getByRole("status")).toHaveTextContent(
+    "Atlas couldn’t reach the update service.",
+  );
+  expect(screen.queryByText("No newer update found.")).toBeNull();
+  expect(check).toHaveFocus();
+
+  invoke.mockResolvedValueOnce("available").mockResolvedValueOnce({ kind: "restart" });
+  fireEvent.click(check);
+  publishOffer({
+    version: "0.1.0-nightly.20261128100000.gabcdefabcdef",
+    phase: { kind: "available" },
+  });
+  expect(await screen.findByRole("button", { name: "Update available" })).toBeVisible();
+  await waitFor(() =>
+    expect(screen.getByRole("button", { name: "Install and restart" })).toBeEnabled(),
+  );
+  expect(check).toHaveFocus();
+  expect(screen.queryByText("Atlas couldn’t reach the update service.")).toBeNull();
+  expect(invoke.mock.calls.map(([command]) => command)).toEqual([
+    "desktop_check_for_updates",
+    "desktop_check_for_updates",
+    "desktop_update_action",
+  ]);
+  expect(invoke).toHaveBeenLastCalledWith(
+    "desktop_update_action",
+    expect.objectContaining({ action: "details" }),
+  );
+});
+
+it("explains why the Nightly check is disabled while waiting for Stable", () => {
+  desktopWindow.__ATLAS_DESKTOP_SETUP__ = {
+    token: "current-document",
+    channel: {
+      installed: {
+        tag: "nightly/20261128000000.g123456789abc",
+        version: "0.1.0-nightly.20261128000000.g123456789abc",
+      },
+      active: "original",
+      returning: { workspace: "original", updates: "hold" },
+      check: {
+        kind: "blocked",
+        reason: "Nightly updates are paused while waiting for Stable.",
+      },
+    },
+  };
+  render(<DesktopUpdateSection />);
+  const check = screen.getByRole("button", { name: "Check for updates" });
+  expect(check).toBeDisabled();
+  expect(screen.getByRole("status")).toHaveTextContent(
+    "Nightly updates are paused while waiting for Stable.",
+  );
+  fireEvent.click(check);
+  expect(invoke).not.toHaveBeenCalled();
+});
+
 it("shows the available action only after checking the current offer, then replaces it with progress", async () => {
   const open = vi.fn();
   render(
@@ -131,6 +228,7 @@ it("keeps a resumed installation on its original released version and destinatio
       active: "original",
       returning: null,
       pending_version: "0.2.4",
+      pending_revision: "24",
       busy: false,
     },
   };
@@ -156,6 +254,14 @@ it("keeps a resumed installation on its original released version and destinatio
     token: "current-document",
     action: { kind: "retry_pending" },
   });
+  invoke.mockResolvedValueOnce(null);
+  fireEvent.click(screen.getByRole("button", { name: "Cancel pending switch" }));
+  await waitFor(() =>
+    expect(invoke).toHaveBeenLastCalledWith("desktop_channel_action", {
+      token: "current-document",
+      action: { kind: "cancel_pending", revision: "24" },
+    }),
+  );
 });
 
 it("discards a late preflight when the offered version changes", async () => {

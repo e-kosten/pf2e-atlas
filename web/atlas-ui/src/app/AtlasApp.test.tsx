@@ -1487,8 +1487,7 @@ describe("AtlasApp routing", () => {
       fireEvent.change(input, { target: { value: "Unsubmitted idea" } });
       const url = location.href;
       fireEvent.click(nested);
-      const preview = await screen.findByRole("dialog", { name: "Reference" });
-      await within(preview).findByRole("heading", { name: `Linked ${kind}` });
+      const preview = await screen.findByRole("dialog", { name: `Linked ${kind}` });
       const compatible = kind !== "equipment";
       const trigger = within(preview).getByRole("button", {
         name: compatible ? "Add to list or encounter" : "Add to list",

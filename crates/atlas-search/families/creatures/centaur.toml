@@ -1,0 +1,29 @@
+name = "Centaur"
+source_note = "The Mutated Centaur retains the centaur’s hoof strike and Trample. Its separately authored mythic role adds Hoof Avalanche. Kingmaker’s Centaur Scout retains the centaur’s Trample and exact spear and hoof records. It uses a different scout kit."
+
+[[peers]]
+id = "centaur"
+name = "Centaur"
+
+[[peers]]
+id = "mutated-centaur"
+name = "Mutated Centaur"
+
+[[peers]]
+id = "centaur-scout"
+name = "Centaur Scout"
+
+[[members]]
+key = "pathfinder-bestiary:l05LjJTXvFS4tYTE"
+name = "Centaur"
+peer = "centaur"
+
+[[members]]
+key = "myth-speaker-bestiary:zZhpf01YcgrIRyVF"
+name = "Mutated Centaur"
+peer = "mutated-centaur"
+
+[[members]]
+key = "kingmaker-bestiary:hywUu3wVDuXePx3e"
+name = "Centaur Scout"
+peer = "centaur-scout"

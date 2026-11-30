@@ -1,0 +1,18 @@
+name = "Aslynn"
+source_note = "The Waking Site in Trapping the Hag's Claw (pp. 16, 25, 32) uses a weakened Aslynn at both tiers. She has more of her original power at 9–10. Both blocks retain Aslynn's Gaze and Dream Theft."
+
+[[members]]
+key = "pfs-season-4-bestiary:IMeWlbCAMJRKc5Ao"
+name = "Aslynn"
+
+[[members.uses]]
+id = "party-7-8"
+party_levels = [7, 8]
+
+[[members]]
+key = "pfs-season-4-bestiary:pKw8DutJNom5QxBZ"
+name = "Aslynn the Dream Taker"
+
+[[members.uses]]
+id = "party-9-10"
+party_levels = [9, 10]

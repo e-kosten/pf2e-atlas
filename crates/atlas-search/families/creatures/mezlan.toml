@@ -1,0 +1,11 @@
+name = "Mezlan"
+source_note = "The Foundry actor Niesha from Pathfinder Adventure: Prey for Death is labeled a variant. Its block retains Absorb Spell, Discorporate and Extend Limb from Mezlan."
+
+[[members]]
+key = "pathfinder-bestiary-3:Pvuvyd4RKVyiVWlJ"
+name = "Mezlan"
+
+[[members]]
+key = "prey-for-death-bestiary:KQxkuDXkMv4JueTd"
+name = "Niesha"
+named_base = { key = "pathfinder-bestiary-3:Pvuvyd4RKVyiVWlJ", name = "Mezlan" }

@@ -1,0 +1,20 @@
+name = "Crystalline Xorns"
+source_note = "The Destiny War, areas E1–E2, places Arzuu and separate sentinel xorns in the same cluster. Both use the Bestiary xorn as their starting point and share Crystal Corruption and Crystal Splinter."
+
+[[peers]]
+id = "crystalline-sentinel"
+name = "Crystalline Sentinel"
+
+[[peers]]
+id = "arzuu"
+name = "Arzuu"
+
+[[members]]
+key = "stolen-fate-bestiary:26mSMWZwuYBRDhBM"
+name = "Crystalline Sentinel"
+peer = "crystalline-sentinel"
+
+[[members]]
+key = "stolen-fate-bestiary:vooxDReQX3ztMXNj"
+name = "Arzuu"
+peer = "arzuu"

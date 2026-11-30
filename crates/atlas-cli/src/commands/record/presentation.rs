@@ -50,6 +50,15 @@ pub(super) fn render_record(
             ),
         );
     }
+    if let Some(template) = &record.adapted_from {
+        line(
+            &mut out,
+            format!(
+                "Adapted from · {} ({})",
+                template.title, template.record_key
+            ),
+        );
+    }
     if let Some(links) = &record.named_creature_links {
         if let Some(base) = &links.base {
             line(
@@ -276,10 +285,20 @@ pub(super) fn render_record(
         }
         RecordBodyView::Heritage(_)
         | RecordBodyView::Ancestry(_)
-        | RecordBodyView::Class(_)
         | RecordBodyView::Deity(_)
         | RecordBodyView::Vehicle(_)
         | RecordBodyView::Army(_) => reference_profiles::render(&mut out, &presentation.body),
+        RecordBodyView::Class(class) => {
+            reference_profiles::render(&mut out, &presentation.body);
+            if let Some(chapter) = &class.journal {
+                let locator = super::navigation::Locator::new(
+                    &record.artifact_generation,
+                    &chapter.navigation,
+                );
+                let locator = serde_json::to_string(&locator).map_err(|error| error.to_string())?;
+                line(&mut out, format!("Full class rules · {locator}"));
+            }
+        }
         RecordBodyView::Content => {}
     }
     for field in presentation.content.iter().filter(|field| {

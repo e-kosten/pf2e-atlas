@@ -1,0 +1,11 @@
+name = "Bosun"
+source_note = "Captain Conziva retains the bosun’s Pike and Strike and has a distinct Captain’s Command."
+
+[[members]]
+key = "pathfinder-npc-core:XrXTfNGxEWLE9Qqb"
+name = "Bosun"
+
+[[members]]
+key = "pfs-season-7-bestiary:rooOa7FSBuJhAm9Z"
+name = "Captain Conziva"
+named_base = { key = "pathfinder-npc-core:XrXTfNGxEWLE9Qqb", name = "Bosun" }

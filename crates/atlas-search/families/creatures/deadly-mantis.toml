@@ -1,0 +1,29 @@
+name = "Deadly Mantis"
+source_note = "Shepherd of Decay gives the Primal Mantis the deadly mantis’s Rending Mandibles, Fling, and Leaping Grab, and adds Primal Toll. The Fiendish Mantis retains the Deadly Mantis’s Fling and Rending Mandibles, with Blood Scent and Ship-Bound."
+
+[[peers]]
+id = "deadly-mantis"
+name = "Deadly Mantis"
+
+[[peers]]
+id = "primal-mantis"
+name = "Primal Mantis"
+
+[[peers]]
+id = "fiendish-mantis"
+name = "Fiendish Mantis"
+
+[[members]]
+key = "pathfinder-monster-core:zQraVA7SUjd6qGNh"
+name = "Deadly Mantis"
+peer = "deadly-mantis"
+
+[[members]]
+key = "wardens-of-wildwood-bestiary:BiNtR3JSahC0Yv07"
+name = "Primal Mantis"
+peer = "primal-mantis"
+
+[[members]]
+key = "hells-destiny-bestiary:zQraVA7SUjd6qGNh"
+name = "Fiendish Mantis"
+peer = "fiendish-mantis"

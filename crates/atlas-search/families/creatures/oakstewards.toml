@@ -1,0 +1,29 @@
+name = "Oakstewards"
+source_note = "The Seventh Arch identifies Bolan Nogasso as an Oaksteward and the Enforcers as guardians of the arches. Bolan’s break with the council is part of his own story. Area A1 identifies the gatehouse enforcers as Rifon and Menelimus. They share the separate crossbow block adapted from the generic enforcer on p. 14."
+
+[[peers]]
+id = "oaksteward-enforcer"
+name = "Oaksteward Enforcer"
+
+[[peers]]
+id = "bolan-nogasso"
+name = "Bolan Nogasso"
+
+[[peers]]
+id = "gatehouse-enforcers"
+name = "Gatehouse Enforcers"
+
+[[members]]
+key = "gatewalkers-bestiary:kneoApQfhlRhhp1R"
+name = "Oaksteward Enforcer"
+peer = "oaksteward-enforcer"
+
+[[members]]
+key = "gatewalkers-bestiary:qsRrYCsKLiMwZ1I9"
+name = "Bolan Nogasso"
+peer = "bolan-nogasso"
+
+[[members]]
+key = "gatewalkers-bestiary:MmyFD8SI0IvzCTuR"
+name = "Oaksteward Enforcer (Gatehouse)"
+peer = "gatehouse-enforcers"

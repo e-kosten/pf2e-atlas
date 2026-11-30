@@ -1,0 +1,11 @@
+name = "Cairn Wight"
+source_note = "The Lonely Warrior retains the cairn wight’s spawn, Drain Life, and Final Spite, with Lonely Dirge."
+
+[[members]]
+key = "pathfinder-bestiary-2:sMNqIHHxcVBXG08h"
+name = "Cairn Wight"
+
+[[members]]
+key = "kingmaker-bestiary:3Tb42wMuwjtP3iYN"
+name = "The Lonely Warrior"
+named_base = { key = "pathfinder-bestiary-2:sMNqIHHxcVBXG08h", name = "Cairn Wight" }

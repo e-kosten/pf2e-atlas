@@ -1,0 +1,29 @@
+name = "Sulfur Zombie"
+source_note = "The Foundry Infested Attendant from The Home of Empty Breath is labeled a variant. Its block retains Blinding Sulfur, Death Throes and Slow from Sulfur Zombie. The Chemical Zombie retains Blinding Sulfur and Slow from the Sulfur Zombie. Its alchemical adaptation has a separately authored combat kit."
+
+[[peers]]
+id = "sulfur-zombie"
+name = "Sulfur Zombie"
+
+[[peers]]
+id = "infested-attendant"
+name = "Infested Attendant"
+
+[[peers]]
+id = "chemical-zombie"
+name = "Chemical Zombie"
+
+[[members]]
+key = "pathfinder-monster-core-2:ekC1VHJtexh3AgVv"
+name = "Sulfur Zombie"
+peer = "sulfur-zombie"
+
+[[members]]
+key = "pfs-season-7-bestiary:ekC1VHJtexh3AgVv"
+name = "Infested Attendant"
+peer = "infested-attendant"
+
+[[members]]
+key = "outlaws-of-alkenstar-bestiary:TLF3QsSKubSBsSOG"
+name = "Chemical Zombie"
+peer = "chemical-zombie"

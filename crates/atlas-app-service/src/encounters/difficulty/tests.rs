@@ -688,7 +688,7 @@ fn scenario_elite_preview_and_add_preserve_the_published_stat_block() {
         )
         .unwrap();
     let family = f.worker.creature_family("prefect".into()).unwrap().unwrap();
-    for records in [&results.records, &family.versions] {
+    for records in [&results.records, &family.members[0].records] {
         for (key, expected) in [(base, "Prefect (Fist)"), (target, "Elite Prefect (Fist)")] {
             let record = records
                 .iter()

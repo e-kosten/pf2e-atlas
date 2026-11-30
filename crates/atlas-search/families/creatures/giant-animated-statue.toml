@@ -1,0 +1,20 @@
+name = "Giant Animated Statue"
+source_note = "The Ghouls Hunger uses the Shadowbound Monk Statue as a giant animated stone statue. Its elite variant has its own shadowbound encounter role."
+
+[[peers]]
+id = "giant-animated-statue"
+name = "Giant Animated Statue"
+
+[[peers]]
+id = "shadowbound-monk-statue"
+name = "Shadowbound Monk Statue"
+
+[[members]]
+key = "pathfinder-monster-core:I00S3LWnDJfCn4zv"
+name = "Giant Animated Statue"
+peer = "giant-animated-statue"
+
+[[members]]
+key = "blood-lords-bestiary:yfyh7TkvcQuyWyie"
+name = "Shadowbound Monk Statue"
+peer = "shadowbound-monk-statue"

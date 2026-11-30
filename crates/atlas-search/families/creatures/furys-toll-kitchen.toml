@@ -1,0 +1,25 @@
+name = "Fury’s Toll Kitchen"
+source_note = "In Fury’s Toll area A4, Safa animates the cookware and the roast in the same prank. Pages 18 and 22 supply different roast blocks by tier. The cookware is a separate animated creature in the scene."
+
+[[peers]]
+id = "roast"
+name = "Roast"
+
+[[peers]]
+id = "cookware"
+name = "Animated Cookware"
+
+[[members]]
+key = "pfs-season-3-bestiary:mZ2bmxg4JcVh1p2k"
+name = "Rampaging Roast (Well Done)"
+peer = "roast"
+
+[[members]]
+key = "pfs-season-3-bestiary:IHuTNi8FQt54OpPj"
+name = "Rampaging Roast (Medium Rare)"
+peer = "roast"
+
+[[members]]
+key = "pfs-season-3-bestiary:9FB0dIfsZSk6bdKt"
+name = "Animated Cookware"
+peer = "cookware"

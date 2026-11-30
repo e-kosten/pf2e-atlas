@@ -42,6 +42,10 @@ use atlas_index::{SourceRelationshipDirection, SourceRelationshipRequest};
 use atlas_record::source_content::{ContentReferenceResolution, ContentReferenceTarget};
 use std::collections::BTreeSet;
 impl AtlasRetrievalService {
+    pub fn declaring_classes(&self, feature: &RecordKey) -> Result<Vec<RecordKey>, SearchError> {
+        Ok(self.index.declaring_classes(feature)?)
+    }
+
     pub fn has_related_records(
         &self,
         relationship: &atlas_domain::QueryRelationship,

@@ -1,0 +1,20 @@
+name = "Anguished Flame"
+source_note = "The Foundry actor Anguished Hellfire from Pathfinder Adventure Path: Hell's Destiny is labeled a variant. Its block retains Eternal Luminosity, Focus Gaze and Solar Flare from Anguished Flame."
+
+[[peers]]
+id = "anguished-flame"
+name = "Anguished Flame"
+
+[[peers]]
+id = "anguished-hellfire"
+name = "Anguished Hellfire"
+
+[[members]]
+key = "pathfinder-monster-core-2:Iy3DchRS4K7yEBDT"
+name = "Anguished Flame"
+peer = "anguished-flame"
+
+[[members]]
+key = "hells-destiny-bestiary:RkRec3jq3kVw3Sbt"
+name = "Anguished Hellfire"
+peer = "anguished-hellfire"

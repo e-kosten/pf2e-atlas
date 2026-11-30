@@ -1,0 +1,16 @@
+name = "Giant Bat"
+source_note = "Crown of the Kobold King identifies the Albino Giant Bat as an albino form of the giant bat. Both blocks use Echolocation and Wing Thrash."
+
+[[peers]]
+id = "giant-bat"
+name = "Giant Bat"
+
+[[members]]
+key = "pathfinder-monster-core:xnpuGO8jEMba9wy5"
+name = "Giant Bat"
+peer = "giant-bat"
+
+[[members]]
+key = "crown-of-the-kobold-king-bestiary:cRD9K6jsJCF4ZfDh"
+name = "Albino Giant Bat"
+peer = "giant-bat"

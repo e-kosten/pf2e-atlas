@@ -1,0 +1,30 @@
+name = "Waldgeist"
+source_note = "Pactbreaker gives Silene the waldgeist’s Lignify, Possess Tree, and Woodland Dependent. The Willowshore Waldgeist uses the waldgeist’s Lignifying Hand, Tangle Vine and Speak with Plants records. It has a distinct paper-based kit, including Papery Lignification and Storm of Paper."
+
+[[peers]]
+id = "waldgeist"
+name = "Waldgeist"
+
+[[peers]]
+id = "silene"
+name = "Silene"
+
+[[peers]]
+id = "willowshore-waldgeist"
+name = "Willowshore Waldgeist"
+
+[[members]]
+key = "book-of-the-dead-bestiary:VYLTAIVA9qUsbujo"
+name = "Waldgeist"
+peer = "waldgeist"
+
+[[members]]
+key = "wardens-of-wildwood-bestiary:M7iUWn7SDzSDFidX"
+name = "Silene"
+peer = "silene"
+named_base = { key = "book-of-the-dead-bestiary:VYLTAIVA9qUsbujo", name = "Waldgeist" }
+
+[[members]]
+key = "season-of-ghosts-bestiary:HSozUsLp1ufDkJIr"
+name = "Willowshore Waldgeist"
+peer = "willowshore-waldgeist"

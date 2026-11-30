@@ -1,11 +1,17 @@
 name = "Goblin Warrior"
 source_note = "The Beginner Box goblin uses a shortsword. Monster Core uses a dogslicer. Both keep Goblin Scuttle."
 
+[[peers]]
+id = "goblin-warrior"
+name = "Goblin Warrior"
+
 [[members]]
 key = "pathfinder-monster-core:fLLKuOXwPq1Iq0U4"
 name = "Goblin Warrior"
+peer = "goblin-warrior"
 
 [[members]]
 key = "menace-under-otari-bestiary:fLLKuOXwPq1Iq0U4"
 name = "Goblin Warrior (BB)"
+peer = "goblin-warrior"
 label = "Goblin Warrior"

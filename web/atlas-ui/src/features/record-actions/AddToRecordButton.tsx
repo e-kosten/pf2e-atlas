@@ -24,6 +24,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   App,
   Button,
+  ConfigProvider,
   Form,
   Input,
   InputNumber,
@@ -75,6 +76,7 @@ export function AddToRecordButton({
   encounterOnly?: boolean;
 }) {
   const paused = useSavedWritesPaused();
+  const { componentDisabled } = ConfigProvider.useConfig();
   const [open, setOpen] = useState(false);
   const [hoverHint, setHoverHint] = useState(false);
   const [focusHint, setFocusHint] = useState(false);
@@ -93,7 +95,7 @@ export function AddToRecordButton({
         onOpenChange={setHoverHint}
       >
         <PaneIconButton
-          disabled={paused}
+          disabled={paused || componentDisabled}
           icon={<ListPlus size={16} />}
           label={label}
           outlined

@@ -64,32 +64,39 @@ describe("RecordReferenceDrawer", () => {
     await waitFor(() => expect(onClose).toHaveBeenCalledOnce());
   });
 
-  it("opens the canonical record through drawer navigation and keeps its full-page link", () => {
-    const detail = detailFixture("scenario:copy", "Eloko (Scenario)");
-    detail.canonical_record = { record_key: "bestiary:original", title: "Eloko" };
-    const router = createAtlasRouter(createMemoryHistory({ initialEntries: ["/"] }));
-    const onReference = vi.fn();
-    render(
-      <RouterTestContext router={router}>
-        <RecordReferenceDrawer
-          destination={{ kind: "record", navigation: detail.selected }}
-          anchor={document.createElement("button")}
-          detail={detail}
-          loading={false}
-          onClose={vi.fn()}
-          onReference={onReference}
-        />
-      </RouterTestContext>,
-    );
+  it.each([
+    ["canonical_record", "Canonical record"],
+    ["adapted_from", "Adapted from"],
+  ] as const)(
+    "opens %s through drawer navigation and keeps its full-page link",
+    (field, label) => {
+      const detail = detailFixture("scenario:source", "Scenario creature");
+      detail[field] = { record_key: "bestiary:original", title: "Original creature" };
+      const router = createAtlasRouter(createMemoryHistory({ initialEntries: ["/"] }));
+      const onReference = vi.fn();
+      render(
+        <RouterTestContext router={router}>
+          <RecordReferenceDrawer
+            destination={{ kind: "record", navigation: detail.selected }}
+            anchor={document.createElement("button")}
+            detail={detail}
+            loading={false}
+            onClose={vi.fn()}
+            onReference={onReference}
+          />
+        </RouterTestContext>,
+      );
 
-    expect(screen.getByRole("heading", { name: "Eloko (Scenario)" })).toBeVisible();
-    const link = screen.getByRole("link", { name: "Eloko" });
-    expect(link).toHaveAttribute("href", "/records/bestiary:original");
-    fireEvent.click(link, { metaKey: true });
-    expect(onReference).not.toHaveBeenCalled();
-    fireEvent.click(link);
-    expect(onReference).toHaveBeenCalledWith("bestiary:original", link);
-  });
+      expect(screen.getByRole("heading", { name: "Scenario creature" })).toBeVisible();
+      expect(screen.getByText(label)).toBeVisible();
+      const link = screen.getByRole("link", { name: "Original creature" });
+      expect(link).toHaveAttribute("href", "/records/bestiary:original");
+      fireEvent.click(link, { metaKey: true });
+      expect(onReference).not.toHaveBeenCalled();
+      fireEvent.click(link);
+      expect(onReference).toHaveBeenCalledWith("bestiary:original", link);
+    },
+  );
 
   it("opens named creatures from a base record with no family", () => {
     const detail = detailFixture("scenario:bosun", "Iron Ring Bosun");
@@ -118,7 +125,7 @@ describe("RecordReferenceDrawer", () => {
     expect(onReference).toHaveBeenCalledWith("scenario:vaggas", link);
   });
 
-  it("opens the pending Drawer immediately, delays its spinner and retains its heading when content arrives", async () => {
+  it("shows supplied opening progress and retains its heading when content arrives", async () => {
     const anchor = document.createElement("button");
     document.body.append(anchor);
     const props = {
@@ -136,6 +143,7 @@ describe("RecordReferenceDrawer", () => {
         destination={{ kind: "record", navigation: recordDetailFixture().selected }}
         detail={undefined}
         loading
+        openingStatus
       />,
       {
         wrapper: ({ children }) => (
@@ -149,11 +157,7 @@ describe("RecordReferenceDrawer", () => {
       const dialog = screen.getByRole("dialog", { name: "Reference" });
       const heading = screen.getByRole("heading", { name: "Reference" });
       expect(dialog).toHaveAttribute("aria-modal", "true");
-      expect(screen.getByRole("status")).toHaveAccessibleName("Loading record…");
-      expect(dialog.querySelector('.ant-spin[aria-busy="true"]')).toBeNull();
-      await waitFor(() =>
-        expect(dialog.querySelector('.ant-spin[aria-busy="true"]')).not.toBeNull(),
-      );
+      expect(screen.getByText("Loading record…")).toBeVisible();
       rerender(
         <RecordReferenceDrawer
           {...props}

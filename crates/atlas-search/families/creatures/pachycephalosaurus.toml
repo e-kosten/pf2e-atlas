@@ -1,0 +1,20 @@
+name = "Pachycephalosaurus"
+source_note = "The Foundry actor Shadow-Tainted Pachycephalosaurus from Pathfinder #215: To Blot Out the Sun is labeled a variant. Its block retains Clobbering Charge and Sudden Shove from Pachycephalosaurus."
+
+[[peers]]
+id = "pachycephalosaurus"
+name = "Pachycephalosaurus"
+
+[[peers]]
+id = "shadow-tainted-pachycephalosaurus"
+name = "Shadow-Tainted Pachycephalosaurus"
+
+[[members]]
+key = "pathfinder-monster-core:dUI8N2AXDGcf3qRD"
+name = "Pachycephalosaurus"
+peer = "pachycephalosaurus"
+
+[[members]]
+key = "shades-of-blood-bestiary:jWZwy2R1Aif0QJL5"
+name = "Shadow-Tainted Pachycephalosaurus"
+peer = "shadow-tainted-pachycephalosaurus"

@@ -1,0 +1,20 @@
+name = "Con Rit"
+source_note = "The Foundry actor Whippoorwill Con Rit from Pathfinder Society Scenario #6-00: Salt of the Ocean is labeled a variant. Its block retains Con Rit Venom, Spit Venom and Undulate from Con Rit."
+
+[[peers]]
+id = "con-rit"
+name = "Con Rit"
+
+[[peers]]
+id = "whippoorwill-con-rit"
+name = "Whippoorwill Con Rit"
+
+[[members]]
+key = "pathfinder-monster-core:aCTOWweRtjucLmfe"
+name = "Con Rit"
+peer = "con-rit"
+
+[[members]]
+key = "pfs-season-6-bestiary:ERU2OJ2i7lgfTmrt"
+name = "Whippoorwill Con Rit"
+peer = "whippoorwill-con-rit"

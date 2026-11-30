@@ -1,0 +1,20 @@
+name = "Gimmerlings"
+source_note = "Kingmaker area A3 identifies Werendegar as a gimmerling. Werendegar has an authored leader role. The Monster Core generic block represents the same creature kind and retains the distinctive Hungersense, Trip Up and Trickster’s Step."
+
+[[peers]]
+id = "gimmerling"
+name = "Gimmerling"
+
+[[peers]]
+id = "werendegar"
+name = "Werendegar"
+
+[[members]]
+key = "pathfinder-monster-core:pH2yNe16EnoJ8R0i"
+name = "Gimmerling"
+peer = "gimmerling"
+
+[[members]]
+key = "kingmaker-bestiary:qLfHY6uNUQ99NZei"
+name = "Werendegar"
+peer = "werendegar"

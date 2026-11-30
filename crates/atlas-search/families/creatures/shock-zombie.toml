@@ -1,0 +1,20 @@
+name = "Shock Zombie"
+source_note = "The Smoking Gun gives the Disgorged Zombie the shock zombie’s Electricity Absorption and Lightning Powered, and adds Amnesia Venom."
+
+[[peers]]
+id = "shock-zombie"
+name = "Shock Zombie"
+
+[[peers]]
+id = "disgorged-zombie"
+name = "Disgorged Zombie"
+
+[[members]]
+key = "outlaws-of-alkenstar-bestiary:SuFVqL1LRxsGWB1B"
+name = "Shock Zombie"
+peer = "shock-zombie"
+
+[[members]]
+key = "outlaws-of-alkenstar-bestiary:pgYXyo7Qs9b84bQh"
+name = "Disgorged Zombie"
+peer = "disgorged-zombie"

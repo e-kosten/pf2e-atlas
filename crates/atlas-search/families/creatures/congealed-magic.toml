@@ -1,33 +1,40 @@
 name = "Congealed Magic"
-source_note = "Lost and Forgotten supplies two forms and an Elite actor for each. The ordinary form uses Split and Tag Team. The Concentrated form has Bound in Death, Flesh-dissolving Acid, and Shadow Curse. Both Elite actors carry Foundry's typed Elite adjustment."
+source_note = "Lost and Forgotten supplies two related forms of congealed magic. The ordinary form uses Split and Tag Team. The concentrated form uses Bound in Death, Flesh-dissolving Acid and Shadow Curse. Each role has its own block pair with the Foundry Elite adjustment."
 
 axes = [
-    { id = "form", label = "Form", alternatives_label = "Other forms", options = [
-        { id = "ordinary", label = "Ordinary" },
-        { id = "concentrated", label = "Concentrated" },
-    ] },
     { id = "stat-block", label = "Stat block", alternatives_label = "Other stat blocks", options = [
-        { id = "standard", label = "Standard" },
-        { id = "elite", label = "Elite" },
+        { id = "standard", label = "Standard" }, { id = "elite", label = "Elite" },
     ] },
 ]
+
+[[peers]]
+id = "ordinary"
+name = "Congealed Magic"
+
+[[peers]]
+id = "concentrated"
+name = "Concentrated Congealed Magic"
 
 [[members]]
 key = "pfs-season-6-bestiary:gjeL6QJBoniPAm4M"
 name = "Congealed Magic"
-coordinates = { form = "ordinary", stat-block = "standard" }
+peer = "ordinary"
+coordinates = { stat-block = "standard" }
 
 [[members]]
 key = "pfs-season-6-bestiary:XMtgZP2i1lttMf15"
 name = "Elite Congealed Magic"
-coordinates = { form = "ordinary", stat-block = "elite" }
+peer = "ordinary"
+coordinates = { stat-block = "elite" }
 
 [[members]]
 key = "pfs-season-6-bestiary:agYSQuaxGkFQVBus"
 name = "Concentrated Congealed Magic"
-coordinates = { form = "concentrated", stat-block = "standard" }
+peer = "concentrated"
+coordinates = { stat-block = "standard" }
 
 [[members]]
 key = "pfs-season-6-bestiary:tiPPgdHWXNWE7LKF"
 name = "Elite Concentrated Congealed Magic"
-coordinates = { form = "concentrated", stat-block = "elite" }
+peer = "concentrated"
+coordinates = { stat-block = "elite" }

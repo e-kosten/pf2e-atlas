@@ -8,6 +8,8 @@ mod find_macos;
 mod history;
 #[cfg(target_os = "macos")]
 mod mac_history;
+#[cfg(target_os = "macos")]
+mod mac_opening_cover;
 mod opening;
 mod process;
 mod settings;
@@ -96,8 +98,7 @@ struct Inspection {
     opening_error: Option<String>,
     selection_error: Option<String>,
     terminal_requested: bool,
-    recovery_release: Option<String>,
-    resume_previous_workspace: bool,
+    workspace_recovery: Option<workspace_switch::RecoveryInfo>,
 }
 
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -126,6 +127,16 @@ fn bundled_origin(url: &Url) -> bool {
         && url.password().is_none()
 }
 
+fn focus_new_window() -> bool {
+    // Wry can activate AppKit when it creates a focused webview, even when
+    // its native window starts hidden.
+    #[cfg(all(debug_assertions, target_os = "macos"))]
+    if smoke::is_background() {
+        return false;
+    }
+    true
+}
+
 fn show_bootstrap(app: &AppHandle) -> tauri::Result<()> {
     let label = setup_window_label(app);
     if let Some(window) = app.get_webview_window(label) {
@@ -136,8 +147,7 @@ fn show_bootstrap(app: &AppHandle) -> tauri::Result<()> {
         if window.is_minimized()? {
             window.unminimize()?;
         }
-        window.show()?;
-        window.set_focus()?;
+        present_bootstrap(&window)?;
         if window.url().is_ok_and(|url| bundled_origin(&url)) {
             let _ = window.emit("atlas-inspect", ());
         }
@@ -176,6 +186,7 @@ fn build_bootstrap(app: &AppHandle, label: &str) -> tauri::Result<()> {
         WebviewWindowBuilder::new(app, label, WebviewUrl::App("index.html".into()))
             .title("Atlas Setup")
             .visible(false)
+            .focused(focus_new_window())
             .background_color(appearance::canvas(window_host::system_dark()))
             .inner_size(600.0, 520.0)
             .min_inner_size(420.0, 420.0)
@@ -207,13 +218,22 @@ fn bootstrap_page_load()
             && bundled_origin(payload.url())
             && lock(&window.state::<Desktop>().presented_bootstrap)
                 .insert(window.label().to_owned());
-        copy_link::page_load(window.clone(), payload);
+        opening::page_load(window.clone(), payload);
         // Wait for the bundled document and styles instead of displaying WebKit's
         // provisional page under the native window.
-        if display && let Err(error) = window.show().and_then(|()| window.set_focus()) {
+        if display && let Err(error) = present_bootstrap(&window) {
             eprintln!("Could not present the Atlas opening view: {error}");
         }
     }
+}
+
+fn present_bootstrap(window: &WebviewWindow) -> tauri::Result<()> {
+    #[cfg(all(debug_assertions, target_os = "macos"))]
+    if smoke::is_background() {
+        return window_host::present_in_background(window)
+            .map_err(|error| tauri::Error::Io(std::io::Error::other(error)));
+    }
+    window.show().and_then(|()| window.set_focus())
 }
 
 fn setup_window_label(app: &AppHandle) -> &'static str {
@@ -249,7 +269,8 @@ fn show_error(app: &AppHandle, error: String) {
 async fn recover_workspace(
     window: WebviewWindow,
     app: AppHandle,
-    previous: bool,
+    generation: u64,
+    action: workspace_switch::RecoveryAction,
 ) -> Result<(), String> {
     guard(&window)?;
     tauri::async_runtime::spawn_blocking(move || {
@@ -258,13 +279,21 @@ async fn recover_workspace(
             .operation
             .try_lock()
             .map_err(|_| "Atlas is already working.")?;
+        guard(&window)?;
+        if lock(&desktop.bootstrap_jobs).generation(window.label()) != Some(generation) {
+            return Err(
+                "Open Atlas again to review the current workspace recovery choices.".into(),
+            );
+        }
         if lock(&desktop.launcher).is_some()
+            || desktop.staged_setup.active()
+            || lock(&desktop.ordinary_setup).is_some()
             || (desktop.workspace_route.index().is_ok()
-                && workspace_switch::recovery_release(&app).is_none())
+                && workspace_switch::recovery_info(&app).is_none())
         {
             return Err("This workspace does not require selection recovery.".into());
         }
-        workspace_switch::recover(&app, previous)
+        workspace_switch::recover(&app, action)
     })
     .await
     .map_err(display)?
@@ -309,8 +338,7 @@ async fn inspect(window: WebviewWindow, app: AppHandle) -> Result<Inspection, St
             recovery: desktop.recovery.load(Ordering::Acquire),
             selection_error,
             terminal_requested: desktop.bootstrap_terminal.swap(false, Ordering::AcqRel),
-            recovery_release: workspace_switch::recovery_release(&app),
-            resume_previous_workspace: workspace_switch::can_resume_previous(&app),
+            workspace_recovery: workspace_switch::recovery_info(&app),
             opening_error: if initial {
                 lock(&desktop.primary).error().map(str::to_owned)
             } else {
@@ -825,6 +853,8 @@ fn build_product(
     let desktop = app.state::<Desktop>();
     let url = base.join(route).map_err(display)?;
     let origin = base.origin();
+    #[cfg(target_os = "macos")]
+    let opening_origin = origin.clone();
     if url.origin() != origin {
         return Err("The destination is outside the current Atlas workspace.".into());
     }
@@ -840,14 +870,16 @@ fn build_product(
     desktop
         .staged_setup
         .attach_window(app, &label, &base, instance)?;
+    let dark = appearance::product_dark(app);
     let window = opening::with_cover(
         WebviewWindowBuilder::new(app, &label, WebviewUrl::External(url)),
-        appearance::product_dark(app),
+        dark,
         false,
     )
-    .on_page_load(copy_link::page_load)
+    .on_page_load(opening::page_load)
     .title("PF2e Atlas")
     .visible(false)
+    .focused(focus_new_window())
     .inner_size(width, height)
     .min_inner_size(480.0, 440.0)
     .on_navigation(move |destination| {
@@ -876,7 +908,14 @@ fn build_product(
         }
     });
     #[cfg(target_os = "macos")]
-    let placement = window_host::configure(&window, true).and_then(|()| {
+    let placement = window_host::prepare_canvas(
+        &window,
+        dark,
+        mac_opening_cover::Destination::Workspace(opening_origin),
+    )
+    .map_err(display)
+    .and_then(|()| window_host::configure(&window, true))
+    .and_then(|()| {
         if let Some((source, foreground)) = tab {
             window_host::attach(source, &window, foreground)
         } else {
@@ -934,6 +973,10 @@ fn new_search(app: &AppHandle, as_tab: bool) -> Result<(), String> {
 
 fn open_external(destination: &Url) {
     if matches!(destination.scheme(), "https" | "http" | "mailto") {
+        #[cfg(all(debug_assertions, target_os = "macos"))]
+        if smoke::block_background_escape("Unexpected external URL", destination.as_str()) {
+            return;
+        }
         #[cfg(windows)]
         window_host::open_external(destination);
         #[cfg(target_os = "macos")]
@@ -1207,6 +1250,15 @@ fn reopen(app: &AppHandle, has_visible_windows: bool) {
 
 fn main() {
     let builder = tauri::Builder::default();
+    #[cfg(all(debug_assertions, target_os = "macos"))]
+    let builder = match smoke::prepare_presentation() {
+        Ok(true) => builder.activate_ignoring_other_apps(false),
+        Ok(false) => builder,
+        Err(error) => {
+            eprintln!("Atlas native smoke could not start: {error}");
+            std::process::exit(1);
+        }
+    };
     #[cfg(windows)]
     let builder = builder.plugin(tauri_plugin_single_instance::init(|app, args, _| {
         if args.len() == 1 {
@@ -1232,6 +1284,7 @@ fn main() {
             #[cfg(target_os = "macos")]
             settings::desktop_settings_pane,
             updates::desktop_update_action,
+            updates::desktop_check_for_updates,
             updates::desktop_channel_action,
             #[cfg(debug_assertions)]
             startup_trace::desktop_startup_trace,
@@ -1269,6 +1322,8 @@ fn main() {
                 find_macos::forget(window.label());
                 #[cfg(target_os = "macos")]
                 mac_history::forget(window.label());
+                #[cfg(target_os = "macos")]
+                mac_opening_cover::forget(window.label());
                 #[cfg(windows)]
                 let interrupted_delivery = windows_tabs::forget(app, window.label());
                 let desktop = app.state::<Desktop>();
@@ -1386,6 +1441,10 @@ fn main() {
             startup_trace::enable(app.handle())?;
             #[cfg(target_os = "macos")]
             {
+                #[cfg(debug_assertions)]
+                if smoke::is_background() {
+                    window_host::enable_background_windows().map_err(std::io::Error::other)?;
+                }
                 window_host::disable_automatic_grouping().map_err(std::io::Error::other)?;
                 window_host::configure_zoom_shortcut();
             }
@@ -1415,6 +1474,15 @@ fn main() {
             Ok(())
         })
         .build(tauri::generate_context!());
+    #[cfg(all(debug_assertions, target_os = "macos"))]
+    let result = result.map(|mut app| {
+        if smoke::is_background() {
+            // Tao requests activation before delivering Ready. Permit windows
+            // from setup onward, after that activation request has passed.
+            app.set_activation_policy(tauri::ActivationPolicy::Prohibited);
+        }
+        app
+    });
     match result {
         Ok(app) => app.run(|app, event| match event {
             #[cfg(target_os = "macos")]

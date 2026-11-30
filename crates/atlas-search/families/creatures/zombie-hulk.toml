@@ -1,0 +1,20 @@
+name = "Zombie Hulk"
+source_note = "The Secluded Siege uses an Enduring Zombie Hulk with the Corpse Throwing, Slow, and Wide Swing rules of a zombie hulk."
+
+[[peers]]
+id = "zombie-hulk"
+name = "Zombie Hulk"
+
+[[peers]]
+id = "enduring-zombie-hulk"
+name = "Enduring Zombie Hulk"
+
+[[members]]
+key = "pathfinder-monster-core:EDYKUdYmilw3rgJg"
+name = "Zombie Hulk"
+peer = "zombie-hulk"
+
+[[members]]
+key = "pfs-season-3-bestiary:LHEI3E4THLsz0rr0"
+name = "Enduring Zombie Hulk"
+peer = "enduring-zombie-hulk"

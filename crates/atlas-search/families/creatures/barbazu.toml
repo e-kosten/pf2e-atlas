@@ -1,18 +1,38 @@
 name = "Barbazu"
-source_note = "Bestiary supplies the standard Barbazu. Hands of the Devil supplies three encounter loadouts: the Torture Chamber uses a hellforged glaive, the Drill Field adds Drover’s Band, and the Hellforge uses a flaming hellforged glaive."
+source_note = "Hands of the Devil places distinct barbazu in the Torture Chamber, Drill Field, and Hellforge. The torturer uses a hellforged glaive, the drill sergeant carries a Drover’s Band, and the forge guard uses a flaming hellforged glaive. Bestiary supplies the standard barbazu."
+
+[[peers]]
+id = "barbazu"
+name = "Barbazu"
+
+[[peers]]
+id = "torture-chamber"
+name = "Torture Chamber Barbazu"
+
+[[peers]]
+id = "drill-field"
+name = "Drill Field Barbazu"
+
+[[peers]]
+id = "hellforge"
+name = "Hellforge Barbazu"
 
 [[members]]
 key = "pathfinder-bestiary:FIoRPHaHdYUPVKdT"
 name = "Barbazu"
+peer = "barbazu"
 
 [[members]]
 key = "abomination-vaults-bestiary:4bznEiwsJvInwZwA"
 name = "Torture Chamber Barbazu"
+peer = "torture-chamber"
 
 [[members]]
 key = "abomination-vaults-bestiary:A4MusxxoLxwMVZua"
 name = "Drill Field Barbazu"
+peer = "drill-field"
 
 [[members]]
 key = "abomination-vaults-bestiary:vX4SBXIICKfrM4pF"
 name = "Hellforge Barbazu"
+peer = "hellforge"

@@ -1,0 +1,20 @@
+name = "Torn Quartet"
+source_note = "The Foundry actor Torn Trio from Pathfinder Society Scenario #7-10: Shattered Blades is labeled a variant. Its block retains Bound Limbs, Flurry of Limbs and Replacement Parts from Torn Quartet."
+
+[[peers]]
+id = "torn-quartet"
+name = "Torn Quartet"
+
+[[peers]]
+id = "torn-trio"
+name = "Torn Trio"
+
+[[members]]
+key = "lost-omens-bestiary:olc4TteO0olHUkCi"
+name = "Torn Quartet"
+peer = "torn-quartet"
+
+[[members]]
+key = "pfs-season-7-bestiary:nBkr40GmiqL2EQOx"
+name = "Torn Trio"
+peer = "torn-trio"

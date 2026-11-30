@@ -1,0 +1,11 @@
+name = "Venedaemon"
+source_note = "The Foundry actor Zizminarial from Pathfinder Adventure Path: Bastion of Blasphemies is labeled a variant. Its block retains Residual Force, Soul Spell and Twisted Whispers from Venedaemon."
+
+[[members]]
+key = "pathfinder-monster-core:byShcvERXQVHNaoL"
+name = "Venedaemon"
+
+[[members]]
+key = "bastion-of-blasphemies-bestiary:VQrtNCtgkoNuCaxn"
+name = "Zizminarial"
+named_base = { key = "pathfinder-monster-core:byShcvERXQVHNaoL", name = "Venedaemon" }

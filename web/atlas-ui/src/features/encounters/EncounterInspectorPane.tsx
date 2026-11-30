@@ -268,7 +268,12 @@ export function EncounterInspectorPane({
                 encounterRevision={encounterRevision}
                 participant={participant}
                 detail={preview.detail}
-                disabled={disabled || preview.loading || !!preview.error}
+                disabled={
+                  disabled ||
+                  preview.loading ||
+                  preview.navigationPending ||
+                  !!preview.error
+                }
                 pending={pending}
                 error={spellError}
                 recovery={recovery}
@@ -298,7 +303,7 @@ function ParticipantNotes({ source }: { source: string }) {
           <AtlasDrawer
             open={open}
             title="Notes"
-            size="min(760px, 100vw)"
+            size="var(--document-drawer-size)"
             onClose={() => setOpen(false)}
           >
             <MarkdownDocument source={source} />

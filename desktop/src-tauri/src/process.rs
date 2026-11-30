@@ -72,13 +72,31 @@ fn routed(app: &AppHandle, subcommand: &str) -> Result<Command, String> {
     if let Some(index) = app.state::<Desktop>().workspace_route.index()? {
         command.arg("--index").arg(index);
     }
-    if let Some(pending) = crate::workspace_switch::load(app)?.pending
+    let config = crate::workspace_switch::load(app)?;
+    let route = &app.state::<Desktop>().workspace_route;
+    let expected = if let Some(admission) = route.recovery_admission(&config)? {
+        #[derive(serde::Serialize)]
+        struct RecoveryExpectation {
+            #[serde(flatten)]
+            admission: Admission,
+            selection_revision: u64,
+        }
+        Some(
+            serde_json::to_string(&RecoveryExpectation {
+                admission,
+                selection_revision: config.revision,
+            })
+            .map_err(display)?,
+        )
+    } else if let Some(pending) = config.pending
         && crate::updates::installed_build().as_ref() == Some(&pending.target)
     {
-        command.env(
-            "ATLAS_DESKTOP_EXPECTED_WORKSPACE",
-            serde_json::to_string(&pending.admission).map_err(display)?,
-        );
+        Some(serde_json::to_string(&pending.admission).map_err(display)?)
+    } else {
+        None
+    };
+    if let Some(expected) = expected {
+        command.env("ATLAS_DESKTOP_EXPECTED_WORKSPACE", expected);
     }
     Ok(command)
 }

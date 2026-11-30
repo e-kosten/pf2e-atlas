@@ -1,0 +1,20 @@
+name = "Giant Frog"
+source_note = "Hurricane’s Howl gives the Riding Frog the giant frog’s Sticky Feet and Tongue Grab."
+
+[[peers]]
+id = "giant-frog"
+name = "Giant Frog"
+
+[[peers]]
+id = "riding-frog"
+name = "Riding Frog"
+
+[[members]]
+key = "pathfinder-monster-core-2:jiLbjz3kic9Uv5b6"
+name = "Giant Frog"
+peer = "giant-frog"
+
+[[members]]
+key = "strength-of-thousands-bestiary:SvOEczaYVWrASvSm"
+name = "Riding Frog"
+peer = "riding-frog"

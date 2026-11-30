@@ -1,5 +1,5 @@
 name = "Brine Dragon"
-source_note = "Draconic Codex supplies young, adult, ancient, and archdragon stat blocks, each with standard and spellcaster forms."
+source_note = "Draconic Codex supplies young, adult, ancient, and archdragon stat blocks, each with standard and spellcaster forms. Singer, Stalker, Skinsaw Man cites Bestiary 2 p. 87 for Izhkarial and explicitly compares Desiccating Bite to the adult brine dragon. The indexed adult block shares that ability and Capsize."
 
 all_variants_by_default = true
 
@@ -55,3 +55,8 @@ coordinates = { age = "archdragon", form = "standard" }
 key = "lost-omens-bestiary:RjzdEGPJK7oSgoOr"
 name = "Brine Archdragon (Spellcaster)"
 coordinates = { age = "archdragon", form = "spellcaster" }
+
+[[members]]
+key = "curtain-call-bestiary:HGCOaH2EJ2AyVYJO"
+name = "Izhkarial"
+named_base = { key = "lost-omens-bestiary:La2xTgWEI75mXxCy", name = "Brine Dragon (Adult)" }

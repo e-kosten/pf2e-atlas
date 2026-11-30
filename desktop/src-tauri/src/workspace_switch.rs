@@ -3,6 +3,7 @@ use std::{
     sync::Mutex,
 };
 
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use tauri::{AppHandle, Manager};
 
@@ -35,17 +36,50 @@ pub(crate) fn new_transition(
     })
 }
 
-pub(crate) struct Route(Mutex<Result<Option<PathBuf>, String>>);
+struct RecoveryLaunch {
+    config: Config,
+    admission: Admission,
+}
+
+struct RouteState {
+    index: Result<Option<PathBuf>, String>,
+    recovery: Option<RecoveryLaunch>,
+}
+
+pub(crate) struct Route(Mutex<RouteState>);
 
 impl Default for Route {
     fn default() -> Self {
-        Self(Mutex::new(Ok(None)))
+        Self(Mutex::new(RouteState {
+            index: Ok(None),
+            recovery: None,
+        }))
     }
 }
 
 impl Route {
     pub(crate) fn index(&self) -> Result<Option<PathBuf>, String> {
-        lock(&self.0).clone()
+        lock(&self.0).index.clone()
+    }
+
+    pub(crate) fn recovery_admission(&self, config: &Config) -> Result<Option<Admission>, String> {
+        lock(&self.0)
+            .recovery
+            .as_ref()
+            .map(|recovery| {
+                if recovery.config != *config {
+                    return Err(CHANGED_WORKSPACE.into());
+                }
+                Ok(recovery.admission.clone())
+            })
+            .transpose()
+    }
+
+    fn set_index(&self, index: Result<Option<PathBuf>, String>) {
+        *lock(&self.0) = RouteState {
+            index,
+            recovery: None,
+        };
     }
 }
 
@@ -147,7 +181,9 @@ pub(crate) struct PendingLaunch {
 
 impl PendingLaunch {
     pub(crate) fn finish(mut self, app: &AppHandle) -> Result<(), String> {
-        save(app, &mut self.config)
+        save(app, &mut self.config)?;
+        lock(&app.state::<Desktop>().workspace_route.0).recovery = None;
+        Ok(())
     }
 }
 
@@ -156,6 +192,34 @@ pub(crate) fn reserve_pending_launch(
     probe: &Path,
 ) -> Result<Option<PendingLaunch>, String> {
     let mut config = load(app)?;
+    let desktop = app.state::<Desktop>();
+    {
+        let route = lock(&desktop.workspace_route.0);
+        if let Some(recovery) = &route.recovery {
+            if recovery.config != config {
+                return Err(CHANGED_WORKSPACE.into());
+            }
+            let reservation = reserve_recovery(recovery.admission.role)?;
+            if reservation.admission.workspace != probe
+                || reservation.admission.workspace != recovery.admission.workspace
+                || reservation.admission.key != recovery.admission.key
+                || reservation.admission.file_id != recovery.admission.file_id
+            {
+                return Err("The recovered workspace changed before Atlas could open it.".into());
+            }
+            config.active = recovery.admission.role;
+            config.pending = None;
+            if crate::updates::installed_build()
+                .is_some_and(|build| build.tag.starts_with("release/"))
+            {
+                config.returning = None;
+            }
+            return Ok(Some(PendingLaunch {
+                config,
+                _reservation: reservation,
+            }));
+        }
+    }
     let Some(pending) = config.pending.clone() else {
         return Ok(None);
     };
@@ -187,59 +251,116 @@ pub(crate) fn reserve_pending_launch(
     }))
 }
 
-pub(crate) fn recovery_release(app: &AppHandle) -> Option<String> {
-    let pending = load(app).ok()?.pending?;
-    Some(format!(
-        "If preparation cannot finish, reinstall Atlas {} from https://github.com/e-kosten/pf2e-atlas/releases/tag/{} to return to the previous selection.",
-        pending.before.version, pending.before.tag
-    ))
+#[derive(Serialize)]
+pub(crate) struct RecoveryInfo {
+    revision: String,
+    role: Role,
+    previous_installed: bool,
+}
+
+pub(crate) fn recovery_info(app: &AppHandle) -> Option<RecoveryInfo> {
+    let config = load(app).ok()?;
+    let pending = config.pending?;
+    Some(RecoveryInfo {
+        revision: config.revision.to_string(),
+        role: config.active,
+        previous_installed: crate::updates::installed_build().as_ref() == Some(&pending.before),
+    })
 }
 
 pub(crate) fn initialize(app: &AppHandle, installed: Option<&Build>) {
-    *lock(&app.state::<Desktop>().workspace_route.0) = startup(app, installed);
+    app.state::<Desktop>()
+        .workspace_route
+        .set_index(startup(app, installed));
 }
 
-pub(crate) fn recover(app: &AppHandle, previous: bool) -> Result<(), String> {
-    if previous {
+#[derive(Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub(crate) enum RecoveryAction {
+    ResumePrevious { revision: String },
+    OpenSelected { revision: String },
+    OpenOriginal { revision: Option<String> },
+}
+
+fn reserve_recovery(role: Role) -> Result<process::TransitionReservation, String> {
+    let ledger = process::migration_ledger()?;
+    let reservation = process::reserve_transition(role, &ledger).map_err(|error| {
+        format!(
+            "{error} See the Atlas installation guide for compatible builds and workspace recovery."
+        )
+    })?;
+    if reservation.admission.key.is_none() || reservation.admission.file_id.is_none() {
+        return Err(
+            "The selected workspace is missing. Choose another copy or restore a workspace backup."
+                .into(),
+        );
+    }
+    Ok(reservation)
+}
+
+pub(crate) fn recover(app: &AppHandle, action: RecoveryAction) -> Result<(), String> {
+    let route = &app.state::<Desktop>().workspace_route;
+    let revision = match &action {
+        RecoveryAction::ResumePrevious { revision } | RecoveryAction::OpenSelected { revision } => {
+            Some(revision)
+        }
+        RecoveryAction::OpenOriginal { revision } => revision.as_ref(),
+    };
+    if let Some(revision) = revision {
         let mut config = load(app)?;
-        let installed = crate::updates::installed_build();
-        if !config
+        if config.revision.to_string() != *revision {
+            return Err(CHANGED_WORKSPACE.into());
+        }
+        let pending = config
             .pending
             .as_ref()
-            .is_some_and(|pending| installed.as_ref() == Some(&pending.before))
-        {
-            return Err("Reinstall the previous Atlas build before resuming its selection.".into());
-        }
-        let ledger = process::migration_ledger()?;
-        let reservation = process::reserve_transition(config.active, &ledger)?;
-        if let Some(pending) = &mut config.pending {
-            pending.previous_resumed = true;
-        }
-        save(app, &mut config)?;
-        *lock(&app.state::<Desktop>().workspace_route.0) =
-            Ok(Some(reservation.admission.workspace.clone()));
-        crate::updates::refresh(app);
+            .ok_or("This channel switch is no longer pending.")?;
+        let previous_installed =
+            crate::updates::installed_build().as_ref() == Some(&pending.before);
+        let role = match action {
+            RecoveryAction::ResumePrevious { .. } if previous_installed => {
+                let reservation = reserve_recovery(config.active)?;
+                if let Some(pending) = &mut config.pending {
+                    pending.previous_resumed = true;
+                }
+                save(app, &mut config)?;
+                route.set_index(Ok(Some(reservation.admission.workspace.clone())));
+                crate::updates::refresh(app);
+                return Ok(());
+            }
+            RecoveryAction::OpenSelected { .. } if !previous_installed => config.active,
+            RecoveryAction::OpenOriginal { .. } if !previous_installed => Role::Original,
+            _ => {
+                return Err(
+                    "The installed Atlas build changed. Review the recovery options again.".into(),
+                );
+            }
+        };
+        let reservation = reserve_recovery(role).map_err(|error| {
+            format!(
+                "{error}\nPrevious build: Atlas {} (https://github.com/e-kosten/pf2e-atlas/releases/tag/{})",
+                pending.before.version, pending.before.tag,
+            )
+        })?;
+        *lock(&route.0) = RouteState {
+            index: Ok(Some(reservation.admission.workspace.clone())),
+            recovery: Some(RecoveryLaunch {
+                config,
+                admission: reservation.admission.clone(),
+            }),
+        };
         return Ok(());
     }
-    if can_resume_previous(app) {
-        return Err("Resume the previous selection after closing the installer. The pending selection is kept for the target build.".into());
+
+    if load(app).is_ok_and(|config| config.pending.is_some()) {
+        return Err("Review the pending Atlas installation before choosing a workspace.".into());
     }
     let ledger = process::migration_ledger()?;
     let reservation = process::reserve_transition(Role::Original, &ledger)?;
     process::recover_original_workspace_selection()?;
-    *lock(&app.state::<Desktop>().workspace_route.0) =
-        Ok(Some(reservation.admission.workspace.clone()));
+    route.set_index(Ok(Some(reservation.admission.workspace.clone())));
     crate::updates::refresh(app);
     Ok(())
-}
-
-pub(crate) fn can_resume_previous(app: &AppHandle) -> bool {
-    let installed = crate::updates::installed_build();
-    load(app).is_ok_and(|config| {
-        config
-            .pending
-            .is_some_and(|pending| installed.as_ref() == Some(&pending.before))
-    })
 }
 
 #[cfg(test)]

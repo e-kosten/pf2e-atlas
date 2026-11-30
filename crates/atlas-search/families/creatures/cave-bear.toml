@@ -1,0 +1,29 @@
+name = "Cave Bear"
+source_note = "Pactbreaker gives the Hateful Bear the cave bear’s Mauler and Rush, with the same claw and jaws strike kit. Armored Cave Bears retain the cave bear’s Mauler and Rush, with Armored Charge and Broken Armor."
+
+[[peers]]
+id = "cave-bear"
+name = "Cave Bear"
+
+[[peers]]
+id = "hateful-bear"
+name = "Hateful Bear"
+
+[[peers]]
+id = "armored-cave-bears"
+name = "Armored Cave Bears"
+
+[[members]]
+key = "pathfinder-monster-core:AZIG0COCaDBronJa"
+name = "Cave Bear"
+peer = "cave-bear"
+
+[[members]]
+key = "wardens-of-wildwood-bestiary:uctziqpGJSJU50rl"
+name = "Hateful Bear"
+peer = "hateful-bear"
+
+[[members]]
+key = "one-shot-bestiary:zQmFPwuGNkF9EGTX"
+name = "Armored Cave Bears"
+peer = "armored-cave-bears"

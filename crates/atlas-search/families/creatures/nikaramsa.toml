@@ -1,0 +1,20 @@
+name = "Nikaramsa"
+source_note = "The Foundry actor Agent of Taraksun from Pathfinder Adventure: Prey for Death is labeled a variant. Its block retains Improved Knockdown, Pervert Miracle and Sap Mind from Nikaramsa."
+
+[[peers]]
+id = "nikaramsa"
+name = "Nikaramsa"
+
+[[peers]]
+id = "agent-of-taraksun"
+name = "Agent of Taraksun"
+
+[[members]]
+key = "pathfinder-bestiary-3:HEgGta4uVmwdkw3E"
+name = "Nikaramsa"
+peer = "nikaramsa"
+
+[[members]]
+key = "prey-for-death-bestiary:40uSe7QRh13lfQUj"
+name = "Agent of Taraksun"
+peer = "agent-of-taraksun"

@@ -1,0 +1,29 @@
+name = "Apocalypse Archive Risen Runelords"
+source_note = "Into the Apocalypse Archive gives Aethusa II, Alaznist, and Jurah separate named manifestations. Each uses Manifest Runelord’s Polearm and Vanishing Death and has a distinct spell kit."
+
+[[peers]]
+id = "risen-runelord-aethusa-ii"
+name = "Risen Runelord Aethusa II"
+
+[[peers]]
+id = "risen-runelord-alaznist"
+name = "Risen Runelord Alaznist"
+
+[[peers]]
+id = "risen-runelord-jurah"
+name = "Risen Runelord Jurah"
+
+[[members]]
+key = "revenge-of-the-runelords-bestiary:D6LQmc3jwvoLf7gc"
+name = "Risen Runelord Aethusa II"
+peer = "risen-runelord-aethusa-ii"
+
+[[members]]
+key = "revenge-of-the-runelords-bestiary:VzbJJXwyySpyPD2p"
+name = "Risen Runelord Alaznist"
+peer = "risen-runelord-alaznist"
+
+[[members]]
+key = "revenge-of-the-runelords-bestiary:tctIDvrYBryBhgxX"
+name = "Risen Runelord Jurah"
+peer = "risen-runelord-jurah"

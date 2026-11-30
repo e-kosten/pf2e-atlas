@@ -672,15 +672,6 @@ impl<'a> LoadedRecordDetail<'a> {
             &mut presentation,
             r,
         )?;
-        if matches!(
-            projection,
-            ReadingProjection::Full
-                | ReadingProjection::Sections(_)
-                | ReadingProjection::Standard { .. }
-                | ReadingProjection::Selected
-        ) {
-            crate::presentation::reference_help::annotate(&mut presentation, r)?;
-        }
         let include_content = !request.fields.is_empty()
             || request.passage.is_some()
             || projection.includes_content(&presentation.body);
@@ -703,6 +694,28 @@ impl<'a> LoadedRecordDetail<'a> {
         };
         let full = matches!(projection, ReadingProjection::Full);
         let whole_reference = full || matches!(projection, ReadingProjection::Standard { .. });
+        if whole_reference && request.address.owners.is_empty() {
+            presentation.class_feature_class =
+                crate::presentation::class_reader::class_for_feature(&key, node, r)?;
+        }
+        if whole_document && whole_reference && include_content && request.address.owners.is_empty()
+        {
+            crate::presentation::class_reader::attach(
+                detail,
+                &mut presentation,
+                &relationships,
+                r,
+            )?;
+        }
+        if matches!(
+            projection,
+            ReadingProjection::Full
+                | ReadingProjection::Sections(_)
+                | ReadingProjection::Standard { .. }
+                | ReadingProjection::Selected
+        ) {
+            crate::presentation::reference_help::annotate(&mut presentation, r)?;
+        }
         if whole_document
             && whole_reference
             && let atlas_app_model::RecordBodyView::Journal(journal) = &mut presentation.body
@@ -751,14 +764,14 @@ impl<'a> LoadedRecordDetail<'a> {
                 title: record.title,
             }
         };
-        let canonical_record =
-            if whole_reference && whole_document && request.address.owners.is_empty() {
-                r.canonical_creature_copy(&detail.summary)?
-                    .as_ref()
-                    .map(title_link)
-            } else {
-                None
-            };
+        let root_reference = whole_reference && whole_document && request.address.owners.is_empty();
+        let canonical_record = if root_reference {
+            r.canonical_creature_copy(&detail.summary)?
+                .as_ref()
+                .map(title_link)
+        } else {
+            None
+        };
         let named_creature_links = if whole_reference && request.address.owners.is_empty() {
             let links = r.named_creature_links(&detail.summary)?;
             (links.base.is_some() || !links.named.is_empty()).then(|| {
@@ -770,17 +783,25 @@ impl<'a> LoadedRecordDetail<'a> {
         } else {
             None
         };
-        let (creature_family, creature_link_placement) = match creature_family {
-            Some(family) => {
-                let declared_member_count = family.declared_member_count;
-                let family = crate::creature_family::family_view(r, family);
-                let placement = named_creature_links.as_ref().and_then(|links| {
-                    crate::creature_family::link_placement(&family, declared_member_count, links)
-                });
-                (Some(family), placement)
-            }
-            None => (None, None),
+        let adapted_from = if root_reference {
+            r.creature_adapted_from(&detail.summary)?
+                .as_ref()
+                .map(title_link)
+                .filter(|template| {
+                    let named_base = named_creature_links
+                        .as_ref()
+                        .and_then(|links| links.base.as_ref());
+                    [canonical_record.as_ref(), named_base]
+                        .into_iter()
+                        .flatten()
+                        .all(|link| link.record_key != template.record_key)
+                })
+        } else {
+            None
         };
+        let creature_family = creature_family.map(|family| {
+            crate::creature_family::family_view(r, family, named_creature_links.as_ref())
+        });
         let progression = if whole_document
             && whole_reference
             && request.address.owners.is_empty()
@@ -810,8 +831,8 @@ impl<'a> LoadedRecordDetail<'a> {
             },
             has_remaster_versions: false,
             canonical_record,
+            adapted_from,
             named_creature_links,
-            creature_link_placement,
             creature_family,
             creature_overrides,
             equipment_family,

@@ -56,6 +56,7 @@ import {
   buildFilterDiscoveryContext,
   buildSearchRequest,
   effectiveResultSort,
+  browseSortForRankedSearch,
   normalizeSortTransition,
   DEFAULT_SEARCH_STATE,
   SIMILAR_QUERY_CONFLICT,
@@ -896,7 +897,13 @@ export function useSearchWorkspace({
     // Keyword entry intentionally replaces similarity, while ordinary filters retain it.
     if (next.query.trim()) next = { ...next, similarSeed: null, mode: "text_search" };
     else next = { ...next, mode: next.similarSeed ? "similar_records" : "browse" };
-    next = normalizeSortTransition(search, { ...next, query: next.query.trim() });
+    next = { ...next, query: recordKey };
+    const enteringText = Boolean(next.query && !search.query.trim());
+    const returningToBrowse =
+      next.mode === "browse" && Boolean(search.query.trim() || search.similarSeed);
+    const rememberedBrowseSort = atlasRouter.latestLocation.state.atlasSearchBrowseSort;
+    if (enteringText) next = { ...next, sort: undefined };
+    else if (returningToBrowse) next = { ...next, sort: rememberedBrowseSort };
     if (
       next.filterError === SIMILAR_QUERY_CONFLICT &&
       (next.query !== search.query || next.similarSeed !== search.similarSeed)
@@ -932,7 +939,15 @@ export function useSearchWorkspace({
         }),
         replace: sameSimilaritySeed(searchSeed(search), searchSeed(next)),
         resetScroll: false,
-        state: true,
+        state:
+          enteringText || returningToBrowse
+            ? (previous) => ({
+                ...previous,
+                atlasSearchBrowseSort: enteringText
+                  ? browseSortForRankedSearch(search, rememberedBrowseSort)
+                  : undefined,
+              })
+            : true,
       });
     };
     if (

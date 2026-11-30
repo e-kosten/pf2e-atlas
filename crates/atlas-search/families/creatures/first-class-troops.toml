@@ -1,0 +1,38 @@
+name = "First-Class Troops"
+source_note = "Battlecry! supplies First-Class Infantry. Hell’s Destiny publishes Cavalry, Vordines, and Brimstone Corps as distinct troops derived from that infantry pattern. The latter troop adds Hell’s Call."
+
+[[peers]]
+id = "infantry"
+name = "Infantry"
+
+[[peers]]
+id = "cavalry"
+name = "Cavalry"
+
+[[peers]]
+id = "vordines"
+name = "Vordines"
+
+[[peers]]
+id = "brimstone-corps"
+name = "Brimstone Corps"
+
+[[members]]
+key = "battlecry-bestiary:7IqiSn10q9ctmzys"
+name = "First-Class Infantry"
+peer = "infantry"
+
+[[members]]
+key = "hells-destiny-bestiary:7IqiSn10q5ctmzys"
+name = "First-Class Cavalry"
+peer = "cavalry"
+
+[[members]]
+key = "hells-destiny-bestiary:oRSpgjem7NFCsxPt"
+name = "First-Class Vordines"
+peer = "vordines"
+
+[[members]]
+key = "hells-destiny-bestiary:7IqiSn10q9ctmzys"
+name = "Brimstone Corps"
+peer = "brimstone-corps"

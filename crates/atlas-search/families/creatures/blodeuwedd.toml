@@ -1,0 +1,10 @@
+name = "Blodeuwedd"
+source_note = "The Foundry actor Spry Blodeuwedd from Pathfinder Society Scenario #5-08: Protecting the Firelight is labeled a variant. Its block retains Allergen Aura, Living Footsteps and Nature's Infusion from Blodeuwedd."
+
+[[members]]
+key = "pathfinder-bestiary-2:nzLGh9GKCk7imto3"
+name = "Blodeuwedd"
+
+[[members]]
+key = "pfs-season-5-bestiary:3w7qrvJsy55a8ct9"
+name = "Spry Blodeuwedd"

@@ -3,6 +3,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { coverageHeading, validateNightlyCoverage } from './embedding-coverage.js';
+import { nightlyLink, previousNightly } from './nightly-channel.js';
 import { validateAssets } from './validate-release-assets.js';
 import { desktopAssets, macosDmg, nightlyChannel, nightlyRef, nightlyTag, object, readJson, windowsInstaller } from './release-data.js';
 import { expectedAssetDigests, readRelease, releaseEndpoint, releases, uploadDraftAssets, verifyReleaseSource, verifyUploadedAssets, type Release, type Run } from './release-upload.js';
@@ -86,16 +87,17 @@ export async function publishNightly(root: string, tag: string, sha: string, dis
   const existing = releases(run);
   const listed = existing.find((item) => item.tag_name === tag);
   const channel = existing.find((item) => item.tag_name === nightlyChannel);
+  let pointer: string | undefined;
   let alreadyCurrent = false;
   if (channel?.assets?.some((asset) => asset.name === 'nightly-version.txt')) {
-    const current = temporary((directory) => {
+    pointer = temporary((directory) => {
       run('gh', ['release', 'download', nightlyChannel, '--pattern', 'nightly-version.txt', '--dir', directory]);
       return readFileSync(path.join(directory, 'nightly-version.txt'), 'utf8').trim();
     });
-    const currentDate = nightlyRef.exec(current)?.[1];
+    const currentDate = nightlyRef.exec(pointer)?.[1];
     if (!currentDate) throw new Error('Invalid nightly channel pointer');
     if (currentDate > nightlyRef.exec(tag)![1]) return;
-    alreadyCurrent = current === tag && !channel.draft;
+    alreadyCurrent = pointer === tag && !channel.draft;
   }
   const notes = [
     'Not a stable release',
@@ -159,6 +161,7 @@ export async function publishNightly(root: string, tag: string, sha: string, dis
   if (coverage.notice ? !release.body?.includes(coverage.notice) : release.body?.includes(coverageHeading)) {
     throw new Error('Published nightly notes differ from the validated coverage report');
   }
+  const rollback = channel?.draft === false ? previousNightly(tag, pointer, channel.body) : undefined;
   const channelNotes = [
     'Latest verified Nightly',
     '',
@@ -166,7 +169,8 @@ export async function publishNightly(root: string, tag: string, sha: string, dis
     '',
     `[Download PF2e Atlas for Windows x64](https://github.com/e-kosten/pf2e-atlas/releases/download/${tag}/${windowsInstaller})`,
     '',
-    `[Dated release notes and checksums](https://github.com/e-kosten/pf2e-atlas/releases/tag/${tag})`,
+    nightlyLink(tag),
+    ...(rollback ? [nightlyLink(rollback, true)] : []),
     '',
     '[Standalone CLI installation](https://github.com/e-kosten/pf2e-atlas/blob/main/docs/installation.md#nightly-builds)',
   ].join('\n');

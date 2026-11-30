@@ -1,0 +1,27 @@
+name = "Suhko’s Shadow Drake"
+source_note = "Within the Prairies (C, pp. 14, 21–22, 26) uses Growling or Menacing at party levels 1–2 and Mutant at 3–4 for Suhko’s shadow drake. The lower-tier scaling table replaces Growling with Menacing at 16–18 Challenge Points for at least five players."
+
+[[members]]
+key = "pfs-season-4-bestiary:aOniinvqGZ6EUbyq"
+name = "Growling Shadow Drake"
+
+[[members.uses]]
+id = "party-1-2"
+party_levels = [1, 2]
+
+[[members]]
+key = "pfs-season-4-bestiary:hKyWYatvNfvM82QG"
+name = "Menacing Shadow Drake"
+
+[[members.uses]]
+id = "party-1-2-16-18-cp"
+party_levels = [1, 2]
+qualifier = "16–18 Challenge Points (5+ players)"
+
+[[members]]
+key = "pfs-season-4-bestiary:55qjNw6rOCdJYC52"
+name = "Mutant Shadow Drake"
+
+[[members.uses]]
+id = "party-3-4"
+party_levels = [3, 4]

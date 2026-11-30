@@ -1,0 +1,11 @@
+name = "Ostiarius"
+source_note = "The Foundry actor Glurorchaes (7-8) from Pathfinder Society Scenario #3-14: The Tomb Between Worlds is labeled a variant. Its block retains Compel Courage, Focus Gaze and Painsight from Ostiarius."
+
+[[members]]
+key = "pathfinder-monster-core-2:coq1W1ZQul6DtH0b"
+name = "Ostiarius"
+
+[[members]]
+key = "pfs-season-3-bestiary:fiwIeiExpZ1CQKAj"
+name = "Glurorchaes (7-8)"
+named_base = { key = "pathfinder-monster-core-2:coq1W1ZQul6DtH0b", name = "Ostiarius" }

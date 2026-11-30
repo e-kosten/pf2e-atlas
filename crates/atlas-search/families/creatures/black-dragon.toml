@@ -1,5 +1,5 @@
 name = "Black Dragon"
-source_note = "Bestiary supplies young, adult, and ancient stat blocks, each with standard and spellcaster forms."
+source_note = "Bestiary supplies young, adult, and ancient stat blocks, each with standard and spellcaster forms. Kingmaker’s Ilthuliak retains the legacy ancient black dragon’s Corrupt Water, Tail Lash, and acid breath kit. The earlier adventure identifies Ilthuliak’s lair as the same ancient dragon’s former den."
 
 all_variants_by_default = true
 
@@ -44,3 +44,8 @@ coordinates = { age = "ancient", form = "standard" }
 key = "pathfinder-bestiary:pYNMxg5z2nRFmkMM"
 name = "Black Dragon (Ancient, Spellcaster)"
 coordinates = { age = "ancient", form = "spellcaster" }
+
+[[members]]
+key = "kingmaker-bestiary:n82GZhM6joceE91v"
+name = "Ilthuliak"
+named_base = { key = "pathfinder-bestiary:Lvdykf6wfqzZBlZd", name = "Black Dragon (Ancient)" }

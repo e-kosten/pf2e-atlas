@@ -1,0 +1,11 @@
+name = "Ravener Husk"
+source_note = "Doorway to the Red Star gives Sparkeater the ravener husk’s Boneshatter, Soulsense, and Frightful Presence."
+
+[[members]]
+key = "pathfinder-monster-core-2:OK7Gl2rBDDBvICvh"
+name = "Ravener Husk"
+
+[[members]]
+key = "strength-of-thousands-bestiary:GDEJworKvYKhniBU"
+name = "Sparkeater"
+named_base = { key = "pathfinder-monster-core-2:OK7Gl2rBDDBvICvh", name = "Ravener Husk" }

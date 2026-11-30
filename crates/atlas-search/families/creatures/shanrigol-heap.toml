@@ -1,0 +1,20 @@
+name = "Shanrigol Heap"
+source_note = "The Foundry actor Shanrigol Mound from Pathfinder Society Scenario #3-14: The Tomb Between Worlds is labeled a variant. Its block retains All-Around Vision, Sapping Squeeze and Shred Flesh from Shanrigol Heap."
+
+[[peers]]
+id = "shanrigol-heap"
+name = "Shanrigol Heap"
+
+[[peers]]
+id = "shanrigol-mound"
+name = "Shanrigol Mound"
+
+[[members]]
+key = "abomination-vaults-bestiary:qXT1SQDtGqMkVl7Q"
+name = "Shanrigol Heap"
+peer = "shanrigol-heap"
+
+[[members]]
+key = "pfs-season-3-bestiary:YsF8TteK6XsThooV"
+name = "Shanrigol Mound"
+peer = "shanrigol-mound"

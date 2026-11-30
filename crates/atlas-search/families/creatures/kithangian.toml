@@ -1,0 +1,14 @@
+name = "Kithangian"
+source_note = "The Foundry actor Bloodied Kithangian from Pathfinder Society Scenario #5-06: Ukuja, the First Wall is labeled a variant. Its block retains All-Around Vision, Animal Kindness Vulnerability and Kithangian Venom from Kithangian. The Foundry actor Greater Kithangian from Pathfinder Society Scenario #6-19: What Walks Again is labeled a variant. Its block retains All-Around Vision, Animal Killer and Animal Kindness Vulnerability from Kithangian."
+
+[[members]]
+key = "pathfinder-monster-core-2:c21HwKyf4IKgMfcv"
+name = "Kithangian"
+
+[[members]]
+key = "pfs-season-5-bestiary:D965w0VaPj6RMQZl"
+name = "Bloodied Kithangian"
+
+[[members]]
+key = "pfs-season-6-bestiary:CsbINrVidSV6GTsH"
+name = "Greater Kithangian"

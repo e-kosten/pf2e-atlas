@@ -1,0 +1,16 @@
+name = "Lamia Matriarch"
+source_note = "Vesinra uses the lamia matriarch’s Change Shape and save bonus against magic, and has a related Caress and distinct falchion kit. The named Hajeck is a lamia matriarch derivative who changes shape and uses an authored form of the lamia matriarch’s Caress."
+
+[[members]]
+key = "pathfinder-monster-core:0qaGLx8ads9blcfS"
+name = "Lamia Matriarch"
+
+[[members]]
+key = "revenge-of-the-runelords-bestiary:Gub2adEgrkMlWWrf"
+name = "Vesinra"
+named_base = { key = "pathfinder-monster-core:0qaGLx8ads9blcfS", name = "Lamia Matriarch" }
+
+[[members]]
+key = "stolen-fate-bestiary:okLgvERf3ul8JxKk"
+name = "All-Seeing Hajeck"
+named_base = { key = "pathfinder-monster-core:0qaGLx8ads9blcfS", name = "Lamia Matriarch" }

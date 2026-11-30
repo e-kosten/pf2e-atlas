@@ -1,5 +1,5 @@
 name = "Jinkin"
-source_note = "Monster Core and the two older Society blocks share Shortsword, Sneak Attack, and Tinker. The Society blocks have AC 17 and 19 HP and differ in the Foundry predicate for their Crafting bonus for traps. Quest 20, The Dacilane Academy's Show Must Go On, prints the level 1 Jinkin and level −1 Lesser Jinkin in the Balcony encounter (p. 16) and adds the Lesser under specific scaling conditions."
+source_note = "Monster Core and the two older Society blocks share Shortsword, Sneak Attack, and Tinker. The Society blocks have AC 17 and 19 HP and differ in the Foundry predicate for their Crafting bonus for traps. Quest 20, The Dacilane Academy's Show Must Go On, prints the level 1 Jinkin and level −1 Lesser Jinkin in the Balcony encounter (p. 16) and adds the Lesser under specific scaling conditions. Yobnobby is a named jinkin inventor who retains Tinker, Sneak Attack, and the jinkin’s Prestidigitation. Crumbrunk retains the jinkin’s Sneak Attack, Prestidigitation, and Tinker, and uses giant viper venom. The Summer That Never Was p. 29 uses the same Very Drunken Jinkin block for the six gremlins in B11. Its Far Too Drunk ability changes how they spend actions in this scene."
 
 [[members]]
 key = "pathfinder-monster-core:lFDYJOIp2knQ0IRY"
@@ -23,3 +23,17 @@ label = "Jinkin"
 [[members]]
 key = "pfs-season-6-bestiary:D7XibY38wx9AjopU"
 name = "Lesser Jinkin"
+
+[[members]]
+key = "shades-of-blood-bestiary:H9OOwT4rgim5axPk"
+name = "Yobnobby"
+named_base = { key = "pathfinder-monster-core:lFDYJOIp2knQ0IRY", name = "Jinkin" }
+
+[[members]]
+key = "troubles-in-grayce-bestiary:u7kT6j1uCZGVDeyr"
+name = "Crumbrunk"
+named_base = { key = "pathfinder-monster-core:lFDYJOIp2knQ0IRY", name = "Jinkin" }
+
+[[members]]
+key = "season-of-ghosts-bestiary:Cxe6UXbm4kHLNRyC"
+name = "Very Drunken Jinkin"

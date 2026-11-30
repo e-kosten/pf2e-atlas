@@ -1,0 +1,30 @@
+name = "Abrikandilu"
+source_note = "The Foundry actor Half-Formed Abrikandilu from Pathfinder Society Special #3-98: Expedition Into Pallid Peril is labeled a variant. Its block retains Hatred of Mirrors and Wreck from Abrikandilu. Lukarazyll retains the abrikandilu’s claw and jaws, mirror vulnerability, and Wreck. His encounter adds fungal attacks."
+
+[[peers]]
+id = "abrikandilu"
+name = "Abrikandilu"
+
+[[peers]]
+id = "half-formed-abrikandilu"
+name = "Half-Formed Abrikandilu"
+
+[[peers]]
+id = "lukarazyll"
+name = "Lukarazyll"
+
+[[members]]
+key = "pathfinder-monster-core-2:zfy0YOxEAMaeHAWI"
+name = "Abrikandilu"
+peer = "abrikandilu"
+
+[[members]]
+key = "pfs-season-3-bestiary:x6uXLDuFimMuvz3w"
+name = "Half-Formed Abrikandilu"
+peer = "half-formed-abrikandilu"
+
+[[members]]
+key = "spore-war-bestiary:nxXj4V7pFVXuRvre"
+name = "Lukarazyll"
+peer = "lukarazyll"
+named_base = { key = "pathfinder-monster-core-2:zfy0YOxEAMaeHAWI", name = "Abrikandilu" }

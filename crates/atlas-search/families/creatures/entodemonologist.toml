@@ -1,0 +1,10 @@
+name = "Entodemonologist"
+source_note = "Demonic Afterparty places the Entodemonologist and Arrogant Entodemonologist in the same study role in A3 at levels 3–4 and 5–6. Both use Command Demon."
+
+[[members]]
+key = "pfs-season-5-bestiary:7Ve2GNNqbx0q4j23"
+name = "Arrogant Entodemonologist"
+
+[[members]]
+key = "pfs-season-5-bestiary:heoQC3T9m6CoHyrj"
+name = "Entodemonologist"

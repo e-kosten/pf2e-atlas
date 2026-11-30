@@ -14,6 +14,8 @@ pub(super) struct CreatureFamily {
     pub source_note: String,
     pub members: Vec<Member>,
     #[serde(default)]
+    pub peers: Vec<Peer>,
+    #[serde(default)]
     pub axes: Vec<Axis>,
     #[serde(default)]
     pub all_variants_by_default: bool,
@@ -28,6 +30,7 @@ pub(super) struct CreatureFamily {
 pub(super) struct Member {
     pub key: RecordKey,
     pub name: String,
+    pub peer: Option<String>,
     pub label: Option<String>,
     #[serde(default)]
     pub searchable_label: bool,
@@ -37,6 +40,13 @@ pub(super) struct Member {
     pub named_base: Option<NamedCreatureBase>,
     #[serde(default)]
     pub uses: Vec<ScenarioUse>,
+}
+
+#[derive(Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct Peer {
+    pub id: String,
+    pub name: String,
 }
 
 #[derive(Deserialize, Serialize)]

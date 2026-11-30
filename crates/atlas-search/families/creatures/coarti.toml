@@ -1,0 +1,20 @@
+name = "Coarti"
+source_note = "The Foundry actor Coarti Spy from Pathfinder Adventure Path: Hellbreakers is labeled a variant. Its block retains Blood Contract, Despairing Shriek and Wing Snap from Coarti."
+
+[[peers]]
+id = "coarti"
+name = "Coarti"
+
+[[peers]]
+id = "coarti-spy"
+name = "Coarti Spy"
+
+[[members]]
+key = "pathfinder-monster-core:VbN33np2jBfaxhAz"
+name = "Coarti"
+peer = "coarti"
+
+[[members]]
+key = "hellbreakers-bestiary:bZINUegee7ALoT7H"
+name = "Coarti Spy"
+peer = "coarti-spy"

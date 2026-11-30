@@ -1,0 +1,20 @@
+name = "Brain Collectors"
+source_note = "The Hidden Current identifies Steadied Dohv-Dranna as a mutant brain collector. Monster Core uses the name Jah-Tohl for this creature kind. Both living forms share Brain Blisters, Brain Loss and Collect Brain. Dohv-Dranna has its own mutation abilities."
+
+[[peers]]
+id = "jah-tohl"
+name = "Jah-Tohl"
+
+[[peers]]
+id = "dohv-dranna"
+name = "Steadied Dohv-Dranna"
+
+[[members]]
+key = "pathfinder-monster-core:YUI465JYqM65iimj"
+name = "Jah-Tohl"
+peer = "jah-tohl"
+
+[[members]]
+key = "pfs-season-5-bestiary:R110GkevjeNDEfNb"
+name = "Steadied Dohv-Dranna"
+peer = "dohv-dranna"

@@ -1,0 +1,20 @@
+name = "Hellknight Cavalry Brigade"
+source_note = "The Foundry actor Hellknight Sea Brigade from Pathfinder Adventure Path: Hell's Destiny is labeled a variant. Its block retains Arrow Volley, Stab from the Saddle and Troop Defenses from Hellknight Cavalry Brigade."
+
+[[peers]]
+id = "hellknight-cavalry-brigade"
+name = "Hellknight Cavalry Brigade"
+
+[[peers]]
+id = "hellknight-sea-brigade"
+name = "Hellknight Sea Brigade"
+
+[[members]]
+key = "pathfinder-npc-core:02AGznZTv5jjcnOg"
+name = "Hellknight Cavalry Brigade"
+peer = "hellknight-cavalry-brigade"
+
+[[members]]
+key = "hells-destiny-bestiary:02AGznZTv5jjcnOg"
+name = "Hellknight Sea Brigade"
+peer = "hellknight-sea-brigade"

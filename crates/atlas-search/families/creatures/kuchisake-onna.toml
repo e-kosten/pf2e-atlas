@@ -1,0 +1,20 @@
+name = "Kuchisake-Onna"
+source_note = "The Skinsaw Trophy retains the Bestiary 3 kuchisake-onna’s Am I Pretty?, Compulsive Counting, Even Now?, and Lingering Enmity, with Compulsive Wound Admiration."
+
+[[peers]]
+id = "kuchisake-onna"
+name = "Kuchisake-Onna"
+
+[[peers]]
+id = "skinsaw-trophy"
+name = "Skinsaw Trophy"
+
+[[members]]
+key = "pathfinder-bestiary-3:LjpOnADaKe9ormfL"
+name = "Kuchisake-Onna"
+peer = "kuchisake-onna"
+
+[[members]]
+key = "curtain-call-bestiary:Mmg3SDdcpcgX311I"
+name = "Skinsaw Trophy"
+peer = "skinsaw-trophy"

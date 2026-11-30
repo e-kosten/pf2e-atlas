@@ -1,0 +1,38 @@
+name = "Animated Statue"
+source_note = "The Secluded Siege gives the Sandswept Statue the same animated stone guardian role. Titanbane uses the Living Statue as a different animated stone guardian. Seven Dooms for Sandpoint area B4c identifies the Statue of Alaznist as an animated stone guardian that carries a ranseur. Each has its own block and armor hardness."
+
+[[peers]]
+id = "animated-statue"
+name = "Animated Statue"
+
+[[peers]]
+id = "sandswept-statue"
+name = "Sandswept Statue"
+
+[[peers]]
+id = "living-statue"
+name = "Living Statue"
+
+[[peers]]
+id = "statue-of-alaznist"
+name = "Statue of Alaznist"
+
+[[members]]
+key = "pathfinder-monster-core:yQ2mosomuAPiLMkU"
+name = "Animated Statue"
+peer = "animated-statue"
+
+[[members]]
+key = "pfs-season-3-bestiary:kTsUEbM3JkhT5VZM"
+name = "Sandswept Statue"
+peer = "sandswept-statue"
+
+[[members]]
+key = "myth-speaker-bestiary:EWiCbl82e6BMvcPG"
+name = "Living Statue"
+peer = "living-statue"
+
+[[members]]
+key = "seven-dooms-for-sandpoint-bestiary:RM9NdjSOuLqKwWPn"
+name = "Statue of Alaznist"
+peer = "statue-of-alaznist"

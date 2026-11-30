@@ -1,0 +1,40 @@
+name = "Succubus"
+source_note = "The Foundry actor Miranette from Pathfinder #214: The Broken Palace is labeled a variant. Its block retains Embrace, Passionate Kiss and Profane Gift from Succubus. The Foundry actor Amyleda Blackwell from Pathfinder Adventure Path: Bastion of Blasphemies is labeled a variant. Its block retains Embrace, Passionate Kiss and Profane Gift from Succubus. The Foundry actor Accursed Succubus from Pathfinder Society Scenario #4-99: Blessings of the Forest is labeled a variant. Its block retains Embrace, Passionate Kiss and Profane Gift from Succubus."
+
+[[peers]]
+id = "succubus"
+name = "Succubus"
+
+[[peers]]
+id = "miranette"
+name = "Miranette"
+
+[[peers]]
+id = "amyleda-blackwell"
+name = "Amyleda Blackwell"
+
+[[peers]]
+id = "accursed-succubus"
+name = "Accursed Succubus"
+
+[[members]]
+key = "pathfinder-monster-core:md1fhwGMwDv4NNwO"
+name = "Succubus"
+peer = "succubus"
+
+[[members]]
+key = "shades-of-blood-bestiary:obnOPigZBszDZu77"
+name = "Miranette"
+peer = "miranette"
+named_base = { key = "pathfinder-monster-core:md1fhwGMwDv4NNwO", name = "Succubus" }
+
+[[members]]
+key = "bastion-of-blasphemies-bestiary:qLUE00lfPwlt5dNM"
+name = "Amyleda Blackwell"
+peer = "amyleda-blackwell"
+named_base = { key = "pathfinder-monster-core:md1fhwGMwDv4NNwO", name = "Succubus" }
+
+[[members]]
+key = "pfs-season-4-bestiary:u6hNwxqw69JIeBEx"
+name = "Accursed Succubus"
+peer = "accursed-succubus"

@@ -1,19 +1,53 @@
 name = "Shadow"
-source_note = "Monster Core’s Shadow creates Shadow Spawn. The Season of Ghosts Familiar Shadow shares the Shadow Hand strike, Light Vulnerability, Slink in Shadows, and Steal Shadow, and adds Infest Shadow. The Beginner Box Shadow shares Steal Shadow and Light Vulnerability with the Monster Core block. It uses different resistance exceptions and lacks the Shadow Spawn ability."
+source_note = "Monster Core’s Shadow creates the separate Shadow Spawn. Season of Ghosts gives the Familiar Shadow Infest Shadow and retains Light Vulnerability, Slink in Shadows, and Steal Shadow. The Beginner Box supplies its own version of the ordinary Shadow. The Watchtower Shadow has its own site-bound Rejuvenation tied to the watchtower. It retains the shadow’s Slink in Shadows and Shadow Spawn. The Ashen Guardian retains the shadow’s Slink in Shadows and Shadow Spawn in a distinctly titled guardian role."
+
+[[peers]]
+id = "shadow"
+name = "Shadow"
+
+[[peers]]
+id = "spawn"
+name = "Shadow Spawn"
+
+[[peers]]
+id = "familiar"
+name = "Familiar Shadow"
+
+[[peers]]
+id = "ashen-guardian"
+name = "Ashen Guardian"
+
+[[peers]]
+id = "watchtower-shadow"
+name = "Watchtower Shadow"
 
 [[members]]
 key = "pathfinder-monster-core:VotlWUsFKdOrHWF6"
 name = "Shadow"
+peer = "shadow"
 
 [[members]]
 key = "pathfinder-monster-core:clzHAfegb9Rn6DOe"
 name = "Shadow Spawn"
+peer = "spawn"
 
 [[members]]
 key = "season-of-ghosts-bestiary:IdbrdikgvRguKYNE"
 name = "Familiar Shadow"
+peer = "familiar"
 
 [[members]]
 key = "menace-under-otari-bestiary:VotlWUsFKdOrHWF6"
 name = "Shadow (BB)"
 label = "Shadow"
+peer = "shadow"
+
+[[members]]
+key = "fists-of-the-ruby-phoenix-bestiary:ew2WOdIU5njPMzok"
+name = "Watchtower Shadow"
+peer = "watchtower-shadow"
+
+[[members]]
+key = "crown-of-the-kobold-king-bestiary:Wem1kZUef1ZlG79G"
+name = "Ashen Guardian"
+peer = "ashen-guardian"

@@ -1,0 +1,29 @@
+name = "Brimorak"
+source_note = "The Foundry actor Ashen Brimorak from Pathfinder Society Scenario #5-06: Ukuja, the First Wall is labeled a variant. Its block retains Boiling Blood, Extinguishing Aversion and Flaming Weapon from Brimorak. The Firestorm Brimorak retains the brimorak’s Extinguishing Aversion and Smoke Vision in a separate firestorm role."
+
+[[peers]]
+id = "brimorak"
+name = "Brimorak"
+
+[[peers]]
+id = "ashen-brimorak"
+name = "Ashen Brimorak"
+
+[[peers]]
+id = "firestorm-brimorak"
+name = "Firestorm Brimorak"
+
+[[members]]
+key = "pathfinder-monster-core:6UrgCT8MwC8CeGbu"
+name = "Brimorak"
+peer = "brimorak"
+
+[[members]]
+key = "pfs-season-5-bestiary:KCBvB2B1OzeJy2cq"
+name = "Ashen Brimorak"
+peer = "ashen-brimorak"
+
+[[members]]
+key = "pfs-season-2-bestiary:AMZBCYKz639sHMPZ"
+name = "Firestorm Brimorak"
+peer = "firestorm-brimorak"

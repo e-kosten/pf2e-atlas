@@ -1,0 +1,155 @@
+name = "Fabled Harrowkin"
+source_note = "Worst of All Possible Worlds describes fabled harrowkin as living embodiments of separate cards. The adventure provides sixteen named card creatures with individual abilities and a general fabled harrowkin block."
+
+[[peers]]
+id = "fabled-harrowkin"
+name = "Fabled Harrowkin"
+
+[[peers]]
+id = "the-betrayal"
+name = "The Betrayal"
+
+[[peers]]
+id = "the-courtesan"
+name = "The Courtesan"
+
+[[peers]]
+id = "the-cricket"
+name = "The Cricket"
+
+[[peers]]
+id = "the-crows"
+name = "The Crows"
+
+[[peers]]
+id = "the-dance"
+name = "The Dance"
+
+[[peers]]
+id = "the-fool"
+name = "The Fool"
+
+[[peers]]
+id = "the-inquisitor"
+name = "The Inquisitor"
+
+[[peers]]
+id = "the-joke"
+name = "The Joke"
+
+[[peers]]
+id = "the-peacock"
+name = "The Peacock"
+
+[[peers]]
+id = "the-queen-mother"
+name = "The Queen Mother"
+
+[[peers]]
+id = "the-teamster"
+name = "The Teamster"
+
+[[peers]]
+id = "the-trader"
+name = "The Trader"
+
+[[peers]]
+id = "the-twin"
+name = "The Twin"
+
+[[peers]]
+id = "the-unicorn"
+name = "The Unicorn"
+
+[[peers]]
+id = "the-wanderer"
+name = "The Wanderer"
+
+[[peers]]
+id = "the-winged-serpent"
+name = "The Winged Serpent"
+
+[[members]]
+key = "stolen-fate-bestiary:5jXQKIwhlOfs9F6e"
+name = "Fabled Harrowkin"
+peer = "fabled-harrowkin"
+
+[[members]]
+key = "stolen-fate-bestiary:GzkJGkSYO512zr80"
+name = "The Betrayal"
+peer = "the-betrayal"
+
+[[members]]
+key = "stolen-fate-bestiary:Q2LlaVrQAl5BxG0E"
+name = "The Courtesan"
+peer = "the-courtesan"
+
+[[members]]
+key = "stolen-fate-bestiary:gmY1qb5fZFsc80d0"
+name = "The Cricket"
+peer = "the-cricket"
+
+[[members]]
+key = "stolen-fate-bestiary:4kD2KUouTP95mkxy"
+name = "The Crows"
+peer = "the-crows"
+
+[[members]]
+key = "stolen-fate-bestiary:HncSxwlRvg3gtlks"
+name = "The Dance"
+peer = "the-dance"
+
+[[members]]
+key = "stolen-fate-bestiary:H1gnvsCIzt89left"
+name = "The Fool"
+peer = "the-fool"
+
+[[members]]
+key = "stolen-fate-bestiary:dr6JPHvDMs9YavIq"
+name = "The Inquisitor"
+peer = "the-inquisitor"
+
+[[members]]
+key = "stolen-fate-bestiary:EkPs0okirh66YKa0"
+name = "The Joke"
+peer = "the-joke"
+
+[[members]]
+key = "stolen-fate-bestiary:58rzKemMr1sFBTfv"
+name = "The Peacock"
+peer = "the-peacock"
+
+[[members]]
+key = "stolen-fate-bestiary:KxJBLDk06713Aupl"
+name = "The Queen Mother"
+peer = "the-queen-mother"
+
+[[members]]
+key = "stolen-fate-bestiary:dbzt5TU3fXSManTU"
+name = "The Teamster"
+peer = "the-teamster"
+
+[[members]]
+key = "stolen-fate-bestiary:M8Ud2zb5KwfocEd2"
+name = "The Trader"
+peer = "the-trader"
+
+[[members]]
+key = "stolen-fate-bestiary:6aK7JsTs5zVTjyZN"
+name = "The Twin"
+peer = "the-twin"
+
+[[members]]
+key = "stolen-fate-bestiary:GF2jJ55guDQX3sWt"
+name = "The Unicorn"
+peer = "the-unicorn"
+
+[[members]]
+key = "stolen-fate-bestiary:cm2OW6wghO7xIC0R"
+name = "The Wanderer"
+peer = "the-wanderer"
+
+[[members]]
+key = "stolen-fate-bestiary:o8DGfZKaz1TELyzU"
+name = "The Winged Serpent"
+peer = "the-winged-serpent"

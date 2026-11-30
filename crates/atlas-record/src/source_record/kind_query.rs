@@ -76,7 +76,7 @@ fn active(ignored: &SourcePresence<bool>) -> bool {
     )
 }
 
-fn skill_binding(path: &str) -> Option<(&str, bool)> {
+pub(super) fn skill_binding(path: &str) -> Option<(&str, bool)> {
     let selection = path
         .strip_prefix("system.skills.{item|flags.")?
         .strip_suffix("}.rank")?;
@@ -90,7 +90,7 @@ fn skill_binding(path: &str) -> Option<(&str, bool)> {
         .then_some((flag, nested))
 }
 
-fn choice_skill(value: &StringOrNumberOrObject, nested: bool) -> Option<SkillSlug> {
+pub(super) fn choice_skill(value: &StringOrNumberOrObject, nested: bool) -> Option<SkillSlug> {
     match (value, nested) {
         (StringOrNumberOrObject::String(skill), false) => skill_slug(skill),
         (StringOrNumberOrObject::Object(SourceValue::Object(object)), true) => {

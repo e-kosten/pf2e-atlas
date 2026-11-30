@@ -1490,9 +1490,16 @@ reachable. Transient references omit Explore;
 full pages retain relationship discovery. The Drawer body owns one content
 inset; the embedded detail/family presentation does not add another.
 
-Preserve valid same-identity content through fetching and local failure. Delay
-progress feedback by 500 ms and never replace readable content with a loading
-skeleton. Retained content must be distinguished from a successful refresh.
+Start the first reference read on activation. Open the Drawer with its title and
+body when ready, or with visible loading feedback if the request is still
+pending after 500 ms. A terminal failure opens the Drawer with its recovery
+action. During a nested link read, keep the current document and its exact
+destination visible. Delay non-shifting feedback by 500 ms. Commit the incoming
+title, body and local history together, with Back available after a terminal
+failure. Keep editing controls in place and disable them while that link loads.
+The compact choice reader uses its existing immediate opening behavior.
+
+Preserve valid same-identity content through fetching and local failure. Retained content must be distinguished from a successful refresh.
 Invalidated generations and different sources/owners cannot lend stale content.
 Encounter previews keep their separate participant/presentation-bound cache and
 Rust-composed facts; they never seed immutable reference caches. Gameplay controls
@@ -2091,13 +2098,20 @@ seven facts into one flowing sentence, and do not create a card for each number.
 Apply the same distinction in vehicle defenses and future creature/encounter work;
 the exact groups depend on the task, not a universal number of facts per row.
 
-Use an Ant Table when users compare a repeated dimension across rows, rather than
-forcing tabular information into label/value runs. Class feat and skill advancement
-uses Level → Advancement rows so the user can find everything supplied for one
-level. Preserve the supplied schedule and unavailable categories; do not infer a
-complete class progression from these arrays. A short price/bulk/usage group does
-not need a table. Compact table rows suit short progression values; prose-heavy
-roll tables need more cell spacing. Keep source-authored tables as tables.
+Use an Ant Table when users compare a repeated dimension across rows. In class
+readers, advancement is a sequence within the document. Use a semantic table
+that shares the reader's spacing.
+Class readers open with the authored introduction, then show key attribute, HP
+per level and starting proficiencies. Put a choice beside the fact it qualifies
+and link to the source rules for its options. Keep the full rules link with the
+introduction and the authored advancement table link with the level rows.
+
+The advancement table combines supplied feature grants and feat or skill choices
+by level. Feat slots can open editable Search criteria limited to that level or
+lower. Keep unavailable schedules and unplaced features visible. Link to the
+authored spell tables in the class chapter where Atlas can verify their
+destinations. Compact table rows suit short progression values; prose-heavy roll
+tables need more cell spacing. Keep source-authored tables as tables.
 
 ### Character sheets
 

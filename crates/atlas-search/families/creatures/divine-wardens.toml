@@ -1,0 +1,65 @@
+name = "Divine Wardens"
+source_note = "Bestiary 3, Monster Core 2, and the adventures give the wardens different deities and favored weapons. The exact blocks share Divine Destruction, Faithful Weapon, Instrument of Faith, and a faith or deity binding."
+
+[[peers]]
+id = "divine-warden-of-nethys"
+name = "Divine Warden Of Nethys"
+
+[[peers]]
+id = "divine-warden-of-pharasma"
+name = "Divine Warden of Pharasma"
+
+[[peers]]
+id = "divine-warden-of-arazni"
+name = "Divine Warden of Arazni"
+
+[[peers]]
+id = "divine-warden-of-brigh"
+name = "Divine Warden of Brigh"
+
+[[peers]]
+id = "divine-warden-of-haagenti"
+name = "Divine Warden Of Haagenti"
+
+[[peers]]
+id = "arshean-warden"
+name = "Arshean Warden"
+
+[[peers]]
+id = "divine-warden-of-iomedae"
+name = "Divine Warden of Iomedae"
+
+[[members]]
+key = "pathfinder-bestiary-3:61atKNQVF73vWpqc"
+name = "Divine Warden Of Nethys"
+peer = "divine-warden-of-nethys"
+
+[[members]]
+key = "pathfinder-monster-core-2:Maj1QnVcPU84O55X"
+name = "Divine Warden of Pharasma"
+peer = "divine-warden-of-pharasma"
+
+[[members]]
+key = "claws-of-the-tyrant-bestiary:IOzVkKmHQvHdmO90"
+name = "Divine Warden of Arazni"
+peer = "divine-warden-of-arazni"
+
+[[members]]
+key = "blog-bestiary:gSX7hcUFdtOt5a4I"
+name = "Divine Warden of Brigh"
+peer = "divine-warden-of-brigh"
+
+[[members]]
+key = "seven-dooms-for-sandpoint-bestiary:DcVyPHFvzrUhC7EV"
+name = "Divine Warden Of Haagenti"
+peer = "divine-warden-of-haagenti"
+
+[[members]]
+key = "curtain-call-bestiary:oWXuMRAy2BP0z0uO"
+name = "Arshean Warden"
+peer = "arshean-warden"
+
+[[members]]
+key = "claws-of-the-tyrant-bestiary:U6kC8ohP723gydUI"
+name = "Divine Warden of Iomedae"
+peer = "divine-warden-of-iomedae"

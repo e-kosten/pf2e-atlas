@@ -1,0 +1,29 @@
+name = "Sanctum Knights"
+source_note = "The Dead God’s Hand identifies Deravon and Garenne as named sanctum knights. They share Proof of Undeath, Aeon Blast, and Aeon Stars with the general actor and wield Destiny Blades."
+
+[[peers]]
+id = "sanctum-knight"
+name = "Sanctum Knight"
+
+[[peers]]
+id = "deravon"
+name = "Deravon"
+
+[[peers]]
+id = "garenne"
+name = "Garenne"
+
+[[members]]
+key = "the-dead-gods-hand-bestiary:viafxrsGsWJEBRTM"
+name = "Sanctum Knight"
+peer = "sanctum-knight"
+
+[[members]]
+key = "the-dead-gods-hand-bestiary:csFQUqdby85fNSg6"
+name = "Deravon"
+peer = "deravon"
+
+[[members]]
+key = "the-dead-gods-hand-bestiary:pMmijsNzZ4gYkmvJ"
+name = "Garenne"
+peer = "garenne"

@@ -1,0 +1,30 @@
+name = "Bodak"
+source_note = "The Foundry actor Cyclops Bodak from Pathfinder Society Scenario #2-22: Breaking the Storm: Excising Ruination is labeled a variant. Its block retains Bodak Spawn, Death Gaze and Lifesense 60 feet from Bodak. Opkherab’s Foundry blurb calls him a bodak bank guard. His block retains the Bestiary 2 bodak’s fist, Lifesense, sunlight vulnerability, and lore, with Draining Peek as his variant gaze."
+
+[[peers]]
+id = "bodak"
+name = "Bodak"
+
+[[peers]]
+id = "cyclops-bodak"
+name = "Cyclops Bodak"
+
+[[peers]]
+id = "opkherab"
+name = "Opkherab"
+
+[[members]]
+key = "pathfinder-bestiary-2:jCJUvzs1FaL6PAkq"
+name = "Bodak"
+peer = "bodak"
+
+[[members]]
+key = "pfs-season-2-bestiary:o13KISidrNovd4jp"
+name = "Cyclops Bodak"
+peer = "cyclops-bodak"
+
+[[members]]
+key = "blood-lords-bestiary:SSFzb5JBZDG6sr9B"
+name = "Opkherab"
+peer = "opkherab"
+named_base = { key = "pathfinder-bestiary-2:jCJUvzs1FaL6PAkq", name = "Bodak" }

@@ -1,11 +1,26 @@
 name = "Skeleton Guard"
-source_note = "Both blocks have a scimitar and shortbow. The Monster Core block lists Void Healing and additional undead immunities."
+source_note = "Both blocks have a scimitar and shortbow. The Monster Core block lists Void Healing and additional undead immunities. Flames of Rebellion pp. 19 and 27 uses Flaming Skull Skeleton Guards alongside its Flaming Skull Skeletal Champions. The guards have shortbows and Burning Jaws, and share Screaming Skull."
+
+[[peers]]
+id = "flaming-skull-skeleton-guard"
+name = "Flaming Skull Skeleton Guard"
+
+[[peers]]
+id = "skeleton-guard"
+name = "Skeleton Guard"
 
 [[members]]
 key = "pathfinder-monster-core:trchDxbDR2TiPMxT"
 name = "Skeleton Guard"
+peer = "skeleton-guard"
 
 [[members]]
 key = "menace-under-otari-bestiary:trchDxbDR2TiPMxT"
 name = "Skeleton Guard (BB)"
+peer = "skeleton-guard"
 label = "Skeleton Guard"
+
+[[members]]
+key = "pfs-season-1-bestiary:uedXIip0UPHJ4Egt"
+name = "Flaming Skull Skeleton Guard"
+peer = "flaming-skull-skeleton-guard"

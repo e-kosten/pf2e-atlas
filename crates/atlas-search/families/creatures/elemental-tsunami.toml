@@ -1,0 +1,20 @@
+name = "Elemental Tsunami"
+source_note = "The Elder Elemental Tsunami retains the elemental tsunami’s Drench, Surge, and Vortex and adds Blinding Sickness."
+
+[[peers]]
+id = "elemental-tsunami"
+name = "Elemental Tsunami"
+
+[[peers]]
+id = "elder-elemental-tsunami"
+name = "Elder Elemental Tsunami"
+
+[[members]]
+key = "pathfinder-monster-core:R427CMT90S7fv7MY"
+name = "Elemental Tsunami"
+peer = "elemental-tsunami"
+
+[[members]]
+key = "kingmaker-bestiary:L6ANJQoCyk5dWcdH"
+name = "Elder Elemental Tsunami"
+peer = "elder-elemental-tsunami"

@@ -1,0 +1,20 @@
+name = "Firelight Pukwudgies"
+source_note = "Protecting the Firelight p. 46 adds a Dull Pukwudgie and a Sharp Pukwudgie together at 28–32 Challenge Points in encounter 3B. Both retain Change Shape, Defensive Quills, and Pukwudgie Poison."
+
+[[peers]]
+id = "dull-pukwudgie"
+name = "Dull Pukwudgie"
+
+[[peers]]
+id = "sharp-pukwudgie"
+name = "Sharp Pukwudgie"
+
+[[members]]
+key = "pfs-season-5-bestiary:10uyFFDhy90H2reO"
+name = "Dull Pukwudgie"
+peer = "dull-pukwudgie"
+
+[[members]]
+key = "pfs-season-5-bestiary:5XCozjNbo5j47UEQ"
+name = "Sharp Pukwudgie"
+peer = "sharp-pukwudgie"

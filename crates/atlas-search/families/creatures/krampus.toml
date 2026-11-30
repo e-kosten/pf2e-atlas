@@ -1,0 +1,10 @@
+name = "Krampus"
+source_note = "Monsters of Myth uses the Bestiary 3 Krampus as the base for its Horned Miser incarnation. It describes the creature’s powers as varying from year to year."
+
+[[members]]
+key = "pathfinder-bestiary-3:hOgYpdscvGo4MHHo"
+name = "Krampus"
+
+[[members]]
+key = "lost-omens-bestiary:kdkmTLlqzOYVxb50"
+name = "Krampus (The Horned Miser)"

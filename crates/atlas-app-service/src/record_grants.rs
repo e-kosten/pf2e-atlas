@@ -50,18 +50,34 @@ pub(crate) fn attach(
             .iter()
             .map(|entry| &entry.navigation),
     );
-    let features = match &detail.presentation.body {
-        RecordBodyView::Ancestry(body) => body.grants.value.as_ref(),
-        RecordBodyView::Class(body) => body.grants.value.as_ref(),
-        RecordBodyView::Deity(body) => body.spells.value.as_ref(),
-        _ => None,
-    };
-    shown.extend(
-        features
-            .into_iter()
-            .flatten()
-            .filter_map(|entry| entry.navigation.as_ref()),
-    );
+    match &detail.presentation.body {
+        RecordBodyView::Ancestry(body) => {
+            shown.extend(
+                body.grants
+                    .value
+                    .iter()
+                    .flatten()
+                    .filter_map(|grant| grant.navigation.as_ref()),
+            );
+        }
+        RecordBodyView::Class(body) => {
+            shown.extend(
+                body.advancement
+                    .features()
+                    .filter_map(|feature| feature.grant.navigation.as_ref()),
+            );
+        }
+        RecordBodyView::Deity(body) => {
+            shown.extend(
+                body.spells
+                    .value
+                    .iter()
+                    .flatten()
+                    .filter_map(|grant| grant.navigation.as_ref()),
+            );
+        }
+        _ => {}
+    }
 
     let mut destinations = Vec::new();
     let mut unavailable = std::collections::BTreeSet::new();

@@ -1,0 +1,29 @@
+name = "Roiling Incant"
+source_note = "Signal from the Electric Laboratory, encounter A3, uses Depleted Roiling Incant at party levels 7–8 and the Roiling Incant at 9–10. Both share Absorb Evocation, Engulf, and Unstable Magic. Vaultlines gives the separate Geomantic Incant an Absorb Earth variant of the spell-absorption kit."
+
+[[peers]]
+id = "roiling-incant"
+name = "Roiling Incant"
+
+[[peers]]
+id = "geomantic"
+name = "Geomantic Incant"
+
+[[members]]
+key = "pfs-season-4-bestiary:zj9L3bvmhtnOilmf"
+name = "Depleted Roiling Incant"
+peer = "roiling-incant"
+
+[[members.uses]]
+id = "party-7-8"
+party_levels = [7, 8]
+
+[[members]]
+key = "pathfinder-bestiary-3:QWx9cIVUeP7dMOez"
+name = "Roiling Incant (Evocation)"
+peer = "roiling-incant"
+
+[[members]]
+key = "vaultlines-bestiary:KE5B8VaNDmtVUQDM"
+name = "Geomantic Incant"
+peer = "geomantic"

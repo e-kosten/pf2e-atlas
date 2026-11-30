@@ -45,3 +45,56 @@
 .record-reference > .actor-activity:empty {
   display: none;
 }
+
+.reference-profile__class-links {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-control) var(--space-group);
+}
+
+.reference-profile__advancement-heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-micro) var(--space-group);
+  margin-block-end: var(--space-control);
+}
+
+.reference-profile__advancement-heading > h3 {
+  margin: 0;
+}
+
+.reference-profile__advancement {
+  inline-size: 100%;
+  border-collapse: collapse;
+}
+
+.reference-profile__advancement :is(th, td) {
+  padding-block: var(--space-control);
+  text-align: start;
+  vertical-align: top;
+}
+
+.reference-profile__advancement th:first-child {
+  inline-size: 1%;
+  padding-inline-end: var(--space-group);
+  white-space: nowrap;
+}
+
+.reference-profile__advancement thead th {
+  color: var(--muted);
+  font-size: 0.875em;
+  font-weight: 600;
+}
+
+.reference-profile__advancement tbody tr {
+  border-block-start: 1px solid var(--line);
+}
+
+.reference-profile__advancement th[scope="row"] {
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+}

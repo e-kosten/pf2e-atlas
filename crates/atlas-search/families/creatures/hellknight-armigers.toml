@@ -1,0 +1,20 @@
+name = "Hellknight Armigers"
+source_note = "Hellbreakers gives novice and adjutant armigers different weapons and tactics. The novice has Shield Block and a morningstar. The adjutant has Pinning Strike and a halberd."
+
+[[peers]]
+id = "novice"
+name = "Novice Hellknight Armiger"
+
+[[peers]]
+id = "adjutant"
+name = "Adjutant Hellknight Armiger"
+
+[[members]]
+key = "hellbreakers-bestiary:19qM1w33WRgEkWfs"
+name = "Novice Hellknight Armiger"
+peer = "novice"
+
+[[members]]
+key = "hellbreakers-bestiary:4VqBGT1lcnLJLx8p"
+name = "Adjutant Hellknight Armiger"
+peer = "adjutant"

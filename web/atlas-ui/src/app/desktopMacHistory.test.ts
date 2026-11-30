@@ -1,54 +1,210 @@
-import { createBrowserHistory } from "@tanstack/react-router";
 import { waitFor } from "@testing-library/react";
-import { connectMacHistory } from "./desktopMacHistory";
+import { macHistoryEnabled } from "./desktopBridge";
+import { createMacBrowserHistory } from "./desktopMacHistory";
 
-it("settles a rejected native move after the compensating pop, even when a reply is lost", async () => {
+type Command = {
+  action: "status" | "rollback" | "finish";
+  id?: number;
+  superseded?: boolean;
+};
+
+let history: ReturnType<typeof createMacBrowserHistory> | undefined;
+
+afterEach(() => {
+  history?.destroy();
+  history = undefined;
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+});
+
+function setup(
+  onRequest: (command: Command) => boolean | void | Promise<boolean | void> = () =>
+    undefined,
+) {
   window.history.replaceState(null, "", "/search");
-  const history = createBrowserHistory();
-  const guard = vi.fn().mockResolvedValue(true);
-  let failedStatus = false;
+  vi.stubGlobal("__ATLAS_DESKTOP_SETUP__", { token: "test-workspace" });
+  let traversal: number | null = null;
+  const calls: Command[] = [];
+  vi.stubGlobal("__TAURI__", {
+    core: {
+      async invoke(_name: string, { request }: { request: Command }) {
+        calls.push(request);
+        if ((await onRequest(request)) !== false && request.action === "finish") {
+          if (request.id === traversal) traversal = null;
+        }
+        return { back: traversal === null, forward: traversal === null, traversal };
+      },
+    },
+  });
+  const routerHistory = createMacBrowserHistory();
+  history = routerHistory;
+  routerHistory.push("/lists");
+  routerHistory.flush();
+  function back(id = 1) {
+    traversal = id;
+    window.history.back();
+  }
+  return { routerHistory, calls, back };
+}
+
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  const promise = new Promise<T>((ready) => {
+    resolve = ready;
+  });
+  return { promise, resolve };
+}
+
+it("opts in only when the macOS host implements explicit rollback", () => {
+  vi.stubGlobal("__ATLAS_MAC_HISTORY__", true);
+  expect(macHistoryEnabled()).toBe(false);
+  vi.stubGlobal("__ATLAS_MAC_HISTORY__", 2);
+  expect(macHistoryEnabled()).toBe(true);
+});
+
+it("requests the exact native return after the blocker and retries a lost finish reply", async () => {
+  const decision = deferred<boolean>();
+  let lostStatus = false;
   let finishes = 0;
-  const invoke = vi.fn(async (_name, { request }) => {
+  const { routerHistory, calls, back } = setup((request) => {
     if (
-      !failedStatus &&
+      !lostStatus &&
       request.action === "status" &&
-      location.pathname === "/search" &&
-      history.location.pathname === "/lists"
+      window.location.pathname === "/search" &&
+      routerHistory.location.pathname === "/lists"
     ) {
-      failedStatus = true;
+      lostStatus = true;
       throw new Error("status reply lost");
     }
+    if (request.action === "rollback") window.history.forward();
     if (request.action === "finish" && ++finishes === 1) {
       throw new Error("finish reply lost");
     }
-    return { back: false, forward: false };
   });
   vi.spyOn(console, "error").mockImplementation(() => {});
-  vi.stubGlobal("__ATLAS_MAC_HISTORY__", true);
-  vi.stubGlobal("__ATLAS_DESKTOP_SETUP__", { token: "test-workspace" });
-  vi.stubGlobal("__TAURI__", { core: { invoke } });
-  try {
-    connectMacHistory(history);
-    history.push("/lists");
-    history.flush();
-    history.block({ blockerFn: guard });
-    // Simulate the raw WebKit entry movement before the Router receives popstate.
-    window.history.back();
-    await waitFor(() => expect(guard).toHaveBeenCalledOnce());
-    await waitFor(() => expect(finishes).toBe(2), { timeout: 2500 });
-    expect(failedStatus).toBe(true);
-    expect(location.pathname).toBe("/lists");
-    expect(history.location.pathname).toBe("/lists");
-    const finishRequests = invoke.mock.calls
-      .map(([, args]) => args.request)
-      .filter((request) => request.action === "finish");
-    expect(finishRequests).toEqual([
-      { action: "finish", sequence: 2 },
-      { action: "finish", sequence: 2 },
-    ]);
-  } finally {
-    history.destroy();
-    vi.unstubAllGlobals();
-    vi.restoreAllMocks();
-  }
+  const guard = vi.fn(() => decision.promise);
+  routerHistory.block({ blockerFn: guard });
+  back(19);
+  await waitFor(() => expect(guard).toHaveBeenCalledOnce(), { timeout: 2500 });
+  expect(routerHistory.location.pathname).toBe("/lists");
+  expect(calls.some(({ action }) => action === "rollback")).toBe(false);
+  decision.resolve(true);
+  await waitFor(() => expect(finishes).toBe(2), { timeout: 4500 });
+  expect(lostStatus).toBe(true);
+  expect(window.location.pathname).toBe("/lists");
+  expect(routerHistory.location.pathname).toBe("/lists");
+  expect(guard).toHaveBeenCalledOnce();
+  expect(calls.filter(({ action }) => action !== "status")).toEqual([
+    { action: "rollback", id: 19 },
+    { action: "finish", id: 19, superseded: false },
+    { action: "finish", id: 19, superseded: false },
+  ]);
 });
+
+it("settles an allowed pop without requesting a rollback", async () => {
+  const { routerHistory, back, calls } = setup();
+  routerHistory.block({ blockerFn: () => false });
+  back(7);
+  await waitFor(() =>
+    expect(calls).toContainEqual({
+      action: "finish",
+      id: 7,
+      superseded: false,
+    }),
+  );
+  expect(routerHistory.location.pathname).toBe("/search");
+  expect(calls.some(({ action }) => action === "rollback")).toBe(false);
+});
+
+it("does not hold native history open for an ordinary fragment pop", async () => {
+  const { routerHistory, calls } = setup();
+  window.location.hash = "anchor";
+  await waitFor(() => expect(routerHistory.location.href).toBe("/lists#anchor"));
+  routerHistory.go(-1);
+  await waitFor(() => expect(routerHistory.location.href).toBe("/lists"));
+  expect(calls.every(({ action }) => action === "status")).toBe(true);
+});
+
+it("can roll back a native move to a fragment entry without Router state", async () => {
+  const { routerHistory, calls, back } = setup((request) => {
+    if (request.action === "rollback") window.history.forward();
+  });
+  window.location.hash = "anchor";
+  await waitFor(() => expect(routerHistory.location.href).toBe("/lists#anchor"));
+  routerHistory.push("/characters/saved");
+  routerHistory.flush();
+
+  const guard = vi.fn(() => true);
+  routerHistory.block({ blockerFn: guard });
+  back(4);
+  await waitFor(() =>
+    expect(calls).toContainEqual({ action: "finish", id: 4, superseded: false }),
+  );
+  expect(guard).toHaveBeenCalledOnce();
+  expect(window.location.pathname).toBe("/characters/saved");
+  expect(routerHistory.location.pathname).toBe("/characters/saved");
+});
+
+it("lets a committed save supersede the first blocker without starting another", async () => {
+  const decision = deferred<boolean>();
+  const { routerHistory, calls, back } = setup();
+  const first = vi.fn(() => decision.promise);
+  const second = vi.fn(() => true);
+  routerHistory.block({
+    blockerFn: ({ action }) => (action === "BACK" ? first() : false),
+  });
+  routerHistory.block({
+    blockerFn: ({ action }) => (action === "BACK" ? second() : false),
+  });
+  back();
+  await waitFor(() => expect(first).toHaveBeenCalledOnce());
+  routerHistory.push("/characters/saved");
+  await waitFor(() =>
+    expect(calls).toContainEqual({
+      action: "finish",
+      id: 1,
+      superseded: true,
+    }),
+  );
+  const subscriber = vi.fn();
+  routerHistory.subscribe(subscriber);
+  decision.resolve(true);
+  await waitFor(() => expect(subscriber).toHaveBeenCalledOnce());
+  expect(second).not.toHaveBeenCalled();
+  expect(routerHistory.location.pathname).toBe("/characters/saved");
+  expect(window.location.pathname).toBe("/characters/saved");
+  expect(calls.some(({ action }) => action === "rollback")).toBe(false);
+});
+
+it.each(["router", "browser"])(
+  "writes a route queued through %s history after the actual return pop",
+  async (entryPoint) => {
+    const { routerHistory, calls, back } = setup();
+    const unblock = routerHistory.block({
+      blockerFn: ({ action }) => action === "BACK",
+    });
+    back();
+    await waitFor(() => expect(calls).toContainEqual({ action: "rollback", id: 1 }));
+    if (entryPoint === "router") {
+      routerHistory.push("/characters/saved");
+    } else {
+      window.history.pushState(
+        { __TSR_index: 2, __TSR_key: "saved" },
+        "",
+        "/characters/saved",
+      );
+    }
+    expect(routerHistory.location.pathname).toBe("/lists");
+    expect(window.location.pathname).toBe("/search");
+    window.history.forward();
+    await waitFor(() => {
+      expect(window.location.pathname).toBe("/characters/saved");
+      expect(routerHistory.location.pathname).toBe("/characters/saved");
+      expect(calls.some(({ action }) => action === "finish")).toBe(true);
+    });
+    unblock();
+    routerHistory.go(-1);
+    await waitFor(() => expect(routerHistory.location.pathname).toBe("/lists"));
+    expect(calls.filter(({ action }) => action === "rollback")).toHaveLength(1);
+  },
+);

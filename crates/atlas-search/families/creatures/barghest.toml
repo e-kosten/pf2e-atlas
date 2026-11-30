@@ -1,0 +1,11 @@
+name = "Barghest"
+source_note = "Rembles Worthy retains the barghest’s Change Shape, Primal Hunt, and Unhealing Wound with an authored Isolating Howl."
+
+[[members]]
+key = "pathfinder-monster-core:8CYHgj4SV2LvlaUs"
+name = "Barghest"
+
+[[members]]
+key = "bastion-of-blasphemies-bestiary:Gva6GAH3WjjRi8Wd"
+name = "Rembles Worthy"
+named_base = { key = "pathfinder-monster-core:8CYHgj4SV2LvlaUs", name = "Barghest" }

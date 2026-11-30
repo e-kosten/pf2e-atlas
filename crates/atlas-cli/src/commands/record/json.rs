@@ -137,6 +137,9 @@ fn reference(
     if let Some(canonical) = &record.canonical_record {
         output["canonical_record"] = json!(canonical);
     }
+    if let Some(template) = &record.adapted_from {
+        output["adapted_from"] = json!(template);
+    }
     if let Some(links) = &record.named_creature_links {
         output["named_creature_links"] = json!(links);
     }
@@ -154,9 +157,6 @@ fn reference(
         });
         output["relationships"] = json!(record.relationships);
         output["relationships_truncated"] = json!(record.relationships_truncated);
-        if let Some(placement) = &record.creature_link_placement {
-            output["creature_link_placement"] = json!(placement);
-        }
         if let Some(family) = &record.creature_family {
             output["creature_family"] = json!(family);
         }

@@ -162,7 +162,10 @@ mod prepared_content;
 mod presentation;
 mod reference_profiles;
 pub use reference_profiles::{
-    AncestryReferenceView, ArmyReferenceView, AttributeChoiceView, ClassReferenceView,
+    AncestryReferenceView, ArmyReferenceView, AttributeChoiceView, ClassAdvancementView,
+    ClassChoiceView, ClassFeatureKind, ClassFeatureView, ClassJournalChoiceView, ClassJournalView,
+    ClassLevelView, ClassReferenceView, ClassScheduleChoiceView, ClassScheduleKind,
+    ClassSpellSearchView, ClassUnavailableScheduleView, ClassWeaponProficiencyView,
     DeityReferenceView, DeitySanctificationView, HeritageReferenceView,
     ObjectDefensesReferenceView, ReferenceGrantView, VehicleReferenceView,
 };
@@ -270,7 +273,7 @@ pub use presentation::{
 pub use readiness::{AppReadinessStatus, AppReadinessView, SearchProfileReadinessView};
 pub use record::{
     ContentLocationView, CreatureDisplayView, CreatureFamilyGroupView, CreatureFamilyGroupingView,
-    CreatureFamilyView, CreatureLinkPlacementView, CreatureOverrideView, CreatureScenarioUseView,
+    CreatureFamilyMemberView, CreatureFamilyView, CreatureOverrideView, CreatureScenarioUseView,
     EffectReferenceLabelView, NamedCreatureLinksView, RecordAddress, RecordBadgeView,
     RecordDetailRequest, RecordDetailView, RecordEditionView, RecordNavigationView,
     RecordRefResolutionView, RecordReferenceDestinationView, RecordRelationshipView,

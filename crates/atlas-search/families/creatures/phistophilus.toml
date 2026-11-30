@@ -1,5 +1,5 @@
 name = "Phistophilus"
-source_note = "The Technically Correct encounter in Things Go to Hell identifies Gosterion as a unique phistophilus variant and gives him two escape artifacts. Foundry titles the adventure actor Phistophilus and uses the Monster Core combat stat block."
+source_note = "The Technically Correct encounter in Things Go to Hell identifies Gosterion as a unique phistophilus variant and gives him two escape artifacts. Foundry titles the adventure actor Phistophilus and uses the Monster Core combat stat block. Mareshiah retains the phistophilus’s Draft Contract, Infernal Investment, and Infernal Wound."
 
 [[members]]
 key = "pathfinder-monster-core:3QyqHIuAXE3YVLUh"
@@ -10,4 +10,9 @@ key = "one-shot-bestiary:3QyqHIuAXE3YVLUh"
 name = "Phistophilus"
 label = "Gosterion"
 searchable_label = true
+named_base = { key = "pathfinder-monster-core:3QyqHIuAXE3YVLUh", name = "Phistophilus" }
+
+[[members]]
+key = "hells-destiny-bestiary:1wH5Zqnq5SuSMtQw"
+name = "Mareshiah"
 named_base = { key = "pathfinder-monster-core:3QyqHIuAXE3YVLUh", name = "Phistophilus" }

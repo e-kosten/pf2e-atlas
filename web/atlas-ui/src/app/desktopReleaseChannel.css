@@ -7,6 +7,16 @@
   overflow-wrap: anywhere;
 }
 
+.desktop-update__offer {
+  border-top: 1px solid var(--line);
+  padding-top: 12px;
+}
+
+.desktop-update__check-message {
+  display: block;
+  margin-top: var(--space-control);
+}
+
 .desktop-update__phase {
   font-weight: 600;
 }

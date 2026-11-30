@@ -1,0 +1,14 @@
+name = "Bulette"
+source_note = "Field of Maidens’ Bulette shares Favored Prey, Leaping Charge, and Powerful Jumper with the Bestiary bulette. The debilitated bulette retains the Bestiary bulette’s Favored Prey, Leaping Charge, and Powerful Jumper."
+
+[[members]]
+key = "pathfinder-bestiary:CzxQpB3p0d9hwPeR"
+name = "Bulette"
+
+[[members]]
+key = "blood-lords-bestiary:fOklsDO2EB5CHuLF"
+name = "Bulette"
+
+[[members]]
+key = "pfs-season-2-bestiary:Qdx9UbT68Elqneti"
+name = "Debilitated Bulette"

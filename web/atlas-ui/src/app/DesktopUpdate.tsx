@@ -24,7 +24,10 @@ type ChannelAction =
   | { kind: "wait"; workspace: Role; updates: Waiting }
   | { kind: "cancel_wait" }
   | { kind: "retry_pending" }
+  | { kind: "cancel_pending"; revision: string }
   | { kind: "install"; token: string };
+
+type UpdateCheckAvailability = { kind: "ready" } | { kind: "blocked"; reason: string };
 
 export type UpdateAttachment = {
   token: string;
@@ -36,8 +39,10 @@ export type UpdateAttachment = {
     returning: { workspace: Role; updates: Waiting } | null;
     ready: boolean;
     pending_version?: string | null;
+    pending_revision?: string | null;
     busy: boolean;
     error?: string | null;
+    check?: UpdateCheckAvailability | null;
   } | null;
   update?: {
     version: string;
@@ -287,6 +292,80 @@ function UpdateOffer({
   );
 }
 
+type CheckStatus =
+  { kind: "checking" } | { kind: "current" } | { kind: "error"; message: string };
+
+function UpdateCheck({
+  availability,
+  installed,
+  offerAvailable,
+  token,
+}: {
+  availability: UpdateCheckAvailability;
+  installed: string;
+  offerAvailable: boolean;
+  token: string;
+}) {
+  const [status, setStatus] = useState<CheckStatus>();
+  const checking = status?.kind === "checking";
+  const blocked = availability.kind === "blocked";
+
+  async function check() {
+    if (checking || blocked) return;
+    setStatus({ kind: "checking" });
+    try {
+      const result = await invokeDesktop<"available" | "current">(
+        "desktop_check_for_updates",
+        {
+          token,
+        },
+      );
+      setStatus(result === "current" ? { kind: "current" } : undefined);
+    } catch (failure) {
+      setStatus({
+        kind: "error",
+        message: failureMessage(
+          failure,
+          "Atlas couldn’t check for updates. Try again.",
+        ),
+      });
+    }
+  }
+
+  return (
+    <div>
+      <div className="desktop-update__row">
+        <div>
+          <Typography.Text type="secondary">Installed version</Typography.Text>{" "}
+          <div>
+            <Typography.Text>{installed}</Typography.Text>
+          </div>
+        </div>
+        <Button loading={checking} disabled={blocked} onClick={() => void check()}>
+          {checking ? "Checking for updates…" : "Check for updates"}
+        </Button>
+      </div>
+      <div role="status">
+        {blocked ? (
+          <Typography.Text className="desktop-update__check-message" type="secondary">
+            {availability.reason}
+          </Typography.Text>
+        ) : checking ? (
+          <span className="sr-only">Checking for updates…</span>
+        ) : status?.kind === "error" ? (
+          <Typography.Text className="desktop-update__check-message" type="danger">
+            {status.message}
+          </Typography.Text>
+        ) : status?.kind === "current" && !offerAvailable ? (
+          <Typography.Text className="desktop-update__check-message" type="secondary">
+            No newer update found.
+          </Typography.Text>
+        ) : null}
+      </div>
+    </div>
+  );
+}
+
 type UpdatePage =
   | { view?: "updates"; channelDisclosure?: { open: boolean; onToggle: () => void } }
   | { view: "channel" };
@@ -324,23 +403,37 @@ export function DesktopUpdateSection(page: UpdatePage) {
   );
   if (page.view === "channel") return channelDetail;
   const disclosure = page.channelDisclosure;
+  const offer = update && (
+    <UpdateOffer
+      key={JSON.stringify([token, update.version])}
+      update={update}
+      installFocusRef={installFocusRef}
+      token={token}
+      installed={channel?.check ? undefined : channel?.installed.version}
+      setupRunning={setup?.status === "running" || setup?.status === "cancelling"}
+    />
+  );
   return (
     <>
-      {update ? (
-        <UpdateOffer
-          key={JSON.stringify([token, update.version])}
-          update={update}
-          installFocusRef={installFocusRef}
-          token={token}
-          installed={channel?.installed.version}
-          setupRunning={setup?.status === "running" || setup?.status === "cancelling"}
-        />
+      {channel?.check ? (
+        <Flex vertical gap="middle">
+          <UpdateCheck
+            key={token}
+            availability={channel.check}
+            installed={channel.installed.version}
+            offerAvailable={Boolean(offer)}
+            token={token}
+          />
+          {offer && <div className="desktop-update__offer">{offer}</div>}
+        </Flex>
       ) : (
-        <Typography.Text>
-          {channel
-            ? `Installed version ${channel.installed.version}`
-            : "Update information is unavailable."}
-        </Typography.Text>
+        (offer ?? (
+          <Typography.Text>
+            {channel
+              ? `Installed version ${channel.installed.version}`
+              : "Update information is unavailable."}
+          </Typography.Text>
+        ))
       )}
       {disclosure && (channel || disclosure.open) && (
         <details className="desktop-settings__channel" open={disclosure.open}>
@@ -397,6 +490,7 @@ function ChannelOptions({
   const missingSelection =
     installedNightly && workspace !== channel.active && !channel.other_exists;
   const other: Role = channel.active === "original" ? "separate" : "original";
+  const pendingRevision = channel.pending_revision;
   async function request(action: ChannelAction, button?: HTMLElement) {
     if (disabled) return;
     const targetVersion =
@@ -451,16 +545,29 @@ function ChannelOptions({
           <Alert
             type="info"
             title={`Atlas ${channel.pending_version} still has a pending installation.`}
+            description="You can retry this build or cancel the switch and keep both workspaces."
           />
-          <Button
-            type="primary"
-            disabled={disabled}
-            onClick={(event) =>
-              void request({ kind: "retry_pending" }, event.currentTarget)
-            }
-          >
-            Retry pending install
-          </Button>
+          <Flex gap="small" wrap>
+            <Button
+              type="primary"
+              disabled={disabled}
+              onClick={(event) =>
+                void request({ kind: "retry_pending" }, event.currentTarget)
+              }
+            >
+              Retry pending install
+            </Button>
+            {pendingRevision && (
+              <Button
+                disabled={disabled}
+                onClick={() =>
+                  void request({ kind: "cancel_pending", revision: pendingRevision })
+                }
+              >
+                Cancel pending switch
+              </Button>
+            )}
+          </Flex>
         </>
       ) : selection === null && !channel.returning ? (
         <Button disabled={disabled} onClick={() => setSelection(channel.active)}>

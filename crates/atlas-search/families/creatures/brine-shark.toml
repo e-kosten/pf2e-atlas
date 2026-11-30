@@ -1,5 +1,5 @@
 name = "Brine Shark"
-source_note = "The Beginner Box Deep Plunge uses a fixed distance. The Monster Core version scales it to swim Speed and lists immunity to paralysis."
+source_note = "The Beginner Box Deep Plunge uses a fixed distance. The Monster Core version scales it to swim Speed and lists immunity to paralysis. Paizo's July 2023 Organized Play preview identifies the Baby Brine Shark as a juvenile with feet. Its block uses Disorienting Dance."
 
 [[members]]
 key = "pathfinder-monster-core:H7z7VHzlHlEFev1r"
@@ -9,3 +9,7 @@ name = "Brine Shark"
 key = "menace-under-otari-bestiary:H7z7VHzlHlEFev1r"
 name = "Brine Shark (BB)"
 label = "Brine Shark"
+
+[[members]]
+key = "pfs-season-5-bestiary:xtIoQWKv3xBd2gqZ"
+name = "Baby Brine Shark"

@@ -1,0 +1,65 @@
+name = "Ghoul"
+source_note = "The Foundry actor Ghoulrilla from Pathfinder Adventure Path: Bastion of Blasphemies is labeled a variant. Its block retains Consume Flesh and Swift Leap from Ghoul. The Foundry actor Profane Ghoul from Pathfinder Adventure: Shadows at Sundown is labeled a variant. Its block retains Ghoul Fever and its claw Strike from Ghoul. Bastion of Blasphemies p. 91 describes the Ghoulrilla as Milsindi’s undead gorilla in C38. The gardener is a separate humanoid ghoul with Grave Knowledge and Carpentry Lore. Both retain Consume Flesh, Ghoul Whispers, and Swift Leap. The Goblin Ghoul retains the ghoul’s Consume Flesh, Ghoul Fever, Paralysis, and Swift Leap with a separate goblin identity and tactics. The Flood Ghoul retains the ghoul’s legacy Swift Leap, Consume Flesh, and claw and jaws, with Aquatic Ambush and Death Echo. Claws of the Tyrant identifies Omelia as a named ghoul hunter. She has her own longbow and Hunt Prey kit."
+
+[[peers]]
+id = "ghoul"
+name = "Ghoul"
+
+[[peers]]
+id = "ghoulrilla"
+name = "Ghoulrilla"
+
+[[peers]]
+id = "profane-ghoul"
+name = "Profane Ghoul"
+
+[[peers]]
+id = "ghoulish-gardener"
+name = "Ghoulish Gardener"
+
+[[peers]]
+id = "flood-ghoul"
+name = "Flood Ghoul"
+
+[[peers]]
+id = "goblin-ghoul"
+name = "Goblin Ghoul"
+
+[[peers]]
+id = "omelia"
+name = "Omelia"
+
+[[members]]
+key = "pathfinder-bestiary:LHHgGSs0ELCR4CYK"
+name = "Ghoul"
+peer = "ghoul"
+
+[[members]]
+key = "bastion-of-blasphemies-bestiary:6dBcCjhYDsxvP8Lj"
+name = "Ghoulrilla"
+peer = "ghoulrilla"
+
+[[members]]
+key = "shadows-at-sundown-bestiary:8optIXEiVUjfY0ph"
+name = "Profane Ghoul"
+peer = "profane-ghoul"
+
+[[members]]
+key = "bastion-of-blasphemies-bestiary:UAgosUUeyJkx3EbY"
+name = "Ghoulish Gardener"
+peer = "ghoulish-gardener"
+
+[[members]]
+key = "seven-dooms-for-sandpoint-bestiary:U77Y6dfaQb4pPNpU"
+name = "Goblin Ghoul"
+peer = "goblin-ghoul"
+
+[[members]]
+key = "triumph-of-the-tusk-bestiary:PHF1RyQPb7mrXrr8"
+name = "Flood Ghoul"
+peer = "flood-ghoul"
+
+[[members]]
+key = "claws-of-the-tyrant-bestiary:M2Co6b3pKO3TOWQj"
+name = "Omelia"
+peer = "omelia"

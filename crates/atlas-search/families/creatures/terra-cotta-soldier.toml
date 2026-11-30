@@ -1,0 +1,38 @@
+name = "Terra-Cotta Soldier"
+source_note = "The Planar Terra-cotta Soldier retains the soldier’s Shield Block, Attack of Opportunity, and weapon kit, and adds Planar Step. Despair on Danger Island pp. 54–55 puts Planar Terra-cotta Squadrons in siege waves with individual planar soldiers and captains. The squadron retains Aim as One, Raise Shields, and Strike as One from the Bestiary 3 Terra-Cotta Garrison."
+
+[[peers]]
+id = "terra-cotta-soldier"
+name = "Terra-Cotta Soldier"
+
+[[peers]]
+id = "planar-terra-cotta-soldier"
+name = "Planar Terra-cotta Soldier"
+
+[[peers]]
+id = "terra-cotta-garrison"
+name = "Terra-Cotta Garrison"
+
+[[peers]]
+id = "planar-terra-cotta-squadron"
+name = "Planar Terra-cotta Squadron"
+
+[[members]]
+key = "pathfinder-bestiary-3:ULfACJrDBnZLNBKj"
+name = "Terra-Cotta Soldier"
+peer = "terra-cotta-soldier"
+
+[[members]]
+key = "fists-of-the-ruby-phoenix-bestiary:PsipHKpczW9FT2Jk"
+name = "Planar Terra-cotta Soldier"
+peer = "planar-terra-cotta-soldier"
+
+[[members]]
+key = "pathfinder-bestiary-3:QLxcPfaHfc1vmF1Y"
+name = "Terra-Cotta Garrison"
+peer = "terra-cotta-garrison"
+
+[[members]]
+key = "fists-of-the-ruby-phoenix-bestiary:vjE1lUpklp4slNbd"
+name = "Planar Terra-cotta Squadron"
+peer = "planar-terra-cotta-squadron"

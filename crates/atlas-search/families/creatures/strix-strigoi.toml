@@ -1,0 +1,20 @@
+name = "Strix Strigoi"
+source_note = "To Blot Out the Sun gives Rukh and Okoa the same strigoi traits, Drink Essence, and Shadow Form. Rukh adds Bleed Out and spellcasting, while Okoa has Strafing Strike and Vicious Flurry."
+
+[[peers]]
+id = "rukh"
+name = "Rukh"
+
+[[peers]]
+id = "okoa"
+name = "Okoa"
+
+[[members]]
+key = "shades-of-blood-bestiary:CklGXXDkGeo1sHpZ"
+name = "Rukh"
+peer = "rukh"
+
+[[members]]
+key = "shades-of-blood-bestiary:mqrzYkPJxLv4pFGD"
+name = "Okoa"
+peer = "okoa"

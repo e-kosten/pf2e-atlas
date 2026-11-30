@@ -1,0 +1,29 @@
+name = "Sisters of the Golden Erinys"
+source_note = "Hellbreakers gives the Lucent Mission’s novitiates, sisters, and Sister Endreah separate encounters and stat blocks on pages 42–45. All use Flurry of Blows. Endreah has Bite of the Asp Stance."
+
+[[peers]]
+id = "novitiate-of-the-golden-erinys"
+name = "Novitiate of the Golden Erinys"
+
+[[peers]]
+id = "sister-endreah"
+name = "Sister Endreah"
+
+[[peers]]
+id = "sister-of-the-golden-erinys"
+name = "Sister of the Golden Erinys"
+
+[[members]]
+key = "hellbreakers-bestiary:AD3fOtI0mYYbXjSJ"
+name = "Novitiate of the Golden Erinys"
+peer = "novitiate-of-the-golden-erinys"
+
+[[members]]
+key = "hellbreakers-bestiary:IAWxtdNmkufzBU0b"
+name = "Sister Endreah"
+peer = "sister-endreah"
+
+[[members]]
+key = "hellbreakers-bestiary:XshECARmwXjp0ncn"
+name = "Sister of the Golden Erinys"
+peer = "sister-of-the-golden-erinys"

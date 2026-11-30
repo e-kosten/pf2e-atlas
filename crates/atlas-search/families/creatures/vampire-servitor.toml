@@ -1,0 +1,10 @@
+name = "Vampire Servitor"
+source_note = "The Vampire Servant retains the Monster Core Vampire Servitor’s Coffin Restoration, Drink Blood, and Vampire Vulnerabilities."
+
+[[members]]
+key = "pathfinder-monster-core:dFzTXkrpoOOdbzuW"
+name = "Vampire Servitor"
+
+[[members]]
+key = "shades-of-blood-bestiary:JJhhgVfwpHetVD8m"
+name = "Vampire Servant"

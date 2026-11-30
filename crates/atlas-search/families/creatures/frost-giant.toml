@@ -1,0 +1,30 @@
+name = "Frost Giant"
+source_note = "The Foundry actor Kargstaad from Pathfinder Kingmaker is labeled a variant. Its block retains Chill Breath, Ice Stride and Wide Swing from Frost Giant. Kingmaker distinguishes Kargstaad from his affiliated frost giants. Kargstaad’s Giant retains the frost giant’s greataxe, Chill Breath, Ice Stride, and Wide Swing, and adds fast healing."
+
+[[peers]]
+id = "frost-giant"
+name = "Frost Giant"
+
+[[peers]]
+id = "kargstaad"
+name = "Kargstaad"
+
+[[peers]]
+id = "kargstaads-giant"
+name = "Kargstaad's Giant"
+
+[[members]]
+key = "pathfinder-monster-core:893mp411SdYren3H"
+name = "Frost Giant"
+peer = "frost-giant"
+
+[[members]]
+key = "kingmaker-bestiary:wJDtBtvRtyxtyqHS"
+name = "Kargstaad"
+peer = "kargstaad"
+named_base = { key = "pathfinder-monster-core:893mp411SdYren3H", name = "Frost Giant" }
+
+[[members]]
+key = "kingmaker-bestiary:s0BfmFWAhLQkQEbg"
+name = "Kargstaad's Giant"
+peer = "kargstaads-giant"

@@ -1,0 +1,11 @@
+name = "Red-Hooded Thatchling"
+source_note = "The Foundry actor Fan Hongrui from Pathfinder Season of Ghosts Hardcover Compilation is labeled a variant. Its block retains Create Thatchling Spawn, Distracting Giggle and Howl of Vengeful Fury from Red-Hooded Thatchling."
+
+[[members]]
+key = "season-of-ghosts-bestiary:N69YhHyRWfpfvESy"
+name = "Red-Hooded Thatchling"
+
+[[members]]
+key = "season-of-ghosts-bestiary:OqE7v9KwZNEO3zHp"
+name = "Fan Hongrui"
+named_base = { key = "season-of-ghosts-bestiary:N69YhHyRWfpfvESy", name = "Red-Hooded Thatchling" }

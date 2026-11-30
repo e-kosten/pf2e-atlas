@@ -1,0 +1,20 @@
+name = "Kingmaker Troll Kings"
+source_note = "Kingmaker distinguishes the Troll Guard and the Misbegotten Troll by their weapon kits. They share Forced Regeneration, Primordial Roar, and Vigorous Shake, with axe techniques for the guard and a ranseur and chain attack for the Misbegotten Troll."
+
+[[peers]]
+id = "troll-guard"
+name = "Troll Guard"
+
+[[peers]]
+id = "the-misbegotten-troll"
+name = "The Misbegotten Troll"
+
+[[members]]
+key = "kingmaker-bestiary:QkGk4GMq3pCtBbLS"
+name = "Troll Guard"
+peer = "troll-guard"
+
+[[members]]
+key = "kingmaker-bestiary:jUNnWUuiVueOTvHt"
+name = "The Misbegotten Troll"
+peer = "the-misbegotten-troll"

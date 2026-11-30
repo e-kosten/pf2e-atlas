@@ -1,0 +1,11 @@
+name = "Withered"
+source_note = "The Foundry actor Dorenea from Pathfinder Bounty #21: Against the Unliving is labeled a variant. Its block retains Slow, Sneak Attack and Sudden Surge from Withered."
+
+[[members]]
+key = "book-of-the-dead-bestiary:z72hPIIjIiLIxnor"
+name = "Withered"
+
+[[members]]
+key = "pfs-season-4-bestiary:1iYvAte2y5fTN9WE"
+name = "Dorenea"
+named_base = { key = "book-of-the-dead-bestiary:z72hPIIjIiLIxnor", name = "Withered" }

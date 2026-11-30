@@ -1,5 +1,5 @@
 name = "Horned Dragon"
-source_note = "Monster Core supplies the young, adult, and ancient stat blocks. Draconic Codex supplies the archdragon. Each stage has standard and spellcaster forms."
+source_note = "Monster Core supplies the young, adult, and ancient stat blocks. Draconic Codex supplies the archdragon. Each stage has standard and spellcaster forms. The Secret of Deathstalk Tower cites Monster Core p. 119 for Zauglagaul and uses the ancient horned dragon as the comparator for its melee attacks and other abilities."
 
 all_variants_by_default = true
 
@@ -55,3 +55,8 @@ coordinates = { age = "archdragon", form = "standard" }
 key = "lost-omens-bestiary:3LUhu4IzxsHwD1kT"
 name = "Horned Archdragon (Spellcaster)"
 coordinates = { age = "archdragon", form = "spellcaster" }
+
+[[members]]
+key = "spore-war-bestiary:au8S1DLC5osnGgoX"
+name = "Zauglagaul"
+named_base = { key = "pathfinder-monster-core:DZoKH4IXR4zeNxoa", name = "Horned Dragon (Ancient)" }

@@ -1,5 +1,5 @@
 name = "Ort"
-source_note = "Hellbreakers publishes Elite Ort with an explicit elite adjustment and adds Fiendish Order. Keep the adventure stat block separate from the Monster Core Ort and the generic Elite overlay."
+source_note = "Hellbreakers publishes Elite Ort with an explicit elite adjustment and adds Fiendish Order. Keep the adventure stat block separate from the Monster Core Ort and the generic Elite overlay. The Burning of Greensteeples p. 18 cites Monster Core p. 86 for the Loyal Ort, with the same claw attack and individually authored statistics."
 
 [[members]]
 key = "pathfinder-monster-core:kohQQtOfhwxbzWZB"
@@ -9,3 +9,7 @@ name = "Ort"
 key = "hellbreakers-bestiary:fqBgGIySy1qFjzgK"
 name = "Elite Ort"
 qualifier = "Hellbreakers"
+
+[[members]]
+key = "pfs-season-6-bestiary:xDegX7V0Zbugwtwf"
+name = "Loyal Ort"

@@ -1,0 +1,20 @@
+name = "Skeletal Hulks"
+source_note = "Hands of the Devil area B25 identifies the Bone Gladiator as a skeletal hulk assembled from the bones of gladiators. Both blocks retain Broad Swipe. The gladiator has Loose Bones and Terrifying Charge for its encounter."
+
+[[peers]]
+id = "skeletal-hulk"
+name = "Skeletal Hulk"
+
+[[peers]]
+id = "bone-gladiator"
+name = "Bone Gladiator"
+
+[[members]]
+key = "pathfinder-monster-core:V4rVnbjJbcOIdC4Z"
+name = "Skeletal Hulk"
+peer = "skeletal-hulk"
+
+[[members]]
+key = "abomination-vaults-bestiary:rketcmqDQJbFFYfq"
+name = "Bone Gladiator"
+peer = "bone-gladiator"

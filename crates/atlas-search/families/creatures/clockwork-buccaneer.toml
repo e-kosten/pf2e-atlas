@@ -1,0 +1,20 @@
+name = "Clockwork Buccaneer"
+source_note = "The Smoking Gun area F20, p. 53, identifies the Glass Buccaneers as prototype clockwork buccaneers built for a successor ship. The ordinary block on p. 80 and the glass prototype share Water Jet, Water Jump, and Wind-Up."
+
+[[peers]]
+id = "clockwork-buccaneer"
+name = "Clockwork Buccaneer"
+
+[[peers]]
+id = "glass-buccaneer"
+name = "Glass Buccaneer"
+
+[[members]]
+key = "outlaws-of-alkenstar-bestiary:oriWalYkx3CUSPdN"
+name = "Clockwork Buccaneer"
+peer = "clockwork-buccaneer"
+
+[[members]]
+key = "outlaws-of-alkenstar-bestiary:omcS9Zvq7ZDd35A2"
+name = "Glass Buccaneer"
+peer = "glass-buccaneer"

@@ -2,7 +2,7 @@ import { useAtlasRouter } from "../../app/router";
 import { AtlasDrawer as Drawer } from "../ui/overlays/AtlasDrawer";
 import { destinationHref, navigateDestination } from "../../app/navigation";
 import { usePreviewReadingPosition } from "./usePreviewReadingPosition";
-import { ConfigProvider } from "antd";
+import { ConfigProvider, Spin } from "antd";
 import { useId, useRef, useState } from "react";
 import { DefinitionDetailPane, DefinitionAttribution } from "./DefinitionDetailPane";
 import {
@@ -49,7 +49,13 @@ export function RecordReferenceDrawer({
   readingHistory,
   anchor,
   visibleOwnerRecordKey,
+  openingStatus,
+  navigationStatus,
+  onStartClose,
 }: {
+  openingStatus?: boolean;
+  navigationStatus?: boolean;
+  onStartClose?: () => void;
   anchor: RecordPreviewAnchor | null;
 } & RecordPreviewContentProps) {
   const atlasRouter = useAtlasRouter();
@@ -57,7 +63,10 @@ export function RecordReferenceDrawer({
   const heading = useRef<HTMLHeadingElement>(null);
   const [closing, setClosing] = useState(false);
   const open = !closing;
-  const close = () => setClosing(true);
+  const close = () => {
+    onStartClose?.();
+    setClosing(true);
+  };
   const unavailable =
     destination.kind === "definition" && (!help || definition?.help === null);
   const retryActionLabel =
@@ -173,8 +182,8 @@ export function RecordReferenceDrawer({
               presentation={detail?.presentation}
               equipmentFamily={detail?.equipment_family}
               creatureFamily={detail?.creature_family}
-              creatureLinkPlacement={detail?.creature_link_placement}
               canonicalRecord={detail?.canonical_record}
+              adaptedFrom={detail?.adapted_from}
               namedCreatureLinks={detail?.named_creature_links}
               onIdentityReference={onReference}
               onEquipmentFamilyNavigate={close}
@@ -201,7 +210,7 @@ export function RecordReferenceDrawer({
           )}
         </div>
       }
-      size="min(760px, 100vw)"
+      size="var(--document-drawer-size)"
       styles={{
         // Keep anchored tooltips inside the overlay viewport during its slide.
         // A body-level tooltip can widen mobile Chromium and rewrap the reader.
@@ -223,7 +232,24 @@ export function RecordReferenceDrawer({
       onClose={close}
     >
       <section {...contentFocus} aria-label="Reference content">
-        {destination.kind === "definition" ? (
+        {navigationStatus && (
+          <div className="record-preview-drawer__navigation-status">
+            <span role="status" aria-label="Loading linked reference…">
+              <Spin size="small" />
+            </span>
+          </div>
+        )}
+        {openingStatus ? (
+          <Spin
+            description={
+              destination.kind === "definition"
+                ? "Loading definition…"
+                : "Loading record…"
+            }
+          >
+            <div className="detail-empty" />
+          </Spin>
+        ) : destination.kind === "definition" ? (
           <DefinitionDetailPane
             identityInHost
             detail={definition}

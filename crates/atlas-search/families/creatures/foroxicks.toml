@@ -1,0 +1,35 @@
+name = "Foroxicks and His Wargs"
+source_note = "Lacking Respect B8 uses the named Foroxicks at party levels 1–2 and Arrogant Foroxicks at 3–4. The quest cites the Warg for the lower block and the Witchwarg for the higher one. Its lower-tier scaling adds distinct Young Wargs as allies at 12–18 Challenge Points."
+
+[[peers]]
+id = "foroxicks"
+name = "Foroxicks"
+
+[[peers]]
+id = "young-warg"
+name = "Young Warg"
+
+[[members]]
+key = "pfs-season-6-bestiary:LQKJpKDgHn9kZBC0"
+name = "Foroxicks"
+peer = "foroxicks"
+named_base = { key = "pathfinder-monster-core:x7Aa4Tvr9eBaHryF", name = "Warg" }
+
+[[members.uses]]
+id = "party-1-2"
+party_levels = [1, 2]
+
+[[members]]
+key = "pfs-season-6-bestiary:FMv0dhiDvYJEZwrb"
+name = "Arrogant Foroxicks"
+peer = "foroxicks"
+named_base = { key = "pathfinder-monster-core:diU0V2M3LiMDMsS0", name = "Witchwarg" }
+
+[[members.uses]]
+id = "party-3-4"
+party_levels = [3, 4]
+
+[[members]]
+key = "pfs-season-6-bestiary:lXJQ19sQs3srqD1F"
+name = "Young Warg"
+peer = "young-warg"

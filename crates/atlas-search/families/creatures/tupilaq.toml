@@ -1,0 +1,20 @@
+name = "Tupilaq"
+source_note = "The Foundry actor Ancient Tupilaq from Pathfinder Adventure Path: Gatewalkers is labeled a variant. Its block retains Carver's Curse and its jaws Strike from Tupilaq."
+
+[[peers]]
+id = "tupilaq"
+name = "Tupilaq"
+
+[[peers]]
+id = "ancient-tupilaq"
+name = "Ancient Tupilaq"
+
+[[members]]
+key = "pathfinder-monster-core-2:FxGtlYqs1bRrpAuZ"
+name = "Tupilaq"
+peer = "tupilaq"
+
+[[members]]
+key = "gatewalkers-bestiary:bnKUnG9XzsKzIUxK"
+name = "Ancient Tupilaq"
+peer = "ancient-tupilaq"

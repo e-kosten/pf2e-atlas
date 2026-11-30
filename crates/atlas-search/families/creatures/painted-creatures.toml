@@ -1,0 +1,25 @@
+name = "Painted Creatures"
+source_note = "Titanbane describes painted soldiers and griffons as portraits animated with magical pigments. Both Soldier blocks use a spear, a javelin, and Shield Block, with distinct paint effects. The Griffon has a flight and pounce kit."
+
+[[peers]]
+id = "soldier"
+name = "Painted Soldier"
+
+[[peers]]
+id = "griffon"
+name = "Painted Griffon"
+
+[[members]]
+key = "myth-speaker-bestiary:cD92QPlLxCIXN6mn"
+name = "Painted Soldier"
+peer = "soldier"
+
+[[members]]
+key = "myth-speaker-bestiary:byFpFNAiClHVHnSJ"
+name = "Painted Soldier (Ominous Graffiti)"
+peer = "soldier"
+
+[[members]]
+key = "myth-speaker-bestiary:gqPkwINHB1EwVfpq"
+name = "Painted Griffon"
+peer = "griffon"

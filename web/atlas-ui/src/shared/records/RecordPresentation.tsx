@@ -1,5 +1,6 @@
+import { isJournalPassage, type JournalPassageFocus } from "./journalPassage";
 import { useAtlasRouter } from "../../app/router";
-import { Fragment, useContext } from "react";
+import { Fragment, useContext, useLayoutEffect } from "react";
 import { RecordIdentityBadges } from "./RecordIdentityBadges";
 import {
   ownerReturnHref,
@@ -26,7 +27,6 @@ import { RecordProvenanceAction } from "./RecordProvenanceAction";
 import type { ReactNode, Ref } from "react";
 import { Button, Collapse, ConfigProvider } from "antd";
 import type {
-  CreatureLinkPlacementView,
   NamedCreatureLinksView,
   RecordTitleLinkView,
   PreparedContentFieldView,
@@ -47,6 +47,7 @@ import { FactLine, factText, isEmptyFactValue } from "./presentationFacts";
 import { PreparedContent, type RecordReferenceHandler } from "./PreparedContent";
 import { PrerequisiteContent } from "./PrerequisiteContent";
 import { OpenRecordProgression } from "./recordExploreLocation";
+import { useReferenceRecordNavigation } from "./ReferenceHelp";
 import { SpellReference } from "./SpellReference";
 import { PhysicalReference } from "./PhysicalReference";
 import { ActionCost } from "./ActionCost";
@@ -79,9 +80,11 @@ export function ContentFields({
   showProgression,
   documentNavigation = false,
   sectionLanding,
+  passageFocus,
 }: {
   documentNavigation?: boolean;
   sectionLanding?: string;
+  passageFocus?: JournalPassageFocus;
   fields: PreparedContentFieldView[];
   relationships?: RecordRelationshipView[];
   onReference: RecordReferenceHandler;
@@ -164,6 +167,7 @@ export function ContentFields({
               content={field}
               documentNavigation={documentNavigation}
               sectionLanding={sectionLanding}
+              passageFocus={field.role === "description" ? passageFocus : undefined}
               relationships={relationships}
               onReference={onReference}
             />
@@ -234,22 +238,20 @@ function RecordIdentityLinks({
   );
 }
 
-export function NamedCreatureLinkRows({
+function NamedCreatureLinkRows({
   links,
-  include,
   onReference,
   contextFor,
 }: {
   links?: NamedCreatureLinksView;
-  include: (recordKey: string) => boolean;
   onReference?: RecordReferenceHandler;
   contextFor?: (recordKey: string) => string | undefined;
 }) {
   const base = links?.base;
-  const named = links?.named.filter((record) => include(record.record_key)) ?? [];
+  const named = links?.named ?? [];
   return (
     <>
-      {base && include(base.record_key) && (
+      {base && (
         <RecordIdentityLinks
           label="Base creature"
           records={[base]}
@@ -270,10 +272,11 @@ export function NamedCreatureLinkRows({
 
 export function RecordIdentity({
   identity,
+  classFeatureClass,
   equipmentFamily,
   creatureFamily,
-  creatureLinkPlacement,
   canonicalRecord,
+  adaptedFrom,
   namedCreatureLinks,
   dependentFeatsLink,
   onIdentityReference,
@@ -295,10 +298,11 @@ export function RecordIdentity({
   badgeExplanations,
 }: {
   identity?: RecordSummaryView;
+  classFeatureClass?: RecordTitleLinkView;
   equipmentFamily?: EquipmentFamilyReferenceView;
   creatureFamily?: CreatureFamilyView;
-  creatureLinkPlacement?: CreatureLinkPlacementView;
   canonicalRecord?: RecordTitleLinkView;
+  adaptedFrom?: RecordTitleLinkView;
   namedCreatureLinks?: NamedCreatureLinksView;
   dependentFeatsLink?: ReactNode;
   onIdentityReference?: RecordReferenceHandler;
@@ -324,11 +328,11 @@ export function RecordIdentity({
   ) => void;
 }) {
   const atlasRouter = useAtlasRouter();
+  const referenceNavigation = useReferenceRecordNavigation();
   const source = identity?.publication?.trim();
   const scenario = identity?.creature_display;
   const scenarioContext = scenario?.scenario_context;
-  const showFamily =
-    equipmentFamily || (creatureFamily && !creatureLinkPlacement?.hide_family);
+  const showFamily = equipmentFamily || creatureFamily?.show_reader_link;
   const showSource =
     source &&
     !(
@@ -401,6 +405,13 @@ export function RecordIdentity({
               )}
             </div>
           )}
+          {classFeatureClass && (
+            <RecordIdentityLinks
+              label="Class"
+              records={[classFeatureClass]}
+              onReference={onIdentityReference ?? referenceNavigation}
+            />
+          )}
           {dependentFeatsLink && (
             <div className="record-reference__context">
               <p>Progression: {dependentFeatsLink}</p>
@@ -413,10 +424,37 @@ export function RecordIdentity({
               onReference={onIdentityReference}
             />
           )}
+          {adaptedFrom && (
+            <RecordIdentityLinks
+              label="Adapted from"
+              records={[adaptedFrom]}
+              onReference={onIdentityReference ?? referenceNavigation}
+            />
+          )}
           <NamedCreatureLinkRows
             links={namedCreatureLinks}
-            include={(key) => !creatureLinkPlacement?.version_record_keys.includes(key)}
             onReference={onIdentityReference}
+            contextFor={(key) => {
+              const link = namedCreatureLinks?.named.find(
+                (entry) => entry.record_key === key,
+              );
+              if (
+                !link ||
+                !namedCreatureLinks?.named.some(
+                  (entry) => entry !== link && entry.title === link.title,
+                )
+              ) {
+                return undefined;
+              }
+              const record = creatureFamily?.members
+                .flatMap((member) => member.records)
+                .find((entry) => entry.record_key === key);
+              return (
+                record?.creature_display?.scenario_context ??
+                record?.level_label ??
+                undefined
+              );
+            }}
           />
           {showSource && (
             <p className="muted record-reference__source">
@@ -475,8 +513,8 @@ export function RecordPresentationIdentity({
   presentation,
   equipmentFamily,
   creatureFamily,
-  creatureLinkPlacement,
   canonicalRecord,
+  adaptedFrom,
   namedCreatureLinks,
   dependentFeatsLink,
   onIdentityReference,
@@ -496,8 +534,8 @@ export function RecordPresentationIdentity({
   presentation?: RecordPresentationView;
   equipmentFamily?: EquipmentFamilyReferenceView;
   creatureFamily?: CreatureFamilyView;
-  creatureLinkPlacement?: CreatureLinkPlacementView;
   canonicalRecord?: RecordTitleLinkView;
+  adaptedFrom?: RecordTitleLinkView;
   namedCreatureLinks?: NamedCreatureLinksView;
   dependentFeatsLink?: ReactNode;
   onIdentityReference?: RecordReferenceHandler;
@@ -557,10 +595,11 @@ export function RecordPresentationIdentity({
       actions={actions}
       showOwnerReturn={showOwnerReturn}
       identity={presentation?.identity}
+      classFeatureClass={presentation?.class_feature_class}
       equipmentFamily={equipmentFamily}
       creatureFamily={creatureFamily}
-      creatureLinkPlacement={creatureLinkPlacement}
       canonicalRecord={canonicalRecord}
+      adaptedFrom={adaptedFrom}
       namedCreatureLinks={namedCreatureLinks}
       dependentFeatsLink={dependentFeatsLink}
       onIdentityReference={onIdentityReference}
@@ -704,6 +743,16 @@ export function RecordPresentation({
       contentFieldVisible(field) &&
       (body.kind !== "hazard" || field.role === "description"),
   );
+  const focus = reading?.landing;
+  const onLandingReady = reading?.onLandingReady;
+  const handlesJournalLanding =
+    Boolean(journalPage) && flavorFields.some((field) => field.role === "description");
+  useLayoutEffect(() => {
+    if (isJournalPassage(focus) && !handlesJournalLanding && onLandingReady) {
+      const frame = requestAnimationFrame(() => onLandingReady());
+      return () => cancelAnimationFrame(frame);
+    }
+  }, [focus, handlesJournalLanding, onLandingReady]);
   const flavor =
     flavorFields.length > 0 || showInlineTitle ? (
       <div className="record-reference__flavor">
@@ -724,6 +773,11 @@ export function RecordPresentation({
           onReference={onReference}
           documentNavigation={Boolean(journalPage)}
           sectionLanding={sectionLanding}
+          passageFocus={
+            journalPage && reading?.landing && isJournalPassage(reading.landing)
+              ? { navigation: reading.landing, onReady: reading.onLandingReady }
+              : undefined
+          }
           hideDescriptionHeading={
             journalPage?.show_body_heading.value === false ||
             (body.kind !== "creature" &&

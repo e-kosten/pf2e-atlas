@@ -1,0 +1,20 @@
+name = "To Blot Out the Sun Ogre Bosses"
+source_note = "To Blot Out the Sun supplies separately named Hurkum and Ogenni records. Their shared ogre boss role uses Bellowing Command, Punting Kick, and Sweeping Hook."
+
+[[peers]]
+id = "hurkum"
+name = "Hurkum"
+
+[[peers]]
+id = "ogenni"
+name = "Ogenni"
+
+[[members]]
+key = "shades-of-blood-bestiary:Q1i0OGqwbugkgoET"
+name = "Hurkum"
+peer = "hurkum"
+
+[[members]]
+key = "shades-of-blood-bestiary:oF8CT64EiII7Jvu6"
+name = "Ogenni"
+peer = "ogenni"

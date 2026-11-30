@@ -1,0 +1,20 @@
+name = "Spider Swarm"
+source_note = "Vaultlines uses Bristle Swarm for a swarm of spiders with its own Cloud of Bristles. The two spider swarms share Web Sense and swarm mind."
+
+[[peers]]
+id = "spider-swarm"
+name = "Spider Swarm"
+
+[[peers]]
+id = "bristle-swarm"
+name = "Bristle Swarm"
+
+[[members]]
+key = "pathfinder-monster-core:NcYbJS5PWBGdNDqh"
+name = "Spider Swarm"
+peer = "spider-swarm"
+
+[[members]]
+key = "vaultlines-bestiary:6EFOGhVuzXRPTCq7"
+name = "Bristle Swarm"
+peer = "bristle-swarm"

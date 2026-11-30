@@ -19,6 +19,12 @@ export function CreatureFamilyPage({ familyId }: { familyId: string }) {
     meta: referenceQueryMeta,
   });
   const family = query.data;
+  const compactBlocks = family?.members.find((member) => !member.named)?.records ?? [];
+  const namedBlocks =
+    family?.members
+      .filter((member) => member.named)
+      .flatMap((member) => member.records) ?? [];
+  const hasMemberVersions = family?.members.some((member) => member.records.length > 1);
   usePageTitle(
     family?.name ?? (query.isSuccess ? "Link not found" : "Creature family"),
   );
@@ -51,18 +57,46 @@ export function CreatureFamilyPage({ familyId }: { familyId: string }) {
                   classification="Creature family"
                 />
                 <div className="record-explore__task creature-family">
-                  <h3>{family.versions.length === 1 ? "Creature" : "Variants"}</h3>
-                  <FamilyMembers
-                    choices={family.versions.map((record) => ({ record }))}
-                    groupings={family.groupings ?? []}
-                    allVariantsByDefault={family.all_variants_by_default}
-                  />
-                  {family.named_creatures.length > 0 && (
+                  {family.explicit_peers ? (
                     <>
-                      <h3>Named creatures</h3>
-                      <FamilyRows
-                        choices={family.named_creatures.map((record) => ({ record }))}
+                      <h3>Family members</h3>
+                      {hasMemberVersions ? (
+                        family.members.map((member) => (
+                          <section className="record-family__group" key={member.id}>
+                            <h4>{member.name}</h4>
+                            <FamilyRows
+                              choices={member.records.map((record) => ({ record }))}
+                            />
+                          </section>
+                        ))
+                      ) : (
+                        <FamilyRows
+                          choices={family.members.flatMap((member) =>
+                            member.records.map((record) => ({
+                              record,
+                              qualifier:
+                                member.name === record.title ? undefined : member.name,
+                            })),
+                          )}
+                        />
+                      )}
+                    </>
+                  ) : (
+                    <>
+                      <h3>{compactBlocks.length === 1 ? "Creature" : "Variants"}</h3>
+                      <FamilyMembers
+                        choices={compactBlocks.map((record) => ({ record }))}
+                        groupings={family.groupings ?? []}
+                        allVariantsByDefault={family.all_variants_by_default}
                       />
+                      {namedBlocks.length > 0 && (
+                        <>
+                          <h3>Named creatures</h3>
+                          <FamilyRows
+                            choices={namedBlocks.map((record) => ({ record }))}
+                          />
+                        </>
+                      )}
                     </>
                   )}
                 </div>

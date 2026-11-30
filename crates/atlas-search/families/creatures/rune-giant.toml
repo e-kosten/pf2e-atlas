@@ -1,0 +1,16 @@
+name = "Rune Giant"
+source_note = "The Foundry actor Czaresia from Pathfinder #220: Crypt of Runes is labeled a variant. Its block retains Command Giants, Demand and Flashing Runes from Rune Giant. The Foundry actor Commander Yrasthura from Pathfinder #221: Into the Apocalypse Archive is labeled a variant. Its block retains Command Giants, Demand and Flashing Runes from Rune Giant."
+
+[[members]]
+key = "pathfinder-monster-core:YRyTBciVtCnO7J0Z"
+name = "Rune Giant"
+
+[[members]]
+key = "revenge-of-the-runelords-bestiary:MSMKOjqW07pyCvxJ"
+name = "Czaresia"
+named_base = { key = "pathfinder-monster-core:YRyTBciVtCnO7J0Z", name = "Rune Giant" }
+
+[[members]]
+key = "revenge-of-the-runelords-bestiary:7bMz3ppqOSnp4iMo"
+name = "Commander Yrasthura"
+named_base = { key = "pathfinder-monster-core:YRyTBciVtCnO7J0Z", name = "Rune Giant" }

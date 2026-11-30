@@ -2,6 +2,7 @@
 mod action_cost;
 mod activity_references;
 pub(crate) mod actor;
+pub(crate) mod class_reader;
 mod facts;
 mod hazard_readouts;
 mod immunity_reading;
@@ -424,6 +425,7 @@ pub(crate) fn record_presentation(
     reference_profiles::resolve_links(&mut body, retrieval)?;
     Ok(RecordPresentationView {
         grants: None,
+        class_feature_class: None,
         classification: classification(node, &identity),
         identity,
         content: vec![],

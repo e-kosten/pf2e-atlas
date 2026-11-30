@@ -94,8 +94,9 @@ variants before upload. The publication job validates all assets, publishes a
 prerelease under `nightly/<UTC timestamp>.g<12-character commit>`, and smoke-tests
 its downloaded Linux installer and binary. Only then does it update
 the two installer scripts and `nightly-version.txt` on `nightly/latest`. Installers resolve that pointer once and download all remaining assets
-from the dated release. Dated releases remain available for rollback; the channel
-release's tag is only an installer entry point, not the source identity of a build.
+from the dated release. The channel notes link the current and previous verified dated builds for
+rollback. The channel tag is an installer entry point. Each dated tag identifies
+its build's source.
 
 Nightlies are always prereleases and never become GitHub's latest stable release.
 The release workflow accepts only `release/v…` and `rc/v…` tags. Nightly writes use the job-scoped
@@ -108,6 +109,35 @@ After the integration branch merges into `main`, run `gh workflow run nightly.ym
 inspect the complete hosted run, then install the nightly on the dogfooding machine
 and check `atlas --version` and `atlas --help`. A local tooling test is not evidence
 that the hosted platform builds or live installation succeeded.
+
+### Release retention report
+
+The weekly **release retention report** workflow runs from `main` and supports
+manual dispatch. Read its Actions run summary for candidates, protected
+releases, reasons and reclaimable asset bytes. The `release-retention` artifact
+contains the same decisions as JSON for inspection.
+
+The report flags a dated nightly only after 30 days and once ten newer
+published nightlies are available. It protects the live channel targets and
+holds all dated nightlies while the pointer and previous verified build are
+missing or inconsistent. In that case inspect the channel publication run and
+repair or advance the channel before relying on a new report. Release
+candidates qualify 30 days after publication of their matching final release.
+Stable releases, drafts, immutable releases and releases outside the dated
+nightly and RC namespaces are protected.
+
+Add a versioned entry to
+[`retention-holds.json`](../../dev-tools/release/retention-holds.json) for a
+release needed by a compatibility bridge or distribution dependency. Each
+entry has `tag`, `reason` and `remove_when` fields. CI fixture and model pins
+are also checked from their owning pin files. If a pin moves to a new file,
+update the report's pin inputs at the same time. Verify that supported older
+workspace histories can still open or migrate with a current build, or recover
+through a retained package and a supported workspace export, before removing
+a hold.
+
+The workflow has read-only release access. Its report is advisory and can run
+while desktop recovery is being qualified.
 
 ### Desktop update signing
 
@@ -162,6 +192,20 @@ and the assembled newer release.
 ```sh
 node desktop/rehearse-updater.mjs 5467 TLS_KEY TLS_CERT RELEASE_REF ASSEMBLED_DIRECTORY
 ```
+
+To rehearse macOS **Check for updates**, prepare an isolated debug Nightly app
+and disposable home. Create the local Foundry fixture at `source/module.json`
+using the [native smoke harness](../../desktop/smoke-macos.mjs) as a recipe.
+With the bundled CLI and that home, run
+`atlas setup --offline --no-embeddings --source /path/to/disposable/home/source`.
+Start the feed with the newer signed Nightly and set
+`ATLAS_UPDATER_REHEARSAL_NIGHTLY_POINTER` to `nightly-version.txt` in the disposable
+home. Write the installed Nightly tag there first. Run the app's bundled
+`atlas-desktop` with `ATLAS_PILOT_HOME` pointing to that home,
+`ATLAS_PILOT_SMOKE=manual-update`, and `ATLAS_PILOT_EXPECTED_VERSION` set to the
+newer Nightly's full version. The smoke check advances the pointer after a
+successful current-build check and confirms the newer offer appears in Settings
+and the toolbar.
 
 For channel switching, pass a second release ref and assembled directory to serve
 both feeds. Sign both releases with the same disposable publisher key. Reuse

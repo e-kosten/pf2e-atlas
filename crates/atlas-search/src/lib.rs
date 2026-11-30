@@ -2,8 +2,8 @@
 mod bestiary_glossary;
 mod configurable_similarity;
 mod creature_catalog;
-mod creature_copy_catalog;
-mod creature_copy_links;
+mod creature_link_catalog;
+mod creature_source_links;
 mod family_axes;
 #[path = "family_axes/projection.rs"]
 mod family_axis_projection;
@@ -14,8 +14,9 @@ pub use family_axis_projection::FamilyGrouping;
 mod creature_families;
 mod discovery;
 pub use creature_families::{
-    CreatureAdjustment, CreatureDisplay, CreatureFamilyRecord, CreatureFamilyRecords,
-    CreatureScenarioUse, NamedCreatureLinks, creature_display, creature_token_name,
+    CreatureAdjustment, CreatureDisplay, CreatureFamilyMember, CreatureFamilyRecord,
+    CreatureFamilyRecords, CreatureScenarioUse, NamedCreatureLinks, creature_display,
+    creature_token_name,
 };
 mod error;
 mod graph;

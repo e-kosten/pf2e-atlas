@@ -1,0 +1,25 @@
+name = "Army Ant Swarm"
+source_note = "Shadows of the Ancients gives the Apocalypse Ant Swarm the army ant swarm’s Cling and Swarming Bites. Kingmaker’s Vicious Army Ant Swarm keeps Cling, Swarming Bites, and the generic army ant swarm’s role."
+
+[[peers]]
+id = "army-ant-swarm"
+name = "Army Ant Swarm"
+
+[[peers]]
+id = "apocalypse-ant-swarm"
+name = "Apocalypse Ant Swarm"
+
+[[members]]
+key = "pathfinder-monster-core:drcSWbCIWc7P4lKO"
+name = "Army Ant Swarm"
+peer = "army-ant-swarm"
+
+[[members]]
+key = "strength-of-thousands-bestiary:vMy0FZGQnFwgHWtd"
+name = "Apocalypse Ant Swarm"
+peer = "apocalypse-ant-swarm"
+
+[[members]]
+key = "kingmaker-bestiary:MUuXMpUGEnqmElgT"
+name = "Vicious Army Ant Swarm"
+peer = "army-ant-swarm"

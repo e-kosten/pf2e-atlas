@@ -1,0 +1,20 @@
+name = "Spinosaurus"
+source_note = "Despair on Danger Island gives the Grave Spinosaurus the spinosaurus’s Rip and Tear, Staggering Sail, and Swallow Whole, with Pouncing Pin."
+
+[[peers]]
+id = "spinosaurus"
+name = "Spinosaurus"
+
+[[peers]]
+id = "grave-spinosaurus"
+name = "Grave Spinosaurus"
+
+[[members]]
+key = "pathfinder-monster-core-2:cbcNwxJAur5r7sr5"
+name = "Spinosaurus"
+peer = "spinosaurus"
+
+[[members]]
+key = "fists-of-the-ruby-phoenix-bestiary:T5KMiSE8W1R8ChbV"
+name = "Grave Spinosaurus"
+peer = "grave-spinosaurus"

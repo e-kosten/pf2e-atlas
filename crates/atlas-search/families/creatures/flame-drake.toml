@@ -1,0 +1,14 @@
+name = "Flame Drake"
+source_note = "The Foundry actor Withered Flame Drake from Pathfinder #217: Death Sails a Wine-Dark Sea is labeled a variant. Its block retains Draconic Frenzy, Fireball Breath and Smoke Vision from Flame Drake. The Foundry actor Enormous Flame Drake from Pathfinder Kingmaker is labeled a variant. Its block retains Draconic Frenzy, Fireball Breath and Smoke Vision from Flame Drake."
+
+[[members]]
+key = "pathfinder-monster-core:qlxVPpwVFw5qIVQM"
+name = "Flame Drake"
+
+[[members]]
+key = "myth-speaker-bestiary:GVS0dJk0HGq9trLs"
+name = "Withered Flame Drake"
+
+[[members]]
+key = "kingmaker-bestiary:AA3hdVlJhALthghl"
+name = "Enormous Flame Drake"

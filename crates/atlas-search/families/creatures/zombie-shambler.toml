@@ -1,11 +1,17 @@
 name = "Zombie Shambler"
-source_note = "Both retain Grab and Slow. The Monster Core block has Void Healing and additional undead immunities."
+source_note = "The Beginner Box and Monster Core give different blocks for a zombie shambler. Both have Grab and Slow. Monster Core adds Void Healing and other undead immunities."
+
+[[peers]]
+id = "zombie-shambler"
+name = "Zombie Shambler"
 
 [[members]]
 key = "pathfinder-monster-core:Xo4IGzw28hivgMmM"
 name = "Zombie Shambler"
+peer = "zombie-shambler"
 
 [[members]]
 key = "menace-under-otari-bestiary:Xo4IGzw28hivgMmM"
 name = "Zombie Shambler (BB)"
+peer = "zombie-shambler"
 label = "Zombie Shambler"

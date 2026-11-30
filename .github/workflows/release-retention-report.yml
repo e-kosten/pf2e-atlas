@@ -1,0 +1,37 @@
+name: release retention report
+
+on:
+  schedule:
+    - cron: '17 12 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  report:
+    if: ${{ github.ref == 'refs/heads/main' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 26
+          cache: npm
+          cache-dependency-path: dev-tools/release/package-lock.json
+      - name: Build private release tools
+        run: |
+          npm --prefix dev-tools/release ci --ignore-scripts
+          npm --prefix dev-tools/release run build
+      - name: Report release retention
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: node dev-tools/release/dist/src/cli/retention-report.js release-retention.json >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: release-retention
+          path: release-retention.json
+          if-no-files-found: error
+          retention-days: 14

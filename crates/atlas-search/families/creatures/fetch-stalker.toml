@@ -1,0 +1,11 @@
+name = "Fetch Stalker"
+source_note = "Irovetti’s Fetch retains the exact Kingmaker Fetch Stalker block’s Manifest Fetch Weapon and related spell kit."
+
+[[members]]
+key = "kingmaker-bestiary:nDFogS2qQJomjfmR"
+name = "Fetch Stalker"
+
+[[members]]
+key = "kingmaker-bestiary:8eTfnYg0xmcgmDVQ"
+name = "Irovetti's Fetch"
+named_base = { key = "kingmaker-bestiary:nDFogS2qQJomjfmR", name = "Fetch Stalker" }

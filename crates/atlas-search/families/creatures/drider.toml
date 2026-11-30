@@ -1,0 +1,20 @@
+name = "Drider"
+source_note = "Death Drider retains fangs, venom and a web attack from the drider kit. Its undead role uses Hungering Web and Sack of Spiders."
+
+[[peers]]
+id = "drider"
+name = "Drider"
+
+[[peers]]
+id = "death-drider"
+name = "Death Drider"
+
+[[members]]
+key = "pathfinder-bestiary:B7eLG2k7qUo8HU6O"
+name = "Drider"
+peer = "drider"
+
+[[members]]
+key = "extinction-curse-bestiary:18Y3yoYcEGoLcmDy"
+name = "Death Drider"
+peer = "death-drider"

@@ -1,0 +1,11 @@
+name = "Vampire Count"
+source_note = "The Foundry actor The Count of Petals from Pathfinder Adventures: Troubles in Grayce is labeled a variant. Its block retains Children of the Night, Coffin Restoration and Create Servitor from Vampire Count."
+
+[[members]]
+key = "pathfinder-monster-core:pPQyoQHTxrE2U7px"
+name = "Vampire Count"
+
+[[members]]
+key = "troubles-in-grayce-bestiary:3XAnernU8xBNNj0Q"
+name = "The Count of Petals"
+named_base = { key = "pathfinder-monster-core:pPQyoQHTxrE2U7px", name = "Vampire Count" }

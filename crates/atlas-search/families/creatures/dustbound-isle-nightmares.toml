@@ -1,0 +1,10 @@
+name = "Dustbound Isle Nightmares"
+source_note = "Dreams of a Dustbound Isle uses the Horrid and Smoldering blocks for one nightmare role. The PaizoCon GM's recorded encounter shows a defeated nightmare re-forming as the weaker Smoldering Nightmare. Both blocks retain Smoke and Flaming Gallop."
+
+[[members]]
+key = "pfs-season-3-bestiary:2wV0Yv8uQpmRs2E5"
+name = "Smoldering Nightmare"
+
+[[members]]
+key = "pfs-season-3-bestiary:sfStaEmGGvXWftsn"
+name = "Horrid Nightmare"

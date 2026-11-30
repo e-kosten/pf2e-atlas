@@ -1,0 +1,10 @@
+name = "Chained Troll"
+source_note = "Parting Clouds gives both Chained Troll and Chained Drained Troll claws, jaws, and the same acid- and fire-sensitive regeneration. The drained block has lower statistics."
+
+[[members]]
+key = "pfs-season-2-bestiary:Cl2RNfFj3iuc1xp3"
+name = "Chained Troll"
+
+[[members]]
+key = "pfs-season-2-bestiary:LxPHOPYyrNhDNFod"
+name = "Chained Drained Troll"

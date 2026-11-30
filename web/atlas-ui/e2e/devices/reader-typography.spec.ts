@@ -161,6 +161,50 @@ test("reader links follow prose and badge links retain the badge scale", async (
   expect(await fontSize(traitLink)).toBeLessThan(bodySize);
 });
 
+test("reference drawer fits the document measure and reflows on phones @engine", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto("/records/browser-rules:rule000000000001");
+  await page.getByRole("link", { name: "Lantern Ward", exact: true }).press("Enter");
+
+  const drawer = page.getByRole("dialog");
+  await expect(
+    drawer.getByRole("heading", { name: "Lantern Ward", exact: true }),
+  ).toBeVisible();
+  const prose = drawer.locator(".prepared-content").first();
+  for (const fontSize of [16, 24]) {
+    await page.evaluate((size) => {
+      document.documentElement.style.fontSize = `${size}px`;
+    }, fontSize);
+    await expect
+      .poll(() =>
+        prose.evaluate((node) => {
+          const ruler = document.createElement("span");
+          ruler.style.cssText =
+            "position:absolute; inline-size:var(--document-measure)";
+          node.append(ruler);
+          const measure = ruler.getBoundingClientRect().width;
+          ruler.remove();
+          const content = node.closest('[aria-label="Reference content"]')!;
+          return Math.abs(content.getBoundingClientRect().width - measure);
+        }),
+      )
+      .toBeLessThan(1);
+  }
+
+  await page.setViewportSize({ width: 320, height: 640 });
+  await expect
+    .poll(async () => {
+      const bounds = await drawer.boundingBox();
+      return !!bounds && Math.abs(bounds.x) < 1 && Math.abs(bounds.width - 320) < 1;
+    })
+    .toBe(true);
+  await expect(
+    drawer.getByRole("button", { name: "Close reference preview", exact: true }),
+  ).toBeVisible();
+});
+
 test("drawer chip links match static chips and restore keyboard focus", async ({
   page,
 }) => {

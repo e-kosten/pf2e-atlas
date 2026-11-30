@@ -1,0 +1,20 @@
+name = "Ochre Jelly"
+source_note = "The Foundry actor Stabilized Ochre Jelly from Pathfinder Society Scenario #4-06: Signal from the Electric Laboratory is labeled a variant. Its block retains Constrict, Motion Sense 60 feet and Ochre Acid from Ochre Jelly."
+
+[[peers]]
+id = "ochre-jelly"
+name = "Ochre Jelly"
+
+[[peers]]
+id = "stabilized-ochre-jelly"
+name = "Stabilized Ochre Jelly"
+
+[[members]]
+key = "pathfinder-bestiary:uQBOJfjtzEXvpLQz"
+name = "Ochre Jelly"
+peer = "ochre-jelly"
+
+[[members]]
+key = "pfs-season-4-bestiary:neAEB3E1yECRRmEv"
+name = "Stabilized Ochre Jelly"
+peer = "stabilized-ochre-jelly"

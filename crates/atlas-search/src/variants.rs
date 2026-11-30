@@ -167,6 +167,12 @@ impl AtlasRetrievalService {
                 family: None,
             });
         };
+        if let Some(variants) = self.verified_creature_variants(&seed)? {
+            return Ok(VariantExploration {
+                variants,
+                family: None,
+            });
+        }
         let verified = verified::verified_group(self, &seed, include_family)?;
         let variants = match verified.group {
             Some(group) => VariantGroupOutcome::Content(Box::new(group)),

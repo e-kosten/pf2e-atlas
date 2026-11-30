@@ -1,0 +1,29 @@
+name = "Shades of Blood Vampire Counts"
+source_note = "The Foundry records for To Blot Out the Sun identify three named vampire counts. Ilnaphrae and Xarbaene are Elite, and Kaba carries a shortbow. All three retain the vampire count's Children of the Night, Coffin Restoration, and Mist Escape."
+
+[[peers]]
+id = "ilnaphrae"
+name = "Ilnaphrae"
+
+[[peers]]
+id = "xarbaene"
+name = "Xarbaene"
+
+[[peers]]
+id = "kaba"
+name = "Kaba"
+
+[[members]]
+key = "shades-of-blood-bestiary:0uwWDU01Ox58SysJ"
+name = "Ilnaphrae"
+peer = "ilnaphrae"
+
+[[members]]
+key = "shades-of-blood-bestiary:3W3H81R5UtM4C9jv"
+name = "Xarbaene"
+peer = "xarbaene"
+
+[[members]]
+key = "shades-of-blood-bestiary:AXllRfXjM0MXErIL"
+name = "Kaba"
+peer = "kaba"

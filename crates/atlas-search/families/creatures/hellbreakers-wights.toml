@@ -1,0 +1,20 @@
+name = "Hellbreakers Wights"
+source_note = "Hellbreakers gives the raised Erinys sisters their darts and martial techniques in M3. Warshard Wights have Urgathoa’s Weapon and their own spawn ability. Both use the Monster Core wight as their starting point."
+
+[[peers]]
+id = "erinys-sister-wight"
+name = "Erinys Sister Wight"
+
+[[peers]]
+id = "warshard-wight"
+name = "Warshard Wight"
+
+[[members]]
+key = "hellbreakers-bestiary:MB8uBxMtA9WJNrXq"
+name = "Erinys Sister Wight"
+peer = "erinys-sister-wight"
+
+[[members]]
+key = "hellbreakers-bestiary:c7Q4geXnB0FD8D8E"
+name = "Warshard Wight"
+peer = "warshard-wight"

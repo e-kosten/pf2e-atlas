@@ -304,6 +304,16 @@ impl SqliteIndexReader {
         .collect()
     }
 
+    pub fn has_eligible_record(&self, query: &ValidatedQuery) -> Result<bool, IndexError> {
+        let (eligible, params) = eligible_sql(query, None)?;
+        self.count_statement();
+        Ok(self.native()?.query_row(
+            &format!("SELECT EXISTS({eligible})"),
+            params_from_iter(params),
+            |row| row.get(0),
+        )?)
+    }
+
     pub fn eligible_keys(
         &self,
         query: &ValidatedQuery,

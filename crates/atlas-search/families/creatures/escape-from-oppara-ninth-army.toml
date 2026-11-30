@@ -1,0 +1,29 @@
+name = "Escape from Oppara Ninth Army"
+source_note = "Escape from Oppara areas A and B2 use separate Guard, Operative and Soldier roles in the Ninth Army fighting force. The appendices give each role its own tactics and list where it participates across the two scenario brackets."
+
+[[peers]]
+id = "guard"
+name = "Guard"
+
+[[peers]]
+id = "operative"
+name = "Operative"
+
+[[peers]]
+id = "soldier"
+name = "Soldier"
+
+[[members]]
+key = "pfs-season-3-bestiary:byhh6wysf9MdM7LM"
+name = "Ninth Army Guard"
+peer = "guard"
+
+[[members]]
+key = "pfs-season-3-bestiary:AffE7EuKLFijoJzG"
+name = "Ninth Army Operative"
+peer = "operative"
+
+[[members]]
+key = "pfs-season-3-bestiary:FfhpuXIxjhWGVnv2"
+name = "Ninth Army Soldier"
+peer = "soldier"

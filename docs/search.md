@@ -125,6 +125,12 @@ Open **Sort** to order results by name, level/rank or unit price. Add a second
 sorting rule to decide the order when the first values are equal. Missing values
 appear last whether sorting upwards or downwards.
 
+Submitting a first text query or opening a fresh Similar search puts the most
+relevant matches first. If you choose a sort for those results, it stays in
+effect as you refine the search. Clearing the query or Similar source restores
+your previous browse sort, including the same Random seed. If there’s no
+remembered browse sort, as when you open a copied link, browsing uses Name A–Z.
+
 When results are labelled **Top matches**, sorting orders that selected set of
 matches. It does not expand the search to every entry in the database. Sorting a
 saved list changes the current view while keeping its saved order.

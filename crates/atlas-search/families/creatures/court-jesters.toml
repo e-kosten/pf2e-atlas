@@ -1,0 +1,20 @@
+name = "Court Jesters"
+source_note = "Vaultlines gives Apokira and Yintro a shared Speak with Bats ability that identifies both by name. Both share Ultrasonic Pulse, Pointed Joke, and No Peeking! as separate court jesters."
+
+[[peers]]
+id = "apokira"
+name = "Apokira"
+
+[[peers]]
+id = "yintro"
+name = "Yintro"
+
+[[members]]
+key = "vaultlines-bestiary:nAMAiOCZluFXmDk3"
+name = "Apokira"
+peer = "apokira"
+
+[[members]]
+key = "vaultlines-bestiary:oSB9zE2VILq8rtA2"
+name = "Yintro"
+peer = "yintro"

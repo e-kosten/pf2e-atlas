@@ -1,0 +1,40 @@
+name = "Ogre Glutton"
+source_note = "The Foundry actor Aezar from Pathfinder Adventures: Troubles in Grayce is labeled a variant. Its block retains Glutton's Feast, Glutton's Rush and Swallow Whole from Ogre Glutton. The Foundry actor Big Katsu from Pathfinder Society Scenario #6-05: Silver Bark, Golden Blades is labeled a variant. Its block retains Glutton's Feast, Glutton's Rush and Swallow Whole from Ogre Glutton. The Ogre Slug retains Glutton’s Feast, Glutton’s Rush, and Swallow Whole from the ogre glutton. Its own pack of explosives gives it Throw Powder Keg."
+
+[[peers]]
+id = "ogre-glutton"
+name = "Ogre Glutton"
+
+[[peers]]
+id = "aezar"
+name = "Aezar"
+
+[[peers]]
+id = "big-katsu"
+name = "Big Katsu"
+
+[[peers]]
+id = "ogre-slug"
+name = "Ogre Slug"
+
+[[members]]
+key = "pathfinder-monster-core:X7PaA6XgvrY5ByfM"
+name = "Ogre Glutton"
+peer = "ogre-glutton"
+
+[[members]]
+key = "troubles-in-grayce-bestiary:TwrwjR9OPZTDyVZB"
+name = "Aezar"
+peer = "aezar"
+named_base = { key = "pathfinder-monster-core:X7PaA6XgvrY5ByfM", name = "Ogre Glutton" }
+
+[[members]]
+key = "pfs-season-6-bestiary:zPCvmyhQFzAG8xbD"
+name = "Big Katsu"
+peer = "big-katsu"
+named_base = { key = "pathfinder-monster-core:X7PaA6XgvrY5ByfM", name = "Ogre Glutton" }
+
+[[members]]
+key = "outlaws-of-alkenstar-bestiary:5jRhf7NP9thQtYCe"
+name = "Ogre Slug"
+peer = "ogre-slug"

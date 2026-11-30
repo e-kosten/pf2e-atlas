@@ -1,0 +1,20 @@
+name = "Band of Blades Magi"
+source_note = "The Choosing places the Blade Magi in H12 under Arodeth’s command. Both use Spellstrike and Arcane Cascade, with different weapons and magus techniques."
+
+[[peers]]
+id = "blade-magus"
+name = "Blade Magus"
+
+[[peers]]
+id = "arodeth"
+name = "Arodeth"
+
+[[members]]
+key = "stolen-fate-bestiary:7ze52pL9OFjZBGWa"
+name = "Blade Magus"
+peer = "blade-magus"
+
+[[members]]
+key = "stolen-fate-bestiary:oWFqioYktqayWFlS"
+name = "Arodeth"
+peer = "arodeth"

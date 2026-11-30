@@ -1,0 +1,30 @@
+name = "River Drake"
+source_note = "The Foundry actor Enraged Bun the Black from Pathfinder Society Scenario #6-05: Silver Bark, Golden Blades is labeled a variant. Its block retains Caustic Mucus, Draconic Frenzy and Speed Surge from River Drake. The Foundry actor Demonic River Drake from Pathfinder Society Scenario #6-00: Salt of the Ocean is labeled a variant. Its block retains Draconic Frenzy, Speed Surge and Tail Lash from River Drake."
+
+[[peers]]
+id = "river-drake"
+name = "River Drake"
+
+[[peers]]
+id = "enraged-bun-the-black"
+name = "Enraged Bun the Black"
+
+[[peers]]
+id = "demonic-river-drake"
+name = "Demonic River Drake"
+
+[[members]]
+key = "pathfinder-monster-core:nMC9d7ORMz3cdaHa"
+name = "River Drake"
+peer = "river-drake"
+
+[[members]]
+key = "pfs-season-6-bestiary:wcgXXXDuc8RzUl3P"
+name = "Enraged Bun the Black"
+peer = "enraged-bun-the-black"
+named_base = { key = "pathfinder-monster-core:nMC9d7ORMz3cdaHa", name = "River Drake" }
+
+[[members]]
+key = "pfs-season-6-bestiary:dCIHriuIvqhS1SDB"
+name = "Demonic River Drake"
+peer = "demonic-river-drake"

@@ -20,3 +20,4 @@ mkdir -p "$desktop/src-tauri/binaries"
 cp "$root/target/debug/atlas" "$desktop/src-tauri/binaries/atlas-$target"
 cd "$desktop"
 PATH="$desktop/macos-tools:$PATH" ./node_modules/.bin/tauri build --debug --bundles app --no-sign -- --locked
+node "$desktop/smoke-bundle-receipt.mjs" "$CARGO_TARGET_DIR/debug/bundle/macos/PF2e Atlas.app"

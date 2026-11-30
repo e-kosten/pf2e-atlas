@@ -1,0 +1,29 @@
+name = "Kasesh Triarchs"
+source_note = "Vaultlines identifies Life, Death, and Balance as distinct kasesh triarchs. Each has a signature ability and grants a different pair of spells to a gestalt."
+
+[[peers]]
+id = "life"
+name = "Life"
+
+[[peers]]
+id = "death"
+name = "Death"
+
+[[peers]]
+id = "balance"
+name = "Balance"
+
+[[members]]
+key = "vaultlines-bestiary:oxG6lUvCTbOZw3eB"
+name = "Life"
+peer = "life"
+
+[[members]]
+key = "vaultlines-bestiary:dXZgWKqeOITEB4L2"
+name = "Death"
+peer = "death"
+
+[[members]]
+key = "vaultlines-bestiary:aSklrL75r03WPttz"
+name = "Balance"
+peer = "balance"

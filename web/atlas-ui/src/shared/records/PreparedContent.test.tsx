@@ -2,6 +2,7 @@ import { referenceRecordTarget } from "./recordReferenceDestination";
 import { RouterTestContext } from "../../test/router";
 import { within, waitFor, fireEvent, render, screen } from "@testing-library/react";
 import { PreparedContent } from "./PreparedContent";
+import type { PreparedContentFieldView } from "../../generated/atlas";
 import { destinationHref } from "../../app/navigation";
 import { recordDestination } from "../../app/destinations";
 import { detailFixture } from "../../test/fixtures";
@@ -1062,5 +1063,62 @@ it.each([
     fireEvent.keyDown(popup, { key: "Escape" });
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
     await waitFor(() => expect(button).toHaveFocus());
+  },
+);
+
+it.each([true, false])(
+  "keeps the full journal readable with matching focus evidence: %s",
+  async (matches) => {
+    const content: PreparedContentFieldView = {
+      locator: {
+        record: "journals:classes",
+        field: "/text/content",
+        embedded_path: [{ collection: "/pages", identity: { Stable: "wizard" } }],
+      },
+      role: "description",
+      source_fingerprint: null,
+      body: {
+        kind: "html",
+        html: "<h2>Introduction</h2><h2>Spellcasting</h2><p>Read the spell rules.</p>",
+        controls: [],
+        inclusions: [],
+      },
+      section_rendering: {
+        html: '<h2 data-atlas-source-section="0">Introduction</h2><h2 data-atlas-source-section="1">Spellcasting</h2><p data-atlas-source-section="1">Read the spell rules.</p>',
+        selection_version: "structural-source-sections/v4",
+        canonical_html_sha256: "current",
+      },
+    };
+    const onReady = vi.fn();
+    render(
+      <PreparedContent
+        content={content}
+        documentNavigation
+        passageFocus={{
+          navigation: {
+            record_key: content.locator.record,
+            embedded_path: content.locator.embedded_path,
+            field: content.locator.field,
+            source_fingerprint: content.source_fingerprint,
+            passage: {
+              kind: "html_section",
+              selection_version: "structural-source-sections/v4",
+              prepared_html_sha256: matches ? "current" : "older",
+              canonical_text_sha256: "text",
+              section_ordinal: 1,
+              label: "Spellcasting",
+              chunk_bytes: { start: 0, end: 14 },
+            },
+          },
+          onReady,
+        }}
+        onReference={vi.fn()}
+      />,
+    );
+    const target = screen.getByRole("heading", { name: "Spellcasting" });
+    expect(screen.getByRole("heading", { name: "Introduction" })).toBeVisible();
+    await waitFor(() =>
+      expect(onReady).toHaveBeenCalledExactlyOnceWith(matches ? target : undefined),
+    );
   },
 );

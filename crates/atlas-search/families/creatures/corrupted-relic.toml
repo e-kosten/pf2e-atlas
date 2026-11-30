@@ -1,0 +1,20 @@
+name = "Corrupted Relic"
+source_note = "Debased Relic retains the Bestiary 3 corrupted relic’s Manifest, Sudden Manifestation, and Death Gaze."
+
+[[peers]]
+id = "corrupted-relic"
+name = "Corrupted Relic"
+
+[[peers]]
+id = "debased-relic"
+name = "Debased Relic"
+
+[[members]]
+key = "pathfinder-bestiary-3:uP6dE5adlWJ9DrFY"
+name = "Corrupted Relic"
+peer = "corrupted-relic"
+
+[[members]]
+key = "pfs-season-3-bestiary:P0Y86CC9ULe0D4x7"
+name = "Debased Relic"
+peer = "debased-relic"

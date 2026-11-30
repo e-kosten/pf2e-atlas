@@ -1,0 +1,11 @@
+name = "Bone Croupier"
+source_note = "The named Mister Moxie retains the Bone Croupier’s Change of Luck and adds Pick a Card, Any Card."
+
+[[members]]
+key = "book-of-the-dead-bestiary:ol2lji9lH7PXh1uw"
+name = "Bone Croupier"
+
+[[members]]
+key = "bastion-of-blasphemies-bestiary:3DaUib6ncSr0Ay5H"
+name = "Mister Moxie"
+named_base = { key = "book-of-the-dead-bestiary:ol2lji9lH7PXh1uw", name = "Bone Croupier" }

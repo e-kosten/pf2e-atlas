@@ -1,0 +1,20 @@
+name = "Frost Drake"
+source_note = "The Drake Courser has the frost drake’s fangs, tail, ice climbing, and freezing mist kit. Its Battle Dance and Buffeting Surge are specific to its adapted role."
+
+[[peers]]
+id = "frost-drake"
+name = "Frost Drake"
+
+[[peers]]
+id = "drake-courser"
+name = "Drake Courser"
+
+[[members]]
+key = "pathfinder-monster-core:2SixuEUfKpEyfOEY"
+name = "Frost Drake"
+peer = "frost-drake"
+
+[[members]]
+key = "fists-of-the-ruby-phoenix-bestiary:ybPcnDqULaojoU8a"
+name = "Drake Courser"
+peer = "drake-courser"

@@ -1,0 +1,20 @@
+name = "Kingmaker Gnome Ghosts"
+source_note = "Kingmaker gives Jin Durwhimmer and Xae separate names and stat blocks. Both use Rejuvenation and Site Bound, with effects specific to their own haunting."
+
+[[peers]]
+id = "jin-durwhimmer"
+name = "Jin Durwhimmer"
+
+[[peers]]
+id = "xae"
+name = "Xae"
+
+[[members]]
+key = "kingmaker-bestiary:jmH2nbWRJSYgzx5z"
+name = "Jin Durwhimmer"
+peer = "jin-durwhimmer"
+
+[[members]]
+key = "kingmaker-bestiary:ylMXDs2f7C0YKdZY"
+name = "Xae"
+peer = "xae"

@@ -1,0 +1,11 @@
+name = "Storm Hag"
+source_note = "The Foundry actor Iogaka from Pathfinder Monster Core 2 is labeled a variant. Its block retains Coven, Storm Passage and Stormcalling from Storm Hag."
+
+[[members]]
+key = "pathfinder-monster-core-2:AjEh9Mk44RleMwSR"
+name = "Storm Hag"
+
+[[members]]
+key = "season-of-ghosts-bestiary:2a0uJf5XIt6z2R0Y"
+name = "Iogaka"
+named_base = { key = "pathfinder-monster-core-2:AjEh9Mk44RleMwSR", name = "Storm Hag" }

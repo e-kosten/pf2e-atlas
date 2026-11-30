@@ -1,0 +1,11 @@
+name = "Leydroth"
+source_note = "The Foundry actor Etumult from Pathfinder Adventure Path #225: Vaultlines is labeled a variant. Its block retains Dispelling Roar, Dispelling Strike and Magic Sense from Leydroth."
+
+[[members]]
+key = "pathfinder-bestiary-2:GBBVBEAsznP8A5gv"
+name = "Leydroth"
+
+[[members]]
+key = "vaultlines-bestiary:GBBVBEAsznP8A5gv"
+name = "Etumult"
+named_base = { key = "pathfinder-bestiary-2:GBBVBEAsznP8A5gv", name = "Leydroth" }

@@ -1,0 +1,11 @@
+name = "Ahuizotl"
+source_note = "The Foundry actor Irahkatu from Pathfinder Kingmaker is labeled a variant. Its block retains Tail Drag and Voice Imitation from Ahuizotl."
+
+[[members]]
+key = "pathfinder-monster-core-2:zstEJQKVAKoMskcM"
+name = "Ahuizotl"
+
+[[members]]
+key = "kingmaker-bestiary:v2cJC9tdjRHexMwa"
+name = "Irahkatu"
+named_base = { key = "pathfinder-monster-core-2:zstEJQKVAKoMskcM", name = "Ahuizotl" }

@@ -1,0 +1,20 @@
+name = "Globster"
+source_note = "The Foundry actor Demontangle from Pathfinder Adventure Path: Gatewalkers is labeled a variant. Its block retains Constrict, Nauseating Slap and Saturated from Globster."
+
+[[peers]]
+id = "globster"
+name = "Globster"
+
+[[peers]]
+id = "demontangle"
+name = "Demontangle"
+
+[[members]]
+key = "pathfinder-monster-core:H9CHNiW18cRFocNO"
+name = "Globster"
+peer = "globster"
+
+[[members]]
+key = "gatewalkers-bestiary:NeNIMJO0P1KA8KCM"
+name = "Demontangle"
+peer = "demontangle"

@@ -1,0 +1,29 @@
+name = "Nosferatus"
+source_note = "The Broken Palace identifies Vikandian as a nosferatu. His swashbuckler role has its own panache and sword cane rules. The Monster Core 2 Malefactor and Overlord are distinct roles of the same undead kind."
+
+[[peers]]
+id = "malefactor"
+name = "Malefactor"
+
+[[peers]]
+id = "overlord"
+name = "Overlord"
+
+[[peers]]
+id = "vikandian"
+name = "Vikandian"
+
+[[members]]
+key = "pathfinder-monster-core-2:rchfzUI2MVOVp56K"
+name = "Nosferatu Malefactor"
+peer = "malefactor"
+
+[[members]]
+key = "pathfinder-monster-core-2:pMNBNo8VMAJdlhN3"
+name = "Nosferatu Overlord"
+peer = "overlord"
+
+[[members]]
+key = "shades-of-blood-bestiary:PdbSy7QbpzOL6TaZ"
+name = "Vikandian"
+peer = "vikandian"

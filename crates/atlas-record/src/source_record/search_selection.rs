@@ -413,6 +413,125 @@ pub fn select_prepared_html_sections(
     partition_prepared_html(&document, html).map(|partition| partition.sections)
 }
 
+/// Checked landings for tables and named sections in an authored class chapter.
+pub struct ClassChapterAddresses {
+    pub advancement: Option<SourcePassageAddress>,
+    pub spell_slots: Option<SourcePassageAddress>,
+    pub starting_skills: Option<SourcePassageAddress>,
+    pub choices: Vec<(String, SourcePassageAddress)>,
+}
+
+pub fn class_chapter_addresses(
+    html: &str,
+    locator: SourceContentLocator,
+    choice_headings: &[&str],
+) -> Result<ClassChapterAddresses, SourceSelectionError> {
+    let document = Html::parse_fragment(html);
+    let partition = partition_prepared_html(&document, html)?;
+    let field = SourceSelectedField {
+        locator,
+        role: SourceContentRole::Description,
+        prepared_html_sha256: Some(hash(html)),
+        sections: partition.sections,
+    };
+    let table_sections = |headers: &[&str]| {
+        let mut matches = partition
+            .section_nodes
+            .iter()
+            .filter_map(|(node, ordinal)| {
+                let element = ElementRef::wrap(document.tree.get(*node)?)?;
+                if element.value().name() != "table" {
+                    return None;
+                }
+                let row = element
+                    .descendent_elements()
+                    .find(|child| child.value().name() == "tr")?;
+                let cells = row
+                    .child_elements()
+                    .filter(|cell| matches!(cell.value().name(), "th" | "td"))
+                    .map(|cell| {
+                        cell.text()
+                            .collect::<String>()
+                            .split_whitespace()
+                            .collect::<Vec<_>>()
+                            .join(" ")
+                    });
+                cells
+                    .take(headers.len())
+                    .eq(headers.iter().copied())
+                    .then_some(*ordinal)
+            });
+        let ordinal = matches.next()?;
+        if matches.next().is_some() {
+            return None;
+        }
+        field
+            .sections
+            .get(ordinal)
+            .map(|section| field.section_address(section))
+    };
+    let choices = choice_headings
+        .iter()
+        .filter_map(|label| {
+            let mut matches = field.sections.iter().filter(|s| {
+                s.kind == SourceSelectedSectionKind::Heading && s.label.as_deref() == Some(*label)
+            });
+            let section = matches.next()?;
+            matches
+                .next()
+                .is_none()
+                .then(|| ((*label).to_owned(), field.section_address(section)))
+        })
+        .collect();
+    let mut starting_skills = field.sections.iter().filter(|section| {
+        section.kind == SourceSelectedSectionKind::Heading
+            && section
+                .heading_chain
+                .iter()
+                .map(String::as_str)
+                .eq(["Initial Proficiencies", "Skills"])
+    });
+    let starting_skills = starting_skills
+        .next()
+        .filter(|_| starting_skills.next().is_none());
+    Ok(ClassChapterAddresses {
+        advancement: table_sections(&["Your Level", "Class Features"]),
+        spell_slots: table_sections(&["Your Level", "Cantrips"]),
+        starting_skills: starting_skills.map(|section| field.section_address(section)),
+        choices,
+    })
+}
+
+/// Remove a label-only jump from a transient reading copy. Preserve references
+/// embedded in prose and any paragraphs with their own controls.
+pub fn without_standalone_reference(html: &str, ordinal: usize, label: &str) -> Option<String> {
+    let mut document = Html::parse_fragment(html);
+    let ordinal = ordinal.to_string();
+    let host = document
+        .root_element()
+        .child_elements()
+        .find_map(|paragraph| {
+            if paragraph.value().name() != "p" || !paragraph.text().eq([label]) {
+                return None;
+            }
+            let mut markers = paragraph.descendent_elements().filter(|node| {
+                [
+                    "data-atlas-reference",
+                    "data-atlas-interaction",
+                    "data-atlas-inclusion",
+                ]
+                .iter()
+                .any(|attribute| node.attr(attribute).is_some())
+            });
+            let marker = markers.next()?;
+            (marker.attr("data-atlas-reference") == Some(ordinal.as_str())
+                && markers.next().is_none())
+            .then_some(paragraph.id())
+        })?;
+    document.tree.get_mut(host)?.detach();
+    Some(document.root_element().inner_html())
+}
+
 struct PreparedHtmlPartition {
     sections: Vec<SourceSelectedSection>,
     section_nodes: Vec<(NodeId, usize)>,
@@ -1263,5 +1382,51 @@ mod tests {
                 );
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod class_chapter_tests {
+    use super::*;
+
+    #[test]
+    fn class_links_land_in_table_sections_and_skip_ambiguous_headings() {
+        let html = concat!(
+            "<h2>Class Features</h2><table><tr><th>Your Level</th><th>Class Features</th></tr>",
+            "<tr><td>1</td><td>Class feature</td></tr></table>",
+            "<h3>Spellcasting</h3><p>Prepared spells.</p>",
+            "<h4>Changing Spells</h4><table><tr><th>Your Level</th><th>Cantrips</th><th>1st</th></tr>",
+            "<tr><td>1</td><td>5</td><td>2</td></tr></table>",
+            "<h2>Choice</h2><p>First choice</p><h2>Choice</h2><p>Second choice</p>",
+            "<h2>Other Choice</h2><p>One choice</p>",
+        );
+        let locator = SourceContentLocator {
+            record: RecordKey::parse("journals:classes").unwrap(),
+            owners: vec![],
+            field: "/text/content".into(),
+        };
+        let links = class_chapter_addresses(html, locator, &["Choice", "Other Choice"]).unwrap();
+        for (address, expected) in [
+            (links.advancement.unwrap(), "Class feature"),
+            (links.spell_slots.unwrap(), "Cantrips"),
+            (links.choices[0].1.clone(), "One choice"),
+        ] {
+            let excerpt = recover_source_passage(Some(html), None, &address).unwrap();
+            assert!(excerpt.contains(expected), "{excerpt}");
+        }
+        assert_eq!(links.choices.len(), 1);
+        assert_eq!(links.choices[0].0, "Other Choice");
+    }
+
+    #[test]
+    fn replaces_only_a_standalone_class_link() {
+        let link = r#"<p><em><span data-atlas-reference="0">Fighter</span></em></p>"#;
+        let content = format!(
+            r#"<p>Intro.</p>{link}<p>Alternate <span data-atlas-reference="1">Fighter</span> rules.</p>"#
+        );
+        let result = without_standalone_reference(&content, 0, "Fighter").unwrap();
+        assert!(!result.contains(link));
+        assert!(result.contains("Alternate"));
+        assert!(without_standalone_reference(&content, 1, "Fighter").is_none());
     }
 }

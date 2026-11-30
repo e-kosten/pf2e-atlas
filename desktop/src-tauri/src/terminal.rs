@@ -339,6 +339,13 @@ impl Destination {
 }
 
 pub fn confirm(app: &AppHandle, status: &Status) -> Result<bool, String> {
+    #[cfg(debug_assertions)]
+    if crate::smoke::block_background_escape(
+        "Unexpected native dialog",
+        "Confirm bundled CLI replacement",
+    ) {
+        return Err("Confirmation requires foreground presentation.".into());
+    }
     let (send, receive) = mpsc::sync_channel(1);
     let message = format!(
         "Replace the command at {} with a link to Atlas {} bundled with this app?",
@@ -364,6 +371,13 @@ pub fn confirm(app: &AppHandle, status: &Status) -> Result<bool, String> {
 }
 
 pub fn choose_folder(app: &AppHandle) -> Result<Option<PathBuf>, String> {
+    #[cfg(debug_assertions)]
+    if crate::smoke::block_background_escape(
+        "Unexpected native dialog",
+        "Choose a terminal bin folder",
+    ) {
+        return Err("Folder selection requires foreground presentation.".into());
+    }
     let (tx, rx) = mpsc::sync_channel(1);
     run_on_main(app, move |_| {
         let selected = MainThreadMarker::new().and_then(|main| {

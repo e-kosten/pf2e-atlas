@@ -12,11 +12,11 @@ use minisign_verify::{PublicKey, Signature};
 use semver::Version;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
-use tauri::{AppHandle, Manager, WebviewWindow};
+use tauri::{AppHandle, Manager, WebviewWindow, async_runtime::Mutex as AsyncMutex};
 use tauri_plugin_updater::{Update, UpdaterExt};
 use url::Url;
 
-use crate::workspace_switch::{self, Admission, Build, Role, Transition, Waiting};
+use crate::workspace_switch::{self, Admission, Build, Config, Role, Transition, Waiting};
 
 use crate::{Desktop, current_product, display, lock, opening, process, staged_setup};
 
@@ -116,6 +116,17 @@ impl Channel {
             Self::Nightly { timestamp, commit } => format!("nightly/{timestamp}.{commit}"),
         }
     }
+}
+
+fn tag_version(tag: &str) -> Option<Version> {
+    let version = if let Some(stable) = tag.strip_prefix("release/v") {
+        Version::parse(stable).ok()?
+    } else {
+        let nightly = tag.strip_prefix("nightly/")?;
+        Version::parse(&format!("0.0.0-nightly.{nightly}")).ok()?
+    };
+    let channel = Channel::from_version(&version)?;
+    (channel.tag(&version) == tag).then_some(version)
 }
 
 fn newer(installed: &Version, candidate: &Version) -> bool {
@@ -347,6 +358,7 @@ async fn read_descriptor(
 #[derive(Default)]
 pub(crate) struct Updates {
     state: Mutex<State>,
+    discovery: AsyncMutex<()>,
 }
 
 #[derive(Default)]
@@ -355,9 +367,39 @@ struct State {
     channel_offer: Option<Offer>,
     return_version: Option<String>,
     attempt: Option<Snapshot>,
+    preference_generation: u64,
 }
 
+const INSTALLING: &str = "Atlas is already installing an update.";
+
 impl State {
+    fn publish_check(
+        &mut self,
+        preference_generation: u64,
+        normal: Result<Option<Offer>, String>,
+        returning: Option<Option<String>>,
+    ) -> Result<(CheckResult, bool), String> {
+        if self.preference_generation != preference_generation {
+            return Err("The update preference changed. Check again.".into());
+        }
+        if self.active().is_some() {
+            return Err(INSTALLING.into());
+        }
+        let normal = normal?;
+        let mut changed = offer_version(&self.offer) != offer_version(&normal);
+        let result = if normal.is_some() {
+            CheckResult::Available
+        } else {
+            CheckResult::Current
+        };
+        self.offer = normal;
+        if let Some(returning) = returning {
+            changed |= self.return_version != returning;
+            self.return_version = returning;
+        }
+        Ok((result, changed))
+    }
+
     fn active(&self) -> Option<&Snapshot> {
         self.attempt
             .as_ref()
@@ -408,8 +450,24 @@ pub(crate) struct ChannelSnapshot {
     returning: Option<workspace_switch::ReturnChoice>,
     ready: bool,
     pending_version: Option<String>,
+    pending_revision: Option<String>,
     busy: bool,
     error: Option<String>,
+    check: Option<CheckAvailability>,
+}
+
+#[derive(Serialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+enum CheckAvailability {
+    Ready,
+    Blocked { reason: &'static str },
+}
+
+#[derive(Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum CheckResult {
+    Available,
+    Current,
 }
 
 #[derive(Default)]
@@ -460,6 +518,17 @@ fn selection_views(
     };
     let config = selection.config;
     let changed = active != config.active;
+    let check = updater_key().map(|_| {
+        if let Some(reason) = if changed {
+            Some(workspace_switch::CHANGED_WORKSPACE)
+        } else {
+            discovery_blocked(&config)
+        } {
+            CheckAvailability::Blocked { reason }
+        } else {
+            CheckAvailability::Ready
+        }
+    });
     let update = state.active().cloned().or_else(|| {
         offer.filter(|_| {
             !changed
@@ -469,30 +538,35 @@ fn selection_views(
                     .is_some_and(|choice| choice.updates == Waiting::Hold)
         })
     });
-    let channel = installed.map(|installed| ChannelSnapshot {
-        active,
-        workspace_path: Some(pinned),
-        other_exists: selection
-            .workspaces
-            .iter()
-            .any(|workspace| workspace.role == active.other() && workspace.exists),
-        returning: config.returning,
-        ready: state.return_version.is_some(),
-        pending_version: config
+    let channel = installed.map(|installed| {
+        let pending = config
             .pending
-            .filter(|pending| pending.previous_resumed && pending.before == installed)
-            .map(|pending| pending.target.version),
-        installed,
-        busy: changed || state.active().is_some(),
-        error: if changed {
-            Some(workspace_switch::CHANGED_WORKSPACE.into())
-        } else {
-            state
-                .attempt
-                .as_ref()
-                .filter(|attempt| attempt.switching)
-                .and_then(|attempt| attempt.error.clone())
-        },
+            .as_ref()
+            .filter(|pending| pending.previous_resumed && pending.before == installed);
+        ChannelSnapshot {
+            active,
+            workspace_path: Some(pinned),
+            other_exists: selection
+                .workspaces
+                .iter()
+                .any(|workspace| workspace.role == active.other() && workspace.exists),
+            returning: config.returning,
+            ready: state.return_version.is_some(),
+            pending_version: pending.map(|pending| pending.target.version.clone()),
+            pending_revision: pending.map(|_| config.revision.to_string()),
+            installed,
+            busy: changed || state.active().is_some(),
+            check,
+            error: if changed {
+                Some(workspace_switch::CHANGED_WORKSPACE.into())
+            } else {
+                state
+                    .attempt
+                    .as_ref()
+                    .filter(|attempt| attempt.switching)
+                    .and_then(|attempt| attempt.error.clone())
+            },
+        }
     });
     BroadcastUpdates { update, channel }
 }
@@ -544,20 +618,120 @@ impl ReleaseSource {
     }
 }
 
+fn updater_key() -> Option<&'static str> {
+    option_env!("ATLAS_UPDATER_PUBLIC_KEY").filter(|key| !key.is_empty())
+}
+
+struct Discovery {
+    installed: Version,
+    channel: Channel,
+    key: &'static str,
+    source: ReleaseSource,
+}
+
+impl Discovery {
+    fn bundled() -> Result<Option<Self>, String> {
+        let Some(installed) =
+            option_env!("ATLAS_DESKTOP_RELEASE").and_then(|value| Version::parse(value).ok())
+        else {
+            return Ok(None);
+        };
+        let Some(channel) = Channel::from_version(&installed) else {
+            return Ok(None);
+        };
+        let Some(key) = updater_key() else {
+            return Ok(None);
+        };
+        Ok(Some(Self {
+            installed,
+            channel,
+            key,
+            source: ReleaseSource::bundled()?,
+        }))
+    }
+
+    async fn installed_offer(
+        &self,
+        app: &AppHandle,
+        config: &Config,
+    ) -> Result<Option<Offer>, String> {
+        let tag = newer_tag(
+            &self.installed,
+            release_tag(&self.channel, &self.source).await?,
+        )?;
+        let Some(tag) = tag else {
+            return Ok(None);
+        };
+        let prove = config.active != Role::Original || config.returning.is_some();
+        let offer = check_tag(
+            app,
+            &self.installed,
+            tag,
+            self.key,
+            &self.source,
+            false,
+            prove,
+        )
+        .await?
+        .ok_or("Atlas couldn’t retrieve this release’s update information.")?;
+        let offer = if offer.descriptor.is_some() {
+            authorize(offer, config.clone(), config.active, false, false)
+                .await
+                .map_err(|error| match error {
+                    ChannelError::Unavailable(message) | ChannelError::Failed(message) => message,
+                })?
+        } else {
+            offer
+        };
+        Ok(Some(offer))
+    }
+
+    async fn stable_return_version(&self, app: &AppHandle, config: &Config) -> Option<String> {
+        let (Channel::Nightly { .. }, Some(choice)) = (&self.channel, &config.returning) else {
+            return None;
+        };
+        let offer = check(
+            app,
+            &self.installed,
+            &Channel::Stable,
+            self.key,
+            &self.source,
+            true,
+            true,
+        )
+        .await
+        .ok()??;
+        authorize(offer, config.clone(), choice.workspace, true, false)
+            .await
+            .ok()
+            .map(|offer| offer.update.version)
+    }
+}
+
+fn newer_tag(installed: &Version, tag: Option<String>) -> Result<Option<String>, String> {
+    let tag = tag.ok_or("Atlas couldn’t retrieve update information for this release channel.")?;
+    let candidate = tag_version(&tag).ok_or("Atlas couldn’t verify the release channel.")?;
+    Ok(newer(installed, &candidate).then_some(tag))
+}
+
+fn discovery_blocked(config: &Config) -> Option<&'static str> {
+    if config.pending.is_some() {
+        Some("Finish the pending installation before checking for updates.")
+    } else if config
+        .returning
+        .as_ref()
+        .is_some_and(|choice| choice.updates == Waiting::Hold)
+    {
+        Some("Nightly updates are paused while waiting for Stable.")
+    } else {
+        None
+    }
+}
+
 pub(crate) fn start(app: &AppHandle) {
-    let Some(installed) =
-        option_env!("ATLAS_DESKTOP_RELEASE").and_then(|value| Version::parse(value).ok())
-    else {
-        return;
-    };
-    let Some(channel) = Channel::from_version(&installed) else {
-        return;
-    };
-    let Some(key) = option_env!("ATLAS_UPDATER_PUBLIC_KEY").filter(|key| !key.is_empty()) else {
-        return;
-    };
-    let source = match ReleaseSource::bundled() {
-        Ok(source) => source,
+    let discovery = match Discovery::bundled() {
+        Ok(Some(discovery)) => discovery,
+        Ok(None) => return,
         Err(error) => {
             eprintln!("Could not configure Atlas update feed: {error}");
             return;
@@ -566,32 +740,11 @@ pub(crate) fn start(app: &AppHandle) {
     let _ = rustls::crypto::ring::default_provider().install_default();
     let app = app.clone();
     std::thread::spawn(move || {
-        let mut first = true;
-        loop {
-            if !first {
-                std::thread::sleep(Duration::from_secs(4 * 60 * 60));
+        while !app.state::<Desktop>().quitting.load(Ordering::Acquire) {
+            if let Err(error) = tauri::async_runtime::block_on(poll(&app, &discovery, None)) {
+                eprintln!("Atlas update check failed: {error}");
             }
-            first = false;
-            if app.state::<Desktop>().quitting.load(Ordering::Acquire) {
-                return;
-            }
-            match tauri::async_runtime::block_on(poll(&app, &installed, &channel, key, &source)) {
-                Ok((normal, returning)) => {
-                    let desktop = app.state::<Desktop>();
-                    let mut state = lock(&desktop.updates.state);
-                    if state.active().is_none() {
-                        let changed = offer_version(&state.offer) != offer_version(&normal)
-                            || state.return_version.as_deref() != offer_version(&returning);
-                        state.offer = normal;
-                        state.return_version = offer_version(&returning).map(str::to_owned);
-                        if changed {
-                            drop(state);
-                            staged_setup::broadcast(&app);
-                        }
-                    }
-                }
-                Err(error) => eprintln!("Atlas update check failed: {error}"),
-            }
+            std::thread::sleep(Duration::from_secs(4 * 60 * 60));
         }
     });
 }
@@ -600,59 +753,79 @@ fn offer_version(offer: &Option<Offer>) -> Option<&str> {
     offer.as_ref().map(|entry| entry.update.version.as_str())
 }
 
+fn authorize_check(app: &AppHandle, window: &WebviewWindow, token: &str) -> Result<(), String> {
+    let (_, instance) = current_product(app)?;
+    if !app
+        .state::<Desktop>()
+        .staged_setup
+        .authorize_document(window, &instance, token)
+    {
+        return Err("Open Updates again in the current Atlas window.".into());
+    }
+    Ok(())
+}
+
+#[tauri::command]
+pub(crate) async fn desktop_check_for_updates(
+    window: WebviewWindow,
+    token: String,
+) -> Result<CheckResult, String> {
+    let app = window.app_handle();
+    authorize_check(app, &window, &token)?;
+    let discovery = Discovery::bundled()?.ok_or("This build does not support signed updates.")?;
+    poll(app, &discovery, Some((&window, &token))).await
+}
+
 async fn poll(
     app: &AppHandle,
-    installed: &Version,
-    channel: &Channel,
-    key: &str,
-    source: &ReleaseSource,
-) -> Result<(Option<Offer>, Option<Offer>), String> {
+    discovery: &Discovery,
+    caller: Option<(&WebviewWindow, &str)>,
+) -> Result<CheckResult, String> {
+    let desktop = app.state::<Desktop>();
+    let _discovery = desktop.updates.discovery.lock().await;
+    if let Some((window, token)) = caller {
+        authorize_check(app, window, token)?;
+    }
+    let manual = caller.is_some();
+    let generation = {
+        let state = lock(&desktop.updates.state);
+        if state.active().is_some() {
+            return Err(INSTALLING.into());
+        }
+        state.preference_generation
+    };
     let config = workspace_switch::load_current(app)?;
-    if config.pending.is_some() {
-        return Ok((None, None));
-    }
-    let normal = if config
-        .returning
-        .as_ref()
-        .is_some_and(|choice| choice.updates == Waiting::Hold)
-    {
-        None
-    } else {
-        let prove = config.active != Role::Original || config.returning.is_some();
-        match check(app, installed, channel, key, source, false, prove).await {
-            Ok(Some(offer)) if offer.descriptor.is_some() => {
-                match authorize(offer, config.clone(), config.active, false, false).await {
-                    Ok(offer) => Some(offer),
-                    Err(error) => {
-                        eprintln!(
-                            "Atlas could not verify the workspace for its next update: {error:?}"
-                        );
-                        None
-                    }
-                }
-            }
-            Ok(offer) => offer,
-            Err(error) => {
-                eprintln!("Atlas could not verify its next update: {error}");
-                None
-            }
+    let normal = if let Some(reason) = discovery_blocked(&config) {
+        if manual {
+            return Err(reason.into());
         }
-    };
-    let returning = if let (Channel::Nightly { .. }, Some(choice)) = (channel, &config.returning) {
-        match check(app, installed, &Channel::Stable, key, source, true, true).await {
-            Ok(Some(offer)) => authorize(offer, config.clone(), choice.workspace, true, false)
-                .await
-                .ok(),
-            _ => None,
-        }
+        Ok(None)
     } else {
-        None
+        discovery.installed_offer(app, &config).await
     };
-    // A choice can change while the feed is being fetched.
+    let (normal, returning) = if manual {
+        (normal, None)
+    } else {
+        let normal = normal.or_else(|error| {
+            eprintln!("Atlas could not verify its next update: {error}");
+            Ok(None)
+        });
+        let returning = if config.pending.is_none() {
+            discovery.stable_return_version(app, &config).await
+        } else {
+            None
+        };
+        (normal, Some(returning))
+    };
     if workspace_switch::load_current(app)? != config {
-        return Err("The update preference changed.".into());
+        return Err("The update preference changed. Check again.".into());
     }
-    Ok((normal, returning))
+    let (result, changed) =
+        lock(&desktop.updates.state).publish_check(generation, normal, returning)?;
+    if changed {
+        staged_setup::broadcast(app);
+    }
+    Ok(result)
 }
 
 fn release_redirect(attempt: reqwest::redirect::Attempt<'_>) -> reqwest::redirect::Action {
@@ -705,14 +878,7 @@ async fn release_tag(channel: &Channel, source: &ReleaseSource) -> Result<Option
                 .ok_or_else(|| {
                     release_metadata_error("Stable release resolved outside Atlas releases.")
                 })?;
-            let version = Version::parse(
-                tag.strip_prefix("release/v")
-                    .ok_or_else(|| release_metadata_error("Invalid stable tag."))?,
-            )
-            .map_err(release_metadata_error)?;
-            if Channel::from_version(&version) != Some(Channel::Stable)
-                || Channel::Stable.tag(&version) != tag
-            {
+            if !tag.starts_with("release/v") || tag_version(tag).is_none() {
                 return Err(release_metadata_error("Invalid stable tag."));
             }
             Ok(Some(tag.into()))
@@ -741,13 +907,7 @@ async fn release_tag(channel: &Channel, source: &ReleaseSource) -> Result<Option
             let tag = std::str::from_utf8(&pointer)
                 .map_err(release_metadata_error)?
                 .trim();
-            let identity = tag
-                .strip_prefix("nightly/")
-                .ok_or_else(|| release_metadata_error("Invalid nightly release pointer."))?;
-            let version = Version::parse(&format!("0.0.0-nightly.{identity}"))
-                .map_err(release_metadata_error)?;
-            if !matches!(Channel::from_version(&version), Some(channel @ Channel::Nightly { .. }) if channel.tag(&version) == tag)
-            {
+            if !tag.starts_with("nightly/") || tag_version(tag).is_none() {
                 return Err(release_metadata_error("Invalid nightly release pointer."));
             }
             Ok(Some(tag.into()))
@@ -973,28 +1133,36 @@ fn begin_install(
         if state.active().is_some() {
             return Err("Atlas is already installing an update.".into());
         }
-        let current = if switching {
-            &state.channel_offer
-        } else {
-            &state.offer
-        };
-        if offer_version(current) != Some(&offer.update.version) {
-            return Err("A different update is available. Review the update again.".into());
-        }
         if desktop.staged_setup.active() || lock(&desktop.ordinary_setup).is_some() {
             return Err("Wait for Atlas setup to finish and try again.".into());
         }
         let config = workspace_switch::load_current(app)?;
-        if config
-            .pending
+        if offer
+            .switch
             .as_ref()
-            .is_some_and(|pending| !retries_pending(&offer, pending))
+            .is_some_and(|switch| switch.config != config)
+            || config
+                .pending
+                .as_ref()
+                .is_some_and(|pending| !retries_pending(&offer, pending))
             || (offer.switch.is_none()
                 && (config.active != Role::Original || config.returning.is_some()))
         {
             return Err(
                 "The workspace or update preference changed. Review the update again.".into(),
             );
+        }
+        if config.pending.is_some() {
+            state.channel_offer = Some(offer.clone());
+        } else {
+            let current = if switching {
+                &state.channel_offer
+            } else {
+                &state.offer
+            };
+            if offer_version(current) != Some(&offer.update.version) {
+                return Err("A different update is available. Review the update again.".into());
+            }
         }
         state.attempt = Some(Snapshot {
             version: offer.update.version.clone(),
@@ -1098,6 +1266,9 @@ pub(crate) enum ChannelAction {
     },
     CancelWait,
     RetryPending,
+    CancelPending {
+        revision: String,
+    },
     Install {
         token: String,
     },
@@ -1167,6 +1338,39 @@ pub(crate) async fn desktop_channel_action(
     if lock(&desktop.updates.state).active().is_some() {
         return Err("Atlas is already installing an update.".into());
     }
+    if let ChannelAction::CancelPending { revision } = &action {
+        {
+            let _operation = desktop
+                .operation
+                .try_lock()
+                .map_err(|_| "Atlas is already working.")?;
+            let mut state = lock(&desktop.updates.state);
+            if state.active().is_some()
+                || desktop.staged_setup.active()
+                || lock(&desktop.ordinary_setup).is_some()
+            {
+                return Err("Wait for Atlas to finish and try again.".into());
+            }
+            if config.revision.to_string() != *revision
+                || current_product(&app)?.1 != instance
+                || !config
+                    .pending
+                    .as_ref()
+                    .is_some_and(|pending| pending.before == installed && pending.previous_resumed)
+            {
+                return Err("The pending switch changed. Review the release channel again.".into());
+            }
+            config.pending = None;
+            workspace_switch::save(&app, &mut config)?;
+            state.preference_generation += 1;
+            state.offer = None;
+            state.channel_offer = None;
+            state.return_version = None;
+            state.attempt = None;
+        }
+        refresh(&app);
+        return Ok(None);
+    }
     if let Some(pending) = &config.pending {
         if !matches!(action, ChannelAction::RetryPending)
             || !pending.previous_resumed
@@ -1208,7 +1412,6 @@ pub(crate) async fn desktop_channel_action(
         {
             return Err("The previously confirmed release or workspace changed. Atlas kept both workspaces.".into());
         }
-        lock(&desktop.updates.state).channel_offer = Some(offer.clone());
         begin_install(&app, offer, instance, true)?;
         return Ok(None);
     }
@@ -1308,6 +1511,7 @@ pub(crate) async fn desktop_channel_action(
                 }
                 config.returning = Some(workspace_switch::ReturnChoice { workspace, updates });
                 workspace_switch::save(&app, &mut config)?;
+                current.preference_generation += 1;
                 current.offer = None;
                 current.channel_offer = None;
                 current.return_version = None;
@@ -1328,6 +1532,7 @@ pub(crate) async fn desktop_channel_action(
                 }
                 config.returning = None;
                 workspace_switch::save(&app, &mut config)?;
+                current.preference_generation += 1;
                 current.channel_offer = None;
                 current.return_version = None;
                 current.attempt = None;
@@ -1343,30 +1548,10 @@ pub(crate) fn refresh(app: &AppHandle) {
     staged_setup::broadcast(app);
     let app = app.clone();
     tauri::async_runtime::spawn(async move {
-        let Some(build) = installed_build() else {
-            return;
-        };
-        let Ok(version) = Version::parse(&build.version) else {
-            return;
-        };
-        let Some(channel) = Channel::from_version(&version) else {
-            return;
-        };
-        let Some(key) = option_env!("ATLAS_UPDATER_PUBLIC_KEY") else {
-            return;
-        };
-        let Ok(source) = ReleaseSource::bundled() else {
-            return;
-        };
-        if let Ok((normal, returning)) = poll(&app, &version, &channel, key, &source).await {
-            let desktop = app.state::<Desktop>();
-            let mut state = lock(&desktop.updates.state);
-            if state.active().is_none() {
-                state.offer = normal;
-                state.return_version = offer_version(&returning).map(str::to_owned);
-                drop(state);
-                staged_setup::broadcast(&app);
-            }
+        if let Ok(Some(discovery)) = Discovery::bundled()
+            && let Err(error) = poll(&app, &discovery, None).await
+        {
+            eprintln!("Atlas update refresh failed: {error}");
         }
     });
 }
@@ -1633,6 +1818,35 @@ fn recover(app: &AppHandle, old_base: Url, old_instance: &str) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_missing_channel_pointer_is_not_a_current_build() {
+        let installed = Version::parse("0.1.0-nightly.20261128120000.g123456789abc").unwrap();
+        assert!(newer_tag(&installed, None).is_err());
+        let tag = "nightly/20261128120000.g123456789abc";
+        assert_eq!(newer_tag(&installed, Some(tag.into())).unwrap(), None);
+        let next = "nightly/20261128130000.gab123456789c";
+        assert_eq!(
+            newer_tag(&installed, Some(next.into())).unwrap().as_deref(),
+            Some(next)
+        );
+    }
+
+    #[test]
+    fn a_check_started_before_a_preference_change_cannot_publish() {
+        let mut state = State {
+            preference_generation: 1,
+            return_version: Some("0.2.0".into()),
+            ..State::default()
+        };
+        assert!(state.publish_check(0, Ok(None), Some(None)).is_err());
+        assert_eq!(state.return_version.as_deref(), Some("0.2.0"));
+        assert_eq!(
+            state.publish_check(1, Ok(None), None),
+            Ok((CheckResult::Current, false))
+        );
+        assert_eq!(state.return_version.as_deref(), Some("0.2.0"));
+    }
 
     #[test]
     fn selection_controls_update_and_channel_views_independently() {

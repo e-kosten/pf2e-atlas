@@ -1,0 +1,11 @@
+name = "Hero Hunter"
+source_note = "The Foundry actor Reynard Hawk from Pathfinder Adventure Path: Hell's Destiny is labeled a variant. Its block retains Deadly Snares, Felling Shot and Hunter's Precision from Hero Hunter."
+
+[[members]]
+key = "pathfinder-npc-core:qsS9EAPMfav5mmzK"
+name = "Hero Hunter"
+
+[[members]]
+key = "hells-destiny-bestiary:qsS9EAPMfav5mmzK"
+name = "Reynard Hawk"
+named_base = { key = "pathfinder-npc-core:qsS9EAPMfav5mmzK", name = "Hero Hunter" }

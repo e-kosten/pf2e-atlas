@@ -372,8 +372,8 @@ fn detail(body: RecordBodyView) -> RecordDetailView {
         has_remaster_versions: false,
         selected_fields: vec![],
         canonical_record: None,
+        adapted_from: None,
         named_creature_links: None,
-        creature_link_placement: None,
         creature_family: None,
         creature_overrides: Vec::new(),
         equipment_family: None,
@@ -383,6 +383,7 @@ fn detail(body: RecordBodyView) -> RecordDetailView {
         record: summary("Local Caster", "creature"),
         presentation: RecordPresentationView {
             grants: None,
+            class_feature_class: None,
             classification: "creature 2".into(),
             identity: summary("Custom Fireball", "spell"),
             content: vec![],

@@ -1,0 +1,11 @@
+name = "Guthallath"
+source_note = "The Foundry actor Avatar of Yig from Pathfinder Adventure Path #225: Vaultlines is labeled a variant. Its block retains Annihilation Beams, Erosion Aura and Immunity to Magic from Guthallath."
+
+[[members]]
+key = "pathfinder-monster-core:BPznJcLvfkpfeQ2q"
+name = "Guthallath"
+
+[[members]]
+key = "vaultlines-bestiary:Fi8TWhB3HnrOnDEp"
+name = "Avatar of Yig"
+named_base = { key = "pathfinder-monster-core:BPznJcLvfkpfeQ2q", name = "Guthallath" }

@@ -320,9 +320,18 @@ test("long entry notes read in the selected record pane and preserve both scroll
     const notePosition = await noteBody.evaluate((node) => node.scrollTop);
     expect(notePosition).toBeGreaterThan(0);
     await activate(offGuardLink, info);
-    await expect(page.getByRole("dialog", { name: "Off-Guard" })).toBeVisible();
+    const preview = page.getByRole("dialog", { name: "Off-Guard" });
+    await expect(preview).toBeVisible();
     await expect(page.locator(".record-preview-drawer")).toHaveCount(1);
-    await activate(page.getByRole("button", { name: "Close reference preview" }), info);
+    // The close target moves during the drawer's entrance animation.
+    await expect(
+      page.locator(".record-preview-drawer-root .ant-drawer-content-wrapper"),
+    ).toHaveCSS("transform", "none");
+    await activate(
+      preview.getByRole("button", { name: "Close reference preview" }),
+      info,
+    );
+    await expect(preview).toBeHidden();
     await expect(offGuardLink).toBeFocused();
     await expect
       .poll(() => noteBody.evaluate((node) => node.scrollTop))

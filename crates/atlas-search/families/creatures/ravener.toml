@@ -1,0 +1,11 @@
+name = "Ravener"
+source_note = "The Foundry actor Nyssaveth, She Who Hungers in Gloom from Pathfinder Adventure Path #225: Vaultlines is labeled a variant. Its block retains Vicious Criticals and Void Breath from Ravener."
+
+[[members]]
+key = "pathfinder-monster-core-2:iOYLNPBikuBfVBDu"
+name = "Ravener"
+
+[[members]]
+key = "vaultlines-bestiary:koVSrlWmYpRe1Nwl"
+name = "Nyssaveth, She Who Hungers in Gloom"
+named_base = { key = "pathfinder-monster-core-2:iOYLNPBikuBfVBDu", name = "Ravener" }

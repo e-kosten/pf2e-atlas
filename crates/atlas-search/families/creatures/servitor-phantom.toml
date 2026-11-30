@@ -1,18 +1,38 @@
 name = "Servitor Phantom"
-source_note = "Bastion of Blasphemies defines the four household roles in Skull-Faced Servant. The blocks differ in the skull Strike or Lore associated with each role."
+source_note = "Skull-Faced Servant in Bastion of Blasphemies assigns the brewer, cook, housekeeper, and valet different skulls based on their former household jobs."
+
+[[peers]]
+id = "brewer"
+name = "Brewer"
+
+[[peers]]
+id = "cook"
+name = "Cook"
+
+[[peers]]
+id = "housekeeper"
+name = "Housekeeper"
+
+[[peers]]
+id = "valet"
+name = "Valet"
 
 [[members]]
 key = "bastion-of-blasphemies-bestiary:Mw0cHFd5a4RGEqPn"
 name = "Servitor Phantom (Brewer)"
+peer = "brewer"
 
 [[members]]
 key = "bastion-of-blasphemies-bestiary:7KhhBPqRFYMDZmtm"
 name = "Servitor Phantom (Cook)"
+peer = "cook"
 
 [[members]]
 key = "bastion-of-blasphemies-bestiary:buABPmUgUvhWxVaS"
 name = "Servitor Phantom (Housekeeper)"
+peer = "housekeeper"
 
 [[members]]
 key = "bastion-of-blasphemies-bestiary:GT0G3ELbvhtfCw1A"
 name = "Servitor Phantom (Valet)"
+peer = "valet"
