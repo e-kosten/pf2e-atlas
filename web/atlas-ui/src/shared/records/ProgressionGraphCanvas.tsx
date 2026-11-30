@@ -90,6 +90,7 @@ export function ProgressionGraphCanvas({
   orientation,
   frameVersion,
   consumeExpansion,
+  layoutControl,
   toolbar,
   ref,
   selected,
@@ -107,6 +108,7 @@ export function ProgressionGraphCanvas({
   orientation: GraphOrientation;
   frameVersion: symbol;
   consumeExpansion: (version: symbol) => ExpansionFraming | undefined;
+  layoutControl: ReactNode;
   toolbar: ReactNode;
   ref?: Ref<ProgressionCanvasActions>;
   selected: string;
@@ -548,40 +550,43 @@ export function ProgressionGraphCanvas({
   return (
     <>
       <div className="progression-graph__toolbar">
-        <div
-          className="progression-graph__controls"
-          role="group"
-          aria-label="Graph controls"
-        >
-          <PaneIconButton
-            label="Zoom In"
-            tooltip={false}
-            icon={<Plus size={15} />}
-            onClick={() => adjustCamera((controls) => controls.by(1.2))}
-          />
-          <PaneIconButton
-            label="Zoom Out"
-            tooltip={false}
-            icon={<Minus size={15} />}
-            onClick={() => adjustCamera((controls) => controls.by(1 / 1.2))}
-          />
-          <PaneIconButton
-            label="Fit View"
-            tooltip={false}
-            icon={<Maximize size={15} />}
-            onClick={() => adjustCamera((controls) => controls.fit())}
-          />
-          <PaneIconButton
-            label="Focus selected"
-            tooltip={false}
-            icon={<LocateFixed size={15} />}
-            onClick={() =>
-              adjustCamera((controls) => {
-                const node = layout.nodes.find(({ id }) => id === selected);
-                if (node) controls.focus(node);
-              })
-            }
-          />
+        <div className="progression-graph__tools">
+          <div
+            className="progression-graph__controls"
+            role="group"
+            aria-label="Graph controls"
+          >
+            <PaneIconButton
+              label="Zoom In"
+              tooltip={false}
+              icon={<Plus size={15} />}
+              onClick={() => adjustCamera((controls) => controls.by(1.2))}
+            />
+            <PaneIconButton
+              label="Zoom Out"
+              tooltip={false}
+              icon={<Minus size={15} />}
+              onClick={() => adjustCamera((controls) => controls.by(1 / 1.2))}
+            />
+            <PaneIconButton
+              label="Fit View"
+              tooltip={false}
+              icon={<Maximize size={15} />}
+              onClick={() => adjustCamera((controls) => controls.fit())}
+            />
+            <PaneIconButton
+              label="Focus selected"
+              tooltip={false}
+              icon={<LocateFixed size={15} />}
+              onClick={() =>
+                adjustCamera((controls) => {
+                  const node = layout.nodes.find(({ id }) => id === selected);
+                  if (node) controls.focus(node);
+                })
+              }
+            />
+          </div>
+          {layoutControl}
         </div>
         {toolbar}
       </div>

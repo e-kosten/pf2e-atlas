@@ -1,6 +1,6 @@
 .progression-graph {
   --graph-panel-gap: 12px;
-  container-type: inline-size;
+  container: progression-graph / inline-size;
   min-width: 0;
 }
 .progression-graph__body {
@@ -12,6 +12,7 @@
 .progression-graph__canvas {
   display: grid;
   grid-template-rows: auto minmax(0, 1fr);
+  container: progression-canvas / inline-size;
   height: clamp(360px, 56dvh, 690px);
   border: 1px solid var(--line);
   border-radius: 9px;
@@ -39,50 +40,44 @@
   overflow: hidden;
 }
 .progression-graph__toolbar {
+  --graph-control-size: 34px;
   display: grid;
-  grid-template-areas: "controls orientation feedback selected fullscreen";
-  grid-template-columns: max-content max-content minmax(0, 1fr) auto auto;
+  grid-template-areas: "tools feedback actions";
+  grid-template-columns: max-content minmax(0, 1fr) auto;
   align-items: center;
-  gap: 6px 8px;
-  padding: 6px 8px;
+  gap: 4px;
+  padding: 5px;
   border-block-end: 1px solid var(--line);
 }
-.progression-graph__toolbar > .progression-graph__inspector-jump {
-  grid-area: selected;
-  height: 36px;
+.progression-graph__tools,
+.progression-graph__toolbar-actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
 }
-.progression-graph__fullscreen {
-  grid-area: fullscreen;
-  height: 36px;
+.progression-graph__tools {
+  grid-area: tools;
+  flex-wrap: wrap;
+}
+.progression-graph__toolbar-actions {
+  grid-area: actions;
+  justify-self: end;
 }
 .progression-graph__orientation {
-  grid-area: orientation;
-  justify-self: start;
-  max-inline-size: 100%;
+  box-shadow: inset 0 0 0 1px var(--line);
 }
 .progression-graph__orientation .ant-segmented-item-label {
   display: grid;
-  align-content: center;
-  white-space: normal;
+  place-items: center;
+  inline-size: var(--graph-control-size, 34px);
+  min-block-size: var(--graph-control-size, 34px);
+  padding: 0;
 }
-@container (max-width: 760px) {
+@container progression-canvas (max-width: 34rem) {
   .progression-graph__toolbar {
     grid-template:
-      "controls controls fullscreen"
-      "orientation orientation orientation"
-      "feedback selected selected" / minmax(0, 1fr) max-content max-content;
-  }
-}
-@container (max-width: 479px) and (max-width: 19rem) {
-  .progression-graph__toolbar:has(> .progression-graph__inspector-jump) {
-    grid-template-areas:
-      "controls controls fullscreen"
-      "orientation orientation orientation"
-      "selected selected selected"
-      "feedback feedback feedback";
-  }
-  .progression-graph__toolbar > .progression-graph__inspector-jump {
-    justify-self: end;
+      "tools tools"
+      "feedback actions" / minmax(0, 1fr) auto;
   }
 }
 .progression-graph__feedback {
@@ -90,15 +85,13 @@
   display: grid;
   color: var(--muted);
   font-size: 0.75rem;
+  line-height: 1.25;
 }
 .progression-graph__feedback > span {
   grid-area: 1 / 1;
 }
 .progression-graph__feedback-measure {
   visibility: hidden;
-}
-.progression-graph__feedback-measure > span {
-  white-space: nowrap;
 }
 .progression-graph__feedback .ant-btn {
   block-size: auto;
@@ -112,10 +105,6 @@
   justify-items: center;
   gap: 8px;
 }
-.progression-graph__recovery .progression-graph__orientation {
-  grid-area: auto;
-  justify-self: center;
-}
 .progression-graph__recovery-actions {
   display: flex;
   flex-wrap: wrap;
@@ -123,8 +112,6 @@
   gap: 8px;
 }
 .progression-graph__controls {
-  grid-area: controls;
-  justify-self: start;
   display: flex;
   gap: 1px;
   border: 1px solid var(--line);
@@ -135,8 +122,8 @@
 .progression-graph__controls .pane-toggle {
   display: grid;
   place-items: center;
-  width: 34px;
-  height: 34px;
+  width: var(--graph-control-size);
+  height: var(--graph-control-size);
   padding: 6px;
   border: 0;
   border-radius: 0;
@@ -149,8 +136,9 @@
 .progression-graph__controls .pane-toggle:focus-visible {
   outline-offset: -2px;
 }
-.progression-graph__canvas .progression-graph__fullscreen {
-  width: 36px;
+.progression-graph__toolbar-actions .pane-toggle {
+  width: var(--graph-control-size);
+  height: var(--graph-control-size);
   padding: 6px;
   color: var(--text);
   background: var(--panel);
@@ -419,7 +407,7 @@
 .progression-graph__legend svg {
   flex: none;
 }
-@container (min-width: 740px) {
+@container progression-graph (min-width: 740px) {
   .progression-graph .progression-graph__inspector-jump {
     display: none;
   }
@@ -439,19 +427,18 @@
   }
 }
 @media (pointer: coarse) {
-  .progression-graph__orientation .ant-segmented-item-label {
-    min-block-size: 41px;
+  .progression-graph__toolbar,
+  .progression-graph__recovery .progression-graph__orientation {
+    --graph-control-size: 38px;
+  }
+  @container progression-canvas (max-width: 250px) {
+    .progression-graph__toolbar {
+      --graph-control-size: 36px;
+      padding-inline: 4px;
+    }
   }
   .progression-graph__inspector .ant-btn {
     min-height: 38px;
-  }
-  .progression-graph__controls .pane-toggle,
-  .progression-graph__toolbar > .ant-btn {
-    height: 41px;
-  }
-  .progression-graph__controls .pane-toggle,
-  .progression-graph__canvas .progression-graph__fullscreen {
-    width: 41px;
   }
   .progression-graph__node[data-directions] {
     grid-template-columns: minmax(0, 1fr) 34px;

@@ -1,6 +1,12 @@
 import { useQuery } from "@tanstack/react-query";
-import { Button, Empty, Segmented } from "antd";
-import { ChevronRight, Maximize2 } from "lucide-react";
+import { Button, Empty, Segmented, type TooltipProps } from "antd";
+import {
+  ArrowDown,
+  ArrowRight,
+  ChevronRight,
+  Maximize2,
+  PanelBottom,
+} from "lucide-react";
 import {
   useEffect,
   useRef,
@@ -51,10 +57,18 @@ import { ProgressionError } from "./ProgressionError";
 import { progressionQuery } from "./recordExploreQueries";
 import "./progressionGraph.css";
 
-const layoutOptions: { label: string; value: GraphOrientation }[] = [
-  { label: "Left to right", value: "left-to-right" },
-  { label: "Top down", value: "top-down" },
-];
+const layoutTooltipTrigger: TooltipProps["trigger"] = ["hover", "focus"];
+const layoutOptions = (
+  [
+    { value: "left-to-right", name: "Left to right", Icon: ArrowRight },
+    { value: "top-down", name: "Top down", Icon: ArrowDown },
+  ] as const
+).map(({ value, name, Icon }) => ({
+  value,
+  label: <span className="sr-only">{name}</span>,
+  icon: <Icon size={16} aria-hidden="true" />,
+  tooltip: { title: name, trigger: layoutTooltipTrigger },
+}));
 
 type Props = {
   detail: RecordDetailView;
@@ -361,9 +375,9 @@ function GraphWorkspace({
     "Switching layout…"
   ) : orientationRequest?.status === "failed" ? (
     <>
-      Layout switch failed.{" "}
-      <Button type="link" onClick={retryOrientation}>
-        Retry layout
+      Layout failed.{" "}
+      <Button type="link" aria-label="Retry layout" onClick={retryOrientation}>
+        Retry
       </Button>
     </>
   ) : expansionOverflow ? (
@@ -419,13 +433,16 @@ function GraphWorkspace({
       orientation={frame.orientation}
       frameVersion={frame.version}
       consumeExpansion={consumeExpansion}
+      layoutControl={layoutChoice}
       toolbar={
         <>
-          {layoutChoice}
           <div className="progression-graph__feedback">
             {/* Keep the drawable viewport stable as feedback appears. */}
             <span aria-hidden="true" className="progression-graph__feedback-measure">
-              Layout switch failed. <span>Retry layout</span>
+              Switching layout…
+            </span>
+            <span aria-hidden="true" className="progression-graph__feedback-measure">
+              Layout failed. Retry
             </span>
             <span aria-hidden="true" className="progression-graph__feedback-measure">
               More entries off screen
@@ -433,23 +450,23 @@ function GraphWorkspace({
             <span role="status">{layoutFeedback}</span>
           </div>
           {!placement.fullscreen && (
-            <>
-              <Button
+            <div className="progression-graph__toolbar-actions">
+              <PaneIconButton
                 ref={inspectorButton}
                 className="progression-graph__inspector-jump"
+                label="Selected entry"
+                icon={<PanelBottom size={16} aria-hidden="true" />}
+                tooltip={false}
                 onClick={showInspector}
-              >
-                Selected entry
-              </Button>
+              />
               <PaneIconButton
                 ref={fullscreenButton}
-                className="progression-graph__fullscreen"
                 label="Open fullscreen graph"
                 icon={<Maximize2 size={16} />}
                 tooltip={false}
                 onClick={() => transfer(true)}
               />
-            </>
+            </div>
           )}
         </>
       }

@@ -355,6 +355,11 @@ test("switches the expanded graph in place and remembers the choice across recor
   const leftToRight = layout.getByRole("radio", { name: "Left to right" });
   const topDown = layout.getByRole("radio", { name: "Top down" });
   await expect(leftToRight).toBeChecked();
+  const layoutTooltip = page.getByRole("tooltip", { name: "Left to right" });
+  await leftToRight.locator("..").hover();
+  await expect(layoutTooltip).toBeVisible();
+  await page.mouse.move(0, 0);
+  await expect(layoutTooltip).toBeHidden();
   await canvas
     .getByRole("button", { name: "Expand dependents of Battle Medicine" })
     .click();
@@ -381,6 +386,7 @@ test("switches the expanded graph in place and remembers the choice across recor
   const selectedBefore = (await medic.boundingBox())!;
   const surface = await canvas.elementHandle();
   await leftToRight.focus();
+  await expect(layoutTooltip).toBeVisible();
   await leftToRight.press("ArrowRight");
   await expect(topDown).toBeChecked();
   await expect(topDown).toBeFocused();
@@ -430,7 +436,8 @@ test("keeps the live camera when an expansion queues during a layout switch", as
   try {
     await page
       .getByRole("radiogroup", { name: "Graph layout" })
-      .getByText("Top down")
+      .getByRole("radio", { name: "Top down" })
+      .locator("..")
       .click();
     await expect(
       page.getByRole("status").filter({ hasText: "Switching layout…" }),
@@ -479,8 +486,34 @@ test("switches at 320 px in short fullscreen and returns with the same selection
       "data-orientation",
       "left-to-right",
     );
+    const toolbar = page.locator(".progression-graph__toolbar");
+    const controls = (await toolbar
+      .getByRole("group", { name: "Graph controls" })
+      .boundingBox())!;
+    const layoutGroup = (await toolbar
+      .getByRole("radiogroup", { name: "Graph layout" })
+      .boundingBox())!;
+    expect(layoutGroup.y).toBeLessThan(controls.y + controls.height);
+    expect((await toolbar.boundingBox())!.height).toBeLessThanOrEqual(100);
+    const selectedEntry = toolbar.getByRole("button", { name: "Selected entry" });
+    await selectedEntry.tap();
+    const inspector = page.getByRole("complementary", { name: "Selected graph entry" });
+    await inspector.getByRole("button", { name: "Back to graph" }).tap();
+    await expect(selectedEntry).toBeFocused();
+    await toolbar.getByRole("radio", { name: "Top down" }).locator("..").tap();
+    await expect(page.locator(".progression-graph__viewport")).toHaveAttribute(
+      "data-orientation",
+      "top-down",
+    );
+    await toolbar.getByRole("radio", { name: "Left to right" }).locator("..").tap();
+    await expect(page.locator(".progression-graph__viewport")).toHaveAttribute(
+      "data-orientation",
+      "left-to-right",
+    );
     await page.getByRole("button", { name: "Open fullscreen graph" }).tap();
     const dialog = page.getByRole("dialog", { name: "Progression graph", exact: true });
+    const fullscreenToolbar = dialog.locator(".progression-graph__toolbar");
+    expect((await fullscreenToolbar.boundingBox())!.height).toBeLessThanOrEqual(90);
     const canvas = dialog.locator(".progression-graph__viewport");
     await dialog.getByRole("button", { name: "Focus selected" }).tap();
     const expand = dialog.getByRole("button", {
@@ -495,11 +528,11 @@ test("switches at 320 px in short fullscreen and returns with the same selection
       name: "Werecreature Dedication, Level 2",
     });
     const layout = dialog.getByRole("radiogroup", { name: "Graph layout" });
-    await layout.getByText("Top down", { exact: true }).tap();
+    await layout.getByRole("radio", { name: "Top down" }).locator("..").tap();
     await expect(canvas).toHaveAttribute("data-orientation", "top-down");
     await expect(selected).toBeInViewport({ ratio: 1 });
     expect((await graphCamera(canvas)).zoom).toBe(zoom);
-    await layout.getByText("Left to right", { exact: true }).tap();
+    await layout.getByRole("radio", { name: "Left to right" }).locator("..").tap();
     await expect(canvas).toHaveAttribute("data-orientation", "left-to-right");
     await expect(selected).toBeInViewport({ ratio: 1 });
     await dialog.getByRole("button", { name: "Close" }).tap();

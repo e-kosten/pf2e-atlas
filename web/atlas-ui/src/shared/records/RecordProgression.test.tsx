@@ -1,7 +1,14 @@
 import { useContext } from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createMemoryHistory } from "@tanstack/react-router";
-import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import { createAtlasRouter } from "../../app/router";
 import type {
   ProgressionRequest,
@@ -28,10 +35,12 @@ import type { ProgressionGraphCanvas } from "./ProgressionGraphCanvas";
 vi.mock("./ProgressionGraphCanvas", () => ({
   ProgressionGraphCanvas: ({
     orientation,
+    layoutControl,
     toolbar,
   }: ComponentProps<typeof ProgressionGraphCanvas>) => (
     <>
       <div data-testid="painted-graph" data-orientation={orientation} />
+      {layoutControl}
       {toolbar}
     </>
   ),
@@ -190,6 +199,7 @@ describe("graph layout recovery", () => {
     const painted = await screen.findByTestId("painted-graph");
     const horizontal = screen.getByRole("radio", { name: "Left to right" });
     const vertical = screen.getByRole("radio", { name: "Top down" });
+    const feedback = within(screen.getByRole("status"));
     let release!: () => void;
     const pending = new Promise<void>((resolve) => {
       release = resolve;
@@ -203,8 +213,8 @@ describe("graph layout recovery", () => {
 
     fireEvent.click(vertical);
     expect(vertical).toBeChecked();
-    expect(screen.queryByText("Switching layout…")).not.toBeInTheDocument();
-    expect(await screen.findByText("Switching layout…")).toBeVisible();
+    expect(feedback.queryByText("Switching layout…")).not.toBeInTheDocument();
+    expect(await feedback.findByText("Switching layout…")).toBeVisible();
     expect(painted).toHaveAttribute("data-orientation", "left-to-right");
     expect(screen.getByRole("link", { name: "Speaker’s Defense" })).toBeVisible();
     expect(readGraphOrientation()).toBe("left-to-right");
@@ -213,7 +223,7 @@ describe("graph layout recovery", () => {
     await act(async () => release());
     expect(horizontal).toBeChecked();
     expect(painted).toHaveAttribute("data-orientation", "left-to-right");
-    expect(screen.queryByText("Switching layout…")).not.toBeInTheDocument();
+    expect(feedback.queryByText("Switching layout…")).not.toBeInTheDocument();
     expect(readGraphOrientation()).toBe("left-to-right");
     fireEvent.click(vertical);
     await waitFor(() =>
