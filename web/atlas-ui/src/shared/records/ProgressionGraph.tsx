@@ -40,7 +40,8 @@ import {
   type GraphAction,
   type Operation,
 } from "./progressionGraphSession";
-import { progressionQuery, ProgressionError } from "./progressionReads";
+import { ProgressionError } from "./ProgressionError";
+import { progressionQuery } from "./recordExploreQueries";
 import "./progressionGraph.css";
 
 type Props = {

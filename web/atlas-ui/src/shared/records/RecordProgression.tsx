@@ -1,5 +1,13 @@
 import { Button, Segmented } from "antd";
-import { Fragment, lazy, Suspense, useLayoutEffect, useMemo, useRef, type ReactNode } from "react";
+import {
+  Fragment,
+  lazy,
+  Suspense,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  type ReactNode,
+} from "react";
 import { ChevronDown, ChevronRight, Compass } from "lucide-react";
 import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
 import { AtlasLink } from "../../app/AtlasLink";
@@ -27,11 +35,11 @@ import { LoadingStatus } from "../ui/LoadingStatus";
 import { InlineContext, InlineIconLink } from "../ui/actions/InlineAction";
 import { PaneIconButton } from "../ui/actions/PaneAction";
 import type { RecordReferenceHandler } from "./PreparedContent";
+import { ProgressionError } from "./ProgressionError";
 import { useRecordReadingVisit } from "./recordExploreLocation";
 import {
   loadProgression,
-  progressionNeedsReload,
-  progressionOverviewQueryOptions,
+  progressionQuery,
   progressionSelection,
 } from "./recordExploreQueries";
 
@@ -229,7 +237,7 @@ function ProgressionOverview({
 }) {
   const { generation, ancestors } = context;
   const Heading = ancestors.length ? "h4" : "h3";
-  const query = useQuery(progressionOverviewQueryOptions(selection, generation));
+  const query = useQuery(progressionQuery(selection, generation));
   const generationChanged = isArtifactGenerationChanged(query.error);
   const data = generationChanged ? undefined : query.data;
   const branch = progressionBranch(
@@ -326,33 +334,6 @@ function ProgressionOverview({
         </p>
       )}
     </div>
-  );
-}
-
-function ProgressionError({
-  error,
-  retry,
-  context: { onReload, reloadLabel = "Reload record" },
-}: {
-  error: Error;
-  retry: () => void;
-  context: ProgressionContext;
-}) {
-  const reload = progressionNeedsReload(error);
-  return (
-    <ErrorNotice
-      error={error}
-      title="Unable to load progression"
-      action={
-        <Button
-          size="small"
-          onClick={reload ? onReload : retry}
-          disabled={reload && !onReload}
-        >
-          {reload ? reloadLabel : "Retry"}
-        </Button>
-      }
-    />
   );
 }
 

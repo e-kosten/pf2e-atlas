@@ -32,7 +32,7 @@ import {
   type GraphItem,
   type GraphModel,
 } from "./progressionGraphModel";
-import { progressionQuery } from "./progressionReads";
+import { progressionQuery } from "./recordExploreQueries";
 
 export type GraphAction = GraphDirection | "collapse-up" | "collapse-down" | "hide";
 export type Operation = { status: "pending" } | { status: "failed"; error: Error };

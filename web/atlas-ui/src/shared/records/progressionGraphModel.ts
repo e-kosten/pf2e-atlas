@@ -7,8 +7,7 @@ import type {
 
 export type GraphItem = {
   label: string;
-  kind:
-    "record" | "all_of" | "any_of" | "proficiency" | "attribute_minimum" | "unresolved";
+  kind: ProgressionRequirementView["kind"];
   navigation?: RecordNavigationView;
   level?: number;
 };
