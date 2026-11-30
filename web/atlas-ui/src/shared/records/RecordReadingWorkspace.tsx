@@ -143,7 +143,7 @@ export function RecordReadingWorkspace({
   }
   const reload = progressionNeedsReload(current?.error);
   return (
-    <div className="record-workspace" ref={root}>
+    <div className="record-workspace" data-reading-mode={mode} ref={root}>
       {identity?.(
         <PaneIconButton
           outlined

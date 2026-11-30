@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
-import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { mkdtemp, readFile, readdir, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 
@@ -11,10 +11,14 @@ export async function checkWebAssets(base: string, bundle: string): Promise<void
   const assets = [...html.matchAll(/(?:src|href)=["'](\/assets\/[^"']+\.(?:js|css))["']/g)].map((match) => match[1]);
   assert.ok(assets.some((asset) => asset.endsWith('.js')), 'UI entry JavaScript is missing');
   assert.ok(assets.some((asset) => asset.endsWith('.css')), 'UI stylesheet is missing');
+  const wasm = (await readdir(path.join(bundle, 'assets'))).filter((asset) => asset.endsWith('.wasm'));
+  assert.ok(wasm.some((asset) => asset.startsWith('libavoid-')), 'The libavoid WASM asset is missing');
+  assets.push(...wasm.map((asset) => `/assets/${asset}`));
   for (const asset of ['/', ...new Set(assets)]) {
     const response = await fetch(new URL(asset, base), { signal: AbortSignal.timeout(5000) });
     assert.equal(response.status, 200, `${asset}: HTTP status`);
-    const mime = asset === '/' ? 'text/html' : asset.endsWith('.js') ? 'javascript' : 'text/css';
+    const mime = asset === '/' ? 'text/html' : asset.endsWith('.js') ? 'javascript' :
+      asset.endsWith('.wasm') ? 'application/wasm' : 'text/css';
     assert.ok(response.headers.get('content-type')?.includes(mime), `${asset}: content type`);
     const bytes = asset === '/' ? expected : await readFile(path.join(bundle, asset.slice(1)));
     assert.deepEqual(Buffer.from(await response.arrayBuffer()), bytes, `${asset}: packaged content differs from built bundle`);

@@ -1,0 +1,670 @@
+import { Graph, Shape, type Cell } from "@antv/x6";
+import { select } from "d3-selection";
+import { zoom, zoomIdentity, zoomTransform } from "d3-zoom";
+import { ChevronDown, ChevronUp, Maximize, Minus, Plus } from "lucide-react";
+import {
+  useEffectEvent,
+  useImperativeHandle,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type CSSProperties,
+  type Ref,
+} from "react";
+import { createPortal } from "react-dom";
+import { loadingFeedbackDelay } from "../ui/LoadingStatus";
+import { PaneIconButton } from "../ui/actions/PaneAction";
+import { cardLabel, cardMetadata } from "./progressionGraphCards";
+import {
+  connectorGeometry,
+  connectorMayCross,
+} from "./progressionGraphConnectorRepair";
+import { graphDirections, type GraphDirection } from "./progressionGraphModel";
+import type { BranchStatus } from "./progressionGraphSession";
+import {
+  edgeStyle,
+  type Box,
+  type GraphLayout,
+  type ProgressionEdge,
+  type ProgressionNode,
+} from "./progressionGraphLayout";
+
+export type GraphViewport = { x: number; y: number; zoom: number };
+export type ProgressionCanvasActions = { revealCard: (id: string) => void };
+type CameraActions = {
+  fit: () => void;
+  by: (factor: number) => void;
+  reveal: (node: ProgressionNode) => void;
+  refreshVisibility: () => void;
+};
+
+const restoringFocus = new WeakSet<HTMLButtonElement>();
+
+export function restoreGraphCardFocus(card: HTMLButtonElement) {
+  restoringFocus.add(card);
+  try {
+    card.focus({ preventScroll: true });
+  } finally {
+    restoringFocus.delete(card);
+  }
+}
+
+const cardShape = "atlas-progression-card";
+const cardHosts = new WeakMap<Cell, HTMLElement>();
+Shape.HTML.register({
+  shape: cardShape,
+  effect: [],
+  html: (cell) => cardHosts.get(cell)!,
+});
+
+const zoomBounds: [number, number] = [0.23, 1.5];
+const motionTime = 180;
+const viewportStyle = { "--progression-motion": `${motionTime}ms` } as CSSProperties;
+
+export function ProgressionGraphCanvas({
+  layout,
+  ref,
+  selected,
+  getCamera,
+  initialCenter,
+  branches,
+  onVisible,
+  onExpand,
+  onSelect,
+  onCamera,
+}: {
+  layout: GraphLayout;
+  ref?: Ref<ProgressionCanvasActions>;
+  selected: string;
+  getCamera: () => GraphViewport | undefined;
+  initialCenter?: GraphViewport;
+  branches: ReadonlyMap<string, ReadonlyMap<GraphDirection, BranchStatus>>;
+  onVisible: (ids: string[]) => void;
+  onExpand: (id: string, direction: GraphDirection, trigger: HTMLElement) => void;
+  onSelect: (id: string) => void;
+  onCamera: (camera: GraphViewport, settled: boolean) => void;
+}) {
+  const host = useRef<HTMLDivElement>(null);
+  const drawing = useRef<HTMLDivElement>(null);
+  const graph = useRef<Graph>(null);
+  const camera = useRef<CameraActions>(null);
+  const transferred = useRef(false);
+  const fitOnMount = useRef(false);
+  const renderedLayout = useRef<GraphLayout>(null);
+  const motionTimer = useRef<number>(undefined);
+  const readCamera = useEffectEvent(getCamera);
+  const transferCenter = useEffectEvent(() => initialCenter);
+  const renderedEdges = useRef(new Map<string, ProgressionEdge>());
+  const [portals, setPortals] = useState(new Map<string, HTMLElement>());
+  const saveCamera = useEffectEvent(onCamera);
+  const reportVisibleNodes = useEffectEvent(
+    (transform: GraphViewport, width: number, height: number) => {
+      if (!width || !height) {
+        onVisible([]);
+        return;
+      }
+      onVisible(
+        layout.nodes.flatMap(({ id, data, position, size }) => {
+          if (data.kind !== "record" || !data.navigation) return [];
+          return intersectsViewport(position, size, transform, width, height)
+            ? [id]
+            : [];
+        }),
+      );
+    },
+  );
+
+  useImperativeHandle(
+    ref,
+    () => ({
+      revealCard(id) {
+        const node = layout.nodes.find((entry) => entry.id === id);
+        if (node) camera.current?.reveal(node);
+      },
+    }),
+    [layout],
+  );
+
+  useLayoutEffect(() => {
+    const element = host.current!;
+    const instance = new Graph({
+      container: drawing.current!,
+      width: element.clientWidth || 1,
+      height: element.clientHeight || 1,
+      // X6 writes dimensions to its container. Observe the surrounding frame.
+      autoResize: element,
+      interacting: false,
+      panning: false,
+      scaling: { min: 0, max: zoomBounds[1] },
+      preventDefaultBlankAction: false,
+      preventDefaultMouseDown: false,
+      async: false,
+    });
+    graph.current = instance;
+    const surface = select(element);
+    let pan: { id: number; x: number; y: number } | undefined;
+    let panMoved = false;
+    let clickSequenceDragged = false;
+    let frame = 0;
+    let center = transferred.current ? undefined : transferCenter();
+    transferred.current ||= !!center;
+    const savedCamera = center ? undefined : readCamera();
+    fitOnMount.current = !center && !savedCamera;
+    const gestures = zoom<HTMLDivElement, unknown>()
+      .scaleExtent(zoomBounds)
+      .filter((event: MouseEvent) => {
+        if (pan || event.type === "mousedown") return false;
+        const button = buttonAtEvent(event);
+        if (
+          button &&
+          (event.type !== "touchstart" || !button.hasAttribute("data-graph-node"))
+        )
+          return false;
+        if (event.type === "dblclick" && clickSequenceDragged) return false;
+        return event.type === "wheel"
+          ? event.ctrlKey || event.metaKey
+          : !event.button && !event.ctrlKey;
+      })
+      .on("zoom.atlas", ({ transform }) => {
+        if (instance.scale().sx !== transform.k)
+          instance.scale(transform.k, transform.k);
+        instance.translate(transform.x, transform.y);
+        reportCamera(false, transform);
+      })
+      .on("end.atlas", ({ transform }) => {
+        if (!pan) reportCamera(true, transform);
+      });
+    surface.call(gestures);
+
+    // Keep mouse and pen drag lifetime on the canvas, even if mouseup is missed.
+    const listeners = new AbortController();
+    const options = { signal: listeners.signal };
+    element.addEventListener("pointerdown", startPan, options);
+    element.addEventListener("pointermove", movePan, options);
+    element.addEventListener("pointerup", finishPointerPan, options);
+    element.addEventListener("pointercancel", finishPointerPan, options);
+    element.addEventListener("lostpointercapture", finishPointerPan, options);
+    element.addEventListener("click", trackDragClick, { ...options, capture: true });
+    window.addEventListener("blur", finishPan, options);
+
+    function startPan(event: PointerEvent) {
+      if (pan) return;
+      panMoved = false;
+      if (
+        event.pointerType === "touch" ||
+        event.button ||
+        event.ctrlKey ||
+        buttonAtEvent(event)
+      )
+        return;
+      event.preventDefault();
+      element.setPointerCapture(event.pointerId);
+      pan = { id: event.pointerId, x: event.clientX, y: event.clientY };
+      element.dataset.panning = "";
+    }
+    function movePan(event: PointerEvent) {
+      if (event.pointerId !== pan?.id) return;
+      if (!(event.buttons & 1)) {
+        finishPan();
+        return;
+      }
+      const { k } = zoomTransform(element);
+      const dx = (event.clientX - pan.x) / k;
+      const dy = (event.clientY - pan.y) / k;
+      pan.x = event.clientX;
+      pan.y = event.clientY;
+      if (!dx && !dy) return;
+      panMoved = true;
+      surface.call(gestures.translateBy, dx, dy);
+    }
+    function trackDragClick(event: MouseEvent) {
+      if (!event.detail) return;
+      // Pointer capture can make drag releases count toward a native double-click.
+      clickSequenceDragged = panMoved || (event.detail > 1 && clickSequenceDragged);
+      panMoved = false;
+    }
+    function finishPointerPan(event: PointerEvent) {
+      if (event.pointerId === pan?.id) finishPan();
+    }
+    function finishPan() {
+      if (!pan) return;
+      const { id } = pan;
+      pan = undefined;
+      delete element.dataset.panning;
+      if (element.hasPointerCapture(id)) element.releasePointerCapture(id);
+      reportCamera(true);
+    }
+    function reportCamera(settled: boolean, transform = zoomTransform(element)) {
+      saveCamera({ x: transform.x, y: transform.y, zoom: transform.k }, settled);
+      refreshVisibility();
+    }
+    function refreshVisibility() {
+      if (frame) return;
+      frame = requestAnimationFrame(() => {
+        frame = 0;
+        const { k, x, y } = zoomTransform(element);
+        reportVisibleNodes(
+          { x, y, zoom: k },
+          element.clientWidth,
+          element.clientHeight,
+        );
+      });
+    }
+    function move(view: GraphViewport) {
+      surface.call(
+        gestures.transform,
+        zoomIdentity.translate(view.x, view.y).scale(view.zoom),
+      );
+    }
+    function restore(view: GraphViewport) {
+      gestures.scaleExtent([Math.min(zoomBounds[0], view.zoom), zoomBounds[1]]);
+      move(view);
+    }
+    function fit() {
+      const { x, y, width, height } = instance.getContentArea({
+        useCellGeometry: false,
+      });
+      const { clientWidth, clientHeight } = element;
+      if (!width || !height || !clientWidth || !clientHeight) return;
+      const padding = 26;
+      const scale = Math.min(
+        1,
+        Math.max(1, clientWidth - 2 * padding) / width,
+        Math.max(1, clientHeight - 2 * padding) / height,
+      );
+      restore({
+        x: (clientWidth - width * scale) / 2 - x * scale,
+        y: (clientHeight - height * scale) / 2 - y * scale,
+        zoom: scale,
+      });
+    }
+    function reveal(node: ProgressionNode) {
+      const view = zoomTransform(element);
+      const x = overflowDelta(
+        node.position.x * view.k + view.x,
+        node.size.width * view.k,
+        element.clientWidth,
+      );
+      const y = overflowDelta(
+        node.position.y * view.k + view.y,
+        node.size.height * view.k,
+        element.clientHeight,
+      );
+      if (x || y) move({ x: view.x + x, y: view.y + y, zoom: view.k });
+    }
+    camera.current = {
+      fit,
+      by: (factor) => surface.call(gestures.scaleBy, factor),
+      reveal,
+      refreshVisibility,
+    };
+    if (savedCamera) restore(savedCamera);
+    function resize() {
+      if (center && element.clientWidth && element.clientHeight) {
+        const { x, y, zoom } = center;
+        center = undefined;
+        restore({
+          x: element.clientWidth / 2 - x * zoom,
+          y: element.clientHeight / 2 - y * zoom,
+          zoom,
+        });
+      }
+      refreshVisibility();
+    }
+    const observer = new ResizeObserver(resize);
+    observer.observe(element);
+    resize();
+    const edges = renderedEdges.current;
+    return () => {
+      listeners.abort();
+      observer.disconnect();
+      cancelAnimationFrame(frame);
+      delete element.dataset.panning;
+      surface.on(".zoom", null);
+      gestures.on(".atlas", null);
+      window.clearTimeout(motionTimer.current);
+      delete element.dataset.layoutMotion;
+      renderedLayout.current = null;
+      camera.current = null;
+      graph.current = null;
+      edges.clear();
+      instance.dispose();
+    };
+  }, []);
+
+  useLayoutEffect(() => {
+    const instance = graph.current!;
+    const element = host.current!;
+    const previous = renderedLayout.current;
+    const hiddenEdges =
+      previous &&
+      !element.hasAttribute("data-layout-motion") &&
+      !window.matchMedia("(prefers-reduced-motion: reduce)").matches
+        ? movingEdges(previous, layout)
+        : undefined;
+    window.clearTimeout(motionTimer.current);
+    element.toggleAttribute("data-instant-layout", !!previous && !hiddenEdges);
+    element.toggleAttribute("data-layout-motion", !!hiddenEdges?.size);
+    const desired = new Set([...layout.nodes, ...layout.edges].map(({ id }) => id));
+    const nextPortals = new Map<string, HTMLElement>();
+    instance.batchUpdate("progression", () => {
+      for (const cell of instance.getCells()) {
+        if (!desired.has(cell.id)) {
+          cell.remove();
+          renderedEdges.current.delete(cell.id);
+        }
+      }
+      for (const { id, position, size } of layout.nodes) {
+        const existing = instance.getCellById(id);
+        if (existing?.isNode()) {
+          const current = existing.position();
+          const bounds = existing.size();
+          const portal = cardHosts.get(existing)!;
+          if (current.x !== position.x || current.y !== position.y)
+            existing.position(position.x, position.y);
+          if (bounds.width !== size.width || bounds.height !== size.height) {
+            existing.resize(size.width, size.height);
+            portal.style.width = `${size.width}px`;
+            portal.style.height = `${size.height}px`;
+          }
+          nextPortals.set(id, portal);
+          continue;
+        }
+        const cell = instance.createNode({
+          id,
+          shape: cardShape,
+          ...position,
+          ...size,
+          zIndex: 1,
+        });
+        const portal = document.createElement("div");
+        portal.style.width = `${size.width}px`;
+        portal.style.height = `${size.height}px`;
+        cardHosts.set(cell, portal);
+        nextPortals.set(id, portal);
+        instance.addNode(cell);
+      }
+      for (const edge of layout.edges) {
+        const geometry = connectorGeometry(edge)!;
+        const visible = !hiddenEdges?.has(edge.id);
+        const cell = instance.getCellById(edge.id);
+        if (cell?.isEdge()) {
+          const old = renderedEdges.current.get(edge.id);
+          if (
+            !old ||
+            old.data?.route !== edge.data?.route ||
+            old.sourceHandle !== edge.sourceHandle ||
+            old.targetHandle !== edge.targetHandle
+          ) {
+            const { source, target, vertices, router, connector } = geometry;
+            cell.setSource(source);
+            cell.setTarget(target);
+            cell.setVertices(vertices);
+            cell.setRouter(router);
+            cell.setConnector(connector);
+          }
+          cell.setVisible(visible);
+        } else {
+          instance.addEdge({
+            id: edge.id,
+            ...geometry,
+            visible,
+            zIndex: 0,
+            attrs: {
+              line: {
+                stroke: "var(--muted)",
+                strokeWidth: edgeStyle.strokeWidth,
+                strokeDasharray: edge.reference
+                  ? "1 3"
+                  : edge.alternative
+                    ? "2 4"
+                    : null,
+                targetMarker: edge.arrow
+                  ? {
+                      tagName: "path",
+                      d: `M -${edgeStyle.arrowLength} -${edgeStyle.arrowHalfWidth} L 0 0 L -${edgeStyle.arrowLength} ${edgeStyle.arrowHalfWidth}`,
+                      transform: "rotate(0)",
+                      refX: 0,
+                      fill: "none",
+                      strokeLinecap: "round",
+                      strokeLinejoin: "round",
+                    }
+                  : null,
+              },
+            },
+          });
+        }
+        renderedEdges.current.set(edge.id, edge);
+      }
+    });
+    // Synchronize portal targets after the external canvas has mounted its cells.
+    setPortals((current) =>
+      current.size === nextPortals.size &&
+      [...nextPortals].every(([id, portal]) => current.get(id) === portal)
+        ? current
+        : nextPortals,
+    );
+
+    renderedLayout.current = layout;
+    if (fitOnMount.current) {
+      fitOnMount.current = false;
+      camera.current?.fit();
+    }
+    if (hiddenEdges?.size) {
+      motionTimer.current = window.setTimeout(() => {
+        delete element.dataset.layoutMotion;
+        instance.batchUpdate("progression-motion", () => {
+          for (const id of hiddenEdges) instance.getCellById(id)?.setVisible(true);
+        });
+      }, motionTime);
+    }
+    camera.current?.refreshVisibility();
+  }, [layout]);
+
+  return (
+    <>
+      <div className="progression-graph__viewport" ref={host} style={viewportStyle}>
+        <div ref={drawing} />
+      </div>
+      <div
+        className="progression-graph__controls"
+        role="group"
+        aria-label="Graph controls"
+      >
+        <PaneIconButton
+          label="Zoom In"
+          tooltip={false}
+          icon={<Plus size={15} />}
+          onClick={() => camera.current?.by(1.2)}
+        />
+        <PaneIconButton
+          label="Zoom Out"
+          tooltip={false}
+          icon={<Minus size={15} />}
+          onClick={() => camera.current?.by(1 / 1.2)}
+        />
+        <PaneIconButton
+          label="Fit View"
+          tooltip={false}
+          icon={<Maximize size={15} />}
+          onClick={() => camera.current?.fit()}
+        />
+      </div>
+      {layout.nodes.map((node) => {
+        const portal = portals.get(node.id);
+        return (
+          portal &&
+          createPortal(
+            <ProgressionCard
+              node={node}
+              directions={branches.get(node.id)}
+              selected={selected === node.id}
+              onSelect={() => onSelect(node.id)}
+              onExpand={(direction, trigger) => onExpand(node.id, direction, trigger)}
+              onFocus={(event) => {
+                if (
+                  !restoringFocus.has(event.currentTarget) &&
+                  event.currentTarget.matches(":focus-visible")
+                )
+                  camera.current?.reveal(node);
+              }}
+            />,
+            portal,
+            node.id,
+          )
+        );
+      })}
+      <ul className="progression-graph__relation-text" aria-label="Graph connections">
+        {layout.edges.map((edge) => (
+          <li key={edge.id}>{edge.ariaLabel}</li>
+        ))}
+      </ul>
+    </>
+  );
+}
+
+function buttonAtEvent(event: Event) {
+  return event.target instanceof Element && event.target.closest("button");
+}
+
+function ProgressionCard({
+  node: { id, ariaLabel, data },
+  selected,
+  directions,
+  onSelect,
+  onExpand,
+  onFocus,
+}: {
+  node: ProgressionNode;
+  selected: boolean;
+  directions?: ReadonlyMap<GraphDirection, BranchStatus>;
+  onSelect: () => void;
+  onExpand: (direction: GraphDirection, trigger: HTMLElement) => void;
+  onFocus: React.FocusEventHandler<HTMLButtonElement>;
+}) {
+  const metadata = cardMetadata(data);
+  const hasDirections = data.kind === "record" && !!data.navigation;
+  return (
+    <div
+      className="progression-graph__node"
+      data-kind={data.kind}
+      data-selected={selected ? "" : undefined}
+      data-directions={hasDirections ? "" : undefined}
+    >
+      <button
+        type="button"
+        className="progression-graph__card"
+        data-graph-node={id}
+        aria-label={ariaLabel}
+        aria-pressed={selected}
+        onClick={onSelect}
+        onFocus={onFocus}
+      >
+        <span className="progression-graph__label" title={data.label}>
+          {cardLabel(data)}
+        </span>
+        {metadata && <span className="progression-graph__meta">{metadata}</span>}
+      </button>
+      {hasDirections && (
+        <div className="progression-graph__directions">
+          {graphDirections.map((direction) => {
+            const branch = directions?.get(direction);
+            const retry = branch?.status === "failed" && branch.confirmed;
+            if (branch?.status !== "ready" && branch?.status !== "pending" && !retry)
+              return null;
+            const label =
+              direction === "up"
+                ? `${retry ? "Retry prerequisites for" : "Expand prerequisites for"} ${data.label}`
+                : `${retry ? "Retry dependents of" : "Expand dependents of"} ${data.label}`;
+            return (
+              <PaneIconButton
+                key={direction}
+                data-direction={direction}
+                label={label}
+                loading={
+                  branch.status === "pending" ? { delay: loadingFeedbackDelay } : false
+                }
+                icon={
+                  direction === "up" ? (
+                    <ChevronUp size={15} />
+                  ) : (
+                    <ChevronDown size={15} />
+                  )
+                }
+                onFocus={onFocus}
+                tooltip={false}
+                onClick={(event) => onExpand(direction, event.currentTarget)}
+              />
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function overflowDelta(start: number, size: number, viewport: number) {
+  if (start >= 0 && start + size <= viewport) return 0;
+  const gutter = 12;
+  if (size + 2 * gutter > viewport) return (viewport - size) / 2 - start;
+  if (start < gutter) return gutter - start;
+  if (start + size > viewport - gutter) return viewport - gutter - start - size;
+  return 0;
+}
+
+function intersectsViewport(
+  position: ProgressionNode["position"],
+  size: ProgressionNode["size"],
+  view: GraphViewport,
+  width: number,
+  height: number,
+) {
+  const x = position.x * view.zoom + view.x;
+  const y = position.y * view.zoom + view.y;
+  return (
+    x < width &&
+    y < height &&
+    x + size.width * view.zoom > 0 &&
+    y + size.height * view.zoom > 0
+  );
+}
+
+function movingEdges(before: GraphLayout, after: GraphLayout) {
+  const positions = new Map(before.nodes.map((node) => [node.id, node]));
+  const swept = new Map<string, Box>();
+  for (const { id, position, size } of after.nodes) {
+    const old = positions.get(id);
+    if (
+      !old ||
+      (old.position.x === position.x &&
+        old.position.y === position.y &&
+        old.size.width === size.width &&
+        old.size.height === size.height)
+    )
+      continue;
+    const x = Math.min(old.position.x, position.x);
+    const y = Math.min(old.position.y, position.y);
+    swept.set(id, {
+      x,
+      y,
+      width: Math.max(old.position.x + old.size.width, position.x + size.width) - x,
+      height: Math.max(old.position.y + old.size.height, position.y + size.height) - y,
+    });
+  }
+  const hidden = new Set<string>();
+  if (!swept.size) return hidden;
+  const previousEdges = new Set(before.edges.map(({ id }) => id));
+  for (const edge of after.edges) {
+    if (
+      !previousEdges.has(edge.id) ||
+      swept.has(edge.source) ||
+      swept.has(edge.target)
+    ) {
+      hidden.add(edge.id);
+    } else if ([...swept.values()].some((box) => connectorMayCross(edge, box))) {
+      return;
+    }
+  }
+  if (hidden.size && hidden.size === after.edges.length) return;
+  return hidden;
+}

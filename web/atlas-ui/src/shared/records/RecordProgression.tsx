@@ -1,5 +1,13 @@
-import { Button } from "antd";
-import { Fragment, type ReactNode } from "react";
+import { Button, Segmented } from "antd";
+import {
+  Fragment,
+  lazy,
+  Suspense,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  type ReactNode,
+} from "react";
 import { ChevronDown, ChevronRight, Compass } from "lucide-react";
 import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
 import { AtlasLink } from "../../app/AtlasLink";
@@ -19,7 +27,6 @@ import type {
   RecordDetailView,
   RecordNavigationView,
 } from "../../generated/atlas";
-import { ErrorNotice } from "../feedback/ErrorNotice";
 import {
   isArtifactGenerationChanged,
   referenceQueryMeta,
@@ -28,13 +35,20 @@ import { LoadingStatus } from "../ui/LoadingStatus";
 import { InlineContext, InlineIconLink } from "../ui/actions/InlineAction";
 import { PaneIconButton } from "../ui/actions/PaneAction";
 import type { RecordReferenceHandler } from "./PreparedContent";
+import { ProgressionError } from "./ProgressionError";
 import { useRecordReadingVisit } from "./recordExploreLocation";
 import {
   loadProgression,
-  progressionNeedsReload,
-  progressionOverviewQueryOptions,
+  progressionQuery,
   progressionSelection,
 } from "./recordExploreQueries";
+
+const ProgressionGraph = lazy(() => import("./ProgressionGraph"));
+type ProgressionMode = "list" | "graph";
+const LIST_VIEW: {
+  mode: ProgressionMode;
+  scroll: Partial<Record<ProgressionMode, number>>;
+} = { mode: "list", scroll: {} };
 
 interface ProgressionContext {
   generation: string;
@@ -77,6 +91,55 @@ export function RecordProgression({
     initialData: NO_EXPANDED_BRANCHES,
     enabled: false,
   });
+  const viewKey = useMemo(
+    () => ["progression-view", generation, detail.selected, visit],
+    [detail.selected, generation, visit],
+  );
+  const { data: view } = useQuery({
+    queryKey: viewKey,
+    meta: referenceQueryMeta,
+    queryFn: () => LIST_VIEW,
+    initialData: LIST_VIEW,
+    enabled: false,
+  });
+  const surface = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const panel = surface.current;
+    const scroller = progressionScroller(panel);
+    if (!panel || !scroller) return;
+    const offset = client.getQueryData<typeof LIST_VIEW>(viewKey)?.scroll[view.mode];
+    let restored = offset == null;
+    const restoreScroll = () => {
+      if (offset == null || scroller.scrollHeight - scroller.clientHeight + 1 < offset)
+        return;
+      scroller.scrollTop = offset;
+      restored = true;
+      observer?.disconnect();
+    };
+    const observer =
+      typeof ResizeObserver === "undefined"
+        ? undefined
+        : new ResizeObserver(restoreScroll);
+    if (!restored) {
+      restoreScroll();
+      if (!restored) observer?.observe(panel);
+    }
+    return () => {
+      observer?.disconnect();
+      // A toggle already captured the outgoing offset before changing mode.
+      const stored = client.getQueryData<typeof LIST_VIEW>(viewKey);
+      if (
+        restored &&
+        stored?.mode === view.mode &&
+        stored.scroll[view.mode] !== scroller.scrollTop
+      ) {
+        client.setQueryData(viewKey, {
+          ...stored,
+          scroll: { ...stored.scroll, [view.mode]: scroller.scrollTop },
+        });
+      }
+    };
+  }, [client, view.mode, viewKey]);
   if (!detail.progression) {
     return <p>No linked progression is available for this record.</p>;
   }
@@ -90,22 +153,63 @@ export function RecordProgression({
     );
   }
 
-  const selection = progressionSelection(detail.selected);
+  function changeMode(mode: ProgressionMode) {
+    if (view.mode === mode) return;
+    const scrollTop = progressionScroller(surface.current)?.scrollTop ?? 0;
+    client.setQueryData(viewKey, {
+      mode,
+      scroll: { ...view.scroll, [view.mode]: scrollTop },
+    });
+  }
+
   return (
-    <ProgressionOverview
-      selection={selection}
-      generation={generation}
-      ancestors={[]}
-      path={[]}
-      shownPrerequisiteKeys={NO_SHOWN_PREREQUISITES}
-      companionAcquisition={[]}
-      expandedBranches={expandedBranches}
-      setBranchExpanded={setBranchExpanded}
-      onReference={onReference}
-      onReload={onReload}
-      reloadLabel={reloadLabel}
-    />
+    <div className="record-progression__view" data-mode={view.mode} ref={surface}>
+      <Segmented<ProgressionMode>
+        aria-label="Progression view"
+        value={view.mode}
+        options={[
+          { label: "List", value: "list" },
+          { label: "Graph", value: "graph" },
+        ]}
+        onChange={changeMode}
+      />
+      {view.mode === "list" ? (
+        <ProgressionOverview
+          selection={progressionSelection(detail.selected)}
+          generation={generation}
+          ancestors={[]}
+          path={[]}
+          shownPrerequisiteKeys={NO_SHOWN_PREREQUISITES}
+          companionAcquisition={[]}
+          expandedBranches={expandedBranches}
+          setBranchExpanded={setBranchExpanded}
+          onReference={onReference}
+          onReload={onReload}
+          reloadLabel={reloadLabel}
+        />
+      ) : (
+        <Suspense fallback={<LoadingStatus label="Loading progression graph…" />}>
+          <ProgressionGraph
+            key={JSON.stringify(viewKey)}
+            detail={detail}
+            visit={visit}
+            surface={surface}
+            onReference={onReference}
+            onReload={onReload}
+            reloadLabel={reloadLabel}
+            onList={() => changeMode("list")}
+          />
+        </Suspense>
+      )}
+    </div>
   );
+}
+
+function progressionScroller(node: HTMLElement | null) {
+  for (let parent = node?.parentElement; parent; parent = parent.parentElement) {
+    if (/^(auto|scroll)$/.test(getComputedStyle(parent).overflowY)) return parent;
+  }
+  return document.scrollingElement;
 }
 
 function progressionBranch(
@@ -133,7 +237,7 @@ function ProgressionOverview({
 }) {
   const { generation, ancestors } = context;
   const Heading = ancestors.length ? "h4" : "h3";
-  const query = useQuery(progressionOverviewQueryOptions(selection, generation));
+  const query = useQuery(progressionQuery(selection, generation));
   const generationChanged = isArtifactGenerationChanged(query.error);
   const data = generationChanged ? undefined : query.data;
   const branch = progressionBranch(
@@ -181,7 +285,8 @@ function ProgressionOverview({
         <ProgressionError
           error={query.error}
           retry={() => void query.refetch()}
-          context={context}
+          onReload={context.onReload}
+          reloadLabel={context.reloadLabel}
         />
       )}
       {requiredBy && requiredBy.entries.length > 0 && (
@@ -229,33 +334,6 @@ function ProgressionOverview({
         </p>
       )}
     </div>
-  );
-}
-
-function ProgressionError({
-  error,
-  retry,
-  context: { onReload, reloadLabel = "Reload record" },
-}: {
-  error: Error;
-  retry: () => void;
-  context: ProgressionContext;
-}) {
-  const reload = progressionNeedsReload(error);
-  return (
-    <ErrorNotice
-      error={error}
-      title="Unable to load progression"
-      action={
-        <Button
-          size="small"
-          onClick={reload ? onReload : retry}
-          disabled={reload && !onReload}
-        >
-          {reload ? reloadLabel : "Retry"}
-        </Button>
-      }
-    />
   );
 }
 
@@ -375,7 +453,8 @@ function ProgressionResults({
           retry={() =>
             void (query.isFetchNextPageError ? query.fetchNextPage() : query.refetch())
           }
-          context={context}
+          onReload={context.onReload}
+          reloadLabel={context.reloadLabel}
         />
       )}
       {!!pages && query.hasNextPage && !query.error && (

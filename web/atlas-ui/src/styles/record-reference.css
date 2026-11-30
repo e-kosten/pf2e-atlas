@@ -924,6 +924,14 @@
   color: var(--link);
 }
 
+.record-progression__view {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+}
+.record-progression__view > .ant-segmented {
+  justify-self: start;
+}
 .record-progression {
   display: grid;
   gap: var(--space-group);
