@@ -1,0 +1,20 @@
+name = "Grim Reaper"
+source_note = "Shadows of the Ancients gives the Aspect of Immortality the grim reaper’s Aura of Misfortune, Death’s Grace, and Death Strike."
+
+[[peers]]
+id = "grim-reaper"
+name = "Grim Reaper"
+
+[[peers]]
+id = "aspect-of-immortality"
+name = "Aspect of Immortality"
+
+[[members]]
+key = "pathfinder-monster-core:kKFfigxrJ2vbJazp"
+name = "Grim Reaper"
+peer = "grim-reaper"
+
+[[members]]
+key = "strength-of-thousands-bestiary:9FsNuksdQSYN7Cpu"
+name = "Aspect of Immortality"
+peer = "aspect-of-immortality"

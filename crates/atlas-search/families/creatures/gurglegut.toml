@@ -1,0 +1,10 @@
+name = "Gurglegut"
+source_note = "Season of Ghosts provides two exact named Gurglegut blocks with the same buso identity, kukri, and Alcohol Lore. The higher-level block adds a crossbow, Command Onidoshi, and Spit Fire."
+
+[[members]]
+key = "season-of-ghosts-bestiary:F7Bqz4kI1rhm4AzW"
+name = "Gurglegut"
+
+[[members]]
+key = "season-of-ghosts-bestiary:QZcSgUKKxaBe8OM1"
+name = "Gurglegut (Level 12)"

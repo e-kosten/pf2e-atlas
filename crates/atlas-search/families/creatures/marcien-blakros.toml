@@ -1,9 +1,18 @@
 name = "Marcien Blakros"
-source_note = "Mean Streets of Shadow Absalom, encounter A3, uses one Marcien block per party tier. His Shadow Doubles ability creates copies with 18 HP at party levels 7–8 and 24 HP at 9–10."
+source_note = "Mean Streets of Shadow Absalom, encounter A3, uses one Marcien block per party tier. Shadow Doubles creates separate creatures alongside Marcien with 18 HP at party levels 7–8 and 24 HP at 9–10."
+
+[[peers]]
+id = "marcien"
+name = "Marcien Blakros"
+
+[[peers]]
+id = "shadow-double"
+name = "Shadow Double"
 
 [[members]]
 key = "pfs-season-3-bestiary:qDpKFbhWgSWEEA00"
 name = "Marcien Blakros (7-8)"
+peer = "marcien"
 
 [[members.uses]]
 id = "party-7-8"
@@ -12,6 +21,7 @@ party_levels = [7, 8]
 [[members]]
 key = "pfs-season-3-bestiary:PqawYWEK0iqvcBZj"
 name = "Marcien Blakros (7-8) (Shadow Double)"
+peer = "shadow-double"
 label = "Marcien Blakros (Shadow Double)"
 
 [[members.uses]]
@@ -21,6 +31,7 @@ party_levels = [7, 8]
 [[members]]
 key = "pfs-season-3-bestiary:8tDDIvcinSurN8BF"
 name = "Marcien Blakros (9-10)"
+peer = "marcien"
 
 [[members.uses]]
 id = "party-9-10"
@@ -29,6 +40,7 @@ party_levels = [9, 10]
 [[members]]
 key = "pfs-season-3-bestiary:xVmDwoBxjKyCihYz"
 name = "Marcien Blakros (9-10) (Shadow Double)"
+peer = "shadow-double"
 label = "Marcien Blakros (Shadow Double)"
 
 [[members.uses]]

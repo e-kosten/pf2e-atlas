@@ -1,0 +1,20 @@
+name = "Storval Harpies"
+source_note = "The Choosing places Queen Kawlinawk with her warbird guards in H5, on pages 54–55. Both use War Formation. The queen adds Dread Cry to command allied harpies."
+
+[[peers]]
+id = "queen-kawlinawk"
+name = "Queen Kawlinawk"
+
+[[peers]]
+id = "harpy-warbird"
+name = "Harpy Warbird"
+
+[[members]]
+key = "stolen-fate-bestiary:88n1uQqK5XbIGnUF"
+name = "Queen Kawlinawk"
+peer = "queen-kawlinawk"
+
+[[members]]
+key = "stolen-fate-bestiary:bsjCqkz0jIv9LOBS"
+name = "Harpy Warbird"
+peer = "harpy-warbird"

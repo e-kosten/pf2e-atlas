@@ -1,0 +1,11 @@
+name = "Imugi"
+source_note = "The Foundry actor Ascending Xalreonshin from Pathfinder Society Scenario #6-11: The Godsrain and the Dragon is labeled a variant. Its block retains Constrict, Floodwaters and Nesting from Imugi."
+
+[[members]]
+key = "lost-omens-bestiary:6bACPcPqi8syNcVg"
+name = "Imugi"
+
+[[members]]
+key = "pfs-season-6-bestiary:3E6bMrxNxfDF7vWr"
+name = "Ascending Xalreonshin"
+named_base = { key = "lost-omens-bestiary:6bACPcPqi8syNcVg", name = "Imugi" }

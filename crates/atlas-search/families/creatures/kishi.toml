@@ -1,0 +1,11 @@
+name = "Kishi"
+source_note = "Miavri retains the Bestiary 3 kishi’s Head Spin, Sudden Charge, and Vicelike Jaws."
+
+[[members]]
+key = "pathfinder-bestiary-3:dtkq45qf18bENXBd"
+name = "Kishi"
+
+[[members]]
+key = "curtain-call-bestiary:Co5OLOIXjbsWxsiy"
+name = "Miavri"
+named_base = { key = "pathfinder-bestiary-3:dtkq45qf18bENXBd", name = "Kishi" }

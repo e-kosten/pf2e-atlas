@@ -1,0 +1,20 @@
+name = "Lurker In Light"
+source_note = "The Arcadian Lurker in Light retains the Bestiary 2 lurker’s Blend with Light, Lurker’s Glow, and Sneak Attack."
+
+[[peers]]
+id = "lurker-in-light"
+name = "Lurker In Light"
+
+[[peers]]
+id = "arcadian-lurker-in-light"
+name = "Arcadian Lurker In Light"
+
+[[members]]
+key = "pathfinder-bestiary-2:73qJxJK8ES4Tbp2k"
+name = "Lurker In Light"
+peer = "lurker-in-light"
+
+[[members]]
+key = "pfs-season-5-bestiary:CQLmN7oFQ6N934hh"
+name = "Arcadian Lurker In Light"
+peer = "arcadian-lurker-in-light"

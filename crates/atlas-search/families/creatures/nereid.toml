@@ -1,0 +1,11 @@
+name = "Nereid"
+source_note = "The Foundry actor Evindra from Pathfinder Kingmaker is labeled a variant. Its block retains Drowning Touch, Manifest Shawl and Watery Transparency from Nereid."
+
+[[members]]
+key = "pathfinder-bestiary-2:FHnWzK7DsniqZWzG"
+name = "Nereid"
+
+[[members]]
+key = "kingmaker-bestiary:cPcregujkG0LUHiG"
+name = "Evindra"
+named_base = { key = "pathfinder-bestiary-2:FHnWzK7DsniqZWzG", name = "Nereid" }

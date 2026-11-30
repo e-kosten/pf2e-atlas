@@ -1,0 +1,20 @@
+name = "Sea Serpent"
+source_note = "The Foundry actor Stygian Serpent from Pathfinder Adventure Path: Hell's Destiny is labeled a variant. Its block retains Capsize, Constrict and Sea Serpent Algae from Sea Serpent."
+
+[[peers]]
+id = "sea-serpent"
+name = "Sea Serpent"
+
+[[peers]]
+id = "stygian-serpent"
+name = "Stygian Serpent"
+
+[[members]]
+key = "pathfinder-monster-core:PUPnGG406PanzIvL"
+name = "Sea Serpent"
+peer = "sea-serpent"
+
+[[members]]
+key = "hells-destiny-bestiary:PUPnGG406PanzIvL"
+name = "Stygian Serpent"
+peer = "stygian-serpent"

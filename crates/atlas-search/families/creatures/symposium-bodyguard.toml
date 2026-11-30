@@ -1,0 +1,10 @@
+name = "Symposium Bodyguard"
+source_note = "Symposium on a Fallen God supplies Veteran and Master versions of its bodyguard, with the same Bodyguard’s Defense and Bodyguard’s Reprisal kit."
+
+[[members]]
+key = "pfs-season-6-bestiary:GVFgXDC2Fk1giIca"
+name = "Veteran Bodyguard"
+
+[[members]]
+key = "pfs-season-6-bestiary:zJ24rasnJtU3vcMS"
+name = "Master Bodyguard"

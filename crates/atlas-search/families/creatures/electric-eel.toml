@@ -1,0 +1,20 @@
+name = "Electric Eel"
+source_note = "The Whippoorwill Electric Eel retains the eel’s jaws, tail, and Stunning Shock with the Whippoorwill encounter adaptation."
+
+[[peers]]
+id = "electric-eel"
+name = "Electric Eel"
+
+[[peers]]
+id = "whippoorwill-electric-eel"
+name = "Whippoorwill Electric Eel"
+
+[[members]]
+key = "pathfinder-monster-core:gCmfPEfqS60BiuVP"
+name = "Electric Eel"
+peer = "electric-eel"
+
+[[members]]
+key = "pfs-season-6-bestiary:lah4OEZMkM9WiU5y"
+name = "Whippoorwill Electric Eel"
+peer = "whippoorwill-electric-eel"

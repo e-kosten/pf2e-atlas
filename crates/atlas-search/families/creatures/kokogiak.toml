@@ -1,0 +1,20 @@
+name = "Kokogiak"
+source_note = "The Foundry actor Frostripper from Pathfinder Adventure: Prey for Death is labeled a variant. Its block retains Mauling Rush, Sneak Attack and Tormented Snarl from Kokogiak."
+
+[[peers]]
+id = "kokogiak"
+name = "Kokogiak"
+
+[[peers]]
+id = "frostripper"
+name = "Frostripper"
+
+[[members]]
+key = "pathfinder-bestiary-3:cmzlnTgWcJjnISAK"
+name = "Kokogiak"
+peer = "kokogiak"
+
+[[members]]
+key = "prey-for-death-bestiary:EId3hG8apXxXXKd4"
+name = "Frostripper"
+peer = "frostripper"

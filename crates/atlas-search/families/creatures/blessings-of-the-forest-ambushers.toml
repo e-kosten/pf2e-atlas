@@ -1,0 +1,47 @@
+name = "Blessings of the Forest Ambushers"
+source_note = "Nathatel’s ambush in Blessings of the Forest area E fields separate Ambush Scout, Observer, Assassin, Spy and Raider roles. It uses different combinations of roles across subtier and Challenge Point entries. Each of these roles has a distinct equipment and action kit."
+
+[[peers]]
+id = "scout"
+name = "Scout"
+
+[[peers]]
+id = "observer"
+name = "Observer"
+
+[[peers]]
+id = "assassin"
+name = "Assassin"
+
+[[peers]]
+id = "spy"
+name = "Spy"
+
+[[peers]]
+id = "raider"
+name = "Raider"
+
+[[members]]
+key = "pfs-season-4-bestiary:MJd091LyUYQR2cK0"
+name = "Ambush Scout"
+peer = "scout"
+
+[[members]]
+key = "pfs-season-4-bestiary:OXhYQYaXtFRHj0EG"
+name = "Ambush Observer"
+peer = "observer"
+
+[[members]]
+key = "pfs-season-4-bestiary:2rEw46Ye8jWPkXys"
+name = "Ambush Assassin"
+peer = "assassin"
+
+[[members]]
+key = "pfs-season-4-bestiary:8OzYnoDXrQcSL0GD"
+name = "Ambush Spy"
+peer = "spy"
+
+[[members]]
+key = "pfs-season-4-bestiary:RpDO2ClbBiAUfQCL"
+name = "Ambush Raider"
+peer = "raider"

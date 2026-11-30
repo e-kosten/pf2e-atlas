@@ -1,0 +1,20 @@
+name = "Spiral Centurion"
+source_note = "The Smoking Gun pp. 18–19 gives the recovered Broken Centurion a cannon, Reload Guns, and Whirling Fire. It retains Hurl Blade, Top Heavy, and Whirling Death from the Spiral Centurion."
+
+[[peers]]
+id = "spiral-centurion"
+name = "Spiral Centurion"
+
+[[peers]]
+id = "broken"
+name = "Broken Centurion"
+
+[[members]]
+key = "pathfinder-monster-core-2:5Gw0j1Qbh1uXUhkj"
+name = "Spiral Centurion"
+peer = "spiral-centurion"
+
+[[members]]
+key = "outlaws-of-alkenstar-bestiary:5GgDdZKPHB0uJYEu"
+name = "Broken Centurion"
+peer = "broken"

@@ -1,0 +1,16 @@
+name = "Redcap"
+source_note = "Brensen Firecask retains the redcap’s Red Cap, Stomp, and Divine Revulsion, with his own sommelier abilities. Carl the Cobbler retains the redcap’s Blood Soak, Deadly Cleave, Divine Revulsion, and Stomp."
+
+[[members]]
+key = "pathfinder-monster-core:fWAjkhQ0y50Eh2BT"
+name = "Redcap"
+
+[[members]]
+key = "bastion-of-blasphemies-bestiary:ns5h9AY1kPboyPln"
+name = "Brensen Firecask"
+named_base = { key = "pathfinder-monster-core:fWAjkhQ0y50Eh2BT", name = "Redcap" }
+
+[[members]]
+key = "one-shot-bestiary:ws7D95828SXNi4Vp"
+name = "Carl The Cobbler"
+named_base = { key = "pathfinder-monster-core:fWAjkhQ0y50Eh2BT", name = "Redcap" }

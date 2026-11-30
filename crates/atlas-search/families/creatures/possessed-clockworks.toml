@@ -1,0 +1,46 @@
+name = "Possessed Clockworks"
+source_note = "Signal from the Electric Laboratory (C3, pp. 16, 21, 24) distinguishes one clockwork vessel from the animated scrap heaps that can accompany it. Each role has separate blocks for party levels 7–8 and 9–10."
+
+[[peers]]
+id = "vessel"
+name = "Clockwork Vessel"
+
+[[peers]]
+id = "heap"
+name = "Clockwork Heap"
+
+[[members]]
+key = "pfs-season-4-bestiary:sQeRXRsly4npOU4r"
+name = "Infested Clockwork Vessel"
+peer = "vessel"
+
+[[members.uses]]
+id = "party-7-8"
+party_levels = [7, 8]
+
+[[members]]
+key = "pfs-season-4-bestiary:J7dnmfDzygsR1mLq"
+name = "Possessed Clockwork Vessel"
+peer = "vessel"
+
+[[members.uses]]
+id = "party-9-10"
+party_levels = [9, 10]
+
+[[members]]
+key = "pfs-season-4-bestiary:zmOYvFVhxA6zDEBg"
+name = "Infested Clockwork Heap"
+peer = "heap"
+
+[[members.uses]]
+id = "party-7-8"
+party_levels = [7, 8]
+
+[[members]]
+key = "pfs-season-4-bestiary:c3YWo3zyPsybTYhC"
+name = "Possessed Clockwork Heap"
+peer = "heap"
+
+[[members.uses]]
+id = "party-9-10"
+party_levels = [9, 10]

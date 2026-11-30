@@ -1,0 +1,11 @@
+name = "Faceless Butcher"
+source_note = "Siege of the Dinosaurs gives the Vanish Man the faceless butcher’s Remove Face and Sudden Slices, and adds Vanished Alignment."
+
+[[members]]
+key = "extinction-curse-bestiary:sQvm52N0E5ulBaaq"
+name = "Faceless Butcher"
+
+[[members]]
+key = "extinction-curse-bestiary:oJJspO9P2vDdtMYd"
+name = "The Vanish Man"
+named_base = { key = "extinction-curse-bestiary:sQvm52N0E5ulBaaq", name = "Faceless Butcher" }

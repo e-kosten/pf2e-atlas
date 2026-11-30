@@ -1,0 +1,11 @@
+name = "Mammoth"
+source_note = "The Foundry actor Hillstomper from Pathfinder Kingmaker is labeled a variant. Its block retains Cold Adaptation, Dual Tusks and Grabbing Trunk from Mammoth."
+
+[[members]]
+key = "pathfinder-monster-core:jkp7THTZMc0ivN8Y"
+name = "Mammoth"
+
+[[members]]
+key = "kingmaker-bestiary:ni0RSuVeUgs5WmlY"
+name = "Hillstomper"
+named_base = { key = "pathfinder-monster-core:jkp7THTZMc0ivN8Y", name = "Mammoth" }

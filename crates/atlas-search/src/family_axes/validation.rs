@@ -14,9 +14,9 @@ fn valid_id(id: &str) -> bool {
 pub(crate) struct ValidatedAxes<'a>(BTreeMap<&'a str, BTreeSet<&'a str>>);
 
 impl<'a> ValidatedAxes<'a> {
-    pub(crate) fn new(declared: &'a [Axis]) -> Result<Self, String> {
-        if !declared.is_empty() && !(2..=8).contains(&declared.len()) {
-            return Err("an axes family must declare 2 to 8 axes".into());
+    pub(crate) fn new(declared: &'a [Axis], minimum: usize) -> Result<Self, String> {
+        if !declared.is_empty() && !(minimum..=8).contains(&declared.len()) {
+            return Err(format!("an axes family must declare {minimum} to 8 axes"));
         }
 
         let mut options_by_axis = BTreeMap::new();

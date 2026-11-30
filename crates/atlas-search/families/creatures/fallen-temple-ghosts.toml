@@ -1,0 +1,29 @@
+name = "Fallen Temple Ghosts"
+source_note = "Bastion of Blasphemies places Amondi, Jazlin, and Lerrisu together in the crypts on pages 192–193. Each ghost has a distinct tactic and signature action."
+
+[[peers]]
+id = "lerrisu"
+name = "Lerrisu"
+
+[[peers]]
+id = "jazlin"
+name = "Jazlin"
+
+[[peers]]
+id = "amondi"
+name = "Amondi"
+
+[[members]]
+key = "bastion-of-blasphemies-bestiary:GRKuCXILfcrpzZDX"
+name = "Lerrisu"
+peer = "lerrisu"
+
+[[members]]
+key = "bastion-of-blasphemies-bestiary:ZaC0d2uDojDe1x49"
+name = "Jazlin"
+peer = "jazlin"
+
+[[members]]
+key = "bastion-of-blasphemies-bestiary:maHaC9jJNyUwILdz"
+name = "Amondi"
+peer = "amondi"

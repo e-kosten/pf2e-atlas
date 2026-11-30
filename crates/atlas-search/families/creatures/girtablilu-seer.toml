@@ -1,0 +1,11 @@
+name = "Girtablilu Seer"
+source_note = "Stage Fright gives Emriss the girtablilu seer’s Divine Aegis and Girtablilu Venom."
+
+[[members]]
+key = "pathfinder-monster-core-2:KerIcyz9XOTkZUdF"
+name = "Girtablilu Seer"
+
+[[members]]
+key = "curtain-call-bestiary:XZLHAUd4Yce1t6O7"
+name = "Emriss"
+named_base = { key = "pathfinder-monster-core-2:KerIcyz9XOTkZUdF", name = "Girtablilu Seer" }

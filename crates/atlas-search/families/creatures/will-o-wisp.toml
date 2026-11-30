@@ -1,0 +1,15 @@
+name = "Will-o'-Wisp"
+source_note = "The Foundry actor Spirit of Stisshak from Pathfinder Kingmaker is labeled a variant. Its block retains Feed on Fear, Glow and Go Dark from Will-o'-Wisp. Ancient Wisp retains the will-o’-wisp’s Feed on Fear, Go Dark, Glow, and Magic Immunity."
+
+[[members]]
+key = "pathfinder-monster-core:KgJq51AeYrENo3Db"
+name = "Will-o'-Wisp"
+
+[[members]]
+key = "kingmaker-bestiary:ZoUIXzygFDuHKebr"
+name = "Spirit of Stisshak"
+named_base = { key = "pathfinder-monster-core:KgJq51AeYrENo3Db", name = "Will-o'-Wisp" }
+
+[[members]]
+key = "kingmaker-bestiary:etIP2Mdv3Xnr0wto"
+name = "Ancient Wisp"

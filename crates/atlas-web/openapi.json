@@ -4431,9 +4431,38 @@
         ],
         "type": "object"
       },
+      "CreatureFamilyMemberView": {
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "named": {
+            "type": "boolean"
+          },
+          "records": {
+            "items": {
+              "$ref": "#/components/schemas/RecordSummaryView"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "named",
+          "records"
+        ],
+        "type": "object"
+      },
       "CreatureFamilyView": {
         "properties": {
           "all_variants_by_default": {
+            "type": "boolean"
+          },
+          "explicit_peers": {
             "type": "boolean"
           },
           "groupings": {
@@ -4445,48 +4474,31 @@
           "id": {
             "type": "string"
           },
+          "members": {
+            "items": {
+              "$ref": "#/components/schemas/CreatureFamilyMemberView"
+            },
+            "type": "array"
+          },
           "name": {
             "type": "string"
           },
-          "named_creatures": {
-            "items": {
-              "$ref": "#/components/schemas/RecordSummaryView"
-            },
-            "type": "array"
+          "selected_member_id": {
+            "type": "string"
+          },
+          "show_reader_link": {
+            "type": "boolean"
           },
           "version_context": {
             "$ref": "#/components/schemas/VariantFamilyView"
-          },
-          "versions": {
-            "items": {
-              "$ref": "#/components/schemas/RecordSummaryView"
-            },
-            "type": "array"
           }
         },
         "required": [
           "id",
           "name",
-          "versions",
-          "named_creatures"
-        ],
-        "type": "object"
-      },
-      "CreatureLinkPlacementView": {
-        "properties": {
-          "hide_family": {
-            "type": "boolean"
-          },
-          "version_record_keys": {
-            "items": {
-              "type": "string"
-            },
-            "type": "array"
-          }
-        },
-        "required": [
-          "hide_family",
-          "version_record_keys"
+          "explicit_peers",
+          "show_reader_link",
+          "members"
         ],
         "type": "object"
       },
@@ -16296,6 +16308,10 @@
       },
       "RecordDetailView": {
         "properties": {
+          "adapted_from": {
+            "$ref": "#/components/schemas/RecordTitleLinkView",
+            "description": "The verified template for an authored adaptation of this stat block."
+          },
           "artifact_generation": {
             "type": "string"
           },
@@ -16304,9 +16320,6 @@
           },
           "creature_family": {
             "$ref": "#/components/schemas/CreatureFamilyView"
-          },
-          "creature_link_placement": {
-            "$ref": "#/components/schemas/CreatureLinkPlacementView"
           },
           "creature_overrides": {
             "items": {

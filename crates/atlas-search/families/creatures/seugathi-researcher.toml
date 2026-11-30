@@ -1,10 +1,38 @@
-name = "Seugathi Researcher"
-source_note = "Hands of the Devil (C20, Lower Observation Deck) gives this seugathi a wand of illusory creature in place of the C8 researcher's wand of status."
+name = "Seugathi Servants"
+source_note = "Hands of the Devil places a guard in C1 and separate researchers in C8 and C20. They use the Seugathi Servant block on page 82 with wands of see invisibility, status, and illusory creature, respectively."
+
+[[peers]]
+id = "servant"
+name = "Seugathi Servant"
+
+[[peers]]
+id = "guard"
+name = "Guard"
+
+[[peers]]
+id = "researcher"
+name = "Researcher"
+
+[[peers]]
+id = "observation-deck-researcher"
+name = "Observation Deck Researcher"
+
+[[members]]
+key = "abomination-vaults-bestiary:v9B0hB5sm4YZxebY"
+name = "Seugathi Servant"
+peer = "servant"
+
+[[members]]
+key = "abomination-vaults-bestiary:qOkxxiM4tNf96CHQ"
+name = "Seugathi Guard"
+peer = "guard"
 
 [[members]]
 key = "abomination-vaults-bestiary:cMpgGvq1fGxh8wI0"
 name = "Seugathi Researcher"
+peer = "researcher"
 
 [[members]]
 key = "abomination-vaults-bestiary:TiAzR8SnYwhACWbj"
 name = "Observation Deck Seugathi Researcher"
+peer = "observation-deck-researcher"

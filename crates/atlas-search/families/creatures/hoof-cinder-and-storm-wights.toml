@@ -1,0 +1,20 @@
+name = "Hoof, Cinder, and Storm Wights"
+source_note = "Hoof, Cinder, and Storm distinguishes the falchion-wielding Spite-Screamer and the bow-wielding Wight Spell Sniper. Each uses Grave Weapon and has a distinctive combat ability."
+
+[[peers]]
+id = "spite-screamer"
+name = "Spite-Screamer"
+
+[[peers]]
+id = "wight-spell-sniper"
+name = "Wight Spell Sniper"
+
+[[members]]
+key = "triumph-of-the-tusk-bestiary:6kkf6KKqdepx7PSD"
+name = "Spite-Screamer"
+peer = "spite-screamer"
+
+[[members]]
+key = "triumph-of-the-tusk-bestiary:8J79PxxX2ZmWwkcS"
+name = "Wight Spell Sniper"
+peer = "wight-spell-sniper"

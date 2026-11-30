@@ -1,0 +1,30 @@
+name = "Zombie Brute"
+source_note = "The Foundry actor Kugaptee's Blessing from Pathfinder Monster Core is labeled a variant. Its block retains Improved Push and Slow from Zombie Brute. The Foundry actor Sparking Zombie Brute from Pathfinder Society Scenario #6-10: Once in Whispers is labeled a variant. Its block retains Improved Push and Slow from Zombie Brute."
+
+[[peers]]
+id = "zombie-brute"
+name = "Zombie Brute"
+
+[[peers]]
+id = "kugaptees-blessing"
+name = "Kugaptee's Blessing"
+
+[[peers]]
+id = "sparking-zombie-brute"
+name = "Sparking Zombie Brute"
+
+[[members]]
+key = "pathfinder-monster-core:WioQ6rOeMRuTOliY"
+name = "Zombie Brute"
+peer = "zombie-brute"
+
+[[members]]
+key = "season-of-ghosts-bestiary:nkayyo1O9RFVBvCW"
+name = "Kugaptee's Blessing"
+peer = "kugaptees-blessing"
+named_base = { key = "pathfinder-monster-core:WioQ6rOeMRuTOliY", name = "Zombie Brute" }
+
+[[members]]
+key = "pfs-season-6-bestiary:4yxeIIJLH2NM2HSX"
+name = "Sparking Zombie Brute"
+peer = "sparking-zombie-brute"

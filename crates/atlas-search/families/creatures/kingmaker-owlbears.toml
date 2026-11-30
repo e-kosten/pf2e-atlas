@@ -1,0 +1,20 @@
+name = "Kingmaker Owlbears"
+source_note = "Kingmaker gives The Beast and the Winged Owlbear separate actor records. Both retain the owlbear’s Bloodcurdling Screech and Gnaw. The winged creature has a fly Speed."
+
+[[peers]]
+id = "the-beast"
+name = "The Beast"
+
+[[peers]]
+id = "winged-owlbear"
+name = "Winged Owlbear"
+
+[[members]]
+key = "kingmaker-bestiary:lZtkMlyix3kaTO0j"
+name = "The Beast"
+peer = "the-beast"
+
+[[members]]
+key = "kingmaker-bestiary:xqTVUqUs5UsGcSuH"
+name = "Winged Owlbear"
+peer = "winged-owlbear"

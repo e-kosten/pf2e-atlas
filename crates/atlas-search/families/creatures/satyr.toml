@@ -1,0 +1,30 @@
+name = "Satyr"
+source_note = "The Foundry actor The Horned Hunter from Pathfinder Kingmaker is labeled a variant. Its block retains Fleet Performer, Play the Pipes and Sylvan Wine from Satyr. The satyr blurb and the creature-specific satyr lore establish a satyr peer. The distinct rope-dart kit, No You Don't! and Quick-Release Snare characterize the bounty hunter. The shared dagger does not identify a specific source block."
+
+[[peers]]
+id = "satyr"
+name = "Satyr"
+
+[[peers]]
+id = "the-horned-hunter"
+name = "The Horned Hunter"
+
+[[peers]]
+id = "bounty-hunter"
+name = "Ungkore Bounty Hunter"
+
+[[members]]
+key = "pathfinder-monster-core:aj4ZJUULa7VoPYWy"
+name = "Satyr"
+peer = "satyr"
+
+[[members]]
+key = "kingmaker-bestiary:OhuPV1g5LfejhtAz"
+name = "The Horned Hunter"
+named_base = { key = "pathfinder-monster-core:aj4ZJUULa7VoPYWy", name = "Satyr" }
+peer = "the-horned-hunter"
+
+[[members]]
+key = "myth-speaker-bestiary:zBkMFaZZAHvivVnh"
+name = "Ungkore Bounty Hunter"
+peer = "bounty-hunter"

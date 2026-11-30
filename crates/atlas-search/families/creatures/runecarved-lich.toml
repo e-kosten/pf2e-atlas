@@ -1,0 +1,11 @@
+name = "Runecarved Lich"
+source_note = "The Foundry actor Brumesgarth from Pathfinder Claws of the Tyrant is labeled a variant. Its block retains Consult the Text, Drain Spell Tome and Frightful Presence from Runecarved Lich."
+
+[[members]]
+key = "book-of-the-dead-bestiary:zPQZLswJISQrvPb7"
+name = "Runecarved Lich"
+
+[[members]]
+key = "claws-of-the-tyrant-bestiary:ElTYWqGvup7okvC5"
+name = "Brumesgarth"
+named_base = { key = "book-of-the-dead-bestiary:zPQZLswJISQrvPb7", name = "Runecarved Lich" }

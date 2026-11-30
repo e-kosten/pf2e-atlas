@@ -1,0 +1,11 @@
+name = "Bdellavritra"
+source_note = "The Foundry actor Voulgarghas from Pathfinder Adventure Path: Hell's Destiny is labeled a variant. Its block retains At-Will Spells, Constrict and Mental Synergy from Bdellavritra."
+
+[[members]]
+key = "hells-destiny-bestiary:oMhBS7YPDTSWLSjg"
+name = "Bdellavritra"
+
+[[members]]
+key = "hells-destiny-bestiary:EQEkptGB09lv92mI"
+name = "Voulgarghas"
+named_base = { key = "hells-destiny-bestiary:oMhBS7YPDTSWLSjg", name = "Bdellavritra" }

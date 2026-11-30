@@ -1,0 +1,16 @@
+name = "Shambler Troop"
+source_note = "Fast Shambler Troop retains Grave Tide, Shambling Onslaught, and Slow as a version of the shambler troop."
+
+[[peers]]
+id = "shambler-troop"
+name = "Shambler Troop"
+
+[[members]]
+key = "pathfinder-monster-core-2:WQYzPF4cN4msA8lw"
+name = "Shambler Troop"
+peer = "shambler-troop"
+
+[[members]]
+key = "pfs-season-3-bestiary:DOG6jdFk7JmBDEBg"
+name = "Fast Shambler Troop"
+peer = "shambler-troop"

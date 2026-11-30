@@ -1,0 +1,11 @@
+name = "Invidiak"
+source_note = "The named Vixivax retains the invidiak’s Exorcism Vulnerability, Favored Host, and Unbodied Possession, with Shadow Blend."
+
+[[members]]
+key = "spore-war-bestiary:hy1VNv553PryLGbu"
+name = "Invidiak"
+
+[[members]]
+key = "spore-war-bestiary:phwez1DJLJcAVrG6"
+name = "Vixivax"
+named_base = { key = "spore-war-bestiary:hy1VNv553PryLGbu", name = "Invidiak" }

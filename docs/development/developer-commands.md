@@ -133,9 +133,14 @@ cargo run --locked -p atlas-dev -- families audit-creatures --source /absolute/p
 ```
 
 The report includes exact actor keys, source paths, actor and token names,
-publication, creature level, and any typed Weak or Elite adjustment. It also
-lists candidates that share a publication and token name while using different
-actor titles. Use the [creature family review procedure](source-research.md#creature-family-review-during-a-source-upgrade)
+publication, creature level, any typed Weak or Elite adjustment, and authored
+blurb when present. `shared_token_candidates` lists actors that share a
+publication and token name while using different titles.
+`shared_blurb_candidates` lists actors in the same publication and source
+directory whose normalized descriptors match. `explicit_variant_blurb_candidates`
+lists each actor whose blurb starts with **Variant** followed by a descriptor,
+including solitary matches. Human output reports counts for all three.
+Use the [creature family review procedure](source-research.md#creature-family-review-during-a-source-upgrade)
 to compare candidates with prior decisions and review the source evidence.
 
 ## Refresh published embedding assets

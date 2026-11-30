@@ -1,0 +1,20 @@
+name = "Girtablilu Sentry"
+source_note = "The Girtablilu Guardian retains the sentry’s Constrict, Desert Stride, venom and Grab, with an authored shield ability."
+
+[[peers]]
+id = "girtablilu-sentry"
+name = "Girtablilu Sentry"
+
+[[peers]]
+id = "girtablilu-guardian"
+name = "Girtablilu Guardian"
+
+[[members]]
+key = "curtain-call-bestiary:rI8VEh3yN07RBDaX"
+name = "Girtablilu Sentry"
+peer = "girtablilu-sentry"
+
+[[members]]
+key = "curtain-call-bestiary:TPyca1apEDuunvzZ"
+name = "Girtablilu Guardian"
+peer = "girtablilu-guardian"

@@ -1,0 +1,20 @@
+name = "Kingmaker Rocs"
+source_note = "Kingmaker distinguishes the nightmare rook’s regeneration and frightful presence from the Talon Peak Roc’s Snatch. Both use Flying Strafe, Snack, and Wing Rebuff."
+
+[[peers]]
+id = "nightmare-rook"
+name = "Nightmare Rook"
+
+[[peers]]
+id = "talon-peak-roc"
+name = "Talon Peak Roc"
+
+[[members]]
+key = "kingmaker-bestiary:L3q7yQ0jKqH2IWy7"
+name = "Nightmare Rook"
+peer = "nightmare-rook"
+
+[[members]]
+key = "kingmaker-bestiary:kiUlJn4FzWMzgkbW"
+name = "Talon Peak Roc"
+peer = "talon-peak-roc"

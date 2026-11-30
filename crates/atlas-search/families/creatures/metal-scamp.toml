@@ -1,0 +1,25 @@
+name = "Metal Scamp"
+source_note = "The Foundry actor Metal Scamp from Pathfinder #216: The Acropolis Pyre is labeled a variant. Its block retains Breathe Shrapnel and its claw Strike from Metal Scamp. Metal Rascal retains the metal scamp’s Breathe Shrapnel and metal-dependent fast healing."
+
+[[peers]]
+id = "metal-rascal"
+name = "Metal Rascal"
+
+[[peers]]
+id = "metal-scamp"
+name = "Metal Scamp"
+
+[[members]]
+key = "rage-of-elements-bestiary:5Seti8VsPjgd8f6i"
+name = "Metal Scamp"
+peer = "metal-scamp"
+
+[[members]]
+key = "myth-speaker-bestiary:X5VGzifC2pKuttRq"
+name = "Metal Scamp"
+peer = "metal-scamp"
+
+[[members]]
+key = "pfs-season-5-bestiary:CsTQHukdMTfu9WOZ"
+name = "Metal Rascal"
+peer = "metal-rascal"

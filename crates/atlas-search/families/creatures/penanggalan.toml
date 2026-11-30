@@ -1,0 +1,11 @@
+name = "Penanggalan"
+source_note = "The Foundry actor Sovina Vosslund from Pathfinder Adventure Path: Bastion of Blasphemies is labeled a variant. Its block retains Constrict, Elongate Tongue and Penanggalan Bile from Penanggalan."
+
+[[members]]
+key = "pathfinder-monster-core-2:Bz8Sexx3bGFhE1Lq"
+name = "Penanggalan"
+
+[[members]]
+key = "bastion-of-blasphemies-bestiary:I5RtQqy4YfR2oMjo"
+name = "Sovina Vosslund"
+named_base = { key = "pathfinder-monster-core-2:Bz8Sexx3bGFhE1Lq", name = "Penanggalan" }

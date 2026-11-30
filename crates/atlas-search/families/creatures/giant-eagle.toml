@@ -1,0 +1,20 @@
+name = "Giant Eagle"
+source_note = "The Convergent Giant Eagle uses the giant eagle’s Eagle Dive and Grab with Convergent Link, Convergent Tactics, and Disrupted Link."
+
+[[peers]]
+id = "giant-eagle"
+name = "Giant Eagle"
+
+[[peers]]
+id = "convergent-giant-eagle"
+name = "Convergent Giant Eagle"
+
+[[members]]
+key = "pathfinder-monster-core:XEjkJ8fQqLc02hrU"
+name = "Giant Eagle"
+peer = "giant-eagle"
+
+[[members]]
+key = "extinction-curse-bestiary:Sxip3Rmi0PFpzHNw"
+name = "Convergent Giant Eagle"
+peer = "convergent-giant-eagle"

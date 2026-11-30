@@ -162,6 +162,33 @@ describe("RecordDetailPane", () => {
     expect(screen.queryByText("Source presentation")).toBeNull();
   });
 
+  it("reads an adapted source in the current context while preserving the native link", () => {
+    const detail = detailFixture("actors:adapted", "Adapted creature");
+    const identity = { ...detail.record, kind: "creature" as const };
+    detail.record = identity;
+    detail.presentation = {
+      ...detail.presentation,
+      identity,
+      body: { kind: "creature", value: actorFixture() },
+    };
+    detail.adapted_from = {
+      record_key: "actors:template",
+      title: "Stat block template",
+    };
+    const onReference = vi.fn();
+    render(
+      <RecordDetailPane detail={detail} loading={false} onReference={onReference} />,
+      { wrapper: RouterTestContext },
+    );
+
+    const link = screen.getByRole("link", { name: "Stat block template" });
+    expect(link).toHaveAttribute("href", "/records/actors:template");
+    fireEvent.click(link, { metaKey: true });
+    expect(onReference).not.toHaveBeenCalled();
+    fireEvent.click(link);
+    expect(onReference).toHaveBeenCalledExactlyOnceWith("actors:template", link);
+  });
+
   it("shows the friendly scenario heading and puts the reviewed uses after Family", () => {
     const detail = detailFixture("actors:eltha", "Eltha");
     const identity = {
@@ -183,8 +210,9 @@ describe("RecordDetailPane", () => {
     detail.creature_family = {
       id: "eltha",
       name: "Eltha",
-      versions: [identity],
-      named_creatures: [],
+      explicit_peers: false,
+      show_reader_link: true,
+      members: [{ id: "default", name: "Eltha", named: false, records: [identity] }],
     };
     detail.presentation = {
       classification: "Creature 11",

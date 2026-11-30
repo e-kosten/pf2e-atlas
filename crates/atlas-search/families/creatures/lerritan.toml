@@ -1,0 +1,10 @@
+name = "Lerritan"
+source_note = "The Foundry actor Ancient Lerritan from Pathfinder Adventure Path #225: Vaultlines is labeled a variant. Its block retains Tenacious Flames, Throw Rock and Volcanic Eruption from Lerritan."
+
+[[members]]
+key = "pathfinder-bestiary-2:xfcFXLbadD3KdlHW"
+name = "Lerritan"
+
+[[members]]
+key = "vaultlines-bestiary:xfcFXLbadD3KdlHW"
+name = "Ancient Lerritan"

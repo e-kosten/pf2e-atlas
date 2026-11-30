@@ -1,0 +1,11 @@
+name = "Dramofir"
+source_note = "The Foundry actor Javownir from Pathfinder #220: Crypt of Runes is labeled a variant. Its block retains Bittersweet Dreams and Surreal Anatomy from Dramofir."
+
+[[members]]
+key = "pathfinder-bestiary-3:Wu6vmegKwR4bgLse"
+name = "Dramofir"
+
+[[members]]
+key = "revenge-of-the-runelords-bestiary:TZcpflDA27pF7S8b"
+name = "Javownir"
+named_base = { key = "pathfinder-bestiary-3:Wu6vmegKwR4bgLse", name = "Dramofir" }

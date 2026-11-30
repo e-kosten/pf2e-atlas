@@ -1,0 +1,10 @@
+name = "Hidden Current Ghost Pirate Captain"
+source_note = "The Hidden Current publishes level 7 Salted and level 8 Ulfen versions of its ghost pirate captain role. Both use the same ghostly weapons, Rejuvenation, Combat Current and Savvy Joinin’ Me Crew. Their statistics support treating them as different blocks for the role."
+
+[[members]]
+key = "pfs-season-5-bestiary:5b0fdcM8fB8DZMz7"
+name = "Salted Ghost Pirate Captain"
+
+[[members]]
+key = "pfs-season-5-bestiary:yDoN1wYdKb3Wlp22"
+name = "Ulfen Ghost Pirate Captain"

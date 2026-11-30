@@ -1,0 +1,15 @@
+name = "Green Hag"
+source_note = "The Foundry actor Tulvak from Pathfinder Kingmaker is labeled a variant. Its block retains Betraying Touch, Coven and Enfeebling Humors from Green Hag. The Foundry actor Elite Green Hag (PFS 3-99) from Pathfinder Society Special #3-99: Fate in the Future is labeled a variant. Its block retains Betraying Touch, Coven and Enfeebling Humors from Green Hag."
+
+[[members]]
+key = "pathfinder-bestiary:3nOBhH8j9I7ps6fC"
+name = "Green Hag"
+
+[[members]]
+key = "kingmaker-bestiary:K61HTqmdHRPHQz1x"
+name = "Tulvak"
+named_base = { key = "pathfinder-bestiary:3nOBhH8j9I7ps6fC", name = "Green Hag" }
+
+[[members]]
+key = "pfs-season-3-bestiary:wLM38nmdIITxkr4k"
+name = "Elite Green Hag (PFS 3-99)"

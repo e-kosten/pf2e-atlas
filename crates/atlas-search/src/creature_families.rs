@@ -3,6 +3,7 @@ use crate::family_axes::Coordinates;
 use crate::family_axis_projection;
 use crate::{
     AtlasRetrievalService, FamilyGrouping, GetRecordsRequest, SearchError, VariantAxisSlice,
+    VariantGroupOutcome, VariantGroupResult, VariantSuggestionEvidence,
 };
 use atlas_domain::{RecordKey, RecordKind, SourceRecordSummary, normalize_record_name};
 use atlas_foundry_model::{ActorSourcePF2e, FoundryDocumentSource};
@@ -17,11 +18,21 @@ pub use crate::creature_catalog::CreatureAdjustment;
 pub struct CreatureFamilyRecords {
     pub id: &'static str,
     pub name: &'static str,
-    pub declared_member_count: usize,
-    pub members: Vec<CreatureFamilyRecord>,
+    pub declared_record_count: usize,
+    pub explicit_peers: bool,
+    pub members: Vec<CreatureFamilyMember>,
+    pub selected_member_id: Option<String>,
     pub groupings: Vec<FamilyGrouping>,
     pub all_variants_by_default: bool,
     pub version_slices: Option<CreatureVersionSlices>,
+}
+
+#[derive(Debug)]
+pub struct CreatureFamilyMember {
+    pub id: String,
+    pub name: String,
+    pub named: bool,
+    pub records: Vec<CreatureFamilyRecord>,
 }
 
 #[derive(Debug)]
@@ -33,7 +44,8 @@ pub struct CreatureVersionSlices {
 #[derive(Debug)]
 pub struct CreatureFamilyRecord {
     pub summary: SourceRecordSummary,
-    pub named_base: Option<&'static RecordKey>,
+    named_base: Option<&'static RecordKey>,
+    peer: Option<&'static str>,
     pub qualifier: Option<String>,
     coordinates: &'static Coordinates,
 }
@@ -82,6 +94,13 @@ fn member_for(key: &RecordKey) -> Option<(&'static str, &'static CreatureFamily,
         let member = family.members.iter().find(|member| member.key == *key)?;
         Some((id.as_str(), family, member))
     })
+}
+
+fn selected_member(
+    summary: &SourceRecordSummary,
+) -> Option<(&'static str, &'static CreatureFamily, &'static Member)> {
+    let (id, family, member) = member_for(&summary.key)?;
+    matches(member, summary).then_some((id, family, member))
 }
 
 fn matches(member: &Member, summary: &SourceRecordSummary) -> bool {
@@ -273,20 +292,12 @@ impl AtlasRetrievalService {
         &self,
         summary: &SourceRecordSummary,
     ) -> Result<Option<CreatureFamilyRecords>, SearchError> {
-        let Some((id, family, member)) = member_for(&summary.key) else {
+        let Some((id, family, _)) = selected_member(summary) else {
             return Ok(None);
         };
-        if !matches(member, summary) {
-            return Ok(None);
-        }
         Ok(self
             .read_creature_family(id, family, Some(&summary.key))?
-            .filter(|family| {
-                family
-                    .members
-                    .iter()
-                    .any(|member| member.summary.key == summary.key)
-            }))
+            .filter(|family| family.selected_member_id.is_some()))
     }
 
     pub fn creature_family(&self, id: &str) -> Result<Option<CreatureFamilyRecords>, SearchError> {
@@ -296,19 +307,17 @@ impl AtlasRetrievalService {
         self.read_creature_family(id, family, None)
     }
 
-    fn read_creature_family(
+    fn verified_creature_records(
         &self,
-        id: &'static str,
         family: &'static CreatureFamily,
-        seed: Option<&RecordKey>,
-    ) -> Result<Option<CreatureFamilyRecords>, SearchError> {
+    ) -> Result<Vec<CreatureFamilyRecord>, SearchError> {
         let keys: Vec<_> = family
             .members
             .iter()
             .map(|member| member.key.clone())
             .collect();
         let batch = self.get_records(GetRecordsRequest { record_keys: &keys })?;
-        let mut members: Vec<_> = batch
+        let mut records: Vec<_> = batch
             .records
             .into_iter()
             .filter_map(|summary| {
@@ -319,6 +328,7 @@ impl AtlasRetrievalService {
                 Some(CreatureFamilyRecord {
                     summary,
                     named_base: family.local_named_base(member),
+                    peer: member.peer.as_deref(),
                     qualifier: if member.coordinates.is_empty() || family.omit_axis_qualifiers {
                         member.qualifier.clone()
                     } else {
@@ -331,49 +341,102 @@ impl AtlasRetrievalService {
                 })
             })
             .collect();
-        let verified_bases: std::collections::BTreeSet<_> = members
+        let verified_bases: std::collections::BTreeSet<_> = records
             .iter()
             .filter(|member| member.named_base.is_none())
-            .map(|member| member.summary.key.clone())
+            .map(|record| record.summary.key.clone())
             .collect();
-        members.retain(|member| {
+        records.retain(|member| {
             member
                 .named_base
                 .is_none_or(|base| verified_bases.contains(base))
         });
-        if members.len() < 2 || members.iter().all(|member| member.named_base.is_some()) {
+        Ok(records)
+    }
+
+    pub(crate) fn verified_creature_variants(
+        &self,
+        seed: &SourceRecordSummary,
+    ) -> Result<Option<VariantGroupOutcome>, SearchError> {
+        if seed.record_kind.as_value() != Some(&RecordKind::Creature) {
             return Ok(None);
         }
-        let concrete = members
+        let Some((_, family, selected)) = selected_member(seed) else {
+            return Ok(None);
+        };
+        let Some(peer_id) = selected.peer.as_deref() else {
+            return Ok(None);
+        };
+        let (variants, evidence): (Vec<_>, Vec<_>) = self
+            .verified_creature_records(family)?
+            .into_iter()
+            .filter(|record| record.peer == Some(peer_id))
+            .map(|record| {
+                let evidence = VariantSuggestionEvidence {
+                    record: record.summary.key.clone(),
+                    naming_convention: "reviewed_membership".into(),
+                    qualifier: record.qualifier.unwrap_or_default(),
+                    compatibility: "reviewed creature family member".into(),
+                };
+                (record.summary, evidence)
+            })
+            .unzip();
+        if variants.len() < 2 || !variants.iter().any(|record| record.key == seed.key) {
+            return Ok(Some(VariantGroupOutcome::Empty));
+        }
+        let base_name = family
+            .peers
             .iter()
-            .filter(|member| member.named_base.is_none())
-            .map(|member| (&member.summary.key, member.coordinates))
-            .collect::<Vec<_>>();
-        let groupings = family_axis_projection::groupings(&family.axes, &concrete);
-        let version_slices = seed.filter(|_| concrete.len() > 1).and_then(|seed| {
-            let index = concrete.iter().position(|(key, _)| *key == seed)?;
-            let mut siblings = concrete;
-            let (_, coordinates) = siblings.remove(index);
-            let (slices, other_combinations) = if family.axes.is_empty() {
-                (
-                    vec![VariantAxisSlice {
-                        heading: "Variants".into(),
-                        members: siblings.into_iter().map(|(key, _)| key.clone()).collect(),
-                    }],
-                    Vec::new(),
-                )
-            } else {
-                family_axis_projection::siblings(&family.axes, coordinates, &siblings)
-            };
-            Some(CreatureVersionSlices {
-                slices,
-                other_combinations,
+            .find(|peer| peer.id == peer_id)
+            .map_or(&family.name, |peer| &peer.name)
+            .clone();
+        Ok(Some(VariantGroupOutcome::Content(Box::new(
+            VariantGroupResult {
+                seed: seed.clone(),
+                base_name,
+                variants,
+                evidence,
+                ambiguous: false,
+                truncated: false,
+                verified: true,
+            },
+        ))))
+    }
+
+    fn read_creature_family(
+        &self,
+        id: &'static str,
+        family: &'static CreatureFamily,
+        seed: Option<&RecordKey>,
+    ) -> Result<Option<CreatureFamilyRecords>, SearchError> {
+        let records = self.verified_creature_records(family)?;
+        if records.len() < 2 {
+            return Ok(None);
+        }
+        let explicit_peers = !family.peers.is_empty();
+        let members = family_members(family, records);
+        let selected = seed.and_then(|seed| {
+            members.iter().find(|member| {
+                member
+                    .records
+                    .iter()
+                    .any(|record| record.summary.key == *seed)
             })
         });
+        let version_slices = seed
+            .zip(selected)
+            .and_then(|(seed, member)| version_slices(family, member, seed));
+        let groupings = if explicit_peers {
+            Vec::new()
+        } else {
+            family_axis_projection::groupings(&family.axes, &member_coordinates(&members[0]))
+        };
         Ok(Some(CreatureFamilyRecords {
             id,
             name: &family.name,
-            declared_member_count: family.members.len(),
+            declared_record_count: family.members.len(),
+            explicit_peers,
+            selected_member_id: selected.map(|member| member.id.clone()),
             members,
             groupings,
             all_variants_by_default: family.all_variants_by_default,
@@ -418,9 +481,179 @@ impl AtlasRetrievalService {
     }
 }
 
+fn family_members(
+    family: &CreatureFamily,
+    records: Vec<CreatureFamilyRecord>,
+) -> Vec<CreatureFamilyMember> {
+    if family.peers.is_empty() {
+        let (named, records): (Vec<_>, Vec<_>) = records
+            .into_iter()
+            .partition(|record| record.named_base.is_some());
+        let mut members = vec![CreatureFamilyMember {
+            id: "default".into(),
+            name: family.name.clone(),
+            named: false,
+            records,
+        }];
+        members.extend(named.into_iter().map(|record| CreatureFamilyMember {
+            id: record.summary.key.to_string(),
+            name: record.summary.name.as_value().cloned().unwrap_or_default(),
+            named: true,
+            records: vec![record],
+        }));
+        return members;
+    }
+    let mut blocks = BTreeMap::<_, Vec<_>>::new();
+    for record in records {
+        if let Some(peer) = record.peer {
+            blocks.entry(peer).or_default().push(record);
+        }
+    }
+    family
+        .peers
+        .iter()
+        .filter_map(|peer| {
+            Some(CreatureFamilyMember {
+                id: peer.id.clone(),
+                name: peer.name.clone(),
+                named: false,
+                records: blocks.remove(peer.id.as_str())?,
+            })
+        })
+        .collect()
+}
+
+fn member_coordinates(member: &CreatureFamilyMember) -> Vec<(&RecordKey, &Coordinates)> {
+    member
+        .records
+        .iter()
+        .map(|record| (&record.summary.key, record.coordinates))
+        .collect()
+}
+
+fn version_slices(
+    family: &CreatureFamily,
+    member: &CreatureFamilyMember,
+    seed: &RecordKey,
+) -> Option<CreatureVersionSlices> {
+    if member.records.len() < 2 {
+        return None;
+    }
+    let mut siblings = member_coordinates(member);
+    let index = siblings.iter().position(|(key, _)| *key == seed)?;
+    let (_, coordinates) = siblings.remove(index);
+    let (slices, other_combinations) = if family.axes.is_empty() {
+        (
+            vec![VariantAxisSlice {
+                heading: "Variants".into(),
+                members: siblings.into_iter().map(|(key, _)| key.clone()).collect(),
+            }],
+            Vec::new(),
+        )
+    } else {
+        family_axis_projection::siblings(&family.axes, coordinates, &siblings)
+    };
+    Some(CreatureVersionSlices {
+        slices,
+        other_combinations,
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn reviewed_peers_only_offer_alternate_blocks_of_the_selected_member() {
+        use crate::VariantGroupRequest;
+        use crate::test_support::{open_source_fixture, record};
+        use serde_json::json;
+
+        let actor = |pack, id, name| {
+            record(
+                pack,
+                "Actor",
+                json!({"_id": id, "type": "npc", "name": name}),
+            )
+        };
+        let vaultlines = "vaultlines-bestiary";
+        let society = "pfs-season-4-bestiary";
+        let life = RecordKey::parse("vaultlines-bestiary:oxG6lUvCTbOZw3eB").unwrap();
+        let hunter = RecordKey::parse("pfs-season-4-bestiary:pomHkkLGJxTvpAyA").unwrap();
+        let elite = RecordKey::parse("pfs-season-4-bestiary:UDodAGDnGkGwYsMi").unwrap();
+        let captain = RecordKey::parse("pfs-season-4-bestiary:qqNfvVoquLzXsg9j").unwrap();
+        let (retrieval, _fixture) = open_source_fixture(
+            vec![
+                actor(vaultlines, life.id().as_str(), "Life"),
+                actor(vaultlines, "dXZgWKqeOITEB4L2", "Death"),
+                actor(vaultlines, "aSklrL75r03WPttz", "Balance"),
+                actor(society, hunter.id().as_str(), "Smokesight Hunter Wight"),
+                actor(
+                    society,
+                    elite.id().as_str(),
+                    "Elite Smokesight Hunter Wight",
+                ),
+                actor(society, captain.id().as_str(), "Smokesight Wight Captain"),
+                actor(society, "BRo5LCigb4YTjJys", "Renamed Elite Captain"),
+            ],
+            false,
+        )
+        .unwrap();
+        let family = |key| {
+            let summary = retrieval.index.read_summary(key).unwrap().unwrap();
+            retrieval.creature_family_for(&summary).unwrap().unwrap()
+        };
+        let variants = |record_key| {
+            retrieval
+                .variant_group(VariantGroupRequest { record_key })
+                .unwrap()
+        };
+
+        let triarchs = family(&life);
+        assert_eq!(triarchs.selected_member_id.as_deref(), Some("life"));
+        assert_eq!(
+            triarchs
+                .members
+                .iter()
+                .map(|member| member.name.as_str())
+                .collect::<Vec<_>>(),
+            ["Life", "Death", "Balance"]
+        );
+        assert!(
+            triarchs
+                .members
+                .iter()
+                .all(|member| member.records.len() == 1)
+        );
+        assert!(triarchs.version_slices.is_none());
+        assert!(matches!(variants(&life), VariantGroupOutcome::Empty));
+
+        for (seed, alternative) in [(&hunter, &elite), (&elite, &hunter)] {
+            let wights = family(seed);
+            assert_eq!(wights.selected_member_id.as_deref(), Some("hunter"));
+            let slices = wights.version_slices.unwrap();
+            assert_eq!(slices.slices[0].members, std::slice::from_ref(alternative));
+            assert!(slices.other_combinations.is_empty());
+            let VariantGroupOutcome::Content(group) = variants(seed) else {
+                panic!("expected verified Hunter alternatives");
+            };
+            assert!(group.verified);
+            assert_eq!(
+                group
+                    .variants
+                    .iter()
+                    .map(|variant| &variant.key)
+                    .collect::<std::collections::BTreeSet<_>>(),
+                [seed, alternative].into()
+            );
+        }
+        assert_eq!(
+            family(&captain).selected_member_id.as_deref(),
+            Some("captain")
+        );
+        assert!(family(&captain).version_slices.is_none());
+        assert!(matches!(variants(&captain), VariantGroupOutcome::Empty));
+    }
 
     #[test]
     fn a_named_base_outside_the_family_projects_both_links_when_verified() {
@@ -478,13 +711,9 @@ mod tests {
                     .creature_family_for(&named_summary)
                     .unwrap()
                     .unwrap();
-                assert_eq!(family.members.len(), 2);
-                assert!(
-                    family
-                        .members
-                        .iter()
-                        .all(|member| member.named_base.is_none())
-                );
+                assert_eq!(family.members.len(), 1);
+                assert_eq!(family.members[0].records.len(), 2);
+                assert!(!family.members[0].named);
             }
         }
     }
@@ -671,11 +900,12 @@ mod tests {
             group
                 .members
                 .iter()
-                .map(|member| member.summary.key.clone())
+                .flat_map(|member| &member.records)
+                .map(|record| record.summary.key.clone())
                 .collect::<Vec<_>>(),
             expected(&[0, 1, 2, 3, 4, 5, 6, 7, 8])
         );
-        let named = &group.members[8];
+        let named = &group.members[1].records[0];
         assert_eq!(
             named.summary.key,
             RecordKey::parse("one-shot-bestiary:QB0wbfOVhiZqJtYP").unwrap()

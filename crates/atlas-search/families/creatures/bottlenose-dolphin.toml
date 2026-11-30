@@ -1,0 +1,25 @@
+name = "Bottlenose Dolphin"
+source_note = "Salt of the Ocean Act 4, Mission 2 uses a Weak Bottlenose Dolphin and a Demonbred Bottlenose Dolphin. The encounter can use both together. Both use the bottlenose dolphin from Monster Core p. 71. The Weak block is an alternate stat block for the ordinary dolphin. The Demonbred block is a separate peer."
+
+[[peers]]
+id = "bottlenose-dolphin"
+name = "Bottlenose Dolphin"
+
+[[peers]]
+id = "demonbred-bottlenose-dolphin"
+name = "Demonbred Bottlenose Dolphin"
+
+[[members]]
+key = "pathfinder-monster-core:YZ4G7eRQ49dTVtjb"
+name = "Bottlenose Dolphin"
+peer = "bottlenose-dolphin"
+
+[[members]]
+key = "pfs-season-6-bestiary:KTS6S6yZP9nwnUk3"
+name = "Weak Bottlenose Dolphin"
+peer = "bottlenose-dolphin"
+
+[[members]]
+key = "pfs-season-6-bestiary:sasMJfCAbcQYz9mn"
+name = "Demonbred Bottlenose Dolphin"
+peer = "demonbred-bottlenose-dolphin"

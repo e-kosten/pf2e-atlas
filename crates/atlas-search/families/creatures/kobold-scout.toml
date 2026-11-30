@@ -1,5 +1,5 @@
 name = "Kobold Scout"
-source_note = "The Monster Core scout gains Construct Trap and a circumstance bonus to defenses against traps. The Beginner Box scout lacks those entries. The Legacy Society scouts share Scamper and Sneak Attack. Lions of Katapesh adds lesser Alchemist’s Fire. Flames of Rebellion and Fate in the Future supply the same Foundry combat block without an identified Legacy reference actor."
+source_note = "The Monster Core scout gains Construct Trap and a circumstance bonus to defenses against traps. The Beginner Box scout lacks those entries. The Legacy Society scouts share Scamper and Sneak Attack. Lions of Katapesh adds lesser Alchemist’s Fire. Flames of Rebellion and Fate in the Future supply the same Foundry combat block without an identified Legacy reference actor. Fazil is named and retains the kobold scout’s Hurried Retreat, Sneak Attack, and weapon kit."
 
 [[members]]
 key = "pathfinder-monster-core:PcHQDmPTztw32PhL"
@@ -24,3 +24,8 @@ label = "Kobold Scout"
 key = "pfs-season-3-bestiary:l1EWODWiDlDLQx0L"
 name = "Kobold Scout (PFS 3-99)"
 label = "Kobold Scout"
+
+[[members]]
+key = "sky-kings-tomb-bestiary:nZRBTydsYvrh40xu"
+name = "Fazil"
+named_base = { key = "pathfinder-monster-core:PcHQDmPTztw32PhL", name = "Kobold Scout" }

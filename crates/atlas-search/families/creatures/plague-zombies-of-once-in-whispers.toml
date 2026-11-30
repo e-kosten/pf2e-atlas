@@ -1,0 +1,45 @@
+name = "Plague Zombies of Once in Whispers"
+source_note = "Once in Whispers derives three blocks from the Monster Core plague zombie. The dining chamber uses Shambling and Sparking together, and the lower-tier Wandering Zombies encounter can add Shambling to Festering. The three blocks retain Zombie Rot."
+
+[[peers]]
+id = "shambling"
+name = "Shambling Plague Zombie"
+
+[[peers]]
+id = "festering"
+name = "Festering Plague Zombie"
+
+[[peers]]
+id = "sparking"
+name = "Sparking Plague Zombie"
+
+[[members]]
+key = "pfs-season-6-bestiary:yzjhDo3qgfusAvAx"
+name = "Shambling Plague Zombie"
+peer = "shambling"
+
+[[members.uses]]
+id = "party-5-6"
+party_levels = [5, 6]
+
+[[members]]
+key = "pfs-season-6-bestiary:xVZek4WCH0yXoIgX"
+name = "Festering Plague Zombie"
+peer = "festering"
+
+[[members.uses]]
+id = "party-5-6"
+party_levels = [5, 6]
+
+[[members.uses]]
+id = "party-7-8"
+party_levels = [7, 8]
+
+[[members]]
+key = "pfs-season-6-bestiary:ogfjUqhTTo8SUdE7"
+name = "Sparking Plague Zombie"
+peer = "sparking"
+
+[[members.uses]]
+id = "party-5-6"
+party_levels = [5, 6]

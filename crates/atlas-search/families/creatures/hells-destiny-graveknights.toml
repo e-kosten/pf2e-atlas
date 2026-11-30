@@ -1,0 +1,20 @@
+name = "Hell’s Destiny Graveknights"
+source_note = "Hell’s Destiny supplies separate graveknights Daidian Ruel and the Foresworn. They retain Devastating Blast, Graveknight’s Curse, and Phantom Mount. The Foresworn has Thorned Armor."
+
+[[peers]]
+id = "daidian-ruel"
+name = "Daidian Ruel"
+
+[[peers]]
+id = "the-foresworn"
+name = "The Foresworn"
+
+[[members]]
+key = "hells-destiny-bestiary:IbvbPibwyao7gYLh"
+name = "Daidian Ruel"
+peer = "daidian-ruel"
+
+[[members]]
+key = "hells-destiny-bestiary:s1n8ODrha9Dnr2e3"
+name = "The Foresworn"
+peer = "the-foresworn"

@@ -1,0 +1,11 @@
+name = "Animated Broom"
+source_note = "The named Bristles retains the animated broom’s bristle strike and Dust and has Hardness 4 construct armor."
+
+[[members]]
+key = "pathfinder-monster-core:ybkelAOtSIA06fnj"
+name = "Animated Broom"
+
+[[members]]
+key = "troubles-in-grayce-bestiary:3tbuWyoOWD4ykJuI"
+name = "Bristles"
+named_base = { key = "pathfinder-monster-core:ybkelAOtSIA06fnj", name = "Animated Broom" }

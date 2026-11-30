@@ -1,0 +1,20 @@
+name = "Moon Hag"
+source_note = "The Foundry actor Bittersweet Sister from Pathfinder #220: Crypt of Runes is labeled a variant. Its block retains Coven, Dreadful Prediction and Ferocity from Moon Hag."
+
+[[peers]]
+id = "moon-hag"
+name = "Moon Hag"
+
+[[peers]]
+id = "bittersweet-sister"
+name = "Bittersweet Sister"
+
+[[members]]
+key = "pathfinder-monster-core-2:5oHZRcwDl7jhLOT5"
+name = "Moon Hag"
+peer = "moon-hag"
+
+[[members]]
+key = "revenge-of-the-runelords-bestiary:QpqjeI8noCOqDlPJ"
+name = "Bittersweet Sister"
+peer = "bittersweet-sister"

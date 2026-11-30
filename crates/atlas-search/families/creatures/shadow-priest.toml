@@ -1,0 +1,11 @@
+name = "Shadow Priest"
+source_note = "The Foundry actor Lukahn from Pathfinder Beginner Box: Secrets of the Unlit Star is labeled a variant. Its block retains Incorporeal, Light Vulnerability and Shadow Veil from Shadow Priest."
+
+[[members]]
+key = "menace-under-otari-bestiary:7LqIIpSmN3kqghLj"
+name = "Shadow Priest"
+
+[[members]]
+key = "menace-under-otari-bestiary:YYhD00fbaYCHjrDn"
+name = "Lukahn"
+named_base = { key = "menace-under-otari-bestiary:7LqIIpSmN3kqghLj", name = "Shadow Priest" }

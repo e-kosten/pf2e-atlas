@@ -1,0 +1,56 @@
+name = "Maiserene’s Phantoms"
+source_note = "Bastion of Blasphemies, page 21, lists six separate phantoms of Maiserene with distinct trades, homes, and places where their souls are trapped."
+
+[[peers]]
+id = "aron-mordimus"
+name = "Aron Mordimus"
+
+[[peers]]
+id = "ausken-dast"
+name = "Ausken Dast"
+
+[[peers]]
+id = "banijer-greely"
+name = "Banijer Greely"
+
+[[peers]]
+id = "esmira-vermidian"
+name = "Esmira Vermidian"
+
+[[peers]]
+id = "ilana-greenbough"
+name = "Ilana Greenbough"
+
+[[peers]]
+id = "shirail-animender"
+name = "Shirail Animender"
+
+[[members]]
+key = "bastion-of-blasphemies-bestiary:ZixxJrXEmD4voY9g"
+name = "Aron Mordimus"
+peer = "aron-mordimus"
+
+[[members]]
+key = "bastion-of-blasphemies-bestiary:amsxeDlpOVfUTxbx"
+name = "Ausken Dast"
+peer = "ausken-dast"
+
+[[members]]
+key = "bastion-of-blasphemies-bestiary:fzR7RcghT8KUk4nd"
+name = "Banijer Greely"
+peer = "banijer-greely"
+
+[[members]]
+key = "bastion-of-blasphemies-bestiary:jjJtjn6IC9SC7zl3"
+name = "Esmira Vermidian"
+peer = "esmira-vermidian"
+
+[[members]]
+key = "bastion-of-blasphemies-bestiary:l4VX4Iwxdyyo4mAI"
+name = "Ilana Greenbough"
+peer = "ilana-greenbough"
+
+[[members]]
+key = "bastion-of-blasphemies-bestiary:y4pwwFi0rSVwHOz6"
+name = "Shirail Animender"
+peer = "shirail-animender"

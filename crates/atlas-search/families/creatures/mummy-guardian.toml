@@ -1,0 +1,25 @@
+name = "Mummy Guardian"
+source_note = "Crown of the Kobold King cites the legacy Bestiary’s Mummy Guardian on p. 240 for Cilios. The Society Mummy Guardian uses that legacy chassis with fist, Despair, and void healing. Cilios has Blinding Rot as his affliction."
+
+[[peers]]
+id = "mummy-guardian"
+name = "Mummy Guardian"
+
+[[peers]]
+id = "cilios"
+name = "Cilios"
+
+[[members]]
+key = "pathfinder-monster-core:XZWUQklzWF6YFPmG"
+name = "Mummy Guardian"
+peer = "mummy-guardian"
+
+[[members]]
+key = "pfs-season-3-bestiary:vwV33OVSDH6fsdPI"
+name = "Mummy Guardian (PFS 3-09)"
+peer = "mummy-guardian"
+
+[[members]]
+key = "crown-of-the-kobold-king-bestiary:QkoVg6ETUr2XMueM"
+name = "Cilios"
+peer = "cilios"

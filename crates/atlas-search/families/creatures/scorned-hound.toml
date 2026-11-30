@@ -1,0 +1,11 @@
+name = "Scorned Hound"
+source_note = "The Foundry actor Pups from Pathfinder Bounty #21: Against the Unliving is labeled a variant. Its block retains Sense Companion and Stench from Scorned Hound."
+
+[[members]]
+key = "book-of-the-dead-bestiary:z3BpUMkUFoXqOFgf"
+name = "Scorned Hound"
+
+[[members]]
+key = "pfs-season-4-bestiary:cIa7Zdq9cUziEL3U"
+name = "Pups"
+named_base = { key = "book-of-the-dead-bestiary:z3BpUMkUFoXqOFgf", name = "Scorned Hound" }

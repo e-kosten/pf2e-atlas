@@ -1,0 +1,11 @@
+name = "World Ender"
+source_note = "The Foundry actor Grachius Alazario from Pathfinder Adventure Path: Hell's Destiny is labeled a variant. Its block retains Monologue, Overwhelming Energy and Unyielding Purpose from World Ender."
+
+[[members]]
+key = "pathfinder-npc-core:Vp2PPBttJl1h8iZe"
+name = "World Ender"
+
+[[members]]
+key = "hells-destiny-bestiary:LcBtbiGZf9d6R2k9"
+name = "Grachius Alazario"
+named_base = { key = "pathfinder-npc-core:Vp2PPBttJl1h8iZe", name = "World Ender" }

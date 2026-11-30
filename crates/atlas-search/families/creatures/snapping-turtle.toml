@@ -1,0 +1,11 @@
+name = "Snapping Turtle"
+source_note = "The Foundry actor Old Crackjaw from Pathfinder Kingmaker is labeled a variant. Its block retains Clench Jaws, Deep Breath and Shell Defense from Snapping Turtle."
+
+[[members]]
+key = "pathfinder-bestiary-2:UcUlBj3brC80A8gq"
+name = "Snapping Turtle"
+
+[[members]]
+key = "kingmaker-bestiary:dZEl1W8zV3rj5D9O"
+name = "Old Crackjaw"
+named_base = { key = "pathfinder-bestiary-2:UcUlBj3brC80A8gq", name = "Snapping Turtle" }

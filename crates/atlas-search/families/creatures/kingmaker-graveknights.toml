@@ -1,0 +1,20 @@
+name = "Kingmaker Graveknights"
+source_note = "Kingmaker gives the Kellid Graveknight Repulsing Blow and Korog a specific command and blood foe kit. Both retain Devastating Blast and Graveknight’s Curse."
+
+[[peers]]
+id = "kellid-graveknight"
+name = "Kellid Graveknight"
+
+[[peers]]
+id = "korog"
+name = "Korog"
+
+[[members]]
+key = "kingmaker-bestiary:P1kWLRlEPTcZ3uzD"
+name = "Kellid Graveknight"
+peer = "kellid-graveknight"
+
+[[members]]
+key = "kingmaker-bestiary:vrZrha0Gz14Zd4tA"
+name = "Korog"
+peer = "korog"

@@ -1,0 +1,10 @@
+name = "Sprigjack"
+source_note = "The Netherworld Sprigjack retains the sprigjack’s Bramble Jump and claw and splinter strikes."
+
+[[members]]
+key = "pathfinder-monster-core:TElwkEGZy1zgwoVg"
+name = "Sprigjack"
+
+[[members]]
+key = "shades-of-blood-bestiary:08mgjiQYW93wV8bw"
+name = "Netherworld Sprigjack"

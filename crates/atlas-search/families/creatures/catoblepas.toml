@@ -1,0 +1,11 @@
+name = "Catoblepas"
+source_note = "The Foundry actor The Putrid from Pathfinder #211: The Secret of Deathstalk Tower is labeled a variant. Its block retains Ferocity, Stench and Trample from Catoblepas."
+
+[[members]]
+key = "pathfinder-monster-core-2:RA2dkQJANNFjgdSt"
+name = "Catoblepas"
+
+[[members]]
+key = "spore-war-bestiary:lUiOpNnV9Dd44T3n"
+name = "The Putrid"
+named_base = { key = "pathfinder-monster-core-2:RA2dkQJANNFjgdSt", name = "Catoblepas" }

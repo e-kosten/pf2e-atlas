@@ -1,0 +1,11 @@
+name = "Spring-Heeled Jack"
+source_note = "Lloyd the Leaper retains the Spring-Heeled Jack’s Vault and striking kit, with Vanishing Leap and Haze of Dreams."
+
+[[members]]
+key = "feybound-bestiary:EXyfhhX9GLOnK1uZ"
+name = "Spring-Heeled Jack"
+
+[[members]]
+key = "wardens-of-wildwood-bestiary:TJ7fH93NWXXMyM8m"
+name = "Lloyd The Leaper"
+named_base = { key = "feybound-bestiary:EXyfhhX9GLOnK1uZ", name = "Spring-Heeled Jack" }

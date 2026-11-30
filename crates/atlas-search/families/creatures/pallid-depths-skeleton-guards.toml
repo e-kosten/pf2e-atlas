@@ -1,0 +1,20 @@
+name = "Pallid Depths Skeleton Guards"
+source_note = "Delve the Pallid Depths supplies Bloody Skeleton Guards with fast healing for the supply room in B5 and Unstable Skeleton Guards with Explosive Death for the crystal cave."
+
+[[peers]]
+id = "bloody-skeleton-guard"
+name = "Bloody Skeleton Guard"
+
+[[peers]]
+id = "unstable-skeleton-guard"
+name = "Unstable Skeleton Guard"
+
+[[members]]
+key = "pfs-season-3-bestiary:YwkPGpBPttW2G7Xn"
+name = "Bloody Skeleton Guard"
+peer = "bloody-skeleton-guard"
+
+[[members]]
+key = "pfs-season-3-bestiary:sHl25TefznyV8xC8"
+name = "Unstable Skeleton Guard"
+peer = "unstable-skeleton-guard"

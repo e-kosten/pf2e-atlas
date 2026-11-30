@@ -1,0 +1,20 @@
+name = "Racharak"
+source_note = "Cult of Cinders areas A5 and C4 identify Racharak and the other Spawn of Dahak as Cinderclaws in the same group. The Foundry Spawn of Dahak replaces Racharak’s jaws, claw, tail, and thrown rock with a warhammer while retaining distinctive actions."
+
+[[peers]]
+id = "racharak"
+name = "Racharak"
+
+[[peers]]
+id = "spawn-of-dahak"
+name = "Spawn of Dahak"
+
+[[members]]
+key = "age-of-ashes-bestiary:60aeSJvu09ZM3SPx"
+name = "Racharak"
+peer = "racharak"
+
+[[members]]
+key = "age-of-ashes-bestiary:t5mX2rkcKzcOzJXQ"
+name = "Spawn of Dahak"
+peer = "spawn-of-dahak"

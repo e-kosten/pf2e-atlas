@@ -1,0 +1,56 @@
+name = "Gilded Gunners"
+source_note = "Cradle of Quartz (F6–F7, Events 15–16) gives Sabora Sharkosa two lieutenants, Drela and Hansin, who appear together when the alarm is raised. The assassin, goon, and safecracker represent other Gilded Gunner roles."
+
+[[peers]]
+id = "sabora-sharkosa"
+name = "Sabora Sharkosa"
+
+[[peers]]
+id = "drela"
+name = "Drela"
+
+[[peers]]
+id = "hansin"
+name = "Hansin"
+
+[[peers]]
+id = "assassin"
+name = "Gilded Gunner Assassin"
+
+[[peers]]
+id = "goon"
+name = "Gilded Gunner Goon"
+
+[[peers]]
+id = "safecracker"
+name = "Gilded Gunner Safecracker"
+
+[[members]]
+key = "outlaws-of-alkenstar-bestiary:TfyWBoNpR1iNBcLV"
+name = "Sabora Sharkosa"
+peer = "sabora-sharkosa"
+
+[[members]]
+key = "outlaws-of-alkenstar-bestiary:WtpeHbOQdK5CiaLf"
+name = "Drela"
+peer = "drela"
+
+[[members]]
+key = "outlaws-of-alkenstar-bestiary:rN4Q66R0601txrHg"
+name = "Hansin"
+peer = "hansin"
+
+[[members]]
+key = "outlaws-of-alkenstar-bestiary:2IjwfgmGutHhpg7B"
+name = "Gilded Gunner Assassin"
+peer = "assassin"
+
+[[members]]
+key = "outlaws-of-alkenstar-bestiary:aJCzNXYDKsTGyaaN"
+name = "Gilded Gunner Goon"
+peer = "goon"
+
+[[members]]
+key = "outlaws-of-alkenstar-bestiary:TDLiOXhnBxC0n3jr"
+name = "Gilded Gunner Safecracker"
+peer = "safecracker"

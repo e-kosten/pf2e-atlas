@@ -1,0 +1,20 @@
+name = "Bone Prophet"
+source_note = "Serpentfolk Cultist retains the Bone Prophet’s distinctive Raise Serpent and Serpentfolk Venom as a separate cultist role with Sneak Attack."
+
+[[peers]]
+id = "bone-prophet"
+name = "Bone Prophet"
+
+[[peers]]
+id = "serpentfolk-cultist"
+name = "Serpentfolk Cultist"
+
+[[members]]
+key = "pathfinder-monster-core:SMLMW81mKN5VlcVV"
+name = "Bone Prophet"
+peer = "bone-prophet"
+
+[[members]]
+key = "seven-dooms-for-sandpoint-bestiary:acGApO7HwzXQVlTU"
+name = "Serpentfolk Cultist"
+peer = "serpentfolk-cultist"

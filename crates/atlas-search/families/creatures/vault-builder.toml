@@ -1,0 +1,11 @@
+name = "Vault Builder"
+source_note = "The Foundry actor Cern from Pathfinder Adventure Path #225: Vaultlines is labeled a variant. Its block retains Constraining Crystal, Craft Crystal Wand and Crystal Burst from Vault Builder."
+
+[[members]]
+key = "rage-of-elements-bestiary:g9hnlCy2R4uspfAI"
+name = "Vault Builder"
+
+[[members]]
+key = "vaultlines-bestiary:8VsozioTUTDVDjbk"
+name = "Cern"
+named_base = { key = "rage-of-elements-bestiary:g9hnlCy2R4uspfAI", name = "Vault Builder" }

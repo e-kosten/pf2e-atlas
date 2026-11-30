@@ -1,0 +1,30 @@
+name = "Annis Hag"
+source_note = "The Foundry actor The Knurly Witch from Pathfinder Kingmaker is labeled a variant. Its block retains Bonds of Iron and Rend from Annis Hag. Kingmaker supplies the named Knurly Witch with Resolve and Word of Recall, and the separate Jaggedbriar Hag has Coven. Both retain Bonds of Iron and Rend from the annis hag."
+
+[[peers]]
+id = "annis-hag"
+name = "Annis Hag"
+
+[[peers]]
+id = "the-knurly-witch"
+name = "The Knurly Witch"
+
+[[peers]]
+id = "jaggedbriar-hag"
+name = "Jaggedbriar Hag"
+
+[[members]]
+key = "pathfinder-bestiary:t6Xh4fHdHi2GP87z"
+name = "Annis Hag"
+peer = "annis-hag"
+
+[[members]]
+key = "kingmaker-bestiary:SVUjDSZHYmwbQgnq"
+name = "The Knurly Witch"
+peer = "the-knurly-witch"
+named_base = { key = "pathfinder-bestiary:t6Xh4fHdHi2GP87z", name = "Annis Hag" }
+
+[[members]]
+key = "kingmaker-bestiary:Y9N8MaTYupFhCUuN"
+name = "Jaggedbriar Hag"
+peer = "jaggedbriar-hag"

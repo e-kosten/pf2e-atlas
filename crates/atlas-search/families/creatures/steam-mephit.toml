@@ -1,0 +1,10 @@
+name = "Steam Mephit"
+source_note = "The Foundry actor Scalding Mephit from Pathfinder Society Scenario #3-12: Fury's Toll is labeled a variant. Its block retains Boiling Rain, Breath Weapon and Steam Vision from Steam Mephit."
+
+[[members]]
+key = "pathfinder-bestiary-2:ARw4pyNmuQxoZDke"
+name = "Steam Mephit"
+
+[[members]]
+key = "pfs-season-3-bestiary:jMxFlkAbepA47sHb"
+name = "Scalding Mephit"

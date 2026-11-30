@@ -1,0 +1,11 @@
+name = "Neothelid"
+source_note = "The Foundry actor Niodrhast from Pathfinder Kingmaker is labeled a variant. Its block retains Breath Weapon, Dimensional Wormhole and Instant Suggestion from Neothelid."
+
+[[members]]
+key = "pathfinder-bestiary-2:wxBQsGLdti2xcGVT"
+name = "Neothelid"
+
+[[members]]
+key = "kingmaker-bestiary:pT5hfxcsG7eV5oxh"
+name = "Niodrhast"
+named_base = { key = "pathfinder-bestiary-2:wxBQsGLdti2xcGVT", name = "Neothelid" }

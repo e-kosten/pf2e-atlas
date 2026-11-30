@@ -1,0 +1,11 @@
+name = "Jotund Troll"
+source_note = "Worst of All Possible Worlds gives Gegnir the jotund troll’s Cacophonous Roar, Head Regrowth, and Ravenous Jaws."
+
+[[members]]
+key = "pathfinder-monster-core-2:4Ay3tf49upoyaJrg"
+name = "Jotund Troll"
+
+[[members]]
+key = "stolen-fate-bestiary:KgwkUtJ8czIC0KFj"
+name = "Gegnir"
+named_base = { key = "pathfinder-monster-core-2:4Ay3tf49upoyaJrg", name = "Jotund Troll" }

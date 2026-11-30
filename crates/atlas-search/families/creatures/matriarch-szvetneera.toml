@@ -1,0 +1,18 @@
+name = "Matriarch Szvetneera"
+source_note = "Upon Wheels and Rime gives the same winter witch two stat blocks in encounter A2, one per party tier. Both retain Winter’s Bite, Icy Protection, and Shackling Cold."
+
+[[members]]
+key = "pfs-season-6-bestiary:uRcnysnmS8BSBvav"
+name = "Matriarch Szvetneera"
+
+[[members.uses]]
+id = "party-1-2"
+party_levels = [1, 2]
+
+[[members]]
+key = "pfs-season-6-bestiary:H4jJW55d3UqTkUDs"
+name = "High Matriarch Szvetneera"
+
+[[members.uses]]
+id = "party-3-4"
+party_levels = [3, 4]

@@ -50,6 +50,15 @@ pub(super) fn render_record(
             ),
         );
     }
+    if let Some(template) = &record.adapted_from {
+        line(
+            &mut out,
+            format!(
+                "Adapted from · {} ({})",
+                template.title, template.record_key
+            ),
+        );
+    }
     if let Some(links) = &record.named_creature_links {
         if let Some(base) = &links.base {
             line(

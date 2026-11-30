@@ -1,0 +1,38 @@
+name = "Stone Bulwark"
+source_note = "Singer, Stalker, Skinsaw Man gives the Operatic Stone Bulwark the stone bulwark’s Binding Stone, Inexorable March, and Statuary Aura. The Crowncrusher Bulwark retains the Stone Bulwark’s Binding Stone, Inexorable March, and Statuary Aura. The Shadowpact Stone Bulwark retains Binding Stone, Inexorable March, and Statuary Aura. It adds Mythic Ferocity."
+
+[[peers]]
+id = "stone-bulwark"
+name = "Stone Bulwark"
+
+[[peers]]
+id = "operatic-stone-bulwark"
+name = "Operatic Stone Bulwark"
+
+[[peers]]
+id = "shadowpact-stone-bulwark"
+name = "Shadowpact Stone Bulwark"
+
+[[peers]]
+id = "crowncrusher-bulwark"
+name = "Crowncrusher Bulwark"
+
+[[members]]
+key = "pathfinder-monster-core:6FW3MILVXOy6mMrY"
+name = "Stone Bulwark"
+peer = "stone-bulwark"
+
+[[members]]
+key = "curtain-call-bestiary:iaQrKM85V4hWWmxw"
+name = "Operatic Stone Bulwark"
+peer = "operatic-stone-bulwark"
+
+[[members]]
+key = "hells-destiny-bestiary:6FW3MILVXOy6mMrY"
+name = "Crowncrusher Bulwark"
+peer = "crowncrusher-bulwark"
+
+[[members]]
+key = "pfs-season-6-bestiary:aBz4XFVOnNtkS2Fx"
+name = "Shadowpact Stone Bulwark"
+peer = "shadowpact-stone-bulwark"

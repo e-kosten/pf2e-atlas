@@ -1,0 +1,20 @@
+name = "Denizen of Leng"
+source_note = "The Foundry actor Leng Envoy from Pathfinder Kingmaker is labeled a variant. Its block retains Debilitating Bite, Leng Ruby and No Breath from Denizen of Leng."
+
+[[peers]]
+id = "denizen-of-leng"
+name = "Denizen of Leng"
+
+[[peers]]
+id = "leng-envoy"
+name = "Leng Envoy"
+
+[[members]]
+key = "pathfinder-monster-core-2:RLpV0XLGZJWjtEYT"
+name = "Denizen of Leng"
+peer = "denizen-of-leng"
+
+[[members]]
+key = "kingmaker-bestiary:bwEYizrdHs8lmvxE"
+name = "Leng Envoy"
+peer = "leng-envoy"

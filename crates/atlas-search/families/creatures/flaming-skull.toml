@@ -1,0 +1,20 @@
+name = "Flaming Skull"
+source_note = "The Island of the Vibrant Dead identifies the Blazing Skull as another fiery skull. Its block uses Fiery Explosion and Flaming Shroud."
+
+[[peers]]
+id = "flaming-skull"
+name = "Flaming Skull"
+
+[[peers]]
+id = "blazing-skull"
+name = "Blazing Skull"
+
+[[members]]
+key = "pathfinder-monster-core-2:UfiWHXnDg13Gqyyu"
+name = "Flaming Skull"
+peer = "flaming-skull"
+
+[[members]]
+key = "pfs-season-5-bestiary:EEYXxfc4SFh0JGec"
+name = "Blazing Skull"
+peer = "blazing-skull"

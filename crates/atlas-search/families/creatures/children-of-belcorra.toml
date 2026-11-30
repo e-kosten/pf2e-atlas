@@ -1,0 +1,20 @@
+name = "Children of Belcorra"
+source_note = "Eyes of Empty Death (A19, p. 15) puts two ordinary Children of Belcorra with a separate Elder. The ordinary children use Bestiary 2 bog mummy statistics. The Elder has its own primal spellcasting block."
+
+[[peers]]
+id = "child-of-belcorra"
+name = "Child of Belcorra"
+
+[[peers]]
+id = "elder-child-of-belcorra"
+name = "Elder Child of Belcorra"
+
+[[members]]
+key = "abomination-vaults-bestiary:vHei0y2PKlXfxQ8Z"
+name = "Child of Belcorra"
+peer = "child-of-belcorra"
+
+[[members]]
+key = "abomination-vaults-bestiary:00s3MhFQ4yOp2rTf"
+name = "Elder Child of Belcorra"
+peer = "elder-child-of-belcorra"

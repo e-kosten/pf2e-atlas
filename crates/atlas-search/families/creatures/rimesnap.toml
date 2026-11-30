@@ -1,0 +1,18 @@
+name = "Rimesnap"
+source_note = "Upon Wheels and Rime uses Rimesnap at party levels 1–2 and King Rimesnap at 3–4 in both branches of encounter A1. The pinned actors each have Bramble Jump and Pine Spray."
+
+[[members]]
+key = "pfs-season-6-bestiary:GMKVSvtmRxBacSKH"
+name = "Rimesnap"
+
+[[members.uses]]
+id = "party-1-2"
+party_levels = [1, 2]
+
+[[members]]
+key = "pfs-season-6-bestiary:MuYMHGLDgd3qBaMB"
+name = "King Rimesnap"
+
+[[members.uses]]
+id = "party-3-4"
+party_levels = [3, 4]

@@ -1,0 +1,20 @@
+name = "Zyss Serpentfolk Rulers"
+source_note = "Vaultlines supplies separately named serpentfolk rulers Jotzi and Aksayla. Both use Sovereign Serpentfolk Venom. Both have Thin of Blood. Jotzi has Effortless Concentration, and Aksayla has Fast Channel."
+
+[[peers]]
+id = "jotzi"
+name = "Jotzi"
+
+[[peers]]
+id = "aksayla"
+name = "Aksayla"
+
+[[members]]
+key = "vaultlines-bestiary:P5SllHH1OmFDMOyk"
+name = "Jotzi"
+peer = "jotzi"
+
+[[members]]
+key = "vaultlines-bestiary:bYisi5jONRSvoVn0"
+name = "Aksayla"
+peer = "aksayla"

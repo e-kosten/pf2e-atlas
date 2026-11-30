@@ -1,0 +1,20 @@
+name = "Athach"
+source_note = "The Foundry actor Bloomborn Athach from Pathfinder Kingmaker is labeled a variant. Its block retains Athach Venom, Catch Rock and Swift Claw from Athach."
+
+[[peers]]
+id = "athach"
+name = "Athach"
+
+[[peers]]
+id = "bloomborn-athach"
+name = "Bloomborn Athach"
+
+[[members]]
+key = "pathfinder-bestiary-2:CwrVQsRAeqlr1Vh0"
+name = "Athach"
+peer = "athach"
+
+[[members]]
+key = "kingmaker-bestiary:fbsy6zPV4HjHiis7"
+name = "Bloomborn Athach"
+peer = "bloomborn-athach"

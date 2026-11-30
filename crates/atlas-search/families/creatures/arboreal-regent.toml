@@ -1,0 +1,47 @@
+name = "Arboreal Regent"
+source_note = "Lost Mammoth Valley gives the Corrupted Elder Tree the arboreal regent’s Awaken Tree and Sunder Objects. The Tanglebriar Regent retains the Arboreal Regent’s Sunder Objects and rock attack, and adds Spore Spray. Hivebound Arboreal retains the arboreal regent’s Throw Rock and enchantment kit, with Offered to the Swarm and Improved Grab. The Storm-Struck Arboreal retains Sunder Objects and branch and root attacks. Electric Healing and Axe Vulnerability distinguish it from the arboreal regent."
+
+[[peers]]
+id = "arboreal-regent"
+name = "Arboreal Regent"
+
+[[peers]]
+id = "corrupted-elder-tree"
+name = "Corrupted Elder Tree"
+
+[[peers]]
+id = "tanglebriar-regent"
+name = "Tanglebriar Regent"
+
+[[peers]]
+id = "hivebound-arboreal"
+name = "Hivebound Arboreal"
+
+[[peers]]
+id = "storm-struck-arboreal"
+name = "Storm-Struck Arboreal"
+
+[[members]]
+key = "pathfinder-monster-core:z2l8K7woKYPkm0qz"
+name = "Arboreal Regent"
+peer = "arboreal-regent"
+
+[[members]]
+key = "quest-for-the-frozen-flame-bestiary:haLAebehr7ppMlPn"
+name = "Corrupted Elder Tree"
+peer = "corrupted-elder-tree"
+
+[[members]]
+key = "spore-war-bestiary:yfmlWu7g3sk1svyc"
+name = "Tanglebriar Regent"
+peer = "tanglebriar-regent"
+
+[[members]]
+key = "strength-of-thousands-bestiary:EYAcaqkQajIbvtLB"
+name = "Hivebound Arboreal"
+peer = "hivebound-arboreal"
+
+[[members]]
+key = "kingmaker-bestiary:BJbe6BzLSIx8Jsix"
+name = "Storm-Struck Arboreal"
+peer = "storm-struck-arboreal"

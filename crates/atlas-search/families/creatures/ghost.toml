@@ -1,0 +1,39 @@
+name = "Ghost"
+source_note = "The Foundry actor Korven Willachur from Pathfinder Adventure Path: Bastion of Blasphemies is labeled a variant. Its block retains Rejuvenation and Site Bound from Ghost. Shadefield Spirit retains the ghost’s exact hand strike and the same Site Bound, Rejuvenation, and Void Healing records. Its new fiery attacks and oath distinguish its role. Titanbane’s Vengeful Shade retains the ghost’s Frightful Moan, Rejuvenation, Site Bound, and void healing and adds Cries of Vengeance and Miserable Remorse."
+
+[[peers]]
+id = "ghost"
+name = "Ghost"
+
+[[peers]]
+id = "korven-willachur"
+name = "Korven Willachur"
+
+[[peers]]
+id = "vengeful-shade"
+name = "Vengeful Shade"
+
+[[peers]]
+id = "shadefield-spirit"
+name = "Shadefield Spirit"
+
+[[members]]
+key = "season-of-ghosts-bestiary:aWoT0eOTpr7Ugexm"
+name = "Ghost"
+peer = "ghost"
+
+[[members]]
+key = "bastion-of-blasphemies-bestiary:WWFWK13MvVwpZ7Zj"
+name = "Korven Willachur"
+peer = "korven-willachur"
+named_base = { key = "season-of-ghosts-bestiary:aWoT0eOTpr7Ugexm", name = "Ghost" }
+
+[[members]]
+key = "triumph-of-the-tusk-bestiary:QgBvV33i9waJx11D"
+name = "Shadefield Spirit"
+peer = "shadefield-spirit"
+
+[[members]]
+key = "myth-speaker-bestiary:hQzumh6iXsKEnGd7"
+name = "Vengeful Shade"
+peer = "vengeful-shade"

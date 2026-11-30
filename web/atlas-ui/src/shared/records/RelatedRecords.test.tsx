@@ -1072,26 +1072,77 @@ it.each([
   expect(screen.queryByRole("button", { name: "Compare" })).toBeNull();
 });
 
-it("shows a named creature base in Versions before related records load", async () => {
-  api.getRelatedRecords.mockReturnValue(new Promise(() => {}));
-  const detail = detailFixture("actors:carvey", "Carvey");
-  detail.named_creature_links = {
-    base: { record_key: "actors:golem", title: "Flesh Golem" },
-    named: [],
+it("keeps named peers out of Versions when each member has a single block", async () => {
+  const detail = detailFixture("actors:life", "Life");
+  detail.creature_family = {
+    id: "kasesh-triarchs",
+    name: "Kasesh Triarchs",
+    explicit_peers: true,
+    show_reader_link: true,
+    selected_member_id: "life",
+    members: [
+      { id: "life", name: "Life", named: false, records: [detail.record] },
+      {
+        id: "death",
+        name: "Death",
+        named: false,
+        records: [summaryFixture("actors:death", "Death")],
+      },
+    ],
   };
-  detail.creature_link_placement = {
-    hide_family: false,
-    version_record_keys: ["actors:golem"],
-  };
-  const onReference = renderRelated(detail);
+  renderRelated(detail);
   openRelated();
+  expect(await screen.findByRole("tab", { name: "Referenced by" })).toBeVisible();
+  expect(screen.queryByRole("tab", { name: "Versions" })).toBeNull();
+});
+
+it("shows the selected role's exact alternate once even when related lookup also returns it", async () => {
+  const detail = detailFixture("actors:hunter", "Smokesight Hunter Wight");
+  const elite = summaryFixture("actors:elite-hunter", "Elite Smokesight Hunter Wight");
+  const captain = summaryFixture("actors:captain", "Smokesight Wight Captain");
+  detail.creature_family = {
+    id: "smokesight-wights",
+    name: "Smokesight Wights",
+    explicit_peers: true,
+    show_reader_link: true,
+    selected_member_id: "hunter",
+    members: [
+      { id: "hunter", name: "Hunter", named: false, records: [detail.record, elite] },
+      { id: "captain", name: "Captain", named: false, records: [captain] },
+    ],
+    version_context: {
+      kind: "concrete",
+      slices: [{ heading: "Other stat blocks", members: [elite.record_key] }],
+      other_combinations: [],
+    },
+  };
+  api.getRelatedRecords.mockResolvedValue({
+    ...relatedFixture(),
+    show_versions: true,
+    variants: {
+      kind: "content",
+      content: {
+        seed: detail.record,
+        base_name: "Hunter",
+        variants: [detail.record, elite],
+        verified: true,
+        evidence: [],
+        ambiguous: false,
+        truncated: false,
+      },
+    },
+  });
+  renderRelated(detail);
+  openRelated();
+  await selectTab("Versions");
   expect(
-    await screen.findByRole("tab", { name: "Versions", selected: true }),
+    await screen.findByRole("heading", { name: "Other stat blocks" }),
   ).toBeVisible();
-  const link = screen.getByRole("link", { name: "Flesh Golem" });
-  expect(link).toHaveAttribute("href", "/records/actors:golem");
-  fireEvent.click(link);
-  expect(onReference).toHaveBeenCalledWith("actors:golem", link);
+  expect(
+    screen.getByRole("link", { name: /^Elite Smokesight Hunter Wight/ }),
+  ).toBeVisible();
+  expect(screen.getByRole("button", { name: "Compare" })).toBeVisible();
+  expect(screen.queryByRole("link", { name: /^Smokesight Wight Captain/ })).toBeNull();
 });
 
 it("lands on the first Explore tab when Versions is available and preserves an explicit tab", async () => {

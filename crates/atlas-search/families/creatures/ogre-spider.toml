@@ -1,0 +1,20 @@
+name = "Ogre Spider"
+source_note = "Trapdoor Ogre Spider retains the ogre spider’s Eerie Flexibility and venom, and adds Trapdoor Lunge."
+
+[[peers]]
+id = "ogre-spider"
+name = "Ogre Spider"
+
+[[peers]]
+id = "trapdoor-ogre-spider"
+name = "Trapdoor Ogre Spider"
+
+[[members]]
+key = "pathfinder-monster-core-2:ou78GkBpPX59BeqL"
+name = "Ogre Spider"
+peer = "ogre-spider"
+
+[[members]]
+key = "kingmaker-bestiary:1ZKOTqqzeorIv7BB"
+name = "Trapdoor Ogre Spider"
+peer = "trapdoor-ogre-spider"

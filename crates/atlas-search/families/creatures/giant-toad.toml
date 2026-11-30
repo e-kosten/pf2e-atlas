@@ -1,0 +1,11 @@
+name = "Giant Toad"
+source_note = "The Foundry actor Warty from Pathfinder Season of Ghosts Hardcover Compilation is labeled a variant. Its block retains Giant Toad Poison, Poisonous Warts and Swallow Whole from Giant Toad."
+
+[[members]]
+key = "pathfinder-bestiary-2:Y1jsLqhsbqoXiGQe"
+name = "Giant Toad"
+
+[[members]]
+key = "season-of-ghosts-bestiary:GMJrIpVi1ZskXVu1"
+name = "Warty"
+named_base = { key = "pathfinder-bestiary-2:Y1jsLqhsbqoXiGQe", name = "Giant Toad" }

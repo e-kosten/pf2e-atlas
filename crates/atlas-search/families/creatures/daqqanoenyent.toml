@@ -1,0 +1,11 @@
+name = "Daqqanoenyent"
+source_note = "The Foundry actor Velicarn's Head from Pathfinder Adventure Path: Bastion of Blasphemies is labeled a variant. Its block retains Snatch and Swallow Whole from Daqqanoenyent."
+
+[[members]]
+key = "book-of-the-dead-bestiary:ishwgxZAlNJxNwGE"
+name = "Daqqanoenyent"
+
+[[members]]
+key = "bastion-of-blasphemies-bestiary:2p3wbBbpEe5N5fKs"
+name = "Velicarn's Head"
+named_base = { key = "book-of-the-dead-bestiary:ishwgxZAlNJxNwGE", name = "Daqqanoenyent" }

@@ -3,7 +3,7 @@ use std::collections::BTreeSet;
 use super::catalog::Family;
 
 pub(super) fn validate(family: &Family) -> Result<(), String> {
-    let axes = crate::family_axis_validation::ValidatedAxes::new(&family.axes)?;
+    let axes = crate::family_axis_validation::ValidatedAxes::new(&family.axes, 2)?;
     axes.validate_members(
         family
             .members

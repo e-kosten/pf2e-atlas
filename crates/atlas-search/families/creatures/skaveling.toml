@@ -1,0 +1,20 @@
+name = "Skaveling"
+source_note = "The Ancient Skaveling retains the skaveling’s fangs, wings, echolocation, and bone screech. The older undead kit adds Ghoul Fever and Paralysis."
+
+[[peers]]
+id = "skaveling"
+name = "Skaveling"
+
+[[peers]]
+id = "ancient-skaveling"
+name = "Ancient Skaveling"
+
+[[members]]
+key = "pathfinder-monster-core-2:C0ZmzdUNtEdXdGcL"
+name = "Skaveling"
+peer = "skaveling"
+
+[[members]]
+key = "blood-lords-bestiary:9yd6jVPcLusk4BX1"
+name = "Ancient Skaveling"
+peer = "ancient-skaveling"

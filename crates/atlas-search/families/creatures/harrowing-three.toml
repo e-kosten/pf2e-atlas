@@ -1,0 +1,29 @@
+name = "Harrowing Three"
+source_note = "Worst of All Possible Worlds identifies Hala, Fabrina, and Diskrasia as the three norns of the Harrowing Three. Hala has Reel Thread, Fabrina has Declare Fate, and Diskrasia has Shred Thread."
+
+[[peers]]
+id = "hala"
+name = "Hala the Rod"
+
+[[peers]]
+id = "fabrina"
+name = "Fabrina the Spinster"
+
+[[peers]]
+id = "diskrasia"
+name = "Diskrasia the Sharp"
+
+[[members]]
+key = "stolen-fate-bestiary:P604YfY14wo4Uu56"
+name = "Hala The Rod"
+peer = "hala"
+
+[[members]]
+key = "stolen-fate-bestiary:TQXPhj5Adm4pfX31"
+name = "Fabrina The Spinster"
+peer = "fabrina"
+
+[[members]]
+key = "stolen-fate-bestiary:WddCUSjH70mHmzK3"
+name = "Diskrasia The Sharp"
+peer = "diskrasia"

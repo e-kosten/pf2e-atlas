@@ -1,0 +1,38 @@
+name = "Steps of the Sun"
+source_note = "Ready? Fight! presents Amihan, Maalya, Joon-seo, and Halspin the Stung as separate tournament teammates (pp. 40–41). Amihan and Maalya share one printed battle dancer stat block and have separate Foundry actors."
+
+[[peers]]
+id = "amihan"
+name = "Amihan"
+
+[[peers]]
+id = "maalya"
+name = "Maalya"
+
+[[peers]]
+id = "joon-seo"
+name = "Joon-seo"
+
+[[peers]]
+id = "halspin-the-stung"
+name = "Halspin the Stung"
+
+[[members]]
+key = "fists-of-the-ruby-phoenix-bestiary:koRKlywSbwttifEq"
+name = "Amihan"
+peer = "amihan"
+
+[[members]]
+key = "fists-of-the-ruby-phoenix-bestiary:vgMFPC9SoC3eyNSs"
+name = "Maalya"
+peer = "maalya"
+
+[[members]]
+key = "fists-of-the-ruby-phoenix-bestiary:PhFDdGFXaaiLe4k4"
+name = "Joon-seo"
+peer = "joon-seo"
+
+[[members]]
+key = "fists-of-the-ruby-phoenix-bestiary:zFye7hJzzwgajovA"
+name = "Halspin the Stung"
+peer = "halspin-the-stung"

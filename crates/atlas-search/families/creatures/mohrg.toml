@@ -1,0 +1,40 @@
+name = "Mohrg"
+source_note = "Graveclaw explicitly identifies Sulvik as a named ettin made into a mohrg and cites both recipes. The named block combines the ettin’s independent heads with the mohrg’s paralytic tongues. Doorway to the Red Star pp. 28–31 identifies Taon as a named mohrg and places separate lesser mohrg spawn under his influence. Taon and the Bestiary 2 mohrg both have Mohrg Spawn, which creates the authored spawn role."
+
+[[peers]]
+id = "mohrg"
+name = "Mohrg"
+
+[[peers]]
+id = "sulvik"
+name = "Sulvik"
+
+[[peers]]
+id = "taon"
+name = "Taon"
+
+[[peers]]
+id = "spawn-of-taon"
+name = "Spawn of Taon"
+
+[[members]]
+key = "pathfinder-bestiary-2:OaNtHZAraCrVLuSo"
+name = "Mohrg"
+peer = "mohrg"
+
+[[members]]
+key = "blood-lords-bestiary:2p9BaMPkI0HiTWyC"
+name = "Sulvik"
+peer = "sulvik"
+named_base = { key = "pathfinder-bestiary-2:OaNtHZAraCrVLuSo", name = "Mohrg" }
+
+[[members]]
+key = "strength-of-thousands-bestiary:m842SrbNueOnkFZk"
+name = "Taon"
+peer = "taon"
+named_base = { key = "pathfinder-bestiary-2:OaNtHZAraCrVLuSo", name = "Mohrg" }
+
+[[members]]
+key = "strength-of-thousands-bestiary:UXLNinUscHZ22cHD"
+name = "Spawn of Taon"
+peer = "spawn-of-taon"

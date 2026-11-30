@@ -1,0 +1,10 @@
+name = "Skeletal Horse"
+source_note = "The Foundry actor Brittle Skeletal Horse from Pathfinder Society Scenario #2-11: The Pathfinder Trials is labeled a variant. Its block retains Gallop and Undead Steed from Skeletal Horse."
+
+[[members]]
+key = "pathfinder-monster-core:X2vz6CrMaHIso0ha"
+name = "Skeletal Horse"
+
+[[members]]
+key = "pfs-season-2-bestiary:U6gghw2Ke21cRzs0"
+name = "Brittle Skeletal Horse"

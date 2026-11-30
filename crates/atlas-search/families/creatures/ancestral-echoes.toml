@@ -1,0 +1,29 @@
+name = "Ancestral Echoes"
+source_note = "Mantle of Gold gives Ferghaz, Alkepsur, and Ulki distinct personal actions. The echoes share Riled by Disrespect and the same rejuvenation and site-bound mechanics."
+
+[[peers]]
+id = "ferghaz"
+name = "Ferghaz"
+
+[[peers]]
+id = "alkepsur"
+name = "Alkepsur"
+
+[[peers]]
+id = "ulki"
+name = "Ulki"
+
+[[members]]
+key = "sky-kings-tomb-bestiary:LTLXgj0Dl2tIuy2o"
+name = "Ferghaz"
+peer = "ferghaz"
+
+[[members]]
+key = "sky-kings-tomb-bestiary:eqTcqD5Abi2TtOtk"
+name = "Alkepsur"
+peer = "alkepsur"
+
+[[members]]
+key = "sky-kings-tomb-bestiary:pxumZcF8zSjJ3B7g"
+name = "Ulki"
+peer = "ulki"

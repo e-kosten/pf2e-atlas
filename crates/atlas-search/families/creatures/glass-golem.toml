@@ -1,0 +1,20 @@
+name = "Glass Golem"
+source_note = "The Ghoul’s Hunger gives the Solar Glass Golem the glass golem’s Spell Reflection and vulnerability to shatter."
+
+[[peers]]
+id = "glass-golem"
+name = "Glass Golem"
+
+[[peers]]
+id = "solar-glass-golem"
+name = "Solar Glass Golem"
+
+[[members]]
+key = "pathfinder-bestiary-2:ABMn623izSLHA0sx"
+name = "Glass Golem"
+peer = "glass-golem"
+
+[[members]]
+key = "blood-lords-bestiary:dEUFmId6fuT97MFg"
+name = "Solar Glass Golem"
+peer = "solar-glass-golem"

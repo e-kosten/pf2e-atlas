@@ -1,0 +1,10 @@
+name = "Ravener Husk of Parting Clouds"
+source_note = "Parting Clouds has Brittle and Crumbling blocks for its ravener husk. Both preserve Boneshatter, Breath Weapon, and Frightful Presence."
+
+[[members]]
+key = "pfs-season-2-bestiary:1ZIaQe0SNDmoVUoh"
+name = "Brittle Ravener Husk"
+
+[[members]]
+key = "pfs-season-2-bestiary:V5O0ecsMk0QSTpqJ"
+name = "Crumbling Ravener Husk"

@@ -1,0 +1,20 @@
+name = "Tanglebriar Bhutas"
+source_note = "The Secret of Deathstalk Tower distinguishes the Tanglebriar Bhuta’s animal possession and the Bhuta Servant’s Ectoplasmic Lash. Both retain the bhuta’s Primal Corruption and Shadowless."
+
+[[peers]]
+id = "tanglebriar-bhuta"
+name = "Tanglebriar Bhuta"
+
+[[peers]]
+id = "bhuta-servant"
+name = "Bhuta Servant"
+
+[[members]]
+key = "spore-war-bestiary:B1jjtLZy9B7iEaGw"
+name = "Tanglebriar Bhuta"
+peer = "tanglebriar-bhuta"
+
+[[members]]
+key = "spore-war-bestiary:y9G71AEujaRmcjlu"
+name = "Bhuta Servant"
+peer = "bhuta-servant"

@@ -1,0 +1,16 @@
+name = "Dig-Widget"
+source_note = "A Most Wondrous Exchange! uses a version of the Dig-Widget with Fastening Leap, Infiltration Tools, and Mechanical Vulnerability."
+
+[[peers]]
+id = "dig-widget"
+name = "Dig-Widget"
+
+[[members]]
+key = "pathfinder-monster-core-2:AybkJlxPivzb1cJb"
+name = "Dig-Widget"
+peer = "dig-widget"
+
+[[members]]
+key = "pfs-season-4-bestiary:Y2mjAL3OGIuof4mz"
+name = "Dig-Widget (PFS 4-07)"
+peer = "dig-widget"

@@ -1,0 +1,30 @@
+name = "Kurobozu"
+source_note = "The Foundry actor Monk of Kugaptee from Pathfinder Season of Ghosts Hardcover Compilation is labeled a variant. Its block retains Brawling Critical, Sagebane and Steal Breath from Kurobozu. The named Chewer retains the Monk of Kugaptee’s Sagebane, Scarlet Apoxia, Steal Breath, and Stunning Flurry."
+
+[[peers]]
+id = "kurobozu"
+name = "Kurobozu"
+
+[[peers]]
+id = "monk-of-kugaptee"
+name = "Monk of Kugaptee"
+
+[[peers]]
+id = "the-chewer"
+name = "The Chewer"
+
+[[members]]
+key = "pathfinder-bestiary-3:OsWFo87OQ4G67zMS"
+name = "Kurobozu"
+peer = "kurobozu"
+
+[[members]]
+key = "season-of-ghosts-bestiary:Cc1BuVVrQ5nGG2Hs"
+name = "Monk of Kugaptee"
+peer = "monk-of-kugaptee"
+
+[[members]]
+key = "season-of-ghosts-bestiary:5UCe00Rh9yGBElYT"
+name = "The Chewer"
+peer = "the-chewer"
+named_base = { key = "season-of-ghosts-bestiary:Cc1BuVVrQ5nGG2Hs", name = "Monk of Kugaptee" }

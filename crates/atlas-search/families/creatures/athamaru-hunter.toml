@@ -1,0 +1,29 @@
+name = "Athamaru Hunter"
+source_note = "The Foundry actor Athamaru Pirate from Pathfinder Society Scenario #7-02: Shipyard Sabotage is labeled a variant. Its block retains Fan Bolt, Hunt Prey and Smooth Swimmer from Athamaru Hunter. The Foundry actor Athamaru Swab from Pathfinder Society Scenario #7-02: Shipyard Sabotage is labeled a variant. Its block retains Fan Bolt, Hunt Prey and Smooth Swimmer from Athamaru Hunter."
+
+[[peers]]
+id = "athamaru-hunter"
+name = "Athamaru Hunter"
+
+[[peers]]
+id = "athamaru-pirate"
+name = "Athamaru Pirate"
+
+[[peers]]
+id = "athamaru-swab"
+name = "Athamaru Swab"
+
+[[members]]
+key = "pathfinder-monster-core:pzQhR0mc8HEhXLOZ"
+name = "Athamaru Hunter"
+peer = "athamaru-hunter"
+
+[[members]]
+key = "pfs-season-7-bestiary:KjqPYeN3FDw1aZc0"
+name = "Athamaru Pirate"
+peer = "athamaru-pirate"
+
+[[members]]
+key = "pfs-season-7-bestiary:KQw3ainrnnbfxb86"
+name = "Athamaru Swab"
+peer = "athamaru-swab"

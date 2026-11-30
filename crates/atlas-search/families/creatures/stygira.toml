@@ -1,0 +1,11 @@
+name = "Stygira"
+source_note = "The Foundry actor Madam Skerzana from Pathfinder Adventure Path: Bastion of Blasphemies is labeled a variant. Its block retains Light Sickness and Stone Curse from Stygira."
+
+[[members]]
+key = "pathfinder-monster-core-2:7kiT6lveGXWzNo23"
+name = "Stygira"
+
+[[members]]
+key = "bastion-of-blasphemies-bestiary:Yztj3ptEzuC35z1u"
+name = "Madam Skerzana"
+named_base = { key = "pathfinder-monster-core-2:7kiT6lveGXWzNo23", name = "Stygira" }

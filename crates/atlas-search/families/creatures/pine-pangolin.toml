@@ -1,0 +1,20 @@
+name = "Pine Pangolin"
+source_note = "The Foundry actor Mutant Cryptid Pine Pangolin from Pathfinder Society Scenario #5-11: The Hidden Current is labeled a variant. Its block retains Roll Up and Secrete Tar from Pine Pangolin."
+
+[[peers]]
+id = "pine-pangolin"
+name = "Pine Pangolin"
+
+[[peers]]
+id = "mutant-cryptid-pine-pangolin"
+name = "Mutant Cryptid Pine Pangolin"
+
+[[members]]
+key = "rage-of-elements-bestiary:6teMPgUKnYc1YIIx"
+name = "Pine Pangolin"
+peer = "pine-pangolin"
+
+[[members]]
+key = "pfs-season-5-bestiary:QoTiAPdSnxN6jfzF"
+name = "Mutant Cryptid Pine Pangolin"
+peer = "mutant-cryptid-pine-pangolin"

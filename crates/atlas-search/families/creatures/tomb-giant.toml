@@ -1,0 +1,20 @@
+name = "Tomb Giant"
+source_note = "The Foundry actor Sanctum Guardian from Pathfinder Adventure Path: Bastion of Blasphemies is labeled a variant. Its block retains Dooming Touch, Font of Death and Lifesense (Imprecise) 60 feet from Tomb Giant."
+
+[[peers]]
+id = "tomb-giant"
+name = "Tomb Giant"
+
+[[peers]]
+id = "sanctum-guardian"
+name = "Sanctum Guardian"
+
+[[members]]
+key = "pathfinder-monster-core-2:XbaIHmvgqjLChTKq"
+name = "Tomb Giant"
+peer = "tomb-giant"
+
+[[members]]
+key = "bastion-of-blasphemies-bestiary:XbaIHmvgqjLChTKq"
+name = "Sanctum Guardian"
+peer = "sanctum-guardian"

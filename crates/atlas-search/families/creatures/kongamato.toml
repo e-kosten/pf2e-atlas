@@ -1,0 +1,11 @@
+name = "Kongamato"
+source_note = "Despair on Danger Island gives Tamikan the kongamato’s Boat Breaker, Flying Strafe, and Wailing Dive."
+
+[[members]]
+key = "pathfinder-bestiary-3:6OxiStysMq65xKgS"
+name = "Kongamato"
+
+[[members]]
+key = "fists-of-the-ruby-phoenix-bestiary:L2OWZ5Afvnmaif83"
+name = "Tamikan"
+named_base = { key = "pathfinder-bestiary-3:6OxiStysMq65xKgS", name = "Kongamato" }

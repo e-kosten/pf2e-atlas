@@ -1,5 +1,5 @@
 name = "Harpy"
-source_note = "The Beginner Box harpy has a higher Charisma modifier. Monster Core adds Wind’s Whispers and Putrid Plague."
+source_note = "The Beginner Box harpy has a higher Charisma modifier. Monster Core adds Wind’s Whispers and Putrid Plague. The Foundry actor Gruddunk from Pathfinder #211: The Secret of Deathstalk Tower is labeled a variant. Its block retains Hungry Winds, Putrid Plague and Stench from Harpy."
 
 [[members]]
 key = "pathfinder-monster-core:uBNm3R9wbLTPrM9i"
@@ -9,3 +9,8 @@ name = "Harpy"
 key = "menace-under-otari-bestiary:uBNm3R9wbLTPrM9i"
 name = "Harpy (BB)"
 label = "Harpy"
+
+[[members]]
+key = "spore-war-bestiary:cHOXZyToRuM6gmGE"
+name = "Gruddunk"
+named_base = { key = "pathfinder-monster-core:uBNm3R9wbLTPrM9i", name = "Harpy" }

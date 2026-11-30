@@ -1,0 +1,29 @@
+name = "Iron Golem"
+source_note = "Lord of the Black Sands gives the Drow Bodyguard Golem the iron golem’s breath, poison, and vulnerability to rust. Belly of the Black Whale gives the Pulping Golem the iron golem’s breath, poison, and vulnerability to rust, and adds Extend Legs."
+
+[[peers]]
+id = "iron-golem"
+name = "Iron Golem"
+
+[[peers]]
+id = "drow-bodyguard-golem"
+name = "Drow Bodyguard Golem"
+
+[[peers]]
+id = "pulping-golem"
+name = "Pulping Golem"
+
+[[members]]
+key = "pathfinder-bestiary:t4bHhZBBDUyVzEmf"
+name = "Iron Golem"
+peer = "iron-golem"
+
+[[members]]
+key = "extinction-curse-bestiary:yqH59ltUd0f3kLLL"
+name = "Drow Bodyguard Golem"
+peer = "drow-bodyguard-golem"
+
+[[members]]
+key = "agents-of-edgewatch-bestiary:2uxm1SxZXaG0ynCp"
+name = "Pulping Golem"
+peer = "pulping-golem"

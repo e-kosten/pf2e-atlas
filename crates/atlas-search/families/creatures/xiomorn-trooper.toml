@@ -1,0 +1,66 @@
+name = "Xiomorn Troopers"
+source_note = "Vaultlines describes the special training and equipment of distinct trooper roles. The shared Fighting Formation ability supports cooperation between troopers. General Vesperix retains the Xiomorn Trooper’s Crystal Detonation and Fighting Formation, with an added Geomancy ability."
+
+[[peers]]
+id = "trooper"
+name = "Trooper"
+
+[[peers]]
+id = "comm"
+name = "Comm"
+
+[[peers]]
+id = "mag"
+name = "Mag"
+
+[[peers]]
+id = "rad"
+name = "Rad"
+
+[[peers]]
+id = "scout"
+name = "Scout"
+
+[[peers]]
+id = "shock"
+name = "Shock"
+
+[[peers]]
+id = "general-vesperix"
+name = "General Vesperix"
+
+[[members]]
+key = "vaultlines-bestiary:oNbW2dfhdJK561SA"
+name = "Xiomorn Trooper"
+peer = "trooper"
+
+[[members]]
+key = "vaultlines-bestiary:aAdyHhE1GZgq3zfl"
+name = "Xiomorn Comm Trooper"
+peer = "comm"
+
+[[members]]
+key = "vaultlines-bestiary:gXmXSHG7IHbSYXs1"
+name = "Xiomorn Mag Trooper"
+peer = "mag"
+
+[[members]]
+key = "vaultlines-bestiary:1qRP8O4LLV3oQ4vQ"
+name = "Xiomorn Rad Trooper"
+peer = "rad"
+
+[[members]]
+key = "vaultlines-bestiary:p0FegKDJwRnAG28H"
+name = "Xiomorn Scout Trooper"
+peer = "scout"
+
+[[members]]
+key = "vaultlines-bestiary:M0XGih5ZuzCQMth0"
+name = "Xiomorn Shock Trooper"
+peer = "shock"
+
+[[members]]
+key = "vaultlines-bestiary:vyIivVjYSc5MqpKU"
+name = "General Vesperix"
+peer = "general-vesperix"
+named_base = { key = "vaultlines-bestiary:oNbW2dfhdJK561SA", name = "Xiomorn Trooper" }

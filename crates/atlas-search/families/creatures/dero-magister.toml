@@ -1,0 +1,11 @@
+name = "Dero Magister"
+source_note = "Zaiox retains the Dero Magister’s Cytillesh Stare and sunlight vulnerability, with a distinct name."
+
+[[members]]
+key = "pathfinder-monster-core:qyCcr32PVcnNm4Wr"
+name = "Dero Magister"
+
+[[members]]
+key = "rusthenge-bestiary:vQeUoEfY80yBs0Bb"
+name = "Zaiox"
+named_base = { key = "pathfinder-monster-core:qyCcr32PVcnNm4Wr", name = "Dero Magister" }

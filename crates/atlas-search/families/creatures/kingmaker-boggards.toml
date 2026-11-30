@@ -1,0 +1,20 @@
+name = "Kingmaker Boggards"
+source_note = "Kingmaker supplies a Boggard Warden with Nature’s Edge and Sneak Attack and a separate Boggard Cultist with spellcasting. Both use Swamp Stride and Tongue Grab."
+
+[[peers]]
+id = "boggard-warden"
+name = "Boggard Warden"
+
+[[peers]]
+id = "boggard-cultist"
+name = "Boggard Cultist"
+
+[[members]]
+key = "kingmaker-bestiary:I8IPTHEU1zF5KmAB"
+name = "Boggard Warden"
+peer = "boggard-warden"
+
+[[members]]
+key = "kingmaker-bestiary:LF67gTrSqSb7h4KZ"
+name = "Boggard Cultist"
+peer = "boggard-cultist"

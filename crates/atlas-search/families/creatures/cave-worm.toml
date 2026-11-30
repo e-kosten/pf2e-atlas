@@ -1,0 +1,10 @@
+name = "Cave Worm"
+source_note = "The Languid Purple Worm retains Cave Worm’s Thrash Body, Fast Swallow, and Inexorable. Cave Worm is the indexed remastered name for the purple worm."
+
+[[members]]
+key = "pathfinder-monster-core:vijBriZmbUJjbJNH"
+name = "Cave Worm"
+
+[[members]]
+key = "pfs-season-3-bestiary:8sCLuGyghlIvMoBo"
+name = "Languid Purple Worm"

@@ -1,0 +1,30 @@
+name = "Giant Scorpion"
+source_note = "The Foundry actor Stingy from Pathfinder Season of Ghosts Hardcover Compilation is labeled a variant. Its block retains Constrict and its pincer Strike from Giant Scorpion. The Foundry actor Mutated Scorpion from Pathfinder Society Scenario #4-04: To Seek the Heart of Calamity is labeled a variant. Its block retains Constrict and Giant Scorpion Venom from Giant Scorpion."
+
+[[peers]]
+id = "giant-scorpion"
+name = "Giant Scorpion"
+
+[[peers]]
+id = "stingy"
+name = "Stingy"
+
+[[peers]]
+id = "mutated-scorpion"
+name = "Mutated Scorpion"
+
+[[members]]
+key = "pathfinder-monster-core:BWm17BRQYGMLqtNe"
+name = "Giant Scorpion"
+peer = "giant-scorpion"
+
+[[members]]
+key = "season-of-ghosts-bestiary:43fI9XHecCCvirYr"
+name = "Stingy"
+peer = "stingy"
+named_base = { key = "pathfinder-monster-core:BWm17BRQYGMLqtNe", name = "Giant Scorpion" }
+
+[[members]]
+key = "pfs-season-4-bestiary:uJ9U93JZlW4T0Hnn"
+name = "Mutated Scorpion"
+peer = "mutated-scorpion"

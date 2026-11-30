@@ -1,0 +1,20 @@
+name = "Hobgoblin Archer"
+source_note = "The Foundry actor Hobgoblin Mercenary from Pathfinder Society Scenario #6-11: The Godsrain and the Dragon is labeled a variant. Its block retains Crossbow Precision, Formation and Perfect Aim from Hobgoblin Archer."
+
+[[peers]]
+id = "hobgoblin-archer"
+name = "Hobgoblin Archer"
+
+[[peers]]
+id = "hobgoblin-mercenary"
+name = "Hobgoblin Mercenary"
+
+[[members]]
+key = "pathfinder-monster-core:JwOlSrHk1pkAKMRn"
+name = "Hobgoblin Archer"
+peer = "hobgoblin-archer"
+
+[[members]]
+key = "pfs-season-6-bestiary:NvtcMnREnPrHEUjA"
+name = "Hobgoblin Mercenary"
+peer = "hobgoblin-mercenary"

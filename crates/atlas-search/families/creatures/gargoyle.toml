@@ -1,5 +1,5 @@
 name = "Gargoyle"
-source_note = "The Beginner Box gargoyle lists three physical resistance types. Monster Core uses physical resistance that adamantine bypasses."
+source_note = "The Beginner Box gargoyle lists three physical resistance types. Monster Core uses physical resistance that adamantine bypasses. The Foundry actor Gedovius from Pathfinder Kingmaker is labeled a variant. Its block retains Clawed Feet and Statue from Gargoyle."
 
 [[members]]
 key = "pathfinder-monster-core:cvfIkEF6xmWn2soN"
@@ -9,3 +9,8 @@ name = "Gargoyle"
 key = "menace-under-otari-bestiary:cvfIkEF6xmWn2soN"
 name = "Gargoyle (BB)"
 label = "Gargoyle"
+
+[[members]]
+key = "kingmaker-bestiary:kSR0D8dLXTlw09NT"
+name = "Gedovius"
+named_base = { key = "pathfinder-monster-core:cvfIkEF6xmWn2soN", name = "Gargoyle" }

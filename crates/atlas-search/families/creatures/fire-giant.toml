@@ -1,0 +1,29 @@
+name = "Fire Giant"
+source_note = "The Pitborn Fire Giant Cavalry retains the fire giant’s fist, flame attack, and Reactive Strike, with a mounted kit and Intimidating Charge. Broken Promises Event 6 calls the manifested giants a fire giant variant and cites legacy Bestiary p. 172. These manifestations have Dragonstorm Blade and form a distinct role from the ordinary Monster Core fire giant and the mounted cavalry."
+
+[[peers]]
+id = "fire-giant"
+name = "Fire Giant"
+
+[[peers]]
+id = "pitborn-fire-giant-cavalry"
+name = "Pitborn Fire Giant Cavalry"
+
+[[peers]]
+id = "dragonstorm-fire-giant"
+name = "Dragonstorm Fire Giant"
+
+[[members]]
+key = "pathfinder-monster-core:rEDhI2oI4TqTICN2"
+name = "Fire Giant"
+peer = "fire-giant"
+
+[[members]]
+key = "pfs-season-6-bestiary:uhbPmh3gP5ia23jr"
+name = "Pitborn Fire Giant Cavalry"
+peer = "pitborn-fire-giant-cavalry"
+
+[[members]]
+key = "age-of-ashes-bestiary:F9BHPV16N4eEL0TP"
+name = "Dragonstorm Fire Giant"
+peer = "dragonstorm-fire-giant"

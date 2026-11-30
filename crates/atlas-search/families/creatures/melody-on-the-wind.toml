@@ -1,0 +1,20 @@
+name = "Melody On The Wind"
+source_note = "Melodic Squall retains the melody’s Hostile Duet, Mesmerizing Melody, Retune, and Swiftness, and adds Subsonic Burst."
+
+[[peers]]
+id = "melody-on-the-wind"
+name = "Melody On The Wind"
+
+[[peers]]
+id = "melodic-squall"
+name = "Melodic Squall"
+
+[[members]]
+key = "pathfinder-bestiary-2:hvoIxruNUei1auQT"
+name = "Melody On The Wind"
+peer = "melody-on-the-wind"
+
+[[members]]
+key = "fists-of-the-ruby-phoenix-bestiary:VGJF0jWWnA4ljfZE"
+name = "Melodic Squall"
+peer = "melodic-squall"

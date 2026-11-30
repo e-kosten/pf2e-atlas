@@ -1,0 +1,20 @@
+name = "Kingmaker Mandragoras"
+source_note = "Kingmaker supplies a mandragora swarm and an immense individual. Both use Blood Scent and share vulnerability to supernatural darkness. Each uses separate venom and shriek effects."
+
+[[peers]]
+id = "mandragora-swarm"
+name = "Mandragora Swarm"
+
+[[peers]]
+id = "immense-mandragora"
+name = "Immense Mandragora"
+
+[[members]]
+key = "kingmaker-bestiary:6BFUxkEBKPr89SNt"
+name = "Mandragora Swarm"
+peer = "mandragora-swarm"
+
+[[members]]
+key = "kingmaker-bestiary:pfvUhfy0VHNlTyvN"
+name = "Immense Mandragora"
+peer = "immense-mandragora"

@@ -1,0 +1,40 @@
+name = "Vilderavn"
+source_note = "Worst of All Possible Worlds gives the Keeper the vilderavn’s Bloodbird, Aura of Disquietude, and Souleater. The Prince of Propaganda retains the vilderavn’s Aura of Disquietude with an authored Prince’s Curse and Inscribe Propaganda. The Forger of Tanglebriar retains Aura of Disquietude, Bloodbird, and Souleater, and uses Feed the Forge."
+
+[[peers]]
+id = "vilderavn"
+name = "Vilderavn"
+
+[[peers]]
+id = "the-keeper"
+name = "The Keeper"
+
+[[peers]]
+id = "prince-of-propaganda"
+name = "Prince of Propaganda"
+
+[[peers]]
+id = "forger-of-tanglebriar"
+name = "Forger of Tanglebriar"
+
+[[members]]
+key = "pathfinder-monster-core:NxLQHUMs57TktiZa"
+name = "Vilderavn"
+peer = "vilderavn"
+
+[[members]]
+key = "stolen-fate-bestiary:Ig4g6cJOqCVOJiLv"
+name = "The Keeper"
+peer = "the-keeper"
+named_base = { key = "pathfinder-monster-core:NxLQHUMs57TktiZa", name = "Vilderavn" }
+
+[[members]]
+key = "curtain-call-bestiary:8VjUGaYgDutmaYjk"
+name = "Prince of Propaganda"
+peer = "prince-of-propaganda"
+named_base = { key = "pathfinder-monster-core:NxLQHUMs57TktiZa", name = "Vilderavn" }
+
+[[members]]
+key = "spore-war-bestiary:QbzfloiHZrxBLYDK"
+name = "Forger of Tanglebriar"
+peer = "forger-of-tanglebriar"

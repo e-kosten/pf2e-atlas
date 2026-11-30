@@ -1,0 +1,29 @@
+name = "Wraith"
+source_note = "The Watchtower Wraith retains the wraith’s Drain Life and sunlight powerlessness with the watchtower’s own site-specific encounter kit. The variant dread wraith in To Bloom Below the Web uses Draining Presence, Absorb Wraith and Wraith Spawn. Its authored dread wraith identity and wraith trait support a distinct peer."
+
+[[peers]]
+id = "wraith"
+name = "Wraith"
+
+[[peers]]
+id = "watchtower-wraith"
+name = "Watchtower Wraith"
+
+[[peers]]
+id = "dread-wraith"
+name = "Dread Wraith"
+
+[[members]]
+key = "pathfinder-monster-core:Gu0cJHGwPd547OtC"
+name = "Wraith"
+peer = "wraith"
+
+[[members]]
+key = "fists-of-the-ruby-phoenix-bestiary:ka41qAFCgGFBXUPJ"
+name = "Watchtower Wraith"
+peer = "watchtower-wraith"
+
+[[members]]
+key = "season-of-ghosts-bestiary:BQvtFFZIfICblybJ"
+name = "Variant Dread Wraith"
+peer = "dread-wraith"

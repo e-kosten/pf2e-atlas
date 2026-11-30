@@ -1,0 +1,10 @@
+name = "Isqulug"
+source_note = "The Foundry actor Languid Isqulug from Pathfinder Society Scenario #3-15: Cavern of Sundered Songs is labeled a variant. Its block retains All-Around Vision, Expel Infestation and Isqulugia from Isqulug."
+
+[[members]]
+key = "pathfinder-bestiary-2:kElZCC1zMQVftoi9"
+name = "Isqulug"
+
+[[members]]
+key = "pfs-season-3-bestiary:zIMgoLwuJVMYxqeF"
+name = "Languid Isqulug"

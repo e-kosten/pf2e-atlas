@@ -1,0 +1,20 @@
+name = "Stag Lord Bandits"
+source_note = "Kingmaker supplies Happs Bydon as a named bandit of the Stag Lord and generic Stag Lord Bandits with a different combat kit."
+
+[[peers]]
+id = "stag-lord-bandit"
+name = "Stag Lord Bandit"
+
+[[peers]]
+id = "happs-bydon"
+name = "Happs Bydon"
+
+[[members]]
+key = "kingmaker-bestiary:Ea0Edd9XNA17yj9n"
+name = "Stag Lord Bandit"
+peer = "stag-lord-bandit"
+
+[[members]]
+key = "kingmaker-bestiary:y5W2rrHzQmeSE6LU"
+name = "Happs Bydon"
+peer = "happs-bydon"

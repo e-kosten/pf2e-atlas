@@ -1,0 +1,11 @@
+name = "Lampad"
+source_note = "Seven Dooms for Sandpoint gives Vekensvok’s Lampad the lampad’s Cavern Dependent and Weep."
+
+[[members]]
+key = "pathfinder-monster-core-2:j62ZpsgfHVfiRzAP"
+name = "Lampad"
+
+[[members]]
+key = "seven-dooms-for-sandpoint-bestiary:KcS0KzOTJHcHfFQA"
+name = "Vekensvok's Lampad"
+named_base = { key = "pathfinder-monster-core-2:j62ZpsgfHVfiRzAP", name = "Lampad" }

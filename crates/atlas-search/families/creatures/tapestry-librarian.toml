@@ -1,0 +1,18 @@
+name = "The Librarian"
+source_note = "Equal Exchanges – Tapestry of the Mind (C2, pp. 16, 24, 31) uses The Librarian at party levels 9–10 and The Inscrutable Librarian at 11–12 for the same guardian. Both have Drain Potential, Swallow Future, and Tomorrow’s Fury."
+
+[[members]]
+key = "pfs-season-5-bestiary:HkTnWXF1xNQHTPoK"
+name = "The Librarian"
+
+[[members.uses]]
+id = "party-9-10"
+party_levels = [9, 10]
+
+[[members]]
+key = "pfs-season-5-bestiary:oUnyuHa0VTB2Zhdk"
+name = "The Inscrutable Librarian"
+
+[[members.uses]]
+id = "party-11-12"
+party_levels = [11, 12]

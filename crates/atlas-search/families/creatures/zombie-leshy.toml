@@ -1,0 +1,18 @@
+name = "Zombie Leshy"
+source_note = "Rotten Apples uses Zombie Leshy at party levels 3–4 and Dread Zombie Leshy at 5–6 (pp. 7, 20, 37). Both retain Rotten Burst, Glide, and Zombie Rot."
+
+[[members]]
+key = "pfs-season-6-bestiary:fUptgBB85gl6Gza2"
+name = "Zombie Leshy"
+
+[[members.uses]]
+id = "party-3-4"
+party_levels = [3, 4]
+
+[[members]]
+key = "pfs-season-6-bestiary:2rOmFfbnsOfhAVcD"
+name = "Dread Zombie Leshy"
+
+[[members.uses]]
+id = "party-5-6"
+party_levels = [5, 6]

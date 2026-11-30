@@ -1,0 +1,10 @@
+name = "Krooth"
+source_note = "The Foundry actor Feral Krooth from Pathfinder Society Scenario #6-14: Twice in Steel is labeled a variant. Its block retains Aquatic Ambush, Pain Frenzy and Poison Tooth from Krooth."
+
+[[members]]
+key = "pathfinder-monster-core:f15mNNhOT3aq66VQ"
+name = "Krooth"
+
+[[members]]
+key = "pfs-season-6-bestiary:fHXgHHLZflSCIhST"
+name = "Feral Krooth"

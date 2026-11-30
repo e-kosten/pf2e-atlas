@@ -1,0 +1,11 @@
+name = "Dryad Queen"
+source_note = "The Foundry actor Nemyra from Pathfinder Adventure Path: Hell's Destiny is labeled a variant. Its block retains Focus Beauty, Inspiration and Nature Empathy from Dryad Queen."
+
+[[members]]
+key = "pathfinder-monster-core:gRy6Ci6zb1s4Nvy5"
+name = "Dryad Queen"
+
+[[members]]
+key = "hells-destiny-bestiary:gRy6Ci6zb1s4Nvy5"
+name = "Nemyra"
+named_base = { key = "pathfinder-monster-core:gRy6Ci6zb1s4Nvy5", name = "Dryad Queen" }

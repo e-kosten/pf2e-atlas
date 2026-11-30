@@ -1,0 +1,38 @@
+name = "Skeletal Champion"
+source_note = "Flames of Rebellion pp. 19 and 27 uses the Flaming Skull Skeletal Champion as a distinct skeleton role that can appear with Flaming Skull Skeleton Guards. Its Shield Block and Screaming Skull distinguish it. Return to the Grave p. 29 uses the Skeletal Pathfinder Veteran as a separate scaling role and labels it a variant of the legacy skeletal champion. It retains Shield Block with its own Wayfinder equipment. The author identifies Losko as a skeletal champion. His six ability modifiers, skill selection, movement and owned void healing match that chassis, while the warhammer, site-bound ghost routines and Erissa's Badge establish a distinct peer. Several related champions share the copied elements and the exact donor remains unidentified."
+
+[[peers]]
+id = "skeletal-champion"
+name = "Skeletal Champion"
+
+[[peers]]
+id = "flaming-skull-skeletal-champion"
+name = "Flaming Skull Skeletal Champion"
+
+[[peers]]
+id = "skeletal-pathfinder-veteran"
+name = "Skeletal Pathfinder Veteran"
+
+[[peers]]
+id = "losko"
+name = "Losko"
+
+[[members]]
+key = "pathfinder-monster-core:FH58AcRBZIfrHKvv"
+name = "Skeletal Champion"
+peer = "skeletal-champion"
+
+[[members]]
+key = "pfs-season-1-bestiary:z8Bp3EtiJhA3nNrY"
+name = "Flaming Skull Skeletal Champion"
+peer = "flaming-skull-skeletal-champion"
+
+[[members]]
+key = "pfs-season-4-bestiary:4RC6Uw5awahsRh2K"
+name = "Skeletal Pathfinder Veteran"
+peer = "skeletal-pathfinder-veteran"
+
+[[members]]
+key = "shades-of-blood-bestiary:vJAoejqZeIlf27Mw"
+name = "Losko"
+peer = "losko"

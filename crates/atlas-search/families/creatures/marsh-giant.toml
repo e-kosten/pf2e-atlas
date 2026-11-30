@@ -1,0 +1,20 @@
+name = "Marsh Giant"
+source_note = "Fungal Marsh Giant retains the marsh giant’s Twist the Hook and fist. It adds Moldy Mess, Mold Spit and Spore Cloud."
+
+[[peers]]
+id = "marsh-giant"
+name = "Marsh Giant"
+
+[[peers]]
+id = "fungal-marsh-giant"
+name = "Fungal Marsh Giant"
+
+[[members]]
+key = "pathfinder-monster-core:tuuSayyL0A5R6hZh"
+name = "Marsh Giant"
+peer = "marsh-giant"
+
+[[members]]
+key = "spore-war-bestiary:bytRrCmVh2g5FoQE"
+name = "Fungal Marsh Giant"
+peer = "fungal-marsh-giant"

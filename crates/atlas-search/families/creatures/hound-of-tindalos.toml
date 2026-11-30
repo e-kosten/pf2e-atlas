@@ -1,0 +1,30 @@
+name = "Hound Of Tindalos"
+source_note = "The Mastiff of Tindalos retains the legacy Hound of Tindalos’s Angled Entry, Ripping Gaze, and Vulnerable to Curved Space. Ravager of Tindalos retains the legacy Hound of Tindalos’s Angled Entry, Ripping Gaze, and Vulnerable to Curved Space, and adds Ferocious Bites. The Pup of Tindalos uses the legacy Hound of Tindalos’s Angled Entry, Ripping Gaze, and Vulnerable to Curved Space."
+
+[[peers]]
+id = "ravager-of-tindalos"
+name = "Ravager Of Tindalos"
+
+[[peers]]
+id = "hound-of-tindalos"
+name = "Hound Of Tindalos"
+
+[[members]]
+key = "pathfinder-bestiary-2:JgePINrFINmlsvn3"
+name = "Hound Of Tindalos"
+peer = "hound-of-tindalos"
+
+[[members]]
+key = "kingmaker-bestiary:sw32QdZlsWnmWaVY"
+name = "Mastiff Of Tindalos"
+peer = "hound-of-tindalos"
+
+[[members]]
+key = "strength-of-thousands-bestiary:oy6o6rJbmpduNyvA"
+name = "Ravager Of Tindalos"
+peer = "ravager-of-tindalos"
+
+[[members]]
+key = "pfs-season-3-bestiary:9FgyBdbHxwMYdGAt"
+name = "Pup of Tindalos"
+peer = "hound-of-tindalos"

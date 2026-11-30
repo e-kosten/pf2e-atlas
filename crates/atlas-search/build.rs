@@ -9,8 +9,8 @@ mod family_axis_validation;
 
 #[path = "src/creature_catalog.rs"]
 mod creature_catalog;
-#[path = "src/creature_copy_catalog.rs"]
-mod creature_copy_catalog;
+#[path = "src/creature_link_catalog.rs"]
+mod creature_link_catalog;
 
 #[path = "src/variants/catalog.rs"]
 mod catalog;
@@ -71,6 +71,7 @@ fn main() {
     if let Err(error) = bundle()
         .and_then(|()| build_creature_families::bundle())
         .and_then(|()| build_creature_families::bundle_copy_links())
+        .and_then(|()| build_creature_families::bundle_adaptations())
     {
         eprintln!("family catalog: {error}");
         std::process::exit(1);

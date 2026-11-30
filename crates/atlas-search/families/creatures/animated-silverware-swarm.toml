@@ -1,0 +1,20 @@
+name = "Animated Silverware Swarm"
+source_note = "The Animated Cookware Swarm retains the silverware swarm’s construct armor and fork kit. It adds Slice and Pound."
+
+[[peers]]
+id = "animated-silverware-swarm"
+name = "Animated Silverware Swarm"
+
+[[peers]]
+id = "animated-cookware-swarm"
+name = "Animated Cookware Swarm"
+
+[[members]]
+key = "pathfinder-monster-core-2:3isJhl2RNoYeYSSV"
+name = "Animated Silverware Swarm"
+peer = "animated-silverware-swarm"
+
+[[members]]
+key = "season-of-ghosts-bestiary:WHb1ycftTkk1QNoJ"
+name = "Animated Cookware Swarm"
+peer = "animated-cookware-swarm"

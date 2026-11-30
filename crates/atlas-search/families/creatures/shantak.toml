@@ -1,0 +1,10 @@
+name = "Shantak"
+source_note = "The Foundry actor Elder Shantak from Pathfinder #220: Crypt of Runes is labeled a variant. Its block retains Flying Strafe, No Breath and Share Defenses from Shantak."
+
+[[members]]
+key = "pathfinder-bestiary-3:HhuHFmaq69ekSgEl"
+name = "Shantak"
+
+[[members]]
+key = "revenge-of-the-runelords-bestiary:4ybD5OG5HGvhEIfK"
+name = "Elder Shantak"

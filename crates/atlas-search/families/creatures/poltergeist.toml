@@ -1,0 +1,39 @@
+name = "Poltergeist"
+source_note = "Despair on Danger Island p. 35 binds the Watchtower Poltergeist to a particular watchtower and its brazier. The Broken Palace binds Erissa to a different location through Bound by Frustration. Both retain Frighten and Rejuvenation from the Monster Core poltergeist. The Pathfinder Sentinel retains the poltergeist’s Frighten, Natural Invisibility, Rejuvenation, and Telekinetic Defense."
+
+[[peers]]
+id = "poltergeist"
+name = "Poltergeist"
+
+[[peers]]
+id = "watchtower"
+name = "Watchtower Poltergeist"
+
+[[peers]]
+id = "erissa"
+name = "Erissa"
+
+[[peers]]
+id = "pathfinder-sentinel"
+name = "Pathfinder Sentinel"
+
+[[members]]
+key = "pathfinder-monster-core:zpd6b6UPP72ZELCj"
+name = "Poltergeist"
+peer = "poltergeist"
+
+[[members]]
+key = "fists-of-the-ruby-phoenix-bestiary:mwovQpf278O1vdCR"
+name = "Watchtower Poltergeist"
+peer = "watchtower"
+
+[[members]]
+key = "shades-of-blood-bestiary:zsLGLqVmxIcRFMpU"
+name = "Erissa"
+peer = "erissa"
+named_base = { key = "pathfinder-monster-core:zpd6b6UPP72ZELCj", name = "Poltergeist" }
+
+[[members]]
+key = "pfs-season-6-bestiary:UpQf4mRdvh8IZvLb"
+name = "Pathfinder Sentinel"
+peer = "pathfinder-sentinel"

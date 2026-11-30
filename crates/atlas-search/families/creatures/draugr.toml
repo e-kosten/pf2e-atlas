@@ -1,0 +1,11 @@
+name = "Draugr"
+source_note = "Bolti Sorrinson retains the draugr’s Grotesque Gift and undead combat kit, with his own Great Swipe."
+
+[[members]]
+key = "pathfinder-monster-core-2:lCDygpomjUnutb5b"
+name = "Draugr"
+
+[[members]]
+key = "stolen-fate-bestiary:LhyMBLVsJMaUKGME"
+name = "Bolti Sorrinson"
+named_base = { key = "pathfinder-monster-core-2:lCDygpomjUnutb5b", name = "Draugr" }

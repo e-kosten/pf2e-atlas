@@ -1,10 +1,30 @@
 name = "Viper Vine"
-source_note = "The Hell’s Destiny Aquatic Viper Vine shares the Monster Core 2 Viper Vine’s jaws, vines, and signature abilities. The adventure block gains the Aquatic trait and a 20-foot swim Speed."
+source_note = "The Destiny War and Hell’s Destiny each publish an Aquatic Viper Vine with the same level, HP, aquatic trait, swim Speed, and signature attacks and actions. Overgrown Viper Vine retains Captivating Pollen, Cold Vulnerability, and Constrict and adds Grasping Roots."
+
+[[peers]]
+id = "overgrown-viper-vine"
+name = "Overgrown Viper Vine"
+
+[[peers]]
+id = "viper-vine"
+name = "Viper Vine"
 
 [[members]]
 key = "pathfinder-monster-core-2:rEjKVZqLfEC5jdVV"
 name = "Viper Vine"
+peer = "viper-vine"
 
 [[members]]
 key = "hells-destiny-bestiary:rEjKVZqLfEC5jdVV"
 name = "Aquatic Viper Vine"
+peer = "viper-vine"
+
+[[members]]
+key = "kingmaker-bestiary:w8jUzPPGLQECT4j7"
+name = "Overgrown Viper Vine"
+peer = "overgrown-viper-vine"
+
+[[members]]
+key = "stolen-fate-bestiary:lJnVbE89rKEYJ3Hw"
+name = "Aquatic Viper Vine"
+peer = "viper-vine"

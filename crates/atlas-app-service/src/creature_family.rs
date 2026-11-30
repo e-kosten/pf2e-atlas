@@ -1,7 +1,8 @@
 use crate::{AppServiceResult, AtlasAppService, ReadExecutionContext};
 use atlas_app_model::{
-    CreatureDisplayView, CreatureFamilyGroupView, CreatureFamilyGroupingView, CreatureFamilyView,
-    CreatureLinkPlacementView, CreatureScenarioUseView, NamedCreatureLinksView, VariantFamilyView,
+    CreatureDisplayView, CreatureFamilyGroupView, CreatureFamilyGroupingView,
+    CreatureFamilyMemberView, CreatureFamilyView, CreatureScenarioUseView, NamedCreatureLinksView,
+    VariantFamilyView,
 };
 use atlas_domain::SourceRecordSummary;
 use atlas_search::{
@@ -9,32 +10,20 @@ use atlas_search::{
 };
 use std::collections::{BTreeMap, BTreeSet};
 
-pub(crate) fn link_placement(
-    family: &CreatureFamilyView,
-    declared_member_count: usize,
+fn compact_pair_link_covers_family(
+    explicit_peers: bool,
+    declared_record_count: usize,
+    members: &[CreatureFamilyMemberView],
     links: &NamedCreatureLinksView,
-) -> Option<CreatureLinkPlacementView> {
-    let internal: Vec<_> = links
-        .base
-        .iter()
-        .chain(&links.named)
-        .filter(|link| {
-            family
-                .versions
+) -> bool {
+    !explicit_peers
+        && declared_record_count == 2
+        && links.base.iter().chain(&links.named).any(|link| {
+            members
                 .iter()
-                .chain(&family.named_creatures)
-                .any(|member| member.record_key == link.record_key)
+                .flat_map(|member| &member.records)
+                .any(|record| record.record_key == link.record_key)
         })
-        .map(|link| link.record_key.clone())
-        .collect();
-    if internal.is_empty() {
-        return None;
-    }
-    let hide_family = declared_member_count == 2;
-    Some(CreatureLinkPlacementView {
-        hide_family,
-        version_record_keys: if hide_family { Vec::new() } else { internal },
-    })
 }
 
 pub(crate) fn creature_display(
@@ -260,35 +249,58 @@ fn with_party_level_grouping(
 pub(crate) fn family_view(
     retrieval: &AtlasRetrievalService,
     family: CreatureFamilyRecords,
+    named_links: Option<&NamedCreatureLinksView>,
 ) -> CreatureFamilyView {
-    let mut versions = Vec::new();
-    let mut named_creatures = Vec::new();
     let mut scenario_displays = Vec::new();
-    for member in family.members {
-        let mut record = crate::projection::localized_summary_view(&member.summary, retrieval);
-        if let Some(qualifier) = member.qualifier
-            && record.title != qualifier
-            && !record
-                .creature_display
-                .as_ref()
-                .is_some_and(|display| display.qualifiers.iter().any(|value| value == &qualifier))
-        {
-            let display = record
-                .creature_display
-                .get_or_insert_with(|| CreatureDisplayView {
-                    qualifiers: Vec::new(),
-                    uses: Vec::new(),
-                    scenario_context: None,
-                });
-            display.qualifiers.insert(0, qualifier);
-        }
-        if member.named_base.is_some() {
-            named_creatures.push(record);
-        } else {
-            scenario_displays.push(atlas_search::creature_display(&member.summary, || None));
-            versions.push(record);
-        }
-    }
+    let members: Vec<_> = family
+        .members
+        .into_iter()
+        .map(|member| {
+            let records = member
+                .records
+                .into_iter()
+                .map(|block| {
+                    let mut record =
+                        crate::projection::localized_summary_view(&block.summary, retrieval);
+                    if let Some(qualifier) = block.qualifier
+                        && record.title != qualifier
+                        && !record.creature_display.as_ref().is_some_and(|display| {
+                            display.qualifiers.iter().any(|value| value == &qualifier)
+                        })
+                    {
+                        let display =
+                            record
+                                .creature_display
+                                .get_or_insert_with(|| CreatureDisplayView {
+                                    qualifiers: Vec::new(),
+                                    uses: Vec::new(),
+                                    scenario_context: None,
+                                });
+                        display.qualifiers.insert(0, qualifier);
+                    }
+                    if !family.explicit_peers && !member.named {
+                        scenario_displays
+                            .push(atlas_search::creature_display(&block.summary, || None));
+                    }
+                    record
+                })
+                .collect();
+            CreatureFamilyMemberView {
+                id: member.id,
+                name: member.name,
+                named: member.named,
+                records,
+            }
+        })
+        .collect();
+    let show_reader_link = !named_links.is_some_and(|links| {
+        compact_pair_link_covers_family(
+            family.explicit_peers,
+            family.declared_record_count,
+            &members,
+            links,
+        )
+    });
     let groupings = family
         .groupings
         .into_iter()
@@ -309,8 +321,10 @@ pub(crate) fn family_view(
     let groupings = with_party_level_grouping(
         groupings,
         party_level_grouping(
-            versions
+            members
                 .iter()
+                .filter(|member| !member.named)
+                .flat_map(|member| &member.records)
                 .map(|record| record.record_key.as_str())
                 .zip(scenario_displays),
         ),
@@ -333,8 +347,10 @@ pub(crate) fn family_view(
     CreatureFamilyView {
         id: family.id.into(),
         name: family.name.into(),
-        versions,
-        named_creatures,
+        explicit_peers: family.explicit_peers,
+        show_reader_link,
+        members,
+        selected_member_id: family.selected_member_id,
         groupings,
         all_variants_by_default: family.all_variants_by_default,
         version_context,
@@ -346,7 +362,7 @@ impl AtlasAppService {
         self.with_retrieval(&ReadExecutionContext::uncancellable(), move |retrieval| {
             Ok(retrieval
                 .creature_family(&id)?
-                .map(|family| family_view(retrieval, family)))
+                .map(|family| family_view(retrieval, family, None)))
         })
     }
 }
@@ -387,17 +403,16 @@ mod tests {
     fn link_placement_uses_the_declared_family_size_and_verified_targets() {
         use serde_json::json;
 
-        let family: CreatureFamilyView = serde_json::from_value(json!({
-            "id": "example", "name": "Example",
-            "versions": [{
+        let members: Vec<CreatureFamilyMemberView> = serde_json::from_value(json!([
+            {"id": "base", "name": "Base", "named": false, "records": [{
                 "record_key": "bestiary:base", "title": "Base", "kind": "creature",
                 "kind_label": "Creature", "traits": []
-            }],
-            "named_creatures": [{
+            }]},
+            {"id": "named", "name": "Named", "named": true, "records": [{
                 "record_key": "bestiary:named", "title": "Named", "kind": "creature",
                 "kind_label": "Creature", "traits": []
-            }]
-        }))
+            }]}
+        ]))
         .unwrap();
         let links = |keys: &[&str]| NamedCreatureLinksView {
             base: None,
@@ -410,21 +425,16 @@ mod tests {
                 .collect(),
         };
         let external_only = links(&["bestiary:external"]);
-        assert!(link_placement(&family, 2, &external_only).is_none());
+        assert!(!compact_pair_link_covers_family(
+            false,
+            2,
+            &members,
+            &external_only
+        ));
         let mixed = links(&["bestiary:named", "bestiary:external"]);
-        let simple = link_placement(&family, 2, &mixed).unwrap();
-        assert!(simple.hide_family);
-        assert!(simple.version_record_keys.is_empty());
-        let richer = link_placement(&family, 3, &mixed).unwrap();
-        assert!(!richer.hide_family);
-        assert_eq!(richer.version_record_keys, ["bestiary:named"]);
-        assert_eq!(
-            serde_json::from_value::<CreatureLinkPlacementView>(
-                serde_json::to_value(&richer).unwrap(),
-            )
-            .unwrap(),
-            richer,
-        );
+        assert!(compact_pair_link_covers_family(false, 2, &members, &mixed));
+        assert!(!compact_pair_link_covers_family(false, 3, &members, &mixed));
+        assert!(!compact_pair_link_covers_family(true, 2, &members, &mixed));
     }
 
     #[test]

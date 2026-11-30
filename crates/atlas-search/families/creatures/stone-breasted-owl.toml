@@ -1,0 +1,20 @@
+name = "Stone-Breasted Owl"
+source_note = "They Watched the Stars uses Aspects of Ruun as extensions of the Stone-Breasted Owl. The Aspects use its block with cold immunity."
+
+[[peers]]
+id = "stone-breasted-owl"
+name = "Stone-Breasted Owl"
+
+[[peers]]
+id = "aspect-of-ruun"
+name = "Aspect of Ruun"
+
+[[members]]
+key = "gatewalkers-bestiary:DWT0VLHV9MCbbjbx"
+name = "Stone-Breasted Owl"
+peer = "stone-breasted-owl"
+
+[[members]]
+key = "gatewalkers-bestiary:eRRWMgdYHwNIm6zp"
+name = "Aspect of Ruun"
+peer = "aspect-of-ruun"
