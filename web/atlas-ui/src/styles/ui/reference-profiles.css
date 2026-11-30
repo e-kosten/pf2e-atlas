@@ -45,3 +45,15 @@
 .record-reference > .actor-activity:empty {
   display: none;
 }
+
+.reference-profile__class-links {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-control) var(--space-group);
+}
+
+.reference-profile__advancement ul {
+  margin-block: 0;
+  padding-inline-start: 1.125rem;
+}

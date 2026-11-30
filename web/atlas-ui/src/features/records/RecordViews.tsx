@@ -1,3 +1,4 @@
+import { isJournalPassage } from "../../shared/records/journalPassage";
 import { useState } from "react";
 import { recordNavigationIdentity } from "../../shared/records/recordNavigationIdentity";
 import { useAtlasRouter } from "../../app/router";
@@ -36,7 +37,13 @@ export function RecordView({ route }: RecordViewProps) {
   } | null>(null);
   const address = recordNavigationIdentity(route.recordKey, route.selection);
   const generation = rankGuard?.address === address ? rankGuard.generation : undefined;
-  const detail = useRecordDetail(route.recordKey, route.selection, generation);
+  const detail = useRecordDetail(
+    route.recordKey,
+    route.selection,
+    generation,
+    undefined,
+    isJournalPassage(route.landing),
+  );
   const client = useQueryClient();
   const reload = async () => {
     await retireReferenceQueries(client);

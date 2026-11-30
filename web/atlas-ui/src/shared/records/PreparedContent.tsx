@@ -1,3 +1,4 @@
+import type { JournalPassageFocus } from "./journalPassage";
 import { attachInlineAction, detachInlineAction } from "../ui/actions/InlineAction";
 import {
   referenceExternalUrl,
@@ -47,9 +48,11 @@ export function PreparedContent({
   onReference,
   documentNavigation = false,
   sectionLanding,
+  passageFocus,
 }: {
   documentNavigation?: boolean;
   sectionLanding?: string;
+  passageFocus?: JournalPassageFocus;
   content: PreparedContentFieldView;
   relationships?: RecordRelationshipView[];
   onReference: RecordReferenceHandler;
@@ -89,6 +92,7 @@ export function PreparedContent({
             }
           : undefined
       }
+      passageFocus={passageFocus}
       references={references}
       onReference={onReference}
     />
@@ -102,9 +106,11 @@ export function PreparedContentBody({
   sourceLocation,
   sectionRendering,
   sourceFingerprint,
+  passageFocus,
 }: {
   sourceLocation?: SourceContentLocation;
   sourceFingerprint?: string | null;
+  passageFocus?: JournalPassageFocus;
   sectionRendering?: PreparedContentFieldView["section_rendering"];
   documentNavigation?: {
     identity: string;
@@ -120,8 +126,26 @@ export function PreparedContentBody({
     sourceLocation && "trait_key" in sourceLocation
       ? "trait-definition-centroid/v1"
       : "structural-source-sections/v4";
+  const focus = passageFocus?.navigation;
+  const passage = focus?.passage;
+  const verifiedPassage =
+    focus &&
+    passage?.kind === "html_section" &&
+    documentNavigation &&
+    sourceLocation &&
+    "record" in sourceLocation &&
+    focus.record_key === sourceLocation.record &&
+    focus.field === sourceLocation.field &&
+    focus.source_fingerprint === sourceFingerprint &&
+    JSON.stringify(focus.embedded_path) ===
+      JSON.stringify(sourceLocation.embedded_path) &&
+    passage.selection_version === sectionRendering?.selection_version &&
+    passage.prepared_html_sha256 === sectionRendering?.canonical_html_sha256
+      ? passage
+      : undefined;
   const sourceHtml =
-    sourceSelection && sectionRendering?.selection_version === supportedVersion
+    (sourceSelection || verifiedPassage) &&
+    sectionRendering?.selection_version === supportedVersion
       ? sectionRendering.html
       : undefined;
   const container = useRef<HTMLDivElement>(null);
@@ -158,6 +182,40 @@ export function PreparedContentBody({
   const selectedSections = JSON.stringify(sourceSelection?.selected ?? []);
   const sectionLanding = documentNavigation?.landing;
   const landedSection = useRef<string | null>(null);
+  const handledPassage = useRef<string | null>(null);
+  const focusKey = focus ? JSON.stringify(focus) : null;
+  const onPassageReady = passageFocus?.onReady;
+  const sectionOrdinal = verifiedPassage?.section_ordinal;
+  useLayoutEffect(() => {
+    if (!focusKey) {
+      handledPassage.current = null;
+      return;
+    }
+    if (handledPassage.current === focusKey) return;
+    // The preview host's scroll ref and open state settle after child layout effects.
+    const frame = requestAnimationFrame(() => {
+      handledPassage.current = focusKey;
+      const target =
+        sectionOrdinal === undefined
+          ? undefined
+          : Array.from(
+              container.current?.querySelectorAll<HTMLElement>(
+                "[data-atlas-source-section]",
+              ) ?? [],
+            ).find(
+              (element) =>
+                element.dataset.atlasSourceSection === String(sectionOrdinal) &&
+                !element.closest("[data-atlas-inclusion], .prepared-inclusion"),
+            );
+      if (onPassageReady) onPassageReady(target);
+      else if (target) {
+        target.tabIndex = -1;
+        target.scrollIntoView({ block: "start" });
+        target.focus({ preventScroll: true });
+      }
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [focusKey, html, onPassageReady, sectionOrdinal]);
   useLayoutEffect(() => {
     if (!sectionLanding || landedSection.current === sectionLanding) return;
     const target = [

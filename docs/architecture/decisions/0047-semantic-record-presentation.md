@@ -453,6 +453,15 @@ The record-owned SourceReferenceIndex identity/name policy is shared with a boun
 body-free search lookup over summaries; detail projection does not decode linked
 source documents or guess destinations from labels. Ambiguity remains unresolved.
 
+The class reference groups declared acquisition levels and supplied feat and skill
+schedules in the app service for both browser and CLI reading. The presentation
+adds choice qualifications from bounded checked rules and exact authored source
+evidence. It retains base facts and unavailable schedules. Search key-attribute
+filters continue to use the base class's authored attribute array. A verified
+authored reference identifies the class's journal page. Section links carry a
+checked passage address alongside the whole page address and land only when the
+current prepared field has the same identity. These are read-time projections.
+
 Campaign-feature prerequisites share attributed rich-field selection with feat
 prerequisites. Content interpretation version 9 includes that selection; existing
 artifacts require normal republication. Reference profile additions themselves

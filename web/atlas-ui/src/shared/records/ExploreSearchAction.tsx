@@ -17,12 +17,14 @@ export function ExploreSearchAction({
   summary,
   browseSort,
   disabled = false,
+  dismissReadingOverlays = false,
 }: {
   route: ReturnType<typeof searchDestination>;
   children: ReactNode;
   summary?: ReactNode;
   browseSort?: BrowseResultSort;
   disabled?: boolean;
+  dismissReadingOverlays?: boolean;
 }) {
   const atlasRouter = useAtlasRouter();
   return (
@@ -36,7 +38,11 @@ export function ExploreSearchAction({
         onClick={(event) => {
           if (!isPrimaryActivation(event)) return;
           event.preventDefault();
-          navigateDestination(route, { searchBrowseSort: browseSort }, atlasRouter);
+          navigateDestination(
+            route,
+            { searchBrowseSort: browseSort, dismissReadingOverlays },
+            atlasRouter,
+          );
         }}
       >
         {children}

@@ -8,8 +8,15 @@ export function useRecordDetail(
   selection?: import("../../generated/atlas").RecordNavigationView,
   generation?: string | null,
   fields?: string[],
+  includeSectionRendering = false,
 ) {
-  const options = recordDetailQueryOptions(recordKey, selection, generation, fields);
+  const options = recordDetailQueryOptions(
+    recordKey,
+    selection,
+    generation,
+    fields,
+    includeSectionRendering,
+  );
   const query = useQuery(options);
   const retirement = useReferenceQueryRetirement(options.queryKey);
   const data = useRetainedRecord(
@@ -17,6 +24,7 @@ export function useRecordDetail(
       recordReadingIdentity(recordKey, selection),
       generation,
       fields,
+      includeSectionRendering,
       retirement,
     ]),
     query.data,

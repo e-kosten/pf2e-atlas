@@ -1,3 +1,4 @@
+import { isJournalPassage } from "./journalPassage";
 import { hashKey, useQueries, type UseQueryOptions } from "@tanstack/react-query";
 import { getEncounterReference } from "../../api/atlasApi";
 import type {
@@ -60,6 +61,7 @@ function previewQuery(
     selection,
     generation,
     fields,
+    landing,
     context: requestedContext,
   } = frame;
   if (destination.kind === "definition") {
@@ -77,7 +79,13 @@ function previewQuery(
 
   const recordKey = destination.navigation.record_key;
   if (!requestedContext) {
-    const options = recordDetailQueryOptions(recordKey, selection, generation, fields);
+    const options = recordDetailQueryOptions(
+      recordKey,
+      selection,
+      generation,
+      fields,
+      isJournalPassage(landing),
+    );
     return {
       options: {
         queryKey: options.queryKey,
@@ -85,7 +93,12 @@ function previewQuery(
         meta: options.meta,
         enabled: !suspended,
       },
-      retentionKey: [recordReadingIdentity(recordKey, selection), generation, fields],
+      retentionKey: [
+        recordReadingIdentity(recordKey, selection),
+        generation,
+        fields,
+        isJournalPassage(landing),
+      ],
     };
   }
 

@@ -2,6 +2,7 @@
 mod action_cost;
 mod activity_references;
 pub(crate) mod actor;
+pub(crate) mod class_reader;
 mod facts;
 mod hazard_readouts;
 mod immunity_reading;

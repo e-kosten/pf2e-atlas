@@ -44,6 +44,7 @@ pub struct AncestryReferenceView {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ClassReferenceView {
     pub hit_points: NumberFactView,
+    pub standard_hit_points: bool,
     pub key_attributes: FactView<Vec<crate::ReferenceValueView>>,
     pub perception: FactView<String>,
     pub fortitude: FactView<String>,
@@ -62,12 +63,115 @@ pub struct ClassReferenceView {
     pub spellcasting: FactView<String>,
     pub trained_skills: FactView<Vec<crate::ReferenceValueView>>,
     pub additional_skills: NumberFactView,
-    pub grants: FactView<Vec<ReferenceGrantView>>,
-    pub ancestry_feat_levels: FactView<Vec<u8>>,
-    pub class_feat_levels: FactView<Vec<u8>>,
-    pub general_feat_levels: FactView<Vec<u8>>,
-    pub skill_feat_levels: FactView<Vec<u8>>,
-    pub skill_increase_levels: FactView<Vec<u8>>,
+    pub advancement: ClassAdvancementView,
+    pub key_attribute_choice: Option<ClassChoiceView>,
+    pub starting_skill: Option<ClassChoiceView>,
+    pub casting_choice: Option<ClassChoiceView>,
+    pub weapon_exceptions: Vec<ClassWeaponProficiencyView>,
+    pub class_dc: Option<String>,
+    pub journal: Option<ClassJournalView>,
+    pub feat_search: Option<crate::ReferenceFilterActionView>,
+}
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ClassChoiceView {
+    pub label: String,
+    pub options: Vec<crate::ReferenceValueView>,
+    pub navigation: Option<RecordNavigationView>,
+}
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ClassWeaponProficiencyView {
+    pub label: String,
+    pub rank: String,
+}
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ClassAdvancementView {
+    pub levels: Vec<ClassLevelView>,
+    pub unplaced_features: Vec<ClassFeatureView>,
+    pub features_state: atlas_domain::QueryFieldState,
+    pub unavailable_schedules: Vec<ClassUnavailableScheduleView>,
+}
+impl ClassAdvancementView {
+    pub fn features(&self) -> impl Iterator<Item = &ClassFeatureView> {
+        self.levels
+            .iter()
+            .flat_map(|row| &row.features)
+            .chain(&self.unplaced_features)
+    }
+
+    pub fn features_mut(&mut self) -> impl Iterator<Item = &mut ClassFeatureView> {
+        self.levels
+            .iter_mut()
+            .flat_map(|row| &mut row.features)
+            .chain(&mut self.unplaced_features)
+    }
+}
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ClassLevelView {
+    pub level: u8,
+    pub features: Vec<ClassFeatureView>,
+    pub choices: Vec<ClassScheduleKind>,
+}
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ClassFeatureView {
+    pub grant: ReferenceGrantView,
+    pub kind: ClassFeatureKind,
+    pub depends_on: Option<ClassChoiceView>,
+}
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ClassFeatureKind {
+    ListedFeature,
+    Choice,
+    ChoiceBenefit,
+}
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ClassScheduleKind {
+    AncestryFeat,
+    ClassFeat,
+    GeneralFeat,
+    SkillFeat,
+    SkillIncrease,
+}
+impl ClassScheduleKind {
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::AncestryFeat => "Ancestry feat",
+            Self::ClassFeat => "Class feat",
+            Self::GeneralFeat => "General feat",
+            Self::SkillFeat => "Skill feat",
+            Self::SkillIncrease => "Skill increase",
+        }
+    }
+}
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ClassUnavailableScheduleView {
+    pub kind: ClassScheduleKind,
+    pub state: atlas_domain::QueryFieldState,
+}
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ClassJournalView {
+    pub navigation: RecordNavigationView,
+    pub advancement: Option<RecordNavigationView>,
+    pub spell_slots: Option<RecordNavigationView>,
+    pub starting_skills: Option<RecordNavigationView>,
+    pub choices: Vec<ClassJournalChoiceView>,
+}
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ClassJournalChoiceView {
+    pub label: String,
+    pub feature_key: Option<String>,
+    pub landing: RecordNavigationView,
 }
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

@@ -2386,6 +2386,72 @@ fn reference_profiles_keep_choices_and_unavailable_source_distinct() {
 }
 
 #[test]
+fn class_reference_combines_feature_levels_and_elective_schedules() {
+    let input = record(
+        "classes",
+        "Item",
+        json!({
+            "_id":"aaaaaaaaaaaaaaaa", "name":"Example", "type":"class",
+            "system":{
+                "items":{
+                    "feat":{"name":"Listed feature","uuid":"Compendium.pf2e.classfeatures.Item.example","level":3},
+                    "grant":{"name":"Earlier feature","uuid":"Compendium.pf2e.classfeatures.Item.earlier","level":0},
+                    "unknown":{"name":"Unplaced feature","uuid":"Compendium.pf2e.classfeatures.Item.unknown"}
+                },
+                "classFeatLevels":{"value":[2,4,2]}, "generalFeatLevels":{"value":[3]},
+                "skillIncreaseLevels":{"value":[3]}, "skillFeatLevels":{"value":[]},
+                "ancestryFeatLevels":null
+            }
+        }),
+    );
+    let SourceNodeView::Item(item) = SourceNodeView::from(input.record.source()) else {
+        panic!("class")
+    };
+    let RecordBodyView::Class(view) = reference_profiles::item(item).unwrap() else {
+        panic!("class")
+    };
+    let advancement = view.advancement;
+    assert_eq!(
+        advancement
+            .levels
+            .iter()
+            .map(|row| row.level)
+            .collect::<Vec<_>>(),
+        [0, 2, 3, 4]
+    );
+    assert_eq!(
+        advancement.levels[1].choices,
+        [ClassScheduleKind::ClassFeat]
+    );
+    assert_eq!(
+        advancement.levels[2].choices,
+        [
+            ClassScheduleKind::GeneralFeat,
+            ClassScheduleKind::SkillIncrease
+        ]
+    );
+    assert_eq!(
+        advancement.levels[2].features[0]
+            .grant
+            .name
+            .value
+            .as_deref(),
+        Some("Listed feature")
+    );
+    assert_eq!(
+        advancement.unplaced_features[0].grant.name.value.as_deref(),
+        Some("Unplaced feature")
+    );
+    assert_eq!(
+        advancement.unavailable_schedules,
+        [ClassUnavailableScheduleView {
+            kind: ClassScheduleKind::AncestryFeat,
+            state: QueryFieldState::Null,
+        }]
+    );
+}
+
+#[test]
 fn reference_profile_links_use_exact_source_identity_and_granted_spell_rank() {
     let (retrieval, _artifact)=open_source_fixture(vec![
         record("spells","Item",json!({"_id":"aaaaaaaaaaaaaaaa","name":"Fireball","type":"spell","system":{"level":{"value":3}}})),

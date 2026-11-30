@@ -1663,21 +1663,201 @@ export interface CheckDetailsView {
   traits: RecordBadgeView[];
 }
 
-export interface FactViewVecU8 {
+export type ClassScheduleKind = typeof ClassScheduleKind[keyof typeof ClassScheduleKind];
+
+
+export const ClassScheduleKind = {
+  ancestry_feat: 'ancestry_feat',
+  class_feat: 'class_feat',
+  general_feat: 'general_feat',
+  skill_feat: 'skill_feat',
+  skill_increase: 'skill_increase',
+} as const;
+
+export interface ClassChoiceView {
+  label: string;
+  navigation?: RecordNavigationView | null;
+  options: ReferenceValueView[];
+}
+
+export interface ReferenceGrantView {
+  level: NumberFactView;
+  name: FactViewString;
+  navigation: RecordNavigationView | null;
+  target: FactViewString;
+}
+
+export type ClassFeatureKind = typeof ClassFeatureKind[keyof typeof ClassFeatureKind];
+
+
+export const ClassFeatureKind = {
+  listed_feature: 'listed_feature',
+  choice: 'choice',
+  choice_benefit: 'choice_benefit',
+} as const;
+
+export interface ClassFeatureView {
+  depends_on?: ClassChoiceView | null;
+  grant: ReferenceGrantView;
+  kind: ClassFeatureKind;
+}
+
+export interface ClassLevelView {
+  choices: ClassScheduleKind[];
+  features: ClassFeatureView[];
+  /** @minimum 0 */
+  level: number;
+}
+
+export interface ClassUnavailableScheduleView {
+  kind: ClassScheduleKind;
   state: QueryFieldState;
-  value: number[] | null;
+}
+
+export interface ClassAdvancementView {
+  features_state: QueryFieldState;
+  levels: ClassLevelView[];
+  unavailable_schedules: ClassUnavailableScheduleView[];
+  unplaced_features: ClassFeatureView[];
+}
+
+export interface ClassJournalChoiceView {
+  /** @nullable */
+  feature_key?: string | null;
+  label: string;
+  landing: RecordNavigationView;
+}
+
+export interface ClassJournalView {
+  advancement?: RecordNavigationView | null;
+  choices: ClassJournalChoiceView[];
+  navigation: RecordNavigationView;
+  spell_slots?: RecordNavigationView | null;
+  starting_skills?: RecordNavigationView | null;
+}
+
+export type QueryRelationshipDirection = typeof QueryRelationshipDirection[keyof typeof QueryRelationshipDirection];
+
+
+export const QueryRelationshipDirection = {
+  incoming: 'incoming',
+  outgoing: 'outgoing',
+} as const;
+
+export interface QueryRecordSelection {
+  embedded_path: OwnedContentLocator[];
+  /** @nullable */
+  field: string | null;
+  passage: SourcePassageAddress | null;
+  record_key: RecordKey;
+  /** @nullable */
+  source_fingerprint: string | null;
+  /** @minimum 0 */
+  spell_rank?: number;
+}
+
+export interface QueryRelationship {
+  direction: QueryRelationshipDirection;
+  include_contents: boolean;
+  selection: QueryRecordSelection;
+}
+
+export type QueryCompare = typeof QueryCompare[keyof typeof QueryCompare];
+
+
+export const QueryCompare = {
+  eq: 'eq',
+  neq: 'neq',
+  lt: 'lt',
+  lte: 'lte',
+  gt: 'gt',
+  gte: 'gte',
+} as const;
+
+export type QueryLiteral = string | boolean | number;
+
+export type QuerySetMatch = typeof QuerySetMatch[keyof typeof QuerySetMatch];
+
+
+export const QuerySetMatch = {
+  includes: 'includes',
+  includes_any: 'includes_any',
+  includes_all: 'includes_all',
+  excludes_any: 'excludes_any',
+} as const;
+
+export type QueryExpression = {
+  kind: 'relationship';
+  relationship: QueryRelationship;
+} | {
+  direction: QueryRelationshipDirection;
+  include_contents: boolean;
+  kind: 'related_match';
+  predicate: QueryPredicate;
+} | {
+  kind: 'boolean_constant';
+  value: boolean;
+} | {
+  field: string;
+  kind: 'compare';
+  op: QueryCompare;
+  value: QueryLiteral;
+} | {
+  field: string;
+  kind: 'in';
+  values: QueryLiteral[];
+} | {
+  field: string;
+  kind: 'set_match';
+  op: QuerySetMatch;
+  values: string[];
+} | {
+  field: string;
+  kind: 'state_match';
+  state: QueryFieldState;
+} | {
+  collection: string;
+  kind: 'exists';
+  predicate: QueryPredicate;
+  scope_id: string;
+} | {
+  children: QueryPredicate[];
+  kind: 'all_of';
+} | {
+  children: QueryPredicate[];
+  kind: 'any_of';
+} | {
+  kind: 'not';
+  predicate: QueryPredicate;
+};
+
+export type QueryPredicate = QueryExpression & {
+  clause_id?: string;
+};
+
+export interface ReferenceFilterActionView {
+  label: string;
+  predicate: QueryPredicate;
+}
+
+export interface ClassWeaponProficiencyView {
+  label: string;
+  rank: string;
 }
 
 export interface ClassReferenceView {
   additional_skills: NumberFactView;
   advanced_weapons: FactViewString;
-  ancestry_feat_levels: FactViewVecU8;
-  class_feat_levels: FactViewVecU8;
+  advancement: ClassAdvancementView;
+  casting_choice?: ClassChoiceView | null;
+  /** @nullable */
+  class_dc?: string | null;
+  feat_search?: ReferenceFilterActionView | null;
   fortitude: FactViewString;
-  general_feat_levels: FactViewVecU8;
-  grants: FactViewVecReferenceGrantView;
   heavy_armor: FactViewString;
   hit_points: NumberFactView;
+  journal?: ClassJournalView | null;
+  key_attribute_choice?: ClassChoiceView | null;
   key_attributes: FactViewVecReferenceValueView;
   light_armor: FactViewString;
   martial_weapons: FactViewString;
@@ -1687,12 +1867,13 @@ export interface ClassReferenceView {
   perception: FactViewString;
   reflex: FactViewString;
   simple_weapons: FactViewString;
-  skill_feat_levels: FactViewVecU8;
-  skill_increase_levels: FactViewVecU8;
   spellcasting: FactViewString;
+  standard_hit_points: boolean;
+  starting_skill?: ClassChoiceView | null;
   trained_skills: FactViewVecReferenceValueView;
   unarmed: FactViewString;
   unarmored: FactViewString;
+  weapon_exceptions: ClassWeaponProficiencyView[];
   will: FactViewString;
 }
 
@@ -2492,6 +2673,7 @@ export interface PreparedReferenceView {
  * original block topology; persisted prepared HTML and its hashes stay separate.
  */
 export interface PreparedSectionRenderingView {
+  canonical_html_sha256?: string;
   html: string;
   selection_version: string;
 }
@@ -2519,110 +2701,6 @@ export interface DefinitionPublicationView {
   page: number | null;
   /** @nullable */
   title: string | null;
-}
-
-export type QueryRelationshipDirection = typeof QueryRelationshipDirection[keyof typeof QueryRelationshipDirection];
-
-
-export const QueryRelationshipDirection = {
-  incoming: 'incoming',
-  outgoing: 'outgoing',
-} as const;
-
-export interface QueryRecordSelection {
-  embedded_path: OwnedContentLocator[];
-  /** @nullable */
-  field: string | null;
-  passage: SourcePassageAddress | null;
-  record_key: RecordKey;
-  /** @nullable */
-  source_fingerprint: string | null;
-  /** @minimum 0 */
-  spell_rank?: number;
-}
-
-export interface QueryRelationship {
-  direction: QueryRelationshipDirection;
-  include_contents: boolean;
-  selection: QueryRecordSelection;
-}
-
-export type QueryCompare = typeof QueryCompare[keyof typeof QueryCompare];
-
-
-export const QueryCompare = {
-  eq: 'eq',
-  neq: 'neq',
-  lt: 'lt',
-  lte: 'lte',
-  gt: 'gt',
-  gte: 'gte',
-} as const;
-
-export type QueryLiteral = string | boolean | number;
-
-export type QuerySetMatch = typeof QuerySetMatch[keyof typeof QuerySetMatch];
-
-
-export const QuerySetMatch = {
-  includes: 'includes',
-  includes_any: 'includes_any',
-  includes_all: 'includes_all',
-  excludes_any: 'excludes_any',
-} as const;
-
-export type QueryExpression = {
-  kind: 'relationship';
-  relationship: QueryRelationship;
-} | {
-  direction: QueryRelationshipDirection;
-  include_contents: boolean;
-  kind: 'related_match';
-  predicate: QueryPredicate;
-} | {
-  kind: 'boolean_constant';
-  value: boolean;
-} | {
-  field: string;
-  kind: 'compare';
-  op: QueryCompare;
-  value: QueryLiteral;
-} | {
-  field: string;
-  kind: 'in';
-  values: QueryLiteral[];
-} | {
-  field: string;
-  kind: 'set_match';
-  op: QuerySetMatch;
-  values: string[];
-} | {
-  field: string;
-  kind: 'state_match';
-  state: QueryFieldState;
-} | {
-  collection: string;
-  kind: 'exists';
-  predicate: QueryPredicate;
-  scope_id: string;
-} | {
-  children: QueryPredicate[];
-  kind: 'all_of';
-} | {
-  children: QueryPredicate[];
-  kind: 'any_of';
-} | {
-  kind: 'not';
-  predicate: QueryPredicate;
-};
-
-export type QueryPredicate = QueryExpression & {
-  clause_id?: string;
-};
-
-export interface ReferenceFilterActionView {
-  label: string;
-  predicate: QueryPredicate;
 }
 
 export interface DefinitionDetailView {
