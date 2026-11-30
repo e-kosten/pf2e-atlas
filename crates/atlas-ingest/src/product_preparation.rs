@@ -633,7 +633,13 @@ pub(crate) fn prepare(
     let companions = companion_catalogs()
         .map_err(|error| index(atlas_index::IndexError::Invalid(error.to_owned())))?;
     let verify_companions = spool.context().source_revision.as_deref()
-        == Some(atlas_foundry_model::generated::REFERENCE_SOURCE_COMMIT);
+        == Some(atlas_foundry_model::generated::REFERENCE_SOURCE_COMMIT)
+        && spool
+            .context()
+            .reference_preparation
+            .as_ref()
+            .and_then(|preparation| preparation.source_package.as_deref())
+            == Some("pf2e");
     let companion_keys = companions
         .values()
         .flat_map(|catalog| catalog.keys())

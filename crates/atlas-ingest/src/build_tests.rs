@@ -817,6 +817,21 @@ fn verified_trait_labels_use_selected_locale_and_english_fallback_without_guessi
     assert!(!vocabulary.contains("Unused"));
 }
 #[test]
+fn pinned_revision_without_the_pf2e_package_can_build_reference_data() {
+    let fixture = Fixture::new();
+    let options = fixture.options();
+    let workspace = atlas_index::test_support::initialize_workspace(&options.output_path).unwrap();
+    let report = build_artifact_with_revision(
+        &workspace,
+        atlas_index::test_support::TEST_WORKSPACE_SCHEMA_VERSION,
+        options,
+        SourceRevision::Verified(atlas_foundry_model::generated::REFERENCE_SOURCE_COMMIT),
+    )
+    .unwrap();
+    assert_eq!(report.record_count, 2);
+}
+
+#[test]
 fn lexical_build_preserves_partial_records_and_keeps_macros_developer_only() {
     let fixture = Fixture::new();
     let report = build_artifact(fixture.options()).unwrap();
