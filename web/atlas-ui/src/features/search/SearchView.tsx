@@ -15,7 +15,7 @@ import {
 } from "../../shared/filters/FilterPanel";
 import { ReferenceBrowser } from "../../shared/records/ReferenceBrowser";
 import { ResultPaneHeader, searchResultsCaption } from "./ResultPaneHeader";
-import { useDelayedLoading } from "../../shared/ui/LoadingStatus";
+import { LoadingStatus, useDelayedLoading } from "../../shared/ui/LoadingStatus";
 import type { SearchResultRow } from "../../generated/atlas";
 import type { SearchWorkspaceState } from "./useSearchWorkspace";
 import { appError } from "../../shared/feedback/errorMessages";
@@ -36,6 +36,7 @@ import {
   INVALID_SIMILARITY_SOURCE,
 } from "../../shared/filters/searchState";
 import { ReferenceHelpHost } from "../../shared/records/ReferenceHelpHost";
+import { SearchResultsTable } from "./SearchResultsTable";
 
 export function SearchView({
   workspace,
@@ -97,6 +98,23 @@ export function SearchView({
   }, [request, seed, atlasRouter]);
   const page = workspace.resultPage;
   const early = workspace.earlyExactMatches;
+  const table = workspace.resultTable;
+  const tableRows = table?.rows;
+  const tableStatus = table?.error ? (
+    <ErrorNotice
+      className="search-results-table__failure"
+      compact
+      error={table.error}
+      title="Unable to load table"
+      action={
+        <Button size="small" onClick={table.retry}>
+          Retry
+        </Button>
+      }
+    />
+  ) : table?.loading ? (
+    <LoadingStatus label="Loading table…" className="search-results-table__loading" />
+  ) : undefined;
   const rows = useMemo<SearchResultRow[]>(
     () =>
       page?.rows ??
@@ -294,6 +312,21 @@ export function SearchView({
                 : "Search or choose filters."
           }
           rows={rows}
+          resultsLayout={tableRows ? "table" : "list"}
+          resultsStatus={tableStatus}
+          renderResults={
+            tableRows
+              ? (rowAction, onPreview) => (
+                  <SearchResultsTable
+                    rows={rows}
+                    factsByKey={tableRows}
+                    selectedRecordKey={workspace.selectedRecordKey}
+                    rowAction={rowAction}
+                    onPreview={onPreview}
+                  />
+                )
+              : undefined
+          }
           showMatchContext={!workspace.evidencePending}
           matchDisplay={effectiveMatchDisplay(
             profile.preferences.matchDisplay,

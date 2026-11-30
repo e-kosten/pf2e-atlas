@@ -471,3 +471,103 @@
   background: var(--selection-bg);
   color: var(--selection-text);
 }
+
+.search-workspace .reference-results {
+  position: relative;
+}
+
+.search-results-table {
+  min-inline-size: 100%;
+  inline-size: max-content;
+  border-spacing: 0;
+  text-align: start;
+}
+
+.search-results-table th,
+.search-results-table td {
+  max-inline-size: 15ch;
+  padding: var(--space-control) var(--space-group);
+  border-block-end: 1px solid var(--line);
+  text-align: start;
+  vertical-align: top;
+  overflow-wrap: anywhere;
+}
+
+.search-results-table thead th {
+  position: sticky;
+  inset-block-start: 0;
+  z-index: 2;
+  background: var(--panel);
+  white-space: nowrap;
+}
+
+.search-results-table .search-results-table__name {
+  position: sticky;
+  inset-inline-start: 0;
+  z-index: 1;
+  min-inline-size: 9rem;
+  max-inline-size: 12rem;
+  background: var(--panel);
+  border-inline-end: 1px solid var(--line);
+}
+
+.search-results-table thead .search-results-table__name {
+  z-index: 3;
+}
+
+.search-results-table .search-results-table__name a {
+  display: inline-block;
+  font-weight: 600;
+}
+
+.search-results-table .search-results-table__selected > * {
+  color: var(--selection-text);
+  background: var(--selection-bg);
+}
+
+.search-results-table .search-results-table__secondary {
+  display: block;
+  margin-block-start: var(--space-micro);
+  color: var(--muted);
+  font-size: 0.875em;
+  font-weight: 400;
+}
+
+.search-results-table .search-results-table__name > button {
+  display: block;
+  margin-block-start: var(--space-control);
+}
+
+.search-results-table .search-results-table__traits {
+  min-inline-size: 11rem;
+  max-inline-size: 14rem;
+}
+
+.search-results-table .search-results-table__excerpt {
+  min-inline-size: 15rem;
+  max-inline-size: 20rem;
+}
+
+.reference-results__scroll[aria-busy="true"] .search-results-table > tbody {
+  opacity: var(--reference-loading-opacity, 0.9);
+}
+
+.search-results-table__loading {
+  position: absolute;
+  z-index: 4;
+  inset-inline-start: var(--space-group);
+  inset-block-end: var(--space-group);
+  display: flex;
+  align-items: center;
+  gap: var(--space-control);
+  padding: var(--space-control) var(--space-group);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  color: var(--muted);
+  background: var(--panel);
+  pointer-events: none;
+}
+
+.search-results-table__failure {
+  margin: var(--space-control) var(--space-group);
+}

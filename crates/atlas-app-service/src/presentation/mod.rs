@@ -24,7 +24,8 @@ pub(crate) mod spell_rank;
 pub(crate) mod strike;
 use crate::projection::{field_state, navigation_fingerprint};
 use crate::records::RecordReadSection;
-use action_cost::{casting_cost, item_action_cost};
+pub(crate) use action_cost::casting_cost;
+use action_cost::item_action_cost;
 pub(crate) use actor::compose_participant;
 use atlas_app_model::*;
 use atlas_domain::OwnedContentLocator;
@@ -32,6 +33,7 @@ use atlas_domain::QueryFieldState;
 use atlas_record::source_record::{
     ActorSave, ItemSourceView, SourceBackedRecord, SourceFieldView, SourceNodeView, SourceQueryView,
 };
+pub(crate) use facts::token as source_token;
 use facts::*;
 
 fn selected_spell_rank(

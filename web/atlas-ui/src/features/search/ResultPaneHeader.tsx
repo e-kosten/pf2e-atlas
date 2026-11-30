@@ -1,5 +1,5 @@
 import { ChevronLeft, ChevronRight } from "lucide-react";
-import { Button, Select } from "antd";
+import { Button, Segmented, Select } from "antd";
 import { useRef, useState } from "react";
 import { totalPages } from "./pageMetrics";
 import type { SearchWorkspaceState } from "./useSearchWorkspace";
@@ -94,6 +94,18 @@ export function ResultPaneHeader({
           setSearch={workspace.setSearch}
           disabled={workspace.resultsRecovering}
         />
+        {workspace.resultTable && (
+          <Segmented<"list" | "table">
+            aria-label="Result view"
+            size="small"
+            value={workspace.resultTable.showTable ? "table" : "list"}
+            options={[
+              { value: "list", label: "List" },
+              { value: "table", label: "Table" },
+            ]}
+            onChange={(view) => workspace.resultTable?.setShowTable(view === "table")}
+          />
+        )}
         {page && page.total > 0 && (
           <Select
             aria-label="Records per page"

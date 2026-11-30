@@ -13,6 +13,7 @@ mod character_sheet;
 mod definitions;
 mod fixture;
 mod read_abandonment_tests;
+mod search_tables;
 mod similarity_documents;
 mod wire_conversion;
 use fixture::{ACTION, ACTOR, Fixture, SECOND_ACTION, TABLE};

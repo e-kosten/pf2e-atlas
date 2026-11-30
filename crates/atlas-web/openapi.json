@@ -42,6 +42,28 @@
         ],
         "type": "object"
       },
+      "ActionCostView": {
+        "properties": {
+          "glyph": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ActionGlyphView"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "label": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "glyph",
+          "label"
+        ],
+        "type": "object"
+      },
       "ActionGlyphView": {
         "description": "Authored costs have a glyph only when their fixed meaning is known.",
         "enum": [
@@ -19484,6 +19506,9 @@
               "$ref": "#/components/schemas/SearchQuickFieldView"
             },
             "type": "array"
+          },
+          "table_kind": {
+            "$ref": "#/components/schemas/SearchTableKind"
           }
         },
         "required": [
@@ -19896,6 +19921,234 @@
         "required": [
           "criteria",
           "page"
+        ],
+        "type": "object"
+      },
+      "SearchTableBoost": {
+        "properties": {
+          "attributes": {
+            "items": {
+              "$ref": "#/components/schemas/ReferenceValueView"
+            },
+            "type": "array"
+          },
+          "free": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "attributes",
+          "free"
+        ],
+        "type": "object"
+      },
+      "SearchTableExcerpt": {
+        "properties": {
+          "text": {
+            "type": "string"
+          },
+          "truncated": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "text",
+          "truncated"
+        ],
+        "type": "object"
+      },
+      "SearchTableFacts": {
+        "oneOf": [
+          {
+            "properties": {
+              "cast": {
+                "$ref": "#/components/schemas/ActionCostView"
+              },
+              "kind": {
+                "enum": [
+                  "spells"
+                ],
+                "type": "string"
+              },
+              "range": {
+                "type": "string"
+              },
+              "rank": {
+                "format": "double",
+                "type": "number"
+              },
+              "traditions": {
+                "items": {
+                  "$ref": "#/components/schemas/ReferenceValueView"
+                },
+                "type": "array"
+              }
+            },
+            "required": [
+              "traditions",
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "bulk": {
+                "format": "double",
+                "type": "number"
+              },
+              "category": {
+                "$ref": "#/components/schemas/ReferenceValueView"
+              },
+              "group": {
+                "$ref": "#/components/schemas/ReferenceValueView"
+              },
+              "kind": {
+                "enum": [
+                  "equipment"
+                ],
+                "type": "string"
+              },
+              "unit_price": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "boosts": {
+                "items": {
+                  "$ref": "#/components/schemas/SearchTableBoost"
+                },
+                "type": "array"
+              },
+              "kind": {
+                "enum": [
+                  "backgrounds"
+                ],
+                "type": "string"
+              },
+              "lore": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "skill_choices": {
+                "items": {
+                  "$ref": "#/components/schemas/SearchTableSkillChoice"
+                },
+                "type": "array"
+              },
+              "trained_skills": {
+                "items": {
+                  "$ref": "#/components/schemas/ReferenceValueView"
+                },
+                "type": "array"
+              }
+            },
+            "required": [
+              "boosts",
+              "trained_skills",
+              "skill_choices",
+              "lore",
+              "kind"
+            ],
+            "type": "object"
+          }
+        ]
+      },
+      "SearchTableKind": {
+        "enum": [
+          "spells",
+          "equipment",
+          "backgrounds"
+        ],
+        "type": "string"
+      },
+      "SearchTablePage": {
+        "properties": {
+          "artifact_generation": {
+            "type": "string"
+          },
+          "rows": {
+            "items": {
+              "$ref": "#/components/schemas/SearchTableRow"
+            },
+            "type": "array"
+          },
+          "table_kind": {
+            "$ref": "#/components/schemas/SearchTableKind"
+          }
+        },
+        "required": [
+          "artifact_generation",
+          "table_kind",
+          "rows"
+        ],
+        "type": "object"
+      },
+      "SearchTableRequest": {
+        "additionalProperties": false,
+        "description": "Facts for the record keys in a Search page the browser already received.",
+        "properties": {
+          "expected_artifact_generation": {
+            "type": "string"
+          },
+          "record_keys": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 100,
+            "type": "array"
+          },
+          "table_kind": {
+            "$ref": "#/components/schemas/SearchTableKind"
+          }
+        },
+        "required": [
+          "table_kind",
+          "record_keys",
+          "expected_artifact_generation"
+        ],
+        "type": "object"
+      },
+      "SearchTableRow": {
+        "properties": {
+          "excerpt": {
+            "$ref": "#/components/schemas/SearchTableExcerpt"
+          },
+          "facts": {
+            "$ref": "#/components/schemas/SearchTableFacts"
+          },
+          "record_key": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "record_key",
+          "facts"
+        ],
+        "type": "object"
+      },
+      "SearchTableSkillChoice": {
+        "properties": {
+          "conditional": {
+            "type": "boolean"
+          },
+          "skills": {
+            "items": {
+              "$ref": "#/components/schemas/ReferenceValueView"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "skills",
+          "conditional"
         ],
         "type": "object"
       },
@@ -29346,6 +29599,53 @@
               }
             },
             "description": "Successful response"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConflictResponse"
+                }
+              }
+            },
+            "description": "Application or browser contract conflict"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AppError"
+                }
+              }
+            },
+            "description": "Atlas error"
+          }
+        }
+      }
+    },
+    "/api/search/table": {
+      "post": {
+        "operationId": "searchTable",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SearchTableRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SearchTablePage"
+                }
+              }
+            },
+            "description": "Table facts for the supplied record keys and generation"
           },
           "409": {
             "content": {

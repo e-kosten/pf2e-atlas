@@ -101,6 +101,10 @@ import {
 } from "../../shared/queries/referenceQueries";
 import { readingNavigationForUrl } from "../../shared/records/readingUrlNavigation";
 import { recordNavigationIdentity } from "../../shared/records/recordNavigationIdentity";
+import {
+  useSearchResultTable,
+  type SearchResultTableState,
+} from "./useSearchResultTable";
 function readingRequestIdentity(request: ReadingRequest | null) {
   return JSON.stringify([
     recordNavigationIdentity(
@@ -160,6 +164,7 @@ export type SearchWorkspaceState = {
   pageNumber: number;
   setPageNumber: (page: number) => void;
   resultPage: SearchResultsPage | undefined;
+  resultTable?: SearchResultTableState;
   earlyExactMatches?: ExactSearchView;
   nameSuggestions?: NameSuggestionContext;
   resultFilter: QueryPredicate | null;
@@ -189,6 +194,7 @@ export type SearchWorkspaceState = {
 };
 type UseAtlasWorkspaceOptions = {
   enabled?: boolean;
+  tableEnabled?: boolean;
   referenceReady?: boolean;
   initialReferenceGeneration?: string;
   searchProfile: string | null;
@@ -215,6 +221,7 @@ function urlCriteria(query: string) {
 
 export function useSearchWorkspace({
   enabled = true,
+  tableEnabled = enabled,
   referenceReady = false,
   initialReferenceGeneration,
   searchProfile,
@@ -1081,6 +1088,49 @@ export function useSearchWorkspace({
   } else if (currentPage && resultsQuery.isFetching && !resultsError) {
     resultsPending = evidencePending ? "evidence" : "refresh";
   }
+  const editor = filterDiscovery.filterEditor;
+  const matchingEditor = Boolean(
+    editor &&
+    editor.artifact_generation === retrieval.generation &&
+    result?.page.artifact_generation === retrieval.generation &&
+    JSON.stringify(result?.request.criteria.filter ?? null) ===
+      JSON.stringify(filterDiscoveryContext.filter ?? null),
+  );
+  const tableKind =
+    editor?.artifact_generation === retrieval.generation
+      ? (editor?.search_toolbar?.table_kind ?? null)
+      : null;
+  const tableActive =
+    tableEnabled &&
+    canUseSearch &&
+    !retrieval.recovering &&
+    !resultsError &&
+    !search.filterError;
+  const resultTable = useSearchResultTable({
+    offeredKind:
+      tableActive && filterDiscovery.filterToolbarKindMatches ? tableKind : null,
+    confirmedKind:
+      tableEnabled &&
+      canUseSearch &&
+      !retrieval.recovering &&
+      !search.filterError &&
+      !search.filterWasReset
+        ? !hasExecutableSearch(search)
+          ? null
+          : tableActive && matchingEditor && filterDiscovery.filterApplicabilityCurrent
+            ? tableKind
+            : undefined
+        : undefined,
+    page: result?.page,
+    epoch: retrieval.epoch,
+  });
+  const tableError = resultTable?.error;
+  if (
+    !pausedError &&
+    tableError instanceof Error &&
+    isArtifactGenerationChanged(tableError)
+  )
+    setGenerationFailure({ epoch: retrieval.epoch, error: tableError });
   const searchInputError = lexicalInputExplanation(resultsError);
   const errorMessage = searchInputError ? null : messageFromError(resultsError);
   return {
@@ -1160,6 +1210,7 @@ export function useSearchWorkspace({
       }
     },
     resultPage: result?.page,
+    resultTable,
     earlyExactMatches,
     nameSuggestions: {
       enabled: allowNameLookup,

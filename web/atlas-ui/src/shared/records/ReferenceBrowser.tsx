@@ -52,6 +52,9 @@ export function ReferenceBrowser({
   showMatchContext = true,
   loadingLabel = "Searching…",
   resultsFooter,
+  resultsStatus,
+  resultsLayout,
+  renderResults,
 }: {
   rows: SearchResultRow[];
   query?: string;
@@ -86,9 +89,18 @@ export function ReferenceBrowser({
   showMatchContext?: boolean;
   loadingLabel?: string;
   resultsFooter?: ReactNode;
+  resultsStatus?: ReactNode;
+  resultsLayout?: "list" | "table";
+  renderResults?: (
+    rowAction: ReactNode,
+    onPreview: (row: SearchResultRow) => void,
+  ) => ReactNode;
 }) {
   const selected = rows.find((row) => row.record.record_key === selectedRecordKey);
   const detail = reading.detail;
+  function previewRow(row: SearchResultRow) {
+    onSelect(row, { navigation: rootNavigation(row.record.record_key) });
+  }
   const showContext =
     showMatchContext &&
     selected &&
@@ -104,6 +116,8 @@ export function ReferenceBrowser({
         reading={reading}
         selectedRecordKey={selectedRecordKey}
         resultsHeader={resultsHeader}
+        resultsStatus={resultsStatus}
+        resultsLayout={resultsLayout}
         resultsLabel="Search results"
         resultsIdentity={rows}
         resultsLoading={resultsBusy}
@@ -144,27 +158,27 @@ export function ReferenceBrowser({
             ) : !rows.length && emptyMessage ? (
               <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={emptyMessage} />
             ) : null}
-            {rows.map((row) => (
-              <ReferenceResult
-                key={row.record.record_key}
-                row={row}
-                actions={selected === row ? rowAction : null}
-                searchCard={searchCards}
-                relationshipClauses={relationshipClauses}
-                filter={filter}
-                generation={generation}
-                onRefreshResults={onRefreshResults}
-                selected={row.record.record_key === selectedRecordKey}
-                disabled={disabled}
-                previewOnEnter={previewOnEnter}
-                onOpenPage={
-                  query ? (navigation) => onSelect(row, { navigation }) : undefined
-                }
-                onPreview={() => {
-                  onSelect(row, { navigation: rootNavigation(row.record.record_key) });
-                }}
-              />
-            ))}
+            {renderResults
+              ? renderResults(rowAction, previewRow)
+              : rows.map((row) => (
+                  <ReferenceResult
+                    key={row.record.record_key}
+                    row={row}
+                    actions={selected === row ? rowAction : null}
+                    searchCard={searchCards}
+                    relationshipClauses={relationshipClauses}
+                    filter={filter}
+                    generation={generation}
+                    onRefreshResults={onRefreshResults}
+                    selected={row.record.record_key === selectedRecordKey}
+                    disabled={disabled}
+                    previewOnEnter={previewOnEnter}
+                    onOpenPage={
+                      query ? (navigation) => onSelect(row, { navigation }) : undefined
+                    }
+                    onPreview={() => previewRow(row)}
+                  />
+                ))}
             {resultsFooter}
           </>
         )}
