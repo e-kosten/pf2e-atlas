@@ -54,7 +54,6 @@ fn content_type(path: &str) -> &'static str {
         Some("svg") => "image/svg+xml",
         Some("txt") => "text/plain; charset=utf-8",
         Some("webmanifest") => "application/manifest+json; charset=utf-8",
-        Some("wasm") => "application/wasm",
         Some("woff") => "font/woff",
         Some("woff2") => "font/woff2",
         _ => "application/octet-stream",

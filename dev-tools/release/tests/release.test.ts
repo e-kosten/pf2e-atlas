@@ -157,7 +157,7 @@ test('release notice composition rejects empty upstream notices', () => {
   assert.throws(() => notices({ packages: [] }, ' \n\t', noticeFixturePin), /PF2e notices are empty/);
 });
 
-test('notice CLI validates upstream notices before including the bundled license', (t) => {
+test('notice CLI validates upstream notices and includes their source attribution', (t) => {
   const root = realpathSync(temporary(t)), modules = path.join(root, 'dev-tools/release/dist/src');
   mkdirSync(path.join(modules, 'cli'), { recursive: true });
   for (const name of ['generate-notices.js', 'release-data.js', 'cli/generate-notices.js']) {
@@ -181,15 +181,11 @@ test('notice CLI validates upstream notices before including the bundled license
     assert.match(result.stderr, empty ? /PF2e notices are empty/ : /ENOENT.*third-party-notices.txt/);
     assert.equal(existsSync(output), false);
   }
-  const license = path.join(path.dirname(notice), 'licenses/libavoid-lgpl-2.1.txt');
-  mkdirSync(path.dirname(license));
-  const licenseText = 'Bundled libavoid license fixture\n';
-  writeFileSync(license, licenseText);
   writeFileSync(notice, `Source commit: ${noticeFixturePin.commit} (PF2e ${noticeFixturePin.systemVersion})\n`);
   const result = spawnSync(process.execPath, [path.join(modules, 'cli/generate-notices.js'), '--output', output],
     { cwd: root, encoding: 'utf8', env: { ...process.env, CARGO_NET_OFFLINE: 'true' } });
   assert.equal(result.status, 0, result.stderr);
-  assert.ok(readFileSync(output, 'utf8').endsWith(`## libavoid-js License\n\n${licenseText}`));
+  assert.ok(readFileSync(output, 'utf8').includes(`Source commit: ${noticeFixturePin.commit} (PF2e ${noticeFixturePin.systemVersion})`));
 });
 
 test('commands preserve usage exit 2 and fatal-input exit 1', (t) => {

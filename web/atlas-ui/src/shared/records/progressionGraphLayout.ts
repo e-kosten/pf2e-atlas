@@ -81,8 +81,10 @@ export async function layoutProgression(
       });
     }
   }
+  // A fresh reflow must also assign fresh ports to any cards that stayed in place.
+  const previousEdges = change === "reflow" ? undefined : previous?.edges;
   const render = (positions: Map<string, Box>) =>
-    renderLayout(graph, positions, previousBoxes, previous?.edges);
+    renderLayout(graph, positions, previousBoxes, previousEdges);
 
   if (!previous || !anchor || !pinned || change === "hide" || change === "reflow") {
     const initial = await elkPositions(graph, sizes);

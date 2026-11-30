@@ -1785,7 +1785,7 @@ test("anchors War Mage and keeps the reframed camera through Hide and both colla
   expect(await selectedPosition()).toBe(anchor);
 });
 
-test("keeps the expanded Medic neighborhood fixed when opening the War Mage branch", async ({
+test("fits the War Mage branch at the current zoom and keeps Medic connectors clear", async ({
   page,
 }) => {
   await page.emulateMedia({ reducedMotion: "reduce" });
@@ -1821,12 +1821,11 @@ test("keeps the expanded Medic neighborhood fixed when opening the War Mage bran
   expect(await positions()).toEqual(beforeSelection);
   await dialog.getByRole("button", { name: "Fit View", exact: true }).click();
 
-  const existingPositions = await positions();
   const before = await graphCamera(viewport);
   await card("Expand dependents of War Mage Dedication").click();
   await expect(card("Arcana of Iron, Level 6")).toBeInViewport({ ratio: 1 });
   expect((await graphCamera(viewport)).zoom).toBe(before.zoom);
-  await expect.poll(positions).toMatchObject(existingPositions);
+  expect(await routesThroughCards(viewport)).toEqual([]);
   await expect(
     connections.getByText("Legendary in Medicine is required by All of"),
   ).toBeAttached();

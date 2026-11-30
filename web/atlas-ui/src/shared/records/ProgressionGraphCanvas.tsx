@@ -30,10 +30,7 @@ import {
   type GraphViewport,
 } from "./progressionGraphCamera";
 import { cardLabel, cardMetadata } from "./progressionGraphCards";
-import {
-  connectorGeometry,
-  connectorMayCross,
-} from "./progressionGraphConnectorRepair";
+import { connectorGeometry, connectorMayCross } from "./progressionGraphConnectors";
 import { graphDirections, type GraphDirection } from "./progressionGraphModel";
 import type { BranchStatus } from "./progressionGraphSession";
 import {

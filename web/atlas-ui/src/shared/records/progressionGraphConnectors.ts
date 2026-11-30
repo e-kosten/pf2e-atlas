@@ -33,49 +33,6 @@ export function connectorGeometry(edge: ProgressionEdge) {
   };
 }
 
-export async function repairProgressionConnectors(
-  layout: GraphLayout,
-): Promise<GraphLayout | undefined> {
-  const boxes = new Map(
-    layout.nodes.map(({ id, position, size }) => [id, { ...position, ...size }]),
-  );
-  const invalid = invalidConnectors(layout.edges, boxes);
-  if (!invalid.size) return layout;
-
-  const proposals = await import("./progressionGraphLibavoid")
-    .then(({ routeLibavoidCandidates }) => routeLibavoidCandidates(layout))
-    .catch(() => undefined);
-  if (!proposals) return;
-  const replacements = new Map(proposals.map((edge) => [edge.id, edge]));
-  const mix = (affected: ReadonlySet<string>) =>
-    layout.edges.map((edge) =>
-      affected.has(edge.id) ? (replacements.get(edge.id) ?? edge) : edge,
-    );
-
-  const narrow = mix(invalid);
-  const remaining = invalidConnectors(narrow, boxes);
-  if (!remaining.size) return { ...layout, edges: narrow };
-
-  // A repair can affect another connector's landing or a shared run. Allow
-  // one retry with the conflicting connectors and their immediate peers.
-  const conflicts = layout.edges.filter(
-    ({ id }) => invalid.has(id) || remaining.has(id),
-  );
-  const affected = new Set(
-    layout.edges
-      .filter((edge) =>
-        conflicts.some(
-          ({ source, target }) => source === edge.source || target === edge.target,
-        ),
-      )
-      .map(({ id }) => id),
-  );
-  if (affected.size > invalid.size) {
-    const expanded = mix(affected);
-    if (!invalidConnectors(expanded, boxes).size) return { ...layout, edges: expanded };
-  }
-}
-
 function paintedPath(edge: ProgressionEdge) {
   const geometry = connectorGeometry(edge);
   if (!geometry) return;
@@ -108,29 +65,33 @@ function inflatedBox({ x, y, width, height }: Box) {
   return new Rectangle(x, y, width, height).inflate(edgeStyle.strokeWidth / 2);
 }
 
-function invalidConnectors(edges: ProgressionEdge[], boxes: ReadonlyMap<string, Box>) {
-  const invalid = new Set<string>();
-  const paths = edges.map((edge) => {
-    const route = edge.data?.route ?? [];
-    const points = compactPoints(route);
-    const legs = points.slice(1).map((point, index) => [points[index], point] as const);
-    if (!legs.length || legs.some(([a, b]) => a.x !== b.x && a.y !== b.y)) {
-      invalid.add(edge.id);
-      return { edge, legs, painted: [], straight: [], approach: 0 };
-    }
-    const path = paintedPath(edge)!;
-    const painted = paintedLines(path);
-    if (!painted.length) invalid.add(edge.id);
-    return {
-      edge,
-      legs,
-      painted,
-      straight: path.segments
-        .filter((segment) => segment.type === "L")
-        .map(({ start, end }) => [start, end] as const),
-      approach: path.getSegment(path.segments.length - 1).length(),
-    };
-  });
+export function progressionConnectorsAreClear({ nodes, edges }: GraphLayout) {
+  const boxes = new Map(
+    nodes.map(({ id, position, size }) => [id, { ...position, ...size }]),
+  );
+  const paths = edges
+    .map((edge) => {
+      const route = edge.data?.route ?? [];
+      const points = compactPoints(route);
+      const legs = points
+        .slice(1)
+        .map((point, index) => [points[index], point] as const);
+      if (!legs.length || legs.some(([a, b]) => a.x !== b.x && a.y !== b.y)) return;
+      const path = paintedPath(edge)!;
+      const painted = paintedLines(path);
+      if (!painted.length) return;
+      return {
+        edge,
+        legs,
+        painted,
+        straight: path.segments
+          .filter((segment) => segment.type === "L")
+          .map(({ start, end }) => [start, end] as const),
+        approach: path.getSegment(path.segments.length - 1).length(),
+      };
+    })
+    .filter((path) => path !== undefined);
+  if (paths.length !== edges.length) return false;
 
   const cardBounds = [...boxes].map(([id, box]) => [id, inflatedBox(box)] as const);
   for (const [index, { edge, legs, painted, straight, approach }] of paths.entries()) {
@@ -140,10 +101,10 @@ function invalidConnectors(edges: ProgressionEdge[], boxes: ReadonlyMap<string, 
           id !== edge.source && id !== edge.target && intersects(painted, box),
       )
     )
-      invalid.add(edge.id);
+      return false;
 
-    if (edge.arrow && legs.length) {
-      if (approach < minimumPaintedApproach) invalid.add(edge.id);
+    if (edge.arrow) {
+      if (approach < minimumPaintedApproach) return false;
       const [before, end] = legs[legs.length - 1];
       const side =
         before.x < end.x
@@ -156,20 +117,21 @@ function invalidConnectors(edges: ProgressionEdge[], boxes: ReadonlyMap<string, 
       const envelope = inflatedBox(
         arrowheadBox(boxes.get(edge.target)!, side, edge.data?.targetOffset),
       );
-      for (const other of paths)
-        if (edge.id !== other.edge.id && intersects(other.painted, envelope))
-          invalid.add(other.edge.id);
+      if (
+        paths.some(
+          (other) => edge.id !== other.edge.id && intersects(other.painted, envelope),
+        )
+      )
+        return false;
     }
 
     for (const other of paths.slice(index + 1)) {
       if (edge.source === other.edge.source) continue;
-      if (!straight.some((leg) => other.straight.some((peer) => shareTrack(leg, peer))))
-        continue;
-      invalid.add(edge.id);
-      invalid.add(other.edge.id);
+      if (straight.some((leg) => other.straight.some((peer) => shareTrack(leg, peer))))
+        return false;
     }
   }
-  return invalid;
+  return true;
 }
 
 function intersects(lines: Line[], box: Rectangle) {
