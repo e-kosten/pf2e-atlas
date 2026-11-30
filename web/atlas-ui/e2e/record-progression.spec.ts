@@ -228,6 +228,44 @@ test("traces one painted connector and preserves the graph view on selection", a
   await expect(highlight).toHaveCount(0);
 });
 
+test("selects a short connector next to a card on a phone", async ({
+  browser,
+  baseURL,
+}) => {
+  const context = await browser.newContext({
+    baseURL,
+    viewport: { width: 320, height: 550 },
+    hasTouch: true,
+    isMobile: true,
+    reducedMotion: "reduce",
+  });
+  try {
+    const page = await context.newPage();
+    await page.goto(`/records/${MEDIC}?record_view=explore&record_tab=progression`);
+    await page.getByText("Graph", { exact: true }).tap();
+    await page.getByRole("button", { name: "Open fullscreen graph" }).tap();
+    const dialog = page.getByRole("dialog", { name: "Progression graph" });
+    await dialog.getByRole("button", { name: "Fit View" }).tap();
+    const path = dialog.locator(
+      `.x6-edge[data-cell-id$='"record:${MEDIC}"]'] path[stroke-width='1.5']`,
+    );
+    const { x, y } = await path.evaluate((element) => {
+      const svg = element as SVGPathElement;
+      const { x, y } = svg
+        .getPointAtLength(svg.getTotalLength() / 2)
+        .matrixTransform(svg.getScreenCTM()!);
+      return { x, y };
+    });
+    await page.touchscreen.tap(x, y);
+    await expect(path).toHaveClass(/progression-graph__selected-connector/);
+    await expect(
+      dialog.getByRole("complementary", { name: "Selected graph connection" }),
+    ).toBeVisible();
+  } finally {
+    await context.close();
+  }
+});
+
 test("selects a qualified reference by keyboard and keeps its two drawn endpoints", async ({
   page,
 }) => {

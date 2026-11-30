@@ -286,7 +286,10 @@ export function ProgressionGraphCanvas({
       if (touchInput) {
         if (!touchPointers.size) {
           touchStart = { x: event.clientX, y: event.clientY };
-          touchGesture = isCardTarget(event.target);
+          // Touch adjustment can retarget a connector press to a nearby card.
+          touchGesture = isCardTarget(
+            document.elementFromPoint(event.clientX, event.clientY),
+          );
         } else {
           touchGesture = true;
         }
