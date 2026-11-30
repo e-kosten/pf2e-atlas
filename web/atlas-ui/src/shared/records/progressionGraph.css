@@ -40,8 +40,8 @@
 }
 .progression-graph__toolbar {
   display: grid;
-  grid-template-areas: "controls overflow selected fullscreen";
-  grid-template-columns: max-content minmax(0, 1fr) auto auto;
+  grid-template-areas: "controls orientation feedback selected fullscreen";
+  grid-template-columns: max-content max-content minmax(0, 1fr) auto auto;
   align-items: center;
   gap: 6px 8px;
   padding: 6px 8px;
@@ -55,24 +55,72 @@
   grid-area: fullscreen;
   height: 36px;
 }
-@container (max-width: 479px) {
-  .progression-graph__toolbar:has(> .progression-graph__inspector-jump) {
+.progression-graph__orientation {
+  grid-area: orientation;
+  justify-self: start;
+  max-inline-size: 100%;
+}
+.progression-graph__orientation .ant-segmented-item-label {
+  display: grid;
+  align-content: center;
+  white-space: normal;
+}
+@container (max-width: 760px) {
+  .progression-graph__toolbar {
     grid-template:
       "controls controls fullscreen"
-      "overflow selected selected" / minmax(0, 1fr) max-content max-content;
+      "orientation orientation orientation"
+      "feedback selected selected" / minmax(0, 1fr) max-content max-content;
   }
 }
-.progression-graph__overflow {
-  grid-area: overflow;
+@container (max-width: 479px) and (max-width: 19rem) {
+  .progression-graph__toolbar:has(> .progression-graph__inspector-jump) {
+    grid-template-areas:
+      "controls controls fullscreen"
+      "orientation orientation orientation"
+      "selected selected selected"
+      "feedback feedback feedback";
+  }
+  .progression-graph__toolbar > .progression-graph__inspector-jump {
+    justify-self: end;
+  }
+}
+.progression-graph__feedback {
+  grid-area: feedback;
   display: grid;
   color: var(--muted);
   font-size: 0.75rem;
 }
-.progression-graph__overflow > span {
+.progression-graph__feedback > span {
   grid-area: 1 / 1;
 }
-.progression-graph__overflow-measure {
+.progression-graph__feedback-measure {
   visibility: hidden;
+}
+.progression-graph__feedback-measure > span {
+  white-space: nowrap;
+}
+.progression-graph__feedback .ant-btn {
+  block-size: auto;
+  padding: 0;
+  border: 0;
+  font: inherit;
+  vertical-align: baseline;
+}
+.progression-graph__recovery {
+  display: grid;
+  justify-items: center;
+  gap: 8px;
+}
+.progression-graph__recovery .progression-graph__orientation {
+  grid-area: auto;
+  justify-self: center;
+}
+.progression-graph__recovery-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
 }
 .progression-graph__controls {
   grid-area: controls;
@@ -391,6 +439,9 @@
   }
 }
 @media (pointer: coarse) {
+  .progression-graph__orientation .ant-segmented-item-label {
+    min-block-size: 41px;
+  }
   .progression-graph__inspector .ant-btn {
     min-height: 38px;
   }

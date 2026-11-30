@@ -1,4 +1,4 @@
-import { expect, test, type Locator } from "@playwright/test";
+import { expect, test, type Locator, type Page } from "@playwright/test";
 
 // Exact RecordKeys from the managed PF2e source pin.
 const BATTLE_MEDICINE = "feats-srd:wYerMk6F1RZb0Fwt";
@@ -44,6 +44,12 @@ const DEPENDENT_FEATS_LINK = "Dependent feats";
 
 function recordHref(key: string) {
   return new RegExp(key.replace(":", "(?::|%3A)"));
+}
+
+function useTopDown(page: Page) {
+  return page.addInitScript(() => {
+    localStorage.setItem("atlas.progression.graphOrientation", "top-down");
+  });
 }
 
 function graphCamera(canvas: Locator) {
@@ -173,6 +179,7 @@ for (const order of [
 }
 
 test("reveals Fireball’s new branch at the current zoom", async ({ page }) => {
+  await useTopDown(page);
   await page.emulateMedia({ reducedMotion: "reduce" });
   await page.goto(`/records/${FIREBALL}?record_view=explore&record_tab=progression`);
   await page.getByText("Graph", { exact: true }).click();
@@ -190,56 +197,70 @@ test("reveals Fireball’s new branch at the current zoom", async ({ page }) => 
   expect(await drawingFits(canvas)).toBe(true);
 });
 
-test("pans a compact phone branch into view and keeps the legend in fullscreen", async ({
-  browser,
-  baseURL,
-}) => {
-  const context = await browser.newContext({
+for (const orientation of ["left-to-right", "top-down"] as const) {
+  test(`pans a compact phone branch into view and keeps the legend in fullscreen (${orientation})`, async ({
+    browser,
     baseURL,
-    viewport: { width: 390, height: 844 },
-    hasTouch: true,
-    isMobile: true,
-    reducedMotion: "reduce",
-  });
-  try {
-    const page = await context.newPage();
-    await page.goto(
-      `/records/${DISPEL_MAGIC}?record_view=explore&record_tab=progression`,
-    );
-    await page.getByText("Graph", { exact: true }).tap();
-    const canvas = page.locator(".progression-graph__viewport");
-    const expand = canvas.getByRole("button", {
-      name: "Expand dependents of Dispel Magic",
+  }) => {
+    const context = await browser.newContext({
+      baseURL,
+      viewport: { width: 390, height: 844 },
+      hasTouch: true,
+      isMobile: true,
+      reducedMotion: "reduce",
     });
-    await expect(expand).toBeVisible();
-    const before = await graphCamera(canvas);
-    await expand.tap();
-    await expect(
-      canvas.getByRole("button", { name: "Interweave Dispel, Level 14" }),
-    ).toBeVisible();
-    const after = await graphCamera(canvas);
-    expect(after.zoom).toBe(before.zoom);
-    expect(after.y).toBeLessThan(before.y);
-    expect(await drawingFits(canvas)).toBe(true);
-    const reference = page.getByText("Referenced record", { exact: true });
-    await expect(reference).toBeVisible();
-    await page.getByRole("button", { name: "Open fullscreen graph" }).tap();
-    const dialog = page.getByRole("dialog", { name: "Progression graph", exact: true });
-    const legendItem = dialog.getByText("Referenced record", { exact: true });
-    await page.setViewportSize({ width: 390, height: 550 });
-    await expect(legendItem).toBeInViewport();
-    const legend = (await legendItem.boundingBox())!;
-    const drawing = (await dialog.locator(".progression-graph__canvas").boundingBox())!;
-    expect(legend.y + legend.height).toBeLessThanOrEqual(drawing.y);
-    const style = await legendItem.locator("line").getAttribute("stroke-dasharray");
-    expect(style).toBeTruthy();
-    await expect(
-      dialog.locator(`path[stroke-dasharray="${style}"]`).first(),
-    ).toBeAttached();
-  } finally {
-    await context.close();
-  }
-});
+    try {
+      const page = await context.newPage();
+      if (orientation === "top-down") await useTopDown(page);
+      await page.goto(
+        `/records/${DISPEL_MAGIC}?record_view=explore&record_tab=progression`,
+      );
+      await page.getByText("Graph", { exact: true }).tap();
+      const canvas = page.locator(".progression-graph__viewport");
+      const expand = canvas.getByRole("button", {
+        name: "Expand dependents of Dispel Magic",
+      });
+      await expect(expand).toBeVisible();
+      await expect(canvas).toHaveAttribute("data-orientation", orientation);
+      if (orientation === "left-to-right") {
+        const zoomOut = page.getByRole("button", { name: "Zoom Out" });
+        for (let press = 0; press < 4; press++) await zoomOut.tap();
+      }
+      const before = await graphCamera(canvas);
+      await expand.tap();
+      await expect(
+        canvas.getByRole("button", { name: "Interweave Dispel, Level 14" }),
+      ).toBeVisible();
+      const after = await graphCamera(canvas);
+      expect(after.zoom).toBe(before.zoom);
+      const axis = orientation === "left-to-right" ? "x" : "y";
+      expect(after[axis]).toBeLessThan(before[axis]);
+      expect(await drawingFits(canvas)).toBe(true);
+      const reference = page.getByText("Referenced record", { exact: true });
+      await expect(reference).toBeVisible();
+      await page.getByRole("button", { name: "Open fullscreen graph" }).tap();
+      const dialog = page.getByRole("dialog", {
+        name: "Progression graph",
+        exact: true,
+      });
+      const legendItem = dialog.getByText("Referenced record", { exact: true });
+      await page.setViewportSize({ width: 390, height: 550 });
+      await expect(legendItem).toBeInViewport();
+      const legend = (await legendItem.boundingBox())!;
+      const drawing = (await dialog
+        .locator(".progression-graph__canvas")
+        .boundingBox())!;
+      expect(legend.y + legend.height).toBeLessThanOrEqual(drawing.y);
+      const style = await legendItem.locator("line").getAttribute("stroke-dasharray");
+      expect(style).toBeTruthy();
+      await expect(
+        dialog.locator(`path[stroke-dasharray="${style}"]`).first(),
+      ).toBeAttached();
+    } finally {
+      await context.close();
+    }
+  });
+}
 
 test("keeps an oversized phone branch readable and jumps to the selected entry", async ({
   browser,
@@ -314,6 +335,185 @@ test("keeps an oversized phone branch readable and jumps to the selected entry",
     });
     await expect(selectedCard).toHaveAttribute("aria-pressed", "true");
     await expect(selectedCard).toBeInViewport({ ratio: 1 });
+  } finally {
+    await context.close();
+  }
+});
+
+test("switches the expanded graph in place and remembers the choice across records", async ({
+  page,
+}) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.goto(
+    `/records/${BATTLE_MEDICINE}?record_view=explore&record_tab=progression`,
+  );
+  await expect(page.getByRole("radio", { name: "List", exact: true })).toBeChecked();
+  await page.getByText("Graph", { exact: true }).click();
+  const canvas = page.locator(".progression-graph__viewport");
+  await expect(canvas).toHaveAttribute("data-orientation", "left-to-right");
+  const layout = page.getByRole("radiogroup", { name: "Graph layout" });
+  const leftToRight = layout.getByRole("radio", { name: "Left to right" });
+  const topDown = layout.getByRole("radio", { name: "Top down" });
+  await expect(leftToRight).toBeChecked();
+  await canvas
+    .getByRole("button", { name: "Expand dependents of Battle Medicine" })
+    .click();
+  const medic = canvas.getByRole("button", {
+    name: "Medic Dedication, Level 2",
+    exact: true,
+  });
+  await medic.click();
+  const inspector = page.getByRole("complementary", { name: "Selected graph entry" });
+  const title = inspector.getByRole("heading", { name: "Medic Dedication" });
+  await expect(title).toBeVisible();
+  const root = canvas.getByRole("button", {
+    name: "Battle Medicine, Level 1",
+    exact: true,
+  });
+  expect((await medic.boundingBox())!.x).toBeGreaterThan((await root.boundingBox())!.x);
+  const connections = page
+    .getByRole("list", { name: "Graph connections" })
+    .getByRole("listitem");
+  const relations = await connections.allTextContents();
+  await page.getByRole("button", { name: "Focus selected", exact: true }).click();
+  await page.getByRole("button", { name: "Zoom In", exact: true }).click();
+  const zoom = (await graphCamera(canvas)).zoom;
+  const selectedBefore = (await medic.boundingBox())!;
+  const surface = await canvas.elementHandle();
+  await leftToRight.focus();
+  await leftToRight.press("ArrowRight");
+  await expect(topDown).toBeChecked();
+  await expect(topDown).toBeFocused();
+  await expect(canvas).toHaveAttribute("data-orientation", "top-down");
+  expect(await canvas.evaluate((node, old) => node === old, surface)).toBe(true);
+  await expect(title).toBeVisible();
+  await expect(medic).toHaveAttribute("aria-pressed", "true");
+  expect((await medic.boundingBox())!.y).toBeGreaterThan((await root.boundingBox())!.y);
+  expect((await graphCamera(canvas)).zoom).toBe(zoom);
+  const selectedAfter = (await medic.boundingBox())!;
+  expect(selectedAfter.x).toBeCloseTo(selectedBefore.x, 0);
+  expect(selectedAfter.y).toBeCloseTo(selectedBefore.y, 0);
+  expect(await connections.allTextContents()).toEqual(relations);
+  expect(await routesThroughCards(canvas)).toEqual([]);
+
+  await page.goto(`/records/${FIREBALL}?record_view=explore&record_tab=progression`);
+  await page.getByText("Graph", { exact: true }).click();
+  await expect(canvas).toHaveAttribute("data-orientation", "top-down");
+  await page.reload();
+  await page.getByText("Graph", { exact: true }).click();
+  await expect(canvas).toHaveAttribute("data-orientation", "top-down");
+});
+
+test("keeps the live camera when an expansion queues during a layout switch", async ({
+  page,
+}) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.goto(`/records/${FIREBALL}?record_view=explore&record_tab=progression`);
+  await page.getByText("Graph", { exact: true }).click();
+  const canvas = page.locator(".progression-graph__viewport");
+  const expand = canvas.getByRole("button", { name: "Expand dependents of Fireball" });
+  const selected = canvas.getByRole("button", { name: "Fireball, Level 3" });
+  await expect(expand).toBeVisible();
+  const originalFrame = await canvas.boundingBox();
+  const releaseFonts = await page.evaluateHandle(() => {
+    const { promise, resolve } = Promise.withResolvers<void>();
+    const fonts = document.fonts;
+    Object.defineProperty(fonts, "ready", {
+      configurable: true,
+      value: promise,
+    });
+    return () => {
+      Reflect.deleteProperty(fonts, "ready");
+      resolve();
+    };
+  });
+  try {
+    await page
+      .getByRole("radiogroup", { name: "Graph layout" })
+      .getByText("Top down")
+      .click();
+    await expect(
+      page.getByRole("status").filter({ hasText: "Switching layout…" }),
+    ).toBeVisible();
+    await expect(canvas).toHaveAttribute("data-orientation", "left-to-right");
+    expect(await canvas.boundingBox()).toEqual(originalFrame);
+    await expand.press("Enter");
+    await page.getByRole("button", { name: "Zoom In", exact: true }).click();
+    const before = (await selected.boundingBox())!;
+    const { zoom } = await graphCamera(canvas);
+
+    await releaseFonts.evaluate((release) => release());
+    await expect(canvas).toHaveAttribute("data-orientation", "top-down");
+    await expect(
+      canvas.getByRole("button", { name: "Smoldering Explosion, Level 8" }),
+    ).toBeAttached();
+    await expect(expand).toHaveCount(0);
+    expect((await graphCamera(canvas)).zoom).toBe(zoom);
+    const after = (await selected.boundingBox())!;
+    expect(after.x).toBeCloseTo(before.x, 0);
+    expect(after.y).toBeCloseTo(before.y, 0);
+  } finally {
+    await releaseFonts.evaluate((release) => release());
+    await releaseFonts.dispose();
+  }
+});
+
+test("switches at 320 px in short fullscreen and returns with the same selection and zoom", async ({
+  browser,
+  baseURL,
+}) => {
+  const context = await browser.newContext({
+    baseURL,
+    viewport: { width: 320, height: 550 },
+    hasTouch: true,
+    isMobile: true,
+    reducedMotion: "reduce",
+  });
+  try {
+    const page = await context.newPage();
+    await page.goto(
+      `/records/${WERECREATURE}?record_view=explore&record_tab=progression`,
+    );
+    await page.getByText("Graph", { exact: true }).tap();
+    await expect(page.locator(".progression-graph__viewport")).toHaveAttribute(
+      "data-orientation",
+      "left-to-right",
+    );
+    await page.getByRole("button", { name: "Open fullscreen graph" }).tap();
+    const dialog = page.getByRole("dialog", { name: "Progression graph", exact: true });
+    const canvas = dialog.locator(".progression-graph__viewport");
+    await dialog.getByRole("button", { name: "Focus selected" }).tap();
+    const expand = dialog.getByRole("button", {
+      name: "Expand dependents of Werecreature Dedication",
+    });
+    await expand.tap();
+    await expect(
+      dialog.getByRole("status").filter({ hasText: "More entries off screen" }),
+    ).toBeVisible();
+    const zoom = (await graphCamera(canvas)).zoom;
+    const selected = canvas.getByRole("button", {
+      name: "Werecreature Dedication, Level 2",
+    });
+    const layout = dialog.getByRole("radiogroup", { name: "Graph layout" });
+    await layout.getByText("Top down", { exact: true }).tap();
+    await expect(canvas).toHaveAttribute("data-orientation", "top-down");
+    await expect(selected).toBeInViewport({ ratio: 1 });
+    expect((await graphCamera(canvas)).zoom).toBe(zoom);
+    await layout.getByText("Left to right", { exact: true }).tap();
+    await expect(canvas).toHaveAttribute("data-orientation", "left-to-right");
+    await expect(selected).toBeInViewport({ ratio: 1 });
+    await dialog.getByRole("button", { name: "Close" }).tap();
+    const inline = page.locator(".progression-graph__viewport");
+    await expect(inline).toHaveAttribute("data-orientation", "left-to-right");
+    await expect(
+      inline.getByRole("button", { name: "Animal Fleetness, Level 4" }),
+    ).toBeAttached();
+    await expect(
+      page
+        .getByRole("heading", { name: "Werecreature Dedication", exact: true })
+        .last(),
+    ).toBeVisible();
+    expect((await graphCamera(inline)).zoom).toBe(zoom);
   } finally {
     await context.close();
   }
@@ -788,18 +988,20 @@ test("abandons the pending shortcut when the displayed spell rank changes", asyn
   await expect(page).toHaveURL(/rank=5/);
 });
 
-for (const { key, target, targetRecord, surface } of [
+for (const { key, target, targetRecord, surface, trigger } of [
   {
     key: "feats-srd:wteuGNhOXLvBudRQ",
     target: "Bonded Animal",
     targetRecord: "feats-srd:pLjvgeqwHrYdg411",
     surface: "prerequisite",
+    trigger: ".record-reference__prerequisites",
   },
   {
     key: "classfeatures:OmgtSDV1FubDUqWR",
     target: "Gunslinger",
     targetRecord: "classes:Z9li154CPNmun29Q",
     surface: "class",
+    trigger: ".record-reference__family",
   },
 ]) {
   test(`opening a Read ${surface} drawer retires the pending Progression shortcut`, async ({
@@ -820,6 +1022,7 @@ for (const { key, target, targetRecord, surface } of [
     const origin = page.url();
     const action = page.getByRole("button", { name: "Progression", exact: true });
     const reference = page
+      .locator(trigger)
       .getByRole("link", { name: target, exact: true })
       .and(page.locator(`a[href="/records/${targetRecord}"]`));
     const drawer = page.getByRole("dialog", { name: target, exact: true });
@@ -1663,6 +1866,7 @@ test("leaves room for arrowheads on War Mage's crowded downstream row", async ({
 test("keeps the join feeders away from the arrowheads in the expanded Medic and War Mage graph", async ({
   page,
 }) => {
+  await useTopDown(page);
   await page.goto("/records/" + MEDIC + "?record_view=explore&record_tab=progression");
   await page.getByText("Graph", { exact: true }).click();
   await page.getByRole("button", { name: "Open fullscreen graph" }).press("Enter");
@@ -1784,6 +1988,7 @@ test("anchors War Mage and keeps the reframed camera through Hide and both colla
 test("keeps the expanded Medic neighborhood fixed when opening the War Mage branch", async ({
   page,
 }) => {
+  await useTopDown(page);
   await page.emulateMedia({ reducedMotion: "reduce" });
   await page.goto(
     "/records/" + BATTLE_MEDICINE + "?record_view=explore&record_tab=progression",

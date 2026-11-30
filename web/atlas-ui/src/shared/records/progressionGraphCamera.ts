@@ -4,8 +4,11 @@ import type {
   GraphLayout,
   ProgressionNode,
 } from "./progressionGraphLayout";
+import type { GraphOrientation } from "./progressionGraphOrientation";
 
 export type GraphViewport = { x: number; y: number; zoom: number };
+export type PaintedGraph = { orientation: GraphOrientation; layout: GraphLayout };
+export type GraphCamera = { viewport: GraphViewport; painted: PaintedGraph };
 export type ExpansionFraming = { anchor: string; before: GraphLayout };
 
 const gutter = 12;
@@ -55,6 +58,28 @@ export function revealGraphCard(
   view: GraphViewport,
 ) {
   return revealBox(screenBox(node, view), viewportBounds(viewport), view);
+}
+
+export function reorientGraphCamera(
+  before: ProgressionNode | undefined,
+  after: ProgressionNode,
+  viewport: CardSize,
+  view: GraphViewport,
+): GraphViewport {
+  if (!before) return revealGraphCard(after, viewport, view);
+  const oldCenter = {
+    x: before.position.x + before.size.width / 2,
+    y: before.position.y + before.size.height / 2,
+  };
+  const newCenter = {
+    x: after.position.x + after.size.width / 2,
+    y: after.position.y + after.size.height / 2,
+  };
+  return revealGraphCard(after, viewport, {
+    x: view.x + (oldCenter.x - newCenter.x) * view.zoom,
+    y: view.y + (oldCenter.y - newCenter.y) * view.zoom,
+    zoom: view.zoom,
+  });
 }
 
 export function focusGraphCard(

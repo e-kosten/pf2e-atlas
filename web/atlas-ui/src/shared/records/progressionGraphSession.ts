@@ -13,7 +13,7 @@ import {
   isArtifactGenerationChanged,
   referenceQueryMeta,
 } from "../queries/referenceQueries";
-import type { GraphViewport } from "./progressionGraphCamera";
+import type { GraphCamera } from "./progressionGraphCamera";
 import { repairProgressionConnectors } from "./progressionGraphConnectorRepair";
 import { measureProgressionCards } from "./progressionGraphCards";
 import {
@@ -36,6 +36,13 @@ import {
   type GraphItem,
   type GraphModel,
 } from "./progressionGraphModel";
+import {
+  orientGraphLayout,
+  readGraphOrientation,
+  rememberGraphOrientation,
+  sizeForGraphLayout,
+  type GraphOrientation,
+} from "./progressionGraphOrientation";
 import { progressionQuery } from "./recordExploreQueries";
 
 export type GraphAction = GraphDirection | "collapse-up" | "collapse-down" | "hide";
@@ -46,6 +53,7 @@ export type BranchStatus =
 
 type Frame = {
   version: symbol;
+  orientation: GraphOrientation;
   graph: GraphModel;
   contents: GraphContents;
   canvas: GraphContents;
@@ -55,16 +63,21 @@ type Frame = {
 type SavedView = {
   frame?: Frame;
   selected?: string;
-  viewport?: GraphViewport;
+  camera?: GraphCamera;
   staleError?: Error;
 };
 type Attachment = {
   queue: Promise<void>;
   requests: Map<string, { token: symbol; expanding: boolean }>;
   probing: Set<string>;
+  orientationToken?: symbol;
   stale: boolean;
 };
 export class GraphClearanceError extends Error {}
+type OrientationRequest = {
+  orientation: GraphOrientation;
+  status: "pending" | "failed";
+};
 type BranchRead = ReturnType<typeof progressionQuery>;
 const initialView: SavedView = {};
 const idle: ReadonlyMap<string, Operation> = new Map();
@@ -146,15 +159,20 @@ function prune(frame: Frame, id: string, action: GraphAction) {
 async function arrange(
   graph: GraphModel,
   surface: HTMLElement,
+  orientation: GraphOrientation,
   current?: Frame,
   id?: string,
   change?: LayoutChange,
 ): Promise<Frame | undefined> {
   const contents = graphContents(graph);
   const canvas = canvasProgression(contents);
-  const sizes = await measureProgressionCards(canvas, surface);
+  const sizes = sizeForGraphLayout(
+    await measureProgressionCards(canvas, surface),
+    orientation,
+  );
   const anchor = id && canvas.items.has(id) ? id : graph.anchor;
-  const previous = current?.atlasLayout;
+  const previous =
+    current?.orientation === orientation ? current.atlasLayout : undefined;
   async function candidate(placement?: LayoutChange) {
     const atlasLayout = await layoutProgression(
       canvas,
@@ -165,7 +183,15 @@ async function arrange(
     );
     const layout = await repairProgressionConnectors(atlasLayout);
     if (layout)
-      return { version: Symbol(), graph, contents, canvas, layout, atlasLayout };
+      return {
+        version: Symbol(),
+        orientation,
+        graph,
+        contents,
+        canvas,
+        layout: orientGraphLayout(layout, orientation),
+        atlasLayout,
+      };
   }
   const local = await candidate(change);
   if (local || !previous || change === "hide") return local;
@@ -195,13 +221,18 @@ export function useProgressionGraph(
   });
   const { frame, staleError } = saved;
   const selected = saved.selected ?? root;
-  const currentCamera = useRef(saved.viewport);
+  const currentCamera = useRef(saved.camera);
   const attachment = useRef<Attachment | undefined>(undefined);
   const [cacheVersion, refreshCache] = useState(0);
   const [visible, setVisible] = useState<string[]>([]);
   const [operations, setOperations] = useState(idle);
   const [initialError, setInitialError] = useState<Error>();
-  const [attempt, setAttempt] = useState(0);
+  const [preferredOrientation] = useState(readGraphOrientation);
+  const [orientationRequest, setOrientationRequest] = useState<OrientationRequest>();
+  const initialGraph = useMemo(
+    () => startGraph(overview, detail.record.title, detail.record.level ?? undefined),
+    [overview, detail.record.title, detail.record.level],
+  );
 
   useLayoutEffect(() => {
     const owner: Attachment = {
@@ -218,7 +249,7 @@ export function useProgressionGraph(
       if (currentCamera.current) {
         client.setQueryData<SavedView>(key, (old) => ({
           ...old,
-          viewport: currentCamera.current,
+          camera: currentCamera.current,
         }));
       }
     };
@@ -244,25 +275,30 @@ export function useProgressionGraph(
     if (!owner || owner.stale || client.getQueryData<SavedView>(key)?.frame) return;
     let live = true;
     const host = surface.current ?? document.body;
-    const graph = startGraph(
-      overview,
-      detail.record.title,
-      detail.record.level ?? undefined,
-    );
-    void Promise.all([arrange(graph, host), waitForWidth(host)]).then(
+    void Promise.all([
+      arrange(initialGraph, host, preferredOrientation),
+      waitForWidth(host),
+    ]).then(
       ([frame]) => {
-        if (!live || owner.stale || attachment.current !== owner) return;
+        if (
+          !live ||
+          owner.stale ||
+          owner.orientationToken ||
+          attachment.current !== owner
+        )
+          return;
         if (frame) client.setQueryData<SavedView>(key, (old) => ({ ...old, frame }));
         else setInitialError(new GraphClearanceError());
       },
       (error: unknown) => {
-        if (live && !owner.stale) setInitialError(asError(error));
+        if (live && !owner.stale && !owner.orientationToken)
+          setInitialError(asError(error));
       },
     );
     return () => {
       live = false;
     };
-  }, [attempt, client, detail.record, key, overview, surface]);
+  }, [client, initialGraph, key, preferredOrientation, surface]);
 
   const { branches, reads } = useMemo(() => {
     const branches = new Map<string, Map<GraphDirection, BranchStatus>>();
@@ -340,9 +376,43 @@ export function useProgressionGraph(
     client.setQueryData<SavedView>(key, (old) => ({ ...old, selected: id }));
   }
 
-  function updateCamera(viewport: GraphViewport, settled: boolean) {
-    currentCamera.current = viewport;
-    if (settled) client.setQueryData<SavedView>(key, (old) => ({ ...old, viewport }));
+  function updateCamera(camera: GraphCamera, settled: boolean) {
+    currentCamera.current = camera;
+    if (settled) client.setQueryData<SavedView>(key, (old) => ({ ...old, camera }));
+  }
+
+  function chooseOrientation(orientation: GraphOrientation) {
+    const owner = attachment.current;
+    if (!owner || owner.stale) return;
+    const token = Symbol();
+    owner.orientationToken = token;
+    const valid = () =>
+      attachment.current === owner && !owner.stale && owner.orientationToken === token;
+    const committed = client.getQueryData<SavedView>(key)?.frame;
+    if (committed?.orientation === orientation) {
+      setOrientationRequest(undefined);
+      return;
+    }
+
+    setOrientationRequest({ orientation, status: "pending" });
+    const commit = owner.queue.then(async () => {
+      if (!valid()) return;
+      const before = client.getQueryData<SavedView>(key)?.frame;
+      const host = surface.current ?? document.body;
+      const [next] = await Promise.all([
+        arrange(before?.graph ?? initialGraph, host, orientation),
+        before ? undefined : waitForWidth(host),
+      ]);
+      if (!valid()) return;
+      if (!next) throw new GraphClearanceError();
+      client.setQueryData<SavedView>(key, (old) => ({ ...old, frame: next }));
+      rememberGraphOrientation(orientation);
+      setInitialError(undefined);
+      setOrientationRequest(undefined);
+    });
+    owner.queue = commit.catch(() => {
+      if (valid()) setOrientationRequest({ orientation, status: "failed" });
+    });
   }
 
   function operate(
@@ -415,6 +485,7 @@ export function useProgressionGraph(
         const next = await arrange(
           graph,
           surface.current ?? document.body,
+          frame.orientation,
           frame,
           id,
           direction ?? (action === "hide" ? "hide" : "collapse"),
@@ -473,10 +544,9 @@ export function useProgressionGraph(
     operate,
     initialError,
     staleError,
-    retryInitial: () => {
-      setInitialError(undefined);
-      setAttempt((value) => value + 1);
-    },
+    orientation: frame?.orientation ?? preferredOrientation,
+    orientationRequest,
+    chooseOrientation,
   };
 }
 

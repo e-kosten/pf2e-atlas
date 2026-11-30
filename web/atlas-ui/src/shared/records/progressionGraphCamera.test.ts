@@ -1,5 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { focusGraphCard, frameGraphExpansion } from "./progressionGraphCamera";
+import {
+  focusGraphCard,
+  frameGraphExpansion,
+  reorientGraphCamera,
+} from "./progressionGraphCamera";
 import type {
   GraphLayout,
   ProgressionEdge,
@@ -84,6 +88,25 @@ describe("expansion framing", () => {
         camera,
       ),
     ).toEqual({ view: { ...camera, x: 36 }, offscreen: false });
+  });
+});
+
+it("preserves the selected card’s screen center at the live zoom", () => {
+  const view = { x: 18, y: 40, zoom: 0.6 };
+  expect(reorientGraphCamera(anchor, card("anchor", 240, 56), viewport, view)).toEqual({
+    x: -54,
+    y: 88,
+    zoom: 0.6,
+  });
+});
+
+it("reveals an offscreen selection after rotation without changing zoom", () => {
+  const moved = card("anchor", 50, 230);
+  const view = { x: -300, y: -120, zoom: 0.8 };
+  expect(reorientGraphCamera(anchor, moved, viewport, view)).toEqual({
+    x: -28,
+    y: -172,
+    zoom: 0.8,
   });
 });
 

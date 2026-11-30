@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import { Button, Empty } from "antd";
+import { Button, Empty, Segmented } from "antd";
 import { ChevronRight, Maximize2 } from "lucide-react";
 import {
   useEffect,
@@ -17,7 +17,11 @@ import type {
   RecordDetailView,
   RecordNavigationView,
 } from "../../generated/atlas";
-import { LoadingStatus, loadingFeedbackDelay } from "../ui/LoadingStatus";
+import {
+  LoadingStatus,
+  loadingFeedbackDelay,
+  useDelayedLoading,
+} from "../ui/LoadingStatus";
 import { PaneIconButton } from "../ui/actions/PaneAction";
 import { AtlasModal } from "../ui/overlays/AtlasModal";
 import type { RecordReferenceHandler } from "./PreparedContent";
@@ -42,9 +46,15 @@ import {
 } from "./progressionGraphSession";
 import type { ExpansionFraming, GraphViewport } from "./progressionGraphCamera";
 import { edgePatterns, edgeStyle } from "./progressionGraphLayout";
+import type { GraphOrientation } from "./progressionGraphOrientation";
 import { ProgressionError } from "./ProgressionError";
 import { progressionQuery } from "./recordExploreQueries";
 import "./progressionGraph.css";
+
+const layoutOptions: { label: string; value: GraphOrientation }[] = [
+  { label: "Left to right", value: "left-to-right" },
+  { label: "Top down", value: "top-down" },
+];
 
 type Props = {
   detail: RecordDetailView;
@@ -128,7 +138,11 @@ function GraphWorkspace({
   const inheritedReference = useReferenceRecordNavigation();
   const onReference = readerReference ?? inheritedReference;
   const graph = useProgressionGraph(detail, overview, visit, surface);
-  const { frame, selected } = graph;
+  const { frame, selected, orientationRequest } = graph;
+  const switchingLayout = useDelayedLoading(
+    orientationRequest?.status === "pending",
+    orientationRequest,
+  );
   const [placement, setPlacement] = useState<{
     fullscreen: boolean;
     center?: GraphViewport;
@@ -141,6 +155,7 @@ function GraphWorkspace({
   );
   const [expansionOverflow, setExpansionOverflow] = useState(false);
   const inspectorButton = useRef<HTMLButtonElement>(null);
+  const layoutControl = useRef<HTMLDivElement>(null);
   const readerReturn = useRef<{ scroller: Element; top: number } | undefined>(
     undefined,
   );
@@ -282,7 +297,7 @@ function GraphWorkspace({
     registerCameraIntent();
     const body = activeBody.current;
     const frame = body?.querySelector(".progression-graph__viewport");
-    const camera = graph.getCamera();
+    const camera = graph.getCamera()?.viewport;
     const center =
       frame && camera
         ? {
@@ -314,20 +329,81 @@ function GraphWorkspace({
         reloadLabel={reloadLabel}
       />
     );
-  if (graph.initialError instanceof GraphClearanceError)
-    return (
-      <Empty
-        image={Empty.PRESENTED_IMAGE_SIMPLE}
-        description="Graph could not be drawn."
-      >
-        <Button onClick={onList}>Show list</Button>
-      </Empty>
-    );
-  if (graph.initialError)
-    return <ProgressionError error={graph.initialError} retry={graph.retryInitial} />;
-  const statuses = graph.branches.get(selected);
-  if (!frame) return <LoadingStatus label="Arranging progression graph…" />;
+  function chooseOrientation(orientation: GraphOrientation) {
+    registerCameraIntent();
+    graph.chooseOrientation(orientation);
+  }
 
+  function retryOrientation() {
+    const orientation = orientationRequest?.orientation ?? graph.orientation;
+    const index = layoutOptions.findIndex(({ value }) => value === orientation);
+    const options =
+      layoutControl.current?.querySelectorAll<HTMLInputElement>('input[type="radio"]');
+    options?.[index]?.focus({ preventScroll: true });
+    chooseOrientation(orientation);
+  }
+
+  const layoutChoice = (
+    <Segmented<GraphOrientation>
+      ref={layoutControl}
+      className="progression-graph__orientation"
+      aria-label="Graph layout"
+      options={layoutOptions}
+      value={
+        orientationRequest?.status === "pending"
+          ? orientationRequest.orientation
+          : graph.orientation
+      }
+      onChange={chooseOrientation}
+    />
+  );
+  const layoutFeedback = switchingLayout ? (
+    "Switching layout…"
+  ) : orientationRequest?.status === "failed" ? (
+    <>
+      Layout switch failed.{" "}
+      <Button type="link" onClick={retryOrientation}>
+        Retry layout
+      </Button>
+    </>
+  ) : expansionOverflow ? (
+    <>
+      More entries off screen
+      <span className="sr-only">. See the selected entry.</span>
+    </>
+  ) : null;
+
+  if (!frame) {
+    if (!graph.initialError)
+      return <LoadingStatus label="Arranging progression graph…" />;
+    return (
+      <div className="progression-graph__recovery">
+        {graph.initialError instanceof GraphClearanceError ? (
+          <Empty
+            image={Empty.PRESENTED_IMAGE_SIMPLE}
+            description="Graph could not be drawn."
+          />
+        ) : (
+          <ProgressionError error={graph.initialError} />
+        )}
+        {layoutChoice}
+        <div className="progression-graph__recovery-actions">
+          <Button
+            onClick={retryOrientation}
+            disabled={orientationRequest?.status === "pending"}
+          >
+            Retry
+          </Button>
+          <Button onClick={onList}>Show list</Button>
+        </div>
+        <span role="status">
+          {switchingLayout && "Switching layout…"}
+          {orientationRequest?.status === "failed" && "Layout switch failed."}
+        </span>
+      </div>
+    );
+  }
+  const statuses = graph.branches.get(selected);
   const { contents, layout } = frame;
   const item = contents.items.get(selected) ?? contents.items.get(frame.graph.anchor)!;
   const navigation = item.navigation;
@@ -340,23 +416,21 @@ function GraphWorkspace({
   const canvas = (
     <ProgressionGraphCanvas
       layout={layout}
+      orientation={frame.orientation}
       frameVersion={frame.version}
       consumeExpansion={consumeExpansion}
       toolbar={
         <>
-          <div className="progression-graph__overflow">
-            {/* Reserve the message's space so showing it cannot shift the canvas. */}
-            <span aria-hidden="true" className="progression-graph__overflow-measure">
+          {layoutChoice}
+          <div className="progression-graph__feedback">
+            {/* Keep the drawable viewport stable as feedback appears. */}
+            <span aria-hidden="true" className="progression-graph__feedback-measure">
+              Layout switch failed. <span>Retry layout</span>
+            </span>
+            <span aria-hidden="true" className="progression-graph__feedback-measure">
               More entries off screen
             </span>
-            <span role="status">
-              {expansionOverflow && (
-                <>
-                  More entries off screen
-                  <span className="sr-only">. See the selected entry.</span>
-                </>
-              )}
-            </span>
+            <span role="status">{layoutFeedback}</span>
           </div>
           {!placement.fullscreen && (
             <>

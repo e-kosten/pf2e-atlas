@@ -16,10 +16,25 @@ import { RecordProgression } from "./RecordProgression";
 import { RecordReadingWorkspace } from "./RecordReadingWorkspace";
 import { OpenRecordProgression } from "./recordExploreLocation";
 import { rootNavigation } from "./useReferenceReading";
+import * as graphCards from "./progressionGraphCards";
+import {
+  readGraphOrientation,
+  rememberGraphOrientation,
+} from "./progressionGraphOrientation";
+import type { ComponentProps } from "react";
+import type { ProgressionGraphCanvas } from "./ProgressionGraphCanvas";
 
 // The reader interaction tests do not need X6's browser-only SVG canvas.
 vi.mock("./ProgressionGraphCanvas", () => ({
-  ProgressionGraphCanvas: () => null,
+  ProgressionGraphCanvas: ({
+    orientation,
+    toolbar,
+  }: ComponentProps<typeof ProgressionGraphCanvas>) => (
+    <>
+      <div data-testid="painted-graph" data-orientation={orientation} />
+      {toolbar}
+    </>
+  ),
 }));
 
 const getProgression = vi.hoisted(() => vi.fn());
@@ -121,7 +136,7 @@ beforeEach(() => {
   }));
 });
 
-it("opens a record drawer from the graph even without an inherited reference handler", async () => {
+function setupGraph() {
   getProgression.mockImplementation(async (request: ProgressionRequest) =>
     response(request, { prerequisites: requirement }),
   );
@@ -147,6 +162,11 @@ it("opens a record drawer from the graph even without an inherited reference han
     </QueryClientProvider>,
   );
 
+  return { router, path, graphPath };
+}
+
+it("opens a record drawer from the graph even without an inherited reference handler", async () => {
+  const { router, path, graphPath } = setupGraph();
   const link = await screen.findByRole("link", { name: "Speaker’s Defense" });
   expect(link).toHaveAttribute("href", path);
   fireEvent.click(link);
@@ -154,6 +174,98 @@ it("opens a record drawer from the graph even without an inherited reference han
     await screen.findByRole("dialog", { name: "Speaker’s Defense" }),
   ).toBeVisible();
   expect(router.latestLocation.href).toBe(graphPath);
+});
+
+describe("graph layout recovery", () => {
+  const originalMeasure = graphCards.measureProgressionCards;
+
+  beforeEach(() => localStorage.removeItem("atlas.progression.graphOrientation"));
+  afterEach(() => {
+    vi.restoreAllMocks();
+    localStorage.removeItem("atlas.progression.graphOrientation");
+  });
+
+  it("keeps the painted graph during a slow switch and cancels back to its orientation", async () => {
+    setupGraph();
+    const painted = await screen.findByTestId("painted-graph");
+    const horizontal = screen.getByRole("radio", { name: "Left to right" });
+    const vertical = screen.getByRole("radio", { name: "Top down" });
+    let release!: () => void;
+    const pending = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    vi.spyOn(graphCards, "measureProgressionCards").mockImplementationOnce(
+      async (...args) => {
+        await pending;
+        return originalMeasure(...args);
+      },
+    );
+
+    fireEvent.click(vertical);
+    expect(vertical).toBeChecked();
+    expect(screen.queryByText("Switching layout…")).not.toBeInTheDocument();
+    expect(await screen.findByText("Switching layout…")).toBeVisible();
+    expect(painted).toHaveAttribute("data-orientation", "left-to-right");
+    expect(screen.getByRole("link", { name: "Speaker’s Defense" })).toBeVisible();
+    expect(readGraphOrientation()).toBe("left-to-right");
+
+    fireEvent.click(horizontal);
+    await act(async () => release());
+    expect(horizontal).toBeChecked();
+    expect(painted).toHaveAttribute("data-orientation", "left-to-right");
+    expect(screen.queryByText("Switching layout…")).not.toBeInTheDocument();
+    expect(readGraphOrientation()).toBe("left-to-right");
+    fireEvent.click(vertical);
+    await waitFor(() =>
+      expect(painted).toHaveAttribute("data-orientation", "top-down"),
+    );
+    expect(readGraphOrientation()).toBe("top-down");
+  });
+
+  it("returns to the committed choice after an unsuccessful switch and can retry", async () => {
+    setupGraph();
+    const painted = await screen.findByTestId("painted-graph");
+    vi.spyOn(graphCards, "measureProgressionCards").mockRejectedValueOnce(
+      new Error("Measurement unavailable"),
+    );
+    fireEvent.click(screen.getByRole("radio", { name: "Top down" }));
+    const retry = await screen.findByRole("button", { name: "Retry layout" });
+    expect(screen.getByRole("radio", { name: "Left to right" })).toBeChecked();
+    expect(painted).toHaveAttribute("data-orientation", "left-to-right");
+    expect(readGraphOrientation()).toBe("left-to-right");
+
+    retry.focus();
+    fireEvent.click(retry);
+    await waitFor(() =>
+      expect(painted).toHaveAttribute("data-orientation", "top-down"),
+    );
+    expect(screen.getByRole("radio", { name: "Top down" })).toHaveFocus();
+    expect(
+      screen.queryByRole("button", { name: "Retry layout" }),
+    ).not.toBeInTheDocument();
+    expect(readGraphOrientation()).toBe("top-down");
+  });
+
+  it("offers both orientations when the first layout fails", async () => {
+    rememberGraphOrientation("top-down");
+    vi.spyOn(graphCards, "measureProgressionCards").mockRejectedValueOnce(
+      new Error("Measurement unavailable"),
+    );
+    setupGraph();
+
+    const horizontal = await screen.findByRole("radio", { name: "Left to right" });
+    expect(screen.getByRole("radio", { name: "Top down" })).toBeChecked();
+    expect(screen.getByRole("button", { name: /^Retry$/ })).toBeVisible();
+    expect(screen.getByRole("button", { name: "Show list" })).toBeVisible();
+    expect(readGraphOrientation()).toBe("top-down");
+
+    fireEvent.click(horizontal);
+    expect(await screen.findByTestId("painted-graph")).toHaveAttribute(
+      "data-orientation",
+      "left-to-right",
+    );
+    expect(readGraphOrientation()).toBe("left-to-right");
+  });
 });
 
 it("uses the supplied name casing and restores the written text when links change", () => {
