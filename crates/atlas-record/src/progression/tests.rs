@@ -1,8 +1,13 @@
+mod build_conditions;
+mod qualified_casting;
+mod qualified_requirements;
+
 use super::*;
 use crate::source_content::{ContentAudience, ContentVisibilityRule};
 use crate::source_record::{SourceReferenceIndex, prepare_record_content};
 use atlas_foundry_model::{SourceContext, admit_document_source};
 use serde_json::{Value, json};
+use std::sync::LazyLock;
 
 fn record(pack: &str, source: Value) -> SourceBackedRecord {
     let body = serde_json::to_vec(&source).unwrap();
@@ -21,6 +26,26 @@ fn feat(pack: &str, id: &str, name: &str, clauses: &[&str]) -> SourceBackedRecor
         pack,
         json!({"_id": id, "type": "feat", "name": name, "system": {
             "prerequisites": {"value": clauses}, "category": "class", "traits": {"value": []}
+        }}),
+    )
+}
+
+fn class_option(id: &str, name: &str, class_trait: &str, tag: &str) -> SourceBackedRecord {
+    record(
+        "classfeatures",
+        json!({"_id": id, "type": "feat", "name": name, "system": {
+            "category": "classfeature", "traits": {"value": [class_trait], "otherTags": [tag]}
+        }}),
+    )
+}
+
+fn class_feat(class_trait: &str, clauses: &[&str]) -> SourceBackedRecord {
+    let clauses: Vec<_> = clauses.iter().map(|text| json!({"value": text})).collect();
+    record(
+        "feats-srd",
+        json!({"_id": "ClassChoiceFeat1", "type": "feat", "name": "Class Feat", "system": {
+            "category": "class", "traits": {"value": [class_trait]},
+            "prerequisites": {"value": clauses}
         }}),
     )
 }
@@ -79,7 +104,7 @@ fn shared_archetype_alternatives_resolve_the_written_dedication_qualifier() {
         json!({"_id":"GuardianClas0001","type":"class","name":"Guardian","system":{}}),
     );
     let guardian_dedication = dedication("GuardianDedi0001", "Guardian Dedication");
-    let mut index = ProgressionIndex::default();
+    let mut index = ProgressionIndex::new().unwrap();
     for candidate in [
         &acrobat,
         &gladiator,
@@ -135,7 +160,7 @@ fn shared_archetype_alternatives_resolve_the_written_dedication_qualifier() {
     .unwrap();
     assert_eq!(result.record_targets()[0].target_key, guardian.key());
 
-    index.exclude_name("Acrobat Dedication");
+    index.exclude_name("feats-srd", "Acrobat Dedication");
     let result = progression_at(&fight, path, &index, &resolver).unwrap();
     assert_eq!(
         result.requirements[0].expression,
@@ -153,7 +178,7 @@ fn bare_capabilities_and_ancestry_variants_do_not_bind_to_one_record() {
         "Scurry!",
         "Scurry! (Gremlin)",
     ];
-    let mut index = ProgressionIndex::default();
+    let mut index = ProgressionIndex::new().unwrap();
     for (i, name) in names.into_iter().enumerate() {
         index.insert(
             &feat("feats-srd", &format!("Alternative{i:05}"), name, &[]),
@@ -197,7 +222,7 @@ fn alternative_spans_keep_the_exact_record_and_rank_structure() {
             "Charisma +2 or the ability to cast spells",
         ],
     );
-    let mut index = ProgressionIndex::default();
+    let mut index = ProgressionIndex::new().unwrap();
     index.insert(&medicine, "packs/pf2e/feats/skill/battle-medicine.json");
     index.insert(
         &heritage,
@@ -245,7 +270,7 @@ fn excluded_and_ambiguous_titles_remain_unresolved() {
         "Medic Dedication",
         &["Battle Medicine"],
     );
-    let mut index = ProgressionIndex::default();
+    let mut index = ProgressionIndex::new().unwrap();
     let resolver = SourceReferenceIndex::default();
     index.insert(&medicine, "packs/pf2e/feats/skill/battle-medicine.json");
     assert_eq!(
@@ -265,9 +290,9 @@ fn excluded_and_ambiguous_titles_remain_unresolved() {
             .record_targets()
             .is_empty()
     );
-    let mut index = ProgressionIndex::default();
+    let mut index = ProgressionIndex::new().unwrap();
     index.insert(&medicine, "packs/pf2e/feats/skill/battle-medicine.json");
-    index.exclude_name("Battle Medicine");
+    index.exclude_name("feats-srd", "Battle Medicine");
     assert!(
         progression(&source, &index, &resolver)
             .unwrap()
@@ -286,7 +311,7 @@ fn explicit_foundry_reference_retains_identity_despite_title_collision() {
         "Medic Dedication",
         &["@UUID[Compendium.pf2e.feats-srd.Item.MedicineFeat0001]{Medicine feat}"],
     );
-    let mut index = ProgressionIndex::default();
+    let mut index = ProgressionIndex::new().unwrap();
     let mut resolver = SourceReferenceIndex::default();
     for target in [&medicine, &duplicate] {
         index.insert(target, "packs/pf2e/feats/skill/battle-medicine.json");
@@ -302,6 +327,284 @@ fn explicit_foundry_reference_retains_identity_despite_title_collision() {
             ..
         }
     ));
+}
+
+#[test]
+fn mapping_lookup_treats_curly_and_straight_apostrophes_as_the_same_title() {
+    assert_eq!(
+        normalize_title("Champion’s Reaction"),
+        "champion's reaction"
+    );
+}
+
+#[test]
+fn reviewed_mapping_resolves_whole_terms_and_preserves_authored_links() {
+    let shield = feat("feats-srd", "jM72TjJ965jocBV8", "Shield Block", &[]);
+    let feature = feat("classfeatures", "eZNCckLzbH3GyncH", "Shield Block", &[]);
+    let medicine = feat("feats-srd", "MedicineFeat0001", "Battle Medicine", &[]);
+    let source = feat(
+        "feats-srd",
+        "ShieldUser000001",
+        "Defender",
+        &[
+            "  SHIELD   BLOCK.",
+            "Shield Block or Battle Medicine",
+            "using Shield Block",
+            "@UUID[Compendium.pf2e.classfeatures.Item.eZNCckLzbH3GyncH]{Shield Block}",
+        ],
+    );
+    let mut index = ProgressionIndex::new().unwrap();
+    let mut resolver = SourceReferenceIndex::default();
+    for target in [&shield, &feature, &medicine] {
+        index.insert(target, "fixtures/item.json");
+        resolver.insert_source(target.key(), target.source());
+    }
+    index.exclude_name("unknown-pc-items", "Shield Block");
+    let result = progression(&source, &index, &resolver).unwrap();
+    assert_eq!(
+        result.requirements[0].expression,
+        PrerequisiteExpression::Record {
+            record_key: shield.key().clone(),
+            label: "SHIELD   BLOCK".into(),
+            evidence: PrerequisiteEvidence::ReviewedMapping,
+            text_range: Some(TextRange { start: 2, end: 16 }),
+        }
+    );
+    let targets: Vec<_> = result
+        .record_targets()
+        .into_iter()
+        .map(|target| target.target_key)
+        .collect();
+    assert_eq!(
+        targets,
+        [shield.key(), shield.key(), medicine.key(), feature.key()]
+    );
+    assert!(matches!(
+        result.requirements[2].expression,
+        PrerequisiteExpression::Unresolved { .. }
+    ));
+}
+
+#[test]
+fn unavailable_mapped_targets_do_not_redirect_to_a_namesake() {
+    let feature = feat("classfeatures", "eZNCckLzbH3GyncH", "Shield Block", &[]);
+    let renamed = feat("feats-srd", "jM72TjJ965jocBV8", "Guarded Shield", &[]);
+    let action = record(
+        "feats-srd",
+        json!({"_id":"jM72TjJ965jocBV8","type":"action","name":"Shield Block","system":{}}),
+    );
+    let source = feat(
+        "feats-srd",
+        "ShieldUser000001",
+        "Defender",
+        &["Shield Block"],
+    );
+    for inadmissible in [None, Some(&renamed), Some(&action)] {
+        let mut index = ProgressionIndex::new().unwrap();
+        index.insert(&feature, "fixtures/feature.json");
+        if let Some(target) = inadmissible {
+            index.insert(target, "fixtures/target.json");
+        }
+        assert!(
+            progression(&source, &index, &SourceReferenceIndex::default())
+                .unwrap()
+                .record_targets()
+                .is_empty()
+        );
+    }
+}
+
+#[test]
+fn reviewed_action_mapping_targets_the_action_without_overriding_authored_references() {
+    static EMPTY_MAPPINGS: BTreeMap<String, RecordKey> = BTreeMap::new();
+    let action = record(
+        "actionspf2e",
+        json!({"_id":"QDW9H8XLIjuW2fE4","type":"action","name":"Spellstrike","system":{}}),
+    );
+    let feature = feat("classfeatures", "KVj5ofUwu3VJSrVw", "Spellstrike", &[]);
+    let source = feat(
+        "feats-srd",
+        "ActionPrereq0001",
+        "Magus Feat",
+        &[
+            "Spellstrike",
+            "@UUID[Compendium.pf2e.classfeatures.Item.KVj5ofUwu3VJSrVw]{Spellstrike}",
+            "@UUID[Compendium.pf2e.actionspf2e.Item.QDW9H8XLIjuW2fE4]{Spellstrike}",
+            "using Spellstrike",
+        ],
+    );
+    let mut index = ProgressionIndex::new().unwrap();
+    let mut resolver = SourceReferenceIndex::default();
+    for target in [&action, &feature] {
+        index.insert(target, "fixtures/item.json");
+        resolver.insert_source(target.key(), target.source());
+    }
+    let result = progression(&source, &index, &resolver).unwrap();
+    assert_eq!(
+        result.requirements[0].expression,
+        PrerequisiteExpression::Record {
+            record_key: action.key().clone(),
+            label: "Spellstrike".into(),
+            evidence: PrerequisiteEvidence::ReviewedMapping,
+            text_range: Some(TextRange { start: 0, end: 11 }),
+        }
+    );
+    assert!(matches!(&result.requirements[1].expression,
+        PrerequisiteExpression::Record { record_key, evidence: PrerequisiteEvidence::AuthoredReference, .. }
+        if record_key == feature.key()
+    ));
+    assert!(
+        result.requirements[2..]
+            .iter()
+            .all(|clause| matches!(clause.expression, PrerequisiteExpression::Unresolved { .. }))
+    );
+
+    let mut ordinary = ProgressionIndex::new().unwrap();
+    ordinary.mappings = &EMPTY_MAPPINGS;
+    for target in [&action, &feature] {
+        ordinary.insert(target, "fixtures/item.json");
+        let result = progression(&source, &ordinary, &resolver).unwrap();
+        assert_eq!(
+            result.requirements[0].expression,
+            PrerequisiteExpression::Unresolved {
+                text: "Spellstrike".into(),
+            }
+        );
+    }
+}
+
+#[test]
+fn reviewed_action_entries_require_the_original_title_kind_pack_and_identity() {
+    static WRONG_PACK: LazyLock<BTreeMap<String, RecordKey>> = LazyLock::new(|| {
+        BTreeMap::from([(
+            "spellstrike".into(),
+            "classfeatures:QDW9H8XLIjuW2fE4".parse().unwrap(),
+        )])
+    });
+    let feature = feat("classfeatures", "KVj5ofUwu3VJSrVw", "Spellstrike", &[]);
+    let wrong_kind = feat("actionspf2e", "QDW9H8XLIjuW2fE4", "Spellstrike", &[]);
+    let named_action = |pack, name| {
+        record(
+            pack,
+            json!({"_id":"QDW9H8XLIjuW2fE4","type":"action","name":name,"system":{}}),
+        )
+    };
+    let renamed = named_action("actionspf2e", "Updated Spellstrike");
+    let wrong_pack = named_action("classfeatures", "Spellstrike");
+    let source = feat(
+        "feats-srd",
+        "ActionPrereq0001",
+        "Magus Feat",
+        &["Spellstrike"],
+    );
+    let resolver = SourceReferenceIndex::default();
+    for candidate in [None, Some(&wrong_kind), Some(&renamed), Some(&wrong_pack)] {
+        let mut index = ProgressionIndex::new().unwrap();
+        index.insert(&feature, "fixtures/feature.json");
+        if let Some(target) = candidate {
+            index.insert(target, "fixtures/target.json");
+            if target.key() == wrong_pack.key() {
+                index.mappings = &WRONG_PACK;
+            }
+        }
+        assert!(
+            progression(&source, &index, &resolver)
+                .unwrap()
+                .record_targets()
+                .is_empty()
+        );
+    }
+
+    let mut index = ProgressionIndex::new().unwrap();
+    index.insert(
+        &named_action("actionspf2e", "Spellstrike"),
+        "fixtures/action.json",
+    );
+    let self_reference = feat(
+        "actionspf2e",
+        "QDW9H8XLIjuW2fE4",
+        "Spellstrike",
+        &["Spellstrike"],
+    );
+    assert!(
+        progression(&self_reference, &index, &resolver)
+            .unwrap()
+            .record_targets()
+            .is_empty()
+    );
+}
+
+#[test]
+fn reviewed_action_and_feat_remain_separate_witnesses_in_an_alternative() {
+    let action = record(
+        "actionspf2e",
+        json!({"_id":"vhO1f7oTD2s3Ncg9","type":"action","name":"Intercept Attack","system":{}}),
+    );
+    let shield = feat("feats-srd", "jM72TjJ965jocBV8", "Shield Block", &[]);
+    let raw = "Intercept Attack or Shield Block";
+    let source = feat("feats-srd", "VeejX9bGhI9di1eL", "Quick Vengeance", &[raw]);
+    let mut index = ProgressionIndex::new().unwrap();
+    for target in [&action, &shield] {
+        index.insert(target, "fixtures/item.json");
+    }
+    let prepared = progression(&source, &index, &SourceReferenceIndex::default()).unwrap();
+    let PrerequisiteExpression::AnyOf { children } = &prepared.requirements[0].expression else {
+        panic!("expected two independent alternatives");
+    };
+    assert_eq!(children.len(), 2);
+    for (leaf, (label, key)) in children.iter().zip([
+        ("Intercept Attack", action.key()),
+        ("Shield Block", shield.key()),
+    ]) {
+        let start = raw.find(label).unwrap();
+        assert_eq!(
+            leaf,
+            &PrerequisiteExpression::Record {
+                record_key: key.clone(),
+                label: label.into(),
+                evidence: PrerequisiteEvidence::ReviewedMapping,
+                text_range: Some(TextRange {
+                    start,
+                    end: start + label.len()
+                }),
+            }
+        );
+    }
+}
+
+#[test]
+fn only_the_monster_glossary_stops_blocking_character_title_lookup() {
+    let target = feat("feats-srd", "DodgingFeat00001", "Nimble Dodge", &[]);
+    let same_name = json!({
+        "_id": "DodgingActn00001", "type": "action", "name": "Nimble Dodge", "system": {}
+    });
+    let glossary = record("bestiary-ability-glossary-srd", same_name.clone());
+    let action = record("actionspf2e", same_name);
+    let source = feat(
+        "feats-srd",
+        "DodgingFeat00002",
+        "Nimble Roll",
+        &["Nimble Dodge"],
+    );
+    let resolver = SourceReferenceIndex::default();
+    let mut index = ProgressionIndex::new().unwrap();
+    index.insert(&target, "fixtures/feat.json");
+    index.insert(&glossary, "fixtures/glossary.json");
+    index.exclude_name("bestiary-ability-glossary-srd", "Nimble Dodge");
+    assert_eq!(
+        progression(&source, &index, &resolver)
+            .unwrap()
+            .record_targets()[0]
+            .target_key,
+        target.key()
+    );
+    index.insert(&action, "fixtures/player-action.json");
+    assert!(
+        progression(&source, &index, &resolver)
+            .unwrap()
+            .record_targets()
+            .is_empty()
+    );
 }
 
 #[test]
@@ -322,7 +625,7 @@ fn heritage_access_excludes_ignored_conditional_substituted_and_wrong_operation_
     );
     let result = progression(
         &source,
-        &ProgressionIndex::default(),
+        &ProgressionIndex::new().unwrap(),
         &SourceReferenceIndex::default(),
     )
     .unwrap();
@@ -346,7 +649,7 @@ fn shared_attribute_minimum_applies_to_every_named_alternative() {
     );
     let result = progression(
         &source,
-        &ProgressionIndex::default(),
+        &ProgressionIndex::new().unwrap(),
         &SourceReferenceIndex::default(),
     )
     .unwrap();
@@ -370,7 +673,9 @@ fn shared_attribute_minimum_applies_to_every_named_alternative() {
 }
 
 #[test]
-fn ambiguous_shared_qualifiers_do_not_create_record_edges() {
+fn size_and_ambiguous_patron_requirements_do_not_create_record_edges() {
+    use atlas_foundry_model::generated::PhysicalSystemSourceSize;
+
     let medium = feat("classfeatures", "MediumFeature001", "Medium", &[]);
     let patron = feat("classfeatures", "PatronFeature001", "Patron", &[]);
     let source = feat(
@@ -382,14 +687,1181 @@ fn ambiguous_shared_qualifiers_do_not_create_record_edges() {
             "you follow a good-aligned deity or patron",
         ],
     );
-    let mut index = ProgressionIndex::default();
+    let mut index = ProgressionIndex::new().unwrap();
     index.insert(&medium, "packs/pf2e/class-features/medium.json");
     index.insert(&patron, "packs/pf2e/class-features/patron.json");
     let result = progression(&source, &index, &SourceReferenceIndex::default()).unwrap();
     assert!(result.record_targets().is_empty());
+    assert_eq!(
+        result.requirements[0].expression,
+        PrerequisiteExpression::AnyOf {
+            children: [
+                (PhysicalSystemSourceSize::Med, "Medium size"),
+                (PhysicalSystemSourceSize::Sm, "Small size"),
+            ]
+            .into_iter()
+            .map(|(size, label)| PrerequisiteExpression::BuildCondition {
+                condition: BuildCondition::Character(CharacterRequirement::Size { size }),
+                label: label.into(),
+            })
+            .collect(),
+        }
+    );
+    assert!(matches!(
+        result.requirements[1].expression,
+        PrerequisiteExpression::Unresolved { .. }
+    ));
+}
+
+#[test]
+fn class_choice_resolves_a_qualified_name_and_preserves_other_requirements() {
+    let option = class_option("MastermindOpt001", "Mastermind", "rogue", "rogue-racket");
+    let mut index = ProgressionIndex::new().unwrap();
+    index.insert(&option, "feature.json");
+    let raw = "  Mastermind   Racket.  ";
+    let source = class_feat("rogue", &[raw, "expert in Society"]);
+    let prepared = progression(&source, &index, &SourceReferenceIndex::default()).unwrap();
+    assert_eq!(prepared.requirements.len(), 2);
+    assert_eq!(
+        prepared.requirements[0].expression,
+        PrerequisiteExpression::Record {
+            record_key: option.key().clone(),
+            label: "Mastermind   Racket".into(),
+            evidence: PrerequisiteEvidence::QualifiedTitle,
+            text_range: Some(TextRange { start: 2, end: 21 }),
+        }
+    );
+    assert!(matches!(
+        prepared.requirements[1].expression,
+        PrerequisiteExpression::Proficiency {
+            minimum: ProficiencyRank::Expert,
+            ..
+        }
+    ));
+}
+
+#[test]
+fn shared_class_choice_qualifiers_link_each_option_in_authored_order() {
+    for (class_trait, tag, raw, titles, spans) in [
+        (
+            "inventor",
+            "inventor-innovation",
+            "armor, construct, or weapon innovation",
+            &[
+                ("Armor Innovation", "ArmorOption00001"),
+                ("Construct Innovation", "ConstructOpt0001"),
+                ("Weapon Innovation", "WeaponOption0001"),
+            ][..],
+            &["armor", "construct", "weapon innovation"][..],
+        ),
+        (
+            "oracle",
+            "oracle-mystery",
+            "life or tempest mystery",
+            &[
+                ("Life", "LifeOption000001"),
+                ("Tempest", "TempestOption001"),
+            ][..],
+            &["life", "tempest mystery"][..],
+        ),
+        (
+            "investigator",
+            "investigator-methodology",
+            "empiricism or interrogation methodology",
+            &[
+                ("Empiricism Methodology", "EmpiricismOpt001"),
+                ("Interrogation Methodology", "Interrogation001"),
+            ][..],
+            &["empiricism", "interrogation methodology"][..],
+        ),
+    ] {
+        let mut index = ProgressionIndex::new().unwrap();
+        for (name, id) in titles.iter().rev() {
+            index.insert(&class_option(id, name, class_trait, tag), "feature.json");
+        }
+        let source = class_feat(class_trait, &[raw]);
+        let prepared = progression(&source, &index, &SourceReferenceIndex::default()).unwrap();
+        let PrerequisiteExpression::AnyOf { children } = &prepared.requirements[0].expression
+        else {
+            panic!("expected alternatives for {raw}");
+        };
+        assert_eq!(children.len(), titles.len());
+        for ((child, (name, id)), span) in children.iter().zip(titles).zip(spans) {
+            let start = raw.find(span).unwrap();
+            assert_eq!(
+                child,
+                &PrerequisiteExpression::Record {
+                    record_key: format!("classfeatures:{id}").parse().unwrap(),
+                    label: (*name).into(),
+                    evidence: PrerequisiteEvidence::QualifiedTitle,
+                    text_range: Some(TextRange {
+                        start,
+                        end: start + span.len()
+                    }),
+                }
+            );
+        }
+    }
+}
+
+#[test]
+fn class_choice_abstains_for_ambiguous_excluded_and_reviewed_names() {
+    static REVIEWED: LazyLock<BTreeMap<String, RecordKey>> = LazyLock::new(|| {
+        BTreeMap::from([(
+            "maestro muse".into(),
+            "classfeatures:MissingOption001".parse().unwrap(),
+        )])
+    });
+    let maestro = class_option("MaestroOpt000001", "Maestro", "bard", "bard-muse");
+    let namesake = class_option("NamesakeOption01", "Maestro Muse", "bard", "bard-muse");
+    let source = class_feat("bard", &["maestro muse"]);
+    let check = |index: &ProgressionIndex| {
+        progression(&source, index, &SourceReferenceIndex::default())
+            .unwrap()
+            .requirements
+            .remove(0)
+            .expression
+    };
+    for excluded in ["Maestro", "Maestro Muse"] {
+        let mut index = ProgressionIndex::new().unwrap();
+        index.insert(&maestro, "feature.json");
+        assert!(matches!(
+            check(&index),
+            PrerequisiteExpression::Record { .. }
+        ));
+        index.exclude_name("classfeatures", excluded);
+        assert_eq!(
+            check(&index),
+            PrerequisiteExpression::Unresolved {
+                text: "maestro muse".into()
+            }
+        );
+    }
+    let mut index = ProgressionIndex::new().unwrap();
+    index.insert(&maestro, "feature.json");
+    index.insert(&namesake, "namesake.json");
+    // An already resolvable literal title retains its existing precedence.
     assert!(
-        result.requirements.iter().all(|clause| {
-            matches!(clause.expression, PrerequisiteExpression::Unresolved { .. })
+        matches!(check(&index), PrerequisiteExpression::Record { record_key, evidence: PrerequisiteEvidence::ExactTitle, .. } if &record_key == namesake.key())
+    );
+    index.insert(
+        &class_option("AnotherOption001", "Maestro Muse", "bard", "bard-muse"),
+        "second-namesake.json",
+    );
+    assert!(matches!(
+        check(&index),
+        PrerequisiteExpression::Unresolved { .. }
+    ));
+    index.mappings = &REVIEWED;
+    assert!(matches!(
+        check(&index),
+        PrerequisiteExpression::Unresolved { .. }
+    ));
+    let mut index = ProgressionIndex::new().unwrap();
+    index.insert(&maestro, "feature.json");
+    index.mappings = &REVIEWED;
+    assert!(matches!(
+        check(&index),
+        PrerequisiteExpression::Unresolved { .. }
+    ));
+}
+
+#[test]
+fn class_choice_requires_the_correct_owner_and_a_complete_list_of_matching_options() {
+    let life = class_option("LifeOption000001", "Life", "oracle", "oracle-mystery");
+    let wrong_class = class_option("WrongClass000001", "Tempest", "druid", "oracle-mystery");
+    let wrong_tag = class_option("WrongTagOption01", "Tempest", "oracle", "druid-order");
+    let wrong_category = feat("classfeatures", "WrongKindOpt0001", "Tempest", &[]);
+    let mut index = ProgressionIndex::new().unwrap();
+    for target in [&life, &wrong_class, &wrong_tag, &wrong_category] {
+        index.insert(target, "feature.json");
+    }
+    let resolver = SourceReferenceIndex::default();
+    let wrong_owner = class_feat("druid", &["life mystery"]);
+    let oracle = class_feat(
+        "oracle",
+        &[
+            "life or tempest mystery",
+            "life or life mystery",
+            "life and tempest mystery",
+            "life or bones, and cosmos mystery",
+            "any oracle mystery",
+            "flame stone storm or wave order",
+        ],
+    );
+    for owner in [&wrong_owner, &oracle] {
+        let result = progression(owner, &index, &resolver).unwrap();
+        for clause in result.requirements {
+            assert!(
+                matches!(clause.expression, PrerequisiteExpression::Unresolved { .. }),
+                "{clause:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn exact_proficiency_thresholds_keep_categories_distinct() {
+    use ClassProficiency as Category;
+    use ProficiencyRank::{Expert, Legendary, Master, Trained};
+    use ProficiencySubject::{ClassCategory, MartialFirearms, SavingThrow, Skill};
+
+    let cases = [
+        (
+            "expert in Fortitude saves",
+            Expert,
+            SavingThrow {
+                save: ActorSave::Fortitude,
+            },
+        ),
+        (
+            "expert in Will",
+            Expert,
+            SavingThrow {
+                save: ActorSave::Will,
+            },
+        ),
+        (
+            "trained in all martial weapons",
+            Trained,
+            ClassCategory {
+                category: Category::Martial,
+            },
+        ),
+        (
+            "trained in martial weapons",
+            Trained,
+            ClassCategory {
+                category: Category::Martial,
+            },
+        ),
+        ("trained in martial firearms", Trained, MartialFirearms),
+        (
+            "expert in unarmored defense",
+            Expert,
+            ClassCategory {
+                category: Category::Unarmored,
+            },
+        ),
+        (
+            "expert in unarmed attacks",
+            Expert,
+            ClassCategory {
+                category: Category::Unarmed,
+            },
+        ),
+        (
+            "master at Deception",
+            Master,
+            Skill {
+                name: "Deception".into(),
+            },
+        ),
+        (
+            "legendary Stealth",
+            Legendary,
+            Skill {
+                name: "Stealth".into(),
+            },
+        ),
+    ];
+    let statements = cases.iter().map(|(text, ..)| *text).collect::<Vec<_>>();
+    let source = feat("feats-srd", "ProficiencyFeat1", "Rank fixture", &statements);
+    let result = progression(
+        &source,
+        &ProgressionIndex::new().unwrap(),
+        &SourceReferenceIndex::default(),
+    )
+    .unwrap();
+    for (clause, (text, minimum, subject)) in result.requirements.into_iter().zip(cases) {
+        assert_eq!(
+            clause.expression,
+            PrerequisiteExpression::Proficiency { subject, minimum },
+            "{text}"
+        );
+    }
+}
+
+#[test]
+fn grouped_skill_thresholds_keep_their_scope_and_rank_floors() {
+    use PrerequisiteExpression::{
+        AllOf, AnyOf, DistinctSkillProficiencies, Proficiency, Unresolved,
+    };
+    use ProficiencyRank::{Expert, Legendary, Master, Trained};
+    use SkillGroup::{AnyLore, AnySkill, DecipherWriting, RecallKnowledge, TerrainLore};
+
+    let rank = |minimum, subject| Proficiency { subject, minimum };
+    let group = |minimum, group| rank(minimum, ProficiencySubject::SkillGroup { group });
+    let skill = |name: &str| ProficiencySubject::Skill { name: name.into() };
+    let cases = [
+        (
+            "Legendary in a Recall Knowledge Skill.",
+            group(Legendary, RecallKnowledge),
+        ),
+        (
+            "expert in a skill used to Recall Knowledge",
+            group(Expert, RecallKnowledge),
+        ),
+        (
+            "trained in a skill with the recall knowledge action",
+            group(Trained, RecallKnowledge),
+        ),
+        (
+            "trained in at least one skill to Decipher Writing",
+            group(Trained, DecipherWriting),
+        ),
+        (
+            "master in a Decipher Writing skill",
+            group(Master, DecipherWriting),
+        ),
+        ("expert in any Lore skill", group(Expert, AnyLore)),
+        ("trained in Lore", group(Trained, AnyLore)),
+        (
+            "trained in Lore about a specific terrain",
+            group(Trained, TerrainLore),
+        ),
+        ("trained in at least one skill", group(Trained, AnySkill)),
+        (
+            "master in Crafting, Performance, or a Lore skill",
+            AnyOf {
+                children: vec![
+                    rank(Master, skill("Crafting")),
+                    rank(Master, skill("Performance")),
+                    group(Master, AnyLore),
+                ],
+            },
+        ),
+        (
+            "trained in at least one skill and expert in at least one skill",
+            AllOf {
+                children: vec![group(Trained, AnySkill), group(Expert, AnySkill)],
+            },
+        ),
+        (
+            "master in either Arcana or Nature and expert in the other",
+            DistinctSkillProficiencies {
+                skills: DistinctSkillSet::ArcanaOrNature,
+                minimums: [Master, Expert],
+            },
+        ),
+        (
+            "legendary in either Arcana or Nature and master in the other",
+            DistinctSkillProficiencies {
+                skills: DistinctSkillSet::ArcanaOrNature,
+                minimums: [Legendary, Master],
+            },
+        ),
+        (
+            "trained in at least one of Arcana, Nature, Occultism, or Religion and expert in at least one other",
+            DistinctSkillProficiencies {
+                skills: DistinctSkillSet::MagicalTraditions,
+                minimums: [Trained, Expert],
+            },
+        ),
+        (
+            "trained in one Lore of your choice",
+            Unresolved {
+                text: "trained in one Lore of your choice".into(),
+            },
+        ),
+        (
+            "expert in a weapon group",
+            Unresolved {
+                text: "expert in a weapon group".into(),
+            },
+        ),
+        (
+            "trained in your deity's divine skill",
+            Unresolved {
+                text: "trained in your deity's divine skill".into(),
+            },
+        ),
+        (
+            "at least expert in a Lore skill",
+            Unresolved {
+                text: "at least expert in a Lore skill".into(),
+            },
+        ),
+        (
+            "master in either Arcana or Nature and expert in both",
+            Unresolved {
+                text: "master in either Arcana or Nature and expert in both".into(),
+            },
+        ),
+    ];
+    let statements = cases.each_ref().map(|(text, _)| *text);
+    let source = feat(
+        "feats-srd",
+        "RankGroupFixture",
+        "Skill group fixture",
+        &statements,
+    );
+    let result = progression(
+        &source,
+        &ProgressionIndex::new().unwrap(),
+        &SourceReferenceIndex::default(),
+    )
+    .unwrap();
+    assert!(result.record_targets().is_empty());
+    assert_eq!(result.requirements.len(), cases.len());
+    for (index, (clause, (text, expected))) in
+        result.requirements.into_iter().zip(cases).enumerate()
+    {
+        assert_eq!(clause.expression, expected, "{text}");
+        assert_eq!(
+            clause.locator.field,
+            format!("/system/prerequisites/value/{index}/value")
+        );
+    }
+}
+
+#[test]
+fn tradition_skills_bind_only_to_the_written_archetype_selector_even_in_a_partial_corpus() {
+    use TraditionSkillSource::*;
+
+    let cases = [
+        (
+            "bloodrager",
+            "Master in Arcana or Religion, depending on your chosen tradition",
+            BloodragerTradition,
+        ),
+        (
+            "sorcerer",
+            "Master in Arcana, Nature, Occultism, or Religion, depending on bloodline",
+            SorcererBloodline,
+        ),
+        (
+            "sorcerer",
+            "Master in Arcana, Nature, Occultism, or Religion depending on bloodline",
+            SorcererBloodline,
+        ),
+        (
+            "summoner",
+            "Master in the skill associated with your eidolon’s tradition.",
+            SummonerEidolon,
+        ),
+        (
+            "witch",
+            "Master in the skill associated with your patron's tradition",
+            WitchPatron,
+        ),
+    ];
+    let index = ProgressionIndex::new().unwrap();
+    let resolver = SourceReferenceIndex::default();
+    for (archetype, text, source) in cases {
+        let owner = feat(
+            "feats-srd",
+            "TraditionFixture",
+            "Tradition fixture",
+            &[text],
+        );
+        let path = format!("packs/pf2e/feats/archetype/{archetype}/fixture.json");
+        let result = progression_at(&owner, &path, &index, &resolver).unwrap();
+        assert_eq!(
+            result.requirements[0].expression,
+            PrerequisiteExpression::Proficiency {
+                subject: ProficiencySubject::TraditionSkill { source },
+                minimum: ProficiencyRank::Master,
+            }
+        );
+        assert!(result.record_targets().is_empty());
+        let unrelated = progression(&owner, &index, &resolver).unwrap();
+        assert_eq!(
+            unrelated.requirements[0].expression,
+            PrerequisiteExpression::Unresolved { text: text.into() }
+        );
+    }
+}
+
+#[test]
+fn grouped_skill_prose_respects_reviewed_mappings() {
+    const WHOLE: &str = "trained in at least one skill";
+    static MAPPINGS: LazyLock<BTreeMap<String, RecordKey>> = LazyLock::new(|| {
+        [WHOLE, "expert in the other"]
+            .map(|text| (text.into(), "feats-srd:MappedRank000001".parse().unwrap()))
+            .into()
+    });
+    let pair = "master in either Arcana or Nature and expert in the other";
+    let target = feat("feats-srd", "MappedRank000001", WHOLE, &[]);
+    let owner = feat(
+        "feats-srd",
+        "GroupedRank00001",
+        "Grouped Rank",
+        &[WHOLE, pair],
+    );
+    let mut index = ProgressionIndex::new().unwrap();
+    let resolver = SourceReferenceIndex::default();
+    index.mappings = &MAPPINGS;
+    let missing = progression(&owner, &index, &resolver).unwrap();
+    assert!(
+        missing
+            .requirements
+            .iter()
+            .all(|clause| matches!(clause.expression, PrerequisiteExpression::Unresolved { .. }))
+    );
+
+    index.insert(&target, "fixture.json");
+    let result = progression(&owner, &index, &resolver).unwrap();
+    assert!(
+        matches!(&result.requirements[0].expression, PrerequisiteExpression::Record { record_key, evidence: PrerequisiteEvidence::ReviewedMapping, .. } if record_key == target.key())
+    );
+    assert!(matches!(
+        result.requirements[1].expression,
+        PrerequisiteExpression::Unresolved { .. }
+    ));
+}
+
+#[test]
+#[ignore = "requires ATLAS_PF2E_SOURCE pointing at the pinned PF2e export"]
+fn pinned_grouped_skill_tradition_selectors_match_authored_source() {
+    let source = std::path::PathBuf::from(
+        std::env::var_os("ATLAS_PF2E_SOURCE")
+            .expect("set ATLAS_PF2E_SOURCE to the pinned source export"),
+    );
+    let read = |document: &str| -> Value {
+        let path = source.join("packs/pf2e").join(document);
+        let bytes =
+            std::fs::read(&path).unwrap_or_else(|error| panic!("{}: {error}", path.display()));
+        serde_json::from_slice(&bytes).unwrap()
+    };
+    let rules = |document: &str| {
+        read(document)["system"]["rules"]
+            .as_array()
+            .unwrap()
+            .clone()
+    };
+    let unconditional = |rule: &Value| {
+        rule["ignored"] != true
+            && (rule.get("predicate").is_none() || rule["predicate"] == json!([]))
+    };
+    let bloodrager_rules = rules("feats/archetype/bloodrager/bloodrager-dedication.json");
+    let skill_choice = bloodrager_rules
+        .iter()
+        .find(|rule| rule["key"] == "ChoiceSet" && rule["flag"] == "skill")
+        .unwrap();
+    assert!(unconditional(skill_choice));
+    assert_eq!(
+        skill_choice["choices"],
+        json!([
+            {"label": "PF2E.TraitArcane", "value": "arcana"},
+            {"label": "PF2E.TraitDivine", "value": "religion"},
+        ])
+    );
+    assert!(bloodrager_rules.iter().any(|rule| unconditional(rule)
+        && rule["key"] == "ActiveEffectLike"
+        && rule["mode"] == "upgrade"
+        && rule["path"] == "system.skills.{item|flags.system.rulesSelections.skill}.rank"
+        && rule["value"] == 1));
+
+    assert!(
+        rules("feats/archetype/summoner/summoner-dedication.json")
+            .iter()
+            .any(|rule| unconditional(rule)
+                && rule["key"] == "GrantItem"
+                && rule["uuid"] == "Compendium.pf2e.classfeatures.Item.Eidolon")
+    );
+    for (document, selector, choices) in [
+        (
+            "feats/archetype/sorcerer/sorcerer-dedication.json",
+            "bloodline",
+            json!({"filter": ["item:tag:sorcerer-bloodline", {"not": "item:tag:class-archetype"}]}),
+        ),
+        (
+            "class-features/summoner/eidolon.json",
+            "eidolon",
+            json!({"filter": ["item:tag:summoner-eidolon"], "itemType": "feat"}),
+        ),
+        (
+            "feats/archetype/witch/witch-dedication.json",
+            "patron",
+            json!({"filter": ["item:tag:witch-patron", {"not": "item:tag:class-archetype"}]}),
+        ),
+    ] {
+        let rules = rules(document);
+        assert!(
+            rules.iter().any(|rule| unconditional(rule)
+                && rule["key"] == "ChoiceSet"
+                && rule["flag"] == selector
+                && rule["choices"] == choices),
+            "{document} selector"
+        );
+        let grant = format!("{{item|flags.system.rulesSelections.{selector}}}");
+        assert!(
+            rules.iter().any(|rule| unconditional(rule)
+                && rule["key"] == "GrantItem"
+                && rule["uuid"] == grant),
+            "{document} grant"
+        );
+    }
+
+    let bloodline = rules("class-features/bloodline-imperial.json");
+    assert!(bloodline.iter().any(|rule| rule["key"] == "RollOption"
+        && rule["option"] == "feature:bloodline:tradition:arcane"));
+    for path in ["system.skills.arcana.rank", "system.skills.society.rank"] {
+        assert!(
+            bloodline
+                .iter()
+                .any(|rule| rule["key"] == "ActiveEffectLike"
+                    && rule["path"] == path
+                    && rule["value"] == 1)
+        );
+    }
+    for document in [
+        "src/module/item/identification.ts",
+        "src/module/item/spellcasting-entry/trick.ts",
+    ] {
+        let text = std::fs::read_to_string(source.join(document)).unwrap();
+        for (tradition, skill) in [
+            ("arcane", "arcana"),
+            ("divine", "religion"),
+            ("occult", "occultism"),
+            ("primal", "nature"),
+        ] {
+            assert!(
+                text.contains(&format!("{tradition}: \"{skill}\"")),
+                "{document} {tradition}"
+            );
+        }
+    }
+}
+
+#[test]
+fn explicit_proficiency_lists_keep_their_rank_and_authored_operator() {
+    use ClassProficiency as Category;
+    use PrerequisiteExpression::{AllOf, AnyOf, Proficiency};
+    use ProficiencyRank::{Expert, Master, Trained};
+    use ProficiencySubject::{ClassCategory, SavingThrow, Skill};
+
+    let rank = |minimum, subject| Proficiency { subject, minimum };
+    let skill = |name: &str| Skill { name: name.into() };
+    let class_category = |category| ClassCategory { category };
+    let cases = [
+        (
+            "trained in light, medium, or heavy armor",
+            AnyOf {
+                children: [Category::Light, Category::Medium, Category::Heavy]
+                    .map(|category| rank(Trained, class_category(category)))
+                    .into(),
+            },
+        ),
+        (
+            "expert in light armor, medium armor, or unarmored defense",
+            AnyOf {
+                children: [Category::Light, Category::Medium, Category::Unarmored]
+                    .map(|category| rank(Expert, class_category(category)))
+                    .into(),
+            },
+        ),
+        (
+            "master in Fortitude or Reflex saves",
+            AnyOf {
+                children: [ActorSave::Fortitude, ActorSave::Reflex]
+                    .map(|save| rank(Master, SavingThrow { save }))
+                    .into(),
+            },
+        ),
+        (
+            "trained in Acrobatics and medium armor",
+            AllOf {
+                children: vec![
+                    rank(Trained, skill("Acrobatics")),
+                    rank(Trained, class_category(Category::Medium)),
+                ],
+            },
+        ),
+        (
+            "expert in one of Nature, Stealth, or Survival",
+            AnyOf {
+                children: ["Nature", "Stealth", "Survival"]
+                    .map(|name| rank(Expert, skill(name)))
+                    .into(),
+            },
+        ),
+        (
+            "master in Arcana or expert in Crafting",
+            AnyOf {
+                children: vec![
+                    rank(Master, skill("Arcana")),
+                    rank(Expert, skill("Crafting")),
+                ],
+            },
+        ),
+    ];
+    let statements = cases.iter().map(|(text, _)| *text).collect::<Vec<_>>();
+    let source = feat("feats-srd", "ProficiencyFeat1", "Rank fixture", &statements);
+    let result = progression(
+        &source,
+        &ProgressionIndex::new().unwrap(),
+        &SourceReferenceIndex::default(),
+    )
+    .unwrap();
+    for (clause, (text, expected)) in result.requirements.into_iter().zip(cases) {
+        assert_eq!(clause.expression, expected, "{text}");
+    }
+}
+
+#[test]
+fn a_rank_can_complete_an_alternative_with_an_exact_record_and_preserve_other_prose() {
+    let text = "powerful fist or expert in unarmed attacks";
+    let house = "member of a House of Perfection";
+    let source = feat(
+        "feats-srd",
+        "ProficiencyFeat1",
+        "Student of Perfection Dedication",
+        &[text, house],
+    );
+    let choice = feat("classfeatures", "SB8UJ8rZmvbcBweJ", "Powerful Fist", &[]);
+    let resolver = SourceReferenceIndex::default();
+    let mut index = ProgressionIndex::new().unwrap();
+    index.insert(&choice, "feature.json");
+    let result = progression(&source, &index, &resolver).unwrap();
+    assert_eq!(
+        result.requirements[0].expression,
+        PrerequisiteExpression::AnyOf {
+            children: vec![
+                PrerequisiteExpression::Record {
+                    record_key: choice.key().clone(),
+                    label: "powerful fist".into(),
+                    evidence: PrerequisiteEvidence::ExactTitle,
+                    text_range: Some(TextRange {
+                        start: 0,
+                        end: "powerful fist".len()
+                    }),
+                },
+                PrerequisiteExpression::Proficiency {
+                    subject: ProficiencySubject::ClassCategory {
+                        category: ClassProficiency::Unarmed
+                    },
+                    minimum: ProficiencyRank::Expert,
+                },
+            ]
+        }
+    );
+    assert_eq!(
+        result.requirements[1].expression,
+        PrerequisiteExpression::Unresolved { text: house.into() }
+    );
+
+    index.insert(
+        &feat("classfeatures", "AnotherFistFeat1", "Powerful Fist", &[]),
+        "duplicate.json",
+    );
+    let ambiguous = progression(&source, &index, &resolver).unwrap();
+    assert_eq!(
+        ambiguous.requirements[0].expression,
+        PrerequisiteExpression::Unresolved { text: text.into() }
+    );
+}
+
+#[test]
+fn new_rank_parsing_respects_reviewed_phrases_and_requires_complete_lists() {
+    static REVIEWED: LazyLock<BTreeMap<String, RecordKey>> = LazyLock::new(|| {
+        BTreeMap::from([(
+            "expert in fortitude".into(),
+            "feats-srd:ProficiencyFeat2".parse().unwrap(),
+        )])
+    });
+    let statements = [
+        "expert in Fortitude",
+        "expert in one of Nature and Stealth",
+        "trained in light, dark, or heavy armor",
+        "master in Arcana or Religion, depending on your chosen tradition",
+        "expert in your deity’s favored weapon",
+    ];
+    let source = feat("feats-srd", "ProficiencyFeat1", "Rank fixture", &statements);
+    let resolver = SourceReferenceIndex::default();
+    let mut index = ProgressionIndex::new().unwrap();
+    index.mappings = &REVIEWED;
+    let result = progression(&source, &index, &resolver).unwrap();
+    for (clause, text) in result.requirements.into_iter().zip(statements) {
+        assert_eq!(
+            clause.expression,
+            PrerequisiteExpression::Unresolved { text: text.into() }
+        );
+    }
+
+    let mapped = feat("feats-srd", "ProficiencyFeat2", "Expert in Fortitude", &[]);
+    index.insert(&mapped, "reviewed.json");
+    let result = progression(&source, &index, &resolver).unwrap();
+    assert!(matches!(&result.requirements[0].expression,
+        PrerequisiteExpression::Record { record_key, evidence: PrerequisiteEvidence::ReviewedMapping, .. }
+            if record_key == mapped.key()
+    ));
+}
+
+fn spell(id: &str, name: &str, system: Value) -> SourceBackedRecord {
+    record(
+        "spells-srd",
+        json!({"_id": id, "type": "spell", "name": name, "system": system}),
+    )
+}
+
+#[test]
+fn casting_capabilities_keep_separate_meanings_and_the_attribute_alternative() {
+    use CastingRequirement::*;
+    let owner = feat(
+        "feats-srd",
+        "CastingFeat00001",
+        "Casting Feat",
+        &[
+            "you have a focus pool",
+            "able to cast spells using spell slots",
+            "you're able to cast spells",
+            "ability to cast focus spells",
+            "you have a spellcasting class feature",
+            "Charisma +2 or ability to cast spells from spell slots",
+        ],
+    );
+    let index = ProgressionIndex::new().unwrap();
+    let result = progression(&owner, &index, &SourceReferenceIndex::default()).unwrap();
+    let expected = [
+        FocusPool,
+        SpellSlots,
+        Spells,
+        FocusSpells,
+        SpellcastingClassFeature,
+    ];
+    for (clause, requirement) in result.requirements.iter().zip(expected) {
+        assert_eq!(
+            clause.expression,
+            PrerequisiteExpression::Casting { requirement }
+        );
+    }
+    assert_eq!(
+        result.requirements[5].expression,
+        PrerequisiteExpression::AnyOf {
+            children: vec![
+                PrerequisiteExpression::AttributeMinimum {
+                    attribute: Attribute::Charisma,
+                    minimum: 2,
+                },
+                PrerequisiteExpression::Casting {
+                    requirement: SpellSlots
+                },
+            ],
+        }
+    );
+    assert!(result.record_targets().is_empty());
+}
+
+#[test]
+fn casting_groups_link_only_exact_spell_names_and_keep_written_spans() {
+    use PrerequisiteExpression as Expr;
+    let detect = spell(
+        "DetectSpell00001",
+        "Détect Magic",
+        json!({"traits": {"value": ["cantrip"]}}),
+    );
+    let detect_action = record(
+        "actionspf2e",
+        json!({"_id": "DetectAction0001", "type": "action", "name": "Détect Magic", "system": {}}),
+    );
+    let heal = spell("HealSpell0000001", "Heal", json!({"ritual": null}));
+    let harm = spell("HarmSpell0000001", "Harm", json!({}));
+    let focus = spell(
+        "FocusSpell000001",
+        "Dimensional Assault",
+        json!({"traits": {"value": ["focus"]}}),
+    );
+    let feat_option = feat("feats-srd", "CastingOther0001", "Shory Aeromancer", &[]);
+    let raw = [
+        "  ability to cast the détect magic cantrip.",
+        "ability to cast heal and harm",
+        "ability to cast heal or harm",
+        "Shory Aeromancer or ability to cast heal",
+        "dimensional assault focus spell",
+    ];
+    let owner = feat("feats-srd", "CastingFeat00001", "Casting Feat", &raw);
+    let mut index = ProgressionIndex::new().unwrap();
+    for record in [&detect, &detect_action, &heal, &harm, &focus, &feat_option] {
+        index.insert(record, "fixture.json");
+    }
+    let result = progression(&owner, &index, &SourceReferenceIndex::default()).unwrap();
+    let expressions: Vec<_> = result
+        .requirements
+        .iter()
+        .map(|clause| &clause.expression)
+        .collect();
+    assert!(matches!(
+        expressions[0],
+        Expr::Casting { requirement: CastingRequirement::NamedSpell {
+            qualification: Some(SpellQualification::Cantrip), operand_range, ..
+        }} if &raw[0][operand_range.start..operand_range.end] == "ability to cast the détect magic cantrip"
+    ));
+    assert!(matches!(expressions[1], Expr::AllOf { .. }));
+    assert!(matches!(expressions[2], Expr::AnyOf { .. }));
+    assert!(
+        matches!(expressions[3], Expr::AnyOf { children } if matches!(children[0], Expr::Record { .. }))
+    );
+    assert!(matches!(
+        expressions[4],
+        Expr::Casting {
+            requirement: CastingRequirement::NamedSpell {
+                qualification: Some(SpellQualification::Focus),
+                ..
+            }
+        }
+    ));
+    let spans: Vec<_> = raw
+        .iter()
+        .zip(expressions)
+        .flat_map(|(source, expression)| {
+            let operands = match expression {
+                Expr::AnyOf { children } | Expr::AllOf { children } => children.as_slice(),
+                _ => std::slice::from_ref(expression),
+            };
+            operands.iter().map(move |operand| {
+                let (key, range) = operand.linked_record().unwrap();
+                let range = range.unwrap();
+                (key, &source[range.start..range.end])
+            })
         })
+        .collect();
+    assert_eq!(
+        spans,
+        [
+            (detect.key(), "détect magic"),
+            (heal.key(), "heal"),
+            (harm.key(), "harm"),
+            (heal.key(), "heal"),
+            (harm.key(), "harm"),
+            (feat_option.key(), "Shory Aeromancer"),
+            (heal.key(), "heal"),
+            (focus.key(), "dimensional assault"),
+        ]
+    );
+}
+
+#[test]
+fn casting_abstains_on_ambiguous_ineligible_and_partial_spell_requirements() {
+    let mut index = ProgressionIndex::new().unwrap();
+    for (id, name, system) in [
+        ("HealSpell0000001", "Heal", json!({})),
+        ("HealSpell0000002", "Heal", json!({})),
+        ("FlySpell00000001", "Fly", json!({})),
+        (
+            "RitualSpell00001",
+            "Call Spirit",
+            json!({"ritual": {"primary": {"check": "Religion"}}}),
+        ),
+        (
+            "BadRitualSpell01",
+            "Bad Ritual",
+            json!({"ritual": "invalid"}),
+        ),
+        ("NoSystemSpell001", "Missing System", Value::Null),
+        ("HarmSpell0000001", "Harm", json!({})),
+    ] {
+        index.insert(&spell(id, name, system), "fixture.json");
+    }
+    index.exclude_name("spells-srd", "Fly");
+    let shield_block = feat("feats-srd", "jM72TjJ965jocBV8", "Shield Block", &[]);
+    index.insert(&shield_block, "fixture.json");
+    let owner = feat(
+        "feats-srd",
+        "CastingFeat00001",
+        "Casting Feat",
+        &[
+            "ability to cast heal",
+            "ability to cast fly",
+            "ability to cast call spirit",
+            "ability to cast bad ritual",
+            "ability to cast missing system",
+            "ability to cast the harm cantrip",
+            "harm focus spell",
+            "ability to cast harm and harm",
+            "ability to cast harm or shield block",
+            "ability to cast harm or unknown spell",
+            "ability to cast 6th-rank spells",
+            "ability to cast occult spells",
+            "ability to cast mage hand",
+        ],
+    );
+    let result = progression(&owner, &index, &SourceReferenceIndex::default()).unwrap();
+    assert!(result.record_targets().is_empty());
+    for clause in &result.requirements {
+        assert!(
+            matches!(clause.expression, PrerequisiteExpression::Unresolved { .. }),
+            "{clause:?}"
+        );
+    }
+}
+
+#[test]
+fn casting_respects_unavailable_reviewed_whole_clauses_and_operands() {
+    static REVIEWED: LazyLock<BTreeMap<String, RecordKey>> = LazyLock::new(|| {
+        ["ability to cast harm", "fly"]
+            .into_iter()
+            .map(|phrase| (phrase.into(), "feats-srd:MissingFeat00001".parse().unwrap()))
+            .collect()
+    });
+    let mut index = ProgressionIndex::new().unwrap();
+    for (id, name) in [
+        ("HarmSpell0000001", "Harm"),
+        ("HealSpell0000001", "Heal"),
+        ("FlySpell00000001", "Fly"),
+    ] {
+        index.insert(&spell(id, name, json!({})), "fixture.json");
+    }
+    let owner = feat(
+        "feats-srd",
+        "CastingFeat00001",
+        "Casting Feat",
+        &["ability to cast harm", "ability to cast heal or fly"],
+    );
+    let resolver = SourceReferenceIndex::default();
+    assert_eq!(
+        progression(&owner, &index, &resolver)
+            .unwrap()
+            .record_targets()
+            .len(),
+        3
+    );
+    index.mappings = &REVIEWED;
+    let reserved = progression(&owner, &index, &resolver).unwrap();
+    assert!(reserved.record_targets().is_empty());
+    assert!(
+        reserved
+            .requirements
+            .iter()
+            .all(|clause| matches!(clause.expression, PrerequisiteExpression::Unresolved { .. }))
+    );
+}
+
+#[test]
+fn companion_possession_has_no_record_target_and_preserves_alternatives() {
+    use CompanionCapability::{AnimalCompanion, ConstructCompanion, Familiar};
+    use PrerequisiteExpression::{AnyOf, Companion, Unresolved};
+
+    let dependent = feat(
+        "feats-srd",
+        "espST21gwaZQFxpw",
+        "Undead Companion",
+        &[
+            "an animal companion or familiar",
+            "a construct companion",
+            "Animal Companion",
+            "a mature animal companion",
+        ],
+    );
+    let index = ProgressionIndex::new().unwrap();
+    let resolver = SourceReferenceIndex::default();
+    let output = progression(&dependent, &index, &resolver).unwrap();
+    let expressions: Vec<_> = output
+        .requirements
+        .iter()
+        .map(|item| &item.expression)
+        .collect();
+    assert!(matches!(expressions.as_slice(), [
+        AnyOf { children },
+        Companion { capability: ConstructCompanion, .. },
+        Unresolved { .. },
+        Unresolved { .. },
+    ] if matches!(children.as_slice(), [
+        Companion { capability: AnimalCompanion, .. },
+        Companion { capability: Familiar, .. },
+    ]) && children.iter().all(|leaf| leaf.linked_record().is_none())));
+}
+
+#[test]
+fn reviewed_companion_chain_does_not_retarget_to_a_namesake() {
+    let dependent = feat(
+        "feats-srd",
+        "Fai5VMyrtOrYC5JL",
+        "Specialized Companion (Ranger)",
+        &["Incredible Companion"],
+    );
+    let namesake = feat("feats-srd", "DifferentFeat001", "Incredible Companion", &[]);
+    let ranger = feat(
+        "feats-srd",
+        "U52NMdeSNbjSSRHE",
+        "Incredible Companion (Ranger)",
+        &[],
+    );
+    let mut index = ProgressionIndex::new().unwrap();
+    let resolver = SourceReferenceIndex::default();
+    index.insert(
+        &namesake,
+        "packs/pf2e/feats/archetype/other/incredible.json",
+    );
+    let before = progression(&dependent, &index, &resolver).unwrap();
+    assert!(matches!(
+        before.requirements[0].expression,
+        PrerequisiteExpression::Unresolved { .. }
+    ));
+    let renamed = feat(
+        "feats-srd",
+        ranger.key().id().as_str(),
+        "Renamed Companion",
+        &[],
+    );
+    index.insert(&renamed, "packs/pf2e/feats/class/ranger/incredible.json");
+    let before = progression(&dependent, &index, &resolver).unwrap();
+    assert!(before.record_targets().is_empty());
+    index.insert(&ranger, "packs/pf2e/feats/class/ranger/incredible.json");
+    let after = progression(&dependent, &index, &resolver).unwrap();
+    assert_eq!(
+        after.requirements[0]
+            .expression
+            .linked_record()
+            .map(|(key, _)| key),
+        Some(ranger.key())
+    );
+}
+
+#[test]
+fn nested_requirement_nodes_share_the_published_paths_and_alternative_context() {
+    use PrerequisiteExpression::{AllOf, AnyOf, Record};
+
+    let target = "feats-srd:DifferentFeat001".parse().unwrap();
+    let linked = Record {
+        record_key: target,
+        label: "Feat".into(),
+        evidence: PrerequisiteEvidence::ExactTitle,
+        text_range: None,
+    };
+    let owner = feat("feats-srd", "ExampleOwner0001", "Owner", &["Feat", "Feat"]);
+    let index = ProgressionIndex::new().unwrap();
+    let mut record = progression(&owner, &index, &SourceReferenceIndex::default()).unwrap();
+    record.requirements[0].expression = AnyOf {
+        children: vec![
+            linked.clone(),
+            AllOf {
+                children: vec![linked.clone()],
+            },
+        ],
+    };
+    record.requirements[1].expression = linked;
+
+    let mut visits = Vec::new();
+    for (index, clause) in record.requirements.iter().enumerate() {
+        clause.visit_nodes(index, |expression, path, depth, alternative| {
+            if expression.linked_record().is_some() {
+                visits.push((path.to_owned(), depth, alternative));
+            }
+        });
+    }
+    assert_eq!(
+        visits,
+        [
+            ("/requirements/0/expression/children/0".into(), 1, true),
+            (
+                "/requirements/0/expression/children/1/children/0".into(),
+                2,
+                true
+            ),
+            ("/requirements/1/expression".into(), 0, false),
+        ]
+    );
+    assert_eq!(
+        record
+            .record_targets()
+            .into_iter()
+            .map(|target| target.leaf_path)
+            .collect::<Vec<_>>(),
+        visits
+            .into_iter()
+            .map(|(path, _, _)| path)
+            .collect::<Vec<_>>()
     );
 }

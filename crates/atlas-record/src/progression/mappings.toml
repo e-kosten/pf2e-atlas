@@ -1,0 +1,38 @@
+"arcane cascade" = "actionspf2e:HbejhIywqIufrmVM"
+"base kinesis" = "actionspf2e:nTBrvt2b9wngyr0i"
+"call companion" = "actionspf2e:8kGpUUUSX1sB2OqQ"
+"confident finisher" = "actionspf2e:K878asDgf1EF0B9S"
+"debilitating strike" = "actionspf2e:bp0Up04x3dzGK5bB"
+"drain bonded item" = "actionspf2e:v82XtjAVN4ffgVVR"
+"envenom" = "actionspf2e:s4V7JWSMF9JPJAeX"
+"exploit vulnerability" = "actionspf2e:fodJ3zuwQsYnBbtk"
+"flurry of blows" = "actionspf2e:nbfNETdpee8CVM17"
+"inevitable return" = "actionspf2e:9KkkDjNz5HMtutwA"
+"intercept attack" = "actionspf2e:vhO1f7oTD2s3Ncg9"
+"opportune riposte" = "actionspf2e:EfjoIuDmtUn4yiow"
+"overdrive" = "actionspf2e:3D9kGfwg4LUZBR9A"
+"reactive strike" = "actionspf2e:KAVf7AmRnbCAHrkT"
+"shield block" = "feats-srd:jM72TjJ965jocBV8"
+"spellstrike" = "actionspf2e:QDW9H8XLIjuW2fE4"
+
+# The same phrase can name different feats in these companion chains.
+[scoped."feats-srd:3r5rg0BCqSh5RBNS"]
+"incredible companion" = { target = "feats-srd:qgW8uHJXJGl3DKBS", title = "Incredible Companion (Druid)" }
+
+[scoped."feats-srd:Fai5VMyrtOrYC5JL"]
+"incredible companion" = { target = "feats-srd:U52NMdeSNbjSSRHE", title = "Incredible Companion (Ranger)" }
+
+[scoped."feats-srd:U52NMdeSNbjSSRHE"]
+"mature animal companion" = { target = "feats-srd:tpkJXDpSuGznfzGJ", title = "Mature Animal Companion (Ranger)" }
+
+[scoped."feats-srd:qgW8uHJXJGl3DKBS"]
+"mature animal companion" = { target = "feats-srd:yozSCfdLFHVBbTxj", title = "Mature Animal Companion (Druid)" }
+
+[scoped."feats-srd:tpkJXDpSuGznfzGJ"]
+"animal companion" = { target = "feats-srd:1JnERVwnPtX620f2", title = "Animal Companion (Ranger)" }
+
+[scoped."feats-srd:yozSCfdLFHVBbTxj"]
+"animal companion" = { target = "feats-srd:f2Pl5dWEL9ZvEyI1", title = "Animal Companion" }
+
+[scoped."feats-srd:lGB1C4r2EtqDY9oy"]
+"spirit familiar" = { target = "feats-srd:8VvRnIQI2x9bmlmQ", title = "Spirit Familiar (Animist)" }

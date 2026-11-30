@@ -1,21 +1,58 @@
 //! Root character-building progression prepared against a complete source inventory.
+mod build_condition;
+mod casting_requirement;
+mod class_choice;
+pub mod companions;
+mod mappings;
 mod parse;
 #[cfg(test)]
 mod tests;
+mod title;
 
 use crate::source_content::{PreparedSourceContent, SourceContentLocator, prepared_plain_text};
 use crate::source_record::{
-    ItemSourceView, SourceBackedRecord, SourceContentOutcome, SourceContentRole,
-    SourceContentStatus, SourceNodeView,
+    ActorSave, ClassProficiency, ItemSourceView, SourceBackedRecord, SourceContentOutcome,
+    SourceContentRole, SourceContentStatus, SourceFieldView, SourceNodeView,
 };
-use atlas_domain::{RecordKey, TraitKey, normalize_record_name};
+use atlas_domain::{CompanionCapability, RecordKey, TraitKey};
 use atlas_foundry_model::{
     RuleSource, SourceContext, SourcePresence,
     generated::{FeatSystemSourceCategory, JSONValue, SourceFromSchemaAELikeSchemaMode},
 };
+pub use build_condition::{
+    BuildCondition, CharacterRequirement, CompanionAttackName, CompanionKind,
+    CompanionQualification, ConditionReference, CountRequirement, DivineFont, DivineRequirement,
+    Element, ElementalPhilosophy, MagaambyanBranch, NecromancerSelector,
+    QualifiedCompanionRequirement, QualifiedProficiencySubject, SelectionRequirement, Werecreature,
+};
+pub use casting_requirement::{
+    CastingCriterion, CastingMode, CastingRequirement, InnateSpellOrigin, NamedSpellAccess,
+    RankComparison, SpellGrant, SpellQualification, SpellTradition,
+};
+use class_choice::ClassChoice;
 use serde::{Deserialize, Serialize};
 use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
+use title::normalize_title;
+
+const MAPPING_INPUT: &str = include_str!(concat!(env!("OUT_DIR"), "/prerequisite_mappings.json"));
+static MAPPINGS: std::sync::LazyLock<Result<PrerequisiteMappings, String>> =
+    std::sync::LazyLock::new(|| {
+        serde_json::from_str(MAPPING_INPUT)
+            .map_err(|err| format!("invalid bundled prerequisite mappings: {err}"))
+    });
+
+/// Deterministic compiled catalog consumed by source preparation.
+pub fn prerequisite_mapping_input() -> &'static str {
+    MAPPING_INPUT
+}
+
+/// The compiled catalog used by source preparation and contributor diagnostics.
+pub fn prerequisite_mappings() -> Result<&'static PrerequisiteMappings, &'static str> {
+    MAPPINGS.as_ref().map_err(String::as_str)
+}
+
+pub use mappings::{PrerequisiteMappings, ScopedPrerequisiteMapping};
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ProgressionRecord {
@@ -49,9 +86,25 @@ pub enum PrerequisiteExpression {
         subject: ProficiencySubject,
         minimum: ProficiencyRank,
     },
+    /// Two different skills in the named set must meet the respective floors.
+    DistinctSkillProficiencies {
+        skills: DistinctSkillSet,
+        minimums: [ProficiencyRank; 2],
+    },
     AttributeMinimum {
         attribute: Attribute,
         minimum: i8,
+    },
+    Casting {
+        requirement: CastingRequirement,
+    },
+    Companion {
+        capability: CompanionCapability,
+        label: String,
+    },
+    BuildCondition {
+        condition: BuildCondition,
+        label: String,
     },
     Unresolved {
         text: String,
@@ -62,6 +115,7 @@ pub enum PrerequisiteExpression {
 #[serde(rename_all = "snake_case")]
 pub enum PrerequisiteEvidence {
     AuthoredReference,
+    ReviewedMapping,
     ExactTitle,
     SameArchetypeDedication,
     QualifiedTitle,
@@ -74,12 +128,68 @@ pub struct TextRange {
     pub end: usize,
 }
 
+impl PrerequisiteExpression {
+    /// The exact destination and, for inline navigation, the written name.
+    pub fn linked_record(&self) -> Option<(&RecordKey, Option<TextRange>)> {
+        match self {
+            Self::Record {
+                record_key,
+                text_range,
+                ..
+            } => Some((record_key, *text_range)),
+            Self::Casting {
+                requirement:
+                    CastingRequirement::NamedSpell {
+                        record_key,
+                        text_range,
+                        ..
+                    },
+            } => Some((record_key, Some(*text_range))),
+            Self::BuildCondition { condition, .. } => condition.linked_record(),
+            _ => None,
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum ProficiencySubject {
     Skill { name: String },
     Lore { name: String },
+    SkillGroup { group: SkillGroup },
+    TraditionSkill { source: TraditionSkillSource },
     Perception,
+    SavingThrow { save: ActorSave },
+    ClassCategory { category: ClassProficiency },
+    MartialFirearms,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SkillGroup {
+    AnySkill,
+    AnyLore,
+    TerrainLore,
+    RecallKnowledge,
+    DecipherWriting,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum DistinctSkillSet {
+    ArcanaOrNature,
+    MagicalTraditions,
+}
+
+/// A choice of tradition selects Arcana (arcane), Nature (primal), Occultism
+/// (occult), or Religion (divine). Bloodrager only allows arcane or divine.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TraditionSkillSource {
+    BloodragerTradition,
+    SorcererBloodline,
+    SummonerEidolon,
+    WitchPatron,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -114,43 +224,60 @@ pub struct PrerequisiteTarget<'a> {
     pub target_key: &'a RecordKey,
 }
 
-impl ProgressionRecord {
-    pub fn record_targets(&self) -> Vec<PrerequisiteTarget<'_>> {
-        fn visit<'a>(
+impl PrerequisiteClause {
+    /// Visits nodes in source order with their persisted occurrence path, depth
+    /// within this clause and whether the node is below an AnyOf group.
+    pub fn visit_nodes<'a>(
+        &'a self,
+        clause_index: usize,
+        mut visit: impl FnMut(&'a PrerequisiteExpression, &str, usize, bool),
+    ) {
+        fn walk<'a>(
             expression: &'a PrerequisiteExpression,
-            locator: &'a SourceContentLocator,
             path: &mut String,
-            output: &mut Vec<PrerequisiteTarget<'a>>,
+            depth: usize,
+            alternative: bool,
+            visit: &mut impl FnMut(&'a PrerequisiteExpression, &str, usize, bool),
         ) {
-            match expression {
+            visit(expression, path, depth, alternative);
+            let children = match expression {
                 PrerequisiteExpression::AllOf { children }
-                | PrerequisiteExpression::AnyOf { children } => {
-                    for (index, child) in children.iter().enumerate() {
-                        let length = path.len();
-                        path.push_str(&format!("/children/{index}"));
-                        visit(child, locator, path, output);
-                        path.truncate(length);
-                    }
-                }
-                PrerequisiteExpression::Record { record_key, .. } => {
-                    output.push(PrerequisiteTarget {
-                        locator,
-                        leaf_path: path.clone(),
-                        target_key: record_key,
-                    });
-                }
-                _ => {}
+                | PrerequisiteExpression::AnyOf { children } => children,
+                _ => return,
+            };
+            let alternative =
+                alternative || matches!(expression, PrerequisiteExpression::AnyOf { .. });
+            let parent_length = path.len();
+            for (index, child) in children.iter().enumerate() {
+                path.push_str(&format!("/children/{index}"));
+                walk(child, path, depth + 1, alternative, visit);
+                path.truncate(parent_length);
             }
         }
 
+        walk(
+            &self.expression,
+            &mut format!("/requirements/{clause_index}/expression"),
+            0,
+            false,
+            &mut visit,
+        );
+    }
+}
+
+impl ProgressionRecord {
+    pub fn record_targets(&self) -> Vec<PrerequisiteTarget<'_>> {
         let mut targets = Vec::new();
         for (index, clause) in self.requirements.iter().enumerate() {
-            visit(
-                &clause.expression,
-                &clause.locator,
-                &mut format!("/requirements/{index}/expression"),
-                &mut targets,
-            );
+            clause.visit_nodes(index, |expression, path, _, _| {
+                if let Some((target_key, _)) = expression.linked_record() {
+                    targets.push(PrerequisiteTarget {
+                        locator: &clause.locator,
+                        leaf_path: path.to_owned(),
+                        target_key,
+                    });
+                }
+            });
         }
         targets
     }
@@ -164,18 +291,31 @@ pub struct ProgressionCandidate {
     name: String,
     archetype: Option<String>,
     dedication: bool,
+    class_choices: Vec<&'static ClassChoice>,
+    spell_traits: Option<SpellTraits>,
+}
+
+#[derive(Debug)]
+struct SpellTraits {
+    cantrip: bool,
+    focus: bool,
 }
 
 /// Retains compact identity evidence only. Excluded Item titles reserve their
 /// entire lookup key because an unavailable body cannot establish its family.
-#[derive(Debug, Default)]
+#[derive(Debug)]
 pub struct ProgressionIndex {
+    mappings: &'static BTreeMap<String, RecordKey>,
+    scoped_mappings: &'static BTreeMap<RecordKey, BTreeMap<String, ScopedPrerequisiteMapping>>,
     candidates: BTreeMap<String, Vec<ProgressionCandidate>>,
     excluded: BTreeSet<String>,
 }
 
 impl ProgressionCandidate {
     pub fn from_record(record: &SourceBackedRecord, source_path: &str) -> Option<Self> {
+        if !participates_in_title_lookup(record.key().pack().as_str()) {
+            return None;
+        }
         let SourceNodeView::Item(item) = SourceNodeView::from(record.source()) else {
             return None;
         };
@@ -192,6 +332,26 @@ impl ProgressionCandidate {
             .traits()
             .value()
             .is_some_and(|values| values.iter().any(|trait_key| trait_key == "dedication"));
+        let class_choices = if class_feature && record.key().pack().as_str() == "classfeatures" {
+            ClassChoice::for_feature(item)
+        } else {
+            Vec::new()
+        };
+        let spell_traits = match item {
+            ItemSourceView::SpellSource(spell)
+                if matches!(spell.system, SourcePresence::Value(_))
+                    && matches!(
+                        item.spell_ritual(),
+                        SourceFieldView::Missing | SourceFieldView::Value(false)
+                    ) =>
+            {
+                Some(SpellTraits {
+                    cantrip: item.spell_cantrip().value() == Some(true),
+                    focus: item.spell_focus().value() == Some(true),
+                })
+            }
+            _ => None,
+        };
         Some(Self {
             key: record.key().clone(),
             family,
@@ -199,11 +359,23 @@ impl ProgressionCandidate {
             name,
             archetype: archetype_folder(source_path).map(str::to_owned),
             dedication,
+            class_choices,
+            spell_traits,
         })
     }
 }
 
 impl ProgressionIndex {
+    pub fn new() -> Result<Self, &'static str> {
+        let mappings = prerequisite_mappings()?;
+        Ok(Self {
+            mappings: &mappings.mappings,
+            scoped_mappings: &mappings.scoped,
+            candidates: BTreeMap::new(),
+            excluded: BTreeSet::new(),
+        })
+    }
+
     pub fn insert(&mut self, record: &SourceBackedRecord, source_path: &str) {
         if let Some(candidate) = ProgressionCandidate::from_record(record, source_path) {
             self.insert_candidate(candidate);
@@ -217,8 +389,10 @@ impl ProgressionIndex {
             .push(candidate);
     }
 
-    pub fn exclude_name(&mut self, name: &str) {
-        self.excluded.insert(normalize_title(name));
+    pub fn exclude_name(&mut self, pack: &str, name: &str) {
+        if participates_in_title_lookup(pack) {
+            self.excluded.insert(normalize_title(name));
+        }
     }
 
     fn resolve(&self, title: &str, qualification: Qualification) -> Option<&ProgressionCandidate> {
@@ -235,16 +409,58 @@ impl ProgressionIndex {
         (candidates.next().is_none() && is_prerequisite_family(candidate.family))
             .then_some(candidate)
     }
+
+    fn resolve_class_choice(
+        &self,
+        bare: &str,
+        qualified: &str,
+        choice: &ClassChoice,
+    ) -> Option<&ProgressionCandidate> {
+        let titles = [bare, qualified];
+        if titles.iter().any(|title| self.excluded.contains(*title)) {
+            return None;
+        }
+        let mut candidates = titles
+            .into_iter()
+            .filter_map(|title| self.candidates.get(title))
+            .flatten()
+            .filter(|candidate| candidate.class_choices.contains(&choice));
+        let candidate = candidates.next()?;
+        (!candidates.any(|other| other.key != candidate.key)).then_some(candidate)
+    }
+
+    fn resolve_spell(
+        &self,
+        name: &str,
+        qualification: Option<SpellQualification>,
+    ) -> Option<&ProgressionCandidate> {
+        let title = normalize_title(name);
+        if self.excluded.contains(&title) {
+            return None;
+        }
+        let mut spells = self.candidates.get(&title)?.iter().filter(|candidate| {
+            candidate.family == "spell" && candidate.key.pack().as_str() == "spells-srd"
+        });
+        let candidate = spells.next()?;
+        let traits = candidate.spell_traits.as_ref()?;
+        let qualified = match qualification {
+            Some(SpellQualification::Cantrip) => traits.cantrip,
+            Some(SpellQualification::Focus) => traits.focus,
+            None => true,
+        };
+        (qualified && spells.next().is_none()).then_some(candidate)
+    }
+}
+
+fn participates_in_title_lookup(pack: &str) -> bool {
+    // Monster glossary reprints do not establish ambiguity in character options.
+    pack != "bestiary-ability-glossary-srd"
 }
 
 fn archetype_folder(path: &str) -> Option<&str> {
     let (_, after) = path.split_once("/feats/archetype/")?;
     let (folder, _) = after.split_once('/')?;
     Some(folder)
-}
-
-fn normalize_title(text: &str) -> String {
-    normalize_record_name(&text.replace('’', "'"))
 }
 
 fn is_prerequisite_family(family: &str) -> bool {
@@ -281,6 +497,15 @@ pub fn clause_text(prepared: &PreparedSourceContent) -> Option<Cow<'_, str>> {
     }
 }
 
+/// A complete written casting operand can stand beside an attribute threshold
+/// even when source preparation cannot resolve that operand.
+pub fn is_standalone_casting_operand(text: &str) -> bool {
+    let text = text.to_ascii_lowercase();
+    let text = text.strip_prefix("the ").unwrap_or(&text);
+    text.strip_prefix("ability to cast ")
+        .is_some_and(|tail| !tail.is_empty())
+}
+
 pub fn prepare(
     record: &SourceBackedRecord,
     source_path: &str,
@@ -292,6 +517,15 @@ pub fn prepare(
     };
     let mut requirements = Vec::new();
     if item.family() == "feat" {
+        let owner_class_traits = if item
+            .feat_category()
+            .value()
+            .is_some_and(|category| *category == FeatSystemSourceCategory::Class)
+        {
+            item.traits().value().unwrap_or_default()
+        } else {
+            &[]
+        };
         for outcome in content {
             if outcome.role != SourceContentRole::Prerequisite
                 || !outcome.locator().owners.is_empty()
@@ -316,6 +550,7 @@ pub fn prepare(
                 references: &prepared.references,
                 owner: record.key(),
                 owner_archetype: archetype_folder(source_path),
+                owner_class_traits,
                 index,
             };
             requirements.push(PrerequisiteClause {

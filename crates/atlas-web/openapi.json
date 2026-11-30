@@ -2084,6 +2084,120 @@
         ],
         "type": "object"
       },
+      "CompanionAcquisitionView": {
+        "properties": {
+          "capability": {
+            "$ref": "#/components/schemas/CompanionCapability"
+          },
+          "label": {
+            "type": "string"
+          },
+          "providers": {
+            "items": {
+              "$ref": "#/components/schemas/CompanionProviderView"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "capability",
+          "label",
+          "providers"
+        ],
+        "type": "object"
+      },
+      "CompanionCapability": {
+        "description": "A companion capability referenced by a character option.",
+        "enum": [
+          "familiar",
+          "animal_companion",
+          "construct_companion"
+        ],
+        "type": "string"
+      },
+      "CompanionOptionContextView": {
+        "properties": {
+          "label": {
+            "type": "string"
+          },
+          "navigation": {
+            "$ref": "#/components/schemas/RecordNavigationView"
+          }
+        },
+        "required": [
+          "label"
+        ],
+        "type": "object"
+      },
+      "CompanionOptionView": {
+        "properties": {
+          "contexts": {
+            "items": {
+              "$ref": "#/components/schemas/CompanionOptionContextView"
+            },
+            "type": "array"
+          },
+          "label": {
+            "type": "string"
+          },
+          "level": {
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "navigation": {
+            "$ref": "#/components/schemas/RecordNavigationView"
+          },
+          "title": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "navigation",
+          "title"
+        ],
+        "type": "object"
+      },
+      "CompanionProviderView": {
+        "properties": {
+          "record": {
+            "$ref": "#/components/schemas/CompanionOptionView"
+          },
+          "routes": {
+            "items": {
+              "$ref": "#/components/schemas/CompanionRouteView"
+            },
+            "type": "array"
+          },
+          "special": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "record",
+          "special",
+          "routes"
+        ],
+        "type": "object"
+      },
+      "CompanionRouteView": {
+        "properties": {
+          "special": {
+            "type": "boolean"
+          },
+          "steps": {
+            "items": {
+              "$ref": "#/components/schemas/CompanionOptionView"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "special",
+          "steps"
+        ],
+        "type": "object"
+      },
       "CompatibilityConflict": {
         "additionalProperties": false,
         "properties": {
@@ -14636,6 +14750,10 @@
           "field": {
             "type": "string"
           },
+          "label": {
+            "description": "Display casing when it differs from the written text used to locate the link.",
+            "type": "string"
+          },
           "navigation": {
             "$ref": "#/components/schemas/RecordNavigationView"
           },
@@ -14716,12 +14834,18 @@
           "record",
           "proficiency",
           "attribute_minimum",
+          "casting",
+          "companion",
+          "condition",
           "unresolved"
         ],
         "type": "string"
       },
       "ProgressionRequirementView": {
         "properties": {
+          "companion": {
+            "$ref": "#/components/schemas/CompanionCapability"
+          },
           "depth": {
             "minimum": 0,
             "type": "integer"
@@ -14761,6 +14885,12 @@
           "available_through": {
             "$ref": "#/components/schemas/ProgressionPageView"
           },
+          "companion_acquisition": {
+            "items": {
+              "$ref": "#/components/schemas/CompanionAcquisitionView"
+            },
+            "type": "array"
+          },
           "pool": {
             "$ref": "#/components/schemas/ProgressionPageView"
           },
@@ -14795,6 +14925,10 @@
           },
           "path": {
             "type": "string"
+          },
+          "retain_requirement": {
+            "description": "The linked record alone omits a qualification on this requirement.",
+            "type": "boolean"
           }
         },
         "required": [
@@ -16595,6 +16729,9 @@
       },
       "RecordProgressionHintView": {
         "properties": {
+          "has_prerequisite_dependents": {
+            "type": "boolean"
+          },
           "inline_links": {
             "items": {
               "$ref": "#/components/schemas/ProgressionInlineLinkView"
@@ -16603,7 +16740,8 @@
           }
         },
         "required": [
-          "inline_links"
+          "inline_links",
+          "has_prerequisite_dependents"
         ],
         "type": "object"
       },

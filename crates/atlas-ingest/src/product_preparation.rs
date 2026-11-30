@@ -13,12 +13,15 @@ use atlas_index::{
     BuildFrameOffset, BuildFrameStream, IndexBuildPack, PreparedRecordInput, PublicationSpool,
     ReferenceReuseReader, SourceArtifactDiagnostic,
 };
-use atlas_record::progression::{ProgressionCandidate, ProgressionIndex};
+use atlas_record::progression::{
+    ProgressionCandidate, ProgressionIndex,
+    companions::{CompanionEvidence, catalogs as companion_catalogs},
+};
 use atlas_record::source_record::{
     SourceBackedRecord, SourceContentOutcome, SourceContentStatus, SourceNodeView,
-    SourceReferenceContribution, SourceReferenceIndex, SourceRelationshipOccurrence,
-    prepare_record_content, resolve_source_relationships, select_record_search,
-    source_owned_document_count, source_record_key,
+    SourceReferenceContribution, SourceReferenceIndex, SourceRelationshipKind,
+    SourceRelationshipOccurrence, prepare_record_content, resolve_source_relationships,
+    select_record_search, source_owned_document_count, source_record_key,
 };
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
@@ -473,7 +476,8 @@ pub(crate) fn prepare(
     }
     tracing::info!(target: "atlas_progress", phase = "resolve_reference_links", "Resolving reference links and aliases");
     let mut resolver = SourceReferenceIndex::default();
-    let mut progression_index = ProgressionIndex::default();
+    let mut progression_index = ProgressionIndex::new()
+        .map_err(|error| index(atlas_index::IndexError::Invalid(error.to_owned())))?;
     let mut active = BTreeSet::new();
     let mut names = BTreeMap::new();
     let mut families = BTreeMap::new();
@@ -519,7 +523,7 @@ pub(crate) fn prepare(
                         &observation.pack,
                     )
                 {
-                    progression_index.exclude_name(&name);
+                    progression_index.exclude_name(&observation.pack, &name);
                 }
             }
             let reason = observation
@@ -626,6 +630,21 @@ pub(crate) fn prepare(
     let mut context_shortened = 0usize;
     let mut reused_sections = 0usize;
     let mut document_units = 0usize;
+    let companions = companion_catalogs()
+        .map_err(|error| index(atlas_index::IndexError::Invalid(error.to_owned())))?;
+    let verify_companions = spool.context().source_revision.as_deref()
+        == Some(atlas_foundry_model::generated::REFERENCE_SOURCE_COMMIT)
+        && spool
+            .context()
+            .reference_preparation
+            .as_ref()
+            .and_then(|preparation| preparation.source_package.as_deref())
+            == Some("pf2e");
+    let companion_keys = companions
+        .values()
+        .flat_map(|catalog| catalog.keys())
+        .collect::<BTreeSet<_>>();
+    let mut companion_evidence = BTreeMap::new();
     let mut record_progress = PreparationProgress::start(
         "prepare_search_records",
         "Preparing records for search",
@@ -646,6 +665,21 @@ pub(crate) fn prepare(
                     relationships,
                     reused,
                 } = prepare_content(&mut frame, &catalog, &resolver, &preparation_hash, audience)?;
+                if verify_companions
+                    && companion_keys.contains(record.key())
+                    && let Some(evidence) = CompanionEvidence::from_record(
+                        &record,
+                        relationships
+                            .iter()
+                            .filter(|link| {
+                                link.kind == SourceRelationshipKind::DeclaredGrant
+                                    && link.locator.owners.is_empty()
+                            })
+                            .map(|link| (link.locator.field.as_str(), &link.resolution)),
+                    )
+                {
+                    companion_evidence.insert(record.key().clone(), evidence);
+                }
                 report.reused_preparations += usize::from(reused);
                 work.main_fresh_preparations += usize::from(!reused);
                 count_prepared(&mut report, &record, &content, relationships.len());
@@ -791,6 +825,16 @@ pub(crate) fn prepare(
         }
     }
     consume_batch(&mut batch).map_err(index)?;
+    if verify_companions {
+        for (capability, catalog) in companions {
+            catalog.validate(&companion_evidence).map_err(|error| {
+                index(atlas_index::IndexError::Invalid(format!(
+                    "{capability:?}: {error}"
+                )))
+            })?;
+        }
+    }
+
     work.admitted_record_reads = admitted_reads;
     work.largest_admitted_frame_bytes = admitted.max_frame_bytes();
     let usage = admitted

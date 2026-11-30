@@ -1889,6 +1889,49 @@ export interface ClassReferenceView {
   will: FactViewString;
 }
 
+/**
+ * A companion capability referenced by a character option.
+ */
+export type CompanionCapability = typeof CompanionCapability[keyof typeof CompanionCapability];
+
+
+export const CompanionCapability = {
+  familiar: 'familiar',
+  animal_companion: 'animal_companion',
+  construct_companion: 'construct_companion',
+} as const;
+
+export interface CompanionOptionContextView {
+  label: string;
+  navigation?: RecordNavigationView;
+}
+
+export interface CompanionOptionView {
+  contexts?: CompanionOptionContextView[];
+  label?: string;
+  /** @minimum 0 */
+  level?: number;
+  navigation: RecordNavigationView;
+  title: string;
+}
+
+export interface CompanionRouteView {
+  special: boolean;
+  steps: CompanionOptionView[];
+}
+
+export interface CompanionProviderView {
+  record: CompanionOptionView;
+  routes: CompanionRouteView[];
+  special: boolean;
+}
+
+export interface CompanionAcquisitionView {
+  capability: CompanionCapability;
+  label: string;
+  providers: CompanionProviderView[];
+}
+
 export interface CompatibilityConflict {
   message: string;
 }
@@ -5415,10 +5458,14 @@ export const ProgressionRequirementKind = {
   record: 'record',
   proficiency: 'proficiency',
   attribute_minimum: 'attribute_minimum',
+  casting: 'casting',
+  companion: 'companion',
+  condition: 'condition',
   unresolved: 'unresolved',
 } as const;
 
 export interface ProgressionRequirementView {
+  companion?: CompanionCapability;
   /** @minimum 0 */
   depth: number;
   kind: ProgressionRequirementKind;
@@ -5430,6 +5477,8 @@ export interface ProgressionRequirementView {
 export interface ProgressionWitnessView {
   alternative: boolean;
   path: string;
+  /** The linked record alone omits a qualification on this requirement. */
+  retain_requirement?: boolean;
 }
 
 export interface ProgressionEntryView {
@@ -5445,6 +5494,8 @@ export interface ProgressionEntryView {
 
 export interface ProgressionInlineLinkView {
   field: string;
+  /** Display casing when it differs from the written text used to locate the link. */
+  label?: string;
   navigation: RecordNavigationView;
   text: string;
 }
@@ -5473,6 +5524,7 @@ export interface ProgressionView {
   ancestry_feat_pools: ProgressionPoolView[];
   artifact_generation: string;
   available_through: ProgressionPageView;
+  companion_acquisition?: CompanionAcquisitionView[];
   pool: ProgressionPageView;
   prerequisites: ProgressionRequirementView[];
   required_by: ProgressionPageView;
@@ -5499,6 +5551,7 @@ export interface RecordDetailRequest {
 }
 
 export interface RecordProgressionHintView {
+  has_prerequisite_dependents: boolean;
   inline_links: ProgressionInlineLinkView[];
 }
 

@@ -37,6 +37,20 @@ read the relevant sections below before changing their behavior.
 | Layout, touch, narrow/short views or zoom          | [Responsive acceptance](docs/frontend-guidelines.md#responsive-design-and-acceptance)                                                             |
 | Dice, encounter panels or saved mutations          | [Mutable workflows](docs/frontend-guidelines.md#mutable-workflows)                                                                                |
 
+## Loading continuity
+
+- Keep readable same-record content, navigation, focus, and scroll in place
+  during a compatible refresh or view switch. Where the next view needs data
+  to be usable, prepare it before replacing the current view.
+- Keep pending and settled states in the same layout. Delay loading feedback
+  for 500 ms and reserve its space without shifting content. Show empty
+  states after successful reads and keep errors local to the affected view.
+- Clear content when its identity or reference generation becomes invalid.
+  Check fast and deliberately delayed transitions in a browser, including
+  the first pending frame. See
+  [in-place reference reading](docs/frontend-guidelines.md#in-place-reference-reading)
+  for reader-specific behavior.
+
 ## Feedback and validation
 
 Use a functional preview to review affected browser flows and presentation. Keep

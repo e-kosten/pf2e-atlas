@@ -1,17 +1,20 @@
 use crate::{AppServiceError, AppServiceResult, AtlasAppService, ReadExecutionContext};
 use atlas_app_model::{
-    AppErrorCode, AppRecoverableAction, ProgressionDirection, ProgressionEntryView,
-    ProgressionInlineLinkView, ProgressionPageView, ProgressionPoolView, ProgressionRequest,
-    ProgressionRequirementKind, ProgressionRequirementView, ProgressionView,
+    AppErrorCode, AppRecoverableAction, CompanionAcquisitionView, CompanionOptionContextView,
+    CompanionOptionView, CompanionProviderView, CompanionRouteView, ProgressionDirection,
+    ProgressionEntryView, ProgressionInlineLinkView, ProgressionPageView, ProgressionPoolView,
+    ProgressionRequest, ProgressionRequirementKind, ProgressionRequirementView, ProgressionView,
     ProgressionWitnessView, RecordProgressionHintView,
 };
-use atlas_domain::RecordKey;
+use atlas_domain::{CompanionCapability, RecordKey, SourceRecordSummary, normalize_record_name};
+use atlas_record::progression::companions::{RouteKind, catalogs};
 use atlas_record::progression::{
-    Attribute, PrerequisiteExpression, ProficiencyRank, ProficiencySubject, ProgressionRecord,
+    Attribute, CastingRequirement, DistinctSkillSet, PrerequisiteExpression, ProficiencyRank,
+    ProficiencySubject, ProgressionRecord, SkillGroup, SpellQualification, TraditionSkillSource,
 };
-use atlas_record::source_record::SourceBackedRecord;
+use atlas_record::source_record::{ActorSave, ClassProficiency, SourceBackedRecord};
 use atlas_search::{AtlasRetrievalService, GetRecordsRequest, ProgressionPage};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 const PAGE_SIZE: usize = 12;
 
@@ -70,12 +73,14 @@ impl AtlasAppService {
                 ancestry_feat_pools: Vec::new(),
                 pool: ProgressionPageView::default(),
                 available_through: ProgressionPageView::default(),
+                companion_acquisition: Vec::new(),
             };
 
             if direction == ProgressionDirection::Overview
                 && let Some(progression) = &progression
             {
-                view.prerequisites = requirement_views(progression, retrieval).0;
+                let titles = prerequisite_titles(retrieval, std::iter::once(progression))?;
+                view.prerequisites = requirement_views(progression, retrieval, &titles).0;
                 view.ancestry_feat_pools = progression
                     .ancestry_access
                     .iter()
@@ -130,6 +135,18 @@ impl AtlasAppService {
                     offset,
                 )?;
             }
+            let capabilities = view
+                .prerequisites
+                .iter()
+                .chain(
+                    [&view.required_by, &view.pool, &view.available_through]
+                        .into_iter()
+                        .flat_map(|page| page.entries.iter())
+                        .flat_map(|entry| &entry.requirements),
+                )
+                .filter_map(|requirement| requirement.companion)
+                .collect();
+            view.companion_acquisition = companion_acquisition(retrieval, capabilities)?;
             Ok(view)
         })
     }
@@ -139,54 +156,57 @@ pub(crate) fn record_hint(
     retrieval: &AtlasRetrievalService,
     source: &SourceBackedRecord,
 ) -> AppServiceResult<Option<RecordProgressionHintView>> {
-    if !retrieval.has_progression(source.key())? {
+    let Some(has_prerequisite_dependents) = retrieval.progression_availability(source.key())?
+    else {
         return Ok(None);
-    }
+    };
     let mut inline_links = Vec::new();
     if let Some(progression) = retrieval.read_progression(source.key())? {
-        for clause in &progression.requirements {
+        let titles = prerequisite_titles(retrieval, std::iter::once(&progression))?;
+        for (index, clause) in progression.requirements.iter().enumerate() {
             if let Some(text) = source.authored_content_at(&clause.locator).value() {
-                collect_inline_links(
-                    &clause.expression,
-                    &clause.locator.field,
-                    text,
-                    retrieval,
-                    &mut inline_links,
-                );
-            }
-        }
-    }
-    Ok(Some(RecordProgressionHintView { inline_links }))
-}
-
-fn collect_inline_links(
-    expression: &PrerequisiteExpression,
-    field: &str,
-    text: &str,
-    retrieval: &AtlasRetrievalService,
-    links: &mut Vec<ProgressionInlineLinkView>,
-) {
-    match expression {
-        PrerequisiteExpression::AllOf { children } | PrerequisiteExpression::AnyOf { children } => {
-            for child in children {
-                collect_inline_links(child, field, text, retrieval, links);
-            }
-        }
-        PrerequisiteExpression::Record {
-            record_key,
-            text_range: Some(range),
-            ..
-        } => {
-            if let Some(fragment) = text.get(range.start..range.end) {
-                links.push(ProgressionInlineLinkView {
-                    field: field.to_owned(),
-                    text: fragment.to_owned(),
-                    navigation: navigation(record_key, retrieval),
+                clause.visit_nodes(index, |expression, _, _, _| {
+                    if let Some((record_key, Some(range))) = expression.linked_record()
+                        && let Some(fragment) = text.get(range.start..range.end)
+                    {
+                        inline_links.push(ProgressionInlineLinkView {
+                            field: clause.locator.field.clone(),
+                            text: fragment.to_owned(),
+                            label: titles
+                                .get(record_key)
+                                .filter(|title| {
+                                    title.as_str() != fragment && equal_case(title, fragment)
+                                })
+                                .cloned(),
+                            navigation: navigation(record_key, retrieval),
+                        });
+                    }
                 });
             }
         }
-        _ => {}
     }
+    Ok(Some(RecordProgressionHintView {
+        inline_links,
+        has_prerequisite_dependents,
+    }))
+}
+
+fn prerequisite_titles<'a>(
+    retrieval: &AtlasRetrievalService,
+    records: impl Iterator<Item = &'a ProgressionRecord>,
+) -> AppServiceResult<BTreeMap<RecordKey, String>> {
+    let keys: Vec<_> = records
+        .flat_map(ProgressionRecord::record_targets)
+        .map(|target| target.target_key.clone())
+        .collect::<BTreeSet<_>>()
+        .into_iter()
+        .collect();
+    Ok(retrieval
+        .get_records(GetRecordsRequest { record_keys: &keys })?
+        .records
+        .into_iter()
+        .filter_map(|summary| Some((summary.key, summary.name.as_value()?.clone())))
+        .collect())
 }
 
 fn navigation(
@@ -232,18 +252,22 @@ fn project_page(
         .map(|summary| (summary.key.clone(), summary))
         .collect::<BTreeMap<_, _>>();
     let related = retrieval.related_progression_keys(&keys)?;
+    let progressions = keys
+        .iter()
+        .map(|key| retrieval.read_progression(key))
+        .collect::<Result<Vec<_>, _>>()?;
+    let titles = prerequisite_titles(retrieval, progressions.iter().flatten())?;
     let next_offset = has_more.then_some(offset + members.len());
     let mut entries = Vec::with_capacity(members.len());
-    for (key, evidence) in members {
+    for ((key, evidence), progression) in members.into_iter().zip(progressions) {
         let summary = summaries.get(&key).ok_or_else(|| {
             atlas_search::SearchError::artifact_contract_violation(
                 "Progression target disappeared.",
             )
         })?;
-        let (requirements, witnesses) = retrieval
-            .read_progression(&key)?
+        let (requirements, witnesses) = progression
             .as_ref()
-            .map(|value| requirement_views(value, retrieval))
+            .map(|value| requirement_views(value, retrieval, &titles))
             .unwrap_or_default();
         entries.push(ProgressionEntryView {
             navigation: navigation(&key, retrieval),
@@ -252,11 +276,7 @@ fn project_page(
                 .as_value()
                 .cloned()
                 .unwrap_or_else(|| "Unnamed record".to_owned()),
-            level: summary
-                .level
-                .as_value()
-                .and_then(serde_json::Number::as_u64)
-                .and_then(|level| u8::try_from(level).ok()),
+            level: display_level(summary),
             has_related_progression: related.contains(&key),
             requirements,
             witnesses: witnesses
@@ -274,9 +294,11 @@ fn project_page(
 fn requirement_views(
     record: &ProgressionRecord,
     retrieval: &AtlasRetrievalService,
+    titles: &BTreeMap<RecordKey, String>,
 ) -> (Vec<ProgressionRequirementView>, Vec<ProgressionWitnessView>) {
     let mut rendered = RequirementViews {
         retrieval,
+        titles,
         requirements: Vec::new(),
         witnesses: Vec::new(),
     };
@@ -288,21 +310,20 @@ fn requirement_views(
             label: "All of".to_owned(),
             path: "/requirements".to_owned(),
             navigation: None,
+            companion: None,
         });
     }
     for (index, clause) in record.requirements.iter().enumerate() {
-        rendered.append(
-            &clause.expression,
-            &format!("/requirements/{index}/expression"),
-            group_depth,
-            false,
-        );
+        clause.visit_nodes(index, |expression, path, depth, alternative| {
+            rendered.append(expression, path, depth + group_depth, alternative);
+        });
     }
     (rendered.requirements, rendered.witnesses)
 }
 
 struct RequirementViews<'a> {
     retrieval: &'a AtlasRetrievalService,
+    titles: &'a BTreeMap<RecordKey, String>,
     requirements: Vec<ProgressionRequirementView>,
     witnesses: Vec<ProgressionWitnessView>,
 }
@@ -317,34 +338,71 @@ impl RequirementViews<'_> {
     ) {
         use PrerequisiteExpression as Expr;
         use ProgressionRequirementKind as Kind;
-        let (kind, label, destination) = match expression {
-            Expr::AllOf { .. } => (Kind::AllOf, "All of".to_owned(), None),
-            Expr::AnyOf { .. } => (Kind::AnyOf, "Any of".to_owned(), None),
-            Expr::Record {
-                record_key, label, ..
-            } => {
-                self.witnesses.push(ProgressionWitnessView {
-                    path: path.to_owned(),
-                    alternative,
-                });
-                (
-                    Kind::Record,
-                    label.clone(),
-                    Some(navigation(record_key, self.retrieval)),
-                )
-            }
+        let (kind, mut label) = match expression {
+            Expr::AllOf { .. } => (Kind::AllOf, "All of".to_owned()),
+            Expr::AnyOf { .. } => (Kind::AnyOf, "Any of".to_owned()),
+            Expr::Record { label, .. } => (Kind::Record, label.clone()),
+            Expr::Casting { requirement } => (Kind::Casting, casting_label(requirement)),
             Expr::Proficiency { subject, minimum } => {
                 let subject = match subject {
                     ProficiencySubject::Skill { name } | ProficiencySubject::Lore { name } => name,
+                    ProficiencySubject::SkillGroup { group } => match group {
+                        SkillGroup::AnySkill => "at least one skill",
+                        SkillGroup::AnyLore => "a Lore skill",
+                        SkillGroup::TerrainLore => "Lore about a specific terrain",
+                        SkillGroup::RecallKnowledge => "a skill used to Recall Knowledge",
+                        SkillGroup::DecipherWriting => "a skill used for Decipher Writing",
+                    },
+                    ProficiencySubject::TraditionSkill { source } => match source {
+                        TraditionSkillSource::BloodragerTradition => {
+                            "Arcana or Religion, depending on your chosen tradition"
+                        }
+                        TraditionSkillSource::SorcererBloodline => {
+                            "Arcana, Nature, Occultism, or Religion, depending on bloodline"
+                        }
+                        TraditionSkillSource::SummonerEidolon => {
+                            "the skill associated with your eidolon’s tradition"
+                        }
+                        TraditionSkillSource::WitchPatron => {
+                            "the skill associated with your patron’s tradition"
+                        }
+                    },
                     ProficiencySubject::Perception => "Perception",
+                    ProficiencySubject::SavingThrow { save } => match save {
+                        ActorSave::Fortitude => "Fortitude saves",
+                        ActorSave::Reflex => "Reflex saves",
+                        ActorSave::Will => "Will saves",
+                    },
+                    ProficiencySubject::ClassCategory { category } => match category {
+                        ClassProficiency::Simple => "simple weapons",
+                        ClassProficiency::Martial => "all martial weapons",
+                        ClassProficiency::Advanced => "advanced weapons",
+                        ClassProficiency::Unarmed => "unarmed attacks",
+                        ClassProficiency::Unarmored => "unarmored defense",
+                        ClassProficiency::Light => "light armor",
+                        ClassProficiency::Medium => "medium armor",
+                        ClassProficiency::Heavy => "heavy armor",
+                    },
+                    ProficiencySubject::MartialFirearms => "martial firearms",
                 };
-                let rank = match minimum {
-                    ProficiencyRank::Trained => "Trained",
-                    ProficiencyRank::Expert => "Expert",
-                    ProficiencyRank::Master => "Master",
-                    ProficiencyRank::Legendary => "Legendary",
+                let rank = proficiency_rank_label(*minimum);
+                (Kind::Proficiency, format!("{rank} in {subject}"))
+            }
+            Expr::DistinctSkillProficiencies {
+                skills,
+                minimums: [first, second],
+            } => {
+                let first = proficiency_rank_label(*first);
+                let second = proficiency_rank_label(*second).to_ascii_lowercase();
+                let label = match skills {
+                    DistinctSkillSet::ArcanaOrNature => {
+                        format!("{first} in either Arcana or Nature and {second} in the other")
+                    }
+                    DistinctSkillSet::MagicalTraditions => format!(
+                        "{first} in at least one of Arcana, Nature, Occultism, or Religion and {second} in at least one other"
+                    ),
                 };
-                (Kind::Proficiency, format!("{rank} in {subject}"), None)
+                (Kind::Proficiency, label)
             }
             Expr::AttributeMinimum { attribute, minimum } => {
                 let attribute = match attribute {
@@ -358,27 +416,344 @@ impl RequirementViews<'_> {
                 (
                     Kind::AttributeMinimum,
                     format!("{attribute} {minimum:+} or higher"),
-                    None,
                 )
             }
-            Expr::Unresolved { text } => (Kind::Unresolved, text.clone(), None),
+            Expr::Companion { label, .. } => (Kind::Companion, label.clone()),
+            Expr::BuildCondition { label, .. } => (Kind::Condition, label.clone()),
+            Expr::Unresolved { text } => (Kind::Unresolved, text.clone()),
         };
+        let destination = expression.linked_record().map(|(record_key, _)| {
+            if let Some(title) = self.titles.get(record_key)
+                && let Some(range) = linked_name_range(expression, &label, title)
+            {
+                label.replace_range(range, title);
+            }
+            self.witnesses.push(ProgressionWitnessView {
+                path: path.to_owned(),
+                alternative,
+                retain_requirement: matches!(
+                    expression,
+                    Expr::Casting {
+                        requirement: CastingRequirement::NamedSpell {
+                            access: Some(_),
+                            ..
+                        },
+                    }
+                ),
+            });
+            navigation(record_key, self.retrieval)
+        });
         self.requirements.push(ProgressionRequirementView {
             kind,
             depth,
             label,
             path: path.to_owned(),
             navigation: destination,
+            companion: match expression {
+                Expr::Companion { capability, .. } => Some(*capability),
+                _ => None,
+            },
         });
-        if let Expr::AllOf { children } | Expr::AnyOf { children } = expression {
-            for (index, child) in children.iter().enumerate() {
-                self.append(
-                    child,
-                    &format!("{path}/children/{index}"),
-                    depth + 1,
-                    alternative || kind == Kind::AnyOf,
-                );
-            }
+    }
+}
+
+fn equal_case(first: &str, second: &str) -> bool {
+    first
+        .chars()
+        .flat_map(char::to_lowercase)
+        .eq(second.chars().flat_map(char::to_lowercase))
+}
+
+fn linked_name_range(
+    expression: &PrerequisiteExpression,
+    label: &str,
+    title: &str,
+) -> Option<std::ops::Range<usize>> {
+    use std::ops::Range;
+
+    let changed = |range: &Range<usize>| {
+        label
+            .get(range.clone())
+            .is_some_and(|text| text != title && equal_case(text, title))
+    };
+    if let PrerequisiteExpression::Casting {
+        requirement:
+            CastingRequirement::NamedSpell {
+                label: Some(_),
+                operand_range,
+                text_range,
+                ..
+            },
+    } = expression
+    {
+        let range = text_range.start.checked_sub(operand_range.start)?
+            ..text_range.end.checked_sub(operand_range.start)?;
+        return changed(&range).then_some(range);
+    }
+
+    let (_, span) = expression.linked_record()?;
+    let width = span.map_or(label.len(), |span| span.end.saturating_sub(span.start));
+    if width == label.len() {
+        let range = 0..width;
+        return changed(&range).then_some(range);
+    }
+    if width == 0 || width > label.len() {
+        return None;
+    }
+    // Some prepared labels wrap a verified link span in an authored qualifier.
+    // Only replace a unique whole name with the same width as that span.
+    let mut matches = label.char_indices().filter_map(|(start, _)| {
+        let end = start + width;
+        let text = label.get(start..end)?;
+        let whole_name = !label[..start].ends_with(char::is_alphanumeric)
+            && !label[end..].starts_with(char::is_alphanumeric);
+        (whole_name && equal_case(text, title)).then_some(start..end)
+    });
+    let range = matches.next()?;
+    (matches.next().is_none() && changed(&range)).then_some(range)
+}
+
+fn companion_acquisition(
+    retrieval: &AtlasRetrievalService,
+    capabilities: BTreeSet<CompanionCapability>,
+) -> AppServiceResult<Vec<CompanionAcquisitionView>> {
+    if capabilities.is_empty() {
+        return Ok(Vec::new());
+    }
+    let catalogs = catalogs().map_err(atlas_search::SearchError::artifact_contract_violation)?;
+    let catalogs = capabilities
+        .into_iter()
+        .filter_map(|capability| {
+            catalogs
+                .get(&capability)
+                .map(|catalog| (capability, catalog))
+        })
+        .collect::<Vec<_>>();
+    let keys = catalogs
+        .iter()
+        .flat_map(|(_, catalog)| catalog.keys().cloned())
+        .collect::<BTreeSet<_>>()
+        .into_iter()
+        .collect::<Vec<_>>();
+    let declared_sources = catalogs
+        .iter()
+        .flat_map(|(_, catalog)| catalog.declared_sources())
+        .collect();
+    let evidence = retrieval.companion_evidence(&keys, &declared_sources)?;
+    let summaries = retrieval
+        .get_records(GetRecordsRequest { record_keys: &keys })?
+        .records
+        .into_iter()
+        .map(|summary| (summary.key.clone(), summary))
+        .collect::<BTreeMap<_, _>>();
+
+    let mut owners = BTreeMap::new();
+    for summary in retrieval.progression_owner_records()? {
+        let (Some(name), Some(kind)) = (summary.name.as_value(), summary.source_type.as_value())
+        else {
+            continue;
+        };
+        if matches!(
+            (summary.key.pack().as_str(), kind.as_str()),
+            ("ancestries", "ancestry") | ("classes", "class")
+        ) {
+            owners
+                .entry((kind.clone(), normalize_record_name(name)))
+                .and_modify(|key| *key = None)
+                .or_insert(Some(summary.key));
         }
+    }
+
+    let option = |key: &RecordKey, label| -> Option<CompanionOptionView> {
+        let summary = summaries.get(key)?;
+        Some(CompanionOptionView {
+            navigation: navigation(key, retrieval),
+            title: summary.name.as_value()?.clone(),
+            contexts: Vec::new(),
+            label,
+            level: display_level(summary),
+        })
+    };
+    Ok(catalogs
+        .into_iter()
+        .filter_map(|(capability, catalog)| {
+            let mut providers = catalog
+                .providers(&evidence)
+                .into_iter()
+                .filter_map(|provider| {
+                    let summary = summaries.get(&provider.key)?;
+                    let mut record = option(
+                        &provider.key,
+                        catalog.note(&provider.key).map(str::to_owned),
+                    )?;
+                    record.contexts = companion_option_context(summary, retrieval, &owners);
+                    let routes = provider
+                        .paths
+                        .into_iter()
+                        .filter_map(|path| {
+                            let first = path.first()?;
+                            let special = first.kind == RouteKind::SpecialChoice;
+                            let mut steps = vec![option(
+                                &first.source,
+                                catalog.note(&first.source).map(str::to_owned),
+                            )?];
+                            for edge in path {
+                                let caption = match edge.kind {
+                                    RouteKind::Choice => {
+                                        Some(catalog.note(&edge.target).map_or_else(
+                                            || "Choose".to_owned(),
+                                            |note| format!("Choose · {note}"),
+                                        ))
+                                    }
+                                    RouteKind::SpecialChoice => {
+                                        Some("Select as a 2nd-level class feat".to_owned())
+                                    }
+                                    RouteKind::Grant if edge.target == provider.key => continue,
+                                    RouteKind::Grant => None,
+                                };
+                                steps.push(option(&edge.target, caption)?);
+                            }
+                            Some(CompanionRouteView { special, steps })
+                        })
+                        .collect();
+                    Some(CompanionProviderView {
+                        record,
+                        routes,
+                        special: provider.special,
+                    })
+                })
+                .collect::<Vec<_>>();
+            providers.sort_by(|a, b| {
+                (a.special, a.record.level, &a.record.title).cmp(&(
+                    b.special,
+                    b.record.level,
+                    &b.record.title,
+                ))
+            });
+            let label = match capability {
+                CompanionCapability::Familiar => "Ways to get a familiar",
+                CompanionCapability::AnimalCompanion => "Ways to get an animal companion",
+                CompanionCapability::ConstructCompanion => "Ways to get a construct companion",
+            };
+            (!providers.is_empty()).then(|| CompanionAcquisitionView {
+                capability,
+                label: label.to_owned(),
+                providers,
+            })
+        })
+        .collect())
+}
+
+fn companion_option_context(
+    summary: &SourceRecordSummary,
+    retrieval: &AtlasRetrievalService,
+    owners: &BTreeMap<(String, String), Option<RecordKey>>,
+) -> Vec<CompanionOptionContextView> {
+    let Some((_, option)) = summary.source_path.split_once("/feats/") else {
+        return Vec::new();
+    };
+    let Some((category, owner)) = option
+        .split_once('/')
+        .and_then(|(category, tail)| tail.split_once('/').map(|(owner, _)| (category, owner)))
+    else {
+        return Vec::new();
+    };
+    if !matches!(category, "ancestry" | "class") {
+        return Vec::new();
+    }
+    summary
+        .traits
+        .as_value()
+        .into_iter()
+        .flatten()
+        .filter(|trait_key| {
+            trait_key.as_str() == owner || (category == "class" && owner == "shared-class-feats")
+        })
+        .filter_map(|trait_key| {
+            let label = retrieval.trait_label(trait_key)?;
+            let target = owners.get(&(category.to_owned(), normalize_record_name(label)));
+            // A shared class feat can carry other traits, which are not class labels.
+            if owner == "shared-class-feats" && target.is_none() {
+                return None;
+            }
+            Some(CompanionOptionContextView {
+                label: label.to_owned(),
+                navigation: target
+                    .and_then(Option::as_ref)
+                    .map(|key| navigation(key, retrieval)),
+            })
+        })
+        .collect()
+}
+
+fn display_level(summary: &SourceRecordSummary) -> Option<u8> {
+    summary
+        .level
+        .as_value()
+        .and_then(serde_json::Number::as_u64)
+        .and_then(|level| u8::try_from(level).ok())
+}
+
+fn proficiency_rank_label(rank: ProficiencyRank) -> &'static str {
+    match rank {
+        ProficiencyRank::Trained => "Trained",
+        ProficiencyRank::Expert => "Expert",
+        ProficiencyRank::Master => "Master",
+        ProficiencyRank::Legendary => "Legendary",
+    }
+}
+
+fn casting_label(requirement: &CastingRequirement) -> String {
+    match requirement {
+        CastingRequirement::FocusPool => "Has a focus pool".to_owned(),
+        CastingRequirement::SpellSlots => "Can cast spells from spell slots".to_owned(),
+        CastingRequirement::Spells => "Can cast spells".to_owned(),
+        CastingRequirement::FocusSpells => "Can cast focus spells".to_owned(),
+        CastingRequirement::SpellcastingClassFeature => {
+            "Has a spellcasting class feature".to_owned()
+        }
+        CastingRequirement::Qualified { label, .. }
+        | CastingRequirement::NamedSpell {
+            label: Some(label), ..
+        } => label.clone(),
+        CastingRequirement::NamedSpell {
+            name,
+            qualification,
+            ..
+        } => match qualification {
+            Some(SpellQualification::Cantrip) => format!("Can cast the {name} cantrip"),
+            Some(SpellQualification::Focus) => format!("Can cast the {name} focus spell"),
+            None => format!("Can cast {name}"),
+        },
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use atlas_record::progression::TextRange;
+
+    #[test]
+    fn linked_spell_casing_uses_only_the_authored_name_span() {
+        let label = "devotion spell (lay on hands)";
+        let expression = PrerequisiteExpression::Casting {
+            requirement: CastingRequirement::NamedSpell {
+                record_key: "spells-srd:zNN9212H2FGfM7VS".parse().unwrap(),
+                name: "Lay on Hands".into(),
+                qualification: Some(SpellQualification::Focus),
+                operand_range: TextRange {
+                    start: 2,
+                    end: 2 + label.len(),
+                },
+                text_range: TextRange { start: 18, end: 30 },
+                access: None,
+                label: Some(label.into()),
+            },
+        };
+        let range = linked_name_range(&expression, label, "Lay on Hands").unwrap();
+        let mut rendered = label.to_owned();
+        rendered.replace_range(range, "Lay on Hands");
+        assert_eq!(rendered, "devotion spell (Lay on Hands)");
+        assert!(linked_name_range(&expression, label, "Healing Touch").is_none());
     }
 }

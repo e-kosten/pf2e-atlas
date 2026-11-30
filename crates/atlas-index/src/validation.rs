@@ -125,7 +125,8 @@ pub fn validate_reference(c: &Connection) -> Result<ArtifactValidationReport, In
     let mut reference_index = atlas_record::source_record::SourceReferenceIndex::default();
     let abilities = crate::references::audit_catalog(c, &context)?;
     let mut trait_evidence = crate::traits::TraitEvidence::default();
-    let mut progression_index = atlas_record::progression::ProgressionIndex::default();
+    let mut progression_index = atlas_record::progression::ProgressionIndex::new()
+        .map_err(|error| IndexError::Invalid(error.to_owned()))?;
     let stored_progression = crate::progression::stored_roots(c)?;
     let total_roots = count(c, "records")?;
     {

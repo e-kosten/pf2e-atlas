@@ -2829,7 +2829,7 @@ async fn progression_transport_projects_both_directions_and_alternative_witness(
         json!([{"value":"Emergency Medic"}]),
         4,
     );
-    let mut index = ProgressionIndex::default();
+    let mut index = ProgressionIndex::new().unwrap();
     for entry in [&seed, &alternative, &dependent, &follow_up] {
         index.insert(&entry.record, &entry.source_path);
     }

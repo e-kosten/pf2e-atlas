@@ -65,7 +65,7 @@ function LinkedPrerequisite({ links, ...props }: PrerequisiteContentProps) {
       occurrences.set(node, [...current, { offset, link }]);
     }
 
-    const anchors: HTMLAnchorElement[] = [];
+    const anchors: { anchor: HTMLAnchorElement; writtenText: string }[] = [];
     for (const [node, matches] of occurrences) {
       const fragment = document.createDocumentFragment();
       let cursor = 0;
@@ -76,14 +76,14 @@ function LinkedPrerequisite({ links, ...props }: PrerequisiteContentProps) {
         anchor.href = destinationHref(
           recordDestination({ recordKey: target.record_key, selection: target }),
         );
-        anchor.textContent = link.text;
+        anchor.textContent = link.label ?? link.text;
         anchor.addEventListener("click", (event) => {
           if (!isPrimaryActivation(event)) return;
           event.preventDefault();
           activate.current(target.record_key, anchor, target);
         });
         fragment.append(anchor);
-        anchors.push(anchor);
+        anchors.push({ anchor, writtenText: link.text });
         cursor = offset + link.text.length;
       }
       fragment.append(node.data.slice(cursor));
@@ -91,9 +91,9 @@ function LinkedPrerequisite({ links, ...props }: PrerequisiteContentProps) {
     }
     return () => {
       const parents = new Set<Node>();
-      for (const anchor of anchors) {
+      for (const { anchor, writtenText } of anchors) {
         if (anchor.parentNode) parents.add(anchor.parentNode);
-        anchor.replaceWith(anchor.textContent ?? "");
+        anchor.replaceWith(writtenText);
       }
       for (const parent of parents) parent.normalize();
     };

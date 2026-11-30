@@ -107,6 +107,23 @@ ATLAS_PF2E_SOURCE=/path/to/pinned/pf2e cargo nextest run -p atlas-record \
   --run-ignored ignored-only -E 'test(pinned_actor_corpus_matches_authored_values)'
 ```
 
+Progression parses bounded skill proficiency phrases for any skill, Lore, terrain
+Lore, and skills used with Recall Knowledge or Decipher Writing. Wording such as
+"the other" creates a two-skill requirement with separate rank floors. Only the
+reviewed archetype and phrase combinations imply a tradition-dependent skill.
+These conditions add no prerequisite relationships. When updating the pin, use
+`pinned_grouped_skill_tradition_selectors_match_authored_source` with
+`ATLAS_PF2E_SOURCE` to verify the choice and grant rules and tradition-to-skill
+correspondence. Compare the prepared expressions by record key and source field
+alongside `Prerequisite` relationship occurrences before and after preparation.
+
+Use `pinned_build_condition_sources_preserve_their_selection_boundaries` with
+`ATLAS_PF2E_SOURCE` when updating the pin for build conditions. The proof checks
+the werecreature, Elementalist, Kineticist, Necromancer and Magaambya choices
+and the separation of deity permissions from character selection. Verify new
+edges by exact source field, target and leaf path. An excluded deity and a
+same-named Wizard curriculum are not positive prerequisite targets.
+
 The database-independent record enrichment handoff is
 `atlas-ingest::enrich_loaded_source`. It consumes admitted models, retains source
 bytes/provenance and diagnostics, and calls `atlas-record::source_record` for
@@ -160,6 +177,86 @@ Rendering/control-plane corrections do not justify a full-corpus reembedding.
 Setup and index build can reclaim substantial free SQLite pages after publication.
 Run `atlas setup` to reclaim space after a storage upgrade. A failed reclamation
 retains complete reference data and can be retried using the published vectors.
+
+## Prerequisite mapping review during a source upgrade
+
+Capture a [progression audit](developer-commands.md#review-prerequisite-links)
+before rebuilding a private workspace for the new Foundry pin. Compare it with
+the rebuilt workspace. Check added, removed and retargeted links against the
+authored prerequisites. Review mapping targets that disappeared, changed
+title or kind, or gained a namesake even if their links stayed the same. A
+mapping with zero uses may be obsolete or may have been replaced by an
+explicit Foundry reference.
+
+Keep one normalized prerequisite phrase and exact Foundry record key per line
+in [mappings.toml](../../crates/atlas-record/src/progression/mappings.toml).
+Add an entry when the same prerequisite phrase names the same target throughout
+the corpus. Explicit Foundry references take precedence. Review the source
+when a phrase becomes ambiguous or its target stops matching. When the same
+phrase names different feats in different companion chains, use a
+`[scoped."<owner key>"]` section with the phrase, exact target key and expected
+Foundry title. The audit tracks each scoped entry by owner and phrase.
+
+Setup with local Foundry source fingerprints the compiled catalog and refreshes
+published prerequisites when mappings change. The progression recipe is checked
+when a workspace opens. Advance it for interpretation changes that require
+existing workspaces to refresh before reading. Capture the baseline and
+candidate with the same catalog when testing a source-only change.
+
+For reviewed action mappings, verify the exact title and root action in
+`actionspf2e`. Check the dependent feat's wording when an action shares its
+name with a class feature or feat. A source record that grants the action can
+be a separate character option. Check it independently from the prerequisite.
+
+For [class-choice qualifiers](../../crates/atlas-record/src/progression/class_choice.rs),
+check that each class feature's `ChoiceSet` still filters on the expected
+`item:tag:` and that the paired `GrantItem` still uses that selection's UUID.
+Check the option records' class trait, `system.traits.otherTags` and exact names in
+the same source revision. Inspect changed prerequisite links and confirm that
+each alternative list still preserves the written choices. The link diff may
+stay empty when a selector changes, so check the selectors directly.
+
+When proficiency text changes, compare the full prerequisite expressions as well
+as the link diff. Check that shared ranks and armor or save qualifiers still
+produce the authored conjunction or alternatives. Rank-only changes may have
+no record edge. For mixed alternatives, check that any linked operand still
+has a matching source title and that its reverse row is marked as alternative.
+
+When casting prerequisites change, confirm the exact spell title in
+`spells-srd` and check any written cantrip or focus qualifier against the
+spell's traits. Check the full expressions for preserved AND and OR grouping,
+including choices that pair a spell with a feat or an attribute threshold.
+Review remaster name changes separately, since a renamed or merged spell can
+change which record the original wording refers to.
+
+Use `pinned_qualified_casting_uses_the_written_grants_and_separate_casting_facts`
+to check the casting source witnesses on the new pin. Verify a qualified
+spell's exact identity and the grant's written category, including prose
+grants such as Blessed One's devotion spell and Dragon Disciple's bloodline
+spells. Check spell-list choice and casting tradition separately. Innate
+origins and whether a spell is in a repertoire are facts about the character's
+grant or casting entry. Compare both the full expression and its exact target,
+since the same destination can occur with different requirements.
+
+### Companion acquisition routes
+
+Review [the companion catalog](../../crates/atlas-record/src/progression/companions.toml)
+alongside the prerequisite link audit when changing the Foundry pin. Use one
+exact root key per option that supplies a familiar, animal companion, or
+construct companion. Keep conditional choices and special-access paths on
+their own entries, and reuse literal grant declarations for the verified
+steps. Cite the affected source description or rule in the source-update
+review. Keep full prose in the source record.
+
+Compare each catalog key and its authored description against the new pin.
+Search new and changed class features, feats and boons for companion grants.
+Verify the selector, selected option tag, grant target and any predicate
+that controls acquisition. In particular, check Druid Dedication's order
+membership against Animal Order's actual feat grant. A link to Pet, an
+ability upgrade or access to a companion form alone does not establish the
+capability. Confirm the three acquisition lists on the full-corpus preview.
+The compiled catalog participates in reference freshness, so ordinary
+source-aware setup republishes the private preview when it changes.
 
 ## Equipment family review during a source upgrade
 

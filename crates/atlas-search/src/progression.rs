@@ -5,6 +5,22 @@ use atlas_record::progression::ProgressionRecord;
 use std::collections::BTreeSet;
 
 impl AtlasRetrievalService {
+    /// Return the admitted roots that can be offered as class and ancestry context.
+    pub fn progression_owner_records(
+        &self,
+    ) -> Result<Vec<atlas_domain::SourceRecordSummary>, SearchError> {
+        let reference = self.artifact_context().reference_preparation.as_ref();
+        let mut keys = Vec::new();
+        for pack in ["ancestries", "classes"] {
+            if atlas_index::reference_pack_applies(reference, "pf2e", pack)
+                && let Some(records) = self.index.item_names_in_pack(pack, 256)?
+            {
+                keys.extend(records.into_iter().map(|(key, _)| key));
+            }
+        }
+        self.summaries(&keys)
+    }
+
     pub fn read_progression(
         &self,
         key: &RecordKey,
@@ -12,8 +28,8 @@ impl AtlasRetrievalService {
         Ok(self.index.read_progression(key)?)
     }
 
-    pub fn has_progression(&self, key: &RecordKey) -> Result<bool, SearchError> {
-        Ok(self.index.has_progression(key)?)
+    pub fn progression_availability(&self, key: &RecordKey) -> Result<Option<bool>, SearchError> {
+        Ok(self.index.progression_availability(key)?)
     }
 
     pub fn related_progression_keys(
@@ -52,5 +68,56 @@ impl AtlasRetrievalService {
         limit: usize,
     ) -> Result<ProgressionPage<RecordKey>, SearchError> {
         Ok(self.index.read_ancestry_feat_access(key, offset, limit)?)
+    }
+}
+
+impl AtlasRetrievalService {
+    pub fn companion_evidence(
+        &self,
+        keys: &[RecordKey],
+        declared_sources: &std::collections::BTreeSet<&RecordKey>,
+    ) -> Result<
+        std::collections::BTreeMap<
+            RecordKey,
+            atlas_record::progression::companions::CompanionEvidence,
+        >,
+        SearchError,
+    > {
+        use atlas_index::{SourceRelationshipDirection, SourceRelationshipRequest};
+        use atlas_record::progression::companions::CompanionEvidence;
+        let mut evidence = std::collections::BTreeMap::new();
+        let reference = self.artifact_context().reference_preparation.as_ref();
+        let keys = keys
+            .iter()
+            .filter(|key| {
+                atlas_index::reference_pack_applies(reference, "pf2e", key.pack().as_str())
+            })
+            .cloned()
+            .collect::<Vec<_>>();
+        for record in self.index.read_source_records(&keys)? {
+            let relationships = if declared_sources.contains(record.key()) {
+                self.index
+                    .read_non_content_relationships(&SourceRelationshipRequest {
+                        record: record.key().clone(),
+                        owners: Some(vec![]),
+                        fields: vec![],
+                        direction: SourceRelationshipDirection::Outgoing,
+                        limit: 128,
+                    })?
+                    .occurrences
+            } else {
+                Vec::new()
+            };
+            if let Some(facts) = CompanionEvidence::from_record(
+                &record,
+                relationships
+                    .iter()
+                    .filter(|link| link.kind == "DeclaredGrant")
+                    .map(|link| (link.locator.field.as_str(), &link.resolution)),
+            ) {
+                evidence.insert(record.key().clone(), facts);
+            }
+        }
+        Ok(evidence)
     }
 }

@@ -457,7 +457,7 @@ jobs:
         run: |
           printf 'https://archive.ubuntu.com/ubuntu/\tpriority:1\nhttps://security.ubuntu.com/ubuntu/\tpriority:2\n' | sudo tee /etc/apt/apt-mirrors.txt > /dev/null
       - name: Install device browsers
-        timeout-minutes: 3
+        timeout-minutes: 5
         run: npm --prefix web/atlas-ui exec -- playwright install --with-deps chromium webkit
       - name: Keyword search without embeddings
         if: matrix.shard == 1

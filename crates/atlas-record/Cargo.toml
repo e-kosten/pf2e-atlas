@@ -18,3 +18,9 @@ scraper.workspace = true
 sha2.workspace = true
 serde.workspace = true
 serde_json.workspace = true
+
+[build-dependencies]
+atlas-domain.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+toml_edit = { version = "0.25.18", default-features = false, features = ["parse", "serde"] }

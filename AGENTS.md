@@ -20,6 +20,10 @@ matches the task; read those sections before changing that behavior.
   and the [macOS smoke instructions](desktop/README.md#macos-native-smoke).
 - UI changes require browser interaction and visual evidence alongside automated
   checks; follow the frontend and validation guides for coverage.
+- For compatible refreshes and same-record view switches, keep valid content
+  and controls visible while the next view loads. Follow
+  [frontend loading continuity](web/atlas-ui/AGENTS.md#loading-continuity) and
+  check the pending frames as well as the final screen.
 - Full applicable Rust/frontend gates run locally (standalone for developer-only
   tooling); browser checks target affected
   behavior. CI owns the full applicable platform/browser matrix by default.

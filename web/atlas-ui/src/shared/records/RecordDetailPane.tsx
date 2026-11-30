@@ -9,10 +9,14 @@ import {
 } from "../../app/navigation";
 import { searchDestination } from "../../app/destinations";
 import { Button, Empty, Space, Spin } from "antd";
-import type { ReactNode } from "react";
+import { useCallback, useRef, type ReactNode, type Ref } from "react";
 import type { AtlasApiError } from "../../api/atlasApi";
 import type { RecordDetailView } from "../../generated/atlas";
-import { RecordPresentation, RecordPresentationIdentity } from "./RecordPresentation";
+import {
+  RecordPresentation,
+  RecordPresentationIdentity,
+  isVisiblePrerequisite,
+} from "./RecordPresentation";
 import { RecordReadingWorkspace } from "./RecordReadingWorkspace";
 import { recordReadingIdentity } from "./useRetainedRecord";
 import type { RecordReferenceHandler } from "./PreparedContent";
@@ -37,7 +41,7 @@ export function RecordDetailPane({
   retryLabel = "Retry",
   onBack,
   backLabel = "Back to search",
-  onReference,
+  onReference: inspectReference,
   onRankChange,
   compact = false,
   showRelated = true,
@@ -87,6 +91,14 @@ export function RecordDetailPane({
   ) => void;
 }) {
   const atlasRouter = useAtlasRouter();
+  const retireProgression = useRef<(() => void) | null>(null);
+  const onReference = useCallback<RecordReferenceHandler>(
+    (...args) => {
+      retireProgression.current?.();
+      inspectReference(...args);
+    },
+    [inspectReference],
+  );
   const code =
     error && "appError" in error ? (error as AtlasApiError).appError?.code : undefined;
   const notFound = code === "record_not_found";
@@ -111,9 +123,13 @@ export function RecordDetailPane({
             ])
           }
           enabled={showRelated && (Boolean(detail) || Boolean(identityActions))}
+          detail={detail}
+          onReload={onReload}
+          reloadLabel={reloadLabel}
+          retireProgressionRef={retireProgression}
           identity={
             !identityInHost
-              ? (exploreAction) => (
+              ? (exploreAction, dependentFeatsLink) => (
                   <RecordPresentationIdentity
                     presentation={detail?.presentation}
                     equipmentFamily={detail?.equipment_family}
@@ -121,6 +137,12 @@ export function RecordDetailPane({
                     canonicalRecord={detail?.canonical_record}
                     adaptedFrom={detail?.adapted_from}
                     namedCreatureLinks={detail?.named_creature_links}
+                    dependentFeatsLink={
+                      detail?.progression?.has_prerequisite_dependents &&
+                      !detail.presentation.content.some(isVisiblePrerequisite)
+                        ? dependentFeatsLink
+                        : undefined
+                    }
                     root={detail?.record}
                     selection={detail?.selected}
                     relationships={detail?.relationships}
@@ -283,13 +305,21 @@ function RecordReadingContent({
   identity,
   status,
   readingNotice,
+  detail,
+  onReload,
+  reloadLabel,
+  retireProgressionRef,
 }: {
   enabled: boolean;
   explore: ReactNode;
   children: ReactNode;
-  identity?: (action: ReactNode) => ReactNode;
+  identity?: (action: ReactNode, dependentFeatsLink: ReactNode) => ReactNode;
   status?: ReactNode;
   readingNotice?: ReactNode;
+  detail?: RecordDetailView;
+  onReload?: () => void;
+  reloadLabel?: string;
+  retireProgressionRef: Ref<() => void>;
 }) {
   return enabled ? (
     <RecordReadingWorkspace
@@ -297,6 +327,10 @@ function RecordReadingContent({
       identity={identity}
       status={status}
       readingNotice={readingNotice}
+      detail={detail}
+      onReload={onReload}
+      reloadLabel={reloadLabel}
+      retireProgressionRef={retireProgressionRef}
     >
       {children}
     </RecordReadingWorkspace>

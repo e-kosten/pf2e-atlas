@@ -14,7 +14,8 @@ macro_rules! actor_projection {
 }
 
 /// Named authored save, never an Army maneuver/morale substitute.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum ActorSave {
     Fortitude,
     Reflex,

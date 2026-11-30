@@ -200,6 +200,8 @@ impl CapturedBuildInputs {
                 atlas_foundry_model::generated::REFERENCE_CATALOG_SHA256,
                 reference_supplement.identity.as_str(),
                 reference_notices.identity.as_str(),
+                atlas_record::progression::companions::catalog_input(),
+                atlas_record::progression::prerequisite_mapping_input(),
                 options.locale.as_str(),
                 package,
                 pack_systems.as_str(),

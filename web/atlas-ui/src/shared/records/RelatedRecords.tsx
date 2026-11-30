@@ -24,7 +24,7 @@ import { SearchPreviewRows } from "./SearchPreviewRows";
 import { ReferenceResult } from "./ReferenceResult";
 import { useQuery } from "@tanstack/react-query";
 import DOMPurify from "dompurify";
-import { AtlasApiError, getRelatedRecords, searchPage } from "../../api/atlasApi";
+import { AtlasApiError, searchPage } from "../../api/atlasApi";
 import { useSearchProfile } from "../search/SearchProfileContext";
 import {
   hasCoreSourcePreference,
@@ -66,6 +66,7 @@ import { ExploreSearchAction } from "./ExploreSearchAction";
 import { CreatureScenarioChoices } from "./CreatureScenarioChoices";
 import { useRecordExploreLocation } from "./recordExploreLocation";
 import { RecordProgression } from "./RecordProgression";
+import { relatedRecordQueryOptions } from "./recordExploreQueries";
 
 type ExploreProps = {
   detail: RecordDetailView;
@@ -303,17 +304,9 @@ function ReferencePreview({
 }
 
 function useRelated(detail: RecordDetailView) {
-  const query = useQuery({
-    meta: referenceQueryMeta,
-    queryKey: ["related", detail.selected, detail.artifact_generation],
-    staleTime: Infinity,
-    retryOnMount: false,
-    queryFn: ({ signal }) =>
-      getRelatedRecords(
-        { selection: detail.selected, artifact_generation: detail.artifact_generation },
-        signal,
-      ),
-  });
+  const query = useQuery(
+    relatedRecordQueryOptions(detail.selected, detail.artifact_generation),
+  );
   return {
     ...query,
     data: isArtifactGenerationChanged(query.error) ? undefined : query.data,

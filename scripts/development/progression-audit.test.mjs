@@ -1,0 +1,364 @@
+import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
+import { test } from "node:test";
+import { fileURLToPath } from "node:url";
+
+const script = fileURLToPath(new URL("progression-audit.mjs", import.meta.url));
+const key = "feats-srd:jM72TjJ965jocBV8";
+const owner = "feats-srd:shield-user";
+const invoke = (...args) =>
+  execFileSync(process.execPath, [script, ...args], { encoding: "utf8" });
+
+test("compares prerequisite links and notices new mapping competitors", (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "atlas-progression-audit-"));
+  const workspace = join(dir, "fixture.sqlite");
+  const catalog = join(dir, "mappings.json");
+  const db = new DatabaseSync(workspace);
+  t.after(() => {
+    db.close();
+    rmSync(dir, { recursive: true, force: true });
+  });
+  writeFileSync(
+    catalog,
+    JSON.stringify({
+      status: "ok",
+      data: { mappings: { "shield block": key } },
+    }),
+  );
+  db.exec(`
+    CREATE TABLE artifact_context(singleton, context_json);
+    CREATE TABLE records(
+      record_id, key, name, name_lookup_key, pack_id, document_kind,
+      source_type, source_path
+    );
+    CREATE TABLE record_progression(record_id, requirements_json);
+    CREATE TABLE ability_projection(root_record_id, category);
+    CREATE TABLE relationship_occurrences(
+      record_id, field_path, occurrence_path, kind, target_record_id
+    );
+  `);
+  const context = {
+    source_fingerprint: "source",
+    progression_recipe: "record-progression/v3",
+    reference_preparation: { source_package: "pf2e" },
+  };
+  db.prepare("INSERT INTO artifact_context VALUES (1, ?)").run(
+    JSON.stringify(context),
+  );
+  const record = db.prepare(
+    "INSERT INTO records VALUES (?, ?, ?, ?, ?, 'Item', ?, ?)",
+  );
+  record.run(
+    1,
+    owner,
+    "Defender",
+    "defender",
+    "feats-srd",
+    "feat",
+    "defender.json",
+  );
+  record.run(
+    7,
+    "feats-srd:older",
+    "Older",
+    "older",
+    "feats-srd",
+    "feat",
+    "older.json",
+  );
+  const mapped = {
+    kind: "record",
+    record_key: key,
+    label: "Shield Block",
+    evidence: "reviewed_mapping",
+  };
+  const ordinary = {
+    kind: "record",
+    record_key: "feats-srd:older",
+    label: "Older",
+  };
+  const prose = { kind: "unresolved", text: "Shield Block" };
+  function prepare(...expressions) {
+    db.exec(
+      "DELETE FROM record_progression; DELETE FROM relationship_occurrences",
+    );
+    db.prepare("INSERT INTO record_progression VALUES (1, ?)").run(
+      JSON.stringify(
+        expressions.map((expression, i) => ({
+          locator: { field: `/system/prerequisites/value/${i}/value` },
+          expression,
+        })),
+      ),
+    );
+  }
+  function publish(index, target, path = "") {
+    db.prepare(
+      "INSERT INTO relationship_occurrences VALUES (1, ?, ?, 'Prerequisite', ?)",
+    ).run(
+      `/system/prerequisites/value/${index}/value`,
+      `/requirements/${index}/expression${path}`,
+      target,
+    );
+  }
+  function snapshot(name) {
+    const output = join(dir, `${name}.json`);
+    writeFileSync(output, invoke("snapshot", workspace, catalog));
+    return output;
+  }
+  const compare = (before, after) =>
+    JSON.parse(invoke("compare", before, after));
+
+  prepare(prose, ordinary);
+  publish(1, 7);
+  const before = snapshot("before");
+  record.run(
+    2,
+    key,
+    "Shield Block",
+    "shield block",
+    "feats-srd",
+    "feat",
+    "shield-block.json",
+  );
+  prepare({ kind: "any_of", children: [mapped, prose] }, prose);
+  publish(0, 2, "/children/0");
+  const after = snapshot("after");
+  const changes = compare(before, after);
+  assert.deepEqual(changes.counts, { added: 1, removed: 1, changed: 0 });
+  assert.ok(
+    changes.links.some(
+      ({ after }) => after?.target === key && after.path === "/children/0",
+    ),
+  );
+  assert.equal(changes.mappingChanges[0].before.status, "missing");
+  assert.equal(changes.mappingChanges[0].after.status, "present");
+  assert.equal(changes.mappings[0].uses, 1);
+  assert.deepEqual(compare(after, after).links, []);
+  assert.deepEqual(compare(after, after).expressions, []);
+  assert.deepEqual(compare(after, after).mappingChanges, []);
+
+  record.run(
+    3,
+    "classfeatures:shield-block",
+    "Shield Block",
+    "shield block",
+    "classfeatures",
+    "feat",
+    "class-shield.json",
+  );
+  const competitor = compare(after, snapshot("competitor"));
+  assert.deepEqual(competitor.links, []);
+  assert.equal(competitor.mappingChanges[0].after.candidates.length, 2);
+
+  const spell = "spells-srd:sxQZ6yqTn0czJxVd";
+  record.run(
+    8,
+    spell,
+    "Fireball",
+    "fireball",
+    "spells-srd",
+    "spell",
+    "fireball.json",
+  );
+  prepare(
+    { kind: "casting", requirement: { kind: "focus_pool" } },
+    {
+      kind: "casting",
+      requirement: { kind: "named_spell", record_key: spell, name: "Fireball" },
+    },
+  );
+  publish(1, 8);
+  const casting = compare(after, snapshot("casting"));
+  assert.equal(casting.expressions.length, 2);
+  assert.equal(
+    casting.links.find(({ after }) => after?.target === spell)?.after.evidence,
+    "named_spell",
+  );
+
+  const deity = "deities:example";
+  record.run(
+    9,
+    deity,
+    "Example",
+    "example",
+    "deities",
+    "deity",
+    "example.json",
+  );
+  const worship = {
+    kind: "build_condition",
+    label: "worships Example",
+    condition: {
+      kind: "divine",
+      requirement: { kind: "worships", deity: { record_key: deity } },
+    },
+  };
+  const exclusion = {
+    kind: "build_condition",
+    label: "does not worship Example",
+    condition: {
+      kind: "divine",
+      requirement: { kind: "does_not_worship", deity },
+    },
+  };
+  prepare({ kind: "any_of", children: [worship, exclusion] });
+  publish(0, 9, "/children/0");
+  const conditions = JSON.parse(invoke("snapshot", workspace, catalog));
+  assert.deepEqual(conditions.clauses[0].links, [
+    {
+      path: "/children/0",
+      target: deity,
+      label: "worships Example",
+      evidence: "worships",
+    },
+  ]);
+
+  db.prepare("UPDATE records SET source_type = 'spell' WHERE key = ?").run(key);
+  prepare(prose, prose);
+  assert.equal(
+    compare(after, snapshot("ineligible")).mappings[0].status,
+    "ineligible",
+  );
+
+  const action = "actionspf2e:QDW9H8XLIjuW2fE4";
+  const wrongKind = "actionspf2e:wrong-kind";
+  const wrongPack = "classfeatures:wrong-pack";
+  writeFileSync(
+    catalog,
+    JSON.stringify({
+      status: "ok",
+      data: {
+        mappings: {
+          spellstrike: action,
+          "wrong kind": wrongKind,
+          "wrong pack": wrongPack,
+        },
+      },
+    }),
+  );
+  record.run(
+    4,
+    action,
+    "Spellstrike",
+    "spellstrike",
+    "actionspf2e",
+    "action",
+    "action.json",
+  );
+  record.run(
+    5,
+    wrongKind,
+    "Wrong Kind",
+    "wrong kind",
+    "actionspf2e",
+    "feat",
+    "wrong-kind.json",
+  );
+  record.run(
+    6,
+    wrongPack,
+    "Wrong Pack",
+    "wrong pack",
+    "classfeatures",
+    "action",
+    "wrong-pack.json",
+  );
+  const statuses = () =>
+    Object.fromEntries(
+      JSON.parse(invoke("snapshot", workspace, catalog)).mappings.map(
+        ({ phrase, status }) => [phrase, status],
+      ),
+    );
+  assert.deepEqual(statuses(), {
+    spellstrike: "present",
+    "wrong kind": "ineligible",
+    "wrong pack": "ineligible",
+  });
+  db.prepare("UPDATE artifact_context SET context_json = ?").run(
+    JSON.stringify({
+      ...context,
+      reference_preparation: {
+        source_package: "pf2e",
+        pack_systems: { actionspf2e: "other-system" },
+      },
+    }),
+  );
+  assert.equal(statuses().spellstrike, "ineligible");
+
+  const secondOwner = "feats-srd:second-owner";
+  for (const [id, recordKey, name] of [
+    [10, secondOwner, "Second owner"],
+    [11, "feats-srd:druid-companion", "Companion (Druid)"],
+    [12, "feats-srd:ranger-companion", "Companion (Ranger)"],
+  ]) {
+    record.run(
+      id,
+      recordKey,
+      name,
+      name.toLowerCase(),
+      "feats-srd",
+      "feat",
+      "companion.json",
+    );
+  }
+  const scoped = {
+    [owner]: {
+      companion: {
+        target: "feats-srd:druid-companion",
+        title: "Companion (Druid)",
+      },
+    },
+    [secondOwner]: {
+      companion: {
+        target: "feats-srd:ranger-companion",
+        title: "Companion (Ranger)",
+      },
+    },
+  };
+  const writeScopedCatalog = (scoped) =>
+    writeFileSync(
+      catalog,
+      JSON.stringify({ status: "ok", data: { mappings: {}, scoped } }),
+    );
+  writeScopedCatalog(scoped);
+  const beforeScoped = snapshot("scoped-unused");
+
+  prepare({
+    kind: "record",
+    record_key: scoped[owner].companion.target,
+    label: "Companion",
+    evidence: "qualified_title",
+  });
+  publish(0, 11);
+  db.prepare(
+    "UPDATE records SET name_lookup_key = 'renamed' WHERE record_id = 12",
+  ).run();
+  const afterScoped = snapshot("scoped-published");
+  const changesByOwner = Object.fromEntries(
+    compare(beforeScoped, afterScoped).mappingChanges.map(
+      ({ before, after }) => [
+        after.owner,
+        [before.status, before.uses, after.status, after.uses],
+      ],
+    ),
+  );
+  assert.deepEqual(changesByOwner, {
+    [owner]: ["present", 0, "present", 1],
+    [secondOwner]: ["present", 0, "renamed", 0],
+  });
+  writeScopedCatalog({
+    [secondOwner]: scoped[secondOwner],
+    [owner]: scoped[owner],
+  });
+  const reordered = compare(afterScoped, snapshot("scoped-reordered"));
+  assert.equal(reordered.before.catalogSha256, reordered.after.catalogSha256);
+  writeScopedCatalog({ [secondOwner]: scoped[secondOwner] });
+  const removed = compare(afterScoped, snapshot("scoped-removed"));
+  assert.notEqual(removed.before.catalogSha256, removed.after.catalogSha256);
+  assert.equal(removed.mappingChanges[0].before.owner, owner);
+  assert.equal(removed.mappingChanges[0].after, null);
+});
