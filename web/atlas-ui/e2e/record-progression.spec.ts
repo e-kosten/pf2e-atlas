@@ -163,6 +163,16 @@ test("traces one painted connector and preserves the graph view on selection", a
   );
   const joinToRecord = connectors.find(({ id }) => id?.endsWith(`"record:${MEDIC}"]`))!;
   const camera = await graphCamera(canvas);
+  const highlight = canvas.locator(".progression-graph__selected-connector");
+  const card = (await canvas
+    .getByRole("button", { name: "Medic Dedication, Level 2", exact: true })
+    .boundingBox())!;
+  await page.mouse.move(card.x + card.width / 2, card.y + card.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(joinToRecord.x, joinToRecord.y, { steps: 5 });
+  await page.mouse.up();
+  await expect(highlight).toHaveCount(0);
+
   // Select just beside the thin visible stroke.
   const pointer = { x: joinToRecord.x + 3, y: joinToRecord.y };
   await page.mouse.move(pointer.x, pointer.y);
@@ -173,7 +183,6 @@ test("traces one painted connector and preserves the graph view on selection", a
     }, pointer),
   ).toBe("pointer");
   await page.mouse.click(joinToRecord.x + 3, joinToRecord.y);
-  const highlight = canvas.locator(".progression-graph__selected-connector");
   await expect(highlight).toHaveAttribute("d", joinToRecord.path);
   expect(await graphCamera(canvas)).toEqual(camera);
   const details = page.getByRole("complementary", {
@@ -269,6 +278,61 @@ test("selects a qualified reference by keyboard and keeps its two drawn endpoint
   await expect(
     entry.getByRole("heading", { name: "Dispel Magic", exact: true }),
   ).toBeFocused();
+});
+
+test("preserves a connector selected while a downstream branch is loading", async ({
+  page,
+}) => {
+  const pendingPage = Promise.withResolvers<void>();
+  const release = Promise.withResolvers<void>();
+  await page.route("**/api/records/progression", async (route) => {
+    const body = route.request().postDataJSON();
+    if (
+      body.selection?.record_key === PATHFINDER_AGENT &&
+      body.direction === "required_by" &&
+      body.offset === 12
+    ) {
+      pendingPage.resolve();
+      await release.promise;
+    }
+    await route.continue();
+  });
+  try {
+    await page.goto(
+      `/records/${PATHFINDER_AGENT}?record_view=explore&record_tab=progression`,
+    );
+    await page.getByText("Graph", { exact: true }).click();
+    const canvas = page.locator(".progression-graph__viewport");
+    const original = canvas.locator(".x6-edge path[stroke-width='1.5']");
+    await expect(original).toHaveCount(1);
+    await canvas
+      .getByRole("button", { name: "Expand dependents of Pathfinder Agent Dedication" })
+      .press("Enter");
+    await pendingPage.promise;
+    const point = await original.evaluate((element) => {
+      const path = element as SVGPathElement;
+      const { x, y } = path
+        .getPointAtLength(path.getTotalLength() / 2)
+        .matrixTransform(path.getScreenCTM()!);
+      return { x, y, edge: path.closest(".x6-edge")!.getAttribute("data-cell-id")! };
+    });
+    await page.mouse.click(point.x, point.y);
+    const highlight = canvas.locator(".progression-graph__selected-connector");
+    await expect(highlight.locator("..")).toHaveAttribute("data-cell-id", point.edge);
+    await page
+      .getByRole("complementary", { name: "Selected graph connection" })
+      .getByRole("button", { name: "Pathfinder Agent Dedication", exact: true })
+      .click();
+    const endpointView = await graphCamera(canvas);
+
+    release.resolve();
+    await expect.poll(() => original.count()).toBeGreaterThan(1);
+    await expect(canvas).not.toHaveAttribute("data-layout-motion", "");
+    await expect(highlight.locator("..")).toHaveAttribute("data-cell-id", point.edge);
+    expect(await graphCamera(canvas)).toEqual(endpointView);
+  } finally {
+    release.resolve();
+  }
 });
 
 for (const order of [

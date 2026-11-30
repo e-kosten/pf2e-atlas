@@ -198,6 +198,7 @@ export function ProgressionGraphCanvas({
     graph.current = instance;
     const surface = select(element);
     let pan: { id: number; x: number; y: number } | undefined;
+    let connectorPress = false;
     let panMoved = false;
     let clickSequenceDragged = false;
     let connectorClick = false;
@@ -268,6 +269,7 @@ export function ProgressionGraphCanvas({
         return;
       }
       if (pan) return;
+      connectorPress = !event.button && !modified(event) && !isCardTarget(event.target);
       panMoved = false;
       if (event.button || event.ctrlKey || buttonAtEvent(event)) return;
       event.preventDefault();
@@ -317,6 +319,7 @@ export function ProgressionGraphCanvas({
       clickSequenceDragged = panMoved || (event.detail > 1 && clickSequenceDragged);
       panMoved = false;
       connectorClick =
+        connectorPress &&
         !clickSequenceDragged &&
         !event.button &&
         !modified(event) &&
