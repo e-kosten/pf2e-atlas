@@ -1,4 +1,5 @@
 import { useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
+import { useLocation } from "@tanstack/react-router";
 import {
   useEffect,
   useLayoutEffect,
@@ -44,6 +45,8 @@ type Frame = {
   contents: GraphContents;
   canvas: GraphContents;
   layout: GraphLayout;
+  atlasLayout?: GraphLayout;
+  routerStatus?: "libavoid" | "clearance" | "unavailable";
 };
 type SavedView = { frame?: Frame; selected?: string; viewport?: GraphViewport };
 type Attachment = {
@@ -122,6 +125,7 @@ async function arrange(
   current?: Frame,
   id?: string,
   change?: LayoutChange,
+  trial?: boolean,
 ): Promise<Frame> {
   const contents = graphContents(graph);
   const canvas = canvasProgression(contents);
@@ -130,11 +134,26 @@ async function arrange(
   const layout = await layoutProgression(
     canvas,
     sizes,
-    current?.layout,
+    current?.atlasLayout ?? current?.layout,
     anchor,
     change,
   );
-  return { graph, contents, canvas, layout };
+  const frame = { graph, contents, canvas, layout };
+  if (import.meta.env.DEV && trial) {
+    const result = await import("./progressionGraphLibavoidPreview")
+      .then(({ routeLibavoidPreview }) => routeLibavoidPreview(layout))
+      .catch(() => undefined);
+    if (result) {
+      return {
+        ...frame,
+        atlasLayout: layout,
+        layout: result.layout,
+        routerStatus: result.status === "libavoid" ? "libavoid" : result.reason,
+      };
+    }
+    return { ...frame, routerStatus: "unavailable" };
+  }
+  return frame;
 }
 
 /** The committed view survives the visit; requests and queued commits belong to the attachment. */
@@ -145,11 +164,23 @@ export function useProgressionGraph(
   surface: RefObject<HTMLDivElement | null>,
 ) {
   const client = useQueryClient();
+  const trial = useLocation({
+    select: ({ searchStr }) =>
+      import.meta.env.DEV &&
+      new URLSearchParams(searchStr).get("graph_router") === "libavoid",
+  });
   const generation = detail.artifact_generation;
   const root = recordId(detail.selected);
   const key = useMemo(
-    () => ["progression-graph", "expressions", generation, detail.selected, visit],
-    [detail.selected, generation, visit],
+    () => [
+      "progression-graph",
+      "expressions",
+      generation,
+      detail.selected,
+      visit,
+      trial,
+    ],
+    [detail.selected, generation, visit, trial],
   );
   const { data: saved } = useQuery({
     queryKey: key,
@@ -194,7 +225,10 @@ export function useProgressionGraph(
       detail.record.title,
       detail.record.level ?? undefined,
     );
-    void Promise.all([arrange(graph, host), waitForWidth(host)]).then(
+    void Promise.all([
+      arrange(graph, host, undefined, undefined, undefined, trial),
+      waitForWidth(host),
+    ]).then(
       ([frame]) => {
         if (live) client.setQueryData<SavedView>(key, (old) => ({ ...old, frame }));
       },
@@ -205,7 +239,7 @@ export function useProgressionGraph(
     return () => {
       live = false;
     };
-  }, [attempt, client, detail.record, key, overview, surface]);
+  }, [attempt, client, detail.record, key, overview, surface, trial]);
 
   const { branches, reads } = useMemo(() => {
     const branches = new Map<string, Map<GraphDirection, BranchStatus>>();
@@ -335,6 +369,7 @@ export function useProgressionGraph(
           frame,
           id,
           direction ?? (action === "hide" ? "hide" : "collapse"),
+          trial,
         );
         if (!valid()) return;
         const selected = client.getQueryData<SavedView>(key)?.selected ?? root;

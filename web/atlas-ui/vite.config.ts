@@ -12,6 +12,8 @@ export default defineConfig({
     tanstackRouter({ target: "react", autoCodeSplitting: true }),
     react(),
   ],
+  // Resolve the preview router’s WASM beside its original browser module.
+  optimizeDeps: { exclude: ["libavoid-js"] },
   build: {
     rolldownOptions: {
       output: {

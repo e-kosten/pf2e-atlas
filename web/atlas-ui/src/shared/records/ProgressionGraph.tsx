@@ -291,6 +291,19 @@ function GraphWorkspace({
         {item.level != null && (
           <div className="progression-graph__meta">Level {item.level}</div>
         )}
+        {import.meta.env.DEV && frame.routerStatus && (
+          <div
+            className="progression-graph__meta"
+            role="status"
+            data-graph-router={frame.routerStatus}
+          >
+            {frame.routerStatus === "libavoid"
+              ? "libavoid routing"
+              : frame.routerStatus === "clearance"
+                ? "Atlas routing · libavoid needs more clearance"
+                : "Atlas routing · libavoid unavailable"}
+          </div>
+        )}
       </div>
       <div className="progression-graph__sections">
         <DirectionSection

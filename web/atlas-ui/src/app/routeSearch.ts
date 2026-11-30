@@ -142,6 +142,8 @@ function readingSearch(search: AtlasSearchParams): AtlasSearchParams {
   if (definition.definitionKey) result.definition_key = definition.definitionKey;
   if (view.view === "explore") result.record_view = "explore";
   if (view.tab) result.record_tab = view.tab;
+  if (import.meta.env.DEV && search.graph_router === "libavoid")
+    result.graph_router = "libavoid";
   return result;
 }
 

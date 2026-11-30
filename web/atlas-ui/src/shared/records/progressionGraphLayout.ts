@@ -23,7 +23,7 @@ export type ProgressionEdge = GraphRelation & {
 export type GraphLayout = { nodes: ProgressionNode[]; edges: ProgressionEdge[] };
 
 export type CardSize = { width: number; height: number };
-type Box = GraphPoint & CardSize;
+export type Box = GraphPoint & CardSize;
 export type Side = "up" | "down" | "left" | "right";
 export const edgeStyle = {
   cornerRadius: 6,
@@ -628,7 +628,7 @@ async function elkPositions(
   );
 }
 
-function hitsBox(points: GraphPoint[], box: Box, padding = edgeClearance) {
+export function hitsBox(points: GraphPoint[], box: Box, padding = edgeClearance) {
   return points.slice(1).some((to, index) => {
     const from = points[index];
     return (
@@ -640,7 +640,12 @@ function hitsBox(points: GraphPoint[], box: Box, padding = edgeClearance) {
   });
 }
 
-function port(box: Box, side: Side, offset = 0, stub = 10): [GraphPoint, GraphPoint] {
+export function port(
+  box: Box,
+  side: Side,
+  offset = 0,
+  stub = 10,
+): [GraphPoint, GraphPoint] {
   const x =
     box.x +
     (side === "left" ? 0 : side === "right" ? box.width : box.width / 2 + offset);
@@ -830,10 +835,10 @@ function routeEdges(
   return edges.map(({ id }) => routes.get(id)!);
 }
 
-function arrowheadBox(target: Box, side: Side): Box {
+export function arrowheadBox(target: Box, side: Side, offset = 0): Box {
   const depth = edgeStyle.arrowGap + edgeStyle.strokeWidth + edgeStyle.arrowLength;
   const radius = edgeStyle.arrowHalfWidth;
-  const [point, back] = port(target, side, 0, depth);
+  const [point, back] = port(target, side, offset, depth);
   // Include the arrowhead and the gap to its card. Normal obstacle padding
   // also leaves room between the marker and a passing line.
   return point.x === back.x
@@ -1057,7 +1062,7 @@ function routeInterference(
   return cost;
 }
 
-function compactPoints(points: GraphPoint[]) {
+export function compactPoints(points: GraphPoint[]) {
   const result: GraphPoint[] = [];
   for (const point of points) {
     const last = result[result.length - 1];
