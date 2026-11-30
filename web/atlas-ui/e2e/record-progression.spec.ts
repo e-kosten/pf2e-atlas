@@ -379,13 +379,19 @@ test("abandons the pending shortcut when the displayed spell rank changes", asyn
   await expect(page).toHaveURL(/rank=5/);
 });
 
-for (const { key, target, surface } of [
+for (const { key, target, targetRecord, surface } of [
   {
     key: "feats-srd:wteuGNhOXLvBudRQ",
     target: "Bonded Animal",
+    targetRecord: "feats-srd:pLjvgeqwHrYdg411",
     surface: "prerequisite",
   },
-  { key: "classfeatures:OmgtSDV1FubDUqWR", target: "Gunslinger", surface: "class" },
+  {
+    key: "classfeatures:OmgtSDV1FubDUqWR",
+    target: "Gunslinger",
+    targetRecord: "classes:Z9li154CPNmun29Q",
+    surface: "class",
+  },
 ]) {
   test(`opening a Read ${surface} drawer retires the pending Progression shortcut`, async ({
     page,
@@ -404,7 +410,9 @@ for (const { key, target, surface } of [
     await page.goto("/records/" + key);
     const origin = page.url();
     const action = page.getByRole("button", { name: "Progression", exact: true });
-    const reference = page.getByRole("link", { name: target, exact: true });
+    const reference = page
+      .getByRole("link", { name: target, exact: true })
+      .and(page.locator(`a[href="/records/${targetRecord}"]`));
     const drawer = page.getByRole("dialog", { name: target, exact: true });
     try {
       const related = page.waitForResponse("**/api/related");
