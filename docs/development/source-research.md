@@ -192,10 +192,16 @@ Keep one normalized prerequisite phrase and exact Foundry record key per line
 in [mappings.toml](../../crates/atlas-record/src/progression/mappings.toml).
 Add an entry when the same prerequisite phrase names the same target throughout
 the corpus. Explicit Foundry references take precedence. Review the source
-when a phrase becomes ambiguous or its target stops matching. Advance
-`PROGRESSION_RECIPE` when mappings or resolution behavior change so setup refreshes the
-published prerequisites. Capture the baseline and candidate with the same
-catalog when testing a source-only change.
+when a phrase becomes ambiguous or its target stops matching. When the same
+phrase names different feats in different companion chains, use a
+`[scoped."<owner key>"]` section with the phrase, exact target key and expected
+Foundry title. The audit tracks each scoped entry by owner and phrase.
+
+Setup with local Foundry source fingerprints the compiled catalog and refreshes
+published prerequisites when mappings change. The progression recipe is checked
+when a workspace opens. Advance it for interpretation changes that require
+existing workspaces to refresh before reading. Capture the baseline and
+candidate with the same catalog when testing a source-only change.
 
 For reviewed action mappings, verify the exact title and root action in
 `actionspf2e`. Check the dependent feat's wording when an action shares its

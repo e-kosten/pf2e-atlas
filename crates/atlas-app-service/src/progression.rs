@@ -163,16 +163,25 @@ pub(crate) fn record_hint(
     let mut inline_links = Vec::new();
     if let Some(progression) = retrieval.read_progression(source.key())? {
         let titles = prerequisite_titles(retrieval, std::iter::once(&progression))?;
-        for clause in &progression.requirements {
+        for (index, clause) in progression.requirements.iter().enumerate() {
             if let Some(text) = source.authored_content_at(&clause.locator).value() {
-                collect_inline_links(
-                    &clause.expression,
-                    &clause.locator.field,
-                    text,
-                    retrieval,
-                    &titles,
-                    &mut inline_links,
-                );
+                clause.visit_nodes(index, |expression, _, _, _| {
+                    if let Some((record_key, Some(range))) = expression.linked_record()
+                        && let Some(fragment) = text.get(range.start..range.end)
+                    {
+                        inline_links.push(ProgressionInlineLinkView {
+                            field: clause.locator.field.clone(),
+                            text: fragment.to_owned(),
+                            label: titles
+                                .get(record_key)
+                                .filter(|title| {
+                                    title.as_str() != fragment && equal_case(title, fragment)
+                                })
+                                .cloned(),
+                            navigation: navigation(record_key, retrieval),
+                        });
+                    }
+                });
             }
         }
     }
@@ -180,38 +189,6 @@ pub(crate) fn record_hint(
         inline_links,
         has_prerequisite_dependents,
     }))
-}
-
-fn collect_inline_links(
-    expression: &PrerequisiteExpression,
-    field: &str,
-    text: &str,
-    retrieval: &AtlasRetrievalService,
-    titles: &BTreeMap<RecordKey, String>,
-    links: &mut Vec<ProgressionInlineLinkView>,
-) {
-    match expression {
-        PrerequisiteExpression::AllOf { children } | PrerequisiteExpression::AnyOf { children } => {
-            for child in children {
-                collect_inline_links(child, field, text, retrieval, titles, links);
-            }
-        }
-        _ => {
-            if let Some((record_key, Some(range))) = expression.linked_record()
-                && let Some(fragment) = text.get(range.start..range.end)
-            {
-                links.push(ProgressionInlineLinkView {
-                    field: field.to_owned(),
-                    text: fragment.to_owned(),
-                    label: titles
-                        .get(record_key)
-                        .filter(|title| title.as_str() != fragment && equal_case(title, fragment))
-                        .cloned(),
-                    navigation: navigation(record_key, retrieval),
-                });
-            }
-        }
-    }
 }
 
 fn prerequisite_titles<'a>(
@@ -337,12 +314,9 @@ fn requirement_views(
         });
     }
     for (index, clause) in record.requirements.iter().enumerate() {
-        rendered.append(
-            &clause.expression,
-            &format!("/requirements/{index}/expression"),
-            group_depth,
-            false,
-        );
+        clause.visit_nodes(index, |expression, path, depth, alternative| {
+            rendered.append(expression, path, depth + group_depth, alternative);
+        });
     }
     (rendered.requirements, rendered.witnesses)
 }
@@ -480,16 +454,6 @@ impl RequirementViews<'_> {
                 _ => None,
             },
         });
-        if let Expr::AllOf { children } | Expr::AnyOf { children } = expression {
-            for (index, child) in children.iter().enumerate() {
-                self.append(
-                    child,
-                    &format!("{path}/children/{index}"),
-                    depth + 1,
-                    alternative || kind == Kind::AnyOf,
-                );
-            }
-        }
     }
 }
 

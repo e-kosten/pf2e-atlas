@@ -7,6 +7,7 @@ use crate::source_content::{ContentAudience, ContentVisibilityRule};
 use crate::source_record::{SourceReferenceIndex, prepare_record_content};
 use atlas_foundry_model::{SourceContext, admit_document_source};
 use serde_json::{Value, json};
+use std::sync::LazyLock;
 
 fn record(pack: &str, source: Value) -> SourceBackedRecord {
     let body = serde_json::to_vec(&source).unwrap();
@@ -1788,6 +1789,15 @@ fn reviewed_companion_chain_does_not_retarget_to_a_namesake() {
         before.requirements[0].expression,
         PrerequisiteExpression::Unresolved { .. }
     ));
+    let renamed = feat(
+        "feats-srd",
+        ranger.key().id().as_str(),
+        "Renamed Companion",
+        &[],
+    );
+    index.insert(&renamed, "packs/pf2e/feats/class/ranger/incredible.json");
+    let before = progression(&dependent, &index, &resolver).unwrap();
+    assert!(before.record_targets().is_empty());
     index.insert(&ranger, "packs/pf2e/feats/class/ranger/incredible.json");
     let after = progression(&dependent, &index, &resolver).unwrap();
     assert_eq!(
@@ -1796,5 +1806,62 @@ fn reviewed_companion_chain_does_not_retarget_to_a_namesake() {
             .linked_record()
             .map(|(key, _)| key),
         Some(ranger.key())
+    );
+}
+
+#[test]
+fn nested_requirement_nodes_share_the_published_paths_and_alternative_context() {
+    use PrerequisiteExpression::{AllOf, AnyOf, Record};
+
+    let target = "feats-srd:DifferentFeat001".parse().unwrap();
+    let linked = Record {
+        record_key: target,
+        label: "Feat".into(),
+        evidence: PrerequisiteEvidence::ExactTitle,
+        text_range: None,
+    };
+    let owner = feat("feats-srd", "ExampleOwner0001", "Owner", &["Feat", "Feat"]);
+    let index = ProgressionIndex::new().unwrap();
+    let mut record = progression(&owner, &index, &SourceReferenceIndex::default()).unwrap();
+    record.requirements[0].expression = AnyOf {
+        children: vec![
+            linked.clone(),
+            AllOf {
+                children: vec![linked.clone()],
+            },
+        ],
+    };
+    record.requirements[1].expression = linked;
+
+    let mut visits = Vec::new();
+    for (index, clause) in record.requirements.iter().enumerate() {
+        clause.visit_nodes(index, |expression, path, depth, alternative| {
+            if expression.linked_record().is_some() {
+                visits.push((path.to_owned(), depth, alternative));
+            }
+        });
+    }
+    assert_eq!(
+        visits,
+        [
+            ("/requirements/0/expression/children/0".into(), 1, true),
+            (
+                "/requirements/0/expression/children/1/children/0".into(),
+                2,
+                true
+            ),
+            ("/requirements/1/expression".into(), 0, false),
+        ]
+    );
+    assert_eq!(
+        record
+            .record_targets()
+            .into_iter()
+            .map(|target| target.leaf_path)
+            .collect::<Vec<_>>(),
+        visits
+            .into_iter()
+            .map(|(path, _, _)| path)
+            .collect::<Vec<_>>()
     );
 }

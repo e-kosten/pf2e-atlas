@@ -323,16 +323,19 @@ impl ClauseParser<'_> {
                     label: fragment.text.to_owned(),
                 });
             }
-            if let Some((target, target_id)) = self.companion_chain(fragment) {
+            if let Some(mapping) = self
+                .index
+                .scoped_mappings
+                .get(self.owner)
+                .and_then(|entries| entries.get(&normalize_title(fragment.text)))
+            {
                 let candidate = self
                     .index
                     .candidates
-                    .get(&normalize_title(target))?
+                    .get(&normalize_title(&mapping.title))?
                     .iter()
                     .find(|candidate| {
-                        candidate.family == "feat"
-                            && candidate.key.pack().as_str() == "feats-srd"
-                            && candidate.key.id().as_str() == target_id
+                        candidate.family == "feat" && candidate.key == mapping.target
                     })?;
                 return Some(Expression::Record {
                     record_key: candidate.key.clone(),
@@ -343,48 +346,6 @@ impl ClauseParser<'_> {
             }
         }
         self.named_reference(fragment)
-    }
-
-    fn companion_chain(&self, fragment: Fragment<'_>) -> Option<(&'static str, &'static str)> {
-        if self.owner.pack().as_str() != "feats-srd" {
-            return None;
-        }
-        // The same three titles also appear as capabilities and in other archetype chains.
-        let (authored, target, target_id) = match self.owner.id().as_str() {
-            "3r5rg0BCqSh5RBNS" => (
-                "Incredible Companion",
-                "Incredible Companion (Druid)",
-                "qgW8uHJXJGl3DKBS",
-            ),
-            "Fai5VMyrtOrYC5JL" => (
-                "Incredible Companion",
-                "Incredible Companion (Ranger)",
-                "U52NMdeSNbjSSRHE",
-            ),
-            "U52NMdeSNbjSSRHE" => (
-                "Mature Animal Companion",
-                "Mature Animal Companion (Ranger)",
-                "tpkJXDpSuGznfzGJ",
-            ),
-            "qgW8uHJXJGl3DKBS" => (
-                "Mature Animal Companion",
-                "Mature Animal Companion (Druid)",
-                "yozSCfdLFHVBbTxj",
-            ),
-            "tpkJXDpSuGznfzGJ" => (
-                "Animal Companion",
-                "Animal Companion (Ranger)",
-                "1JnERVwnPtX620f2",
-            ),
-            "yozSCfdLFHVBbTxj" => ("Animal Companion", "Animal Companion", "f2Pl5dWEL9ZvEyI1"),
-            "lGB1C4r2EtqDY9oy" => (
-                "Spirit Familiar",
-                "Spirit Familiar (Animist)",
-                "8VvRnIQI2x9bmlmQ",
-            ),
-            _ => return None,
-        };
-        (normalize_title(fragment.text) == normalize_title(authored)).then_some((target, target_id))
     }
 
     fn authored_reference(&self, text: &str) -> Option<Expression> {

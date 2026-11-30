@@ -80,6 +80,20 @@ function readClauses(db) {
   return clauses;
 }
 
+function normalizeTitle(text) {
+  return Array.from(text.replaceAll("’", "'").normalize("NFC"), (character) =>
+    character.toLowerCase(),
+  )
+    .join("")
+    .trim()
+    .replace(/\s+/gu, " ")
+    .normalize("NFC");
+}
+
+function mappingIdentity({ owner, phrase }) {
+  return JSON.stringify([owner ?? null, phrase]);
+}
+
 function readMappings(db, context, clauses, pairs) {
   const records = db
     .prepare(
@@ -92,55 +106,110 @@ function readMappings(db, context, clauses, pairs) {
   `,
     )
     .all();
-  const uses = new Map();
-  for (const clause of clauses)
-    for (const { target, evidence } of clause.links)
-      if (evidence === "reviewed_mapping")
-        uses.set(target, (uses.get(target) ?? 0) + 1);
+  const byKey = new Map(records.map((record) => [record.key, record]));
+  const globalUses = new Map();
+  const scopedUses = new Map();
+  for (const clause of clauses) {
+    for (const { target, evidence, label } of clause.links) {
+      if (evidence === "reviewed_mapping") {
+        globalUses.set(target, (globalUses.get(target) ?? 0) + 1);
+      } else if (evidence === "qualified_title" && typeof label === "string") {
+        const key = JSON.stringify([
+          clause.owner,
+          normalizeTitle(label),
+          target,
+        ]);
+        scopedUses.set(key, (scopedUses.get(key) ?? 0) + 1);
+      }
+    }
+  }
   const reference = context.reference_preparation;
-  return pairs.map(([phrase, target]) => {
-    const record = records.find(({ key }) => key === target) ?? null;
+  const applies = (record) =>
+    record.documentKind === "Item" &&
+    record.pack !== "bestiary-ability-glossary-srd" &&
+    reference?.source_package === "pf2e" &&
+    (!Object.hasOwn(reference.pack_systems ?? {}, record.pack) ||
+      reference.pack_systems[record.pack] === "pf2e");
+  const scopedFeat = (record) =>
+    applies(record) && record.pack === "feats-srd" && record.type === "feat";
+
+  return pairs.map(([phrase, target, owner, title]) => {
+    const record = byKey.get(target) ?? null;
+    const ownerRecord = owner ? byKey.get(owner) : undefined;
+    const expectedTitle = title ? normalizeTitle(title) : phrase;
     let status = "present";
-    if (!record) status = "missing";
-    else if (record.title !== phrase) status = "renamed";
+    if (!record || (owner && !ownerRecord)) status = "missing";
+    else if (record.title !== expectedTitle) status = "renamed";
     else if (
-      record.documentKind !== "Item" ||
-      !(record.pack === "actionspf2e"
-        ? record.type === "action"
-        : targetTypes.has(record.type)) ||
-      record.pack === "bestiary-ability-glossary-srd" ||
-      reference?.source_package !== "pf2e" ||
-      (Object.hasOwn(reference.pack_systems ?? {}, record.pack) &&
-        reference.pack_systems[record.pack] !== "pf2e")
+      owner
+        ? !scopedFeat(record) || !scopedFeat(ownerRecord)
+        : !applies(record) ||
+          !(record.pack === "actionspf2e"
+            ? record.type === "action"
+            : targetTypes.has(record.type))
     )
       status = "ineligible";
     return {
+      ...(owner ? { owner, title } : {}),
       phrase,
       target,
       status,
       record,
-      uses: uses.get(target) ?? 0,
-      candidates: records.filter(({ title }) => title === phrase),
+      uses:
+        (owner
+          ? scopedUses.get(JSON.stringify([owner, phrase, target]))
+          : globalUses.get(target)) ?? 0,
+      candidates: records.filter(
+        ({ title }) => title === phrase || title === expectedTitle,
+      ),
     };
   });
+}
+
+function isObject(value) {
+  return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+
+function sortedEntries(object) {
+  return Object.entries(object).sort(([left], [right]) =>
+    left < right ? -1 : left > right ? 1 : 0,
+  );
 }
 
 function snapshot(path, catalogPath) {
   const catalog = JSON.parse(readFileSync(catalogPath, "utf8"));
   const mappingsByPhrase = catalog.data?.mappings;
+  const scoped = catalog.data?.scoped === undefined ? {} : catalog.data.scoped;
   if (
     catalog.status !== "ok" ||
-    !mappingsByPhrase ||
-    typeof mappingsByPhrase !== "object" ||
-    Array.isArray(mappingsByPhrase) ||
-    !Object.values(mappingsByPhrase).every((key) => typeof key === "string")
+    !isObject(mappingsByPhrase) ||
+    !Object.values(mappingsByPhrase).every((key) => typeof key === "string") ||
+    !isObject(scoped) ||
+    !Object.values(scoped).every(
+      (entries) =>
+        isObject(entries) &&
+        Object.values(entries).every(
+          (entry) =>
+            isObject(entry) &&
+            typeof entry.target === "string" &&
+            typeof entry.title === "string",
+        ),
+    )
   )
     throw new Error(
       "Expected a catalog from atlas-dev source prerequisite-mappings",
     );
-  const entries = Object.entries(mappingsByPhrase).sort(([left], [right]) =>
-    left < right ? -1 : left > right ? 1 : 0,
-  );
+  const entries = [
+    ...sortedEntries(mappingsByPhrase),
+    ...sortedEntries(scoped).flatMap(([owner, entries]) =>
+      sortedEntries(entries).map(([phrase, { target, title }]) => [
+        phrase,
+        target,
+        owner,
+        title,
+      ]),
+    ),
+  ];
   const db = new DatabaseSync(path, { readOnly: true });
   try {
     db.exec("BEGIN");
@@ -221,7 +290,7 @@ function compare(beforePath, afterPath) {
     mappingChanges: diff(
       before.mappings,
       after.mappings,
-      ({ phrase }) => phrase,
+      mappingIdentity,
       (left, right) => JSON.stringify(left) === JSON.stringify(right),
     ),
   };

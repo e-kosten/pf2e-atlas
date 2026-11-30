@@ -288,4 +288,77 @@ test("compares prerequisite links and notices new mapping competitors", (t) => {
     }),
   );
   assert.equal(statuses().spellstrike, "ineligible");
+
+  const secondOwner = "feats-srd:second-owner";
+  for (const [id, recordKey, name] of [
+    [10, secondOwner, "Second owner"],
+    [11, "feats-srd:druid-companion", "Companion (Druid)"],
+    [12, "feats-srd:ranger-companion", "Companion (Ranger)"],
+  ]) {
+    record.run(
+      id,
+      recordKey,
+      name,
+      name.toLowerCase(),
+      "feats-srd",
+      "feat",
+      "companion.json",
+    );
+  }
+  const scoped = {
+    [owner]: {
+      companion: {
+        target: "feats-srd:druid-companion",
+        title: "Companion (Druid)",
+      },
+    },
+    [secondOwner]: {
+      companion: {
+        target: "feats-srd:ranger-companion",
+        title: "Companion (Ranger)",
+      },
+    },
+  };
+  const writeScopedCatalog = (scoped) =>
+    writeFileSync(
+      catalog,
+      JSON.stringify({ status: "ok", data: { mappings: {}, scoped } }),
+    );
+  writeScopedCatalog(scoped);
+  const beforeScoped = snapshot("scoped-unused");
+
+  prepare({
+    kind: "record",
+    record_key: scoped[owner].companion.target,
+    label: "Companion",
+    evidence: "qualified_title",
+  });
+  publish(0, 11);
+  db.prepare(
+    "UPDATE records SET name_lookup_key = 'renamed' WHERE record_id = 12",
+  ).run();
+  const afterScoped = snapshot("scoped-published");
+  const changesByOwner = Object.fromEntries(
+    compare(beforeScoped, afterScoped).mappingChanges.map(
+      ({ before, after }) => [
+        after.owner,
+        [before.status, before.uses, after.status, after.uses],
+      ],
+    ),
+  );
+  assert.deepEqual(changesByOwner, {
+    [owner]: ["present", 0, "present", 1],
+    [secondOwner]: ["present", 0, "renamed", 0],
+  });
+  writeScopedCatalog({
+    [secondOwner]: scoped[secondOwner],
+    [owner]: scoped[owner],
+  });
+  const reordered = compare(afterScoped, snapshot("scoped-reordered"));
+  assert.equal(reordered.before.catalogSha256, reordered.after.catalogSha256);
+  writeScopedCatalog({ [secondOwner]: scoped[secondOwner] });
+  const removed = compare(afterScoped, snapshot("scoped-removed"));
+  assert.notEqual(removed.before.catalogSha256, removed.after.catalogSha256);
+  assert.equal(removed.mappingChanges[0].before.owner, owner);
+  assert.equal(removed.mappingChanges[0].after, null);
 });

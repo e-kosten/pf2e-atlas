@@ -12,7 +12,7 @@ use args::{AnalyzeOptions, AuditPathsOptions, LoadOptions};
 
 pub(crate) fn run_prerequisite_mappings() -> Result<ExitCode, String> {
     let mappings = atlas_record::progression::prerequisite_mappings()?;
-    write_json_data(serde_json::json!({ "mappings": mappings }))?;
+    write_json_data(mappings)?;
     Ok(ExitCode::SUCCESS)
 }
 

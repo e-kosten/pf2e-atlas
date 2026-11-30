@@ -3,6 +3,7 @@ mod build_condition;
 mod casting_requirement;
 mod class_choice;
 pub mod companions;
+mod mappings;
 mod parse;
 #[cfg(test)]
 mod tests;
@@ -32,28 +33,26 @@ use class_choice::ClassChoice;
 use serde::{Deserialize, Serialize};
 use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
-use std::sync::LazyLock;
 use title::normalize_title;
 
-static MAPPINGS: LazyLock<Result<BTreeMap<String, RecordKey>, String>> = LazyLock::new(|| {
-    serde_json::from_str(include_str!(concat!(
-        env!("OUT_DIR"),
-        "/prerequisite_mappings.json"
-    )))
-    .map_err(|err| format!("invalid bundled prerequisite mappings: {err}"))
-});
+const MAPPING_INPUT: &str = include_str!(concat!(env!("OUT_DIR"), "/prerequisite_mappings.json"));
+static MAPPINGS: std::sync::LazyLock<Result<PrerequisiteMappings, String>> =
+    std::sync::LazyLock::new(|| {
+        serde_json::from_str(MAPPING_INPUT)
+            .map_err(|err| format!("invalid bundled prerequisite mappings: {err}"))
+    });
+
+/// Deterministic compiled catalog consumed by source preparation.
+pub fn prerequisite_mapping_input() -> &'static str {
+    MAPPING_INPUT
+}
 
 /// The compiled catalog used by source preparation and contributor diagnostics.
-pub fn prerequisite_mappings() -> Result<&'static BTreeMap<String, RecordKey>, &'static str> {
+pub fn prerequisite_mappings() -> Result<&'static PrerequisiteMappings, &'static str> {
     MAPPINGS.as_ref().map_err(String::as_str)
 }
 
-/// Identity input for the grouped-skill expressions added within progression recipe v4.
-pub const GROUPED_SKILL_PREPARATION: &str = "grouped-skill-prerequisites/v1";
-pub const BUILD_CONDITION_PREPARATION: &str = "build-condition-prerequisites/v1";
-pub const QUALIFIED_CASTING_PREPARATION: &str = "qualified-casting-prerequisites/v1";
-pub const QUALIFIED_PROFICIENCY_COMPANION_PREPARATION: &str =
-    "qualified-proficiency-companion-prerequisites/v1";
+pub use mappings::{PrerequisiteMappings, ScopedPrerequisiteMapping};
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ProgressionRecord {
@@ -225,44 +224,60 @@ pub struct PrerequisiteTarget<'a> {
     pub target_key: &'a RecordKey,
 }
 
-impl ProgressionRecord {
-    pub fn record_targets(&self) -> Vec<PrerequisiteTarget<'_>> {
-        fn visit<'a>(
+impl PrerequisiteClause {
+    /// Visits nodes in source order with their persisted occurrence path, depth
+    /// within this clause and whether the node is below an AnyOf group.
+    pub fn visit_nodes<'a>(
+        &'a self,
+        clause_index: usize,
+        mut visit: impl FnMut(&'a PrerequisiteExpression, &str, usize, bool),
+    ) {
+        fn walk<'a>(
             expression: &'a PrerequisiteExpression,
-            locator: &'a SourceContentLocator,
             path: &mut String,
-            output: &mut Vec<PrerequisiteTarget<'a>>,
+            depth: usize,
+            alternative: bool,
+            visit: &mut impl FnMut(&'a PrerequisiteExpression, &str, usize, bool),
         ) {
-            match expression {
+            visit(expression, path, depth, alternative);
+            let children = match expression {
                 PrerequisiteExpression::AllOf { children }
-                | PrerequisiteExpression::AnyOf { children } => {
-                    for (index, child) in children.iter().enumerate() {
-                        let length = path.len();
-                        path.push_str(&format!("/children/{index}"));
-                        visit(child, locator, path, output);
-                        path.truncate(length);
-                    }
-                }
-                _ => {
-                    if let Some((target_key, _)) = expression.linked_record() {
-                        output.push(PrerequisiteTarget {
-                            locator,
-                            leaf_path: path.clone(),
-                            target_key,
-                        });
-                    }
-                }
+                | PrerequisiteExpression::AnyOf { children } => children,
+                _ => return,
+            };
+            let alternative =
+                alternative || matches!(expression, PrerequisiteExpression::AnyOf { .. });
+            let parent_length = path.len();
+            for (index, child) in children.iter().enumerate() {
+                path.push_str(&format!("/children/{index}"));
+                walk(child, path, depth + 1, alternative, visit);
+                path.truncate(parent_length);
             }
         }
 
+        walk(
+            &self.expression,
+            &mut format!("/requirements/{clause_index}/expression"),
+            0,
+            false,
+            &mut visit,
+        );
+    }
+}
+
+impl ProgressionRecord {
+    pub fn record_targets(&self) -> Vec<PrerequisiteTarget<'_>> {
         let mut targets = Vec::new();
         for (index, clause) in self.requirements.iter().enumerate() {
-            visit(
-                &clause.expression,
-                &clause.locator,
-                &mut format!("/requirements/{index}/expression"),
-                &mut targets,
-            );
+            clause.visit_nodes(index, |expression, path, _, _| {
+                if let Some((target_key, _)) = expression.linked_record() {
+                    targets.push(PrerequisiteTarget {
+                        locator: &clause.locator,
+                        leaf_path: path.to_owned(),
+                        target_key,
+                    });
+                }
+            });
         }
         targets
     }
@@ -291,6 +306,7 @@ struct SpellTraits {
 #[derive(Debug)]
 pub struct ProgressionIndex {
     mappings: &'static BTreeMap<String, RecordKey>,
+    scoped_mappings: &'static BTreeMap<RecordKey, BTreeMap<String, ScopedPrerequisiteMapping>>,
     candidates: BTreeMap<String, Vec<ProgressionCandidate>>,
     excluded: BTreeSet<String>,
 }
@@ -353,7 +369,8 @@ impl ProgressionIndex {
     pub fn new() -> Result<Self, &'static str> {
         let mappings = prerequisite_mappings()?;
         Ok(Self {
-            mappings,
+            mappings: &mappings.mappings,
+            scoped_mappings: &mappings.scoped,
             candidates: BTreeMap::new(),
             excluded: BTreeSet::new(),
         })
