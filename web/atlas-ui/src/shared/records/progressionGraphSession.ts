@@ -100,7 +100,10 @@ function checkBranch(
     return { branch: { status: "exhausted" } };
   let offset: number | undefined;
   for (;;) {
-    const read = progressionQuery(item.navigation, generation, offset);
+    const read = progressionQuery(item.navigation, generation, {
+      branch: true,
+      offset,
+    });
     const query = client.getQueryState(read.queryKey);
     if (isArtifactGenerationChanged(query?.error))
       return {
@@ -378,7 +381,9 @@ export function useProgressionGraph(
         let offset: number | undefined;
         while (valid()) {
           const page = await client
-            .fetchQuery(progressionQuery(navigation, generation, offset))
+            .fetchQuery(
+              progressionQuery(navigation, generation, { branch: true, offset }),
+            )
             .catch((error: unknown) => {
               invalidate(owner, error);
               throw error;

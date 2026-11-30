@@ -888,8 +888,11 @@ test("reads a class choice in a drawer and explores its level-ordered dependents
   page,
 }) => {
   await page.goto("/records/" + HARMONIZE);
-  const choice = page.getByRole("link", { name: "maestro muse", exact: true });
+  const choice = page
+    .locator(".record-reference__prerequisites")
+    .getByRole("link", { name: "Maestro", exact: true });
   await expect(choice).toHaveAttribute("href", recordHref(MAESTRO));
+  await expect(choice.locator("..")).toHaveText("Maestro muse");
   const origin = page.url();
   await choice.press("Enter");
   const drawer = page.getByRole("dialog", { name: "Maestro", exact: true });
@@ -901,10 +904,16 @@ test("reads a class choice in a drawer and explores its level-ordered dependents
 
   await page.getByRole("button", { name: "Progression", exact: true }).click();
   const explore = page.getByRole("region", { name: "Explore record", exact: true });
-  await expect(explore.getByRole("heading", { name: "Prerequisites" })).toBeVisible();
-  await explore
-    .getByRole("link", { name: "Explore progression for maestro muse" })
-    .click();
+  const requirements = explore
+    .getByRole("heading", { name: "Prerequisites" })
+    .locator("..");
+  const progressionChoice = requirements.getByRole("link", {
+    name: "Maestro",
+    exact: true,
+  });
+  await expect(progressionChoice).toHaveAttribute("href", recordHref(MAESTRO));
+  await expect(progressionChoice.locator("..")).toHaveText("Maestro muse");
+  await explore.getByRole("link", { name: "Explore progression for Maestro" }).click();
   await expect(
     explore.getByRole("heading", { name: "Required by", exact: true }),
   ).toBeVisible();
@@ -1134,14 +1143,20 @@ test("keeps compact branches open through a drawer visit and deliberate refocus"
       exact: true,
     })
     .click();
+  const prerequisites = explore
+    .getByRole("heading", { name: "Prerequisites", exact: true })
+    .locator("..");
   await expect(
-    explore.getByRole("heading", { name: "Prerequisites", exact: true }),
+    prerequisites.getByRole("link", { name: "Medic Dedication", exact: true }),
   ).toBeVisible();
   await expect(
-    explore.getByRole("link", { name: "Medic Dedication", exact: true }),
+    prerequisites.getByRole("link", { name: "Treat Condition", exact: true }),
   ).toBeVisible();
   await expect(
-    explore.getByRole("link", { name: "Treat Condition", exact: true }),
+    explore
+      .getByRole("heading", { name: "Available through", exact: true })
+      .locator("..")
+      .getByRole("link", { name: "Medic Dedication", exact: true }),
   ).toBeVisible();
 });
 
@@ -2054,14 +2069,18 @@ test("lists ways to acquire all three companion capabilities and preserves the o
 
   await page.goto("/records/feats-srd:cTR67ZKDD1EKntXw");
   await page.getByRole("button", { name: "Progression", exact: true }).click();
-  await page.getByText("Ways to get a construct companion", { exact: true }).click();
+  const constructSummary = page.getByText("Ways to get a construct companion", {
+    exact: true,
+  });
+  const construct = page.locator("details").filter({ has: constructSummary });
+  await constructSummary.click();
   await expect(
-    page.getByRole("link", { name: "Prototype Companion", exact: true }),
+    construct.getByRole("link", { name: "Prototype Companion", exact: true }),
   ).toBeVisible();
   await expect(
-    page.getByRole("link", { name: "Inventor Dedication", exact: true }),
+    construct.getByRole("link", { name: "Inventor Dedication", exact: true }),
   ).toBeVisible();
-  await expect(page.getByText("Choose", { exact: true }).first()).toBeVisible();
+  await expect(construct.getByText("Choose", { exact: true }).first()).toBeVisible();
 });
 
 test("opens ancestry and class context in the existing drawer at the same row text size", async ({

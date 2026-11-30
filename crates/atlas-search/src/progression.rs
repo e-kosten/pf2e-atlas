@@ -5,6 +5,53 @@ use atlas_record::progression::ProgressionRecord;
 use std::collections::BTreeSet;
 
 impl AtlasRetrievalService {
+    pub fn access_sources(
+        &self,
+        keys: &[RecordKey],
+    ) -> Result<Vec<atlas_record::source_record::SourceBackedRecord>, SearchError> {
+        Ok(self.index.read_source_records(keys)?)
+    }
+
+    pub fn access_class_grants(
+        &self,
+        key: &RecordKey,
+    ) -> Result<Vec<atlas_index::SourceStoredRelationship>, SearchError> {
+        Ok(self.index.read_class_schedule_grants(key)?)
+    }
+
+    pub fn access_grants_for(
+        &self,
+        features: &[RecordKey],
+    ) -> Result<Vec<atlas_index::SourceStoredRelationship>, SearchError> {
+        Ok(self.index.read_scheduled_class_grant_owners(features)?)
+    }
+
+    pub fn access_feat_grants(
+        &self,
+        key: &RecordKey,
+        direction: atlas_index::SourceRelationshipDirection,
+    ) -> Result<Vec<atlas_index::SourceStoredRelationship>, SearchError> {
+        Ok(self.index.read_feat_rule_grants(key, direction)?)
+    }
+
+    pub fn feat_access_from(
+        &self,
+        key: &RecordKey,
+    ) -> Result<Vec<atlas_record::progression::access::FeatAccess>, SearchError> {
+        Ok(self.index.feat_access_from(key)?)
+    }
+
+    pub fn feat_access_to(
+        &self,
+        keys: &[RecordKey],
+    ) -> Result<Vec<atlas_record::progression::access::FeatAccess>, SearchError> {
+        Ok(self.index.feat_access_to(keys)?)
+    }
+
+    pub fn feat_access_exists(&self, key: &RecordKey) -> Result<bool, SearchError> {
+        Ok(self.index.feat_access_exists(key)?)
+    }
+
     /// Return the admitted roots that can be offered as class and ancestry context.
     pub fn progression_owner_records(
         &self,
@@ -35,8 +82,11 @@ impl AtlasRetrievalService {
     pub fn related_progression_keys(
         &self,
         keys: &[RecordKey],
+        include_incoming_access: bool,
     ) -> Result<BTreeSet<RecordKey>, SearchError> {
-        Ok(self.index.related_progression_keys(keys)?)
+        Ok(self
+            .index
+            .related_progression_keys(keys, include_incoming_access)?)
     }
 
     pub fn read_prerequisite_dependents(
@@ -48,6 +98,25 @@ impl AtlasRetrievalService {
         Ok(self
             .index
             .read_prerequisite_dependents(key, offset, limit)?)
+    }
+
+    pub fn read_other_progression_dependents(
+        &self,
+        key: &RecordKey,
+        offset: usize,
+        limit: usize,
+    ) -> Result<ProgressionPage<PrerequisiteDependent>, SearchError> {
+        Ok(self
+            .index
+            .read_progression_dependents(key, offset, limit, true)?)
+    }
+
+    pub fn offered_prerequisite_keys(
+        &self,
+        owner: &RecordKey,
+        members: &[RecordKey],
+    ) -> Result<BTreeSet<RecordKey>, SearchError> {
+        Ok(self.index.offered_prerequisite_keys(owner, members)?)
     }
 
     pub fn read_ancestry_feat_pool(

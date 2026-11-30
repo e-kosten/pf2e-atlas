@@ -136,6 +136,19 @@ prerequisite edges. Exclusions and affiliations without an equivalent source
 record remain conditions. Progression displays these requirements without
 checking a character's eligibility.
 
+Atlas also prepares exact feat access from scoped archetype journal listings,
+checked class choices and multiclass selectors. Each access fact identifies
+the offering source and its evidence. Ingest collects the admitted evidence
+before resolving the routes. Publication replaces the full derived access
+set in the same transaction as the source records, so a changed journal can
+update an unchanged dedication. Index validation replays the access routes
+from checked evidence and compares the complete set. The app service uses
+the class reader's indexed class feat predicate for native and multiclass
+pool membership. Scheduled and fixed grants reuse exact declared-grant
+occurrences. Progression pages keep the offered level, printed feat level
+and selector level distinct. The dedication overview attributes any matching
+prerequisite to the offering before paging the remaining dependents.
+
 `BuildArtifactOptions` composes source paths, locale, selected profile configurations, batching/reuse and output paths.
 `CapturedBuildInputs` owns those options, the source capture and verified supplement
 bytes. Its source fingerprint remains Foundry-only provenance. Setup additionally

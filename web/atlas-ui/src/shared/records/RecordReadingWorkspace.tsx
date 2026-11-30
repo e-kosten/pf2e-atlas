@@ -166,7 +166,9 @@ export function RecordReadingWorkspace({
               void openProgression(event.currentTarget);
             }}
           >
-            Dependent feats
+            {detail?.progression?.has_prerequisite_dependents
+              ? "Dependent feats"
+              : "Feat access"}
           </AtlasLink>
         ),
       )}

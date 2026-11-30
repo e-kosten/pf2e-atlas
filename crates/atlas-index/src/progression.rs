@@ -11,9 +11,9 @@ use atlas_record::source_record::{SourceBackedRecord, SourceContentOutcome, Sour
 use rusqlite::{Connection, OptionalExtension, params};
 use std::collections::{BTreeMap, BTreeSet};
 
-pub const PROGRESSION_RECIPE: &str = "record-progression/v4";
+pub const PROGRESSION_RECIPE: &str = "record-progression/v5";
 pub(crate) const PREREQUISITE_KIND: &str = "Prerequisite";
-pub(crate) const ORDINARY_RELATIONSHIP: &str = "o.kind<>'Prerequisite'";
+pub(crate) const ORDINARY_RELATIONSHIP: &str = "o.kind NOT IN ('Prerequisite','FeatAccess')";
 
 pub struct ProgressionPage<T> {
     pub entries: Vec<T>,
@@ -64,6 +64,23 @@ fn page<T>(mut entries: Vec<T>, limit: usize) -> ProgressionPage<T> {
 }
 
 impl SqliteIndexReader {
+    pub fn read_class_schedule_grants(
+        &self,
+        key: &RecordKey,
+    ) -> Result<Vec<SourceStoredRelationship>, IndexError> {
+        if key.pack().as_str() != "classes" {
+            return Ok(Vec::new());
+        }
+        self.count_statement();
+        let sql = format!(
+            "{} WHERE r.key=? AND o.kind='DeclaredGrant' AND o.owners_json='[]' AND o.field_path LIKE '/system/items/%/uuid' ORDER BY o.ordinal",
+            crate::read_content::RELATIONSHIP_SELECT
+        );
+        let mut statement = self.native()?.prepare_cached(&sql)?;
+        let rows = statement.query_map([key.to_string()], crate::read_content::relationship_row)?;
+        Ok(rows.collect::<Result<_, _>>()?)
+    }
+
     pub fn read_progression(
         &self,
         key: &RecordKey,
@@ -112,6 +129,7 @@ impl SqliteIndexReader {
     pub fn related_progression_keys(
         &self,
         keys: &[RecordKey],
+        include_incoming_access: bool,
     ) -> Result<BTreeSet<RecordKey>, IndexError> {
         let keys = serde_json::to_string(keys)?;
         let packs = self
@@ -126,6 +144,10 @@ impl SqliteIndexReader {
             "SELECT r.key FROM records r
              WHERE r.key IN (SELECT value FROM json_each(?1)) AND (
                 {HAS_PREREQUISITE_DEPENDENTS}
+                OR EXISTS(SELECT 1 FROM relationship_occurrences access
+                    WHERE access.kind='FeatAccess' AND access.record_id=r.record_id)
+                OR (?3 AND EXISTS(SELECT 1 FROM relationship_occurrences access
+                    WHERE access.kind='FeatAccess' AND access.target_record_id=r.record_id))
                 OR EXISTS(SELECT 1 FROM record_progression own
                     WHERE own.record_id=r.record_id AND own.ancestry_access_json IS NOT NULL)
                 OR (?2 IS NOT NULL AND {CURRENT_SYSTEM_PACK} AND {ANCESTRY_FEAT_MATCH} AND EXISTS(
@@ -134,7 +156,9 @@ impl SqliteIndexReader {
                 ))
              )",
         ))?;
-        let rows = statement.query_map(params![keys, packs], |row| row.get(0))?;
+        let rows = statement.query_map(params![keys, packs, include_incoming_access], |row| {
+            row.get(0)
+        })?;
         rows.map(|row| indexed_key(row?)).collect()
     }
 
@@ -144,6 +168,16 @@ impl SqliteIndexReader {
         offset: usize,
         limit: usize,
     ) -> Result<ProgressionPage<PrerequisiteDependent>, IndexError> {
+        self.read_progression_dependents(key, offset, limit, false)
+    }
+
+    pub fn read_progression_dependents(
+        &self,
+        key: &RecordKey,
+        offset: usize,
+        limit: usize,
+        exclude_offered: bool,
+    ) -> Result<ProgressionPage<PrerequisiteDependent>, IndexError> {
         let requested = query_limit(limit)?;
         self.count_statement();
         let mut statement = self.native()?.prepare_cached(
@@ -152,13 +186,19 @@ impl SqliteIndexReader {
             JOIN relationship_occurrences o ON o.target_record_id=target.record_id
             JOIN records r ON r.record_id=o.record_id
             WHERE target.key=?1 AND o.kind='Prerequisite'
+            AND (NOT ?4 OR NOT EXISTS (
+                SELECT 1 FROM relationship_occurrences offer
+                WHERE offer.record_id=target.record_id AND offer.target_record_id=r.record_id
+                AND offer.kind='FeatAccess' AND json_extract(offer.details_json,'$.feat_access.kind')='archetype_feat'
+            ))
             GROUP BY r.record_id
             ORDER BY r.level IS NULL, r.level, r.name_lookup_key, r.key
             LIMIT ?2 OFFSET ?3",
         )?;
-        let rows = statement.query_map(params![key.to_string(), requested, offset], |row| {
-            Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
-        })?;
+        let rows = statement.query_map(
+            params![key.to_string(), requested, offset, exclude_offered],
+            |row| Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?)),
+        )?;
         let entries = rows
             .map(|row| {
                 let (key, paths) = row?;

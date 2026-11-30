@@ -60,7 +60,7 @@ export default function ProgressionGraph(props: Props) {
   const inheritedReference = useReferenceRecordNavigation();
   const onReference = props.onReference ?? inheritedReference;
   const overview = useQuery(
-    progressionQuery(detail.selected, detail.artifact_generation),
+    progressionQuery(detail.selected, detail.artifact_generation, { branch: true }),
   );
   if (overview.error) {
     return (
@@ -80,16 +80,20 @@ export default function ProgressionGraph(props: Props) {
     const ancestry =
       overview.data.ancestry_feat_pools.length ||
       overview.data.available_through.entries.length;
+    const featAccess =
+      overview.data.access_pools.length || overview.data.access_routes.entries.length;
     return (
       <Empty
         image={Empty.PRESENTED_IMAGE_SIMPLE}
         description={
           ancestry
             ? "Ancestry feat access is available in List."
-            : "No linked prerequisites or dependent records."
+            : featAccess
+              ? "Feat access is available in List."
+              : "No linked prerequisites or dependent records."
         }
       >
-        {!!ancestry && <Button onClick={onList}>Show list</Button>}
+        {Boolean(ancestry || featAccess) && <Button onClick={onList}>Show list</Button>}
       </Empty>
     );
   }
@@ -294,11 +298,12 @@ function GraphWorkspace({
               })}
               onClick={(event) => showReference(event, navigation)}
             >
-              {item.label}
+              {item.linkLabel ?? item.label}
             </AtlasLink>
           ) : (
             item.label
           )}
+          {navigation && item.linkLabel && item.label.slice(item.linkLabel.length)}
         </h4>
         {item.level != null && (
           <div className="progression-graph__meta">Level {item.level}</div>

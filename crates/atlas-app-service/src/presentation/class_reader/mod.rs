@@ -37,7 +37,7 @@ pub(crate) fn attach(
     let origin = sources::CLASSES
         .iter()
         .find(|origin| key.pack().as_str() == "classes" && key.id().as_str() == origin.id);
-    let verified_class = origin.filter(|origin| detail.summary.content_hash == origin.sha256);
+    let verified_class = verified_class(&detail.summary);
     if let Some(skills) = class_skill_choice(item) {
         view.starting_skill = Some(ClassChoiceView {
             label: "Trained in".into(),
@@ -277,12 +277,28 @@ fn journal_reference<'a>(
     matching.next().filter(|_| matching.next().is_none())
 }
 
+pub(crate) fn verified_class(
+    summary: &atlas_domain::SourceRecordSummary,
+) -> Option<&'static sources::ClassSource> {
+    sources::CLASSES.iter().find(|class| {
+        summary.key.pack().as_str() == "classes"
+            && summary.key.id().as_str() == class.id
+            && summary.content_hash == class.sha256
+    })
+}
+
+pub(crate) fn class_candidates(
+    traits: &[String],
+) -> impl Iterator<Item = &'static sources::ClassSource> {
+    sources::CLASSES
+        .iter()
+        .filter(|class| traits.iter().any(|value| value == class.slug))
+}
+
 fn feat_search(slug: &str) -> ReferenceFilterActionView {
     ReferenceFilterActionView {
         label: "Browse class feats".into(),
-        predicate: QueryPredicate::new(QueryExpression::AllOf {
-            children: class_feat_filters(slug).into(),
-        }),
+        predicate: class_feat_predicate(slug, None),
     }
 }
 
@@ -312,6 +328,18 @@ fn feat_slot_search(
         value: QueryLiteral::Number(level.into()),
     }));
     Some(QueryPredicate::new(QueryExpression::AllOf { children }))
+}
+
+pub(crate) fn class_feat_predicate(slug: &str, maximum: Option<u8>) -> QueryPredicate {
+    let mut children = class_feat_filters(slug).to_vec();
+    if let Some(maximum) = maximum {
+        children.push(QueryPredicate::new(QueryExpression::Compare {
+            field: "level".into(),
+            op: QueryCompare::Lte,
+            value: QueryLiteral::Number(maximum.into()),
+        }));
+    }
+    QueryPredicate::new(QueryExpression::AllOf { children })
 }
 
 fn class_feat_filters(slug: &str) -> [QueryPredicate; 3] {
