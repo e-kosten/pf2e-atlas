@@ -1,0 +1,20 @@
+name = "Mantle of Gold Plague Zombies"
+source_note = "Mantle of Gold supplies a plague zombie and a sporeborn sheep. The sheep has Headless and Wasting Wheeze, with the same Slow, Grab, and Zombie Rot as the ordinary zombie."
+
+[[peers]]
+id = "plague-zombie"
+name = "Plague Zombie"
+
+[[peers]]
+id = "sporeborn-sheep"
+name = "Sporeborn Sheep"
+
+[[members]]
+key = "sky-kings-tomb-bestiary:l61LDYRBzhgJAKUL"
+name = "Plague Zombie"
+peer = "plague-zombie"
+
+[[members]]
+key = "sky-kings-tomb-bestiary:sUSrjcHVQATWVNeV"
+name = "Sporeborn Sheep"
+peer = "sporeborn-sheep"

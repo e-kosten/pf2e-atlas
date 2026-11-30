@@ -1,0 +1,29 @@
+name = "Bugbear Terror"
+source_note = "Year of Boundless Wonder Event 1 places Bugbear Creepers with Bugbear Terrors on page 15 and Bugbear Terrors with a Bugbear Night Terror on page 18. Creepers use Creep. Terrors and Night Terrors share Startling Grasp and Wicked Mauler at different creature levels."
+
+[[peers]]
+id = "creeper"
+name = "Bugbear Creeper"
+
+[[peers]]
+id = "terror"
+name = "Bugbear Terror"
+
+[[peers]]
+id = "night-terror"
+name = "Bugbear Night Terror"
+
+[[members]]
+key = "pfs-season-4-bestiary:VXAsqEVmE2Gi8ZHk"
+name = "Bugbear Creeper"
+peer = "creeper"
+
+[[members]]
+key = "pfs-season-4-bestiary:lGz4MraAcv1NwyDS"
+name = "Bugbear Terror"
+peer = "terror"
+
+[[members]]
+key = "pfs-season-4-bestiary:fn5Jex9qIMxB86xH"
+name = "Bugbear Night Terror"
+peer = "night-terror"

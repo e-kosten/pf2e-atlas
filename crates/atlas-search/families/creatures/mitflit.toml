@@ -1,0 +1,20 @@
+name = "Mitflit"
+source_note = "The Foundry actor Prank Workshop Mitflit from Pathfinder Kingmaker is labeled a variant. Its block retains Self-Loathing and Vengeful Anger from Mitflit."
+
+[[peers]]
+id = "mitflit"
+name = "Mitflit"
+
+[[peers]]
+id = "prank-workshop-mitflit"
+name = "Prank Workshop Mitflit"
+
+[[members]]
+key = "pathfinder-monster-core:kkAllKGsVCZVGFpf"
+name = "Mitflit"
+peer = "mitflit"
+
+[[members]]
+key = "kingmaker-bestiary:Kmr8s4sEMn365d5M"
+name = "Prank Workshop Mitflit"
+peer = "prank-workshop-mitflit"

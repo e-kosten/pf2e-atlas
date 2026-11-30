@@ -1,0 +1,10 @@
+name = "Cauthooj"
+source_note = "Despair on Danger Island gives the Elder Cauthooj the cauthooj’s Hop-Dodge, Staccato Strike, and Warbling Song."
+
+[[members]]
+key = "pathfinder-monster-core:1a5faH5CCtFfbQHO"
+name = "Cauthooj"
+
+[[members]]
+key = "fists-of-the-ruby-phoenix-bestiary:TEHxsglxWi1i3jSN"
+name = "Elder Cauthooj"

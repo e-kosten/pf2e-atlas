@@ -1,0 +1,20 @@
+name = "Bore Worm Swarm"
+source_note = "The Insatiable Bore Worm Swarm retains the bore worm swarm’s tremorsense and swarm mind. It adds Painful Devouring in its Crypt of Runes role."
+
+[[peers]]
+id = "bore-worm-swarm"
+name = "Bore Worm Swarm"
+
+[[peers]]
+id = "insatiable-bore-worm-swarm"
+name = "Insatiable Bore Worm Swarm"
+
+[[members]]
+key = "pathfinder-bestiary-3:aQusm2Uh1tw00IVb"
+name = "Bore Worm Swarm"
+peer = "bore-worm-swarm"
+
+[[members]]
+key = "revenge-of-the-runelords-bestiary:U8Yep31RWGzEJrxZ"
+name = "Insatiable Bore Worm Swarm"
+peer = "insatiable-bore-worm-swarm"

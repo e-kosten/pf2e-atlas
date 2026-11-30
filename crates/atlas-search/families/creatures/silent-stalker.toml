@@ -1,0 +1,11 @@
+name = "Silent Stalker"
+source_note = "Singer, Stalker, Skinsaw Man gives Niallana the silent stalker’s Sense Murderer, Silent Aura, and Undying Vendetta."
+
+[[members]]
+key = "book-of-the-dead-bestiary:Cl1SZNiURw65rz4p"
+name = "Silent Stalker"
+
+[[members]]
+key = "curtain-call-bestiary:XlEHPOxIIvne6oxe"
+name = "Niallana"
+named_base = { key = "book-of-the-dead-bestiary:Cl1SZNiURw65rz4p", name = "Silent Stalker" }

@@ -1,0 +1,20 @@
+name = "Mandragora"
+source_note = "Pactbreaker gives the Wraithvine Offshoot the mandragora’s Blood Scent, Piercing Shriek, and vulnerability to supernatural darkness."
+
+[[peers]]
+id = "mandragora"
+name = "Mandragora"
+
+[[peers]]
+id = "wraithvine-offshoot"
+name = "Wraithvine Offshoot"
+
+[[members]]
+key = "pathfinder-monster-core-2:V96EY8vLy7alnun9"
+name = "Mandragora"
+peer = "mandragora"
+
+[[members]]
+key = "wardens-of-wildwood-bestiary:xV8QIBCeKOm2GQXL"
+name = "Wraithvine Offshoot"
+peer = "wraithvine-offshoot"

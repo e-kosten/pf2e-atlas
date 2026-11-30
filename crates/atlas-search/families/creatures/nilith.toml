@@ -1,0 +1,20 @@
+name = "Nilith"
+source_note = "The Foundry actor Soaring Nilith from Pathfinder Society Scenario #6-09: The Power of Legends is labeled a variant. Its block retains Mind Crush and its claw Strike from Nilith."
+
+[[peers]]
+id = "nilith"
+name = "Nilith"
+
+[[peers]]
+id = "soaring-nilith"
+name = "Soaring Nilith"
+
+[[members]]
+key = "pathfinder-monster-core:D2Pe38jYbeBxUaxU"
+name = "Nilith"
+peer = "nilith"
+
+[[members]]
+key = "pfs-season-6-bestiary:IMXxbw7DBVZJB79Y"
+name = "Soaring Nilith"
+peer = "soaring-nilith"

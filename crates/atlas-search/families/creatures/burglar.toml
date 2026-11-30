@@ -1,0 +1,38 @@
+name = "Burglar"
+source_note = "The Foundry actor Ninth Army Burglar from Pathfinder Society Scenario #3-11: No Time for Treason is labeled a variant. Its block retains Deny Advantage, Mobility and Nimble Dodge from Burglar. The Foundry actor Ambush Observer from Pathfinder Society Scenario #4-99: Blessings of the Forest is labeled a variant. Its block retains Deny Advantage, Mobility and Nimble Dodge from Burglar. The Bloody Barber Thief retains the Burglar’s Deny Advantage, Mobility, Nimble Dodge, and Surprise Attack. Foundry’s variant descriptor spells the base “burgler.”"
+
+[[peers]]
+id = "burglar"
+name = "Burglar"
+
+[[peers]]
+id = "ninth-army-burglar"
+name = "Ninth Army Burglar"
+
+[[peers]]
+id = "ambush-observer"
+name = "Ambush Observer"
+
+[[peers]]
+id = "bloody-barber-thief"
+name = "Bloody Barber Thief"
+
+[[members]]
+key = "pathfinder-npc-core:sSa18Ra6zGc4Mp71"
+name = "Burglar"
+peer = "burglar"
+
+[[members]]
+key = "pfs-season-3-bestiary:4XlfENtBfF9GB2fy"
+name = "Ninth Army Burglar"
+peer = "ninth-army-burglar"
+
+[[members]]
+key = "pfs-season-4-bestiary:OXhYQYaXtFRHj0EG"
+name = "Ambush Observer"
+peer = "ambush-observer"
+
+[[members]]
+key = "pfs-season-4-bestiary:WET7yEJxJmqQUMmn"
+name = "Bloody Barber Thief"
+peer = "bloody-barber-thief"

@@ -1,0 +1,11 @@
+name = "Spriggan Warlord"
+source_note = "Agai retains the Bestiary 2 Spriggan Warlord’s Bully’s Bludgeon, Enraged Growth, and Warlord’s Training."
+
+[[members]]
+key = "pathfinder-bestiary-2:MDdbC8XDUPFg4FCv"
+name = "Spriggan Warlord"
+
+[[members]]
+key = "kingmaker-bestiary:IGVqtFsNIyghuVsD"
+name = "Agai"
+named_base = { key = "pathfinder-bestiary-2:MDdbC8XDUPFg4FCv", name = "Spriggan Warlord" }

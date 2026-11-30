@@ -1,0 +1,20 @@
+name = "Gray Ooze"
+source_note = "Graveclaw gives the Aquatic Ooze the gray ooze’s Gray Ooze Acid, Motion Sense, and Puddled Ambush."
+
+[[peers]]
+id = "gray-ooze"
+name = "Gray Ooze"
+
+[[peers]]
+id = "aquatic-ooze"
+name = "Aquatic Ooze"
+
+[[members]]
+key = "pathfinder-bestiary-2:V6OBYa51VcehPj22"
+name = "Gray Ooze"
+peer = "gray-ooze"
+
+[[members]]
+key = "blood-lords-bestiary:FiY8hCD5XoZjp9yX"
+name = "Aquatic Ooze"
+peer = "aquatic-ooze"

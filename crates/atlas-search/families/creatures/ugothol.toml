@@ -1,5 +1,5 @@
 name = "Ugothol"
-source_note = "The Dead God’s Hand Ugothol Wretch shares the Monster Core Ugothol’s Claw, Blood Nourishment, Compression, and Sneak Attack. The level 0 wretch has a smaller kit than the level 4 generic actor."
+source_note = "The Dead God’s Hand Ugothol Wretch shares the Monster Core Ugothol’s Claw, Blood Nourishment, Compression, and Sneak Attack. The level 0 wretch has a smaller kit than the level 4 generic actor. The Foundry actor Reglok from Pathfinder Monster Core is labeled a variant. Its block retains Assume Form, Blood Nourishment and Compression from Ugothol."
 
 [[members]]
 key = "the-dead-gods-hand-bestiary:fRjJkktWp7s8NBN7"
@@ -8,3 +8,8 @@ name = "Ugothol Wretch"
 [[members]]
 key = "pathfinder-monster-core:fRjJkktWp7s8NBN7"
 name = "Ugothol"
+
+[[members]]
+key = "the-dead-gods-hand-bestiary:DK6ioM2lVLvIeo0Z"
+name = "Reglok"
+named_base = { key = "pathfinder-monster-core:fRjJkktWp7s8NBN7", name = "Ugothol" }

@@ -1,0 +1,29 @@
+name = "Zombie Hulk"
+source_note = "The Foundry actor Cyclops Zombie from Pathfinder Kingmaker is labeled a variant. Its block retains Corpse Throwing, Slow and Wide Swing from Zombie Hulk. The Foundry actor Enduring Zombie Hulk from Pathfinder Society Scenario #3-09: The Secluded Siege is labeled a variant. Its block retains Corpse Throwing, Slow and Wide Swing from Zombie Hulk."
+
+[[peers]]
+id = "zombie-hulk"
+name = "Zombie Hulk"
+
+[[peers]]
+id = "cyclops-zombie"
+name = "Cyclops Zombie"
+
+[[peers]]
+id = "enduring-zombie-hulk"
+name = "Enduring Zombie Hulk"
+
+[[members]]
+key = "pathfinder-monster-core:EDYKUdYmilw3rgJg"
+name = "Zombie Hulk"
+peer = "zombie-hulk"
+
+[[members]]
+key = "kingmaker-bestiary:8cRXmQ9vd93T0m2N"
+name = "Cyclops Zombie"
+peer = "cyclops-zombie"
+
+[[members]]
+key = "pfs-season-3-bestiary:LHEI3E4THLsz0rr0"
+name = "Enduring Zombie Hulk"
+peer = "enduring-zombie-hulk"

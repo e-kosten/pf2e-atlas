@@ -1,0 +1,20 @@
+name = "Pallid Depths Skeletal Champions"
+source_note = "Delve the Pallid Depths supplies Bloody Skeletal Champions with fast healing for the supply room in B5 and Unstable Skeletal Champions with Explosive Death for the crystal cave. Both use Shield Block and Attack of Opportunity."
+
+[[peers]]
+id = "bloody-skeletal-champion"
+name = "Bloody Skeletal Champion"
+
+[[peers]]
+id = "unstable-skeletal-champion"
+name = "Unstable Skeletal Champion"
+
+[[members]]
+key = "pfs-season-3-bestiary:4S77ftUx1zp7JscD"
+name = "Bloody Skeletal Champion"
+peer = "bloody-skeletal-champion"
+
+[[members]]
+key = "pfs-season-3-bestiary:Hez7S4Mhvi816fHi"
+name = "Unstable Skeletal Champion"
+peer = "unstable-skeletal-champion"

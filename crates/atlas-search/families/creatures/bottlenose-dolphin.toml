@@ -1,0 +1,29 @@
+name = "Bottlenose Dolphin"
+source_note = "The Foundry actor Whalesteed from Pathfinder Lost Omens Travel Guide is labeled a variant. Its block retains Deep Breath and Ramming Speed from Bottlenose Dolphin. The Foundry actor Demonbred Bottlenose Dolphin from Pathfinder Society Scenario #6-00: Salt of the Ocean is labeled a variant. Its block retains Aquatic Echolocation 120 feet, Deep Breath and Ramming Speed from Bottlenose Dolphin."
+
+[[peers]]
+id = "bottlenose-dolphin"
+name = "Bottlenose Dolphin"
+
+[[peers]]
+id = "whalesteed"
+name = "Whalesteed"
+
+[[peers]]
+id = "demonbred-bottlenose-dolphin"
+name = "Demonbred Bottlenose Dolphin"
+
+[[members]]
+key = "pathfinder-monster-core:YZ4G7eRQ49dTVtjb"
+name = "Bottlenose Dolphin"
+peer = "bottlenose-dolphin"
+
+[[members]]
+key = "lost-omens-bestiary:MQBH5svYUyhd3RsK"
+name = "Whalesteed"
+peer = "whalesteed"
+
+[[members]]
+key = "pfs-season-6-bestiary:sasMJfCAbcQYz9mn"
+name = "Demonbred Bottlenose Dolphin"
+peer = "demonbred-bottlenose-dolphin"

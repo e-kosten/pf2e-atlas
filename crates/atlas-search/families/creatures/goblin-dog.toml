@@ -1,0 +1,20 @@
+name = "Goblin Dog"
+source_note = "Kingmaker Companion Guide pp. 64–65 presents Bat-Dogs as separate mutant animals in C2. They fly and retain Goblin Pox and Irritating Dander from the standard goblin dog."
+
+[[peers]]
+id = "goblin-dog"
+name = "Goblin Dog"
+
+[[peers]]
+id = "bat-dog"
+name = "Goblin Bat-Dog"
+
+[[members]]
+key = "pathfinder-monster-core:yclRuradTmZbdKFQ"
+name = "Goblin Dog"
+peer = "goblin-dog"
+
+[[members]]
+key = "kingmaker-bestiary:jFA0q3g3MsFxS3xO"
+name = "Goblin Bat-Dog"
+peer = "bat-dog"

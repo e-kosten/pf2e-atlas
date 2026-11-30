@@ -1,0 +1,33 @@
+name = "Raja Rakshasa"
+source_note = "The Rakshasa’s Court uses Exhausted at party levels 7–8 and Weary at 9–10 in the same encounter role. Its scaling can place the full-strength Bestiary raja beside those foes."
+
+[[peers]]
+id = "raja"
+name = "Raja Rakshasa"
+
+[[peers]]
+id = "weakened"
+name = "Weakened Raja Rakshasa"
+
+[[members]]
+key = "pathfinder-bestiary:hOXpmWmXU8N3n4Bw"
+name = "Raja Rakshasa"
+peer = "raja"
+
+[[members]]
+key = "pfs-season-5-bestiary:Bxiaf72ErU7KNgpB"
+name = "Exhausted Raja Rakshasa"
+peer = "weakened"
+
+[[members.uses]]
+id = "party-7-8"
+party_levels = [7, 8]
+
+[[members]]
+key = "pfs-season-5-bestiary:JVp0JmEzex6bzMyt"
+name = "Weary Raja Rakshasa"
+peer = "weakened"
+
+[[members.uses]]
+id = "party-9-10"
+party_levels = [9, 10]

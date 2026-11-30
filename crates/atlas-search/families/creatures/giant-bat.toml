@@ -1,0 +1,25 @@
+name = "Giant Bat"
+source_note = "The Foundry actor Albino Giant Bat from Pathfinder Adventure: Crown of the Kobold King is labeled a variant. Its block retains Echolocation (Precise) 40 feet and Wing Thrash from Giant Bat. The Zombie Giant Bat retains the giant bat’s fangs and creature lore. The undead role changes its wing strike and gains Slow."
+
+[[peers]]
+id = "zombie-giant-bat"
+name = "Zombie Giant Bat"
+
+[[peers]]
+id = "giant-bat"
+name = "Giant Bat"
+
+[[members]]
+key = "pathfinder-monster-core:xnpuGO8jEMba9wy5"
+name = "Giant Bat"
+peer = "giant-bat"
+
+[[members]]
+key = "crown-of-the-kobold-king-bestiary:cRD9K6jsJCF4ZfDh"
+name = "Albino Giant Bat"
+peer = "giant-bat"
+
+[[members]]
+key = "hellbreakers-bestiary:ULjbbnq7HdZhp2IF"
+name = "Zombie Giant Bat"
+peer = "zombie-giant-bat"

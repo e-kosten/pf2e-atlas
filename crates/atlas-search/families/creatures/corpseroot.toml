@@ -1,0 +1,29 @@
+name = "Corpseroot"
+source_note = "The Destiny War gives the Blood-Pear Tree the corpseroot’s Axe Vulnerability and Take Root. Corpse Sugi retains Axe Vulnerability, Take Root and Grab from Corpseroot, and adds Thoughtblight."
+
+[[peers]]
+id = "corpseroot"
+name = "Corpseroot"
+
+[[peers]]
+id = "blood-pear-tree"
+name = "Blood-Pear Tree"
+
+[[peers]]
+id = "corpse-sugi"
+name = "Corpse Sugi"
+
+[[members]]
+key = "book-of-the-dead-bestiary:Y2Fiu9T1xwSBPVTV"
+name = "Corpseroot"
+peer = "corpseroot"
+
+[[members]]
+key = "stolen-fate-bestiary:zw2JQhb4cHkDk2zb"
+name = "Blood-Pear Tree"
+peer = "blood-pear-tree"
+
+[[members]]
+key = "season-of-ghosts-bestiary:ZzKbQTDlUuyCd0PF"
+name = "Corpse Sugi"
+peer = "corpse-sugi"

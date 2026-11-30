@@ -1,13 +1,27 @@
 name = "Tooth Fairy"
-source_note = "The Dacilane Academy’s Show Must Go On identifies Plaguetooth as a named variant of the Monster Core tooth fairy. The Finale uses the standard Plaguetooth at levels 1–2 and the Mischievous block at levels 3–4 or at specified Challenge Point bands in the lower tier (pp. 13, 18, 23)."
+source_note = "The Dacilane Academy’s Show Must Go On identifies Plaguetooth as a named variant of the Monster Core tooth fairy. The Finale uses the standard Plaguetooth at levels 1–2 and the Mischievous block at levels 3–4 or at specified Challenge Point bands in the lower tier (pp. 13, 18, 23). The Resurrection Flood pp. 25–26 gives each rival tooth fairy gang a separate leader with a carved-tooth shortsword. Its leader retains Plaque Burst and Tooth Tug."
+
+[[peers]]
+id = "tooth-fairy"
+name = "Tooth Fairy"
+
+[[peers]]
+id = "plaguetooth"
+name = "Plaguetooth"
+
+[[peers]]
+id = "leader"
+name = "Tooth Fairy Leader"
 
 [[members]]
 key = "pathfinder-monster-core:q95mjOkL678a1Wnt"
 name = "Tooth Fairy"
+peer = "tooth-fairy"
 
 [[members]]
 key = "pfs-season-6-bestiary:VwytDjcbWViZhMxX"
 name = "Plaguetooth"
+peer = "plaguetooth"
 named_base = { key = "pathfinder-monster-core:q95mjOkL678a1Wnt", name = "Tooth Fairy" }
 
 [[members.uses]]
@@ -18,6 +32,7 @@ qualifier = "except at 10–11 or 14–15 Challenge Points"
 [[members]]
 key = "pfs-season-6-bestiary:M4NSaP7zb8ABBYA0"
 name = "Mischievous Plaguetooth"
+peer = "plaguetooth"
 named_base = { key = "pathfinder-monster-core:q95mjOkL678a1Wnt", name = "Tooth Fairy" }
 
 [[members.uses]]
@@ -28,3 +43,8 @@ qualifier = "10–11 or 14–15 Challenge Points"
 [[members.uses]]
 id = "party-3-4"
 party_levels = [3, 4]
+
+[[members]]
+key = "triumph-of-the-tusk-bestiary:ZvzaKiKCmwZ52UJP"
+name = "Tooth Fairy Leader"
+peer = "leader"

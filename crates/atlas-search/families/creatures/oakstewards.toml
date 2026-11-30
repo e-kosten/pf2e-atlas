@@ -1,0 +1,20 @@
+name = "Oakstewards"
+source_note = "The Seventh Arch identifies Bolan Nogasso as an Oaksteward and identifies the Enforcers as guardians of the arches. Bolan’s break with the Oaksteward council is part of his own story. Bolan retains the druid role with a separate spell and Untamed Shift kit."
+
+[[peers]]
+id = "oaksteward-enforcer"
+name = "Oaksteward Enforcer"
+
+[[peers]]
+id = "bolan-nogasso"
+name = "Bolan Nogasso"
+
+[[members]]
+key = "gatewalkers-bestiary:kneoApQfhlRhhp1R"
+name = "Oaksteward Enforcer"
+peer = "oaksteward-enforcer"
+
+[[members]]
+key = "gatewalkers-bestiary:qsRrYCsKLiMwZ1I9"
+name = "Bolan Nogasso"
+peer = "bolan-nogasso"

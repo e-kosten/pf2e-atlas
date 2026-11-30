@@ -1,0 +1,20 @@
+name = "Electric Laboratory Harpies"
+source_note = "Signal from the Electric Laboratory places Harpy Foragers and a Harpy Wailer together in B2 at party levels 9–10. The foragers use Disorienting Shriek, and the wailer uses Sonic Screech."
+
+[[peers]]
+id = "harpy-forager"
+name = "Harpy Forager"
+
+[[peers]]
+id = "harpy-wailer"
+name = "Harpy Wailer"
+
+[[members]]
+key = "pfs-season-4-bestiary:1iEGNvvHIG8EdOf1"
+name = "Harpy Forager"
+peer = "harpy-forager"
+
+[[members]]
+key = "pfs-season-4-bestiary:7Njvm0rs09uwz7wv"
+name = "Harpy Wailer"
+peer = "harpy-wailer"

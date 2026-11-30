@@ -1,0 +1,38 @@
+name = "Black Pudding"
+source_note = "Hands of the Devil gives Viscous Black Pudding the base pudding’s Corrosive Mass, Split, and Suction, and adds Adjust Shape. The Fen Pudding retains the Bestiary Black Pudding’s Corrosive Touch, Corrosive Mass, Constrict, and Split. Stabilized Black Pudding retains the Bestiary Black Pudding’s Corrosive Mass and Corrosive Touch and adds Splorch."
+
+[[peers]]
+id = "black-pudding"
+name = "Black Pudding"
+
+[[peers]]
+id = "viscous-black-pudding"
+name = "Viscous Black Pudding"
+
+[[peers]]
+id = "stabilized-black-pudding"
+name = "Stabilized Black Pudding"
+
+[[peers]]
+id = "fen-pudding"
+name = "Fen Pudding"
+
+[[members]]
+key = "pathfinder-bestiary:saEPHCN5lDiylb5H"
+name = "Black Pudding"
+peer = "black-pudding"
+
+[[members]]
+key = "abomination-vaults-bestiary:5iuvJLceeLJPlR8O"
+name = "Viscous Black Pudding"
+peer = "viscous-black-pudding"
+
+[[members]]
+key = "kingmaker-bestiary:cjQVmbjqONihI9SR"
+name = "Fen Pudding"
+peer = "fen-pudding"
+
+[[members]]
+key = "pfs-season-4-bestiary:8h0PJxZu0WVcNm6H"
+name = "Stabilized Black Pudding"
+peer = "stabilized-black-pudding"

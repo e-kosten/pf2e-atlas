@@ -1,0 +1,20 @@
+name = "Shiverscale Kobolds"
+source_note = "Troubles in Grayce, areas A3–A4, identifies Zoti as the Shiverscale gecko wrangler and places other Shiverscale warriors nearby. Both use the Monster Core kobold warrior’s Scamper and Sneak Attack."
+
+[[peers]]
+id = "zoti"
+name = "Zoti"
+
+[[peers]]
+id = "shiverscale-kobold"
+name = "Shiverscale Kobold"
+
+[[members]]
+key = "troubles-in-grayce-bestiary:8EwWPFAi4K8Qdymk"
+name = "Zoti"
+peer = "zoti"
+
+[[members]]
+key = "troubles-in-grayce-bestiary:TpIuWrGVSvhqQ1e3"
+name = "Shiverscale Kobold"
+peer = "shiverscale-kobold"

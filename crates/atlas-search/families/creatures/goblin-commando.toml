@@ -1,11 +1,36 @@
 name = "Goblin Commando"
-source_note = "The Beginner Box commando uses a greatsword. Monster Core uses a horsechopper. Both retain Goblin Scuttle."
+source_note = "The Beginner Box commando uses a greatsword. Monster Core uses a horsechopper. Both retain Goblin Scuttle. Zini is a named goblin commando with the Monster Core commando’s Goblin Scuttle. Her authored role adds Pent-Up Taunt and a different weapon selection. Shipyard Sabotage’s Goblin Rigger retains the goblin commando’s shortbow and Goblin Scuttle while adding Boarding Action and a scimitar."
+
+[[peers]]
+id = "goblin-rigger"
+name = "Goblin Rigger"
+
+[[peers]]
+id = "zini"
+name = "Zini"
+
+[[peers]]
+id = "goblin-commando"
+name = "Goblin Commando"
 
 [[members]]
 key = "pathfinder-monster-core:sA2dFdRUwiapo69Z"
 name = "Goblin Commando"
+peer = "goblin-commando"
 
 [[members]]
 key = "menace-under-otari-bestiary:sA2dFdRUwiapo69Z"
 name = "Goblin Commando (BB)"
+peer = "goblin-commando"
 label = "Goblin Commando"
+
+[[members]]
+key = "troubles-in-grayce-bestiary:tpt5Rm2kKybPleZX"
+name = "Zini"
+peer = "zini"
+named_base = { key = "pathfinder-monster-core:sA2dFdRUwiapo69Z", name = "Goblin Commando" }
+
+[[members]]
+key = "pfs-season-7-bestiary:ioKbBqdvygylDQOM"
+name = "Goblin Rigger"
+peer = "goblin-rigger"

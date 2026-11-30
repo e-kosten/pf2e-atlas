@@ -1,0 +1,10 @@
+name = "Orcish Demonologist"
+source_note = "Ukuja, the First Wall supplies the ordinary Orcish Demonologist and a Studied block with the same longspear, Breach the Abyss, and Demon Summoning. The Studied version has the Elite increases in hit points, AC, and attack."
+
+[[members]]
+key = "pfs-season-5-bestiary:6QsYuNHAfPXsT6K3"
+name = "Studied Orcish Demonologist"
+
+[[members]]
+key = "pfs-season-5-bestiary:kN7vPgG2s8zNuptz"
+name = "Orcish Demonologist"

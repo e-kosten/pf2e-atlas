@@ -1,0 +1,20 @@
+name = "Guard"
+source_note = "Return to the Grave prints the Grim Rictus Bridge Guard as a Gamemastery Guide guard variant. It retains the legacy guard’s club, crossbow, and scale mail kit."
+
+[[peers]]
+id = "guard"
+name = "Guard"
+
+[[peers]]
+id = "grim-rictus-bridge-guard"
+name = "Grim Rictus Bridge Guard"
+
+[[members]]
+key = "pfs-season-1-bestiary:MJtndSx73zEx8702"
+name = "Guard"
+peer = "guard"
+
+[[members]]
+key = "pfs-season-4-bestiary:jJwEeklWJu49aXi7"
+name = "Grim Rictus Bridge Guard"
+peer = "grim-rictus-bridge-guard"

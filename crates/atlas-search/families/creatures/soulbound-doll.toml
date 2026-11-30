@@ -1,5 +1,5 @@
 name = "Soulbound Dolls"
-source_note = "Monster Core ties eleven generic blocks to the donor soul’s personality. Field of Maidens (pp. 50–54, 61) has three distinct named dolls and a reusable Restored Doll block. The GM uses that block for the most intact doll, or for a new doll if all were destroyed."
+source_note = "Monster Core ties eleven generic blocks to the donor soul’s personality. Field of Maidens (pp. 50–54, 61) has three distinct named dolls and a reusable Restored Doll block. The GM uses that block for the most intact doll, or for a new doll if all were destroyed. Ruins of Gauntlight uses Mister Beak as a named soulbound doll. Its Personality Fragments and fist kit match the generic soulbound dolls. Bastion of Blasphemies pp. 131–132 gives Grampa Sizzle a named soulbound doll body bound to Jordus’s soul. Its Personality Fragments, Spit Fire, and Pratfall distinguish it."
 
 [[peers]]
 id = "soulbound-doll"
@@ -20,6 +20,14 @@ name = "Prince Doriel"
 [[peers]]
 id = "restored-doll"
 name = "Restored Doll (GM’s choice)"
+
+[[peers]]
+id = "grampa-sizzle"
+name = "Grampa Sizzle"
+
+[[peers]]
+id = "mister-beak"
+name = "Mister Beak"
 
 [[members]]
 key = "pathfinder-monster-core:uaKlWSKuyZmt88ol"
@@ -95,3 +103,13 @@ peer = "prince-doriel"
 key = "blood-lords-bestiary:MKYtgU2G42jk2Dwo"
 name = "Restored Doll"
 peer = "restored-doll"
+
+[[members]]
+key = "abomination-vaults-bestiary:kzX588Hjb3w4QPOj"
+name = "Mister Beak"
+peer = "mister-beak"
+
+[[members]]
+key = "bastion-of-blasphemies-bestiary:p7pbqkwEQ9EaVWGa"
+name = "Grampa Sizzle"
+peer = "grampa-sizzle"

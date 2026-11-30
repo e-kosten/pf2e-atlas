@@ -1,0 +1,20 @@
+name = "Stone-Breasted Owl"
+source_note = "The Aspect of Ruun retains the Stone-Breasted Owl’s Bond with Mortal, Bonded Strike, and Empowered Healing in the separate aspect role."
+
+[[peers]]
+id = "stone-breasted-owl"
+name = "Stone-Breasted Owl"
+
+[[peers]]
+id = "aspect-of-ruun"
+name = "Aspect of Ruun"
+
+[[members]]
+key = "gatewalkers-bestiary:DWT0VLHV9MCbbjbx"
+name = "Stone-Breasted Owl"
+peer = "stone-breasted-owl"
+
+[[members]]
+key = "gatewalkers-bestiary:eRRWMgdYHwNIm6zp"
+name = "Aspect of Ruun"
+peer = "aspect-of-ruun"

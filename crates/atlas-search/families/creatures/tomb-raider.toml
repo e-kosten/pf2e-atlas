@@ -1,0 +1,20 @@
+name = "Tomb Raider"
+source_note = "The Foundry actor Ambush Raider from Pathfinder Society Scenario #4-99: Blessings of the Forest is labeled a variant. Its block retains Hazard Spotter and Trick Attack from Tomb Raider."
+
+[[peers]]
+id = "tomb-raider"
+name = "Tomb Raider"
+
+[[peers]]
+id = "ambush-raider"
+name = "Ambush Raider"
+
+[[members]]
+key = "pathfinder-npc-core:Yl6pxCXAoFECt89L"
+name = "Tomb Raider"
+peer = "tomb-raider"
+
+[[members]]
+key = "pfs-season-4-bestiary:RpDO2ClbBiAUfQCL"
+name = "Ambush Raider"
+peer = "ambush-raider"

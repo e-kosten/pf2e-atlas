@@ -1,0 +1,20 @@
+name = "Clockwork Buccaneer"
+source_note = "The Smoking Gun gives the Glass Buccaneer the clockwork buccaneer’s Pirate’s Feint, Refill Tank, and Water Jump, with Spell Reflection."
+
+[[peers]]
+id = "clockwork-buccaneer"
+name = "Clockwork Buccaneer"
+
+[[peers]]
+id = "glass-buccaneer"
+name = "Glass Buccaneer"
+
+[[members]]
+key = "outlaws-of-alkenstar-bestiary:oriWalYkx3CUSPdN"
+name = "Clockwork Buccaneer"
+peer = "clockwork-buccaneer"
+
+[[members]]
+key = "outlaws-of-alkenstar-bestiary:omcS9Zvq7ZDd35A2"
+name = "Glass Buccaneer"
+peer = "glass-buccaneer"

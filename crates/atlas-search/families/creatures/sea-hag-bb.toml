@@ -1,0 +1,11 @@
+name = "Sea Hag (BB)"
+source_note = "Secrets of the Unlit Star labels Shulzara a sea hag variant. She shares the Beginner Box sea hag’s claw and protection against magic. Her authored block replaces Dread Gaze with Slithering Steps."
+
+[[members]]
+key = "menace-under-otari-bestiary:UhaXdA3NOoGKM109"
+name = "Sea Hag (BB)"
+
+[[members]]
+key = "menace-under-otari-bestiary:1IfAjRfF1ro6DMLo"
+name = "Shulzara"
+named_base = { key = "menace-under-otari-bestiary:UhaXdA3NOoGKM109", name = "Sea Hag (BB)" }

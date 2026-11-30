@@ -1,0 +1,29 @@
+name = "Mukradi"
+source_note = "Shadows of the Ancients gives the Aspect of Insects the mukradi’s Partitioned Anatomy, Pull Apart, and Spitting Rage. The Pyroclastic Mukradi retains Partitioned Anatomy, Pull Apart, and Spitting Rage and adds mythic abilities to a separately authored creature block."
+
+[[peers]]
+id = "mukradi"
+name = "Mukradi"
+
+[[peers]]
+id = "aspect-of-insects"
+name = "Aspect of Insects"
+
+[[peers]]
+id = "pyroclastic-mukradi"
+name = "Pyroclastic Mukradi"
+
+[[members]]
+key = "pathfinder-monster-core:IGzoFGlVbkit8hnH"
+name = "Mukradi"
+peer = "mukradi"
+
+[[members]]
+key = "strength-of-thousands-bestiary:t5ir38Oait0lziq2"
+name = "Aspect of Insects"
+peer = "aspect-of-insects"
+
+[[members]]
+key = "revenge-of-the-runelords-bestiary:WHkCAhi5PQ5oyZnr"
+name = "Pyroclastic Mukradi"
+peer = "pyroclastic-mukradi"

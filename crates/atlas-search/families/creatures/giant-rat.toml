@@ -1,11 +1,35 @@
 name = "Giant Rat"
-source_note = "Monster Core adds Putrid Plague and imprecise scent. The Beginner Box rat has a simpler set of abilities."
+source_note = "Monster Core adds Putrid Plague and imprecise scent. The Beginner Box rat has a simpler set of abilities. The Bastardhall Rat retains the Giant Rat’s jaws and creature lore. It has its own Ratpox disease. The Vulture Rat retains the legacy Giant Rat’s jaws and Filth Fever, with an authored altered form."
+
+[[peers]]
+id = "vulture-rat"
+name = "Vulture Rat"
+
+[[peers]]
+id = "bastardhall-rat"
+name = "Bastardhall Rat"
+
+[[peers]]
+id = "giant-rat"
+name = "Giant Rat"
 
 [[members]]
 key = "pathfinder-monster-core:iIJPJcDT8wlJ8z5M"
 name = "Giant Rat"
+peer = "giant-rat"
 
 [[members]]
 key = "menace-under-otari-bestiary:iIJPJcDT8wlJ8z5M"
 name = "Giant Rat (BB)"
+peer = "giant-rat"
 label = "Giant Rat"
+
+[[members]]
+key = "bastion-of-blasphemies-bestiary:F0t6Eogd0KJdboXq"
+name = "Bastardhall Rat"
+peer = "bastardhall-rat"
+
+[[members]]
+key = "lost-omens-bestiary:yRhCsQsoz1Uqvkmk"
+name = "Vulture Rat"
+peer = "vulture-rat"

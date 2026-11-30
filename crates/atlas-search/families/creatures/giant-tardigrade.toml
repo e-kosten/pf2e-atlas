@@ -1,0 +1,20 @@
+name = "Giant Tardigrade"
+source_note = "The Foundry actor Warpigrade from Pathfinder Adventure Path #225: Vaultlines is labeled a variant. Its block retains Eyespots, Tun State and Vacuum Mouth from Giant Tardigrade."
+
+[[peers]]
+id = "giant-tardigrade"
+name = "Giant Tardigrade"
+
+[[peers]]
+id = "warpigrade"
+name = "Warpigrade"
+
+[[members]]
+key = "howl-of-the-wild-bestiary:K7v1B9PG2wag1Diz"
+name = "Giant Tardigrade"
+peer = "giant-tardigrade"
+
+[[members]]
+key = "vaultlines-bestiary:K7v1B9PG2wag1Diz"
+name = "Warpigrade"
+peer = "warpigrade"

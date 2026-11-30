@@ -1,0 +1,29 @@
+name = "Kingmaker Wyverns"
+source_note = "Kingmaker gives Minognos-Ushad, the Barbtongued Wyvern, and the Bloom Wyvern different attack and venom kits. All three share Savage. Minognos-Ushad and the Bloom Wyvern also share Punishing Momentum."
+
+[[peers]]
+id = "minognos-ushad"
+name = "Minognos-Ushad"
+
+[[peers]]
+id = "barbtongued-wyvern"
+name = "Barbtongued Wyvern"
+
+[[peers]]
+id = "bloom-wyvern"
+name = "Bloom Wyvern"
+
+[[members]]
+key = "kingmaker-bestiary:SjU0oB6pOk0XY8VN"
+name = "Minognos-Ushad"
+peer = "minognos-ushad"
+
+[[members]]
+key = "kingmaker-bestiary:oM1AvORITfhzwrDk"
+name = "Barbtongued Wyvern"
+peer = "barbtongued-wyvern"
+
+[[members]]
+key = "kingmaker-bestiary:vTzbfxtvhhmS7KWr"
+name = "Bloom Wyvern"
+peer = "bloom-wyvern"

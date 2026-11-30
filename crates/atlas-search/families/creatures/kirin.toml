@@ -1,0 +1,11 @@
+name = "Kirin"
+source_note = "King of the Mountain gives Cloudsplitter the kirin’s Deflecting Gale, Peaceful Aura, and Rearing Thrust."
+
+[[members]]
+key = "pathfinder-bestiary-3:8lQf8PNcJvxwmqLd"
+name = "Kirin"
+
+[[members]]
+key = "fists-of-the-ruby-phoenix-bestiary:UbXvVA3ZdSN6pj1j"
+name = "Cloudsplitter"
+named_base = { key = "pathfinder-bestiary-3:8lQf8PNcJvxwmqLd", name = "Kirin" }

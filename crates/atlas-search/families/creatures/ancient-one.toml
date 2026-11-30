@@ -1,0 +1,11 @@
+name = "Ancient One"
+source_note = "The Foundry actor The Ashen Man from Pathfinder #221: Into the Apocalypse Archive is labeled a variant. Its block retains Dismantle All Life, Entropy Sense and No Breath from Ancient One."
+
+[[members]]
+key = "revenge-of-the-runelords-bestiary:rvkUJfaGLaMxdP4i"
+name = "Ancient One"
+
+[[members]]
+key = "revenge-of-the-runelords-bestiary:U32Vush39MP50jhu"
+name = "The Ashen Man"
+named_base = { key = "revenge-of-the-runelords-bestiary:rvkUJfaGLaMxdP4i", name = "Ancient One" }

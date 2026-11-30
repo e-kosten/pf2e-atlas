@@ -1,0 +1,11 @@
+name = "Satyr"
+source_note = "The Foundry actor The Horned Hunter from Pathfinder Kingmaker is labeled a variant. Its block retains Fleet Performer, Play the Pipes and Sylvan Wine from Satyr."
+
+[[members]]
+key = "pathfinder-monster-core:aj4ZJUULa7VoPYWy"
+name = "Satyr"
+
+[[members]]
+key = "kingmaker-bestiary:OhuPV1g5LfejhtAz"
+name = "The Horned Hunter"
+named_base = { key = "pathfinder-monster-core:aj4ZJUULa7VoPYWy", name = "Satyr" }

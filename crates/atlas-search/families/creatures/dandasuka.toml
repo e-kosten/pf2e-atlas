@@ -1,0 +1,10 @@
+name = "Dandasuka"
+source_note = "The Foundry actor Well-Fed Dandasuka from Pathfinder Society Scenario #5-20: The Rakshasa's Court is labeled a variant. Its block retains +2 Status to All Saves vs. Magic, +3 Status to All Saves vs. Divine Magic and Change Shape from Dandasuka."
+
+[[members]]
+key = "pathfinder-bestiary:hNR4xZRsxUkGPI1v"
+name = "Dandasuka"
+
+[[members]]
+key = "pfs-season-5-bestiary:vzVej5D1DNHNQwoZ"
+name = "Well-Fed Dandasuka"

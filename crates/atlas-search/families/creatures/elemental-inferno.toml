@@ -1,0 +1,20 @@
+name = "Elemental Inferno"
+source_note = "The Flames of Taargick retain the Elemental Inferno’s Blue Flames, Explosion, Intense Heat, and Smoke Vision. The adventure gives these flames a distinct role."
+
+[[peers]]
+id = "elemental-inferno"
+name = "Elemental Inferno"
+
+[[peers]]
+id = "flames-of-taargick"
+name = "Flames of Taargick"
+
+[[members]]
+key = "pathfinder-monster-core:yYicb7uJH4EaBO4v"
+name = "Elemental Inferno"
+peer = "elemental-inferno"
+
+[[members]]
+key = "sky-kings-tomb-bestiary:xbaQfH3eVSR1rGNd"
+name = "Flames of Taargick"
+peer = "flames-of-taargick"

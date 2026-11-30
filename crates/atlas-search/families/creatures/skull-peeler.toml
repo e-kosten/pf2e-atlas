@@ -1,0 +1,11 @@
+name = "Skull Peeler"
+source_note = "Singer, Stalker, Skinsaw Man gives Princess Sweetie the skull peeler’s Anticoagulant, Perfect Camouflage, and Snatch Skull."
+
+[[members]]
+key = "pathfinder-monster-core-2:69ymtDVWT6e8gFbW"
+name = "Skull Peeler"
+
+[[members]]
+key = "curtain-call-bestiary:P0UJuYR6jKrV60k6"
+name = "Princess Sweetie"
+named_base = { key = "pathfinder-monster-core-2:69ymtDVWT6e8gFbW", name = "Skull Peeler" }

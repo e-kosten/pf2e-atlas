@@ -1,0 +1,11 @@
+name = "Raw Nerve"
+source_note = "The Foundry actor The Antediluvian from Pathfinder Adventure Path #225: Vaultlines is labeled a variant. Its block retains Accelerating Inquest, Float and Involuntary Reaction from Raw Nerve."
+
+[[members]]
+key = "book-of-the-dead-bestiary:j88xR2MqqZrmF5Wz"
+name = "Raw Nerve"
+
+[[members]]
+key = "vaultlines-bestiary:v0YygDzZp5ruYnR3"
+name = "The Antediluvian"
+named_base = { key = "book-of-the-dead-bestiary:j88xR2MqqZrmF5Wz", name = "Raw Nerve" }

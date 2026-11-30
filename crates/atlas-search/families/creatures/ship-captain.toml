@@ -1,0 +1,20 @@
+name = "Ship Captain"
+source_note = "The Foundry actor Naiad Commander from Pathfinder Society Scenario #7-03: A Foot in the Door is labeled a variant. Its block retains Bravery, Dual Disarm and No Quarter! from Ship Captain."
+
+[[peers]]
+id = "ship-captain"
+name = "Ship Captain"
+
+[[peers]]
+id = "naiad-commander"
+name = "Naiad Commander"
+
+[[members]]
+key = "pathfinder-npc-core:bMKM6SKTBN8M4I8K"
+name = "Ship Captain"
+peer = "ship-captain"
+
+[[members]]
+key = "pfs-season-7-bestiary:IZEACOQ6B09yLtTa"
+name = "Naiad Commander"
+peer = "naiad-commander"

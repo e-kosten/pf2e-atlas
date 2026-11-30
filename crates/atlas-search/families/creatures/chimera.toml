@@ -1,0 +1,11 @@
+name = "Chimera"
+source_note = "The Foundry actor Encymion from Pathfinder #218: Titanbane is labeled a variant. Its block retains Draconic Bite, Dragon Breath and Multiple Reactions from Chimera."
+
+[[members]]
+key = "pathfinder-monster-core:bVn0EUj4xrOWjtna"
+name = "Chimera"
+
+[[members]]
+key = "myth-speaker-bestiary:ln3pXptaxdchTkiU"
+name = "Encymion"
+named_base = { key = "pathfinder-monster-core:bVn0EUj4xrOWjtna", name = "Chimera" }

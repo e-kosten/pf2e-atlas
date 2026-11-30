@@ -1,0 +1,11 @@
+name = "Predatory Rabbit"
+source_note = "The Foundry actor Denufair from Pathfinder Bounty #21: Against the Unliving is labeled a variant. Its block retains Feral Leap, Sense Companion and Stench from Predatory Rabbit."
+
+[[members]]
+key = "book-of-the-dead-bestiary:e49MDE5dJQ1XFq3O"
+name = "Predatory Rabbit"
+
+[[members]]
+key = "pfs-season-4-bestiary:swGHHImKBCUTwpyc"
+name = "Denufair"
+named_base = { key = "book-of-the-dead-bestiary:e49MDE5dJQ1XFq3O", name = "Predatory Rabbit" }

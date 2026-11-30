@@ -1,0 +1,20 @@
+name = "Vulpinal"
+source_note = "The Vulpinal Twin keeps the vulpinal’s jaws, claw, constant spells and Nirvana Lore, and uses Fox’s Cunning in place of Fox’s Wile. The adventure supplies this role as a separate stat block."
+
+[[peers]]
+id = "vulpinal"
+name = "Vulpinal"
+
+[[peers]]
+id = "vulpinal-twin"
+name = "Vulpinal Twin"
+
+[[members]]
+key = "pathfinder-monster-core-2:NnIEe9PZHqUOmAY9"
+name = "Vulpinal"
+peer = "vulpinal"
+
+[[members]]
+key = "the-enmity-cycle-bestiary:qsgUxFmUK9rohj0M"
+name = "Vulpinal Twin"
+peer = "vulpinal-twin"

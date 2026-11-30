@@ -1,0 +1,11 @@
+name = "Tanglebones"
+source_note = "Bring Down the House gives Razorbones the tanglebones’ Sprawled Bones, Eerie Flexibility, and Skeletal Storm."
+
+[[members]]
+key = "malevolence-bestiary:1XrwqxEW8rUr8238"
+name = "Tanglebones"
+
+[[members]]
+key = "curtain-call-bestiary:RPE2rcJvkcGwM5r6"
+name = "Razorbones"
+named_base = { key = "malevolence-bestiary:1XrwqxEW8rUr8238", name = "Tanglebones" }

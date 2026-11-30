@@ -1,0 +1,20 @@
+name = "Shades of Blood Vampire Counts"
+source_note = "To Blot Out the Sun gives Ilnaphrae and Xarbaene separate actor names and spellcasting entries. They retain the vampire count’s Children of the Night, Coffin Restoration, and Mist Escape."
+
+[[peers]]
+id = "ilnaphrae"
+name = "Ilnaphrae"
+
+[[peers]]
+id = "xarbaene"
+name = "Xarbaene"
+
+[[members]]
+key = "shades-of-blood-bestiary:0uwWDU01Ox58SysJ"
+name = "Ilnaphrae"
+peer = "ilnaphrae"
+
+[[members]]
+key = "shades-of-blood-bestiary:3W3H81R5UtM4C9jv"
+name = "Xarbaene"
+peer = "xarbaene"

@@ -1,10 +1,30 @@
 name = "Homunculus"
-source_note = "Monster Core describes the soulbound homunculus as a creation variant with speech and no master link."
+source_note = "Monster Core describes the soulbound homunculus as a creation variant with speech and no master link. The Foundry actor Experienced Homunculus from Pathfinder Society Scenario #6-01: Intro to the Year of Immortal Influence is labeled a variant. Its block retains Homunculus Poison and Master Link from Homunculus. The Scented Candle Homunculus retains the homunculus’s Master Link and jaws. Its body adds Wax Glob, Perfume Aura, and Dunk in Wax."
+
+[[peers]]
+id = "scented-candle-homunculus"
+name = "Scented Candle Homunculus"
+
+[[peers]]
+id = "homunculus"
+name = "Homunculus"
 
 [[members]]
 key = "pathfinder-monster-core:9wNjq9BirBoxyJVH"
 name = "Homunculus"
+peer = "homunculus"
 
 [[members]]
 key = "pathfinder-monster-core:qDTbixJDMopR0ixh"
 name = "Soulbound Homunculus"
+peer = "homunculus"
+
+[[members]]
+key = "pfs-season-6-bestiary:kqHN0yMndnO0DEOx"
+name = "Experienced Homunculus"
+peer = "homunculus"
+
+[[members]]
+key = "one-shot-bestiary:8BMVxqhcdNtdStUj"
+name = "Scented Candle Homunculus"
+peer = "scented-candle-homunculus"

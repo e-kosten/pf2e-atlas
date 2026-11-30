@@ -1,0 +1,20 @@
+name = "Poacher"
+source_note = "Blessings of the Forest uses Recon Patrollers in the forest encounters, with the poacher’s Snare Crafting and their own Forager and Hunt Prey."
+
+[[peers]]
+id = "poacher"
+name = "Poacher"
+
+[[peers]]
+id = "recon-patroller"
+name = "Recon Patroller"
+
+[[members]]
+key = "pathfinder-npc-core:6CRUvM2p9csP735v"
+name = "Poacher"
+peer = "poacher"
+
+[[members]]
+key = "pfs-season-4-bestiary:0x30gt2GzALItGAh"
+name = "Recon Patroller"
+peer = "recon-patroller"

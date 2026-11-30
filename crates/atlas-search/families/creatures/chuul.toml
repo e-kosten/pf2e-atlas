@@ -1,0 +1,20 @@
+name = "Chuul"
+source_note = "Eyes of Empty Death gives the Voidbracken Chuul the chuul’s Tentacle Transfer and tentacle kit."
+
+[[peers]]
+id = "chuul"
+name = "Chuul"
+
+[[peers]]
+id = "voidbracken-chuul"
+name = "Voidbracken Chuul"
+
+[[members]]
+key = "pathfinder-bestiary:aD76W2uEQhFFUrom"
+name = "Chuul"
+peer = "chuul"
+
+[[members]]
+key = "abomination-vaults-bestiary:tXfiVIThQlBT6B1H"
+name = "Voidbracken Chuul"
+peer = "voidbracken-chuul"

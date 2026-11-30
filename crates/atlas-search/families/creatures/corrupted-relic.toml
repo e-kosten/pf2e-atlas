@@ -1,0 +1,29 @@
+name = "Corrupted Relic"
+source_note = "Mantle of Gold gives the Corrupted Blade Spirit the corrupted relic’s Death Gaze, Manifest, and Sudden Manifestation. Debased Relic retains the Bestiary 3 corrupted relic’s Manifest, Sudden Manifestation, and Death Gaze."
+
+[[peers]]
+id = "corrupted-relic"
+name = "Corrupted Relic"
+
+[[peers]]
+id = "corrupted-blade-spirit"
+name = "Corrupted Blade Spirit"
+
+[[peers]]
+id = "debased-relic"
+name = "Debased Relic"
+
+[[members]]
+key = "pathfinder-bestiary-3:uP6dE5adlWJ9DrFY"
+name = "Corrupted Relic"
+peer = "corrupted-relic"
+
+[[members]]
+key = "sky-kings-tomb-bestiary:AngiDlZ45l632ZrI"
+name = "Corrupted Blade Spirit"
+peer = "corrupted-blade-spirit"
+
+[[members]]
+key = "pfs-season-3-bestiary:P0Y86CC9ULe0D4x7"
+name = "Debased Relic"
+peer = "debased-relic"

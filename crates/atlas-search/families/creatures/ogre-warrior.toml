@@ -1,11 +1,26 @@
 name = "Ogre Warrior"
-source_note = "The Beginner Box ogre wields a greataxe. The Monster Core ogre uses an ogre hook."
+source_note = "The Beginner Box ogre wields a greataxe. The Monster Core ogre uses an ogre hook. Ogre Bully retains the ogre warrior’s Ogre Hook and creature lore. Its role adds Hooking Hurl and Stomp the Small."
+
+[[peers]]
+id = "ogre-bully"
+name = "Ogre Bully"
+
+[[peers]]
+id = "ogre-warrior"
+name = "Ogre Warrior"
 
 [[members]]
 key = "pathfinder-monster-core:Twvzy1yRo6m6dM8D"
 name = "Ogre Warrior"
+peer = "ogre-warrior"
 
 [[members]]
 key = "menace-under-otari-bestiary:Twvzy1yRo6m6dM8D"
 name = "Ogre Warrior (BB)"
+peer = "ogre-warrior"
 label = "Ogre Warrior"
+
+[[members]]
+key = "wardens-of-wildwood-bestiary:vVzhD0o96ivHjKMj"
+name = "Ogre Bully"
+peer = "ogre-bully"

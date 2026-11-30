@@ -1,0 +1,10 @@
+name = "Demonologist"
+source_note = "The Greater Demonologist retains the NPC Core Demonologist’s Breach the Outer Rifts, Demon Summoning, and Demonic Temptation with stronger spells."
+
+[[members]]
+key = "pathfinder-npc-core:hR9n5d0tfyOkeZFb"
+name = "Demonologist"
+
+[[members]]
+key = "pfs-season-7-bestiary:wFQyPlsanAsARNJf"
+name = "Greater Demonologist"

@@ -1,0 +1,38 @@
+name = "Crypt of Runes Risen Runelords"
+source_note = "Crypt of Runes supplies four independently named manifestations of earlier runelords. They retain the same arisen framework with different spell collections. The unnamed Envy prison block needs encounter evidence for its identity."
+
+[[peers]]
+id = "risen-runelord-xirie"
+name = "Risen Runelord Xirie"
+
+[[peers]]
+id = "risen-runelord-kaliphesta"
+name = "Risen Runelord Kaliphesta"
+
+[[peers]]
+id = "risen-runelord-haphrama"
+name = "Risen Runelord Haphrama"
+
+[[peers]]
+id = "risen-runelord-karzoug"
+name = "Risen Runelord Karzoug"
+
+[[members]]
+key = "revenge-of-the-runelords-bestiary:UEOWzm594hZ33Eqj"
+name = "Risen Runelord Xirie"
+peer = "risen-runelord-xirie"
+
+[[members]]
+key = "revenge-of-the-runelords-bestiary:sd6fJzg7eHYv5p4v"
+name = "Risen Runelord Kaliphesta"
+peer = "risen-runelord-kaliphesta"
+
+[[members]]
+key = "revenge-of-the-runelords-bestiary:Hv6AOuRRRA2arzEt"
+name = "Risen Runelord Haphrama"
+peer = "risen-runelord-haphrama"
+
+[[members]]
+key = "revenge-of-the-runelords-bestiary:fJM5suUaAEe000s2"
+name = "Risen Runelord Karzoug"
+peer = "risen-runelord-karzoug"

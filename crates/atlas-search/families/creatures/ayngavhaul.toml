@@ -1,0 +1,11 @@
+name = "Ayngavhaul"
+source_note = "The Foundry actor Majordomo Cizoboseth from Pathfinder Adventure Path: Hell's Destiny is labeled a variant. Its block retains Herald Heresy and Poison Minds from Ayngavhaul."
+
+[[members]]
+key = "pathfinder-monster-core-2:0Hng8SRW8VZVmZ67"
+name = "Ayngavhaul"
+
+[[members]]
+key = "hells-destiny-bestiary:0Hng8SRW8VZVmZ67"
+name = "Majordomo Cizoboseth"
+named_base = { key = "pathfinder-monster-core-2:0Hng8SRW8VZVmZ67", name = "Ayngavhaul" }

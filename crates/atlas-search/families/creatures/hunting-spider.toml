@@ -1,0 +1,20 @@
+name = "Hunting Spider"
+source_note = "Giant Trapdoor Spider retains the hunting spider’s fangs and venom records. Its Trapdoor Lunge supplies a separate hunting technique."
+
+[[peers]]
+id = "hunting-spider"
+name = "Hunting Spider"
+
+[[peers]]
+id = "giant-trapdoor-spider"
+name = "Giant Trapdoor Spider"
+
+[[members]]
+key = "pathfinder-monster-core:A4VgQIHsqJKssQOM"
+name = "Hunting Spider"
+peer = "hunting-spider"
+
+[[members]]
+key = "kingmaker-bestiary:1UWbR2WkeP0kl1nQ"
+name = "Giant Trapdoor Spider"
+peer = "giant-trapdoor-spider"

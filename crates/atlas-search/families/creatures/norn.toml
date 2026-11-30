@@ -1,0 +1,16 @@
+name = "Norn"
+source_note = "Shadows of the Ancients gives Tatterthread the norn’s Fated and Shift Fate. The specific Chained Norn retains the norn’s Fated and Sever Fate and has Broken Fate and Rewind Fate."
+
+[[members]]
+key = "pathfinder-monster-core:8w0LwQHkip8nzFo0"
+name = "Norn"
+
+[[members]]
+key = "strength-of-thousands-bestiary:4AQPyk3UaGjqmmXx"
+name = "Tatterthread"
+named_base = { key = "pathfinder-monster-core:8w0LwQHkip8nzFo0", name = "Norn" }
+
+[[members]]
+key = "claws-of-the-tyrant-bestiary:rjV4XOnJemV8lKJu"
+name = "Chained Norn"
+named_base = { key = "pathfinder-monster-core:8w0LwQHkip8nzFo0", name = "Norn" }

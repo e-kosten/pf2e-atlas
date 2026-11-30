@@ -1,0 +1,11 @@
+name = "Nemhaith"
+source_note = "The Foundry actor The Promised One from Pathfinder Adventure: Prey for Death is labeled a variant. Its block retains Bound Spirits, Drain Life and Rage of Spirits from Nemhaith."
+
+[[members]]
+key = "pathfinder-bestiary-3:d5UfBtz09fOXKSmr"
+name = "Nemhaith"
+
+[[members]]
+key = "prey-for-death-bestiary:zKEvKKRpQUc5xtVa"
+name = "The Promised One"
+named_base = { key = "pathfinder-bestiary-3:d5UfBtz09fOXKSmr", name = "Nemhaith" }

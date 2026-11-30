@@ -1,0 +1,25 @@
+name = "Vampire Bat Swarm"
+source_note = "The Foundry actor Netherworld Vampire Bat Swarm from Pathfinder #213: Thirst for Blood is labeled a variant. Its block retains Blood Feast, Echolocation (Precise) 20 feet and Swarm Mind from Vampire Bat Swarm. The Panicked Bat Swarm retains the Vampire Bat Swarm’s echolocation and bite kit, and adds Panicked Flutter."
+
+[[peers]]
+id = "panicked-bat-swarm"
+name = "Panicked Bat Swarm"
+
+[[peers]]
+id = "vampire-bat-swarm"
+name = "Vampire Bat Swarm"
+
+[[members]]
+key = "pathfinder-monster-core:2mg30nJR6P3HJDSd"
+name = "Vampire Bat Swarm"
+peer = "vampire-bat-swarm"
+
+[[members]]
+key = "shades-of-blood-bestiary:SRejMgmVr7JxZ9F5"
+name = "Netherworld Vampire Bat Swarm"
+peer = "vampire-bat-swarm"
+
+[[members]]
+key = "pfs-season-3-bestiary:iL7qWBOdmhRwjcVG"
+name = "Panicked Bat Swarm"
+peer = "panicked-bat-swarm"

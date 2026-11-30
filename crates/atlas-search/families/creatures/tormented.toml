@@ -1,26 +1,45 @@
 name = "Tormented"
-source_note = "Book of the Dead presents six forms distinguished by their past torment. The blocks share Endless Suffering and Tortured Gaze, and the form affects Regeneration or its other abilities."
+source_note = "Book of the Dead presents six forms distinguished by their past torment. The blocks share Endless Suffering and Tortured Gaze, and the form affects Regeneration or its other abilities. Into the Apocalypse Archive gives the Tormented Hero an exact block that retains Tortured Gaze, Scream in Agony, and bludgeoning-sensitive regeneration, distinct from the general past-torment variants."
+
+[[peers]]
+id = "tormented"
+name = "Tormented"
+
+[[peers]]
+id = "tormented-hero"
+name = "Tormented Hero"
 
 [[members]]
 key = "book-of-the-dead-bestiary:0PrrwvV1936eSCQy"
 name = "Tormented (Burning)"
+peer = "tormented"
 
 [[members]]
 key = "book-of-the-dead-bestiary:AXp5EzgP7p8FrYpN"
 name = "Tormented (Crushing)"
+peer = "tormented"
 
 [[members]]
 key = "book-of-the-dead-bestiary:f2dAjBXK55w6rnsh"
 name = "Tormented (Dislocation)"
+peer = "tormented"
 
 [[members]]
 key = "book-of-the-dead-bestiary:dcLHA7tihCF2Mraj"
 name = "Tormented (Drowning)"
+peer = "tormented"
 
 [[members]]
 key = "book-of-the-dead-bestiary:VN2Vz1dxA9ti66bC"
 name = "Tormented (Impalement)"
+peer = "tormented"
 
 [[members]]
 key = "book-of-the-dead-bestiary:hjBcN7ulP6FSK7ie"
 name = "Tormented (Starvation)"
+peer = "tormented"
+
+[[members]]
+key = "revenge-of-the-runelords-bestiary:2Sk4mzY8RSgOytMT"
+name = "Tormented Hero"
+peer = "tormented-hero"

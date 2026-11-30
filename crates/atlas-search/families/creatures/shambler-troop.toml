@@ -1,0 +1,25 @@
+name = "Shambler Troop"
+source_note = "The Smoking Gun gives the Clockwork Shambler Horde the shambler troop’s Grave Tide and Shambling Onslaught. Fast Shambler Troop retains Grave Tide, Shambling Onslaught, and Slow as a version of the shambler troop."
+
+[[peers]]
+id = "shambler-troop"
+name = "Shambler Troop"
+
+[[peers]]
+id = "clockwork-shambler-horde"
+name = "Clockwork Shambler Horde"
+
+[[members]]
+key = "pathfinder-monster-core-2:WQYzPF4cN4msA8lw"
+name = "Shambler Troop"
+peer = "shambler-troop"
+
+[[members]]
+key = "outlaws-of-alkenstar-bestiary:WwDdD9FI3ololycu"
+name = "Clockwork Shambler Horde"
+peer = "clockwork-shambler-horde"
+
+[[members]]
+key = "pfs-season-3-bestiary:DOG6jdFk7JmBDEBg"
+name = "Fast Shambler Troop"
+peer = "shambler-troop"

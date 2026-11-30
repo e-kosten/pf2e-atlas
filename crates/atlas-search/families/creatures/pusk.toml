@@ -1,0 +1,11 @@
+name = "Pusk"
+source_note = "The Foundry actor Grusk the Pusk from Pathfinder #214: The Broken Palace is labeled a variant. Its block retains Frenzied Slashes, Sloth and Vicious Criticals from Pusk."
+
+[[members]]
+key = "pathfinder-monster-core:OoUrk7aHE5wq9nLs"
+name = "Pusk"
+
+[[members]]
+key = "shades-of-blood-bestiary:o5TPuCVrjk5WeIEb"
+name = "Grusk the Pusk"
+named_base = { key = "pathfinder-monster-core:OoUrk7aHE5wq9nLs", name = "Pusk" }

@@ -1,0 +1,20 @@
+name = "Spirit Binder"
+source_note = "The Foundry actor Torment Binder from Pathfinder Adventure Path: Hell's Destiny is labeled a variant. Its block retains Haunting Spirits, Spirit Scrying and Spiritsense from Spirit Binder."
+
+[[peers]]
+id = "spirit-binder"
+name = "Spirit Binder"
+
+[[peers]]
+id = "torment-binder"
+name = "Torment Binder"
+
+[[members]]
+key = "pathfinder-npc-core:6OtvMTyXhxUdZI44"
+name = "Spirit Binder"
+peer = "spirit-binder"
+
+[[members]]
+key = "hells-destiny-bestiary:6OtvMTyXhxUdZI44"
+name = "Torment Binder"
+peer = "torment-binder"

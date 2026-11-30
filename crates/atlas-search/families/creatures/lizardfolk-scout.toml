@@ -1,0 +1,20 @@
+name = "Lizardfolk Scout"
+source_note = "The Foundry actor Lizardfolk Warrior from Pathfinder Kingmaker is labeled a variant. Its block retains Deep Breath and Terrain Advantage from Lizardfolk Scout."
+
+[[peers]]
+id = "lizardfolk-scout"
+name = "Lizardfolk Scout"
+
+[[peers]]
+id = "lizardfolk-warrior"
+name = "Lizardfolk Warrior"
+
+[[members]]
+key = "pathfinder-monster-core:V8w4iOwUMPqYnqVE"
+name = "Lizardfolk Scout"
+peer = "lizardfolk-scout"
+
+[[members]]
+key = "kingmaker-bestiary:wD6nctHffSaMdyag"
+name = "Lizardfolk Warrior"
+peer = "lizardfolk-warrior"

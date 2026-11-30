@@ -1,0 +1,11 @@
+name = "Stone Golem"
+source_note = "The Foundry actor Cursebreaker from Pathfinder Adventure: The Slithering is labeled a variant. Its block retains Golem Antimagic, Impose Paralysis and Inexorable March from Stone Golem."
+
+[[members]]
+key = "pathfinder-bestiary:Upf2fOZ6QgGG3seI"
+name = "Stone Golem"
+
+[[members]]
+key = "the-slithering-bestiary:PugTH4pasVxBB7Pn"
+name = "Cursebreaker"
+named_base = { key = "pathfinder-bestiary:Upf2fOZ6QgGG3seI", name = "Stone Golem" }

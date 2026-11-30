@@ -1,0 +1,10 @@
+name = "Jabberwock"
+source_note = "The Lesser Jabberwock retains the legacy Jabberwock’s Claws That Catch, Jaws That Bite, Planar Acclimation, and Vorpal Fear."
+
+[[members]]
+key = "pathfinder-bestiary-2:Y0qsrBFTFMbaiLzr"
+name = "Jabberwock"
+
+[[members]]
+key = "kingmaker-bestiary:XQyXoOe7FCpZilaF"
+name = "Lesser Jabberwock"

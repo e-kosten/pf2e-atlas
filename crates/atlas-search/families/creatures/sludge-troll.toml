@@ -1,0 +1,11 @@
+name = "Sludge Troll"
+source_note = "The Foundry actor Vink Cratched from Pathfinder Adventure Path: Bastion of Blasphemies is labeled a variant. Its block retains Aquatic Upsurge, Blinding Sludge and Easily Misled from Sludge Troll."
+
+[[members]]
+key = "bastion-of-blasphemies-bestiary:L8qYcku10bEa1LhU"
+name = "Sludge Troll"
+
+[[members]]
+key = "bastion-of-blasphemies-bestiary:NUDYN5z3klNDlkfS"
+name = "Vink Cratched"
+named_base = { key = "bastion-of-blasphemies-bestiary:L8qYcku10bEa1LhU", name = "Sludge Troll" }

@@ -1,0 +1,11 @@
+name = "Drakauthix"
+source_note = "The Foundry actor Kugaptee's Drakauthix from Pathfinder Season of Ghosts Hardcover Compilation is labeled a variant. Its block retains Obscuring Spores, Reel In and Spore Tendrils from Drakauthix."
+
+[[members]]
+key = "pathfinder-bestiary:SUpy8sleRwi2Egsq"
+name = "Drakauthix"
+
+[[members]]
+key = "season-of-ghosts-bestiary:L0IUMSl4uON0zV65"
+name = "Kugaptee's Drakauthix"
+named_base = { key = "pathfinder-bestiary:SUpy8sleRwi2Egsq", name = "Drakauthix" }

@@ -1,0 +1,21 @@
+name = "Severed Head"
+source_note = "The rust-creeping head retains the Severed Head’s jaws, Gnash, and void healing, with an authored Rust Creep action."
+
+[[peers]]
+id = "severed-head"
+name = "Severed Head"
+
+[[peers]]
+id = "rust-creeping"
+name = "Rust-Creeping Severed Head"
+
+[[members]]
+key = "pathfinder-monster-core-2:B1ZWz3rJ6VBYVH1U"
+name = "Severed Head"
+peer = "severed-head"
+
+[[members]]
+key = "rusthenge-bestiary:BXS36BprDgzSnXuZ"
+name = "Severed Head"
+peer = "rust-creeping"
+label = "Rust-Creeping Severed Head"

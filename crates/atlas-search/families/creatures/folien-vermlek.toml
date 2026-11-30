@@ -1,0 +1,18 @@
+name = "Folien Vermlek"
+source_note = "Blessings of the Forest p. 6 uses the Festering Vermlek at party levels 1–2 and Veteran Vermlek at 3–4 in the same forest campsite role. Both use Abandon Body, Inhabit Body, and Unsettling Movement."
+
+[[members]]
+key = "pfs-season-4-bestiary:OQRaBwlV8ZgkZPrY"
+name = "Festering Vermlek"
+
+[[members.uses]]
+id = "party-1-2"
+party_levels = [1, 2]
+
+[[members]]
+key = "pfs-season-4-bestiary:8WT81nQ029L5MN34"
+name = "Veteran Vermlek"
+
+[[members.uses]]
+id = "party-3-4"
+party_levels = [3, 4]

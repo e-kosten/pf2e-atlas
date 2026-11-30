@@ -1,0 +1,11 @@
+name = "Blood Hag"
+source_note = "The Foundry actor Alisendra Arudora from Pathfinder Adventure Path: Bastion of Blasphemies is labeled a variant. Its block retains Assume Fiery Form, Bloodsense (Imprecise) 90 feet and Borrowed Skin from Blood Hag."
+
+[[members]]
+key = "pathfinder-monster-core-2:Jbc4BC6wv9GLtoY7"
+name = "Blood Hag"
+
+[[members]]
+key = "bastion-of-blasphemies-bestiary:SudB6sBMNJr8tbaI"
+name = "Alisendra Arudora"
+named_base = { key = "pathfinder-monster-core-2:Jbc4BC6wv9GLtoY7", name = "Blood Hag" }

@@ -1,0 +1,11 @@
+name = "Skulltaker"
+source_note = "The Foundry actor Onturat from Pathfinder Claws of the Tyrant is labeled a variant. Its block retains Bonetaker, Shard Storm and Skeletal Lore from Skulltaker."
+
+[[members]]
+key = "pathfinder-monster-core:zkl6planCbeCuAdS"
+name = "Skulltaker"
+
+[[members]]
+key = "claws-of-the-tyrant-bestiary:rPp9nA89lSDrxEyq"
+name = "Onturat"
+named_base = { key = "pathfinder-monster-core:zkl6planCbeCuAdS", name = "Skulltaker" }

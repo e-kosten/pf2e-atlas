@@ -1,0 +1,20 @@
+name = "Vampire Mastermind"
+source_note = "The Foundry actor Shadowpact Vampire from Pathfinder Society Scenario #6-09: The Power of Legends is labeled a variant. Its block retains Children of the Night, Coffin Restoration and Dominate from Vampire Mastermind."
+
+[[peers]]
+id = "vampire-mastermind"
+name = "Vampire Mastermind"
+
+[[peers]]
+id = "shadowpact-vampire"
+name = "Shadowpact Vampire"
+
+[[members]]
+key = "pathfinder-monster-core:TZt3H39oxVdZRKs9"
+name = "Vampire Mastermind"
+peer = "vampire-mastermind"
+
+[[members]]
+key = "pfs-season-6-bestiary:YTVWLsn6i8OukstI"
+name = "Shadowpact Vampire"
+peer = "shadowpact-vampire"

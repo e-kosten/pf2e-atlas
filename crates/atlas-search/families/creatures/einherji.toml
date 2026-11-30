@@ -1,0 +1,30 @@
+name = "Einherji"
+source_note = "Worst of All Possible Worlds gives the Svaryr Soldier the einherji’s Challenge Foe, Instant Repair, and Shield Block. Yagrekash retains the einherji’s Challenge Foe and combat kit, with the named warmask, Ferocity, and Mask of Pain."
+
+[[peers]]
+id = "einherji"
+name = "Einherji"
+
+[[peers]]
+id = "svaryr-soldier"
+name = "Svaryr Soldier"
+
+[[peers]]
+id = "yagrekash"
+name = "Yagrekash"
+
+[[members]]
+key = "pathfinder-monster-core-2:jgTjzUA2nJKYY2Tu"
+name = "Einherji"
+peer = "einherji"
+
+[[members]]
+key = "stolen-fate-bestiary:c5PsLzWosNiKXU6o"
+name = "Svaryr Soldier"
+peer = "svaryr-soldier"
+
+[[members]]
+key = "triumph-of-the-tusk-bestiary:FW5k5xBi3YkAsZd9"
+name = "Yagrekash"
+peer = "yagrekash"
+named_base = { key = "pathfinder-monster-core-2:jgTjzUA2nJKYY2Tu", name = "Einherji" }

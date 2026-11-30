@@ -1,0 +1,10 @@
+name = "Hadrosaurid"
+source_note = "The Foundry actor Elite Hadrosaurid (PFS 3-99) from Pathfinder Society Special #3-99: Fate in the Future is labeled a variant. Its block retains Sprint and Trample from Hadrosaurid."
+
+[[members]]
+key = "pathfinder-monster-core:3zqVFz4FfRYv5Sgy"
+name = "Hadrosaurid"
+
+[[members]]
+key = "pfs-season-3-bestiary:1PE6CVTY6BBH9k7t"
+name = "Elite Hadrosaurid (PFS 3-99)"

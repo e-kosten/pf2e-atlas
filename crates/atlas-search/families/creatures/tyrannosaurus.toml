@@ -1,0 +1,38 @@
+name = "Tyrannosaurus"
+source_note = "Despair on Danger Island gives Tyrannosaurus Imperator the tyrannosaurus’s Fling, Pin Prey, and Trample, and adds Tail Swipe. The Spore Tyrannosaurus retains Fling, Pin Prey, and Swallow Whole and adds a distinct spore aura and breath. The Shredder Tyrannosaurus retains Fling, Pin Prey, Swallow Whole, and Trample in its own authored role."
+
+[[peers]]
+id = "tyrannosaurus"
+name = "Tyrannosaurus"
+
+[[peers]]
+id = "tyrannosaurus-imperator"
+name = "Tyrannosaurus Imperator"
+
+[[peers]]
+id = "shredder-tyrannosaurus"
+name = "Shredder Tyrannosaurus"
+
+[[peers]]
+id = "spore-tyrannosaurus"
+name = "Spore Tyrannosaurus"
+
+[[members]]
+key = "pathfinder-monster-core:tpNP1UooPPHMyZye"
+name = "Tyrannosaurus"
+peer = "tyrannosaurus"
+
+[[members]]
+key = "fists-of-the-ruby-phoenix-bestiary:Zp6lrCF3JwpdfKyK"
+name = "Tyrannosaurus Imperator"
+peer = "tyrannosaurus-imperator"
+
+[[members]]
+key = "spore-war-bestiary:dJTwrxDR5cRySxvH"
+name = "Spore Tyrannosaurus"
+peer = "spore-tyrannosaurus"
+
+[[members]]
+key = "pfs-season-6-bestiary:PuGfVTomgFJO4vcS"
+name = "Shredder Tyrannosaurus"
+peer = "shredder-tyrannosaurus"

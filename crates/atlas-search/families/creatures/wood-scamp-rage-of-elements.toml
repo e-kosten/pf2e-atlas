@@ -1,0 +1,20 @@
+name = "Wood Scamp"
+source_note = "Hardwood Scamp retains the Wood Scamp’s Thorn Puncture and pollen breath."
+
+[[peers]]
+id = "wood-scamp-rage-of-elements"
+name = "Wood Scamp"
+
+[[peers]]
+id = "hardwood-scamp"
+name = "Hardwood Scamp"
+
+[[members]]
+key = "rage-of-elements-bestiary:EjgbrWiEp37eIifZ"
+name = "Wood Scamp"
+peer = "wood-scamp-rage-of-elements"
+
+[[members]]
+key = "pfs-season-5-bestiary:Q2hwsj2uhZwm2kUM"
+name = "Hardwood Scamp"
+peer = "hardwood-scamp"

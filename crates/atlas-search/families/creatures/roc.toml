@@ -1,0 +1,20 @@
+name = "Roc"
+source_note = "Despair on Danger Island gives the Dread Roc the roc’s Flying Strafe, Snack, and Wing Rebuff, with Dreadful Screech."
+
+[[peers]]
+id = "roc"
+name = "Roc"
+
+[[peers]]
+id = "dread-roc"
+name = "Dread Roc"
+
+[[members]]
+key = "pathfinder-monster-core:S67oZ1mvVNz9FTUE"
+name = "Roc"
+peer = "roc"
+
+[[members]]
+key = "fists-of-the-ruby-phoenix-bestiary:DW4UFHXzExWwvEuH"
+name = "Dread Roc"
+peer = "dread-roc"

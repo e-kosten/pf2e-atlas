@@ -1,0 +1,20 @@
+name = "Assassin Vine"
+source_note = "Mantle of Gold gives the Alchemist Ivy the assassin vine’s Camouflage, Grasping Foliage, and Constrict."
+
+[[peers]]
+id = "assassin-vine"
+name = "Assassin Vine"
+
+[[peers]]
+id = "alchemist-ivy"
+name = "Alchemist Ivy"
+
+[[members]]
+key = "pathfinder-bestiary-2:DWQzgPL1WjXfu4rV"
+name = "Assassin Vine"
+peer = "assassin-vine"
+
+[[members]]
+key = "sky-kings-tomb-bestiary:T4hNSZSA9XGokGL0"
+name = "Alchemist Ivy"
+peer = "alchemist-ivy"

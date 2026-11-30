@@ -1,0 +1,16 @@
+name = "Medusa"
+source_note = "The Smoking Gun gives Alethsia the medusa’s Biting Snakes, Focus Gaze, and Serpent Venom. The Foundry actor Phomandala from Pathfinder Kingmaker is labeled a variant. Its block retains All-Around Vision, Biting Snakes and Focus Gaze from Medusa."
+
+[[members]]
+key = "pathfinder-monster-core:QCPpQya5TEUuIxQn"
+name = "Medusa"
+
+[[members]]
+key = "outlaws-of-alkenstar-bestiary:KCnloN7xxY0UOhML"
+name = "Alethsia"
+named_base = { key = "pathfinder-monster-core:QCPpQya5TEUuIxQn", name = "Medusa" }
+
+[[members]]
+key = "kingmaker-bestiary:S4oIMaVPzQuRaTpK"
+name = "Phomandala"
+named_base = { key = "pathfinder-monster-core:QCPpQya5TEUuIxQn", name = "Medusa" }

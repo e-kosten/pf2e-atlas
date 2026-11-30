@@ -1,11 +1,35 @@
 name = "Animated Armor"
-source_note = "The Beginner Box armor uses a longsword and Armored Fist. The Monster Core armor uses a glaive and Gauntlet."
+source_note = "The Beginner Box armor uses a longsword and Armored Fist. The Monster Core armor uses a glaive and Gauntlet. The Animated Panoply retains the animated armor’s Construct Armor and adds Shield Block. The Animated Leather Armor retains the glaive, gauntlet and Construct Armor of the animated armor with leather-specific Hardness 3."
+
+[[peers]]
+id = "animated-panoply"
+name = "Animated Panoply"
+
+[[peers]]
+id = "animated-armor"
+name = "Animated Armor"
+
+[[peers]]
+id = "animated-leather-armor"
+name = "Animated Leather Armor"
 
 [[members]]
 key = "pathfinder-monster-core:CFlx1tkRxKC9qAC7"
 name = "Animated Armor"
+peer = "animated-armor"
 
 [[members]]
 key = "menace-under-otari-bestiary:CFlx1tkRxKC9qAC7"
 name = "Animated Armor (BB)"
+peer = "animated-armor"
 label = "Animated Armor"
+
+[[members]]
+key = "myth-speaker-bestiary:o2O3dPdWCCgRcIO3"
+name = "Animated Panoply"
+peer = "animated-panoply"
+
+[[members]]
+key = "pfs-season-4-bestiary:jV3wANLbZbv6S5Mv"
+name = "Animated Leather Armor"
+peer = "animated-leather-armor"

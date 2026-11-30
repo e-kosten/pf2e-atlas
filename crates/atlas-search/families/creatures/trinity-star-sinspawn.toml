@@ -1,0 +1,20 @@
+name = "Trinity Star Sinspawn"
+source_note = "Lord of the Trinity Star has separate greedspawn and pridespawn roles. They retain Sin Scent and Sinful Bite, and each has abilities tied to its own sin."
+
+[[peers]]
+id = "greedspawn"
+name = "Greedspawn"
+
+[[peers]]
+id = "pridespawn-sentinel"
+name = "Pridespawn Sentinel"
+
+[[members]]
+key = "revenge-of-the-runelords-bestiary:CPkNCHW9cGAUq099"
+name = "Greedspawn"
+peer = "greedspawn"
+
+[[members]]
+key = "revenge-of-the-runelords-bestiary:EsCu5ehBgpwRHKGZ"
+name = "Pridespawn Sentinel"
+peer = "pridespawn-sentinel"

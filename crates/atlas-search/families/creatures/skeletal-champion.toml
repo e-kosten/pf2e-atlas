@@ -1,0 +1,29 @@
+name = "Skeletal Champion"
+source_note = "Flames of Rebellion pp. 19 and 27 uses the Flaming Skull Skeletal Champion as a distinct skeleton role that can appear with Flaming Skull Skeleton Guards. Its Shield Block and Screaming Skull distinguish it. Return to the Grave p. 29 uses the Skeletal Pathfinder Veteran as a separate scaling role and labels it a variant of the legacy skeletal champion. It retains Shield Block with its own Wayfinder equipment."
+
+[[peers]]
+id = "skeletal-champion"
+name = "Skeletal Champion"
+
+[[peers]]
+id = "flaming-skull-skeletal-champion"
+name = "Flaming Skull Skeletal Champion"
+
+[[peers]]
+id = "skeletal-pathfinder-veteran"
+name = "Skeletal Pathfinder Veteran"
+
+[[members]]
+key = "pathfinder-monster-core:FH58AcRBZIfrHKvv"
+name = "Skeletal Champion"
+peer = "skeletal-champion"
+
+[[members]]
+key = "pfs-season-1-bestiary:z8Bp3EtiJhA3nNrY"
+name = "Flaming Skull Skeletal Champion"
+peer = "flaming-skull-skeletal-champion"
+
+[[members]]
+key = "pfs-season-4-bestiary:4RC6Uw5awahsRh2K"
+name = "Skeletal Pathfinder Veteran"
+peer = "skeletal-pathfinder-veteran"

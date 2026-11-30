@@ -1,0 +1,10 @@
+name = "Pirate Gorilla"
+source_note = "Shipyard Sabotage gives Pirate Gorilla and King Pirate Gorilla the same fist and jaws strikes, Boarding Action, Frightening Display, and Well-Trained. The King block is an authored Elite variant of the gorilla."
+
+[[members]]
+key = "pfs-season-7-bestiary:ZjHP9Z61Hymx6TKv"
+name = "King Pirate Gorilla"
+
+[[members]]
+key = "pfs-season-7-bestiary:6u92gcfDEM8UgMJQ"
+name = "Pirate Gorilla"

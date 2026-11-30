@@ -1,0 +1,20 @@
+name = "Goliath Spider"
+source_note = "The Foundry actor Shadowpact Goliath Spider from Pathfinder Society Scenario #6-09: The Power of Legends is labeled a variant. Its block retains Descend on a Web, Goliath Spider Venom and Spring Upon Prey from Goliath Spider."
+
+[[peers]]
+id = "goliath-spider"
+name = "Goliath Spider"
+
+[[peers]]
+id = "shadowpact-goliath-spider"
+name = "Shadowpact Goliath Spider"
+
+[[members]]
+key = "pathfinder-monster-core:eP4a0FAbus3tNTbc"
+name = "Goliath Spider"
+peer = "goliath-spider"
+
+[[members]]
+key = "pfs-season-6-bestiary:g3uoVDefLugxcsVF"
+name = "Shadowpact Goliath Spider"
+peer = "shadowpact-goliath-spider"

@@ -1,0 +1,20 @@
+name = "Naiad Queen"
+source_note = "The Defaced Naiad Queen retains the naiad queen’s constant spells and a modified Caress. Death and shame change the creature’s distinct role and abilities."
+
+[[peers]]
+id = "naiad-queen"
+name = "Naiad Queen"
+
+[[peers]]
+id = "defaced-naiad-queen"
+name = "Defaced Naiad Queen"
+
+[[members]]
+key = "pathfinder-monster-core:H8lGFF3PKUv2yRL2"
+name = "Naiad Queen"
+peer = "naiad-queen"
+
+[[members]]
+key = "kingmaker-bestiary:rnFjLc6xYYPtXS6a"
+name = "Defaced Naiad Queen"
+peer = "defaced-naiad-queen"

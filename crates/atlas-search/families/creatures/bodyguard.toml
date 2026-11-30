@@ -1,0 +1,20 @@
+name = "Bodyguard"
+source_note = "The Ninth Army Bodyguard retains Bodyguard’s Defense and the greatclub and sap equipment. It serves a distinct Ninth Army role."
+
+[[peers]]
+id = "bodyguard"
+name = "Bodyguard"
+
+[[peers]]
+id = "ninth-army-bodyguard"
+name = "Ninth Army Bodyguard"
+
+[[members]]
+key = "pathfinder-npc-core:3jkmJgV4zwygUqLy"
+name = "Bodyguard"
+peer = "bodyguard"
+
+[[members]]
+key = "pfs-season-3-bestiary:phgXSggQiGRNn4Yr"
+name = "Ninth Army Bodyguard"
+peer = "ninth-army-bodyguard"

@@ -1,0 +1,20 @@
+name = "Radiant Warden"
+source_note = "The Demongate Colossus retains the Radiant Warden’s hammer. Its radiant beam, blast, and blow are corrupted, and its gate kit uses an Abyssal Link."
+
+[[peers]]
+id = "radiant-warden"
+name = "Radiant Warden"
+
+[[peers]]
+id = "demongate-colossus"
+name = "Demongate Colossus"
+
+[[members]]
+key = "pathfinder-monster-core-2:qF9hjssrMjHuVFYK"
+name = "Radiant Warden"
+peer = "radiant-warden"
+
+[[members]]
+key = "stolen-fate-bestiary:2crt0oeOnu3G3Nhw"
+name = "Demongate Colossus"
+peer = "demongate-colossus"

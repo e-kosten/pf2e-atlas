@@ -1,0 +1,20 @@
+name = "Scarecrow"
+source_note = "The Foundry actor Taxidermy Allosaurus from Pathfinder Adventure Path: Bastion of Blasphemies is labeled a variant. Its block retains Baleful Glow, Mundane Appearance and Scarecrow's Leer from Scarecrow."
+
+[[peers]]
+id = "scarecrow"
+name = "Scarecrow"
+
+[[peers]]
+id = "taxidermy-allosaurus"
+name = "Taxidermy Allosaurus"
+
+[[members]]
+key = "pathfinder-monster-core:2p7MEk4SdXfLbzxO"
+name = "Scarecrow"
+peer = "scarecrow"
+
+[[members]]
+key = "bastion-of-blasphemies-bestiary:YG6fgp2Kv0WtP8RH"
+name = "Taxidermy Allosaurus"
+peer = "taxidermy-allosaurus"

@@ -1,0 +1,20 @@
+name = "Vanth"
+source_note = "Vanth Warrior retains the vanth’s Frightful Presence, Infuse Weapon, and Vanth’s Curse, with Reaping Scythe and Spirit Touch."
+
+[[peers]]
+id = "vanth"
+name = "Vanth"
+
+[[peers]]
+id = "vanth-warrior"
+name = "Vanth Warrior"
+
+[[members]]
+key = "pathfinder-monster-core:74TxKGaW7RPzTdbm"
+name = "Vanth"
+peer = "vanth"
+
+[[members]]
+key = "blood-lords-bestiary:oQzwF5Wwn2w8POgS"
+name = "Vanth Warrior"
+peer = "vanth-warrior"

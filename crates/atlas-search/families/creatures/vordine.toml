@@ -1,0 +1,20 @@
+name = "Vordine"
+source_note = "The Shard-Empowered Vordine retains Burning Hoofprints and Trident of Dis and adds Warshard Healing and Reactive Shield Arm."
+
+[[peers]]
+id = "vordine"
+name = "Vordine"
+
+[[peers]]
+id = "shard-empowered-vordine"
+name = "Shard-Empowered Vordine"
+
+[[members]]
+key = "pathfinder-monster-core:qvagIV8gqF0g3m3l"
+name = "Vordine"
+peer = "vordine"
+
+[[members]]
+key = "pfs-season-6-bestiary:vY7nZRovbjgArGDg"
+name = "Shard-Empowered Vordine"
+peer = "shard-empowered-vordine"

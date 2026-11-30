@@ -1,0 +1,20 @@
+name = "Jorogumo"
+source_note = "Singer, Stalker, Skinsaw Man gives the Jorogumo Disciple the jorogumo’s Darting Legs and Web Trap, with Skilled Poisoner."
+
+[[peers]]
+id = "jorogumo"
+name = "Jorogumo"
+
+[[peers]]
+id = "jorogumo-disciple"
+name = "Jorogumo Disciple"
+
+[[members]]
+key = "pathfinder-monster-core-2:u45PPktoMp5L2vf3"
+name = "Jorogumo"
+peer = "jorogumo"
+
+[[members]]
+key = "curtain-call-bestiary:qsXi69M1nGMOLZC5"
+name = "Jorogumo Disciple"
+peer = "jorogumo-disciple"

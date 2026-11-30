@@ -1,5 +1,5 @@
 name = "Basilisk"
-source_note = "The Beginner Box basilisk differs in Petrifying Gaze text and lacks the Monster Core block’s petrified immunity."
+source_note = "The Beginner Box basilisk differs in Petrifying Gaze text and lacks the Monster Core block’s petrified immunity. The Foundry actor Eylthia's Basilisk from Pathfinder #218: Titanbane is labeled a variant. Its block retains Petrifying Gaze and Petrifying Glance from Basilisk. Stonemaker is a named basilisk with Petrifying Gaze and Petrifying Glance from the Monster Core block."
 
 [[members]]
 key = "pathfinder-monster-core:mX47c0W9rizbmMBM"
@@ -9,3 +9,13 @@ name = "Basilisk"
 key = "menace-under-otari-bestiary:mX47c0W9rizbmMBM"
 name = "Basilisk (BB)"
 label = "Basilisk"
+
+[[members]]
+key = "myth-speaker-bestiary:UkO1E2yzPQdk2i5r"
+name = "Eylthia's Basilisk"
+named_base = { key = "pathfinder-monster-core:mX47c0W9rizbmMBM", name = "Basilisk" }
+
+[[members]]
+key = "sky-kings-tomb-bestiary:zWtfGN6uugDaRtcS"
+name = "Stonemaker"
+named_base = { key = "pathfinder-monster-core:mX47c0W9rizbmMBM", name = "Basilisk" }

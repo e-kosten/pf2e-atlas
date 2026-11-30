@@ -1,0 +1,20 @@
+name = "Guard"
+source_note = "The Ninth Army Guard retains the legacy guard’s club, crossbow, dagger, and sap. Its authored kit adds Attack of Opportunity."
+
+[[peers]]
+id = "guard-npc-core"
+name = "Guard"
+
+[[peers]]
+id = "ninth-army-guard"
+name = "Ninth Army Guard"
+
+[[members]]
+key = "pathfinder-npc-core:Aktz95gNNzfAiTzk"
+name = "Guard"
+peer = "guard-npc-core"
+
+[[members]]
+key = "pfs-season-3-bestiary:byhh6wysf9MdM7LM"
+name = "Ninth Army Guard"
+peer = "ninth-army-guard"

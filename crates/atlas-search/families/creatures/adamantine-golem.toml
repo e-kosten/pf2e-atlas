@@ -1,0 +1,30 @@
+name = "Adamantine Golem"
+source_note = "Lord of the Black Sands gives Dyzallin’s Golem Repair Mode, Vent, and Vulnerable to Dispelling. Its Compact ability is specific to this block. Shadows of the Ancients gives the Lignified Adamantine Golem the adamantine golem’s Destructive Strike, Repair Mode, and Self-Repair."
+
+[[peers]]
+id = "adamantine-golem"
+name = "Adamantine Golem"
+
+[[peers]]
+id = "dyzallins-golem"
+name = "Dyzallin's Golem"
+
+[[peers]]
+id = "lignified-adamantine-golem"
+name = "Lignified Adamantine Golem"
+
+[[members]]
+key = "pathfinder-bestiary:keCgklXcy4HZgQIL"
+name = "Adamantine Golem"
+peer = "adamantine-golem"
+
+[[members]]
+key = "extinction-curse-bestiary:BsnU2Hf4a3MuXVPn"
+name = "Dyzallin's Golem"
+peer = "dyzallins-golem"
+named_base = { key = "pathfinder-bestiary:keCgklXcy4HZgQIL", name = "Adamantine Golem" }
+
+[[members]]
+key = "strength-of-thousands-bestiary:ryvb9GPRLh3Qz3xZ"
+name = "Lignified Adamantine Golem"
+peer = "lignified-adamantine-golem"

@@ -1,0 +1,11 @@
+name = "Troll"
+source_note = "Otis uses the same legacy troll kit, with Chase Prey, Easily Misled, and Furious Flailing. The title identifies an individual troll."
+
+[[members]]
+key = "triumph-of-the-tusk-bestiary:iFCh60rD3GIZ6Dva"
+name = "Troll"
+
+[[members]]
+key = "wardens-of-wildwood-bestiary:WHvAA8nScHw3448B"
+name = "Otis"
+named_base = { key = "triumph-of-the-tusk-bestiary:iFCh60rD3GIZ6Dva", name = "Troll" }

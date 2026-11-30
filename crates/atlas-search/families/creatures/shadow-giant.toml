@@ -1,0 +1,11 @@
+name = "Shadow Giant"
+source_note = "The Foundry actor Gruasha from Pathfinder Society Scenario #6-09: The Power of Legends is labeled a variant. Its block retains Pall of Shadow, Shadow Chain and Shadowcloak from Shadow Giant."
+
+[[members]]
+key = "pathfinder-monster-core:JSKZryHwf0Ggq8KR"
+name = "Shadow Giant"
+
+[[members]]
+key = "pfs-season-6-bestiary:W3xaOlhpn1nkCQAn"
+name = "Gruasha"
+named_base = { key = "pathfinder-monster-core:JSKZryHwf0Ggq8KR", name = "Shadow Giant" }

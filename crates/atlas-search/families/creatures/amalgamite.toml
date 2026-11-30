@@ -1,0 +1,29 @@
+name = "Amalgamite"
+source_note = "Fenton’s Faithful retain the Bestiary 3 Amalgamite’s Destabilizing Field, Displace, Reposition, and Transpose. The Fungal Amalgamite retains the Bestiary 3 Amalgamite’s Destabilizing Field, Displace, Reposition, and Transpose."
+
+[[peers]]
+id = "amalgamite"
+name = "Amalgamite"
+
+[[peers]]
+id = "fentons-faithful"
+name = "Fenton's Faithful"
+
+[[peers]]
+id = "fungal-amalgamite"
+name = "Fungal Amalgamite"
+
+[[members]]
+key = "pathfinder-bestiary-3:xIT2yHlwILLc5hgw"
+name = "Amalgamite"
+peer = "amalgamite"
+
+[[members]]
+key = "curtain-call-bestiary:ZaT4rd3bTIfECkCd"
+name = "Fenton's Faithful"
+peer = "fentons-faithful"
+
+[[members]]
+key = "spore-war-bestiary:DS74YwOb9IOJPsF3"
+name = "Fungal Amalgamite"
+peer = "fungal-amalgamite"

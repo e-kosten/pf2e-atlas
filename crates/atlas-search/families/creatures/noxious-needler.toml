@@ -1,0 +1,30 @@
+name = "Noxious Needler"
+source_note = "The Foundry actor Junth Rundel from Pathfinder Adventure Path: Bastion of Blasphemies is labeled a variant. Its block retains Alchemical Chambers, Alchemical Injection and Alchemical Rupture from Noxious Needler. The Foundry actor Vat Needler from Pathfinder Adventure Path #225: Vaultlines is labeled a variant. Its block retains Alchemical Chambers, Alchemical Injection and Alchemical Rupture from Noxious Needler."
+
+[[peers]]
+id = "noxious-needler"
+name = "Noxious Needler"
+
+[[peers]]
+id = "junth-rundel"
+name = "Junth Rundel"
+
+[[peers]]
+id = "vat-needler"
+name = "Vat Needler"
+
+[[members]]
+key = "pathfinder-monster-core:eqHTr6Wj1JadHSa1"
+name = "Noxious Needler"
+peer = "noxious-needler"
+
+[[members]]
+key = "bastion-of-blasphemies-bestiary:eqHTr6Wj1JadHSa1"
+name = "Junth Rundel"
+peer = "junth-rundel"
+named_base = { key = "pathfinder-monster-core:eqHTr6Wj1JadHSa1", name = "Noxious Needler" }
+
+[[members]]
+key = "vaultlines-bestiary:GpkvCYGu1F9GWGTU"
+name = "Vat Needler"
+peer = "vat-needler"

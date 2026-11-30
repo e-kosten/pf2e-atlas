@@ -1,0 +1,20 @@
+name = "Huldra"
+source_note = "Both the Speaker of Svaryr and the huldra use Befuddling Lash and Manipulate Luck. The Speaker has its own regenerative kit."
+
+[[peers]]
+id = "huldra"
+name = "Huldra"
+
+[[peers]]
+id = "speaker-of-svaryr"
+name = "Speaker Of Svaryr"
+
+[[members]]
+key = "pathfinder-bestiary-3:sp0CZ8B2IPw3bBVi"
+name = "Huldra"
+peer = "huldra"
+
+[[members]]
+key = "stolen-fate-bestiary:mcCHcnMN1gYBHbqA"
+name = "Speaker Of Svaryr"
+peer = "speaker-of-svaryr"

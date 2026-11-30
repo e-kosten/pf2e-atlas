@@ -1,11 +1,35 @@
 name = "Ghoul Stalker"
-source_note = "The Beginner Box ghoul has Sneak Attack. The Monster Core block has Ghoul Whispers, Grave Knowledge, and Void Healing."
+source_note = "The Beginner Box ghoul has Sneak Attack. The Monster Core block has Ghoul Whispers, Grave Knowledge, and Void Healing. The Pathfinder Protector retains the ghoul stalker’s Consume Flesh, Stench, and claw and jaws attacks, and adds Swift Stroke. The Whippoorwill Pathfinder Protector retains the ghoul stalker’s Consume Flesh, Ghoul Whispers, and claw and jaws attacks, with separately authored statistics. Salt of the Ocean, encounter D1, can add the two protector forms together at 14–15 Challenge Points for party levels 1–2."
+
+[[peers]]
+id = "whippoorwill-pathfinder-protector"
+name = "Whippoorwill Pathfinder Protector"
+
+[[peers]]
+id = "pathfinder-protector"
+name = "Pathfinder Protector"
+
+[[peers]]
+id = "ghoul-stalker"
+name = "Ghoul Stalker"
 
 [[members]]
 key = "pathfinder-monster-core:iLkQt8A99nQWUI8k"
 name = "Ghoul Stalker"
+peer = "ghoul-stalker"
 
 [[members]]
 key = "menace-under-otari-bestiary:iLkQt8A99nQWUI8k"
 name = "Ghoul Stalker (BB)"
+peer = "ghoul-stalker"
 label = "Ghoul Stalker"
+
+[[members]]
+key = "pfs-season-6-bestiary:YDU6IB772rxulMHX"
+name = "Pathfinder Protector"
+peer = "pathfinder-protector"
+
+[[members]]
+key = "pfs-season-6-bestiary:qKAKdnesCwrDLCYI"
+name = "Whippoorwill Pathfinder Protector"
+peer = "whippoorwill-pathfinder-protector"

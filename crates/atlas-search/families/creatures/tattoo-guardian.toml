@@ -1,0 +1,20 @@
+name = "Tattoo Guardian"
+source_note = "Shadows of the Ancients gives the Thorn Guardian the tattoo guardian’s Bond with Ward, Fly Free, and Interpose."
+
+[[peers]]
+id = "tattoo-guardian"
+name = "Tattoo Guardian"
+
+[[peers]]
+id = "thorn-guardian"
+name = "Thorn Guardian"
+
+[[members]]
+key = "pathfinder-bestiary-3:FjiovYhLSHDX0ODl"
+name = "Tattoo Guardian"
+peer = "tattoo-guardian"
+
+[[members]]
+key = "strength-of-thousands-bestiary:xFzKEbOTulrhOsF4"
+name = "Thorn Guardian"
+peer = "thorn-guardian"

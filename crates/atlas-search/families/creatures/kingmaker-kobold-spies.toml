@@ -1,0 +1,20 @@
+name = "Kingmaker Kobold Spies"
+source_note = "Kingmaker supplies distinct kobold spies Kereek and Prazil, each with an exact named record and separate tactics. Both retain Hurried Retreat."
+
+[[peers]]
+id = "kereek"
+name = "Kereek"
+
+[[peers]]
+id = "prazil"
+name = "Prazil"
+
+[[members]]
+key = "kingmaker-bestiary:fiBhPqM2lomswplt"
+name = "Kereek"
+peer = "kereek"
+
+[[members]]
+key = "kingmaker-bestiary:yzlu5YX7Oxo7TVvK"
+name = "Prazil"
+peer = "prazil"

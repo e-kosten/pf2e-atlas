@@ -1,0 +1,11 @@
+name = "Giant Crab"
+source_note = "Mantle of Gold gives Lady Shimmersnip the giant crab’s Scuttle and vulnerability to being prone, and adds Parasitized."
+
+[[members]]
+key = "pathfinder-monster-core-2:Lb11NsmTJpd4YS1p"
+name = "Giant Crab"
+
+[[members]]
+key = "sky-kings-tomb-bestiary:0VMod1UuV6GIQozy"
+name = "Lady Shimmersnip"
+named_base = { key = "pathfinder-monster-core-2:Lb11NsmTJpd4YS1p", name = "Giant Crab" }

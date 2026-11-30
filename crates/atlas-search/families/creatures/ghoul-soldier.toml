@@ -1,0 +1,20 @@
+name = "Ghoul Soldier"
+source_note = "The Foundry actor Ghoul Commando from Pathfinder Society Scenario #6-99: Under the Eye of the Mantis is labeled a variant. Its block retains Consume Flesh, Ghoul Whispers and Grave Knowledge from Ghoul Soldier."
+
+[[peers]]
+id = "ghoul-soldier"
+name = "Ghoul Soldier"
+
+[[peers]]
+id = "ghoul-commando"
+name = "Ghoul Commando"
+
+[[members]]
+key = "pathfinder-monster-core:2KUe0AMwqswKivRo"
+name = "Ghoul Soldier"
+peer = "ghoul-soldier"
+
+[[members]]
+key = "pfs-season-6-bestiary:RqMuQNzW5qQ7elW8"
+name = "Ghoul Commando"
+peer = "ghoul-commando"

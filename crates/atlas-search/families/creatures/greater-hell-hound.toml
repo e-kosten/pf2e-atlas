@@ -1,0 +1,20 @@
+name = "Greater Hell Hound"
+source_note = "The Fog Hound retains the Greater Hell Hound’s Hellfire Breath, Hellish Revenge, and Pack Attack, with an added Fog-Born ability."
+
+[[peers]]
+id = "greater-hell-hound"
+name = "Greater Hell Hound"
+
+[[peers]]
+id = "fog-hound"
+name = "Fog Hound"
+
+[[members]]
+key = "pathfinder-monster-core:15TyWlbDQWNjMKeL"
+name = "Greater Hell Hound"
+peer = "greater-hell-hound"
+
+[[members]]
+key = "hells-destiny-bestiary:15TyWlbDQWNjMKeL"
+name = "Fog Hound"
+peer = "fog-hound"

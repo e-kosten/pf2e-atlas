@@ -1,0 +1,20 @@
+name = "Grandmaster"
+source_note = "The Foundry actor Golden Fiend Sister from Pathfinder Adventure Path: Hell's Destiny is labeled a variant. Its block retains Disrupt Qi, Flurry of Blows and One-Millimeter Punch from Grandmaster."
+
+[[peers]]
+id = "grandmaster"
+name = "Grandmaster"
+
+[[peers]]
+id = "golden-fiend-sister"
+name = "Golden Fiend Sister"
+
+[[members]]
+key = "pathfinder-npc-core:iOAX2QVvgaBdGc0B"
+name = "Grandmaster"
+peer = "grandmaster"
+
+[[members]]
+key = "hells-destiny-bestiary:rDPyK576gsRLZFeL"
+name = "Golden Fiend Sister"
+peer = "golden-fiend-sister"

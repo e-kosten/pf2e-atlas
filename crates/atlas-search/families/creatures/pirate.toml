@@ -1,0 +1,20 @@
+name = "Pirate"
+source_note = "The Foundry actor Iron Ring Pirate from Pathfinder Society Scenario #3-08: Foundation's Price is labeled a variant. Its block retains Boarding Action and Bravery from Pirate."
+
+[[peers]]
+id = "pirate"
+name = "Pirate"
+
+[[peers]]
+id = "iron-ring-pirate"
+name = "Iron Ring Pirate"
+
+[[members]]
+key = "pathfinder-npc-core:55Hb1FTqRGtoGuJt"
+name = "Pirate"
+peer = "pirate"
+
+[[members]]
+key = "pfs-season-3-bestiary:h2vnwOGmGFcKVGYq"
+name = "Iron Ring Pirate"
+peer = "iron-ring-pirate"

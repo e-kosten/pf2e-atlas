@@ -1,0 +1,34 @@
+name = "Mummy Guardian"
+source_note = "The Foundry actor Sekmin Mummy from Pathfinder Adventure Path #225: Vaultlines is labeled a variant. Its block retains Alchemical Weakness, Blighted Consumption and Choking Pain from Mummy Guardian. Crown of the Kobold King cites the legacy Bestiary’s Mummy Guardian on p. 240 for Cilios. The pinned Society Mummy Guardian uses the same legacy fist, Despair, and void healing kit. Cilios uses Blinding Rot as his distinct affliction."
+
+[[peers]]
+id = "mummy-guardian"
+name = "Mummy Guardian"
+
+[[peers]]
+id = "sekmin-mummy"
+name = "Sekmin Mummy"
+
+[[peers]]
+id = "cilios"
+name = "Cilios"
+
+[[members]]
+key = "pathfinder-monster-core:XZWUQklzWF6YFPmG"
+name = "Mummy Guardian"
+peer = "mummy-guardian"
+
+[[members]]
+key = "vaultlines-bestiary:02LnpU7UxBZhlORY"
+name = "Sekmin Mummy"
+peer = "sekmin-mummy"
+
+[[members]]
+key = "pfs-season-3-bestiary:vwV33OVSDH6fsdPI"
+name = "Mummy Guardian (PFS 3-09)"
+peer = "mummy-guardian"
+
+[[members]]
+key = "crown-of-the-kobold-king-bestiary:QkoVg6ETUr2XMueM"
+name = "Cilios"
+peer = "cilios"

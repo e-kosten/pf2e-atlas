@@ -1,0 +1,20 @@
+name = "Witchwarg"
+source_note = "The Sezelrian Warg retains the witchwarg’s Avenging Bite, Buck, Knockdown, and breath weapon. Witchwarg is the indexed remastered name for the winter wolf."
+
+[[peers]]
+id = "witchwarg"
+name = "Witchwarg"
+
+[[peers]]
+id = "sezelrian-warg"
+name = "Sezelrian Warg"
+
+[[members]]
+key = "pathfinder-monster-core:diU0V2M3LiMDMsS0"
+name = "Witchwarg"
+peer = "witchwarg"
+
+[[members]]
+key = "pfs-season-5-bestiary:0dQiQc0E38o6Yvmd"
+name = "Sezelrian Warg"
+peer = "sezelrian-warg"

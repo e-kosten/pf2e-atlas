@@ -1,5 +1,5 @@
 name = "Quelaunt"
-source_note = "The Bestiary and Monster Core quelaunts share creature level 15 and signature actions such as Emotional Frenzy and Spiral of Despair. The Hell's Destiny quelaunt is rare and amphibious and adds a 25-foot swim Speed and 60-foot imprecise wavesense."
+source_note = "The Bestiary and Monster Core quelaunts share creature level 15 and signature actions such as Emotional Frenzy and Spiral of Despair. The Hell's Destiny quelaunt is rare and amphibious and adds a 25-foot swim Speed and 60-foot imprecise wavesense. Lord of the Black Sands p. 39 cites Bestiary p. 273 for Hollow Hush. Its exact block retains Emotional Focus, Emotional Frenzy, Feed on Emotion, and Rapid Strikes."
 
 [[members]]
 key = "pathfinder-monster-core:G5OY8UMEOrbycZZc"
@@ -12,3 +12,8 @@ name = "Quelaunt"
 [[members]]
 key = "pathfinder-bestiary:x26dyZZZRvZpzK2X"
 name = "Quelaunt"
+
+[[members]]
+key = "extinction-curse-bestiary:YZcw33uhsPHWKcHM"
+name = "Hollow Hush"
+named_base = { key = "pathfinder-bestiary:x26dyZZZRvZpzK2X", name = "Quelaunt" }

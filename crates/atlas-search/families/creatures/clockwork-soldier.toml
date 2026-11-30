@@ -1,0 +1,20 @@
+name = "Clockwork Soldier"
+source_note = "Graveclaw p. 44 prints the Clockwork Rifler as a clockwork soldier variant and gives the town patrol its own musket, bayonet, and Bayonet Charge. Both pinned blocks use Wind-Up."
+
+[[peers]]
+id = "clockwork-soldier"
+name = "Clockwork Soldier"
+
+[[peers]]
+id = "clockwork-rifler"
+name = "Clockwork Rifler"
+
+[[members]]
+key = "pathfinder-monster-core-2:7xZDgCCOkbDAv4Sm"
+name = "Clockwork Soldier"
+peer = "clockwork-soldier"
+
+[[members]]
+key = "blood-lords-bestiary:PFAxHAnorkDmvi26"
+name = "Clockwork Rifler"
+peer = "clockwork-rifler"

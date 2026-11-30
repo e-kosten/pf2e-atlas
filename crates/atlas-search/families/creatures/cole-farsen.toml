@@ -1,0 +1,10 @@
+name = "Cole Farsen"
+source_note = "No Time for Treason uses the same named Cole Farsen for the Advisor and Gang Leader blocks. Foundry attributes the Advisor and Gang Leader mechanics to different templates."
+
+[[members]]
+key = "pfs-season-3-bestiary:qd6yO0nBdmoz8Fl2"
+name = "Cole Farsen, Advisor"
+
+[[members]]
+key = "pfs-season-3-bestiary:WxN19w3aO5MpVY6Z"
+name = "Cole Farsen, Gang Leader"

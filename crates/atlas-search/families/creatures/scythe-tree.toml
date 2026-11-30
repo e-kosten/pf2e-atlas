@@ -1,0 +1,11 @@
+name = "Scythe Tree"
+source_note = "The Foundry actor Tree that Weeps from Pathfinder Kingmaker is labeled a variant. Its block retains Dead Tree, Lifesense 30 feet and Ripping Disarm from Scythe Tree."
+
+[[members]]
+key = "pathfinder-bestiary-2:Aa652cDdKTani3DY"
+name = "Scythe Tree"
+
+[[members]]
+key = "kingmaker-bestiary:obT2KQ8YYlRxvSWr"
+name = "Tree that Weeps"
+named_base = { key = "pathfinder-bestiary-2:Aa652cDdKTani3DY", name = "Scythe Tree" }

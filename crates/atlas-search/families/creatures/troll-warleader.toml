@@ -1,0 +1,11 @@
+name = "Troll Warleader"
+source_note = "The Foundry actor Gavergash from Pathfinder #219: Lord of the Trinity Star is labeled a variant. Its block retains Furious Roar and Primordial Roar from Troll Warleader."
+
+[[members]]
+key = "pathfinder-monster-core:wJH5BXOWZYEyVB3y"
+name = "Troll Warleader"
+
+[[members]]
+key = "revenge-of-the-runelords-bestiary:wZ4GXG48jC06ceCu"
+name = "Gavergash"
+named_base = { key = "pathfinder-monster-core:wJH5BXOWZYEyVB3y", name = "Troll Warleader" }

@@ -1,0 +1,25 @@
+name = "Dockhand"
+source_note = "The Foundry actor Iron Ring Deckhand from Pathfinder Society Scenario #3-08: Foundation's Price is labeled a variant. Its block retains Heft Crate and Swig from Dockhand. The Foundry actor Tired Dockhand from Pathfinder Society Scenario #6-99: Under the Eye of the Mantis is labeled a variant. Its block retains Heft Crate and Swig from Dockhand."
+
+[[peers]]
+id = "dockhand"
+name = "Dockhand"
+
+[[peers]]
+id = "iron-ring-deckhand"
+name = "Iron Ring Deckhand"
+
+[[members]]
+key = "pathfinder-npc-core:Wv4jaiD6X8negvH2"
+name = "Dockhand"
+peer = "dockhand"
+
+[[members]]
+key = "pfs-season-6-bestiary:0wxHVbaEm9GDm8Bd"
+name = "Tired Dockhand"
+peer = "dockhand"
+
+[[members]]
+key = "pfs-season-3-bestiary:ips7faBeWNAqpByM"
+name = "Iron Ring Deckhand"
+peer = "iron-ring-deckhand"

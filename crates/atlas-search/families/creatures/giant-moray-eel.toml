@@ -1,0 +1,20 @@
+name = "Giant Moray Eel"
+source_note = "The Foundry actor Whippoorwill Giant Moray Eel from Pathfinder Society Scenario #6-00: Salt of the Ocean is labeled a variant. Its block retains Ambush, Pharyngeal Jaws and Swallow Whole from Giant Moray Eel."
+
+[[peers]]
+id = "giant-moray-eel"
+name = "Giant Moray Eel"
+
+[[peers]]
+id = "whippoorwill-giant-moray-eel"
+name = "Whippoorwill Giant Moray Eel"
+
+[[members]]
+key = "pathfinder-monster-core:WamGnH8v0QHz8NFr"
+name = "Giant Moray Eel"
+peer = "giant-moray-eel"
+
+[[members]]
+key = "pfs-season-6-bestiary:6GZUw1QR7YejAwgb"
+name = "Whippoorwill Giant Moray Eel"
+peer = "whippoorwill-giant-moray-eel"

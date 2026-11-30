@@ -1,0 +1,20 @@
+name = "Skeletal Soldier"
+source_note = "The Foundry actor Skeletal Pathfinder from Pathfinder Society Scenario #4-02: Return to the Grave is labeled a variant. Its block retains Set Defense and its claw Strike from Skeletal Soldier."
+
+[[peers]]
+id = "skeletal-soldier"
+name = "Skeletal Soldier"
+
+[[peers]]
+id = "skeletal-pathfinder"
+name = "Skeletal Pathfinder"
+
+[[members]]
+key = "book-of-the-dead-bestiary:dKkHFA4aBgk82QJO"
+name = "Skeletal Soldier"
+peer = "skeletal-soldier"
+
+[[members]]
+key = "pfs-season-4-bestiary:sV98dOFzkqnhzCwr"
+name = "Skeletal Pathfinder"
+peer = "skeletal-pathfinder"

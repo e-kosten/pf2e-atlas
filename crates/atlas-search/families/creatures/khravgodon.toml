@@ -1,0 +1,20 @@
+name = "Khravgodon"
+source_note = "The Foundry actor Tangle Khravgodon from Pathfinder #211: The Secret of Deathstalk Tower is labeled a variant. Its block retains Crush Chitin and Grasping Tail from Khravgodon."
+
+[[peers]]
+id = "khravgodon"
+name = "Khravgodon"
+
+[[peers]]
+id = "tangle-khravgodon"
+name = "Tangle Khravgodon"
+
+[[members]]
+key = "pathfinder-monster-core-2:H9P2QB311Qi5IwUo"
+name = "Khravgodon"
+peer = "khravgodon"
+
+[[members]]
+key = "spore-war-bestiary:ygVqLjDmjXaDq8xh"
+name = "Tangle Khravgodon"
+peer = "tangle-khravgodon"

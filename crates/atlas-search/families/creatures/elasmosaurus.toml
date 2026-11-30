@@ -1,0 +1,10 @@
+name = "Elasmosaurus"
+source_note = "The Foundry actor River Elasmosaurus from Pathfinder Kingmaker is labeled a variant. Its block retains Deep Breath, Drag Below and Long Neck from Elasmosaurus."
+
+[[members]]
+key = "pathfinder-monster-core-2:czYNR3AktDDQYDUB"
+name = "Elasmosaurus"
+
+[[members]]
+key = "kingmaker-bestiary:3QkgiJJ0IS6oTT0t"
+name = "River Elasmosaurus"

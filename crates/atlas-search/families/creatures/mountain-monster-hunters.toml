@@ -1,0 +1,20 @@
+name = "Mountain Monster Hunters"
+source_note = "Heavy is the Crown gives both mercenaries a greataxe, composite longbow, Rage, and Sudden Charge. The Hryngar Rager has light blindness and the hryngar trait alongside the dwarf trait shared by both actors."
+
+[[peers]]
+id = "hryngar-rager"
+name = "Hryngar Rager"
+
+[[peers]]
+id = "dwarven-monster-hunter"
+name = "Dwarven Monster Hunter"
+
+[[members]]
+key = "sky-kings-tomb-bestiary:oaVcYBWbsXKoIyjR"
+name = "Hryngar Rager"
+peer = "hryngar-rager"
+
+[[members]]
+key = "sky-kings-tomb-bestiary:rUZMrUyOucemrMrt"
+name = "Dwarven Monster Hunter"
+peer = "dwarven-monster-hunter"

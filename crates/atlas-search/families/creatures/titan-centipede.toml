@@ -1,0 +1,20 @@
+name = "Titan Centipede"
+source_note = "The Foundry actor Kugaptee's Centipede from Pathfinder Season of Ghosts Hardcover Compilation is labeled a variant. Its block retains Impaling Critical, Trample and Undulate from Titan Centipede."
+
+[[peers]]
+id = "titan-centipede"
+name = "Titan Centipede"
+
+[[peers]]
+id = "kugaptees-centipede"
+name = "Kugaptee's Centipede"
+
+[[members]]
+key = "pathfinder-bestiary-2:n1jTYFRCaqF1nQrf"
+name = "Titan Centipede"
+peer = "titan-centipede"
+
+[[members]]
+key = "season-of-ghosts-bestiary:vY66lXcqlGgwaWah"
+name = "Kugaptee's Centipede"
+peer = "kugaptees-centipede"

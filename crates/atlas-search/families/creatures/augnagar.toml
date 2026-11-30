@@ -1,0 +1,11 @@
+name = "Augnagar"
+source_note = "The Ghoul’s Hunger gives Nydazuul the augnagar’s Confusing Display, Inhale Vitality, and Rotting Curse."
+
+[[members]]
+key = "pathfinder-monster-core:YKMvlKA1AZJlXtz9"
+name = "Augnagar"
+
+[[members]]
+key = "blood-lords-bestiary:8I2hoMYo2hXVYZZ0"
+name = "Nydazuul"
+named_base = { key = "pathfinder-monster-core:YKMvlKA1AZJlXtz9", name = "Augnagar" }

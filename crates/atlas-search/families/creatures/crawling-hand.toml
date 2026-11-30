@@ -1,0 +1,11 @@
+name = "Crawling Hand"
+source_note = "Zombie Feast gives Arghun the Annihilator the crawling hand’s Mark Quarry, Lifesense, and Tremorsense."
+
+[[members]]
+key = "pathfinder-monster-core:KH1GkazaI59zftst"
+name = "Crawling Hand"
+
+[[members]]
+key = "blood-lords-bestiary:btuLRbWKuZK7ozti"
+name = "Arghun the Annihilator"
+named_base = { key = "pathfinder-monster-core:KH1GkazaI59zftst", name = "Crawling Hand" }

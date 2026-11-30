@@ -1,0 +1,10 @@
+name = "Shadow Drake"
+source_note = "The Foundry actor Umbral Drake from Pathfinder Society Scenario #3-06: Struck by Shadows is labeled a variant. Its block retains Draconic Frenzy, Light Blindness and Shadow Blend from Shadow Drake."
+
+[[members]]
+key = "pathfinder-bestiary-2:WqppjHF2Y8yC6veS"
+name = "Shadow Drake"
+
+[[members]]
+key = "pfs-season-3-bestiary:yw5hz4q8vn7S7aUF"
+name = "Umbral Drake"

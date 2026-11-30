@@ -1,0 +1,20 @@
+name = "Executioner"
+source_note = "Heavy is the Crown gives the Hryngar Skull Collector the executioner’s Behead and Mark for Death."
+
+[[peers]]
+id = "executioner"
+name = "Executioner"
+
+[[peers]]
+id = "hryngar-skull-collector"
+name = "Hryngar Skull Collector"
+
+[[members]]
+key = "pathfinder-npc-core:pHaQew7IEmk198Wz"
+name = "Executioner"
+peer = "executioner"
+
+[[members]]
+key = "sky-kings-tomb-bestiary:MhJrVjr9SjFv9WZy"
+name = "Hryngar Skull Collector"
+peer = "hryngar-skull-collector"

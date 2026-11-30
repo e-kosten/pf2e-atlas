@@ -1,0 +1,20 @@
+name = "City Guard Squadron"
+source_note = "The Angry Townsfolk use the City Guard Squadron’s Seek Quarry and Troop Defenses. They have a different kit built around pitchforks and torches."
+
+[[peers]]
+id = "city-guard-squadron"
+name = "City Guard Squadron"
+
+[[peers]]
+id = "angry-townsfolk"
+name = "Angry Townsfolk"
+
+[[members]]
+key = "pathfinder-npc-core:jAdRgBHut1h1et10"
+name = "City Guard Squadron"
+peer = "city-guard-squadron"
+
+[[members]]
+key = "seven-dooms-for-sandpoint-bestiary:zrS9TBd2Tp3YIykQ"
+name = "Angry Townsfolk"
+peer = "angry-townsfolk"

@@ -1,0 +1,11 @@
+name = "Remorhaz"
+source_note = "The Foundry actor Rezatha from Pathfinder Kingmaker is labeled a variant. Its block retains Breath Weapon, Heat and Ice Tunneler from Remorhaz."
+
+[[members]]
+key = "pathfinder-bestiary:Zbvh6ChdD0TWv257"
+name = "Remorhaz"
+
+[[members]]
+key = "kingmaker-bestiary:tq87VRZjkGBmW8kf"
+name = "Rezatha"
+named_base = { key = "pathfinder-bestiary:Zbvh6ChdD0TWv257", name = "Remorhaz" }

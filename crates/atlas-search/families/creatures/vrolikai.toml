@@ -1,0 +1,11 @@
+name = "Vrolikai"
+source_note = "Ziberae is a named vrolikai with Consume Death, Death-Stealing Gaze, and Mindwarping from Monster Core."
+
+[[members]]
+key = "pathfinder-monster-core:iy5XBb2u4BOVxjtz"
+name = "Vrolikai"
+
+[[members]]
+key = "spore-war-bestiary:RwO6fC7hIap6cKoM"
+name = "Ziberae"
+named_base = { key = "pathfinder-monster-core:iy5XBb2u4BOVxjtz", name = "Vrolikai" }

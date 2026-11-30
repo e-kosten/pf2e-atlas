@@ -1,0 +1,29 @@
+name = "Animated Furnace"
+source_note = "Graveclaw gives the Animated Fireplace the animated furnace’s Fan the Flames and Swallow Whole. Singer, Stalker, Skinsaw Man gives the Animated Boiler the animated furnace’s Fan the Flames and Swallow Whole."
+
+[[peers]]
+id = "animated-furnace"
+name = "Animated Furnace"
+
+[[peers]]
+id = "animated-fireplace"
+name = "Animated Fireplace"
+
+[[peers]]
+id = "animated-boiler"
+name = "Animated Boiler"
+
+[[members]]
+key = "pathfinder-monster-core-2:P3jFBFnHhjl6VsLd"
+name = "Animated Furnace"
+peer = "animated-furnace"
+
+[[members]]
+key = "blood-lords-bestiary:DIDEV6UK5S5jQunK"
+name = "Animated Fireplace"
+peer = "animated-fireplace"
+
+[[members]]
+key = "curtain-call-bestiary:SGWcXt1bqMh09qab"
+name = "Animated Boiler"
+peer = "animated-boiler"

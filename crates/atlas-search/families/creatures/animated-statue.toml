@@ -1,0 +1,47 @@
+name = "Animated Statue"
+source_note = "The Foundry actor Sandswept Statue from Pathfinder Society Scenario #3-09: The Secluded Siege is labeled a variant. Its block retains Construct Armor (Hardness 6) and its fist Strike from Animated Statue. The Living Statue retains the animated statue’s Grab and construct armor kit at Hardness 8. The Mechanical Laborer retains the animated statue’s Fist, Grab, and Construct Armor. Its construct armor uses Hardness 8. The Statue of Alaznist is an authored animated statue variant with its own ranseur and Hardness 7 construct armor."
+
+[[peers]]
+id = "animated-statue"
+name = "Animated Statue"
+
+[[peers]]
+id = "sandswept-statue"
+name = "Sandswept Statue"
+
+[[peers]]
+id = "living-statue"
+name = "Living Statue"
+
+[[peers]]
+id = "mechanical-laborer"
+name = "Mechanical Laborer"
+
+[[peers]]
+id = "statue-of-alaznist"
+name = "Statue of Alaznist"
+
+[[members]]
+key = "pathfinder-monster-core:yQ2mosomuAPiLMkU"
+name = "Animated Statue"
+peer = "animated-statue"
+
+[[members]]
+key = "pfs-season-3-bestiary:kTsUEbM3JkhT5VZM"
+name = "Sandswept Statue"
+peer = "sandswept-statue"
+
+[[members]]
+key = "myth-speaker-bestiary:EWiCbl82e6BMvcPG"
+name = "Living Statue"
+peer = "living-statue"
+
+[[members]]
+key = "blood-lords-bestiary:c8OrFlroChWV6ad4"
+name = "Mechanical Laborer"
+peer = "mechanical-laborer"
+
+[[members]]
+key = "seven-dooms-for-sandpoint-bestiary:RM9NdjSOuLqKwWPn"
+name = "Statue of Alaznist"
+peer = "statue-of-alaznist"

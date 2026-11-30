@@ -1,11 +1,31 @@
 name = "Skeletal Giant"
-source_note = "The Beginner Box Skeletal Giant uses a greataxe. Monster Core uses a glaive and has Void Healing."
+source_note = "The Beginner Box Skeletal Giant uses a greataxe. Monster Core uses a glaive and has Void Healing. The Foundry actor Eerie Skeletal Giant from Pathfinder Society Scenario #1-06: Lost on the Spirit Road is labeled a variant. Its block retains Broad Swipe and Terrifying Charge from Skeletal Giant. The Bloody Beetle Exoskeleton retains the skeletal giant’s Terrifying Charge and void healing, with Sweeping Horn and fast healing."
+
+[[peers]]
+id = "bloody-beetle-exoskeleton"
+name = "Bloody Beetle Exoskeleton"
+
+[[peers]]
+id = "skeletal-giant"
+name = "Skeletal Giant"
 
 [[members]]
 key = "pathfinder-monster-core:sEgjgitJmwYYa4mV"
 name = "Skeletal Giant"
+peer = "skeletal-giant"
 
 [[members]]
 key = "menace-under-otari-bestiary:sEgjgitJmwYYa4mV"
 name = "Skeletal Giant (BB)"
+peer = "skeletal-giant"
 label = "Skeletal Giant"
+
+[[members]]
+key = "pfs-season-1-bestiary:v8Spc0ALJdX8WUi4"
+name = "Eerie Skeletal Giant"
+peer = "skeletal-giant"
+
+[[members]]
+key = "pfs-season-3-bestiary:AIO9Hug8KBesUfxI"
+name = "Bloody Beetle Exoskeleton"
+peer = "bloody-beetle-exoskeleton"

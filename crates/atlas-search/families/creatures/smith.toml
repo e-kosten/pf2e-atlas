@@ -1,0 +1,11 @@
+name = "Smith"
+source_note = "Brinna retains the NPC Core smith’s Smith’s Fury and light hammer kit."
+
+[[members]]
+key = "pathfinder-npc-core:0So6avVuyVG7YOfs"
+name = "Smith"
+
+[[members]]
+key = "pfs-season-4-bestiary:udCpriOCsMBEuhr8"
+name = "Brinna"
+named_base = { key = "pathfinder-npc-core:0So6avVuyVG7YOfs", name = "Smith" }

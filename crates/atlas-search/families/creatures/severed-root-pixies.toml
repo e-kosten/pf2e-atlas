@@ -1,0 +1,20 @@
+name = "Severed at the Root Pixies"
+source_note = "Severed at the Root distinguishes the Shadebound Pixie Guard’s Warden’s Protection and Sneak Attack from Sylvarindarian’s spellcasting. Both retain Sprinkle Pixie Dust."
+
+[[peers]]
+id = "shadebound-pixie-guard"
+name = "Shadebound Pixie Guard"
+
+[[peers]]
+id = "sylvarindarian"
+name = "Sylvarindarian"
+
+[[members]]
+key = "wardens-of-wildwood-bestiary:lAQZ903Y1psxFAcT"
+name = "Shadebound Pixie Guard"
+peer = "shadebound-pixie-guard"
+
+[[members]]
+key = "wardens-of-wildwood-bestiary:sEQfFPOrdCiSddtV"
+name = "Sylvarindarian"
+peer = "sylvarindarian"

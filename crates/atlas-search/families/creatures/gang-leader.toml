@@ -1,0 +1,38 @@
+name = "Gang Leader"
+source_note = "Heavy is the Crown gives the Hryngar Veteran the gang leader’s Brutal Rally, Gang Up, and Quick Draw. The Bloody Barber Gang Leader inherits the NPC Core Gang Leader’s Brutal Rally, Gang Up, and Deny Advantage in a distinct gang role. Naiad Water Defender retains the gang leader’s Brutal Rally, Deny Advantage, and Gang Up in an authored naiad role."
+
+[[peers]]
+id = "gang-leader"
+name = "Gang Leader"
+
+[[peers]]
+id = "hryngar-veteran"
+name = "Hryngar Veteran"
+
+[[peers]]
+id = "bloody-barber-gang-leader"
+name = "Bloody Barber Gang Leader"
+
+[[peers]]
+id = "naiad-water-defender"
+name = "Naiad Water Defender"
+
+[[members]]
+key = "pathfinder-npc-core:AdZ4EklEmpHViycl"
+name = "Gang Leader"
+peer = "gang-leader"
+
+[[members]]
+key = "sky-kings-tomb-bestiary:VW3r97IFCEGZwHo5"
+name = "Hryngar Veteran"
+peer = "hryngar-veteran"
+
+[[members]]
+key = "pfs-season-4-bestiary:YcSoXBR5lacVKYzX"
+name = "Bloody Barber Gang Leader"
+peer = "bloody-barber-gang-leader"
+
+[[members]]
+key = "pfs-season-7-bestiary:Boi0rYXIXLQ2gee5"
+name = "Naiad Water Defender"
+peer = "naiad-water-defender"

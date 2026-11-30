@@ -1,0 +1,20 @@
+name = "Crying Cicada"
+source_note = "The Rasping Cicada retains the Crying Cicada’s proboscis, slam, and Steal Voice, with its own poison."
+
+[[peers]]
+id = "crying-cicada"
+name = "Crying Cicada"
+
+[[peers]]
+id = "rasping-cicada"
+name = "Rasping Cicada"
+
+[[members]]
+key = "howl-of-the-wild-bestiary:cYXWihCjHGmprCPz"
+name = "Crying Cicada"
+peer = "crying-cicada"
+
+[[members]]
+key = "pfs-season-6-bestiary:KmOpv1ryOX4OejIi"
+name = "Rasping Cicada"
+peer = "rasping-cicada"

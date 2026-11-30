@@ -1,0 +1,20 @@
+name = "Cu Sith"
+source_note = "The Umbral Cu Sith retains the Bestiary 3 cu sith’s Dooming Bark, Grab, and Worry Prey."
+
+[[peers]]
+id = "cu-sith"
+name = "Cu Sith"
+
+[[peers]]
+id = "umbral-cu-sith"
+name = "Umbral Cu Sith"
+
+[[members]]
+key = "extinction-curse-bestiary:N8ekzW9snBA2YAKv"
+name = "Cu Sith"
+peer = "cu-sith"
+
+[[members]]
+key = "pfs-season-3-bestiary:Y5ZcwtbKxA1BImQq"
+name = "Umbral Cu Sith"
+peer = "umbral-cu-sith"

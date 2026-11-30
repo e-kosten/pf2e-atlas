@@ -1,0 +1,20 @@
+name = "Maiserene Grindylows"
+source_note = "Bastion of Blasphemies places Ilgrunthin in the inn and has her grindylow stalkers accompany or fight alongside her. Both blocks use the grindylow’s Clinging Suckers and Jet."
+
+[[peers]]
+id = "grindylow-stalker"
+name = "Grindylow Stalker"
+
+[[peers]]
+id = "ilgrunthin"
+name = "Ilgrunthin"
+
+[[members]]
+key = "bastion-of-blasphemies-bestiary:dEpqEmmwRgGnMAiB"
+name = "Grindylow Stalker"
+peer = "grindylow-stalker"
+
+[[members]]
+key = "bastion-of-blasphemies-bestiary:wBWh3kFEDBTeqSVu"
+name = "Ilgrunthin"
+peer = "ilgrunthin"

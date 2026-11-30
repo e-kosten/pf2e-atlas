@@ -1,0 +1,11 @@
+name = "Culdewen"
+source_note = "The Foundry actor Arth Wiltur from Pathfinder Adventure Path: Bastion of Blasphemies is labeled a variant. Its block retains Hooked, Reel In and Swear from Culdewen."
+
+[[members]]
+key = "pathfinder-bestiary-2:coNTMrHerjBIf2ig"
+name = "Culdewen"
+
+[[members]]
+key = "bastion-of-blasphemies-bestiary:htHIpxVMhoHrGiDu"
+name = "Arth Wiltur"
+named_base = { key = "pathfinder-bestiary-2:coNTMrHerjBIf2ig", name = "Culdewen" }

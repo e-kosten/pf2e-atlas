@@ -1,0 +1,30 @@
+name = "Hydra"
+source_note = "The Foundry actor Alkoasha from Pathfinder Adventure Path: Gatewalkers is labeled a variant. Its block retains All-Around Vision, Focused Assault and Hydra Regeneration from Hydra. The Foundry actor Hooktongue Hydra from Pathfinder Kingmaker is labeled a variant. Its block retains All-Around Vision, Focused Assault and Head Regrowth from Hydra."
+
+[[peers]]
+id = "hydra"
+name = "Hydra"
+
+[[peers]]
+id = "alkoasha"
+name = "Alkoasha"
+
+[[peers]]
+id = "hooktongue-hydra"
+name = "Hooktongue Hydra"
+
+[[members]]
+key = "pathfinder-monster-core:Bkr0soTDhQq1qjWx"
+name = "Hydra"
+peer = "hydra"
+
+[[members]]
+key = "gatewalkers-bestiary:JrMv2lQ1hRTpMumk"
+name = "Alkoasha"
+peer = "alkoasha"
+named_base = { key = "pathfinder-monster-core:Bkr0soTDhQq1qjWx", name = "Hydra" }
+
+[[members]]
+key = "kingmaker-bestiary:8D3xvMiuOLJ3p6FU"
+name = "Hooktongue Hydra"
+peer = "hooktongue-hydra"

@@ -1,0 +1,20 @@
+name = "Watchmage"
+source_note = "The Foundry actor Skirmancer Mage from Pathfinder Adventure Path: Hellbreakers is labeled a variant. Its block retains Arcane Watch, Counter Escape and Eldritch Arms from Watchmage."
+
+[[peers]]
+id = "watchmage"
+name = "Watchmage"
+
+[[peers]]
+id = "skirmancer-mage"
+name = "Skirmancer Mage"
+
+[[members]]
+key = "pathfinder-npc-core:SK7BA4K7ALWtfNBe"
+name = "Watchmage"
+peer = "watchmage"
+
+[[members]]
+key = "hellbreakers-bestiary:ZSdPRhQGLI1LQKpM"
+name = "Skirmancer Mage"
+peer = "skirmancer-mage"

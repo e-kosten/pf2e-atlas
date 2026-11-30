@@ -1,0 +1,10 @@
+name = "Kapoacinth"
+source_note = "Graveclaw and Bestiary supply level 4 Kapoacinth blocks with jaws, claws, and Wing Buffet. These water-dwelling gargoyles have their own Coral Reef ability in the adventure."
+
+[[members]]
+key = "pathfinder-bestiary:yq1BgQi0BsAMbU69"
+name = "Kapoacinth"
+
+[[members]]
+key = "blood-lords-bestiary:vYMWNYvaKYxKm2Jh"
+name = "Kapoacinth"

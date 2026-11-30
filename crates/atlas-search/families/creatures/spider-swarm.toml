@@ -1,0 +1,29 @@
+name = "Spider Swarm"
+source_note = "The Bristle Swarm retains the spider swarm’s Web Sense and swarm mind. It has an authored Cloud of Bristles. The Chew Spider retains Web Sense and swarm mind. Its poison and chewing bites distinguish it from the generic spider swarm."
+
+[[peers]]
+id = "spider-swarm"
+name = "Spider Swarm"
+
+[[peers]]
+id = "bristle-swarm"
+name = "Bristle Swarm"
+
+[[peers]]
+id = "chew-spider"
+name = "Chew Spider"
+
+[[members]]
+key = "pathfinder-monster-core:NcYbJS5PWBGdNDqh"
+name = "Spider Swarm"
+peer = "spider-swarm"
+
+[[members]]
+key = "vaultlines-bestiary:6EFOGhVuzXRPTCq7"
+name = "Bristle Swarm"
+peer = "bristle-swarm"
+
+[[members]]
+key = "kingmaker-bestiary:1upVC05DY7YzxNsr"
+name = "Chew Spider"
+peer = "chew-spider"

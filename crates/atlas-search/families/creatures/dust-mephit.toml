@@ -1,0 +1,11 @@
+name = "Dust Mephit"
+source_note = "Lintwerth retains the Dust Mephit’s Breath Weapon, claw, dust-dependent fast healing, Glitterdust, and creature lore."
+
+[[members]]
+key = "pathfinder-bestiary-2:m40M5R7wcm5DSVK2"
+name = "Dust Mephit"
+
+[[members]]
+key = "kingmaker-bestiary:WGHV95WkNnlY70Sn"
+name = "Lintwerth"
+named_base = { key = "pathfinder-bestiary-2:m40M5R7wcm5DSVK2", name = "Dust Mephit" }

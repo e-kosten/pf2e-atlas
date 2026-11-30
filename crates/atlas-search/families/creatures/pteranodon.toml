@@ -1,0 +1,20 @@
+name = "Pteranodon"
+source_note = "The Cliffhunter Pteranodon retains the pteranodon’s Swoop and beak kit, with an authored Pluck ability."
+
+[[peers]]
+id = "pteranodon"
+name = "Pteranodon"
+
+[[peers]]
+id = "cliffhunter-pteranodon"
+name = "Cliffhunter Pteranodon"
+
+[[members]]
+key = "pathfinder-monster-core:bGp2t0UteEYu3BGe"
+name = "Pteranodon"
+peer = "pteranodon"
+
+[[members]]
+key = "gatewalkers-bestiary:AihjWbZiorAJ80gE"
+name = "Cliffhunter Pteranodon"
+peer = "cliffhunter-pteranodon"

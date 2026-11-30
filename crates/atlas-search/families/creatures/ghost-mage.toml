@@ -1,0 +1,11 @@
+name = "Ghost Mage"
+source_note = "The Foundry actor Eragayl Arudora from Pathfinder Adventure Path: Bastion of Blasphemies is labeled a variant. Its block retains Frightful Moan, Rejuvenation and Site Bound from Ghost Mage."
+
+[[members]]
+key = "pathfinder-monster-core:LN7MXD38Zs2bDoW6"
+name = "Ghost Mage"
+
+[[members]]
+key = "bastion-of-blasphemies-bestiary:LN7MXD38Zs2bDoW6"
+name = "Eragayl Arudora"
+named_base = { key = "pathfinder-monster-core:LN7MXD38Zs2bDoW6", name = "Ghost Mage" }

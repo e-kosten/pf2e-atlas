@@ -1,0 +1,29 @@
+name = "Kingmaker Hill Giants"
+source_note = "Kingmaker distinguishes the Tiger Lord Hill Giant, Kob Moleg, and the Hill Giant Butcher. Each has the giant’s Catch Rock and Throw Rock with its own signature combat techniques."
+
+[[peers]]
+id = "tiger-lord-hill-giant-tl2"
+name = "Tiger Lord Hill Giant (TL2)"
+
+[[peers]]
+id = "kob-moleg"
+name = "Kob Moleg"
+
+[[peers]]
+id = "hill-giant-butcher"
+name = "Hill Giant Butcher"
+
+[[members]]
+key = "kingmaker-bestiary:Cj2zn7JazTB9ZnIq"
+name = "Tiger Lord Hill Giant (TL2)"
+peer = "tiger-lord-hill-giant-tl2"
+
+[[members]]
+key = "kingmaker-bestiary:M7hMPdEbaC1RNwfY"
+name = "Kob Moleg"
+peer = "kob-moleg"
+
+[[members]]
+key = "kingmaker-bestiary:bF0FHdZMWl1OuRae"
+name = "Hill Giant Butcher"
+peer = "hill-giant-butcher"

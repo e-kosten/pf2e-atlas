@@ -1,0 +1,29 @@
+name = "Taunting Skull"
+source_note = "The Foundry actor Taunting Monk's Skull from Pathfinder Season of Ghosts Hardcover Compilation is labeled a variant. Its block retains Bite Back and its jaws Strike from Taunting Skull. The Foundry actor Cackling Skull from Pathfinder Society Scenario #6-10: Once in Whispers is labeled a variant. Its block retains Bite Back and Incessant Goading from Taunting Skull."
+
+[[peers]]
+id = "taunting-skull"
+name = "Taunting Skull"
+
+[[peers]]
+id = "taunting-monks-skull"
+name = "Taunting Monk's Skull"
+
+[[peers]]
+id = "cackling-skull"
+name = "Cackling Skull"
+
+[[members]]
+key = "book-of-the-dead-bestiary:Ur3dzfmvtN7lyPNG"
+name = "Taunting Skull"
+peer = "taunting-skull"
+
+[[members]]
+key = "season-of-ghosts-bestiary:2FOiW8VcaDyd8EIz"
+name = "Taunting Monk's Skull"
+peer = "taunting-monks-skull"
+
+[[members]]
+key = "pfs-season-6-bestiary:DS1eimATKlj0Z2H5"
+name = "Cackling Skull"
+peer = "cackling-skull"

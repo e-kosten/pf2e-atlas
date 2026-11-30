@@ -1,0 +1,29 @@
+name = "Stag Lord Lieutenants"
+source_note = "Kingmaker supplies Akiros Ismort, Auchs, and Dovan from Nisroch as separate named lieutenants of the Stag Lord, each with a separate kit."
+
+[[peers]]
+id = "akiros-ismort"
+name = "Akiros Ismort"
+
+[[peers]]
+id = "auchs"
+name = "Auchs"
+
+[[peers]]
+id = "dovan-from-nisroch"
+name = "Dovan from Nisroch"
+
+[[members]]
+key = "kingmaker-bestiary:YFnWOu9edWhj6vV6"
+name = "Akiros Ismort"
+peer = "akiros-ismort"
+
+[[members]]
+key = "kingmaker-bestiary:bHnGsHHymPUC1XGc"
+name = "Auchs"
+peer = "auchs"
+
+[[members]]
+key = "kingmaker-bestiary:eVHkWtrdGJMVMob7"
+name = "Dovan from Nisroch"
+peer = "dovan-from-nisroch"

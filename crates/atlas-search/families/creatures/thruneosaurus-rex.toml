@@ -1,0 +1,20 @@
+name = "Thruneosaurus Rex"
+source_note = "The Foundry actor Skeletal Thruneosaurus Rex from Pathfinder Adventure Path #225: Vaultlines is labeled a variant. Its block retains Frightful Presence, Hellfire Blast and Instinctive Teleportation from Thruneosaurus Rex."
+
+[[peers]]
+id = "thruneosaurus-rex"
+name = "Thruneosaurus Rex"
+
+[[peers]]
+id = "skeletal-thruneosaurus-rex"
+name = "Skeletal Thruneosaurus Rex"
+
+[[members]]
+key = "howl-of-the-wild-bestiary:NlG7uRoG4hPE5ink"
+name = "Thruneosaurus Rex"
+peer = "thruneosaurus-rex"
+
+[[members]]
+key = "vaultlines-bestiary:JzzGOet0bLWyDDcx"
+name = "Skeletal Thruneosaurus Rex"
+peer = "skeletal-thruneosaurus-rex"

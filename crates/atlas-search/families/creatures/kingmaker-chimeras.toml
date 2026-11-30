@@ -1,0 +1,20 @@
+name = "Kingmaker Chimeras"
+source_note = "Kingmaker gives Akuzhail a distinct name and the Bloom Venom, Frightening Rattle, and Life Bloom kit. The Oversized Chimera retains a different breath and strike kit."
+
+[[peers]]
+id = "akuzhail"
+name = "Akuzhail"
+
+[[peers]]
+id = "oversized-chimera"
+name = "Oversized Chimera"
+
+[[members]]
+key = "kingmaker-bestiary:pcct13qdrriJf3OL"
+name = "Akuzhail"
+peer = "akuzhail"
+
+[[members]]
+key = "kingmaker-bestiary:y68kqNXmr1BnjZtc"
+name = "Oversized Chimera"
+peer = "oversized-chimera"

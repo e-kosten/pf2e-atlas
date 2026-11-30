@@ -1,0 +1,20 @@
+name = "Halfling Street Watcher"
+source_note = "The Halfling Shadower retains the Halfling Street Watcher’s Keen Eyes, frying pan, and halfling sling staff."
+
+[[peers]]
+id = "halfling-street-watcher"
+name = "Halfling Street Watcher"
+
+[[peers]]
+id = "halfling-shadower"
+name = "Halfling Shadower"
+
+[[members]]
+key = "pathfinder-monster-core:FWLTPQZzrVsokXHb"
+name = "Halfling Street Watcher"
+peer = "halfling-street-watcher"
+
+[[members]]
+key = "pfs-season-6-bestiary:8quXVZUPAj0GVApE"
+name = "Halfling Shadower"
+peer = "halfling-shadower"

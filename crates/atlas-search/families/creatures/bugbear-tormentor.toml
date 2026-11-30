@@ -1,0 +1,39 @@
+name = "Bugbear Tormentor"
+source_note = "The Foundry actor Bugbear Raider from Pathfinder Society Scenario #4-04: To Seek the Heart of Calamity is labeled a variant. Its block retains Sneak Attack and Twin Feint from Bugbear Tormentor. The Bugbear Slasher retains the Bugbear Tormentor’s dagger, sickle, and Twin Feint, in its separately authored slasher role. Bastion of Blasphemies puts Slaughtermay with her bugbear tormentors in the mess hall and cites Monster Core p. 47. Her named block leads the other bugbears."
+
+[[peers]]
+id = "bugbear-tormentor"
+name = "Bugbear Tormentor"
+
+[[peers]]
+id = "bugbear-raider"
+name = "Bugbear Raider"
+
+[[peers]]
+id = "bugbear-slasher"
+name = "Bugbear Slasher"
+
+[[peers]]
+id = "slaughtermay"
+name = "Slaughtermay"
+
+[[members]]
+key = "pathfinder-monster-core:httXfBPGseF9csXa"
+name = "Bugbear Tormentor"
+peer = "bugbear-tormentor"
+
+[[members]]
+key = "pfs-season-4-bestiary:Fu4ChrUyc18E0V0v"
+name = "Bugbear Raider"
+peer = "bugbear-raider"
+
+[[members]]
+key = "pfs-season-4-bestiary:oPA6PVdRSC43FDDB"
+name = "Bugbear Slasher"
+peer = "bugbear-slasher"
+
+[[members]]
+key = "bastion-of-blasphemies-bestiary:2DdJrqM3R6iCcGtl"
+name = "Slaughtermay"
+peer = "slaughtermay"
+named_base = { key = "pathfinder-monster-core:httXfBPGseF9csXa", name = "Bugbear Tormentor" }

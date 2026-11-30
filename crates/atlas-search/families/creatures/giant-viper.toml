@@ -1,5 +1,5 @@
 name = "Giant Viper"
-source_note = "The Beginner Box giant viper has Coiled Opportunity. Monster Core has Coiled Strike and adds scent."
+source_note = "The Beginner Box giant viper has Coiled Opportunity. Monster Core has Coiled Strike and adds scent. The Foundry actor Young Giant Viper from Pathfinder Society Scenario #6-13: All That Glitters is labeled a variant. Its block retains Coil, Coiled Strike (Special) and Giant Viper Venom from Giant Viper."
 
 [[members]]
 key = "pathfinder-monster-core:AJ5LuNMVPLCydryP"
@@ -9,3 +9,7 @@ name = "Giant Viper"
 key = "menace-under-otari-bestiary:AJ5LuNMVPLCydryP"
 name = "Giant Viper (BB)"
 label = "Giant Viper"
+
+[[members]]
+key = "pfs-season-6-bestiary:f8UBHh3tE7o8S1PO"
+name = "Young Giant Viper"

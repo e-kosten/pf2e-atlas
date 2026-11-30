@@ -1,5 +1,5 @@
 name = "Ghost Commoner"
-source_note = "The Beginner Box ghost lists Incorporeal among its abilities. Monster Core supplies Void Healing, Dwelling Lore, and additional undead immunities."
+source_note = "The Beginner Box ghost lists Incorporeal among its abilities. Monster Core supplies Void Healing, Dwelling Lore, and additional undead immunities. The Foundry actor Lavinia Bavah from Pathfinder Adventure Path: Bastion of Blasphemies is labeled a variant. Its block retains Rejuvenation and Site Bound from Ghost Commoner."
 
 [[members]]
 key = "pathfinder-monster-core:N98ug9jQHqeFoK1N"
@@ -9,3 +9,8 @@ name = "Ghost Commoner"
 key = "menace-under-otari-bestiary:N98ug9jQHqeFoK1N"
 name = "Ghost Commoner (BB)"
 label = "Ghost Commoner"
+
+[[members]]
+key = "bastion-of-blasphemies-bestiary:69ZMdRQKHRbPtTnM"
+name = "Lavinia Bavah"
+named_base = { key = "pathfinder-monster-core:N98ug9jQHqeFoK1N", name = "Ghost Commoner" }

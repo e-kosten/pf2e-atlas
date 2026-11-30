@@ -1,0 +1,38 @@
+name = "Glass Golem"
+source_note = "Eyes of Empty Death gives Nhimbaloth’s Cutter the glass golem’s Spell Reflection and vulnerability to shatter. The Ghoul’s Hunger gives the Solar Glass Golem the glass golem’s Spell Reflection and vulnerability to shatter. The Destiny War gives the Crystal Sentinel the glass golem’s Dazzling Brilliance, Spell Reflection, and vulnerability to shatter."
+
+[[peers]]
+id = "glass-golem"
+name = "Glass Golem"
+
+[[peers]]
+id = "nhimbaloths-cutter"
+name = "Nhimbaloth's Cutter"
+
+[[peers]]
+id = "solar-glass-golem"
+name = "Solar Glass Golem"
+
+[[peers]]
+id = "crystal-sentinel"
+name = "Crystal Sentinel"
+
+[[members]]
+key = "pathfinder-bestiary-2:ABMn623izSLHA0sx"
+name = "Glass Golem"
+peer = "glass-golem"
+
+[[members]]
+key = "abomination-vaults-bestiary:eoQgRltsgJWa4aeC"
+name = "Nhimbaloth's Cutter"
+peer = "nhimbaloths-cutter"
+
+[[members]]
+key = "blood-lords-bestiary:dEUFmId6fuT97MFg"
+name = "Solar Glass Golem"
+peer = "solar-glass-golem"
+
+[[members]]
+key = "stolen-fate-bestiary:2J1wbM7u7rU7yDzo"
+name = "Crystal Sentinel"
+peer = "crystal-sentinel"

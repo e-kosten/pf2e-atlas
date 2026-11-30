@@ -1,0 +1,20 @@
+name = "Raven Swarm"
+source_note = "The Foundry actor Murder of Crows from Pathfinder Kingmaker is labeled a variant. Its block retains Enraged Cunning, Swarm Mind and Swarming Beaks from Raven Swarm."
+
+[[peers]]
+id = "raven-swarm"
+name = "Raven Swarm"
+
+[[peers]]
+id = "murder-of-crows"
+name = "Murder of Crows"
+
+[[members]]
+key = "pathfinder-monster-core-2:k5lxeobI0Q3l6rqV"
+name = "Raven Swarm"
+peer = "raven-swarm"
+
+[[members]]
+key = "kingmaker-bestiary:GDBEHLicn4kKggis"
+name = "Murder of Crows"
+peer = "murder-of-crows"

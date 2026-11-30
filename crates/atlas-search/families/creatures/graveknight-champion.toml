@@ -1,0 +1,11 @@
+name = "Graveknight Champion"
+source_note = "The Foundry actor Mavanagiti from Pathfinder Adventure Path #225: Vaultlines is labeled a variant. Its block retains Channel Magic, Clutching Armor and Devastating Blast from Graveknight Champion."
+
+[[members]]
+key = "pathfinder-monster-core-2:qStWCL0wtOuQlqVy"
+name = "Graveknight Champion"
+
+[[members]]
+key = "vaultlines-bestiary:qStWCL0wtOuQlqVy"
+name = "Mavanagiti"
+named_base = { key = "pathfinder-monster-core-2:qStWCL0wtOuQlqVy", name = "Graveknight Champion" }

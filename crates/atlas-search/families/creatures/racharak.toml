@@ -1,0 +1,20 @@
+name = "Racharak"
+source_note = "Cult of Cinders gives Spawn of Dahak the Racharak’s Draconic Frenzy, Shrieking Frenzy, and Thrown Weapon Mastery."
+
+[[peers]]
+id = "racharak"
+name = "Racharak"
+
+[[peers]]
+id = "spawn-of-dahak"
+name = "Spawn of Dahak"
+
+[[members]]
+key = "age-of-ashes-bestiary:60aeSJvu09ZM3SPx"
+name = "Racharak"
+peer = "racharak"
+
+[[members]]
+key = "age-of-ashes-bestiary:t5mX2rkcKzcOzJXQ"
+name = "Spawn of Dahak"
+peer = "spawn-of-dahak"

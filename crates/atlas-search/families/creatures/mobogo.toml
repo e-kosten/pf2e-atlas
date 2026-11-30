@@ -1,0 +1,11 @@
+name = "Mobogo"
+source_note = "The Foundry actor Vamollaroth from Pathfinder #212: A Voice in the Blight is labeled a variant. Its block retains Regeneration 30 (Deactivated by Acid, Cold, or Fire), Song of the Swamp and Swallow Whole from Mobogo."
+
+[[members]]
+key = "pathfinder-monster-core-2:TQtISRsI3FI2ddBR"
+name = "Mobogo"
+
+[[members]]
+key = "spore-war-bestiary:q4Hwhap275qpm2iq"
+name = "Vamollaroth"
+named_base = { key = "pathfinder-monster-core-2:TQtISRsI3FI2ddBR", name = "Mobogo" }

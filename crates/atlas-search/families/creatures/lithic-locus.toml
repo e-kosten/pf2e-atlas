@@ -1,0 +1,20 @@
+name = "Lithic Locus"
+source_note = "The Foundry actor Primordial Echo from Pathfinder Adventure Path #225: Vaultlines is labeled a variant. Its block retains Antiques, Bury and Echo the Past from Lithic Locus."
+
+[[peers]]
+id = "lithic-locus"
+name = "Lithic Locus"
+
+[[peers]]
+id = "primordial-echo"
+name = "Primordial Echo"
+
+[[members]]
+key = "rage-of-elements-bestiary:kzczIOOaDfPlFc03"
+name = "Lithic Locus"
+peer = "lithic-locus"
+
+[[members]]
+key = "vaultlines-bestiary:mu3hGjDHB4ztcU9Y"
+name = "Primordial Echo"
+peer = "primordial-echo"

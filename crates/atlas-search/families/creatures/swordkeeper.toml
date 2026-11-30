@@ -1,0 +1,20 @@
+name = "Swordkeeper"
+source_note = "Severed at the Root gives the Verdant Swordkeeper the swordkeeper’s Central Weapon, Echoblade Flurry, and Project Echoblade."
+
+[[peers]]
+id = "swordkeeper"
+name = "Swordkeeper"
+
+[[peers]]
+id = "verdant-swordkeeper"
+name = "Verdant Swordkeeper"
+
+[[members]]
+key = "pathfinder-monster-core-2:L10I8M22nLRERxY8"
+name = "Swordkeeper"
+peer = "swordkeeper"
+
+[[members]]
+key = "wardens-of-wildwood-bestiary:Cqojdf1w1uPitolZ"
+name = "Verdant Swordkeeper"
+peer = "verdant-swordkeeper"

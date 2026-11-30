@@ -1,0 +1,10 @@
+name = "Mimic"
+source_note = "The Foundry actor Famished Mimic from Pathfinder Society Scenario #2-11: The Pathfinder Trials is labeled a variant. Its block retains Mimic Object and Object Lesson from Mimic."
+
+[[members]]
+key = "pathfinder-monster-core-2:h74BX4Iw78gWewa4"
+name = "Mimic"
+
+[[members]]
+key = "pfs-season-2-bestiary:9X3qkp1qsii5LFQP"
+name = "Famished Mimic"

@@ -1,5 +1,5 @@
 name = "Herexen"
-source_note = "Monster Core (p. 195) identifies the Greater Herexen as an 8th-level variant of the Herexen."
+source_note = "Monster Core (p. 195) identifies the Greater Herexen as an 8th-level variant of the Herexen. The Foundry actor Genevye from Pathfinder Adventures: Troubles in Grayce is labeled a variant. Its block retains Final Blasphemy and Heretic's Smite from Herexen."
 
 [[members]]
 key = "pathfinder-monster-core:oNR29GreK0AxLucN"
@@ -8,3 +8,8 @@ name = "Herexen"
 [[members]]
 key = "pathfinder-monster-core:ZlAzJNsHYz1ZtMVK"
 name = "Greater Herexen"
+
+[[members]]
+key = "troubles-in-grayce-bestiary:OqbsNdSR6G08odm0"
+name = "Genevye"
+named_base = { key = "pathfinder-monster-core:oNR29GreK0AxLucN", name = "Herexen" }

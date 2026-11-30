@@ -1,0 +1,20 @@
+name = "Piranha Swarm"
+source_note = "The Foundry actor Whippoorwill Piranha Swarm from Pathfinder Society Scenario #6-00: Salt of the Ocean is labeled a variant. Its block retains Blood Scent, Feeding Frenzy and Swarm Mind from Piranha Swarm."
+
+[[peers]]
+id = "piranha-swarm"
+name = "Piranha Swarm"
+
+[[peers]]
+id = "whippoorwill-piranha-swarm"
+name = "Whippoorwill Piranha Swarm"
+
+[[members]]
+key = "pathfinder-bestiary-3:dCJDmNm6WSKf0AY4"
+name = "Piranha Swarm"
+peer = "piranha-swarm"
+
+[[members]]
+key = "pfs-season-6-bestiary:hz88oi7XkKIb9mqu"
+name = "Whippoorwill Piranha Swarm"
+peer = "whippoorwill-piranha-swarm"

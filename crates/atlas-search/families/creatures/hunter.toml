@@ -1,0 +1,20 @@
+name = "Hunter"
+source_note = "Blessings of the Forest publishes Elven Hunter as a hunter variant with Forest Walker and authored Forager and Hunt Prey."
+
+[[peers]]
+id = "hunter"
+name = "Hunter"
+
+[[peers]]
+id = "elven-hunter"
+name = "Elven Hunter"
+
+[[members]]
+key = "pathfinder-npc-core:XqIKuHK4R6yFOKbs"
+name = "Hunter"
+peer = "hunter"
+
+[[members]]
+key = "pfs-season-4-bestiary:4NyzLWjptheUAbgW"
+name = "Elven Hunter"
+peer = "elven-hunter"

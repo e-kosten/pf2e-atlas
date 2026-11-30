@@ -1,0 +1,29 @@
+name = "Valkyrie"
+source_note = "Worst of All Possible Worlds gives the Svaryr Commander the valkyrie’s Ravenspeaker, Recall the Fallen, and Storm of Battle. The Valkyrie of Gorum retains Ravenspeaker, Recall the Fallen, and Storm of Battle as a distinct deity-associated role."
+
+[[peers]]
+id = "valkyrie"
+name = "Valkyrie"
+
+[[peers]]
+id = "svaryr-commander"
+name = "Svaryr Commander"
+
+[[peers]]
+id = "valkyrie-of-gorum"
+name = "Valkyrie of Gorum"
+
+[[members]]
+key = "pathfinder-monster-core-2:PC6i1eCbQgWBvi7U"
+name = "Valkyrie"
+peer = "valkyrie"
+
+[[members]]
+key = "stolen-fate-bestiary:qHCZeqTMADZcqqBp"
+name = "Svaryr Commander"
+peer = "svaryr-commander"
+
+[[members]]
+key = "prey-for-death-bestiary:JONtxbGJqM0Vpake"
+name = "Valkyrie of Gorum"
+peer = "valkyrie-of-gorum"

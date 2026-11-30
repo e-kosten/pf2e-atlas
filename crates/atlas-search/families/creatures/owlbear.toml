@@ -1,5 +1,5 @@
 name = "Owlbear"
-source_note = "The Beginner Box owlbear shares Bloodcurdling Screech and Screeching Advance with the Bestiary block. The Bestiary block adds scent and Gnaw."
+source_note = "The Beginner Box owlbear shares Bloodcurdling Screech and Screeching Advance with the Bestiary block. The Bestiary block adds scent and Gnaw. The Foundry actor Irriseni Owlbear from Pathfinder Lost Omens Travel Guide is labeled a variant. Its block retains Bloodcurdling Screech, Gnaw and Screeching Advance from Owlbear."
 
 [[members]]
 key = "pathfinder-bestiary:X03vq2RWi2jiA6Ri"
@@ -9,3 +9,7 @@ name = "Owlbear"
 key = "menace-under-otari-bestiary:X03vq2RWi2jiA6Ri"
 name = "Owlbear (BB)"
 label = "Owlbear"
+
+[[members]]
+key = "lost-omens-bestiary:Oefb1ZCYp2DolpZr"
+name = "Irriseni Owlbear"
