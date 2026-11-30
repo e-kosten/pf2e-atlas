@@ -670,7 +670,9 @@ fn shared_attribute_minimum_applies_to_every_named_alternative() {
 }
 
 #[test]
-fn ambiguous_shared_qualifiers_do_not_create_record_edges() {
+fn size_and_ambiguous_patron_requirements_do_not_create_record_edges() {
+    use atlas_foundry_model::generated::PhysicalSystemSourceSize;
+
     let medium = feat("classfeatures", "MediumFeature001", "Medium", &[]);
     let patron = feat("classfeatures", "PatronFeature001", "Patron", &[]);
     let source = feat(
@@ -687,11 +689,25 @@ fn ambiguous_shared_qualifiers_do_not_create_record_edges() {
     index.insert(&patron, "packs/pf2e/class-features/patron.json");
     let result = progression(&source, &index, &SourceReferenceIndex::default()).unwrap();
     assert!(result.record_targets().is_empty());
-    assert!(
-        result.requirements.iter().all(|clause| {
-            matches!(clause.expression, PrerequisiteExpression::Unresolved { .. })
-        })
+    assert_eq!(
+        result.requirements[0].expression,
+        PrerequisiteExpression::AnyOf {
+            children: [
+                (PhysicalSystemSourceSize::Med, "Medium size"),
+                (PhysicalSystemSourceSize::Sm, "Small size"),
+            ]
+            .into_iter()
+            .map(|(size, label)| PrerequisiteExpression::BuildCondition {
+                condition: BuildCondition::Character(CharacterRequirement::Size { size }),
+                label: label.into(),
+            })
+            .collect(),
+        }
     );
+    assert!(matches!(
+        result.requirements[1].expression,
+        PrerequisiteExpression::Unresolved { .. }
+    ));
 }
 
 #[test]
