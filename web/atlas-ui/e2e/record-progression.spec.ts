@@ -922,15 +922,24 @@ test("shows both alternatives and identifies the matching reverse branch", async
   ).toBeVisible();
   const defense = explore.getByRole("link", { name: "Speaker's Defense", exact: true });
   await expect(defense).toBeVisible();
+  const defenseBranch = explore.getByRole("listitem").filter({
+    has: page.getByRole("link", { name: "Speaker's Defense", exact: true }),
+  });
   await expect(
-    explore.getByText("Alternative prerequisite", { exact: true }).first(),
+    defenseBranch.getByText("Alternative prerequisite", { exact: true }),
   ).toBeVisible();
-  await explore
+  await defenseBranch
     .getByRole("button", { name: "Expand Speaker's Defense", exact: true })
     .click();
-  await expect(explore.getByText("Any of", { exact: true })).toBeVisible();
-  await expect(training).toBeVisible();
+  await expect(defenseBranch.getByText("Any of", { exact: true })).toBeVisible();
+  await expect(
+    defenseBranch.getByRole("link", { name: "Speaker in Training", exact: true }),
+  ).toBeVisible();
   await page.goBack();
+  await explore
+    .getByRole("button", { name: /collapse budding speaker centaur/i })
+    .click();
+  await expect(training).toHaveCount(1);
   await expect(training).toBeVisible();
   await explore
     .getByRole("button", { name: "Expand Speaker in Training", exact: true })
@@ -943,7 +952,7 @@ test("shows both alternatives and identifies the matching reverse branch", async
     .click();
   await expect(defense).toBeVisible();
   await expect(
-    explore.getByText("Alternative prerequisite", { exact: true }).first(),
+    defenseBranch.getByText("Alternative prerequisite", { exact: true }),
   ).toBeVisible();
 });
 
