@@ -24,7 +24,7 @@ const bundle = resolve(bundleArgument ?? defaultBundle);
 
 const pin = JSON.parse(readFileSync(new URL("../dev-tools/source-contracts/source-pin.json", import.meta.url))).commit;
 const modes = ["normal", "retry", "preflight", "reference", "selector", "links", "history"];
-const backgroundModes = ["selector"];
+const backgroundModes = ["selector", "normal", "retry", "preflight", "reference"];
 const supported = presentation === "background" ? backgroundModes : modes;
 if (args.length > 2 || args.some((argument) => argument.startsWith("--"))) {
   throw new Error("Usage: node desktop/smoke-macos.mjs [--background [--observe-window-order]|--foreground] [bundle [scenario]]");
@@ -104,7 +104,8 @@ async function run(mode, observer) {
     }
     process.stdout.write(`Atlas native smoke scenario: ${mode} (${presentation})\n`);
     const host = join(caseBundle, "Contents/MacOS/atlas-desktop");
-    const observerArgs = observer ? [host, "2"] : [];
+    // Reference maintenance creates a second workspace and recreates Settings.
+    const observerArgs = observer ? [host, mode === "reference" ? "4" : "2"] : [];
     const result = mode === "links" ? await runLinks(home, env) : spawnSync(observer ?? host, observerArgs, {
       cwd: home,
       env,
@@ -129,11 +130,18 @@ async function run(mode, observer) {
 }
 
 async function waitForBundleExit(isolated) {
-  const binaryDirectory = join(isolated, "Contents/MacOS") + "/";
+  const binaries = new Set(["atlas", "atlas-desktop"].map((name) =>
+    realpathSync(join(isolated, "Contents/MacOS", name))));
   const owned = () => execFileSync("/bin/ps", ["-ww", "-axo", "pid=,comm="], { encoding: "utf8" })
     .split("\n").flatMap((line) => {
       const match = /^\s*(\d+)\s+(.+)$/u.exec(line);
-      return match?.[2].startsWith(binaryDirectory) ? [Number(match[1])] : [];
+      if (!match || !/\/Contents\/MacOS\/atlas(?:-desktop)?$/u.test(match[2])) return [];
+      try {
+        return binaries.has(realpathSync(match[2])) ? [Number(match[1])] : [];
+      } catch (error) {
+        if (error.code !== "ENOENT") throw error;
+        return [];
+      }
     });
   // Allow ordinary lease shutdown, then stop an isolated host that outlived
   // its observer or a child that failed to notice the lease closing.
@@ -156,7 +164,7 @@ async function waitForBundleExit(isolated) {
 }
 
 async function isolateBundle(home, purpose, receipt) {
-  const isolated = join(home, "Atlas Smoke.app");
+  const isolated = join(home, purpose === "link" ? "Atlas Link Smoke.app" : "Atlas Smoke.app");
   const plist = join(isolated, "Contents/Info.plist");
   execFileSync("/usr/bin/ditto", [bundle, isolated]);
   if (receipt) await verifySmokeBundle(isolated, receipt);
@@ -164,6 +172,7 @@ async function isolateBundle(home, purpose, receipt) {
   execFileSync("/usr/libexec/PlistBuddy", [
     "-c", `Set :CFBundleIdentifier com.ekosten.pf2e-atlas.${purpose}-smoke-${randomUUID()}`,
     "-c", "Delete :CFBundleURLTypes",
+    ...(purpose === "background" ? ["-c", "Add :LSUIElement bool true"] : []),
     plist,
   ]);
   execFileSync("/usr/bin/codesign", ["--force", "--sign", "-", isolated]);

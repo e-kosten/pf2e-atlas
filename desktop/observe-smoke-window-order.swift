@@ -4,8 +4,8 @@ import CoreGraphics
 // Run a single isolated native smoke executable and compare its windows with
 // another app's already-active window. No desktop input or pixels are read.
 guard CommandLine.arguments.count == 3,
-    let expectedWindows = Int(CommandLine.arguments[2]),
-    expectedWindows > 0,
+    let minimumWindows = Int(CommandLine.arguments[2]),
+    minimumWindows > 0,
     let referenceApp = NSWorkspace.shared.frontmostApplication
 else {
     fputs("Window-order evidence needs a graphical macOS session and another active app.\n", stderr)
@@ -39,7 +39,11 @@ func onscreenWindows() -> [Window]? {
 
 let reference = referenceApp.processIdentifier
 guard let windows = onscreenWindows(),
-    let referenceWindow = windows.first(where: { $0.pid == reference && $0.layer == 0 && !$0.bounds.isEmpty })
+    let referenceWindow = windows.filter({
+        $0.pid == reference && $0.layer == 0 && $0.bounds.width >= 400 && $0.bounds.height >= 300
+    }).max(by: {
+        $0.bounds.width * $0.bounds.height < $1.bounds.width * $1.bounds.height
+    })
 else {
     fputs("Window-order evidence needs a visible window in the active app.\n", stderr)
     exit(2)
@@ -73,31 +77,32 @@ var behind = Set<Int>()
 var fullyCovered = Set<Int>()
 var raised = Set<Int>()
 var changedActiveApp = false
-var missingWindowList = false
+var lostReferenceWindow = false
 let deadline = Date().addingTimeInterval(17)
 while child.isRunning && Date() < deadline {
     if let active = NSWorkspace.shared.frontmostApplication?.processIdentifier {
         if active != reference && active != pid { changedActiveApp = true }
         if active == pid { activated.insert(pid) }
+    } else {
+        changedActiveApp = true
     }
-    if let windows = onscreenWindows() {
-        if let referenceIndex = windows.firstIndex(where: { $0.number == referenceWindow.number }) {
-            let bounds = windows[referenceIndex].bounds
-            for (index, window) in windows.enumerated()
-            where window.pid == pid && !window.bounds.isEmpty {
-                let overlaps = bounds.intersects(window.bounds)
-                if overlaps && index < referenceIndex { raised.insert(window.number) }
-                if window.layer == 0 && window.bounds.width >= 400 && window.bounds.height >= 300 {
-                    seen.insert(window.number)
-                    if overlaps && referenceIndex < index {
-                        behind.insert(window.number)
-                        if bounds.contains(window.bounds) { fullyCovered.insert(window.number) }
-                    }
+    if let windows = onscreenWindows(),
+        let referenceIndex = windows.firstIndex(where: { $0.number == referenceWindow.number }) {
+        let bounds = windows[referenceIndex].bounds
+        for (index, window) in windows.enumerated()
+        where window.pid == pid && !window.bounds.isEmpty {
+            let overlaps = bounds.intersects(window.bounds)
+            if overlaps && index < referenceIndex { raised.insert(window.number) }
+            if window.layer == 0 && window.bounds.width >= 400 && window.bounds.height >= 300 {
+                seen.insert(window.number)
+                if overlaps && referenceIndex < index {
+                    behind.insert(window.number)
+                    if bounds.contains(window.bounds) { fullyCovered.insert(window.number) }
                 }
             }
         }
     } else {
-        missingWindowList = true
+        lostReferenceWindow = true
     }
     RunLoop.current.run(until: Date().addingTimeInterval(0.05))
 }
@@ -114,11 +119,10 @@ if activated.contains(pid) || !raised.isEmpty {
     fputs("Atlas interrupted the desktop. Activated: \(activated.contains(pid)), raised windows: \(raised.sorted()).\n", stderr)
     exit(1)
 }
-if child.terminationStatus != 0 {
-    exit(child.terminationStatus)
-}
-guard !missingWindowList, !changedActiveApp, seen.count == expectedWindows, seen == behind else {
-    fputs("Window order unverified. Expected \(expectedWindows) Atlas windows, observed \(seen.count), \(behind.count) overlapping in back.\n", stderr)
-    exit(2)
+let changedReference = changedActiveApp || activated.contains(where: { $0 != reference })
+guard !lostReferenceWindow, !changedReference, seen.count >= minimumWindows, seen == behind else {
+    fputs("Window order unverified. Expected at least \(minimumWindows) Atlas windows, observed \(seen.count), \(behind.count) overlapping in back. Reference app changed: \(changedReference), reference window lost: \(lostReferenceWindow).\n", stderr)
+    exit(child.terminationStatus == 0 ? 2 : child.terminationStatus)
 }
 print("Atlas background window order verified for \(behind.count) overlapping native window(s), \(fullyCovered.count) fully covered.")
+exit(child.terminationStatus)

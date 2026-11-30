@@ -127,6 +127,16 @@ fn bundled_origin(url: &Url) -> bool {
         && url.password().is_none()
 }
 
+fn focus_new_window() -> bool {
+    // Wry can activate AppKit when it creates a focused webview, even when
+    // its native window starts hidden.
+    #[cfg(all(debug_assertions, target_os = "macos"))]
+    if smoke::is_background() {
+        return false;
+    }
+    true
+}
+
 fn show_bootstrap(app: &AppHandle) -> tauri::Result<()> {
     let label = setup_window_label(app);
     if let Some(window) = app.get_webview_window(label) {
@@ -176,6 +186,7 @@ fn build_bootstrap(app: &AppHandle, label: &str) -> tauri::Result<()> {
         WebviewWindowBuilder::new(app, label, WebviewUrl::App("index.html".into()))
             .title("Atlas Setup")
             .visible(false)
+            .focused(focus_new_window())
             .background_color(appearance::canvas(window_host::system_dark()))
             .inner_size(600.0, 520.0)
             .min_inner_size(420.0, 420.0)
@@ -868,6 +879,7 @@ fn build_product(
     .on_page_load(opening::page_load)
     .title("PF2e Atlas")
     .visible(false)
+    .focused(focus_new_window())
     .inner_size(width, height)
     .min_inner_size(480.0, 440.0)
     .on_navigation(move |destination| {
@@ -1429,6 +1441,10 @@ fn main() {
             startup_trace::enable(app.handle())?;
             #[cfg(target_os = "macos")]
             {
+                #[cfg(debug_assertions)]
+                if smoke::is_background() {
+                    window_host::enable_background_windows().map_err(std::io::Error::other)?;
+                }
                 window_host::disable_automatic_grouping().map_err(std::io::Error::other)?;
                 window_host::configure_zoom_shortcut();
             }
@@ -1458,6 +1474,15 @@ fn main() {
             Ok(())
         })
         .build(tauri::generate_context!());
+    #[cfg(all(debug_assertions, target_os = "macos"))]
+    let result = result.map(|mut app| {
+        if smoke::is_background() {
+            // Tao requests activation before delivering Ready. Permit windows
+            // from setup onward, after that activation request has passed.
+            app.set_activation_policy(tauri::ActivationPolicy::Prohibited);
+        }
+        app
+    });
     match result {
         Ok(app) => app.run(|app, event| match event {
             #[cfg(target_os = "macos")]

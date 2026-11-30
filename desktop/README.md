@@ -173,36 +173,39 @@ Run the bootstrap and bundle configuration tests with
 
 ### macOS native smoke
 
-On a graphical Mac, the Settings model-selector smoke can use an
-experimental background mode. Build the debug bundle with
-`sh desktop/bundle-macos.sh` to generate its smoke receipt.
+On a graphical Mac, run the smoke tests for startup, setup, recovery, and
+reference maintenance in background Atlas windows. Build the debug bundle
+with `sh desktop/bundle-macos.sh` to generate its smoke receipt.
 
 ```sh
 node desktop/smoke-macos.mjs --background
 ```
 
 The runner checks the debug bundle and bundled CLI before opening windows.
-The smoke uses a separate debug app copy and disposable workspace.
+Each case uses a separate debug app copy and disposable workspace. The
+background suite runs `selector`, `normal`, `retry`, `preflight`, and
+`reference`, and reports the checks each case exercised.
 To verify activation and window order, leave a regular app window large
-enough to overlap Atlas in front and use:
+enough to overlap Atlas in front and use `--observe-window-order`. Keep that
+window open and active during the observation. Pass the bundle path and
+scenario to run a focused check.
 
 ```sh
 node desktop/smoke-macos.mjs --background --observe-window-order 'target/debug/bundle/macos/PF2e Atlas.app' selector
 ```
 
 Use foreground coverage for the complete suite, including native menus,
-keyboard focus, tab selection, history and macOS link activation. Give the user a heads-up before foreground
-testing on their desktop, or use an available isolated graphical session.
+keyboard focus, tab selection, history, and macOS link activation. Give the
+user a heads-up before foreground testing on their desktop, or use an
+available isolated graphical session.
 The existing no-flag invocation also runs the foreground suite.
 
 ```sh
 node desktop/smoke-macos.mjs --foreground
 ```
 
-From a macOS desktop session, run `node desktop/smoke-macos.mjs` against the
-built debug bundle. The smoke test creates a fresh temporary workspace and uses
-one local fixture record. It verifies setup opens Search in the same native
-window. It also forces a failed render and a failed readiness check to verify
+The smoke tests use one local fixture record. They verify setup opens Search
+in the same native window and force a failed render and a failed readiness check to verify
 that retry opens the requested record in that window. Each case runs offline and
 pauses after the keyword commit, then cancels from Search & data in Settings and
 verifies that editing is available again. A separate managed-source fixture

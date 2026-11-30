@@ -169,6 +169,11 @@ pub fn attach(
             }
             if !foreground {
                 group.setSelectedWindow(Some(source));
+                #[cfg(debug_assertions)]
+                if crate::smoke::is_background() {
+                    source.orderBack(None);
+                    return Ok(());
+                }
                 source.makeKeyAndOrderFront(None);
             }
             Ok::<(), String>(())
@@ -178,6 +183,15 @@ pub fn attach(
         select(target)?;
     }
     Ok(())
+}
+
+#[cfg(debug_assertions)]
+pub fn enable_background_windows() -> Result<(), String> {
+    use objc2_app_kit::NSApplicationActivationPolicy;
+    NSApplication::sharedApplication(main_thread()?)
+        .setActivationPolicy(NSApplicationActivationPolicy::Accessory)
+        .then_some(())
+        .ok_or_else(|| "Could not enable native background smoke windows.".into())
 }
 
 #[cfg(debug_assertions)]

@@ -52,7 +52,7 @@ test("background smoke refuses unsupported cases and unverified bundles before l
         encoding: "utf8",
         input: [
           '__attribute__((used, section("__TEXT,__atlas_smoke")))',
-          'static const char capability[25] = "atlas-background-smoke-v1";',
+          'static const char capability[25] = "atlas-background-smoke-v2";',
           'int main(void) { return 1; }',
         ].join("\n"),
       });

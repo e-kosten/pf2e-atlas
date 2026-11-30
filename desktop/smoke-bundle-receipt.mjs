@@ -7,7 +7,7 @@ import { pathToFileURL } from "node:url";
 import { promisify } from "node:util";
 
 const executables = ["atlas-desktop", "atlas"];
-const capability = "atlas-background-smoke-v1";
+const capability = "atlas-background-smoke-v2";
 
 async function verifyBackgroundCapability(host) {
   const { stdout } = await promisify(execFile)("/usr/bin/otool", ["-arch", "arm64", "-l", host]);
