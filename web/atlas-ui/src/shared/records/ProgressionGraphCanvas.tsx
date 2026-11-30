@@ -33,7 +33,6 @@ type CameraActions = {
   fit: () => void;
   by: (factor: number) => void;
   reveal: (node: ProgressionNode) => void;
-  revealResults: (nodes: ProgressionNode[]) => void;
   refreshVisibility: () => void;
 };
 
@@ -68,7 +67,6 @@ const viewportStyle = { "--progression-motion": `${motionTime}ms` } as CSSProper
 
 export function ProgressionGraphCanvas({
   layout,
-  reveal,
   selected,
   getCamera,
   initialCenter,
@@ -79,7 +77,6 @@ export function ProgressionGraphCanvas({
   onCamera,
 }: {
   layout: GraphLayout;
-  reveal?: readonly string[];
   selected: string;
   getCamera: () => GraphViewport | undefined;
   initialCenter?: GraphViewport;
@@ -253,34 +250,10 @@ export function ProgressionGraphCanvas({
       const { x, y } = revealDistance(node, { x: view.x, y: view.y, zoom: view.k });
       if (x || y) move({ x: view.x + x, y: view.y + y, zoom: view.k });
     }
-    function revealResults(nodes: ProgressionNode[]) {
-      if (!nodes.length || !element.clientWidth || !element.clientHeight) return;
-      const { k, x, y } = zoomTransform(element);
-      const view = { zoom: k, x, y };
-      if (
-        nodes.some(({ position, size }) =>
-          intersectsViewport(
-            position,
-            size,
-            view,
-            element.clientWidth,
-            element.clientHeight,
-          ),
-        )
-      )
-        return;
-      const closest = nodes.reduce((best, candidate) => {
-        const a = revealDistance(best, view);
-        const b = revealDistance(candidate, view);
-        return Math.hypot(b.x, b.y) < Math.hypot(a.x, a.y) ? candidate : best;
-      });
-      reveal(closest);
-    }
     camera.current = {
       fit,
       by: (factor) => surface.call(gestures.scaleBy, factor),
       reveal,
-      revealResults,
       refreshVisibility,
     };
     if (savedCamera) move(savedCamera);
@@ -427,9 +400,6 @@ export function ProgressionGraphCanvas({
     if (fitOnMount.current) {
       fitOnMount.current = false;
       camera.current?.fit();
-    } else if (previous && previous !== layout && reveal?.length) {
-      const ids = new Set(reveal);
-      camera.current?.revealResults(layout.nodes.filter(({ id }) => ids.has(id)));
     }
     if (hiddenEdges.size) {
       motionTimer.current = window.setTimeout(() => {
@@ -440,7 +410,7 @@ export function ProgressionGraphCanvas({
       }, motionTime);
     }
     camera.current?.refreshVisibility();
-  }, [layout, reveal]);
+  }, [layout]);
 
   return (
     <>

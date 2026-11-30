@@ -255,7 +255,6 @@ function GraphWorkspace({
   const canvas = (
     <ProgressionGraphCanvas
       layout={layout}
-      reveal={frame.reveal}
       selected={selected}
       getCamera={graph.getCamera}
       initialCenter={placement.center}

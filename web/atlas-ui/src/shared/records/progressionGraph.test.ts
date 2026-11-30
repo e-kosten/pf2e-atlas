@@ -1,15 +1,12 @@
-import { describe, expect, it } from "vitest";
+import ELK from "elkjs/lib/elk.bundled.js";
+import { describe, expect, it, vi } from "vitest";
 import type {
   ProgressionEntryView,
   ProgressionRequirementView,
   ProgressionView,
   RecordNavigationView,
 } from "../../generated/atlas";
-import {
-  layoutProgression,
-  type GraphLayout,
-  type LayoutIntent,
-} from "./progressionGraphLayout";
+import { layoutProgression, type GraphLayout } from "./progressionGraphLayout";
 import {
   branchAdditions,
   canvasProgression,
@@ -17,7 +14,6 @@ import {
   expandGraphBranch,
   graphContents,
   hideOtherBranches,
-  recordId,
   startGraph,
   type GraphContents,
   type GraphDirection,
@@ -309,29 +305,6 @@ function dependentWithSharedPrerequisites() {
   return branch;
 }
 
-function placeObstacles(columns: number[], blockAbove = false) {
-  const graph = graphContents(startGraph(overview(), "Root"));
-  const layout: GraphLayout = { nodes: [], edges: [] };
-  const place = (name: string, x: number, y: number) => {
-    const record = navigation(name);
-    const id = recordId(record);
-    const data = { kind: "record" as const, label: name, navigation: record };
-    graph.items.set(id, data);
-    layout.nodes.push({
-      id,
-      data,
-      position: { x, y },
-      ariaLabel: name,
-      size: fixtureSize(data.kind),
-    });
-  };
-  place("root", 0, 0);
-  columns.forEach((x, index) => place(`obstacle-${index}`, x, 94));
-  if (blockAbove) place("above", 0, -78);
-  place("unrelated", 800, 800);
-  return { graph, layout };
-}
-
 function addBranch(graph: GraphContents) {
   const next = structuredClone(graph);
   next.items.set("record:new", {
@@ -358,25 +331,22 @@ function fixtureSize(kind: string) {
     : { width: 158, height: 58 };
 }
 
-function fixtureLayout(
-  graph: GraphContents,
-  previous: GraphLayout,
-  anchor?: string,
-  intent?: LayoutIntent,
-) {
+function fixtureLayout(graph: GraphContents, previous: GraphLayout, anchor?: string) {
   return layoutProgression(
     graph,
     new Map([...graph.items].map(([id, item]) => [id, fixtureSize(item.kind)])),
     previous,
     anchor,
-    intent,
   );
 }
 
 describe("Progression graph layout", () => {
   it("keeps the expanded card centered when its dimensions change", async () => {
-    const { graph, layout } = placeObstacles([0]);
-    const sizes = new Map(layout.nodes.map(({ id, size }) => [id, size]));
+    const graph = graphContents(startGraph(overview(), "Root"));
+    const baseSize = fixtureSize("record");
+    const sizes = new Map([["record:root", baseSize]]);
+    const layout = await layoutProgression(graph, sizes);
+    const { x, y } = coordinates(layout)["record:root"];
     const size = { width: 178, height: 66 };
     sizes.set("record:root", size);
     sizes.set("record:new", { width: 128, height: 36 });
@@ -387,10 +357,9 @@ describe("Progression graph layout", () => {
       "record:root",
     );
     expect(result.nodes.find(({ id }) => id === "record:root")).toMatchObject({
-      position: { x: -10, y: -4 },
+      position: { x: x - 10, y: y - 4 },
       size,
     });
-    expect(coordinates(result)["record:unrelated"]).toEqual({ x: 800, y: 800 });
   });
 
   it("keeps detouring and direct inputs separate at a shared join", async () => {
@@ -402,17 +371,14 @@ describe("Progression graph layout", () => {
       [join, { x: -8, y: 356 }],
       ["record:branch", { x: -158, y: 418 }],
     ]);
-    const previous: GraphLayout = {
-      nodes: [...graph.items].map(([id, data]) => ({
-        id,
-        data,
-        size: fixtureSize(data.kind),
-        position: positions.get(id)!,
-        ariaLabel: data.label,
-      })),
-      edges: [],
-    };
-    const { edges } = await fixtureLayout(graph, previous);
+    const elk = vi.spyOn(ELK.prototype, "layout").mockResolvedValueOnce({
+      id: "progression",
+      children: [...positions].map(([id, position]) => ({ id, ...position })),
+    });
+    const { edges } = await layoutProgression(
+      graph,
+      new Map([...graph.items].map(([id, data]) => [id, fixtureSize(data.kind)])),
+    ).finally(() => elk.mockRestore());
     const detour = edges.find(
       ({ source, target }) => source === "record:root" && target === join,
     );
@@ -426,44 +392,39 @@ describe("Progression graph layout", () => {
     );
   });
 
-  it("uses nearby open space while keeping established positions", async () => {
-    const { graph, layout } = placeObstacles([-240]);
-    const result = coordinates(
-      await fixtureLayout(addBranch(graph), layout, "record:root"),
+  it("lays out the whole visible graph regardless of prior positions or expansion order", async () => {
+    const graph = graphContents(sharedPrerequisites());
+    const expanded = addBranch(graph);
+    const previous = await layoutProgression(
+      graph,
+      new Map([...graph.items].map(([id, data]) => [id, fixtureSize(data.kind)])),
     );
-    expect(result).toMatchObject(coordinates(layout));
-    expect(result["record:new"].x).toBe(0);
-  });
-
-  it("moves a local obstruction while preserving the anchor and unrelated geometry", async () => {
-    const { graph, layout } = placeObstacles([0]);
-    const result = coordinates(
-      await fixtureLayout(addBranch(graph), layout, "record:root"),
-    );
-    expect(result["record:root"]).toEqual({ x: 0, y: 0 });
-    expect(result["record:unrelated"]).toEqual({ x: 800, y: 800 });
-    expect(result["record:new"].x).toBe(0);
-    expect(result["record:obstacle-0"].x).not.toBe(0);
-  });
-
-  it("tries a wider anchored reflow before spilling a new branch outward", async () => {
-    const { graph, layout } = placeObstacles([-180, 0, 180]);
-    const result = coordinates(
-      await fixtureLayout(addBranch(graph), layout, "record:root"),
-    );
-    expect(result["record:root"]).toEqual({ x: 0, y: 0 });
-    expect(result["record:unrelated"]).toEqual({ x: 800, y: 800 });
-    expect(result["record:new"]).toEqual({ x: 0, y: 94 });
-    expect(result["record:obstacle-1"]).not.toEqual({ x: 0, y: 94 });
-  });
-
-  it("uses outward space when neither the local nor the wider candidate fits", async () => {
-    const { graph, layout } = placeObstacles([-180, 0, 180], true);
-    const result = coordinates(
-      await fixtureLayout(addBranch(graph), layout, "record:root"),
-    );
-    expect(result).toMatchObject(coordinates(layout));
-    expect(Math.abs(result["record:new"].x)).toBeGreaterThan(330);
+    const history = {
+      ...previous,
+      nodes: previous.nodes.map((node, index) => ({
+        ...node,
+        position: { x: 200 * (index + 1), y: 150 * (index + 1) },
+      })),
+    };
+    const reordered = {
+      items: new Map([...expanded.items].reverse()),
+      relations: new Map([...expanded.relations].reverse()),
+    };
+    const anchor = "record:near";
+    const fromFirst = await fixtureLayout(expanded, previous, anchor);
+    const fromSecond = await fixtureLayout(reordered, history, anchor);
+    expect(coordinates(fromFirst)[anchor]).toEqual(coordinates(previous)[anchor]);
+    expect(coordinates(fromSecond)[anchor]).toEqual(coordinates(history)[anchor]);
+    const relative = (layout: GraphLayout) => {
+      const { x, y } = coordinates(layout)[anchor];
+      return Object.fromEntries(
+        layout.nodes.map(({ id, position }) => [
+          id,
+          { x: position.x - x, y: position.y - y },
+        ]),
+      );
+    };
+    expect(relative(fromFirst)).toEqual(relative(fromSecond));
   });
 
   it.each(["collapse-up", "collapse-down", "hide"] as const)(
@@ -499,7 +460,7 @@ describe("Progression graph layout", () => {
           ? hide(graph, "root")
           : collapse(graph, "root", action === "collapse-up" ? "up" : "down")!;
       const survivors = canvasProgression(graphContents(pruned));
-      const result = await fixtureLayout(survivors, previous, "record:root", "compact");
+      const result = await fixtureLayout(survivors, previous, "record:root");
       const width = (nodes: GraphLayout["nodes"]) =>
         Math.max(...nodes.map(({ position, size }) => position.x + size.width)) -
         Math.min(...nodes.map(({ position }) => position.x));
@@ -520,19 +481,13 @@ describe("Progression graph layout", () => {
     },
   );
 
-  it("retains a compact neighborhood that has no material gain from moving", async () => {
+  it("keeps the same geometry when the visible graph is unchanged", async () => {
     const graph = canvasProgression(graphContents(sharedPrerequisites()));
     const sizes = new Map(
       [...graph.items].map(([id, item]) => [id, fixtureSize(item.kind)]),
     );
     const before = await layoutProgression(graph, sizes);
-    const after = await layoutProgression(
-      graph,
-      sizes,
-      before,
-      "record:root",
-      "compact",
-    );
+    const after = await layoutProgression(graph, sizes, before, "record:root");
     expect(coordinates(after)).toEqual(coordinates(before));
   });
 });

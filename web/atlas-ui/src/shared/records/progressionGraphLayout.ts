@@ -21,7 +21,6 @@ export type ProgressionEdge = GraphRelation & {
   data?: { route?: GraphPoint[]; targetOffset?: number };
 };
 export type GraphLayout = { nodes: ProgressionNode[]; edges: ProgressionEdge[] };
-export type LayoutIntent = "expand" | "compact";
 
 export type CardSize = { width: number; height: number };
 type Box = GraphPoint & CardSize;
@@ -40,69 +39,20 @@ const arrowApproach = Math.ceil(
     edgeStyle.arrowGap +
     2,
 );
-const clearance = 10;
 const edgeClearance = 6;
-const localShifts = [0, -56, 56, -112, 112];
-const minimumReflowGain = 96;
 
 export async function layoutProgression(
   graph: GraphContents,
   sizes: ReadonlyMap<string, CardSize>,
   previous?: GraphLayout,
   anchor?: string,
-  intent: LayoutIntent = "expand",
 ): Promise<GraphLayout> {
-  let boxes = new Map(
-    previous?.nodes
-      .filter(({ id }) => graph.items.has(id))
-      .map((node) => [node.id, { ...node.position, ...node.size }]),
+  const boxes = await elkPositions(graph, sizes);
+  const previousNodes = new Map(
+    previous?.nodes.map((node) => [node.id, { ...node.position, ...node.size }]),
   );
-  // Resize around the card center. Move only colliding cards, keeping the
-  // expansion anchor's center fixed whenever its metadata changes.
-  for (const [id, box] of [...boxes].sort(
-    ([a], [b]) => Number(b === anchor) - Number(a === anchor),
-  )) {
-    const size = sizes.get(id)!;
-    const current = boxes.get(id)!;
-    if (size.width === box.width && size.height === box.height) continue;
-    const resized = {
-      x: current.x + (box.width - size.width) / 2,
-      y: current.y + (box.height - size.height) / 2,
-      ...size,
-    };
-    boxes.delete(id);
-    if (id === anchor) {
-      for (const [otherId, moved] of placeObstructions(boxes, [resized], Infinity)!)
-        boxes.set(otherId, moved);
-      boxes.set(id, resized);
-    } else {
-      const replacements = [[id, resized]] as const;
-      if (!fitNearby(boxes, replacements, anchor)) placeOutward(boxes, replacements);
-    }
-  }
-  const added = [...graph.items.keys()].filter((id) => !boxes.has(id));
-  if (added.length) {
-    const subset = new Set(anchor ? [anchor, ...added] : added);
-    const proposed = await preferredPositions(graph, sizes, subset);
-    const pinned = anchor ? boxes.get(anchor) : undefined;
-    if (pinned && anchor) {
-      alignPositions(proposed, anchor, pinned);
-      const inPlace = added.map((id) => [id, proposed.get(id)!] as const);
-      if (!fitNearby(boxes, inPlace, anchor)) {
-        const outward = new Map(boxes);
-        placeOutward(outward, inPlace);
-        boxes =
-          intent === "expand"
-            ? await reflowExpansion(graph, sizes, boxes, outward, anchor, inPlace)
-            : outward;
-      }
-    } else {
-      for (const id of added) boxes.set(id, proposed.get(id)!);
-    }
-  }
-  if (intent === "compact" && anchor && boxes.has(anchor)) {
-    boxes = await compactSurvivors(graph, sizes, boxes, anchor);
-  }
+  const pinned = anchor && previousNodes.get(anchor);
+  if (anchor && pinned && boxes.has(anchor)) alignPositions(boxes, anchor, pinned);
 
   const nodes = [...graph.items].map(([id, data]): ProgressionNode => {
     const { x, y, width, height } = boxes.get(id)!;
@@ -126,9 +76,6 @@ export async function layoutProgression(
       arrow: !isJoin(target),
     };
   });
-  const previousNodes = new Map(
-    previous?.nodes.map((node) => [node.id, { ...node.position, ...node.size }]),
-  );
   const oldEdges = new Map(
     previous?.edges
       .filter(({ source, target }) =>
@@ -151,245 +98,6 @@ export async function layoutProgression(
   return { nodes, edges: routeEdges(edges, boxes, oldEdges, joins) };
 }
 
-function fitNearby(
-  boxes: Map<string, Box>,
-  added: readonly (readonly [string, Box])[],
-  anchor?: string,
-) {
-  const occupied = [...boxes.values()];
-  const open = localShifts.find((offset) =>
-    added.every(([, box]) =>
-      occupied.every((obstacle) => !overlaps({ ...box, x: box.x + offset }, obstacle)),
-    ),
-  );
-  if (open !== undefined) {
-    for (const [id, box] of added) boxes.set(id, { ...box, x: box.x + open });
-    return true;
-  }
-
-  const reflow = placeObstructions(
-    boxes,
-    added.map(([, box]) => box),
-    212,
-    anchor,
-  );
-  if (reflow) {
-    for (const [id, box] of reflow) boxes.set(id, box);
-    for (const [id, box] of added) boxes.set(id, box);
-    return true;
-  }
-  return false;
-}
-
-function placeOutward(
-  boxes: Map<string, Box>,
-  added: readonly (readonly [string, Box])[],
-) {
-  const occupied = [...boxes.values()];
-  const right =
-    Math.max(...occupied.map((box) => box.x + box.width)) +
-    32 -
-    Math.min(...added.map(([, box]) => box.x));
-  const left =
-    Math.min(...occupied.map((box) => box.x)) -
-    32 -
-    Math.max(...added.map(([, box]) => box.x + box.width));
-  const offset = Math.abs(left) < right ? left : right;
-  for (const [id, box] of added) boxes.set(id, { ...box, x: box.x + offset });
-}
-
-async function reflowExpansion(
-  graph: GraphContents,
-  sizes: ReadonlyMap<string, CardSize>,
-  previous: Map<string, Box>,
-  outward: Map<string, Box>,
-  anchor: string,
-  added: readonly (readonly [string, Box])[],
-) {
-  const adjacent = cardNeighbors(graph);
-  const newBranch = new Set([anchor, ...added.map(([id]) => id)]);
-  const neighborhood = new Set(newBranch);
-  for (const [id, box] of previous) {
-    if (!added.some(([, addition]) => overlaps(box, addition))) continue;
-    neighborhood.add(id);
-    for (const neighbor of adjacent.get(id) ?? []) neighborhood.add(neighbor);
-  }
-
-  const startSpread = extent(outward, newBranch);
-  const startEnvelope = extent(outward, outward.keys());
-  function improves(candidate: Map<string, Box>) {
-    const gain = spreadGain(startSpread, extent(candidate, newBranch));
-    const envelope = extent(candidate, candidate.keys());
-    return (
-      gain >= minimumReflowGain &&
-      envelope.width <= startEnvelope.width + gain / 2 &&
-      envelope.height <= startEnvelope.height + gain / 2
-    );
-  }
-
-  const local = await anchoredReflow(graph, sizes, outward, anchor, neighborhood);
-  if (local && improves(local)) {
-    bringLeafBranchesCloser(graph, local, anchor, neighborhood);
-    return local;
-  }
-
-  const component = connectedCards(adjacent, anchor);
-  if ([...newBranch].some((id) => !component.has(id))) return outward;
-  if (
-    component.size === neighborhood.size &&
-    [...component].every((id) => neighborhood.has(id))
-  )
-    return outward;
-  const wider = await anchoredReflow(graph, sizes, outward, anchor, component);
-  if (!wider || !improves(wider)) return outward;
-  bringLeafBranchesCloser(graph, wider, anchor, component);
-  return wider;
-}
-
-async function compactSurvivors(
-  graph: GraphContents,
-  sizes: ReadonlyMap<string, CardSize>,
-  previous: Map<string, Box>,
-  anchor: string,
-) {
-  const component = connectedCards(cardNeighbors(graph), anchor);
-  if (component.size < 2) return previous;
-  const compact = await anchoredReflow(graph, sizes, previous, anchor, component);
-  if (!compact) return previous;
-  bringLeafBranchesCloser(graph, compact, anchor, component);
-
-  const before = extent(previous, component);
-  const after = extent(compact, component);
-  if (spreadGain(before, after) >= minimumReflowGain) return compact;
-  if (
-    after.width > before.width + minimumReflowGain / 2 ||
-    after.height > before.height + minimumReflowGain / 2
-  )
-    return previous;
-
-  // A shorter run between related cards can be useful even when the outer
-  // cards already fit. Compare per link so a busy graph needs a real gain.
-  let links = 0;
-  let saved = 0;
-  for (const { source, target } of graph.relations.values()) {
-    if (!component.has(source) || !component.has(target)) continue;
-    links += 1;
-    saved +=
-      distance(previous.get(source)!, previous.get(target)!) -
-      distance(compact.get(source)!, compact.get(target)!);
-  }
-  return links && saved / links >= minimumReflowGain / 2 ? compact : previous;
-}
-
-async function anchoredReflow(
-  graph: GraphContents,
-  sizes: ReadonlyMap<string, CardSize>,
-  baseline: Map<string, Box>,
-  anchor: string,
-  ids: Set<string>,
-) {
-  // The existing placement remains usable if the optional layout fails.
-  const candidate = await preferredPositions(graph, sizes, ids).catch(() => undefined);
-  if (!candidate || candidate.size !== ids.size || !candidate.has(anchor)) return;
-  alignPositions(candidate, anchor, baseline.get(anchor)!);
-  const occupied = [...baseline].flatMap(([id, box]) => (ids.has(id) ? [] : [box]));
-  for (const box of candidate.values()) {
-    if (occupied.some((other) => overlaps(box, other))) return;
-    occupied.push(box);
-  }
-  return new Map([...baseline, ...candidate]);
-}
-
-function bringLeafBranchesCloser(
-  graph: GraphContents,
-  boxes: Map<string, Box>,
-  anchor: string,
-  movable: Set<string>,
-) {
-  const neighbors = cardNeighbors(graph);
-  const relations = [...graph.relations.values()];
-  for (const [join, item] of graph.items) {
-    if (!isJoin(item) || !movable.has(join)) continue;
-    const children = relations.filter(({ source }) => source === join);
-    if (children.length !== 1) continue;
-    const child = children[0].target;
-    if (!graph.items.get(child)?.navigation || neighbors.get(child)?.size !== 1)
-      continue;
-
-    const parents = relations
-      .filter(({ target }) => target === join)
-      .map(({ source }) => source);
-    const records = parents.filter((id) => graph.items.get(id)?.navigation);
-    const context = parents.filter((id) => !graph.items.get(id)?.navigation);
-    if (
-      records.length !== 1 ||
-      !context.length ||
-      context.some((id) => neighbors.get(id)?.size !== 1)
-    )
-      continue;
-
-    // A join with one record input can be placed beside that record when its
-    // other inputs and its output have no connections outside the group.
-    const group = new Set([join, child, ...context]);
-    if (group.has(anchor) || [...group].some((id) => !movable.has(id))) continue;
-    const parent = boxes.get(records[0])!;
-    const junction = boxes.get(join)!;
-    const targetX = parent.x + (parent.width - junction.width) / 2;
-    if (
-      junction.y < parent.y + parent.height + clearance ||
-      Math.abs(targetX - junction.x) < 3 * minimumReflowGain
-    )
-      continue;
-
-    const fixed = [...boxes].flatMap(([id, box]) => (group.has(id) ? [] : [box]));
-    const branch = [...group].map((id) => [id, boxes.get(id)!] as const);
-    const left = Math.min(...[...boxes.values()].map((box) => box.x));
-    const right = Math.max(...[...boxes.values()].map((box) => box.x + box.width));
-    let best = distance(parent, junction) - minimumReflowGain;
-    let position: { x: number; y: number } | undefined;
-    const row = parent.height + clearance;
-    for (const y of [0, Math.round(row / 2), row]) {
-      const shifts = new Set([targetX - junction.x]);
-      for (const [, box] of branch) {
-        for (const block of fixed) {
-          if (
-            box.y + y >= block.y + block.height + clearance ||
-            block.y >= box.y + y + box.height + clearance
-          )
-            continue;
-          shifts.add(block.x - box.x - box.width - clearance);
-          shifts.add(block.x + block.width + clearance - box.x);
-        }
-      }
-      for (const x of shifts) {
-        const score = distance(parent, {
-          ...junction,
-          x: junction.x + x,
-          y: junction.y + y,
-        });
-        if (score >= best) continue;
-        if (
-          branch.some(
-            ([, box]) =>
-              box.x + x < left ||
-              box.x + x + box.width > right ||
-              fixed.some((block) =>
-                overlaps({ ...box, x: box.x + x, y: box.y + y }, block),
-              ),
-          )
-        )
-          continue;
-        best = score;
-        position = { x, y };
-      }
-    }
-    if (position) {
-      for (const [id, box] of branch)
-        boxes.set(id, { ...box, x: box.x + position.x, y: box.y + position.y });
-    }
-  }
-}
-
 function alignPositions(positions: Map<string, Box>, anchor: string, pinned: Box) {
   const from = positions.get(anchor)!;
   const x = pinned.x + (pinned.width - from.width) / 2 - from.x;
@@ -398,96 +106,9 @@ function alignPositions(positions: Map<string, Box>, anchor: string, pinned: Box
     positions.set(id, { ...box, x: box.x + x, y: box.y + y });
 }
 
-function cardNeighbors(graph: GraphContents) {
-  const adjacent = new Map(
-    [...graph.items.keys()].map((id) => [id, new Set<string>()]),
-  );
-  for (const { source, target } of graph.relations.values()) {
-    adjacent.get(source)!.add(target);
-    adjacent.get(target)!.add(source);
-  }
-  return adjacent;
-}
-
-function connectedCards(adjacent: Map<string, Set<string>>, anchor: string) {
-  const component = new Set([anchor]);
-  for (const id of component)
-    for (const neighbor of adjacent.get(id) ?? []) component.add(neighbor);
-  return component;
-}
-
-function extent(boxes: Map<string, Box>, ids: Iterable<string>) {
-  const bounds = [...ids].map((id) => boxes.get(id)!);
-  return {
-    width:
-      Math.max(...bounds.map((box) => box.x + box.width)) -
-      Math.min(...bounds.map((box) => box.x)),
-    height:
-      Math.max(...bounds.map((box) => box.y + box.height)) -
-      Math.min(...bounds.map((box) => box.y)),
-  };
-}
-
-function spreadGain(before: CardSize, after: CardSize) {
-  const width = before.width - after.width;
-  const height = before.height - after.height;
-  const gain = Math.max(width, height);
-  // A gain on one axis should not simply move the empty space to the other.
-  return Math.min(width, height) >= -gain / 2 ? gain : 0;
-}
-
-function distance(a: Box, b: Box) {
-  return (
-    Math.abs(a.x + a.width / 2 - b.x - b.width / 2) +
-    Math.abs(a.y + a.height / 2 - b.y - b.height / 2)
-  );
-}
-
-function placeObstructions(
-  boxes: Map<string, Box>,
-  added: Box[],
-  distance: number,
-  anchor?: string,
-) {
-  const affected = [...boxes].filter(([, box]) =>
-    added.some((next) => overlaps(box, next)),
-  );
-  if (
-    Number.isFinite(distance) &&
-    (affected.length > 4 || affected.some(([id]) => id === anchor))
-  )
-    return;
-  const moving = new Set(affected.map(([id]) => id));
-  const occupied = [
-    ...added,
-    ...[...boxes].flatMap(([id, box]) => (moving.has(id) ? [] : [box])),
-  ];
-  const positioned = new Map<string, Box>();
-  for (const [id, box] of affected) {
-    const slots = occupied
-      .filter(
-        (other) =>
-          other.y < box.y + box.height + clearance &&
-          other.y + other.height + clearance > box.y,
-      )
-      .flatMap((other) => [other.x - box.width - 22, other.x + other.width + 22])
-      .filter((x) => Math.abs(x - box.x) <= distance)
-      .sort((left, right) => Math.abs(left - box.x) - Math.abs(right - box.x));
-    const x = slots.find((candidate) =>
-      occupied.every((spot) => !overlaps({ ...box, x: candidate }, spot)),
-    );
-    if (x === undefined) return;
-    const placed = { ...box, x };
-    positioned.set(id, placed);
-    occupied.push(placed);
-  }
-  return positioned;
-}
-
-async function preferredPositions(
+async function elkPositions(
   graph: GraphContents,
   sizes: ReadonlyMap<string, CardSize>,
-  ids: Set<string>,
 ) {
   const { default: ELK } = await import("elkjs/lib/elk.bundled.js");
   const elk = new ELK();
@@ -499,15 +120,15 @@ async function preferredPositions(
       "elk.spacing.nodeNode": "28",
       "elk.layered.spacing.nodeNodeBetweenLayers": "36",
     },
-    children: [...ids].map((id) => ({
+    children: [...graph.items.keys()].sort().map((id) => ({
       id,
       ...sizes.get(id)!,
     })),
-    edges: [...graph.relations.values()].flatMap(({ id, source, target }) =>
-      ids.has(source) && ids.has(target)
-        ? [{ id, sources: [source], targets: [target] }]
-        : [],
-    ),
+    // ELK can break placement ties using input order. IDs stay stable across visits.
+    edges: [...graph.relations.keys()].sort().map((id) => {
+      const { source, target } = graph.relations.get(id)!;
+      return { id, sources: [source], targets: [target] };
+    }),
   });
   return new Map(
     children?.map(({ id, x, y }) => [
@@ -518,15 +139,6 @@ async function preferredPositions(
         ...sizes.get(id)!,
       },
     ]),
-  );
-}
-
-function overlaps(a: Box, b: Box) {
-  return (
-    a.x < b.x + b.width + clearance &&
-    a.x + a.width + clearance > b.x &&
-    a.y < b.y + b.height + clearance &&
-    a.y + a.height + clearance > b.y
   );
 }
 
