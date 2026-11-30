@@ -988,6 +988,24 @@
   color: var(--muted);
   font-size: 0.875em;
 }
+.record-progression__access
+  > .record-progression__branch
+  > .record-progression__relation
+  :is(.record-progression__level, .record-progression__witness) {
+  font-size: inherit;
+}
+.record-progression .record-progression__access-offerings {
+  color: var(--muted);
+  padding-block-end: var(--space-micro);
+}
+.record-progression .record-progression__access-details {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 var(--space-control);
+  color: var(--muted);
+  padding-block-end: var(--space-micro);
+}
 .record-progression__branches {
   border-inline-start: 1px solid var(--line);
   margin-inline-start: var(--space-micro);

@@ -1,4 +1,5 @@
 //! Root character-building progression prepared against a complete source inventory.
+pub mod access;
 mod build_condition;
 mod casting_requirement;
 mod class_choice;

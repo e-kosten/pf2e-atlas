@@ -27,6 +27,10 @@ pub(crate) fn write(
     let mut snapshot_root_replacements = 0u64;
     let mut content_root_replacements = 0u64;
     let mut relationship_root_replacements = 0u64;
+    c.execute(
+        "DELETE FROM relationship_occurrences WHERE kind='FeatAccess'",
+        [],
+    )?;
     let old_context = crate::read_stored_reference_context(c)?;
     let identities = input.identities();
     let mut prior = BTreeMap::new();
@@ -122,7 +126,7 @@ pub(crate) fn write(
         if content_changed || relationships_changed{crate::writer::write_content(c,source,id,&ids,input.context.audience,content_changed,relationships_changed)?;}
         if relationships_changed {for (ordinal,relationship) in source.relationships.iter().enumerate(){
             if relationship.locator.record!=*source.record.key() || source.record.node_at(&relationship.locator.owners).is_none(){return Err(IndexError::Invalid("structured relationship owner differs".into()));}
-            crate::writer::write_relationship(c,id,&SourceStoredRelationship{locator:relationship.locator.clone(),ordinal,origin:"structured".into(),kind:serde_json::from_str(&serde_json::to_string(&relationship.kind)?)?,authored_target:relationship.authored_target.clone(),occurrence_path:None,resolution:relationship.resolution.clone(),details:SourceRelationshipDetails{availability:Some(relationship.availability.clone()),reference_kind:None,label:None,audiences:Vec::new()}},&ids)?;
+            crate::writer::write_relationship(c,id,&SourceStoredRelationship{locator:relationship.locator.clone(),ordinal,origin:"structured".into(),kind:serde_json::from_str(&serde_json::to_string(&relationship.kind)?)?,authored_target:relationship.authored_target.clone(),occurrence_path:None,resolution:relationship.resolution.clone(),details:SourceRelationshipDetails{feat_access:None,availability:Some(relationship.availability.clone()),reference_kind:None,label:None,audiences:Vec::new()}},&ids)?;
         }}
         crate::progression::replace(c, &products, id, source.record.key(),
             prior_progression.contains(&id), source.progression.as_ref())?;
@@ -159,6 +163,7 @@ pub(crate) fn write(
         }
     }
     crate::publication_delta::remove_absent_roots(c, &live)?;
+    crate::feat_access::publish(c, input, &products)?;
     input.traits(&mut |definition| crate::traits::validate_definition_targets(c, definition))?;
     let kept_entries = crate::references::write_entries(c, input)?;
     crate::references::validate_inventory(

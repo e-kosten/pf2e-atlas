@@ -99,9 +99,11 @@ pub use condition_events::{
 mod progression;
 pub use progression::{
     CompanionAcquisitionView, CompanionOptionContextView, CompanionOptionView,
-    CompanionProviderView, CompanionRouteView, ProgressionDirection, ProgressionEntryView,
-    ProgressionInlineLinkView, ProgressionPageView, ProgressionPoolView, ProgressionRequest,
-    ProgressionRequirementKind, ProgressionRequirementView, ProgressionView,
+    CompanionProviderView, CompanionRouteView, ProgressionAccessContextView,
+    ProgressionAccessEntryView, ProgressionAccessOfferingView, ProgressionAccessPageView,
+    ProgressionAccessPoolKind, ProgressionAccessPoolView, ProgressionDirection,
+    ProgressionEntryView, ProgressionInlineLinkView, ProgressionPageView, ProgressionPoolView,
+    ProgressionRequest, ProgressionRequirementKind, ProgressionRequirementView, ProgressionView,
     ProgressionWitnessView, RecordProgressionHintView,
 };
 mod definitions;

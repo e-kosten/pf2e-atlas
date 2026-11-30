@@ -14697,12 +14697,199 @@
         ],
         "type": "object"
       },
+      "ProgressionAccessContextView": {
+        "properties": {
+          "navigation": {
+            "$ref": "#/components/schemas/RecordNavigationView"
+          },
+          "role": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "navigation",
+          "title"
+        ],
+        "type": "object"
+      },
+      "ProgressionAccessEntryView": {
+        "properties": {
+          "context": {
+            "items": {
+              "$ref": "#/components/schemas/ProgressionAccessContextView"
+            },
+            "type": "array"
+          },
+          "feat_level": {
+            "format": "int32",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "has_related_progression": {
+            "type": "boolean"
+          },
+          "id": {
+            "type": "string"
+          },
+          "level": {
+            "description": "The route's level, if this is an exact offering or grant.",
+            "format": "int32",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "navigation": {
+            "$ref": "#/components/schemas/RecordNavigationView"
+          },
+          "notes": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "offerings": {
+            "items": {
+              "$ref": "#/components/schemas/ProgressionAccessOfferingView"
+            },
+            "type": "array"
+          },
+          "requirements": {
+            "items": {
+              "$ref": "#/components/schemas/ProgressionRequirementView"
+            },
+            "type": "array"
+          },
+          "selector_level": {
+            "format": "int32",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "slot": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "witnesses": {
+            "items": {
+              "$ref": "#/components/schemas/ProgressionWitnessView"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "id",
+          "navigation",
+          "title",
+          "slot",
+          "has_related_progression",
+          "notes",
+          "context",
+          "requirements",
+          "witnesses"
+        ],
+        "type": "object"
+      },
+      "ProgressionAccessOfferingView": {
+        "properties": {
+          "level": {
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "notes": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "slot": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "level",
+          "slot",
+          "notes"
+        ],
+        "type": "object"
+      },
+      "ProgressionAccessPageView": {
+        "properties": {
+          "entries": {
+            "items": {
+              "$ref": "#/components/schemas/ProgressionAccessEntryView"
+            },
+            "type": "array"
+          },
+          "next_offset": {
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "entries"
+        ],
+        "type": "object"
+      },
+      "ProgressionAccessPoolKind": {
+        "enum": [
+          "class_feats",
+          "class_features",
+          "class_choices",
+          "class_archetype_entries",
+          "class_archetype_dedication",
+          "fixed_grants",
+          "archetype_feats",
+          "multiclass_feats"
+        ],
+        "type": "string"
+      },
+      "ProgressionAccessPoolView": {
+        "properties": {
+          "kind": {
+            "$ref": "#/components/schemas/ProgressionAccessPoolKind"
+          },
+          "label": {
+            "type": "string"
+          },
+          "notes": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "kind",
+          "label",
+          "notes"
+        ],
+        "type": "object"
+      },
       "ProgressionDirection": {
         "enum": [
           "overview",
           "required_by",
           "pool",
-          "available_through"
+          "available_through",
+          "access_routes",
+          "access_pool",
+          "overview_dependents"
         ],
         "type": "string"
       },
@@ -14804,6 +14991,9 @@
       "ProgressionRequest": {
         "additionalProperties": false,
         "properties": {
+          "access_pool": {
+            "$ref": "#/components/schemas/ProgressionAccessPoolKind"
+          },
           "artifact_generation": {
             "type": "string"
           },
@@ -14873,6 +15063,18 @@
       },
       "ProgressionView": {
         "properties": {
+          "access_pool": {
+            "$ref": "#/components/schemas/ProgressionAccessPageView"
+          },
+          "access_pools": {
+            "items": {
+              "$ref": "#/components/schemas/ProgressionAccessPoolView"
+            },
+            "type": "array"
+          },
+          "access_routes": {
+            "$ref": "#/components/schemas/ProgressionAccessPageView"
+          },
           "ancestry_feat_pools": {
             "items": {
               "$ref": "#/components/schemas/ProgressionPoolView"
@@ -14913,6 +15115,9 @@
           "prerequisites",
           "required_by",
           "ancestry_feat_pools",
+          "access_routes",
+          "access_pools",
+          "access_pool",
           "pool",
           "available_through"
         ],
@@ -16729,6 +16934,9 @@
       },
       "RecordProgressionHintView": {
         "properties": {
+          "has_access": {
+            "type": "boolean"
+          },
           "has_prerequisite_dependents": {
             "type": "boolean"
           },

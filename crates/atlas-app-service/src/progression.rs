@@ -1,3 +1,5 @@
+mod access;
+
 use crate::{AppServiceError, AppServiceResult, AtlasAppService, ReadExecutionContext};
 use atlas_app_model::{
     AppErrorCode, AppRecoverableAction, CompanionAcquisitionView, CompanionOptionContextView,
@@ -38,6 +40,11 @@ impl AtlasAppService {
         if offset > i64::MAX as usize - PAGE_SIZE
             || (direction == ProgressionDirection::Overview && offset != 0)
             || (direction == ProgressionDirection::Pool) != request.trait_key.is_some()
+            || (direction == ProgressionDirection::AccessPool) != request.access_pool.is_some()
+            || (matches!(
+                direction,
+                ProgressionDirection::AccessPool | ProgressionDirection::AccessRoutes
+            ) && (!offset.is_multiple_of(PAGE_SIZE) || offset > u32::MAX as usize - PAGE_SIZE))
         {
             return Err(AppServiceError::invalid_request(
                 "Invalid progression page.",
@@ -52,18 +59,17 @@ impl AtlasAppService {
                     AppRecoverableAction::ReloadRecord,
                 ));
             }
-            if retrieval
+            let mut selected = retrieval
                 .get_records(GetRecordsRequest {
                     record_keys: std::slice::from_ref(&key),
                 })?
-                .records
-                .is_empty()
-            {
-                return Err(AppServiceError::new(
+                .records;
+            let record = selected.pop().ok_or_else(|| {
+                AppServiceError::new(
                     AppErrorCode::RecordNotFound,
                     "Progression record not found.",
-                ));
-            }
+                )
+            })?;
             let progression = retrieval.read_progression(&key)?;
             let mut view = ProgressionView {
                 selection,
@@ -71,6 +77,9 @@ impl AtlasAppService {
                 prerequisites: Vec::new(),
                 required_by: ProgressionPageView::default(),
                 ancestry_feat_pools: Vec::new(),
+                access_routes: Default::default(),
+                access_pools: Vec::new(),
+                access_pool: Default::default(),
                 pool: ProgressionPageView::default(),
                 available_through: ProgressionPageView::default(),
                 companion_acquisition: Vec::new(),
@@ -95,9 +104,15 @@ impl AtlasAppService {
             }
             if matches!(
                 direction,
-                ProgressionDirection::Overview | ProgressionDirection::RequiredBy
+                ProgressionDirection::Overview
+                    | ProgressionDirection::RequiredBy
+                    | ProgressionDirection::OverviewDependents
             ) {
-                let page = retrieval.read_prerequisite_dependents(&key, offset, PAGE_SIZE)?;
+                let page = if direction == ProgressionDirection::RequiredBy {
+                    retrieval.read_prerequisite_dependents(&key, offset, PAGE_SIZE)?
+                } else {
+                    retrieval.read_other_progression_dependents(&key, offset, PAGE_SIZE)?
+                };
                 view.required_by = project_page(
                     retrieval,
                     page.entries
@@ -135,6 +150,18 @@ impl AtlasAppService {
                     offset,
                 )?;
             }
+            if direction == ProgressionDirection::Overview {
+                view.access_pools = access::pools(retrieval, &record)?;
+            }
+            if matches!(
+                direction,
+                ProgressionDirection::Overview | ProgressionDirection::AccessRoutes
+            ) {
+                view.access_routes = access::reverse(retrieval, &record, offset)?;
+            }
+            if let Some(pool) = request.access_pool {
+                view.access_pool = access::from_pool(retrieval, &record, pool, offset)?;
+            }
             let capabilities = view
                 .prerequisites
                 .iter()
@@ -155,11 +182,13 @@ impl AtlasAppService {
 pub(crate) fn record_hint(
     retrieval: &AtlasRetrievalService,
     source: &SourceBackedRecord,
+    summary: &SourceRecordSummary,
 ) -> AppServiceResult<Option<RecordProgressionHintView>> {
-    let Some(has_prerequisite_dependents) = retrieval.progression_availability(source.key())?
-    else {
+    let prerequisite_availability = retrieval.progression_availability(source.key())?;
+    let has_access = access::available(retrieval, summary)?;
+    if prerequisite_availability.is_none() && !has_access {
         return Ok(None);
-    };
+    }
     let mut inline_links = Vec::new();
     if let Some(progression) = retrieval.read_progression(source.key())? {
         let titles = prerequisite_titles(retrieval, std::iter::once(&progression))?;
@@ -187,7 +216,8 @@ pub(crate) fn record_hint(
     }
     Ok(Some(RecordProgressionHintView {
         inline_links,
-        has_prerequisite_dependents,
+        has_prerequisite_dependents: prerequisite_availability.unwrap_or(false),
+        has_access,
     }))
 }
 
@@ -245,13 +275,15 @@ fn project_page(
         .iter()
         .map(|(key, _)| key.clone())
         .collect::<Vec<_>>();
-    let summaries = retrieval
+    let records = retrieval
         .get_records(GetRecordsRequest { record_keys: &keys })?
-        .records
+        .records;
+    let mut related = retrieval.related_progression_keys(&keys)?;
+    access::add_native_continuations(retrieval, &records, &mut related)?;
+    let summaries = records
         .into_iter()
         .map(|summary| (summary.key.clone(), summary))
         .collect::<BTreeMap<_, _>>();
-    let related = retrieval.related_progression_keys(&keys)?;
     let progressions = keys
         .iter()
         .map(|key| retrieval.read_progression(key))

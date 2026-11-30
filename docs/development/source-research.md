@@ -203,6 +203,20 @@ when a workspace opens. Advance it for interpretation changes that require
 existing workspaces to refresh before reading. Capture the baseline and
 candidate with the same catalog when testing a source-only change.
 
+When updating the Foundry pin, also compare the derived feat access set.
+Review renamed or split archetype pages, listed dedication ownership, and
+`Additional Feats` level bands and qualifiers. For example, Dual-Weapon Reload
+is a level 1 Gunslinger feat and is offered at level 4 by Dual-Weapon Warrior.
+Check both levels and the exact journal destination. A feat mentioned in a
+description needs an explicit listing or checked grant to establish access.
+For a multiclass selector, verify the class named in its prose and any
+level cap against its `ChoiceSet` and corresponding `GrantItem`. Check
+class-archetype entries against their class restrictions and authored
+dedication slot, including the rule that supplies the exact dedication.
+Retain ambiguous source cases for review with the relevant record or page
+key. After refreshing the reference data, run the index validator and
+inspect both sides of representative routes in Progression.
+
 For reviewed action mappings, verify the exact title and root action in
 `actionspf2e`. Check the dependent feat's wording when an action shares its
 name with a class feature or feat. A source record that grants the action can

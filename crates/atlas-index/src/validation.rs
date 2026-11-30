@@ -13,6 +13,7 @@ use atlas_record::{
     },
     source_record::{
         FieldAvailability, SourceBackedRecord, SourceContentOutcome, SourceContentStatus,
+        SourceRelationshipKind, SourceRelationshipOccurrence,
     },
 };
 #[cfg(any(test, feature = "test-support"))]
@@ -158,6 +159,7 @@ pub fn validate_reference(c: &Connection) -> Result<ArtifactValidationReport, In
         }
     }
     trait_evidence.validate(c)?;
+    let mut access = atlas_record::progression::access::AccessPreparation::default();
     let mut cursor = root_query.query([])?;
     while let Some(row) = cursor.next()? {
         roots += 1;
@@ -242,12 +244,17 @@ pub fn validate_reference(c: &Connection) -> Result<ArtifactValidationReport, In
             return Err(bad("projection allocation overflow"));
         }
         validate_admission_diagnostics(c, id)?;
-        relationships += validate_relationships(c, id, &input.record, &reference_index)?;
+        let (relationship_count, declared_grants) =
+            validate_relationships(c, id, &input.record, &reference_index)?;
+        relationships += relationship_count;
         let expected_progression = if crate::reference_pack_applies(
             context.reference_preparation.as_ref(),
             "pf2e",
             input.record.key().pack().as_str(),
         ) {
+            access
+                .observe(&input.record, &input.content, &declared_grants)
+                .map_err(IndexError::Invalid)?;
             atlas_record::progression::prepare(
                 &input.record,
                 &input.source_path,
@@ -278,6 +285,7 @@ pub fn validate_reference(c: &Connection) -> Result<ArtifactValidationReport, In
             tracing::info!(target:"atlas_progress",phase="artifact_coherence",current=roots as u64,total=total_roots as u64,unit="records","Checking records and search content");
         }
     }
+    relationships += crate::feat_access::validate(c, access)?;
     for table in PROJECTION_TABLES {
         if count(c, table)? != counts.get(table).copied().unwrap_or(0) {
             return Err(IndexError::Invalid(format!(
@@ -462,7 +470,7 @@ fn validate_content(
             serde_json::from_value(serde_json::Value::String(r.get(7)?))?;
         let role: atlas_record::source_record::SourceContentRole =
             serde_json::from_value(serde_json::Value::String(r.get(8)?))?;
-        let html = if metadata.is_prepared() || outcome == "prepared" {
+        let (html, text) = if metadata.is_prepared() || outcome == "prepared" {
             let html = bytes
                 .as_deref()
                 .map(gunzip)
@@ -471,15 +479,11 @@ fn validate_content(
                 .transpose()
                 .map_err(|e| bad(e.to_string()))?
                 .unwrap_or_default();
-            if metadata.is_prepared() {
-                drop(
-                    atlas_record::source_content::prepared_plain_text(&html)
-                        .map_err(|e| bad(e.to_string()))?,
-                );
-            }
-            html
+            let text = atlas_record::source_content::prepared_plain_text(&html)
+                .map_err(|e| bad(e.to_string()))?;
+            (html, text)
         } else {
-            String::new()
+            (String::new(), String::new())
         };
         if !r.get::<_, bool>(9)? {
             if outcome == "prepared" {
@@ -528,7 +532,7 @@ fn validate_content(
                         interpretation_version: context.content_interpretation_version.clone(),
                         authored_markup_sha256: hash,
                         html,
-                        text: String::new(),
+                        text,
                         references: field_references,
                         interactions: controls,
                         diagnostics: Vec::new(),
@@ -610,7 +614,7 @@ fn validate_relationships(
     id: i64,
     record: &SourceBackedRecord,
     reference_index: &atlas_record::source_record::SourceReferenceIndex,
-) -> Result<usize, IndexError> {
+) -> Result<(usize, Vec<SourceRelationshipOccurrence>), IndexError> {
     use atlas_record::source_content::ContentReferenceResolution;
     let expected =
         atlas_record::source_record::resolve_source_relationships(record, Some(reference_index));
@@ -621,11 +625,16 @@ fn validate_relationships(
         crate::progression::ORDINARY_RELATIONSHIP
     ))?;
     let mut n = 0;
+    let collect_grants = matches!(record.key().pack().as_str(), "classes" | "classfeatures");
+    let mut declared_grants = Vec::new();
     for stored in statement.query_map([id], crate::read_content::relationship_row)? {
         let stored = stored?;
         n += 1;
         if record.node_at(&stored.locator.owners).is_none() {
             return Err(bad("relationship owner is absent"));
+        }
+        if stored.details.feat_access.is_some() {
+            return Err(bad("access mechanism on an ordinary relationship"));
         }
         if stored.origin == "content" {
             // Field-local complete coverage and digest binding were already
@@ -657,6 +666,20 @@ fn validate_relationships(
             ));
         }
         seen[stored.ordinal] = true;
+        if collect_grants
+            && source.kind == SourceRelationshipKind::DeclaredGrant
+            && stored.locator.owners.is_empty()
+        {
+            // Use the checked publication's resolution. Replaying resolution
+            // against admitted roots can lose excluded-name ambiguity.
+            declared_grants.push(SourceRelationshipOccurrence {
+                locator: stored.locator,
+                kind: source.kind,
+                availability: source.availability.clone(),
+                authored_target: stored.authored_target,
+                resolution: stored.resolution,
+            });
+        }
     }
     if seen.iter().any(|v| !*v) {
         return Err(bad("structured relationship coverage is incomplete"));
@@ -669,7 +692,7 @@ fn validate_relationships(
             return Err(bad("relationship owned target is absent"));
         }
     }
-    Ok(n)
+    Ok((n, declared_grants))
 }
 fn validate_aliases(c: &Connection) -> Result<(), IndexError> {
     let mut s=c.prepare("SELECT a.alias,a.alias_lookup_key,a.evidence_json,r.document_kind FROM verified_aliases a JOIN records r USING(record_id)")?;
