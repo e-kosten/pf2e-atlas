@@ -5,7 +5,6 @@ import type {
   SearchTableRow,
 } from "../../generated/atlas";
 import { ActionCost } from "../../shared/records/ActionCost";
-import { RecordEditionBadge } from "../../shared/records/RecordEditionBadge";
 import { RecordIdentityBadges } from "../../shared/records/RecordIdentityBadges";
 import { bulkText } from "../../shared/records/presentationFacts";
 import { useRecordResultLink } from "../../shared/records/useRecordResultLink";
@@ -119,7 +118,6 @@ function SearchTableName({
           {record.publication ?? record.pack}
         </span>
       )}
-      <RecordEditionBadge edition={record.edition} />
       {action}
     </th>
   );
