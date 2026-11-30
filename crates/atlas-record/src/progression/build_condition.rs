@@ -1,4 +1,4 @@
-use super::{ProficiencyRank, TextRange};
+use super::{BuildFact, ProficiencyRank, SpellTradition, TextRange};
 use atlas_domain::{RecordKey, TraitKey};
 use atlas_foundry_model::generated::{
     ArmorSystemSourceBaseItem, LabeledSpeedType, Language, PhysicalSystemSourceSize,
@@ -18,6 +18,7 @@ pub enum BuildCondition {
         minimum: ProficiencyRank,
     },
     QualifiedCompanion(QualifiedCompanionRequirement),
+    Fact(BuildFact),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -111,14 +112,56 @@ impl BuildCondition {
     /// Identity-dependent clauses can abstain when the source target was excluded.
     pub fn uses_record_resolution(&self) -> bool {
         self.linked_record().is_some()
-            || matches!(self, Self::Divine(DivineRequirement::DoesNotWorship { .. }))
+            || matches!(
+                self,
+                Self::Divine(DivineRequirement::DoesNotWorship { .. })
+                    | Self::Selection(
+                        SelectionRequirement::HeritageExcept { .. }
+                            | SelectionRequirement::HeritageOfAncestry { .. }
+                            | SelectionRequirement::ItemChoice { .. }
+                    )
+                    | Self::Fact(
+                        BuildFact::LacksAction { .. }
+                            | BuildFact::AssuranceInRecallKnowledgeSkill { .. }
+                            | BuildFact::Count {
+                                subjects: super::CountedBuildFacts::OwnedRecords { .. }
+                                    | super::CountedBuildFacts::OtherArchetypeClassFeats { .. },
+                                ..
+                            }
+                    )
+            )
+    }
+
+    /// A matching record on the current path does not establish its selected value.
+    pub fn linked_choice_requires_qualification(&self) -> bool {
+        matches!(
+            self,
+            Self::Selection(SelectionRequirement::ItemChoice { .. })
+                | Self::Fact(BuildFact::AssuranceInRecallKnowledgeSkill { .. })
+        )
     }
 
     pub(super) fn linked_record(&self) -> Option<(&RecordKey, Option<TextRange>)> {
         let reference = match self {
-            Self::Selection(SelectionRequirement::NecromancerOption { option, .. }) => option,
+            Self::Selection(
+                SelectionRequirement::NecromancerOption { option, .. }
+                | SelectionRequirement::ClassOption { option, .. },
+            ) => option,
+            Self::Selection(SelectionRequirement::ItemChoice {
+                source, name_range, ..
+            }) => {
+                return name_range.map(|span| (source, Some(span)));
+            }
             Self::Divine(DivineRequirement::SelectedDeity { deity })
             | Self::Divine(DivineRequirement::Worships { deity }) => deity,
+            Self::Divine(DivineRequirement::FollowsPhilosophy { philosophy }) => philosophy,
+            Self::Fact(BuildFact::AssuranceInRecallKnowledgeSkill {
+                assurance,
+                name_range,
+                ..
+            }) => {
+                return Some((assurance, Some(*name_range)));
+            }
             _ => return None,
         };
         Some((&reference.record_key, Some(reference.name_range)))
@@ -153,6 +196,92 @@ pub enum SelectionRequirement {
         branch: MagaambyanBranch,
     },
     VersatileHeritage,
+    HeritageExcept {
+        excluded: RecordKey,
+    },
+    HeritageOfAncestry {
+        ancestry: RecordKey,
+    },
+    KitsuneAlternateForm {
+        form: KitsuneForm,
+    },
+    ItemChoice {
+        source: RecordKey,
+        choice: ItemChoiceRequirement,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        name_range: Option<TextRange>,
+    },
+    ClassOption {
+        selector: SelectedClassOption,
+        option: ConditionReference,
+    },
+    AnyOracleMystery,
+    Tradition {
+        selector: TraditionSelector,
+        any_of: Vec<SpellTradition>,
+    },
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SelectedClassOption {
+    AnimisticPractice,
+    ChampionCause,
+    DruidOrder,
+    RogueRacket,
+    ClassArchetype,
+}
+
+impl SelectedClassOption {
+    pub(super) fn declared_tags(item: crate::source_record::ItemSourceView<'_>) -> Vec<Self> {
+        let crate::source_record::ItemSourceView::FeatSource(feat) = item else {
+            return Vec::new();
+        };
+        let Some(tags) = feat
+            .system
+            .as_value()
+            .and_then(|system| system.traits.as_value())
+            .and_then(|traits| traits.other_tags.as_value())
+        else {
+            return Vec::new();
+        };
+        tags.iter()
+            .filter_map(|tag| {
+                Some(match tag.as_str() {
+                    "animistic-practice" => Self::AnimisticPractice,
+                    "champion-cause" => Self::ChampionCause,
+                    "druid-order" => Self::DruidOrder,
+                    "rogue-racket" => Self::RogueRacket,
+                    "class-archetype" => Self::ClassArchetype,
+                    _ => return None,
+                })
+            })
+            .collect()
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TraditionSelector {
+    SorcererBloodline,
+    WitchPatron,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum KitsuneForm {
+    Fox,
+    Tailless,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ItemChoiceRequirement {
+    SwimmingAnimalAquatic,
+    IruxiFangs,
+    IruxiClaw,
+    IruxiTail,
+    TsukumogamiMetalOrCeramic,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -229,6 +358,7 @@ pub enum DivineRequirement {
     NoPatronDeity,
     SelectedDeity { deity: ConditionReference },
     Worships { deity: ConditionReference },
+    FollowsPhilosophy { philosophy: ConditionReference },
     DoesNotWorship { deity: RecordKey },
     HasFont { font: DivineFont },
     DeityOffersFont { font: DivineFont },
@@ -280,4 +410,69 @@ pub enum CharacterRequirement {
     KnownDiacriticRunes {
         count: CountRequirement,
     },
+}
+
+impl ItemChoiceRequirement {
+    /// Source values associated with this prerequisite. Foundry stores
+    /// Tsukumogami material choices as weaknesses and Swimming Animal as a roll option.
+    pub fn accepted_values(self) -> &'static [&'static str] {
+        match self {
+            Self::SwimmingAnimalAquatic => &["aquatic"],
+            Self::IruxiFangs => &["fangs"],
+            Self::IruxiClaw => &["claw"],
+            Self::IruxiTail => &["tail"],
+            Self::TsukumogamiMetalOrCeramic => &["electricity", "cold"],
+        }
+    }
+
+    fn selector(self) -> &'static str {
+        match self {
+            Self::SwimmingAnimalAquatic => "swimming-animal",
+            Self::IruxiFangs | Self::IruxiClaw | Self::IruxiTail => "iruxiArmaments",
+            Self::TsukumogamiMetalOrCeramic => "weakness",
+        }
+    }
+
+    pub(super) fn declared_choices(
+        key: &RecordKey,
+        item: crate::source_record::ItemSourceView<'_>,
+    ) -> Vec<Self> {
+        use atlas_foundry_model::RuleSource;
+        use atlas_foundry_model::generated::{
+            SourceFromSchemaChoiceSetSchemaChoices as Choices, StringOrNumberOrObject,
+        };
+
+        let expected: &[Self] = match (key.pack().as_str(), key.id().as_str()) {
+            ("heritages", "nlhVoQDfLKYM3j1l") => &[Self::SwimmingAnimalAquatic],
+            ("feats-srd", "VatkAzfBYjA6z6OP") => {
+                &[Self::IruxiFangs, Self::IruxiClaw, Self::IruxiTail]
+            }
+            ("heritages", "cKgxEWnRVazFPi3M") => &[Self::TsukumogamiMetalOrCeramic],
+            _ => return Vec::new(),
+        };
+        let Some(rules) = crate::source_record::class_choices::rules(item) else {
+            return Vec::new();
+        };
+        expected.iter().copied().filter(|expected| {
+            let mut matching = rules.iter().filter_map(|rule| {
+                let RuleSource::ChoiceSet(choice) = rule else { return None };
+                if !crate::source_record::class_choices::pending_choice(choice) {
+                    return None;
+                }
+                let selector = if *expected == Self::SwimmingAnimalAquatic {
+                    choice.roll_option.as_value()
+                } else {
+                    choice.flag.as_value()
+                };
+                (selector.is_some_and(|selector| selector == expected.selector())).then_some(choice)
+            });
+            let Some(choice) = matching.next() else { return false };
+            let Some(Choices::Array(options)) = choice.choices.as_value() else { return false };
+            matching.next().is_none() && expected.accepted_values().iter().all(|expected| {
+                options.iter().filter(|option| {
+                    matches!(option.value.as_value(), Some(StringOrNumberOrObject::String(value)) if value == expected)
+                }).count() == 1
+            })
+        }).collect()
+    }
 }
