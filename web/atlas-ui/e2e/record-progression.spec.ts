@@ -919,14 +919,20 @@ test("keeps compact branches open through a drawer visit and deliberate refocus"
       exact: true,
     })
     .click();
+  const prerequisites = explore
+    .getByRole("heading", { name: "Prerequisites", exact: true })
+    .locator("..");
   await expect(
-    explore.getByRole("heading", { name: "Prerequisites", exact: true }),
+    prerequisites.getByRole("link", { name: "Medic Dedication", exact: true }),
   ).toBeVisible();
   await expect(
-    explore.getByRole("link", { name: "Medic Dedication", exact: true }),
+    prerequisites.getByRole("link", { name: "Treat Condition", exact: true }),
   ).toBeVisible();
   await expect(
-    explore.getByRole("link", { name: "Treat Condition", exact: true }),
+    explore
+      .getByRole("heading", { name: "Available through", exact: true })
+      .locator("..")
+      .getByRole("link", { name: "Medic Dedication", exact: true }),
   ).toBeVisible();
 });
 
@@ -1129,14 +1135,18 @@ test("lists ways to acquire all three companion capabilities and preserves the o
 
   await page.goto("/records/feats-srd:cTR67ZKDD1EKntXw");
   await page.getByRole("button", { name: "Progression", exact: true }).click();
-  await page.getByText("Ways to get a construct companion", { exact: true }).click();
+  const constructSummary = page.getByText("Ways to get a construct companion", {
+    exact: true,
+  });
+  const construct = page.locator("details").filter({ has: constructSummary });
+  await constructSummary.click();
   await expect(
-    page.getByRole("link", { name: "Prototype Companion", exact: true }),
+    construct.getByRole("link", { name: "Prototype Companion", exact: true }),
   ).toBeVisible();
   await expect(
-    page.getByRole("link", { name: "Inventor Dedication", exact: true }),
+    construct.getByRole("link", { name: "Inventor Dedication", exact: true }),
   ).toBeVisible();
-  await expect(page.getByText("Choose", { exact: true }).first()).toBeVisible();
+  await expect(construct.getByText("Choose", { exact: true }).first()).toBeVisible();
 });
 
 test("opens ancestry and class context in the existing drawer at the same row text size", async ({

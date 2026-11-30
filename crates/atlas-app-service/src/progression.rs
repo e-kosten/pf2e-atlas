@@ -37,8 +37,12 @@ impl AtlasAppService {
         })?;
         let direction = request.direction.unwrap_or_default();
         let offset = request.offset.unwrap_or_default();
+        let overview = matches!(
+            direction,
+            ProgressionDirection::Overview | ProgressionDirection::Branch
+        );
         if offset > i64::MAX as usize - PAGE_SIZE
-            || (direction == ProgressionDirection::Overview && offset != 0)
+            || (overview && offset != 0)
             || (direction == ProgressionDirection::Pool) != request.trait_key.is_some()
             || (direction == ProgressionDirection::AccessPool) != request.access_pool.is_some()
             || (matches!(
@@ -85,9 +89,7 @@ impl AtlasAppService {
                 companion_acquisition: Vec::new(),
             };
 
-            if direction == ProgressionDirection::Overview
-                && let Some(progression) = &progression
-            {
+            if overview && let Some(progression) = &progression {
                 let titles = prerequisite_titles(retrieval, std::iter::once(progression))?;
                 view.prerequisites = requirement_views(progression, retrieval, &titles).0;
                 view.ancestry_feat_pools = progression
@@ -105,13 +107,17 @@ impl AtlasAppService {
             if matches!(
                 direction,
                 ProgressionDirection::Overview
+                    | ProgressionDirection::Branch
                     | ProgressionDirection::RequiredBy
                     | ProgressionDirection::OverviewDependents
             ) {
-                let page = if direction == ProgressionDirection::RequiredBy {
-                    retrieval.read_prerequisite_dependents(&key, offset, PAGE_SIZE)?
-                } else {
+                let page = if matches!(
+                    direction,
+                    ProgressionDirection::Overview | ProgressionDirection::OverviewDependents
+                ) {
                     retrieval.read_other_progression_dependents(&key, offset, PAGE_SIZE)?
+                } else {
+                    retrieval.read_prerequisite_dependents(&key, offset, PAGE_SIZE)?
                 };
                 view.required_by = project_page(
                     retrieval,
@@ -123,10 +129,7 @@ impl AtlasAppService {
                     page.has_more,
                 )?;
             }
-            if matches!(
-                direction,
-                ProgressionDirection::Overview | ProgressionDirection::AvailableThrough
-            ) {
+            if overview || direction == ProgressionDirection::AvailableThrough {
                 view.available_through = record_page(
                     retrieval,
                     retrieval.read_ancestry_feat_access(&key, offset, PAGE_SIZE)?,
@@ -150,13 +153,10 @@ impl AtlasAppService {
                     offset,
                 )?;
             }
-            if direction == ProgressionDirection::Overview {
+            if overview {
                 view.access_pools = access::pools(retrieval, &record)?;
             }
-            if matches!(
-                direction,
-                ProgressionDirection::Overview | ProgressionDirection::AccessRoutes
-            ) {
+            if overview || direction == ProgressionDirection::AccessRoutes {
                 view.access_routes = access::reverse(retrieval, &record, offset)?;
             }
             if let Some(pool) = request.access_pool {
@@ -278,7 +278,9 @@ fn project_page(
     let records = retrieval
         .get_records(GetRecordsRequest { record_keys: &keys })?
         .records;
-    let mut related = retrieval.related_progression_keys(&keys)?;
+    // A dependent's other access sources are available from its full Progression
+    // view. Keep this branch focused on additional requirements and onward paths.
+    let mut related = retrieval.related_progression_keys(&keys, false)?;
     access::add_native_continuations(retrieval, &records, &mut related)?;
     let summaries = records
         .into_iter()

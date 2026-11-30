@@ -5547,6 +5547,7 @@ export type ProgressionDirection = typeof ProgressionDirection[keyof typeof Prog
 
 export const ProgressionDirection = {
   overview: 'overview',
+  branch: 'branch',
   required_by: 'required_by',
   pool: 'pool',
   available_through: 'available_through',

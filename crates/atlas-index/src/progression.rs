@@ -129,6 +129,7 @@ impl SqliteIndexReader {
     pub fn related_progression_keys(
         &self,
         keys: &[RecordKey],
+        include_incoming_access: bool,
     ) -> Result<BTreeSet<RecordKey>, IndexError> {
         let keys = serde_json::to_string(keys)?;
         let packs = self
@@ -145,8 +146,8 @@ impl SqliteIndexReader {
                 {HAS_PREREQUISITE_DEPENDENTS}
                 OR EXISTS(SELECT 1 FROM relationship_occurrences access
                     WHERE access.kind='FeatAccess' AND access.record_id=r.record_id)
-                OR EXISTS(SELECT 1 FROM relationship_occurrences access
-                    WHERE access.kind='FeatAccess' AND access.target_record_id=r.record_id)
+                OR (?3 AND EXISTS(SELECT 1 FROM relationship_occurrences access
+                    WHERE access.kind='FeatAccess' AND access.target_record_id=r.record_id))
                 OR EXISTS(SELECT 1 FROM record_progression own
                     WHERE own.record_id=r.record_id AND own.ancestry_access_json IS NOT NULL)
                 OR (?2 IS NOT NULL AND {CURRENT_SYSTEM_PACK} AND {ANCESTRY_FEAT_MATCH} AND EXISTS(
@@ -155,7 +156,9 @@ impl SqliteIndexReader {
                 ))
              )",
         ))?;
-        let rows = statement.query_map(params![keys, packs], |row| row.get(0))?;
+        let rows = statement.query_map(params![keys, packs, include_incoming_access], |row| {
+            row.get(0)
+        })?;
         rows.map(|row| indexed_key(row?)).collect()
     }
 

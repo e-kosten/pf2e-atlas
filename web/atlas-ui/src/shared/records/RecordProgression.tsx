@@ -135,8 +135,11 @@ function ProgressionOverview({
   witnesses?: ProgressionWitness[];
 }) {
   const { generation, ancestors } = context;
-  const Heading = ancestors.length ? "h4" : "h3";
-  const query = useQuery(progressionOverviewQueryOptions(selection, generation));
+  const nested = ancestors.length > 0;
+  const Heading = nested ? "h4" : "h3";
+  const query = useQuery(
+    progressionOverviewQueryOptions(selection, generation, nested),
+  );
   const generationChanged = isArtifactGenerationChanged(query.error);
   const data = generationChanged ? undefined : query.data;
   const branch = progressionBranch(
@@ -157,11 +160,26 @@ function ProgressionOverview({
   const requiredBy = data?.required_by;
   const access = data?.available_through;
   const pools = data?.ancestry_feat_pools ?? [];
+  // Branches already display their prerequisite path. Keep the full route
+  // and its qualifiers on the record's own Progression tab.
+  const visiblePath = nested
+    ? new Set([
+        ...ancestors,
+        ...(shownRequirements?.flatMap(({ navigation }) =>
+          navigation ? [navigation.record_key] : [],
+        ) ?? []),
+      ])
+    : NO_SHOWN_PREREQUISITES;
+  const routePage = data?.access_routes;
+  const hasRoutes = Boolean(
+    routePage?.next_offset != null ||
+    routePage?.entries.some((entry) => !visiblePath.has(entry.navigation.record_key)),
+  );
   const hasConnections = Boolean(
     visibleRequirements?.length ||
     requiredBy?.entries.length ||
     access?.entries.length ||
-    data?.access_routes.entries.length ||
+    hasRoutes ||
     data?.access_pools.length ||
     pools.length,
   );
@@ -195,7 +213,7 @@ function ProgressionOverview({
           <ProgressionResults
             selection={selection}
             context={{ ...branch, shownPrerequisiteKeys }}
-            direction="overview_dependents"
+            direction={nested ? "required_by" : "overview_dependents"}
             initialPage={requiredBy}
           />
         </section>
@@ -226,15 +244,15 @@ function ProgressionOverview({
           ))}
         </ul>
       )}
-      {(Boolean(access?.entries.length) ||
-        Boolean(data?.access_routes.entries.length)) && (
+      {(Boolean(access?.entries.length) || hasRoutes) && (
         <section>
           <Heading>Available through</Heading>
-          {!!data?.access_routes.entries.length && (
+          {hasRoutes && (
             <AccessResults
               selection={selection}
               context={branch}
-              initialPage={data.access_routes}
+              initialPage={routePage}
+              omittedKeys={visiblePath}
             />
           )}
           {!!access?.entries.length && (
@@ -349,11 +367,13 @@ function AccessResults({
   context,
   pool,
   initialPage,
+  omittedKeys = NO_SHOWN_PREREQUISITES,
 }: {
   selection: RecordNavigationView;
   context: ProgressionContext;
   pool?: ProgressionAccessPoolKind;
   initialPage?: ProgressionAccessPageView;
+  omittedKeys?: ReadonlySet<string>;
 }) {
   const { generation, onReference } = context;
   const direction = pool ? "access_pool" : "access_routes";
@@ -382,7 +402,10 @@ function AccessResults({
   const pages = isArtifactGenerationChanged(query.error)
     ? undefined
     : query.data?.pages;
-  const entries = pages?.flatMap((page) => page.entries) ?? [];
+  const entries =
+    pages?.flatMap((page) =>
+      page.entries.filter((entry) => !omittedKeys.has(entry.navigation.record_key)),
+    ) ?? [];
   return (
     <>
       {entries.length > 0 && (
@@ -450,7 +473,7 @@ function AccessResults({
           ))}
         </ul>
       )}
-      {pages && entries.length === 0 && <p>No linked options in this pool.</p>}
+      {pool && pages && entries.length === 0 && <p>No linked options in this pool.</p>}
       {query.isPending && <LoadingStatus label="Loading progression…" />}
       {query.error && (
         <ProgressionError
@@ -483,7 +506,7 @@ function ProgressionResults({
 }: {
   selection: RecordNavigationView;
   context: ProgressionContext;
-  direction: "overview_dependents" | "pool" | "available_through";
+  direction: "required_by" | "overview_dependents" | "pool" | "available_through";
   traitKey?: string;
   initialPage?: ProgressionPageView;
 }) {

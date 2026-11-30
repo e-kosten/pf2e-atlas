@@ -14884,6 +14884,7 @@
       "ProgressionDirection": {
         "enum": [
           "overview",
+          "branch",
           "required_by",
           "pool",
           "available_through",

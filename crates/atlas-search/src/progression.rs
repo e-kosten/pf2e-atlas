@@ -82,8 +82,11 @@ impl AtlasRetrievalService {
     pub fn related_progression_keys(
         &self,
         keys: &[RecordKey],
+        include_incoming_access: bool,
     ) -> Result<BTreeSet<RecordKey>, SearchError> {
-        Ok(self.index.related_progression_keys(keys)?)
+        Ok(self
+            .index
+            .related_progression_keys(keys, include_incoming_access)?)
     }
 
     pub fn read_prerequisite_dependents(

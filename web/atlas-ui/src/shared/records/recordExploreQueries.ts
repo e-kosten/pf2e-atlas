@@ -47,12 +47,21 @@ export async function loadProgression(
 export function progressionOverviewQueryOptions(
   selection: RecordNavigationView,
   generation: string,
+  branch = false,
 ) {
+  const direction = branch ? "branch" : "overview";
   return queryOptions({
     meta: referenceQueryMeta,
-    queryKey: ["progression", generation, selection, "overview"],
+    queryKey: ["progression", generation, selection, direction],
     queryFn: ({ signal }) =>
-      loadProgression({ selection, artifact_generation: generation }, signal),
+      loadProgression(
+        {
+          selection,
+          artifact_generation: generation,
+          direction: branch ? "branch" : undefined,
+        },
+        signal,
+      ),
     staleTime: Infinity,
     retry: false,
   });

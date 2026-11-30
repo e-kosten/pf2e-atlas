@@ -29,6 +29,7 @@ pub struct RecordProgressionHintView {
 pub enum ProgressionDirection {
     #[default]
     Overview,
+    Branch,
     RequiredBy,
     Pool,
     AvailableThrough,

@@ -692,7 +692,7 @@ fn finish_page(
         .map(|entry| RecordKey::parse(&entry.navigation.record_key))
         .collect::<Result<Vec<_>, _>>()
         .map_err(|error| AppServiceError::invalid_request(error.to_string()))?;
-    let mut related = retrieval.related_progression_keys(&keys)?;
+    let mut related = retrieval.related_progression_keys(&keys, true)?;
     let records = retrieval
         .get_records(GetRecordsRequest { record_keys: &keys })?
         .records;
