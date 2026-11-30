@@ -379,6 +379,59 @@ test("abandons the pending shortcut when the displayed spell rank changes", asyn
   await expect(page).toHaveURL(/rank=5/);
 });
 
+for (const { key, target, surface } of [
+  {
+    key: "feats-srd:wteuGNhOXLvBudRQ",
+    target: "Bonded Animal",
+    surface: "prerequisite",
+  },
+  { key: "classfeatures:OmgtSDV1FubDUqWR", target: "Gunslinger", surface: "class" },
+]) {
+  test(`opening a Read ${surface} drawer retires the pending Progression shortcut`, async ({
+    page,
+  }) => {
+    const started = Promise.withResolvers<void>();
+    const held = Promise.withResolvers<void>();
+    await page.route(
+      "**/api/records/progression",
+      async (route) => {
+        started.resolve();
+        await held.promise;
+        await route.continue();
+      },
+      { times: 1 },
+    );
+    await page.goto("/records/" + key);
+    const origin = page.url();
+    const action = page.getByRole("button", { name: "Progression", exact: true });
+    const reference = page.getByRole("link", { name: target, exact: true });
+    const drawer = page.getByRole("dialog", { name: target, exact: true });
+    try {
+      const related = page.waitForResponse("**/api/related");
+      await action.click();
+      await started.promise;
+      await reference.click();
+      await expect(drawer).toBeVisible();
+      const response = page.waitForResponse("**/api/records/progression");
+      held.resolve();
+      await Promise.all([related, response]);
+    } finally {
+      held.resolve();
+    }
+    await page.keyboard.press("Escape");
+    await expect(drawer).toBeHidden();
+    await expect(page).toHaveURL(origin);
+    await expect(reference).toBeFocused();
+    const explore = page.getByRole("region", { name: "Explore record", exact: true });
+    await expect(explore).toBeHidden();
+    await action.click();
+    await expect(explore.getByRole("tab", { name: /\bProgression$/ })).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
+  });
+}
+
 test("opens the casting prerequisite in a spell drawer and follows its reverse edge", async ({
   page,
 }) => {

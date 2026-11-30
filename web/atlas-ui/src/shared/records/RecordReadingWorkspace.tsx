@@ -1,10 +1,13 @@
 import {
   Activity,
+  useCallback,
   useContext,
+  useImperativeHandle,
   useRef,
   useState,
   useLayoutEffect,
   type ReactNode,
+  type Ref,
 } from "react";
 import { isCancelledError, QueryClientContext } from "@tanstack/react-query";
 import { Button } from "antd";
@@ -38,6 +41,7 @@ export function RecordReadingWorkspace({
   detail,
   onReload,
   reloadLabel = "Reload record",
+  retireProgressionRef,
 }: {
   children: ReactNode;
   explore: ReactNode;
@@ -47,6 +51,7 @@ export function RecordReadingWorkspace({
   detail?: RecordDetailView;
   onReload?: () => void;
   reloadLabel?: string;
+  retireProgressionRef?: Ref<() => void>;
 }) {
   const { mode, setMode } = useRecordExploreLocation();
   const router = useAtlasRouter();
@@ -65,6 +70,12 @@ export function RecordReadingWorkspace({
       : null;
   const current = preparation?.scope === scope ? preparation : null;
   if (preparation && !current) setPreparation(null);
+  const retire = useCallback(() => {
+    if (!pending.current) return;
+    pending.current = null;
+    setPreparation(null);
+  }, []);
+  useImperativeHandle(retireProgressionRef, () => retire, [retire]);
   useLayoutEffect(
     () => () => {
       // Retire the navigation intent without cancelling shared cache queries.
