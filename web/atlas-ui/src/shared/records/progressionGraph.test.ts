@@ -6,13 +6,13 @@ import type {
   RecordNavigationView,
 } from "../../generated/atlas";
 import { layoutProgression, type GraphLayout } from "./progressionGraphLayout";
-import { scanGraphBranch } from "./progressionGraphBranches";
 import {
   addRequirements,
   canvasProgression,
-  copyGraph,
+  collapseGraphBranch,
+  hideOtherBranches,
   recordId,
-  revealDependents,
+  scanGraphBranch,
   startGraph,
   type GraphModel,
 } from "./progressionGraphModel";
@@ -58,6 +58,62 @@ function dependent(record: string): ProgressionEntryView {
 }
 
 describe("Progression graph relationships", () => {
+  it("keeps a shared dependent when another open branch still supplies its expression", () => {
+    const branch = dependentWithSharedPrerequisites();
+    const upstream = requirement("near", "/earlier");
+    const root = { ...overview([branch]), prerequisites: [upstream] };
+    const graph = startGraph(root, "Root");
+    const another = dependent("another");
+    another.requirements = [requirement("near", "/root")];
+    const expanded = scanGraphBranch(graph, "record:near", "down", () =>
+      overview([
+        { ...branch, witnesses: [{ path: "/near", alternative: false }] },
+        another,
+      ]),
+    );
+    if (!("graph" in expanded)) throw new Error("Expected a confirmed branch");
+    expect(expanded.added).toBe(1);
+    // Collapsing root's reverse branch would change nothing while near supplies it.
+    expect(collapseGraphBranch(expanded.graph, "record:root", "down")).toBeUndefined();
+    const remaining = collapseGraphBranch(expanded.graph, "record:near", "down");
+    expect(remaining?.items.has("record:branch")).toBe(true);
+    expect(remaining?.items.has("record:another")).toBe(false);
+  });
+
+  it("rebuilds pruned branches from the first cached page after retaining a scattered subset", () => {
+    const root = overview([
+      dependent("near"),
+      dependentWithSharedPrerequisites(),
+      dependent("other"),
+    ]);
+    const graph = startGraph(root, "Root");
+    const hidden = hideOtherBranches(graph, "record:root");
+    expect(hidden?.items.has("record:branch")).toBe(false);
+    expect(hidden?.items.has("record:near")).toBe(true);
+    expect(hidden?.items.has("record:other")).toBe(true);
+    if (!hidden) throw new Error("Expected the graph to be narrowed");
+    const expanded = scanGraphBranch(hidden, "record:root", "down", () => root);
+    expect(expanded).toMatchObject({ added: 1 });
+    if (!("graph" in expanded)) throw new Error("Expected a confirmed branch");
+    expect(expanded.graph.items.has("record:branch")).toBe(true);
+    expect(collapseGraphBranch(expanded.graph, "record:root", "down")?.items.size).toBe(
+      1,
+    );
+  });
+
+  it("drops a detached cycle when the branch connecting it to the anchor collapses", () => {
+    const graph = startGraph(overview([dependentWithSharedPrerequisites()]), "Root");
+    const opened = scanGraphBranch(graph, "record:near", "up", () => ({
+      ...overview(),
+      prerequisites: [requirement("branch", "/branch")],
+    }));
+    if (!("graph" in opened)) throw new Error("Expected a confirmed branch");
+    expect(opened.added).toBe(1);
+    const collapsed = collapseGraphBranch(opened.graph, "record:root", "down");
+    expect([...(collapsed?.items.keys() ?? [])]).toEqual(["record:root"]);
+    expect(collapsed?.prerequisites.size).toBe(0);
+  });
+
   it("checks past duplicates and invalid witnesses for a visible relationship to an existing card", () => {
     const malformed = dependent("skipped");
     malformed.witnesses = [{ path: "/different", alternative: false }];
@@ -65,11 +121,15 @@ describe("Progression graph relationships", () => {
     root.required_by.next_offset = 5;
     root.prerequisites = [requirement("elsewhere", "/earlier")];
     const graph = startGraph(root, "Root");
-    expect(scanGraphBranch(graph, "record:root", "down", () => undefined)).toEqual({
+    expect(
+      scanGraphBranch(graph, "record:root", "down", (offset) =>
+        offset == null ? root : undefined,
+      ),
+    ).toEqual({
       offset: 5,
     });
     const branch = scanGraphBranch(graph, "record:root", "down", (offset) =>
-      offset === 5 ? overview([dependent("elsewhere")]) : undefined,
+      offset === 5 ? overview([dependent("elsewhere")]) : root,
     );
     expect(branch).toMatchObject({ added: 1 });
     if (!("graph" in branch)) throw new Error("Expected a confirmed branch");
@@ -78,7 +138,9 @@ describe("Progression graph relationships", () => {
       expect.objectContaining({ source: "record:root", target: "record:elsewhere" }),
     );
     expect(
-      scanGraphBranch(branch.graph, "record:root", "down", () => undefined),
+      scanGraphBranch(branch.graph, "record:root", "down", () =>
+        overview([dependent("elsewhere")]),
+      ),
     ).toMatchObject({ added: 0 });
   });
 
@@ -128,15 +190,14 @@ describe("Progression graph relationships", () => {
     root.prerequisites = [requirement("e", "/earlier")];
     const graph = startGraph(root, "Root");
     expect(graph.items.has("record:d")).toBe(false);
+    const next = scanGraphBranch(graph, "record:root", "down", () => root);
+    expect(next).toMatchObject({ added: 2 });
+    if (!("graph" in next)) throw new Error("Expected a confirmed branch");
+    expect(next.graph.items.has("record:d")).toBe(true);
     expect(
-      scanGraphBranch(graph, "record:root", "down", () => undefined),
-    ).toMatchObject({ added: 2 });
-    revealDependents(graph, "record:root");
-    expect(graph.items.has("record:d")).toBe(true);
-    expect(
-      scanGraphBranch(graph, "record:root", "down", () => undefined),
+      scanGraphBranch(next.graph, "record:root", "down", () => root),
     ).toMatchObject({ added: 0 });
-    const links = [...graph.relations.values()];
+    const links = [...next.graph.relations.values()];
     expect(
       links.some(
         ({ source, target }) => source === "record:e" && target === "record:root",
@@ -240,7 +301,7 @@ function placeObstacles(columns: number[]) {
 }
 
 function addBranch(graph: GraphModel) {
-  const next = copyGraph(graph);
+  const next = structuredClone(graph);
   next.items.set("record:new", {
     kind: "record",
     label: "New",

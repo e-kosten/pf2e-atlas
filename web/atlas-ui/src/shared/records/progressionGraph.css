@@ -221,6 +221,15 @@
 .progression-graph__requirements {
   margin-block-start: 10px;
 }
+.progression-graph__section-heading {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  column-gap: 4px;
+}
+.progression-graph__section-heading .ant-btn {
+  padding-inline: 4px;
+}
 .progression-graph__requirements ul {
   list-style: none;
   margin: 0;

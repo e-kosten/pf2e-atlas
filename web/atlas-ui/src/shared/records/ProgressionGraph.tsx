@@ -29,7 +29,10 @@ import type { RecordReferenceHandler } from "./PreparedContent";
 import { useReferenceRecordNavigation } from "./ReferenceHelp";
 import { ReferenceHelpHost } from "./ReferenceHelpHost";
 import {
+  collapseGraphBranch,
+  hideOtherBranches,
   recordId,
+  scanGraphBranch,
   shownDependents,
   startGraph,
   type GraphDirection,
@@ -51,6 +54,8 @@ type Props = {
   reloadLabel?: string;
   onList: () => void;
 };
+
+type GraphAction = GraphDirection | "collapse-up" | "collapse-down" | "hide" | "all";
 
 type Canvas = { graph: GraphModel; layout: GraphLayout };
 type SavedView = { canvas?: Canvas; selected?: string; viewport?: GraphViewport };
@@ -127,7 +132,7 @@ function GraphWorkspace({
   const root = recordId(detail.selected);
   const generation = detail.artifact_generation;
   const key = useMemo(
-    () => ["progression-graph", generation, detail.selected, visit],
+    () => ["progression-graph", "active-branches", generation, detail.selected, visit],
     [detail.selected, generation, visit],
   );
   const { data: saved } = useQuery({
@@ -150,6 +155,7 @@ function GraphWorkspace({
   const [visible, setVisible] = useState<string[]>([]);
   const queue = useRef(Promise.resolve());
   const requests = useRef(new Set<string>());
+  const pruning = useRef(0);
   const active = useRef<AbortController | undefined>(undefined);
   const selected = saved.selected ?? root;
   const viewport = useRef(saved.viewport);
@@ -158,11 +164,13 @@ function GraphWorkspace({
   const fullscreenButton = useRef<HTMLButtonElement>(null);
   const inspectorHeading = useRef<HTMLHeadingElement>(null);
   const focusInspector = useRef(false);
+  const nextInspectorFocus = useRef<GraphDirection | "heading" | null>(null);
   const {
     branches,
     inspector,
     scan,
     retry: retryBranch,
+    readDirect,
   } = useGraphBranches(saved.canvas?.graph, selected, visible, generation);
 
   useEffect(() => {
@@ -219,17 +227,42 @@ function GraphWorkspace({
     client.setQueryData<SavedView>(key, (current) => ({ ...current, selected: id }));
   }
 
-  function expand(id: string, direction: GraphDirection, trigger: HTMLElement) {
-    const operation = JSON.stringify([id, direction]);
+  useEffect(() => {
+    const target = nextInspectorFocus.current;
+    if (!target) return;
+    nextInspectorFocus.current = null;
+    const action =
+      target === "heading"
+        ? null
+        : inspectorHeading.current
+            ?.closest("aside")
+            ?.querySelector<HTMLButtonElement>(`[data-expand="${target}"]`);
+    (action ?? inspectorHeading.current)?.focus({ preventScroll: true });
+  }, [saved.canvas]);
+
+  function operate(id: string, action: GraphAction, trigger: HTMLElement) {
+    const operation = JSON.stringify([id, action]);
     const session = active.current;
-    const current = client.getQueryData<SavedView>(key)?.canvas;
-    if (!session || !current || requests.current.has(operation)) return;
-    const branch = scan(current.graph, id, direction);
-    if (branch.status === "failed") {
-      retryBranch(branch.read);
-      return;
+    const before = client.getQueryData<SavedView>(key)?.canvas;
+    if (!session || !before || requests.current.has(operation)) return;
+    const { signal } = session;
+    const navigation = before.graph.items.get(id)?.navigation;
+    const direction = action === "up" || action === "down" ? action : undefined;
+    const folding =
+      action === "collapse-up" ? "up" : action === "collapse-down" ? "down" : undefined;
+    if (direction) {
+      const branch = scan(before.graph, id, direction);
+      if (branch.status === "failed") {
+        retryBranch(branch.read);
+        return;
+      }
+      if (branch.status !== "ready") return;
     }
-    if (branch.status !== "ready") return;
+    if (action === "all" && !navigation) return;
+    if (folding || action === "hide") pruning.current += 1;
+    const pruneVersion = pruning.current;
+    const valid = () =>
+      !signal.aborted && (action !== "all" || pruneVersion === pruning.current);
     if (trigger.hasAttribute("data-direction")) select(id);
     const hadFocus = document.activeElement === trigger;
     requests.current.add(operation);
@@ -237,21 +270,51 @@ function GraphWorkspace({
     setErrors((current) => {
       const next = new Map(current);
       next.delete(operation);
+      if (folding || action === "hide") next.delete(JSON.stringify([id, "all"]));
       return next;
     });
-    queue.current = queue.current
-      .then(async () => {
-        if (session.signal.aborted) return;
+
+    async function run() {
+      // Loading direct pages must not hold up a later Hide or Collapse.
+      const pages =
+        action === "all" && navigation
+          ? await readDirect(navigation, valid)
+          : undefined;
+      if (!valid()) return;
+      const change = queue.current.then(async () => {
+        if (!valid()) return;
         const current = client.getQueryData<SavedView>(key)?.canvas;
-        if (!current) return;
-        const next = scan(current.graph, id, direction);
-        if (next.status !== "ready") return;
-        const { graph } = next;
-        const measurementHost = surface.current ?? document.body;
-        const sizes = await measureProgressionCards(graph, measurementHost);
-        if (session.signal.aborted) return;
-        const layout = await layoutProgression(graph, sizes, current.layout, id);
-        if (session.signal.aborted) return;
+        if (!current?.graph.items.has(id)) return;
+        let graph: GraphModel | undefined;
+        if (folding) {
+          graph = collapseGraphBranch(current.graph, id, folding);
+        } else if (action === "hide") {
+          graph = hideOtherBranches(current.graph, id);
+        } else if (direction) {
+          const branch = scan(current.graph, id, direction);
+          if (branch.status === "ready") graph = branch.graph;
+        } else if (pages) {
+          for (const side of directions) {
+            const next = scanGraphBranch(
+              graph ?? current.graph,
+              id,
+              side,
+              (offset) => pages.get(offset),
+              Infinity,
+            );
+            if ("graph" in next && next.added) graph = next.graph;
+          }
+        }
+        if (!graph) return;
+        const sizes = await measureProgressionCards(
+          graph,
+          surface.current ?? document.body,
+        );
+        if (!valid()) return;
+        const anchor = graph.items.get(id)?.navigation ? id : graph.anchor;
+        const layout = await layoutProgression(graph, sizes, current.layout, anchor);
+        if (!valid()) return;
+
         const activeElement = document.activeElement;
         const selection = client.getQueryData<SavedView>(key)?.selected ?? root;
         const focusedDirection = activeElement?.getAttribute("data-direction");
@@ -259,42 +322,42 @@ function GraphWorkspace({
           ?.closest(".progression-graph__node")
           ?.querySelector<HTMLButtonElement>("[data-graph-node]");
         const focusedId = focusedCard?.dataset.graphNode;
+        const hasCard = (card: string) => layout.nodes.some(({ id }) => id === card);
+        let nextSelection = selection;
+        const traversed = new Set<string>();
+        while (!hasCard(nextSelection) && !traversed.has(nextSelection)) {
+          traversed.add(nextSelection);
+          const parent = [...graph.relations.values()].find(
+            ({ source }) => source === nextSelection,
+          );
+          nextSelection = parent?.target ?? (hasCard(id) ? id : graph.anchor);
+        }
+        if (!hasCard(nextSelection)) nextSelection = graph.anchor;
+
         if (
           focusedId &&
+          hasCard(focusedId) &&
           (focusedDirection === "up" || focusedDirection === "down") &&
           scan(graph, focusedId, focusedDirection).status !== "ready"
         ) {
           focusedCard.focus({ preventScroll: true });
         }
-        if (
-          !focusedDirection &&
+        if (focusedId && !hasCard(focusedId)) {
+          nextInspectorFocus.current = "heading";
+        } else if (
           !trigger.hasAttribute("data-direction") &&
           selection === id &&
-          scan(graph, id, direction).status !== "ready" &&
-          (activeElement === trigger || (hadFocus && activeElement === document.body))
+          (activeElement === trigger ||
+            (hadFocus && activeElement === document.body)) &&
+          (!direction || scan(graph, id, direction).status !== "ready")
         ) {
-          inspectorHeading.current?.focus({ preventScroll: true });
+          nextInspectorFocus.current = folding ?? "heading";
         }
+
         const affected = window.matchMedia("(prefers-reduced-motion: reduce)").matches
           ? new Set<string>()
           : movingEdges(current.layout, layout);
         if (affected.size) setMotion(affected);
-        // A selected join can disappear when newly disclosed prerequisites make it redundant.
-        let nextSelection = selection;
-        while (!layout.nodes.some(({ id }) => id === nextSelection)) {
-          const next = [...graph.relations.values()].find(
-            ({ source }) => source === nextSelection,
-          );
-          nextSelection = next?.target ?? root;
-        }
-        if (
-          nextSelection !== selection &&
-          activeElement
-            ?.closest("[data-graph-node]")
-            ?.getAttribute("data-graph-node") === selection
-        ) {
-          focusInspector.current = true;
-        }
         client.setQueryData<SavedView>(key, (last) => ({
           ...last,
           selected: nextSelection,
@@ -302,16 +365,20 @@ function GraphWorkspace({
         }));
         if (affected.size) {
           await new Promise<void>((resolve) => window.setTimeout(resolve, motionTime));
-          if (!session.signal.aborted) setMotion(undefined);
+          if (!signal.aborted) setMotion(undefined);
         }
-      })
+      });
+      queue.current = change.catch(() => undefined);
+      await change;
+    }
+
+    void run()
       .catch((error: unknown) => {
-        if (!session.signal.aborted)
-          setErrors((current) => new Map(current).set(operation, error));
+        if (valid()) setErrors((current) => new Map(current).set(operation, error));
       })
       .finally(() => {
         requests.current.delete(operation);
-        if (!session.signal.aborted) setPending(new Set(requests.current));
+        if (!signal.aborted) setPending(new Set(requests.current));
       });
   }
 
@@ -336,8 +403,15 @@ function GraphWorkspace({
   if (!saved.canvas) return <LoadingStatus label="Arranging progression graph…" />;
 
   const { graph, layout } = saved.canvas;
-  const item = graph.items.get(selected) ?? graph.items.get(root)!;
+  const item = graph.items.get(selected) ?? graph.items.get(graph.anchor)!;
   const neighbors = graph.dependents.get(selected);
+  const canHide = hideOtherBranches(graph, selected) !== undefined;
+  const collapsible = directions.filter((direction) =>
+    collapseGraphBranch(graph, selected, direction),
+  );
+  const bulkOperation = JSON.stringify([selected, "all"]);
+  const bulkError = errors.get(bulkOperation);
+  const canRevealAll = [...inspector.values()].some(({ status }) => status === "ready");
   const requirementsKnown = graph.requirements.has(selected);
   const shown = shownDependents(graph, selected);
   const inputs = [...graph.relations.values()].filter(
@@ -371,6 +445,22 @@ function GraphWorkspace({
     onReference(record.record_key, event.currentTarget, record);
   }
 
+  function collapseAction(direction: GraphDirection) {
+    if (!collapsible.includes(direction)) return null;
+    const action = direction === "up" ? "collapse-up" : "collapse-down";
+    const operation = JSON.stringify([selected, action]);
+    return (
+      <Button
+        size="small"
+        type="text"
+        loading={pending.has(operation)}
+        onClick={(event) => operate(selected, action, event.currentTarget)}
+      >
+        {direction === "up" ? "Collapse prerequisites" : "Collapse required by"}
+      </Button>
+    );
+  }
+
   const canvas = (
     <ProgressionGraphCanvas
       layout={layout}
@@ -387,7 +477,7 @@ function GraphWorkspace({
             : ids,
         );
       }}
-      onExpand={expand}
+      onExpand={operate}
       onSelect={select}
       onCamera={(camera, settled) => {
         if (fullscreenActive.current !== placement.fullscreen) return;
@@ -444,7 +534,7 @@ function GraphWorkspace({
             const label =
               direction === "up"
                 ? "Expand prerequisites"
-                : neighbors?.shown
+                : neighbors?.records.size
                   ? "More dependents"
                   : "Expand required by";
             return (
@@ -454,8 +544,9 @@ function GraphWorkspace({
                   icon={
                     direction === "up" ? <ArrowUp size={14} /> : <ArrowDown size={14} />
                   }
+                  data-expand={direction}
                   loading={pending.has(operation)}
-                  onClick={(event) => expand(selected, direction, event.currentTarget)}
+                  onClick={(event) => operate(selected, direction, event.currentTarget)}
                 >
                   {error
                     ? `Retry ${direction === "up" ? "prerequisites" : "dependents"}`
@@ -473,15 +564,49 @@ function GraphWorkspace({
           })}
         </Flex>
       )}
+      {(canHide || canRevealAll || bulkError != null || pending.has(bulkOperation)) && (
+        <Flex className="progression-graph__actions" wrap gap="small">
+          {canHide && (
+            <Button
+              size="small"
+              loading={pending.has(JSON.stringify([selected, "hide"]))}
+              onClick={(event) => operate(selected, "hide", event.currentTarget)}
+            >
+              Hide other branches
+            </Button>
+          )}
+          {(canRevealAll || bulkError != null || pending.has(bulkOperation)) && (
+            <Button
+              size="small"
+              loading={pending.has(bulkOperation)}
+              onClick={(event) => operate(selected, "all", event.currentTarget)}
+            >
+              {bulkError
+                ? "Retry direct relationships"
+                : "Reveal all direct relationships"}
+            </Button>
+          )}
+          {bulkError != null && (
+            <ProgressionError
+              error={bulkError}
+              onReload={onReload}
+              reloadLabel={reloadLabel}
+            />
+          )}
+        </Flex>
+      )}
       {inputs.length > 0 ? (
         <section className="progression-graph__requirements">
-          <h5>
-            {item.kind === "any_of"
-              ? "Any one"
-              : item.kind === "all_of"
-                ? "All of"
-                : "Prerequisites"}
-          </h5>
+          <div className="progression-graph__section-heading">
+            <h5>
+              {item.kind === "any_of"
+                ? "Any one"
+                : item.kind === "all_of"
+                  ? "All of"
+                  : "Prerequisites"}
+            </h5>
+            {collapseAction("up")}
+          </div>
           <GraphRequirements
             graph={graph}
             target={selected}
@@ -494,7 +619,10 @@ function GraphWorkspace({
       ) : null}
       {shown.length > 0 && (
         <section className="progression-graph__requirements">
-          <h5>Required by</h5>
+          <div className="progression-graph__section-heading">
+            <h5>Required by</h5>
+            {collapseAction("down")}
+          </div>
           <ul>
             {shown.map((id) => (
               <li key={id}>

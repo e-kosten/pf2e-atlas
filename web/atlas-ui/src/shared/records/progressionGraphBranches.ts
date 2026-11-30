@@ -1,20 +1,15 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import type { ProgressionView } from "../../generated/atlas";
+import type { ProgressionView, RecordNavigationView } from "../../generated/atlas";
 import {
-  addRequirements,
-  appendDependentPage,
-  canvasProgression,
-  copyGraph,
-  revealDependents,
-  seedDependents,
+  scanGraphBranch,
   type GraphDirection,
   type GraphModel,
 } from "./progressionGraphModel";
 import { progressionQuery } from "./progressionReads";
 
 const directions: readonly GraphDirection[] = ["up", "down"];
-const limit = 3;
+const concurrentReads = 3;
 
 type BranchRead = ReturnType<typeof progressionQuery>;
 type BranchState =
@@ -22,76 +17,6 @@ type BranchState =
   | { status: "exhausted"; graph: GraphModel }
   | { status: "checking"; read: BranchRead }
   | { status: "failed"; read: BranchRead; error: unknown };
-
-function relationKey({
-  source,
-  target,
-  alternative,
-}: {
-  source: string;
-  target: string;
-  alternative: boolean;
-}) {
-  return JSON.stringify([source, target, alternative]);
-}
-
-function visibleAddition(
-  before: ReturnType<typeof canvasProgression>,
-  graph: GraphModel,
-) {
-  const after = canvasProgression(graph);
-  if ([...after.items.keys()].some((id) => !before.items.has(id))) return true;
-  const oldEdges = new Set([...before.relations.values()].map(relationKey));
-  return [...after.relations.values()].some((edge) => !oldEdges.has(relationKey(edge)));
-}
-
-export function scanGraphBranch(
-  source: GraphModel,
-  id: string,
-  direction: GraphDirection,
-  lookup: (offset?: number) => ProgressionView | undefined,
-): { graph: GraphModel; added: number } | { offset?: number } {
-  let graph = source;
-  if (direction === "up") {
-    if (source.requirements.has(id)) return { graph, added: 0 };
-    const overview = lookup();
-    if (!overview) return {};
-    graph = copyGraph(source);
-    addRequirements(graph, id, overview.prerequisites);
-    return { graph, added: Number(visibleAddition(canvasProgression(source), graph)) };
-  }
-
-  graph = copyGraph(source);
-  if (!graph.dependents.has(id)) {
-    const overview = lookup();
-    if (!overview) return {};
-    seedDependents(graph, id, overview.required_by);
-  }
-  let added = 0;
-  const offsets = new Set<number>();
-  while (added < limit) {
-    const neighbors = graph.dependents.get(id)!;
-    if (neighbors.shown === neighbors.entries.length) {
-      const offset = neighbors.nextOffset;
-      if (offset == null || offsets.has(offset)) break;
-      const page = lookup(offset);
-      if (!page) return added ? { graph, added } : { offset };
-      offsets.add(offset);
-      appendDependentPage(graph, id, page.required_by);
-      continue;
-    }
-    const candidate = copyGraph(graph);
-    revealDependents(candidate, id, 1);
-    if (visibleAddition(canvasProgression(graph), candidate)) {
-      graph = candidate;
-      added += 1;
-    } else {
-      // Consume the cursor without keeping a speculative invisible relationship.
-      graph.dependents.set(id, candidate.dependents.get(id)!);
-    }
-  }
-  return { graph, added };
-}
 
 export function useGraphBranches(
   graph: GraphModel | undefined,
@@ -175,15 +100,35 @@ export function useGraphBranches(
 
   useEffect(() => {
     for (const [key, read] of reads) {
-      if (inFlight.current.size >= limit) break;
+      if (inFlight.current.size >= concurrentReads) break;
       if (!inFlight.current.has(key)) load(read);
     }
   }, [reads, load]);
+
+  async function readDirect(
+    navigation: RecordNavigationView,
+    isCurrent: () => boolean,
+  ) {
+    const pages = new Map<number | undefined, ProgressionView>();
+    let offset: number | undefined;
+    while (isCurrent()) {
+      const page = await client.fetchQuery(
+        progressionQuery(navigation, generation, offset),
+      );
+      pages.set(offset, page);
+      const next = page.required_by.next_offset;
+      if (next == null) return pages;
+      if (next <= (offset ?? 0))
+        throw new Error("Invalid dependent page continuation.");
+      offset = next;
+    }
+  }
 
   return {
     branches,
     inspector,
     scan,
     retry: load,
+    readDirect,
   };
 }
