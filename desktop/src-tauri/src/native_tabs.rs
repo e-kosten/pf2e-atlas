@@ -8,23 +8,50 @@ use objc2_app_kit::{
     NSColor, NSEventModifierFlags, NSWindow, NSWindowOrderingMode, NSWindowTabbingMode,
 };
 use objc2_foundation::{NSArray, NSString};
+use objc2_web_kit::WKWebView;
 use tauri::{Manager, WebviewWindow, window::Color};
 
 use crate::{
     appearance::{Appearance, canvas},
     display,
+    mac_opening_cover::{self, Destination},
 };
 
 pub fn apply_appearance(window: &WebviewWindow, appearance: Appearance, dark: bool) {
-    let _ = with_window(window, |native| {
-        let name = match appearance {
-            Appearance::System => None,
-            Appearance::Light => Some("NSAppearanceNameAqua"),
-            Appearance::Dark => Some("NSAppearanceNameDarkAqua"),
+    let _ = set_canvas(window, dark, Some(appearance), None);
+}
+
+pub fn prepare_canvas(
+    window: &WebviewWindow,
+    dark: bool,
+    destination: Destination,
+) -> tauri::Result<()> {
+    set_canvas(window, dark, None, Some(destination))
+}
+
+fn set_canvas(
+    window: &WebviewWindow,
+    dark: bool,
+    appearance: Option<Appearance>,
+    destination: Option<Destination>,
+) -> tauri::Result<()> {
+    let workspace = window.label() != crate::settings::WINDOW;
+    let label = window.label().to_owned();
+    window.with_webview(move |platform| {
+        // Tauri owns both objects and provides them here on the main thread.
+        let Some(native) = (unsafe { platform.ns_window().cast::<NSWindow>().as_ref() }) else {
+            return;
         };
-        let appearance =
-            name.and_then(|name| NSAppearance::appearanceNamed(&NSString::from_str(name)));
-        native.setAppearance(appearance.as_deref());
+        if let Some(appearance) = appearance {
+            let name = match appearance {
+                Appearance::System => None,
+                Appearance::Light => Some("NSAppearanceNameAqua"),
+                Appearance::Dark => Some("NSAppearanceNameDarkAqua"),
+            };
+            let appearance =
+                name.and_then(|name| NSAppearance::appearanceNamed(&NSString::from_str(name)));
+            native.setAppearance(appearance.as_deref());
+        }
         let Color(red, green, blue, _) = canvas(dark);
         let background = NSColor::colorWithSRGBRed_green_blue_alpha(
             f64::from(red) / 255.0,
@@ -33,7 +60,16 @@ pub fn apply_appearance(window: &WebviewWindow, appearance: Appearance, dark: bo
             1.0,
         );
         native.setBackgroundColor(Some(&background));
-    });
+        if let Some(destination) = destination {
+            mac_opening_cover::show(&label, native, &background, destination);
+        } else {
+            mac_opening_cover::recolor(&label, &background);
+        }
+        if workspace {
+            let view = unsafe { &*platform.inner().cast::<WKWebView>() };
+            unsafe { view.setUnderPageBackgroundColor(Some(&background)) };
+        }
+    })
 }
 
 pub fn system_dark() -> bool {
@@ -120,7 +156,6 @@ pub fn attach(
     with_window(source, |source| {
         with_window(target, |target| {
             target.setAppearance(source.appearance().as_deref());
-            target.setBackgroundColor(Some(&source.backgroundColor()));
             source.addTabbedWindow_ordered(target, NSWindowOrderingMode::Above);
             let group = source
                 .tabGroup()
@@ -134,6 +169,11 @@ pub fn attach(
             }
             if !foreground {
                 group.setSelectedWindow(Some(source));
+                #[cfg(debug_assertions)]
+                if crate::smoke::is_background() {
+                    source.orderBack(None);
+                    return Ok(());
+                }
                 source.makeKeyAndOrderFront(None);
             }
             Ok::<(), String>(())
@@ -145,7 +185,30 @@ pub fn attach(
     Ok(())
 }
 
+#[cfg(debug_assertions)]
+pub fn enable_background_windows() -> Result<(), String> {
+    use objc2_app_kit::NSApplicationActivationPolicy;
+    NSApplication::sharedApplication(main_thread()?)
+        .setActivationPolicy(NSApplicationActivationPolicy::Accessory)
+        .then_some(())
+        .ok_or_else(|| "Could not enable native background smoke windows.".into())
+}
+
+#[cfg(debug_assertions)]
+pub fn present_in_background(window: &WebviewWindow) -> Result<(), String> {
+    with_window(window, |native| {
+        if let Some(group) = native.tabGroup() {
+            group.setSelectedWindow(Some(native));
+        }
+        native.orderBack(None);
+    })
+}
+
 pub fn select(window: &WebviewWindow) -> Result<(), String> {
+    #[cfg(debug_assertions)]
+    if crate::smoke::is_background() {
+        return present_in_background(window);
+    }
     let main = main_thread()?;
     with_window(window, |native| {
         let app = NSApplication::sharedApplication(main);
@@ -194,6 +257,10 @@ pub fn offer_retry(message: &str, detail: &str) -> bool {
 
 fn alert(message: &str, detail: &str) -> Option<objc2::rc::Retained<NSAlert>> {
     eprintln!("{message}: {detail}");
+    #[cfg(debug_assertions)]
+    if crate::smoke::block_background_escape(message, detail) {
+        return None;
+    }
     let alert = NSAlert::new(main_thread().ok()?);
     alert.setMessageText(&NSString::from_str(message));
     alert.setInformativeText(&NSString::from_str(detail));

@@ -1,12 +1,30 @@
 import { Fragment } from "react";
 import { ReferenceValue, ReferenceValues } from "./ReferenceHelp";
-import { destinationHref, isPrimaryActivation } from "../../app/navigation";
-import { recordDestination } from "../../app/destinations";
-import { Table, Typography } from "antd";
+import {
+  destinationHref,
+  isPrimaryActivation,
+  navigateDestination,
+} from "../../app/navigation";
+import { useAtlasRouter } from "../../app/router";
+import { recordDestination, searchDestination } from "../../app/destinations";
+import {
+  DEFAULT_SEARCH_STATE,
+  searchStateQueryString,
+  type BrowseResultSort,
+} from "../filters/searchState";
+import { useSearchProfile } from "../search/SearchProfileContext";
+import { Typography } from "antd";
 import { Children, cloneElement, isValidElement, type ReactNode } from "react";
 import type {
   RecordBodyView,
+  ClassChoiceView,
+  ClassFeatureView,
+  ClassJournalView,
   ClassReferenceView,
+  ClassSpellSearchView,
+  ClassScheduleKind,
+  RecordNavigationView,
+  QueryPredicate,
   FactView,
   NumberFactView,
   ReferenceGrantView,
@@ -179,64 +197,306 @@ function Grants({
     </section>
   );
 }
-function ClassAdvancement({ value }: { value: ClassReferenceView }) {
-  const groups = [
-    ["Ancestry feat", value.ancestry_feat_levels],
-    ["Class feat", value.class_feat_levels],
-    ["General feat", value.general_feat_levels],
-    ["Skill feat", value.skill_feat_levels],
-    ["Skill increase", value.skill_increase_levels],
-  ] as const;
-  const levels = [
-    ...new Set(
-      groups.flatMap(([, fact]) => (fact.state === "value" ? (fact.value ?? []) : [])),
+const scheduleLabels: Record<ClassScheduleKind, string> = {
+  ancestry_feat: "Ancestry feat",
+  class_feat: "Class feat",
+  general_feat: "General feat",
+  skill_feat: "Skill feat",
+  skill_increase: "Skill increase",
+};
+
+function ClassRecordLink({
+  children,
+  navigation,
+  landing,
+  onReference,
+}: {
+  children: ReactNode;
+  navigation: RecordNavigationView;
+  landing?: RecordNavigationView | null;
+  onReference: RecordReferenceHandler;
+}) {
+  return (
+    <Typography.Link
+      href={destinationHref(
+        recordDestination({
+          recordKey: navigation.record_key,
+          selection: navigation,
+          landing: landing ?? undefined,
+        }),
+      )}
+      onClick={(event) => {
+        if (!isPrimaryActivation(event)) return;
+        event.preventDefault();
+        onReference(
+          navigation.record_key,
+          event.currentTarget,
+          navigation,
+          landing ?? undefined,
+        );
+      }}
+    >
+      {children}
+    </Typography.Link>
+  );
+}
+
+function ClassChoice({
+  choice,
+  onReference,
+}: {
+  choice: ClassChoiceView;
+  onReference: RecordReferenceHandler;
+}) {
+  const label = choice.navigation ? (
+    <ClassRecordLink navigation={choice.navigation} onReference={onReference}>
+      {choice.label}
+    </ClassRecordLink>
+  ) : (
+    choice.label
+  );
+  return choice.options.length > 0 ? (
+    <>
+      {label} <ReferenceValues values={choice.options} separator=" or " />
+    </>
+  ) : (
+    label
+  );
+}
+
+function ClassFeature({
+  feature,
+  journal,
+  onReference,
+}: {
+  feature: ClassFeatureView;
+  journal?: ClassJournalView | null;
+  onReference: RecordReferenceHandler;
+}) {
+  const { grant, kind } = feature;
+  const name = grant.name.value ?? "Reference unavailable";
+  const choiceLink =
+    grant.navigation &&
+    journal?.choices.find(
+      (choice) => choice.feature_key === grant.navigation?.record_key,
+    );
+  return (
+    <>
+      {grant.navigation ? (
+        <ClassRecordLink navigation={grant.navigation} onReference={onReference}>
+          {name}
+        </ClassRecordLink>
+      ) : (
+        name
+      )}
+      {kind === "choice" && <span className="muted"> (choose an option)</span>}
+      {kind === "choice_benefit" && (
+        <span className="muted">
+          {" (depends on "}
+          {feature.depends_on ? (
+            <ClassChoice choice={feature.depends_on} onReference={onReference} />
+          ) : (
+            "your choice"
+          )}
+          {")"}
+        </span>
+      )}
+      {journal && choiceLink && (
+        <>
+          {" · "}
+          <ClassRecordLink
+            navigation={journal.navigation}
+            landing={choiceLink.landing}
+            onReference={onReference}
+          >
+            {choiceLink.label === name ? "Options in class rules" : choiceLink.label}
+          </ClassRecordLink>
+        </>
+      )}
+    </>
+  );
+}
+
+const classBrowseSort: BrowseResultSort = {
+  kind: "attributes",
+  rules: [{ field: "level", direction: "asc" }],
+};
+
+function ClassBrowseLink({
+  predicate,
+  children,
+}: {
+  predicate: QueryPredicate;
+  children: ReactNode;
+}) {
+  const profile = useSearchProfile();
+  const router = useAtlasRouter();
+  const route = searchDestination({
+    query: searchStateQueryString(
+      { ...DEFAULT_SEARCH_STATE, filter: predicate, sort: classBrowseSort },
+      profile.id ?? profile.pendingUrlProfile,
     ),
-  ].sort((a, b) => a - b);
+  });
+  return (
+    <Typography.Link
+      href={destinationHref(route)}
+      onClick={(event) => {
+        if (!isPrimaryActivation(event)) return;
+        event.preventDefault();
+        void navigateDestination(
+          route,
+          { searchBrowseSort: classBrowseSort, dismissReadingOverlays: true },
+          router,
+        );
+      }}
+    >
+      {children}
+    </Typography.Link>
+  );
+}
+
+function ClassSpellSearchLinks({ search }: { search: ClassSpellSearchView }) {
+  const traditions = search.traditions.map(({ label, predicate }) => (
+    <ClassBrowseLink key={label} predicate={predicate}>
+      {label}
+    </ClassBrowseLink>
+  ));
+  const focus = search.focus && (
+    <ClassBrowseLink predicate={search.focus.predicate}>
+      {search.focus.label}
+    </ClassBrowseLink>
+  );
+  return search.tradition_choice ? (
+    <>
+      <div>
+        <span className="muted">{search.tradition_choice}</span>
+        <div className="reference-profile__class-links">{traditions}</div>
+      </div>
+      {focus}
+    </>
+  ) : (
+    <div className="reference-profile__class-links">
+      {traditions}
+      {focus}
+    </div>
+  );
+}
+
+function ClassAdvancement({
+  value,
+  onReference,
+}: {
+  value: ClassReferenceView;
+  onReference: RecordReferenceHandler;
+}) {
+  const { levels, unplaced_features, unavailable_schedules, features_state } =
+    value.advancement;
+  const journal = value.journal;
   if (
-    !levels.length &&
-    groups.every(
-      ([, fact]) => fact.state === "value" || fact.state === "not_applicable",
-    )
+    levels.length === 0 &&
+    unplaced_features.length === 0 &&
+    unavailable_schedules.length === 0 &&
+    features_state === "value" &&
+    !value.feat_search &&
+    !journal?.advancement
   )
     return null;
   return (
     <section className="reference-profile__section">
-      <h3>Feat and skill advancement</h3>
+      <div className="reference-profile__advancement-heading">
+        <h3>Advancement by level</h3>
+        {(value.feat_search || journal?.advancement) && (
+          <div className="reference-profile__class-links">
+            {journal?.advancement && (
+              <ClassRecordLink
+                navigation={journal.navigation}
+                landing={journal.advancement}
+                onReference={onReference}
+              >
+                Full advancement table
+              </ClassRecordLink>
+            )}
+            {value.feat_search && (
+              <ClassBrowseLink predicate={value.feat_search.predicate}>
+                {value.feat_search.label}
+              </ClassBrowseLink>
+            )}
+          </div>
+        )}
+      </div>
       {levels.length > 0 && (
-        <Table
-          aria-label="Feat and skill advancement"
-          pagination={false}
-          size="small"
-          rowKey="level"
-          dataSource={levels.map((level) => ({
-            level,
-            advances: groups
-              .filter(
-                ([, fact]) => fact.state === "value" && fact.value?.includes(level),
-              )
-              .map(([label]) => label),
-          }))}
-          columns={[
-            {
-              title: "Level",
-              dataIndex: "level",
-              width: 72,
-              rowScope: "row",
-              onCell: () => ({ style: { verticalAlign: "top" } }),
-            },
-            {
-              title: "Advancement",
-              dataIndex: "advances",
-              render: (advances: string[]) => advances.join(", "),
-            },
-          ]}
+        <table
+          className="reference-profile__advancement"
+          aria-label="Advancement by level"
+        >
+          <thead>
+            <tr>
+              <th scope="col">Level</th>
+              <th scope="col">Features and choices</th>
+            </tr>
+          </thead>
+          <tbody>
+            {levels.map((level) => (
+              <tr key={level.level}>
+                <th scope="row">{level.level}</th>
+                <td>
+                  {level.features.map((feature, index) => (
+                    <Fragment key={`${feature.grant.target.value}-${index}`}>
+                      {index > 0 && ", "}
+                      <ClassFeature
+                        feature={feature}
+                        journal={journal}
+                        onReference={onReference}
+                      />
+                    </Fragment>
+                  ))}
+                  {level.choices.map(({ kind, search }, index) => (
+                    <Fragment key={kind}>
+                      {(level.features.length > 0 || index > 0) && ", "}
+                      {search ? (
+                        <ClassBrowseLink predicate={search}>
+                          {scheduleLabels[kind]}
+                        </ClassBrowseLink>
+                      ) : (
+                        scheduleLabels[kind]
+                      )}
+                    </Fragment>
+                  ))}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+      {unplaced_features.length > 0 && (
+        <>
+          <h4>Features with no listed level</h4>
+          <ul>
+            {unplaced_features.map((feature, index) => (
+              <li key={`${feature.grant.target.value}-${index}`}>
+                <ClassFeature
+                  feature={feature}
+                  journal={journal}
+                  onReference={onReference}
+                />
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
+      {features_state !== "value" && (
+        <ReferenceFact
+          label="Listed class features"
+          fact={{ state: features_state, value: null }}
         />
       )}
-      {groups
-        .filter(([, fact]) => fact.state !== "value")
-        .map(([label, fact]) => (
-          <ReferenceFact key={label} label={label} fact={fact} />
-        ))}
+      {unavailable_schedules.map(({ kind, state }) => (
+        <ReferenceFact
+          key={kind}
+          label={scheduleLabels[kind] + " schedule"}
+          fact={{ state, value: null }}
+        />
+      ))}
     </section>
   );
 }
@@ -344,21 +604,60 @@ export function ReferenceProfiles({
     const v = body.value;
     return (
       <div className="reference-profile">
+        {children}
+        {v.journal && (
+          <div>
+            <ClassRecordLink
+              navigation={v.journal.navigation}
+              onReference={onReference}
+            >
+              Full class rules
+            </ClassRecordLink>
+          </div>
+        )}
         <Group
           rows={[
-            renderReferenceFact({ label: "Class HP", fact: v.hit_points }),
+            v.key_attribute_choice ? (
+              <FactRow label="Key attribute">
+                {v.key_attribute_choice.options.length > 0 ? (
+                  <>
+                    <ReferenceValues
+                      values={v.key_attribute_choice.options}
+                      separator=" or "
+                    />
+                    {" · Determined by "}
+                  </>
+                ) : v.key_attributes.value?.length ? (
+                  <>
+                    <ReferenceValues values={v.key_attributes.value} separator=" or " />
+                    {" or an option from "}
+                  </>
+                ) : (
+                  "Determined by "
+                )}
+                <ClassChoice
+                  choice={{ ...v.key_attribute_choice, options: [] }}
+                  onReference={onReference}
+                />
+              </FactRow>
+            ) : (
+              renderReferenceFact({
+                label: "Base key attribute",
+                fact: v.key_attributes,
+                renderValue: (values) => (
+                  <ReferenceValues values={values} separator=" or " />
+                ),
+              })
+            ),
             renderReferenceFact({
-              label: "Key attribute",
-              fact: v.key_attributes,
-              renderValue: (values) => (
-                <ReferenceValues values={values} separator=" or " />
-              ),
+              label: v.standard_hit_points ? "HP per level" : "Base HP per level",
+              fact: v.hit_points,
+              unit: v.standard_hit_points ? " + Constitution modifier" : "",
             }),
           ]}
         />
-        {children}
         <Group
-          title="Initial proficiencies"
+          title="Starting proficiencies"
           stacked
           rows={[
             ...(
@@ -393,13 +692,47 @@ export function ReferenceProfiles({
                   fact: v.other_weapon_rank,
                 })
               : null,
+            ...v.weapon_exceptions.map(({ label, rank }) => (
+              <FactRow key={label} label={label}>
+                {rank}
+              </FactRow>
+            )),
             renderFactGroup([
-              renderReferenceFact({ label: "Spellcasting", fact: v.spellcasting }),
+              v.class_dc && <FactRow label="Class DC">{v.class_dc}</FactRow>,
+              v.spellcasting.value !== "Untrained" &&
+                renderReferenceFact({ label: "Spellcasting", fact: v.spellcasting }),
+              v.casting_choice && (
+                <ClassChoice choice={v.casting_choice} onReference={onReference} />
+              ),
+              v.journal?.spell_slots && (
+                <ClassRecordLink
+                  navigation={v.journal.navigation}
+                  landing={v.journal.spell_slots}
+                  onReference={onReference}
+                >
+                  Spell slots by level
+                </ClassRecordLink>
+              ),
+              v.spell_search && <ClassSpellSearchLinks search={v.spell_search} />,
+            ]),
+            renderFactGroup([
               renderReferenceFact({
-                label: "Listed trained skills",
+                label: "Trained skills",
                 fact: v.trained_skills,
                 renderValue: (values) => <ReferenceValues values={values} />,
               }),
+              v.starting_skill && (
+                <ClassChoice choice={v.starting_skill} onReference={onReference} />
+              ),
+              v.starting_skill && !v.starting_skill.navigation && v.journal && (
+                <ClassRecordLink
+                  navigation={v.journal.navigation}
+                  landing={v.journal.starting_skills}
+                  onReference={onReference}
+                >
+                  Starting skill rules
+                </ClassRecordLink>
+              ),
               renderReferenceFact({
                 label: "Additional skills",
                 fact: v.additional_skills,
@@ -408,8 +741,23 @@ export function ReferenceProfiles({
             ]),
           ]}
         />
-        <Grants fact={v.grants} onReference={onReference} />
-        <ClassAdvancement value={v} />
+        {v.journal && v.journal.choices.some((choice) => !choice.feature_key) && (
+          <div className="reference-profile__class-links">
+            {v.journal.choices
+              .filter((choice) => !choice.feature_key)
+              .map(({ label, landing }) => (
+                <ClassRecordLink
+                  key={label}
+                  navigation={v.journal!.navigation}
+                  landing={landing}
+                  onReference={onReference}
+                >
+                  {label}
+                </ClassRecordLink>
+              ))}
+          </div>
+        )}
+        <ClassAdvancement value={v} onReference={onReference} />
       </div>
     );
   }

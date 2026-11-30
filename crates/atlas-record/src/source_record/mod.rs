@@ -3,6 +3,10 @@
 mod actor_presentation;
 mod actor_query;
 mod availability;
+mod class_choices;
+pub use class_choices::{
+    class_firearms_and_crossbows, class_option_key_attributes, class_option_tag, class_skill_choice,
+};
 mod content;
 mod core_sections;
 #[cfg(test)]
@@ -55,12 +59,13 @@ pub use relationships::{
 };
 pub use resolver::{SourceReferenceContribution, SourceReferenceIndex};
 pub use search_selection::{
-    SOURCE_CONTENT_SELECTION_VERSION, SourceMatchEvidence, SourceMatchPreview,
-    SourceSearchSelection, SourceSelectedField, SourceSelectedIdentity, SourceSelectedSection,
-    SourceSelectedSectionKind, SourceSelectionError, mark_source_html_passage,
-    recover_source_match_previews, recover_source_passage, searchable_identity_traits,
-    section_annotated_prepared_html, select_prepared_html_sections, select_record_search,
-    single_section_annotated_prepared_html,
+    ClassChapterAddresses, SOURCE_CONTENT_SELECTION_VERSION, SourceMatchEvidence,
+    SourceMatchPreview, SourceSearchSelection, SourceSelectedField, SourceSelectedIdentity,
+    SourceSelectedSection, SourceSelectedSectionKind, SourceSelectionError,
+    class_chapter_addresses, mark_source_html_passage, recover_source_match_previews,
+    recover_source_passage, searchable_identity_traits, section_annotated_prepared_html,
+    select_prepared_html_sections, select_record_search, single_section_annotated_prepared_html,
+    without_standalone_reference,
 };
 pub use text::{SourceTextKind, SourceTextSource};
 

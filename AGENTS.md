@@ -14,6 +14,10 @@ matches the task; read those sections before changing that behavior.
 - Obtain independent review, fix confirmed findings and complete required local
   validation before marking a PR ready for merge. Draft PRs identify remaining
   implementation, review and validation work.
+- Run agent-driven Atlas checks headless by default. Share preview URLs in chat.
+  Use a background browser tab when a graphical browser is needed and give the
+  user a heads-up before a test takes desktop focus. See [browser validation](docs/development/validation.md#local-browser-checks-and-the-ci-matrix)
+  and the [macOS smoke instructions](desktop/README.md#macos-native-smoke).
 - UI changes require browser interaction and visual evidence alongside automated
   checks; follow the frontend and validation guides for coverage.
 - Full applicable Rust/frontend gates run locally (standalone for developer-only

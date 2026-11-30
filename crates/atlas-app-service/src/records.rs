@@ -672,15 +672,6 @@ impl<'a> LoadedRecordDetail<'a> {
             &mut presentation,
             r,
         )?;
-        if matches!(
-            projection,
-            ReadingProjection::Full
-                | ReadingProjection::Sections(_)
-                | ReadingProjection::Standard { .. }
-                | ReadingProjection::Selected
-        ) {
-            crate::presentation::reference_help::annotate(&mut presentation, r)?;
-        }
         let include_content = !request.fields.is_empty()
             || request.passage.is_some()
             || projection.includes_content(&presentation.body);
@@ -703,6 +694,28 @@ impl<'a> LoadedRecordDetail<'a> {
         };
         let full = matches!(projection, ReadingProjection::Full);
         let whole_reference = full || matches!(projection, ReadingProjection::Standard { .. });
+        if whole_reference && request.address.owners.is_empty() {
+            presentation.class_feature_class =
+                crate::presentation::class_reader::class_for_feature(&key, node, r)?;
+        }
+        if whole_document && whole_reference && include_content && request.address.owners.is_empty()
+        {
+            crate::presentation::class_reader::attach(
+                detail,
+                &mut presentation,
+                &relationships,
+                r,
+            )?;
+        }
+        if matches!(
+            projection,
+            ReadingProjection::Full
+                | ReadingProjection::Sections(_)
+                | ReadingProjection::Standard { .. }
+                | ReadingProjection::Selected
+        ) {
+            crate::presentation::reference_help::annotate(&mut presentation, r)?;
+        }
         if whole_document
             && whole_reference
             && let atlas_app_model::RecordBodyView::Journal(journal) = &mut presentation.body

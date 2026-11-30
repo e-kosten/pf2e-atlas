@@ -85,8 +85,40 @@ pub(super) fn render(out: &mut String, body: &RecordBodyView) {
             grants(out, &v.grants, None);
         }
         RecordBodyView::Class(v) => {
-            number(out, "Class HP", &v.hit_points, false, "");
-            names(out, "Key attribute", &v.key_attributes);
+            if let Some(choice) = &v.key_attribute_choice {
+                let mut labels = v
+                    .key_attributes
+                    .value
+                    .iter()
+                    .flatten()
+                    .chain(&choice.options)
+                    .map(|value| value.label.as_str())
+                    .collect::<Vec<_>>();
+                if choice.options.is_empty() {
+                    labels.push("an option from your choice");
+                }
+                line(
+                    out,
+                    format!(
+                        "Key attribute: {} (determined by {})",
+                        labels.join(" or "),
+                        choice.label
+                    ),
+                );
+            } else {
+                names(out, "Base key attribute", &v.key_attributes);
+            }
+            let hp_unit = if v.standard_hit_points {
+                " + Constitution modifier"
+            } else {
+                ""
+            };
+            let hp_label = if v.standard_hit_points {
+                "HP per level"
+            } else {
+                "Base HP per level"
+            };
+            number(out, hp_label, &v.hit_points, false, hp_unit);
             for (label, value) in [
                 ("Perception", &v.perception),
                 ("Fortitude", &v.fortitude),
@@ -117,21 +149,80 @@ pub(super) fn render(out: &mut String, body: &RecordBodyView) {
                 false,
                 "",
             );
-            grants(out, &v.grants, Some("Level"));
-            for (label, levels) in [
-                ("Ancestry feats", &v.ancestry_feat_levels),
-                ("Class feats", &v.class_feat_levels),
-                ("General feats", &v.general_feat_levels),
-                ("Skill feats", &v.skill_feat_levels),
-                ("Skill increases", &v.skill_increase_levels),
-            ] {
-                fact(out, label, levels, |values| {
-                    values
-                        .iter()
-                        .map(u8::to_string)
-                        .collect::<Vec<_>>()
-                        .join(", ")
-                });
+            for proficiency in &v.weapon_exceptions {
+                line(out, format!("{}: {}", proficiency.label, proficiency.rank));
+            }
+            if let Some(rank) = &v.class_dc {
+                line(out, format!("Class DC: {rank}"));
+            }
+            for choice in [&v.starting_skill, &v.casting_choice].into_iter().flatten() {
+                let options = choice
+                    .options
+                    .iter()
+                    .map(|option| option.label.as_str())
+                    .collect::<Vec<_>>();
+                if options.is_empty() {
+                    line(out, &choice.label);
+                } else {
+                    line(out, format!("{}: {}", choice.label, options.join(" or ")));
+                }
+            }
+            if !v.advancement.levels.is_empty() {
+                line(out, "Advancement by level");
+            }
+            for row in &v.advancement.levels {
+                let entries = row
+                    .features
+                    .iter()
+                    .map(|feature| {
+                        let name = feature
+                            .grant
+                            .name
+                            .value
+                            .as_deref()
+                            .unwrap_or("Reference unavailable");
+                        match feature.kind {
+                            ClassFeatureKind::Choice => format!("{name} (choice)"),
+                            ClassFeatureKind::ChoiceBenefit => {
+                                let choice = feature
+                                    .depends_on
+                                    .as_ref()
+                                    .map_or("your choice", |choice| choice.label.as_str());
+                                format!("{name} (depends on {choice})")
+                            }
+                            ClassFeatureKind::ListedFeature => name.to_owned(),
+                        }
+                    })
+                    .chain(
+                        row.choices
+                            .iter()
+                            .map(|choice| choice.kind.label().to_owned()),
+                    )
+                    .collect::<Vec<_>>();
+                line(out, format!("Level {}: {}", row.level, entries.join(", ")));
+            }
+            for feature in &v.advancement.unplaced_features {
+                line(
+                    out,
+                    format!(
+                        "Level unavailable: {}",
+                        feature
+                            .grant
+                            .name
+                            .value
+                            .as_deref()
+                            .unwrap_or("Reference unavailable")
+                    ),
+                );
+            }
+            if v.advancement.features_state != atlas_domain::QueryFieldState::Value {
+                line(out, "Listed class features: Unavailable");
+            }
+            for schedule in &v.advancement.unavailable_schedules {
+                line(
+                    out,
+                    format!("{} schedule: Unavailable", schedule.kind.label()),
+                );
             }
         }
         RecordBodyView::Deity(v) => {

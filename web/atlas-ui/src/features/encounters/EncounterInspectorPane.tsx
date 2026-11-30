@@ -303,7 +303,7 @@ function ParticipantNotes({ source }: { source: string }) {
           <AtlasDrawer
             open={open}
             title="Notes"
-            size="min(760px, 100vw)"
+            size="var(--document-drawer-size)"
             onClose={() => setOpen(false)}
           >
             <MarkdownDocument source={source} />

@@ -210,7 +210,7 @@ export function RecordReferenceDrawer({
           )}
         </div>
       }
-      size="min(760px, 100vw)"
+      size="var(--document-drawer-size)"
       styles={{
         // Keep anchored tooltips inside the overlay viewport during its slide.
         // A body-level tooltip can widen mobile Chromium and rewrap the reader.

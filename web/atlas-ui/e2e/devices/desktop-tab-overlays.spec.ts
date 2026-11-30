@@ -1,6 +1,10 @@
 import { expect, test } from "./fixtures";
 import { expectControlGaps } from "./controlGeometry";
-import { markdownSource, replaceMarkdown } from "./markdownEditor";
+import {
+  markdownSource,
+  pressMarkdownShortcut,
+  replaceMarkdown,
+} from "./markdownEditor";
 
 test("only the visible tab searches selected record text and keyboard close follows focus", async ({
   page,
@@ -165,6 +169,7 @@ test("only visible desktop tab overlays receive Escape and suspended drafts resu
     await expect(turn).toBeVisible();
     await expect.poll(() => markdownSource(notes)).toBe("Draft retained between tabs");
 
+    await pressMarkdownShortcut(notes, "End");
     await notes.pressSequentially("[[la");
     const suggestions = page.getByRole("listbox", { name: "Record link suggestions" });
     await expect(suggestions).toBeVisible();

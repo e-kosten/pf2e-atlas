@@ -453,6 +453,25 @@ The record-owned SourceReferenceIndex identity/name policy is shared with a boun
 body-free search lookup over summaries; detail projection does not decode linked
 source documents or guess destinations from labels. Ambiguity remains unresolved.
 
+The class reference groups declared acquisition levels and supplied feat and skill
+schedules in the app service for both browser and CLI reading. The presentation
+adds choice qualifications from bounded checked rules and exact authored source
+evidence. It retains base facts and unavailable schedules. Search key-attribute
+filters continue to use the base class's authored attribute array. A verified
+authored reference identifies the class's journal page. Section links carry a
+checked passage address alongside the whole page address and land only when the
+current prepared field has the same identity. These are read-time projections.
+
+Class-feature backlinks use the existing reverse relationship index and the
+exact feature lists declared by class records. With no declaring class, one
+authored class trait can identify a verified class from the pinned source.
+Class spell links open editable Search filters. A focus-spell link uses the
+class trait and the indexed focus flag. A base tradition comes from verified
+spellcasting rules, so the mapping checks both the class and its granted
+spellcasting feature against their reviewed source hashes. For choice-based
+classes, the reader offers the tradition options. Character-specific access
+and extra grants remain governed by those choices and the individual rules.
+
 Campaign-feature prerequisites share attributed rich-field selection with feat
 prerequisites. Content interpretation version 9 includes that selection; existing
 artifacts require normal republication. Reference profile additions themselves

@@ -312,6 +312,7 @@ fn open_mac(
     let window = WebviewWindowBuilder::new(app, WINDOW, WebviewUrl::External(url))
         .title(target.pane().0)
         .visible(false)
+        .focused(crate::focus_new_window())
         .inner_size(620.0, 510.0)
         .min_inner_size(420.0, 340.0)
         .minimizable(false)

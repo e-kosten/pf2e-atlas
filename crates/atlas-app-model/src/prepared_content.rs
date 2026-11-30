@@ -35,6 +35,9 @@ pub struct CheckDetailsView {
 pub struct PreparedSectionRenderingView {
     pub html: String,
     pub selection_version: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "openapi", schema(nullable = false))]
+    pub canonical_html_sha256: Option<String>,
 }
 
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
