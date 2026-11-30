@@ -2086,7 +2086,7 @@ fn filtered_links_preserve_direction_scope_and_unknown_witnesses() {
 #[test]
 fn static_kind_catalog_declares_groups_dynamic_syntax_and_independent_embedded_choices() {
     let catalog = query_capabilities().unwrap();
-    assert_eq!(catalog.version, 13);
+    assert_eq!(catalog.version, 14);
     let kind = catalog
         .fields
         .iter()
@@ -2094,7 +2094,10 @@ fn static_kind_catalog_declares_groups_dynamic_syntax_and_independent_embedded_c
         .unwrap();
     assert_eq!(kind.value_discovery, QueryValueDiscovery::OpenValues);
     let group = |id: &str| kind.choice_groups.iter().find(|g| g.id == id).unwrap();
-    assert_eq!(group("all_spells").children, ["cantrip", "ritual", "spell"]);
+    assert_eq!(
+        group("all_spells").children,
+        ["cantrip", "focus_spell", "ritual", "spell"]
+    );
     assert_eq!(
         group("journal").dynamic_child_prefix.as_deref(),
         Some("journal_pack/")
@@ -2130,6 +2133,7 @@ fn kind_predicates_distinguish_authored_categories_partial_records_and_groups() 
         (9, "equipment"),
         (10, "spell"),
         (11, "spell"),
+        (12, "spell"),
     ] {
         root(&db, id, family, "common");
     }
@@ -2150,12 +2154,13 @@ fn kind_predicates_distinguish_authored_categories_partial_records_and_groups() 
             ],
         );
     }
-    for (id, ritual, rank) in [
-        (5, Some(1), 3),
-        (6, Some(0), 1),
-        (7, None, 1),
-        (10, Some(0), 1),
-        (11, Some(0), 3),
+    for (id, ritual, focus, rank) in [
+        (5, Some(1), Some(1), 3),
+        (6, Some(0), Some(0), 1),
+        (7, None, None, 1),
+        (10, Some(0), Some(0), 1),
+        (11, Some(0), Some(1), 3),
+        (12, Some(0), Some(1), 1),
     ] {
         row(
             &db,
@@ -2168,6 +2173,11 @@ fn kind_predicates_distinguish_authored_categories_partial_records_and_groups() 
                     text(if ritual.is_some() { "value" } else { "missing" }),
                 ),
                 ("ritual", ritual.map_or(Value::Null, Value::from)),
+                (
+                    "focus_state",
+                    text(if focus.is_some() { "value" } else { "missing" }),
+                ),
+                ("focus", focus.map_or(Value::Null, Value::from)),
                 ("rank_state", text("value")),
                 ("rank", rank.into()),
             ],
@@ -2175,7 +2185,7 @@ fn kind_predicates_distinguish_authored_categories_partial_records_and_groups() 
     }
     db.execute(
         "INSERT INTO trait_members
-         SELECT 'cantrip',key,'[]',1,NULL FROM records WHERE record_id IN (10,11)",
+         SELECT 'cantrip',key,'[]',1,NULL FROM records WHERE record_id IN (5,10,11)",
         [],
     )
     .unwrap();
@@ -2194,6 +2204,7 @@ fn kind_predicates_distinguish_authored_categories_partial_records_and_groups() 
         (8, "weapon"),
         (9, "general_equipment"),
         (10, "cantrip"),
+        (12, "focus_spell"),
     ] {
         let (kind, family): (String, String) = db
             .query_row(
@@ -2218,8 +2229,9 @@ fn kind_predicates_distinguish_authored_categories_partial_records_and_groups() 
         ("all_deities", vec![2]),
         ("deity_curse", vec![2]),
         ("kingdom_and_warfare", vec![4]),
-        ("all_spells", vec![5, 6, 7, 10, 11]),
+        ("all_spells", vec![5, 6, 7, 10, 11, 12]),
         ("cantrip", vec![10, 11]),
+        ("focus_spell", vec![12]),
         ("spell", vec![6, 7]),
         ("ritual", vec![5]),
         ("all_equipment", vec![8, 9]),
@@ -2233,27 +2245,36 @@ fn kind_predicates_distinguish_authored_categories_partial_records_and_groups() 
     );
     assert_eq!(
         result(&db, "kind in ['all_spells','spell','ritual']"),
-        vec![5, 6, 7, 10, 11]
+        vec![5, 6, 7, 10, 11, 12]
     );
     assert_eq!(
-        result(&db, "kind in ['spell','cantrip']"),
-        vec![6, 7, 10, 11]
+        result(&db, "kind in ['spell','focus_spell']"),
+        vec![6, 7, 12]
     );
     assert_eq!(
         result(&db, "kind == 'all_spells' && kind != 'cantrip'"),
-        vec![5, 6, 7]
+        vec![5, 6, 7, 12]
     );
     assert_eq!(
         result(&db, "kind == 'all_spells' && kind != 'spell'"),
-        vec![5, 10, 11]
+        vec![5, 10, 11, 12]
+    );
+    assert_eq!(
+        result(&db, "kind == 'all_spells' && kind != 'focus_spell'"),
+        vec![5, 6, 7, 10, 11]
+    );
+    assert_eq!(
+        result(&db, "kind == 'focus_spell' && spell.rank == 1"),
+        vec![12]
     );
     assert_eq!(
         result(&db, "kind == 'cantrip' && spell.rank == 3"),
         vec![11]
     );
-    assert_eq!(result(&db, "spell.cantrip == true"), vec![10, 11]);
+    assert_eq!(result(&db, "spell.cantrip == true"), vec![5, 10, 11]);
+    assert_eq!(result(&db, "spell.focus == true"), vec![5, 11, 12]);
     assert_eq!(result(&db, "availability['kind']=='missing'"), vec![3]);
-    assert_eq!(result(&db, "spell.ritual==false"), vec![6, 10, 11]);
+    assert_eq!(result(&db, "spell.ritual==false"), vec![6, 10, 11, 12]);
     assert!(!result(&db, "kind != 'army_tactic'").contains(&4));
     assert!(result(&db, "kind != 'army'").contains(&4));
     assert!(!result(&db, "!(kind=='spell')").contains(&3));

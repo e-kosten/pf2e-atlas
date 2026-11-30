@@ -45,7 +45,7 @@ pub const ROOT_KINDS: &[RootKindChoice] = choices! {
         "kingdom_activity": "campaignFeature", "kingdom_feat": "campaignFeature",
         "kingdom_feature": "campaignFeature"],
     "roll_table" (None) => [],
-    "all_spells" (None) => ["cantrip": "spell", "ritual": "spell", "spell": "spell"],
+    "all_spells" (None) => ["cantrip": "spell", "focus_spell": "spell", "ritual": "spell", "spell": "spell"],
     "vehicle" (Some("vehicle")) => [],
 };
 

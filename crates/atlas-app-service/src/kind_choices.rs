@@ -23,6 +23,13 @@ pub(crate) fn label(id: &str) -> String {
     }
 }
 
+pub(crate) fn record_label(id: &str) -> String {
+    match id {
+        "focus_spell" => "Focus".into(),
+        _ => label(id),
+    }
+}
+
 pub(crate) fn choice(id: &str, packs: &[(String, String)]) -> FilterChoiceView {
     let label = if let Some(pack) = root_kind::journal_pack(id) {
         packs
