@@ -16,12 +16,16 @@ function viewportBounds({ width, height }: CardSize): Box {
   return { x, y, width: width - 2 * x, height: height - 2 * y };
 }
 
-function screenBox({ position, size }: ProgressionNode, view: GraphViewport): Box {
+function nodeBox({ position, size }: ProgressionNode): Box {
+  return { ...position, ...size };
+}
+
+function screenBox(box: Box, view: GraphViewport): Box {
   return {
-    x: position.x * view.zoom + view.x,
-    y: position.y * view.zoom + view.y,
-    width: size.width * view.zoom,
-    height: size.height * view.zoom,
+    x: box.x * view.zoom + view.x,
+    y: box.y * view.zoom + view.y,
+    width: box.width * view.zoom,
+    height: box.height * view.zoom,
   };
 }
 
@@ -54,31 +58,31 @@ export function revealGraphCard(
   viewport: CardSize,
   view: GraphViewport,
 ) {
-  return revealBox(screenBox(node, view), viewportBounds(viewport), view);
+  return revealBox(screenBox(nodeBox(node), view), viewportBounds(viewport), view);
 }
 
 export function focusGraphCard(
   node: ProgressionNode,
   viewport: CardSize,
 ): GraphViewport {
-  return focusBox({ ...node.position, ...node.size }, viewport);
+  return focusBox(nodeBox(node), viewport);
 }
 
 export function focusGraphConnector(
   path: Box,
   endpoints: readonly ProgressionNode[],
   viewport: CardSize,
+  view?: GraphViewport,
 ): GraphViewport {
-  const box = endpoints.reduce(
-    (region, node) => union(region, { ...node.position, ...node.size }),
-    path,
-  );
-  return focusBox(box, viewport);
+  const box = endpoints.reduce((region, node) => union(region, nodeBox(node)), path);
+  const fitted = focusBox(box, viewport, view?.zoom);
+  if (!view || fitted.zoom < view.zoom) return fitted;
+  return revealBox(screenBox(box, view), viewportBounds(viewport), view);
 }
 
-function focusBox(box: Box, viewport: CardSize): GraphViewport {
+function focusBox(box: Box, viewport: CardSize, maxZoom = 1): GraphViewport {
   const bounds = viewportBounds(viewport);
-  const zoom = Math.min(1, bounds.width / box.width, bounds.height / box.height);
+  const zoom = Math.min(maxZoom, bounds.width / box.width, bounds.height / box.height);
   return {
     x: viewport.width / 2 - (box.x + box.width / 2) * zoom,
     y: viewport.height / 2 - (box.y + box.height / 2) * zoom,
@@ -107,9 +111,9 @@ export function frameGraphExpansion(
   );
   if (!byExpansion.length) return;
   const bounds = viewportBounds(viewport);
-  const anchorBox = screenBox(origin, view);
+  const anchorBox = screenBox(nodeBox(origin), view);
   const region = byExpansion.reduce(
-    (box, node) => union(box, screenBox(node, view)),
+    (box, node) => union(box, screenBox(nodeBox(node), view)),
     anchorBox,
   );
   const oversized = region.width > bounds.width || region.height > bounds.height;
@@ -117,7 +121,7 @@ export function frameGraphExpansion(
   const offscreen =
     oversized &&
     byExpansion.some((node) => {
-      const box = screenBox(node, next);
+      const box = screenBox(nodeBox(node), next);
       return (
         box.x < bounds.x ||
         box.y < bounds.y ||

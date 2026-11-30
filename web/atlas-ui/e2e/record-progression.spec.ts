@@ -164,6 +164,14 @@ test("traces one painted connector and preserves the graph view on selection", a
   const joinToRecord = connectors.find(({ id }) => id?.endsWith(`"record:${MEDIC}"]`))!;
   const camera = await graphCamera(canvas);
   // Select just beside the thin visible stroke.
+  const pointer = { x: joinToRecord.x + 3, y: joinToRecord.y };
+  await page.mouse.move(pointer.x, pointer.y);
+  expect(
+    await page.evaluate(({ x, y }) => {
+      const target = document.elementFromPoint(x, y);
+      return target && getComputedStyle(target).cursor;
+    }, pointer),
+  ).toBe("pointer");
   await page.mouse.click(joinToRecord.x + 3, joinToRecord.y);
   const highlight = canvas.locator(".progression-graph__selected-connector");
   await expect(highlight).toHaveAttribute("d", joinToRecord.path);
@@ -246,9 +254,16 @@ test("selects a qualified reference by keyboard and keeps its two drawn endpoint
       exact: true,
     }),
   ).toBeFocused();
+  const qualifiedView = await graphCamera(canvas);
   const highlight = canvas.locator(".progression-graph__selected-connector");
   await expect(highlight).toHaveAttribute("stroke-dasharray", /\S/);
   expect(await highlight.getAttribute("marker-end")).toBeNull();
+  await details.getByRole("button", { name: "Dispel Magic", exact: true }).click();
+  const spell = canvas.getByRole("button", { name: /^Dispel Magic(?:, Level \d+)?$/ });
+  await expect(spell).toBeFocused();
+  await expect(spell.locator("..")).toHaveCSS("outline-style", "solid");
+  expect(await graphCamera(canvas)).not.toEqual(qualifiedView);
+  await expect(highlight).toHaveCount(1);
   await details.getByRole("button", { name: "Clear selection" }).press("Enter");
   await expect(highlight).toHaveCount(0);
   await expect(
@@ -1570,7 +1585,7 @@ test("ends graph panning when the mouse release is missed or the window loses fo
   await expect(surface).toHaveCSS("cursor", "grab");
   await expect(surface.locator(".x6-edge [cursor]").first()).toHaveCSS(
     "cursor",
-    "grab",
+    "pointer",
   );
   await page.mouse.down();
   await page.mouse.move(point.x + 60, point.y + 16);

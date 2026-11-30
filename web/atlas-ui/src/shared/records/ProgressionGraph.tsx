@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { Button, Empty } from "antd";
-import { ChevronRight, Maximize2 } from "lucide-react";
+import { ChevronRight, LocateFixed, Maximize2 } from "lucide-react";
 import {
   useEffect,
   useRef,
@@ -251,15 +251,17 @@ function GraphWorkspace({
   }
 
   function selectConnector(id?: string, fromInspector = false) {
-    if (id === connector?.id) return;
+    if (!id && !connector) return;
     registerCameraIntent();
+    if (id) canvasActions.current?.frameConnector(id);
+    if (id === connector?.id) return;
     focusInspector.current = fromInspector;
     graph.selectConnector(id);
   }
 
-  function revealEndpoint(id: string) {
+  function focusEndpoint(id: string) {
     registerCameraIntent();
-    canvasActions.current?.revealCard(id);
+    canvasActions.current?.focusCard(id);
     const viewport = activeBody.current?.querySelector(".progression-graph__viewport");
     viewport?.scrollIntoView({ block: "nearest" });
     const card = viewport?.querySelector<HTMLButtonElement>(
@@ -493,7 +495,8 @@ function GraphWorkspace({
                     <div className="progression-graph__endpoint-role">{end}</div>
                     <RelationshipRow
                       label={endpointLabel(contents, id, other)}
-                      onSelect={() => revealEndpoint(id)}
+                      icon={<LocateFixed aria-hidden="true" size={14} />}
+                      onSelect={() => focusEndpoint(id)}
                     />
                   </li>
                 ))}
@@ -797,7 +800,15 @@ function DirectionSection({
   );
 }
 
-function RelationshipRow({ label, onSelect }: { label: string; onSelect: () => void }) {
+function RelationshipRow({
+  label,
+  icon = <ChevronRight aria-hidden="true" size={14} />,
+  onSelect,
+}: {
+  label: string;
+  icon?: ReactNode;
+  onSelect: () => void;
+}) {
   return (
     <Button
       type="text"
@@ -806,7 +817,7 @@ function RelationshipRow({ label, onSelect }: { label: string; onSelect: () => v
       onClick={onSelect}
     >
       <span>{label}</span>
-      <ChevronRight aria-hidden="true" size={14} />
+      {icon}
     </Button>
   );
 }

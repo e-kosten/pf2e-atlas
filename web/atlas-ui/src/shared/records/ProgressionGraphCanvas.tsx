@@ -46,13 +46,21 @@ import {
   type ProgressionNode,
 } from "./progressionGraphLayout";
 
-export type ProgressionCanvasActions = { revealCard: (id: string) => void };
+export type ProgressionCanvasActions = {
+  revealCard: (id: string) => void;
+  focusCard: (id: string) => void;
+  frameConnector: (id: string) => void;
+};
 type CameraActions = {
   fit: () => void;
   by: (factor: number) => void;
   reveal: (node: ProgressionNode) => void;
   focus: (node: ProgressionNode) => void;
-  focusConnector: (edge: ProgressionEdge, layout: GraphLayout) => void;
+  focusConnector: (
+    edge: ProgressionEdge,
+    layout: GraphLayout,
+    onlyAsNeeded?: boolean,
+  ) => void;
   frame: (expansion: ExpansionFraming, layout: GraphLayout) => boolean;
   refreshVisibility: () => void;
 };
@@ -77,6 +85,7 @@ Shape.HTML.register({
 });
 
 const zoomBounds: [number, number] = [0.23, 1.5];
+const mouseConnectorRadius = 8;
 const motionTime = 180;
 const viewportStyle = { "--progression-motion": `${motionTime}ms` } as CSSProperties;
 
@@ -158,6 +167,14 @@ export function ProgressionGraphCanvas({
       revealCard(id) {
         const node = layout.nodes.find((entry) => entry.id === id);
         if (node) camera.current?.reveal(node);
+      },
+      focusCard(id) {
+        const node = layout.nodes.find((entry) => entry.id === id);
+        if (node) camera.current?.focus(node);
+      },
+      frameConnector(id) {
+        const edge = renderedEdges.current.get(id);
+        if (edge) camera.current?.focusConnector(edge, layout, true);
       },
     }),
     [layout],
@@ -294,7 +311,8 @@ export function ProgressionGraphCanvas({
         event.stopImmediatePropagation();
         return;
       }
-      if (touchInput) return;
+      // The first click can move a connector out from under a native double-click.
+      if (touchInput || (event.detail > 1 && connectorClick)) return;
       // Pointer capture can make drag releases count toward a native double-click.
       clickSequenceDragged = panMoved || (event.detail > 1 && clickSequenceDragged);
       panMoved = false;
@@ -302,7 +320,7 @@ export function ProgressionGraphCanvas({
         !clickSequenceDragged &&
         !event.button &&
         !modified(event) &&
-        activateConnector(event.clientX, event.clientY, 8);
+        activateConnector(event.clientX, event.clientY, mouseConnectorRadius);
     }
     function activateConnector(clientX: number, clientY: number, radius: number) {
       // Mouse capture retargets the click to the viewport after a canvas press.
@@ -417,14 +435,22 @@ export function ProgressionGraphCanvas({
       focus(node) {
         restore(focusGraphCard(node, viewportSize()));
       },
-      focusConnector(edge, layout) {
+      focusConnector(edge, layout, onlyAsNeeded) {
         const path = edgeView(instance, edge.id)?.getConnection()?.bbox();
         const viewport = viewportSize();
         if (!path || !viewport.width || !viewport.height) return;
         const endpoints = layout.nodes.filter(
           ({ id }) => id === edge.source || id === edge.target,
         );
-        restore(focusGraphConnector(path, endpoints, viewport));
+        const view = currentView();
+        const next = focusGraphConnector(
+          path,
+          endpoints,
+          viewport,
+          onlyAsNeeded ? view : undefined,
+        );
+        if (next.zoom === view.zoom) translate(view, next);
+        else restore(next);
       },
       frame(expansion, layout) {
         const viewport = viewportSize();
@@ -550,6 +576,10 @@ export function ProgressionGraphCanvas({
             visible,
             zIndex: 0,
             attrs: {
+              wrap: {
+                strokeWidth: 2 * mouseConnectorRadius,
+                vectorEffect: "non-scaling-stroke",
+              },
               line: {
                 stroke: "var(--muted)",
                 strokeWidth: edgeStyle.strokeWidth,
