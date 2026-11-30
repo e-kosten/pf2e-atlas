@@ -109,7 +109,7 @@ impl ClauseParser<'_> {
         self.resolved_spell(operand, name, qualification, None, None)
     }
 
-    fn resolved_spell(
+    pub(super) fn resolved_spell(
         &self,
         operand: Fragment<'_>,
         name: Fragment<'_>,
@@ -117,7 +117,14 @@ impl ClauseParser<'_> {
         access: Option<NamedSpellAccess>,
         label: Option<String>,
     ) -> Option<Expression> {
-        let candidate = self.index.resolve_spell(name.text, qualification)?;
+        let candidate = self
+            .index
+            .resolve_spell(self.owner, name.text, qualification)?;
+        let label = label.or_else(|| {
+            self.index
+                .scoped_mapping(self.owner, name.text)
+                .map(|_| operand.text.to_owned())
+        });
         (&candidate.key != self.owner).then(|| Expression::Casting {
             requirement: CastingRequirement::NamedSpell {
                 record_key: candidate.key.clone(),

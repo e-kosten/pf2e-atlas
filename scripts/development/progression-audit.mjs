@@ -54,10 +54,15 @@ function readClauses(db) {
         const target = published.get(key);
         if (target !== undefined) {
           published.delete(key);
+          const casting = node.kind === "casting" ? node.requirement : null;
+          const authoredName = casting
+            ? castingOperandName(casting)
+            : undefined;
           links.push({
             path,
             target,
-            label: node.kind === "casting" ? node.requirement.name : node.label,
+            label: casting ? casting.name : node.label,
+            ...(authoredName === undefined ? {} : { authoredName }),
             evidence:
               node.evidence ??
               node.requirement?.kind ??
@@ -78,6 +83,24 @@ function readClauses(db) {
       "Published prerequisite occurrence has no matching expression",
     );
   return clauses;
+}
+
+function castingOperandName(requirement) {
+  const { label, operand_range: operand, text_range: name } = requirement;
+  if (
+    typeof label !== "string" ||
+    !operand ||
+    !name ||
+    name.start < operand.start ||
+    name.end > operand.end ||
+    name.start >= name.end
+  )
+    return undefined;
+  const bytes = Buffer.from(label, "utf8");
+  if (bytes.length !== operand.end - operand.start) return undefined;
+  return bytes
+    .subarray(name.start - operand.start, name.end - operand.start)
+    .toString("utf8");
 }
 
 function normalizeTitle(text) {
@@ -110,13 +133,20 @@ function readMappings(db, context, clauses, pairs) {
   const globalUses = new Map();
   const scopedUses = new Map();
   for (const clause of clauses) {
-    for (const { target, evidence, label } of clause.links) {
+    for (const { target, evidence, label, authoredName } of clause.links) {
       if (evidence === "reviewed_mapping") {
         globalUses.set(target, (globalUses.get(target) ?? 0) + 1);
-      } else if (evidence === "qualified_title" && typeof label === "string") {
+      }
+      const scope =
+        evidence === "qualified_title"
+          ? label
+          : evidence === "named_spell"
+            ? authoredName
+            : undefined;
+      if (typeof scope === "string") {
         const key = JSON.stringify([
           clause.owner,
-          normalizeTitle(label),
+          normalizeTitle(scope),
           target,
         ]);
         scopedUses.set(key, (scopedUses.get(key) ?? 0) + 1);
@@ -132,9 +162,13 @@ function readMappings(db, context, clauses, pairs) {
       reference.pack_systems[record.pack] === "pf2e");
   const scopedFeat = (record) => applies(record) && record.type === "feat";
   const scopedTarget = (record) =>
-    scopedFeat(record) &&
-    (record.pack === "feats-srd" ||
-      (record.pack === "classfeatures" && record.category === "classfeature"));
+    (record.pack === "spells-srd" &&
+      applies(record) &&
+      record.type === "spell") ||
+    (scopedFeat(record) &&
+      (record.pack === "feats-srd" ||
+        (record.pack === "classfeatures" &&
+          record.category === "classfeature")));
 
   return pairs.map(([phrase, target, owner, title]) => {
     const record = byKey.get(target) ?? null;

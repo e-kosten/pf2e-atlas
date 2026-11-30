@@ -179,6 +179,64 @@ test("compares prerequisite links and notices new mapping competitors", (t) => {
     "named_spell",
   );
 
+  const legacyName = "ancienne étincelle";
+  const prefix = "peut lancer ";
+  const offset = 19;
+  const start = offset + Buffer.byteLength(prefix);
+  const end = start + Buffer.byteLength(legacyName);
+  writeFileSync(
+    catalog,
+    JSON.stringify({
+      status: "ok",
+      data: {
+        mappings: { "shield block": key },
+        scoped: {
+          [owner]: { [legacyName]: { target: spell, title: "Fireball" } },
+          "feats-srd:older": {
+            [legacyName]: { target: spell, title: "Fireball" },
+          },
+        },
+      },
+    }),
+  );
+  prepare({
+    kind: "any_of",
+    children: [
+      prose,
+      {
+        kind: "casting",
+        requirement: {
+          kind: "named_spell",
+          record_key: spell,
+          name: "Fireball",
+          label: prefix + legacyName,
+          operand_range: { start: offset, end },
+          text_range: { start, end },
+        },
+      },
+    ],
+  });
+  publish(0, 8, "/children/1");
+  const spellMappings = () =>
+    JSON.parse(invoke("snapshot", workspace, catalog)).mappings.filter(
+      (entry) => entry.target === spell,
+    );
+  assert.deepEqual(
+    spellMappings().map(({ owner: scopedOwner, status, uses }) => [
+      scopedOwner,
+      status,
+      uses,
+    ]),
+    [
+      [owner, "present", 1],
+      ["feats-srd:older", "present", 0],
+    ].sort(),
+  );
+  db.exec("DELETE FROM relationship_occurrences");
+  assert.ok(spellMappings().every(({ uses }) => uses === 0));
+  db.exec("UPDATE records SET source_type = 'feat' WHERE record_id = 8");
+  assert.ok(spellMappings().every(({ status }) => status === "ineligible"));
+
   const deity = "deities:example";
   record.run(
     9,

@@ -214,6 +214,15 @@ phrase names different feats in different companion chains, use a
 `[scoped."<owner key>"]` section with the phrase, exact target key and expected
 Foundry title. The audit tracks each scoped entry by owner and phrase.
 
+Scoped casting entries name the written spell operand and a verified
+`spells-srd` target. They resolve through the typed casting parser. Check
+that the owner’s written slot or other access qualification still applies
+to the exact spell. A Remaster Changes entry can establish a rename.
+Merged entries need owner-specific evidence, such as Wild Lights naming
+and modifying Light. For a merged feat that grants a choice, check the
+selector flag or roll option, its exact value, and its grant together.
+Witch’s Armaments must supply the hair attack through the hair option.
+
 Setup with local Foundry source fingerprints the compiled catalog and refreshes
 published prerequisites when mappings change. The progression recipe is checked
 when a workspace opens. Advance it for interpretation changes that require

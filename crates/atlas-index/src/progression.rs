@@ -11,7 +11,7 @@ use atlas_record::source_record::{SourceBackedRecord, SourceContentOutcome, Sour
 use rusqlite::{Connection, OptionalExtension, params};
 use std::collections::{BTreeMap, BTreeSet};
 
-pub const PROGRESSION_RECIPE: &str = "record-progression/v6";
+pub const PROGRESSION_RECIPE: &str = "record-progression/v7";
 pub(crate) const PREREQUISITE_KIND: &str = "Prerequisite";
 pub(crate) const ORDINARY_RELATIONSHIP: &str = "o.kind NOT IN ('Prerequisite','FeatAccess')";
 
