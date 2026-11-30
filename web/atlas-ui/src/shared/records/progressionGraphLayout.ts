@@ -1,8 +1,7 @@
 import {
-  canvasProgression,
   isJoin,
   type GraphItem,
-  type GraphModel,
+  type GraphContents,
   type GraphRelation,
 } from "./progressionGraphModel";
 
@@ -31,12 +30,11 @@ const edgeClearance = 6;
 const localShifts = [0, -56, 56, -112, 112];
 
 export async function layoutProgression(
-  sourceGraph: GraphModel,
+  graph: GraphContents,
   sizes: ReadonlyMap<string, CardSize>,
   previous?: GraphLayout,
   anchor?: string,
 ): Promise<GraphLayout> {
-  const graph = canvasProgression(sourceGraph);
   const boxes = new Map(
     previous?.nodes
       .filter(({ id }) => graph.items.has(id))
@@ -217,7 +215,7 @@ function placeObstructions(
 }
 
 async function preferredPositions(
-  graph: ReturnType<typeof canvasProgression>,
+  graph: GraphContents,
   sizes: ReadonlyMap<string, CardSize>,
   ids: Set<string>,
 ) {

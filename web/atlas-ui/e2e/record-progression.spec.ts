@@ -3,6 +3,7 @@ import { expect, test } from "@playwright/test";
 // Exact RecordKeys from the managed PF2e source pin.
 const BATTLE_MEDICINE = "feats-srd:wYerMk6F1RZb0Fwt";
 const MEDIC = "feats-srd:MJg24e9fJd7OASvF";
+const PATHFINDER_AGENT = "feats-srd:QnB5ArlO4wlRXQ2E";
 const WERECREATURE = "feats-srd:AfreuohzCrdqJdRt";
 const SPEAKERS_DEFENSE = "feats-srd:J7j6sSIdkwMwoZTx";
 const BUDDING_SPEAKER = "heritages:1FmcZqnmDm8H0DRB";
@@ -1064,6 +1065,9 @@ test("keeps the expanded fullscreen graph open beneath the record drawer", async
   const dialog = page.getByRole("dialog", { name: "Progression graph", exact: true });
   await expect(dialog).toBeVisible();
   await expect(page.locator(".x6-graph-svg:visible")).toHaveCount(1);
+  await dialog
+    .getByRole("button", { name: "Expand dependents of Medic Dedication" })
+    .press("Enter");
   for (const name of [
     "Expand prerequisites for Battle Medicine",
     "Expand dependents of Battle Medicine",
@@ -1121,6 +1125,9 @@ test("keeps cards and their expansion arrows clickable after fitting an expanded
   const dialog = page.getByRole("dialog", { name: "Progression graph", exact: true });
   const surface = dialog.locator(".progression-graph__viewport");
   await surface
+    .getByRole("button", { name: "Expand dependents of Medic Dedication" })
+    .press("Enter");
+  await surface
     .getByRole("button", { name: "Expand prerequisites for Battle Medicine" })
     .press("Enter");
   await surface
@@ -1157,12 +1164,16 @@ test("hides other branches, then collapses and reopens a retained direction", as
   const inspector = graph.getByRole("complementary", { name: "Selected graph entry" });
   const card = (name: string) => canvas.getByRole("button", { name, exact: true });
   const unrelated = card("War Mage Dedication");
+  await card("Expand dependents of Medic Dedication").press("Enter");
   await card("Expand dependents of Battle Medicine").press("Enter");
   await expect(unrelated).toBeVisible();
   await card("Treat Condition, Level 4").press("Enter");
   await expect(
     inspector.getByRole("heading", { name: "Treat Condition", exact: true }),
   ).toBeVisible();
+  await card("Expand dependents of Treat Condition").press("Enter");
+  await expect(card("Holistic Care, Level 6")).toBeVisible();
+  await graph.getByRole("button", { name: "Fit View", exact: true }).click();
   const viewport = canvas.locator(".x6-graph-svg-viewport");
   const camera = (await viewport.getAttribute("transform"))!;
 
@@ -1173,13 +1184,15 @@ test("hides other branches, then collapses and reopens a retained direction", as
   await expect(viewport).toHaveAttribute("transform", camera);
 
   await inspector.getByRole("button", { name: "Collapse required by" }).press("Enter");
-  await expect(card("Preventative Treatment, Level 8")).toHaveCount(0);
+  await expect(card("Holistic Care, Level 6")).toHaveCount(0);
+  await expect(card("Preventative Treatment, Level 8")).toBeVisible();
   await card("Expand dependents of Treat Condition").press("Enter");
   await expect(card("Preventative Treatment, Level 8")).toBeVisible();
   await expect(card("Holistic Care, Level 6")).toBeVisible();
   await expect(unrelated).toHaveCount(0);
   await expect(viewport).toHaveAttribute("transform", camera);
 
+  await expect(card("Treat Condition, Level 4")).toBeFocused();
   await page.keyboard.press("Escape");
   await expect(graph).toBeHidden();
   await page.getByText("List", { exact: true }).click();
@@ -1193,7 +1206,45 @@ test("hides other branches, then collapses and reopens a retained direction", as
   ).toHaveCount(0);
 });
 
-test("reveals the selected record's 28 direct dependents across all pages", async ({
+test("releases a previous Hide focus when Medic's downstream side collapses", async ({
+  page,
+}) => {
+  await page.goto("/records/" + MEDIC + "?record_view=explore&record_tab=progression");
+  await page.getByText("Graph", { exact: true }).click();
+  const canvas = page.locator(".progression-graph__viewport");
+  const inspector = page.getByRole("complementary", { name: "Selected graph entry" });
+  const required = inspector.getByRole("button", {
+    name: "Expand required by",
+    exact: true,
+  });
+  await expect(
+    canvas.getByRole("button", { name: "Battle Medicine", exact: true }),
+  ).toBeVisible();
+  await expect(
+    canvas.getByRole("button", { name: "Treat Condition, Level 4" }),
+  ).toHaveCount(0);
+  await required.click();
+  await inspector
+    .getByRole("button", { name: "Doctor's Visitation", exact: true })
+    .click();
+  await inspector.getByRole("button", { name: "Hide other branches" }).click();
+  await expect(canvas.locator("[data-graph-node]")).toHaveCount(2);
+  await inspector
+    .getByRole("button", { name: "Medic Dedication", exact: true })
+    .click();
+  await required.click();
+  await expect(
+    inspector.getByRole("button", { name: "Resuscitate", exact: true }),
+  ).toBeVisible();
+  await inspector.getByRole("button", { name: "Collapse required by" }).click();
+  await expect(canvas.locator("[data-graph-node]")).toHaveCount(1);
+  await expect(
+    canvas.getByRole("button", { name: "Medic Dedication, Level 2" }),
+  ).toBeVisible();
+  await expect(required).toBeFocused();
+});
+
+test("the sidebar and card each reveal the same 28 direct dependents in one click", async ({
   page,
 }) => {
   await page.goto(
@@ -1201,19 +1252,166 @@ test("reveals the selected record's 28 direct dependents across all pages", asyn
   );
   await page.getByText("Graph", { exact: true }).click();
   const inspector = page.getByRole("complementary", { name: "Selected graph entry" });
-  const dependents = inspector.locator("section").filter({
-    has: page.getByRole("heading", { name: "Required by", exact: true }),
+  const dependents = inspector
+    .locator("section")
+    .filter({
+      has: page.getByRole("heading", { name: "Required by", exact: true }),
+    })
+    .getByRole("listitem");
+  const sidebar = inspector.getByRole("button", {
+    name: "Expand required by",
+    exact: true,
   });
-  await expect(dependents.getByRole("listitem")).toHaveCount(3);
-  const reveal = inspector.getByRole("button", {
-    name: "Reveal all direct relationships",
+  const card = page.getByRole("button", {
+    name: "Expand dependents of Werecreature Dedication",
+    exact: true,
   });
-  await reveal.click();
-  await expect(dependents.getByRole("listitem")).toHaveCount(28);
-  await expect(reveal).toHaveCount(0);
-  await expect(inspector.getByRole("button", { name: "More dependents" })).toHaveCount(
-    0,
-  );
+  await expect(page.locator("[data-graph-node]")).toHaveCount(1);
+  await expect(dependents).toHaveCount(0);
+  await sidebar.click();
+  await expect(dependents).toHaveCount(28);
+  const expected = await dependents.allTextContents();
+  expect(new Set(expected).size).toBe(28);
+  await expect(sidebar).toHaveCount(0);
+  await expect(card).toHaveCount(0);
+  await inspector
+    .getByRole("button", { name: "Collapse required by", exact: true })
+    .click();
+  await expect(dependents).toHaveCount(0);
+  await page.getByRole("button", { name: "Fit View", exact: true }).click();
+  await card.click();
+  await expect(dependents).toHaveText(expected);
+});
+
+test("returns to the saved camera and settles an expansion interrupted by Read", async ({
+  page,
+}) => {
+  let unblock!: () => void;
+  const gate = new Promise<void>((resolve) => {
+    unblock = resolve;
+  });
+  let announce!: () => void;
+  const requested = new Promise<void>((resolve) => {
+    announce = resolve;
+  });
+  const continuation = (body: {
+    selection?: { record_key?: string };
+    direction?: string;
+    offset?: number;
+  }) =>
+    body.selection?.record_key === WERECREATURE &&
+    body.direction === "required_by" &&
+    body.offset === 12;
+  await page.route("**/api/records/progression", async (route) => {
+    if (continuation(route.request().postDataJSON())) {
+      announce();
+      await gate;
+    }
+    await route.continue();
+  });
+
+  try {
+    await page.goto(
+      "/records/" + WERECREATURE + "?record_view=explore&record_tab=progression",
+    );
+    await page.getByText("Graph", { exact: true }).click();
+    const viewport = page.locator(".x6-graph-svg-viewport:visible");
+    const inspector = page.getByRole("complementary", { name: "Selected graph entry" });
+    const sidebar = inspector.getByRole("button", {
+      name: "Expand required by",
+      exact: true,
+    });
+    const card = page.getByRole("button", {
+      name: "Expand dependents of Werecreature Dedication",
+      exact: true,
+    });
+    await expect(sidebar).toBeVisible();
+    const initial = await viewport.getAttribute("transform");
+    await page.getByRole("button", { name: "Zoom In", exact: true }).click();
+    const enlarged = (await viewport.getAttribute("transform"))!;
+    expect(enlarged).not.toBe(initial);
+    await sidebar.click();
+    await requested;
+    await expect(sidebar).toHaveClass(/loading/);
+    await expect(card).toHaveClass(/loading/);
+    await page.getByRole("button", { name: "Read document", exact: true }).click();
+    await expect(sidebar).toBeHidden();
+    const response = page.waitForResponse(
+      (response) =>
+        response.url().endsWith("/api/records/progression") &&
+        continuation(response.request().postDataJSON()),
+    );
+    unblock();
+    await response;
+    await page.goBack();
+    await expect(viewport).toHaveAttribute("transform", enlarged);
+    await expect(sidebar).not.toHaveClass(/loading/);
+    await expect(card).not.toHaveClass(/loading/);
+    await expect(page.locator("[data-graph-node]:visible")).toHaveCount(1);
+    await sidebar.click();
+    await expect(inspector.getByRole("listitem")).toHaveCount(28);
+  } finally {
+    unblock();
+  }
+});
+
+test("collapse supersedes a pending direct expansion and a new click can reopen it", async ({
+  page,
+}) => {
+  let unblock!: () => void;
+  const gate = new Promise<void>((resolve) => {
+    unblock = resolve;
+  });
+  let announce!: () => void;
+  const requested = new Promise<void>((resolve) => {
+    announce = resolve;
+  });
+  const continuation = (body: {
+    selection?: { record_key?: string };
+    direction?: string;
+    offset?: number;
+  }) =>
+    body.selection?.record_key === PATHFINDER_AGENT &&
+    body.direction === "required_by" &&
+    body.offset === 12;
+  await page.route("**/api/records/progression", async (route) => {
+    if (continuation(route.request().postDataJSON())) {
+      announce();
+      await gate;
+    }
+    await route.continue();
+  });
+  try {
+    await page.goto(
+      "/records/" + PATHFINDER_AGENT + "?record_view=explore&record_tab=progression",
+    );
+    await page.getByText("Graph", { exact: true }).click();
+    const inspector = page.getByRole("complementary", { name: "Selected graph entry" });
+    const down = inspector.getByRole("button", {
+      name: "Expand required by",
+      exact: true,
+    });
+    await down.click();
+    await requested;
+    await expect(down).toHaveClass(/loading/);
+    await inspector
+      .getByRole("button", { name: "Collapse prerequisites", exact: true })
+      .click();
+    await expect(page.locator("[data-graph-node]:visible")).toHaveCount(1);
+    const response = page.waitForResponse(
+      (response) =>
+        response.url().endsWith("/api/records/progression") &&
+        continuation(response.request().postDataJSON()),
+    );
+    unblock();
+    await response;
+    await expect(down).not.toHaveClass(/loading/);
+    await expect(page.locator("[data-graph-node]:visible")).toHaveCount(1);
+    await down.click();
+    await expect(inspector.getByRole("listitem")).toHaveCount(24);
+  } finally {
+    unblock();
+  }
 });
 
 test("shows both alternatives and identifies the matching reverse branch", async ({

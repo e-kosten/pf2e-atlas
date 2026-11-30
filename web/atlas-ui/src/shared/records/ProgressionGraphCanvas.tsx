@@ -8,11 +8,18 @@ import {
 import { select } from "d3-selection";
 import { zoom, zoomIdentity, zoomTransform } from "d3-zoom";
 import { ChevronDown, ChevronUp, Maximize, Minus, Plus } from "lucide-react";
-import { useEffectEvent, useLayoutEffect, useRef, useState } from "react";
+import {
+  useEffectEvent,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type CSSProperties,
+} from "react";
 import { createPortal } from "react-dom";
 import { PaneIconButton } from "../ui/actions/PaneAction";
 import { cardLabel, cardMetadata } from "./progressionGraphCards";
-import type { GraphDirection } from "./progressionGraphModel";
+import { graphDirections, type GraphDirection } from "./progressionGraphModel";
+import type { BranchStatus } from "./progressionGraphSession";
 import {
   type GraphLayout,
   type ProgressionEdge,
@@ -25,8 +32,20 @@ type CameraActions = {
   fit: () => void;
   by: (factor: number) => void;
   reveal: (node: ProgressionNode) => void;
+  revealResults: (nodes: ProgressionNode[]) => void;
   refreshVisibility: () => void;
 };
+
+const restoringFocus = new WeakSet<HTMLButtonElement>();
+
+export function restoreGraphCardFocus(card: HTMLButtonElement) {
+  restoringFocus.add(card);
+  try {
+    card.focus({ preventScroll: true });
+  } finally {
+    restoringFocus.delete(card);
+  }
+}
 
 const cardShape = "atlas-progression-card";
 const cardHosts = new WeakMap<Cell, HTMLElement>();
@@ -44,12 +63,14 @@ const directions: Record<Side, string> = {
 };
 const zoomBounds: [number, number] = [0.23, 1.5];
 const arrowClearance = 3;
+const motionTime = 180;
+const viewportStyle = { "--progression-motion": `${motionTime}ms` } as CSSProperties;
 
 export function ProgressionGraphCanvas({
   layout,
-  hiddenEdges,
+  reveal,
   selected,
-  initialViewport,
+  getCamera,
   initialCenter,
   branches,
   onVisible,
@@ -58,11 +79,11 @@ export function ProgressionGraphCanvas({
   onCamera,
 }: {
   layout: GraphLayout;
-  hiddenEdges?: Set<string>;
+  reveal?: readonly string[];
   selected: string;
-  initialViewport?: GraphViewport;
+  getCamera: () => GraphViewport | undefined;
   initialCenter?: GraphViewport;
-  branches: ReadonlyMap<string, ReadonlySet<GraphDirection>>;
+  branches: ReadonlyMap<string, ReadonlyMap<GraphDirection, BranchStatus>>;
   onVisible: (ids: string[]) => void;
   onExpand: (id: string, direction: GraphDirection, trigger: HTMLElement) => void;
   onSelect: (id: string) => void;
@@ -72,8 +93,12 @@ export function ProgressionGraphCanvas({
   const drawing = useRef<HTMLDivElement>(null);
   const graph = useRef<Graph>(null);
   const camera = useRef<CameraActions>(null);
-  const restore = useRef({ initialViewport, initialCenter });
-  const initialized = useRef(false);
+  const transferred = useRef(false);
+  const fitOnMount = useRef(false);
+  const renderedLayout = useRef<GraphLayout>(null);
+  const motionTimer = useRef<number>(undefined);
+  const readCamera = useEffectEvent(getCamera);
+  const transferCenter = useEffectEvent(() => initialCenter);
   const renderedEdges = useRef(new Map<string, ProgressionEdge>());
   const [portals, setPortals] = useState(new Map<string, HTMLElement>());
   const saveCamera = useEffectEvent(onCamera);
@@ -86,12 +111,7 @@ export function ProgressionGraphCanvas({
       onVisible(
         layout.nodes.flatMap(({ id, data, position, size }) => {
           if (!data.navigation) return [];
-          const x = position.x * transform.zoom + transform.x;
-          const y = position.y * transform.zoom + transform.y;
-          return x < width &&
-            y < height &&
-            x + size.width * transform.zoom > 0 &&
-            y + size.height * transform.zoom > 0
+          return intersectsViewport(position, size, transform, width, height)
             ? [id]
             : [];
         }),
@@ -116,7 +136,10 @@ export function ProgressionGraphCanvas({
     const surface = select(element);
     let pan: { id: number; x: number; y: number } | undefined;
     let frame = 0;
-    let center = restore.current.initialCenter;
+    let center = transferred.current ? undefined : transferCenter();
+    transferred.current ||= !!center;
+    const savedCamera = center ? undefined : readCamera();
+    fitOnMount.current = !center && !savedCamera;
     const gestures = zoom<HTMLDivElement, unknown>()
       .scaleExtent(zoomBounds)
       .filter((event: MouseEvent) => {
@@ -211,30 +234,56 @@ export function ProgressionGraphCanvas({
       const { tx, ty } = instance.translate();
       move({ x: tx, y: ty, zoom: instance.scale().sx });
     }
+    function revealDistance(node: ProgressionNode, view: GraphViewport) {
+      return {
+        x: overflowDelta(
+          node.position.x * view.zoom + view.x,
+          node.size.width * view.zoom,
+          element.clientWidth,
+        ),
+        y: overflowDelta(
+          node.position.y * view.zoom + view.y,
+          node.size.height * view.zoom,
+          element.clientHeight,
+        ),
+      };
+    }
     function reveal(node: ProgressionNode) {
-      const { tx, ty } = instance.translate();
-      const scale = instance.scale().sx;
-      const { width, height } = node.size;
-      const x = overflowDelta(
-        node.position.x * scale + tx,
-        width * scale,
-        element.clientWidth,
-      );
-      const y = overflowDelta(
-        node.position.y * scale + ty,
-        height * scale,
-        element.clientHeight,
-      );
-      if (x || y) move({ x: tx + x, y: ty + y, zoom: scale });
+      const view = zoomTransform(element);
+      const { x, y } = revealDistance(node, { x: view.x, y: view.y, zoom: view.k });
+      if (x || y) move({ x: view.x + x, y: view.y + y, zoom: view.k });
+    }
+    function revealResults(nodes: ProgressionNode[]) {
+      if (!nodes.length || !element.clientWidth || !element.clientHeight) return;
+      const { k, x, y } = zoomTransform(element);
+      const view = { zoom: k, x, y };
+      if (
+        nodes.some(({ position, size }) =>
+          intersectsViewport(
+            position,
+            size,
+            view,
+            element.clientWidth,
+            element.clientHeight,
+          ),
+        )
+      )
+        return;
+      const closest = nodes.reduce((best, candidate) => {
+        const a = revealDistance(best, view);
+        const b = revealDistance(candidate, view);
+        return Math.hypot(b.x, b.y) < Math.hypot(a.x, a.y) ? candidate : best;
+      });
+      reveal(closest);
     }
     camera.current = {
       fit,
       by: (factor) => surface.call(gestures.scaleBy, factor),
       reveal,
+      revealResults,
       refreshVisibility,
     };
-    if (!center && restore.current.initialViewport)
-      move(restore.current.initialViewport);
+    if (savedCamera) move(savedCamera);
     function resize() {
       if (center && element.clientWidth && element.clientHeight) {
         const { x, y, zoom } = center;
@@ -258,7 +307,9 @@ export function ProgressionGraphCanvas({
       delete element.dataset.panning;
       surface.on(".zoom", null);
       gestures.on(".atlas", null);
-      initialized.current = false;
+      window.clearTimeout(motionTimer.current);
+      delete element.dataset.layoutMotion;
+      renderedLayout.current = null;
       camera.current = null;
       graph.current = null;
       edges.clear();
@@ -268,6 +319,15 @@ export function ProgressionGraphCanvas({
 
   useLayoutEffect(() => {
     const instance = graph.current!;
+    const element = host.current!;
+    const previous = renderedLayout.current;
+    const hiddenEdges =
+      previous && !window.matchMedia("(prefers-reduced-motion: reduce)").matches
+        ? movingEdges(previous, layout)
+        : new Set<string>();
+    window.clearTimeout(motionTimer.current);
+    if (hiddenEdges.size) element.dataset.layoutMotion = "";
+    else delete element.dataset.layoutMotion;
     const desired = new Set([...layout.nodes, ...layout.edges].map(({ id }) => id));
     const nextPortals = new Map<string, HTMLElement>();
     instance.batchUpdate("progression", () => {
@@ -311,7 +371,13 @@ export function ProgressionGraphCanvas({
         const visible = !hiddenEdges?.has(edge.id);
         const cell = instance.getCellById(edge.id);
         if (cell?.isEdge()) {
-          if (renderedEdges.current.get(edge.id) !== edge) {
+          const old = renderedEdges.current.get(edge.id);
+          if (
+            !old ||
+            old.data?.route !== edge.data?.route ||
+            old.sourceHandle !== edge.sourceHandle ||
+            old.targetHandle !== edge.targetHandle
+          ) {
             const { source, target, vertices, router, connector } = edgeGeometry(edge);
             cell.setSource(source);
             cell.setTarget(target);
@@ -357,21 +423,28 @@ export function ProgressionGraphCanvas({
         : nextPortals,
     );
 
-    if (!initialized.current) {
-      initialized.current = true;
-      if (!restore.current.initialViewport && !restore.current.initialCenter)
-        camera.current?.fit();
+    renderedLayout.current = layout;
+    if (fitOnMount.current) {
+      fitOnMount.current = false;
+      camera.current?.fit();
+    } else if (previous && previous !== layout && reveal?.length) {
+      const ids = new Set(reveal);
+      camera.current?.revealResults(layout.nodes.filter(({ id }) => ids.has(id)));
+    }
+    if (hiddenEdges.size) {
+      motionTimer.current = window.setTimeout(() => {
+        delete element.dataset.layoutMotion;
+        instance.batchUpdate("progression-motion", () => {
+          for (const id of hiddenEdges) instance.getCellById(id)?.setVisible(true);
+        });
+      }, motionTime);
     }
     camera.current?.refreshVisibility();
-  }, [hiddenEdges, layout]);
+  }, [layout, reveal]);
 
   return (
     <>
-      <div
-        className="progression-graph__viewport"
-        data-layout-motion={hiddenEdges?.size ? "" : undefined}
-        ref={host}
-      >
+      <div className="progression-graph__viewport" ref={host} style={viewportStyle}>
         <div ref={drawing} />
       </div>
       <div
@@ -381,16 +454,19 @@ export function ProgressionGraphCanvas({
       >
         <PaneIconButton
           label="Zoom In"
+          tooltip={false}
           icon={<Plus size={15} />}
           onClick={() => camera.current?.by(1.2)}
         />
         <PaneIconButton
           label="Zoom Out"
+          tooltip={false}
           icon={<Minus size={15} />}
           onClick={() => camera.current?.by(1 / 1.2)}
         />
         <PaneIconButton
           label="Fit View"
+          tooltip={false}
           icon={<Maximize size={15} />}
           onClick={() => camera.current?.fit()}
         />
@@ -407,7 +483,10 @@ export function ProgressionGraphCanvas({
               onSelect={() => onSelect(node.id)}
               onExpand={(direction, trigger) => onExpand(node.id, direction, trigger)}
               onFocus={(event) => {
-                if (event.currentTarget.matches(":focus-visible"))
+                if (
+                  !restoringFocus.has(event.currentTarget) &&
+                  event.currentTarget.matches(":focus-visible")
+                )
                   camera.current?.reveal(node);
               }}
             />,
@@ -417,11 +496,9 @@ export function ProgressionGraphCanvas({
         );
       })}
       <ul className="progression-graph__relation-text" aria-label="Graph connections">
-        {layout.edges
-          .filter((edge) => !hiddenEdges?.has(edge.id))
-          .map((edge) => (
-            <li key={edge.id}>{edge.ariaLabel}</li>
-          ))}
+        {layout.edges.map((edge) => (
+          <li key={edge.id}>{edge.ariaLabel}</li>
+        ))}
       </ul>
     </>
   );
@@ -441,7 +518,7 @@ function ProgressionCard({
 }: {
   node: ProgressionNode;
   selected: boolean;
-  directions?: ReadonlySet<GraphDirection>;
+  directions?: ReadonlyMap<GraphDirection, BranchStatus>;
   onSelect: () => void;
   onExpand: (direction: GraphDirection, trigger: HTMLElement) => void;
   onFocus: React.FocusEventHandler<HTMLButtonElement>;
@@ -470,16 +547,21 @@ function ProgressionCard({
       </button>
       {data.navigation && (
         <div className="progression-graph__directions">
-          {directions &&
-            [...directions].map((direction) => (
+          {graphDirections.map((direction) => {
+            const branch = directions?.get(direction);
+            const retry = branch?.status === "failed" && branch.confirmed;
+            if (branch?.status !== "ready" && branch?.status !== "pending" && !retry)
+              return null;
+            const label =
+              direction === "up"
+                ? `${retry ? "Retry prerequisites for" : "Expand prerequisites for"} ${data.label}`
+                : `${retry ? "Retry dependents of" : "Expand dependents of"} ${data.label}`;
+            return (
               <PaneIconButton
                 key={direction}
                 data-direction={direction}
-                label={
-                  direction === "up"
-                    ? `Expand prerequisites for ${data.label}`
-                    : `Expand dependents of ${data.label}`
-                }
+                label={label}
+                loading={branch.status === "pending"}
                 icon={
                   direction === "up" ? (
                     <ChevronUp size={15} />
@@ -491,7 +573,8 @@ function ProgressionCard({
                 tooltip={false}
                 onClick={(event) => onExpand(direction, event.currentTarget)}
               />
-            ))}
+            );
+          })}
         </div>
       )}
     </div>
@@ -549,4 +632,47 @@ function edgeGeometry(edge: ProgressionEdge): Required<
     },
     connector,
   };
+}
+
+function intersectsViewport(
+  position: ProgressionNode["position"],
+  size: ProgressionNode["size"],
+  view: GraphViewport,
+  width: number,
+  height: number,
+) {
+  const x = position.x * view.zoom + view.x;
+  const y = position.y * view.zoom + view.y;
+  return (
+    x < width &&
+    y < height &&
+    x + size.width * view.zoom > 0 &&
+    y + size.height * view.zoom > 0
+  );
+}
+
+function movingEdges(before: GraphLayout, after: GraphLayout) {
+  const positions = new Map(before.nodes.map((node) => [node.id, node]));
+  const moved = new Set(
+    after.nodes.flatMap(({ id, position, size }) => {
+      const old = positions.get(id);
+      return old &&
+        (old.position.x !== position.x ||
+          old.position.y !== position.y ||
+          old.size.width !== size.width ||
+          old.size.height !== size.height)
+        ? [id]
+        : [];
+    }),
+  );
+  if (!moved.size) return moved;
+  const previousEdges = new Set(before.edges.map(({ id }) => id));
+  return new Set(
+    after.edges
+      .filter(
+        ({ id, source, target }) =>
+          !previousEdges.has(id) || moved.has(source) || moved.has(target),
+      )
+      .map(({ id }) => id),
+  );
 }

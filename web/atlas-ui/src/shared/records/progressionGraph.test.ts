@@ -7,13 +7,16 @@ import type {
 } from "../../generated/atlas";
 import { layoutProgression, type GraphLayout } from "./progressionGraphLayout";
 import {
-  addRequirements,
+  branchAdditions,
   canvasProgression,
   collapseGraphBranch,
+  expandGraphBranch,
+  graphContents,
   hideOtherBranches,
   recordId,
-  scanGraphBranch,
   startGraph,
+  type GraphContents,
+  type GraphDirection,
   type GraphModel,
 } from "./progressionGraphModel";
 
@@ -57,91 +60,122 @@ function dependent(record: string): ProgressionEntryView {
   };
 }
 
+function expand(
+  graph: GraphModel,
+  record: string,
+  direction: GraphDirection,
+  ...pages: ProgressionView[]
+) {
+  const item = graphContents(graph).items.get(`record:${record}`)!;
+  const next = expandGraphBranch(graph, item, direction, pages);
+  if (!next) throw new Error(`Expected ${record} to expand ${direction}`);
+  return next;
+}
+
+function collapse(graph: GraphModel, record: string, direction: GraphDirection) {
+  const contents = graphContents(graph);
+  return collapseGraphBranch(
+    graph,
+    `record:${record}`,
+    direction,
+    contents,
+    canvasProgression(contents),
+  );
+}
+
+function hide(graph: GraphModel, record: string) {
+  const contents = graphContents(graph);
+  const result = hideOtherBranches(
+    graph,
+    `record:${record}`,
+    contents,
+    canvasProgression(contents),
+  );
+  if (!result) throw new Error(`Expected to hide other branches around ${record}`);
+  return result;
+}
+
+function withDependents(view: ProgressionView) {
+  return expand(startGraph(view, "Root"), "root", "down", view);
+}
+
 describe("Progression graph relationships", () => {
-  it("keeps a shared dependent when another open branch still supplies its expression", () => {
+  it("preserves whole prerequisites for a dependent connected through another open path", () => {
     const branch = dependentWithSharedPrerequisites();
-    const upstream = requirement("near", "/earlier");
-    const root = { ...overview([branch]), prerequisites: [upstream] };
-    const graph = startGraph(root, "Root");
+    const source = withDependents(overview([branch, dependent("near")]));
     const another = dependent("another");
     another.requirements = [requirement("near", "/root")];
-    const expanded = scanGraphBranch(graph, "record:near", "down", () =>
+    const expanded = expand(
+      source,
+      "near",
+      "down",
       overview([
         { ...branch, witnesses: [{ path: "/near", alternative: false }] },
         another,
       ]),
     );
-    if (!("graph" in expanded)) throw new Error("Expected a confirmed branch");
-    expect(expanded.added).toBe(1);
-    // Collapsing root's reverse branch would change nothing while near supplies it.
-    expect(collapseGraphBranch(expanded.graph, "record:root", "down")).toBeUndefined();
-    const remaining = collapseGraphBranch(expanded.graph, "record:near", "down");
-    expect(remaining?.items.has("record:branch")).toBe(true);
-    expect(remaining?.items.has("record:another")).toBe(false);
+    const remaining = collapse(expanded, "near", "down")!;
+    expect(graphContents(remaining).items.has("record:branch")).toBe(true);
+    expect(remaining.requirements.get("record:branch")).toEqual(branch.requirements);
+    expect(graphContents(remaining).items.has("record:another")).toBe(false);
+    expect(collapse(remaining, "near", "down")).toBeUndefined();
   });
 
-  it("rebuilds pruned branches from the first cached page after retaining a scattered subset", () => {
+  it("rebuilds hidden dependents from the cached page without duplicating visible records", () => {
     const root = overview([
       dependent("near"),
       dependentWithSharedPrerequisites(),
       dependent("other"),
     ]);
-    const graph = startGraph(root, "Root");
-    const hidden = hideOtherBranches(graph, "record:root");
-    expect(hidden?.items.has("record:branch")).toBe(false);
-    expect(hidden?.items.has("record:near")).toBe(true);
-    expect(hidden?.items.has("record:other")).toBe(true);
-    if (!hidden) throw new Error("Expected the graph to be narrowed");
-    const expanded = scanGraphBranch(hidden, "record:root", "down", () => root);
-    expect(expanded).toMatchObject({ added: 1 });
-    if (!("graph" in expanded)) throw new Error("Expected a confirmed branch");
-    expect(expanded.graph.items.has("record:branch")).toBe(true);
-    expect(collapseGraphBranch(expanded.graph, "record:root", "down")?.items.size).toBe(
-      1,
-    );
+    const hidden = hide(withDependents(root), "root");
+    expect([...graphContents(hidden).items.keys()].sort()).toEqual([
+      "record:near",
+      "record:other",
+      "record:root",
+    ]);
+    const expanded = expand(hidden, "root", "down", root);
+    expect(graphContents(expanded).items.has("record:branch")).toBe(true);
+    expect(graphContents(collapse(expanded, "root", "down")!).items.size).toBe(1);
   });
 
-  it("drops a detached cycle when the branch connecting it to the anchor collapses", () => {
-    const graph = startGraph(overview([dependentWithSharedPrerequisites()]), "Root");
-    const opened = scanGraphBranch(graph, "record:near", "up", () => ({
+  it("removes a former Hide focus when it is connected only through the collapsed side", () => {
+    const root = overview([dependent("doctor"), dependent("another")]);
+    root.prerequisites = [requirement("earlier", "/earlier")];
+    const focused = hide(withDependents(root), "doctor");
+    const reopened = expand(focused, "root", "down", root);
+    const collapsed = collapse(reopened, "root", "down")!;
+    expect([...graphContents(collapsed).items.keys()]).toEqual(["record:root"]);
+    const doctor = collapse(focused, "doctor", "up")!;
+    expect([...graphContents(doctor).items.keys()]).toEqual(["record:doctor"]);
+  });
+
+  it("drops a detached cycle when the branch connecting it to the selection collapses", () => {
+    const source = withDependents(overview([dependentWithSharedPrerequisites()]));
+    const opened = expand(source, "near", "up", {
       ...overview(),
       prerequisites: [requirement("branch", "/branch")],
-    }));
-    if (!("graph" in opened)) throw new Error("Expected a confirmed branch");
-    expect(opened.added).toBe(1);
-    const collapsed = collapseGraphBranch(opened.graph, "record:root", "down");
-    expect([...(collapsed?.items.keys() ?? [])]).toEqual(["record:root"]);
-    expect(collapsed?.prerequisites.size).toBe(0);
+    });
+    const collapsed = collapse(opened, "root", "down")!;
+    expect([...graphContents(collapsed).items.keys()]).toEqual(["record:root"]);
+    expect(collapsed.requirements.size).toBe(0);
   });
 
-  it("checks past duplicates and invalid witnesses for a visible relationship to an existing card", () => {
+  it("rejects invalid witnesses and adds a valid relationship to an existing card", () => {
     const malformed = dependent("skipped");
     malformed.witnesses = [{ path: "/different", alternative: false }];
-    const root = overview(["a", "b", "c", "b"].map(dependent).concat(malformed));
-    root.required_by.next_offset = 5;
-    root.prerequisites = [requirement("elsewhere", "/earlier")];
-    const graph = startGraph(root, "Root");
-    expect(
-      scanGraphBranch(graph, "record:root", "down", (offset) =>
-        offset == null ? root : undefined,
-      ),
-    ).toEqual({
-      offset: 5,
-    });
-    const branch = scanGraphBranch(graph, "record:root", "down", (offset) =>
-      offset === 5 ? overview([dependent("elsewhere")]) : root,
-    );
-    expect(branch).toMatchObject({ added: 1 });
-    if (!("graph" in branch)) throw new Error("Expected a confirmed branch");
-    expect(branch.graph.items.size).toBe(graph.items.size);
-    expect([...branch.graph.relations.values()]).toContainEqual(
+    const first = overview(["a", "b"].map(dependent));
+    first.prerequisites = [requirement("elsewhere", "/earlier")];
+    const graph = withDependents(first);
+    const root = graphContents(graph).items.get("record:root")!;
+    const duplicates = overview(["a", "b", "a"].map(dependent).concat(malformed));
+    const following = overview([dependent("elsewhere")]);
+    expect([...branchAdditions(graph, root, "down", duplicates)]).toEqual([]);
+    const expanded = expand(graph, "root", "down", duplicates, following);
+    expect(graphContents(expanded).items.size).toBe(graphContents(graph).items.size);
+    expect([...graphContents(expanded).relations.values()]).toContainEqual(
       expect.objectContaining({ source: "record:root", target: "record:elsewhere" }),
     );
-    expect(
-      scanGraphBranch(branch.graph, "record:root", "down", () =>
-        overview([dependent("elsewhere")]),
-      ),
-    ).toMatchObject({ added: 0 });
+    expect(expandGraphBranch(expanded, root, "down", [following])).toBeUndefined();
   });
 
   it("keeps the exact reverse witness inside ANY and shows the other requirement", () => {
@@ -154,7 +188,7 @@ describe("Progression graph relationships", () => {
       requirement("other", "/other", 1),
     ];
     branch.witnesses = [{ path: "/root", alternative: true }];
-    const graph = startGraph(overview([branch]), "Root");
+    const graph = graphContents(withDependents(overview([branch])));
     const all = JSON.stringify(["record:branch", "/all"]);
     const any = JSON.stringify(["record:branch", "/any"]);
     expect([...graph.relations.values()]).toEqual(
@@ -185,39 +219,31 @@ describe("Progression graph relationships", () => {
     expect([...graph.relations.values()]).toHaveLength(5);
   });
 
-  it("consumes held dependents in batches and shares a card across references", () => {
-    const root = overview(["a", "b", "c", "d", "e"].map(dependent));
-    root.prerequisites = [requirement("e", "/earlier")];
-    const graph = startGraph(root, "Root");
-    expect(graph.items.has("record:d")).toBe(false);
-    const next = scanGraphBranch(graph, "record:root", "down", () => root);
-    expect(next).toMatchObject({ added: 2 });
-    if (!("graph" in next)) throw new Error("Expected a confirmed branch");
-    expect(next.graph.items.has("record:d")).toBe(true);
+  it("starts with prerequisites only and adds a complete direction across pages", () => {
+    const first = overview(["a", "b", "c"].map(dependent));
+    const second = overview(["b", "d", "e"].map(dependent));
+    first.prerequisites = [requirement("e", "/earlier")];
+    const initial = startGraph(first, "Root");
+    expect([...graphContents(initial).items.keys()]).toEqual([
+      "record:root",
+      "record:e",
+    ]);
+    const expanded = expand(initial, "root", "down", first, second);
+    const { items, relations } = graphContents(expanded);
+    expect([...items.keys()].sort()).toEqual(
+      ["a", "b", "c", "d", "e", "root"].map((id) => `record:${id}`),
+    );
     expect(
-      scanGraphBranch(next.graph, "record:root", "down", () => root),
-    ).toMatchObject({ added: 0 });
-    const links = [...next.graph.relations.values()];
-    expect(
-      links.some(
-        ({ source, target }) => source === "record:e" && target === "record:root",
-      ),
-    ).toBe(true);
-    expect(
-      links.some(
-        ({ source, target }) => source === "record:root" && target === "record:e",
-      ),
-    ).toBe(true);
+      [...relations.values()].filter(({ source }) => source === "record:root"),
+    ).toHaveLength(5);
   });
 
   it("collapses an ALL made redundant by a visible chain and keeps the source requirements", () => {
-    const graph = sharedPrerequisites();
+    const source = sharedPrerequisites();
     const join = JSON.stringify(["record:branch", "/all"]);
-    expect(canvasProgression(graph).items.has(join)).toBe(true);
-
-    addRequirements(graph, "record:near", [requirement("root", "/medic")]);
+    expect(canvasProgression(graphContents(source)).items.has(join)).toBe(true);
+    const graph = graphContents(openNear(source, [requirement("root", "/medic")]));
     const canvas = canvasProgression(graph);
-
     expect(canvas.items.has(join)).toBe(false);
     expect([...canvas.relations.values()]).toEqual([
       expect.objectContaining({ source: "record:near", target: "record:branch" }),
@@ -230,42 +256,43 @@ describe("Progression graph relationships", () => {
   });
 
   it("keeps an explicit requirement when the other input reaches it through an alternative", () => {
-    const graph = sharedPrerequisites();
-    addRequirements(graph, "record:near", [
-      { kind: "any_of", label: "Any of", path: "/any", depth: 0 },
-      requirement("root", "/medic", 1),
-      requirement("other", "/other", 1),
-    ]);
+    const graph = graphContents(
+      openNear(sharedPrerequisites(), [
+        { kind: "any_of", label: "Any of", path: "/any", depth: 0 },
+        requirement("root", "/medic", 1),
+        requirement("other", "/other", 1),
+      ]),
+    );
     expect(canvasProgression(graph).relations).toEqual(graph.relations);
   });
 
   it("keeps both inputs when the prerequisites refer to each other", () => {
-    const cyclic = startGraph(
-      {
-        ...overview([dependentWithSharedPrerequisites()]),
-        prerequisites: [requirement("near", "/near")],
-      },
-      "Root",
-    );
-    addRequirements(cyclic, "record:near", [requirement("root", "/medic")]);
-
-    expect(canvasProgression(cyclic).relations).toEqual(cyclic.relations);
+    const source = withDependents({
+      ...overview([dependentWithSharedPrerequisites()]),
+      prerequisites: [requirement("near", "/near")],
+    });
+    const graph = graphContents(openNear(source, [requirement("root", "/medic")]));
+    expect(canvasProgression(graph).relations).toEqual(graph.relations);
   });
 
   it("retains a prerequisite shared by records in a cycle", () => {
-    const cyclic = sharedPrerequisites();
-    addRequirements(cyclic, "record:near", [
-      { kind: "all_of", label: "All of", path: "/all", depth: 0 },
-      requirement("root", "/root", 1),
-      requirement("branch", "/branch", 1),
-    ]);
-
-    expect(canvasProgression(cyclic).relations).toEqual(cyclic.relations);
+    const graph = graphContents(
+      openNear(sharedPrerequisites(), [
+        { kind: "all_of", label: "All of", path: "/all", depth: 0 },
+        requirement("root", "/root", 1),
+        requirement("branch", "/branch", 1),
+      ]),
+    );
+    expect(canvasProgression(graph).relations).toEqual(graph.relations);
   });
 });
 
 function sharedPrerequisites() {
-  return startGraph(overview([dependentWithSharedPrerequisites()]), "Root");
+  return withDependents(overview([dependentWithSharedPrerequisites()]));
+}
+
+function openNear(graph: GraphModel, prerequisites: ProgressionRequirementView[]) {
+  return expand(graph, "near", "up", { ...overview(), prerequisites });
 }
 
 function dependentWithSharedPrerequisites() {
@@ -279,7 +306,7 @@ function dependentWithSharedPrerequisites() {
 }
 
 function placeObstacles(columns: number[]) {
-  const graph = startGraph(overview(), "Root");
+  const graph = graphContents(startGraph(overview(), "Root"));
   const layout: GraphLayout = { nodes: [], edges: [] };
   const place = (name: string, x: number, y: number) => {
     const record = navigation(name);
@@ -300,14 +327,19 @@ function placeObstacles(columns: number[]) {
   return { graph, layout };
 }
 
-function addBranch(graph: GraphModel) {
+function addBranch(graph: GraphContents) {
   const next = structuredClone(graph);
   next.items.set("record:new", {
     kind: "record",
     label: "New",
     navigation: navigation("new"),
   });
-  addRequirements(next, "record:new", [requirement("root", "/root")]);
+  next.relations.set("root-to-new", {
+    id: "root-to-new",
+    source: "record:root",
+    target: "record:new",
+    alternative: false,
+  });
   return next;
 }
 
@@ -321,7 +353,7 @@ function fixtureSize(kind: string) {
     : { width: 158, height: 58 };
 }
 
-function fixtureLayout(graph: GraphModel, previous: GraphLayout, anchor?: string) {
+function fixtureLayout(graph: GraphContents, previous: GraphLayout, anchor?: string) {
   return layoutProgression(
     graph,
     new Map([...graph.items].map(([id, item]) => [id, fixtureSize(item.kind)])),
@@ -351,7 +383,7 @@ describe("Progression graph layout", () => {
   });
 
   it("keeps detouring and direct inputs separate at a shared join", async () => {
-    const graph = sharedPrerequisites();
+    const graph = graphContents(sharedPrerequisites());
     const join = JSON.stringify(["record:branch", "/all"]);
     const positions = new Map([
       ["record:root", { x: 52, y: 168 }],

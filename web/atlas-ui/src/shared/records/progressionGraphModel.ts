@@ -20,113 +20,85 @@ export type GraphRelation = {
   alternative: boolean;
 };
 
-type GraphContents = {
+export type GraphContents = {
   items: Map<string, GraphItem>;
   relations: Map<string, GraphRelation>;
 };
 
 type Requirements = readonly ProgressionRequirementView[];
-type Dependent = { item: GraphItem; requirements: Requirements };
-type PagePosition = { offset?: number; index: number };
-type OpenDependents = {
-  records: Map<string, Dependent>;
-  position: PagePosition | null;
-};
+type GraphAddition = { item: GraphItem; requirements: Requirements };
 
 export type GraphDirection = "up" | "down";
-export type GraphModel = GraphContents & {
-  anchor: string;
-  requirements: Map<string, Requirements>;
-  prerequisites: Map<string, Requirements>;
-  dependents: Map<string, OpenDependents>;
-};
+export const graphDirections = ["up", "down"] as const;
 
-const firstPage: PagePosition = { index: 0 };
-const pageReveal = 3;
+export type GraphModel = {
+  anchor: string;
+  records: Map<string, GraphItem>;
+  requirements: Map<string, Requirements>;
+};
 
 export function recordId(navigation: RecordNavigationView) {
   return `record:${navigation.record_key}`;
 }
 
-function emptyGraph(id: string, item: GraphItem): GraphModel {
+export function startGraph(
+  view: ProgressionView,
+  label: string,
+  level?: number,
+): GraphModel {
+  const id = recordId(view.selection);
   return {
     anchor: id,
-    items: new Map([[id, item]]),
-    relations: new Map(),
-    requirements: new Map(),
-    prerequisites: new Map(),
-    dependents: new Map(),
+    records: new Map([
+      [id, { kind: "record", label, navigation: view.selection, level }],
+    ]),
+    requirements: new Map(view.prerequisites.length ? [[id, view.prerequisites]] : []),
   };
 }
 
-function copyGraph(graph: GraphModel): GraphModel {
-  return {
-    anchor: graph.anchor,
-    items: new Map(graph.items),
-    relations: new Map(graph.relations),
-    requirements: new Map(graph.requirements),
-    prerequisites: new Map(graph.prerequisites),
-    dependents: new Map(graph.dependents),
-  };
-}
-
-export function startGraph(view: ProgressionView, label: string, level?: number) {
-  const id = recordId(view.selection);
-  const source = emptyGraph(id, {
-    kind: "record",
-    label,
-    navigation: view.selection,
-    level,
-  });
-  openPrerequisites(source, id, view.prerequisites);
-  const result = scanGraphBranch(source, id, "down", (offset) =>
-    offset == null ? view : undefined,
-  );
-  return "graph" in result && result.added ? result.graph : source;
-}
-
-function openPrerequisites(graph: GraphModel, owner: string, entries: Requirements) {
-  if (entries.length) graph.prerequisites.set(owner, entries);
-  addRequirements(graph, owner, entries);
-}
-
-export function addRequirements(
-  graph: GraphModel,
-  owner: string,
-  entries: Requirements,
-) {
-  if (graph.requirements.has(owner)) return;
-  graph.requirements.set(owner, entries);
-  const parents: { id: string; any: boolean }[] = [];
-  for (const entry of entries) {
-    parents.length = Math.min(parents.length, entry.depth);
-    const parent = parents[parents.length - 1];
-    const id = entry.navigation
-      ? recordId(entry.navigation)
-      : JSON.stringify([owner, entry.path]);
-    if (!graph.items.has(id)) {
-      const kind =
-        entry.kind === "record" && !entry.navigation ? "unresolved" : entry.kind;
-      graph.items.set(id, {
-        kind,
-        label: entry.label,
-        navigation: entry.navigation ?? undefined,
-      });
+export function graphContents(graph: GraphModel): GraphContents {
+  const items = new Map([[graph.anchor, graph.records.get(graph.anchor)!]]);
+  const relations = new Map<string, GraphRelation>();
+  for (const [owner, entries] of graph.requirements) {
+    items.set(owner, graph.records.get(owner)!);
+    const parents: { id: string; any: boolean }[] = [];
+    for (const entry of entries) {
+      parents.length = Math.min(parents.length, entry.depth);
+      const parent = parents[parents.length - 1];
+      const id = entry.navigation
+        ? recordId(entry.navigation)
+        : JSON.stringify([owner, entry.path]);
+      if (!items.has(id)) {
+        items.set(
+          id,
+          graph.records.get(id) ?? {
+            kind:
+              entry.kind === "record" && !entry.navigation ? "unresolved" : entry.kind,
+            label: entry.label,
+            navigation: entry.navigation ?? undefined,
+          },
+        );
+      }
+      const target = parent?.id ?? owner;
+      if (id !== target) {
+        const edge = JSON.stringify([owner, entry.path, id, target]);
+        relations.set(edge, {
+          id: edge,
+          source: id,
+          target,
+          alternative: parent?.any ?? false,
+        });
+      }
+      parents.push({ id, any: entry.kind === "any_of" });
     }
-    const alternative = parent?.any ?? false;
-    const target = parent?.id ?? owner;
-    if (id !== target) {
-      const edge = JSON.stringify([owner, entry.path, id, target]);
-      graph.relations.set(edge, { id: edge, source: id, target, alternative });
-    }
-    parents.push({ id, any: entry.kind === "any_of" });
   }
+  return { items, relations };
 }
 
 function witnessedDependent(
   owner: string,
   entry: ProgressionEntryView,
-): Dependent | undefined {
+): GraphAddition | undefined {
   const paths = new Set(entry.witnesses.map(({ path }) => path));
   if (
     !entry.requirements.some(
@@ -146,141 +118,139 @@ function witnessedDependent(
   };
 }
 
-function addDependent(graph: GraphModel, id: string, dependent: Dependent) {
-  const previous = graph.items.get(id);
-  if (previous?.level == null || dependent.item.level != null)
-    graph.items.set(id, dependent.item);
-  addRequirements(graph, id, dependent.requirements);
+export function* branchAdditions(
+  graph: GraphModel,
+  item: GraphItem,
+  direction: GraphDirection,
+  view: ProgressionView,
+): Generator<GraphAddition> {
+  if (!item.navigation) return;
+  const id = recordId(item.navigation);
+  if (direction === "up") {
+    if (!graph.requirements.has(id) && view.prerequisites.length)
+      yield { item, requirements: view.prerequisites };
+    return;
+  }
+  for (const entry of view.required_by.entries) {
+    const target = recordId(entry.navigation);
+    if (target === id || graph.requirements.has(target)) continue;
+    const addition = witnessedDependent(id, entry);
+    if (addition) yield addition;
+  }
 }
 
-export function addsVisibleRelationships(before: GraphContents, after: GraphContents) {
-  if ([...after.items.keys()].some((id) => !before.items.has(id))) return true;
+export function expandGraphBranch(
+  graph: GraphModel,
+  item: GraphItem,
+  direction: GraphDirection,
+  pages: readonly ProgressionView[],
+): GraphModel | undefined {
+  const records = new Map(graph.records);
+  const requirements = new Map(graph.requirements);
+  for (const page of pages) {
+    for (const addition of branchAdditions(
+      { ...graph, requirements },
+      item,
+      direction,
+      page,
+    )) {
+      const id = recordId(addition.item.navigation!);
+      records.set(id, addition.item);
+      requirements.set(id, addition.requirements);
+    }
+  }
+  return requirements.size > graph.requirements.size
+    ? { ...graph, records, requirements }
+    : undefined;
+}
+
+function losesVisibleRelationships(before: GraphContents, after: GraphContents) {
+  if ([...before.items.keys()].some((id) => !after.items.has(id))) return true;
   const key = ({ source, target, alternative }: GraphRelation) =>
     JSON.stringify([source, target, alternative]);
-  const oldEdges = new Set([...before.relations.values()].map(key));
-  return [...after.relations.values()].some((edge) => !oldEdges.has(key(edge)));
+  const remaining = new Set([...after.relations.values()].map(key));
+  return [...before.relations.values()].some((edge) => !remaining.has(key(edge)));
 }
 
-export function scanGraphBranch(
-  source: GraphModel,
-  id: string,
-  direction: GraphDirection,
-  lookup: (offset?: number) => ProgressionView | undefined,
-  limit = pageReveal,
-): { graph: GraphModel; added: number } | { offset?: number } {
-  if (direction === "up") {
-    if (source.requirements.has(id)) return { graph: source, added: 0 };
-    const overview = lookup();
-    if (!overview) return {};
-    const graph = copyGraph(source);
-    openPrerequisites(graph, id, overview.prerequisites);
-    return {
-      graph,
-      added: Number(
-        addsVisibleRelationships(canvasProgression(source), canvasProgression(graph)),
-      ),
-    };
-  }
-
-  let graph = source;
-  let added = 0;
-  const disclosed = source.dependents.get(id);
-  const records = new Map(disclosed?.records);
-  let position = disclosed ? disclosed.position : firstPage;
-  while (position && added < limit) {
-    const { offset, index } = position;
-    const page = lookup(offset)?.required_by;
-    if (!page) {
-      if (!added) return { offset };
-      break;
-    }
-    const entry = page.entries[index];
-    if (!entry) {
-      const next = page.next_offset;
-      position =
-        next != null && next > (offset ?? 0) ? { offset: next, index: 0 } : null;
-      continue;
-    }
-    position = { offset, index: index + 1 };
-    const target = recordId(entry.navigation);
-    if (target === id || records.has(target)) continue;
-    const dependent = witnessedDependent(id, entry);
-    if (!dependent) continue;
-    const candidate = copyGraph(graph);
-    addDependent(candidate, target, dependent);
-    if (
-      addsVisibleRelationships(canvasProgression(graph), canvasProgression(candidate))
-    )
-      added += 1;
-    // A valid overlapping result belongs to this open branch, too.
-    records.set(target, dependent);
-    graph = candidate;
-  }
-  if (!added) return { graph: source, added: 0 };
-  graph.dependents.set(id, { records, position });
-  return { graph, added };
-}
-
-/** Withdraw one contribution, then replay only branches still attached to the graph. */
 export function collapseGraphBranch(
-  source: GraphModel,
+  graph: GraphModel,
   id: string,
   direction: GraphDirection,
+  contents: GraphContents,
+  canvas: GraphContents,
 ) {
-  if (!(direction === "up" ? source.prerequisites : source.dependents).has(id)) return;
-  const next = emptyGraph(source.anchor, source.items.get(source.anchor)!);
-  // Map iteration also visits newly discovered cards. An isolated cycle never enters the worklist.
-  for (const [owner] of next.items) {
-    const requirements = source.prerequisites.get(owner);
-    if (requirements && (owner !== id || direction !== "up"))
-      openPrerequisites(next, owner, requirements);
-    const dependents = source.dependents.get(owner);
-    if (dependents && (owner !== id || direction !== "down")) {
-      next.dependents.set(owner, dependents);
-      for (const [target, dependent] of dependents.records)
-        addDependent(next, target, dependent);
+  if (!contents.items.get(id)?.navigation) return;
+  if (direction === "up" && !graph.requirements.has(id)) return;
+  const adjacency = new Map<string, Set<string>>();
+  const link = (from: string, to: string) => {
+    const neighbors = adjacency.get(from) ?? new Set<string>();
+    neighbors.add(to);
+    adjacency.set(from, neighbors);
+  };
+  let cutsDependent = false;
+  for (const [owner, requirements] of graph.requirements) {
+    if (owner === id && direction === "up") continue;
+    for (const { navigation } of requirements) {
+      if (!navigation) continue;
+      const input = recordId(navigation);
+      if (input === id && owner !== id && direction === "down") {
+        cutsDependent = true;
+        continue;
+      }
+      link(owner, input);
+      link(input, owner);
     }
   }
-  for (const [survivor, item] of next.items)
-    next.items.set(survivor, source.items.get(survivor) ?? item);
-  if (addsVisibleRelationships(canvasProgression(next), canvasProgression(source)))
-    return next;
+  if (direction === "down" && !cutsDependent) return;
+  const reachable = new Set([id]);
+  for (const owner of reachable) {
+    for (const neighbor of adjacency.get(owner) ?? []) reachable.add(neighbor);
+  }
+  const retained = [...reachable].filter((owner) => owner !== id || direction !== "up");
+  // Restore whole expressions after reachability. Their contextual inputs cannot
+  // reopen the branches that were disconnected by the cut.
+  return pruneGraph(graph, contents, canvas, id, retained);
 }
 
-export function hideOtherBranches(source: GraphModel, selected: string) {
-  const canvas = canvasProgression(source);
-  const selectedItem = source.items.get(selected);
-  const anchor = selectedItem?.navigation
+export function hideOtherBranches(
+  graph: GraphModel,
+  selected: string,
+  contents: GraphContents,
+  canvas: GraphContents,
+) {
+  const anchor = contents.items.get(selected)?.navigation
     ? selected
-    : shownDependents(source, selected)[0];
+    : shownDependents(contents, selected)[0];
   if (!anchor) return;
+  const retained =
+    anchor === selected ? [anchor, ...shownDependents(canvas, anchor)] : [anchor];
+  return pruneGraph(graph, contents, canvas, anchor, retained);
+}
 
-  const next = emptyGraph(anchor, source.items.get(anchor)!);
-  const requirements = source.requirements.get(anchor);
-  if (requirements) openPrerequisites(next, anchor, requirements);
-  if (anchor === selected) {
-    const records = new Map<string, Dependent>();
-    for (const id of shownDependents(canvas, anchor)) {
-      const dependent = {
-        item: source.items.get(id)!,
-        requirements: source.requirements.get(id)!,
-      };
-      addDependent(next, id, dependent);
-      records.set(id, dependent);
-    }
-    if (records.size) {
-      const previous = source.dependents.get(anchor);
-      const keepPosition =
-        previous && [...previous.records.keys()].every((id) => records.has(id));
-      next.dependents.set(anchor, {
-        records,
-        position: keepPosition ? previous.position : firstPage,
-      });
+function pruneGraph(
+  graph: GraphModel,
+  contents: GraphContents,
+  canvas: GraphContents,
+  anchor: string,
+  retained: Iterable<string>,
+) {
+  const requirements = new Map(
+    [...retained].flatMap((owner) => {
+      const entries = graph.requirements.get(owner);
+      return entries ? [[owner, entries] as const] : [];
+    }),
+  );
+  const next: GraphModel = { anchor, records: new Map(), requirements };
+  const keepRecord = (id: string) => next.records.set(id, contents.items.get(id)!);
+  keepRecord(anchor);
+  for (const [owner, entries] of requirements) {
+    keepRecord(owner);
+    for (const { navigation } of entries) {
+      if (navigation) keepRecord(recordId(navigation));
     }
   }
-  for (const [survivor, item] of next.items)
-    next.items.set(survivor, source.items.get(survivor) ?? item);
-  if (addsVisibleRelationships(canvasProgression(next), canvas)) return next;
+  if (losesVisibleRelationships(canvas, canvasProgression(graphContents(next))))
+    return next;
 }
 
 export function isJoin(item: GraphItem) {

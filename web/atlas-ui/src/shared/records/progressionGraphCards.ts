@@ -1,5 +1,5 @@
 import type { CardSize } from "./progressionGraphLayout";
-import { isJoin, type GraphItem, type GraphModel } from "./progressionGraphModel";
+import { isJoin, type GraphItem, type GraphContents } from "./progressionGraphModel";
 
 export function cardLabel(item: GraphItem) {
   if (item.kind === "all_of") return "ALL";
@@ -12,7 +12,10 @@ export function cardMetadata(item: GraphItem) {
   if (item.kind === "unresolved") return "Source text";
 }
 
-export async function measureProgressionCards(graph: GraphModel, surface: HTMLElement) {
+export async function measureProgressionCards(
+  graph: GraphContents,
+  surface: HTMLElement,
+) {
   // Measure the actual card styles in the reader so the font, padding and wrapping
   // seen by ELK match the DOM used inside X6.
   await document.fonts?.ready;

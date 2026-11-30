@@ -79,12 +79,13 @@
   height: max(230px, 100%);
 }
 .progression-graph--fullscreen .progression-graph__body {
-  grid-template-rows: minmax(230px, 2fr) minmax(126px, 1fr);
+  grid-template-rows: minmax(230px, 1.3fr) minmax(214px, 1fr);
   block-size: 100%;
   align-items: stretch;
 }
-.progression-graph--fullscreen .progression-graph__inspector {
+.progression-graph--fullscreen .progression-graph__sections {
   overflow: auto;
+  min-height: 0;
 }
 .progression-graph__relation-text {
   position: absolute;
@@ -202,48 +203,101 @@
 }
 .progression-graph__inspector {
   min-width: 0;
-  padding: 12px;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
   border: 1px solid var(--line);
   border-radius: 9px;
   background: var(--panel);
 }
-.progression-graph__inspector h4,
-.progression-graph__inspector h5 {
-  margin-block: 0 6px;
+.progression-graph__identity,
+.progression-graph__actions {
+  flex-shrink: 0;
+  padding: 10px 12px;
 }
-.progression-graph__inspector h4 {
+.progression-graph__identity h4,
+.progression-graph__section-heading h5 {
+  overflow-wrap: anywhere;
+  margin: 0;
+}
+.progression-graph__identity h4 {
   font-size: 0.95rem;
 }
-.progression-graph__inspector p {
-  margin-block: 8px 0;
+.progression-graph__identity .progression-graph__meta {
+  margin-top: 3px;
 }
-.progression-graph__actions,
+.progression-graph__sections:not(:empty),
+.progression-graph__actions {
+  border-block-start: 1px solid var(--line);
+}
 .progression-graph__requirements {
-  margin-block-start: 10px;
+  padding: 8px 12px;
+}
+.progression-graph__requirements + .progression-graph__requirements {
+  border-block-start: 1px solid var(--line);
 }
 .progression-graph__section-heading {
   display: flex;
-  align-items: baseline;
+  align-items: center;
+  justify-content: space-between;
   flex-wrap: wrap;
-  column-gap: 4px;
+  gap: 4px 6px;
+  min-block-size: 29px;
 }
-.progression-graph__section-heading .ant-btn {
-  padding-inline: 4px;
+.progression-graph__section-heading h5,
+.progression-graph__group,
+.progression-graph__inspector .ant-btn {
+  font-size: 0.8125rem;
 }
-.progression-graph__requirements ul {
+.progression-graph__section-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px;
+}
+.progression-graph__section-actions .ant-btn {
+  padding-inline: 5px;
+  color: var(--link, var(--text));
+}
+.progression-graph__rows {
   list-style: none;
   margin: 0;
-  padding: 0 0 0 8px;
+  padding: 0;
+}
+.progression-graph__rows .progression-graph__rows {
+  margin-inline-start: 6px;
+  padding-inline-start: 6px;
   border-inline-start: 1px solid var(--line);
 }
-.progression-graph__requirements li {
-  margin-block: 4px;
+.progression-graph__group {
+  display: block;
+  padding: 4px 6px;
+  font-weight: 600;
 }
-.progression-graph__requirements .ant-btn {
-  min-height: 29px;
+.progression-graph__relationship.ant-btn {
+  display: flex;
+  width: 100%;
+  min-height: 31px;
   height: auto;
-  text-wrap: wrap;
+  justify-content: space-between;
   text-align: start;
+  white-space: normal;
+  padding: 4px 6px;
+}
+.progression-graph__relationship.ant-btn > span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.progression-graph__relationship svg {
+  flex: none;
+  color: var(--muted);
+}
+.progression-graph__relationship:hover svg,
+.progression-graph__relationship:focus-visible svg {
+  color: currentColor;
+}
+.progression-graph__actions {
+  padding-block: 6px;
 }
 .progression-graph__legend {
   display: flex;
@@ -273,8 +327,18 @@
   .progression-graph--fullscreen .progression-graph__body {
     grid-template-rows: minmax(0, 1fr);
   }
+  .progression-graph:not(.progression-graph--fullscreen) .progression-graph__inspector {
+    max-height: clamp(360px, 56dvh, 690px);
+  }
+  .progression-graph__sections {
+    overflow: auto;
+    min-height: 0;
+  }
 }
 @media (pointer: coarse) {
+  .progression-graph__inspector .ant-btn {
+    min-height: 38px;
+  }
   .progression-graph__controls .pane-toggle {
     width: 41px;
     height: 41px;
