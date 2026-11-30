@@ -169,3 +169,135 @@ it("omits Background Traits with distinct boost slots and named skill choices", 
   expect(screen.getByText("Academia Lore")).toBeVisible();
   expect(screen.getByText("You spent years studying.")).toBeVisible();
 });
+
+const fact = <T,>(value: T) => ({ state: "value" as const, value });
+const number = (value: number) => ({ ...fact(value), adjustment: null });
+const meaning = (value: string, label: string) => ({ value, label });
+
+it("compares creature defenses and movement without an Excerpt column", () => {
+  const row = sourceRow("actor:pool", "Still Pool Hunter");
+  row.record.publication = "Monster Core";
+  row.record.creature_display = { qualifiers: ["Cavern"], uses: [] };
+  renderTable(
+    [row],
+    [
+      {
+        record_key: row.record.record_key,
+        facts: {
+          kind: "creatures",
+          size: fact(meaning("sm", "Small")),
+          armor_class: number(15),
+          hit_points: number(12),
+          saves: { fortitude: number(0), reflex: number(4), will: number(-1) },
+          land_speed: number(0),
+          movement: fact([{ movement_type: fact("swim"), feet: number(25) }]),
+        },
+      },
+    ],
+  );
+  expect(
+    screen.getAllByRole("columnheader").map((header) => header.textContent),
+  ).toEqual(["Name", "Level", "Size", "AC", "HP", "Saves", "Speed", "Traits"]);
+  expect(screen.getAllByRole("cell")).toHaveLength(7);
+  const name = screen.getByRole("rowheader");
+  expect(within(name).getByText("Monster Core")).toBeVisible();
+  expect(within(name).getByText("Cavern")).toBeVisible();
+  expect(
+    screen.getByRole("cell", { name: "Fort +0 · Ref +4 · Will -1" }),
+  ).toBeVisible();
+  expect(screen.getByRole("cell", { name: "0 ft., swim 25 ft." })).toBeVisible();
+});
+
+it("keeps feat action glyphs, prerequisites and the Excerpt aligned", () => {
+  const row = sourceRow("feat:clinic", "Field Clinic");
+  row.record.kind_label = "Skill Feat";
+  renderTable(
+    [row],
+    [
+      {
+        record_key: row.record.record_key,
+        facts: {
+          kind: "feats",
+          action_cost: fact({ glyph: "reaction", label: "reaction" }),
+          prerequisites: {
+            kind: "text",
+            text: "Medicine or Nature\nA healer’s kit",
+            truncated: true,
+          },
+        },
+        excerpt: { text: "Treat injuries quickly.", truncated: false },
+      },
+    ],
+  );
+  expect(
+    screen.getAllByRole("columnheader").map((header) => header.textContent),
+  ).toEqual(["Name", "Level", "Kind", "Actions", "Prerequisites", "Traits", "Excerpt"]);
+  const cells = screen.getAllByRole("cell");
+  expect(cells).toHaveLength(6);
+  expect(within(cells[2]).getByText("reaction")).toBeInTheDocument();
+  expect(
+    cells[2].querySelector('[data-atlas-action-glyph="reaction"]'),
+  ).toBeInTheDocument();
+  expect(cells[3]).toHaveTextContent("Medicine or Nature A healer’s kit…");
+  expect(cells[5]).toHaveTextContent("Treat injuries quickly.");
+});
+
+it("shows the hazard baseline when Stealth is zero and defers incomplete Disable text", () => {
+  const row = sourceRow("actor:rune", "Rune Trap");
+  renderTable(
+    [row],
+    [
+      {
+        record_key: row.record.record_key,
+        facts: {
+          kind: "hazards",
+          complex: fact(false),
+          stealth: number(0),
+          detection_dc: number(10),
+          disable: { kind: "see_record" },
+        },
+      },
+    ],
+  );
+  const cells = screen.getAllByRole("cell");
+  expect(cells).toHaveLength(6);
+  expect(cells[1]).toHaveTextContent("Simple");
+  expect(within(cells[2]).getByText("DC 10")).toBeVisible();
+  expect(within(cells[2]).getByText("Stealth +0")).toBeVisible();
+  expect(cells[3]).toHaveTextContent("See record");
+});
+
+it("keeps ancestry boost slots and flaws distinct and omits Excerpt", () => {
+  const row = sourceRow("ancestry:lake", "Lake Folk");
+  renderTable(
+    [row],
+    [
+      {
+        record_key: row.record.record_key,
+        facts: {
+          kind: "ancestries",
+          hit_points: number(8),
+          size: fact(meaning("med", "Medium")),
+          speed: number(25),
+          vision: fact(meaning("low-light-vision", "Low-Light Vision")),
+          boosts: fact([
+            { free_choice: true, choices: fact([meaning("str", "Strength")]) },
+            {
+              free_choice: false,
+              choices: fact([meaning("str", "Strength"), meaning("dex", "Dexterity")]),
+            },
+          ]),
+          flaws: fact([
+            { free_choice: false, choices: fact([meaning("con", "Constitution")]) },
+          ]),
+        },
+      },
+    ],
+  );
+  expect(
+    screen.getAllByRole("columnheader").map((header) => header.textContent),
+  ).toEqual(["Name", "HP", "Size", "Speed", "Vision", "Boosts and Flaws", "Traits"]);
+  expect(screen.getAllByRole("cell")).toHaveLength(6);
+  expect(screen.getByText("Boosts: Free, Strength or Dexterity")).toBeVisible();
+  expect(screen.getByText("Flaws: Constitution")).toBeVisible();
+});

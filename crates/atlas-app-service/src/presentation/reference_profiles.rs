@@ -79,6 +79,27 @@ fn attribute_choices(
             .collect()
     }))
 }
+pub(crate) struct AncestryBasics {
+    pub hit_points: NumberFactView,
+    pub speed: NumberFactView,
+    pub size: FactView<ReferenceValueView>,
+    pub vision: FactView<ReferenceValueView>,
+    pub boosts: FactView<Vec<AttributeChoiceView>>,
+    pub flaws: FactView<Vec<AttributeChoiceView>>,
+}
+
+pub(crate) fn ancestry_basics(source: &AncestrySource) -> AncestryBasics {
+    let system = SourceFieldView::from(&source.system);
+    AncestryBasics {
+        hit_points: number(system.and_then(|s| (&s.hp).into())),
+        speed: number(system.and_then(|s| (&s.speed).into())),
+        size: reference_size(system.and_then(|s| (&s.size).into())),
+        vision: vision(system.and_then(|s| (&s.vision).into())),
+        boosts: attribute_choices(system.and_then(|s| (&s.boosts).into())),
+        flaws: attribute_choices(system.and_then(|s| (&s.flaws).into())),
+    }
+}
+
 fn proficiency(value: SourceFieldView<'_, &serde_json::Number>) -> FactView<String> {
     fact(value.and_then(|value| match value.as_u64() {
         Some(rank @ 0..=4) => SourceFieldView::Value(
@@ -190,15 +211,16 @@ pub(super) fn item(item: ItemSourceView<'_>) -> Option<RecordBodyView> {
             let s = SourceFieldView::from(&source.system);
             let languages = s.and_then(|s| (&s.languages).into());
             let additional = s.and_then(|s| (&s.additional_languages).into());
+            let basics = ancestry_basics(source);
             RecordBodyView::Ancestry(Box::new(AncestryReferenceView {
-                hit_points: number(s.and_then(|s| (&s.hp).into())),
-                speed: number(s.and_then(|s| (&s.speed).into())),
-                size: reference_size(s.and_then(|s| (&s.size).into())),
-                vision: vision(s.and_then(|s| (&s.vision).into())),
+                hit_points: basics.hit_points,
+                speed: basics.speed,
+                size: basics.size,
+                vision: basics.vision,
                 hands: number(s.and_then(|s| (&s.hands).into())),
                 reach: number(s.and_then(|s| (&s.reach).into())),
-                boosts: attribute_choices(s.and_then(|s| (&s.boosts).into())),
-                flaws: attribute_choices(s.and_then(|s| (&s.flaws).into())),
+                boosts: basics.boosts,
+                flaws: basics.flaws,
                 languages: reference_labels(languages.and_then(|l| (&l.value).into())),
                 language_details: text(languages.and_then(|l| (&l.custom).into())),
                 additional_languages: reference_labels(additional.and_then(|l| (&l.value).into())),

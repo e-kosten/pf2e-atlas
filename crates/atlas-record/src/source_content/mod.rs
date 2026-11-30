@@ -50,6 +50,10 @@ pub use text_projection::plain_text as prepared_plain_text;
 
 mod excerpt;
 pub use excerpt::public_description_excerpt;
+mod table_rules;
+pub use table_rules::{
+    PublicTableRules, hazard_disable_locator, public_feat_prerequisites, public_hazard_disable,
+};
 
 mod definition_references;
 pub use definition_references::{

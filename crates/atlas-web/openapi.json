@@ -20058,6 +20058,132 @@
               "kind"
             ],
             "type": "object"
+          },
+          {
+            "properties": {
+              "armor_class": {
+                "$ref": "#/components/schemas/NumberFactView"
+              },
+              "hit_points": {
+                "$ref": "#/components/schemas/NumberFactView"
+              },
+              "kind": {
+                "enum": [
+                  "creatures"
+                ],
+                "type": "string"
+              },
+              "land_speed": {
+                "$ref": "#/components/schemas/NumberFactView"
+              },
+              "movement": {
+                "$ref": "#/components/schemas/FactView_Vec_ActorMovementView"
+              },
+              "saves": {
+                "$ref": "#/components/schemas/ActorSavesView"
+              },
+              "size": {
+                "$ref": "#/components/schemas/FactView_ReferenceValueView"
+              }
+            },
+            "required": [
+              "size",
+              "armor_class",
+              "hit_points",
+              "saves",
+              "land_speed",
+              "movement",
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "action_cost": {
+                "$ref": "#/components/schemas/FactView_ActionCostView"
+              },
+              "kind": {
+                "enum": [
+                  "feats"
+                ],
+                "type": "string"
+              },
+              "prerequisites": {
+                "$ref": "#/components/schemas/SearchTableRulesText"
+              }
+            },
+            "required": [
+              "action_cost",
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "complex": {
+                "$ref": "#/components/schemas/FactView_bool"
+              },
+              "detection_dc": {
+                "$ref": "#/components/schemas/NumberFactView"
+              },
+              "disable": {
+                "$ref": "#/components/schemas/SearchTableRulesText"
+              },
+              "kind": {
+                "enum": [
+                  "hazards"
+                ],
+                "type": "string"
+              },
+              "stealth": {
+                "$ref": "#/components/schemas/NumberFactView"
+              }
+            },
+            "required": [
+              "complex",
+              "detection_dc",
+              "stealth",
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "boosts": {
+                "$ref": "#/components/schemas/FactView_Vec_AttributeChoiceView"
+              },
+              "flaws": {
+                "$ref": "#/components/schemas/FactView_Vec_AttributeChoiceView"
+              },
+              "hit_points": {
+                "$ref": "#/components/schemas/NumberFactView"
+              },
+              "kind": {
+                "enum": [
+                  "ancestries"
+                ],
+                "type": "string"
+              },
+              "size": {
+                "$ref": "#/components/schemas/FactView_ReferenceValueView"
+              },
+              "speed": {
+                "$ref": "#/components/schemas/NumberFactView"
+              },
+              "vision": {
+                "$ref": "#/components/schemas/FactView_ReferenceValueView"
+              }
+            },
+            "required": [
+              "hit_points",
+              "speed",
+              "size",
+              "vision",
+              "boosts",
+              "flaws",
+              "kind"
+            ],
+            "type": "object"
           }
         ]
       },
@@ -20065,7 +20191,11 @@
         "enum": [
           "spells",
           "equipment",
-          "backgrounds"
+          "backgrounds",
+          "creatures",
+          "feats",
+          "hazards",
+          "ancestries"
         ],
         "type": "string"
       },
@@ -20133,6 +20263,46 @@
           "facts"
         ],
         "type": "object"
+      },
+      "SearchTableRulesText": {
+        "oneOf": [
+          {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "text"
+                ],
+                "type": "string"
+              },
+              "text": {
+                "type": "string"
+              },
+              "truncated": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "text",
+              "truncated",
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "see_record"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind"
+            ],
+            "type": "object"
+          }
+        ]
       },
       "SearchTableSkillChoice": {
         "properties": {

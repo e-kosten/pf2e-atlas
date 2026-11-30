@@ -561,6 +561,12 @@
   max-inline-size: 20rem;
 }
 
+.search-results-table .search-results-table__rules {
+  min-inline-size: 12rem;
+  max-inline-size: 16rem;
+  white-space: pre-line;
+}
+
 .reference-results__scroll[aria-busy="true"] .search-results-table > tbody {
   opacity: var(--reference-loading-opacity, 0.9);
 }

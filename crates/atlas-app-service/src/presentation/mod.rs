@@ -4,7 +4,7 @@ mod activity_references;
 pub(crate) mod actor;
 pub(crate) mod class_reader;
 mod facts;
-mod hazard_readouts;
+pub(crate) mod hazard_readouts;
 mod immunity_reading;
 mod item_reference;
 pub(crate) mod journal;
@@ -13,7 +13,7 @@ pub(crate) mod reference_help;
 #[cfg(test)]
 mod reference_help_tests;
 mod reference_profiles;
-pub(crate) use reference_profiles::attribute_label;
+pub(crate) use reference_profiles::{ancestry_basics, attribute_label};
 mod skill_qualification;
 mod spell;
 mod spell_changes;
@@ -24,8 +24,7 @@ pub(crate) mod spell_rank;
 pub(crate) mod strike;
 use crate::projection::{field_state, navigation_fingerprint};
 use crate::records::RecordReadSection;
-pub(crate) use action_cost::casting_cost;
-use action_cost::item_action_cost;
+pub(crate) use action_cost::{casting_cost, item_action_cost};
 pub(crate) use actor::compose_participant;
 use atlas_app_model::*;
 use atlas_domain::OwnedContentLocator;
@@ -212,7 +211,7 @@ pub(crate) fn record_presentation(
         _ => None,
     };
     let mut body = profile.unwrap_or_else(|| match node {
-        SourceNodeView::Actor(atlas_foundry_model::ActorSourcePF2e::HazardSource(source)) => {
+        SourceNodeView::Actor(atlas_foundry_model::ActorSourcePF2e::HazardSource(_)) => {
             RecordBodyView::Hazard(Box::new(HazardPresentationView {
                 detection_dc: number(SourceFieldView::NotApplicable),
                 broken_threshold: number(SourceFieldView::NotApplicable),
@@ -224,18 +223,8 @@ pub(crate) fn record_presentation(
                     retrieval.source_fingerprint(),
                     sections,
                 ),
-                complex: fact(
-                    SourceFieldView::from(&source.system)
-                        .and_then(|s| (&s.details).into())
-                        .and_then(|s| (&s.is_complex).into())
-                        .map(|b| *b),
-                ),
-                stealth: number(
-                    SourceFieldView::from(&source.system)
-                        .and_then(|s| (&s.attributes).into())
-                        .and_then(|s| (&s.stealth).into())
-                        .and_then(|s| omit_null_leaf((&s.value).into())),
-                ),
+                complex: hazard_readouts::authored_complexity(node),
+                stealth: hazard_readouts::authored_stealth(node),
                 hardness: number(
                     SourceQueryView {
                         source: node,

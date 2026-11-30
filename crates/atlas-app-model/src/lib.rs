@@ -177,7 +177,7 @@ mod search;
 mod search_table;
 pub use search_table::{
     SearchTableBoost, SearchTableExcerpt, SearchTableFacts, SearchTableKind, SearchTablePage,
-    SearchTableRequest, SearchTableRow, SearchTableSkillChoice,
+    SearchTableRequest, SearchTableRow, SearchTableRulesText, SearchTableSkillChoice,
 };
 mod similarity;
 pub use similarity::{

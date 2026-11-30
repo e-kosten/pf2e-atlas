@@ -1,15 +1,68 @@
+use crate::presentation::{self, hazard_readouts};
 use crate::{AppServiceError, AppServiceResult};
 use atlas_app_model::{
     AppErrorCode, ReferenceValueView, SearchTableBoost, SearchTableExcerpt, SearchTableFacts,
-    SearchTableKind, SearchTableSkillChoice,
+    SearchTableKind, SearchTableRulesText, SearchTableSkillChoice,
 };
 use atlas_domain::RecordKey;
-use atlas_foundry_model::generated::PhysicalSystemSourceApexAttribute;
-use atlas_record::source_content::public_description_excerpt;
-use atlas_record::source_record::{ItemSourceView, SourceBackedRecord};
+use atlas_foundry_model::{ActorSourcePF2e, generated::PhysicalSystemSourceApexAttribute};
+use atlas_record::source_content::{
+    ContentReferenceResolver, PublicTableRules, SourceContentLocator, hazard_disable_locator,
+    public_description_excerpt, public_feat_prerequisites, public_hazard_disable,
+};
+use atlas_record::source_record::{ItemSourceView, SourceBackedRecord, SourceNodeView};
 use serde::Serialize;
 
 pub(super) fn table_facts(
+    kind: SearchTableKind,
+    source: &SourceBackedRecord,
+    unit_price_cp: Option<f64>,
+    labels: &dyn ContentReferenceResolver,
+    bounded: &[SourceContentLocator],
+) -> AppServiceResult<SearchTableFacts> {
+    use ItemSourceView::*;
+    let node = SourceNodeView::from(source.source());
+    match (kind, node) {
+        (SearchTableKind::Creatures, SourceNodeView::Actor(ActorSourcePF2e::NPCSource(_))) => {
+            Ok(presentation::actor::table_creature_facts(node))
+        }
+        (SearchTableKind::Hazards, SourceNodeView::Actor(ActorSourcePF2e::HazardSource(_))) => {
+            let stealth = hazard_readouts::authored_stealth(node);
+            let disable = if bounded.contains(&hazard_disable_locator(source)) {
+                PublicTableRules::SeeRecord
+            } else {
+                public_hazard_disable(source, Some(labels))
+            };
+            Ok(SearchTableFacts::Hazards {
+                complex: hazard_readouts::authored_complexity(node),
+                detection_dc: hazard_readouts::detection_dc(&stealth),
+                stealth,
+                disable: table_rules(disable),
+            })
+        }
+        (SearchTableKind::Feats, SourceNodeView::Item(item @ FeatSource(_))) => {
+            Ok(SearchTableFacts::Feats {
+                action_cost: presentation::item_action_cost(item),
+                prerequisites: table_rules(public_feat_prerequisites(source)),
+            })
+        }
+        (SearchTableKind::Ancestries, SourceNodeView::Item(AncestrySource(ancestry))) => {
+            let basics = presentation::ancestry_basics(ancestry);
+            Ok(SearchTableFacts::Ancestries {
+                hit_points: basics.hit_points,
+                speed: basics.speed,
+                size: basics.size,
+                vision: basics.vision,
+                boosts: basics.boosts,
+                flaws: basics.flaws,
+            })
+        }
+        (_, SourceNodeView::Item(item)) => item_facts(kind, item, source.key(), unit_price_cp),
+        _ => Err(inconsistent_kind()),
+    }
+}
+
+pub(super) fn item_facts(
     kind: SearchTableKind,
     item: ItemSourceView<'_>,
     key: &RecordKey,
@@ -107,10 +160,24 @@ pub(super) fn table_facts(
                 lore,
             })
         }
-        _ => Err(AppServiceError::new(
-            AppErrorCode::ArtifactIncompatible,
-            "A table row's kind is inconsistent with its checked item",
-        )),
+        _ => Err(inconsistent_kind()),
+    }
+}
+
+fn inconsistent_kind() -> AppServiceError {
+    AppServiceError::new(
+        AppErrorCode::ArtifactIncompatible,
+        "A table row's kind is inconsistent with its checked source record",
+    )
+}
+
+fn table_rules(rules: PublicTableRules) -> Option<SearchTableRulesText> {
+    match rules {
+        PublicTableRules::Missing => None,
+        PublicTableRules::SeeRecord => Some(SearchTableRulesText::SeeRecord),
+        PublicTableRules::Text { text, truncated } => {
+            Some(SearchTableRulesText::Text { text, truncated })
+        }
     }
 }
 
@@ -145,7 +212,16 @@ fn is_free(values: &[PhysicalSystemSourceApexAttribute]) -> bool {
         .all(|attribute| values.contains(attribute))
 }
 
-pub(super) fn table_excerpt(source: &SourceBackedRecord) -> Option<SearchTableExcerpt> {
+pub(super) fn table_excerpt(
+    kind: SearchTableKind,
+    source: &SourceBackedRecord,
+) -> Option<SearchTableExcerpt> {
+    if matches!(
+        kind,
+        SearchTableKind::Creatures | SearchTableKind::Ancestries
+    ) {
+        return None;
+    }
     let (text, truncated) = public_description_excerpt(source)?;
     Some(SearchTableExcerpt { text, truncated })
 }

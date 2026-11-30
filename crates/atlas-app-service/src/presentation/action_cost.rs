@@ -21,7 +21,7 @@ pub(crate) fn casting_cost(value: &str) -> ActionCostView {
     }
 }
 
-pub(super) fn item_action_cost(item: ItemSourceView<'_>) -> FactView<ActionCostView> {
+pub(crate) fn item_action_cost(item: ItemSourceView<'_>) -> FactView<ActionCostView> {
     if item.family() == "spell" {
         return fact(item.spell_casting_time().map(casting_cost));
     }

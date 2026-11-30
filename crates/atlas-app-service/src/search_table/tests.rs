@@ -1,6 +1,7 @@
 use super::*;
 use crate::{executor::RetrievalExecutor, test_support::fixture_worker_with_executor};
 use atlas_app_model::SearchTableFacts;
+use atlas_record::source_record::SourceNodeView;
 use atlas_search::test_support::{open_source_fixture, record};
 use serde_json::json;
 
@@ -28,6 +29,32 @@ fn one_canonical_kind_family_must_cover_the_entire_scope() {
         table_kind_for_scope(&["background"]),
         Some(SearchTableKind::Backgrounds)
     );
+    for (scope, expected) in [
+        (&["creature"][..], SearchTableKind::Creatures),
+        (&["ancestry"][..], SearchTableKind::Ancestries),
+        (&["hazard"][..], SearchTableKind::Hazards),
+        (
+            &[
+                "ancestry_feat",
+                "class_feat",
+                "general_feat",
+                "skill_feat",
+                "bonus_feat",
+            ][..],
+            SearchTableKind::Feats,
+        ),
+    ] {
+        assert_eq!(table_kind_for_scope(scope), Some(expected));
+    }
+    for kind in [
+        "ancestry_feature",
+        "class_feature",
+        "society_boon",
+        "mythic_calling",
+    ] {
+        assert_eq!(table_kind_for_scope(&[kind]), None);
+        assert_eq!(table_kind_for_scope(&["class_feat", kind]), None);
+    }
     assert_eq!(table_kind_for_scope(&[]), None);
 }
 
@@ -153,7 +180,7 @@ fn background_table_keeps_authored_slots_and_conditional_training_choices() {
         trained_skills,
         skill_choices,
         lore,
-    } = facts::table_facts(SearchTableKind::Backgrounds, item, &key, None).unwrap()
+    } = facts::item_facts(SearchTableKind::Backgrounds, item, &key, None).unwrap()
     else {
         panic!("expected background facts");
     };
@@ -167,4 +194,87 @@ fn background_table_keeps_authored_slots_and_conditional_training_choices() {
     assert_eq!(skill_choices[0].skills.len(), 2);
     assert!(skill_choices[0].conditional);
     assert_eq!(lore, ["Academia Lore"]);
+}
+
+#[test]
+fn hazard_table_defers_an_over_budget_field_in_one_content_batch() {
+    let fixture =
+        fixture_worker_with_executor(RetrievalExecutor::from_test_fixture_factory(1, 16, || {
+            let hazards = [
+                ("tableHazard00001", "Use a key.".into(), 0),
+                (
+                    "tableHazard00002",
+                    "@UUID[Compendium.pf2e.Missing.Item.Missing]{option} ".repeat(1025),
+                    -1,
+                ),
+            ];
+            Ok(open_source_fixture(
+                hazards
+                    .into_iter()
+                    .map(|(id, disable, stealth)| {
+                        record(
+                            "actors",
+                            "Actor",
+                            json!({
+                                "_id": id, "name": id, "type": "hazard",
+                                "system": {
+                                    "attributes": {"stealth": {"value": stealth}},
+                                    "details": {"disable": disable}
+                                }
+                            }),
+                        )
+                    })
+                    .collect(),
+                false,
+            )?)
+        }));
+    let execution = ReadExecutionContext::uncancellable();
+    let expected_artifact_generation = fixture
+        .worker
+        .with_retrieval(&execution, |retrieval| Ok(retrieval.artifact_generation()?))
+        .unwrap();
+    let request = SearchTableRequest {
+        table_kind: SearchTableKind::Hazards,
+        record_keys: vec![
+            "actors:tableHazard00002".into(),
+            "actors:tableHazard00001".into(),
+        ],
+        expected_artifact_generation,
+    };
+    let cancelled = ReadExecutionContext::tracked();
+    cancelled.abandon();
+    let error = fixture
+        .worker
+        .search_table(request.clone(), &cancelled)
+        .unwrap_err();
+    assert_eq!(
+        error.into_app_error().code,
+        AppErrorCode::OperationCancelled
+    );
+
+    let page = fixture.worker.search_table(request, &execution).unwrap();
+    let metrics = fixture.worker.last_read_metrics();
+    assert_eq!(metrics.prepared_content_batches, 1);
+    assert_eq!(metrics.source_body_decodes, 2);
+    for (row, (expected_dc, expected_disable)) in page.rows.iter().zip([
+        (9, atlas_app_model::SearchTableRulesText::SeeRecord),
+        (
+            10,
+            atlas_app_model::SearchTableRulesText::Text {
+                text: "Use a key.".into(),
+                truncated: false,
+            },
+        ),
+    ]) {
+        let SearchTableFacts::Hazards {
+            detection_dc,
+            disable,
+            ..
+        } = &row.facts
+        else {
+            panic!("expected hazard facts");
+        };
+        assert_eq!(detection_dc.value, Some(expected_dc.into()));
+        assert_eq!(disable.as_ref(), Some(&expected_disable));
+    }
 }

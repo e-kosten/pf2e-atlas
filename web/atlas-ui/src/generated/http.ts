@@ -4888,6 +4888,10 @@ export const SearchTableKind = {
   spells: 'spells',
   equipment: 'equipment',
   backgrounds: 'backgrounds',
+  creatures: 'creatures',
+  feats: 'feats',
+  hazards: 'hazards',
+  ancestries: 'ancestries',
 } as const;
 
 /**
@@ -6423,6 +6427,14 @@ export interface SearchTableSkillChoice {
   skills: ReferenceValueView[];
 }
 
+export type SearchTableRulesText = {
+  kind: 'text';
+  text: string;
+  truncated: boolean;
+} | {
+  kind: 'see_record';
+};
+
 export type SearchTableFacts = {
   cast?: ActionCostView;
   kind: 'spells';
@@ -6441,6 +6453,32 @@ export type SearchTableFacts = {
   lore: string[];
   skill_choices: SearchTableSkillChoice[];
   trained_skills: ReferenceValueView[];
+} | {
+  armor_class: NumberFactView;
+  hit_points: NumberFactView;
+  kind: 'creatures';
+  land_speed: NumberFactView;
+  movement: FactViewVecActorMovementView;
+  saves: ActorSavesView;
+  size: FactViewReferenceValueView;
+} | {
+  action_cost: FactViewActionCostView;
+  kind: 'feats';
+  prerequisites?: SearchTableRulesText;
+} | {
+  complex: FactViewBool;
+  detection_dc: NumberFactView;
+  disable?: SearchTableRulesText;
+  kind: 'hazards';
+  stealth: NumberFactView;
+} | {
+  boosts: FactViewVecAttributeChoiceView;
+  flaws: FactViewVecAttributeChoiceView;
+  hit_points: NumberFactView;
+  kind: 'ancestries';
+  size: FactViewReferenceValueView;
+  speed: NumberFactView;
+  vision: FactViewReferenceValueView;
 };
 
 export interface SearchTableRow {
