@@ -3,6 +3,7 @@ import { expect, test } from "@playwright/test";
 // Exact RecordKeys from the managed PF2e source pin.
 const BATTLE_MEDICINE = "feats-srd:wYerMk6F1RZb0Fwt";
 const MEDIC = "feats-srd:MJg24e9fJd7OASvF";
+const WAR_MAGE = "feats-srd:OlGO7dCLaghUXlQb";
 const PATHFINDER_AGENT = "feats-srd:QnB5ArlO4wlRXQ2E";
 const WERECREATURE = "feats-srd:AfreuohzCrdqJdRt";
 const SPEAKERS_DEFENSE = "feats-srd:J7j6sSIdkwMwoZTx";
@@ -1151,6 +1152,60 @@ test("keeps cards and their expansion arrows clickable after fitting an expanded
   await expect(
     surface.getByRole("button", { name: "Holistic Care, Level 6" }),
   ).toBeVisible();
+});
+
+test("leaves room for arrowheads on War Mage's crowded downstream row", async ({
+  page,
+}) => {
+  await page.goto(
+    "/records/" + WAR_MAGE + "?record_view=explore&record_tab=progression",
+  );
+  await page.getByText("Graph", { exact: true }).click();
+  await page.getByRole("button", { name: "Open fullscreen graph" }).press("Enter");
+  const graph = page.getByRole("dialog", { name: "Progression graph", exact: true });
+  await graph
+    .getByRole("button", {
+      name: "Expand dependents of War Mage Dedication",
+      exact: true,
+    })
+    .press("Enter");
+
+  const targets = [
+    "Intimidating Spell, Level 6",
+    "Siege Ritualist, Level 4",
+    "Shielding Formation, Level 8",
+    "Spellshield, Level 8",
+  ];
+  await expect(
+    graph.getByRole("button", { name: targets[3], exact: true }),
+  ).toBeVisible();
+  const approaches = await graph.evaluate((root, labels) => {
+    const targetIds = new Map(
+      [...root.querySelectorAll<HTMLElement>("[data-graph-node]")]
+        .filter((node) => labels.includes(node.getAttribute("aria-label") ?? ""))
+        .map((node) => [node.dataset.graphNode, node.getAttribute("aria-label")]),
+    );
+    return [...root.querySelectorAll(".x6-edge")].flatMap((edge) => {
+      const id = JSON.parse(edge.getAttribute("data-cell-id") ?? "[]");
+      const label = targetIds.get(id[3]);
+      if (!label) return [];
+      const path = edge.querySelector("path[marker-end]")?.getAttribute("d");
+      const commands = path?.match(/[MLC][^MLC]+/g);
+      const start = commands
+        ?.at(-2)
+        ?.match(/[-.\d]+/g)
+        ?.slice(-2)
+        .map(Number);
+      const end = commands
+        ?.at(-1)
+        ?.match(/[-.\d]+/g)
+        ?.map(Number);
+      if (!start || !end) return [];
+      return [{ label, length: Math.hypot(end[0] - start[0], end[1] - start[1]) }];
+    });
+  }, targets);
+  expect(approaches.map(({ label }) => label).sort()).toEqual(targets.sort());
+  for (const { length } of approaches) expect(length).toBeGreaterThanOrEqual(7);
 });
 
 test("hides other branches, then collapses and reopens a retained direction", async ({

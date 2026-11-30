@@ -25,6 +25,19 @@ export type GraphLayout = { nodes: ProgressionNode[]; edges: ProgressionEdge[] }
 export type CardSize = { width: number; height: number };
 type Box = GraphPoint & CardSize;
 export type Side = "up" | "down" | "left" | "right";
+export const edgeStyle = {
+  cornerRadius: 6,
+  strokeWidth: 1.5,
+  arrowLength: 5,
+  arrowGap: 3,
+};
+const arrowApproach = Math.ceil(
+  edgeStyle.cornerRadius +
+    edgeStyle.strokeWidth +
+    edgeStyle.arrowLength +
+    edgeStyle.arrowGap +
+    2,
+);
 const clearance = 10;
 const edgeClearance = 6;
 const localShifts = [0, -56, 56, -112, 112];
@@ -272,14 +285,13 @@ function hitsBox(points: GraphPoint[], box: Box, padding = edgeClearance) {
   });
 }
 
-function port(box: Box, side: Side, offset = 0): [GraphPoint, GraphPoint] {
+function port(box: Box, side: Side, offset = 0, stub = 10): [GraphPoint, GraphPoint] {
   const x =
     box.x +
     (side === "left" ? 0 : side === "right" ? box.width : box.width / 2 + offset);
   const y =
     box.y +
     (side === "up" ? 0 : side === "down" ? box.height : box.height / 2 + offset / 2);
-  const stub = 10;
   return [
     { x, y },
     {
@@ -464,6 +476,27 @@ function chooseRoute(
   for (const [sourceHandle, targetHandle] of pairs) {
     const [start, from] = port(source, sourceHandle);
     const [end, to] = port(target, targetHandle, offset);
+    // Text measurement can put otherwise aligned card centers half a pixel apart.
+    if (
+      edge.arrow &&
+      sourceHandle === vertical[0] &&
+      targetHandle === vertical[1] &&
+      Math.abs(start.x - end.x) <= 1
+    ) {
+      start.x = end.x;
+      from.x = end.x;
+    } else if (
+      edge.arrow &&
+      sourceHandle === horizontal[0] &&
+      targetHandle === horizontal[1] &&
+      Math.abs(start.y - end.y) <= 1
+    ) {
+      start.y = end.y;
+      from.y = end.y;
+    }
+    const [, landing] = edge.arrow
+      ? port(target, targetHandle, offset, arrowApproach)
+      : [end, to];
     const midY = (from.y + to.y) / 2;
     const preferredY =
       from.y + Math.sign(to.y - from.y) * Math.min(13, Math.abs(midY - from.y));
@@ -471,6 +504,7 @@ function chooseRoute(
       (from.x + to.x) / 2,
       to.x,
       from.x,
+      landing.x,
       ...obstacles.flatMap((box) => [box.x - 16, box.x + box.width + 16]),
     ]);
     const ys = new Set([
@@ -478,6 +512,7 @@ function chooseRoute(
       midY,
       from.y,
       to.y,
+      landing.y,
       ...obstacles.flatMap((box) => [box.y - 16, box.y + box.height + 16]),
     ]);
     const paths = [
@@ -509,9 +544,16 @@ function chooseRoute(
       if (!cleanTurns(points)) continue;
       const blocked = obstacles.filter((box) => hitsBox(points, box)).length;
       if (blocked && best) continue;
+      const routeSegments = segments(points);
+      const approach = routeSegments[routeSegments.length - 1];
+      // The rounded corner and X6's marker inset both shorten the final shaft.
+      const shortfall = edge.arrow
+        ? Math.max(0, arrowApproach - (approach.end - approach.start))
+        : 0;
       const cost =
         blocked * 100_000 +
-        routeInterference(edge, segments(points), painted) +
+        shortfall * 24 +
+        routeInterference(edge, routeSegments, painted) +
         points
           .slice(1)
           .reduce(

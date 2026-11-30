@@ -21,6 +21,7 @@ import { cardLabel, cardMetadata } from "./progressionGraphCards";
 import { graphDirections, type GraphDirection } from "./progressionGraphModel";
 import type { BranchStatus } from "./progressionGraphSession";
 import {
+  edgeStyle,
   type GraphLayout,
   type ProgressionEdge,
   type ProgressionNode,
@@ -62,7 +63,6 @@ const directions: Record<Side, string> = {
   right: "right",
 };
 const zoomBounds: [number, number] = [0.23, 1.5];
-const arrowClearance = 3;
 const motionTime = 180;
 const viewportStyle = { "--progression-motion": `${motionTime}ms` } as CSSProperties;
 
@@ -395,12 +395,12 @@ export function ProgressionGraphCanvas({
             attrs: {
               line: {
                 stroke: "var(--muted)",
-                strokeWidth: 1.5,
+                strokeWidth: edgeStyle.strokeWidth,
                 strokeDasharray: edge.alternative ? "2 4" : null,
                 targetMarker: edge.arrow
                   ? {
                       tagName: "path",
-                      d: "M -5 -4 L 0 0 L -5 4",
+                      d: `M -${edgeStyle.arrowLength} -4 L 0 0 L -${edgeStyle.arrowLength} 4`,
                       transform: "rotate(0)",
                       refX: 0,
                       fill: "none",
@@ -596,12 +596,13 @@ function edgeGeometry(edge: ProgressionEdge): Required<
   target: TerminalData;
 } {
   const route = edge.data?.route;
-  const connector = { name: "rounded", args: { radius: 6 } };
+  const connector = { name: "rounded", args: { radius: edgeStyle.cornerRadius } };
   if (route && route.length >= 2) {
     const target = route[route.length - 1];
     const approach = route[route.length - 2];
     const distance = Math.hypot(approach.x - target.x, approach.y - target.y);
-    const trim = edge.arrow && distance ? Math.min(arrowClearance / distance, 0.5) : 0;
+    const trim =
+      edge.arrow && distance ? Math.min(edgeStyle.arrowGap / distance, 0.5) : 0;
     return {
       source: route[0],
       target: {
@@ -622,7 +623,7 @@ function edgeGeometry(edge: ProgressionEdge): Required<
       anchor: { name: to },
       connectionPoint: {
         name: "anchor",
-        args: { offset: edge.arrow ? arrowClearance : 0 },
+        args: { offset: edge.arrow ? edgeStyle.arrowGap : 0 },
       },
     },
     vertices: [],
