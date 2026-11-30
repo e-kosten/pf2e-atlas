@@ -2098,16 +2098,20 @@ seven facts into one flowing sentence, and do not create a card for each number.
 Apply the same distinction in vehicle defenses and future creature/encounter work;
 the exact groups depend on the task, not a universal number of facts per row.
 
-Use an Ant Table when users compare a repeated dimension across rows rather than
-forcing tabular information into label/value runs. Class readers open with the
-authored introduction, then show key attribute, HP per level and starting
-proficiencies. Put a choice beside the fact it qualifies and link to the source
-rules for its options. The advancement table combines supplied feature grants
-and feat or skill choices by level. Keep unavailable schedules and unplaced
-features visible. Link to the authored advancement and spell tables in the class
-chapter where Atlas can verify their destinations. Compact table rows suit short
-progression values; prose-heavy roll tables need more cell spacing. Keep
-source-authored tables as tables.
+Use an Ant Table when users compare a repeated dimension across rows. In class
+readers, advancement is a sequence within the document. Use a semantic table
+that shares the reader's spacing.
+Class readers open with the authored introduction, then show key attribute, HP
+per level and starting proficiencies. Put a choice beside the fact it qualifies
+and link to the source rules for its options. Keep the full rules link with the
+introduction and the authored advancement table link with the level rows.
+
+The advancement table combines supplied feature grants and feat or skill choices
+by level. Feat slots can open editable Search criteria limited to that level or
+lower. Keep unavailable schedules and unplaced features visible. Link to the
+authored spell tables in the class chapter where Atlas can verify their
+destinations. Compact table rows suit short progression values; prose-heavy roll
+tables need more cell spacing. Keep source-authored tables as tables.
 
 ### Character sheets
 
