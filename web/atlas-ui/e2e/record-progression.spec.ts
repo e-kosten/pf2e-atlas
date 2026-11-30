@@ -1341,6 +1341,42 @@ test("fits the full War Mage sequence closer and preserves its camera through ei
   expect(await selectedPosition()).toBe(anchor);
 });
 
+test("keeps Resuscitate and its proficiency near Medic when War Mage expands", async ({
+  page,
+}) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.goto("/records/" + MEDIC + "?record_view=explore&record_tab=progression");
+  await page.getByText("Graph", { exact: true }).click();
+  await page.getByRole("button", { name: "Open fullscreen graph" }).press("Enter");
+  const dialog = page.getByRole("dialog", { name: "Progression graph", exact: true });
+  const viewport = dialog.locator(".progression-graph__viewport");
+  const card = (name: string) => viewport.getByRole("button", { name, exact: true });
+  const connections = dialog.getByRole("list", { name: "Graph connections" });
+  const centerX = (name: string) =>
+    card(name).evaluate((node) => {
+      const group = node.closest<SVGGElement>(".x6-node")!;
+      const width = group.querySelector("foreignObject")!.width.baseVal.value;
+      return group.transform.baseVal.consolidate()!.matrix.e + width / 2;
+    });
+
+  await card("Expand dependents of Battle Medicine").press("Enter");
+  await card("Expand dependents of Medic Dedication").press("Enter");
+  await expect(card("Resuscitate, Level 16")).toBeVisible();
+  await card("War Mage Dedication").press("Enter");
+  await card("Expand dependents of War Mage Dedication").press("Enter");
+  await expect(card("Arcana of Iron, Level 6")).toBeVisible();
+
+  const medic = await centerX("Medic Dedication, Level 2");
+  for (const requirement of ["Resuscitate, Level 16", "Legendary in Medicine"])
+    expect(Math.abs((await centerX(requirement)) - medic)).toBeLessThan(320);
+  await expect(
+    connections.getByText("Legendary in Medicine is required by All of"),
+  ).toBeAttached();
+  await expect(
+    connections.getByText("All of is required by Resuscitate"),
+  ).toBeAttached();
+});
+
 test("hides other branches, then collapses and reopens a retained direction", async ({
   page,
 }) => {

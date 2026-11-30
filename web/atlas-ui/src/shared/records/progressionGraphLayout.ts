@@ -228,7 +228,10 @@ async function reflowExpansion(
   }
 
   const local = await anchoredReflow(graph, sizes, outward, anchor, neighborhood);
-  if (local && improves(local)) return local;
+  if (local && improves(local)) {
+    bringLeafBranchesCloser(graph, local, anchor, neighborhood);
+    return local;
+  }
 
   const component = connectedCards(adjacent, anchor);
   if ([...newBranch].some((id) => !component.has(id))) return outward;
@@ -238,7 +241,9 @@ async function reflowExpansion(
   )
     return outward;
   const wider = await anchoredReflow(graph, sizes, outward, anchor, component);
-  return wider && improves(wider) ? wider : outward;
+  if (!wider || !improves(wider)) return outward;
+  bringLeafBranchesCloser(graph, wider, anchor, component);
+  return wider;
 }
 
 async function compactSurvivors(
@@ -251,6 +256,7 @@ async function compactSurvivors(
   if (component.size < 2) return previous;
   const compact = await anchoredReflow(graph, sizes, previous, anchor, component);
   if (!compact) return previous;
+  bringLeafBranchesCloser(graph, compact, anchor, component);
 
   const before = extent(previous, component);
   const after = extent(compact, component);
@@ -292,6 +298,96 @@ async function anchoredReflow(
     occupied.push(box);
   }
   return new Map([...baseline, ...candidate]);
+}
+
+function bringLeafBranchesCloser(
+  graph: GraphContents,
+  boxes: Map<string, Box>,
+  anchor: string,
+  movable: Set<string>,
+) {
+  const neighbors = cardNeighbors(graph);
+  const relations = [...graph.relations.values()];
+  for (const [join, item] of graph.items) {
+    if (!isJoin(item) || !movable.has(join)) continue;
+    const children = relations.filter(({ source }) => source === join);
+    if (children.length !== 1) continue;
+    const child = children[0].target;
+    if (!graph.items.get(child)?.navigation || neighbors.get(child)?.size !== 1)
+      continue;
+
+    const parents = relations
+      .filter(({ target }) => target === join)
+      .map(({ source }) => source);
+    const records = parents.filter((id) => graph.items.get(id)?.navigation);
+    const context = parents.filter((id) => !graph.items.get(id)?.navigation);
+    if (
+      records.length !== 1 ||
+      !context.length ||
+      context.some((id) => neighbors.get(id)?.size !== 1)
+    )
+      continue;
+
+    // A join with one record input can be placed beside that record when its
+    // other inputs and its output have no connections outside the group.
+    const group = new Set([join, child, ...context]);
+    if (group.has(anchor) || [...group].some((id) => !movable.has(id))) continue;
+    const parent = boxes.get(records[0])!;
+    const junction = boxes.get(join)!;
+    const targetX = parent.x + (parent.width - junction.width) / 2;
+    if (
+      junction.y < parent.y + parent.height + clearance ||
+      Math.abs(targetX - junction.x) < 3 * minimumReflowGain
+    )
+      continue;
+
+    const fixed = [...boxes].flatMap(([id, box]) => (group.has(id) ? [] : [box]));
+    const branch = [...group].map((id) => [id, boxes.get(id)!] as const);
+    const left = Math.min(...[...boxes.values()].map((box) => box.x));
+    const right = Math.max(...[...boxes.values()].map((box) => box.x + box.width));
+    let best = distance(parent, junction) - minimumReflowGain;
+    let position: { x: number; y: number } | undefined;
+    const row = parent.height + clearance;
+    for (const y of [0, Math.round(row / 2), row]) {
+      const shifts = new Set([targetX - junction.x]);
+      for (const [, box] of branch) {
+        for (const block of fixed) {
+          if (
+            box.y + y >= block.y + block.height + clearance ||
+            block.y >= box.y + y + box.height + clearance
+          )
+            continue;
+          shifts.add(block.x - box.x - box.width - clearance);
+          shifts.add(block.x + block.width + clearance - box.x);
+        }
+      }
+      for (const x of shifts) {
+        const score = distance(parent, {
+          ...junction,
+          x: junction.x + x,
+          y: junction.y + y,
+        });
+        if (score >= best) continue;
+        if (
+          branch.some(
+            ([, box]) =>
+              box.x + x < left ||
+              box.x + x + box.width > right ||
+              fixed.some((block) =>
+                overlaps({ ...box, x: box.x + x, y: box.y + y }, block),
+              ),
+          )
+        )
+          continue;
+        best = score;
+        position = { x, y };
+      }
+    }
+    if (position) {
+      for (const [id, box] of branch)
+        boxes.set(id, { ...box, x: box.x + position.x, y: box.y + position.y });
+    }
+  }
 }
 
 function alignPositions(positions: Map<string, Box>, anchor: string, pinned: Box) {
