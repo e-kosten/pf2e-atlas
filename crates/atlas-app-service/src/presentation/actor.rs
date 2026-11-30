@@ -1011,6 +1011,7 @@ pub(crate) fn manual_presentation(
     };
     RecordPresentationView {
         grants: None,
+        class_feature_class: None,
         classification: "PC".into(),
         identity: RecordSummaryView {
             creature_display: None,

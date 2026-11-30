@@ -1845,6 +1845,12 @@ export interface ReferenceFilterActionView {
   predicate: QueryPredicate;
 }
 
+export interface ClassSpellSearchView {
+  focus?: ReferenceFilterActionView;
+  tradition_choice?: string;
+  traditions: ReferenceFilterActionView[];
+}
+
 export interface ClassWeaponProficiencyView {
   label: string;
   rank: string;
@@ -1872,6 +1878,7 @@ export interface ClassReferenceView {
   perception: FactViewString;
   reflex: FactViewString;
   simple_weapons: FactViewString;
+  spell_search?: ClassSpellSearchView;
   spellcasting: FactViewString;
   standard_hit_points: boolean;
   starting_skill?: ClassChoiceView | null;
@@ -3968,6 +3975,11 @@ export type RecordBodyView = {
   kind: 'content';
 };
 
+export interface RecordTitleLinkView {
+  record_key: string;
+  title: string;
+}
+
 export interface RecordGrantLinkView {
   navigation: RecordNavigationView;
   record: RecordSummaryView | null;
@@ -3983,6 +3995,8 @@ export interface RecordGrantsView {
 
 export interface RecordPresentationView {
   body: RecordBodyView;
+  /** A uniquely supported class destination for the selected root class feature. */
+  class_feature_class?: RecordTitleLinkView;
   classification: string;
   content: PreparedContentFieldView[];
   embedded: EmbeddedRecordLinkView[];
@@ -5120,11 +5134,6 @@ export type MatchPreviewView = {
   columns: string[];
   kind: 'table';
 };
-
-export interface RecordTitleLinkView {
-  record_key: string;
-  title: string;
-}
 
 export interface NamedCreatureLinksView {
   base?: RecordTitleLinkView;

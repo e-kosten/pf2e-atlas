@@ -425,6 +425,7 @@ pub(crate) fn record_presentation(
     reference_profiles::resolve_links(&mut body, retrieval)?;
     Ok(RecordPresentationView {
         grants: None,
+        class_feature_class: None,
         classification: classification(node, &identity),
         identity,
         content: vec![],

@@ -1939,6 +1939,9 @@
           "simple_weapons": {
             "$ref": "#/components/schemas/FactView_String"
           },
+          "spell_search": {
+            "$ref": "#/components/schemas/ClassSpellSearchView"
+          },
           "spellcasting": {
             "$ref": "#/components/schemas/FactView_String"
           },
@@ -2030,6 +2033,26 @@
           "skill_increase"
         ],
         "type": "string"
+      },
+      "ClassSpellSearchView": {
+        "properties": {
+          "focus": {
+            "$ref": "#/components/schemas/ReferenceFilterActionView"
+          },
+          "tradition_choice": {
+            "type": "string"
+          },
+          "traditions": {
+            "items": {
+              "$ref": "#/components/schemas/ReferenceFilterActionView"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "traditions"
+        ],
+        "type": "object"
       },
       "ClassUnavailableScheduleView": {
         "properties": {
@@ -16520,6 +16543,10 @@
         "properties": {
           "body": {
             "$ref": "#/components/schemas/RecordBodyView"
+          },
+          "class_feature_class": {
+            "$ref": "#/components/schemas/RecordTitleLinkView",
+            "description": "A uniquely supported class destination for the selected root class feature."
           },
           "classification": {
             "type": "string"

@@ -1579,3 +1579,29 @@ it("keeps the Notes heading when the opening creature field is unavailable", () 
   render(<RecordPresentation presentation={presentation} onReference={vi.fn()} />);
   expect(screen.getByRole("heading", { name: "Notes" })).toBeVisible();
 });
+
+it("links the verified class using local reading and an exact native URL", () => {
+  const open = vi.fn();
+  const detail = detailFixture("classfeatures:rage", "Rage");
+  const presentation = {
+    ...detail.presentation,
+    class_feature_class: {
+      record_key: "classes:barbarian",
+      title: "Barbarian",
+    },
+  };
+  render(
+    <ReferenceHelpProvider onReference={open}>
+      <RecordPresentation presentation={presentation} onReference={open} />
+    </ReferenceHelpProvider>,
+    { wrapper: RouterTestContext },
+  );
+
+  const link = screen.getByRole("link", { name: "Barbarian" });
+  expect(link).toHaveAttribute("href", "/records/classes:barbarian");
+  expect(link.parentElement).toHaveTextContent("Class · Barbarian");
+  fireEvent.click(link, { metaKey: true });
+  expect(open).not.toHaveBeenCalled();
+  fireEvent.click(link);
+  expect(open).toHaveBeenCalledExactlyOnceWith("classes:barbarian", link);
+});

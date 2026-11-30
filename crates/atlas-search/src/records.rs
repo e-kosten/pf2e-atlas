@@ -167,6 +167,12 @@ impl AtlasRetrievalService {
         self.summaries(&keys)
     }
 
+    pub fn has_eligible_record(&self, filter: &QueryPredicate) -> Result<bool, SearchError> {
+        Ok(self
+            .index
+            .has_eligible_record(&self.predicate(Some(filter))?)?)
+    }
+
     pub fn list_records(
         &self,
         request: ListRecordsRequest<'_>,

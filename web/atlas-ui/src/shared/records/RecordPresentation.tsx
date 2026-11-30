@@ -48,6 +48,7 @@ import { FactLine, factText, isEmptyFactValue } from "./presentationFacts";
 import { PreparedContent, type RecordReferenceHandler } from "./PreparedContent";
 import { PrerequisiteContent } from "./PrerequisiteContent";
 import { OpenRecordProgression } from "./recordExploreLocation";
+import { useReferenceRecordNavigation } from "./ReferenceHelp";
 import { SpellReference } from "./SpellReference";
 import { PhysicalReference } from "./PhysicalReference";
 import { ActionCost } from "./ActionCost";
@@ -267,6 +268,7 @@ export function NamedCreatureLinkRows({
 
 export function RecordIdentity({
   identity,
+  classFeatureClass,
   equipmentFamily,
   creatureFamily,
   creatureLinkPlacement,
@@ -291,6 +293,7 @@ export function RecordIdentity({
   badgeExplanations,
 }: {
   identity?: RecordSummaryView;
+  classFeatureClass?: RecordTitleLinkView;
   equipmentFamily?: EquipmentFamilyReferenceView;
   creatureFamily?: CreatureFamilyView;
   creatureLinkPlacement?: CreatureLinkPlacementView;
@@ -319,6 +322,7 @@ export function RecordIdentity({
   ) => void;
 }) {
   const atlasRouter = useAtlasRouter();
+  const referenceNavigation = useReferenceRecordNavigation();
   const source = identity?.publication?.trim();
   const scenario = identity?.creature_display;
   const scenarioContext = scenario?.scenario_context;
@@ -395,6 +399,13 @@ export function RecordIdentity({
                 </p>
               )}
             </div>
+          )}
+          {classFeatureClass && (
+            <RecordIdentityLinks
+              label="Class"
+              records={[classFeatureClass]}
+              onReference={onIdentityReference ?? referenceNavigation}
+            />
           )}
           {canonicalRecord && (
             <RecordIdentityLinks
@@ -545,6 +556,7 @@ export function RecordPresentationIdentity({
       actions={actions}
       showOwnerReturn={showOwnerReturn}
       identity={presentation?.identity}
+      classFeatureClass={presentation?.class_feature_class}
       equipmentFamily={equipmentFamily}
       creatureFamily={creatureFamily}
       creatureLinkPlacement={creatureLinkPlacement}

@@ -270,6 +270,7 @@ pub(super) fn item(item: ItemSourceView<'_>) -> Option<RecordBodyView> {
                 class_dc: None,
                 journal: None,
                 feat_search: None,
+                spell_search: None,
             }))
         }
         ItemSourceView::DeitySource(source) => {
