@@ -160,9 +160,12 @@ mod prepared_content;
 mod presentation;
 mod reference_profiles;
 pub use reference_profiles::{
-    AncestryReferenceView, ArmyReferenceView, AttributeChoiceView, ClassReferenceView,
-    DeityReferenceView, DeitySanctificationView, HeritageReferenceView,
-    ObjectDefensesReferenceView, ReferenceGrantView, VehicleReferenceView,
+    AncestryReferenceView, ArmyReferenceView, AttributeChoiceView, ClassAdvancementView,
+    ClassChoiceView, ClassFeatureKind, ClassFeatureView, ClassJournalChoiceView, ClassJournalView,
+    ClassLevelView, ClassReferenceView, ClassScheduleChoiceView, ClassScheduleKind,
+    ClassUnavailableScheduleView, ClassWeaponProficiencyView, DeityReferenceView,
+    DeitySanctificationView, HeritageReferenceView, ObjectDefensesReferenceView,
+    ReferenceGrantView, VehicleReferenceView,
 };
 mod readiness;
 mod record;

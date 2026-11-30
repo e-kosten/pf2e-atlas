@@ -281,6 +281,14 @@ fn visit_values(
         RecordBodyView::Class(class) => {
             many(&mut class.key_attributes, N::Ability, visit);
             many(&mut class.trained_skills, N::Skill, visit);
+            for (choice, namespace) in [
+                (&mut class.key_attribute_choice, N::Ability),
+                (&mut class.starting_skill, N::Skill),
+            ] {
+                for option in choice.iter_mut().flat_map(|choice| &mut choice.options) {
+                    visit(namespace, option);
+                }
+            }
         }
         RecordBodyView::Deity(deity) => {
             many(&mut deity.attributes, N::Ability, visit);

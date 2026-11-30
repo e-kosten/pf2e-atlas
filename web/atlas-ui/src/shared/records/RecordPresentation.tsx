@@ -1,5 +1,6 @@
+import { isJournalPassage, type JournalPassageFocus } from "./journalPassage";
 import { useAtlasRouter } from "../../app/router";
-import { Fragment, useContext } from "react";
+import { Fragment, useContext, useLayoutEffect } from "react";
 import { RecordIdentityBadges } from "./RecordIdentityBadges";
 import {
   ownerReturnHref,
@@ -79,9 +80,11 @@ export function ContentFields({
   showProgression,
   documentNavigation = false,
   sectionLanding,
+  passageFocus,
 }: {
   documentNavigation?: boolean;
   sectionLanding?: string;
+  passageFocus?: JournalPassageFocus;
   fields: PreparedContentFieldView[];
   relationships?: RecordRelationshipView[];
   onReference: RecordReferenceHandler;
@@ -165,6 +168,7 @@ export function ContentFields({
               content={field}
               documentNavigation={documentNavigation}
               sectionLanding={sectionLanding}
+              passageFocus={field.role === "description" ? passageFocus : undefined}
               relationships={relationships}
               onReference={onReference}
             />
@@ -687,6 +691,16 @@ export function RecordPresentation({
       contentFieldVisible(field) &&
       (body.kind !== "hazard" || field.role === "description"),
   );
+  const focus = reading?.landing;
+  const onLandingReady = reading?.onLandingReady;
+  const handlesJournalLanding =
+    Boolean(journalPage) && flavorFields.some((field) => field.role === "description");
+  useLayoutEffect(() => {
+    if (isJournalPassage(focus) && !handlesJournalLanding && onLandingReady) {
+      const frame = requestAnimationFrame(() => onLandingReady());
+      return () => cancelAnimationFrame(frame);
+    }
+  }, [focus, handlesJournalLanding, onLandingReady]);
   const flavor =
     flavorFields.length > 0 || showInlineTitle || showProgression ? (
       <div className="record-reference__flavor">
@@ -707,6 +721,11 @@ export function RecordPresentation({
           onReference={onReference}
           documentNavigation={Boolean(journalPage)}
           sectionLanding={sectionLanding}
+          passageFocus={
+            journalPage && reading?.landing && isJournalPassage(reading.landing)
+              ? { navigation: reading.landing, onReady: reading.onLandingReady }
+              : undefined
+          }
           hideDescriptionHeading={
             journalPage?.show_body_heading.value === false ||
             (body.kind !== "creature" &&

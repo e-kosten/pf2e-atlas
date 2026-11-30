@@ -1,3 +1,4 @@
+import { isJournalPassage } from "./journalPassage";
 import { isArtifactGenerationChanged } from "../queries/referenceQueries";
 import { useReferenceQueryRetirement } from "../queries/useReferenceQueryRetirement";
 import { recordDetailQueryOptions } from "./recordDetailQuery";
@@ -133,8 +134,9 @@ export function useReferenceReading(
     [epoch],
   );
   const renderSections =
-    sectionRenderingRecord !== undefined &&
-    sectionRenderingRecord === request?.navigation.record_key;
+    (sectionRenderingRecord !== undefined &&
+      sectionRenderingRecord === request?.navigation.record_key) ||
+    isJournalPassage(request?.landing);
   const parentOptions = recordDetailQueryOptions(
     request?.navigation.record_key ?? null,
     request?.navigation,
