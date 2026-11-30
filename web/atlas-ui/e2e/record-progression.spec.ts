@@ -819,7 +819,11 @@ for (const { key, target, targetRecord, surface } of [
     await page.goto("/records/" + key);
     const origin = page.url();
     const action = page.getByRole("button", { name: "Progression", exact: true });
-    const reference = page
+    const owner =
+      surface === "class"
+        ? page.getByRole("paragraph").filter({ hasText: /^Class ·/ })
+        : page.locator(".record-reference__prerequisites");
+    const reference = owner
       .getByRole("link", { name: target, exact: true })
       .and(page.locator(`a[href="/records/${targetRecord}"]`));
     const drawer = page.getByRole("dialog", { name: target, exact: true });
@@ -2398,5 +2402,69 @@ test("opens ancestry and class context in the existing drawer at the same row te
     await expect(drawer).toBeHidden();
     await expect(owner).toBeFocused();
     await expect(page).toHaveURL(origin);
+  }
+});
+
+test("keeps the Iruxi fangs choice visible when following the requirement in reverse", async ({
+  page,
+}) => {
+  const envenomFangs = "feats-srd:IY86Kvopp4ACuQsw";
+  const iruxiArmaments = "feats-srd:VatkAzfBYjA6z6OP";
+  await page.goto(`/records/${envenomFangs}`);
+  const read = page.locator(".record-reference__prerequisites");
+  const source = read.getByRole("link", { name: "Iruxi Armaments", exact: true });
+  await expect(source).toHaveAttribute("href", recordHref(iruxiArmaments));
+  await expect(read).toContainText("Iruxi Armaments (Fangs)");
+  await source.press("Enter");
+  const drawer = page.getByRole("dialog", { name: "Iruxi Armaments", exact: true });
+  await expect(drawer).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(drawer).toBeHidden();
+
+  await page.goto(
+    `/records/${iruxiArmaments}?record_view=explore&record_tab=progression`,
+  );
+  const explore = page.getByRole("region", { name: "Explore record", exact: true });
+  const reverse = explore.getByRole("listitem").filter({
+    has: page.getByRole("link", { name: "Envenom Fangs", exact: true }),
+  });
+  await reverse
+    .getByRole("button", { name: "Expand Envenom Fangs", exact: true })
+    .click();
+  await expect(reverse).toContainText("Iruxi Armaments (Fangs)");
+
+  await explore.getByText("Graph", { exact: true }).click();
+  await explore
+    .getByRole("button", { name: "Expand dependents of Iruxi Armaments", exact: true })
+    .press("Enter");
+  const canvas = page.locator(".progression-graph__viewport");
+  await canvas
+    .getByRole("button", { name: "Iruxi Armaments (Fangs)", exact: true })
+    .press("Enter");
+  const inspector = page.getByRole("complementary", { name: "Selected graph entry" });
+  await expect(
+    inspector.getByRole("link", { name: "Iruxi Armaments", exact: true }),
+  ).toHaveAttribute("href", recordHref(iruxiArmaments));
+});
+
+test("displays an explicit stance threshold and heritage exclusion as authored conditions", async ({
+  page,
+}) => {
+  for (const [owner, text, withoutLink] of [
+    [
+      "feats-srd:8aYizNbZP8wyyj9y",
+      "Two of the five elemental stances (Ironblood Stance, Mountain Stance, Reflective Ripple Stance, Stoked Flame Stance, and Tangled Forest Stance)",
+      "Ironblood Stance",
+    ],
+    ["feats-srd:u7FPgOjbSOmCTSD9", "any heritage except strong oak", "Strong Oak"],
+  ]) {
+    await page.goto(`/records/${owner}?record_view=explore&record_tab=progression`);
+    const requirements = page
+      .getByRole("heading", { name: "Prerequisites", exact: true })
+      .locator("..");
+    await expect(requirements.getByText(text!, { exact: true })).toBeVisible();
+    await expect(
+      requirements.getByRole("link", { name: withoutLink, exact: true }),
+    ).toHaveCount(0);
   }
 });

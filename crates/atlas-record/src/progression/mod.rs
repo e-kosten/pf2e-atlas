@@ -1,6 +1,7 @@
 //! Root character-building progression prepared against a complete source inventory.
 pub mod access;
 mod build_condition;
+mod build_facts;
 mod casting_requirement;
 mod class_choice;
 pub mod companions;
@@ -23,8 +24,12 @@ use atlas_foundry_model::{
 pub use build_condition::{
     BuildCondition, CharacterRequirement, CompanionAttackName, CompanionKind,
     CompanionQualification, ConditionReference, CountRequirement, DivineFont, DivineRequirement,
-    Element, ElementalPhilosophy, MagaambyanBranch, NecromancerSelector,
-    QualifiedCompanionRequirement, QualifiedProficiencySubject, SelectionRequirement, Werecreature,
+    Element, ElementalPhilosophy, ItemChoiceRequirement, KitsuneForm, MagaambyanBranch,
+    NecromancerSelector, QualifiedCompanionRequirement, QualifiedProficiencySubject,
+    SelectedClassOption, SelectionRequirement, TraditionSelector, Werecreature,
+};
+pub use build_facts::{
+    AttackScope, BuildFact, ChampionReactionEffect, CountedBuildFacts, UnarmedAttack,
 };
 pub use casting_requirement::{
     CastingCriterion, CastingMode, CastingRequirement, InnateSpellOrigin, NamedSpellAccess,
@@ -292,7 +297,13 @@ pub struct ProgressionCandidate {
     name: String,
     archetype: Option<String>,
     dedication: bool,
+    stance_feat: bool,
+    skill_feat: bool,
     class_choices: Vec<&'static ClassChoice>,
+    item_choices: Vec<ItemChoiceRequirement>,
+    selected_class_options: Vec<SelectedClassOption>,
+    philosophy: bool,
+    assurance_skill_choice: bool,
     spell_traits: Option<SpellTraits>,
 }
 
@@ -357,10 +368,28 @@ impl ProgressionCandidate {
             key: record.key().clone(),
             family,
             class_feature,
+            assurance_skill_choice: name == "Assurance" && has_assurance_skill_choice(item),
             name,
             archetype: archetype_folder(source_path).map(str::to_owned),
             dedication,
+            skill_feat: item.feat_category().value() == Some(&FeatSystemSourceCategory::Skill),
+            stance_feat: family == "feat"
+                && item
+                    .traits()
+                    .value()
+                    .is_some_and(|traits| traits.iter().any(|key| key == "stance")),
             class_choices,
+            item_choices: ItemChoiceRequirement::declared_choices(record.key(), item),
+            selected_class_options: if class_feature
+                && record.key().pack().as_str() == "classfeatures"
+            {
+                SelectedClassOption::declared_tags(item)
+            } else {
+                Vec::new()
+            },
+            philosophy: matches!(item, ItemSourceView::DeitySource(deity)
+                if deity.system.as_value().is_some_and(|system| system.category.as_value()
+                    == Some(&atlas_foundry_model::generated::DeityCategory::Philosophy))),
             spell_traits,
         })
     }
@@ -397,6 +426,15 @@ impl ProgressionIndex {
     }
 
     fn resolve(&self, title: &str, qualification: Qualification) -> Option<&ProgressionCandidate> {
+        self.unique_title(title, |candidate| qualification.accepts(candidate))
+            .filter(|candidate| is_prerequisite_family(candidate.family))
+    }
+
+    fn unique_title(
+        &self,
+        title: &str,
+        accepts: impl Fn(&ProgressionCandidate) -> bool,
+    ) -> Option<&ProgressionCandidate> {
         let title = normalize_title(title);
         if self.excluded.contains(&title) {
             return None;
@@ -405,10 +443,9 @@ impl ProgressionIndex {
             .candidates
             .get(&title)?
             .iter()
-            .filter(|candidate| qualification.accepts(candidate));
+            .filter(|candidate| accepts(candidate));
         let candidate = candidates.next()?;
-        (candidates.next().is_none() && is_prerequisite_family(candidate.family))
-            .then_some(candidate)
+        candidates.next().is_none().then_some(candidate)
     }
 
     fn resolve_class_choice(
@@ -451,6 +488,23 @@ impl ProgressionIndex {
         };
         (qualified && spells.next().is_none()).then_some(candidate)
     }
+}
+
+fn has_assurance_skill_choice(item: ItemSourceView<'_>) -> bool {
+    use crate::source_record::class_choices::{pending_choice, rules};
+    use atlas_foundry_model::generated::SourceFromSchemaChoiceSetSchemaChoices::ChoiceSetConfig;
+    rules(item).is_some_and(|rules| {
+        rules
+            .iter()
+            .filter(|rule| {
+                matches!(rule, RuleSource::ChoiceSet(choice) if pending_choice(choice)
+            && choice.flag.as_value().is_some_and(|flag| flag == "assurance")
+            && matches!(choice.choices.as_value(), Some(ChoiceSetConfig(config))
+                if config.config.as_value().is_some_and(|value| value == "skills")))
+            })
+            .count()
+            == 1
+    })
 }
 
 fn participates_in_title_lookup(pack: &str) -> bool {
@@ -552,6 +606,21 @@ pub fn prepare(
                 owner: record.key(),
                 owner_archetype: archetype_folder(source_path),
                 owner_class_traits,
+                owner_traits: item.traits().value().unwrap_or_default(),
+                assurance_skill_scope: record.key().pack().as_str() == "feats-srd"
+                    && record.key().id().as_str() == "H3I2X0f7v4EzwxuN"
+                    && record
+                        .authored_content_at(&SourceContentLocator {
+                            record: record.key().clone(),
+                            owners: Vec::new(),
+                            field: "/system/prerequisites/value/0/value".into(),
+                        })
+                        .value()
+                        .is_some_and(|text| {
+                            text.eq_ignore_ascii_case(
+                                "expert in a skill with the recall knowledge action",
+                            )
+                        }),
                 index,
             };
             requirements.push(PrerequisiteClause {

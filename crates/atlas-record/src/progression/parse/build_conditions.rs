@@ -212,7 +212,11 @@ impl ClauseParser<'_> {
             .unwrap_or_else(|| self.unresolved())
     }
 
-    fn deity_reference(&self, clause: Fragment<'_>, name: &str) -> Option<ConditionReference> {
+    pub(super) fn deity_reference(
+        &self,
+        clause: Fragment<'_>,
+        name: &str,
+    ) -> Option<ConditionReference> {
         let fragment = name_fragment(clause, name)?;
         if self.has_reviewed_mapping(fragment) {
             return None;

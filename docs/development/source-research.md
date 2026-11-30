@@ -124,6 +124,23 @@ and the separation of deity permissions from character selection. Verify new
 edges by exact source field, target and leaf path. An excluded deity and a
 same-named Wizard curriculum are not positive prerequisite targets.
 
+Build-checkable prerequisites distinguish ownership, a choice on an item, and
+a capability the build actually grants. For example, the Iruxi Armaments
+requirement needs the matching `iruxiArmaments` choice from an owned instance.
+Clawdancer's attack can come from different sources and must be permanent.
+Five-Breath Vanguard's two-of-five threshold and heritage exclusions have
+no individually required record targets. Automatic Knowledge's Assurance
+choice is bound to the same expert Recall Knowledge skill. The rank clause
+stays in its authored field.
+
+On a source update, run `pinned_476_selectors_and_variants_match_authored_source`
+with `ATLAS_PF2E_SOURCE`. Check that qualified selector values and the exact
+feat variants still apply. Reuse the progression corpus snapshot to verify
+both the typed expression and the edges independently. A changed source
+choice, spell grant, attack scope, or archetype option should trigger review
+of the affected predicate. A link from the prerequisite to a specific
+choice source is different from a list of all possible grants.
+
 The database-independent record enrichment handoff is
 `atlas-ingest::enrich_loaded_source`. It consumes admitted models, retains source
 bytes/provenance and diagnostics, and calls `atlas-record::source_record` for
