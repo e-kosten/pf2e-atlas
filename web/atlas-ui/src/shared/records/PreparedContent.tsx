@@ -6,7 +6,7 @@ import {
 } from "./recordReferenceDestination";
 import { destinationHref, isPrimaryActivation } from "../../app/navigation";
 import { recordDestination } from "../../app/destinations";
-import { sanitizePreparedHtml } from "./PreparedHtml";
+import { prepareReadingHtml } from "./PreparedHtml";
 import DOMPurify from "dompurify";
 import { Alert, Typography } from "antd";
 import { documentHeadings, markAuthoredHeadingDepth } from "./documentHeadings";
@@ -160,12 +160,12 @@ export function PreparedContentBody({
     (...args) => referenceHandler.current(...args),
     [],
   );
-  const sanitized = useMemo(
+  const readingHtml = useMemo(
     () =>
       sourceHtml !== undefined
-        ? sanitizePreparedHtml(sourceHtml)
+        ? prepareReadingHtml(sourceHtml)
         : body.kind === "html"
-          ? sanitizePreparedHtml(body.html)
+          ? prepareReadingHtml(body.html)
           : "",
     [body, sourceHtml],
   );
@@ -173,9 +173,9 @@ export function PreparedContentBody({
   const prepared = useMemo(
     () =>
       documentIdentity
-        ? documentHeadings(sanitized, documentIdentity)
-        : { html: markAuthoredHeadingDepth(sanitized), outline: [] },
-    [sanitized, documentIdentity],
+        ? documentHeadings(readingHtml, documentIdentity)
+        : { html: markAuthoredHeadingDepth(readingHtml), outline: [] },
+    [readingHtml, documentIdentity],
   );
   const { html, outline } = prepared;
   const excludedSections = JSON.stringify(sourceSelection?.excluded ?? []);
