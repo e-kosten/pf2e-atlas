@@ -354,6 +354,7 @@ test("restores the browse order belonging to each Search history entry", async (
   async function submit() {
     await query.fill("Watchtower Patrol");
     await expect(random).toBeVisible();
+    await expect(query).toHaveValue("Watchtower Patrol");
     await query.press("Enter");
     await expect(relevance).toBeVisible();
     await expect(page).toHaveURL(
@@ -370,11 +371,13 @@ test("restores the browse order belonging to each Search history entry", async (
   await expect(page).toHaveURL((url) => url.searchParams.get("seed") === "42");
 
   await activate(random, info);
-  await activate(page.getByRole("button", { name: "Shuffle", exact: true }), info);
+  const shuffle = page.getByRole("button", { name: "Shuffle", exact: true });
+  await activate(shuffle, info);
   await expect(page).toHaveURL((url) => url.searchParams.get("seed") !== "42");
   const secondSeed = new URL(page.url()).searchParams.get("seed");
   expect(secondSeed).not.toBeNull();
-  await page.keyboard.press("Escape");
+  await shuffle.press("Escape");
+  await expect(random).toBeFocused();
   await submit();
   await expect(page).toHaveURL(firstSearch);
 
