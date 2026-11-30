@@ -21,6 +21,7 @@ import { cardLabel, cardMetadata } from "./progressionGraphCards";
 import { graphDirections, type GraphDirection } from "./progressionGraphModel";
 import type { BranchStatus } from "./progressionGraphSession";
 import {
+  connectorTarget,
   edgeStyle,
   type GraphLayout,
   type ProgressionEdge,
@@ -568,17 +569,9 @@ function edgeGeometry(edge: ProgressionEdge): Required<
   const route = edge.data?.route;
   const connector = { name: "rounded", args: { radius: edgeStyle.cornerRadius } };
   if (route && route.length >= 2) {
-    const target = route[route.length - 1];
-    const approach = route[route.length - 2];
-    const distance = Math.hypot(approach.x - target.x, approach.y - target.y);
-    const trim =
-      edge.arrow && distance ? Math.min(edgeStyle.arrowGap / distance, 0.5) : 0;
     return {
       source: route[0],
-      target: {
-        x: target.x + (approach.x - target.x) * trim,
-        y: target.y + (approach.y - target.y) * trim,
-      },
+      target: connectorTarget(route, edge.arrow),
       vertices: route.slice(1, -1),
       router: "normal",
       connector,

@@ -297,11 +297,15 @@ function GraphWorkspace({
             role="status"
             data-graph-router={frame.routerStatus}
           >
-            {frame.routerStatus === "libavoid"
-              ? "libavoid routing"
-              : frame.routerStatus === "clearance"
-                ? "Atlas routing · libavoid needs more clearance"
-                : "Atlas routing · libavoid unavailable"}
+            {frame.routerStatus === "repair"
+              ? frame.repaired
+                ? `Targeted repair · ${frame.repaired} ${frame.repaired === 1 ? "connector" : "connectors"}`
+                : "Targeted repair · Atlas connectors kept"
+              : frame.routerStatus === "libavoid"
+                ? "libavoid routing"
+                : frame.routerStatus === "clearance"
+                  ? "Atlas routing · libavoid needs more clearance"
+                  : "Atlas routing · libavoid unavailable"}
           </div>
         )}
       </div>

@@ -43,6 +43,17 @@ const edgeClearance = 6;
 
 export type LayoutChange = "up" | "down" | "collapse" | "hide";
 
+export function connectorTarget(route: GraphPoint[], arrow: boolean): GraphPoint {
+  const target = route[route.length - 1];
+  const approach = route[route.length - 2];
+  const distance = Math.hypot(approach.x - target.x, approach.y - target.y);
+  const trim = arrow && distance ? Math.min(edgeStyle.arrowGap / distance, 0.5) : 0;
+  return {
+    x: target.x + (approach.x - target.x) * trim,
+    y: target.y + (approach.y - target.y) * trim,
+  };
+}
+
 export async function layoutProgression(
   graph: GraphContents,
   sizes: ReadonlyMap<string, CardSize>,

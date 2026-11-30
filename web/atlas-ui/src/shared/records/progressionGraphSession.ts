@@ -46,7 +46,8 @@ type Frame = {
   canvas: GraphContents;
   layout: GraphLayout;
   atlasLayout?: GraphLayout;
-  routerStatus?: "libavoid" | "clearance" | "unavailable";
+  routerStatus?: "libavoid" | "clearance" | "unavailable" | "repair";
+  repaired?: number;
 };
 type SavedView = { frame?: Frame; selected?: string; viewport?: GraphViewport };
 type Attachment = {
@@ -119,13 +120,15 @@ function prune(frame: Frame, id: string, action: GraphAction) {
   if (action === "hide") return hideOtherBranches(graph, id, contents, canvas);
 }
 
+type RoutingTrial = "libavoid" | "repair" | undefined;
+
 async function arrange(
   graph: GraphModel,
   surface: HTMLElement,
   current?: Frame,
   id?: string,
   change?: LayoutChange,
-  trial?: boolean,
+  trial?: RoutingTrial,
 ): Promise<Frame> {
   const contents = graphContents(graph);
   const canvas = canvasProgression(contents);
@@ -139,7 +142,19 @@ async function arrange(
     change,
   );
   const frame = { graph, contents, canvas, layout };
-  if (import.meta.env.DEV && trial) {
+  if (import.meta.env.DEV && trial === "repair") {
+    const { repairProgressionConnectors } =
+      await import("./progressionGraphConnectorRepair");
+    const result = await repairProgressionConnectors(layout);
+    return {
+      ...frame,
+      atlasLayout: layout,
+      layout: result.layout,
+      routerStatus: "repair",
+      repaired: result.repaired,
+    };
+  }
+  if (import.meta.env.DEV && trial === "libavoid") {
     const result = await import("./progressionGraphLibavoidPreview")
       .then(({ routeLibavoidPreview }) => routeLibavoidPreview(layout))
       .catch(() => undefined);
@@ -165,9 +180,11 @@ export function useProgressionGraph(
 ) {
   const client = useQueryClient();
   const trial = useLocation({
-    select: ({ searchStr }) =>
-      import.meta.env.DEV &&
-      new URLSearchParams(searchStr).get("graph_router") === "libavoid",
+    select: ({ searchStr }): RoutingTrial => {
+      if (!import.meta.env.DEV) return;
+      const mode = new URLSearchParams(searchStr).get("graph_router");
+      return mode === "libavoid" || mode === "repair" ? mode : undefined;
+    },
   });
   const generation = detail.artifact_generation;
   const root = recordId(detail.selected);

@@ -3,6 +3,7 @@ import { Button } from "antd";
 import { AtlasApiError, getProgression } from "../../api/atlasApi";
 import type { ProgressionRequest, RecordNavigationView } from "../../generated/atlas";
 import { ErrorNotice } from "../feedback/ErrorNotice";
+import { ProgressionGraphRepairError } from "./progressionGraphRepairError";
 import {
   isArtifactGenerationChanged,
   referenceQueryMeta,
@@ -69,6 +70,13 @@ export function ProgressionError({
     <ErrorNotice
       error={error}
       title="Unable to load progression"
+      description={
+        import.meta.env.DEV && error instanceof ProgressionGraphRepairError
+          ? error.reason === "unavailable"
+            ? "Connector repair is unavailable. Retry or switch to List."
+            : "These connectors need more clearance. Retry or switch to List."
+          : undefined
+      }
       action={
         (reload ? onReload : retry) && (
           <Button size="small" onClick={reload ? onReload : retry}>

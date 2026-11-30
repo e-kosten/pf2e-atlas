@@ -21,25 +21,48 @@ const arrowLanding = 20;
 const sides: Side[] = ["up", "left", "right", "down"];
 let ready: Promise<void> | undefined;
 
-export async function routeLibavoidPreview(layout: GraphLayout): Promise<TrialRouting> {
+export async function routeLibavoidCandidates(layout: GraphLayout) {
   try {
     await (ready ??= AvoidLib.load());
-  } catch {
+  } catch (error) {
     ready = undefined;
-    return { status: "fallback", reason: "unavailable", layout };
+    throw error;
   }
+  return routeFrame(layout);
+}
 
+export async function routeLibavoidPreview(layout: GraphLayout): Promise<TrialRouting> {
   try {
-    const edges = routeFrame(layout);
-    return edges
-      ? { status: "libavoid", layout: { ...layout, edges } }
-      : { status: "fallback", reason: "clearance", layout };
+    const edges = await routeLibavoidCandidates(layout);
+    if (edges.length !== layout.edges.length)
+      return { status: "fallback", reason: "clearance", layout };
+    const boxes = new Map(
+      layout.nodes.map(({ id, position, size }) => [id, { ...position, ...size }]),
+    );
+    for (const edge of edges) {
+      if (!edge.arrow) continue;
+      const envelope = arrowheadBox(
+        boxes.get(edge.target)!,
+        edge.targetHandle!,
+        edge.data?.targetOffset,
+      );
+      if (
+        edges.some(
+          (other) =>
+            other.id !== edge.id &&
+            hitsBox(other.data!.route!, envelope, edgeStyle.strokeWidth / 2),
+        )
+      ) {
+        return { status: "fallback", reason: "clearance", layout };
+      }
+    }
+    return { status: "libavoid", layout: { ...layout, edges } };
   } catch {
     return { status: "fallback", reason: "unavailable", layout };
   }
 }
 
-function routeFrame(layout: GraphLayout): ProgressionEdge[] | undefined {
+function routeFrame(layout: GraphLayout): ProgressionEdge[] {
   const Avoid = AvoidLib.getInstance();
   const router = new Avoid.Router(Avoid.RouterFlag.OrthogonalRouting);
   const boxes = new Map(
@@ -64,7 +87,7 @@ function routeFrame(layout: GraphLayout): ProgressionEdge[] | undefined {
         id === edge.source || id === edge.target ? [] : [box],
       );
       const landing = chooseLanding(edge, target, targetSide, [...obstacles, source]);
-      if (!landing) return;
+      if (!landing) continue;
       const { side, end, entry } = landing;
       const connector = router.addConnector(exit, entry);
       connectors.push({ edge, side, start, end, obstacles, connector });
@@ -73,7 +96,7 @@ function routeFrame(layout: GraphLayout): ProgressionEdge[] | undefined {
     router.processTransaction();
     const edges: ProgressionEdge[] = [];
     for (const { edge, side, start, end, obstacles, connector } of connectors) {
-      if (!connector.hasValidRoute()) return;
+      if (!connector.hasValidRoute()) continue;
       const route = compactPoints([start, ...connector.displayRoute(), end]);
       if (
         route.length < 2 ||
@@ -84,32 +107,15 @@ function routeFrame(layout: GraphLayout): ProgressionEdge[] | undefined {
           ) ||
         obstacles.some((box) => hitsBox(route, box, 0))
       ) {
-        return;
+        continue;
       }
       const beforeEnd = route[route.length - 2];
       if (
         edge.arrow &&
         Math.hypot(beforeEnd.x - end.x, beforeEnd.y - end.y) < arrowLanding
       )
-        return;
+        continue;
       edges.push({ ...edge, targetHandle: side, data: { ...edge.data, route } });
-    }
-    for (const edge of edges) {
-      if (!edge.arrow) continue;
-      const envelope = arrowheadBox(
-        boxes.get(edge.target)!,
-        edge.targetHandle!,
-        edge.data?.targetOffset,
-      );
-      if (
-        edges.some(
-          (other) =>
-            other.id !== edge.id &&
-            hitsBox(other.data!.route!, envelope, edgeStyle.strokeWidth / 2),
-        )
-      ) {
-        return;
-      }
     }
     return edges;
   } finally {
