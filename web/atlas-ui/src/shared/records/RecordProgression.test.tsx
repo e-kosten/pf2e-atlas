@@ -140,6 +140,7 @@ it("opens a record drawer from the graph even without an inherited reference han
           detail={detail}
           visit="graph"
           surface={{ current: null }}
+          getScroller={() => null}
           onList={() => {}}
         />
       </RouterTestContext>
