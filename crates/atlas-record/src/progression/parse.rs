@@ -4,6 +4,7 @@ mod casting;
 mod qualified_companions;
 mod qualified_proficiency;
 mod remaining_build_facts;
+mod reviewed;
 mod skill_groups;
 
 use super::{
@@ -97,7 +98,8 @@ impl ClauseParser<'_> {
             && !self.source.contains('<')
             && self.source.len() <= 1024
             && let Some(expression) = self
-                .build_condition(fragment)
+                .reviewed_clause(fragment)
+                .or_else(|| self.build_condition(fragment))
                 .or_else(|| self.qualified_casting(fragment))
                 .or_else(|| self.qualified_proficiency(fragment))
                 .or_else(|| self.qualified_companion(fragment))
@@ -337,23 +339,13 @@ impl ClauseParser<'_> {
                     label: fragment.text.to_owned(),
                 });
             }
-            if let Some(mapping) = self
-                .index
-                .scoped_mappings
-                .get(self.owner)
-                .and_then(|entries| entries.get(&normalize_title(fragment.text)))
-            {
-                let candidate = self
-                    .index
-                    .candidates
-                    .get(&normalize_title(&mapping.title))?
-                    .iter()
-                    .find(|candidate| {
-                        candidate.family == "feat"
-                            && candidate.key == mapping.target
-                            && (candidate.key.pack().as_str() != "classfeatures"
-                                || candidate.class_feature)
-                    })?;
+            if let Some(mapping) = self.index.scoped_mapping(self.owner, fragment.text) {
+                let candidate = self.index.mapped_candidate(mapping).filter(|candidate| {
+                    candidate.family == "feat"
+                        && matches!(candidate.key.pack().as_str(), "feats-srd" | "classfeatures")
+                        && (candidate.key.pack().as_str() != "classfeatures"
+                            || candidate.class_feature)
+                })?;
                 return Some(Expression::Record {
                     record_key: candidate.key.clone(),
                     label: fragment.text.to_owned(),

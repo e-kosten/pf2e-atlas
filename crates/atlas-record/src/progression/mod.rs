@@ -467,26 +467,42 @@ impl ProgressionIndex {
         (!candidates.any(|other| other.key != candidate.key)).then_some(candidate)
     }
 
+    fn scoped_mapping(&self, owner: &RecordKey, name: &str) -> Option<&ScopedPrerequisiteMapping> {
+        self.scoped_mappings.get(owner)?.get(&normalize_title(name))
+    }
+
+    fn mapped_candidate(
+        &self,
+        mapping: &ScopedPrerequisiteMapping,
+    ) -> Option<&ProgressionCandidate> {
+        self.candidates
+            .get(&normalize_title(&mapping.title))?
+            .iter()
+            .find(|candidate| candidate.key == mapping.target)
+    }
+
     fn resolve_spell(
         &self,
+        owner: &RecordKey,
         name: &str,
         qualification: Option<SpellQualification>,
     ) -> Option<&ProgressionCandidate> {
-        let title = normalize_title(name);
-        if self.excluded.contains(&title) {
-            return None;
-        }
-        let mut spells = self.candidates.get(&title)?.iter().filter(|candidate| {
+        let is_spell = |candidate: &ProgressionCandidate| {
             candidate.family == "spell" && candidate.key.pack().as_str() == "spells-srd"
-        });
-        let candidate = spells.next()?;
+        };
+        let candidate = if let Some(mapping) = self.scoped_mapping(owner, name) {
+            self.mapped_candidate(mapping)
+                .filter(|candidate| is_spell(candidate))?
+        } else {
+            self.unique_title(name, is_spell)?
+        };
         let traits = candidate.spell_traits.as_ref()?;
         let qualified = match qualification {
             Some(SpellQualification::Cantrip) => traits.cantrip,
             Some(SpellQualification::Focus) => traits.focus,
             None => true,
         };
-        (qualified && spells.next().is_none()).then_some(candidate)
+        qualified.then_some(candidate)
     }
 }
 

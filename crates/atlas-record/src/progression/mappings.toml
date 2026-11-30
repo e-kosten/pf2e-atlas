@@ -61,3 +61,72 @@
 
 [scoped."feats-srd:T4fzPM7BHasKlI6P"]
 "scurry!" = { target = "feats-srd:mzSKb12YVNN8U0NC", title = "Scurry! (Gremlin)" }
+
+# Exact prerequisite operands reviewed against Foundry and the printed variants.
+
+[scoped."feats-srd:hNr4OrMdCMhQLbtB"]
+"hatchling flight" = { target = "feats-srd:kBnsLuh3eBLjwGpN", title = "Winglet Flight" }
+
+[scoped."feats-srd:4nFsGmPdWvFrwjgF"]
+"necromancer initial school spell" = { target = "spells-srd:BH3sUerzMb2bWnv1", title = "Call of the Grave" }
+"death initial domain spell" = { target = "spells-srd:HG4afO9EOGEU9bZN", title = "Death's Call" }
+
+[scoped."feats-srd:5Cm2TYHzoO2DbQNM"]
+"animate dead" = { target = "spells-srd:9WGeBwIIbbUuWKq0", title = "Summon Undead" }
+
+[scoped."feats-srd:uYhaIKxlvGj4YNCc"]
+"consults the spirits" = { target = "feats-srd:8cy4XIaSoL3UtpFq", title = "Consult the Spirits (Rivethun Emissary)" }
+
+[scoped."feats-srd:lffwKBOaUgWUC9KJ"]
+"incredible companion" = { target = "feats-srd:qgW8uHJXJGl3DKBS", title = "Incredible Companion (Druid)" }
+
+[scoped."feats-srd:Cp7UttoCxTyO1pDg"]
+"incredible companion" = { target = "feats-srd:qgW8uHJXJGl3DKBS", title = "Incredible Companion (Druid)" }
+
+[scoped."feats-srd:R5hdEbfKdIVAQs24"]
+"incredible companion" = { target = "feats-srd:58LYCoLrCzG2Ll8b", title = "Incredible Construct Companion" }
+
+[scoped."feats-srd:xblAUCASehLA9fbc"]
+"counterspell" = { target = "feats-srd:EpBG4CFMNSZQx7vI", title = "Counterspell (Prepared)" }
+
+[scoped."feats-srd:d8yggbcJsKKyHip7"]
+"counterspell" = { target = "feats-srd:deoHKUzpzT7iwWhL", title = "Counterspell (Spontaneous)" }
+
+[scoped."feats-srd:IMPP5pa8AmvCby4W"]
+"counterspell" = { target = "feats-srd:EpBG4CFMNSZQx7vI", title = "Counterspell (Prepared)" }
+
+[scoped."feats-srd:jZbhRBR2yawntSmd"]
+"mage hand" = { target = "spells-srd:pwzdSlJgYqN7bs2w", title = "Telekinetic Hand" }
+
+[scoped."feats-srd:SASOvOG2Nqs2ekdA"]
+"mage hand" = { target = "spells-srd:pwzdSlJgYqN7bs2w", title = "Telekinetic Hand" }
+
+[scoped."feats-srd:07YYaQBknzDTcbFz"]
+"cloudkill" = { target = "spells-srd:MlpbeZ61Euhl0d60", title = "Toxic Cloud" }
+
+[scoped."feats-srd:UEbBOljjXvKsGKFu"]
+"floating disk" = { target = "spells-srd:LvezN4a3kYf1OHMg", title = "Carryall" }
+
+[scoped."feats-srd:6vpgAMj87J6cWN0j"]
+"obscuring mist" = { target = "spells-srd:9XHmC2JgTUIQ1CCm", title = "Mist" }
+
+[scoped."feats-srd:wHwjoK3E1Ot9kkV0"]
+"obscuring mist" = { target = "spells-srd:9XHmC2JgTUIQ1CCm", title = "Mist" }
+
+[scoped."feats-srd:Yj0IKXM49Ver5Smc"]
+"vampiric touch" = { target = "spells-srd:N1Z1oLPdBxaSgrEE", title = "Vampiric Feast" }
+
+[scoped."feats-srd:BQkqUrlUVNFp8BEq"]
+"dancing lights" = { target = "spells-srd:WBmvzNDfpwka3qT4", title = "Light" }
+
+[scoped."feats-srd:Tj79ePSD212EZjRM"]
+"stunning fist" = { target = "feats-srd:8bMmGBO6gsMfWZk3", title = "Stunning Blows" }
+
+[scoped."feats-srd:VIjI8PtkTFjeAA6a"]
+"ricochet stance" = { target = "feats-srd:RsNvCSrCN7czHC0G", title = "Ricochet Stance (Rogue)" }
+
+[scoped."feats-srd:T4Xm8vYtnGMOM0Cw"]
+"embodiment of balance" = { target = "feats-srd:8Y9DCalsSnXHDCeV", title = "Embodiment of the Balance" }
+
+[scoped."feats-srd:ThoOsKjn5xCuZUqM"]
+"connections" = { target = "feats-srd:iCv8KTZ5PcF4GqeV", title = "Leverage Connections" }

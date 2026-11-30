@@ -228,6 +228,7 @@ pub enum SelectedClassOption {
     AnimisticPractice,
     ChampionCause,
     DruidOrder,
+    OracleMystery,
     RogueRacket,
     ClassArchetype,
 }
@@ -251,6 +252,7 @@ impl SelectedClassOption {
                     "animistic-practice" => Self::AnimisticPractice,
                     "champion-cause" => Self::ChampionCause,
                     "druid-order" => Self::DruidOrder,
+                    "oracle-mystery" => Self::OracleMystery,
                     "rogue-racket" => Self::RogueRacket,
                     "class-archetype" => Self::ClassArchetype,
                     _ => return None,
@@ -282,6 +284,7 @@ pub enum ItemChoiceRequirement {
     IruxiClaw,
     IruxiTail,
     TsukumogamiMetalOrCeramic,
+    WitchLivingHair,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -422,6 +425,7 @@ impl ItemChoiceRequirement {
             Self::IruxiClaw => &["claw"],
             Self::IruxiTail => &["tail"],
             Self::TsukumogamiMetalOrCeramic => &["electricity", "cold"],
+            Self::WitchLivingHair => &["hair"],
         }
     }
 
@@ -430,6 +434,7 @@ impl ItemChoiceRequirement {
             Self::SwimmingAnimalAquatic => "swimming-animal",
             Self::IruxiFangs | Self::IruxiClaw | Self::IruxiTail => "iruxiArmaments",
             Self::TsukumogamiMetalOrCeramic => "weakness",
+            Self::WitchLivingHair => "witchs-armaments",
         }
     }
 
@@ -437,10 +442,12 @@ impl ItemChoiceRequirement {
         key: &RecordKey,
         item: crate::source_record::ItemSourceView<'_>,
     ) -> Vec<Self> {
-        use atlas_foundry_model::RuleSource;
         use atlas_foundry_model::generated::{
+            FeatSystemSourceCategory, PredicateStatement,
             SourceFromSchemaChoiceSetSchemaChoices as Choices, StringOrNumberOrObject,
+            WeaponSystemSourceCategory,
         };
+        use atlas_foundry_model::{RuleSource, SourcePresence};
 
         let expected: &[Self] = match (key.pack().as_str(), key.id().as_str()) {
             ("heritages", "nlhVoQDfLKYM3j1l") => &[Self::SwimmingAnimalAquatic],
@@ -448,18 +455,41 @@ impl ItemChoiceRequirement {
                 &[Self::IruxiFangs, Self::IruxiClaw, Self::IruxiTail]
             }
             ("heritages", "cKgxEWnRVazFPi3M") => &[Self::TsukumogamiMetalOrCeramic],
+            ("feats-srd", "XHaxSBOaFMnBbBKt")
+                if matches!(item, crate::source_record::ItemSourceView::FeatSource(feat)
+                    if feat.system.as_value().and_then(|system| system.category.as_value())
+                        == Some(&FeatSystemSourceCategory::Class)) =>
+            {
+                &[Self::WitchLivingHair]
+            }
             _ => return Vec::new(),
         };
         let Some(rules) = crate::source_record::class_choices::rules(item) else {
             return Vec::new();
         };
         expected.iter().copied().filter(|expected| {
+            if *expected == Self::WitchLivingHair
+                && !rules.iter().any(|rule| {
+                    matches!(rule, RuleSource::Strike(strike)
+                        if strike.category.as_value() == Some(&WeaponSystemSourceCategory::Unarmed)
+                            && crate::source_record::class_choices::unconditional(
+                                &strike.ignored,
+                                &SourcePresence::Missing,
+                                &strike.requires_equipped,
+                                &strike.requires_investment,
+                            )
+                            && matches!(strike.predicate.as_value().map(Vec::as_slice),
+                                Some([PredicateStatement::String(option)]) if option == "witchs-armaments:hair"))
+                })
+            {
+                return false;
+            }
             let mut matching = rules.iter().filter_map(|rule| {
                 let RuleSource::ChoiceSet(choice) = rule else { return None };
                 if !crate::source_record::class_choices::pending_choice(choice) {
                     return None;
                 }
-                let selector = if *expected == Self::SwimmingAnimalAquatic {
+                let selector = if matches!(expected, Self::SwimmingAnimalAquatic | Self::WitchLivingHair) {
                     choice.roll_option.as_value()
                 } else {
                     choice.flag.as_value()

@@ -39,6 +39,7 @@ pub enum SpellQualification {
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum NamedSpellAccess {
     InRepertoire,
+    FromSpellSlot,
     Granted { grant: SpellGrant },
 }
 
