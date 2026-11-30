@@ -452,7 +452,8 @@ function firstVisibleResult(scroller: HTMLElement): ResultAnchor | undefined {
   while (low < high) {
     const middle = (low + high) >>> 1;
     const row = links[middle].closest("tr, .reference-result");
-    if (row && row.getBoundingClientRect().bottom <= top) low = middle + 1;
+    // Scroll rounding can leave a subpixel sliver of the preceding row exposed.
+    if (row && row.getBoundingClientRect().bottom <= top + 1) low = middle + 1;
     else high = middle;
   }
   const link = links[low];
