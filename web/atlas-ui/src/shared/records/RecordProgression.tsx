@@ -197,6 +197,7 @@ export function RecordProgression({
             detail={detail}
             visit={visit}
             surface={surface}
+            getScroller={() => progressionScroller(surface.current)}
             onReference={onReference}
             onReload={onReload}
             reloadLabel={reloadLabel}

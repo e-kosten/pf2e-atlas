@@ -32,6 +32,11 @@ export const edgeStyle = {
   arrowHalfWidth: 4,
   arrowGap: 3,
 };
+export const edgePatterns = {
+  prerequisite: undefined,
+  alternative: "6 3",
+  reference: "1 4",
+} as const;
 const arrowApproach = Math.ceil(
   edgeStyle.cornerRadius +
     edgeStyle.strokeWidth +

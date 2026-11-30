@@ -13,7 +13,7 @@ import {
   isArtifactGenerationChanged,
   referenceQueryMeta,
 } from "../queries/referenceQueries";
-import type { GraphViewport } from "./ProgressionGraphCanvas";
+import type { GraphViewport } from "./progressionGraphCamera";
 import { repairProgressionConnectors } from "./progressionGraphConnectorRepair";
 import { measureProgressionCards } from "./progressionGraphCards";
 import {
@@ -45,6 +45,7 @@ export type BranchStatus =
   | { status: "failed"; error: Error; confirmed: boolean };
 
 type Frame = {
+  version: symbol;
   graph: GraphModel;
   contents: GraphContents;
   canvas: GraphContents;
@@ -163,7 +164,8 @@ async function arrange(
       placement,
     );
     const layout = await repairProgressionConnectors(atlasLayout);
-    if (layout) return { graph, contents, canvas, layout, atlasLayout };
+    if (layout)
+      return { version: Symbol(), graph, contents, canvas, layout, atlasLayout };
   }
   const local = await candidate(change);
   if (local || !previous || change === "hide") return local;
@@ -343,7 +345,11 @@ export function useProgressionGraph(
     if (settled) client.setQueryData<SavedView>(key, (old) => ({ ...old, viewport }));
   }
 
-  function operate(id: string, action: GraphAction, beforeCommit: () => void) {
+  function operate(
+    id: string,
+    action: GraphAction,
+    beforeCommit: (before: Frame, after: Frame) => void,
+  ) {
     const attached = attachment.current;
     const current = client.getQueryData<SavedView>(key)?.frame;
     const item = current?.canvas.items.get(id);
@@ -421,7 +427,7 @@ export function useProgressionGraph(
           : next.canvas.items.has(id)
             ? id
             : graph.anchor;
-        beforeCommit();
+        beforeCommit(frame, next);
         client.setQueryData<SavedView>(key, (old) => ({
           ...old,
           frame: next,
