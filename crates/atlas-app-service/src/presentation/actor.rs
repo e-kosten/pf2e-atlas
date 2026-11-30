@@ -38,11 +38,11 @@ pub(crate) fn table_creature_facts(node: SourceNodeView<'_>) -> SearchTableFacts
         size: reference_size(actor.size()),
         armor_class: number(actor.armor_class()),
         hit_points: number(actor.hp_maximum()),
-        saves: ActorSavesView {
+        saves: Box::new(ActorSavesView {
             fortitude: number(actor.save(ActorSave::Fortitude)),
             reflex: number(actor.save(ActorSave::Reflex)),
             will: number(actor.save(ActorSave::Will)),
-        },
+        }),
         land_speed: number(actor.land_speed()),
         movement: authored_movement(actor),
     }

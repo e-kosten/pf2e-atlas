@@ -93,7 +93,7 @@ pub enum SearchTableFacts {
         size: FactView<ReferenceValueView>,
         armor_class: NumberFactView,
         hit_points: NumberFactView,
-        saves: ActorSavesView,
+        saves: Box<ActorSavesView>,
         land_speed: NumberFactView,
         movement: FactView<Vec<ActorMovementView>>,
     },

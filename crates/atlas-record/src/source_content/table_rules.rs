@@ -8,6 +8,7 @@ use super::{
 use crate::source_record::{
     SourceBackedRecord, SourceContentRole, SourceContentSelection, SourceFieldView, SourceNodeView,
 };
+use ego_tree::iter::Edge;
 use scraper::{ElementRef, Html};
 
 pub enum PublicTableRules {
@@ -98,8 +99,13 @@ fn static_rules_text(prepared: &PreparedSourceContent) -> Option<String> {
         return None;
     }
     let fragment = Html::parse_fragment(&prepared.html);
+    let mut lines = Vec::new();
     let mut text = String::new();
-    for node in fragment.root_element().descendants() {
+    for edge in fragment.root_element().traverse() {
+        let (node, opening) = match edge {
+            Edge::Open(node) => (node, true),
+            Edge::Close(node) => (node, false),
+        };
         if node
             .ancestors()
             .filter_map(ElementRef::wrap)
@@ -108,6 +114,16 @@ fn static_rules_text(prepared: &PreparedSourceContent) -> Option<String> {
             continue;
         }
         if let Some(element) = ElementRef::wrap(node) {
+            match element.value().name() {
+                // Flattening these loses the meaning of row, term, or step order.
+                "table" | "dl" | "ol" => return None,
+                "p" | "br" | "li" | "div" | "blockquote" | "ul" | "hr" | "h1" | "h2" | "h3"
+                | "h4" | "h5" | "h6" => finish_line(&mut lines, &mut text),
+                _ => {}
+            }
+            if !opening {
+                continue;
+            }
             if element.attr("data-atlas-action-glyph").is_some() {
                 return None;
             }
@@ -156,15 +172,22 @@ fn static_rules_text(prepared: &PreparedSourceContent) -> Option<String> {
                     return None;
                 }
                 text.push_str(&safe_label);
-            } else if matches!(element.value().name(), "p" | "br" | "li" | "div" | "tr") {
-                text.push(' ');
             }
-        } else if let Some(node_text) = node.value().as_text() {
+        } else if opening && let Some(node_text) = node.value().as_text() {
             text.push_str(node_text);
         }
     }
-    let text = normalize(&text);
+    finish_line(&mut lines, &mut text);
+    let text = lines.join("\n");
     (!text.is_empty() && unresolved_macro(&text).is_none()).then_some(text)
+}
+
+fn finish_line(lines: &mut Vec<String>, text: &mut String) {
+    let line = normalize(text);
+    if !line.is_empty() {
+        lines.push(line);
+    }
+    text.clear();
 }
 
 fn normalize(value: &str) -> String {
@@ -225,6 +248,8 @@ mod tests {
             "@UUID[Compendium.pf2e.spells-srd.Item.Missing]",
             "@Unknown[stuff]",
             "<span data-visibility='something-new'>unverified</span>",
+            "<table><tr><td>Key</td><td>Latch</td></tr></table>",
+            "<ol><li>Turn the key</li><li>Lift the latch</li></ol>",
         ] {
             assert!(
                 matches!(
@@ -234,6 +259,23 @@ mod tests {
                 "{alternative}"
             );
         }
+    }
+
+    #[test]
+    fn disable_keeps_separate_instructions_and_normalizes_inline_whitespace() {
+        let PublicTableRules::Text { text, truncated } = disable(concat!(
+            "<p>@Check[thievery] to jam the\n <em>latch</em></p>",
+            "<p>@Check[athletics] to brace the frame<br>Hold it steady</p>",
+            "Then lift the handle",
+            "<ul><li>Release the lever</li><li>Check the pulley</li></ul>"
+        )) else {
+            panic!("expected visible rules");
+        };
+        assert_eq!(
+            text,
+            "Thievery check to jam the latch\nAthletics check to brace the frame\nHold it steady\nThen lift the handle\nRelease the lever\nCheck the pulley"
+        );
+        assert!(!truncated);
     }
 
     #[test]
