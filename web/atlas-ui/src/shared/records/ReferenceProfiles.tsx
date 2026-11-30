@@ -412,35 +412,28 @@ function ClassAdvancement({
               <tr key={level.level}>
                 <th scope="row">{level.level}</th>
                 <td>
-                  {level.features.length > 0 && (
-                    <ul>
-                      {level.features.map((feature, index) => (
-                        <li key={`${feature.grant.target.value}-${index}`}>
-                          <ClassFeature
-                            feature={feature}
-                            journal={journal}
-                            onReference={onReference}
-                          />
-                        </li>
-                      ))}
-                    </ul>
-                  )}
-                  {level.choices.length > 0 && (
-                    <div className="reference-profile__advancement-choices">
-                      {level.choices.map(({ kind, search }, index) => (
-                        <Fragment key={kind}>
-                          {index > 0 && ", "}
-                          {search ? (
-                            <ClassFeatSearchLink predicate={search}>
-                              {scheduleLabels[kind]}
-                            </ClassFeatSearchLink>
-                          ) : (
-                            scheduleLabels[kind]
-                          )}
-                        </Fragment>
-                      ))}
-                    </div>
-                  )}
+                  {level.features.map((feature, index) => (
+                    <Fragment key={`${feature.grant.target.value}-${index}`}>
+                      {index > 0 && ", "}
+                      <ClassFeature
+                        feature={feature}
+                        journal={journal}
+                        onReference={onReference}
+                      />
+                    </Fragment>
+                  ))}
+                  {level.choices.map(({ kind, search }, index) => (
+                    <Fragment key={kind}>
+                      {(level.features.length > 0 || index > 0) && ", "}
+                      {search ? (
+                        <ClassFeatSearchLink predicate={search}>
+                          {scheduleLabels[kind]}
+                        </ClassFeatSearchLink>
+                      ) : (
+                        scheduleLabels[kind]
+                      )}
+                    </Fragment>
+                  ))}
                 </td>
               </tr>
             ))}

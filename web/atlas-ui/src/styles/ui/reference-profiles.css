@@ -98,18 +98,3 @@
   font-variant-numeric: tabular-nums;
   font-weight: 600;
 }
-
-.reference-profile__advancement ul {
-  display: grid;
-  gap: var(--space-micro);
-  margin: 0;
-  padding: 0;
-}
-
-.reference-profile__advancement li::marker {
-  content: "";
-}
-
-.reference-profile__advancement ul + .reference-profile__advancement-choices {
-  margin-block-start: var(--space-micro);
-}
