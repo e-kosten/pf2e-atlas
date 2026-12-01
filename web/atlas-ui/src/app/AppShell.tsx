@@ -186,18 +186,20 @@ export function AppShell({
           <AtlasMark />
           <span>PF2e Atlas</span>
         </AtlasLink>
-        <Menu
-          aria-label="Atlas views"
-          className="topbar__nav"
-          disabledOverflow
-          items={navItems}
-          mode="horizontal"
-          onClick={onNavClick}
-          selectedKeys={[selectedView]}
-          theme={resolvedColorScheme}
-        />
-        <div className="action-group topbar__actions">
+        <div className="topbar__navigation">
+          <Menu
+            aria-label="Atlas views"
+            className="topbar__nav"
+            disabledOverflow
+            items={navItems}
+            mode="horizontal"
+            onClick={onNavClick}
+            selectedKeys={[selectedView]}
+            theme={resolvedColorScheme}
+          />
           <ReferenceMenu />
+        </div>
+        <div className="action-group topbar__actions">
           <DesktopHistoryControls />
           <Popover
             trigger="click"

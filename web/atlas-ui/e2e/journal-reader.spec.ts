@@ -89,7 +89,7 @@ test("the journal contents keeps ancestry dividers and GM Screen section pages i
   ).toContainText("Pathfinder GM Core");
 });
 
-test("opens the curated references over the selected Search result", async ({
+test("opens the GM and Player screens over the selected Search result", async ({
   page,
 }) => {
   const filter = encodeFilterUrl({ kind: "in", field: "kind", values: ["all_spells"] });
@@ -106,18 +106,24 @@ test("opens the curated references over the selected Search result", async ({
 
   const trigger = page.getByRole("button", { name: "Reference", exact: true });
   const menu = page.getByRole("menu", { name: "Reference", exact: true });
-  const names = ["GM Screen", "Player Screen", "Ancestries", "Classes", "Archetypes"];
-  const headings = ["GM Screen", "Player Screen", "Index", "Classes", "Index"];
-  const usefulLinks = ["DCs by Level", "Skill Actions", "Dwarf", "Champion", "Rules"];
   await trigger.press("Enter");
-  await expect(menu.getByRole("link")).toHaveText(names);
+  await expect(menu.getByRole("link")).toHaveText([
+    "GM Screen",
+    "Player Screen",
+    "Ancestries",
+    "Classes",
+    "Archetypes",
+  ]);
   await expect(menu.getByText("At the table", { exact: true })).toBeVisible();
   await expect(menu.getByText("Character options", { exact: true })).toBeVisible();
 
-  for (const [i, name] of names.entries()) {
+  for (const [name, linkLabel] of [
+    ["GM Screen", "DCs by Level"],
+    ["Player Screen", "Skill Actions"],
+  ]) {
     const shortcut = menu.getByRole("link", { name, exact: true });
     const href = (await shortcut.getAttribute("href"))!;
-    if (i === 0) {
+    if (name === "GM Screen") {
       // Ant manages focus on the item while the anchor exposes a native href.
       const item = menu.getByRole("menuitem", { name, exact: true });
       await expect(item).toBeFocused();
@@ -125,7 +131,7 @@ test("opens the curated references over the selected Search result", async ({
     } else {
       await shortcut.click();
     }
-    const drawer = page.getByRole("dialog", { name: headings[i], exact: true });
+    const drawer = page.getByRole("dialog", { name, exact: true });
     await expect(drawer).toBeVisible();
     await expect(trigger).toHaveAttribute("aria-expanded", "false");
     const fullPage = drawer.getByRole("link", { name: "Open reference full page" });
@@ -137,16 +143,11 @@ test("opens the curated references over the selected Search result", async ({
       embedded_path: initialAddress.embedded_path,
     });
 
-    if (name === "Classes") {
-      await drawer.getByRole("textbox", { name: "Find a page" }).fill("Champion");
-    }
-    const usefulLink = drawer
-      .getByRole("link", { name: usefulLinks[i], exact: true })
-      .first();
+    const usefulLink = drawer.getByRole("link", { name: linkLabel, exact: true });
     await expect(usefulLink).toBeVisible();
-    if (name === "GM Screen" || name === "Classes") {
+    if (name === "GM Screen") {
       await usefulLink.click();
-      const nested = page.getByRole("dialog", { name: usefulLinks[i], exact: true });
+      const nested = page.getByRole("dialog", { name: linkLabel, exact: true });
       await expect(nested).toBeVisible();
       await expect(page.getByRole("dialog")).toHaveCount(1);
       await nested.getByRole("button", { name: "Back", exact: true }).click();
@@ -181,7 +182,60 @@ test("opens the curated references over the selected Search result", async ({
   }
 });
 
-test("cancels a pending Reference open and handles absent journals and pages locally", async ({
+test("opens character options as full pages and returns to the Search selection with Back", async ({
+  page,
+}) => {
+  const filter = encodeFilterUrl({ kind: "in", field: "kind", values: ["all_spells"] });
+  await page.goto(`/search?q=fire&filter=${encodeURIComponent(filter)}`);
+  const results = page.getByRole("region", { name: "Search results" });
+  const selected = results.locator("[data-record-key]").first();
+  await selected.click();
+  await expect(selected).toHaveAttribute("aria-current", "true");
+  const origin = page.url();
+  const scroll = results.locator(".reference-results__scroll");
+  const scrollTop = () => scroll.evaluate((element) => element.scrollTop);
+  await scroll.evaluate((element) => (element.scrollTop = 240));
+  const position = await scrollTop();
+  expect(position).toBeGreaterThan(0);
+
+  const trigger = page.getByRole("button", { name: "Reference", exact: true });
+  const menu = page.getByRole("menu", { name: "Reference", exact: true });
+  const main = page.getByRole("main");
+  for (const [name, title, linkLabel] of [
+    ["Ancestries", "Index", "Dwarf"],
+    ["Classes", "Classes", "Champion"],
+    ["Archetypes", "Index", "Rules"],
+  ]) {
+    await trigger.click();
+    const shortcut = menu.getByRole("link", { name, exact: true });
+    const destination = new URL((await shortcut.getAttribute("href"))!, origin);
+    expect(readUrl(destination).embedded_path).toHaveLength(name === "Classes" ? 0 : 1);
+    if (name === "Classes") {
+      await menu.getByRole("menuitem", { name, exact: true }).press("Enter");
+    } else {
+      await shortcut.click();
+    }
+    await expect(page).toHaveURL(destination.href);
+    await expect(menu).toBeHidden();
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+    await expect(main.getByRole("heading", { name: title, exact: true })).toBeVisible();
+    if (name === "Classes") {
+      await trigger.click();
+      await shortcut.click();
+      await expect(menu).toBeHidden();
+      await main.getByRole("textbox", { name: "Find a page" }).fill("Champion");
+    }
+    await expect(
+      main.getByRole("link", { name: linkLabel, exact: true }).first(),
+    ).toBeVisible();
+    await page.goBack();
+    await expect(page).toHaveURL(origin);
+    await expect(selected).toHaveAttribute("aria-current", "true");
+    await expect.poll(scrollTop).toBe(position);
+  }
+});
+
+test("cancels a pending screen and shows missing character references on their pages", async ({
   page,
 }) => {
   await page.goto("/lists");
@@ -237,10 +291,11 @@ test("cancels a pending Reference open and handles absent journals and pages loc
   ]) {
     await trigger.click();
     await menu.getByRole("link", { name, exact: true }).click();
-    await expect(drawer.getByText(error, { exact: true })).toBeVisible();
-    await drawer.getByRole("button", { name: "Close reference preview" }).click();
+    await expect(
+      page.getByRole("main").getByText(error, { exact: true }),
+    ).toBeVisible();
     await expect(drawer).toHaveCount(0);
-    await expect(trigger).toBeFocused();
+    await page.goBack();
     await expect(page).toHaveURL(origin);
   }
 });

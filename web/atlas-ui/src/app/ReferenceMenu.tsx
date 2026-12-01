@@ -1,4 +1,5 @@
 import { Button, Dropdown, type MenuProps } from "antd";
+import { useRouter } from "@tanstack/react-router";
 import { ChevronDown } from "lucide-react";
 import { useRef, useState, type KeyboardEvent } from "react";
 import { useReferenceRecordNavigation } from "../shared/records/ReferenceHelp";
@@ -11,6 +12,7 @@ import { isPrimaryActivation } from "./navigation";
 const referenceGroups = [
   {
     label: "At the table",
+    inDrawer: true,
     links: [
       {
         label: "GM Screen",
@@ -26,6 +28,7 @@ const referenceGroups = [
   },
   {
     label: "Character options",
+    inDrawer: false,
     links: [
       {
         label: "Ancestries",
@@ -40,8 +43,9 @@ const referenceGroups = [
       },
     ],
   },
-].map(({ label, links }) => ({
+].map(({ label, inDrawer, links }) => ({
   label,
+  inDrawer,
   links: links.map(({ label, recordKey, page }) => ({
     label,
     navigation: {
@@ -55,6 +59,7 @@ const referenceGroups = [
 }));
 
 export function ReferenceMenu() {
+  const router = useRouter();
   const onReference = useReferenceRecordNavigation();
   const trigger = useRef<HTMLButtonElement>(null);
   const tab = useDesktopTab();
@@ -80,44 +85,55 @@ export function ReferenceMenu() {
     closeToTrigger();
   }
 
-  const items: MenuProps["items"] = referenceGroups.map(({ label, links }) => ({
-    type: "group",
-    label,
-    children: links.map(({ label, navigation }) => ({
-      key: label,
-      label: (
-        <AtlasLink
-          {...recordDestination({
-            recordKey: navigation.record_key,
-            selection: navigation,
-          })}
-          tabIndex={-1}
-          onClick={(event) => {
-            if (!onReference || !isPrimaryActivation(event)) return;
-            event.preventDefault();
-            event.stopPropagation();
-            openReference(navigation);
-          }}
-        >
-          {label}
-        </AtlasLink>
-      ),
-      onClick: ({ domEvent }) => {
-        if (
-          domEvent.type !== "keydown" ||
-          (domEvent.target instanceof Element && domEvent.target.closest("a")) ||
-          domEvent.defaultPrevented ||
-          domEvent.metaKey ||
-          domEvent.ctrlKey ||
-          domEvent.altKey ||
-          domEvent.shiftKey
-        )
-          return;
-        domEvent.preventDefault();
-        openReference(navigation);
-      },
-    })),
-  }));
+  const items: MenuProps["items"] = referenceGroups.map(
+    ({ label, inDrawer, links }) => ({
+      type: "group",
+      label,
+      children: links.map(({ label, navigation }) => {
+        const destination = recordDestination({
+          recordKey: navigation.record_key,
+          selection: navigation,
+        });
+        const openInDrawer = inDrawer && onReference;
+        return {
+          key: label,
+          label: (
+            <AtlasLink
+              {...destination}
+              tabIndex={-1}
+              onClick={(event) => {
+                if (!isPrimaryActivation(event)) return;
+                if (openInDrawer) {
+                  event.preventDefault();
+                  event.stopPropagation();
+                  openReference(navigation);
+                } else {
+                  setOpenedAt(undefined);
+                }
+              }}
+            >
+              {label}
+            </AtlasLink>
+          ),
+          onClick: ({ domEvent }) => {
+            if (
+              domEvent.type !== "keydown" ||
+              (domEvent.target instanceof Element && domEvent.target.closest("a")) ||
+              !isPrimaryActivation(domEvent)
+            )
+              return;
+            domEvent.preventDefault();
+            if (openInDrawer) {
+              openReference(navigation);
+            } else {
+              setOpenedAt(undefined);
+              void router.navigate(destination);
+            }
+          },
+        };
+      }),
+    }),
+  );
 
   return (
     <Dropdown
@@ -134,6 +150,8 @@ export function ReferenceMenu() {
     >
       <Button
         ref={trigger}
+        className="topbar__reference"
+        type="text"
         aria-haspopup="menu"
         aria-expanded={open}
         onKeyDown={dismissByKey}

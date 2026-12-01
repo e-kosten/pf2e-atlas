@@ -57,13 +57,21 @@
 
 @media (max-width: 760px) {
   .topbar {
-    flex-wrap: wrap;
     gap: 4px;
     padding: 6px 12px 0;
   }
 
+  .topbar__navigation {
+    display: contents;
+  }
+
+  .topbar__reference {
+    margin-inline-start: auto;
+    padding-inline: var(--space-control);
+  }
+
   .topbar__actions {
-    margin-left: auto;
+    margin-inline-start: 0;
   }
 
   .topbar .topbar__nav {
@@ -71,7 +79,6 @@
     flex-wrap: wrap;
     min-width: 0;
     width: 100%;
-    margin-left: 0;
   }
 
   .topbar .topbar__nav > .ant-menu-item {

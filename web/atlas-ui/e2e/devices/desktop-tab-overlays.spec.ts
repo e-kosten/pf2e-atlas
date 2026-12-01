@@ -64,10 +64,22 @@ test("desktop shortcuts keep visible edges, equal height and even spacing as sta
   await page.goto("/search");
   const bar = page.locator(".topbar__actions");
   const controls = bar.getByRole("button");
-  const reference = bar.getByRole("button", { name: "Reference" });
+  const reference = page.getByRole("button", { name: "Reference", exact: true });
+  const characters = page.getByRole("link", { name: "Characters", exact: true });
   const theme = bar.getByRole("button", { name: "Theme" });
-  await expect(controls).toHaveCount(2);
-  await expect(reference).not.toHaveCSS("border-top-color", "rgba(0, 0, 0, 0)");
+  await expect(controls).toHaveCount(1);
+  await expect(reference).toHaveCSS("border-top-color", "rgba(0, 0, 0, 0)");
+  const referenceBox = (await reference.boundingBox())!;
+  const charactersBox = (await characters.boundingBox())!;
+  expect(referenceBox.x).toBeGreaterThan(charactersBox.x + charactersBox.width);
+  expect(
+    Math.abs(
+      referenceBox.y +
+        referenceBox.height / 2 -
+        charactersBox.y -
+        charactersBox.height / 2,
+    ),
+  ).toBeLessThan(2);
   await expect(theme).not.toHaveCSS("border-top-color", "rgba(0, 0, 0, 0)");
 
   await page.evaluate(() => {

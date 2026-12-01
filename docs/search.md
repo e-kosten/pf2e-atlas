@@ -47,9 +47,9 @@ Champion class page, select **All journals** and search for **Champion**.
 Choose **Classes › Champion** on the Classes result. **Archetypes › Champion**
 opens the separate archetype page. Select the journal title to browse its outline.
 
-Open **Reference** in the header for the GM Screen, Player Screen, Ancestries,
-Classes, and Archetypes. Close the reader to return to the same place in Search
-or your encounter.
+Open **Reference** in the header to browse **Ancestries**, **Classes**, and
+**Archetypes** as full pages. The **GM Screen** and **Player Screen** open in
+the reference drawer so you can look up a rule and return to the same place.
 
 Advanced filters offer the same **Kind** choices. **Foundry document type** selects
 source documents such as Item or JournalEntry. **Foundry subtype** selects their
