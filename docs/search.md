@@ -47,6 +47,10 @@ Champion class page, select **All journals** and search for **Champion**.
 Choose **Classes › Champion** on the Classes result. **Archetypes › Champion**
 opens the separate archetype page. Select the journal title to browse its outline.
 
+Open **Reference** in the header to browse **Ancestries**, **Classes**, and
+**Archetypes** as full pages. The **GM Screen** and **Player Screen** open in
+the reference drawer so you can look up a rule and return to the same place.
+
 From a page in a multi-page journal, open **Contents** to find another page in
 the same reader. **On this page** jumps to a section of the current page.
 **Copy page link** copies a link to the current page. **Add journal to list**

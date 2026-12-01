@@ -17,13 +17,20 @@ test("only the visible tab searches selected record text and keyboard close foll
     .locator("article[data-selection-search] .prepared-content p")
     .first();
   await expect(paragraph).toBeVisible();
+  const reference = page.getByRole("button", { name: "Reference", exact: true });
+  const referenceMenu = page.getByRole("menu", { name: "Reference", exact: true });
+  await reference.click();
+  await expect(referenceMenu).toBeVisible();
   await page.keyboard.press("Control+t");
+  await expect(referenceMenu).toBeHidden();
   const search = page.getByRole("tab", { name: "Search", exact: true });
   const record = page.getByRole("tab", { name: "Off-Guard", exact: true });
   await expect(search).toHaveAttribute("aria-selected", "true");
   await search.focus();
   await page.keyboard.press("Control+Shift+Tab");
   await expect(record).toBeFocused();
+  await expect(reference).toHaveAttribute("aria-expanded", "false");
+  await expect(referenceMenu).toBeHidden();
   await paragraph.click({ clickCount: 3, position: { x: 4, y: 8 } });
   const text = await page.evaluate(() => window.getSelection()?.toString().trim());
   expect(text).toBeTruthy();
@@ -57,8 +64,22 @@ test("desktop shortcuts keep visible edges, equal height and even spacing as sta
   await page.goto("/search");
   const bar = page.locator(".topbar__actions");
   const controls = bar.getByRole("button");
+  const reference = page.getByRole("button", { name: "Reference", exact: true });
+  const characters = page.getByRole("link", { name: "Characters", exact: true });
   const theme = bar.getByRole("button", { name: "Theme" });
   await expect(controls).toHaveCount(1);
+  await expect(reference).toHaveCSS("border-top-color", "rgba(0, 0, 0, 0)");
+  const referenceBox = (await reference.boundingBox())!;
+  const charactersBox = (await characters.boundingBox())!;
+  expect(referenceBox.x).toBeGreaterThan(charactersBox.x + charactersBox.width);
+  expect(
+    Math.abs(
+      referenceBox.y +
+        referenceBox.height / 2 -
+        charactersBox.y -
+        charactersBox.height / 2,
+    ),
+  ).toBeLessThan(2);
   await expect(theme).not.toHaveCSS("border-top-color", "rgba(0, 0, 0, 0)");
 
   await page.evaluate(() => {
