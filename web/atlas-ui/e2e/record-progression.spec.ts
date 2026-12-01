@@ -1899,7 +1899,7 @@ test("keeps the List readable and saves its scroll during a cold Graph switch", 
   try {
     await page.goto(`/records/${MEDIC}?record_view=explore&record_tab=progression`);
     const explore = page.getByRole("region", { name: "Explore record", exact: true });
-    const list = explore.getByRole("heading", { name: "Required by", exact: true });
+    const list = explore.locator(".record-progression");
     await expect(list).toBeVisible();
     // Reproduce the scroll clamp that can occur when the wider frame needs fewer lines.
     await page.addStyleTag({
@@ -1925,12 +1925,13 @@ test("keeps the List readable and saves its scroll during a cold Graph switch", 
     const originalOffset = await scroll(true);
     expect(originalOffset).toBeGreaterThan(0);
 
-    const showGraph = explore.getByText("Graph", { exact: true });
-    const showList = explore.getByText("List", { exact: true });
-    // Activate the view without scrolling the segmented control into view.
-    await showGraph.dispatchEvent("click");
-    await requested.promise;
     const graphOption = explore.getByRole("radio", { name: "Graph", exact: true });
+    const listOption = explore.getByRole("radio", { name: "List", exact: true });
+    // Script the radio input directly so label activation does not focus it above the fold.
+    const activate = (option: Locator) =>
+      option.evaluate((element) => (element as HTMLInputElement).click());
+    await activate(graphOption);
+    await requested.promise;
     await expect(graphOption).toBeChecked();
     await expect(list).toBeVisible();
     await expect.poll(() => scroll()).toBeLessThan(originalOffset);
@@ -1939,18 +1940,18 @@ test("keeps the List readable and saves its scroll during a cold Graph switch", 
     ).toBeVisible();
     await expect(explore.locator(".progression-graph__viewport")).toHaveCount(0);
 
-    await showList.dispatchEvent("click");
+    await activate(listOption);
     await expect(list).toBeVisible();
     await expect.poll(() => scroll()).toBe(originalOffset);
 
-    await showGraph.dispatchEvent("click");
+    await activate(graphOption);
     await expect.poll(() => scroll()).toBeLessThan(originalOffset);
     release.resolve();
     await expect(explore.locator(".progression-graph__viewport")).toBeVisible();
     await expect(list).toHaveCount(0);
     await expect(graphOption).toBeChecked();
 
-    await showList.dispatchEvent("click");
+    await activate(listOption);
     await expect(list).toBeVisible();
     await expect.poll(() => scroll()).toBe(originalOffset);
   } finally {
