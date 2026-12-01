@@ -1106,10 +1106,12 @@ export function useSearchWorkspace({
     origin?.recordKey === selectedRecordKey &&
     origin.generation ===
       (result?.page.artifact_generation ?? earlyExactMatches?.artifact_generation);
-  const currentPageAddress = currentSearchLocation(atlasRouter)?.selection;
-  const fallbackPageKey = currentPageAddress?.embedded_path.length
-    ? journalPageResultKey(currentPageAddress)
-    : undefined;
+  const currentPageAddress = initialRoute?.selection;
+  const fallbackPageKey =
+    currentPageAddress?.embedded_path.length === 1 &&
+    currentPageAddress.embedded_path[0].collection === "/pages"
+      ? journalPageResultKey(currentPageAddress)
+      : undefined;
   const restoredOrigin =
     visibleOrigin &&
     origin &&
