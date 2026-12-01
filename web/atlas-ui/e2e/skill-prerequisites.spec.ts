@@ -35,7 +35,9 @@ async function choose(page: Page, control: Locator, option: string | RegExp) {
 }
 
 async function selectAcrobatics(page: Page, collection: Locator) {
-  await addCondition(collection, "Skill");
+  await expect(collection.getByRole("combobox", { name: "Add condition" })).toHaveCount(
+    0,
+  );
   const trigger = collection.getByRole("button", {
     name: "Edit Skill values",
     exact: true,
@@ -70,7 +72,9 @@ test("authors a skill and its rank in Advanced and finds named and unrestricted 
   await addCondition(drawer, "Skill prerequisite");
   const collection = drawer.locator(".filter-collection-condition");
   await selectAcrobatics(page, collection);
-  await addCondition(collection, "Required rank");
+  await collection
+    .getByRole("button", { name: "Add required rank", exact: true })
+    .click();
   const rank = collection.getByRole("combobox", { name: "Required rank", exact: true });
   try {
     await rank.click();
@@ -127,7 +131,7 @@ test("restores and removes a quick-authored skill URL on a narrow screen", async
     decodeFilterUrl(new URL(page.url()).searchParams.get("filter")!);
   await choose(
     page,
-    collection.getByRole("combobox", { name: "Condition for Required rank" }),
+    collection.getByRole("combobox", { name: "Required rank comparison" }),
     "at least",
   );
   await expect.poll(() => JSON.stringify(currentFilter())).toContain('"op":"gte"');
@@ -158,9 +162,11 @@ test("applies inclusive skill and attribute thresholds in Advanced", async ({
   await addCondition(drawer, "Skill prerequisite");
   let collection = drawer.locator(".filter-collection-condition");
   await selectAcrobatics(page, collection);
-  await addCondition(collection, "Required rank");
+  await collection
+    .getByRole("button", { name: "Add required rank", exact: true })
+    .click();
   const bound = collection.getByRole("combobox", {
-    name: "Condition for Required rank",
+    name: "Required rank comparison",
   });
   await choose(page, bound, "at least");
   await choose(
@@ -175,19 +181,29 @@ test("applies inclusive skill and attribute thresholds in Advanced", async ({
   await expect(pane.getByRole("link", { name: /^Assurance\b/ }).first()).toBeVisible();
   await expect(pane.getByRole("link", { name: /^Kip Up\b/ })).toHaveCount(0);
 
+  await choose(page, bound, "is any of");
+  await expect(pane.getByRole("link", { name: /^Assurance\b/ })).toHaveCount(0);
+  await choose(
+    page,
+    collection.getByRole("combobox", { name: "Required rank", exact: true }),
+    /^Trained\b/,
+  );
+  await expect(pane.getByRole("link", { name: /^Assurance\b/ }).first()).toBeVisible();
+
   await page.goto(search("class_feat", "general_feat", "skill_feat"));
   const attributeDrawer = await openAdvanced(page);
   await addCondition(attributeDrawer, "Attribute prerequisite");
   collection = attributeDrawer.locator(".filter-collection-condition");
-  await addCondition(collection, "Attribute");
   const attribute = collection.getByRole("combobox", {
     name: "Attribute",
     exact: true,
   });
   await choose(page, attribute, /^Charisma\b/);
-  await addCondition(collection, "Required modifier");
+  await collection
+    .getByRole("button", { name: "Add required modifier", exact: true })
+    .click();
   const operator = collection.getByRole("combobox", {
-    name: "Condition for Required modifier",
+    name: "Required modifier comparison",
   });
   const modifier = collection.getByRole("textbox", {
     name: "Required modifier",
@@ -216,4 +232,82 @@ test("applies inclusive skill and attribute thresholds in Advanced", async ({
   await page.getByText("Table", { exact: true }).click();
   const magus = pane.getByRole("row", { name: /Magus Dedication/ });
   await expect(magus).toContainText(/Dexterity \+2/i);
+});
+
+test("keeps presence and imported compound prerequisites editable inside an outer group", async ({
+  page,
+}) => {
+  const filter = encodeFilterUrl({
+    kind: "all_of",
+    children: [
+      { kind: "in", field: "kind", values: ["class_feat"] },
+      {
+        kind: "any_of",
+        children: [
+          {
+            kind: "exists",
+            scope_id: "attribute",
+            collection: "feat.attribute_prerequisites",
+            predicate: { kind: "boolean_constant", value: true },
+          },
+          {
+            kind: "exists",
+            scope_id: "skill",
+            collection: "feat.skill_prerequisites",
+            predicate: {
+              kind: "any_of",
+              children: [
+                { kind: "compare", field: "skill", op: "eq", value: "acrobatics" },
+                { kind: "compare", field: "rank", op: "eq", value: "expert" },
+              ],
+            },
+          },
+        ],
+      },
+    ],
+  });
+  await page.goto("/search?filter=" + filter);
+  const drawer = await openAdvanced(page);
+  const collections = drawer.locator(".filter-collection-condition");
+  const attribute = collections.filter({
+    has: page.getByRole("combobox", { name: "Attribute", exact: true }),
+  });
+  await expect(attribute.getByRole("combobox", { name: "Add condition" })).toHaveCount(
+    0,
+  );
+  const skill = collections.filter({
+    has: page.getByRole("combobox", { name: "Condition for Skill", exact: true }),
+  });
+  await expect(
+    skill.getByText("At least one condition matches", { exact: true }),
+  ).toBeVisible();
+  await choose(
+    page,
+    attribute.getByRole("combobox", { name: "Attribute", exact: true }),
+    /^Charisma\b/,
+  );
+  const query = () => decodeFilterUrl(new URL(page.url()).searchParams.get("filter")!);
+  await expect.poll(query).toMatchObject({
+    children: [
+      { field: "kind" },
+      {
+        kind: "any_of",
+        children: [
+          {
+            collection: "feat.attribute_prerequisites",
+            predicate: {
+              kind: "compare",
+              field: "attribute",
+              op: "eq",
+              value: "charisma",
+            },
+          },
+          { collection: "feat.skill_prerequisites", predicate: { kind: "any_of" } },
+        ],
+      },
+    ],
+  });
+  await expect(attribute.getByRole("combobox", { name: "Add condition" })).toHaveCount(
+    0,
+  );
 });

@@ -4,6 +4,7 @@ use atlas_app_model::{
     FilterEditorGroupView, FilterEditorView, FilterFieldPlacement, FilterOperandView,
     FilterOperatorView,
 };
+use atlas_domain::query::{ATTRIBUTE_PREREQUISITES, SKILL_PREREQUISITES};
 use atlas_domain::{QueryCapability, QueryFieldDefinition, QueryFieldType, QueryLiteral};
 use std::collections::BTreeMap;
 
@@ -196,6 +197,16 @@ pub(crate) fn filter_editor_view(
             _ => None,
         };
         let collection_control = match definition.id.as_str() {
+            SKILL_PREREQUISITES => Some(FilterCollectionControlView {
+                category_field_id: format!("{SKILL_PREREQUISITES}[].skill"),
+                amount_field_id: Some(format!("{SKILL_PREREQUISITES}[].rank")),
+                qualifier_field_id: None,
+            }),
+            ATTRIBUTE_PREREQUISITES => Some(FilterCollectionControlView {
+                category_field_id: format!("{ATTRIBUTE_PREREQUISITES}[].attribute"),
+                amount_field_id: Some(format!("{ATTRIBUTE_PREREQUISITES}[].minimum")),
+                qualifier_field_id: None,
+            }),
             "movement.speeds" => Some(FilterCollectionControlView {
                 category_field_id: "movement.speeds[].type".into(),
                 amount_field_id: Some("movement.speeds[].feet".into()),

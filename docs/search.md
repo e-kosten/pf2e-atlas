@@ -106,6 +106,11 @@ Choose **Character Advancement** in **Kind**, then use **Advanced** and
   lower, choose **Charisma**, set **Required modifier** to **at most** 2,
   and add **Dedication** in **Traits**.
 
+Use **Add group** to combine whole prerequisite conditions with **All
+conditions match** or **At least one condition matches**. Within each
+condition, the skill or attribute and its comparison apply to one written
+prerequisite.
+
 A filter can match one branch of an alternative. Trained Nature finds Cavalier
 Dedication, which accepts Nature or Society. Open a result to read its full
 prerequisites. Skill filtering covers named standard skills and unrestricted
