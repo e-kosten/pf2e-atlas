@@ -304,6 +304,7 @@ pub struct ProgressionCandidate {
     selected_class_options: Vec<SelectedClassOption>,
     philosophy: bool,
     assurance_skill_choice: bool,
+    avowed_insight_heritage: bool,
     spell_traits: Option<SpellTraits>,
 }
 
@@ -369,6 +370,7 @@ impl ProgressionCandidate {
             family,
             class_feature,
             assurance_skill_choice: name == "Assurance" && has_assurance_skill_choice(item),
+            avowed_insight_heritage: parse::mixed::supports_avowed_insight(record, item),
             name,
             archetype: archetype_folder(source_path).map(str::to_owned),
             dedication,
@@ -475,10 +477,14 @@ impl ProgressionIndex {
         &self,
         mapping: &ScopedPrerequisiteMapping,
     ) -> Option<&ProgressionCandidate> {
+        self.exact_title_key(&mapping.title, &mapping.target)
+    }
+
+    fn exact_title_key(&self, title: &str, key: &RecordKey) -> Option<&ProgressionCandidate> {
         self.candidates
-            .get(&normalize_title(&mapping.title))?
+            .get(&normalize_title(title))?
             .iter()
-            .find(|candidate| candidate.key == mapping.target)
+            .find(|candidate| &candidate.key == key)
     }
 
     fn resolve_spell(

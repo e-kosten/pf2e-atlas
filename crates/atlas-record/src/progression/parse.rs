@@ -1,6 +1,7 @@
 mod build_conditions;
 mod build_selections;
 mod casting;
+pub(super) mod mixed;
 mod qualified_companions;
 mod qualified_proficiency;
 mod remaining_build_facts;

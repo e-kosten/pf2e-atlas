@@ -154,7 +154,7 @@ impl ClauseParser<'_> {
                     name_fragment(clause, "quick repair"),
                 ),
             ]),
-            _ => return None,
+            _ => return self.reviewed_mixed_clause(clause, &text),
         };
         Some(expression)
     }

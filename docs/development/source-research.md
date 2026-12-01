@@ -229,6 +229,14 @@ when a workspace opens. Advance it for interpretation changes that require
 existing workspaces to refresh before reading. Capture the baseline and
 candidate with the same catalog when testing a source-only change.
 
+Review the authored grouping and residual wording for owner-scoped mixed
+prerequisites. Compare the prerequisite occurrence paths across the full corpus
+after a source update. For Avowed Insight, check both exact Yaksha heritage
+records and their current Additional Edicts. Each must require confronting its
+stated creature types. Keep the general edict condition alongside the verified
+options. Those names are inferred routes in Progression, so the authored clause
+has no inline link to either heritage.
+
 When updating the Foundry pin, also compare the derived feat access set.
 Review renamed or split archetype pages, listed dedication ownership, and
 `Additional Feats` level bands and qualifiers. For example, Dual-Weapon Reload
