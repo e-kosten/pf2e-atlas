@@ -44,8 +44,9 @@ To browse equipment except weapons, include **All equipment** and exclude **Weap
 
 **All journals** contains the journal packs provided by Foundry. In All content
 Search, use a page’s exact title to find named archetype pages and selected rules
-references, such as **Alter Ego** and **Simple DCs**. A page result opens the
-page directly and links to its containing journal.
+references, such as **Alter Ego** and **Simple DCs**. A page result shows its
+journal beneath the title and opens the page directly. In the reader, select
+the journal name above the page title to open the journal.
 
 Select **All journals** and search for **Champion** to see the class rules page
 in **Classes** and the separate **Archetypes** page. Other page matches appear

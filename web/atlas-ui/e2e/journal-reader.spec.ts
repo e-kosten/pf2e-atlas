@@ -439,10 +439,16 @@ test("a slow sibling keeps the matched page and its contents visible in Search",
   page,
 }) => {
   await page.goto("/search?q=alter%20ego");
-  const result = page.getByRole("link", { name: "Alter Ego Archetype", exact: true });
+  const result = page.getByRole("link", {
+    name: "Alter Ego Archetype Archetypes",
+    exact: true,
+  });
+  const row = page.locator(".reference-result").filter({ has: result });
+  await expect(row.locator("a")).toHaveCount(1);
   await result.click();
   const selectedResult = page.locator('[data-result-key][aria-current="true"]');
-  await expect(selectedResult).toHaveText("Alter Ego Archetype");
+  const selectedTitle = selectedResult.getByText("Alter Ego", { exact: true });
+  await expect(selectedTitle).toHaveCount(1);
   await expect(
     page
       .locator(".reference-result__journal-pages a")
@@ -451,6 +457,9 @@ test("a slow sibling keeps the matched page and its contents visible in Search",
   const reader = page.getByRole("region", { name: "Record preview" });
   const alterEgo = reader.getByRole("heading", { name: "Alter Ego", exact: true });
   await expect(alterEgo).toBeVisible();
+  await expect(
+    reader.getByRole("link", { name: "Return to Archetypes", exact: true }),
+  ).toBeVisible();
   await reader.getByRole("button", { name: "Contents", exact: true }).click();
   const filter = page.getByRole("textbox", { name: "Find a page" });
   await filter.fill("Medic");
@@ -477,12 +486,12 @@ test("a slow sibling keeps the matched page and its contents visible in Search",
     reader.getByRole("heading", { name: "Medic", exact: true }),
   ).toBeVisible();
   await expect(filter).toHaveValue("Medic");
-  await expect(selectedResult).toHaveText("Alter Ego Archetype");
+  await expect(selectedTitle).toHaveCount(1);
   await page.reload();
   await expect(
     reader.getByRole("heading", { name: "Medic", exact: true }),
   ).toBeVisible();
-  await expect(selectedResult).toHaveText("Alter Ego Archetype");
+  await expect(selectedTitle).toHaveCount(1);
 });
 
 test("named class pages get a result in journal scope and named rules pages in general search", async ({
@@ -494,7 +503,7 @@ test("named class pages get a result in journal scope and named rules pages in g
   await page.goto("/search?q=Fighter");
   await search;
   const fighterPage = page.getByRole("link", {
-    name: "Fighter Class rules",
+    name: "Fighter Class rules Classes",
     exact: true,
   });
   await expect(fighterPage).toHaveCount(0);
@@ -511,7 +520,10 @@ test("named class pages get a result in journal scope and named rules pages in g
   ).toBeVisible();
 
   await page.goto("/search?q=Simple%20DCs");
-  const lookup = page.getByRole("link", { name: "Simple DCs Rules page", exact: true });
+  const lookup = page.getByRole("link", {
+    name: "Simple DCs Rules page GM Screen",
+    exact: true,
+  });
   await lookup.click();
   await expect(
     reader.getByRole("heading", { name: "Simple DCs", exact: true }),

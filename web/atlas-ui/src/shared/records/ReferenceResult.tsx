@@ -1,4 +1,3 @@
-import { AtlasLink } from "../../app/AtlasLink";
 import { destinationHref, isPrimaryActivation } from "../../app/navigation";
 import { recordDestination } from "../../app/destinations";
 import { Button, Popover, Typography } from "antd";
@@ -108,13 +107,6 @@ export function ReferenceResult({
             : undefined
         }
       />
-      {page && (
-        <div className="reference-result__journal-pages">
-          <AtlasLink {...recordDestination({ recordKey: record.record_key })}>
-            {record.title}
-          </AtlasLink>
-        </div>
-      )}
       {onOpenPage && row.exact_journal_pages && (
         <div className="reference-result__journal-pages">
           {row.exact_journal_pages.pages.map(({ title, navigation: page }) => (

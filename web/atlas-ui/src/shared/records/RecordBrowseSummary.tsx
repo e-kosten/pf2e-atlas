@@ -53,16 +53,18 @@ export function RecordBrowseSummary({
       scenario?.scenario_context && scenario.uses.some(({ label }) => label === source)
     );
   const displayQualifiers = qualifiers ?? record.creature_display?.qualifiers ?? [];
-  const metadata = [
-    ...new Set(
-      [
-        scenario?.scenario_context,
-        record.unit_price_label,
-        showSource ? source : undefined,
-        ...displayQualifiers,
-      ].filter((value): value is string => Boolean(value)),
-    ),
-  ];
+  const metadata = journalPage
+    ? [record.title]
+    : [
+        ...new Set(
+          [
+            scenario?.scenario_context,
+            record.unit_price_label,
+            showSource ? source : undefined,
+            ...displayQualifiers,
+          ].filter((value): value is string => Boolean(value)),
+        ),
+      ];
   return (
     <Button
       className={
@@ -95,9 +97,9 @@ export function RecordBrowseSummary({
         <strong>{journalPage?.title ?? record.title}</strong>{" "}
         <span>{journalPage?.category ?? classification}</span>
       </div>
-      {!journalPage && (!searchCard || metadata.length > 0 || context) && (
+      {(!searchCard || metadata.length > 0 || context) && (
         <div className="reference-result__metadata">
-          {!searchCard && (
+          {!journalPage && !searchCard && (
             <>
               <RecordRarity rarity={record.rarity} linked={false} />
               <RecordEditionBadge edition={record.edition} />
@@ -106,7 +108,7 @@ export function RecordBrowseSummary({
           {searchCard
             ? metadata.length > 0 && <span>{metadata.join(" · ")}</span>
             : metadata.map((value) => <span key={value}>{value}</span>)}
-          {context && <span>{context}</span>}
+          {!journalPage && context && <span>{context}</span>}
         </div>
       )}
       {!journalPage && (
