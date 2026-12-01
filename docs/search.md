@@ -86,8 +86,10 @@ can edit the full expression.
 ### Compare results in a table
 
 Choose **Table** beside Sort after selecting **All spells**, **All equipment**,
-or **Background** in Kind. You can also select kinds that share a table, such as
-Weapon and Shield. Choose **List** to return to the cards. Switching views keeps
+**Background**, **Creature**, **Hazard**, or **Ancestry** in Kind. You can also
+select kinds that share a table, such as Weapon and Shield. For feats, choose one
+or more of **Ancestry Feat**, **Class Feat**, **General Feat**, **Skill Feat**,
+and **Bonus Feat**. Choose **List** to return to the cards. Switching views keeps
 your sort and page.
 
 The table uses the full results area. On smaller screens, scroll sideways to
@@ -98,8 +100,14 @@ when you return to List.
 
 The spell table shows actions or casting time in **Cast**. The equipment table
 shows authored **Category** and, for weapons and armor, **Group** beneath it.
-**Excerpt** offers a short passage from the public description when one is
-available. Open the record for its complete description.
+Compare creatures by their listed defenses and movement, feats by their actions
+and prerequisites, and ancestries by their starting statistics and attribute
+choices. For hazards, **Detection** shows the detection DC alongside the
+Stealth modifier. **Disable** and **Prerequisites** summarize the public rules
+text when available. Select the name to read any rules marked **See record**.
+
+Where included, **Excerpt** offers a short passage from the public description
+when one is available. Open the record for its complete description.
 
 ### Find backgrounds by boost or skill
 

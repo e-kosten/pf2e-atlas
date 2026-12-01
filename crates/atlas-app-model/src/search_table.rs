@@ -1,4 +1,7 @@
-use crate::{ActionCostView, ReferenceValueView};
+use crate::{
+    ActionCostView, ActorMovementView, ActorSavesView, AttributeChoiceView, FactView,
+    NumberFactView, ReferenceValueView,
+};
 use serde::{Deserialize, Serialize};
 
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
@@ -8,6 +11,10 @@ pub enum SearchTableKind {
     Spells,
     Equipment,
     Backgrounds,
+    Creatures,
+    Feats,
+    Hazards,
+    Ancestries,
 }
 
 /// Facts for the record keys in a Search page the browser already received.
@@ -82,6 +89,44 @@ pub enum SearchTableFacts {
         skill_choices: Vec<SearchTableSkillChoice>,
         lore: Vec<String>,
     },
+    Creatures {
+        size: FactView<ReferenceValueView>,
+        armor_class: NumberFactView,
+        hit_points: NumberFactView,
+        saves: Box<ActorSavesView>,
+        land_speed: NumberFactView,
+        movement: FactView<Vec<ActorMovementView>>,
+    },
+    Feats {
+        action_cost: FactView<ActionCostView>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(feature = "openapi", schema(nullable = false))]
+        prerequisites: Option<SearchTableRulesText>,
+    },
+    Hazards {
+        complex: FactView<bool>,
+        detection_dc: NumberFactView,
+        stealth: NumberFactView,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(feature = "openapi", schema(nullable = false))]
+        disable: Option<SearchTableRulesText>,
+    },
+    Ancestries {
+        hit_points: NumberFactView,
+        speed: NumberFactView,
+        size: FactView<ReferenceValueView>,
+        vision: FactView<ReferenceValueView>,
+        boosts: FactView<Vec<AttributeChoiceView>>,
+        flaws: FactView<Vec<AttributeChoiceView>>,
+    },
+}
+
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum SearchTableRulesText {
+    Text { text: String, truncated: bool },
+    SeeRecord,
 }
 
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]

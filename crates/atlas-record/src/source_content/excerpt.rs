@@ -1,9 +1,14 @@
 //! Compact public prose from an authored root description.
 use super::{
-    ContentAudience, ContentDiagnosticCode, ContentReferenceResolution, ContentVisibilityRule,
-    FormulaContext, PreparedSourceContent, SourceContentLocator, prepare_source_content,
+    ContentAudience, ContentDiagnosticCode, ContentReferenceResolution, ContentReferenceResolver,
+    ContentVisibilityRule, FormulaContext, PreparedSourceContent, SourceContentLocator,
+    prepare_source_content,
 };
-use crate::source_record::{SourceBackedRecord, SourceContentFormat, SourceContentRole};
+use crate::source_record::{
+    SourceBackedRecord, SourceContentFormat, SourceContentRole, SourceContentSelection,
+    SourceNodeView,
+};
+use atlas_foundry_model::ActorSourcePF2e;
 use scraper::{ElementRef, Html, Selector};
 use std::sync::LazyLock;
 
@@ -14,14 +19,30 @@ static PARAGRAPH: LazyLock<Option<Selector>> = LazyLock::new(|| Selector::parse(
 /// The prepared artifact may include GM and owner material, so re-prepare the
 /// checked authored field using an explicit public audience.
 pub fn public_description_excerpt(record: &SourceBackedRecord) -> Option<(String, bool)> {
+    let field = match SourceNodeView::from(record.source()) {
+        SourceNodeView::Item(_) => "/system/description/value",
+        SourceNodeView::Actor(ActorSourcePF2e::HazardSource(_)) => "/system/details/description",
+        _ => return None,
+    };
     let locator = SourceContentLocator {
         record: record.key().clone(),
         owners: Vec::new(),
-        field: "/system/description/value".into(),
+        field: field.into(),
     };
     let selection = record.content_selection_at(&locator)?;
-    if selection.role != SourceContentRole::Description
-        || selection.format.value() != Some(SourceContentFormat::Html)
+    if selection.role != SourceContentRole::Description {
+        return None;
+    }
+    let prepared = prepare_public_table_content(locator, selection, None)?;
+    prepared_excerpt(&prepared)
+}
+
+pub(super) fn prepare_public_table_content(
+    locator: SourceContentLocator,
+    selection: SourceContentSelection<'_>,
+    resolver: Option<&dyn ContentReferenceResolver>,
+) -> Option<PreparedSourceContent> {
+    if selection.format.value() != Some(SourceContentFormat::Html)
         || selection.visibility.value() != Some(ContentVisibilityRule::All)
     {
         return None;
@@ -40,18 +61,15 @@ pub fn public_description_excerpt(record: &SourceBackedRecord) -> Option<(String
         },
         ContentVisibilityRule::All,
         None,
-        None,
+        resolver,
         &FormulaContext::default(),
     )
     .ok()?;
-    if prepared
+    (!prepared
         .diagnostics
         .iter()
-        .any(|diagnostic| diagnostic.code == ContentDiagnosticCode::UnknownVisibility)
-    {
-        return None;
-    }
-    prepared_excerpt(&prepared)
+        .any(|diagnostic| diagnostic.code == ContentDiagnosticCode::UnknownVisibility))
+    .then_some(prepared)
 }
 
 fn prepared_excerpt(prepared: &PreparedSourceContent) -> Option<(String, bool)> {
@@ -128,16 +146,20 @@ fn paragraph_excerpt(
         None if stopped => return None,
         None => &text,
     };
-    let Some((end, _)) = lead.char_indices().nth(MAX_CHARACTERS) else {
-        return Some((lead.to_owned(), false));
+    Some(bound_table_text(lead))
+}
+
+pub(super) fn bound_table_text(text: &str) -> (String, bool) {
+    let Some((end, _)) = text.char_indices().nth(MAX_CHARACTERS) else {
+        return (text.to_owned(), false);
     };
-    let prefix = &lead[..end];
-    let cutoff = if lead[end..].starts_with(' ') {
+    let prefix = &text[..end];
+    let cutoff = if text[end..].starts_with(char::is_whitespace) {
         prefix.len()
     } else {
-        prefix.rfind(' ').unwrap_or(prefix.len())
+        prefix.rfind(char::is_whitespace).unwrap_or(prefix.len())
     };
-    Some((prefix[..cutoff].trim_end().to_owned(), true))
+    (prefix[..cutoff].trim_end().to_owned(), true)
 }
 
 fn unsupported(element: ElementRef<'_>, prepared: &PreparedSourceContent) -> bool {
@@ -158,7 +180,7 @@ fn unsupported(element: ElementRef<'_>, prepared: &PreparedSourceContent) -> boo
             })
 }
 
-fn unresolved_macro(text: &str) -> Option<usize> {
+pub(super) fn unresolved_macro(text: &str) -> Option<usize> {
     let foundry = text.match_indices('@').find_map(|(index, _)| {
         let suffix = &text[index + 1..];
         let name_length = suffix.bytes().take_while(u8::is_ascii_alphabetic).count();

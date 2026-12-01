@@ -1,8 +1,23 @@
 use super::*;
+use atlas_record::source_record::ActorQueryView;
+
+pub(crate) fn authored_stealth(node: SourceNodeView<'_>) -> NumberFactView {
+    number(omit_null_leaf(
+        ActorQueryView { source: node }.hazard_stealth(),
+    ))
+}
+
+pub(crate) fn authored_complexity(node: SourceNodeView<'_>) -> FactView<bool> {
+    fact(ActorQueryView { source: node }.hazard_complexity())
+}
+
+pub(crate) fn detection_dc(stealth: &NumberFactView) -> NumberFactView {
+    derived(stealth, |value| value.checked_add(10))
+}
 
 pub(super) fn refresh(body: &mut RecordBodyView) {
     if let RecordBodyView::Hazard(hazard) = body {
-        hazard.detection_dc = derived(&hazard.stealth, |value| value.checked_add(10));
+        hazard.detection_dc = detection_dc(&hazard.stealth);
         hazard.broken_threshold = if hazard.actor.maximum_hp.value == Some(0.into()) {
             number(SourceFieldView::NotApplicable)
         } else {

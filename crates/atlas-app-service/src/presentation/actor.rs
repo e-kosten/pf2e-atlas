@@ -7,7 +7,9 @@ use atlas_foundry_model::{
         WeaknessSourceExceptionsEntryIWRException as WeaknessQualifier,
     },
 };
-use atlas_record::source_record::{ActorIwrEntry, ActorIwrKind, ActorIwrType, ActorSave};
+use atlas_record::source_record::{
+    ActorIwrEntry, ActorIwrKind, ActorIwrType, ActorQueryView, ActorSave,
+};
 
 #[cfg(test)]
 thread_local! {
@@ -16,6 +18,34 @@ thread_local! {
 #[cfg(test)]
 pub(crate) fn authored_projection_count(reset: bool) -> usize {
     AUTHORED_PROJECTIONS.with(|count| if reset { count.replace(0) } else { count.get() })
+}
+
+fn authored_movement(actor: ActorQueryView<'_>) -> FactView<Vec<ActorMovementView>> {
+    fact(actor.speeds().map(|speeds| {
+        speeds
+            .iter()
+            .map(|speed| ActorMovementView {
+                movement_type: identifier(speed.speed_type()),
+                feet: number(speed.value()),
+            })
+            .collect()
+    }))
+}
+
+pub(crate) fn table_creature_facts(node: SourceNodeView<'_>) -> SearchTableFacts {
+    let actor = ActorQueryView { source: node };
+    SearchTableFacts::Creatures {
+        size: reference_size(actor.size()),
+        armor_class: number(actor.armor_class()),
+        hit_points: number(actor.hp_maximum()),
+        saves: Box::new(ActorSavesView {
+            fortitude: number(actor.save(ActorSave::Fortitude)),
+            reflex: number(actor.save(ActorSave::Reflex)),
+            will: number(actor.save(ActorSave::Will)),
+        }),
+        land_speed: number(actor.land_speed()),
+        movement: authored_movement(actor),
+    }
 }
 
 pub(crate) fn authored_actor(
@@ -79,19 +109,9 @@ pub(crate) fn authored_actor(
         });
     }
     let movement = if full {
-        a.speeds()
-            .value()
-            .map(|s| {
-                s.iter()
-                    .map(|v| ActorMovementView {
-                        movement_type: identifier(v.speed_type()),
-                        feet: number(v.value()),
-                    })
-                    .collect()
-            })
-            .unwrap_or_default()
+        authored_movement(a)
     } else {
-        vec![]
+        fact(a.speeds().map(|_| vec![]))
     };
     let (senses, perception_details, language_details) = match node {
         SourceNodeView::Actor(ActorSourcePF2e::NPCSource(s)) if full => {
@@ -143,7 +163,7 @@ pub(crate) fn authored_actor(
         },
         abilities: fact(a.npc_abilities().map(|_| abilities)),
         skills: fact(a.npc_skills().map(|_| skills)),
-        movement: fact(a.speeds().map(|_| movement)),
+        movement,
         movement_details: fact(a.movement_details().map(str::to_owned)),
         land_speed: number(a.land_speed()),
         immunities: if defenses {

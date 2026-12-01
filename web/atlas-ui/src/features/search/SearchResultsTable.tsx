@@ -1,8 +1,12 @@
-import type { ReactNode } from "react";
+import { Fragment, type ReactNode } from "react";
 import type {
+  AttributeChoiceView,
+  NumberFactView,
   SearchResultRow,
   SearchTableFacts,
+  SearchTableKind,
   SearchTableRow,
+  SearchTableRulesText,
 } from "../../generated/atlas";
 import { ActionCost } from "../../shared/records/ActionCost";
 import { RecordIdentityBadges } from "../../shared/records/RecordIdentityBadges";
@@ -22,7 +26,11 @@ const columns = {
     "Excerpt",
   ],
   backgrounds: ["Name", "Attribute Boosts", "Trained Skills", "Lore", "Excerpt"],
-} as const;
+  creatures: ["Name", "Level", "Size", "AC", "HP", "Saves", "Speed", "Traits"],
+  feats: ["Name", "Level", "Kind", "Actions", "Prerequisites", "Traits", "Excerpt"],
+  hazards: ["Name", "Level", "Complexity", "Detection", "Traits", "Disable", "Excerpt"],
+  ancestries: ["Name", "HP", "Size", "Speed", "Vision", "Boosts and Flaws", "Traits"],
+} satisfies Record<SearchTableKind, string[]>;
 
 export function SearchResultsTable({
   rows,
@@ -39,11 +47,13 @@ export function SearchResultsTable({
 }) {
   const kind = factsByKey.values().next().value?.facts.kind;
   if (!kind) return null;
+  const columnNames = columns[kind];
+  const hasExcerpt = columnNames.includes("Excerpt");
   return (
     <table className="search-results-table" aria-label="Search results">
       <thead>
         <tr>
-          {columns[kind].map((name) => (
+          {columnNames.map((name) => (
             <th
               key={name}
               scope="col"
@@ -79,11 +89,14 @@ export function SearchResultsTable({
                 action={selected ? rowAction : undefined}
               />
               <SearchTableFactsCells row={row} facts={projection.facts} />
-              <td className="search-results-table__excerpt">
-                {projection.excerpt
-                  ? projection.excerpt.text + (projection.excerpt.truncated ? "…" : "")
-                  : null}
-              </td>
+              {hasExcerpt && (
+                <td className="search-results-table__excerpt">
+                  {projection.excerpt
+                    ? projection.excerpt.text +
+                      (projection.excerpt.truncated ? "…" : "")
+                    : null}
+                </td>
+              )}
             </tr>
           );
         })}
@@ -110,12 +123,18 @@ function SearchTableName({
     onPreview,
     previewOnEnter: true,
   });
+  const source = record.publication ?? record.pack;
+  const display = record.creature_display;
+  const qualifiers = [
+    ...new Set([display?.scenario_context, ...(display?.qualifiers ?? [])]),
+  ].filter((value) => value && value !== source);
   return (
     <th scope="row" className="search-results-table__name">
       <a {...link}>{record.title}</a>
-      {(record.publication ?? record.pack) && (
+      {source && <span className="search-results-table__secondary">{source}</span>}
+      {qualifiers.length > 0 && (
         <span className="search-results-table__secondary">
-          {record.publication ?? record.pack}
+          {qualifiers.join(" · ")}
         </span>
       )}
       {action}
@@ -224,7 +243,145 @@ function SearchTableFactsCells({
           <TableCell>{facts.lore.join(", ")}</TableCell>
         </>
       );
+    case "creatures": {
+      const saves = [
+        ["Fort", facts.saves.fortitude],
+        ["Ref", facts.saves.reflex],
+        ["Will", facts.saves.will],
+      ] as const;
+      const land = feet(facts.land_speed);
+      const speeds = (facts.movement.value ?? []).flatMap(
+        ({ movement_type, feet: speed }) => {
+          const distance = feet(speed);
+          return movement_type.value && distance
+            ? [movement_type.value + " " + distance]
+            : [];
+        },
+      );
+      return (
+        <>
+          <TableCell>{row.record.level}</TableCell>
+          <TableCell>{facts.size.value?.label}</TableCell>
+          <TableCell>{facts.armor_class.value}</TableCell>
+          <TableCell>{facts.hit_points.value}</TableCell>
+          <TableCell>
+            {saves.some(([, fact]) => fact.value !== null) ? (
+              <span className="search-results-table__saves">
+                {saves.map(([label, fact]) => (
+                  <Fragment key={label}>
+                    <span>
+                      {label} {signed(fact) ?? "—"}
+                    </span>{" "}
+                  </Fragment>
+                ))}
+              </span>
+            ) : null}
+          </TableCell>
+          <TableCell>{[land, ...speeds].filter(Boolean).join(", ")}</TableCell>
+          <TraitsCell row={row} />
+        </>
+      );
+    }
+    case "feats":
+      return (
+        <>
+          <TableCell>{row.record.level}</TableCell>
+          <TableCell>{row.record.kind_label}</TableCell>
+          <TableCell>
+            {facts.action_cost.value ? <ActionCost fact={facts.action_cost} /> : null}
+          </TableCell>
+          <RulesCell value={facts.prerequisites} />
+          <TraitsCell row={row} />
+        </>
+      );
+    case "hazards": {
+      const complex = facts.complex.value;
+      const dc = facts.detection_dc.value;
+      const stealth = signed(facts.stealth);
+      return (
+        <>
+          <TableCell>{row.record.level}</TableCell>
+          <TableCell>
+            {complex == null ? null : complex ? "Complex" : "Simple"}
+          </TableCell>
+          <TableCell>
+            {dc == null && stealth == null ? null : (
+              <>
+                {dc == null ? null : "DC " + dc}
+                {stealth != null && (
+                  <span
+                    className={
+                      dc == null ? undefined : "search-results-table__secondary"
+                    }
+                  >
+                    Stealth {stealth}
+                  </span>
+                )}
+              </>
+            )}
+          </TableCell>
+          <TraitsCell row={row} />
+          <RulesCell value={facts.disable} />
+        </>
+      );
+    }
+    case "ancestries": {
+      const boosts = attributeSlots(facts.boosts.value);
+      const flaws = attributeSlots(facts.flaws.value);
+      return (
+        <>
+          <TableCell>{facts.hit_points.value}</TableCell>
+          <TableCell>{facts.size.value?.label}</TableCell>
+          <TableCell>{feet(facts.speed)}</TableCell>
+          <TableCell>{facts.vision.value?.label}</TableCell>
+          <TableCell>
+            {boosts || flaws ? (
+              <>
+                {boosts}
+                {flaws && (
+                  <span
+                    className={boosts ? "search-results-table__secondary" : undefined}
+                  >
+                    Flaws: {flaws}
+                  </span>
+                )}
+              </>
+            ) : null}
+          </TableCell>
+          <TraitsCell row={row} />
+        </>
+      );
+    }
   }
+}
+
+function signed(fact: NumberFactView) {
+  return fact.value == null ? null : (fact.value >= 0 ? "+" : "") + fact.value;
+}
+
+function feet(fact: NumberFactView) {
+  return fact.value == null ? null : fact.value + " ft.";
+}
+
+function attributeSlots(slots: AttributeChoiceView[] | null) {
+  return slots
+    ?.map((slot) => {
+      if (!slot.choices.value) return "Unavailable";
+      if (slot.free_choice) return "Free";
+      return slot.choices.value.map((value) => value.label).join(" or ");
+    })
+    .filter(Boolean)
+    .join(", ");
+}
+
+function RulesCell({ value }: { value: SearchTableRulesText | undefined }) {
+  return (
+    <TableCell className="search-results-table__rules">
+      {value?.kind === "see_record"
+        ? "See record"
+        : value?.text && value.text + (value.truncated ? "…" : "")}
+    </TableCell>
+  );
 }
 
 function TraitsCell({ row }: { row: SearchResultRow }) {

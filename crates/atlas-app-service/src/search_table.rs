@@ -1,23 +1,32 @@
 //! Page-local, authored Search table facts.
 mod facts;
+mod labels;
 
 use crate::{AppServiceError, AppServiceResult, AtlasAppService, ReadExecutionContext};
 use atlas_app_model::{
     AppErrorCode, SearchTableKind, SearchTablePage, SearchTableRequest, SearchTableRow,
 };
 use atlas_domain::{RecordKey, root_kind};
-use atlas_record::source_record::SourceNodeView;
+use atlas_record::source_content::hazard_disable_locator;
 use atlas_search::GetRecordsRequest;
 use std::collections::{BTreeMap, BTreeSet};
 
 const MAX_ROWS: usize = 100;
 
 fn table_kind_for_root(kind: &str) -> Option<SearchTableKind> {
-    match root_kind::parent(kind) {
-        Some("all_spells") => Some(SearchTableKind::Spells),
-        Some("all_equipment") => Some(SearchTableKind::Equipment),
-        _ if kind == "background" => Some(SearchTableKind::Backgrounds),
-        _ => None,
+    match kind {
+        "background" => Some(SearchTableKind::Backgrounds),
+        "creature" => Some(SearchTableKind::Creatures),
+        "ancestry_feat" | "class_feat" | "general_feat" | "skill_feat" | "bonus_feat" => {
+            Some(SearchTableKind::Feats)
+        }
+        "hazard" => Some(SearchTableKind::Hazards),
+        "ancestry" => Some(SearchTableKind::Ancestries),
+        _ => match root_kind::parent(kind) {
+            Some("all_spells") => Some(SearchTableKind::Spells),
+            Some("all_equipment") => Some(SearchTableKind::Equipment),
+            _ => None,
+        },
     }
 }
 
@@ -75,6 +84,18 @@ impl AtlasAppService {
             } else {
                 BTreeMap::new()
             };
+            let (relationships, bounded) = if request.table_kind == SearchTableKind::Hazards {
+                let locators = sources
+                    .values()
+                    .map(hazard_disable_locator)
+                    .collect::<Vec<_>>();
+                projection_execution.check()?;
+                let bundle = retrieval.read_attributed_content(&locators)?;
+                (bundle.relationships, bundle.bounded)
+            } else {
+                (Vec::new(), Vec::new())
+            };
+            let labels = labels::TableReferenceLabels(&relationships);
             let rows = keys
                 .into_iter()
                 .map(|key| {
@@ -85,19 +106,14 @@ impl AtlasAppService {
                             "A table row has no checked source record",
                         )
                     })?;
-                    let SourceNodeView::Item(item) = SourceNodeView::from(source.source()) else {
-                        return Err(AppServiceError::new(
-                            AppErrorCode::ArtifactIncompatible,
-                            "A table row is not a checked item",
-                        ));
-                    };
                     let facts = facts::table_facts(
                         request.table_kind,
-                        item,
-                        &key,
+                        &source,
                         prices.get(&key).copied(),
+                        &labels,
+                        &bounded,
                     )?;
-                    let excerpt = facts::table_excerpt(&source);
+                    let excerpt = facts::table_excerpt(request.table_kind, &source);
                     Ok(SearchTableRow {
                         record_key: key.to_string(),
                         excerpt,
