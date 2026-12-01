@@ -201,15 +201,15 @@ test("opens character options as full pages and returns to the Search selection 
   const trigger = page.getByRole("button", { name: "Reference", exact: true });
   const menu = page.getByRole("menu", { name: "Reference", exact: true });
   const main = page.getByRole("main");
-  for (const [name, title, linkLabel] of [
-    ["Ancestries", "Index", "Dwarf"],
-    ["Classes", "Classes", "Champion"],
-    ["Archetypes", "Index", "Rules"],
+  for (const [name, linkLabel] of [
+    ["Ancestries", "Dwarf"],
+    ["Classes", "Champion"],
+    ["Archetypes", "Rules"],
   ]) {
     await trigger.click();
     const shortcut = menu.getByRole("link", { name, exact: true });
     const destination = new URL((await shortcut.getAttribute("href"))!, origin);
-    expect(readUrl(destination).embedded_path).toHaveLength(name === "Classes" ? 0 : 1);
+    expect(readUrl(destination).embedded_path).toHaveLength(0);
     if (name === "Classes") {
       await menu.getByRole("menuitem", { name, exact: true }).press("Enter");
     } else {
@@ -218,11 +218,14 @@ test("opens character options as full pages and returns to the Search selection 
     await expect(page).toHaveURL(destination.href);
     await expect(menu).toBeHidden();
     await expect(page.getByRole("dialog")).toHaveCount(0);
-    await expect(main.getByRole("heading", { name: title, exact: true })).toBeVisible();
+    await expect(
+      main.getByRole("heading", { name, exact: true, level: 2 }),
+    ).toBeVisible();
     if (name === "Classes") {
-      await trigger.click();
-      await shortcut.click();
+      await trigger.press("Enter");
+      await menu.getByRole("menuitem", { name, exact: true }).press("Enter");
       await expect(menu).toBeHidden();
+      await expect(trigger).toBeFocused();
       await main.getByRole("textbox", { name: "Find a page" }).fill("Champion");
     }
     await expect(
@@ -235,7 +238,7 @@ test("opens character options as full pages and returns to the Search selection 
   }
 });
 
-test("cancels a pending screen and shows missing character references on their pages", async ({
+test("cancels a pending screen and reports absent references in the destination reader", async ({
   page,
 }) => {
   await page.goto("/lists");
@@ -246,14 +249,12 @@ test("cancels a pending screen and shows missing character references on their p
   const held = Promise.withResolvers<void>();
   const requested = Promise.withResolvers<void>();
   await page.route("**/api/records/detail", async (route) => {
-    const key = route.request().postDataJSON().record_key;
-    if (key === "journals:S55aqwWIzpQRFhcq") {
-      requested.resolve();
-      await held.promise;
+    const { record_key, embedded_path } = route.request().postDataJSON();
+    if (record_key !== "journals:S55aqwWIzpQRFhcq") {
       await route.continue();
       return;
     }
-    if (key === "journals:vx5FGEG34AxI2dow") {
+    if (embedded_path[0]?.identity.Stable === "a7RGk2IiPaC3bLkf") {
       await route.fulfill({
         status: 400,
         json: {
@@ -263,6 +264,8 @@ test("cancels a pending screen and shows missing character references on their p
       });
       return;
     }
+    requested.resolve();
+    await held.promise;
     await route.continue();
   });
   await page.route("**/api/records/journals%3Akzxu2dI7tFxv6Ix6", (route) =>
@@ -285,19 +288,23 @@ test("cancels a pending screen and shows missing character references on their p
   // Let cancellation and the delayed-open timer complete.
   await page.clock.fastForward(550);
   await expect(drawer).toHaveCount(0);
-  for (const [name, error] of [
-    ["Classes", "Record unavailable"],
-    ["Archetypes", "Unable to load this record"],
-  ]) {
-    await trigger.click();
-    await menu.getByRole("link", { name, exact: true }).click();
-    await expect(
-      page.getByRole("main").getByText(error, { exact: true }),
-    ).toBeVisible();
-    await expect(drawer).toHaveCount(0);
-    await page.goBack();
-    await expect(page).toHaveURL(origin);
-  }
+  await trigger.click();
+  await menu.getByRole("link", { name: "Player Screen", exact: true }).click();
+  await expect(
+    drawer.getByText("Unable to load this record", { exact: true }),
+  ).toBeVisible();
+  await drawer.getByRole("button", { name: "Close reference preview" }).click();
+  await expect(trigger).toBeFocused();
+  await expect(page).toHaveURL(origin);
+
+  await trigger.click();
+  await menu.getByRole("link", { name: "Classes", exact: true }).click();
+  await expect(
+    page.getByRole("main").getByText("Record unavailable", { exact: true }),
+  ).toBeVisible();
+  await expect(drawer).toHaveCount(0);
+  await page.goBack();
+  await expect(page).toHaveURL(origin);
 });
 
 test("closing the GM Screen returns to the selected encounter participant", async ({

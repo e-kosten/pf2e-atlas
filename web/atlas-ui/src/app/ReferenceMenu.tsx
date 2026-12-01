@@ -9,7 +9,11 @@ import { recordDestination } from "./destinations";
 import { useDesktopTab } from "./DesktopTabContext";
 import { isPrimaryActivation } from "./navigation";
 
-const referenceGroups = [
+const referenceGroups: {
+  label: string;
+  inDrawer: boolean;
+  links: { label: string; recordKey: string; page?: string }[];
+}[] = [
   {
     label: "At the table",
     inDrawer: true,
@@ -30,33 +34,12 @@ const referenceGroups = [
     label: "Character options",
     inDrawer: false,
     links: [
-      {
-        label: "Ancestries",
-        recordKey: "journals:45SK8rdbbxvEHfMn",
-        page: "yqgXircyvQ2e56X5",
-      },
+      { label: "Ancestries", recordKey: "journals:45SK8rdbbxvEHfMn" },
       { label: "Classes", recordKey: "journals:kzxu2dI7tFxv6Ix6" },
-      {
-        label: "Archetypes",
-        recordKey: "journals:vx5FGEG34AxI2dow",
-        page: "0dfomTXKVf7J9OFV",
-      },
+      { label: "Archetypes", recordKey: "journals:vx5FGEG34AxI2dow" },
     ],
   },
-].map(({ label, inDrawer, links }) => ({
-  label,
-  inDrawer,
-  links: links.map(({ label, recordKey, page }) => ({
-    label,
-    navigation: {
-      record_key: recordKey,
-      embedded_path: page ? [{ collection: "/pages", identity: { Stable: page } }] : [],
-      field: null,
-      passage: null,
-      source_fingerprint: null,
-    } satisfies RecordNavigationView,
-  })),
-}));
+];
 
 export function ReferenceMenu() {
   const router = useRouter();
@@ -73,7 +56,6 @@ export function ReferenceMenu() {
   }
 
   function openReference(navigation: RecordNavigationView) {
-    closeToTrigger();
     if (trigger.current)
       onReference?.(navigation.record_key, trigger.current, navigation);
   }
@@ -89,9 +71,18 @@ export function ReferenceMenu() {
     ({ label, inDrawer, links }) => ({
       type: "group",
       label,
-      children: links.map(({ label, navigation }) => {
+      children: links.map(({ label, recordKey, page }) => {
+        const navigation: RecordNavigationView = {
+          record_key: recordKey,
+          embedded_path: page
+            ? [{ collection: "/pages", identity: { Stable: page } }]
+            : [],
+          field: null,
+          passage: null,
+          source_fingerprint: null,
+        };
         const destination = recordDestination({
-          recordKey: navigation.record_key,
+          recordKey,
           selection: navigation,
         });
         const openInDrawer = inDrawer && onReference;
@@ -103,12 +94,11 @@ export function ReferenceMenu() {
               tabIndex={-1}
               onClick={(event) => {
                 if (!isPrimaryActivation(event)) return;
+                closeToTrigger();
                 if (openInDrawer) {
                   event.preventDefault();
                   event.stopPropagation();
                   openReference(navigation);
-                } else {
-                  setOpenedAt(undefined);
                 }
               }}
             >
@@ -123,10 +113,10 @@ export function ReferenceMenu() {
             )
               return;
             domEvent.preventDefault();
+            closeToTrigger();
             if (openInDrawer) {
               openReference(navigation);
             } else {
-              setOpenedAt(undefined);
               void router.navigate(destination);
             }
           },
