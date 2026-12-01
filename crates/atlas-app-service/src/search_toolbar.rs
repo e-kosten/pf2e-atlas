@@ -2,7 +2,6 @@
 use atlas_app_model::{
     FilterEditorFieldView, FilterEditorView, SearchFilterToolbarView, SearchQuickFieldView,
 };
-use atlas_domain::query::SKILL_PREREQUISITES;
 use atlas_domain::{
     QueryCompare, QueryExpression, QueryFieldType, QueryLiteral, QueryPredicate,
     root_kind::{self, ROOT_KINDS},
@@ -335,7 +334,6 @@ fn active_field(predicate: &QueryPredicate, id: &str) -> bool {
     match &predicate.expression {
         QueryExpression::AllOf { children } => children.iter().any(|child| active_field(child, id)),
         QueryExpression::Not { predicate } => active_field(predicate, id),
-        QueryExpression::Exists { collection, .. } => collection == id,
         QueryExpression::Compare { field, .. }
         | QueryExpression::In { field, .. }
         | QueryExpression::SetMatch { field, .. } => field == id,
@@ -353,8 +351,7 @@ pub(crate) fn resolve(
         .flat_map(|group| &group.fields)
         .filter(|field| {
             field.definition.scope.is_none()
-                && (field.definition.field_type != QueryFieldType::Collection
-                    || field.definition.id == SKILL_PREREQUISITES)
+                && field.definition.field_type != QueryFieldType::Collection
         })
         .map(|field| (field.definition.id.as_str(), field))
         .collect();
@@ -400,13 +397,6 @@ pub(crate) fn resolve(
                     }
                 })
             }))
-            .chain(
-                scope
-                    .atoms
-                    .iter()
-                    .all(|kind| family(kind) == Some("feat"))
-                    .then_some(SKILL_PREREQUISITES),
-            )
             .chain(quick_specialists(scope, &fields))
             .collect()
     } else {
@@ -417,27 +407,20 @@ pub(crate) fn resolve(
         .iter()
         .filter_map(|id| fields.get(id).map(|field| quick_view(field)))
         .collect();
-    let retained_fields = [
-        LEVEL,
-        RANK,
-        LEVEL_OR_RANK,
-        RARITY,
-        TRAITS,
-        PRICE,
-        BULK,
-        SKILL_PREREQUISITES,
-    ]
-    .into_iter()
-    .chain(
-        ROOT_KINDS
-            .iter()
-            .flat_map(|choice| specialists(choice.id).iter().copied()),
-    )
-    .collect::<BTreeSet<_>>()
-    .into_iter()
-    .filter(|id| !toolbar_ids.contains(id) && filter.is_some_and(|filter| active_field(filter, id)))
-    .filter_map(|id| fields.get(id).map(|field| quick_view(field)))
-    .collect();
+    let retained_fields = [LEVEL, RANK, LEVEL_OR_RANK, RARITY, TRAITS, PRICE, BULK]
+        .into_iter()
+        .chain(
+            ROOT_KINDS
+                .iter()
+                .flat_map(|choice| specialists(choice.id).iter().copied()),
+        )
+        .collect::<BTreeSet<_>>()
+        .into_iter()
+        .filter(|id| {
+            !toolbar_ids.contains(id) && filter.is_some_and(|filter| active_field(filter, id))
+        })
+        .filter_map(|id| fields.get(id).map(|field| quick_view(field)))
+        .collect();
     let has_refinements = scope.as_ref().is_some_and(|scope| scope.has_refinements);
     let table_kind = scope
         .as_ref()
@@ -512,30 +495,32 @@ mod tests {
     }
 
     #[test]
-    fn skill_prerequisite_control_follows_feat_scope_independently_of_table_eligibility() {
-        let broad = view(kind(&["character_advancement"]));
-        assert!(ids(&broad).contains(&SKILL_PREREQUISITES));
-        assert!(broad.table_kind.is_none());
+    fn applied_prerequisites_are_advanced_in_every_kind_scope() {
+        use atlas_domain::query::{ATTRIBUTE_PREREQUISITES, SKILL_PREREQUISITES};
 
-        let combined = view(kind(&["class_feat", "skill_feat"]));
-        assert!(ids(&combined).contains(&SKILL_PREREQUISITES));
-        assert_eq!(
-            combined.table_kind,
-            Some(atlas_app_model::SearchTableKind::Feats)
-        );
-
-        let mixed = view(json!({"kind":"all_of","children":[
-            kind(&["skill_feat", "background"]),
-            {"kind":"exists","collection":SKILL_PREREQUISITES,"scope_id":"prerequisite",
-             "predicate":{"kind":"compare","field":"skill","op":"eq","value":"acrobatics"}}
-        ]}));
-        assert!(!ids(&mixed).contains(&SKILL_PREREQUISITES));
-        assert!(
-            mixed
-                .retained_fields
-                .iter()
-                .any(|field| field.field_id == SKILL_PREREQUISITES)
-        );
+        for kinds in [
+            &["character_advancement"][..],
+            &["class_feat", "skill_feat"],
+            &["skill_feat", "background"],
+        ] {
+            let toolbar = view(json!({"kind":"all_of","children":[
+                kind(kinds),
+                {"kind":"exists","collection":SKILL_PREREQUISITES,"scope_id":"skill_scope",
+                 "predicate":{"kind":"compare","field":"skill","op":"eq","value":"acrobatics"}},
+                {"kind":"exists","collection":ATTRIBUTE_PREREQUISITES,"scope_id":"attribute_scope",
+                 "predicate":{"kind":"compare","field":"minimum","op":"lte","value":2}}
+            ]}));
+            let quick_ids = ids(&toolbar);
+            for id in [SKILL_PREREQUISITES, ATTRIBUTE_PREREQUISITES] {
+                assert!(!quick_ids.contains(&id));
+                assert!(
+                    !toolbar
+                        .retained_fields
+                        .iter()
+                        .any(|field| field.field_id == id)
+                );
+            }
+        }
     }
 
     #[test]
@@ -704,11 +689,8 @@ mod tests {
                 "ancestry",
                 &[RARITY, TRAITS, "ancestry.default_boosts", "ancestry.vision"],
             ),
-            (
-                "ancestry_feat",
-                &[LEVEL, RARITY, TRAITS, SKILL_PREREQUISITES, "action.type"],
-            ),
-            ("ancestry_feature", &[LEVEL, TRAITS, SKILL_PREREQUISITES]),
+            ("ancestry_feat", &[LEVEL, RARITY, TRAITS, "action.type"]),
+            ("ancestry_feature", &[LEVEL, TRAITS]),
             (
                 "armor",
                 &[
@@ -731,10 +713,7 @@ mod tests {
                     "background.skill_training",
                 ],
             ),
-            (
-                "bonus_feat",
-                &[LEVEL, TRAITS, SKILL_PREREQUISITES, "action.type"],
-            ),
+            ("bonus_feat", &[LEVEL, TRAITS, "action.type"]),
             ("cantrip", &[RANK, RARITY, TRAITS, TRADITION, CAST_ACTIONS]),
             (
                 "focus_spell",
@@ -743,18 +722,12 @@ mod tests {
             ("character", &[LEVEL, "languages"]),
             (
                 "character_advancement",
-                &[LEVEL, RARITY, TRAITS, SKILL_PREREQUISITES, "action.type"],
+                &[LEVEL, RARITY, TRAITS, "action.type"],
             ),
             ("character_creation", &[RARITY]),
             ("class", &[RARITY, "class.key_attributes"]),
-            (
-                "class_feat",
-                &[LEVEL, RARITY, TRAITS, SKILL_PREREQUISITES, "action.type"],
-            ),
-            (
-                "class_feature",
-                &[LEVEL, RARITY, TRAITS, SKILL_PREREQUISITES],
-            ),
+            ("class_feat", &[LEVEL, RARITY, TRAITS, "action.type"]),
+            ("class_feature", &[LEVEL, RARITY, TRAITS]),
             ("condition", &[]),
             (
                 "consumable",
@@ -770,18 +743,15 @@ mod tests {
             ("container", &[LEVEL, RARITY, TRAITS, PRICE, BULK]),
             ("creature", &[LEVEL, RARITY, TRAITS]),
             ("deity", &["deity.domains.primary", "deity.favored_weapons"]),
-            ("deity_boon", &[LEVEL, RARITY, TRAITS, SKILL_PREREQUISITES]),
-            ("deity_curse", &[LEVEL, SKILL_PREREQUISITES]),
+            ("deity_boon", &[LEVEL, RARITY, TRAITS]),
+            ("deity_curse", &[LEVEL]),
             ("effect", &[LEVEL, "effect.duration.unit"]),
             ("familiar", &[]),
             (
                 "general_equipment",
                 &[LEVEL, RARITY, TRAITS, PRICE, "physical.usage", BULK],
             ),
-            (
-                "general_feat",
-                &[LEVEL, RARITY, TRAITS, SKILL_PREREQUISITES],
-            ),
+            ("general_feat", &[LEVEL, RARITY, TRAITS]),
             (
                 "hazard",
                 &[
@@ -807,10 +777,7 @@ mod tests {
             ("kingdom_feat", &[LEVEL, TRAITS]),
             ("kingdom_feature", &[LEVEL]),
             ("kit", &[]),
-            (
-                "mythic_calling",
-                &[LEVEL, RARITY, TRAITS, SKILL_PREREQUISITES],
-            ),
+            ("mythic_calling", &[LEVEL, RARITY, TRAITS]),
             ("ritual", &[RANK, RARITY, TRAITS, CAST_TIME]),
             ("roll_table", &[]),
             (
@@ -824,11 +791,8 @@ mod tests {
                     PRICE,
                 ],
             ),
-            (
-                "skill_feat",
-                &[LEVEL, RARITY, TRAITS, SKILL_PREREQUISITES, "action.type"],
-            ),
-            ("society_boon", &[LEVEL, RARITY, SKILL_PREREQUISITES]),
+            ("skill_feat", &[LEVEL, RARITY, TRAITS, "action.type"]),
+            ("society_boon", &[LEVEL, RARITY]),
             ("spell", &[RANK, RARITY, TRAITS, TRADITION, CAST_ACTIONS]),
             ("treasure", &[LEVEL, PRICE]),
             ("vehicle", &[LEVEL, RARITY, TRAITS, "body.size"]),

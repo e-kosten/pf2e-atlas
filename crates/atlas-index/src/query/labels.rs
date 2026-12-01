@@ -4,11 +4,14 @@ pub(super) fn field_label(path: &str, scope: Option<&str>) -> Result<&'static st
     if let Some(label) = super::catalog::embedded_label(path) {
         return Ok(label);
     }
-    use atlas_domain::query::SKILL_PREREQUISITES;
+    use atlas_domain::query::{ATTRIBUTE_PREREQUISITES, SKILL_PREREQUISITES};
     let label = match (scope, path) {
         (_, SKILL_PREREQUISITES) => "Skill prerequisite",
         (Some(SKILL_PREREQUISITES), "skill") => "Skill",
         (Some(SKILL_PREREQUISITES), "rank") => "Required rank",
+        (_, ATTRIBUTE_PREREQUISITES) => "Attribute prerequisite",
+        (Some(ATTRIBUTE_PREREQUISITES), "attribute") => "Attribute",
+        (Some(ATTRIBUTE_PREREQUISITES), "minimum") => "Required modifier",
         (Some("movement.speeds"), "type") => "Movement Type",
         (Some("movement.speeds"), "feet") => "Speed",
         (Some("senses"), "type") => "Sense",
