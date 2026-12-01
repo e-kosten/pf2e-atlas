@@ -464,6 +464,12 @@
   width: max-content;
   max-width: 100%;
 }
+.filter-toolbar--collapsible
+  > .filter-controls__chrome:has(
+    > .filter-controls__search-row > .reference-search-entry
+  ) {
+  min-width: min(30rem, 100%);
+}
 .filter-controls__selections {
   width: 100%;
   contain: inline-size;
@@ -482,14 +488,13 @@
     width: 100%;
   }
 
-  .filter-toolbar--collapsible
-    .filter-controls__search-row:has(> .reference-search-entry--similar) {
+  .filter-toolbar--collapsible .filter-controls__search-row {
     flex-wrap: wrap;
   }
 
   .filter-toolbar--collapsible
     .filter-controls__search-row
-    > .reference-search-entry--similar {
+    > :is(.reference-search-entry, .reference-search-entry--similar) {
     flex-basis: min(100%, 15rem);
   }
 
