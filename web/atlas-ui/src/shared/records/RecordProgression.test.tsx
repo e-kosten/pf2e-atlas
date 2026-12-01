@@ -373,7 +373,7 @@ it("reads a grouped reverse alternative in prose and preserves the progression h
     title,
     speaker,
     undefined,
-    "progression-list",
+    expect.objectContaining({ kind: "progression-list" }),
   );
   expect(router.latestLocation.pathname).toBe("/records/" + heritage.record_key);
   await act(async () => router.history.back());
@@ -523,7 +523,7 @@ it("pages access routes independently and opens a route's record in the drawer",
     first,
     speaker,
     undefined,
-    "progression-list",
+    expect.objectContaining({ kind: "progression-list" }),
   );
   expect(router.latestLocation.pathname).toBe("/records/" + heritage.record_key);
 });

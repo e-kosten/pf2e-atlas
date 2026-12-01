@@ -212,11 +212,12 @@ export function RecordReferenceDrawer({
                   secondaryActions={
                     <>
                       {secondaryActions}
-                      {origin === "progression-list" &&
+                      {origin?.kind === "progression-list" &&
                         detail?.progression &&
                         detail.record.record_key !== visibleOwnerRecordKey && (
                           <ProgressionPreviewActions
                             detail={detail}
+                            rememberHandoff={origin.rememberHandoff}
                             onNavigateAway={onNavigateAway ?? onClose}
                           />
                         )}
@@ -314,9 +315,11 @@ export function RecordReferenceDrawer({
 
 function ProgressionPreviewActions({
   detail,
+  rememberHandoff,
   onNavigateAway,
 }: {
   detail: RecordDetailView;
+  rememberHandoff: () => void;
   onNavigateAway: () => void;
 }) {
   const router = useAtlasRouter();
@@ -338,6 +341,7 @@ function ProgressionPreviewActions({
         onClick={(event) => {
           if (!isPrimaryActivation(event)) return;
           event.preventDefault();
+          rememberHandoff();
           void navigateDestination(destination, undefined, router);
           onNavigateAway();
         }}

@@ -88,7 +88,7 @@ function sameDocument(current: ReadingFrame, next: ReadingFrame) {
     JSON.stringify(current.selection) === JSON.stringify(next.selection) &&
     JSON.stringify(current.fields) === JSON.stringify(next.fields) &&
     JSON.stringify(current.landing) === JSON.stringify(next.landing) &&
-    current.origin === next.origin &&
+    current.origin?.linkKey === next.origin?.linkKey &&
     current.context?.conditionId === next.context?.conditionId &&
     current.context?.identity === next.context?.identity
   );

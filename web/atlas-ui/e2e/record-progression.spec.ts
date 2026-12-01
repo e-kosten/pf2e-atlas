@@ -1,4 +1,5 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
+import type { ProgressionView } from "../src/generated/atlas";
 
 // Exact RecordKeys from the managed PF2e source pin.
 const BATTLE_MEDICINE = "feats-srd:wYerMk6F1RZb0Fwt";
@@ -1776,7 +1777,7 @@ test("keeps downward branches open through a drawer and an exact Graph handoff",
     name: "View Medic Dedication in graph",
     exact: true,
   });
-  await handoff.click();
+  await handoff.press("Enter");
   await expect(page).toHaveURL(
     (url) =>
       decodeURIComponent(url.pathname).endsWith(MEDIC) &&
@@ -1785,6 +1786,7 @@ test("keeps downward branches open through a drawer and an exact Graph handoff",
   await expect(explore.locator(".progression-graph__viewport")).toBeVisible();
   await page.goBack();
   await expect(page).toHaveURL(origin);
+  await expect(handoff).toBeFocused();
   await expect(
     (await expandedBranch(page, explore, "Treat Condition")).getByRole("link", {
       name: "Preventative Treatment",
@@ -1794,6 +1796,12 @@ test("keeps downward branches open through a drawer and an exact Graph handoff",
   await expect(
     explore.getByText("can't have a patron deity", { exact: true }),
   ).toBeVisible();
+
+  await page.goForward();
+  await expect(explore.locator(".progression-graph__viewport")).toBeVisible();
+  await page.goBack();
+  await expect(page).toHaveURL(origin);
+  await expect(handoff).toBeFocused();
 });
 
 test("expands prerequisites only and keeps access separate from dependents", async ({
@@ -1835,7 +1843,25 @@ test("expands prerequisites only and keeps access separate from dependents", asy
   const pool = explore
     .locator("details")
     .filter({ has: page.getByText("Archetype feats", { exact: true }) });
+  const poolResponse = page.waitForResponse((response) => {
+    if (!response.url().endsWith("/api/records/progression")) return false;
+    const body = response.request().postDataJSON();
+    return body.direction === "access_pool" && body.access_pool === "archetype_feats";
+  });
   await pool.getByText("Archetype feats", { exact: true }).click();
+  const result: ProgressionView = await (await poolResponse).json();
+  const treatment = result.access_pool.entries.find(
+    ({ navigation }) => navigation.record_key === "feats-srd:rfnEcjxIFqwlJwJT",
+  );
+  // Pool evidence uses the same prerequisite facts as the dependency branches.
+  expect(treatment?.requirements).toEqual(
+    expect.arrayContaining([
+      expect.objectContaining({
+        navigation: expect.objectContaining({ record_key: MEDIC }),
+        has_prerequisites: true,
+      }),
+    ]),
+  );
   await expect(
     pool
       .locator(".record-progression__name")
@@ -2773,12 +2799,19 @@ test("explores Aiuvarin’s elf feat access on a narrow touch viewport", async (
     await expect(source).toHaveAttribute("href", recordHref(AIUVARIN));
 
     await page.goBack();
-    await expect(feat).toBeVisible();
+    await expect(feat).toBeFocused();
     await expect
       .poll(async () =>
         Math.abs((await page.evaluate(() => Math.round(window.scrollY))) - before),
       )
       .toBeLessThanOrEqual(2);
+
+    await page.goForward();
+    await expect(
+      explore.getByRole("heading", { name: "Available through", exact: true }),
+    ).toBeVisible();
+    await page.goBack();
+    await expect(feat).toBeFocused();
   } finally {
     await context.close();
   }

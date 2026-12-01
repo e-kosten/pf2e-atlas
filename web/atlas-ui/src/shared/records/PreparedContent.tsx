@@ -33,7 +33,11 @@ import {
   useSourceSectionSelection,
   type SourceContentLocation,
 } from "./SourceSectionSelectionContext";
-export type RecordReferenceOrigin = "progression-list";
+export type RecordReferenceOrigin = {
+  kind: "progression-list";
+  linkKey: string;
+  rememberHandoff: () => void;
+};
 export type RecordReferenceHandler = (
   recordKey: string,
   anchor?: HTMLElement,

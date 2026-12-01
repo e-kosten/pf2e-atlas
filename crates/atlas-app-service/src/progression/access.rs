@@ -262,6 +262,16 @@ fn forward(
     } else {
         Default::default()
     };
+    let progressions = required
+        .into_iter()
+        .map(|key| {
+            let progression = retrieval.read_progression(&key)?;
+            Ok((key, progression))
+        })
+        .collect::<AppServiceResult<BTreeMap<_, _>>>()?;
+    let linked = super::prerequisite_targets(progressions.values().flatten());
+    let titles = super::prerequisite_titles(retrieval, &linked)?;
+    let branches = retrieval.prerequisite_branches(&linked)?;
     let mut entries = Vec::with_capacity(routes.len());
     for group in &routes {
         let route = &group[0];
@@ -297,14 +307,10 @@ fn forward(
                 row.notes.extend(access_notes(&selector.mechanism));
             }
         }
-        if required.contains(&target.key)
-            && let Some(progression) = retrieval.read_progression(&target.key)?
-        {
+        if let Some(progression) = progressions.get(&target.key).and_then(Option::as_ref) {
             // A link can witness either a mandatory clause or an alternative.
-            let targets = super::prerequisite_targets(std::iter::once(&progression));
-            let titles = super::prerequisite_titles(retrieval, &targets)?;
             let (requirements, witnesses) =
-                super::requirement_views(&progression, retrieval, &titles, &BTreeMap::new());
+                super::requirement_views(progression, retrieval, &titles, &branches);
             let direct = progression.record_targets();
             row.witnesses = witnesses
                 .into_iter()

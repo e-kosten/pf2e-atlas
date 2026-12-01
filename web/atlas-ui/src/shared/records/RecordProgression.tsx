@@ -3,6 +3,7 @@ import {
   Fragment,
   lazy,
   Suspense,
+  useCallback,
   useLayoutEffect,
   useId,
   useMemo,
@@ -58,6 +59,7 @@ type ProgressionMode = "list" | "graph";
 type ProgressionViewState = {
   mode: ProgressionMode;
   scroll: Partial<Record<ProgressionMode, number>>;
+  handoffFocus?: string;
 };
 
 interface ProgressionContext {
@@ -68,6 +70,8 @@ interface ProgressionContext {
   companionAcquisition: readonly CompanionAcquisitionView[];
   expandedBranches: readonly string[];
   setBranchExpanded: (key: string, open: boolean) => void;
+  rememberHandoff: (key: string) => void;
+  restoreHandoff: (key: string, link: HTMLElement) => void;
   onReference: RecordReferenceHandler;
   onReload?: () => void;
   reloadLabel?: string;
@@ -118,6 +122,9 @@ export function RecordProgression({
     enabled: false,
   });
   const surface = useRef<HTMLDivElement>(null);
+  const restoredHandoff = useRef<{ visitKey: typeof viewKey; linkKey: string }>(
+    undefined,
+  );
   useLayoutEffect(() => {
     const panel = surface.current;
     const scroller = progressionScroller(panel);
@@ -156,6 +163,29 @@ export function RecordProgression({
       }
     };
   }, [client, view.mode, viewKey]);
+  const rememberHandoff = useCallback(
+    (key: string) => {
+      client.setQueryData<ProgressionViewState>(
+        viewKey,
+        (current) => current && { ...current, handoffFocus: key },
+      );
+    },
+    [client, viewKey],
+  );
+  const restoreHandoff = useCallback(
+    (key: string, link: HTMLElement) => {
+      const current = client.getQueryData<ProgressionViewState>(viewKey);
+      if (current?.handoffFocus !== key) return;
+      const restored = restoredHandoff.current;
+      if (restored?.visitKey === viewKey && restored.linkKey === key) return;
+      // Keep the bookmark for later history traversal, but restore it once per mount.
+      restoredHandoff.current = { visitKey: viewKey, linkKey: key };
+      // A deeply expanded row may mount after the reader has already accepted input.
+      if (link.ownerDocument.activeElement === link.ownerDocument.body)
+        link.focus({ preventScroll: true });
+    },
+    [client, viewKey],
+  );
   if (!detail.progression) {
     return <p>No linked progression is available for this record.</p>;
   }
@@ -173,6 +203,7 @@ export function RecordProgression({
     if (view.mode === mode) return;
     const scrollTop = progressionScroller(surface.current)?.scrollTop ?? 0;
     client.setQueryData(viewKey, {
+      ...view,
       mode,
       scroll: { ...view.scroll, [view.mode]: scrollTop },
     });
@@ -199,6 +230,8 @@ export function RecordProgression({
           companionAcquisition={[]}
           expandedBranches={expandedBranches}
           setBranchExpanded={setBranchExpanded}
+          rememberHandoff={rememberHandoff}
+          restoreHandoff={restoreHandoff}
           onReference={onReference}
           onReload={onReload}
           reloadLabel={reloadLabel}
@@ -469,7 +502,7 @@ function AccessResults({
   pool?: ProgressionAccessPoolKind;
   initialPage?: ProgressionAccessPageView;
 }) {
-  const { generation, onReference } = context;
+  const { generation } = context;
   const direction = pool ? "access_pool" : "access_routes";
   const query = useInfiniteQuery({
     meta: referenceQueryMeta,
@@ -544,7 +577,12 @@ function AccessResults({
                             {record.role && <span>{record.role} </span>}
                             <ProgressionRecordLink
                               navigation={record.navigation}
-                              onReference={onReference}
+                              context={context}
+                              occurrence={JSON.stringify([
+                                direction,
+                                entry.id,
+                                record.navigation.record_key,
+                              ])}
                               secondary
                             >
                               {record.title}
@@ -854,7 +892,7 @@ function RequirementProse({
     <>
       <div className="record-progression__meta">
         <strong>{label}</strong>{" "}
-        {requirementPhrase(requirementTree(entries), context.onReference, "and")}
+        {requirementPhrase(requirementTree(entries), context, "and")}
       </div>
       {acquisitions.map(({ acquisition, path }) => (
         <CompanionAcquisition
@@ -870,7 +908,7 @@ function RequirementProse({
 
 function requirementPhrase(
   nodes: RequirementNode[],
-  onReference: RecordReferenceHandler,
+  context: ProgressionContext,
   conjunction: "and" | "or",
 ): ReactNode {
   return nodes.map(({ item, children }, index) => {
@@ -887,7 +925,7 @@ function requirementPhrase(
             {grouped && "("}
             {requirementPhrase(
               children,
-              onReference,
+              context,
               item.kind === "any_of" ? "or" : "and",
             )}
             {grouped && ")"}
@@ -897,7 +935,8 @@ function requirementPhrase(
             {item.navigation ? (
               <ProgressionRecordLink
                 navigation={item.navigation}
-                onReference={onReference}
+                context={context}
+                occurrence={item.path}
                 secondary
               >
                 {item.label}
@@ -922,12 +961,11 @@ function CompanionAcquisition({
   context: ProgressionContext;
   path: string;
 }) {
-  const key = JSON.stringify([
-    ...context.path,
-    "companion",
-    path,
-    acquisition.capability,
-  ]);
+  const acquisitionContext = {
+    ...context,
+    path: [...context.path, "companion", path, acquisition.capability],
+  };
+  const key = JSON.stringify(acquisitionContext.path);
   const expanded = context.expandedBranches.includes(key);
   const special = acquisition.providers.filter((provider) => provider.special);
   const specialRoutes = acquisition.providers.flatMap((provider) =>
@@ -950,10 +988,19 @@ function CompanionAcquisition({
                   key={provider.record.navigation.record_key}
                   className="record-progression__provider"
                 >
-                  <CompanionOption option={provider.record} context={context} />
+                  <CompanionOption
+                    option={provider.record}
+                    context={acquisitionContext}
+                  />
                   <CompanionRoutes
                     routes={provider.routes.filter((route) => !route.special)}
-                    context={context}
+                    context={{
+                      ...acquisitionContext,
+                      path: [
+                        ...acquisitionContext.path,
+                        provider.record.navigation.record_key,
+                      ],
+                    }}
                   />
                 </li>
               ))}
@@ -968,11 +1015,14 @@ function CompanionAcquisition({
               <ul>
                 {special.map((provider) => (
                   <li key={provider.record.navigation.record_key}>
-                    <CompanionOption option={provider.record} context={context} />
+                    <CompanionOption
+                      option={provider.record}
+                      context={acquisitionContext}
+                    />
                   </li>
                 ))}
               </ul>
-              <CompanionRoutes routes={specialRoutes} context={context} />
+              <CompanionRoutes routes={specialRoutes} context={acquisitionContext} />
             </div>
           )}
         </div>
@@ -991,19 +1041,23 @@ function CompanionRoutes({
   if (!routes.length) return null;
   return (
     <ul className="record-progression__acquisition-routes">
-      {routes.map(({ steps }) => (
-        <li key={JSON.stringify(steps.map((step) => step.navigation.record_key))}>
-          {steps.map((step, index) => (
-            <span
-              key={step.navigation.record_key}
-              className="record-progression__route-step"
-            >
-              {index > 0 && <ChevronRight size={13} aria-hidden="true" />}
-              <CompanionOption option={step} context={context} />
-            </span>
-          ))}
-        </li>
-      ))}
+      {routes.map(({ steps }) => {
+        const route = JSON.stringify(steps.map((step) => step.navigation.record_key));
+        const routeContext = { ...context, path: [...context.path, "route", route] };
+        return (
+          <li key={route}>
+            {steps.map((step, index) => (
+              <span
+                key={step.navigation.record_key}
+                className="record-progression__route-step"
+              >
+                {index > 0 && <ChevronRight size={13} aria-hidden="true" />}
+                <CompanionOption option={step} context={routeContext} />
+              </span>
+            ))}
+          </li>
+        );
+      })}
     </ul>
   );
 }
@@ -1025,7 +1079,8 @@ function CompanionOption({
               {navigation ? (
                 <ProgressionRecordLink
                   navigation={navigation}
-                  onReference={context.onReference}
+                  context={context}
+                  occurrence={JSON.stringify([option.navigation.record_key, label])}
                   secondary
                 >
                   {label}
@@ -1042,10 +1097,7 @@ function CompanionOption({
       {!option.contexts?.length && option.label && (
         <span className="record-progression__companion-meta">{option.label}</span>
       )}
-      <ProgressionRecordLink
-        navigation={option.navigation}
-        onReference={context.onReference}
-      >
+      <ProgressionRecordLink navigation={option.navigation} context={context}>
         {option.title}
       </ProgressionRecordLink>
       {option.level != null && option.level > 0 && (
@@ -1057,19 +1109,36 @@ function CompanionOption({
   );
 }
 
+function useProgressionHandoffFocus(
+  key: string,
+  restore: ProgressionContext["restoreHandoff"],
+) {
+  return useCallback(
+    (link: HTMLElement | null) => {
+      if (link) restore(key, link);
+    },
+    [key, restore],
+  );
+}
+
 function ProgressionRecordLink({
   navigation,
-  onReference,
+  context,
+  occurrence = navigation.record_key,
   children,
   secondary = false,
 }: {
   navigation: RecordNavigationView;
-  onReference: RecordReferenceHandler;
+  context: ProgressionContext;
+  occurrence?: string;
   children: ReactNode;
   secondary?: boolean;
 }) {
+  const linkKey = JSON.stringify([...context.path, "reference", occurrence]);
+  const focusOnReturn = useProgressionHandoffFocus(linkKey, context.restoreHandoff);
   return (
     <AtlasLink
+      ref={focusOnReturn}
       {...recordDestination({
         recordKey: navigation.record_key,
         selection: navigation,
@@ -1082,12 +1151,16 @@ function ProgressionRecordLink({
       onClick={(event) => {
         if (!isPrimaryActivation(event)) return;
         event.preventDefault();
-        onReference(
+        context.onReference(
           navigation.record_key,
           event.currentTarget,
           navigation,
           undefined,
-          "progression-list",
+          {
+            kind: "progression-list",
+            linkKey,
+            rememberHandoff: () => context.rememberHandoff(linkKey),
+          },
         );
       }}
     >
@@ -1145,14 +1218,17 @@ function ProgressionReference({
             <InlineContext
               actions={
                 expanded && (
-                  <OpenProgressionGraph label={label} navigation={navigation} />
+                  <OpenProgressionGraph
+                    branchKey={key}
+                    label={label}
+                    navigation={navigation}
+                    remember={context.rememberHandoff}
+                    restore={context.restoreHandoff}
+                  />
                 )
               }
             >
-              <ProgressionRecordLink
-                navigation={navigation}
-                onReference={context.onReference}
-              >
+              <ProgressionRecordLink navigation={navigation} context={context}>
                 {label}
               </ProgressionRecordLink>
               {linkSuffix}
@@ -1205,16 +1281,24 @@ function ProgressionReference({
 }
 
 function OpenProgressionGraph({
+  branchKey,
   label,
   navigation,
+  remember,
+  restore,
 }: {
+  branchKey: string;
   label: string;
   navigation: RecordNavigationView;
+  remember: ProgressionContext["rememberHandoff"];
+  restore: ProgressionContext["restoreHandoff"];
 }) {
   const router = useAtlasRouter();
   const destination = recordProgressionDestination(navigation, true);
+  const focusOnReturn = useProgressionHandoffFocus(branchKey, restore);
   return (
     <InlineIconLink
+      ref={focusOnReturn}
       href={destinationHref(destination)}
       label={`View ${label} in graph`}
       title="View in graph"
@@ -1222,6 +1306,7 @@ function OpenProgressionGraph({
       onClick={(event) => {
         if (!isPrimaryActivation(event)) return;
         event.preventDefault();
+        remember(branchKey);
         void navigateDestination(destination, undefined, router);
       }}
     />
