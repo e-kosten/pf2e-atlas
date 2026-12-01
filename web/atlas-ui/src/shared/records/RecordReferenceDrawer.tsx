@@ -2,10 +2,12 @@ import { useAtlasRouter } from "../../app/router";
 import { AtlasDrawer as Drawer } from "../ui/overlays/AtlasDrawer";
 import { destinationHref, navigateDestination } from "../../app/navigation";
 import { usePreviewReadingPosition } from "./usePreviewReadingPosition";
-import { Button, ConfigProvider, Spin } from "antd";
+import { ConfigProvider, Spin } from "antd";
 import { useQuery } from "@tanstack/react-query";
+import { GitFork, ListTree } from "lucide-react";
 import { recordProgressionDestination } from "../../app/destinations";
 import { isPrimaryActivation } from "../../app/navigation";
+import { PaneIconLink } from "../ui/actions/PaneAction";
 import { hasProgressionGraph, progressionQuery } from "./recordExploreQueries";
 import { useId, useRef, useState } from "react";
 import { DefinitionDetailPane, DefinitionAttribution } from "./DefinitionDetailPane";
@@ -325,8 +327,13 @@ function ProgressionPreviewActions({
   const graph = query.data && hasProgressionGraph(query.data);
   const action = (label: string, graph = false) => {
     const destination = recordProgressionDestination(detail.selected, graph);
+    const Icon = graph ? GitFork : ListTree;
     return (
-      <Button
+      <PaneIconLink
+        outlined
+        size="middle"
+        label={label}
+        icon={<Icon size={16} aria-hidden="true" />}
         href={destinationHref(destination)}
         onClick={(event) => {
           if (!isPrimaryActivation(event)) return;
@@ -334,9 +341,7 @@ function ProgressionPreviewActions({
           void navigateDestination(destination, undefined, router);
           onNavigateAway();
         }}
-      >
-        {label}
-      </Button>
+      />
     );
   };
   return (
