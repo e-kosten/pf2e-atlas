@@ -196,6 +196,7 @@ pub fn desktop_copy_link(
     route: String,
     kind: String,
     key: String,
+    selection: Option<String>,
     title: String,
     request: Option<u64>,
     tab: Option<String>,
@@ -221,7 +222,12 @@ pub fn desktop_copy_link(
         }
         menu.pending = None;
     }
-    let link = EntityLink::from_key(&kind, &key)?.uri();
+    let link = match (kind.as_str(), selection.as_deref()) {
+        ("record", Some(selection)) => EntityLink::record_selection(&key, selection),
+        (_, None) => EntityLink::from_key(&kind, &key),
+        _ => Err("This Atlas link does not accept a record selection."),
+    }?
+    .uri();
     let html = format!(
         "<a href=\"{}\">{}</a>",
         crate::escape(&link),

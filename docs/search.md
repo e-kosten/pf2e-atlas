@@ -47,6 +47,11 @@ Champion class page, select **All journals** and search for **Champion**.
 Choose **Classes › Champion** on the Classes result. **Archetypes › Champion**
 opens the separate archetype page. Select the journal title to browse its outline.
 
+From a page in a multi-page journal, open **Contents** to find another page in
+the same reader. **On this page** jumps to a section of the current page.
+**Copy page link** copies a link to the current page. **Add journal to list**
+adds the containing journal.
+
 Advanced filters offer the same **Kind** choices. **Foundry document type** selects
 source documents such as Item or JournalEntry. **Foundry subtype** selects their
 authored subtype, such as feat or spell.
@@ -82,6 +87,25 @@ filters. When only the Kind selection remains, use **Clear Kind** to return to
 all kinds. The search box has its own clear action. Applied filters stay
 visible when their quick control moves out of the toolbar, and **Advanced**
 can edit the full expression.
+
+### Find feats and dedications by skill prerequisite
+
+Choose **Character Advancement** in **Kind**, then open **Skill prerequisite**.
+Pick a skill and leave **Required rank** at **Any rank** to browse its options.
+Choose **Expert** to find feats that list Expert as the threshold for that skill.
+For example, Expert Medicine finds Continual Recovery and Ward Medic.
+
+Trained Acrobatics finds Acrobat Dedication and Assurance, which accepts any
+trained skill. A skill can also match one branch of an alternative. Trained
+Nature finds Cavalier Dedication, which accepts Nature or Society. Add
+**Dedication** in **Traits** to focus on archetype entry feats. Open a result
+to read its full prerequisites. The filter matches named standard skills and
+unrestricted skill requirements. Requirements tied to a group such as Recall
+Knowledge remain in the feat’s rules.
+
+In **Advanced filters**, use **at least** or **at most** on **Required rank**.
+For example, Medicine with a required rank of **at most Expert** finds feats
+that list Trained or Expert Medicine.
 
 ### Compare results in a table
 

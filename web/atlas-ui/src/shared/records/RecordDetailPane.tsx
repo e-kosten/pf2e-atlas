@@ -22,6 +22,7 @@ import { recordReadingIdentity } from "./useRetainedRecord";
 import type { RecordReferenceHandler } from "./PreparedContent";
 import { ReferenceHelpProvider } from "./ReferenceHelp";
 import { RelatedRecords } from "./RelatedRecords";
+import { JournalContentsControl } from "./JournalContents";
 type RecordDetailPaneError =
   | Error
   | {
@@ -42,6 +43,7 @@ export function RecordDetailPane({
   onBack,
   backLabel = "Back to search",
   onReference: inspectReference,
+  onJournalPage,
   onRankChange,
   compact = false,
   showRelated = true,
@@ -78,6 +80,7 @@ export function RecordDetailPane({
   onBack?: () => void;
   backLabel?: string;
   onReference: RecordReferenceHandler;
+  onJournalPage?: RecordReferenceHandler;
   onRankChange?: (rank: number | undefined) => void;
   compact?: boolean;
   showRelated?: boolean;
@@ -99,6 +102,11 @@ export function RecordDetailPane({
     },
     [inspectReference],
   );
+  const journal = detail?.presentation.body;
+  const journalIdentity = JSON.stringify([
+    detail?.record.record_key,
+    detail?.artifact_generation,
+  ]);
   const code =
     error && "appError" in error ? (error as AtlasApiError).appError?.code : undefined;
   const notFound = code === "record_not_found";
@@ -111,6 +119,14 @@ export function RecordDetailPane({
         className={`detail-panel${compact ? " detail-panel--compact" : ""}`}
         aria-busy={loading}
       >
+        {detail && journal?.kind === "journal_page" && journal.value.journal_pages && (
+          <JournalContentsControl
+            key={journalIdentity}
+            pages={journal.value.journal_pages}
+            selection={detail.selected}
+            onReference={onJournalPage ?? onReference}
+          />
+        )}
         <RecordReadingContent
           key={
             readingKey ??

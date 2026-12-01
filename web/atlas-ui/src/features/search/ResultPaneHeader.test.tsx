@@ -510,6 +510,7 @@ function workspace(
     reading: {
       changeRank: vi.fn(),
       request: null,
+      inspectJournalPage: vi.fn(async () => {}),
       inspect: vi.fn(),
       select: vi.fn(),
       canGoBack: false,

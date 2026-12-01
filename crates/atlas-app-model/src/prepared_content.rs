@@ -14,7 +14,17 @@ pub struct PreparedContentFieldView {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "openapi", schema(nullable = false))]
     pub routine_header: Option<RoutineHeaderView>,
+    /// Resolved help by position among the prepared tag-list items.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub rule_tag_help: Vec<PreparedRuleTagHelpView>,
 }
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct PreparedRuleTagHelpView {
+    pub ordinal: usize,
+    pub help: crate::ReferenceHelpView,
+}
+
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct RoutineHeaderView {

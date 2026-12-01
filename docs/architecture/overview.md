@@ -398,7 +398,9 @@ App-service orders journal contents by Foundry page sort and groups entries by
 authored title level. Empty text dividers become section headings. Sections with
 their own content also have page links. A whole-journal read includes the body
 of a sole page inline, retaining its checked content locators, references and
-exact page destination. The journal keeps its own identity and actions.
+exact page destination. The journal keeps its own identity and actions. A
+selected page in a multi-page journal carries the same body-free parent outline
+for sibling navigation, independent of the heading outline in its content.
 A distinct page title follows the authored display setting. Unavailable page
 collections retain their source state, and unsupported media receives a notice.
 

@@ -4,7 +4,8 @@ use atlas_app_model::*;
 use atlas_record::source_content::{
     ContentReferenceKind, ContentReferenceResolution, ContentReferenceTarget,
     PreparedHtmlInclusion, PreparedInclusionSourceLink, SourceContentLocator,
-    compose_prepared_inclusions, escape_content_text as escape, terminal_prepared_reference,
+    compose_prepared_inclusions, escape_content_text as escape, prepared_rule_tag_keys,
+    terminal_prepared_reference,
 };
 use atlas_record::source_record::{
     InlineEmbedOptions, ItemSourceView, SourceContentRole, SourceFieldView, SourceNodeView,
@@ -27,7 +28,7 @@ pub(crate) fn compose_inline_content<'a>(
     fields: impl Iterator<Item = &'a mut PreparedContentFieldView>,
     relationships: &[SourceStoredRelationship],
 ) -> AppServiceResult<()> {
-    let fields: Vec<_> = fields.collect();
+    let mut fields: Vec<_> = fields.collect();
     let mut composer = Composer {
         r,
         count: 0,
@@ -43,7 +44,9 @@ pub(crate) fn compose_inline_content<'a>(
         references: relationships.len(),
         records: HashMap::new(),
     };
-    for field in fields {
+    let mut field_keys = Vec::with_capacity(fields.len());
+    for field in &mut fields {
+        field.rule_tag_help.clear();
         let locator = SourceContentLocator {
             record: field.locator.record.clone(),
             owners: field.locator.owners.clone(),
@@ -55,7 +58,7 @@ pub(crate) fn compose_inline_content<'a>(
             .cloned()
             .collect();
         let mut active = vec![(locator.record.to_string(), locator.owners.clone())];
-        if let PreparedFieldBodyView::Html {
+        let keys = if let PreparedFieldBodyView::Html {
             html, inclusions, ..
         } = &mut field.body
         {
@@ -69,6 +72,30 @@ pub(crate) fn compose_inline_content<'a>(
                     .as_mut()
                     .map(|rendering| &mut rendering.html),
             )?;
+            prepared_rule_tag_keys(html)
+        } else {
+            vec![]
+        };
+        field_keys.push(keys);
+    }
+    if field_keys.iter().any(|keys| !keys.is_empty()) {
+        let context = crate::definitions::HelpContext::load(
+            r,
+            field_keys
+                .iter()
+                .flatten()
+                .map(|(_, key)| key.clone())
+                .collect(),
+        )?;
+        for (field, keys) in fields.into_iter().zip(field_keys) {
+            field.rule_tag_help = keys
+                .into_iter()
+                .filter_map(|(ordinal, key)| {
+                    context
+                        .help(&key)
+                        .map(|help| PreparedRuleTagHelpView { ordinal, help })
+                })
+                .collect();
         }
     }
     Ok(())
@@ -293,26 +320,35 @@ impl Composer<'_> {
             && options.traits
             && let SourceNodeView::Item(item) = node
         {
-            let mut traits: Vec<String> = item
+            let mut traits: Vec<_> = item
                 .traits()
                 .value()
                 .unwrap_or_default()
                 .iter()
-                .map(|t| self.r.trait_label(t).unwrap_or(t).to_owned())
+                .map(|key| (self.r.trait_label(key).unwrap_or(key), key))
                 .collect();
             traits.sort();
-            if let Some(rarity) = item.rarity().value() {
-                let rarity = serde_json::to_value(rarity)
-                    .ok()
-                    .and_then(|v| v.as_str().map(str::to_owned));
-                if let Some(rarity) = rarity.filter(|v| v != "common") {
-                    traits.insert(0, self.r.trait_label(&rarity).unwrap_or(&rarity).into());
+            let rarity = item
+                .rarity()
+                .value()
+                .and_then(|rarity| serde_json::to_value(rarity).ok())
+                .and_then(|rarity| rarity.as_str().map(str::to_owned))
+                .filter(|rarity| matches!(rarity.as_str(), "uncommon" | "rare" | "unique"));
+            if rarity.is_some() || !traits.is_empty() {
+                out.push_str("<ul data-atlas-rule-tags>");
+                if let Some(rarity) = rarity {
+                    let label = self.r.trait_label(&rarity).unwrap_or(&rarity);
+                    out.push_str(&format!(
+                        "<li data-atlas-rarity=\"{rarity}\">{}</li>",
+                        escape(label)
+                    ));
                 }
-            }
-            if !traits.is_empty() {
-                out.push_str("<ul class=\"prepared-inclusion__traits\">");
-                for t in traits {
-                    out.push_str(&format!("<li>{}</li>", escape(&t)));
+                for (label, key) in traits {
+                    out.push_str(&format!(
+                        "<li data-atlas-rule-trait=\"{}\">{}</li>",
+                        escape(key),
+                        escape(label),
+                    ));
                 }
                 out.push_str("</ul>");
             }

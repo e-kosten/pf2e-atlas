@@ -7,12 +7,14 @@ import {
 import { destinationHref, isPrimaryActivation } from "../../app/navigation";
 import { recordDestination } from "../../app/destinations";
 import { prepareReadingHtml } from "./PreparedHtml";
+import { referenceDestination, useReferenceHelpNavigation } from "./ReferenceHelp";
 import DOMPurify from "dompurify";
 import { Alert, Typography } from "antd";
 import { documentHeadings, markAuthoredHeadingDepth } from "./documentHeadings";
 import "../../styles/ui/journal-reading.css";
 import {
   useMemo,
+  useEffectEvent,
   useLayoutEffect,
   useRef,
   useState,
@@ -77,6 +79,7 @@ export function PreparedContent({
       sourceLocation={content.locator}
       sourceFingerprint={content.source_fingerprint}
       sectionRendering={content.section_rendering}
+      ruleTagHelp={content.rule_tag_help}
       documentNavigation={
         documentNavigation
           ? {
@@ -111,6 +114,7 @@ export function PreparedContentBody({
   documentNavigation,
   sourceLocation,
   sectionRendering,
+  ruleTagHelp,
   sourceFingerprint,
   passageFocus,
 }: {
@@ -118,6 +122,7 @@ export function PreparedContentBody({
   sourceFingerprint?: string | null;
   passageFocus?: JournalPassageFocus;
   sectionRendering?: PreparedContentFieldView["section_rendering"];
+  ruleTagHelp?: PreparedContentFieldView["rule_tag_help"];
   documentNavigation?: {
     identity: string;
     href: string;
@@ -271,6 +276,43 @@ export function PreparedContentBody({
     updateOverflow();
     return () => observer.disconnect();
   }, [html]);
+  const navigateHelp = useReferenceHelpNavigation();
+  const openHelp = useEffectEvent(navigateHelp);
+  useLayoutEffect(() => {
+    if (!ruleTagHelp || !container.current) return;
+    const items = container.current.querySelectorAll("ul[data-atlas-rule-tags] > li");
+    const links: HTMLAnchorElement[] = [];
+    for (const { ordinal, help } of ruleTagHelp) {
+      const item = items.item(ordinal);
+      if (
+        !item ||
+        item.querySelector(
+          "a, button, [data-atlas-reference], [data-atlas-interaction]",
+        )
+      )
+        continue;
+      const link = document.createElement("a");
+      link.className = "prepared-rule-tag-link";
+      link.href = destinationHref(
+        referenceDestination(help.destination, help.definition_key),
+      );
+      link.append(...item.childNodes);
+      item.append(link);
+      link.onclick = (event) => {
+        event.stopPropagation();
+        if (!isPrimaryActivation(event)) return;
+        event.preventDefault();
+        openHelp(help, link);
+      };
+      links.push(link);
+    }
+    return () => {
+      for (const link of links) {
+        link.onclick = null;
+        link.replaceWith(...link.childNodes);
+      }
+    };
+  }, [html, ruleTagHelp]);
   // Native links must exist before parent reading hosts restore a bookmark.
   useLayoutEffect(() => {
     if (body.kind !== "html") return;

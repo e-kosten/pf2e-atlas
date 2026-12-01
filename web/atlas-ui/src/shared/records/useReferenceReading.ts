@@ -5,7 +5,14 @@ import { useReferenceQueryRetirement } from "../queries/useReferenceQueryRetirem
 import { recordDetailQueryOptions } from "./recordDetailQuery";
 import { recordReadingIdentity, useRetainedRecord } from "./useRetainedRecord";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useCallback, useMemo, useReducer, useState } from "react";
+import {
+  useCallback,
+  useLayoutEffect,
+  useMemo,
+  useReducer,
+  useRef,
+  useState,
+} from "react";
 import type { RecordDetailView, RecordNavigationView } from "../../generated/atlas";
 import { activityAnchor } from "./embeddedNavigation";
 
@@ -241,7 +248,43 @@ export function useReferenceReading(
     data,
     error,
   );
+  const journalVisit = useRef(0);
+  const [pendingJournal, setPendingJournal] = useState<{
+    visit: number;
+    request: ReadingRequest;
+    generation: string;
+  }>();
+  useLayoutEffect(
+    () => () => {
+      journalVisit.current++;
+      setPendingJournal(undefined);
+    },
+    [enabled, epoch, request, readingGeneration],
+  );
+
+  const inspectJournalPage = async (navigation: RecordNavigationView) => {
+    if (!enabled || !request || !readingGeneration) return;
+    const visit = ++journalVisit.current;
+    setPendingJournal({ visit, request, generation: readingGeneration });
+    try {
+      await client.fetchQuery(
+        recordDetailQueryOptions(
+          navigation.record_key,
+          navigation,
+          readingGeneration,
+          undefined,
+          sectionRenderingRecord === navigation.record_key,
+        ),
+      );
+      if (visit === journalVisit.current) inspect({ navigation }, readingGeneration);
+    } catch (error) {
+      if (visit === journalVisit.current) throw error;
+    } finally {
+      setPendingJournal((pending) => (pending?.visit === visit ? undefined : pending));
+    }
+  };
   return {
+    inspectJournalPage,
     changeRank: (navigation: RecordNavigationView) =>
       dispatch({
         kind: "rank",
@@ -264,7 +307,10 @@ export function useReferenceReading(
     parentDetail: retained?.parent,
     landing: fallback ? undefined : (request?.match ?? request?.landing),
     loading:
-      parentQuery.isFetching || (fallback !== undefined && exactQuery.isFetching),
+      parentQuery.isFetching ||
+      (fallback !== undefined && exactQuery.isFetching) ||
+      (pendingJournal?.request === request &&
+        pendingJournal.generation === readingGeneration),
     error,
     retry: () => {
       if (!ownerGeneration && request && isArtifactGenerationChanged(error)) {

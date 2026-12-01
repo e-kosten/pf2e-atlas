@@ -14,7 +14,7 @@ import {
 import { recordDestination } from "../../app/destinations";
 import { recordLayout } from "./recordLayout";
 import { recordReadingIdentity } from "./useRetainedRecord";
-import { Button, Space, Typography } from "antd";
+import { App, Button, Space, Typography } from "antd";
 import { ArrowLeft, ExternalLink } from "lucide-react";
 import {
   useCallback,
@@ -35,7 +35,7 @@ import { landReadingTarget } from "./landReadingTarget";
 import { BrowsePaneHeader } from "./BrowsePaneHeader";
 import { ReaderFooterContext } from "./ReaderFooterContext";
 import { useRecordExploreLocation } from "./recordExploreLocation";
-import { readingNavigationForUrl } from "./readingUrlNavigation";
+import { journalPageNavigation, readingNavigationForUrl } from "./readingUrlNavigation";
 export type ReaderFooter = {
   expanded: boolean;
   content: ReactNode;
@@ -89,6 +89,7 @@ export function ReferenceReader({
   selectionActionsInIdentity = false,
 }: ReferenceReaderProps) {
   const atlasRouter = useAtlasRouter();
+  const { message } = App.useApp();
   const entityRoute = useRouterState({
     router: atlasRouter,
     select: ({ matches }) => matches[matches.length - 1]?.routeId,
@@ -479,6 +480,18 @@ export function ReferenceReader({
     (!footerExpanded && (reading.canGoBack || canReturnToSelection)) ||
     (!inIdentity && selectionActions),
   );
+  const page = detail && journalPageNavigation(detail);
+  const primaryCopy =
+    (entityRoute === "/search/records/$recordKey" ||
+      entityRoute === "/records/$recordKey") &&
+    selectedRecordKey === detail?.record.record_key;
+  const copyPreviewPage = Boolean(
+    active &&
+    primaryCopy &&
+    preview.showDrawer &&
+    preview.detail &&
+    journalPageNavigation(preview.detail),
+  );
   const documentActions = (
     <>
       {detail && recordActions?.(detail.record)}
@@ -486,12 +499,9 @@ export function ReferenceReader({
         <CopyEntityLink
           kind="record"
           identity={detail.record.record_key}
-          title={detail.record.title}
-          primary={
-            (entityRoute === "/search/records/$recordKey" ||
-              entityRoute === "/records/$recordKey") &&
-            selectedRecordKey === detail.record.record_key
-          }
+          page={page}
+          title={page ? detail.presentation.identity.title : detail.record.title}
+          primary={primaryCopy && !copyPreviewPage}
         />
       )}
       {fullRoute && (
@@ -581,6 +591,13 @@ export function ReferenceReader({
             landing={reading.landing}
             onLandingReady={onLandingReady}
             onReference={onReference}
+            onJournalPage={(_recordKey, anchor, navigation) => {
+              if (!navigation) return;
+              rememberPosition(anchor);
+              void reading.inspectJournalPage(navigation).catch(() => {
+                void message.error("Could not open this journal page.");
+              });
+            }}
             onRankChange={(spell_rank) => {
               if (detail) {
                 rememberPosition();
@@ -606,6 +623,7 @@ export function ReferenceReader({
       )}
       <RecordPreviewDrawer
         preview={preview}
+        primaryCopy={copyPreviewPage}
         actions={preview.detail && recordActions?.(preview.detail.record)}
         visibleOwnerRecordKey={
           detail?.selected.embedded_path.length === 0

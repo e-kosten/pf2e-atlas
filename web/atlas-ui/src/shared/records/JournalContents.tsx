@@ -1,14 +1,20 @@
-import { Input, Typography } from "antd";
-import { useState } from "react";
+import { Button, Input, Popover, Typography, type GetRef } from "antd";
+import { useEffect, useRef, useState } from "react";
 import { recordDestination } from "../../app/destinations";
 import { destinationHref, isPrimaryActivation } from "../../app/navigation";
-import type { JournalPresentationView } from "../../generated/atlas";
+import type {
+  JournalPresentationView,
+  RecordNavigationView,
+} from "../../generated/atlas";
+import { ListTree } from "lucide-react";
 import type { RecordReferenceHandler } from "./PreparedContent";
 import "../../styles/ui/journal-reading.css";
 
 export type JournalContentsEntry = NonNullable<
   JournalPresentationView["pages"]["value"]
 >[number];
+type PageFilter = { value: string; onChange: (value: string) => void };
+
 type ContentsNode = {
   entry: JournalContentsEntry;
   children: ContentsNode[];
@@ -44,10 +50,12 @@ function contentsTree(entries: JournalContentsEntry[], needle: string) {
 function ContentsList({
   nodes,
   depth = 0,
+  selected,
   onReference,
 }: {
   nodes: ContentsNode[];
   depth?: number;
+  selected?: string;
   onReference: RecordReferenceHandler;
 }) {
   const Heading = depth === 0 ? "h4" : depth === 1 ? "h5" : "h6";
@@ -57,10 +65,13 @@ function ContentsList({
         .filter((node) => node.visible)
         .map(({ entry, children }) => {
           const { title, navigation } = entry.link;
+          const identity = JSON.stringify(navigation.embedded_path);
+          const current = identity === selected;
           const label = entry.is_heading_only ? (
             title
           ) : (
             <Typography.Link
+              aria-current={current ? "page" : undefined}
               href={destinationHref(
                 recordDestination({
                   recordKey: navigation.record_key,
@@ -70,7 +81,8 @@ function ContentsList({
               onClick={(event) => {
                 if (!isPrimaryActivation(event)) return;
                 event.preventDefault();
-                onReference(navigation.record_key, event.currentTarget, navigation);
+                if (!current)
+                  onReference(navigation.record_key, event.currentTarget, navigation);
               }}
             >
               {title}
@@ -78,7 +90,7 @@ function ContentsList({
           );
           return (
             <li
-              key={JSON.stringify(navigation.embedded_path)}
+              key={identity}
               className={children.length ? "journal-contents__group" : undefined}
             >
               {children.length ? (
@@ -87,6 +99,7 @@ function ContentsList({
                   <ContentsList
                     nodes={children}
                     depth={depth + 1}
+                    selected={selected}
                     onReference={onReference}
                   />
                 </>
@@ -103,16 +116,34 @@ function ContentsList({
 export function JournalContents({
   pages,
   onReference,
+  filter,
+  selection,
+  focusFilter = false,
 }: {
   pages: JournalPresentationView["pages"];
   onReference: RecordReferenceHandler;
+  filter?: PageFilter;
+  selection?: RecordNavigationView;
+  focusFilter?: boolean;
 }) {
-  const [query, setQuery] = useState("");
+  const [localQuery, setLocalQuery] = useState("");
+  const container = useRef<HTMLElement>(null);
+  useEffect(() => {
+    if (!focusFilter) return;
+    const frame = requestAnimationFrame(() =>
+      container.current
+        ?.querySelector<HTMLElement>("input, a[href]")
+        ?.focus({ preventScroll: true }),
+    );
+    return () => cancelAnimationFrame(frame);
+  }, [focusFilter]);
+  const query = filter?.value ?? localQuery;
+  const setQuery = filter?.onChange ?? setLocalQuery;
   if (!pages.value?.length) return null;
   const needle = query.trim().toLocaleLowerCase();
   const tree = contentsTree(pages.value, needle);
   return (
-    <section className="journal-contents" aria-label="Journal contents">
+    <section ref={container} className="journal-contents" aria-label="Journal contents">
       <h3>Contents</h3>
       {(pages.value.length > 20 || query) && (
         <Input
@@ -129,10 +160,71 @@ export function JournalContents({
         </p>
       )}
       {tree.visible ? (
-        <ContentsList nodes={tree.roots} onReference={onReference} />
+        <ContentsList
+          nodes={tree.roots}
+          onReference={onReference}
+          selected={selection && JSON.stringify(selection.embedded_path)}
+        />
       ) : (
         <p>No matching pages.</p>
       )}
     </section>
+  );
+}
+
+export function JournalContentsControl({
+  pages,
+  selection,
+  onReference,
+}: {
+  pages: JournalPresentationView["pages"];
+  selection: RecordNavigationView;
+  onReference: RecordReferenceHandler;
+}) {
+  const [open, setOpen] = useState(false);
+  const [filter, setFilter] = useState("");
+  const button = useRef<GetRef<typeof Button>>(null);
+  useEffect(() => {
+    if (!open) return;
+    const closeOnEscape = (event: KeyboardEvent) => {
+      if (event.key !== "Escape" || event.defaultPrevented) return;
+      event.preventDefault();
+      event.stopPropagation();
+      setOpen(false);
+      button.current?.focus({ preventScroll: true });
+    };
+    document.addEventListener("keydown", closeOnEscape, true);
+    return () => document.removeEventListener("keydown", closeOnEscape, true);
+  }, [open]);
+  if (!pages.value?.length) return null;
+  return (
+    <div className="journal-contents-control">
+      <Popover
+        trigger="click"
+        placement="bottomLeft"
+        open={open}
+        onOpenChange={setOpen}
+        destroyOnHidden
+        content={
+          <div className="journal-contents-popover">
+            <JournalContents
+              pages={pages}
+              selection={selection}
+              filter={{ value: filter, onChange: setFilter }}
+              focusFilter
+              onReference={onReference}
+            />
+          </div>
+        }
+      >
+        <Button
+          ref={button}
+          aria-expanded={open}
+          icon={<ListTree size={16} aria-hidden="true" />}
+        >
+          Contents
+        </Button>
+      </Popover>
+    </div>
   );
 }

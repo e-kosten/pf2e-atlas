@@ -6,6 +6,7 @@ pub(crate) mod compiler;
 mod labels;
 mod membership;
 pub mod root_kind;
+mod skill_prerequisites;
 pub(crate) mod validation;
 pub use catalog::{QUERY_CAPABILITY_VERSION, query_capabilities};
 pub use cel::parse_where;

@@ -17,6 +17,8 @@ import {
 } from "./destinations";
 import { destinationHref } from "./navigation";
 import { atlasRouter } from "./router";
+import { encodeReadingAddress } from "./readingUrl";
+import type { RecordNavigationView } from "../generated/atlas";
 
 const destinations = {
   record: (key: string) => recordDestination({ recordKey: key }),
@@ -60,6 +62,7 @@ type CopyEntityLinkProps = {
   kind: Kind;
   identity: string;
   title: string;
+  page?: RecordNavigationView;
   primary?: boolean;
   actions?: (copy: (() => void) | undefined) => ReactNode;
 };
@@ -71,7 +74,7 @@ export function CopyEntityLink(props: CopyEntityLinkProps) {
   });
   return (
     <EntityCopyAction
-      key={JSON.stringify([href, props.kind, props.identity])}
+      key={JSON.stringify([href, props.kind, props.identity, props.page])}
       {...props}
       href={href}
     />
@@ -82,6 +85,7 @@ function EntityCopyAction({
   kind,
   identity,
   title,
+  page,
   primary,
   actions,
   href,
@@ -95,10 +99,12 @@ function EntityCopyAction({
   const [hintOpen, setHintOpen] = useState(false);
   const [result, setResult] = useState<"copied" | "failed">();
   const route = tab ? new URL(href, window.location.origin).href : window.location.href;
-  const url = new URL(
-    destinationHref(destinations[kind](identity)),
-    window.location.origin,
-  ).href;
+  const selection = page && encodeReadingAddress(identity, page, false);
+  const label = selection ? "Copy page link" : "Copy link";
+  const destination = page
+    ? recordDestination({ recordKey: identity, selection: page })
+    : destinations[kind](identity);
+  const url = new URL(destinationHref(destination), window.location.origin).href;
 
   useEffect(() => {
     if (!attachment || !primary || !active) return;
@@ -109,6 +115,7 @@ function EntityCopyAction({
         ...args,
         kind,
         key: identity,
+        selection,
         title,
         request: (event as CustomEvent<number>).detail,
       }).catch(() => setResult("failed"));
@@ -125,7 +132,18 @@ function EntityCopyAction({
       window.removeEventListener("atlas-copy-link", receive);
       publish(false);
     };
-  }, [active, activation, attachment, primary, route, kind, identity, tabId, title]);
+  }, [
+    active,
+    activation,
+    attachment,
+    primary,
+    route,
+    kind,
+    identity,
+    selection,
+    tabId,
+    title,
+  ]);
 
   const inMenu = Boolean(actions);
   useEffect(() => {
@@ -144,6 +162,7 @@ function EntityCopyAction({
           route,
           kind,
           key: identity,
+          selection,
           title,
         });
       } else {
@@ -165,7 +184,7 @@ function EntityCopyAction({
     : available && (
         <Button
           {...(kind === "record" ? { outlined: true } : {})}
-          label="Copy link"
+          label={label}
           title=""
 
           tooltip={false}
@@ -208,7 +227,7 @@ function EntityCopyAction({
                   : "Copied"
                 : result === "failed"
                   ? "Could not copy link"
-                  : "Copy link"
+                  : label
             }
           >
             <span style={{ display: "inline-flex" }}>{trigger}</span>

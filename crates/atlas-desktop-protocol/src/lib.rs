@@ -132,6 +132,10 @@ pub struct LauncherReady {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum EntityLink {
     Record(RecordKey),
+    RecordSelection {
+        record: RecordKey,
+        selection: ReadingSelection,
+    },
     List(String),
     Encounter(String),
     Party(String),
@@ -142,16 +146,44 @@ pub enum EntityLink {
     EquipmentFamily(String),
 }
 
+/// A bounded URL token decoded by the common record reader.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ReadingSelection(String);
+
+impl ReadingSelection {
+    fn parse(value: &str) -> Result<Self, &'static str> {
+        let payload = value
+            .strip_prefix("1.")
+            .filter(|payload| !payload.is_empty() && value.len() <= 16_384)
+            .filter(|payload| {
+                payload
+                    .bytes()
+                    .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'-'))
+            })
+            .ok_or("The Atlas link has an invalid record selection.")?;
+        Ok(Self(format!("1.{payload}")))
+    }
+}
+
 impl EntityLink {
     pub fn parse(link: &str) -> Result<Self, &'static str> {
         let (kind, key) = link
             .strip_prefix("pf2e-atlas://v1/")
             .and_then(|target| target.split_once('/'))
             .ok_or("Expected an Atlas v1 link.")?;
-        if kind == "record" {
-            return parse_encoded_key(key).map(Self::Record);
+        match kind {
+            "record" => parse_encoded_key(key).map(Self::Record),
+            "record-selection" => {
+                let (record, selection) = key
+                    .split_once('/')
+                    .ok_or("The Atlas link has no record selection.")?;
+                Ok(Self::RecordSelection {
+                    record: parse_encoded_key(record)?,
+                    selection: ReadingSelection::parse(selection)?,
+                })
+            }
+            _ => Self::from_key(kind, &decode_segment(key)?),
         }
-        Self::from_key(kind, &decode_segment(key)?)
     }
 
     pub fn from_key(kind: &str, key: &str) -> Result<Self, &'static str> {
@@ -178,7 +210,22 @@ impl EntityLink {
         }
     }
 
+    pub fn record_selection(key: &str, selection: &str) -> Result<Self, &'static str> {
+        Ok(Self::RecordSelection {
+            record: RecordKey::parse(key)
+                .map_err(|_| "The Atlas link has an invalid destination.")?,
+            selection: ReadingSelection::parse(selection)?,
+        })
+    }
+
     pub fn uri(&self) -> String {
+        if let Self::RecordSelection { record, selection } = self {
+            return format!(
+                "pf2e-atlas://v1/record-selection/{}/{}",
+                utf8_percent_encode(&record.to_string(), KEY_ENCODING),
+                selection.0
+            );
+        }
         let (kind, _, key) = self.parts();
         format!(
             "pf2e-atlas://v1/{kind}/{}",
@@ -187,6 +234,13 @@ impl EntityLink {
     }
 
     pub fn path(&self) -> String {
+        if let Self::RecordSelection { record, selection } = self {
+            return format!(
+                "/records/{}?at={}",
+                utf8_percent_encode(&record.to_string(), KEY_ENCODING),
+                selection.0
+            );
+        }
         let (_, route, key) = self.parts();
         format!("{route}/{}", utf8_percent_encode(&key, KEY_ENCODING))
     }
@@ -210,7 +264,9 @@ impl EntityLink {
 
     fn parts(&self) -> (&'static str, &'static str, String) {
         match self {
-            Self::Record(key) => ("record", "/records", key.to_string()),
+            Self::Record(key) | Self::RecordSelection { record: key, .. } => {
+                ("record", "/records", key.to_string())
+            }
             Self::List(key) => ("list", "/lists", key.clone()),
             Self::Encounter(key) => ("encounter", "/encounters", key.clone()),
             Self::Party(key) => ("party", "/parties", key.clone()),
@@ -279,6 +335,19 @@ fn parse_encoded_key(key: &str) -> Result<RecordKey, &'static str> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn record_selection_links_preserve_the_web_token_and_reject_route_syntax() {
+        let target = EntityLink::record_selection("journals:abcdefghijklmnop", "1.Az_9-").unwrap();
+        assert_eq!(
+            target.path(),
+            "/records/journals%3Aabcdefghijklmnop?at=1.Az_9-"
+        );
+        assert_eq!(EntityLink::parse(&target.uri()), Ok(target));
+        for invalid in ["1.", "2.token", "1.test?at=other", "1.test/else", "1.%2F"] {
+            assert!(EntityLink::record_selection("journals:abcdefghijklmnop", invalid).is_err());
+        }
+    }
 
     #[test]
     fn exact_key_round_trip() {

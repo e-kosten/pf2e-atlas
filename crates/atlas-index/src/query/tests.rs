@@ -15,6 +15,7 @@ pub(super) fn database() -> Connection {
     db.execute_batch(concat!(
         include_str!("../release_schema.sql"),
         include_str!("../kind_filter_projections.sql"),
+        include_str!("../record_progression.sql"),
     ))
     .unwrap();
     db.execute("INSERT INTO packs VALUES('test','Test')", [])
@@ -2086,7 +2087,7 @@ fn filtered_links_preserve_direction_scope_and_unknown_witnesses() {
 #[test]
 fn static_kind_catalog_declares_groups_dynamic_syntax_and_independent_embedded_choices() {
     let catalog = query_capabilities().unwrap();
-    assert_eq!(catalog.version, 14);
+    assert_eq!(catalog.version, 16);
     let kind = catalog
         .fields
         .iter()
@@ -2380,5 +2381,109 @@ fn kind_facet_uses_context_and_source_pack_id_for_nested_and_dynamic_options() {
     assert_eq!(
         available(field_values(&db, &request).unwrap()).options[0].value,
         QueryLiteral::String("journal_pack/test".into())
+    );
+}
+
+#[test]
+fn feat_skill_prerequisites_bind_the_skill_and_written_rank_to_one_modeled_leaf() {
+    let db = database();
+    for id in 1..=5 {
+        root(&db, id, "feat", "common");
+    }
+    root(&db, 6, "action", "common");
+    let skill = |name, rank| json!({"kind":"proficiency","subject":{"kind":"skill","name":name},"minimum":rank});
+    let group = |name, rank| json!({"kind":"proficiency","subject":{"kind":"skill_group","group":name},"minimum":rank});
+    for (id, expression) in [
+        (
+            1,
+            json!({"kind":"any_of","children":[skill("Acrobatics", "trained"), skill("Athletics", "expert")]}),
+        ),
+        (
+            2,
+            json!({"kind":"all_of","children":[group("any_skill", "expert"), group("any_skill", "trained"), {"kind":"unresolved", "text":"context"}]}),
+        ),
+        (3, group("recall_knowledge", "expert")),
+        (4, skill("Acrobatics", "expert")),
+    ] {
+        db.execute(
+            "INSERT INTO record_progression(record_id, requirements_json) VALUES (?,?)",
+            rusqlite::params![id, json!([{ "expression": expression }]).to_string()],
+        )
+        .unwrap();
+    }
+    for (expression, expected) in [
+        (
+            "feat.skill_prerequisites.exists(p, p.skill == 'acrobatics' && p.rank == 'expert')",
+            vec![2, 4],
+        ),
+        (
+            "feat.skill_prerequisites.exists(p, p.skill == 'acrobatics' && p.rank == 'trained')",
+            vec![1, 2],
+        ),
+        (
+            "feat.skill_prerequisites.exists(p, p.skill == 'acrobatics')",
+            vec![1, 2, 4],
+        ),
+        (
+            "feat.skill_prerequisites.exists(p, p.skill == 'athletics' && p.rank == 'expert')",
+            vec![1, 2],
+        ),
+        (
+            "feat.skill_prerequisites.exists(p, p.skill == 'acrobatics' && p.rank == 'master')",
+            vec![],
+        ),
+        (
+            "!feat.skill_prerequisites.exists(p, p.skill == 'acrobatics')",
+            vec![3, 5],
+        ),
+    ] {
+        assert_eq!(result(&db, expression), expected, "{expression}");
+    }
+    for (expression, expected) in [
+        (
+            "feat.skill_prerequisites.exists(p, p.skill == 'acrobatics' && p.rank >= 'expert')",
+            vec![2, 4],
+        ),
+        (
+            "feat.skill_prerequisites.exists(p, p.skill == 'acrobatics' && p.rank <= 'trained')",
+            vec![1, 2],
+        ),
+        (
+            "feat.skill_prerequisites.exists(p, p.skill == 'acrobatics' && p.rank >= 'trained')",
+            vec![1, 2, 4],
+        ),
+        (
+            "feat.skill_prerequisites.exists(p, p.skill == 'acrobatics' && p.rank <= 'expert')",
+            vec![1, 2, 4],
+        ),
+        (
+            "feat.skill_prerequisites.exists(p, p.skill == 'acrobatics' && p.rank >= 'master')",
+            vec![],
+        ),
+    ] {
+        assert_eq!(result(&db, expression), expected, "{expression}");
+    }
+    assert!(parse_where("feat.skill_prerequisites.exists(p, p.skill >= 'acrobatics')").is_err());
+    let counts = available(
+        crate::discovery::field_counts(
+            &db,
+            &crate::discovery::QueryCountsRequest {
+                field: "feat.skill_prerequisites[].skill".into(),
+                query: parse_where("feat.skill_prerequisites.exists(p, p.skill == 'acrobatics')")
+                    .unwrap(),
+                clause_id: None,
+                context: crate::discovery::QueryFacetContext::default(),
+            },
+        )
+        .unwrap(),
+    );
+    assert_eq!(
+        counts
+            .states
+            .iter()
+            .find(|state| state.state == QueryFieldState::Value)
+            .unwrap()
+            .distinct_roots,
+        3
     );
 }

@@ -85,7 +85,9 @@ export function AddToRecordButton({
     ? "Add to encounter"
     : canAddEncounter
       ? "Add to list or encounter"
-      : "Add to list";
+      : record?.journal_pack_kind
+        ? "Add journal to list"
+        : "Add to list";
   return (
     <>
       <Tooltip
@@ -516,7 +518,13 @@ function AddToRecordModal({
         submit.reset();
       }}
       title={
-        encounterOnly ? "Add to encounter" : canAddEncounter ? "Add to…" : "Add to list"
+        encounterOnly
+          ? "Add to encounter"
+          : canAddEncounter
+            ? "Add to…"
+            : record?.journal_pack_kind
+              ? "Add journal to list"
+              : "Add to list"
       }
       transitionName=""
       maskTransitionName=""
