@@ -12407,6 +12407,25 @@
         ],
         "type": "object"
       },
+      "JournalPageSearchResultView": {
+        "properties": {
+          "category": {
+            "type": "string"
+          },
+          "navigation": {
+            "$ref": "#/components/schemas/RecordNavigationView"
+          },
+          "title": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "title",
+          "category",
+          "navigation"
+        ],
+        "type": "object"
+      },
       "JournalPresentationView": {
         "properties": {
           "inline_page": {
@@ -19766,6 +19785,10 @@
             "$ref": "#/components/schemas/ExactJournalPagesView",
             "description": "Direct page-title destinations on a journal row, independent of match evidence."
           },
+          "journal_page": {
+            "$ref": "#/components/schemas/JournalPageSearchResultView",
+            "description": "An independently ranked page from the containing journal in `record`."
+          },
           "matches": {
             "items": {
               "$ref": "#/components/schemas/SearchWitnessView"
@@ -19893,6 +19916,13 @@
           "expected_artifact_generation": {
             "type": [
               "string",
+              "null"
+            ]
+          },
+          "include_journal_pages": {
+            "description": "Include independently paginated journal page targets in submitted text Search.",
+            "type": [
+              "boolean",
               "null"
             ]
           },

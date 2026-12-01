@@ -96,6 +96,7 @@ pub(crate) fn run_search(o: SearchOptions) -> Result<ExitCode, String> {
         None => SearchCriteria::ListRecords { filter },
     };
     let request = SearchResultsRequest {
+        include_journal_pages: None,
         result_detail: o.detail.into(),
         include_summary_definitions: o.json && o.detail == args::SearchDetail::Full,
         connection_scope: None,

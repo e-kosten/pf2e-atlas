@@ -24,6 +24,7 @@ export function BrowseReader({
   suspendResultsScroll = false,
   restoreResultsFocusOnRemoval = false,
   selectedRecordKey,
+  selectedResultKey = selectedRecordKey,
   reading,
   recordActions,
   readerStatus,
@@ -53,6 +54,7 @@ export function BrowseReader({
   suspendResultsScroll?: boolean;
   restoreResultsFocusOnRemoval?: boolean;
   selectedRecordKey: string | null;
+  selectedResultKey?: string | null;
   reading: ReferenceReading;
   readerContext?: ReactNode;
   recordActions?: (record: RecordSummaryView) => ReactNode;
@@ -159,32 +161,38 @@ export function BrowseReader({
     focusedResult.current = null;
     if ((!narrow || !readerOpen) && document.activeElement === document.body) {
       const scroller = listRef.current;
+      const identity = resultIdentity(focused);
       const replacement =
-        resultsLayout && focused.dataset.recordKey
-          ? resultLink(scroller, focused.dataset.recordKey)
-          : undefined;
+        resultsLayout && identity ? resultLink(scroller, identity) : undefined;
       (replacement ?? scroller?.closest<HTMLElement>(".reference-results"))?.focus({
         preventScroll: true,
       });
     }
   }, [resultsIdentity, resultsLayout, narrow, readerOpen]);
-  const restoreResultsFocus = useCallback((removedKey?: string) => {
-    requestAnimationFrame(() => {
-      const original = beforePreview.current;
-      const canFocus = (row: HTMLElement | null) =>
-        row?.isConnected && (!removedKey || row.dataset.recordKey !== removedKey);
-      const remaining =
-        listRef.current?.querySelectorAll<HTMLElement>("[data-record-key]") ?? [];
-      const trigger = canFocus(original)
-        ? original
-        : (Array.from(remaining).find(
-            (row) => canFocus(row) && row.getAttribute("aria-current") === "true",
-          ) ??
-          Array.from(remaining).find(canFocus) ??
-          listRef.current?.closest<HTMLElement>(".reference-results"));
-      trigger?.focus({ preventScroll: true });
-    });
-  }, []);
+  const restoreResultsFocus = useCallback(
+    (removedKey?: string) => {
+      requestAnimationFrame(() => {
+        const original = beforePreview.current;
+        const canFocus = (row: HTMLElement | null) =>
+          row?.isConnected && (!removedKey || row.dataset.recordKey !== removedKey);
+        const remaining =
+          listRef.current?.querySelectorAll<HTMLElement>("[data-record-key]") ?? [];
+        const selected = selectedResultKey
+          ? resultLink(listRef.current, selectedResultKey)
+          : undefined;
+        const trigger = canFocus(original)
+          ? original
+          : ((selected && canFocus(selected) ? selected : undefined) ??
+            Array.from(remaining).find(
+              (row) => canFocus(row) && row.getAttribute("aria-current") === "true",
+            ) ??
+            Array.from(remaining).find(canFocus) ??
+            listRef.current?.closest<HTMLElement>(".reference-results"));
+        trigger?.focus({ preventScroll: true });
+      });
+    },
+    [selectedResultKey],
+  );
   function showResults() {
     onReaderClose?.();
     setClosedRequest(reading.request);
@@ -465,10 +473,14 @@ export function BrowseReader({
 
 type ResultAnchor = { key: string; offset: number };
 
+function resultIdentity(link: HTMLElement) {
+  return link.dataset.resultKey ?? link.dataset.recordKey;
+}
+
 function resultLink(scroller: HTMLElement | null, key: string) {
   return Array.from(
     scroller?.querySelectorAll<HTMLElement>("[data-record-key]") ?? [],
-  ).find((link) => link.dataset.recordKey === key);
+  ).find((link) => resultIdentity(link) === key);
 }
 
 function resultRow(scroller: HTMLElement, key: string) {
@@ -496,10 +508,11 @@ function firstVisibleResult(scroller: HTMLElement): ResultAnchor | undefined {
   }
   const link = links[low];
   const row = link?.closest("tr, .reference-result");
-  if (!link?.dataset.recordKey || !row) return undefined;
+  const key = link && resultIdentity(link);
+  if (!key || !row) return undefined;
   // A partially clipped card can be taller than its entire table row.
   return {
-    key: link.dataset.recordKey,
+    key,
     offset: Math.max(0, row.getBoundingClientRect().top - top),
   };
 }

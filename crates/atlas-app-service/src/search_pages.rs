@@ -212,6 +212,7 @@ impl AtlasAppService {
                             .records
                             .iter()
                             .map(|record| SearchResultRow {
+                                journal_page: None,
                                 exact_journal_pages: None,
                                 similarity: None,
                                 relationship_evidence: vec![],
@@ -231,19 +232,32 @@ impl AtlasAppService {
                     lexical,
                     search_content: _,
                 } => {
-                    let result = retrieval.search_text(TextSearchRequest {
-                        lexical: lexical.unwrap_or_default(),
-                        result_detail,
-                        content_scope: search_content,
-                        sort: sort.clone(),
-                        ranking: request.ranking.unwrap_or_default(),
-                        search_profile: request.search_profile.as_ref(),
-                        query: &query,
-                        mode: retrieval_mode(mode),
-                        filter: filter.as_ref(),
-                        scope,
-                        page,
-                    })?;
+                    let exposure = if request.include_journal_pages != Some(true) {
+                        atlas_search::JournalPageSearch::Disabled
+                    } else if filter
+                        .as_ref()
+                        .is_some_and(crate::search_toolbar::journal_only_kind_scope)
+                    {
+                        atlas_search::JournalPageSearch::JournalOnly
+                    } else {
+                        atlas_search::JournalPageSearch::General
+                    };
+                    let result = retrieval.search_text_with_journal_pages(
+                        TextSearchRequest {
+                            lexical: lexical.unwrap_or_default(),
+                            result_detail,
+                            content_scope: search_content,
+                            sort: sort.clone(),
+                            ranking: request.ranking.unwrap_or_default(),
+                            search_profile: request.search_profile.as_ref(),
+                            query: &query,
+                            mode: retrieval_mode(mode),
+                            filter: filter.as_ref(),
+                            scope,
+                            page,
+                        },
+                        exposure,
+                    )?;
                     projection_execution.check()?;
                     let results = search_results_view(result, result_detail, retrieval);
                     (

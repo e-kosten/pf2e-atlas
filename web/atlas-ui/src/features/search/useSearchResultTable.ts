@@ -43,7 +43,9 @@ export function useSearchResultTable({
     setEstablishedKind(null);
   }
 
-  const requested = active && preferredKind !== null && preferredKind === offeredKind;
+  const pageRows = page?.rows.some((row) => row.journal_page) ?? false;
+  const requested =
+    !pageRows && active && preferredKind !== null && preferredKind === offeredKind;
   const generation = requested ? page?.artifact_generation : undefined;
   const keys = generation ? page?.rows.map((row) => row.record.record_key) : undefined;
   const queryKey = ["search-table", epoch, generation, offeredKind, keys] as const;
@@ -88,9 +90,12 @@ export function useSearchResultTable({
       (confirmedKind === offeredKind && page?.page.total === 0));
   if (ready && establishedKind !== preferredKind) setEstablishedKind(preferredKind);
   const tableLayout =
-    eligible && preferredKind !== null && (ready || establishedKind === preferredKind);
+    !pageRows &&
+    eligible &&
+    preferredKind !== null &&
+    (ready || establishedKind === preferredKind);
 
-  if (!offeredKind && !tableLayout) return undefined;
+  if (pageRows || (!offeredKind && !tableLayout)) return undefined;
   return {
     showTable: requested || tableLayout,
     tableLayout,

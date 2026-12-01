@@ -439,7 +439,12 @@ test("a slow sibling keeps the matched page and its contents visible in Search",
   page,
 }) => {
   await page.goto("/search?q=alter%20ego");
-  await page.getByRole("link", { name: "Archetypes › Alter Ego", exact: true }).click();
+  const result = page.getByRole("link", { name: "Alter Ego Archetype", exact: true });
+  await result.click();
+  await expect(result).toHaveAttribute("aria-current", "true");
+  await expect(
+    page.getByRole("link", { name: "Archetypes › Alter Ego", exact: true }),
+  ).toHaveCount(0);
   const reader = page.getByRole("region", { name: "Record preview" });
   const alterEgo = reader.getByRole("heading", { name: "Alter Ego", exact: true });
   await expect(alterEgo).toBeVisible();
@@ -469,4 +474,44 @@ test("a slow sibling keeps the matched page and its contents visible in Search",
     reader.getByRole("heading", { name: "Medic", exact: true }),
   ).toBeVisible();
   await expect(filter).toHaveValue("Medic");
+  const selectedResult = page.locator('[data-result-key][aria-current="true"]');
+  await expect(selectedResult).toHaveText("Alter Ego Archetype");
+  await page.reload();
+  await expect(
+    reader.getByRole("heading", { name: "Medic", exact: true }),
+  ).toBeVisible();
+  await expect(selectedResult).toHaveText("Alter Ego Archetype");
+});
+
+test("named class pages get a result in journal scope and named rules pages in general search", async ({
+  page,
+}) => {
+  const search = page.waitForResponse(
+    (response) => response.url().endsWith("/api/search/page") && response.ok(),
+  );
+  await page.goto("/search?q=Fighter");
+  await search;
+  const fighterPage = page.getByRole("link", {
+    name: "Fighter Class rules",
+    exact: true,
+  });
+  await expect(fighterPage).toHaveCount(0);
+
+  const filter = encodeFilterUrl({ kind: "in", field: "kind", values: ["journal"] });
+  await page.goto(`/search?q=Fighter&filter=${filter}`);
+  await fighterPage.press("Enter");
+  const reader = page.getByRole("region", { name: "Record preview" });
+  await expect(
+    reader.getByRole("heading", { name: "Fighter", exact: true }),
+  ).toBeVisible();
+  await expect(
+    reader.getByRole("button", { name: "Copy page link", exact: true }),
+  ).toBeVisible();
+
+  await page.goto("/search?q=Simple%20DCs");
+  const lookup = page.getByRole("link", { name: "Simple DCs Rules page", exact: true });
+  await lookup.click();
+  await expect(
+    reader.getByRole("heading", { name: "Simple DCs", exact: true }),
+  ).toBeVisible();
 });

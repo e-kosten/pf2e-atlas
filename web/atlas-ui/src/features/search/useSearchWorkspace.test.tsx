@@ -334,6 +334,7 @@ describe("useSearchWorkspace", () => {
     );
     expect(result.current.resultPage?.page.total).toBe(2);
     expect(apiMocks.searchPage.mock.lastCall?.[0]).toEqual({
+      include_journal_pages: true,
       search_profile: "bge-base",
       ranking: "score",
       page: { number: 1, size: 25 },
@@ -2234,6 +2235,7 @@ describe("useSearchWorkspace", () => {
     await waitFor(() => expect(apiMocks.searchPage).toHaveBeenCalledTimes(4));
     expect(apiMocks.searchPage).toHaveBeenLastCalledWith(
       {
+        include_journal_pages: true,
         ranking: "score",
         search_profile: "bge-base",
         criteria: {
@@ -2724,6 +2726,7 @@ describe("useSearchWorkspace", () => {
     await waitFor(() =>
       expect(apiMocks.searchPage).toHaveBeenCalledWith(
         {
+          include_journal_pages: true,
           ranking: "score",
           search_profile: "bge-base",
           expected_artifact_generation: "generation-a",

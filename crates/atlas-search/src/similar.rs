@@ -75,6 +75,7 @@ impl crate::AtlasRetrievalService {
             scope,
             vector: Some(&vector.vector),
             exclude: Some(&seed.key),
+            excluded_title_units: &[],
         })
     }
 }

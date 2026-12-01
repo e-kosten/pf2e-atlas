@@ -62,6 +62,7 @@ fn similarity_source_resolves_identity_without_vectors_or_prepared_content() {
 
 fn request(criteria: SearchCriteria, number: u32) -> SearchResultsRequest {
     SearchResultsRequest {
+        include_journal_pages: None,
         include_summary_definitions: true,
         result_detail: atlas_app_model::SearchResultDetail::Evidence,
         connection_scope: None,
@@ -794,6 +795,7 @@ fn relationship_pages_label_exact_entries_and_page_evidence_with_generation_guar
         .worker
         .search_page(
             SearchResultsRequest {
+                include_journal_pages: None,
                 result_detail: atlas_app_model::SearchResultDetail::Records,
                 ..criteria.clone()
             },
@@ -805,6 +807,7 @@ fn relationship_pages_label_exact_entries_and_page_evidence_with_generation_guar
         .worker
         .search_page(
             SearchResultsRequest {
+                include_journal_pages: None,
                 result_detail: atlas_domain::SearchResultDetail::Compact,
                 ..criteria.clone()
             },
@@ -1903,6 +1906,226 @@ fn malformed_link_discovery_targets_and_stale_parents_fail_before_inference() {
                 .into_app_error()
                 .code,
             AppErrorCode::ArtifactGenerationChanged
+        );
+    }
+}
+
+#[test]
+fn standalone_journal_results_are_ordered_before_paging_without_repeating_the_title_match() {
+    use atlas_domain::{ResultSort, SearchResultDetail, SortDirection, SortField};
+
+    let fixture = fixture_worker_with_executor(RetrievalExecutor::from_test_fixture_factory(
+        1,
+        8,
+        || {
+            Ok(open_source_fixture(
+                vec![
+                    record(
+                        "journals",
+                        "JournalEntry",
+                        json!({
+                            "_id":"vx5FGEG34AxI2dow","name":"Archetypes","pages":[
+                                {"_id":"HZHzpATOyhTjUDrR","name":"Alter Ego","type":"text",
+                                    "text":{"format":1,"content":"<p>Quiet infiltration.</p>"}},
+                                {"_id":"DAVBjDSysgXgtVQu","name":"Alter Ego","type":"text",
+                                    "text":{"format":1,"content":"<p>A separate selection.</p>"}}
+                            ]
+                        }),
+                    ),
+                    record(
+                        "feats-srd",
+                        "Item",
+                        json!({
+                            "_id":"aaaaaaaaaaaaaaaa","name":"Alter Ego","type":"feat","system":{"level":{"value":9}}
+                        }),
+                    ),
+                    record(
+                        "feats-srd",
+                        "Item",
+                        json!({
+                            "_id":"bbbbbbbbbbbbbbbb","name":"Alter Ego Dedication","type":"feat",
+                            "system":{"level":{"value":2}}
+                        }),
+                    ),
+                ],
+                false,
+            )?)
+        },
+    ));
+    let execution = crate::ReadExecutionContext::uncancellable();
+    let mut req = request(
+        SearchCriteria::TextSearch {
+            lexical: None,
+            query: "\"alter ego\"".into(),
+            filter: None,
+            mode: RetrievalModeView::Lexical,
+            search_content: None,
+        },
+        1,
+    );
+    req.result_detail = SearchResultDetail::Records;
+    let default = fixture.worker.search_page(req.clone(), &execution).unwrap();
+    assert_eq!(default.page.total, 3);
+    assert!(default.rows.iter().all(|row| row.journal_page.is_none()));
+
+    req.include_journal_pages = Some(true);
+    let first = fixture.worker.search_page(req.clone(), &execution).unwrap();
+    assert_eq!(first.page.total, 4);
+    assert_eq!(
+        first.rows[0].record.record_key,
+        "feats-srd:aaaaaaaaaaaaaaaa"
+    );
+    assert!(first.rows[0].journal_page.is_none());
+    let mut owners = Vec::new();
+    for number in [2, 3] {
+        req.page.number = number;
+        let page = fixture.worker.search_page(req.clone(), &execution).unwrap();
+        let hit = page.rows[0].journal_page.as_ref().unwrap();
+        assert_eq!(hit.navigation.record_key, "journals:vx5FGEG34AxI2dow");
+        owners.push(hit.navigation.owners.clone());
+    }
+    assert_ne!(owners[0], owners[1]);
+
+    req.page = SearchPageRequest {
+        number: 1,
+        size: 10,
+    };
+    for sort in [
+        ResultSort::attribute(SortField::Name, SortDirection::Desc),
+        ResultSort::attribute(SortField::Level, SortDirection::Asc),
+        ResultSort::Random { seed: 42 },
+    ] {
+        req.sort = Some(sort.clone());
+        let page = fixture.worker.search_page(req.clone(), &execution).unwrap();
+        assert_eq!(page.sort, sort);
+        assert_eq!(page.page.total, 4);
+        if matches!(sort, ResultSort::Attributes { .. }) {
+            assert_eq!(page.rows[0].record.record_key, "feats-srd:bbbbbbbbbbbbbbbb");
+        }
+        assert_eq!(
+            page.rows
+                .iter()
+                .filter(|row| row.journal_page.is_some())
+                .count(),
+            2
+        );
+        assert_eq!(
+            fixture
+                .worker
+                .search_page(req.clone(), &execution)
+                .unwrap()
+                .rows,
+            page.rows
+        );
+    }
+}
+
+#[test]
+fn journal_only_pages_require_explicit_positive_kind_scope_and_respect_search_content() {
+    let fixture =
+        fixture_worker_with_executor(RetrievalExecutor::from_test_fixture_factory(1, 8, || {
+            Ok(open_source_fixture(
+                vec![record(
+                    "journals",
+                    "JournalEntry",
+                    json!({
+                        "_id":"kzxu2dI7tFxv6Ix6","name":"Classes","pages":[
+                            {"_id":"HZbrRRVzW7w17L2W","name":"Fighter","type":"text",
+                                "text":{"format":1,"content":"<p>Useful details.</p>"}}
+                        ]
+                    }),
+                )],
+                false,
+            )?)
+        }));
+    let execution = crate::ReadExecutionContext::uncancellable();
+    let journal =
+        json!({"kind":"compare","clause_id":"journal","field":"kind","op":"eq","value":"journal"});
+    let journal_pack = json!({"kind":"compare","clause_id":"journal","field":"kind","op":"eq","value":"journal_pack/journals"});
+    let mixed = json!({"kind":"all_of","children":[
+        {"kind":"in","clause_id":"mixed","field":"kind","values":["journal","spell"]},
+        {"kind":"compare","clause_id":"exclude","field":"kind","op":"neq","value":"spell"}
+    ]});
+    for (filter, search_content, expected) in [
+        (None, None, false),
+        (Some(journal.clone()), None, true),
+        (Some(journal_pack), None, true),
+        (Some(mixed), None, false),
+        (
+            Some(journal),
+            Some(atlas_domain::SearchContentScope::Core),
+            false,
+        ),
+    ] {
+        let mut req = request(
+            SearchCriteria::TextSearch {
+                lexical: None,
+                query: "Fighter".into(),
+                filter: filter.map(|value| serde_json::from_value(value).unwrap()),
+                mode: RetrievalModeView::Lexical,
+                search_content,
+            },
+            1,
+        );
+        req.include_journal_pages = Some(true);
+        let result = fixture.worker.search_page(req, &execution).unwrap();
+        assert_eq!(
+            result.rows.iter().any(|row| row.journal_page.is_some()),
+            expected
+        );
+    }
+}
+
+#[test]
+fn promoted_page_is_removed_before_counting_other_exact_links_on_its_journal() {
+    let fixture =
+        fixture_worker_with_executor(RetrievalExecutor::from_test_fixture_factory(1, 8, || {
+            let pages = [
+                "HZHzpATOyhTjUDrR",
+                "aaaaaaaaaaaaaaaa",
+                "bbbbbbbbbbbbbbbb",
+                "cccccccccccccccc",
+                "dddddddddddddddd",
+                "eeeeeeeeeeeeeeee",
+            ]
+            .map(|id| {
+                json!({"_id":id,"name":"Alter Ego","type":"text",
+                    "text":{"format":1,"content":"<p>Useful mechanics.</p>"}})
+            });
+            Ok(open_source_fixture(
+                vec![record(
+                    "journals",
+                    "JournalEntry",
+                    json!({
+                        "_id":"vx5FGEG34AxI2dow","name":"Archetypes","pages":pages
+                    }),
+                )],
+                false,
+            )?)
+        }));
+    let execution = crate::ReadExecutionContext::uncancellable();
+    let mut req = request(
+        SearchCriteria::TextSearch {
+            lexical: None,
+            query: "Alter Ego".into(),
+            filter: None,
+            mode: RetrievalModeView::Lexical,
+            search_content: None,
+        },
+        2,
+    );
+    req.include_journal_pages = Some(true);
+    req.result_detail = atlas_app_model::SearchResultDetail::Records;
+    let results = fixture.worker.search_page(req, &execution).unwrap();
+    assert_eq!(results.page.total, 2);
+    let parent = &results.rows[0];
+    assert!(parent.journal_page.is_none());
+    let links = parent.exact_journal_pages.as_ref().unwrap();
+    assert_eq!((links.pages.len(), links.additional_count), (3, 2));
+    for link in &links.pages {
+        assert_ne!(
+            link.navigation.owners[0].identity,
+            atlas_domain::OwnedContentIdentity::Stable("HZHzpATOyhTjUDrR".into())
         );
     }
 }

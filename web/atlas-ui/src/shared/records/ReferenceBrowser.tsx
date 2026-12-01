@@ -18,6 +18,7 @@ import { BrowseReader } from "./BrowseReader";
 import type { ReaderFooter } from "./ReferenceReader";
 import { ReferenceResult } from "./ReferenceResult";
 import { SearchMatchContext } from "./SearchMatchContext";
+import { searchResultKey } from "./searchResultIdentity";
 export function ReferenceBrowser({
   rows,
   loading = false,
@@ -25,6 +26,7 @@ export function ReferenceBrowser({
   suspendResultsScroll = false,
   restoreResultsFocusOnRemoval = false,
   selectedRecordKey,
+  selectedResultKey = selectedRecordKey,
   onSelect,
   reading,
   resultsHeader,
@@ -67,6 +69,7 @@ export function ReferenceBrowser({
   suspendResultsScroll?: boolean;
   restoreResultsFocusOnRemoval?: boolean;
   selectedRecordKey: string | null;
+  selectedResultKey?: string | null;
   onSelect: (
     row: SearchResultRow,
     request: ReadingRequest,
@@ -102,10 +105,17 @@ export function ReferenceBrowser({
   ) => ReactNode;
   recordPreview?: ReferencePreviewOptions;
 }) {
-  const selected = rows.find((row) => row.record.record_key === selectedRecordKey);
+  const selected = rows.find((row) => searchResultKey(row) === selectedResultKey);
   const detail = reading.detail;
   function previewRow(row: SearchResultRow, anchor: HTMLElement) {
-    onSelect(row, { navigation: rootNavigation(row.record.record_key) }, anchor);
+    onSelect(
+      row,
+      {
+        navigation:
+          row.journal_page?.navigation ?? rootNavigation(row.record.record_key),
+      },
+      anchor,
+    );
   }
   const showContext =
     showMatchContext &&
@@ -125,6 +135,7 @@ export function ReferenceBrowser({
       <BrowseReader
         reading={reading}
         selectedRecordKey={selectedRecordKey}
+        selectedResultKey={selectedResultKey}
         resultsHeader={resultsHeader}
         resultsStatus={resultsStatus}
         resultsLayout={resultsLayout}
@@ -172,7 +183,7 @@ export function ReferenceBrowser({
               ? renderResults(rowAction, previewRow)
               : rows.map((row) => (
                   <ReferenceResult
-                    key={row.record.record_key}
+                    key={searchResultKey(row)}
                     row={row}
                     actions={selected === row ? rowAction : null}
                     searchCard={searchCards}
@@ -180,7 +191,7 @@ export function ReferenceBrowser({
                     filter={filter}
                     generation={generation}
                     onRefreshResults={onRefreshResults}
-                    selected={row.record.record_key === selectedRecordKey}
+                    selected={row === selected}
                     disabled={disabled}
                     previewOnEnter={previewOnEnter}
                     onOpenPage={

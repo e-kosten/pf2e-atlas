@@ -47,6 +47,11 @@ declare module "@tanstack/react-router" {
   }
   interface HistoryState {
     atlasSearchReset?: string;
+    atlasSearchResultOrigin?: {
+      key: string;
+      recordKey: string;
+      generation: string;
+    };
     atlasSearchBrowseSort?: import("../shared/filters/searchState").BrowseResultSort;
     atlasComparisonControl?: {
       seed: import("../generated/atlas").SimilaritySeed;

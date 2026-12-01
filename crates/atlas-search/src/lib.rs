@@ -49,10 +49,13 @@ pub use similarity_evaluation::{
     SimilarityEvaluationRow, SimilarityEvaluationRun, SimilarityEvaluationVariant,
 };
 pub use similarity_source::CheckedSimilaritySource;
+mod journal_page_catalog;
+mod journal_pages;
 #[cfg(any(test, feature = "test-support"))]
 pub mod test_support;
 #[cfg(test)]
 mod tests;
+pub use journal_pages::{JournalPageSearch, JournalSearchHit};
 mod text;
 mod variants;
 #[cfg(any(test, feature = "read-metrics"))]

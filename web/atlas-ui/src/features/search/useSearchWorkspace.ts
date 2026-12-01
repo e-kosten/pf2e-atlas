@@ -102,6 +102,10 @@ import {
 import { readingNavigationForUrl } from "../../shared/records/readingUrlNavigation";
 import { recordNavigationIdentity } from "../../shared/records/recordNavigationIdentity";
 import {
+  journalPageResultKey,
+  searchResultKey,
+} from "../../shared/records/searchResultIdentity";
+import {
   useSearchResultTable,
   type SearchResultTableState,
 } from "./useSearchResultTable";
@@ -121,6 +125,15 @@ function urlReadingIdentity(route: ReturnType<typeof currentSearchLocation>) {
     recordNavigationIdentity(route?.selectedRecordKey ?? null, route?.selection),
     recordNavigationIdentity(route?.landing?.record_key ?? null, route?.landing),
   ]);
+}
+
+function buildMainSearchRequest(
+  ...args: Parameters<typeof buildSearchRequest>
+): SearchResultsRequest {
+  const request = buildSearchRequest(...args);
+  return request.criteria.kind === "text_search"
+    ? { ...request, include_journal_pages: true }
+    : request;
 }
 
 const SEARCH_REQUEST_DEBOUNCE_MS = 300;
@@ -156,10 +169,12 @@ export type SearchWorkspaceState = {
   applySettings?: (next: SearchFormState, profile: string | null) => void;
   recoverFilterUrl: (restored: SearchFormState) => void;
   selectedRecordKey: string | null;
+  selectedResultKey?: string | null;
   selectRecord: (
     recordKey: string | null,
     request?: ReadingRequest,
     generation?: string,
+    resultKey?: string,
   ) => void;
   pageNumber: number;
   setPageNumber: (page: number) => void;
@@ -382,7 +397,7 @@ export function useSearchWorkspace({
     sameSource &&
     !awaitingSource;
   const activeRequest = canUseResults
-    ? buildSearchRequest(
+    ? buildMainSearchRequest(
         activeSearch,
         pageNumber,
         requestGeneration,
@@ -393,7 +408,7 @@ export function useSearchWorkspace({
   const requested =
     canUseSearch && hasExecutableSearch(search)
       ? searchDebouncing
-        ? buildSearchRequest(
+        ? buildMainSearchRequest(
             search,
             pageNumber,
             requestGeneration,
@@ -1011,12 +1026,19 @@ export function useSearchWorkspace({
     request?: ReadingRequest,
     submission?: SearchSubmission,
     generation?: string,
+    resultKey?: string,
   ) {
     dispatch({ type: "record.selected", recordKey, submission });
     const searchQuery = searchStateQueryString(search, urlProfile);
     const selectedPart = request?.navigation.embedded_path.length
       ? request.navigation
       : undefined;
+    const expectedGeneration =
+      generation ?? result?.page.artifact_generation ?? retrieval.generation;
+    const origin =
+      recordKey && resultKey && expectedGeneration
+        ? { key: resultKey, recordKey, generation: expectedGeneration }
+        : undefined;
     void atlasRouter.navigate({
       ...searchDestination({
         selectedRecordKey: recordKey,
@@ -1026,11 +1048,11 @@ export function useSearchWorkspace({
       }),
       replace: !selectedPart,
       resetScroll: false,
-      state: true,
+      state: (previous) => ({ ...previous, atlasSearchResultOrigin: origin }),
     });
     reading.select(
       recordKey ? (request ?? { navigation: rootNavigation(recordKey) }) : null,
-      generation ?? result?.page.artifact_generation ?? retrieval.generation,
+      expectedGeneration,
     );
   }
   const candidate = resultsQuery.data ?? heldPage;
@@ -1077,6 +1099,29 @@ export function useSearchWorkspace({
   if (lastDisplayedPage !== result) setLastDisplayedPage(result);
   const earlyExactMatches =
     !result && exactMatches?.matches.length ? exactMatches : undefined;
+  // The URL tracks the page currently being read. A Search history entry
+  // separately remembers the result that opened that reader.
+  const origin = location.state.atlasSearchResultOrigin;
+  const visibleOrigin =
+    origin?.recordKey === selectedRecordKey &&
+    origin.generation ===
+      (result?.page.artifact_generation ?? earlyExactMatches?.artifact_generation);
+  const currentPageAddress = currentSearchLocation(atlasRouter)?.selection;
+  const fallbackPageKey = currentPageAddress?.embedded_path.length
+    ? journalPageResultKey(currentPageAddress)
+    : undefined;
+  const restoredOrigin =
+    visibleOrigin &&
+    origin &&
+    result?.page.rows.some((row) => searchResultKey(row) === origin.key)
+      ? origin.key
+      : undefined;
+  const directResult = fallbackPageKey
+    ? result?.page.rows.some((row) => searchResultKey(row) === fallbackPageKey)
+      ? fallbackPageKey
+      : null
+    : selectedRecordKey;
+  const selectedResultKey = restoredOrigin ?? directResult;
   const evidencePending = visible && result?.page.result_detail !== "evidence";
   let resultsPending: ResultsPending | undefined;
   if (retainedPage) {
@@ -1197,8 +1242,9 @@ export function useSearchWorkspace({
       : reading,
     positions,
     selectedRecordKey,
-    selectRecord: (key, request, generation) =>
-      selectRecord(key, request, undefined, generation),
+    selectedResultKey,
+    selectRecord: (key, request, generation, resultKey) =>
+      selectRecord(key, request, undefined, generation, resultKey),
     pageNumber,
     setPageNumber: (nextPage) => {
       if (!resultsPaused && !retrieval.recovering && nextPage !== pageNumber) {

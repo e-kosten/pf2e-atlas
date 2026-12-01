@@ -329,6 +329,7 @@ fn sorting_hybrid_keeps_lexical_members_outside_semantic_window_and_ranking_stra
 
                 vector: Some(&vector),
                 exclude: None,
+                excluded_title_units: &[],
             })
             .unwrap();
         assert_eq!(window, Some(1024));

@@ -42,10 +42,15 @@ rituals. Select **All spells** to include all four. The rank in **Cantrip 1**
 or **Focus 1** is the entry’s printed base rank.
 To browse equipment except weapons, include **All equipment** and exclude **Weapon**.
 
-**All journals** contains the journal packs provided by Foundry. To find the
-Champion class page, select **All journals** and search for **Champion**.
-Choose **Classes › Champion** on the Classes result. **Archetypes › Champion**
-opens the separate archetype page. Select the journal title to browse its outline.
+**All journals** contains the journal packs provided by Foundry. In All content
+Search, use a page’s exact title to find named archetype pages and selected rules
+references, such as **Alter Ego** and **Simple DCs**. A page result opens the
+page directly and links to its containing journal.
+
+Select **All journals** and search for **Champion** to see the class rules page
+in **Classes** and the separate **Archetypes** page. Other page matches appear
+as links on the matching journal result. Select a journal title to browse its
+outline.
 
 Open **Reference** in the header to browse **Ancestries**, **Classes**, and
 **Archetypes** as full pages. The **GM Screen** and **Player Screen** open in

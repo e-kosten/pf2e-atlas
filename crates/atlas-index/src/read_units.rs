@@ -74,6 +74,14 @@ pub struct ExactJournalPages {
     pub additional_count: usize,
 }
 #[derive(Debug, Clone)]
+pub struct JournalTitleMatch {
+    pub journal: RecordKey,
+    pub locator: OwnedContentLocator,
+    pub title: String,
+    pub unit_id: i64,
+}
+
+#[derive(Debug, Clone)]
 pub struct SourceRemasterPair {
     pub legacy: RecordKey,
     pub remaster: RecordKey,
@@ -201,60 +209,106 @@ pub(crate) fn location_at(
     })
 }
 impl SqliteIndexReader {
-    /// Match whole page titles in the returned journal roots. Owned-name units retain
-    /// the authored title and checked page address even when no witnesses were requested.
-    pub fn exact_journal_pages(
+    /// Match whole page titles against checked owned-name units.
+    /// A catalogue bounds which stable page IDs can participate in promotion.
+    pub fn journal_title_matches(
         &self,
         journals: &[&RecordKey],
+        catalog: Option<&[(&RecordKey, &str)]>,
         text: &str,
         scope: SearchContentScope,
-    ) -> Result<BTreeMap<RecordKey, ExactJournalPages>, IndexError> {
-        let mut matches = BTreeMap::<RecordKey, ExactJournalPages>::new();
+    ) -> Result<Vec<JournalTitleMatch>, IndexError> {
         if journals.is_empty() {
-            return Ok(matches);
+            return Ok(vec![]);
         }
-        let keys: Vec<_> = journals.iter().map(ToString::to_string).collect();
         let normalized = normalized_label_query(text);
+        let keys =
+            serde_json::to_string(journals).map_err(|e| IndexError::Invalid(e.to_string()))?;
+        let catalog = catalog
+            .map(serde_json::to_string)
+            .transpose()
+            .map_err(|e| IndexError::Invalid(e.to_string()))?;
         let sql = format!(
-            "SELECT r.key, lu.owners_json, lu.definition_terms
+            "SELECT r.key, lu.owners_json, lu.definition_terms, lu.unit_id
              FROM records r JOIN lexical_units lu ON lu.record_id=r.record_id
              WHERE r.key IN (SELECT value FROM json_each(?1))
                AND r.document_kind='JournalEntry' AND lu.unit_kind='owned_name' {}
+               AND (?2 IS NULL OR (
+                   EXISTS (
+                       SELECT 1 FROM json_each(?2) reviewed
+                       WHERE r.key=json_extract(reviewed.value, '$[0]')
+                         AND json_extract(lu.owners_json, '$[0].identity.Stable')
+                           =json_extract(reviewed.value, '$[1]')
+                   ) AND EXISTS (
+                       SELECT 1 FROM prepared_content body
+                       WHERE body.record_id=lu.record_id AND body.owners_json=lu.owners_json
+                         AND body.field_path='/text/content' AND body.published=1
+                         AND body.outcome='prepared'
+                   )
+               ))
              ORDER BY r.key,
                  json_extract(lu.owners_json, '$[0].identity.SnapshotLocal.index') ASC NULLS LAST,
-                 lu.owners_json",
+                 lu.owners_json, lu.unit_id",
             lexical_content_sql(scope)
         );
         self.count_statement();
         let mut statement = self.native()?.prepare(&sql)?;
-        let mut rows = statement.query([
-            serde_json::to_string(&keys).map_err(|e| IndexError::Invalid(e.to_string()))?
-        ])?;
-        let mut previous = None;
+        let mut rows = statement.query(rusqlite::params![keys, catalog])?;
+        let mut matches = Vec::new();
         while let Some(row) = rows.next()? {
             let title: String = row.get(2)?;
             if atlas_domain::normalize_record_name(&title) != normalized {
                 continue;
             }
-            let key = parse_key(row.get(0)?)?;
-            let owners_json: String = row.get(1)?;
-            let owners: Vec<OwnedContentLocator> = serde_json::from_str(&owners_json)
+            let owners: Vec<OwnedContentLocator> = serde_json::from_str(&row.get::<_, String>(1)?)
                 .map_err(|e| IndexError::Invalid(e.to_string()))?;
-            let [page] = owners.as_slice() else { continue };
-            if page.collection != "/pages"
+            let Ok([locator]) = <[_; 1]>::try_from(owners) else {
+                continue;
+            };
+            if locator.collection != "/pages" {
+                continue;
+            }
+            matches.push(JournalTitleMatch {
+                journal: parse_key(row.get(0)?)?,
+                locator,
+                title,
+                unit_id: row.get(3)?,
+            });
+        }
+        Ok(matches)
+    }
+    /// Contextual links on visible journal roots. Exclude promoted destinations
+    /// before computing both the link limit and overflow count.
+    pub fn exact_journal_pages(
+        &self,
+        journals: &[&RecordKey],
+        text: &str,
+        scope: SearchContentScope,
+        promoted_units: &[i64],
+    ) -> Result<BTreeMap<RecordKey, ExactJournalPages>, IndexError> {
+        let mut matches = BTreeMap::<RecordKey, ExactJournalPages>::new();
+        let mut previous = None;
+        for JournalTitleMatch {
+            journal,
+            locator,
+            title,
+            unit_id,
+        } in self.journal_title_matches(journals, None, text, scope)?
+        {
+            if promoted_units.contains(&unit_id)
                 || previous
                     .as_ref()
-                    .is_some_and(|(k, p)| k == &key && p == page)
+                    .is_some_and(|(key, page)| key == &journal && page == &locator)
             {
                 continue;
             }
-            let entry = matches.entry(key.clone()).or_default();
+            previous = Some((journal.clone(), locator.clone()));
+            let entry = matches.entry(journal).or_default();
             if entry.pages.len() < 3 {
-                entry.pages.push((page.clone(), title));
+                entry.pages.push((locator, title));
             } else {
                 entry.additional_count += 1;
             }
-            previous = Some((key, page.clone()));
         }
         Ok(matches)
     }
@@ -754,6 +808,31 @@ impl SqliteIndexReader {
         options: LexicalOptions,
         include_evidence: bool,
     ) -> Result<Vec<SourceLexicalRootHit>, IndexError> {
+        self.lexical_root_candidates_excluding(
+            text,
+            query,
+            keys,
+            content_scope,
+            options,
+            include_evidence,
+            &[],
+        )
+    }
+
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "shares the ordinary lexical request and a bounded unit exclusion"
+    )]
+    pub fn lexical_root_candidates_excluding(
+        &self,
+        text: &str,
+        query: &ValidatedQuery,
+        keys: Option<&[RecordKey]>,
+        content_scope: SearchContentScope,
+        options: LexicalOptions,
+        include_evidence: bool,
+        excluded_units: &[i64],
+    ) -> Result<Vec<SourceLexicalRootHit>, IndexError> {
         let expression = match options.matching {
             LexicalMatch::CompleteTerms => literal_fts_query(text)?,
             LexicalMatch::LastTokenPrefix => prefix_fts_query(text)?,
@@ -780,8 +859,20 @@ impl SqliteIndexReader {
             }
         };
         let content_sql = lexical_content_sql(content_scope);
+        let exclusion = if excluded_units.is_empty() {
+            String::new()
+        } else {
+            params.push(Value::Text(
+                serde_json::to_string(excluded_units)
+                    .map_err(|e| IndexError::Invalid(e.to_string()))?,
+            ));
+            format!(
+                " AND lu.unit_id NOT IN (SELECT value FROM json_each(?{}))",
+                params.len()
+            )
+        };
         let sql = format!(
-            "WITH eligible AS ({eligible}) SELECT {LEXICAL_LOCATION_COLUMNS},bm25(lexical_fts,10.0,8.0,1.0,6.0) AS lexical_rank,CASE WHEN lu.unit_kind='root_alias' THEN lu.alias_terms ELSE lu.identity_terms END AS witness_identity_terms,lu.definition_terms AS witness_definition_terms,r.name_state AS witness_name_state, {name_prefix} AS name_starts_with_query FROM lexical_fts JOIN lexical_units lu ON lu.unit_id=lexical_fts.rowid JOIN records r ON r.record_id=lu.record_id LEFT JOIN selected_sections ss ON ss.section_id=lu.section_id AND ss.record_id=lu.record_id WHERE lexical_fts MATCH ?{text_param} AND lu.record_id IN (SELECT record_id FROM eligible){content_sql}{unit_filter} ORDER BY lexical_rank,lu.unit_id"
+            "WITH eligible AS ({eligible}) SELECT {LEXICAL_LOCATION_COLUMNS},bm25(lexical_fts,10.0,8.0,1.0,6.0) AS lexical_rank,CASE WHEN lu.unit_kind='root_alias' THEN lu.alias_terms ELSE lu.identity_terms END AS witness_identity_terms,lu.definition_terms AS witness_definition_terms,r.name_state AS witness_name_state, {name_prefix} AS name_starts_with_query FROM lexical_fts JOIN lexical_units lu ON lu.unit_id=lexical_fts.rowid JOIN records r ON r.record_id=lu.record_id LEFT JOIN selected_sections ss ON ss.section_id=lu.section_id AND ss.record_id=lu.record_id WHERE lexical_fts MATCH ?{text_param} AND lu.record_id IN (SELECT record_id FROM eligible){content_sql}{unit_filter}{exclusion} ORDER BY lexical_rank,lu.unit_id"
         );
         let c = self.native()?;
         self.count_statement();
