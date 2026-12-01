@@ -124,6 +124,7 @@ export function SearchSettings({
   const display = effectiveMatchDisplay(draft?.matchDisplay ?? null, Boolean(seed));
   const [partsOpen, setPartsOpen] = useState(false);
   const pendingApply = useRef<object | null>(null);
+  const pendingClose = useRef<object | null>(null);
   const partsHistory = useContextualBack(setPartsOpen, () => partsOpen);
   function showSections() {
     if (!partsOpen) partsHistory.enter(false, true);
@@ -132,9 +133,16 @@ export function SearchSettings({
     setSourceView("sections");
   }
   function closeSettings(returnToBase = true) {
+    if (returnToBase && pendingClose.current) return;
     pendingApply.current = null;
-    partsHistory.retire(returnToBase);
-    setDraft(null);
+    const token = {};
+    pendingClose.current = token;
+    const finish = () => {
+      if (pendingClose.current !== token) return;
+      pendingClose.current = null;
+      setDraft(null);
+    };
+    if (!partsHistory.retire(returnToBase, finish, finish)) finish();
   }
   const chooseSectionsRef = useRef<HTMLButtonElement>(null);
   const editorHeadingRef = useRef<HTMLDivElement>(null);
@@ -288,6 +296,7 @@ export function SearchSettings({
   useImperativeHandle(ref, () => ({ open: openSettings }));
 
   function openSettings(target: SettingsTarget = "settings", recordHistory = true) {
+    if (pendingClose.current) return;
     const sections = target !== "settings";
     const reselect = target === "reselect";
     setSourceView("sections");
@@ -331,6 +340,7 @@ export function SearchSettings({
     if (
       !draft ||
       pendingApply.current ||
+      pendingClose.current ||
       !validModel ||
       invalidParts ||
       unsupportedSource ||

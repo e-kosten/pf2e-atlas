@@ -1390,6 +1390,7 @@ describe("useSearchWorkspace", () => {
     });
     fireEvent.click(first);
     fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
     expect(new URLSearchParams(location.search).get("similarity_generation")).toBe(
       "generation-a",
     );
