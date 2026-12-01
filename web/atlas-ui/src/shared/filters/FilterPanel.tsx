@@ -2183,7 +2183,11 @@ function BuilderValueEditor(props: ValueEditorProps) {
             field={field}
             editor={editor}
             query={query}
-            onChange={props.handleOnChange}
+            onChange={(value) => {
+              // The compact control updates member operators and values together.
+              if (editing) editing.replace({ ...editing.rule, value }, false);
+              else props.handleOnChange(value);
+            }}
             workspace={workspace}
           />
         </div>

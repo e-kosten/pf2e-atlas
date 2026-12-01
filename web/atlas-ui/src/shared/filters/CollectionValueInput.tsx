@@ -43,6 +43,15 @@ export function CollectionValueInput({
   const categoryRule = rules.find((rule) => rule.field === control.category_field_id);
   const qualifierRule = rules.find((rule) => rule.field === control.qualifier_field_id);
   const amountRule = rules.find((rule) => rule.field === control.amount_field_id);
+  const multipleSkills = field.definition.id === "feat.skill_prerequisites";
+  const categoryOperator = categoryRule?.operator ?? "eq";
+  const selection = categoryRule?.value ?? "";
+  const categoryValue =
+    multipleSkills && !Array.isArray(selection)
+      ? selection
+        ? [selection]
+        : []
+      : selection;
   const sense = categoryRule?.value;
   const observed =
     editor.sense_qualifiers?.filter((entry) => entry.sense === sense) ?? [];
@@ -121,16 +130,19 @@ export function CollectionValueInput({
       });
     } else if (cleared) {
       onChange({ ...query, rules: rules.filter((rule) => rule !== categoryRule) });
+    } else if (multipleSkills && Array.isArray(value)) {
+      if (value.length === 1) replace(category.definition.id, "eq", value[0]);
+      else replace(category.definition.id, "in", value);
     } else {
-      replace(category.definition.id, categoryRule?.operator ?? "eq", value);
+      replace(category.definition.id, categoryOperator, value);
     }
   }
   return (
     <div className="filter-collection-compact">
       <FilterValueInput
         field={category}
-        operator={categoryRule?.operator ?? "eq"}
-        value={sense ?? ""}
+        operator={multipleSkills ? "in" : categoryOperator}
+        value={categoryValue}
         onChange={changeCategory}
         scope={workspace.vocabularyScope ?? { kind: "artifact" }}
         countContext={workspace.filterDiscoveryContext}

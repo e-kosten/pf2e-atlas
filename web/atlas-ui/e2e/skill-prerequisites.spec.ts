@@ -48,6 +48,7 @@ async function selectAcrobatics(page: Page, collection: Locator) {
   await choices
     .getByRole("button", { name: "Skill: Acrobatics, activate to select", exact: true })
     .click();
+  await choices.getByRole("textbox", { name: "Search skill choices" }).press("Escape");
   await expect(choices).toBeHidden();
 }
 
@@ -357,4 +358,88 @@ test("keeps an existing negative prerequisite visible and editable", async ({
       collection: prerequisite.collection,
       predicate: prerequisite.predicate,
     });
+});
+
+test("adds a second skill to a saved compact row without changing the shared rank", async ({
+  page,
+}) => {
+  const scope = "feat.skill_prerequisites";
+  const filter = encodeFilterUrl({
+    kind: "all_of",
+    children: [
+      { kind: "in", field: "kind", values: ["character_advancement"] },
+      {
+        kind: "exists",
+        collection: scope,
+        scope_id: "skills",
+        predicate: {
+          kind: "all_of",
+          children: [
+            { kind: "compare", field: "skill", op: "eq", value: "acrobatics" },
+            { kind: "compare", field: "rank", op: "eq", value: "trained" },
+          ],
+        },
+      },
+    ],
+  });
+  await page.goto("/search?filter=" + filter);
+  const drawer = await openAdvanced(page);
+  const collection = drawer.locator(".filter-collection-compact");
+  const trigger = collection.getByRole("button", {
+    name: "Edit Skill values",
+    exact: true,
+  });
+  await trigger.click();
+  const search = page.getByRole("textbox", {
+    name: "Search skill choices",
+    exact: true,
+  });
+  await search.fill("Nature");
+  await page
+    .getByRole("button", { name: "Skill: Nature, activate to select", exact: true })
+    .click();
+  await search.press("Escape");
+  await expect(search).toBeHidden();
+
+  const query = () => decodeFilterUrl(new URL(page.url()).searchParams.get("filter")!);
+  await expect.poll(query).toMatchObject({
+    children: [
+      { field: "kind" },
+      {
+        collection: scope,
+        predicate: {
+          children: [
+            { kind: "in", field: "skill", values: ["acrobatics", "nature"] },
+            { kind: "compare", field: "rank", op: "eq", value: "trained" },
+          ],
+        },
+      },
+    ],
+  });
+  await expect(
+    collection.getByRole("combobox", { name: "Required rank", exact: true }),
+  ).toHaveCount(1);
+  const removal = (skill: string) =>
+    collection.getByRole("button", {
+      name: `Remove selected ${skill} from Skill`,
+      exact: true,
+    });
+  await expect(removal("Nature")).toBeVisible();
+  await expect(removal("Acrobatics")).toBeVisible();
+  await page.reload();
+  await openAdvanced(page);
+  await expect(removal("Nature")).toBeVisible();
+  await expect(removal("Acrobatics")).toBeVisible();
+  await removal("Acrobatics").click();
+  await expect(removal("Acrobatics")).toHaveCount(0);
+  await expect(removal("Nature")).toBeVisible();
+  await expect(collection.getByText("Trained", { exact: true })).toBeVisible();
+  await drawer.getByRole("button", { name: "Close", exact: true }).click();
+  const pane = page.getByRole("region", { name: "Search results" });
+  await expect(
+    pane.getByRole("link", { name: /^Cavalier Dedication\b/ }),
+  ).toBeVisible();
+  await expect(pane.getByRole("link", { name: /^Acrobat Dedication\b/ })).toHaveCount(
+    0,
+  );
 });

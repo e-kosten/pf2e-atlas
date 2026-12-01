@@ -97,8 +97,9 @@ can edit the full expression.
 Choose **Character Advancement** in **Kind**, then use **Advanced** and
 **Add condition**. Both prerequisite filters are under **Feats**.
 
-- **Skill prerequisite** pairs **Skill** with an optional **Required rank**.
-  Expert Medicine finds Continual Recovery and Ward Medic. **At most Expert**
+- **Skill prerequisite** pairs one or more skills with an optional **Required
+  rank**. With several skills selected, a feat can match any of them at that
+  rank. Expert Medicine finds Continual Recovery and Ward Medic. **At most Expert**
   includes feats that list Trained or Expert Medicine. Trained Acrobatics also
   finds Assurance, which accepts any trained skill.
 - **Attribute prerequisite** pairs **Attribute** with an optional **Required
