@@ -103,7 +103,33 @@ describe("persistent filter editing lifecycle", () => {
     );
     expect(result.current.editor.query).toBe(query);
     expect(result.current.editor.error).toBe("Enter a finite numeric value");
+    expect(result.current.editor.criteriaCurrent).toBe(false);
   });
+  it("recognizes committed criteria from a legacy compact Senses rule", () => {
+    const definitions = [
+      fieldFixture("senses", "collection"),
+      { ...fieldFixture("senses[].type"), path: "type", scope: "senses" },
+    ];
+    const search: SearchFormState = {
+      ...DEFAULT_SEARCH_STATE,
+      filter: {
+        kind: "exists",
+        collection: "senses",
+        scope_id: "legacy",
+        predicate: {
+          kind: "in",
+          field: "type",
+          values: ["darkvision", "low_light_vision"],
+        },
+      },
+    };
+    const { result } = renderHook(() =>
+      useFilterEditor(search, editorFixture(definitions).groups[0].fields, vi.fn()),
+    );
+    expect(result.current.query?.rules[0]).toMatchObject({ combinator: "or" });
+    expect(result.current.criteriaCurrent).toBe(true);
+  });
+
   it("restores external changed criteria and does not revive an old draft on Back", () => {
     const { result } = harness();
     act(() =>

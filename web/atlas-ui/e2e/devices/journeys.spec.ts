@@ -18,6 +18,7 @@ import {
   readThenBack,
   sentinel,
   showSearchFilters,
+  waitForReferenceDrawer,
 } from "./reading";
 
 test("browse controls share one desktop toolbar above independently scrollable panes", async ({
@@ -970,7 +971,7 @@ test("closing a reference with a feature-action tooltip preserves the owner view
   expect(Math.max(position.pane, position.page)).toBeGreaterThan(0);
   await link.press("Enter");
   const drawer = page.getByRole("dialog", { name: "Off-Guard", exact: true });
-  await expect(drawer).toBeVisible();
+  await waitForReferenceDrawer(drawer);
   const save = drawer.getByRole("button", { name: "Add to list", exact: true });
   await expectControlGaps(
     drawer.locator(

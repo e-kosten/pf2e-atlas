@@ -48,6 +48,22 @@ export async function noPageOverflow(page: Page) {
   ).toBe(true);
 }
 
+export async function waitForReferenceDrawer(drawer: Locator) {
+  await expect(drawer).toBeVisible();
+  // Focusing or tapping during entry can scroll the drawer root horizontally
+  // in WebKit. Wait for its final position before targeting a control.
+  await expect(drawer.locator("..")).toHaveCSS("transform", "none");
+  await expect
+    .poll(() =>
+      drawer.evaluate((node) =>
+        Math.abs(
+          node.getBoundingClientRect().right - document.documentElement.clientWidth,
+        ),
+      ),
+    )
+    .toBeLessThan(1);
+}
+
 export async function readThenBack(
   page: Page,
   host: Locator,
@@ -69,9 +85,10 @@ export async function readThenBack(
   const drawer = page.locator(".record-preview-drawer");
   await expect(page.getByRole("dialog", { name: targetName })).toBeVisible();
   await expect(drawer).toHaveCount(1);
+  await waitForReferenceDrawer(drawer);
   if (returnMode === "close") {
     await activate(
-      page.getByRole("button", { name: "Close reference preview", exact: true }),
+      drawer.getByRole("button", { name: "Close reference preview", exact: true }),
       info,
     );
     await expect(drawer).toBeHidden();

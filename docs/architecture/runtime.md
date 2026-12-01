@@ -608,7 +608,10 @@ The static field and group directory uses the compiled catalog independently of 
 their exact same-child/counterfactual semantics over structured eligibility.
 The app counts operation accepts a bounded explicit literal page, independently
 of vocabulary enumeration. It uses the same index-owned counterfactual compiler
-and counts distinct displayed roots for each replacement literal. Text context
+and counts distinct displayed roots for each replacement literal. For categorical
+prerequisites, contextual values and option counts share a grouped read of
+eligible members. The read applies the remaining conditions to the same member
+and counts each root once per value. Text context
 returns optional unavailability before inference, after field/literal/target
 validation. Raw CLI field counts retain availability states and numeric extrema. CLI discovery
 accepts structured filters, saved-list scope and value-name `--text`; it has no

@@ -236,8 +236,12 @@ function FilterChoicePicker({
       restart: query.errorUpdatedAt,
     });
   }
+  const total = query.data?.values.total_values ?? 0;
+  if (query.isPageCurrent && offset > 0 && offset >= total) {
+    setPage(activePage ? { ...activePage, offset: 0 } : undefined);
+  }
   function goToPage(nextOffset: number) {
-    if (query.data)
+    if (query.isPageCurrent && query.data)
       setPage({
         identity: pageIdentity,
         offset: nextOffset,
@@ -329,14 +333,14 @@ function FilterChoicePicker({
     );
   }
   const contextualCounts =
-    countsEnabled && !query.error ? query.data?.counts : undefined;
+    countsEnabled && query.isPageCurrent ? query.data?.counts : undefined;
   const kindOverflow = isRootKind && choices.length > countLimit;
   const optionCountContext =
     countContext && query.data?.generation
       ? { ...countContext, expected_artifact_generation: query.data.generation }
       : countContext;
   const requestCounts =
-    open && countsEnabled && !staleConnection && (closedChoices || !!query.data);
+    open && countsEnabled && !staleConnection && (closedChoices || query.isPageCurrent);
   // Count the whole Kind tree when it fits in one request so expansion doesn't
   // fetch a new batch. Larger catalogs prioritize roots in fixed batches.
   const optionCounts = useFilterOptionCounts(
@@ -388,14 +392,42 @@ function FilterChoicePicker({
   const awaitingKindCount = (value: string) =>
     !text.trim() && (pendingValues?.has(value) ?? false);
   const kindCountsPending = kindRows?.some(({ value }) => awaitingKindCount(value));
+  const kindMenuScope = isRootKind && open ? narrowingKey : null;
+  const [retainedKindRows, setRetainedKindRows] = useState<{
+    scope: string;
+    values: string[];
+  }>();
+  const retainedKinds =
+    retainedKindRows?.scope === kindMenuScope ? retainedKindRows.values : [];
   const visibleKindRows = kindRows?.filter(
     (option) =>
       text.trim() ||
       selected.includes(option.value) ||
-      (!awaitingKindCount(option.value) && counts.get(option.value) !== 0) ||
+      (counts.get(option.value) !== 0 &&
+        (!awaitingKindCount(option.value) || retainedKinds.includes(option.value))) ||
       // Keep the parent reachable when a selected child has zero results.
       selected.some((value) => hierarchy?.parents.get(value) === option.value),
   );
+  // Remember only visible positive rows. During another count read, they can
+  // stay usable without displaying an old count or treating an old zero as final.
+  if (kindMenuScope && visibleKindRows) {
+    const values = visibleKindRows
+      .map((option) => option.value)
+      .filter(
+        (value) =>
+          (counts.get(value) ?? 0) > 0 ||
+          (awaitingKindCount(value) && retainedKinds.includes(value)),
+      );
+    if (
+      retainedKindRows?.scope !== kindMenuScope ||
+      values.length !== retainedKinds.length ||
+      values.some((value, index) => value !== retainedKinds[index])
+    ) {
+      setRetainedKindRows({ scope: kindMenuScope, values });
+    }
+  } else if (retainedKindRows) {
+    setRetainedKindRows(undefined);
+  }
   // Contextual pages and the Actions catalog can carry off-search selections.
   // The Advanced operand already displays these in its field.
   const searchTerm = search.trim().toLowerCase();
@@ -411,8 +443,18 @@ function FilterChoicePicker({
   const displayedChoices = offSearch.length
     ? choices.filter((choice) => !offSearch.includes(choice))
     : choices;
-  const total = query.data?.values.total_values ?? 0;
   const displayedTotal = query.data?.contextual ? total - offSearch.length : total;
+  // A retained independent catalog page still describes the rows on screen
+  // during pagination. Contextual or invalidated pages have no current totals.
+  const showPageTotal =
+    text === search &&
+    (query.isPageCurrent ||
+      (query.data &&
+        query.isPlaceholderData &&
+        !query.isPageInvalidated &&
+        !query.isContextualPending &&
+        !query.data.contextual &&
+        query.data.offset !== offset));
   const pageSize = BigInt(VOCABULARY_PAGE_SIZE);
   const pages = (BigInt(total) + pageSize - 1n) / pageSize;
   const literal = text.trim();
@@ -590,7 +632,9 @@ function FilterChoicePicker({
       >
         {!closedChoices && (
           <div className="common-choice-footer">
-            {(showAllValues || (query.data?.contextual && !query.error)) && (
+            {(showAllValues ||
+              query.isContextualPending ||
+              (query.data?.contextual && !query.error)) && (
               <Checkbox
                 checked={showAllValues}
                 onChange={(event) => {
@@ -602,7 +646,7 @@ function FilterChoicePicker({
               </Checkbox>
             )}
             <div className="common-choice-progress">
-              {query.data && (
+              {showPageTotal && query.data && (
                 <Typography.Text type="secondary" role="status">
                   {new Intl.NumberFormat().format(displayedTotal)}{" "}
                   {displayedTotal === 1 ? "value" : "values"}
@@ -626,7 +670,12 @@ function FilterChoicePicker({
               <Button
                 size="small"
                 aria-label="Previous values"
-                disabled={offset === 0 || query.isFetching}
+                disabled={
+                  offset === 0 ||
+                  !query.isPageCurrent ||
+                  text !== search ||
+                  query.isFetching
+                }
                 onClick={() => goToPage(Math.max(0, offset - VOCABULARY_PAGE_SIZE))}
               >
                 Previous
@@ -635,7 +684,10 @@ function FilterChoicePicker({
                 size="small"
                 aria-label="More values"
                 disabled={
-                  BigInt(offset) + pageSize >= BigInt(total) || query.isFetching
+                  !query.isPageCurrent ||
+                  text !== search ||
+                  BigInt(offset) + pageSize >= BigInt(total) ||
+                  query.isFetching
                 }
                 onClick={() => goToPage(offset + VOCABULARY_PAGE_SIZE)}
               >
