@@ -5503,9 +5503,8 @@ export const ProgressionRequirementKind = {
 } as const;
 
 export interface ProgressionRequirementView {
+  children: ProgressionRequirementView[];
   companion?: CompanionCapability;
-  /** @minimum 0 */
-  depth: number;
   has_prerequisites?: boolean;
   kind: ProgressionRequirementKind;
   label: string;
@@ -5521,6 +5520,15 @@ export interface ProgressionWitnessView {
   /** The linked record alone omits a qualification on this requirement. */
   retain_requirement?: boolean;
 }
+
+export type ProgressionRequirementCoverage = {
+  condensable_match?: string;
+  kind: 'included';
+  tree: ProgressionRequirementView[];
+  witnesses: ProgressionWitnessView[];
+} | {
+  kind: 'omitted';
+};
 
 export interface ProgressionAccessEntryView {
   context: ProgressionAccessContextView[];
@@ -5539,7 +5547,7 @@ export interface ProgressionAccessEntryView {
   navigation: RecordNavigationView;
   notes: string[];
   offerings?: ProgressionAccessOfferingView[];
-  requirements: ProgressionRequirementView[];
+  requirements: ProgressionRequirementCoverage;
   /**
      * @minimum 0
      * @nullable
@@ -5547,7 +5555,6 @@ export interface ProgressionAccessEntryView {
   selector_level?: number | null;
   slot: string;
   title: string;
-  witnesses: ProgressionWitnessView[];
 }
 
 export interface ProgressionAccessPageView {
@@ -5579,21 +5586,8 @@ export interface ProgressionAccessPoolView {
   notes: string[];
 }
 
-export type ProgressionDirection = typeof ProgressionDirection[keyof typeof ProgressionDirection];
-
-
-export const ProgressionDirection = {
-  overview: 'overview',
-  branch: 'branch',
-  required_by: 'required_by',
-  pool: 'pool',
-  available_through: 'available_through',
-  access_routes: 'access_routes',
-  access_pool: 'access_pool',
-  overview_dependents: 'overview_dependents',
-} as const;
-
 export interface ProgressionEntryView {
+  condensable_match?: string;
   has_prerequisite_dependents?: boolean;
   /** @minimum 0 */
   level?: number;
@@ -5601,6 +5595,17 @@ export interface ProgressionEntryView {
   requirements: ProgressionRequirementView[];
   title: string;
   witnesses: ProgressionWitnessView[];
+}
+
+export interface ProgressionPageView {
+  entries: ProgressionEntryView[];
+  /** @minimum 0 */
+  next_offset?: number;
+}
+
+export interface ProgressionAvailableThroughView {
+  access_providers: ProgressionAccessPageView;
+  ancestry_routes: ProgressionPageView;
 }
 
 export interface ProgressionInlineLinkView {
@@ -5611,39 +5616,105 @@ export interface ProgressionInlineLinkView {
   text: string;
 }
 
-export interface ProgressionPageView {
-  entries: ProgressionEntryView[];
-  /** @minimum 0 */
-  next_offset?: number;
-}
-
 export interface ProgressionPoolView {
   label: string;
   trait_key: string;
 }
 
-export interface ProgressionRequest {
-  access_pool?: ProgressionAccessPoolKind;
-  artifact_generation: string;
-  direction?: ProgressionDirection;
-  /** @minimum 0 */
-  offset?: number;
-  selection: RecordNavigationViewInputSchema;
-  trait_key?: string;
+export type ProgressionPoolContentsView = {
+  kind: 'ancestry';
+  page: ProgressionPageView;
+} | {
+  kind: 'access';
+  page: ProgressionAccessPageView;
+};
+
+export type ProgressionPoolId = {
+  kind: 'ancestry';
+  trait_key: string;
+} | {
+  access_pool: ProgressionAccessPoolKind;
+  kind: 'access';
+};
+
+export interface ProgressionPoolPageView {
+  contents: ProgressionPoolContentsView;
+  pool: ProgressionPoolId;
 }
 
-export interface ProgressionView {
-  access_pool: ProgressionAccessPageView;
+export interface ProgressionOverviewView {
   access_pools: ProgressionAccessPoolView[];
-  access_routes: ProgressionAccessPageView;
   ancestry_feat_pools: ProgressionPoolView[];
-  artifact_generation: string;
-  available_through: ProgressionPageView;
-  companion_acquisition?: CompanionAcquisitionView[];
-  pool: ProgressionPageView;
+  available_through: ProgressionAvailableThroughView;
+  pool_preview?: ProgressionPoolPageView;
   prerequisites: ProgressionRequirementView[];
   required_by: ProgressionPageView;
-  selection: RecordNavigationView;
+}
+
+export type ProgressionRead = {
+  include_first_pool?: boolean;
+  kind: 'overview';
+} | {
+  kind: 'prerequisites';
+} | {
+  kind: 'required_by';
+  /** @minimum 0 */
+  offset: number;
+} | {
+  kind: 'available_through';
+} | {
+  kind: 'access_providers';
+  /** @minimum 0 */
+  offset: number;
+} | {
+  kind: 'ancestry_routes';
+  /** @minimum 0 */
+  offset: number;
+} | {
+  kind: 'pool';
+  /** @minimum 0 */
+  offset: number;
+  pool: ProgressionPoolId;
+};
+
+export interface ProgressionRecordView {
+  /** @minimum 0 */
+  level?: number;
+  navigation: RecordNavigationView;
+  title: string;
+}
+
+export interface ProgressionRequest {
+  artifact_generation: string;
+  read: ProgressionRead;
+  record_key: string;
+}
+
+export type ProgressionResult = ProgressionOverviewView & {
+  kind: 'overview';
+} | {
+  kind: 'prerequisites';
+  prerequisites: ProgressionRequirementView[];
+} | {
+  kind: 'required_by';
+  page: ProgressionPageView;
+} | ProgressionAvailableThroughView & {
+  kind: 'available_through';
+} | {
+  kind: 'access_providers';
+  page: ProgressionAccessPageView;
+} | {
+  kind: 'ancestry_routes';
+  page: ProgressionPageView;
+} | ProgressionPoolPageView & {
+  kind: 'pool';
+};
+
+export interface ProgressionView {
+  artifact_generation: string;
+  companion_acquisition?: CompanionAcquisitionView[];
+  record: ProgressionRecordView;
+  result: ProgressionResult;
 }
 
 export interface RecordDetailRequest {

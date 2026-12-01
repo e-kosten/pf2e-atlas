@@ -926,8 +926,10 @@
   gap: var(--space-group);
   min-width: 0;
 }
-.record-progression__view > .ant-segmented {
-  justify-self: start;
+.record-progression__mode {
+  display: flex;
+  align-items: center;
+  gap: var(--space-micro);
 }
 .record-progression {
   --progression-branch-inset: 12px;

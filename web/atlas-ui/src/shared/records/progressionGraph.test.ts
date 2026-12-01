@@ -3,7 +3,6 @@ import { describe, expect, it, vi } from "vitest";
 import type {
   ProgressionEntryView,
   ProgressionRequirementView,
-  ProgressionView,
   RecordNavigationView,
 } from "../../generated/atlas";
 import {
@@ -36,27 +35,39 @@ function navigation(record_key: string): RecordNavigationView {
   };
 }
 
-function requirement(
-  record: string,
-  path: string,
-  depth = 0,
-): ProgressionRequirementView {
-  return { kind: "record", label: record, navigation: navigation(record), path, depth };
+function requirement(record: string, path: string): ProgressionRequirementView {
+  return {
+    kind: "record",
+    label: record,
+    navigation: navigation(record),
+    path,
+    children: [],
+  };
 }
 
-function overview(required: ProgressionEntryView[] = []): ProgressionView {
+function group(
+  kind: "all_of" | "any_of",
+  path: string,
+  ...children: ProgressionRequirementView[]
+): ProgressionRequirementView {
+  return { kind, label: kind === "all_of" ? "All of" : "Any of", path, children };
+}
+
+function overview(required: ProgressionEntryView[] = []) {
   return {
-    selection: navigation("root"),
-    artifact_generation: "test",
-    prerequisites: [],
-    required_by: { entries: required },
-    ancestry_feat_pools: [],
-    access_routes: { entries: [] },
-    access_pools: [],
-    access_pool: { entries: [] },
-    available_through: { entries: [] },
-    pool: { entries: [] },
+    prerequisites: [] as ProgressionRequirementView[],
+    required: { entries: required },
   };
+}
+
+type GraphFixture = ReturnType<typeof overview>;
+
+function start(fixture: GraphFixture, label: string) {
+  return startGraph(navigation("root"), fixture.prerequisites, label);
+}
+
+function requiredBy(fixture: GraphFixture) {
+  return { kind: "required_by", page: fixture.required } as const;
 }
 
 function dependent(record: string): ProgressionEntryView {
@@ -72,10 +83,18 @@ function expand(
   graph: GraphModel,
   record: string,
   direction: GraphDirection,
-  ...pages: ProgressionView[]
+  ...pages: GraphFixture[]
 ) {
   const item = graphContents(graph).items.get(`record:${record}`)!;
-  const next = expandGraphBranch(graph, item, direction, pages);
+  const next = expandGraphBranch(
+    graph,
+    item,
+    pages.map((page) =>
+      direction === "up"
+        ? { kind: "prerequisites", prerequisites: page.prerequisites }
+        : requiredBy(page),
+    ),
+  );
   if (!next) throw new Error(`Expected ${record} to expand ${direction}`);
   return next;
 }
@@ -103,8 +122,8 @@ function hide(graph: GraphModel, record: string) {
   return result;
 }
 
-function withDependents(view: ProgressionView) {
-  return expand(startGraph(view, "Root"), "root", "down", view);
+function withDependents(view: GraphFixture) {
+  return expand(start(view, "Root"), "root", "down", view);
 }
 
 describe("Progression graph relationships", () => {
@@ -113,7 +132,7 @@ describe("Progression graph relationships", () => {
     view.prerequisites = [
       { ...requirement("maestro", "/muse"), label: "Maestro", link_suffix: " muse" },
     ];
-    const graph = graphContents(startGraph(view, "Harmonize"));
+    const graph = graphContents(start(view, "Harmonize"));
     expect(graph.items.get("record:maestro")).toMatchObject({
       label: "Maestro muse",
       linkLabel: "Maestro",
@@ -125,7 +144,7 @@ describe("Progression graph relationships", () => {
       kind: "casting",
       label,
       path,
-      depth: 1,
+      children: [],
       navigation: navigation("root"),
     });
     const slots = casting("Root in your spell repertoire", "/any/slots");
@@ -134,11 +153,7 @@ describe("Progression graph relationships", () => {
       overview([
         {
           ...dependent("benefit"),
-          requirements: [
-            { kind: "any_of", depth: 0, label: "Any of", path: "/any" },
-            slots,
-            innate,
-          ],
+          requirements: [group("any_of", "/any", slots, innate)],
           witnesses: [slots, innate].map(({ path }) => ({
             path,
             alternative: true,
@@ -230,23 +245,29 @@ describe("Progression graph relationships", () => {
     const root = graphContents(graph).items.get("record:root")!;
     const duplicates = overview(["a", "b", "a"].map(dependent).concat(malformed));
     const following = overview([dependent("elsewhere")]);
-    expect([...branchAdditions(graph, root, "down", duplicates)]).toEqual([]);
+    expect([...branchAdditions(graph, root, requiredBy(duplicates))]).toEqual([]);
     const expanded = expand(graph, "root", "down", duplicates, following);
     expect(graphContents(expanded).items.size).toBe(graphContents(graph).items.size);
     expect([...graphContents(expanded).relations.values()]).toContainEqual(
       expect.objectContaining({ source: "record:root", target: "record:elsewhere" }),
     );
-    expect(expandGraphBranch(expanded, root, "down", [following])).toBeUndefined();
+    expect(expandGraphBranch(expanded, root, [requiredBy(following)])).toBeUndefined();
   });
 
   it("keeps the exact reverse witness inside ANY and shows the other requirement", () => {
     const branch = dependent("branch");
     branch.requirements = [
-      { kind: "all_of", label: "All of", path: "/all", depth: 0 },
-      { kind: "any_of", label: "Any of", path: "/any", depth: 1 },
-      requirement("root", "/root", 2),
-      requirement("alternative", "/alternative", 2),
-      requirement("other", "/other", 1),
+      group(
+        "all_of",
+        "/all",
+        group(
+          "any_of",
+          "/any",
+          requirement("root", "/root"),
+          requirement("alternative", "/alternative"),
+        ),
+        requirement("other", "/other"),
+      ),
     ];
     branch.witnesses = [{ path: "/root", alternative: true }];
     const graph = graphContents(withDependents(overview([branch])));
@@ -284,7 +305,7 @@ describe("Progression graph relationships", () => {
     const first = overview(["a", "b", "c"].map(dependent));
     const second = overview(["b", "d", "e"].map(dependent));
     first.prerequisites = [requirement("e", "/earlier")];
-    const initial = startGraph(first, "Root");
+    const initial = start(first, "Root");
     expect([...graphContents(initial).items.keys()]).toEqual([
       "record:root",
       "record:e",
@@ -319,9 +340,12 @@ describe("Progression graph relationships", () => {
   it("keeps an explicit requirement when the other input reaches it through an alternative", () => {
     const graph = graphContents(
       openNear(sharedPrerequisites(), [
-        { kind: "any_of", label: "Any of", path: "/any", depth: 0 },
-        requirement("root", "/medic", 1),
-        requirement("other", "/other", 1),
+        group(
+          "any_of",
+          "/any",
+          requirement("root", "/medic"),
+          requirement("other", "/other"),
+        ),
       ]),
     );
     expect(canvasProgression(graph).relations).toEqual(graph.relations);
@@ -339,9 +363,12 @@ describe("Progression graph relationships", () => {
   it("retains a prerequisite shared by records in a cycle", () => {
     const graph = graphContents(
       openNear(sharedPrerequisites(), [
-        { kind: "all_of", label: "All of", path: "/all", depth: 0 },
-        requirement("root", "/root", 1),
-        requirement("branch", "/branch", 1),
+        group(
+          "all_of",
+          "/all",
+          requirement("root", "/root"),
+          requirement("branch", "/branch"),
+        ),
       ]),
     );
     expect(canvasProgression(graph).relations).toEqual(graph.relations);
@@ -359,9 +386,7 @@ function openNear(graph: GraphModel, prerequisites: ProgressionRequirementView[]
 function dependentWithSharedPrerequisites() {
   const branch = dependent("branch");
   branch.requirements = [
-    { kind: "all_of", label: "All of", path: "/all", depth: 0 },
-    requirement("root", "/root", 1),
-    requirement("near", "/near", 1),
+    group("all_of", "/all", requirement("root", "/root"), requirement("near", "/near")),
   ];
   return branch;
 }
@@ -425,7 +450,7 @@ function placedGraph(
 
 describe("Progression graph layout", () => {
   it("keeps the expanded card centered when its dimensions change", async () => {
-    const graph = graphContents(startGraph(overview(), "Root"));
+    const graph = graphContents(start(overview(), "Root"));
     const baseSize = fixtureSize("record");
     const sizes = new Map([["record:root", baseSize]]);
     const layout = await layoutProgression(graph, sizes);

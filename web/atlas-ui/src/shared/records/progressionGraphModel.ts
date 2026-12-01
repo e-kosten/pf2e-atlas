@@ -4,6 +4,7 @@ import type {
   ProgressionView,
   RecordNavigationView,
 } from "../../generated/atlas";
+import { walkProgressionRequirements } from "./progressionRequirements";
 
 export type GraphItem = {
   label: string;
@@ -28,6 +29,10 @@ export type GraphContents = {
 
 type Requirements = readonly ProgressionRequirementView[];
 type GraphAddition = { item: GraphItem; requirements: Requirements };
+export type GraphBranchPage = Extract<
+  ProgressionView["result"],
+  { kind: "prerequisites" | "required_by" }
+>;
 
 export type GraphDirection = "up" | "down";
 export const graphDirections = ["up", "down"] as const;
@@ -43,17 +48,16 @@ export function recordId(navigation: RecordNavigationView) {
 }
 
 export function startGraph(
-  view: ProgressionView,
+  navigation: RecordNavigationView,
+  prerequisites: Requirements,
   label: string,
   level?: number,
 ): GraphModel {
-  const id = recordId(view.selection);
+  const id = recordId(navigation);
   return {
     anchor: id,
-    records: new Map([
-      [id, { kind: "record", label, navigation: view.selection, level }],
-    ]),
-    requirements: new Map(view.prerequisites.length ? [[id, view.prerequisites]] : []),
+    records: new Map([[id, { kind: "record", label, navigation, level }]]),
+    requirements: new Map(prerequisites.length ? [[id, prerequisites]] : []),
   };
 }
 
@@ -63,10 +67,13 @@ export function graphContents(graph: GraphModel): GraphContents {
   const references: { source: string; target: string }[] = [];
   for (const [owner, entries] of graph.requirements) {
     items.set(owner, graph.records.get(owner)!);
-    const parents: { id: string; any: boolean }[] = [];
-    for (const entry of entries) {
-      parents.length = Math.min(parents.length, entry.depth);
-      const parent = parents[parents.length - 1];
+    for (const entry of entries) addRequirement(entry, owner, false);
+
+    function addRequirement(
+      entry: ProgressionRequirementView,
+      target: string,
+      alternative: boolean,
+    ) {
       const id =
         entry.kind === "record" && entry.navigation
           ? recordId(entry.navigation)
@@ -87,17 +94,12 @@ export function graphContents(graph: GraphModel): GraphContents {
         const source = recordId(entry.navigation);
         if (source !== owner) references.push({ source, target: id });
       }
-      const target = parent?.id ?? owner;
       if (id !== target) {
         const edge = JSON.stringify([owner, entry.path, id, target]);
-        relations.set(edge, {
-          id: edge,
-          source: id,
-          target,
-          alternative: parent?.any ?? false,
-        });
+        relations.set(edge, { id: edge, source: id, target, alternative });
       }
-      parents.push({ id, any: entry.kind === "any_of" });
+      for (const child of entry.children)
+        addRequirement(child, id, entry.kind === "any_of");
     }
   }
   // When the referenced record is visible in its own right, link it to each
@@ -115,38 +117,34 @@ function witnessedDependent(
   entry: ProgressionEntryView,
 ): GraphAddition | undefined {
   const paths = new Set(entry.witnesses.map(({ path }) => path));
-  if (
-    !entry.requirements.some(
-      ({ path, navigation }) =>
-        paths.has(path) && navigation && recordId(navigation) === owner,
-    )
-  )
-    return;
-  return {
-    item: {
-      kind: "record",
-      label: entry.title,
-      navigation: entry.navigation,
-      level: entry.level,
-    },
-    requirements: entry.requirements,
-  };
+  for (const { path, navigation } of walkProgressionRequirements(entry.requirements)) {
+    if (paths.has(path) && navigation && recordId(navigation) === owner) {
+      return {
+        item: {
+          kind: "record",
+          label: entry.title,
+          navigation: entry.navigation,
+          level: entry.level,
+        },
+        requirements: entry.requirements,
+      };
+    }
+  }
 }
 
 export function* branchAdditions(
   graph: GraphModel,
   item: GraphItem,
-  direction: GraphDirection,
-  view: ProgressionView,
+  view: GraphBranchPage,
 ): Generator<GraphAddition> {
   if (item.kind !== "record" || !item.navigation) return;
   const id = recordId(item.navigation);
-  if (direction === "up") {
+  if (view.kind === "prerequisites") {
     if (!graph.requirements.has(id) && view.prerequisites.length)
       yield { item, requirements: view.prerequisites };
     return;
   }
-  for (const entry of view.required_by.entries) {
+  for (const entry of view.page.entries) {
     const target = recordId(entry.navigation);
     if (target === id || graph.requirements.has(target)) continue;
     const addition = witnessedDependent(id, entry);
@@ -157,18 +155,12 @@ export function* branchAdditions(
 export function expandGraphBranch(
   graph: GraphModel,
   item: GraphItem,
-  direction: GraphDirection,
-  pages: readonly ProgressionView[],
+  pages: readonly GraphBranchPage[],
 ): GraphModel | undefined {
   const records = new Map(graph.records);
   const requirements = new Map(graph.requirements);
   for (const page of pages) {
-    for (const addition of branchAdditions(
-      { ...graph, requirements },
-      item,
-      direction,
-      page,
-    )) {
+    for (const addition of branchAdditions({ ...graph, requirements }, item, page)) {
       const id = recordId(addition.item.navigation!);
       records.set(id, addition.item);
       requirements.set(id, addition.requirements);
@@ -205,7 +197,7 @@ export function collapseGraphBranch(
   let cutsDependent = false;
   for (const [owner, requirements] of graph.requirements) {
     if (owner === id && direction === "up") continue;
-    for (const { navigation } of requirements) {
+    for (const { navigation } of walkProgressionRequirements(requirements)) {
       if (!navigation) continue;
       const input = recordId(navigation);
       if (!contents.items.has(input)) continue;
@@ -262,7 +254,7 @@ function pruneGraph(
   keepRecord(anchor);
   for (const [owner, entries] of requirements) {
     keepRecord(owner);
-    for (const { navigation } of entries) {
+    for (const { navigation } of walkProgressionRequirements(entries)) {
       if (navigation && contents.items.has(recordId(navigation)))
         keepRecord(recordId(navigation));
     }

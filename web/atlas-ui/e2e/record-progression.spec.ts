@@ -1,5 +1,5 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
-import type { ProgressionView } from "../src/generated/atlas";
+import type { ProgressionRequest, ProgressionView } from "../src/generated/atlas";
 
 // Exact RecordKeys from the managed PF2e source pin.
 const BATTLE_MEDICINE = "feats-srd:wYerMk6F1RZb0Fwt";
@@ -42,6 +42,14 @@ const INTERWEAVE_DISPEL = "feats-srd:bjNeSAldeTzRcEaQ";
 const KIJIMUNA_GNOME = "heritages:8Uw1E3L2Mgo6PxwB";
 const KIJIMUNA_WHISTLE = "feats-srd:Bekco7lCUkqyLi6S";
 const DEPENDENT_FEATS_LINK = "Dependent feats";
+
+function dependentPage(body: ProgressionRequest, recordKey: string, offset: number) {
+  return (
+    body.record_key === recordKey &&
+    body.read.kind === "required_by" &&
+    body.read.offset === offset
+  );
+}
 
 function recordHref(key: string) {
   return new RegExp(key.replace(":", "(?::|%3A)"));
@@ -372,12 +380,8 @@ test("preserves a connector selected while a downstream branch is loading", asyn
   const pendingPage = Promise.withResolvers<void>();
   const release = Promise.withResolvers<void>();
   await page.route("**/api/records/progression", async (route) => {
-    const body = route.request().postDataJSON();
-    if (
-      body.selection?.record_key === PATHFINDER_AGENT &&
-      body.direction === "required_by" &&
-      body.offset === 12
-    ) {
+    const body: ProgressionRequest = route.request().postDataJSON();
+    if (dependentPage(body, PATHFINDER_AGENT, 12)) {
       pendingPage.resolve();
       await release.promise;
     }
@@ -932,12 +936,8 @@ test("retires the graph visit on a late generation mismatch from another card", 
   });
   let pending = true;
   await page.route("**/api/records/progression", async (route) => {
-    const body = route.request().postDataJSON();
-    if (
-      pending &&
-      body.selection?.record_key === PATHFINDER_AGENT &&
-      body.offset === 12
-    ) {
+    const body: ProgressionRequest = route.request().postDataJSON();
+    if (pending && dependentPage(body, PATHFINDER_AGENT, 12)) {
       pending = false;
       announce();
       await gate;
@@ -1845,28 +1845,161 @@ test("expands prerequisites only and keeps access separate from dependents", asy
     .filter({ has: page.getByText("Archetype feats", { exact: true }) });
   const poolResponse = page.waitForResponse((response) => {
     if (!response.url().endsWith("/api/records/progression")) return false;
-    const body = response.request().postDataJSON();
-    return body.direction === "access_pool" && body.access_pool === "archetype_feats";
+    const body: ProgressionRequest = response.request().postDataJSON();
+    return (
+      body.read.kind === "pool" &&
+      body.read.pool.kind === "access" &&
+      body.read.pool.access_pool === "archetype_feats"
+    );
   });
   await pool.getByText("Archetype feats", { exact: true }).click();
-  const result: ProgressionView = await (await poolResponse).json();
-  const treatment = result.access_pool.entries.find(
+  const { result }: ProgressionView = await (await poolResponse).json();
+  if (result.kind !== "pool" || result.contents.kind !== "access")
+    throw Error("Expected an archetype access pool.");
+  const treatment = result.contents.page.entries.find(
     ({ navigation }) => navigation.record_key === "feats-srd:rfnEcjxIFqwlJwJT",
   );
   // Pool evidence uses the same prerequisite facts as the dependency branches.
-  expect(treatment?.requirements).toEqual(
-    expect.arrayContaining([
+  expect(treatment?.requirements).toMatchObject({
+    kind: "included",
+    tree: [
       expect.objectContaining({
         navigation: expect.objectContaining({ record_key: MEDIC }),
         has_prerequisites: true,
       }),
-    ]),
+    ],
+  });
+  const holistic = pool.getByRole("listitem").filter({
+    has: page.getByRole("link", { name: "Holistic Care", exact: true }),
+  });
+  await expect(holistic).toContainText(
+    "Prerequisites Trained in Diplomacy and Treat Condition",
   );
   await expect(
     pool
       .locator(".record-progression__name")
       .getByRole("link", { name: "Treat Condition", exact: true }),
   ).toBeVisible();
+});
+
+test("keeps the List readable and saves its scroll during a cold Graph switch", async ({
+  page,
+}) => {
+  const requested = Promise.withResolvers<void>();
+  const release = Promise.withResolvers<void>();
+  await page.route(
+    /\/ProgressionGraph(?:-[^/]+\.js|\.tsx)(?:\?.*)?$/,
+    async (route) => {
+      requested.resolve();
+      await release.promise;
+      await route.continue();
+    },
+  );
+
+  try {
+    await page.goto(`/records/${MEDIC}?record_view=explore&record_tab=progression`);
+    const explore = page.getByRole("region", { name: "Explore record", exact: true });
+    const list = explore.locator(".record-progression");
+    await expect(list).toBeVisible();
+    // Reproduce the scroll clamp that can occur when the wider frame needs fewer lines.
+    await page.addStyleTag({
+      content:
+        '.record-progression__view[data-mode="list"] .record-progression { padding-block-end: 1000px; }',
+    });
+    const scroll = (end = false) =>
+      explore.locator(".record-progression__view").evaluate((element, toEnd) => {
+        let scroller = document.scrollingElement!;
+        for (
+          let parent = element.parentElement;
+          parent;
+          parent = parent.parentElement
+        ) {
+          if (/^(auto|scroll)$/.test(getComputedStyle(parent).overflowY)) {
+            scroller = parent;
+            break;
+          }
+        }
+        if (toEnd) scroller.scrollTop = scroller.scrollHeight;
+        return scroller.scrollTop;
+      }, end);
+    const originalOffset = await scroll(true);
+    expect(originalOffset).toBeGreaterThan(0);
+
+    const graphOption = explore.getByRole("radio", { name: "Graph", exact: true });
+    const listOption = explore.getByRole("radio", { name: "List", exact: true });
+    // Script the radio input directly so label activation does not focus it above the fold.
+    const activate = (option: Locator) =>
+      option.evaluate((element) => (element as HTMLInputElement).click());
+    await activate(graphOption);
+    await requested.promise;
+    await expect(graphOption).toBeChecked();
+    await expect(list).toBeVisible();
+    await expect.poll(() => scroll()).toBeLessThan(originalOffset);
+    await expect(
+      explore.getByRole("status", { name: "Loading progression graph…" }),
+    ).toBeVisible();
+    await expect(explore.locator(".progression-graph__viewport")).toHaveCount(0);
+
+    await activate(listOption);
+    await expect(list).toBeVisible();
+    await expect.poll(() => scroll()).toBe(originalOffset);
+
+    await activate(graphOption);
+    await expect.poll(() => scroll()).toBeLessThan(originalOffset);
+    release.resolve();
+    await expect(explore.locator(".progression-graph__viewport")).toBeVisible();
+    await expect(list).toHaveCount(0);
+    await expect(graphOption).toBeChecked();
+
+    await activate(listOption);
+    await expect(list).toBeVisible();
+    await expect.poll(() => scroll()).toBe(originalOffset);
+  } finally {
+    release.resolve();
+  }
+});
+
+test("keeps Werecreature offerings in each independently paged section", async ({
+  page,
+}) => {
+  await page.goto(
+    `/records/${WERECREATURE}?record_view=explore&record_tab=progression`,
+  );
+  const explore = page.getByRole("region", { name: "Explore record", exact: true });
+  const requiredBy = explore
+    .getByRole("heading", { name: "Required by", exact: true })
+    .locator("..");
+  const offerings = explore.locator("details").filter({
+    has: page.getByText("Archetype feats", { exact: true }),
+  });
+  const requiredLinks = requiredBy.locator(".record-progression__name a");
+  const offeredLinks = offerings.locator(".record-progression__name a");
+
+  await expect(requiredLinks).toHaveCount(12);
+  await offerings.getByText("Archetype feats", { exact: true }).click();
+  await expect(offeredLinks).toHaveCount(12);
+
+  const moreDependents = requiredBy.getByRole("button", { name: "Show more" });
+  const moreOfferings = offerings.getByRole("button", { name: "Show more" });
+  await moreDependents.click();
+  await expect(requiredLinks).toHaveCount(24);
+  await expect(offeredLinks).toHaveCount(12);
+
+  await moreOfferings.click();
+  await expect(offeredLinks).toHaveCount(24);
+  await expect(requiredLinks).toHaveCount(24);
+  await moreDependents.click();
+  await moreOfferings.click();
+  await expect(requiredLinks).toHaveCount(28);
+  await expect(offeredLinks).toHaveCount(28);
+  await expect(moreDependents).toHaveCount(0);
+  await expect(moreOfferings).toHaveCount(0);
+
+  const hrefs = (links: Locator) =>
+    links.evaluateAll((entries) =>
+      entries.map((entry) => entry.getAttribute("href")).sort(),
+    );
+  expect(await hrefs(requiredLinks)).toEqual(await hrefs(offeredLinks));
 });
 
 test("keeps a deep branch aligned with the full progression width", async ({
@@ -2488,12 +2621,8 @@ test("keeps a newer zoom when a delayed expansion commits", async ({ page }) => 
     announce = resolve;
   });
   await page.route("**/api/records/progression", async (route) => {
-    const body = route.request().postDataJSON();
-    if (
-      body.selection?.record_key === WERECREATURE &&
-      body.direction === "required_by" &&
-      body.offset === 12
-    ) {
+    const body: ProgressionRequest = route.request().postDataJSON();
+    if (dependentPage(body, WERECREATURE, 12)) {
       announce();
       await gate;
     }
@@ -2581,16 +2710,13 @@ test("returns to the saved camera and settles an expansion interrupted by Read",
   const requested = new Promise<void>((resolve) => {
     announce = resolve;
   });
-  const continuation = (body: {
-    selection?: { record_key?: string };
-    direction?: string;
-    offset?: number;
-  }) =>
-    body.selection?.record_key === WERECREATURE &&
-    body.direction === "required_by" &&
-    body.offset === 12;
+  const continuation = (body: ProgressionRequest) =>
+    dependentPage(body, WERECREATURE, 12);
+  const overviewRequests: ProgressionRequest[] = [];
   await page.route("**/api/records/progression", async (route) => {
-    if (continuation(route.request().postDataJSON())) {
+    const body: ProgressionRequest = route.request().postDataJSON();
+    if (body.record_key === WERECREATURE) overviewRequests.push(body);
+    if (continuation(body)) {
       announce();
       await gate;
     }
@@ -2619,6 +2745,10 @@ test("returns to the saved camera and settles an expansion interrupted by Read",
     expect(enlarged).not.toBe(initial);
     await sidebar.click();
     await requested;
+    expect(overviewRequests.map(({ read }) => read)).toEqual([
+      expect.objectContaining({ kind: "overview" }),
+      { kind: "required_by", offset: 12 },
+    ]);
     await expect(sidebar).toHaveClass(/loading/);
     await expect(card).toHaveClass(/loading/);
     await page.getByRole("button", { name: "Read document", exact: true }).click();
@@ -2653,14 +2783,8 @@ test("collapse supersedes a pending direct expansion and a new click can reopen 
   const requested = new Promise<void>((resolve) => {
     announce = resolve;
   });
-  const continuation = (body: {
-    selection?: { record_key?: string };
-    direction?: string;
-    offset?: number;
-  }) =>
-    body.selection?.record_key === PATHFINDER_AGENT &&
-    body.direction === "required_by" &&
-    body.offset === 12;
+  const continuation = (body: ProgressionRequest) =>
+    dependentPage(body, PATHFINDER_AGENT, 12);
   await page.route("**/api/records/progression", async (route) => {
     if (continuation(route.request().postDataJSON())) {
       announce();

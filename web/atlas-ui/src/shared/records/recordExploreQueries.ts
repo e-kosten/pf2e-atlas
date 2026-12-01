@@ -6,7 +6,8 @@ import {
 } from "@tanstack/react-query";
 import { AtlasApiError, getProgression, getRelatedRecords } from "../../api/atlasApi";
 import type {
-  ProgressionRequest,
+  ProgressionPoolId,
+  ProgressionRead,
   ProgressionView,
   RecordNavigationView,
 } from "../../generated/atlas";
@@ -15,10 +16,13 @@ import {
   referenceQueryMeta,
 } from "../queries/referenceQueries";
 
-export function progressionSelection(selection: RecordNavigationView) {
-  // Progression belongs to the spell record at every displayed rank.
-  return { ...selection, spell_rank: undefined };
-}
+type ProgressionReadKind = ProgressionRead["kind"];
+
+type ProgressionResponse<Kind extends ProgressionReadKind> = ProgressionView & {
+  result: Extract<ProgressionView["result"], { kind: Kind }>;
+};
+
+export type ProgressionOverview = ProgressionResponse<"overview">;
 
 function changedGeneration() {
   return new AtlasApiError(409, "Reference data changed", {
@@ -35,43 +39,59 @@ export function progressionNeedsReload(error: unknown) {
   );
 }
 
-export async function loadProgression(
-  request: ProgressionRequest,
+function matchesProgressionRead<Read extends ProgressionRead>(
+  view: ProgressionView,
+  read: Read,
+): view is ProgressionResponse<Read["kind"]> {
+  if (view.result.kind !== read.kind) return false;
+  if (read.kind === "pool" && view.result.kind === "pool")
+    return samePool(read.pool, view.result.pool);
+  return true;
+}
+
+export function invalidProgressionResponse() {
+  return new AtlasApiError(200, "Invalid progression response");
+}
+
+function samePool(request: ProgressionPoolId, response: ProgressionPoolId) {
+  return request.kind === "ancestry"
+    ? response.kind === "ancestry" && response.trait_key === request.trait_key
+    : response.kind === "access" && response.access_pool === request.access_pool;
+}
+
+export async function loadProgression<Read extends ProgressionRead>(
+  recordKey: string,
+  generation: string,
+  read: Read,
   signal: AbortSignal,
 ) {
-  const result = await getProgression(request, signal);
-  if (result.artifact_generation !== request.artifact_generation)
-    throw changedGeneration();
-  if (result.selection.record_key !== request.selection.record_key) {
-    throw new AtlasApiError(200, "Invalid progression response");
+  const view = await getProgression(
+    { record_key: recordKey, artifact_generation: generation, read },
+    signal,
+  );
+  if (view.artifact_generation !== generation) throw changedGeneration();
+  if (
+    view.record.navigation.record_key !== recordKey ||
+    !matchesProgressionRead(view, read)
+  ) {
+    throw invalidProgressionResponse();
   }
-  return result;
+  return view;
 }
 
-export function hasProgressionGraph(data: ProgressionView) {
-  return data.prerequisites.length > 0 || data.required_by.entries.length > 0;
+export function hasProgressionGraph({ result }: ProgressionOverview) {
+  return result.prerequisites.length > 0 || result.required_by.entries.length > 0;
 }
 
-export function progressionQuery(
-  selection: RecordNavigationView,
+export function progressionQuery<Read extends ProgressionRead>(
+  recordKey: string,
   generation: string,
-  { branch = false, offset }: { branch?: boolean; offset?: number } = {},
+  read: Read,
 ) {
-  const record = progressionSelection(selection);
-  const direction = offset != null ? "required_by" : branch ? "branch" : undefined;
   return queryOptions({
     meta: referenceQueryMeta,
-    queryKey: ["progression", generation, record, direction ?? "overview", offset],
-    queryFn: ({ signal }) =>
-      loadProgression(
-        {
-          selection: record,
-          artifact_generation: generation,
-          direction,
-          offset,
-        },
-        signal,
-      ),
+    queryKey: ["progression", generation, recordKey, read],
+    queryFn: ({ signal }) => loadProgression(recordKey, generation, read, signal),
     staleTime: Infinity,
     retry: false,
   });
@@ -96,7 +116,9 @@ export async function prepareProgression(
   selection: RecordNavigationView,
   generation: string,
 ) {
-  const overview = progressionQuery(selection, generation, { branch: true });
+  const overview = progressionQuery(selection.record_key, generation, {
+    kind: "overview",
+  });
   const related = relatedRecordQueryOptions(selection, generation);
   const overviewRequest = client.fetchQuery(overview);
   const relatedRequest = client.fetchQuery(related);

@@ -8,7 +8,7 @@ import {
   useState,
   type RefObject,
 } from "react";
-import type { ProgressionView, RecordDetailView } from "../../generated/atlas";
+import type { RecordDetailView } from "../../generated/atlas";
 import {
   isArtifactGenerationChanged,
   referenceQueryMeta,
@@ -31,6 +31,7 @@ import {
   hideOtherBranches,
   recordId,
   startGraph,
+  type GraphBranchPage,
   type GraphContents,
   type GraphDirection,
   type GraphItem,
@@ -43,7 +44,7 @@ import {
   sizeForGraphLayout,
   type GraphOrientation,
 } from "./progressionGraphOrientation";
-import { progressionQuery } from "./recordExploreQueries";
+import { progressionQuery, type ProgressionOverview } from "./recordExploreQueries";
 
 export type GraphAction = GraphDirection | "collapse-up" | "collapse-down" | "hide";
 export type Operation = { status: "pending" } | { status: "failed"; error: Error };
@@ -79,7 +80,7 @@ type OrientationRequest = {
   orientation: GraphOrientation;
   status: "pending" | "failed";
 };
-type BranchRead = ReturnType<typeof progressionQuery>;
+type BranchRead = ReturnType<typeof branchRead>;
 const initialView: SavedView = {};
 const idle: ReadonlyMap<string, Operation> = new Map();
 const concurrentReads = 3;
@@ -92,11 +93,36 @@ function asError(error: unknown) {
   return error instanceof Error ? error : new Error("Unable to update progression.");
 }
 
-function continuation(page: ProgressionView, offset?: number) {
-  const next = page.required_by.next_offset;
-  if (next != null && next <= (offset ?? 0))
+function continuation(result: GraphBranchPage, offset: number) {
+  const next = result.kind === "required_by" ? result.page.next_offset : undefined;
+  if (next != null && next <= offset)
     throw new Error("Invalid dependent page continuation.");
   return next;
+}
+
+function overviewBranch(
+  overview: ProgressionOverview,
+  recordKey: string,
+  direction: GraphDirection,
+  offset: number,
+): GraphBranchPage | undefined {
+  if (offset !== 0 || recordKey !== overview.record.navigation.record_key) return;
+  return direction === "up"
+    ? { kind: "prerequisites", prerequisites: overview.result.prerequisites }
+    : { kind: "required_by", page: overview.result.required_by };
+}
+
+function branchRead(
+  recordKey: string,
+  generation: string,
+  direction: GraphDirection,
+  offset: number,
+) {
+  return progressionQuery(
+    recordKey,
+    generation,
+    direction === "up" ? { kind: "prerequisites" } : { kind: "required_by", offset },
+  );
 }
 
 function checkBranch(
@@ -105,7 +131,7 @@ function checkBranch(
   item: GraphItem,
   direction: GraphDirection,
   client: QueryClient,
-  generation: string,
+  overview: ProgressionOverview,
 ): { branch: BranchStatus; read?: BranchRead } {
   if (
     item.kind !== "record" ||
@@ -113,30 +139,36 @@ function checkBranch(
     (direction === "up" && frame.graph.requirements.has(id))
   )
     return { branch: { status: "exhausted" } };
-  let offset: number | undefined;
+  const recordKey = item.navigation.record_key;
+  let offset = 0;
   for (;;) {
-    const read = progressionQuery(item.navigation, generation, {
-      branch: true,
-      offset,
-    });
-    const query = client.getQueryState(read.queryKey);
-    if (isArtifactGenerationChanged(query?.error))
-      return {
-        branch: { status: "checking" },
-        read: { ...read, staleTime: 0 },
-      };
-    const page = query?.data;
+    let page = overviewBranch(overview, recordKey, direction, offset);
     if (!page) {
-      if (query?.status === "error" && query.fetchStatus !== "fetching")
+      const read = branchRead(
+        recordKey,
+        overview.artifact_generation,
+        direction,
+        offset,
+      );
+      const query = client.getQueryState(read.queryKey);
+      if (isArtifactGenerationChanged(query?.error))
         return {
-          branch: { status: "failed", error: asError(query.error), confirmed: false },
+          branch: { status: "checking" },
+          read: { ...read, staleTime: 0 },
         };
-      return { branch: { status: "checking" }, read };
+      page = query?.data?.result;
+      if (!page) {
+        if (query?.status === "error" && query.fetchStatus !== "fetching")
+          return {
+            branch: { status: "failed", error: asError(query.error), confirmed: false },
+          };
+        return { branch: { status: "checking" }, read };
+      }
     }
-    if (!branchAdditions(frame.graph, item, direction, page).next().done)
+    if (!branchAdditions(frame.graph, item, page).next().done)
       return { branch: { status: "ready" } };
     try {
-      const next = direction === "down" ? continuation(page, offset) : undefined;
+      const next = continuation(page, offset);
       if (next == null) return { branch: { status: "exhausted" } };
       offset = next;
     } catch (error) {
@@ -201,7 +233,7 @@ async function arrange(
 /** The committed view survives the visit; requests and queued commits belong to the attachment. */
 export function useProgressionGraph(
   detail: RecordDetailView,
-  overview: ProgressionView,
+  overview: ProgressionOverview,
   visit: string,
   surface: RefObject<HTMLDivElement | null>,
 ) {
@@ -233,7 +265,13 @@ export function useProgressionGraph(
   const [preferredOrientation] = useState(readGraphOrientation);
   const [orientationRequest, setOrientationRequest] = useState<OrientationRequest>();
   const initialGraph = useMemo(
-    () => startGraph(overview, detail.record.title, detail.record.level ?? undefined),
+    () =>
+      startGraph(
+        overview.record.navigation,
+        overview.result.prerequisites,
+        detail.record.title,
+        detail.record.level ?? undefined,
+      ),
     [overview, detail.record.title, detail.record.level],
   );
 
@@ -325,7 +363,7 @@ export function useProgressionGraph(
           item,
           direction,
           client,
-          generation,
+          overview,
         );
         if (operation?.status === "failed" && branch.status !== "exhausted") {
           statuses.set(direction, { ...operation, confirmed: true });
@@ -340,8 +378,8 @@ export function useProgressionGraph(
     cacheVersion,
     client,
     frame,
-    generation,
     operations,
+    overview,
     selected,
     staleError,
     visible,
@@ -467,21 +505,24 @@ export function useProgressionGraph(
       owner.requests.get(operation)?.token === token;
 
     async function run() {
-      const pages: ProgressionView[] = [];
+      const pages: GraphBranchPage[] = [];
       if (navigation && direction) {
-        let offset: number | undefined;
+        const recordKey = navigation.record_key;
+        let offset = 0;
         while (valid()) {
-          const page = await client
-            .fetchQuery(
-              progressionQuery(navigation, generation, { branch: true, offset }),
-            )
-            .catch((error: unknown) => {
-              invalidate(owner, error);
-              throw error;
-            });
+          const page =
+            overviewBranch(overview, recordKey, direction, offset) ??
+            (
+              await client
+                .fetchQuery(branchRead(recordKey, generation, direction, offset))
+                .catch((error: unknown) => {
+                  invalidate(owner, error);
+                  throw error;
+                })
+            ).result;
           if (!valid()) return;
           pages.push(page);
-          const next = direction === "down" ? continuation(page, offset) : undefined;
+          const next = continuation(page, offset);
           if (next == null) break;
           offset = next;
         }
@@ -494,7 +535,7 @@ export function useProgressionGraph(
         const target = frame?.canvas.items.get(id);
         if (!frame || !target) return;
         const graph = direction
-          ? expandGraphBranch(frame.graph, target, direction, pages)
+          ? expandGraphBranch(frame.graph, target, pages)
           : prune(frame, id, action);
         if (!graph) return;
         const next = await arrange(

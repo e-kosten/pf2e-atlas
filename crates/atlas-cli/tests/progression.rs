@@ -1,0 +1,279 @@
+use serde_json::{Value, json};
+use std::{
+    fs,
+    path::PathBuf,
+    process::{Command, Output},
+};
+
+const BATTLE_MEDICINE: &str = "feats:battlemedicine01";
+const EMERGENCY_MEDIC: &str = "feats:emergencymedic01";
+
+struct Fixture {
+    _directory: tempfile::TempDir,
+    index: PathBuf,
+}
+
+impl Fixture {
+    fn new() -> Self {
+        let directory = tempfile::Builder::new()
+            .prefix("GM's progression ")
+            .tempdir()
+            .unwrap();
+        let root = directory.path().join("source");
+        fs::create_dir_all(root.join("packs/feats")).unwrap();
+        fs::create_dir_all(root.join("static/lang")).unwrap();
+        fs::write(root.join("static/lang/en.json"), "{}").unwrap();
+        fs::write(
+            root.join("module.json"),
+            json!({
+                "id": "pf2e",
+                "version": atlas_runtime::desktop_reference_baseline().1,
+                "packs": [{"name":"feats","label":"Feats","type":"Item","system":"pf2e","path":"packs/feats"}]
+            }).to_string(),
+        ).unwrap();
+        let write_feat = |key: &str, name: &str, level: u8, requirements: &[&str]| {
+            let prerequisites = requirements
+                .iter()
+                .map(|text| json!({"value": text}))
+                .collect::<Vec<_>>();
+            let source = json!({
+                "_id": key, "name": name, "type":"feat",
+                "system": {
+                    "category": "general",
+                    "level": {"value": level},
+                    "description": {"value":"<p>Fixture feat.</p>"},
+                    "prerequisites": {"value": prerequisites}
+                }
+            });
+            fs::write(
+                root.join(format!("packs/feats/{key}.json")),
+                source.to_string(),
+            )
+            .unwrap();
+        };
+        write_feat("battlemedicine01", "Battle Medicine", 1, &[]);
+        write_feat("steadyhands00001", "Steady Hands", 1, &[]);
+        write_feat(
+            "emergencymedic01",
+            "Emergency Medic",
+            2,
+            &["Battle Medicine or Steady Hands", "trained in Medicine"],
+        );
+        write_feat("duplicate0000001", "Duplicate Feat", 1, &[]);
+        write_feat("duplicate0000002", "Duplicate Feat", 1, &[]);
+        for n in 0..13 {
+            let key = format!("dependent{n:07}");
+            let name = format!("Dependent {n:02}");
+            write_feat(&key, &name, 4, &["Battle Medicine"]);
+        }
+        let index = directory.path().join("workspace.sqlite");
+        let output = command()
+            .args(["index", "build", "--no-embeddings", "--json", "--source"])
+            .arg(root)
+            .arg("--output")
+            .arg(&index)
+            .output()
+            .unwrap();
+        assert!(output.status.success(), "{output:?}");
+        Self {
+            _directory: directory,
+            index,
+        }
+    }
+
+    fn run(&self, args: &[&str]) -> Output {
+        command()
+            .args(args)
+            .arg("--index")
+            .arg(&self.index)
+            .output()
+            .unwrap()
+    }
+}
+
+fn command() -> Command {
+    let mut command = Command::new(env!("CARGO_BIN_EXE_atlas"));
+    for name in [
+        "GIT_DIR",
+        "GIT_WORK_TREE",
+        "GIT_INDEX_FILE",
+        "GIT_PREFIX",
+        "ATLAS_LOG",
+    ] {
+        command.env_remove(name);
+    }
+    command.env("NO_COLOR", "1").env("COLUMNS", "40");
+    command
+}
+
+fn successful_data(output: &Output) -> Value {
+    assert!(output.status.success(), "{output:?}");
+    assert!(output.stderr.is_empty(), "{output:?}");
+    let envelope: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(envelope["status"], "ok");
+    envelope["data"].clone()
+}
+
+#[test]
+fn text_and_json_keep_alternative_requirements_and_record_get_handoffs() {
+    let fixture = Fixture::new();
+    let args = [
+        "record",
+        "progression",
+        "Emergency Medic",
+        "--direction",
+        "prerequisites",
+    ];
+    let output = fixture.run(&args);
+    assert!(output.status.success(), "{output:?}");
+    let text = String::from_utf8(output.stdout).unwrap();
+    for line in text.lines() {
+        assert!(unicode_width::UnicodeWidthStr::width(line) <= 40, "{line}");
+    }
+    for expected in [
+        "Any of",
+        "Battle Medicine",
+        "Steady Hands",
+        "Trained in Medicine",
+    ] {
+        assert!(text.contains(expected), "{expected} in {text}");
+    }
+
+    let data = successful_data(&fixture.run(&[&args[..], &["--json"]].concat()));
+    let requirements = &data["result"]["prerequisites"][0]["children"];
+    assert_eq!(requirements[0]["kind"], "any_of");
+    let link = &requirements[0]["children"][0]["navigation"];
+    assert_eq!(link["record_key"], BATTLE_MEDICINE);
+    let navigation = link.to_string();
+    let linked =
+        successful_data(&fixture.run(&["record", "get", "--navigation", &navigation, "--json"]));
+    assert_eq!(
+        linked["results"][0]["value"]["identity"]["record_key"],
+        BATTLE_MEDICINE
+    );
+
+    let get = successful_data(&fixture.run(&["record", "get", EMERGENCY_MEDIC, "--json"]));
+    let handoff = get["results"][0]["value"]["progression"]["open_args"]
+        .as_array()
+        .unwrap();
+    assert_eq!(handoff[2], "progression");
+    assert_eq!(
+        handoff.last().and_then(Value::as_str),
+        Some(EMERGENCY_MEDIC)
+    );
+    assert!(handoff.iter().any(|value| {
+        value
+            .as_str()
+            .is_some_and(|arg| arg == format!("--index={}", fixture.index.display()))
+    }));
+}
+
+#[test]
+fn progression_continuations_keep_the_exact_key_workspace_and_generation() {
+    let fixture = Fixture::new();
+    let data =
+        successful_data(&fixture.run(&["record", "progression", "Battle Medicine", "--json"]));
+    let generation = data["artifact_generation"].as_str().unwrap();
+    let first = &data["result"]["required_by"];
+    assert_eq!(first["entries"].as_array().unwrap().len(), 12);
+    assert_eq!(
+        first["entries"][0]["navigation"]["record_key"],
+        EMERGENCY_MEDIC
+    );
+    assert_eq!(first["entries"][0]["witnesses"][0]["alternative"], true);
+
+    let next_args = first["next_args"].as_array().unwrap();
+    let args = next_args
+        .iter()
+        .skip(1)
+        .map(|arg| arg.as_str().unwrap())
+        .collect::<Vec<_>>();
+    assert_eq!(args.last().copied(), Some(BATTLE_MEDICINE));
+    let next = successful_data(&command().args(&args).output().unwrap());
+    assert_eq!(next["artifact_generation"], generation);
+    assert_eq!(next["result"]["kind"], "required_by");
+    let rows = next["result"]["page"]["entries"].as_array().unwrap();
+    assert_eq!(
+        rows.iter()
+            .map(|row| row["title"].as_str().unwrap())
+            .collect::<Vec<_>>(),
+        ["Dependent 11", "Dependent 12"]
+    );
+    assert!(next["result"]["page"].get("next_args").is_none());
+
+    let stale_args = args.iter().map(|arg| {
+        if arg.starts_with("--artifact-generation=") {
+            "--artifact-generation=stale"
+        } else {
+            *arg
+        }
+    });
+    let output = command().args(stale_args).output().unwrap();
+    assert_eq!(output.status.code(), Some(3), "{output:?}");
+    assert!(output.stderr.is_empty(), "{output:?}");
+    let failure: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(failure["error"]["code"], "artifact_generation_changed");
+}
+
+#[test]
+fn progression_reports_resolution_and_flag_errors() {
+    let fixture = Fixture::new();
+    for (record, code) in [
+        ("Duplicate Feat", "record_resolution_ambiguous"),
+        ("Missing Exact Name", "record_resolution_miss"),
+    ] {
+        let output = fixture.run(&["record", "progression", record, "--json"]);
+        assert_eq!(output.status.code(), Some(1), "{output:?}");
+        assert!(output.stderr.is_empty(), "{output:?}");
+        let failure: Value = serde_json::from_slice(&output.stdout).unwrap();
+        assert_eq!(failure["error"]["code"], code);
+        if record == "Duplicate Feat" {
+            assert_eq!(
+                failure["error"]["details"]["candidates"]
+                    .as_array()
+                    .unwrap()
+                    .len(),
+                2
+            );
+        }
+    }
+
+    for controls in [
+        &["--pool", "archetype-feats"][..],
+        &["--direction", "pool"],
+        &["--access-section", "providers"],
+        &[
+            "--direction",
+            "available-through",
+            "--offset",
+            "12",
+            "--artifact-generation",
+            "old",
+        ],
+        &[
+            "--direction",
+            "required-by",
+            "--offset",
+            "12",
+            "--artifact-generation",
+            "old",
+        ],
+    ] {
+        let output = command()
+            .args([
+                "record",
+                "progression",
+                "Battle Medicine",
+                "--json",
+                "--index",
+            ])
+            .arg(fixture.index.with_file_name("missing.sqlite"))
+            .args(controls)
+            .output()
+            .unwrap();
+        assert_eq!(output.status.code(), Some(2), "{output:?}");
+        assert!(output.stderr.is_empty(), "{output:?}");
+        let failure: Value = serde_json::from_slice(&output.stdout).unwrap();
+        assert_eq!(failure["error"]["code"], "invalid_request");
+    }
+}

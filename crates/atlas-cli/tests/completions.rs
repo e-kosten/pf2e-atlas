@@ -77,3 +77,48 @@ fn generated_completion_scripts_delegate_to_the_filtered_live_tree() {
         assert!(!script.contains("build-info"), "{shell}");
     }
 }
+
+#[test]
+fn record_progression_completes_directions_and_pools() {
+    for (flag, values) in [
+        (
+            "--direction",
+            &[
+                "overview",
+                "prerequisites",
+                "required-by",
+                "available-through",
+                "pool",
+            ][..],
+        ),
+        (
+            "--pool",
+            &["archetype-feats", "class-feats", "fixed-grants"][..],
+        ),
+    ] {
+        let output = Command::new(env!("CARGO_BIN_EXE_atlas"))
+            .env("ATLAS_COMPLETE", "zsh")
+            .env("_CLAP_COMPLETE_INDEX", "5")
+            .env("_CLAP_IFS", "\n")
+            .args([
+                "--",
+                "atlas",
+                "record",
+                "progression",
+                "feats:seed",
+                flag,
+                "",
+            ])
+            .output()
+            .unwrap();
+        assert!(output.status.success(), "{output:?}");
+        let text = String::from_utf8(output.stdout).unwrap();
+        for value in values {
+            assert!(
+                text.lines()
+                    .any(|line| line.split(':').next() == Some(*value)),
+                "{value} in {text}"
+            );
+        }
+    }
+}

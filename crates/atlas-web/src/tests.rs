@@ -2871,45 +2871,57 @@ async fn progression_transport_projects_both_directions_and_alternative_witness(
         .json(
             Method::POST,
             "/api/records/progression",
-            Some(json!({"selection":detail["selected"],"artifact_generation":generation})),
+            Some(json!({
+                "record_key": "feats:prerequisite0003",
+                "artifact_generation": generation,
+                "read": {"kind": "overview"},
+            })),
         )
         .await;
     assert_eq!(status, StatusCode::OK, "{forward}");
-    assert_eq!(forward["prerequisites"][1]["kind"], "any_of");
-    assert_eq!(forward["prerequisites"][4]["label"], "Trained in Medicine");
-    let follow_up = &forward["required_by"]["entries"][0];
+    let overview = &forward["result"];
+    let cumulative = &overview["prerequisites"][0];
+    assert_eq!(cumulative["kind"], "all_of");
+    let alternatives = &cumulative["children"][0];
+    assert_eq!(alternatives["kind"], "any_of");
+    assert_eq!(cumulative["children"][1]["label"], "Trained in Medicine");
+    let follow_up = &overview["required_by"]["entries"][0];
     assert_eq!(follow_up["title"], "Aftercare");
     assert!(follow_up.get("has_prerequisite_dependents").is_none());
     assert_eq!(follow_up["requirements"][0]["has_prerequisites"], true);
     assert!(
-        forward["prerequisites"][2]
+        alternatives["children"][0]
             .get("has_prerequisites")
             .is_none()
     );
 
-    let mut selected = detail["selected"].clone();
-    selected["record_key"] = json!("feats:prerequisite0001");
     let (status, reverse) = fixture
         .json(
             Method::POST,
             "/api/records/progression",
-            Some(json!({"selection":selected,"artifact_generation":generation})),
+            Some(json!({
+                "record_key": "feats:prerequisite0001",
+                "artifact_generation": generation,
+                "read": {"kind": "required_by", "offset": 0},
+            })),
         )
         .await;
     assert_eq!(status, StatusCode::OK, "{reverse}");
-    let dependent = &reverse["required_by"]["entries"][0];
+    assert_eq!(reverse["result"]["kind"], "required_by");
+    let dependent = &reverse["result"]["page"]["entries"][0];
     assert_eq!(dependent["title"], "Emergency Medic");
     assert_eq!(dependent["level"], 2);
     assert_eq!(dependent["has_prerequisite_dependents"], true);
     assert_eq!(dependent["witnesses"][0]["alternative"], true);
     assert_eq!(
         dependent["witnesses"][0]["path"],
-        forward["prerequisites"][2]["path"]
+        alternatives["children"][0]["path"]
     );
+    assert!(dependent.get("condensable_match").is_none());
 }
 
 #[tokio::test]
-async fn progression_transport_checks_exact_selection_and_generation() {
+async fn progression_transport_checks_root_and_generation() {
     let fixture = Fixture::new();
     let (status, detail) = fixture
         .json(
@@ -2920,36 +2932,97 @@ async fn progression_transport_checks_exact_selection_and_generation() {
         .await;
     assert_eq!(status, StatusCode::OK, "{detail}");
     assert!(detail.get("progression").is_none());
-    let request = json!({
-        "selection": detail["selected"],
-        "artifact_generation": detail["artifact_generation"],
-    });
+    let generation = &detail["artifact_generation"];
+    let request = |key, generation, read| {
+        json!({
+            "record_key": key, "artifact_generation": generation, "read": read,
+        })
+    };
+
     let (status, view) = fixture
         .json(
             Method::POST,
             "/api/records/progression",
-            Some(request.clone()),
+            Some(request(ACTION, generation, json!({"kind":"overview"}))),
         )
         .await;
     assert_eq!(status, StatusCode::OK, "{view}");
-    assert_eq!(view["required_by"], json!({"entries":[]}));
-    assert_eq!(view["prerequisites"], json!([]));
-    assert_eq!(view["selection"], request["selection"]);
+    assert_eq!(view["result"]["required_by"], json!({"entries":[]}));
+    assert_eq!(view["result"]["prerequisites"], json!([]));
+    assert_eq!(view["record"]["navigation"]["record_key"], ACTION);
 
-    let mut stale = request.clone();
-    stale["artifact_generation"] = json!("stale-generation");
-    let (status, _) = fixture
-        .json(Method::POST, "/api/records/progression", Some(stale))
-        .await;
-    assert_eq!(status, StatusCode::CONFLICT);
+    for (key, generation, read, expected) in [
+        (
+            ACTION,
+            &json!("stale-generation"),
+            json!({"kind":"overview"}),
+            StatusCode::CONFLICT,
+        ),
+        (
+            ACTION,
+            generation,
+            json!({"kind":"pool", "pool":{"kind":"ancestry","trait_key":"elf"},"offset":0}),
+            StatusCode::BAD_REQUEST,
+        ),
+        (
+            ACTION,
+            generation,
+            json!({"kind":"required_by","offset":1}),
+            StatusCode::BAD_REQUEST,
+        ),
+        (
+            ACTION,
+            generation,
+            json!({"kind":"available_through","offset":12}),
+            StatusCode::BAD_REQUEST,
+        ),
+        (
+            "feats:nonexistentxxxxx",
+            generation,
+            json!({"kind":"prerequisites"}),
+            StatusCode::NOT_FOUND,
+        ),
+    ] {
+        let (status, body) = fixture
+            .json(
+                Method::POST,
+                "/api/records/progression",
+                Some(request(key, generation, read)),
+            )
+            .await;
+        assert_eq!(status, expected, "{body}");
+    }
+}
 
-    let mut invalid_pool = request;
-    invalid_pool["direction"] = json!("pool");
-    invalid_pool["trait_key"] = json!("elf");
-    let (status, _) = fixture
-        .json(Method::POST, "/api/records/progression", Some(invalid_pool))
+#[tokio::test]
+async fn progression_composite_access_uses_the_same_first_pages_as_focused_reads() {
+    let fixture = Fixture::new();
+    let (_, detail) = fixture
+        .json(
+            Method::POST,
+            "/api/records/detail",
+            Some(json!({"record_key": ACTION})),
+        )
         .await;
-    assert_eq!(status, StatusCode::BAD_REQUEST);
+    let read = |read| {
+        fixture.json(
+            Method::POST,
+            "/api/records/progression",
+            Some(json!({
+                "record_key":ACTION,
+                "artifact_generation": detail["artifact_generation"],
+                "read": read,
+            })),
+        )
+    };
+    let (status, composite) = read(json!({"kind":"available_through"})).await;
+    assert_eq!(status, StatusCode::OK, "{composite}");
+    for section in ["access_providers", "ancestry_routes"] {
+        let (status, focused) = read(json!({"kind":section,"offset":0})).await;
+        assert_eq!(status, StatusCode::OK, "{focused}");
+        assert_eq!(focused["result"]["kind"], section);
+        assert_eq!(composite["result"][section], focused["result"]["page"]);
+    }
 }
 
 #[tokio::test]

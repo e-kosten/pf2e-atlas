@@ -337,7 +337,9 @@ function ProgressionPreviewActions({
 }) {
   const router = useAtlasRouter();
   const query = useQuery(
-    progressionQuery(detail.selected, detail.artifact_generation, { branch: true }),
+    progressionQuery(detail.selected.record_key, detail.artifact_generation, {
+      kind: "overview",
+    }),
   );
   if (isArtifactGenerationChanged(query.error)) return null;
   const graph = query.data && hasProgressionGraph(query.data);
