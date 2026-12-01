@@ -14375,6 +14375,13 @@
           "routine_header": {
             "$ref": "#/components/schemas/RoutineHeaderView"
           },
+          "rule_tag_help": {
+            "description": "Resolved help by position among the prepared tag-list items.",
+            "items": {
+              "$ref": "#/components/schemas/PreparedRuleTagHelpView"
+            },
+            "type": "array"
+          },
           "section_rendering": {
             "$ref": "#/components/schemas/PreparedSectionRenderingView"
           },
@@ -14635,6 +14642,22 @@
         "required": [
           "ordinal",
           "destination"
+        ],
+        "type": "object"
+      },
+      "PreparedRuleTagHelpView": {
+        "properties": {
+          "help": {
+            "$ref": "#/components/schemas/ReferenceHelpView"
+          },
+          "ordinal": {
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "ordinal",
+          "help"
         ],
         "type": "object"
       },

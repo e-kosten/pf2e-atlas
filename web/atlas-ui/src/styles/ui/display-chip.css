@@ -41,7 +41,7 @@
   color: var(--rule-chip-text, var(--text));
 }
 
-.prepared-content ul[data-atlas-rule-tags] > li > p {
+.prepared-content ul[data-atlas-rule-tags] > li :is(.prepared-rule-tag-link, p) {
   display: inline;
   margin: 0;
 }

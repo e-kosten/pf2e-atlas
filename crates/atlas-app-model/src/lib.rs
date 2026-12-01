@@ -252,7 +252,7 @@ pub use prepared_content::{
     CheckDetailsView, ContentControlKindView, ContentControlView, ContentRollComponentResultView,
     ContentRollComponentView, ContentRollEncounterContext, ContentRollOffer,
     ContentRollPresentationView, ContentRollResultView, PreparedContentFieldView,
-    PreparedFieldBodyView, PreparedInclusionView, PreparedReferenceView,
+    PreparedFieldBodyView, PreparedInclusionView, PreparedReferenceView, PreparedRuleTagHelpView,
     PreparedSectionRenderingView, RollContentRequest, RollUnitView, RoutineHeaderView,
 };
 pub use presentation::{

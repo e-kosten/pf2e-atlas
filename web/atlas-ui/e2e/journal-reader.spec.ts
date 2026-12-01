@@ -131,6 +131,18 @@ test("archetype tags read inline and siblings open in the current reader", async
   expect(readUrl(copied).embedded_path).toEqual([
     { collection: "/pages", identity: { Stable: "HZHzpATOyhTjUDrR" } },
   ]);
+  const archetype = tags
+    .filter({ hasText: /^archetypeskill$/ })
+    .first()
+    .getByRole("link", { name: "archetype", exact: true });
+  await archetype.click();
+  await expect(
+    page.getByRole("dialog", { name: "Archetype", exact: true }),
+  ).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(
+    page.getByRole("dialog", { name: "Archetype", exact: true }),
+  ).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Add journal to list" })).toBeVisible();
 
   await page.getByRole("button", { name: "Contents", exact: true }).click();

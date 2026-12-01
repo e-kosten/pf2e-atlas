@@ -3097,11 +3097,19 @@ export interface RoutineHeaderView {
   traits: RecordBadgeView[];
 }
 
+export interface PreparedRuleTagHelpView {
+  help: ReferenceHelpView;
+  /** @minimum 0 */
+  ordinal: number;
+}
+
 export interface PreparedContentFieldView {
   body: PreparedFieldBodyView;
   locator: ContentLocationView;
   role: string;
   routine_header?: RoutineHeaderView;
+  /** Resolved help by position among the prepared tag-list items. */
+  rule_tag_help?: PreparedRuleTagHelpView[];
   section_rendering?: PreparedSectionRenderingView;
   /** @nullable */
   source_fingerprint: string | null;

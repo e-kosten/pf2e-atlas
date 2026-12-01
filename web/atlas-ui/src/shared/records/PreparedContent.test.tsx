@@ -2,6 +2,7 @@ import { referenceRecordTarget } from "./recordReferenceDestination";
 import { RouterTestContext } from "../../test/router";
 import { within, waitFor, fireEvent, render, screen } from "@testing-library/react";
 import { PreparedContent } from "./PreparedContent";
+import { ReferenceHelpProvider } from "./ReferenceHelp";
 import type { PreparedContentFieldView } from "../../generated/atlas";
 import { destinationHref } from "../../app/navigation";
 import { recordDestination } from "../../app/destinations";
@@ -78,6 +79,33 @@ describe("prepared source HTML", () => {
     expect(screen.getByRole("img", { name: "Crest" })).toBeInTheDocument();
     expect(container.querySelector("ol")).toHaveAttribute("start", "4");
     expect(container.querySelectorAll("ol > li")).toHaveLength(2);
+  });
+
+  it("keeps exact rule-tag help after hiding blank list items", () => {
+    const content = detailFixture("journals:source", "Source", "rules:other")
+      .presentation.content[0];
+    const help = {
+      definition_key: "trait:skill",
+      destination: { kind: "definition" as const, key: "trait:skill" },
+    };
+    content.body = {
+      kind: "html",
+      inclusions: [],
+      controls: [],
+      html: "<ul data-atlas-rule-tags><li><p></p></li><li>Skill</li><li>Custom tag</li></ul>",
+    };
+    content.rule_tag_help = [{ ordinal: 1, help }];
+    const onHelp = vi.fn();
+    const { container } = render(
+      <ReferenceHelpProvider onHelp={onHelp}>
+        <PreparedContent content={content} onReference={vi.fn()} />
+      </ReferenceHelpProvider>,
+    );
+    expect(container.querySelector("li")).toHaveAttribute("hidden");
+    expect(screen.queryByRole("link", { name: "Custom tag" })).toBeNull();
+    const link = screen.getByRole("link", { name: "Skill" });
+    fireEvent.click(link);
+    expect(onHelp).toHaveBeenCalledWith(help, link, undefined);
   });
 
   it("renders an implicit effect as a named link with its native destination", () => {
