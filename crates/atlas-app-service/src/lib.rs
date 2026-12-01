@@ -78,6 +78,7 @@ pub use error::{AppServiceError, AppServiceResult};
 pub use filters::{
     CliFilterValues, CliFilterValuesRequest, discover_filter_fields, filter_field_definition,
 };
+pub use progression::ProgressionSubject;
 pub use read_execution::ReadExecutionContext;
 pub use records::{RecordReadDetail, RecordReadSection};
 pub use service::{AppServiceRetrievalMode, AtlasAppService, AtlasAppServiceOptions};

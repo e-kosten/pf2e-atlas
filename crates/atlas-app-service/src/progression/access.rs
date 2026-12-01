@@ -1,9 +1,10 @@
-use super::{PAGE_SIZE, display_level, navigation};
+use super::{PAGE_SIZE, RequirementProjection, display_level, navigation};
 use crate::presentation::class_reader::{class_candidates, class_feat_predicate, verified_class};
 use crate::{AppServiceError, AppServiceResult};
 use atlas_app_model::{
     ProgressionAccessContextView, ProgressionAccessEntryView, ProgressionAccessOfferingView,
     ProgressionAccessPageView, ProgressionAccessPoolKind as Pool, ProgressionAccessPoolView,
+    ProgressionRequirementCoverage,
 };
 use atlas_domain::{RecordKey, ResultSort, SortDirection, SortField, SourceRecordSummary};
 use atlas_record::progression::access::{AccessMechanism, FeatAccess};
@@ -83,6 +84,61 @@ fn pool(kind: Pool, label: &str, notes: Vec<String>) -> ProgressionAccessPoolVie
 }
 
 pub(super) fn from_pool(
+    retrieval: &AtlasRetrievalService,
+    record: &SourceRecordSummary,
+    kind: Pool,
+    offset: usize,
+) -> AppServiceResult<ProgressionAccessPageView> {
+    let mut page = read_pool(retrieval, record, kind, offset)?;
+    let keys = page
+        .entries
+        .iter()
+        .map(|entry| {
+            RecordKey::parse(&entry.navigation.record_key).map_err(|error| {
+                atlas_search::SearchError::artifact_contract_violation(error.to_string())
+            })
+        })
+        .collect::<Result<Vec<_>, _>>()?;
+    let projection = RequirementProjection::load(retrieval, &keys)?;
+    for (entry, key) in page.entries.iter_mut().zip(keys) {
+        let mut matching_paths = BTreeSet::new();
+        if kind == Pool::ArchetypeFeats
+            && let Some(progression) = projection.records.get(&key)
+        {
+            matching_paths.extend(
+                progression
+                    .record_targets()
+                    .into_iter()
+                    .filter(|target| target.target_key == &record.key)
+                    .map(|target| target.leaf_path),
+            );
+        }
+        let (tree, witnesses, condensable_match) =
+            projection.matched_tree(&key, |path| matching_paths.contains(path));
+        if !witnesses.is_empty() {
+            let name = record
+                .name
+                .as_value()
+                .map(String::as_str)
+                .unwrap_or("This dedication");
+            entry
+                .notes
+                .push(if witnesses.iter().all(|witness| witness.alternative) {
+                    format!("{name} is an alternative prerequisite")
+                } else {
+                    format!("Requires {name}")
+                });
+        }
+        entry.requirements = ProgressionRequirementCoverage::Included {
+            tree,
+            witnesses,
+            condensable_match,
+        };
+    }
+    Ok(page)
+}
+
+fn read_pool(
     retrieval: &AtlasRetrievalService,
     record: &SourceRecordSummary,
     kind: Pool,
@@ -257,21 +313,6 @@ fn forward(
     let targets = retrieval
         .get_records(GetRecordsRequest { record_keys: &keys })?
         .records;
-    let required = if kind == Pool::ArchetypeFeats {
-        retrieval.offered_prerequisite_keys(&owner.key, &keys)?
-    } else {
-        Default::default()
-    };
-    let progressions = required
-        .into_iter()
-        .map(|key| {
-            let progression = retrieval.read_progression(&key)?;
-            Ok((key, progression))
-        })
-        .collect::<AppServiceResult<BTreeMap<_, _>>>()?;
-    let linked = super::prerequisite_targets(progressions.values().flatten());
-    let titles = super::prerequisite_titles(retrieval, &linked)?;
-    let branches = retrieval.prerequisite_branches(&linked)?;
     let mut entries = Vec::with_capacity(routes.len());
     for group in &routes {
         let route = &group[0];
@@ -305,35 +346,6 @@ fn forward(
                 matches!(&route.mechanism, AccessMechanism::MulticlassPool { dedication, .. } if dedication == &owner.key)
             }) {
                 row.notes.extend(access_notes(&selector.mechanism));
-            }
-        }
-        if let Some(progression) = progressions.get(&target.key).and_then(Option::as_ref) {
-            // A link can witness either a mandatory clause or an alternative.
-            let (requirements, witnesses) =
-                super::requirement_views(progression, retrieval, &titles, &branches);
-            let direct = progression.record_targets();
-            row.witnesses = witnesses
-                .into_iter()
-                .filter(|witness| {
-                    direct
-                        .iter()
-                        .any(|leaf| leaf.target_key == &owner.key && leaf.leaf_path == witness.path)
-                })
-                .collect();
-            row.requirements = requirements;
-            let mut matching = row.witnesses.iter().peekable();
-            if matching.peek().is_some() {
-                let name = owner
-                    .name
-                    .as_value()
-                    .map(String::as_str)
-                    .unwrap_or("This dedication");
-                row.notes
-                    .push(if matching.all(|witness| witness.alternative) {
-                        format!("{name} is an alternative prerequisite")
-                    } else {
-                        format!("Requires {name}")
-                    });
             }
         }
         entries.push(row);
@@ -850,8 +862,7 @@ fn entry(
         notes: Vec::new(),
         context: Vec::new(),
         offerings: Vec::new(),
-        requirements: Vec::new(),
-        witnesses: Vec::new(),
+        requirements: ProgressionRequirementCoverage::Omitted,
     }
 }
 

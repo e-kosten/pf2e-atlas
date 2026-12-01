@@ -180,6 +180,39 @@ atlas filters values --field traits --text deadly
 atlas record definition trait:deadly-d8
 ```
 
+## Explore feat progression
+
+```bash
+atlas record progression 'Medic Dedication'
+atlas record progression 'Battle Medicine' --direction required-by --json
+atlas record progression 'Medic Dedication' --direction prerequisites
+atlas record progression 'Medic Dedication' --direction pool --pool archetype-feats
+atlas record progression 'Elven Lore' --direction available-through
+```
+
+The overview shows prerequisites, direct dependents, routes to the selected record,
+and up to one page of its first access pool. Open additional pools with the commands
+in the overview. An entry can appear as both a direct dependent and an access
+offering, with different evidence in each section. For compact provider summaries,
+open the provider to read its prerequisites.
+
+Use an exact unambiguous name or a canonical record key. On a page with more
+results, run the printed continuation or execute that page's JSON `next_args`
+array. The command keeps the resolved key, workspace, direction, pool or access
+section, and artifact generation. Start the read again if the generation changes.
+Use a returned JSON `navigation` object with `atlas record get --navigation` to
+open an exact referenced record.
+
+Prerequisite filters find feats with matching leaves in their modeled requirements.
+
+```bash
+atlas search --where 'feat.skill_prerequisites.exists(p, p.skill == "medicine" && p.rank == "trained")'
+atlas search --trait dedication --where 'feat.attribute_prerequisites.exists(p, p.attribute == "charisma" && p.minimum == 2)'
+```
+
+A match can be one branch of an alternative. Read progression to see the full
+requirement tree, including any qualifications or unresolved wording.
+
 ## Follow references
 
 Find entries that reference a rule, inspect links, or look for other editions and

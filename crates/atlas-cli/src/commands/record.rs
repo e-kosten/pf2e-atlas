@@ -15,6 +15,7 @@ pub(crate) mod navigation;
 mod sections;
 pub(crate) use sections::render_encounter_actor;
 mod presentation;
+pub(crate) mod progression;
 pub(crate) mod source;
 pub(crate) mod table;
 pub(crate) mod terminal;
@@ -122,15 +123,36 @@ pub(crate) fn run_record_get(o: RecordGetOptions) -> Result<ExitCode, String> {
         } else {
             Vec::new()
         };
+        let progression = (o.section.is_empty()
+            && o.detail != TerminalDetail::Summary
+            && record.progression.is_some()
+            && !record.selected.selects_record_part())
+        .then(|| {
+            super::followup::workspace_args(o.path_mode, o.index.as_deref())
+                .ok()
+                .map(|workspace| {
+                    progression::open_args(
+                        &record.selected.record_key,
+                        &record.artifact_generation,
+                        &workspace,
+                        o.json,
+                    )
+                })
+        })
+        .flatten();
         if o.json {
-            return json::selected(
+            let mut output = json::selected(
                 &record,
                 o.detail,
                 &o.section,
                 &abilities,
                 excerpt.as_deref(),
             )
-            .map_err(render_error);
+            .map_err(render_error)?;
+            if let Some(args) = progression {
+                output["progression"] = serde_json::json!({"open_args": args});
+            }
+            return Ok(output);
         }
         let mut output = String::new();
         if let Some(excerpt) = excerpt {
@@ -160,6 +182,9 @@ pub(crate) fn run_record_get(o: RecordGetOptions) -> Result<ExitCode, String> {
             links::append(&mut output, &record).map_err(render_error)?;
         }
         print!("{}", terminal::wrap_facts(&output, width()));
+        if let Some(args) = progression {
+            println!("Progression: {}", super::followup::shell_command(&args));
+        }
         if !record.selected.owners.is_empty()
             || record.selected.field.is_some()
             || record.selected.passage.is_some()

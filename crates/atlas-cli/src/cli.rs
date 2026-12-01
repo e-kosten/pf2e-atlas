@@ -170,6 +170,7 @@ impl Command {
                 RecordCommand::Source(options) => options.json,
                 RecordCommand::Definition(options) => options.json,
                 RecordCommand::Variants(options) => options.json,
+                RecordCommand::Progression(options) => options.json,
             },
             Self::Graph(args) => match &args.command {
                 GraphCommand::Links(options) => options.json,
@@ -235,6 +236,7 @@ fn run(cli: Cli) -> Result<ExitCode, String> {
             RecordCommand::Source(options) => commands::record::source::run_record_source(options),
             RecordCommand::Definition(options) => commands::record::definition::run(options),
             RecordCommand::Variants(options) => commands::record::variants::run(options),
+            RecordCommand::Progression(options) => commands::record::progression::run(options),
         },
         Command::Graph(graph) => match graph.command {
             GraphCommand::Links(options) => commands::graph::run_graph_links(options),

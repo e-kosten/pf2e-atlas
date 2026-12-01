@@ -347,6 +347,31 @@ Use `filters fields --json` for the directory of group IDs and labels. Use
 Numeric and collection discovery return statistics/availability with `values: null`;
 categorical and Boolean fields return paged values plus availability counts.
 
+## Feat progression and prerequisite filters
+
+```sh
+atlas record progression 'Medic Dedication' --json
+atlas record progression 'Battle Medicine' --direction required-by --json
+atlas record progression 'Medic Dedication' --direction pool --pool archetype-feats --json
+atlas search --where 'feat.skill_prerequisites.exists(p, p.skill == "medicine" && p.rank == "trained")' --json
+atlas search --trait dedication --where 'feat.attribute_prerequisites.exists(p, p.attribute == "charisma" && p.minimum == 2)' --json
+```
+
+The progression overview includes prerequisites, direct dependents, access routes
+and a first pool preview when available. Use `--direction prerequisites` for only the
+requirement tree or `--direction available-through` for routes to the record.
+Use the exact pool's `open_args` to browse it. Execute a page's `next_args` to keep
+its selection, workspace and artifact generation. Nested `navigation` objects
+can be copied to `record get --navigation`. If the artifact generation changes,
+restart the progression read.
+
+Preserve all-of and any-of groups, matched prerequisite paths, qualifications,
+and unresolved text. A feat may be both a direct dependent and an access offering.
+Access rows distinguish loaded requirements, including an empty tree, from
+omitted provider prerequisites. Keep printed feat levels and offering levels
+separate when both are present. A prerequisite search match can be just one option
+in a requirement tree. Use the full tree when describing a feat's prerequisites.
+
 ## Relationships and saved lists
 
 Use search for complete filtered record-reference results:

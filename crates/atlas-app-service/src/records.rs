@@ -14,6 +14,26 @@ use atlas_search::{
     ResolveRecordRequest, SourceRelationshipDirection, SourceRelationshipRequest,
 };
 
+pub(crate) fn resolve_record_ref_in(
+    retrieval: &atlas_search::AtlasRetrievalService,
+    record_ref: &str,
+    filter: Option<&QueryPredicate>,
+) -> AppServiceResult<atlas_app_model::RecordRefResolutionView> {
+    use atlas_app_model::RecordRefResolutionView as View;
+    Ok(
+        match retrieval.resolve_record_ref(ResolveRecordRefRequest { record_ref, filter })? {
+            RecordRefResolutionResult::Key(key) => View::Key(key),
+            RecordRefResolutionResult::Miss => View::Miss,
+            RecordRefResolutionResult::Ambiguous(matches) => View::Ambiguous(
+                matches
+                    .into_iter()
+                    .map(|candidate| crate::projection::resolution_view(candidate, retrieval))
+                    .collect(),
+            ),
+        },
+    )
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum RecordReadSection {
     Rules,
@@ -155,26 +175,7 @@ impl AtlasAppService {
                     &r.artifact_generation()?,
                 )?;
             }
-            Ok(
-                match r.resolve_record_ref(ResolveRecordRefRequest {
-                    record_ref: &record_ref,
-                    filter: filter.as_ref(),
-                })? {
-                    RecordRefResolutionResult::Key(k) => {
-                        atlas_app_model::RecordRefResolutionView::Key(k)
-                    }
-                    RecordRefResolutionResult::Miss => {
-                        atlas_app_model::RecordRefResolutionView::Miss
-                    }
-                    RecordRefResolutionResult::Ambiguous(v) => {
-                        atlas_app_model::RecordRefResolutionView::Ambiguous(
-                            v.into_iter()
-                                .map(|v| crate::projection::resolution_view(v, r))
-                                .collect(),
-                        )
-                    }
-                },
-            )
+            resolve_record_ref_in(r, &record_ref, filter.as_ref())
         })
     }
     pub fn record_detail(&self, key: &str) -> AppServiceResult<RecordDetailView> {

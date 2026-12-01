@@ -2,7 +2,7 @@ use crate::{AtlasRetrievalService, SearchError};
 use atlas_domain::RecordKey;
 use atlas_index::{PrerequisiteDependent, ProgressionPage};
 use atlas_record::progression::ProgressionRecord;
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 
 impl AtlasRetrievalService {
     pub fn access_sources(
@@ -75,6 +75,13 @@ impl AtlasRetrievalService {
         Ok(self.index.read_progression(key)?)
     }
 
+    pub fn read_progressions(
+        &self,
+        keys: &[RecordKey],
+    ) -> Result<BTreeMap<RecordKey, ProgressionRecord>, SearchError> {
+        Ok(self.index.read_progressions(keys)?)
+    }
+
     pub fn progression_availability(&self, key: &RecordKey) -> Result<Option<bool>, SearchError> {
         Ok(self.index.progression_availability(key)?)
     }
@@ -95,25 +102,6 @@ impl AtlasRetrievalService {
         Ok(self
             .index
             .read_prerequisite_dependents(key, offset, limit)?)
-    }
-
-    pub fn read_other_progression_dependents(
-        &self,
-        key: &RecordKey,
-        offset: usize,
-        limit: usize,
-    ) -> Result<ProgressionPage<PrerequisiteDependent>, SearchError> {
-        Ok(self
-            .index
-            .read_progression_dependents(key, offset, limit, true)?)
-    }
-
-    pub fn offered_prerequisite_keys(
-        &self,
-        owner: &RecordKey,
-        members: &[RecordKey],
-    ) -> Result<BTreeSet<RecordKey>, SearchError> {
-        Ok(self.index.offered_prerequisite_keys(owner, members)?)
     }
 
     pub fn read_ancestry_feat_pool(

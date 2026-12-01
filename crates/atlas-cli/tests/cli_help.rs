@@ -54,6 +54,7 @@ fn command_surface_uses_catalog_cel_and_retires_normalized_flags() {
     assert!(record.contains("definition"));
     assert!(record.contains("roll-table"));
     assert!(record.contains("variants"));
+    assert!(record.contains("progression"));
     let graph = help(&["graph"]);
     for name in ["uses", "variants", "remaster"] {
         assert!(
@@ -100,6 +101,31 @@ fn command_surface_uses_catalog_cel_and_retires_normalized_flags() {
     assert!(!help(&["similar"]).contains("--weight"));
 }
 
+#[test]
+fn record_progression_help_and_prerequisite_search_examples_are_supported() {
+    let progression = help(&["record", "progression"]);
+    for option in [
+        "--direction",
+        "--pool",
+        "--access-section",
+        "--offset",
+        "--artifact-generation",
+    ] {
+        assert!(progression.contains(option), "{option}");
+    }
+    for expression in [
+        r#"feat.skill_prerequisites.exists(p, p.skill == "medicine" && p.rank == "trained")"#,
+        r#"feat.attribute_prerequisites.exists(p, p.attribute == "charisma" && p.minimum == 2)"#,
+    ] {
+        let output = Command::new(env!("CARGO_BIN_EXE_atlas"))
+            .args(["search", "--where", expression, "--print-filter", "--json"])
+            .output()
+            .unwrap();
+        assert!(output.status.success(), "{output:?}");
+        let envelope: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+        assert_eq!(envelope["status"], "ok");
+    }
+}
 #[test]
 fn character_details_are_one_section_selecting_read_command() {
     let commands = help(&["characters"]);

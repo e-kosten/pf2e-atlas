@@ -10,6 +10,7 @@ import {
 } from "lucide-react";
 import {
   useEffect,
+  useLayoutEffect,
   useRef,
   useState,
   useSyncExternalStore,
@@ -20,11 +21,7 @@ import {
 import { AtlasLink } from "../../app/AtlasLink";
 import { recordDestination } from "../../app/destinations";
 import { isPrimaryActivation } from "../../app/navigation";
-import type {
-  ProgressionView,
-  RecordDetailView,
-  RecordNavigationView,
-} from "../../generated/atlas";
+import type { RecordDetailView, RecordNavigationView } from "../../generated/atlas";
 import {
   LoadingStatus,
   loadingFeedbackDelay,
@@ -62,7 +59,11 @@ import {
   type ProgressionEdge,
 } from "./progressionGraphLayout";
 import { ProgressionError } from "./ProgressionError";
-import { hasProgressionGraph, progressionQuery } from "./recordExploreQueries";
+import {
+  hasProgressionGraph,
+  progressionQuery,
+  type ProgressionOverview,
+} from "./recordExploreQueries";
 import "./progressionGraph.css";
 
 const graphTooltipMedia = "(hover: hover)";
@@ -99,15 +100,24 @@ type Props = {
   onReload?: () => void;
   reloadLabel?: string;
   onList: () => void;
+  onPrepared?: () => void;
 };
 
 export default function ProgressionGraph(props: Props) {
-  const { detail, onReload, reloadLabel, onList } = props;
+  const { detail, onReload, reloadLabel, onList, onPrepared } = props;
   const inheritedReference = useReferenceRecordNavigation();
   const onReference = props.onReference ?? inheritedReference;
   const overview = useQuery(
-    progressionQuery(detail.selected, detail.artifact_generation, { branch: true }),
+    progressionQuery(detail.selected.record_key, detail.artifact_generation, {
+      kind: "overview",
+    }),
   );
+  const graphAvailable = overview.data && hasProgressionGraph(overview.data);
+  const settledWithoutLayout = !!overview.error || graphAvailable === false;
+  useLayoutEffect(() => {
+    if (settledWithoutLayout) onPrepared?.();
+  }, [onPrepared, settledWithoutLayout]);
+  if (onPrepared && !graphAvailable) return null;
   if (overview.error) {
     return (
       <ProgressionError
@@ -119,12 +129,13 @@ export default function ProgressionGraph(props: Props) {
     );
   }
   if (!overview.data) return <LoadingStatus label="Loading progression…" />;
-  if (!hasProgressionGraph(overview.data)) {
+  if (!graphAvailable) {
+    const { ancestry_feat_pools, access_pools, available_through } =
+      overview.data.result;
     const ancestry =
-      overview.data.ancestry_feat_pools.length ||
-      overview.data.available_through.entries.length;
+      ancestry_feat_pools.length || available_through.ancestry_routes.entries.length;
     const featAccess =
-      overview.data.access_pools.length || overview.data.access_routes.entries.length;
+      access_pools.length || available_through.access_providers.entries.length;
     return (
       <Empty
         image={Empty.PRESENTED_IMAGE_SIMPLE}
@@ -164,8 +175,9 @@ function GraphWorkspace({
   onReload,
   reloadLabel,
   onList,
+  onPrepared,
   overview,
-}: Props & { overview: ProgressionView }) {
+}: Props & { overview: ProgressionOverview }) {
   // A touch tap or restored focus can leave a tooltip over neighboring controls.
   const showTooltips = useSyncExternalStore(
     subscribeToGraphTooltipMedia,
@@ -175,6 +187,10 @@ function GraphWorkspace({
   const onReference = readerReference ?? inheritedReference;
   const graph = useProgressionGraph(detail, overview, visit, surface);
   const { frame, selected, connector, orientationRequest } = graph;
+  const prepared = !!(frame || graph.initialError || graph.staleError);
+  useLayoutEffect(() => {
+    if (prepared) onPrepared?.();
+  }, [onPrepared, prepared]);
   const switchingLayout = useDelayedLoading(
     orientationRequest?.status === "pending",
     orientationRequest,
@@ -383,6 +399,8 @@ function GraphWorkspace({
     registerCameraIntent();
     onReference(record.record_key, event.currentTarget, record);
   }
+
+  if (onPrepared) return null;
 
   if (graph.staleError)
     return (

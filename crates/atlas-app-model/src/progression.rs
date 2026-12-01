@@ -23,39 +23,64 @@ pub struct RecordProgressionHintView {
     pub has_access: bool,
 }
 
+pub const PROGRESSION_PAGE_SIZE: usize = 12;
+
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum ProgressionDirection {
-    #[default]
-    Overview,
-    Branch,
-    RequiredBy,
-    Pool,
-    AvailableThrough,
-    AccessRoutes,
-    AccessPool,
-    OverviewDependents,
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+pub enum ProgressionRead {
+    Overview {
+        #[serde(default)]
+        include_first_pool: bool,
+    },
+    Prerequisites {},
+    RequiredBy {
+        offset: usize,
+    },
+    AvailableThrough {},
+    AccessProviders {
+        offset: usize,
+    },
+    AncestryRoutes {
+        offset: usize,
+    },
+    Pool {
+        pool: ProgressionPoolId,
+        offset: usize,
+    },
+}
+
+impl ProgressionRead {
+    pub fn offset(&self) -> usize {
+        match self {
+            Self::RequiredBy { offset }
+            | Self::AccessProviders { offset }
+            | Self::AncestryRoutes { offset }
+            | Self::Pool { offset, .. } => *offset,
+            Self::Overview { .. } | Self::Prerequisites {} | Self::AvailableThrough {} => 0,
+        }
+    }
 }
 
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+pub enum ProgressionPoolId {
+    Ancestry {
+        trait_key: String,
+    },
+    Access {
+        access_pool: ProgressionAccessPoolKind,
+    },
+}
+
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ProgressionRequest {
-    pub selection: RecordNavigationView,
+    pub record_key: String,
     pub artifact_generation: String,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[cfg_attr(feature = "openapi", schema(nullable = false))]
-    pub direction: Option<ProgressionDirection>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[cfg_attr(feature = "openapi", schema(nullable = false))]
-    pub offset: Option<usize>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[cfg_attr(feature = "openapi", schema(nullable = false))]
-    pub trait_key: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[cfg_attr(feature = "openapi", schema(nullable = false))]
-    pub access_pool: Option<ProgressionAccessPoolKind>,
+    pub read: ProgressionRead,
 }
 
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
@@ -95,8 +120,21 @@ pub struct ProgressionAccessEntryView {
     pub context: Vec<ProgressionAccessContextView>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub offerings: Vec<ProgressionAccessOfferingView>,
-    pub requirements: Vec<ProgressionRequirementView>,
-    pub witnesses: Vec<ProgressionWitnessView>,
+    pub requirements: ProgressionRequirementCoverage,
+}
+
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum ProgressionRequirementCoverage {
+    Included {
+        tree: Vec<ProgressionRequirementView>,
+        witnesses: Vec<ProgressionWitnessView>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(feature = "openapi", schema(nullable = false))]
+        condensable_match: Option<String>,
+    },
+    Omitted,
 }
 
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
@@ -143,7 +181,8 @@ pub enum ProgressionRequirementKind {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ProgressionRequirementView {
     pub kind: ProgressionRequirementKind,
-    pub depth: usize,
+    #[cfg_attr(feature = "openapi", schema(no_recursion))]
+    pub children: Vec<ProgressionRequirementView>,
     pub label: String,
     /// Authored text following the linked label, rendered outside the link.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -182,6 +221,9 @@ pub struct ProgressionEntryView {
     pub has_prerequisite_dependents: bool,
     pub requirements: Vec<ProgressionRequirementView>,
     pub witnesses: Vec<ProgressionWitnessView>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "openapi", schema(nullable = false))]
+    pub condensable_match: Option<String>,
 }
 
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
@@ -250,16 +292,75 @@ pub struct CompanionOptionView {
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ProgressionView {
-    pub selection: RecordNavigationView,
+    pub record: ProgressionRecordView,
     pub artifact_generation: String,
-    pub prerequisites: Vec<ProgressionRequirementView>,
-    pub required_by: ProgressionPageView,
-    pub ancestry_feat_pools: Vec<ProgressionPoolView>,
-    pub access_routes: ProgressionAccessPageView,
-    pub access_pools: Vec<ProgressionAccessPoolView>,
-    pub access_pool: ProgressionAccessPageView,
-    pub pool: ProgressionPageView,
-    pub available_through: ProgressionPageView,
+    pub result: ProgressionResult,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub companion_acquisition: Vec<CompanionAcquisitionView>,
+}
+
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ProgressionRecordView {
+    pub navigation: RecordNavigationView,
+    pub title: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "openapi", schema(nullable = false))]
+    pub level: Option<u8>,
+}
+
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum ProgressionResult {
+    Overview(Box<ProgressionOverviewView>),
+    Prerequisites {
+        prerequisites: Vec<ProgressionRequirementView>,
+    },
+    RequiredBy {
+        page: ProgressionPageView,
+    },
+    AvailableThrough(ProgressionAvailableThroughView),
+    AccessProviders {
+        page: ProgressionAccessPageView,
+    },
+    AncestryRoutes {
+        page: ProgressionPageView,
+    },
+    Pool(ProgressionPoolPageView),
+}
+
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ProgressionOverviewView {
+    pub prerequisites: Vec<ProgressionRequirementView>,
+    pub required_by: ProgressionPageView,
+    pub available_through: ProgressionAvailableThroughView,
+    pub ancestry_feat_pools: Vec<ProgressionPoolView>,
+    pub access_pools: Vec<ProgressionAccessPoolView>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "openapi", schema(nullable = false))]
+    pub pool_preview: Option<ProgressionPoolPageView>,
+}
+
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ProgressionAvailableThroughView {
+    pub access_providers: ProgressionAccessPageView,
+    pub ancestry_routes: ProgressionPageView,
+}
+
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ProgressionPoolPageView {
+    pub pool: ProgressionPoolId,
+    pub contents: ProgressionPoolContentsView,
+}
+
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum ProgressionPoolContentsView {
+    Ancestry { page: ProgressionPageView },
+    Access { page: ProgressionAccessPageView },
 }

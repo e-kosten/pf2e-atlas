@@ -7,7 +7,7 @@ use atlas_domain::RecordKey;
 use atlas_record::progression::access::FeatAccess;
 use atlas_record::source_content::{ContentReferenceResolution, ContentReferenceTarget};
 use rusqlite::{Connection, params};
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 
 pub(crate) fn publish(
     c: &Connection,
@@ -163,33 +163,6 @@ impl SqliteIndexReader {
         let mut statement = self.native()?.prepare_cached(&sql)?;
         let rows = statement.query_map([key.to_string()], crate::read_content::relationship_row)?;
         Ok(rows.collect::<Result<_, _>>()?)
-    }
-
-    pub fn offered_prerequisite_keys(
-        &self,
-        owner: &RecordKey,
-        members: &[RecordKey],
-    ) -> Result<BTreeSet<RecordKey>, IndexError> {
-        if members.is_empty() {
-            return Ok(BTreeSet::new());
-        }
-        self.count_statement();
-        let mut statement = self.native()?.prepare_cached(
-            "SELECT DISTINCT r.key FROM relationship_occurrences o
-             JOIN records r ON r.record_id=o.record_id
-             JOIN records target ON target.record_id=o.target_record_id
-             WHERE o.kind='Prerequisite' AND target.key=?1
-             AND r.key IN (SELECT value FROM json_each(?2))",
-        )?;
-        let rows = statement.query_map(
-            params![owner.to_string(), serde_json::to_string(members)?],
-            |row| row.get::<_, String>(0),
-        )?;
-        rows.map(|row| {
-            row?.parse()
-                .map_err(|_| invalid("invalid access prerequisite key"))
-        })
-        .collect()
     }
 
     pub fn feat_access_exists(&self, key: &RecordKey) -> Result<bool, IndexError> {

@@ -100,6 +100,36 @@ impl SqliteIndexReader {
         )
     }
 
+    pub fn read_progressions(
+        &self,
+        keys: &[RecordKey],
+    ) -> Result<BTreeMap<RecordKey, ProgressionRecord>, IndexError> {
+        if keys.is_empty() {
+            return Ok(BTreeMap::new());
+        }
+        self.count_statement();
+        let mut statement = self.native()?.prepare_cached(
+            "SELECT r.key,p.requirements_json,p.ancestry_access_json
+             FROM record_progression p JOIN records r USING(record_id)
+             WHERE r.key IN (SELECT value FROM json_each(?1))",
+        )?;
+        let rows = statement.query_map([serde_json::to_string(keys)?], |row| {
+            Ok((
+                row.get(0)?,
+                row.get::<_, Option<String>>(1)?,
+                row.get::<_, Option<String>>(2)?,
+            ))
+        })?;
+        rows.map(|row| {
+            let (key, requirements, ancestry) = row?;
+            Ok((
+                indexed_key(key)?,
+                decode_progression(requirements.as_deref(), ancestry.as_deref())?,
+            ))
+        })
+        .collect()
+    }
+
     /// Returns whether the record has prerequisite dependents when any progression is available.
     pub fn progression_availability(&self, key: &RecordKey) -> Result<Option<bool>, IndexError> {
         if !crate::reference_pack_applies(
@@ -170,16 +200,6 @@ impl SqliteIndexReader {
         offset: usize,
         limit: usize,
     ) -> Result<ProgressionPage<PrerequisiteDependent>, IndexError> {
-        self.read_progression_dependents(key, offset, limit, false)
-    }
-
-    pub fn read_progression_dependents(
-        &self,
-        key: &RecordKey,
-        offset: usize,
-        limit: usize,
-        exclude_offered: bool,
-    ) -> Result<ProgressionPage<PrerequisiteDependent>, IndexError> {
         let requested = query_limit(limit)?;
         self.count_statement();
         let mut statement = self.native()?.prepare_cached(
@@ -188,19 +208,13 @@ impl SqliteIndexReader {
             JOIN relationship_occurrences o ON o.target_record_id=target.record_id
             JOIN records r ON r.record_id=o.record_id
             WHERE target.key=?1 AND o.kind='Prerequisite'
-            AND (NOT ?4 OR NOT EXISTS (
-                SELECT 1 FROM relationship_occurrences offer
-                WHERE offer.record_id=target.record_id AND offer.target_record_id=r.record_id
-                AND offer.kind='FeatAccess' AND json_extract(offer.details_json,'$.feat_access.kind')='archetype_feat'
-            ))
             GROUP BY r.record_id
             ORDER BY r.level IS NULL, r.level, r.name_lookup_key, r.key
             LIMIT ?2 OFFSET ?3",
         )?;
-        let rows = statement.query_map(
-            params![key.to_string(), requested, offset, exclude_offered],
-            |row| Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?)),
-        )?;
+        let rows = statement.query_map(params![key.to_string(), requested, offset], |row| {
+            Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+        })?;
         let entries = rows
             .map(|row| {
                 let (key, paths) = row?;
@@ -341,21 +355,26 @@ fn read_persisted(
         })
         .optional()?;
     columns
-        .map(|(requirements, ancestry_access)| {
-            Ok(ProgressionRecord {
-                requirements: requirements
-                    .as_deref()
-                    .map(serde_json::from_str)
-                    .transpose()?
-                    .unwrap_or_default(),
-                ancestry_access: ancestry_access
-                    .as_deref()
-                    .map(serde_json::from_str)
-                    .transpose()?
-                    .unwrap_or_default(),
-            })
+        .map(|(requirements, ancestry)| {
+            decode_progression(requirements.as_deref(), ancestry.as_deref())
         })
         .transpose()
+}
+
+fn decode_progression(
+    requirements: Option<&str>,
+    ancestry: Option<&str>,
+) -> Result<ProgressionRecord, IndexError> {
+    Ok(ProgressionRecord {
+        requirements: requirements
+            .map(serde_json::from_str)
+            .transpose()?
+            .unwrap_or_default(),
+        ancestry_access: ancestry
+            .map(serde_json::from_str)
+            .transpose()?
+            .unwrap_or_default(),
+    })
 }
 
 fn read_edges(c: &Connection, id: i64) -> Result<Vec<SourceStoredRelationship>, IndexError> {

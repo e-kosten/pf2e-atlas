@@ -11,7 +11,9 @@ import {
 } from "@testing-library/react";
 import { createAtlasRouter } from "../../app/router";
 import type {
+  ProgressionOverviewView,
   ProgressionRequest,
+  ProgressionRequirementView,
   ProgressionView,
   RecordNavigationView,
 } from "../../generated/atlas";
@@ -63,38 +65,59 @@ const training = rootNavigation("feats:SpeakerTraining1");
 const ancestryFeat = rootNavigation("feats:ElvenInstincts01");
 const aiuvarin = rootNavigation("heritages:AiuvarinHeritage");
 const authoredField = "/system/prerequisites/value/0/value";
-const requirement = [
-  { kind: "any_of", path: "/0", depth: 0, label: "Any of" },
-  {
-    kind: "record",
-    path: "/0/0",
-    depth: 1,
-    label: "Budding Speaker",
-    navigation: heritage,
-  },
-  {
-    kind: "record",
-    path: "/0/1",
-    depth: 1,
-    label: "Speaker in Training",
-    navigation: training,
-  },
-] satisfies ProgressionView["prerequisites"];
+const buddingSpeaker = {
+  kind: "record",
+  path: "/0/0",
+  label: "Budding Speaker",
+  navigation: heritage,
+  children: [],
+} satisfies ProgressionRequirementView;
+const speakerTraining = {
+  kind: "record",
+  path: "/0/1",
+  label: "Speaker in Training",
+  navigation: training,
+  children: [],
+} satisfies ProgressionRequirementView;
 
-function response(request: ProgressionRequest, fields: Partial<ProgressionView> = {}) {
+const alternatives = {
+  kind: "any_of",
+  path: "/0",
+  label: "Any of",
+  children: [buddingSpeaker, speakerTraining],
+} satisfies ProgressionRequirementView;
+
+function response(
+  request: ProgressionRequest,
+  result: ProgressionView["result"],
+  fields: Partial<Omit<ProgressionView, "result">> = {},
+): ProgressionView {
   return {
-    selection: rootNavigation(request.selection.record_key),
+    record: { navigation: rootNavigation(request.record_key), title: "Record" },
     artifact_generation: request.artifact_generation,
+    result,
+    ...fields,
+  };
+}
+
+const emptyAccess = {
+  access_providers: { entries: [], next_offset: null },
+  ancestry_routes: { entries: [] },
+};
+
+function overview(
+  request: ProgressionRequest,
+  fields: Partial<ProgressionOverviewView> = {},
+) {
+  return response(request, {
+    kind: "overview",
     prerequisites: [],
     required_by: { entries: [] },
     ancestry_feat_pools: [],
-    access_routes: { entries: [], next_offset: null },
     access_pools: [],
-    access_pool: { entries: [], next_offset: null },
-    pool: { entries: [] },
-    available_through: { entries: [] },
+    available_through: emptyAccess,
     ...fields,
-  } satisfies ProgressionView;
+  });
 }
 
 function ReadAction() {
@@ -147,9 +170,16 @@ beforeEach(() => {
 });
 
 function setupGraph() {
-  getProgression.mockImplementation(async (request: ProgressionRequest) =>
-    response(request, { prerequisites: requirement }),
-  );
+  getProgression.mockImplementation(async (request: ProgressionRequest) => {
+    switch (request.read.kind) {
+      case "prerequisites":
+        return response(request, { kind: "prerequisites", prerequisites: [] });
+      case "required_by":
+        return response(request, { kind: "required_by", page: { entries: [] } });
+      default:
+        return overview(request, { prerequisites: [alternatives] });
+    }
+  });
   const detail = detailFixture(speaker.record_key, "Speaker’s Defense");
   getRecordDetail.mockResolvedValue(detail);
   const path = "/records/" + speaker.record_key;
@@ -279,6 +309,52 @@ describe("graph layout recovery", () => {
   });
 });
 
+it("keeps the mounted List while a cold Graph layout is prepared", async () => {
+  const originalMeasure = graphCards.measureProgressionCards;
+  let release!: () => void;
+  const pending = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const measure = vi
+    .spyOn(graphCards, "measureProgressionCards")
+    .mockImplementationOnce(async (...args) => {
+      await pending;
+      return originalMeasure(...args);
+    });
+  getProgression.mockImplementation(async (request: ProgressionRequest) =>
+    request.read.kind === "overview"
+      ? overview(request, { prerequisites: [alternatives] })
+      : request.read.kind === "prerequisites"
+        ? response(request, { kind: "prerequisites", prerequisites: [] })
+        : response(request, { kind: "required_by", page: { entries: [] } }),
+  );
+
+  try {
+    setup(speaker.record_key);
+    fireEvent.click(screen.getByRole("button", { name: "Progression" }));
+    const item = await screen.findByRole("link", { name: "Budding Speaker" });
+    const graph = screen.getByRole("radio", { name: "Graph" });
+    fireEvent.click(graph);
+    expect(graph).toBeChecked();
+    expect(item).toBeVisible();
+    expect(
+      await screen.findByRole("status", { name: "Loading progression graph…" }),
+    ).toBeVisible();
+    expect(screen.getByRole("link", { name: "Budding Speaker" })).toBe(item);
+    expect(screen.queryByTestId("painted-graph")).not.toBeInTheDocument();
+
+    await act(async () => release());
+    expect(await screen.findByTestId("painted-graph")).toBeVisible();
+    expect(item).not.toBeInTheDocument();
+    expect(
+      getProgression.mock.calls.filter(([request]) => request.read.kind === "overview"),
+    ).toHaveLength(1);
+  } finally {
+    release();
+    measure.mockRestore();
+  }
+});
+
 it("uses the supplied name casing and restores the written text when links change", () => {
   const onReference = vi.fn();
   const view = (label?: string) => (
@@ -326,13 +402,24 @@ it("uses the supplied name casing and restores the written text when links chang
 
 it("reads a grouped reverse alternative in prose and preserves the progression history", async () => {
   const grouped = [
-    { kind: "all_of", path: "/requirements", depth: 0, label: "All of" },
-    ...requirement.map((entry) => ({ ...entry, depth: entry.depth + 1 })),
-    { kind: "proficiency", path: "/medicine", depth: 1, label: "Trained in Medicine" },
-  ] satisfies ProgressionView["prerequisites"];
+    {
+      kind: "all_of",
+      path: "/requirements",
+      label: "All of",
+      children: [
+        alternatives,
+        {
+          kind: "proficiency",
+          path: "/medicine",
+          label: "Trained in Medicine",
+          children: [],
+        },
+      ],
+    },
+  ] satisfies ProgressionRequirementView[];
   getProgression.mockImplementation(async (request: ProgressionRequest) =>
-    request.selection.record_key === heritage.record_key
-      ? response(request, {
+    request.record_key === heritage.record_key
+      ? overview(request, {
           required_by: {
             entries: [
               {
@@ -345,7 +432,7 @@ it("reads a grouped reverse alternative in prose and preserves the progression h
             ],
           },
         })
-      : response(request, { prerequisites: requirement }),
+      : overview(request, { prerequisites: [alternatives] }),
   );
   const { router, onReference } = setup(heritage.record_key);
   fireEvent.click(screen.getByRole("button", { name: "Progression" }));
@@ -385,30 +472,41 @@ it("reads a grouped reverse alternative in prose and preserves the progression h
 
 it("shows a terminal match’s additional conditions without loading the branch", async () => {
   const mandatory = [
-    { kind: "all_of", path: "/requirements", depth: 0, label: "All of" },
-    { ...requirement[1], depth: 1 },
     {
-      kind: "unresolved",
-      path: "/other",
-      depth: 1,
-      label: "can't have a patron deity",
+      kind: "all_of",
+      path: "/requirements",
+      label: "All of",
+      children: [
+        buddingSpeaker,
+        {
+          kind: "unresolved",
+          path: "/other",
+          label: "can't have a patron deity",
+          children: [],
+        },
+      ],
     },
-  ] satisfies ProgressionView["prerequisites"];
+  ] satisfies ProgressionRequirementView[];
   const reload = vi.fn();
   const stalledBranch = new Promise<ProgressionView>(() => {});
   getProgression.mockImplementation(async (request: ProgressionRequest) =>
-    request.offset
-      ? response(request, { artifact_generation: "changed" })
-      : request.selection.record_key === heritage.record_key
-        ? response(request, {
+    request.read.kind === "required_by"
+      ? response(
+          request,
+          { kind: "required_by", page: { entries: [] } },
+          { artifact_generation: "changed" },
+        )
+      : request.record_key === heritage.record_key
+        ? overview(request, {
             required_by: {
-              next_offset: 1,
+              next_offset: 12,
               entries: [
                 {
                   title: "Dependent feat",
                   navigation: speaker,
                   requirements: mandatory,
-                  witnesses: [{ path: "/0/0", alternative: false }],
+                  witnesses: [{ path: buddingSpeaker.path, alternative: false }],
+                  condensable_match: buddingSpeaker.path,
                 },
               ],
             },
@@ -432,24 +530,30 @@ it("shows a terminal match’s additional conditions without loading the branch"
 
 it("loads a pool on demand and continues it with the returned offset", async () => {
   getProgression.mockImplementation(async (request: ProgressionRequest) => {
-    if (request.direction !== "pool") {
-      return response(request, {
+    if (request.read.kind !== "pool") {
+      return overview(request, {
         ancestry_feat_pools: [{ label: "Elf", trait_key: "elf" }],
       });
     }
-    const entry = request.offset ? training : ancestryFeat;
+    const { offset, pool } = request.read;
+    const entry = offset ? training : ancestryFeat;
     return response(request, {
-      pool: {
-        entries: [
-          {
-            navigation: entry,
-            level: request.offset ? 5 : 1,
-            title: request.offset ? "Speaker in Training" : "Elven Instincts",
-            requirements: [],
-            witnesses: [],
-          },
-        ],
-        next_offset: request.offset ? undefined : 1,
+      kind: "pool",
+      pool,
+      contents: {
+        kind: "ancestry",
+        page: {
+          entries: [
+            {
+              navigation: entry,
+              level: offset ? 5 : 1,
+              title: offset ? "Speaker in Training" : "Elven Instincts",
+              requirements: [],
+              witnesses: [],
+            },
+          ],
+          next_offset: offset ? undefined : 12,
+        },
       },
     });
   });
@@ -465,16 +569,20 @@ it("loads a pool on demand and continues it with the returned offset", async () 
   );
   expect(screen.getByRole("link", { name: "Elven Instincts" })).toBeVisible();
   expect(getProgression).toHaveBeenLastCalledWith(
-    expect.objectContaining({ direction: "pool", trait_key: "elf", offset: 1 }),
+    expect.objectContaining({
+      record_key: aiuvarin.record_key,
+      read: { kind: "pool", pool: { kind: "ancestry", trait_key: "elf" }, offset: 12 },
+    }),
     expect.any(AbortSignal),
   );
 });
 
 it("offers record reload when the progression response is from another generation", async () => {
   const reload = vi.fn();
-  getProgression.mockImplementation(async (request: ProgressionRequest) =>
-    response(request, { artifact_generation: "changed", prerequisites: requirement }),
-  );
+  getProgression.mockImplementation(async (request: ProgressionRequest) => ({
+    ...overview(request, { prerequisites: [alternatives] }),
+    artifact_generation: "changed",
+  }));
   setup(speaker.record_key, reload);
   fireEvent.click(screen.getByRole("button", { name: "Progression" }));
   fireEvent.click(await screen.findByRole("button", { name: "Reload record" }));
@@ -491,16 +599,23 @@ it("pages access routes independently and opens a route's record in the drawer",
     slot: "Class feat",
     context: [],
     notes: [],
-    requirements: [],
-    witnesses: [],
+    requirements: { kind: "omitted" } as const,
   });
   getProgression.mockImplementation(async (request: ProgressionRequest) =>
-    response(request, {
-      access_routes:
-        request.direction === "access_routes"
-          ? { entries: [route(training, "Second route", 4)] }
-          : { entries: [route(speaker, "First route", 1)], next_offset: 12 },
-    }),
+    request.read.kind === "access_providers"
+      ? response(request, {
+          kind: "access_providers",
+          page: { entries: [route(training, "Second route", 4)], next_offset: null },
+        })
+      : overview(request, {
+          available_through: {
+            ...emptyAccess,
+            access_providers: {
+              entries: [route(speaker, "First route", 1)],
+              next_offset: 12,
+            },
+          },
+        }),
   );
 
   const { onReference, router } = setup(heritage.record_key);
@@ -513,8 +628,8 @@ it("pages access routes independently and opens a route's record in the drawer",
   expect(await screen.findByRole("link", { name: "Second route" })).toBeVisible();
   expect(first).toBeVisible();
   expect(getProgression.mock.calls[1]?.[0]).toMatchObject({
-    direction: "access_routes",
-    offset: 12,
+    record_key: heritage.record_key,
+    read: { kind: "access_providers", offset: 12 },
   });
 
   fireEvent.click(first);
@@ -528,35 +643,111 @@ it("pages access routes independently and opens a route's record in the drawer",
   expect(router.latestLocation.pathname).toBe("/records/" + heritage.record_key);
 });
 
-it("reads only prerequisite branches under Prerequisites and exposes an exact Graph link", async () => {
-  const linked = { ...requirement[1], depth: 0, has_prerequisites: true };
+it("shows acquisition routes for a nested requirement from an access pool page", async () => {
   getProgression.mockImplementation(async (request: ProgressionRequest) => {
-    if (request.selection.record_key === speaker.record_key)
-      return response(request, { prerequisites: [linked] });
-    if (request.selection.record_key === heritage.record_key)
-      return response(request, {
-        prerequisites: [{ ...requirement[2], depth: 0, has_prerequisites: true }],
-        required_by: {
-          entries: [
-            {
-              navigation: speaker,
-              title: "Speaker’s Defense",
-              requirements: [],
-              witnesses: [],
-            },
-          ],
-        },
+    if (request.read.kind !== "pool") {
+      return overview(request, {
+        access_pools: [
+          { kind: "archetype_feats", label: "Archetype feats", notes: [] },
+        ],
       });
-    return response(request, {
-      prerequisites: [
-        {
-          kind: "unresolved",
-          label: "A performance of your own",
-          path: "/0",
-          depth: 0,
+    }
+    return response(
+      request,
+      {
+        kind: "pool",
+        pool: request.read.pool,
+        contents: {
+          kind: "access",
+          page: {
+            entries: [
+              {
+                id: "test",
+                title: "Familiar upgrade",
+                navigation: speaker,
+                level: 4,
+                slot: "Class feat",
+                context: [],
+                notes: [],
+                requirements: {
+                  kind: "included",
+                  tree: [
+                    {
+                      kind: "any_of",
+                      path: "/0",
+                      label: "Any of",
+                      children: [
+                        {
+                          kind: "companion",
+                          path: "/0/0",
+                          label: "a familiar",
+                          companion: "familiar",
+                          children: [],
+                        },
+                        {
+                          kind: "unresolved",
+                          path: "/0/1",
+                          label: "another companion",
+                          children: [],
+                        },
+                      ],
+                    },
+                  ],
+                  witnesses: [],
+                },
+              },
+            ],
+            next_offset: null,
+          },
         },
-      ],
-    });
+      },
+      {
+        companion_acquisition: [
+          {
+            capability: "familiar",
+            label: "Ways to get a familiar",
+            providers: [
+              {
+                record: { navigation: training, title: "Familiar training" },
+                special: false,
+                routes: [],
+              },
+            ],
+          },
+        ],
+      },
+    );
+  });
+
+  setup(heritage.record_key);
+  fireEvent.click(screen.getByRole("button", { name: "Progression" }));
+  fireEvent.click(await screen.findByText("Archetype feats", { exact: true }));
+  const acquisition = await screen.findByText("Ways to get a familiar");
+  expect(screen.getByText("Prerequisites").parentElement).toHaveTextContent(
+    "a familiar or another companion",
+  );
+  fireEvent.click(acquisition);
+  expect(await screen.findByRole("link", { name: "Familiar training" })).toBeVisible();
+});
+
+it("reads only prerequisite branches under Prerequisites and exposes an exact Graph link", async () => {
+  getProgression.mockImplementation(async (request: ProgressionRequest) => {
+    if (request.read.kind === "overview")
+      return overview(request, {
+        prerequisites: [{ ...buddingSpeaker, has_prerequisites: true }],
+      });
+    const prerequisites =
+      request.record_key === heritage.record_key
+        ? [{ ...speakerTraining, has_prerequisites: true }]
+        : [
+            {
+              kind: "unresolved",
+              label: "A performance of your own",
+              path: "/0",
+              children: [],
+            } satisfies ProgressionRequirementView,
+          ];
+    return response(request, { kind: "prerequisites", prerequisites });
   });
   setup(speaker.record_key);
   fireEvent.click(screen.getByRole("button", { name: "Progression" }));
@@ -577,9 +768,14 @@ it("reads only prerequisite branches under Prerequisites and exposes an exact Gr
   expect(
     new URL(href!, "http://localhost").searchParams.get("record_progression_view"),
   ).toBe("graph");
-  expect(getProgression.mock.calls.map(([request]) => request.direction)).toEqual([
-    "branch",
-    "branch",
-    "branch",
+  expect(
+    getProgression.mock.calls.map(([request]) => [
+      request.record_key,
+      request.read.kind,
+    ]),
+  ).toEqual([
+    [speaker.record_key, "overview"],
+    [heritage.record_key, "prerequisites"],
+    [training.record_key, "prerequisites"],
   ]);
 });
