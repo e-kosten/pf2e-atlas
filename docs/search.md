@@ -109,7 +109,7 @@ Choose **Character Advancement** in **Kind**, then use **Advanced** and
 Use **Add group** to combine whole prerequisite conditions with **All
 conditions match** or **At least one condition matches**. Within each
 condition, the skill or attribute and its comparison apply to one written
-prerequisite.
+prerequisite. Use **No conditions match** to exclude matches.
 
 A filter can match one branch of an alternative. Trained Nature finds Cavalier
 Dedication, which accepts Nature or Society. Open a result to read its full

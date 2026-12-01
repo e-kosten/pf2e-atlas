@@ -1955,6 +1955,10 @@ function BuilderOperatorSelector(props: OperatorSelectorProps) {
   if (editing && (levelBounds(editing.rule) || booleanComparison(field, editing.rule)))
     return null;
   const excluded = !!editing?.rule.meta?.atlasExcluded;
+  const prerequisite =
+    props.field === "feat.skill_prerequisites" ||
+    props.field === "feat.attribute_prerequisites";
+  if (prerequisite && props.value === "exists" && !excluded) return null;
   const operators =
     field?.operators.filter(
       (operator) => operator.operator !== "state" || props.value === "state",
@@ -2006,6 +2010,15 @@ function BuilderOperatorSelector(props: OperatorSelectorProps) {
       onChange={(next) => {
         if (!editing) return props.handleOnChange(next);
         const negate = next.startsWith("not:");
+        if (prerequisite && next === "exists") {
+          const active = document.activeElement as HTMLElement | null;
+          restoreOverlayFocus(
+            active
+              ?.closest(".rule")
+              ?.querySelector<HTMLElement>(".rule-fields input") ?? null,
+            active,
+          );
+        }
         editing.replace({
           ...editing.rule,
           operator: negate ? next.slice(4) : next,

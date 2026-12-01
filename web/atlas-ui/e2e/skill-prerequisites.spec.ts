@@ -70,6 +70,9 @@ test("authors a skill and its rank in Advanced and finds named and unrestricted 
   ).toHaveCount(0);
   const drawer = await openAdvanced(page);
   await addCondition(drawer, "Skill prerequisite");
+  await expect(
+    drawer.getByRole("combobox", { name: "Condition for Skill prerequisite" }),
+  ).toHaveCount(0);
   const collection = drawer.locator(".filter-collection-condition");
   await selectAcrobatics(page, collection);
   await collection
@@ -193,6 +196,11 @@ test("applies inclusive skill and attribute thresholds in Advanced", async ({
   await page.goto(search("class_feat", "general_feat", "skill_feat"));
   const attributeDrawer = await openAdvanced(page);
   await addCondition(attributeDrawer, "Attribute prerequisite");
+  await expect(
+    attributeDrawer.getByRole("combobox", {
+      name: "Condition for Attribute prerequisite",
+    }),
+  ).toHaveCount(0);
   collection = attributeDrawer.locator(".filter-collection-condition");
   const attribute = collection.getByRole("combobox", {
     name: "Attribute",
@@ -310,4 +318,43 @@ test("keeps presence and imported compound prerequisites editable inside an oute
   await expect(attribute.getByRole("combobox", { name: "Add condition" })).toHaveCount(
     0,
   );
+});
+
+test("keeps an existing negative prerequisite visible and editable", async ({
+  page,
+}) => {
+  const prerequisite = {
+    kind: "exists" as const,
+    scope_id: "skill",
+    collection: "feat.skill_prerequisites",
+    predicate: {
+      kind: "compare" as const,
+      field: "skill",
+      op: "eq" as const,
+      value: "nature",
+    },
+  };
+  const filter = encodeFilterUrl({ kind: "not", predicate: prerequisite });
+  await page.goto("/search?filter=" + filter);
+  const drawer = await openAdvanced(page);
+  const operator = drawer.getByRole("combobox", {
+    name: "Condition for Skill prerequisite",
+    exact: true,
+  });
+  await expect(operator).toBeVisible();
+  await expect(
+    drawer.getByText("has no", { exact: true }).filter({ visible: true }),
+  ).toBeVisible();
+  await choose(page, operator, "has");
+  await expect(operator).toHaveCount(0);
+  await expect(
+    drawer.getByRole("combobox", { name: "Filter field", exact: true }),
+  ).toBeFocused();
+  await expect
+    .poll(() => decodeFilterUrl(new URL(page.url()).searchParams.get("filter")!))
+    .toMatchObject({
+      kind: "exists",
+      collection: prerequisite.collection,
+      predicate: prerequisite.predicate,
+    });
 });
