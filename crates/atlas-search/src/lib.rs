@@ -25,7 +25,7 @@ mod page;
 mod progression;
 #[cfg(any(test, feature = "read-metrics"))]
 mod read_metrics;
-pub use atlas_index::{PrerequisiteDependent, ProgressionPage};
+pub use atlas_index::{PrerequisiteBranches, PrerequisiteDependent, ProgressionPage};
 mod records;
 mod reference_resolution;
 mod references;

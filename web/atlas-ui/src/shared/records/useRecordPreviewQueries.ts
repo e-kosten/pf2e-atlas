@@ -1,3 +1,4 @@
+import type { RecordReferenceOrigin } from "./PreparedContent";
 import { isJournalPassage } from "./journalPassage";
 import { hashKey, useQueries, type UseQueryOptions } from "@tanstack/react-query";
 import { getEncounterReference } from "../../api/atlasApi";
@@ -37,6 +38,7 @@ export type ReadingFrame = {
   selection?: RecordNavigationView;
   fields?: string[];
   landing?: RecordNavigationView;
+  origin?: RecordReferenceOrigin;
   context?: { identity: string; generation: string | null; conditionId?: number };
 };
 

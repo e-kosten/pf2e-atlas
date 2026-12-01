@@ -810,6 +810,7 @@ export function useSearchWorkspace({
       landing: reading.landing ?? reading.request?.landing,
       view: view.view,
       tab: view.tab,
+      progressionGraph: view.progressionGraph,
       page: urlSearchPage(atlasRouter.latestLocation.search),
     });
     if (atlasRouter.buildLocation(destination).href !== atlasRouter.latestLocation.href)

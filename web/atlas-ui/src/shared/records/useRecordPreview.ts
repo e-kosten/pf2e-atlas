@@ -1,3 +1,4 @@
+import type { RecordReferenceOrigin } from "./PreparedContent";
 import { useContextualBack } from "../../app/contextualBack";
 import { useDismissOnReadingNavigation } from "../ui/overlays/useDismissOnReadingNavigation";
 import { RecordContextError } from "./recordContextError";
@@ -87,6 +88,7 @@ function sameDocument(current: ReadingFrame, next: ReadingFrame) {
     JSON.stringify(current.selection) === JSON.stringify(next.selection) &&
     JSON.stringify(current.fields) === JSON.stringify(next.fields) &&
     JSON.stringify(current.landing) === JSON.stringify(next.landing) &&
+    current.origin?.linkKey === next.origin?.linkKey &&
     current.context?.conditionId === next.context?.conditionId &&
     current.context?.identity === next.context?.identity
   );
@@ -536,6 +538,7 @@ export function useRecordPreview(
       anchor?: HTMLElement,
       navigation?: RecordNavigationView,
       landing?: RecordNavigationView,
+      origin?: RecordReferenceOrigin,
     ) => {
       const condition = encounterContext?.conditions?.find(
         (condition) =>
@@ -557,6 +560,7 @@ export function useRecordPreview(
           destination: { kind: "record", navigation: destinationNavigation },
           selection: condition ? destinationNavigation : navigation,
           landing,
+          origin,
           generation: sourceGeneration,
           context:
             contextual && encounterContext
@@ -605,6 +609,7 @@ export function useRecordPreview(
     openingStatus: initialLoading && showDrawer,
     navigationPending: Boolean(activePending),
     navigationStatus: Boolean(activePending && showProgress),
+    origin: frame?.origin,
     destination,
     help: standalone && definition ? (definition.help ?? undefined) : help,
     definition,

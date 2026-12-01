@@ -1,5 +1,5 @@
 import type { RecordDetailView } from "../../generated/atlas";
-import type { RecordReferenceHandler } from "./PreparedContent";
+import type { RecordReferenceHandler, RecordReferenceOrigin } from "./PreparedContent";
 
 export type RecordPreviewAnchor = HTMLElement;
 
@@ -30,6 +30,7 @@ export type RecordPreviewContentProps = {
   retryLabel?: string;
   onClose: () => void;
   onNavigateAway?: () => void;
+  origin?: RecordReferenceOrigin;
   restoreAnchorFocus?: boolean;
   fallbackFocus?: () => HTMLElement | null | undefined;
   onReference: RecordReferenceHandler;

@@ -5,7 +5,11 @@ import {
   type QueryClient,
 } from "@tanstack/react-query";
 import { AtlasApiError, getProgression, getRelatedRecords } from "../../api/atlasApi";
-import type { ProgressionRequest, RecordNavigationView } from "../../generated/atlas";
+import type {
+  ProgressionRequest,
+  ProgressionView,
+  RecordNavigationView,
+} from "../../generated/atlas";
 import {
   isArtifactGenerationChanged,
   referenceQueryMeta,
@@ -42,6 +46,10 @@ export async function loadProgression(
     throw new AtlasApiError(200, "Invalid progression response");
   }
   return result;
+}
+
+export function hasProgressionGraph(data: ProgressionView) {
+  return data.prerequisites.length > 0 || data.required_by.entries.length > 0;
 }
 
 export function progressionQuery(
@@ -88,7 +96,7 @@ export async function prepareProgression(
   selection: RecordNavigationView,
   generation: string,
 ) {
-  const overview = progressionQuery(selection, generation);
+  const overview = progressionQuery(selection, generation, { branch: true });
   const related = relatedRecordQueryOptions(selection, generation);
   const overviewRequest = client.fetchQuery(overview);
   const relatedRequest = client.fetchQuery(related);

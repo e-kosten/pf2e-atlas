@@ -35,11 +35,17 @@ import {
   useSourceSectionSelection,
   type SourceContentLocation,
 } from "./SourceSectionSelectionContext";
+export type RecordReferenceOrigin = {
+  kind: "progression-list";
+  linkKey: string;
+  rememberHandoff: () => void;
+};
 export type RecordReferenceHandler = (
   recordKey: string,
   anchor?: HTMLElement,
   navigation?: RecordNavigationView,
   landing?: RecordNavigationView,
+  origin?: RecordReferenceOrigin,
 ) => void;
 const NO_RELATIONSHIPS: RecordRelationshipView[] = [];
 // Plain check/area text inside a reference remains part of that reference.

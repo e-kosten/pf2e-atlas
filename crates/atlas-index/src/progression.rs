@@ -20,6 +20,12 @@ pub struct ProgressionPage<T> {
     pub has_more: bool,
 }
 
+#[derive(Clone, Copy, Default)]
+pub struct PrerequisiteBranches {
+    pub has_prerequisites: bool,
+    pub has_dependents: bool,
+}
+
 pub struct PrerequisiteDependent {
     pub record_key: RecordKey,
     pub leaf_paths: Vec<String>,
@@ -126,40 +132,36 @@ impl SqliteIndexReader {
         )
     }
 
-    pub fn related_progression_keys(
+    pub fn prerequisite_branches(
         &self,
         keys: &[RecordKey],
-        include_incoming_access: bool,
-    ) -> Result<BTreeSet<RecordKey>, IndexError> {
+    ) -> Result<BTreeMap<RecordKey, PrerequisiteBranches>, IndexError> {
+        if keys.is_empty() {
+            return Ok(BTreeMap::new());
+        }
         let keys = serde_json::to_string(keys)?;
-        let packs = self
-            .context()
-            .reference_preparation
-            .as_ref()
-            .filter(|p| p.source_package.as_deref() == Some("pf2e"))
-            .map(|p| serde_json::to_string(&p.pack_systems))
-            .transpose()?;
         self.count_statement();
         let mut statement = self.native()?.prepare_cached(&format!(
-            "SELECT r.key FROM records r
-             WHERE r.key IN (SELECT value FROM json_each(?1)) AND (
+            "SELECT r.key,
+                EXISTS(SELECT 1 FROM record_progression p
+                    WHERE p.record_id=r.record_id AND p.requirements_json IS NOT NULL),
                 {HAS_PREREQUISITE_DEPENDENTS}
-                OR EXISTS(SELECT 1 FROM relationship_occurrences access
-                    WHERE access.kind='FeatAccess' AND access.record_id=r.record_id)
-                OR (?3 AND EXISTS(SELECT 1 FROM relationship_occurrences access
-                    WHERE access.kind='FeatAccess' AND access.target_record_id=r.record_id))
-                OR EXISTS(SELECT 1 FROM record_progression own
-                    WHERE own.record_id=r.record_id AND own.ancestry_access_json IS NOT NULL)
-                OR (?2 IS NOT NULL AND {CURRENT_SYSTEM_PACK} AND {ANCESTRY_FEAT_MATCH} AND EXISTS(
-                    SELECT 1 FROM record_progression pool
-                    WHERE pool.ancestry_access_json IS NOT NULL AND {HERITAGE_ACCESS_MATCH}
-                ))
-             )",
+             FROM records r WHERE r.key IN (SELECT value FROM json_each(?1))",
         ))?;
-        let rows = statement.query_map(params![keys, packs, include_incoming_access], |row| {
-            row.get(0)
+        let rows = statement.query_map([keys], |row| {
+            Ok((
+                row.get(0)?,
+                PrerequisiteBranches {
+                    has_prerequisites: row.get(1)?,
+                    has_dependents: row.get(2)?,
+                },
+            ))
         })?;
-        rows.map(|row| indexed_key(row?)).collect()
+        rows.map(|row| {
+            let (key, branches) = row?;
+            Ok((indexed_key(key)?, branches))
+        })
+        .collect()
     }
 
     pub fn read_prerequisite_dependents(

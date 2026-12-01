@@ -62,7 +62,7 @@ import {
   type ProgressionEdge,
 } from "./progressionGraphLayout";
 import { ProgressionError } from "./ProgressionError";
-import { progressionQuery } from "./recordExploreQueries";
+import { hasProgressionGraph, progressionQuery } from "./recordExploreQueries";
 import "./progressionGraph.css";
 
 const graphTooltipMedia = "(hover: hover)";
@@ -119,10 +119,7 @@ export default function ProgressionGraph(props: Props) {
     );
   }
   if (!overview.data) return <LoadingStatus label="Loading progression…" />;
-  if (
-    !overview.data.prerequisites.length &&
-    !overview.data.required_by.entries.length
-  ) {
+  if (!hasProgressionGraph(overview.data)) {
     const ancestry =
       overview.data.ancestry_feat_pools.length ||
       overview.data.available_through.entries.length;

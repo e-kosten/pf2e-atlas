@@ -369,3 +369,20 @@ it("preserves an explicitly cleared character lookup across URL serialization", 
     characterAbilityView(characterDestination("pc", find).search)?.query,
   ).toBeUndefined();
 });
+
+it("retains exact Graph landing intent only for a Progression record link", () => {
+  const progression = {
+    record_view: "explore",
+    record_tab: "progression",
+    record_progression_view: "graph",
+  };
+  for (const kind of ["record", "search_record", "list_record"] as const) {
+    expect(canonicalRouteSearch(kind, progression)).toMatchObject(progression);
+    expect(
+      canonicalRouteSearch(kind, { ...progression, record_tab: "similar" }),
+    ).not.toHaveProperty("record_progression_view");
+    expect(
+      canonicalRouteSearch(kind, { ...progression, record_view: "read" }),
+    ).not.toHaveProperty("record_progression_view");
+  }
+});

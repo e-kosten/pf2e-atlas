@@ -113,7 +113,11 @@ function readingRank(search: AtlasSearchParams): number | undefined {
 
 export type RecordExploreTab =
   "incoming" | "outgoing" | "similar" | "versions" | "progression";
-export type ReadingViewInput = { view?: "read" | "explore"; tab?: RecordExploreTab };
+export type ReadingViewInput = {
+  view?: "read" | "explore";
+  tab?: RecordExploreTab;
+  progressionGraph?: true;
+};
 
 export function readingView(search: AtlasSearchParams): ReadingViewInput {
   const mode = readingParam(search, "record_view");
@@ -125,7 +129,14 @@ export function readingView(search: AtlasSearchParams): ReadingViewInput {
     !["incoming", "outgoing", "similar", "versions", "progression"].includes(tab)
   )
     throw new ReadingUrlError("This record link contains an invalid Explore tab.");
+  const graph =
+    mode === "explore" && tab === "progression"
+      ? readingParam(search, "record_progression_view")
+      : undefined;
+  if (graph !== undefined && graph !== "graph")
+    throw new ReadingUrlError("This record link contains an invalid progression view.");
   return {
+    ...(graph === "graph" ? { progressionGraph: true } : {}),
     view: mode === "explore" ? "explore" : "read",
     tab: tab as RecordExploreTab | undefined,
   };

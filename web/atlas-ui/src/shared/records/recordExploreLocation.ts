@@ -21,13 +21,15 @@ export function useRecordExploreLocation() {
   const contextRouter = useRouter({ warn: false });
   const router = contextRouter ?? atlasRouter;
   const search = useRouterState({ router, select: (state) => state.location.search });
-  const { view: mode = "read", tab } = readingView(search);
+  const { view: mode = "read", tab, progressionGraph } = readingView(search);
   const resetPending = useRef(false);
   const update = useCallback(
     (mode: "read" | "explore", tab: RecordExploreTab | undefined, replace = false) => {
       const next = { ...router.latestLocation.search };
       if (mode === "explore") next.record_view = "explore";
       else delete next.record_view;
+      if (mode !== "explore" || tab !== "progression")
+        delete next.record_progression_view;
       if (tab) next.record_tab = tab;
       else delete next.record_tab;
       return router.navigate({
@@ -53,6 +55,7 @@ export function useRecordExploreLocation() {
   return {
     mode,
     tab,
+    progressionGraph,
     resetUnavailableVersions,
     setMode: (mode: "read" | "explore", targetTab?: RecordExploreTab) =>
       void update(mode, targetTab ?? readingView(router.latestLocation.search).tab),

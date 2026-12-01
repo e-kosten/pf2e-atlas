@@ -15,7 +15,9 @@ use atlas_record::progression::{
     ProficiencySubject, ProgressionRecord, SkillGroup, SpellQualification, TraditionSkillSource,
 };
 use atlas_record::source_record::{ActorSave, ClassProficiency, SourceBackedRecord};
-use atlas_search::{AtlasRetrievalService, GetRecordsRequest, ProgressionPage};
+use atlas_search::{
+    AtlasRetrievalService, GetRecordsRequest, PrerequisiteBranches, ProgressionPage,
+};
 use std::collections::{BTreeMap, BTreeSet};
 
 const PAGE_SIZE: usize = 12;
@@ -90,8 +92,11 @@ impl AtlasAppService {
             };
 
             if overview && let Some(progression) = &progression {
-                let titles = prerequisite_titles(retrieval, std::iter::once(progression))?;
-                view.prerequisites = requirement_views(progression, retrieval, &titles).0;
+                let targets = prerequisite_targets(std::iter::once(progression));
+                let titles = prerequisite_titles(retrieval, &targets)?;
+                let branches = retrieval.prerequisite_branches(&targets)?;
+                view.prerequisites =
+                    requirement_views(progression, retrieval, &titles, &branches).0;
                 view.ancestry_feat_pools = progression
                     .ancestry_access
                     .iter()
@@ -191,7 +196,10 @@ pub(crate) fn record_hint(
     }
     let mut inline_links = Vec::new();
     if let Some(progression) = retrieval.read_progression(source.key())? {
-        let titles = prerequisite_titles(retrieval, std::iter::once(&progression))?;
+        let titles = prerequisite_titles(
+            retrieval,
+            &prerequisite_targets(std::iter::once(&progression)),
+        )?;
         for (index, clause) in progression.requirements.iter().enumerate() {
             if let Some(text) = source.authored_content_at(&clause.locator).value() {
                 let mut spans = BTreeMap::new();
@@ -237,18 +245,23 @@ pub(crate) fn record_hint(
     }))
 }
 
-fn prerequisite_titles<'a>(
-    retrieval: &AtlasRetrievalService,
+fn prerequisite_targets<'a>(
     records: impl Iterator<Item = &'a ProgressionRecord>,
-) -> AppServiceResult<BTreeMap<RecordKey, String>> {
-    let keys: Vec<_> = records
+) -> Vec<RecordKey> {
+    records
         .flat_map(ProgressionRecord::record_targets)
         .map(|target| target.target_key.clone())
         .collect::<BTreeSet<_>>()
         .into_iter()
-        .collect();
+        .collect()
+}
+
+fn prerequisite_titles(
+    retrieval: &AtlasRetrievalService,
+    keys: &[RecordKey],
+) -> AppServiceResult<BTreeMap<RecordKey, String>> {
     Ok(retrieval
-        .get_records(GetRecordsRequest { record_keys: &keys })?
+        .get_records(GetRecordsRequest { record_keys: keys })?
         .records
         .into_iter()
         .filter_map(|summary| Some((summary.key, summary.name.as_value()?.clone())))
@@ -294,10 +307,6 @@ fn project_page(
     let records = retrieval
         .get_records(GetRecordsRequest { record_keys: &keys })?
         .records;
-    // A dependent's other access sources are available from its full Progression
-    // view. Keep this branch focused on additional requirements and onward paths.
-    let mut related = retrieval.related_progression_keys(&keys, false)?;
-    access::add_native_continuations(retrieval, &records, &mut related)?;
     let summaries = records
         .into_iter()
         .map(|summary| (summary.key.clone(), summary))
@@ -306,7 +315,15 @@ fn project_page(
         .iter()
         .map(|key| retrieval.read_progression(key))
         .collect::<Result<Vec<_>, _>>()?;
-    let titles = prerequisite_titles(retrieval, progressions.iter().flatten())?;
+    let targets = prerequisite_targets(progressions.iter().flatten());
+    let titles = prerequisite_titles(retrieval, &targets)?;
+    let branch_keys = targets
+        .into_iter()
+        .chain(keys)
+        .collect::<BTreeSet<_>>()
+        .into_iter()
+        .collect::<Vec<_>>();
+    let branches = retrieval.prerequisite_branches(&branch_keys)?;
     let next_offset = has_more.then_some(offset + members.len());
     let mut entries = Vec::with_capacity(members.len());
     for ((key, evidence), progression) in members.into_iter().zip(progressions) {
@@ -317,7 +334,7 @@ fn project_page(
         })?;
         let (requirements, witnesses) = progression
             .as_ref()
-            .map(|value| requirement_views(value, retrieval, &titles))
+            .map(|value| requirement_views(value, retrieval, &titles, &branches))
             .unwrap_or_default();
         entries.push(ProgressionEntryView {
             navigation: navigation(&key, retrieval),
@@ -327,7 +344,9 @@ fn project_page(
                 .cloned()
                 .unwrap_or_else(|| "Unnamed record".to_owned()),
             level: display_level(summary),
-            has_related_progression: related.contains(&key),
+            has_prerequisite_dependents: branches
+                .get(&key)
+                .is_some_and(|branch| branch.has_dependents),
             requirements,
             witnesses: witnesses
                 .into_iter()
@@ -345,10 +364,12 @@ fn requirement_views(
     record: &ProgressionRecord,
     retrieval: &AtlasRetrievalService,
     titles: &BTreeMap<RecordKey, String>,
+    branches: &BTreeMap<RecordKey, PrerequisiteBranches>,
 ) -> (Vec<ProgressionRequirementView>, Vec<ProgressionWitnessView>) {
     let mut rendered = RequirementViews {
         retrieval,
         titles,
+        branches,
         requirements: Vec::new(),
         witnesses: Vec::new(),
     };
@@ -362,6 +383,7 @@ fn requirement_views(
             path: "/requirements".to_owned(),
             navigation: None,
             companion: None,
+            has_prerequisites: false,
         });
     }
     for (index, clause) in record.requirements.iter().enumerate() {
@@ -375,6 +397,7 @@ fn requirement_views(
 struct RequirementViews<'a> {
     retrieval: &'a AtlasRetrievalService,
     titles: &'a BTreeMap<RecordKey, String>,
+    branches: &'a BTreeMap<RecordKey, PrerequisiteBranches>,
     requirements: Vec<ProgressionRequirementView>,
     witnesses: Vec<ProgressionWitnessView>,
 }
@@ -501,6 +524,10 @@ impl RequirementViews<'_> {
             });
             navigation(record_key, self.retrieval)
         });
+        let has_prerequisites = expression
+            .linked_record()
+            .and_then(|(key, _)| self.branches.get(key))
+            .is_some_and(|branch| branch.has_prerequisites);
         self.requirements.push(ProgressionRequirementView {
             kind,
             depth,
@@ -508,6 +535,7 @@ impl RequirementViews<'_> {
             link_suffix,
             path: path.to_owned(),
             navigation: destination,
+            has_prerequisites,
             companion: match expression {
                 Expr::Companion { capability, .. } => Some(*capability),
                 _ => None,

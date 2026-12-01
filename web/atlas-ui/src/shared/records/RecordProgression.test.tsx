@@ -324,7 +324,12 @@ it("uses the supplied name casing and restores the written text when links chang
   );
 });
 
-it("opens a reverse alternative in place and preserves the progression history", async () => {
+it("reads a grouped reverse alternative in prose and preserves the progression history", async () => {
+  const grouped = [
+    { kind: "all_of", path: "/requirements", depth: 0, label: "All of" },
+    ...requirement.map((entry) => ({ ...entry, depth: entry.depth + 1 })),
+    { kind: "proficiency", path: "/medicine", depth: 1, label: "Trained in Medicine" },
+  ] satisfies ProgressionView["prerequisites"];
   getProgression.mockImplementation(async (request: ProgressionRequest) =>
     request.selection.record_key === heritage.record_key
       ? response(request, {
@@ -334,8 +339,7 @@ it("opens a reverse alternative in place and preserves the progression history",
                 title: "Speaker’s Defense",
                 navigation: speaker,
                 level: 5,
-                has_related_progression: false,
-                requirements: requirement,
+                requirements: grouped,
                 witnesses: [{ path: "/0/0", alternative: true }],
               },
             ],
@@ -349,8 +353,11 @@ it("opens a reverse alternative in place and preserves the progression history",
   expect(screen.getByText("Alternative prerequisite")).toBeVisible();
   expect(screen.getByText("Level 5")).toBeVisible();
   expect(router.latestLocation.search.record_tab).toBe("progression");
-  fireEvent.click(screen.getByRole("button", { name: "Expand Speaker’s Defense" }));
-  expect(await screen.findByText("Any of")).toBeVisible();
+  expect(
+    screen.getByText("Prerequisites", { exact: true }).parentElement,
+  ).toHaveTextContent(
+    "Prerequisites (Budding Speaker or Speaker in Training) and Trained in Medicine",
+  );
   expect(getProgression).toHaveBeenCalledTimes(1);
   expect(screen.getByRole("link", { name: "Speaker in Training" })).toBeVisible();
   expect(
@@ -361,16 +368,19 @@ it("opens a reverse alternative in place and preserves the progression history",
   fireEvent.click(title, { metaKey: true });
   expect(onReference).not.toHaveBeenCalled();
   fireEvent.click(title);
-  expect(onReference).toHaveBeenCalledWith(speaker.record_key, title, speaker);
+  expect(onReference).toHaveBeenCalledWith(
+    speaker.record_key,
+    title,
+    speaker,
+    undefined,
+    expect.objectContaining({ kind: "progression-list" }),
+  );
   expect(router.latestLocation.pathname).toBe("/records/" + heritage.record_key);
-  expect(
-    screen.getByRole("link", { name: "Explore progression for Speaker’s Defense" }),
-  ).toHaveAttribute("href", expect.stringContaining("record_tab=progression"));
   await act(async () => router.history.back());
   expect(screen.getByRole("button", { name: "Progression" })).toBeVisible();
   await act(async () => router.history.forward());
   expect(await screen.findByText("Required by")).toBeVisible();
-  expect(await screen.findByText("Any of")).toBeVisible();
+  expect(await screen.findByText("Trained in Medicine", { exact: true })).toBeVisible();
 });
 
 it("shows a terminal match’s additional conditions without loading the branch", async () => {
@@ -397,7 +407,6 @@ it("shows a terminal match’s additional conditions without loading the branch"
                 {
                   title: "Dependent feat",
                   navigation: speaker,
-                  has_related_progression: false,
                   requirements: mandatory,
                   witnesses: [{ path: "/0/0", alternative: false }],
                 },
@@ -408,10 +417,8 @@ it("shows a terminal match’s additional conditions without loading the branch"
   );
   setup(heritage.record_key, reload);
   fireEvent.click(screen.getByRole("button", { name: "Progression" }));
-  fireEvent.click(await screen.findByRole("button", { name: "Expand Dependent feat" }));
-  expect(await screen.findByRole("heading", { name: "Also requires" })).toBeVisible();
+  expect(await screen.findByText("can't have a patron deity")).toBeVisible();
   expect(getProgression).toHaveBeenCalledTimes(1);
-  expect(screen.getByText("can't have a patron deity")).toBeVisible();
   expect(
     screen.queryByRole("link", { name: "Budding Speaker" }),
   ).not.toBeInTheDocument();
@@ -438,7 +445,6 @@ it("loads a pool on demand and continues it with the returned offset", async () 
             navigation: entry,
             level: request.offset ? 5 : 1,
             title: request.offset ? "Speaker in Training" : "Elven Instincts",
-            has_related_progression: false,
             requirements: [],
             witnesses: [],
           },
@@ -483,7 +489,6 @@ it("pages access routes independently and opens a route's record in the drawer",
     title,
     level,
     slot: "Class feat",
-    has_related_progression: false,
     context: [],
     notes: [],
     requirements: [],
@@ -513,6 +518,68 @@ it("pages access routes independently and opens a route's record in the drawer",
   });
 
   fireEvent.click(first);
-  expect(onReference).toHaveBeenCalledWith(speaker.record_key, first, speaker);
+  expect(onReference).toHaveBeenCalledWith(
+    speaker.record_key,
+    first,
+    speaker,
+    undefined,
+    expect.objectContaining({ kind: "progression-list" }),
+  );
   expect(router.latestLocation.pathname).toBe("/records/" + heritage.record_key);
+});
+
+it("reads only prerequisite branches under Prerequisites and exposes an exact Graph link", async () => {
+  const linked = { ...requirement[1], depth: 0, has_prerequisites: true };
+  getProgression.mockImplementation(async (request: ProgressionRequest) => {
+    if (request.selection.record_key === speaker.record_key)
+      return response(request, { prerequisites: [linked] });
+    if (request.selection.record_key === heritage.record_key)
+      return response(request, {
+        prerequisites: [{ ...requirement[2], depth: 0, has_prerequisites: true }],
+        required_by: {
+          entries: [
+            {
+              navigation: speaker,
+              title: "Speaker’s Defense",
+              requirements: [],
+              witnesses: [],
+            },
+          ],
+        },
+      });
+    return response(request, {
+      prerequisites: [
+        {
+          kind: "unresolved",
+          label: "A performance of your own",
+          path: "/0",
+          depth: 0,
+        },
+      ],
+    });
+  });
+  setup(speaker.record_key);
+  fireEvent.click(screen.getByRole("button", { name: "Progression" }));
+  fireEvent.click(
+    await screen.findByRole("button", { name: "Expand Budding Speaker" }),
+  );
+  fireEvent.click(
+    await screen.findByRole("button", { name: "Expand Speaker in Training" }),
+  );
+  expect(await screen.findByText("A performance of your own")).toBeVisible();
+  expect(
+    screen.queryByRole("link", { name: "Speaker’s Defense" }),
+  ).not.toBeInTheDocument();
+  expect(screen.queryByRole("heading", { name: "Leads to" })).not.toBeInTheDocument();
+  const href = screen
+    .getByRole("link", { name: "View Budding Speaker in graph" })
+    .getAttribute("href");
+  expect(
+    new URL(href!, "http://localhost").searchParams.get("record_progression_view"),
+  ).toBe("graph");
+  expect(getProgression.mock.calls.map(([request]) => request.direction)).toEqual([
+    "branch",
+    "branch",
+    "branch",
+  ]);
 });
