@@ -445,6 +445,84 @@ it("refreshes active saved-list option counts through the existing membership in
   expect(api.discoverFilterCounts).toHaveBeenCalledTimes(2);
 });
 
+it("abandons initial saved-list counts and values when list membership changes", async () => {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const scope = { kind: "saved_list", list_ref: "research" } as const;
+  const listContext: FilterDiscoveryContext = { ...context, ...scope };
+  function pendingResponse() {
+    let resolve!: (data: unknown) => void;
+    const promise = new Promise<unknown>((resolvePromise) => {
+      resolve = resolvePromise;
+    });
+    return { promise, resolve };
+  }
+  const oldCounts = pendingResponse();
+  const newCounts = pendingResponse();
+  const oldValues = pendingResponse();
+  const newValues = pendingResponse();
+  api.discoverFilterCounts
+    .mockReturnValueOnce(oldCounts.promise)
+    .mockReturnValueOnce(newCounts.promise);
+  api.discoverFilterValues
+    .mockReturnValueOnce(oldValues.promise)
+    .mockReturnValueOnce(newValues.promise);
+  const contextualResponse = (count: number) => {
+    const value = response("bge-base", "generation-a", count).counts.value;
+    return {
+      kind: "contextual",
+      search_profile: "bge-base",
+      artifact_generation: "generation-a",
+      outcome: {
+        status: "available",
+        value: {
+          ...value,
+          options: value.options.map((option) => ({ ...option, label: option.value })),
+        },
+      },
+    };
+  };
+  function ListWrapper({ children }: { children: ReactNode }) {
+    return createElement(QueryClientProvider, { client }, children);
+  }
+  const { result } = renderHook(
+    () => ({
+      counts: useFilterOptionCounts(listContext, "traits", null, ["fire"], true, 128, [
+        "saved-list-filter-discovery",
+        "research",
+      ]),
+      page: useFilterVocabulary(scope, "traits", "", 0, [], true, {
+        context: listContext,
+        clauseId: null,
+      }),
+    }),
+    { wrapper: ListWrapper },
+  );
+  await waitFor(() => expect(api.discoverFilterCounts).toHaveBeenCalledTimes(1));
+  await waitFor(() => expect(api.discoverFilterValues).toHaveBeenCalledTimes(1));
+  act(() => {
+    void invalidateSavedListQueries(client, ["research"]);
+  });
+  await waitFor(() => expect(api.discoverFilterCounts).toHaveBeenCalledTimes(2));
+  await waitFor(() => expect(api.discoverFilterValues).toHaveBeenCalledTimes(2));
+  expect(api.discoverFilterCounts.mock.calls[0][1].aborted).toBe(true);
+  expect(api.discoverFilterValues.mock.calls[0][1].aborted).toBe(true);
+  await act(async () => {
+    oldCounts.resolve(response());
+    oldValues.resolve(contextualResponse(3));
+  });
+  expect(result.current.counts.counts.size).toBe(0);
+  expect(result.current.page.isPageCurrent).toBe(false);
+  await act(async () => {
+    newCounts.resolve(response("bge-base", "generation-a", 7));
+    newValues.resolve(contextualResponse(7));
+  });
+  await waitFor(() => {
+    expect(result.current.counts.counts.get("fire")).toBe(7);
+    expect(result.current.page.isPageCurrent).toBe(true);
+    expect(result.current.page.data?.counts?.get("fire")).toBe(7);
+  });
+});
+
 it("hides prior counts while a different filter refreshes", async () => {
   const { result, rerender } = renderHook(
     ({ activeContext }) =>
