@@ -1,10 +1,18 @@
 import { useQuery } from "@tanstack/react-query";
-import { Button, Empty } from "antd";
-import { ChevronRight, LocateFixed, Maximize2 } from "lucide-react";
+import { Button, Empty, Segmented, type TooltipProps } from "antd";
+import {
+  ArrowDown,
+  ArrowRight,
+  ChevronRight,
+  LocateFixed,
+  Maximize2,
+  PanelBottom,
+} from "lucide-react";
 import {
   useEffect,
   useRef,
   useState,
+  useSyncExternalStore,
   type MouseEvent,
   type ReactNode,
   type RefObject,
@@ -17,7 +25,11 @@ import type {
   RecordDetailView,
   RecordNavigationView,
 } from "../../generated/atlas";
-import { LoadingStatus, loadingFeedbackDelay } from "../ui/LoadingStatus";
+import {
+  LoadingStatus,
+  loadingFeedbackDelay,
+  useDelayedLoading,
+} from "../ui/LoadingStatus";
 import { PaneIconButton } from "../ui/actions/PaneAction";
 import { AtlasModal } from "../ui/overlays/AtlasModal";
 import type { RecordReferenceHandler } from "./PreparedContent";
@@ -31,6 +43,7 @@ import {
 } from "./progressionGraphModel";
 import {
   ProgressionGraphCanvas,
+  ignorePointerFocusForTooltip,
   restoreGraphCardFocus,
   type ProgressionCanvasActions,
 } from "./ProgressionGraphCanvas";
@@ -42,6 +55,7 @@ import {
   type Operation,
 } from "./progressionGraphSession";
 import type { ExpansionFraming, GraphViewport } from "./progressionGraphCamera";
+import type { GraphOrientation } from "./progressionGraphOrientation";
 import {
   edgePatterns,
   edgeStyle,
@@ -50,6 +64,31 @@ import {
 import { ProgressionError } from "./ProgressionError";
 import { progressionQuery } from "./recordExploreQueries";
 import "./progressionGraph.css";
+
+const graphTooltipMedia = "(hover: hover)";
+
+function subscribeToGraphTooltipMedia(notify: () => void) {
+  const media = window.matchMedia(graphTooltipMedia);
+  media.addEventListener("change", notify);
+  return () => media.removeEventListener("change", notify);
+}
+
+function canHoverGraphControls() {
+  return window.matchMedia(graphTooltipMedia).matches;
+}
+
+const layoutTooltipTrigger: TooltipProps["trigger"] = ["hover", "focus"];
+const layoutOptions = (
+  [
+    { value: "left-to-right", name: "Left to right", Icon: ArrowRight },
+    { value: "top-down", name: "Top down", Icon: ArrowDown },
+  ] as const
+).map(({ value, name, Icon }) => ({
+  value,
+  label: <span className="sr-only">{name}</span>,
+  icon: <Icon size={16} aria-hidden="true" />,
+  tooltip: { title: name, trigger: layoutTooltipTrigger },
+}));
 
 type Props = {
   detail: RecordDetailView;
@@ -130,10 +169,19 @@ function GraphWorkspace({
   onList,
   overview,
 }: Props & { overview: ProgressionView }) {
+  // A touch tap or restored focus can leave a tooltip over neighboring controls.
+  const showTooltips = useSyncExternalStore(
+    subscribeToGraphTooltipMedia,
+    canHoverGraphControls,
+  );
   const inheritedReference = useReferenceRecordNavigation();
   const onReference = readerReference ?? inheritedReference;
   const graph = useProgressionGraph(detail, overview, visit, surface);
-  const { frame, selected, connector } = graph;
+  const { frame, selected, connector, orientationRequest } = graph;
+  const switchingLayout = useDelayedLoading(
+    orientationRequest?.status === "pending",
+    orientationRequest,
+  );
   const [placement, setPlacement] = useState<{
     fullscreen: boolean;
     center?: GraphViewport;
@@ -146,6 +194,7 @@ function GraphWorkspace({
   );
   const [expansionOverflow, setExpansionOverflow] = useState(false);
   const inspectorButton = useRef<HTMLButtonElement>(null);
+  const layoutControl = useRef<HTMLDivElement>(null);
   const readerReturn = useRef<{ scroller: Element; top: number } | undefined>(
     undefined,
   );
@@ -314,7 +363,7 @@ function GraphWorkspace({
     registerCameraIntent();
     const body = activeBody.current;
     const frame = body?.querySelector(".progression-graph__viewport");
-    const camera = graph.getCamera();
+    const camera = graph.getCamera()?.viewport;
     const center =
       frame && camera
         ? {
@@ -346,20 +395,81 @@ function GraphWorkspace({
         reloadLabel={reloadLabel}
       />
     );
-  if (graph.initialError instanceof GraphClearanceError)
-    return (
-      <Empty
-        image={Empty.PRESENTED_IMAGE_SIMPLE}
-        description="Graph could not be drawn."
-      >
-        <Button onClick={onList}>Show list</Button>
-      </Empty>
-    );
-  if (graph.initialError)
-    return <ProgressionError error={graph.initialError} retry={graph.retryInitial} />;
-  const statuses = graph.branches.get(selected);
-  if (!frame) return <LoadingStatus label="Arranging progression graph…" />;
+  function chooseOrientation(orientation: GraphOrientation) {
+    registerCameraIntent();
+    graph.chooseOrientation(orientation);
+  }
 
+  function retryOrientation() {
+    const orientation = orientationRequest?.orientation ?? graph.orientation;
+    const index = layoutOptions.findIndex(({ value }) => value === orientation);
+    const options =
+      layoutControl.current?.querySelectorAll<HTMLInputElement>('input[type="radio"]');
+    options?.[index]?.focus({ preventScroll: true });
+    chooseOrientation(orientation);
+  }
+
+  const layoutChoice = (
+    <Segmented<GraphOrientation>
+      ref={layoutControl}
+      className="progression-graph__orientation"
+      aria-label="Graph layout"
+      options={layoutOptions}
+      value={
+        orientationRequest?.status === "pending"
+          ? orientationRequest.orientation
+          : graph.orientation
+      }
+      onChange={chooseOrientation}
+    />
+  );
+  const layoutFeedback = switchingLayout ? (
+    "Switching layout…"
+  ) : orientationRequest?.status === "failed" ? (
+    <>
+      Layout failed.{" "}
+      <Button type="link" aria-label="Retry layout" onClick={retryOrientation}>
+        Retry
+      </Button>
+    </>
+  ) : expansionOverflow ? (
+    <>
+      More entries off screen
+      <span className="sr-only">. See the selected entry.</span>
+    </>
+  ) : null;
+
+  if (!frame) {
+    if (!graph.initialError)
+      return <LoadingStatus label="Arranging progression graph…" />;
+    return (
+      <div className="progression-graph__recovery">
+        {graph.initialError instanceof GraphClearanceError ? (
+          <Empty
+            image={Empty.PRESENTED_IMAGE_SIMPLE}
+            description="Graph could not be drawn."
+          />
+        ) : (
+          <ProgressionError error={graph.initialError} />
+        )}
+        {layoutChoice}
+        <div className="progression-graph__recovery-actions">
+          <Button
+            onClick={retryOrientation}
+            disabled={orientationRequest?.status === "pending"}
+          >
+            Retry
+          </Button>
+          <Button onClick={onList}>Show list</Button>
+        </div>
+        <span role="status">
+          {switchingLayout && "Switching layout…"}
+          {orientationRequest?.status === "failed" && "Layout switch failed."}
+        </span>
+      </div>
+    );
+  }
+  const statuses = graph.branches.get(selected);
   const { contents, layout } = frame;
   const connections = connector
     ? []
@@ -377,41 +487,47 @@ function GraphWorkspace({
   const canvas = (
     <ProgressionGraphCanvas
       layout={layout}
+      orientation={frame.orientation}
       frameVersion={frame.version}
       consumeExpansion={consumeExpansion}
+      showTooltips={showTooltips}
+      layoutControl={layoutChoice}
       toolbar={
         <>
-          <div className="progression-graph__overflow">
-            {/* Reserve the message's space so showing it cannot shift the canvas. */}
-            <span aria-hidden="true" className="progression-graph__overflow-measure">
+          <div className="progression-graph__feedback">
+            {/* Keep the drawable viewport stable as feedback appears. */}
+            <span aria-hidden="true" className="progression-graph__feedback-measure">
+              Switching layout…
+            </span>
+            <span aria-hidden="true" className="progression-graph__feedback-measure">
+              Layout failed. Retry
+            </span>
+            <span aria-hidden="true" className="progression-graph__feedback-measure">
               More entries off screen
             </span>
-            <span role="status">
-              {expansionOverflow && (
-                <>
-                  More entries off screen
-                  <span className="sr-only">. See the selected entry.</span>
-                </>
-              )}
-            </span>
+            <span role="status">{layoutFeedback}</span>
           </div>
-          <Button
-            ref={inspectorButton}
-            className="progression-graph__inspector-jump"
-            onClick={showInspector}
-          >
-            {connector ? "Selected connection" : "Selected entry"}
-          </Button>
-          {!placement.fullscreen && (
+          <div className="progression-graph__toolbar-actions">
             <PaneIconButton
-              ref={fullscreenButton}
-              className="progression-graph__fullscreen"
-              label="Open fullscreen graph"
-              icon={<Maximize2 size={16} />}
-              tooltip={false}
-              onClick={() => transfer(true)}
+              ref={inspectorButton}
+              className="progression-graph__inspector-jump"
+              label={connector ? "Selected connection" : "Selected entry"}
+              icon={<PanelBottom size={16} aria-hidden="true" />}
+              tooltip={showTooltips}
+              onFocusCapture={ignorePointerFocusForTooltip}
+              onClick={showInspector}
             />
-          )}
+            {!placement.fullscreen && (
+              <PaneIconButton
+                ref={fullscreenButton}
+                label="Open fullscreen graph"
+                icon={<Maximize2 size={16} />}
+                tooltip={showTooltips}
+                onFocusCapture={ignorePointerFocusForTooltip}
+                onClick={() => transfer(true)}
+              />
+            )}
+          </div>
         </>
       }
       ref={canvasActions}

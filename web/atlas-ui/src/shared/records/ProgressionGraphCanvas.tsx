@@ -3,6 +3,8 @@ import { select } from "d3-selection";
 import { zoom, zoomIdentity, zoomTransform } from "d3-zoom";
 import {
   ChevronDown,
+  ChevronLeft,
+  ChevronRight,
   ChevronUp,
   LocateFixed,
   Maximize,
@@ -16,6 +18,7 @@ import {
   useRef,
   useState,
   type CSSProperties,
+  type FocusEvent,
   type ReactNode,
   type Ref,
 } from "react";
@@ -26,13 +29,18 @@ import {
   focusGraphCard,
   focusGraphConnector,
   frameGraphExpansion,
+  reorientGraphCamera,
+  reorientGraphConnector,
   revealGraphCard,
   type ExpansionFraming,
+  type GraphCamera,
   type GraphViewport,
+  type PaintedGraph,
 } from "./progressionGraphCamera";
 import { cardLabel, cardMetadata } from "./progressionGraphCards";
 import { connectorGeometry, connectorMayCross } from "./progressionGraphConnectors";
 import { graphDirections, type GraphDirection } from "./progressionGraphModel";
+import type { GraphOrientation } from "./progressionGraphOrientation";
 import type { BranchStatus } from "./progressionGraphSession";
 import {
   edgePatterns,
@@ -59,7 +67,12 @@ type CameraActions = {
     onlyAsNeeded?: boolean,
   ) => void;
   frame: (expansion: ExpansionFraming, layout: GraphLayout) => boolean;
-  refreshVisibility: () => void;
+  reorient: (before: ProgressionNode | undefined, after: ProgressionNode) => void;
+  reorientConnector: (
+    before: ProgressionEdge | undefined,
+    after: ProgressionEdge,
+  ) => void;
+  settle: () => void;
 };
 
 const restoringFocus = new WeakSet<HTMLButtonElement>();
@@ -71,6 +84,11 @@ export function restoreGraphCardFocus(card: HTMLButtonElement) {
   } finally {
     restoringFocus.delete(card);
   }
+}
+
+export function ignorePointerFocusForTooltip(event: FocusEvent<HTMLButtonElement>) {
+  // Pointer and programmatic focus can put a tooltip across another toolbar row.
+  if (!event.currentTarget.matches(":focus-visible")) event.stopPropagation();
 }
 
 const cardShape = "atlas-progression-card";
@@ -88,8 +106,11 @@ const viewportStyle = { "--progression-motion": `${motionTime}ms` } as CSSProper
 
 export function ProgressionGraphCanvas({
   layout,
+  orientation,
   frameVersion,
   consumeExpansion,
+  showTooltips,
+  layoutControl,
   toolbar,
   ref,
   selected,
@@ -106,20 +127,23 @@ export function ProgressionGraphCanvas({
   onExpansionOverflow,
 }: {
   layout: GraphLayout;
+  orientation: GraphOrientation;
   frameVersion: symbol;
   consumeExpansion: (version: symbol) => ExpansionFraming | undefined;
+  showTooltips: boolean;
+  layoutControl: ReactNode;
   toolbar: ReactNode;
   ref?: Ref<ProgressionCanvasActions>;
   selected: string;
   connector?: ProgressionEdge;
-  getCamera: () => GraphViewport | undefined;
+  getCamera: () => GraphCamera | undefined;
   initialCenter?: GraphViewport;
   branches: ReadonlyMap<string, ReadonlyMap<GraphDirection, BranchStatus>>;
   onVisible: (ids: string[]) => void;
   onExpand: (id: string, direction: GraphDirection, trigger: HTMLElement) => void;
   onSelect: (id: string) => void;
   onSelectConnector: (id?: string) => void;
-  onCamera: (camera: GraphViewport, settled: boolean) => void;
+  onCamera: (camera: GraphCamera, settled: boolean) => void;
   onCameraInput: () => void;
   onExpansionOverflow: (offscreen: boolean) => void;
 }) {
@@ -129,7 +153,8 @@ export function ProgressionGraphCanvas({
   const camera = useRef<CameraActions>(null);
   const transferred = useRef(false);
   const fitOnMount = useRef(false);
-  const renderedLayout = useRef<GraphLayout>(null);
+  const renderedGraph = useRef<PaintedGraph>(null);
+  const restoredGraph = useRef<PaintedGraph>(undefined);
   const motionTimer = useRef<number>(undefined);
   const readCamera = useEffectEvent(getCamera);
   const transferCenter = useEffectEvent(() => initialCenter);
@@ -141,6 +166,8 @@ export function ProgressionGraphCanvas({
   const selectConnector = useEffectEvent(onSelectConnector);
   const takeExpansion = useEffectEvent(consumeExpansion);
   const reportOverflow = useEffectEvent(onExpansionOverflow);
+  const selectedCard = useEffectEvent(() => selected);
+  const selectedConnector = useEffectEvent(() => connector);
   const reportVisibleNodes = useEffectEvent(
     (transform: GraphViewport, width: number, height: number) => {
       if (!width || !height) {
@@ -207,7 +234,8 @@ export function ProgressionGraphCanvas({
     let frame = 0;
     let center = transferred.current ? undefined : transferCenter();
     transferred.current ||= !!center;
-    const savedCamera = center ? undefined : readCamera();
+    const savedCamera = readCamera();
+    restoredGraph.current = savedCamera?.painted;
     fitOnMount.current = !center && !savedCamera;
     const gestures = zoom<HTMLDivElement, unknown>()
       .scaleExtent(zoomBounds)
@@ -258,7 +286,10 @@ export function ProgressionGraphCanvas({
       if (touchInput) {
         if (!touchPointers.size) {
           touchStart = { x: event.clientX, y: event.clientY };
-          touchGesture = isCardTarget(event.target);
+          // Touch adjustment can retarget a connector press to a nearby card.
+          touchGesture = isCardTarget(
+            document.elementFromPoint(event.clientX, event.clientY),
+          );
         } else {
           touchGesture = true;
         }
@@ -372,7 +403,11 @@ export function ProgressionGraphCanvas({
       reportCamera(true);
     }
     function reportCamera(settled: boolean, transform = zoomTransform(element)) {
-      saveCamera({ x: transform.x, y: transform.y, zoom: transform.k }, settled);
+      const painted = renderedGraph.current;
+      if (painted) {
+        const viewport = { x: transform.x, y: transform.y, zoom: transform.k };
+        saveCamera({ viewport, painted }, settled);
+      }
       refreshVisibility();
     }
     function refreshVisibility() {
@@ -461,9 +496,17 @@ export function ProgressionGraphCanvas({
         translate(view, next.view);
         return next.offscreen;
       },
-      refreshVisibility,
+      reorient(before, after) {
+        const view = currentView();
+        translate(view, reorientGraphCamera(before, after, viewportSize(), view));
+      },
+      reorientConnector(before, after) {
+        const view = currentView();
+        translate(view, reorientGraphConnector(before, after, viewportSize(), view));
+      },
+      settle: () => reportCamera(true),
     };
-    if (savedCamera) restore(savedCamera);
+    if (!center && savedCamera) restore(savedCamera.viewport);
     function resize() {
       if (center && element.clientWidth && element.clientHeight) {
         const { x, y, zoom } = center;
@@ -489,7 +532,7 @@ export function ProgressionGraphCanvas({
       gestures.on(".atlas", null);
       window.clearTimeout(motionTimer.current);
       delete element.dataset.layoutMotion;
-      renderedLayout.current = null;
+      renderedGraph.current = null;
       camera.current = null;
       graph.current = null;
       edges.clear();
@@ -500,12 +543,15 @@ export function ProgressionGraphCanvas({
   useLayoutEffect(() => {
     const instance = graph.current!;
     const element = host.current!;
-    const previous = renderedLayout.current;
+    const previous = renderedGraph.current;
+    const basis = previous ?? restoredGraph.current;
+    const reoriented = basis && basis.orientation !== orientation;
     const hiddenEdges =
       previous &&
+      !reoriented &&
       !element.hasAttribute("data-layout-motion") &&
       !window.matchMedia("(prefers-reduced-motion: reduce)").matches
-        ? movingEdges(previous, layout)
+        ? movingEdges(previous.layout, layout)
         : undefined;
     window.clearTimeout(motionTimer.current);
     element.toggleAttribute("data-instant-layout", !!previous && !hiddenEdges);
@@ -614,13 +660,27 @@ export function ProgressionGraphCanvas({
         : nextPortals,
     );
 
-    renderedLayout.current = layout;
+    renderedGraph.current = { orientation, layout };
+    restoredGraph.current = undefined;
+    const expansion = takeExpansion(frameVersion);
     if (fitOnMount.current) {
       fitOnMount.current = false;
       camera.current?.fit();
-    } else {
-      const expansion = takeExpansion(frameVersion);
-      if (expansion) reportOverflow(camera.current?.frame(expansion, layout) ?? false);
+    } else if (reoriented) {
+      const connector = selectedConnector();
+      if (connector) {
+        const before = basis.layout.edges.find((edge) => edge.id === connector.id);
+        camera.current?.reorientConnector(before, connector);
+      } else {
+        const id = selectedCard();
+        const after = layout.nodes.find((node) => node.id === id);
+        if (after) {
+          const before = basis.layout.nodes.find((node) => node.id === id);
+          camera.current?.reorient(before, after);
+        }
+      }
+    } else if (expansion) {
+      reportOverflow(camera.current?.frame(expansion, layout) ?? false);
     }
     if (hiddenEdges?.size) {
       motionTimer.current = window.setTimeout(() => {
@@ -630,8 +690,8 @@ export function ProgressionGraphCanvas({
         });
       }, motionTime);
     }
-    camera.current?.refreshVisibility();
-  }, [frameVersion, layout]);
+    camera.current?.settle();
+  }, [frameVersion, layout, orientation]);
 
   useLayoutEffect(() => {
     const instance = graph.current!;
@@ -666,48 +726,60 @@ export function ProgressionGraphCanvas({
   return (
     <>
       <div className="progression-graph__toolbar">
-        <div
-          className="progression-graph__controls"
-          role="group"
-          aria-label="Graph controls"
-        >
-          <PaneIconButton
-            label="Zoom In"
-            tooltip={false}
-            icon={<Plus size={15} />}
-            onClick={() => adjustCamera((controls) => controls.by(1.2))}
-          />
-          <PaneIconButton
-            label="Zoom Out"
-            tooltip={false}
-            icon={<Minus size={15} />}
-            onClick={() => adjustCamera((controls) => controls.by(1 / 1.2))}
-          />
-          <PaneIconButton
-            label="Fit View"
-            tooltip={false}
-            icon={<Maximize size={15} />}
-            onClick={() => adjustCamera((controls) => controls.fit())}
-          />
-          <PaneIconButton
-            label="Focus selected"
-            tooltip={false}
-            icon={<LocateFixed size={15} />}
-            onClick={() =>
-              adjustCamera((controls) => {
-                if (connector) {
-                  controls.focusConnector(connector, layout);
-                } else {
-                  const node = layout.nodes.find(({ id }) => id === selected);
-                  if (node) controls.focus(node);
-                }
-              })
-            }
-          />
+        <div className="progression-graph__tools">
+          <div
+            className="progression-graph__controls"
+            role="group"
+            aria-label="Graph controls"
+          >
+            <PaneIconButton
+              label="Zoom In"
+              tooltip={showTooltips}
+              onFocusCapture={ignorePointerFocusForTooltip}
+              icon={<Plus size={15} />}
+              onClick={() => adjustCamera((controls) => controls.by(1.2))}
+            />
+            <PaneIconButton
+              label="Zoom Out"
+              tooltip={showTooltips}
+              onFocusCapture={ignorePointerFocusForTooltip}
+              icon={<Minus size={15} />}
+              onClick={() => adjustCamera((controls) => controls.by(1 / 1.2))}
+            />
+            <PaneIconButton
+              label="Fit View"
+              tooltip={showTooltips}
+              onFocusCapture={ignorePointerFocusForTooltip}
+              icon={<Maximize size={15} />}
+              onClick={() => adjustCamera((controls) => controls.fit())}
+            />
+            <PaneIconButton
+              label="Focus selected"
+              tooltip={showTooltips}
+              onFocusCapture={ignorePointerFocusForTooltip}
+              icon={<LocateFixed size={15} />}
+              onClick={() =>
+                adjustCamera((controls) => {
+                  if (connector) {
+                    controls.focusConnector(connector, layout);
+                  } else {
+                    const node = layout.nodes.find(({ id }) => id === selected);
+                    if (node) controls.focus(node);
+                  }
+                })
+              }
+            />
+          </div>
+          {layoutControl}
         </div>
         {toolbar}
       </div>
-      <div className="progression-graph__viewport" ref={host} style={viewportStyle}>
+      <div
+        className="progression-graph__viewport"
+        data-orientation={orientation}
+        ref={host}
+        style={viewportStyle}
+      >
         <div ref={drawing} />
       </div>
       {layout.nodes.map((node) => {
@@ -717,6 +789,7 @@ export function ProgressionGraphCanvas({
           createPortal(
             <ProgressionCard
               node={node}
+              orientation={orientation}
               directions={branches.get(node.id)}
               selected={!connector && selected === node.id}
               endpoint={node.id === connector?.source || node.id === connector?.target}
@@ -793,6 +866,7 @@ function buttonAtEvent(event: Event) {
 
 function ProgressionCard({
   node: { id, ariaLabel, data },
+  orientation,
   selected,
   endpoint,
   directions,
@@ -801,6 +875,7 @@ function ProgressionCard({
   onFocus,
 }: {
   node: ProgressionNode;
+  orientation: GraphOrientation;
   selected: boolean;
   endpoint: boolean;
   directions?: ReadonlyMap<GraphDirection, BranchStatus>;
@@ -810,6 +885,8 @@ function ProgressionCard({
 }) {
   const metadata = cardMetadata(data);
   const hasDirections = data.kind === "record" && !!data.navigation;
+  const Prerequisites = orientation === "left-to-right" ? ChevronLeft : ChevronUp;
+  const Dependents = orientation === "left-to-right" ? ChevronRight : ChevronDown;
   return (
     <div
       className="progression-graph__node"
@@ -853,9 +930,9 @@ function ProgressionCard({
                 }
                 icon={
                   direction === "up" ? (
-                    <ChevronUp size={15} />
+                    <Prerequisites size={15} />
                   ) : (
-                    <ChevronDown size={15} />
+                    <Dependents size={15} />
                   )
                 }
                 onFocus={onFocus}

@@ -2,10 +2,14 @@ import type {
   Box,
   CardSize,
   GraphLayout,
+  ProgressionEdge,
   ProgressionNode,
 } from "./progressionGraphLayout";
+import type { GraphOrientation } from "./progressionGraphOrientation";
 
 export type GraphViewport = { x: number; y: number; zoom: number };
+export type PaintedGraph = { orientation: GraphOrientation; layout: GraphLayout };
+export type GraphCamera = { viewport: GraphViewport; painted: PaintedGraph };
 export type ExpansionFraming = { anchor: string; before: GraphLayout };
 
 const gutter = 12;
@@ -59,6 +63,61 @@ export function revealGraphCard(
   view: GraphViewport,
 ) {
   return revealBox(screenBox(nodeBox(node), view), viewportBounds(viewport), view);
+}
+
+export function reorientGraphCamera(
+  before: ProgressionNode | undefined,
+  after: ProgressionNode,
+  viewport: CardSize,
+  view: GraphViewport,
+): GraphViewport {
+  return reorientBox(before && nodeBox(before), nodeBox(after), viewport, view);
+}
+
+export function reorientGraphConnector(
+  before: ProgressionEdge | undefined,
+  after: ProgressionEdge,
+  viewport: CardSize,
+  view: GraphViewport,
+): GraphViewport {
+  const bounds = connectorRouteBounds(after);
+  return bounds
+    ? reorientBox(before && connectorRouteBounds(before), bounds, viewport, view)
+    : view;
+}
+
+function connectorRouteBounds(edge: ProgressionEdge) {
+  const points = edge.data?.route;
+  if (!points?.length) return;
+  const [first, ...rest] = points;
+  return rest.reduce<Box>(
+    (box, point) => union(box, { ...point, width: 0, height: 0 }),
+    {
+      ...first,
+      width: 0,
+      height: 0,
+    },
+  );
+}
+
+function reorientBox(
+  before: Box | undefined,
+  after: Box,
+  viewport: CardSize,
+  view: GraphViewport,
+): GraphViewport {
+  const anchored = before
+    ? {
+        x:
+          view.x +
+          (before.x + before.width / 2 - after.x - after.width / 2) * view.zoom,
+        y:
+          view.y +
+          (before.y + before.height / 2 - after.y - after.height / 2) * view.zoom,
+        zoom: view.zoom,
+      }
+    : view;
+  return revealBox(screenBox(after, anchored), viewportBounds(viewport), anchored);
 }
 
 export function focusGraphCard(
