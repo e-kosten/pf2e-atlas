@@ -62,10 +62,6 @@ async function expandedBranch(page: Page, panel: Locator, label: string) {
   return page.locator(`[id="${id}"]`);
 }
 
-async function showRequirementDetails(row: Locator) {
-  await row.getByText(/^(Prerequisite details|Also requires)$/).click();
-}
-
 function useTopDown(page: Page) {
   return page.addInitScript(() => {
     localStorage.setItem("atlas.progression.graphOrientation", "top-down");
@@ -1012,9 +1008,9 @@ test("keeps the spell repertoire qualifier visible when browsing the spell's dep
   const interweave = explore.getByRole("listitem").filter({
     has: page.getByRole("link", { name: "Interweave Dispel", exact: true }),
   });
-  await showRequirementDetails(interweave);
+
   await expect(
-    explore.getByRole("link", {
+    interweave.getByRole("link", {
       name: "Dispel Magic in your spell repertoire",
       exact: true,
     }),
@@ -1436,8 +1432,10 @@ test("retains both branches of a feat or casting alternative in reverse", async 
   await expect(
     row.getByText("Alternative prerequisite", { exact: true }),
   ).toBeVisible();
-  await showRequirementDetails(row);
-  await expect(row.getByText("Any of", { exact: true })).toBeVisible();
+
+  await expect(row).toContainText(
+    "Garundi, Mauxi, or Tian-Yae ethnicity, and (Shory Aeromancer or Can cast Fly)",
+  );
   await expect(
     row.getByRole("link", { name: "Shory Aeromancer", exact: true }),
   ).toBeVisible();
@@ -1599,8 +1597,8 @@ test("opens Powerful Fist in the drawer and shows the reverse alternative on tou
     await expect(
       reverse.getByText("Alternative prerequisite", { exact: true }),
     ).toBeVisible();
-    await reverse.getByText("Prerequisite details", { exact: true }).tap();
-    await expect(reverse.getByText("Any of", { exact: true })).toBeVisible();
+
+    await expect(reverse.getByText("Prerequisites", { exact: true })).toBeVisible();
     await expect(
       reverse.getByText("Expert in unarmed attacks", { exact: true }),
     ).toBeVisible();
@@ -1699,8 +1697,7 @@ test("preserves a shared class qualifier and exposes every reverse alternative o
         reverse.getByText("Alternative prerequisite", { exact: true }),
       ).toBeVisible();
       if (name === "Armor Innovation") {
-        await reverse.getByText("Prerequisite details", { exact: true }).tap();
-        await expect(reverse.getByText("Any of", { exact: true })).toBeVisible();
+        await expect(reverse.getByText("Prerequisites", { exact: true })).toBeVisible();
         for (const option of names) {
           await expect(
             reverse.getByRole("link", { name: option, exact: true }),
@@ -1807,6 +1804,9 @@ test("expands prerequisites only and keeps access separate from dependents", asy
   const requirements = explore
     .getByRole("heading", { name: "Prerequisites", exact: true })
     .locator("..");
+  await expect(
+    requirements.getByRole("link", { name: "View Battle Medicine in graph" }),
+  ).toHaveCount(0);
   await requirements
     .getByRole("button", { name: "Expand Battle Medicine", exact: true })
     .click();
@@ -1827,14 +1827,19 @@ test("expands prerequisites only and keeps access separate from dependents", asy
     .getByRole("button", { name: "Expand Treat Condition", exact: true })
     .click();
   await expect(
-    requiredBy.getByRole("link", { name: "Preventative Treatment", exact: true }),
+    (await expandedBranch(page, requiredBy, "Treat Condition")).getByRole("link", {
+      name: "Preventative Treatment",
+      exact: true,
+    }),
   ).toBeVisible();
   const pool = explore
     .locator("details")
     .filter({ has: page.getByText("Archetype feats", { exact: true }) });
   await pool.getByText("Archetype feats", { exact: true }).click();
   await expect(
-    pool.getByRole("link", { name: "Treat Condition", exact: true }),
+    pool
+      .locator(".record-progression__name")
+      .getByRole("link", { name: "Treat Condition", exact: true }),
   ).toBeVisible();
 });
 
@@ -2696,8 +2701,8 @@ test("shows both alternatives and identifies the matching reverse branch", async
   await expect(
     defenseBranch.getByText("Alternative prerequisite", { exact: true }),
   ).toBeVisible();
-  await showRequirementDetails(defenseBranch);
-  await expect(defenseBranch.getByText("Any of", { exact: true })).toBeVisible();
+
+  await expect(defenseBranch).toContainText(/or Speaker in Training/);
   await expect(
     defenseBranch.getByRole("link", { name: "Speaker in Training", exact: true }),
   ).toBeVisible();

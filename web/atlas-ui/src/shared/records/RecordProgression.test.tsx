@@ -324,7 +324,12 @@ it("uses the supplied name casing and restores the written text when links chang
   );
 });
 
-it("opens a reverse alternative in place and preserves the progression history", async () => {
+it("reads a grouped reverse alternative in prose and preserves the progression history", async () => {
+  const grouped = [
+    { kind: "all_of", path: "/requirements", depth: 0, label: "All of" },
+    ...requirement.map((entry) => ({ ...entry, depth: entry.depth + 1 })),
+    { kind: "proficiency", path: "/medicine", depth: 1, label: "Trained in Medicine" },
+  ] satisfies ProgressionView["prerequisites"];
   getProgression.mockImplementation(async (request: ProgressionRequest) =>
     request.selection.record_key === heritage.record_key
       ? response(request, {
@@ -334,7 +339,7 @@ it("opens a reverse alternative in place and preserves the progression history",
                 title: "Speaker’s Defense",
                 navigation: speaker,
                 level: 5,
-                requirements: requirement,
+                requirements: grouped,
                 witnesses: [{ path: "/0/0", alternative: true }],
               },
             ],
@@ -348,8 +353,11 @@ it("opens a reverse alternative in place and preserves the progression history",
   expect(screen.getByText("Alternative prerequisite")).toBeVisible();
   expect(screen.getByText("Level 5")).toBeVisible();
   expect(router.latestLocation.search.record_tab).toBe("progression");
-  fireEvent.click(screen.getByText("Prerequisite details"));
-  expect(await screen.findByText("Any of")).toBeVisible();
+  expect(
+    screen.getByText("Prerequisites", { exact: true }).parentElement,
+  ).toHaveTextContent(
+    "Prerequisites (Budding Speaker or Speaker in Training) and Trained in Medicine",
+  );
   expect(getProgression).toHaveBeenCalledTimes(1);
   expect(screen.getByRole("link", { name: "Speaker in Training" })).toBeVisible();
   expect(
@@ -372,7 +380,7 @@ it("opens a reverse alternative in place and preserves the progression history",
   expect(screen.getByRole("button", { name: "Progression" })).toBeVisible();
   await act(async () => router.history.forward());
   expect(await screen.findByText("Required by")).toBeVisible();
-  expect(await screen.findByText("Any of")).toBeVisible();
+  expect(await screen.findByText("Trained in Medicine", { exact: true })).toBeVisible();
 });
 
 it("shows a terminal match’s additional conditions without loading the branch", async () => {

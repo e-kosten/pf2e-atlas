@@ -996,7 +996,7 @@
   max-inline-size: 100%;
   overflow-wrap: anywhere;
 }
-.record-progression__identity .record-progression__title {
+.record-progression__name .record-progression__title {
   align-content: center;
   min-block-size: 32px;
 }
@@ -1040,12 +1040,8 @@
   gap: var(--space-group);
   margin-block: var(--space-micro) var(--space-control);
 }
-.record-progression__graph-link,
 .record-progression__more {
   justify-self: start;
-}
-.record-progression__graph-link {
-  margin-block: var(--space-micro);
 }
 .record-progression__requirements strong {
   font-weight: 600;
@@ -1060,19 +1056,16 @@
   margin-block-start: var(--space-micro);
 }
 .record-progression__pools summary,
-.record-progression__acquisition > summary,
-.record-progression__requirement-details > summary {
+.record-progression__acquisition > summary {
   min-block-size: var(--progression-action-size);
   align-content: center;
   cursor: pointer;
 }
-.record-progression__acquisition > summary,
-.record-progression__requirement-details > summary {
+.record-progression__acquisition > summary {
   inline-size: fit-content;
   color: var(--link);
   font-size: 0.9em;
 }
-.record-progression__requirement-details[open],
 .record-progression__special-access {
   padding-block: var(--space-control);
 }

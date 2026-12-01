@@ -9,14 +9,19 @@ import {
   useRef,
   type ReactNode,
 } from "react";
-import { ChevronDown, ChevronRight } from "lucide-react";
+import { ChevronDown, ChevronRight, GitFork } from "lucide-react";
 import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
 import { AtlasLink } from "../../app/AtlasLink";
 import {
   recordDestination,
   recordProgressionDestination,
 } from "../../app/destinations";
-import { isPrimaryActivation } from "../../app/navigation";
+import {
+  destinationHref,
+  isPrimaryActivation,
+  navigateDestination,
+} from "../../app/navigation";
+import { useAtlasRouter } from "../../app/router";
 import type {
   CompanionAcquisitionView,
   CompanionOptionView,
@@ -34,6 +39,7 @@ import {
   referenceQueryMeta,
 } from "../queries/referenceQueries";
 import { LoadingStatus } from "../ui/LoadingStatus";
+import { InlineContext, InlineIconLink } from "../ui/actions/InlineAction";
 import { PaneIconButton } from "../ui/actions/PaneAction";
 import type { RecordReferenceHandler } from "./PreparedContent";
 import { ProgressionError } from "./ProgressionError";
@@ -294,7 +300,7 @@ function ProgressionList({
       {prerequisites.length > 0 && (
         <section>
           <h3>Prerequisites</h3>
-          <RequirementList entries={prerequisites} context={root} expandPrerequisites />
+          <RequirementList entries={prerequisites} context={root} />
         </section>
       )}
       {dependents.entries.length > 0 && (
@@ -386,7 +392,6 @@ function PrerequisiteBranch({
         ...context,
         companionAcquisition: query.data.companion_acquisition ?? [],
       }}
-      expandPrerequisites
     />
   );
 }
@@ -752,17 +757,7 @@ function alsoRequires(
     .map((leaf) => ({ ...leaf, depth: 0 }));
 }
 
-function RequirementList({
-  entries,
-  context,
-  witnesses,
-  expandPrerequisites,
-}: {
-  entries: ProgressionRequirementView[];
-  context: ProgressionContext;
-  expandPrerequisites?: boolean;
-  witnesses?: ProgressionWitness[];
-}) {
+function requirementTree(entries: ProgressionRequirementView[]) {
   const roots: RequirementNode[] = [];
   const stack: RequirementNode[] = [];
   for (const item of entries) {
@@ -772,32 +767,29 @@ function RequirementList({
     (parent ? parent.children : roots).push(node);
     stack.push(node);
   }
-  const witnessByPath = new Map(witnesses?.map((match) => [match.path, match]));
-  return (
-    <RequirementNodes
-      nodes={roots}
-      context={context}
-      witnesses={witnessByPath}
-      expandPrerequisites={expandPrerequisites}
-    />
-  );
+  return roots;
+}
+
+function RequirementList({
+  entries,
+  context,
+}: {
+  entries: ProgressionRequirementView[];
+  context: ProgressionContext;
+}) {
+  return <RequirementNodes nodes={requirementTree(entries)} context={context} />;
 }
 
 function RequirementNodes({
   nodes,
   context,
-  witnesses,
-  expandPrerequisites,
 }: {
   nodes: RequirementNode[];
   context: ProgressionContext;
-  expandPrerequisites?: boolean;
-  witnesses: Map<string, ProgressionWitness>;
 }) {
   return (
     <ul className="record-progression__requirements">
       {nodes.map(({ item, children }) => {
-        const witness = witnesses.get(item.path);
         const acquisition =
           item.companion &&
           context.companionAcquisition.find(
@@ -817,9 +809,7 @@ function RequirementNodes({
                 label={item.label}
                 linkSuffix={item.link_suffix}
                 navigation={item.navigation}
-                direction={
-                  expandPrerequisites && item.has_prerequisites ? "up" : undefined
-                }
+                direction={item.has_prerequisites ? "up" : undefined}
                 context={{
                   ...context,
                   path: [...context.path, "requirement", item.path],
@@ -837,26 +827,90 @@ function RequirementNodes({
                 path={item.path}
               />
             )}
-            {witness && (witness.alternative || !witness.retain_requirement) && (
-              <span className="record-progression__witness">
-                {witness.alternative
-                  ? "Alternative prerequisite"
-                  : "Matching prerequisite"}
-              </span>
-            )}
             {children.length > 0 && (
-              <RequirementNodes
-                nodes={children}
-                context={context}
-                witnesses={witnesses}
-                expandPrerequisites={expandPrerequisites}
-              />
+              <RequirementNodes nodes={children} context={context} />
             )}
           </li>
         );
       })}
     </ul>
   );
+}
+
+function RequirementProse({
+  entries,
+  label,
+  context,
+}: {
+  entries: ProgressionRequirementView[];
+  label: string;
+  context: ProgressionContext;
+}) {
+  const acquisitions = context.companionAcquisition.flatMap((acquisition) => {
+    const leaf = entries.find(({ companion }) => companion === acquisition.capability);
+    return leaf ? [{ acquisition, path: leaf.path }] : [];
+  });
+  return (
+    <>
+      <div className="record-progression__meta">
+        <strong>{label}</strong>{" "}
+        {requirementPhrase(requirementTree(entries), context.onReference, "and")}
+      </div>
+      {acquisitions.map(({ acquisition, path }) => (
+        <CompanionAcquisition
+          key={path}
+          acquisition={acquisition}
+          context={context}
+          path={path}
+        />
+      ))}
+    </>
+  );
+}
+
+function requirementPhrase(
+  nodes: RequirementNode[],
+  onReference: RecordReferenceHandler,
+  conjunction: "and" | "or",
+): ReactNode {
+  return nodes.map(({ item, children }, index) => {
+    // Keep nested alternatives and conjunctions readable as units inside another group.
+    const grouped = nodes.length > 1 && children.length > 1;
+    const last = index === nodes.length - 1;
+    const comma = nodes.length > 2 || (grouped && conjunction === "and");
+    const separator = last ? `${comma ? "," : ""} ${conjunction} ` : ", ";
+    return (
+      <Fragment key={item.path}>
+        {index > 0 && separator}
+        {children.length > 0 ? (
+          <>
+            {grouped && "("}
+            {requirementPhrase(
+              children,
+              onReference,
+              item.kind === "any_of" ? "or" : "and",
+            )}
+            {grouped && ")"}
+          </>
+        ) : (
+          <span>
+            {item.navigation ? (
+              <ProgressionRecordLink
+                navigation={item.navigation}
+                onReference={onReference}
+                secondary
+              >
+                {item.label}
+              </ProgressionRecordLink>
+            ) : (
+              item.label
+            )}
+            {item.link_suffix}
+          </span>
+        )}
+      </Fragment>
+    );
+  });
 }
 
 function CompanionAcquisition({
@@ -1076,57 +1130,44 @@ function ProgressionReference({
     witnesses,
     context.shownPrerequisiteKeys,
   );
-  const [extra] = additional ?? [];
-  const shortRequirement =
-    additional?.length === 1 && extra && !extra.navigation && !extra.companion
-      ? extra.label
-      : undefined;
-  const visibleRequirements = shortRequirement
-    ? []
-    : (additional ?? requirements ?? []);
-  const requirementsContext = {
-    ...context,
-    path: [...context.path, "details"],
-  };
+  const visibleRequirements = additional ?? requirements ?? [];
   const branch = {
     ...context,
     ancestors: [...context.ancestors, navigation.record_key],
   };
-  const conditional = new Set(
-    witnesses
-      ?.filter((witness) => witness.retain_requirement)
-      .map((witness) => witness.path),
-  );
-  const qualification = requirements
-    ?.filter((requirement) => conditional.has(requirement.path))
-    .map((requirement) => requirement.label + (requirement.link_suffix ?? ""));
   const alternatives =
     witnesses?.length && witnesses.every((witness) => witness.alternative);
-  const recordLink = (
-    <ProgressionRecordLink navigation={navigation} onReference={context.onReference}>
-      {label}
-    </ProgressionRecordLink>
-  );
-
   return (
     <div className="record-progression__branch">
       <div className="record-progression__relation">
         <div className="record-progression__identity">
-          <div>
-            {recordLink}
-            {linkSuffix}
+          <div className="record-progression__name">
+            <InlineContext
+              actions={
+                expanded && (
+                  <OpenProgressionGraph label={label} navigation={navigation} />
+                )
+              }
+            >
+              <ProgressionRecordLink
+                navigation={navigation}
+                onReference={context.onReference}
+              >
+                {label}
+              </ProgressionRecordLink>
+              {linkSuffix}
+            </InlineContext>
           </div>
           {metadata && <div className="record-progression__meta">{metadata}</div>}
-          {shortRequirement && (
-            <div className="record-progression__meta">
-              <strong>Also requires</strong> <span>{shortRequirement}</span>
-            </div>
+          {visibleRequirements.length > 0 && (
+            <RequirementProse
+              entries={visibleRequirements}
+              label={additional ? "Also requires" : "Prerequisites"}
+              context={{ ...context, path: [...context.path, "details"] }}
+            />
           )}
           {Boolean(alternatives) && (
             <div className="record-progression__meta">Alternative prerequisite</div>
-          )}
-          {qualification && qualification.length > 0 && (
-            <div className="record-progression__meta">{qualification.join(", ")}</div>
           )}
         </div>
         {level != null && (
@@ -1143,58 +1184,46 @@ function ProgressionReference({
         )}
       </div>
       {details}
-      {visibleRequirements.length > 0 && !expanded && (
-        <details
-          className="record-progression__requirement-details"
-          open={context.expandedBranches.includes(key + "/requirements")}
-          onToggle={(event) =>
-            context.setBranchExpanded(key + "/requirements", event.currentTarget.open)
-          }
-        >
-          <summary>{additional ? "Also requires" : "Prerequisite details"}</summary>
-          {context.expandedBranches.includes(key + "/requirements") && (
-            <RequirementList
-              entries={visibleRequirements}
-              context={requirementsContext}
-              witnesses={additional ? undefined : witnesses}
-            />
-          )}
-        </details>
-      )}
       {expanded && (
         <div className="record-progression__branches" id={branchId}>
           {direction === "up" ? (
             <PrerequisiteBranch context={branch} selection={navigation} />
           ) : (
-            <>
-              {visibleRequirements.length > 0 && (
-                <section>
-                  <h4>{additional ? "Also requires" : "Prerequisites"}</h4>
-                  <RequirementList
-                    entries={visibleRequirements}
-                    context={requirementsContext}
-                    witnesses={additional ? undefined : witnesses}
-                  />
-                </section>
-              )}
-              <section>
-                <h4>Leads to</h4>
-                <ProgressionResults
-                  selection={navigation}
-                  context={withPrerequisites(branch, navigation, requirements ?? [])}
-                  direction="required_by"
-                />
-              </section>
-            </>
+            <section>
+              <h4>Leads to</h4>
+              <ProgressionResults
+                selection={navigation}
+                context={withPrerequisites(branch, navigation, requirements ?? [])}
+                direction="required_by"
+              />
+            </section>
           )}
-          <AtlasLink
-            className="record-progression__graph-link"
-            {...recordProgressionDestination(navigation, true)}
-          >
-            View {label} in graph
-          </AtlasLink>
         </div>
       )}
     </div>
+  );
+}
+
+function OpenProgressionGraph({
+  label,
+  navigation,
+}: {
+  label: string;
+  navigation: RecordNavigationView;
+}) {
+  const router = useAtlasRouter();
+  const destination = recordProgressionDestination(navigation, true);
+  return (
+    <InlineIconLink
+      href={destinationHref(destination)}
+      label={`View ${label} in graph`}
+      title="View in graph"
+      icon={<GitFork aria-hidden="true" />}
+      onClick={(event) => {
+        if (!isPrimaryActivation(event)) return;
+        event.preventDefault();
+        void navigateDestination(destination, undefined, router);
+      }}
+    />
   );
 }
