@@ -1,5 +1,3 @@
-import { SkillPrerequisiteFilter } from "./SkillPrerequisiteFilter";
-import { SKILL_PREREQUISITES, skillPrerequisiteLabel } from "./skillPrerequisites";
 import { FilterDisclosure, FilterDisclosureButton } from "./FilterDisclosure";
 import { FilterFieldSelect } from "./FilterFieldSelect";
 import { useSearchToolbarMotion } from "./useSearchToolbarMotion";
@@ -472,13 +470,6 @@ export function FilterControls({
       }
     />
   );
-  const prerequisiteMembers = fields.filter(
-    (field) => field.definition.scope === SKILL_PREREQUISITES,
-  );
-  const quickDefinitions = (field: FilterEditorFieldView) =>
-    field.definition.id === SKILL_PREREQUISITES
-      ? [field.definition, ...prerequisiteMembers.map((member) => member.definition)]
-      : [field.definition];
   const quickFields = toolbarIds.flatMap((id) => {
     const field = fields.find((candidate) => candidate.definition.id === id);
     if (!field) return [];
@@ -591,7 +582,6 @@ export function FilterControls({
               <CommonFilter
                 key={id + ":" + draftRevision}
                 field={field}
-                prerequisiteMembers={prerequisiteMembers}
                 pending={pending}
                 keepEditing={workspace.filterToolbarKindMatches === true}
                 layout={commonLayout}
@@ -605,11 +595,7 @@ export function FilterControls({
                 }
                 condition={
                   prepared.query
-                    ? commonDraftCondition(
-                        prepared.query,
-                        field.definition,
-                        quickDefinitions(field),
-                      )
+                    ? commonDraftCondition(prepared.query, field.definition)
                     : { status: "empty", clause: null }
                 }
                 range={
@@ -620,12 +606,7 @@ export function FilterControls({
                 onChange={(replacement) => {
                   if (!pending && prepared.query)
                     prepared.changeCommon(
-                      replaceCommonDraft(
-                        prepared.query,
-                        field.definition,
-                        replacement,
-                        quickDefinitions(field),
-                      ),
+                      replaceCommonDraft(prepared.query, field.definition, replacement),
                       field.definition,
                     );
                 }}
@@ -738,17 +719,11 @@ export function FilterControls({
               rangeLabel={
                 field.definition.field_type === "number"
                   ? rangeSummary(conditionRange(clause))
-                  : skillPrerequisiteLabel(clause)
+                  : undefined
               }
               onRemove={(event) => {
                 const query = prepared.query;
-                const draft =
-                  query &&
-                  commonDraftCondition(
-                    query,
-                    field.definition,
-                    quickDefinitions(field),
-                  );
+                const draft = query && commonDraftCondition(query, field.definition);
                 if (
                   !query ||
                   draft?.status !== "editable" ||
@@ -764,12 +739,7 @@ export function FilterControls({
                   event.currentTarget,
                 );
                 prepared.changeCommon(
-                  replaceCommonDraft(
-                    query,
-                    field.definition,
-                    null,
-                    quickDefinitions(field),
-                  ),
+                  replaceCommonDraft(query, field.definition, null),
                   field.definition,
                 );
               }}
@@ -935,7 +905,6 @@ export function FilterControls({
 
 function CommonFilter({
   field,
-  prerequisiteMembers,
   pending,
   keepEditing,
   applied,
@@ -950,7 +919,6 @@ function CommonFilter({
   selectionContainer,
 }: {
   field: FilterEditorFieldView;
-  prerequisiteMembers: FilterEditorFieldView[];
   pending: boolean;
   keepEditing: boolean;
   selectionContainer?: HTMLElement | null;
@@ -1000,16 +968,6 @@ function CommonFilter({
         >
           {field.label}
         </Button>
-      ) : field.definition.id === SKILL_PREREQUISITES ? (
-        <SkillPrerequisiteFilter
-          field={field}
-          memberFields={prerequisiteMembers}
-          clause={condition.clause}
-          pending={pending}
-          keepEditing={keepEditing}
-          selectionContainer={selectionContainer}
-          onChange={update}
-        />
       ) : field.definition.field_type === "number" ? (
         layout === "panel" ? (
           <CommonRange
@@ -1997,6 +1955,10 @@ function BuilderOperatorSelector(props: OperatorSelectorProps) {
   if (editing && (levelBounds(editing.rule) || booleanComparison(field, editing.rule)))
     return null;
   const excluded = !!editing?.rule.meta?.atlasExcluded;
+  const prerequisite =
+    props.field === "feat.skill_prerequisites" ||
+    props.field === "feat.attribute_prerequisites";
+  if (prerequisite && props.value === "exists" && !excluded) return null;
   const operators =
     field?.operators.filter(
       (operator) => operator.operator !== "state" || props.value === "state",
@@ -2048,6 +2010,15 @@ function BuilderOperatorSelector(props: OperatorSelectorProps) {
       onChange={(next) => {
         if (!editing) return props.handleOnChange(next);
         const negate = next.startsWith("not:");
+        if (prerequisite && next === "exists") {
+          const active = document.activeElement as HTMLElement | null;
+          restoreOverlayFocus(
+            active
+              ?.closest(".rule")
+              ?.querySelector<HTMLElement>(".rule-fields input") ?? null,
+            active,
+          );
+        }
         editing.replace({
           ...editing.rule,
           operator: negate ? next.slice(4) : next,
@@ -2212,7 +2183,11 @@ function BuilderValueEditor(props: ValueEditorProps) {
             field={field}
             editor={editor}
             query={query}
-            onChange={props.handleOnChange}
+            onChange={(value) => {
+              // The compact control updates member operators and values together.
+              if (editing) editing.replace({ ...editing.rule, value }, false);
+              else props.handleOnChange(value);
+            }}
             workspace={workspace}
           />
         </div>

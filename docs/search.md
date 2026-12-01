@@ -92,24 +92,31 @@ all kinds. The search box has its own clear action. Applied filters stay
 visible when their quick control moves out of the toolbar, and **Advanced**
 can edit the full expression.
 
-### Find feats and dedications by skill prerequisite
+### Find feats and dedications by prerequisite
 
-Choose **Character Advancement** in **Kind**, then open **Skill prerequisite**.
-Pick a skill and leave **Required rank** at **Any rank** to browse its options.
-Choose **Expert** to find feats that list Expert as the threshold for that skill.
-For example, Expert Medicine finds Continual Recovery and Ward Medic.
+Choose **Character Advancement** in **Kind**, then use **Advanced** and
+**Add condition**. Both prerequisite filters are under **Feats**.
 
-Trained Acrobatics finds Acrobat Dedication and Assurance, which accepts any
-trained skill. A skill can also match one branch of an alternative. Trained
-Nature finds Cavalier Dedication, which accepts Nature or Society. Add
-**Dedication** in **Traits** to focus on archetype entry feats. Open a result
-to read its full prerequisites. The filter matches named standard skills and
-unrestricted skill requirements. Requirements tied to a group such as Recall
-Knowledge remain in the feat’s rules.
+- **Skill prerequisite** pairs one or more skills with an optional **Required
+  rank**. With several skills selected, a feat can match any of them at that
+  rank. Expert Medicine finds Continual Recovery and Ward Medic. **At most Expert**
+  includes feats that list Trained or Expert Medicine. Trained Acrobatics also
+  finds Assurance, which accepts any trained skill.
+- **Attribute prerequisite** pairs **Attribute** with an optional **Required
+  modifier**. To find dedications that list a Charisma requirement of +2 or
+  lower, choose **Charisma**, set **Required modifier** to **at most** 2,
+  and add **Dedication** in **Traits**.
 
-In **Advanced filters**, use **at least** or **at most** on **Required rank**.
-For example, Medicine with a required rank of **at most Expert** finds feats
-that list Trained or Expert Medicine.
+Use **Add group** to combine whole prerequisite conditions with **All
+conditions match** or **At least one condition matches**. Within each
+condition, the skill or attribute and its comparison apply to one written
+prerequisite. Use **No conditions match** to exclude matches.
+
+A filter can match one branch of an alternative. Trained Nature finds Cavalier
+Dedication, which accepts Nature or Society. Open a result to read its full
+prerequisites. Skill filtering covers named standard skills and unrestricted
+skill requirements. Requirements tied to groups such as Recall Knowledge
+remain in the feat’s rules.
 
 ### Compare results in a table
 

@@ -1,9 +1,10 @@
 import { Button, Form, Input, Select, Typography } from "antd";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import type { RuleGroupType, RuleType } from "react-querybuilder";
 import type { FilterEditorFieldView, FilterEditorView } from "../../generated/atlas";
 import type { FilterPanelState } from "./filterControls";
 import { FilterValueInput } from "./FilterValueInput";
+import { transitionOperand } from "./operatorTransitions";
 import { BOOLEAN_CONDITION, numericLiteral } from "./queryBuilder";
 
 /** A compact presentation of one same-entry conjunction, using catalog member IDs. */
@@ -22,7 +23,8 @@ export function CollectionValueInput({
 }) {
   const control = field.collection_control!;
   const [showAmount, setShowAmount] = useState(false);
-  const [amountOperator, setAmountOperator] = useState("gte");
+  const focusAmount = useRef(false);
+  const [amountOperator, setAmountOperator] = useState<string>();
   const fields = editor.groups.flatMap((group) => group.fields);
   const category = fields.find(
     (candidate) => candidate.definition.id === control.category_field_id,
@@ -33,14 +35,29 @@ export function CollectionValueInput({
   const qualifier = fields.find(
     (candidate) => candidate.definition.id === control.qualifier_field_id,
   );
-  const rules = query.rules as RuleType[];
+  // A presence-only link can carry an explicit true operand. Use an empty
+  // draft when adding its first comparison.
+  const rules = (query.rules as RuleType[]).filter(
+    (rule) => rule.field !== BOOLEAN_CONDITION,
+  );
   const categoryRule = rules.find((rule) => rule.field === control.category_field_id);
   const qualifierRule = rules.find((rule) => rule.field === control.qualifier_field_id);
   const amountRule = rules.find((rule) => rule.field === control.amount_field_id);
+  const multipleSkills = field.definition.id === "feat.skill_prerequisites";
+  const categoryOperator = categoryRule?.operator ?? "eq";
+  const selection = categoryRule?.value ?? "";
+  const categoryValue =
+    multipleSkills && !Array.isArray(selection)
+      ? selection
+        ? [selection]
+        : []
+      : selection;
   const sense = categoryRule?.value;
   const observed =
     editor.sense_qualifiers?.filter((entry) => entry.sense === sense) ?? [];
-  const anySense = qualifier && rules.some((rule) => rule.field === BOOLEAN_CONDITION);
+  const anySense =
+    qualifier &&
+    query.rules.some((rule) => "field" in rule && rule.field === BOOLEAN_CONDITION);
   const acuityChoices = qualifier?.choices.filter(
     (choice) =>
       choice.value === qualifierRule?.value ||
@@ -54,8 +71,15 @@ export function CollectionValueInput({
       entry.has_range &&
       (!qualifierRule || entry.acuity === null || entry.acuity === qualifierRule.value),
   );
+  const numericAmount = amount?.definition.field_type === "number";
+  const selectedOperator =
+    amountRule?.operator ?? amountOperator ?? (numericAmount ? "gte" : "eq");
+  const amountOptions =
+    amount?.operators.filter(
+      (operator) => operator.operand === "scalar" || operator.operand === "list",
+    ) ?? [];
   let amountError: string | null = null;
-  if (amountRule?.value != null && String(amountRule.value).trim()) {
+  if (numericAmount && amountRule?.value != null && String(amountRule.value).trim()) {
     try {
       numericLiteral(String(amountRule.value));
     } catch (error) {
@@ -77,12 +101,20 @@ export function CollectionValueInput({
         : [...rules, next],
     });
   }
+  function changeAmount(value: unknown) {
+    if (!amount) return;
+    if (value === "" || value == null || (Array.isArray(value) && !value.length)) {
+      onChange({ ...query, rules: rules.filter((rule) => rule !== amountRule) });
+      return;
+    }
+    replace(amount.definition.id, selectedOperator, value);
+  }
   function changeCategory(value: unknown) {
     const cleared =
       value === "" || value == null || (Array.isArray(value) && !value.length);
     if (qualifier) {
       setShowAmount(false);
-      setAmountOperator("gte");
+      setAmountOperator(undefined);
       onChange({
         ...query,
         rules: cleared
@@ -98,16 +130,19 @@ export function CollectionValueInput({
       });
     } else if (cleared) {
       onChange({ ...query, rules: rules.filter((rule) => rule !== categoryRule) });
+    } else if (multipleSkills && Array.isArray(value)) {
+      if (value.length === 1) replace(category.definition.id, "eq", value[0]);
+      else replace(category.definition.id, "in", value);
     } else {
-      replace(category.definition.id, categoryRule?.operator ?? "eq", value);
+      replace(category.definition.id, categoryOperator, value);
     }
   }
   return (
     <div className="filter-collection-compact">
       <FilterValueInput
         field={category}
-        operator={categoryRule?.operator ?? "eq"}
-        value={sense ?? ""}
+        operator={multipleSkills ? "in" : categoryOperator}
+        value={categoryValue}
         onChange={changeCategory}
         scope={workspace.vocabularyScope ?? { kind: "artifact" }}
         countContext={workspace.filterDiscoveryContext}
@@ -145,7 +180,10 @@ export function CollectionValueInput({
               <Button
                 className="filter-collection-add-amount"
                 type="text"
-                onClick={() => setShowAmount(true)}
+                onClick={() => {
+                  focusAmount.current = true;
+                  setShowAmount(true);
+                }}
               >
                 Add {amount.label.toLowerCase()}
               </Button>
@@ -153,46 +191,70 @@ export function CollectionValueInput({
               <>
                 <Select
                   aria-label={amount.label + " comparison"}
-                  value={amountRule?.operator ?? amountOperator}
-                  options={amount.operators
-                    .filter((operator) => operator.operand === "scalar")
-                    .map((operator) => ({
-                      value: operator.operator,
-                      label: operator.label,
-                    }))}
+                  virtual={false}
+                  ref={(select) => {
+                    if (select && focusAmount.current) {
+                      focusAmount.current = false;
+                      select.focus();
+                    }
+                  }}
+                  value={selectedOperator}
+                  options={amountOptions.map(({ operator, label }) => ({
+                    value: operator,
+                    label,
+                  }))}
                   onChange={(operator) => {
                     setAmountOperator(operator);
-                    if (amountRule)
-                      replace(amount.definition.id, operator, amountRule.value);
+                    if (!amountRule) return;
+                    const previous = amountOptions.find(
+                      (option) => option.operator === selectedOperator,
+                    );
+                    const next = amountOptions.find(
+                      (option) => option.operator === operator,
+                    );
+                    if (next)
+                      replace(
+                        amount.definition.id,
+                        operator,
+                        transitionOperand(
+                          previous?.operand ?? null,
+                          next.operand,
+                          amountRule.value,
+                        ),
+                      );
                   }}
                 />
-                <Form.Item
-                  style={{ marginBottom: 0 }}
-                  validateStatus={amountError ? "error" : undefined}
-                  help={
-                    amountError ? <span role="status">{amountError}</span> : undefined
-                  }
-                >
-                  <Input
-                    aria-label={amount.label}
-                    inputMode="decimal"
-                    suffix={amount.definition.units}
-                    placeholder="Any"
-                    value={amountRule?.value ?? ""}
-                    onChange={(event) =>
-                      event.target.value === ""
-                        ? onChange({
-                            ...query,
-                            rules: rules.filter((rule) => rule !== amountRule),
-                          })
-                        : replace(
-                            amount.definition.id,
-                            amountRule?.operator ?? amountOperator,
-                            event.target.value,
-                          )
+                {numericAmount ? (
+                  <Form.Item
+                    style={{ marginBottom: 0 }}
+                    validateStatus={amountError ? "error" : undefined}
+                    help={
+                      amountError ? <span role="status">{amountError}</span> : undefined
                     }
+                  >
+                    <Input
+                      aria-label={amount.label}
+                      inputMode="decimal"
+                      suffix={amount.definition.units}
+                      placeholder="Any"
+                      value={amountRule?.value ?? ""}
+                      onChange={(event) => changeAmount(event.target.value)}
+                    />
+                  </Form.Item>
+                ) : (
+                  <FilterValueInput
+                    field={amount}
+                    operator={selectedOperator}
+                    value={amountRule?.value ?? ""}
+                    onChange={changeAmount}
+                    scope={workspace.vocabularyScope ?? { kind: "artifact" }}
+                    countContext={workspace.filterDiscoveryContext}
+                    countsEnabled={workspace.filterCountsEnabled !== false}
+                    countQueryKey={workspace.filterCountQueryKey}
+                    countLimit={editor.limits.literal_list}
+                    clauseId={amountRule?.id ?? null}
                   />
-                </Form.Item>
+                )}
               </>
             )}
           </div>
@@ -208,7 +270,7 @@ export function isCompactCollection(
 ): boolean {
   const control = field.collection_control;
   if (!control || query.combinator !== "and" || query.not) return false;
-  if (control.qualifier_field_id && query.rules.length === 1) {
+  if (query.rules.length === 1) {
     const rule = query.rules[0];
     if (
       !("rules" in rule) &&
@@ -230,7 +292,7 @@ export function isCompactCollection(
           (!control.qualifier_field_id && rule.operator === "in"))) ||
       (rule.field === control.qualifier_field_id && rule.operator === "eq") ||
       (rule.field === control.amount_field_id &&
-        ["eq", "neq", "gt", "gte", "lt", "lte"].includes(rule.operator))
+        ["eq", "neq", "gt", "gte", "lt", "lte", "in"].includes(rule.operator))
     );
   });
 }

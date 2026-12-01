@@ -1,11 +1,14 @@
-use atlas_domain::query::{QueryChoiceGroup, QueryValueDiscovery, SKILL_PREREQUISITES};
+use super::prerequisites::PrerequisiteKind;
+use atlas_domain::query::{
+    ATTRIBUTE_PREREQUISITES, QueryChoiceGroup, QueryValueDiscovery, SKILL_PREREQUISITES,
+};
 use atlas_domain::root_kind::{JOURNAL_PACK_PREFIX, ROOT_KINDS};
 use atlas_domain::{QueryCapability, QueryFieldDefinition, QueryFieldType, QueryLimits};
 use atlas_foundry_model::generated::*;
 use serde::de::{self, DeserializeOwned};
 use std::{fmt, sync::OnceLock};
 
-pub const QUERY_CAPABILITY_VERSION: u32 = 16;
+pub const QUERY_CAPABILITY_VERSION: u32 = 17;
 const ACTORS: &[&str] = &[
     "npc",
     "hazard",
@@ -263,8 +266,8 @@ pub(crate) enum Binding {
     Member {
         column: &'static str,
     },
-    SkillPrerequisites,
-    SkillPrerequisiteMember {
+    Prerequisites(PrerequisiteKind),
+    PrerequisiteMember {
         column: &'static str,
     },
     Traits,
@@ -282,10 +285,7 @@ pub(crate) struct Descriptor {
 }
 impl Descriptor {
     pub(super) fn supports_rank_bounds(&self) -> bool {
-        matches!(
-            self.binding,
-            Binding::SkillPrerequisiteMember { column: "rank" }
-        )
+        matches!(self.binding, Binding::PrerequisiteMember { column: "rank" })
     }
 }
 fn field(
@@ -334,6 +334,7 @@ fn field(
                 "background.has_free_attribute_boost" => "a standard authored boost slot listing all six attributes",
                 "background.skill_training" => "directly named skills and verified finite skill-training choices",
                 SKILL_PREREQUISITES => "modeled named skill and unrestricted skill prerequisites, including alternatives",
+                ATTRIBUTE_PREREQUISITES => "modeled attribute modifier requirements, including alternatives",
                 "ancestry.default_boosts" => "named choices in authored default restricted boost slots",
                 "ancestry.default_flaws" => "named choices in authored default attribute flaw slots",
                 "class.key_attributes" => "attributes named on the base class",
@@ -1444,32 +1445,48 @@ fn build() -> Result<Vec<Descriptor>, String> {
             fields.push(descriptor);
         }
     }
-    fields.push(field(
-        SKILL_PREREQUISITES,
-        Collection,
-        &["feat"],
-        Binding::SkillPrerequisites,
-        Vec::new(),
-        None,
-    ));
-    for (path, values) in [
+    for (scope, kind) in [
+        (SKILL_PREREQUISITES, PrerequisiteKind::Skill),
+        (ATTRIBUTE_PREREQUISITES, PrerequisiteKind::Attribute),
+    ] {
+        fields.push(field(
+            scope,
+            Collection,
+            &["feat"],
+            Binding::Prerequisites(kind),
+            Vec::new(),
+            None,
+        ));
+    }
+    for (scope, path, ty, values) in [
         (
+            SKILL_PREREQUISITES,
             "skill",
+            String,
             atlas_record::progression::STANDARD_SKILLS
                 .iter()
                 .map(|name| name.to_ascii_lowercase())
                 .collect(),
         ),
         (
+            SKILL_PREREQUISITES,
             "rank",
+            String,
             choices::<atlas_record::progression::ProficiencyRank>()?,
         ),
+        (
+            ATTRIBUTE_PREREQUISITES,
+            "attribute",
+            String,
+            choices::<atlas_record::progression::Attribute>()?,
+        ),
+        (ATTRIBUTE_PREREQUISITES, "minimum", Number, Vec::new()),
     ] {
         let mut descriptor = field(
             path,
-            String,
+            ty,
             &[],
-            Binding::SkillPrerequisiteMember { column: path },
+            Binding::PrerequisiteMember { column: path },
             values,
             None,
         );
@@ -1479,8 +1496,8 @@ fn build() -> Result<Vec<Descriptor>, String> {
                 .operators
                 .extend(["gte".into(), "lte".into()]);
         }
-        descriptor.definition.scope = Some(SKILL_PREREQUISITES.to_owned());
-        descriptor.definition.id = format!("{SKILL_PREREQUISITES}[].{path}");
+        descriptor.definition.scope = Some(scope.to_owned());
+        descriptor.definition.id = format!("{scope}[].{path}");
         fields.push(descriptor);
     }
     for (scope, path, ty, values, unit) in [

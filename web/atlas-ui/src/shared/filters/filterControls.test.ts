@@ -1,4 +1,3 @@
-import { SKILL_PREREQUISITES, skillPrerequisitePredicate } from "./skillPrerequisites";
 import { decodeFilterUrl, encodeFilterUrl } from "./filterUrl";
 import {
   changeChoiceValue,
@@ -1058,56 +1057,55 @@ describe("applied-filter chip coverage", () => {
   });
 });
 
-describe("the quick skill prerequisite filter", () => {
-  const field = {
-    ...fieldFixture(SKILL_PREREQUISITES, "collection"),
-    operators: ["exists", "state"],
-  };
-  const members = ["skill", "rank"].map((path) => ({
-    ...fieldFixture(SKILL_PREREQUISITES + "[]." + path),
-    path,
-    scope: SKILL_PREREQUISITES,
-  }));
-  const kind = fieldFixture("kind");
-  const fields = [kind, field, ...members];
-  const prerequisite = skillPrerequisitePredicate({
-    skill: "acrobatics",
-    rank: "trained",
-  });
-
-  it("round trips an exact skill/rank pair from the URL through the editor and preserves Kind when cleared", () => {
-    const selectedKind: QueryPredicate = {
-      kind: "in",
-      field: "kind",
-      values: ["skill_feat", "class_feat"],
-    };
+describe("applied Advanced prerequisite filters", () => {
+  it("keeps a quick-authored skill URL active through an Advanced round trip and a Kind edit", () => {
+    const scope = "feat.skill_prerequisites";
+    const fields = [
+      fieldFixture("kind"),
+      { ...fieldFixture(scope, "collection"), operators: ["exists", "state"] },
+      ...["skill", "rank"].map((path) => ({
+        ...fieldFixture(scope + "[]." + path),
+        path,
+        scope,
+      })),
+    ];
+    const [kind] = fields;
     const filter: QueryPredicate = {
       kind: "all_of",
-      children: [selectedKind, prerequisite],
+      children: [
+        { kind: "in", field: "kind", values: ["skill_feat", "class_feat"] },
+        {
+          kind: "exists",
+          collection: scope,
+          scope_id: "prerequisite",
+          predicate: {
+            kind: "all_of",
+            children: [
+              { kind: "compare", field: "skill", op: "eq", value: "acrobatics" },
+              { kind: "compare", field: "rank", op: "eq", value: "trained" },
+            ],
+          },
+        },
+      ],
     };
     const encoded = encodeFilterUrl(filter);
     const decoded = decodeFilterUrl(encoded);
     const query = predicateBuilder(decoded, fields);
-    const selection = commonDraftCondition(query, field, fields);
-    expect(selection.status).toBe("editable");
-    expect(encodeFilterUrl(selection.clause!)).toEqual(encodeFilterUrl(prerequisite));
-    const updated = replaceCommonDraft(query, field, null, fields);
-    const cleared = builderPredicate(updated, fields);
-    expect(commonCondition(cleared, field).status).toBe("empty");
-    expect(encodeFilterUrl(commonCondition(cleared, kind).clause!)).toEqual(
-      encodeFilterUrl(selectedKind),
-    );
-  });
-
-  it("leaves multiple Advanced prerequisite clauses in Advanced", () => {
-    const filter: QueryPredicate = {
-      kind: "all_of",
-      children: [prerequisite, skillPrerequisitePredicate({ skill: "nature" })],
-    };
-    const query = predicateBuilder(filter, fields);
-    expect(commonDraftCondition(query, field, fields).status).toBe("advanced");
-    expect(() => replaceCommonDraft(query, field, null, fields)).toThrow(
-      /advanced filters/,
+    expect(encodeFilterUrl(builderPredicate(query, fields)!)).toBe(encoded);
+    expect(hasAdvancedFilterConditions(decoded, [kind])).toBe(true);
+    const changed = replaceCommonDraft(query, kind, {
+      kind: "in",
+      field: "kind",
+      values: ["class_feat"],
+    });
+    expect(encodeFilterUrl(builderPredicate(changed, fields)!)).toBe(
+      encodeFilterUrl({
+        ...filter,
+        children: [
+          { kind: "in", field: "kind", values: ["class_feat"] },
+          filter.children[1],
+        ],
+      }),
     );
   });
 });

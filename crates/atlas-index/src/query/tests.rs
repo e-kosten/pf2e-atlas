@@ -2087,7 +2087,7 @@ fn filtered_links_preserve_direction_scope_and_unknown_witnesses() {
 #[test]
 fn static_kind_catalog_declares_groups_dynamic_syntax_and_independent_embedded_choices() {
     let catalog = query_capabilities().unwrap();
-    assert_eq!(catalog.version, 16);
+    assert_eq!(catalog.version, 17);
     let kind = catalog
         .fields
         .iter()
@@ -2485,5 +2485,88 @@ fn feat_skill_prerequisites_bind_the_skill_and_written_rank_to_one_modeled_leaf(
             .unwrap()
             .distinct_roots,
         3
+    );
+}
+
+#[test]
+fn feat_attribute_prerequisites_match_the_written_modifier_for_one_attribute() {
+    let db = database();
+    for id in 1..=4 {
+        root(&db, id, "feat", "common");
+    }
+    root(&db, 5, "action", "common");
+    let attribute =
+        |name, minimum| json!({"kind":"attribute_minimum","attribute":name,"minimum":minimum});
+    let unresolved = json!({"kind":"unresolved","text":"Strength 16"});
+    let skill = json!({"kind":"proficiency","subject":{"kind":"skill","name":"Acrobatics"},"minimum":"trained"});
+    for (id, expression) in [
+        (
+            1,
+            json!({"kind":"all_of","children":[skill, {"kind":"any_of","children":[attribute("strength", 2), attribute("dexterity", 3)]}]}),
+        ),
+        (2, attribute("strength", 3)),
+        (3, unresolved),
+        (5, attribute("strength", 4)),
+    ] {
+        db.execute(
+            "INSERT INTO record_progression(record_id, requirements_json) VALUES (?,?)",
+            rusqlite::params![id, json!([{ "expression": expression }]).to_string()],
+        )
+        .unwrap();
+    }
+    for (expression, expected) in [
+        (
+            "feat.attribute_prerequisites.exists(p, p.attribute == 'strength' && p.minimum == 2)",
+            vec![1],
+        ),
+        (
+            "feat.attribute_prerequisites.exists(p, p.attribute == 'strength' && p.minimum >= 3)",
+            vec![2],
+        ),
+        (
+            "feat.attribute_prerequisites.exists(p, p.attribute == 'strength' && p.minimum <= 2)",
+            vec![1],
+        ),
+        (
+            "feat.attribute_prerequisites.exists(p, p.attribute == 'dexterity' && p.minimum >= 3) && feat.skill_prerequisites.exists(p, p.skill == 'acrobatics')",
+            vec![1],
+        ),
+        (
+            "feat.attribute_prerequisites.exists(p, p.minimum >= 3)",
+            vec![1, 2],
+        ),
+        ("feat.attribute_prerequisites.exists(p, true)", vec![1, 2]),
+    ] {
+        assert_eq!(result(&db, expression), expected, "{expression}");
+    }
+
+    let counts = available(
+        crate::discovery::field_counts(
+            &db,
+            &crate::discovery::QueryCountsRequest {
+                field: "feat.attribute_prerequisites[].minimum".into(),
+                query: parse_where("feat.attribute_prerequisites.exists(p, true)").unwrap(),
+                clause_id: None,
+                context: crate::discovery::QueryFacetContext::default(),
+            },
+        )
+        .unwrap(),
+    );
+    assert_eq!(counts.minimum, Some(2.into()));
+    assert_eq!(counts.maximum, Some(3.into()));
+
+    let attribute =
+        crate::discovery::query_field_definition("feat.attribute_prerequisites[].attribute")
+            .unwrap();
+    assert_eq!(
+        attribute.choices,
+        [
+            "strength",
+            "dexterity",
+            "constitution",
+            "intelligence",
+            "wisdom",
+            "charisma"
+        ]
     );
 }
