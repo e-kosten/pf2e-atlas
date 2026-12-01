@@ -1,3 +1,4 @@
+import { CopyEntityLink } from "../../app/CopyEntityLink";
 import { useAtlasRouter } from "../../app/router";
 import { AtlasDrawer as Drawer } from "../ui/overlays/AtlasDrawer";
 import { destinationHref, navigateDestination } from "../../app/navigation";
@@ -21,7 +22,7 @@ import { RecordPresentationIdentity } from "./RecordPresentation";
 import type { RecordNavigationView } from "../../generated/atlas";
 import { SourceSectionSelectionContext } from "./SourceSectionSelectionContext";
 import { DocumentIdentityHeader } from "./DocumentIdentityHeader";
-import { readingNavigationForUrl } from "./readingUrlNavigation";
+import { journalPageNavigation, readingNavigationForUrl } from "./readingUrlNavigation";
 import { isArtifactGenerationChanged } from "../queries/referenceQueries";
 const getPopupContainer = (trigger?: HTMLElement) =>
   trigger?.closest<HTMLElement>(".record-preview-drawer-root") ?? document.body;
@@ -54,10 +55,12 @@ export function RecordReferenceDrawer({
   openingStatus,
   navigationStatus,
   onStartClose,
+  primaryCopy,
 }: {
   openingStatus?: boolean;
   navigationStatus?: boolean;
   onStartClose?: () => void;
+  primaryCopy?: boolean;
   anchor: RecordPreviewAnchor | null;
 } & RecordPreviewContentProps) {
   const atlasRouter = useAtlasRouter();
@@ -81,6 +84,7 @@ export function RecordReferenceDrawer({
   const navigation = detail
     ? readingNavigationForUrl(detail.selected, { navigation: requestedNavigation })
     : undefined;
+  const page = detail && journalPageNavigation(detail);
   const typedRoute = referenceDestination(
     destination.kind === "record" && navigation
       ? { ...destination, navigation }
@@ -202,7 +206,20 @@ export function RecordReferenceDrawer({
                 <RecordPreviewActions
                   actions={context === "encounter" ? undefined : recordActions}
                   contextActions={context === "encounter" ? recordActions : undefined}
-                  secondaryActions={secondaryActions}
+                  secondaryActions={
+                    <>
+                      {secondaryActions}
+                      {page && detail && (
+                        <CopyEntityLink
+                          kind="record"
+                          identity={page.record_key}
+                          page={page}
+                          primary={primaryCopy}
+                          title={detail.presentation.identity.title}
+                        />
+                      )}
+                    </>
+                  }
                   readingHistory={readingHistory}
                   onClose={close}
                   onOpenFullPage={openFullPage}

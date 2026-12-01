@@ -132,7 +132,9 @@ Paste into a rich-text editor for a linked entity name or into a plain-text
 field for the `pf2e-atlas://v1/…` URL. Atlas links continue to work if the local
 service moves to a different port. Saved list and encounter links use stable
 keys and require that entity in the active workspace. In the browser, the same
-icon copies the entity's web URL.
+icon copies the entity's web URL. On a journal page, **Copy page link** copies
+the exact page. An updated desktop build can open those page links. Existing
+whole-journal links still open the journal.
 
 Opening a record link from another app goes to the standalone record page.
 An existing tab on that page is selected. Search and list previews stay in their

@@ -155,6 +155,7 @@ pub(crate) fn prepared_fields(
                 if bounded.contains(&locator) {
                     fields.push(PreparedContentFieldView {
                         routine_header: None,
+                        rule_tag_help: Default::default(),
                         locator: content_location(locator),
                         role: format!("{:?}", s.role).to_lowercase(),
                         source_fingerprint: navigation_fingerprint(owners, context.fingerprint),
@@ -223,6 +224,7 @@ pub(crate) fn prepared_fields(
         };
         fields.push(PreparedContentFieldView {
             routine_header: None,
+            rule_tag_help: Default::default(),
             section_rendering,
             locator: content_location(locator),
             role: format!("{:?}", s.role).to_lowercase(),

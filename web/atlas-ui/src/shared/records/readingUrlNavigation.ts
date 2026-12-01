@@ -1,4 +1,4 @@
-import type { RecordNavigationView } from "../../generated/atlas";
+import type { RecordDetailView, RecordNavigationView } from "../../generated/atlas";
 
 export function readingNavigationForUrl(
   selected: RecordNavigationView,
@@ -17,4 +17,12 @@ export function readingNavigationForUrl(
   const rank = match?.spell_rank ?? navigation?.spell_rank;
   const { spell_rank: _resolvedRank, ...address } = selected;
   return rank === undefined ? address : { ...address, spell_rank: rank };
+}
+
+export function journalPageNavigation(
+  detail: RecordDetailView,
+): RecordNavigationView | undefined {
+  if (detail.presentation.body.kind !== "journal_page") return undefined;
+  const { record_key, embedded_path, source_fingerprint } = detail.selected;
+  return { record_key, embedded_path, source_fingerprint, field: null, passage: null };
 }

@@ -1,4 +1,5 @@
-.display-chip.ant-tag {
+.display-chip.ant-tag,
+.prepared-content ul[data-atlas-rule-tags] > li {
   font-size: var(--font-size-small, 12px);
   font-weight: 400;
   line-height: 20px;
@@ -19,4 +20,56 @@
 .display-chip.ant-tag > a.ant-typography:focus-visible {
   outline: 2px solid var(--selection-border);
   outline-offset: 2px;
+}
+
+.prepared-content ul[data-atlas-rule-tags] {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-control);
+  list-style: none;
+  padding-inline-start: 0;
+}
+
+.prepared-content ul[data-atlas-rule-tags] > li {
+  max-inline-size: 100%;
+  overflow-wrap: anywhere;
+  margin: 0;
+  border: 1px solid var(--rule-chip-border, transparent);
+  border-radius: 999px;
+  padding-inline: 7px;
+  background: var(--rule-chip-bg, var(--panel-subtle));
+  color: var(--rule-chip-text, var(--text));
+}
+
+.prepared-content ul[data-atlas-rule-tags] > li :is(.prepared-rule-tag-link, p) {
+  display: inline;
+  margin: 0;
+}
+
+[data-atlas-rule-tags] > [data-atlas-rarity="common"] {
+  --rule-chip-text: var(--rarity-common-text);
+  --rule-chip-bg: var(--rarity-common-bg);
+  --rule-chip-border: var(--rarity-common-border);
+}
+
+[data-atlas-rule-tags] > [data-atlas-rarity="uncommon"] {
+  --rule-chip-text: var(--rarity-uncommon-text);
+  --rule-chip-bg: var(--rarity-uncommon-bg);
+  --rule-chip-border: var(--rarity-uncommon-border);
+}
+
+[data-atlas-rule-tags] > [data-atlas-rarity="rare"] {
+  --rule-chip-text: var(--rarity-rare-text);
+  --rule-chip-bg: var(--rarity-rare-bg);
+  --rule-chip-border: var(--rarity-rare-border);
+}
+
+[data-atlas-rule-tags] > [data-atlas-rarity="unique"] {
+  --rule-chip-text: var(--rarity-unique-text);
+  --rule-chip-bg: var(--rarity-unique-bg);
+  --rule-chip-border: var(--rarity-unique-border);
+}
+
+.prepared-content ul[data-atlas-rule-tags] > li[data-atlas-tag-spacer] {
+  display: none;
 }

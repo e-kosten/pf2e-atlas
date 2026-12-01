@@ -105,18 +105,6 @@
   display: flow-root;
   margin-block: var(--space-group);
 }
-.prepared-inclusion__traits {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-control);
-  list-style: none;
-  padding: 0;
-}
-.prepared-inclusion__traits li {
-  border: 1px solid var(--line);
-  padding-inline: var(--space-control);
-  border-radius: var(--radius-sm);
-}
 .prepared-inclusion__prerequisite {
   margin-block: var(--space-control);
 }
@@ -126,4 +114,20 @@
 }
 .prepared-inclusion-unavailable {
   color: var(--muted);
+}
+
+.journal-contents-control {
+  margin-block-end: var(--space-group);
+}
+
+.journal-contents-popover {
+  width: min(22rem, calc(100vw - 4rem));
+  max-height: min(32rem, 60vh);
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+
+.journal-contents__pages a[aria-current="page"] {
+  font-weight: 600;
+  text-decoration: underline;
 }

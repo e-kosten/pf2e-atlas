@@ -372,8 +372,11 @@ remain visible with their source diagnostic.
 Prepared unresolved references preserve an explicit authored label or a qualified
 authored root name; opaque UUIDs display as unavailable. Their exact authored
 targets and unresolved status remain in relationship evidence and diagnostics.
-The content interpretation identity is `foundry-content/v24`; explicit setup
-re-prepares older content even when the physical schema is unchanged. Glossary
+The content interpretation identity is `foundry-content/v25`. Explicit setup
+re-prepares older content even when the physical schema is unchanged. Journal
+trait and rarity lists keep presentation markers derived from their authored
+structure. Their visible text and graph occurrences remain the source of search
+and link evidence. Affected HTML fields regenerate passage addresses. Glossary
 records retain ordinary authored bodies without special reading annotations.
 Exact compatible embedding checkpoints remain reusable.
 

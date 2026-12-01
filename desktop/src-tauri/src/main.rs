@@ -987,7 +987,13 @@ fn open_external(destination: &Url) {
 }
 
 fn same_product_route(expected: &Url, current: &Url) -> bool {
+    let selection = |url: &Url| {
+        url.query_pairs()
+            .find(|(key, _)| key == "at")
+            .map(|(_, value)| value.into_owned())
+    };
     expected.origin() == current.origin()
+        && selection(expected) == selection(current)
         && (expected.path() == current.path()
             || EntityLink::from_path(expected.path()).is_some_and(|target| {
                 EntityLink::from_path(current.path()).as_ref() == Some(&target)
@@ -1538,6 +1544,17 @@ mod tests {
         ] {
             assert!(!same_product_route(&requested, &Url::parse(other).unwrap()));
         }
+    }
+
+    #[test]
+    fn record_selection_requires_the_same_standalone_page() {
+        let href = "http://127.0.0.1:4732/records/journals:abcdefghijklmnop";
+        let requested = Url::parse(&format!("{href}?at=1.Ab_C")).unwrap();
+        let current = |query| Url::parse(&format!("{href}{query}")).unwrap();
+        assert!(same_product_route(&requested, &current("?at=1.Ab_C")));
+        assert!(!same_product_route(&requested, &current("?at=1.Different")));
+        assert!(!same_product_route(&requested, &current("")));
+        assert!(!same_product_route(&current(""), &requested));
     }
 
     #[test]

@@ -87,3 +87,116 @@ test("the journal contents keeps ancestry dividers and GM Screen section pages i
     page.getByRole("dialog", { name: "Running the Game", exact: true }),
   ).toContainText("Pathfinder GM Core");
 });
+
+test("archetype tags read inline and siblings open in the current reader", async ({
+  page,
+}) => {
+  const journal = "/records/journals:vx5FGEG34AxI2dow";
+  await page.goto(journal);
+  const contents = page.getByRole("region", { name: "Journal contents" });
+  const alterEgo = contents.getByRole("link", { name: "Alter Ego", exact: true });
+  const address = await alterEgo.getAttribute("href");
+  expect(address).toBeTruthy();
+  await page.goto(address!);
+  await expect(
+    page.getByRole("heading", { name: "Alter Ego", exact: true }),
+  ).toBeVisible();
+
+  const tags = page.locator(".prepared-content ul[data-atlas-rule-tags]");
+  await expect(tags.first()).toHaveText("Uncommon");
+  await expect(tags.first()).toHaveCSS("list-style-type", "none");
+  await expect(tags.filter({ hasText: /^archetypeskill$/ }).first()).toBeVisible();
+  await expect(
+    page.getByRole("link", { name: "Change of Face", exact: true }),
+  ).not.toHaveCount(0);
+  await expect(page.getByText("Prerequisites", { exact: true }).first()).toBeVisible();
+  await page.evaluate(() => {
+    Object.defineProperty(navigator, "clipboard", {
+      configurable: true,
+      value: {
+        writeText: (url: string) => {
+          document.documentElement.dataset.copiedJournalUrl = url;
+          return Promise.resolve();
+        },
+      },
+    });
+  });
+  await page.getByRole("button", { name: "Copy page link" }).click();
+  const documentElement = page.locator("html");
+  await expect(documentElement).toHaveAttribute("data-copied-journal-url", /\?at=/);
+  const copied = new URL(
+    (await documentElement.getAttribute("data-copied-journal-url"))!,
+  );
+  expect(copied.pathname).toBe(journal);
+  expect(readUrl(copied).embedded_path).toEqual([
+    { collection: "/pages", identity: { Stable: "HZHzpATOyhTjUDrR" } },
+  ]);
+  const archetype = tags
+    .filter({ hasText: /^archetypeskill$/ })
+    .first()
+    .getByRole("link", { name: "archetype", exact: true });
+  await archetype.click();
+  await expect(
+    page.getByRole("dialog", { name: "Archetype", exact: true }),
+  ).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(
+    page.getByRole("dialog", { name: "Archetype", exact: true }),
+  ).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Add journal to list" })).toBeVisible();
+
+  await page.getByRole("button", { name: "Contents", exact: true }).click();
+  await expect(
+    contents.getByRole("link", { name: "Alter Ego", exact: true }),
+  ).toHaveAttribute("aria-current", "page");
+  await contents.getByRole("textbox", { name: "Find a page" }).fill("Medic");
+  await contents.getByRole("link", { name: "Medic", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "Medic", exact: true })).toBeVisible();
+  await expect(page.getByRole("dialog", { name: "Medic", exact: true })).toHaveCount(0);
+  await expect(
+    contents.getByRole("link", { name: "Medic", exact: true }),
+  ).toHaveAttribute("aria-current", "page");
+  await expect(contents.getByRole("textbox", { name: "Find a page" })).toHaveValue(
+    "Medic",
+  );
+  await page.goBack();
+  await expect(
+    page.getByRole("heading", { name: "Alter Ego", exact: true }),
+  ).toBeVisible();
+});
+
+test("a slow sibling keeps the matched page and its contents visible in Search", async ({
+  page,
+}) => {
+  await page.goto("/search?q=alter%20ego");
+  await page.getByRole("link", { name: "Archetypes › Alter Ego", exact: true }).click();
+  const reader = page.getByRole("region", { name: "Record preview" });
+  const alterEgo = reader.getByRole("heading", { name: "Alter Ego", exact: true });
+  await expect(alterEgo).toBeVisible();
+  await reader.getByRole("button", { name: "Contents", exact: true }).click();
+  const filter = page.getByRole("textbox", { name: "Find a page" });
+  await filter.fill("Medic");
+  let release = () => {};
+  const held = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await page.route("**/api/records/detail", async (route) => {
+    if (route.request().postData()?.includes("XWkyCVISmVtJ0ZY3")) await held;
+    await route.continue();
+  });
+  try {
+    await page.getByRole("link", { name: "Medic", exact: true }).click();
+    await expect(reader.getByLabel("Updating record")).toBeVisible();
+    await expect(alterEgo).toBeVisible();
+    await expect(filter).toHaveValue("Medic");
+    await expect(
+      reader.getByRole("heading", { name: "Medic", exact: true }),
+    ).toHaveCount(0);
+  } finally {
+    release();
+  }
+  await expect(
+    reader.getByRole("heading", { name: "Medic", exact: true }),
+  ).toBeVisible();
+  await expect(filter).toHaveValue("Medic");
+});
