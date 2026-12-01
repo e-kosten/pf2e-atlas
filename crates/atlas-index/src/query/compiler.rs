@@ -144,6 +144,16 @@ pub(crate) fn bound_field(d: &Descriptor, scope: Option<&str>) -> BoundField {
                 state: format!("c.{column}_state"),
                 owner_id: "c.id".to_owned(),
             },
+            Binding::SkillPrerequisites => BoundField {
+                value: "NULL".to_owned(),
+                state: "'value'".to_owned(),
+                owner_id: "r.record_id".to_owned(),
+            },
+            Binding::SkillPrerequisiteMember { column } => BoundField {
+                value: format!("json_extract(c.value, '$.{column}')"),
+                state: "'value'".to_owned(),
+                owner_id: "c.id".to_owned(),
+            },
             Binding::Traits => binding(
                 &Binding::Common {
                     column: "traits",
@@ -241,6 +251,9 @@ pub(crate) fn member_relation(
     }
     if matches!(d.binding, Binding::Traits) {
         return Ok(trait_relation(alias, scope));
+    }
+    if matches!(d.binding, Binding::SkillPrerequisites) {
+        return Ok(super::skill_prerequisites::member_relation(alias));
     }
     let (parent, table, owner, kind) = match &d.binding {
         Binding::Set {

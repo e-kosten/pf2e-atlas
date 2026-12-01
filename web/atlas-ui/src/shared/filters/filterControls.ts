@@ -1,3 +1,4 @@
+import { SKILL_PREREQUISITES, skillPrerequisiteSelection } from "./skillPrerequisites";
 import type {
   FilterDiscoveryContext,
   SearchResultsRequest,
@@ -53,11 +54,17 @@ export function predicateMentionsField(
       Array.isArray(predicate.children) &&
       predicate.children.some((child) => predicateMentionsField(child, path))
     );
-  if (predicate.kind === "not" || predicate.kind === "exists")
+  if (predicate.kind === "exists")
+    return (
+      predicate.collection === path || predicateMentionsField(predicate.predicate, path)
+    );
+  if (predicate.kind === "not")
     return predicateMentionsField(predicate.predicate, path);
   return false;
 }
 function commonShape(predicate: QueryPredicate, field: QueryFieldDefinition): boolean {
+  if (field.path === SKILL_PREREQUISITES)
+    return !!skillPrerequisiteSelection(predicate);
   if (field.field_type === "boolean")
     return (
       predicate.kind === "compare" &&
@@ -319,6 +326,7 @@ export function hasAdvancedFilterConditions(
     if (
       condition.status === "editable" &&
       (field.field_type === "number" ||
+        field.path === SKILL_PREREQUISITES ||
         (choices.length > 0 &&
           choices.every((clause) => conditionValues(clause).length > 0)))
     ) {

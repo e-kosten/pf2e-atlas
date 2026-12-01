@@ -83,6 +83,21 @@ all kinds. The search box has its own clear action. Applied filters stay
 visible when their quick control moves out of the toolbar, and **Advanced**
 can edit the full expression.
 
+### Find feats and dedications by skill prerequisite
+
+Choose **Character Advancement** in **Kind**, then open **Skill prerequisite**.
+Pick a skill and leave **Required rank** at **Any rank** to browse its options.
+Choose **Expert** to find feats that list Expert as the threshold for that skill.
+For example, Expert Medicine finds Continual Recovery and Ward Medic.
+
+Trained Acrobatics finds Acrobat Dedication and Assurance, which accepts any
+trained skill. A skill can also match one branch of an alternative. Trained
+Nature finds Cavalier Dedication, which accepts Nature or Society. Add
+**Dedication** in **Traits** to focus on archetype entry feats. Open a result
+to read its full prerequisites. The filter matches named standard skills and
+unrestricted skill requirements. Requirements tied to a group such as Recall
+Knowledge remain in the feat’s rules.
+
 ### Compare results in a table
 
 Choose **Table** beside Sort after selecting **All spells**, **All equipment**,

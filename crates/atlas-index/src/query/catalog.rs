@@ -1,11 +1,11 @@
-use atlas_domain::query::{QueryChoiceGroup, QueryValueDiscovery};
+use atlas_domain::query::{QueryChoiceGroup, QueryValueDiscovery, SKILL_PREREQUISITES};
 use atlas_domain::root_kind::{JOURNAL_PACK_PREFIX, ROOT_KINDS};
 use atlas_domain::{QueryCapability, QueryFieldDefinition, QueryFieldType, QueryLimits};
 use atlas_foundry_model::generated::*;
 use serde::de::{self, DeserializeOwned};
 use std::{fmt, sync::OnceLock};
 
-pub const QUERY_CAPABILITY_VERSION: u32 = 14;
+pub const QUERY_CAPABILITY_VERSION: u32 = 15;
 const ACTORS: &[&str] = &[
     "npc",
     "hazard",
@@ -263,6 +263,10 @@ pub(crate) enum Binding {
     Member {
         column: &'static str,
     },
+    SkillPrerequisites,
+    SkillPrerequisiteMember {
+        column: &'static str,
+    },
     Traits,
     Cantrip,
     LevelOrRank,
@@ -321,6 +325,7 @@ fn field(
                 "background.restricted_attribute_boosts" => "attributes offered by authored fixed or limited-choice boost slots",
                 "background.has_free_attribute_boost" => "a standard authored boost slot listing all six attributes",
                 "background.skill_training" => "directly named skills and verified finite skill-training choices",
+                SKILL_PREREQUISITES => "modeled named skill and unrestricted skill prerequisites, including alternatives",
                 "ancestry.default_boosts" => "named choices in authored default restricted boost slots",
                 "ancestry.default_flaws" => "named choices in authored default attribute flaw slots",
                 "class.key_attributes" => "attributes named on the base class",
@@ -1430,6 +1435,39 @@ fn build() -> Result<Vec<Descriptor>, String> {
                 format!("{}[].{}", collection.path, descriptor.definition.path);
             fields.push(descriptor);
         }
+    }
+    fields.push(field(
+        SKILL_PREREQUISITES,
+        Collection,
+        &["feat"],
+        Binding::SkillPrerequisites,
+        Vec::new(),
+        None,
+    ));
+    for (path, values) in [
+        (
+            "skill",
+            atlas_record::progression::STANDARD_SKILLS
+                .iter()
+                .map(|name| name.to_ascii_lowercase())
+                .collect(),
+        ),
+        (
+            "rank",
+            choices::<atlas_record::progression::ProficiencyRank>()?,
+        ),
+    ] {
+        let mut descriptor = field(
+            path,
+            String,
+            &[],
+            Binding::SkillPrerequisiteMember { column: path },
+            values,
+            None,
+        );
+        descriptor.definition.scope = Some(SKILL_PREREQUISITES.to_owned());
+        descriptor.definition.id = format!("{SKILL_PREREQUISITES}[].{path}");
+        fields.push(descriptor);
     }
     for (scope, path, ty, values, unit) in [
         (

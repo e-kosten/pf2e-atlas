@@ -1,3 +1,5 @@
+import { SKILL_PREREQUISITES, skillPrerequisitePredicate } from "./skillPrerequisites";
+import { decodeFilterUrl, encodeFilterUrl } from "./filterUrl";
 import {
   changeChoiceValue,
   hasAdvancedFilterConditions,
@@ -1053,5 +1055,59 @@ describe("applied-filter chip coverage", () => {
     expect(
       hasAdvancedFilterConditions({ kind: "in", field: "kind", values: [] }, [kind]),
     ).toBe(true);
+  });
+});
+
+describe("the quick skill prerequisite filter", () => {
+  const field = {
+    ...fieldFixture(SKILL_PREREQUISITES, "collection"),
+    operators: ["exists", "state"],
+  };
+  const members = ["skill", "rank"].map((path) => ({
+    ...fieldFixture(SKILL_PREREQUISITES + "[]." + path),
+    path,
+    scope: SKILL_PREREQUISITES,
+  }));
+  const kind = fieldFixture("kind");
+  const fields = [kind, field, ...members];
+  const prerequisite = skillPrerequisitePredicate({
+    skill: "acrobatics",
+    rank: "trained",
+  });
+
+  it("round trips an exact skill/rank pair from the URL through the editor and preserves Kind when cleared", () => {
+    const selectedKind: QueryPredicate = {
+      kind: "in",
+      field: "kind",
+      values: ["skill_feat", "class_feat"],
+    };
+    const filter: QueryPredicate = {
+      kind: "all_of",
+      children: [selectedKind, prerequisite],
+    };
+    const encoded = encodeFilterUrl(filter);
+    const decoded = decodeFilterUrl(encoded);
+    const query = predicateBuilder(decoded, fields);
+    const selection = commonDraftCondition(query, field, fields);
+    expect(selection.status).toBe("editable");
+    expect(encodeFilterUrl(selection.clause!)).toEqual(encodeFilterUrl(prerequisite));
+    const updated = replaceCommonDraft(query, field, null, fields);
+    const cleared = builderPredicate(updated, fields);
+    expect(commonCondition(cleared, field).status).toBe("empty");
+    expect(encodeFilterUrl(commonCondition(cleared, kind).clause!)).toEqual(
+      encodeFilterUrl(selectedKind),
+    );
+  });
+
+  it("leaves multiple Advanced prerequisite clauses in Advanced", () => {
+    const filter: QueryPredicate = {
+      kind: "all_of",
+      children: [prerequisite, skillPrerequisitePredicate({ skill: "nature" })],
+    };
+    const query = predicateBuilder(filter, fields);
+    expect(commonDraftCondition(query, field, fields).status).toBe("advanced");
+    expect(() => replaceCommonDraft(query, field, null, fields)).toThrow(
+      /advanced filters/,
+    );
   });
 });
