@@ -66,6 +66,7 @@ fn hybrid_choices_preserve_identity_tiers_and_single_lane_scores() {
 
                 vector: Some(&vector),
                 exclude: None,
+                excluded_title_units: &[],
             })
             .unwrap()
             .0
@@ -340,6 +341,7 @@ fn reviewed_label_preserves_genuine_lexical_and_semantic_matches() {
                 scope: RecordScope::All,
                 vector: Some(&vector),
                 exclude,
+                excluded_title_units: &[],
             })
             .unwrap()
             .0
@@ -578,6 +580,7 @@ fn remaster_relationships_keep_all_matching_roots_before_counts_and_paging() {
                 scope: RecordScope::All,
                 vector: Some(&vector),
                 exclude: None,
+                excluded_title_units: &[],
             })
             .unwrap();
         assert_eq!(roots.len(), 3);
@@ -1097,6 +1100,7 @@ fn summary_browse_stays_body_free_and_plain_passages_decode_each_root_once() {
 
             vector: Some(&vector.vector),
             exclude: None,
+            excluded_title_units: &[],
         })
         .unwrap();
     let results = service

@@ -240,8 +240,13 @@ outcomes. It does not add a retrieval, ranking or stored-record model.
 Full relationship results use typed incoming/outgoing eligibility constraints
 alongside ordinary predicates and key scope. Index applies exact target and
 source-contents scope before browse/FTS/vector selection; occurrence previews never
-become capped neighbor-key filters. Search returns distinct roots, while app-service
-projects human selection labels and separately pageable reference evidence.
+become capped neighbor-key filters. Ordinary Search returns distinct roots, while
+app-service projects human selection labels and separately pageable reference
+evidence. Opted-in text Search adds exact page-title targets from the reviewed
+journal catalog before ordering and pagination. Each target retains its journal
+key and checked page locator. Parent eligibility uses the same predicates and
+record scope as the root lanes. Page targets count toward the returned rows,
+while static facets and semantic coverage keep their root basis.
 The browser keeps active constraints visible beside ordinary filters and never
 falls back to record IDs for labels. See
 [ADR0057](./decisions/0057-relationship-scoped-search.md).

@@ -289,10 +289,10 @@ pub use record::{
 };
 pub use search::{
     ConnectionScopeUnavailableReason, ConnectionScopeView, ExactJournalPagesView,
-    ExactSearchRequest, ExactSearchView, JournalPageLinkView, MatchPreviewView,
-    RelationshipClausePresentationView, RelationshipClauseSummaryView, RelationshipEvidenceView,
-    RelationshipOccurrencesPage, RelationshipOccurrencesRequest, RetrievalModeView,
-    SearchConnectionScope, SearchCoverageView, SearchCriteria, SearchLaneView,
+    ExactSearchRequest, ExactSearchView, JournalPageLinkView, JournalPageSearchResultView,
+    MatchPreviewView, RelationshipClausePresentationView, RelationshipClauseSummaryView,
+    RelationshipEvidenceView, RelationshipOccurrencesPage, RelationshipOccurrencesRequest,
+    RetrievalModeView, SearchConnectionScope, SearchCoverageView, SearchCriteria, SearchLaneView,
     SearchMatchSectionView, SearchModeSummary, SearchPageRequest, SearchPageView,
     SearchResultDetail, SearchResultRow, SearchResultsPage, SearchResultsRequest,
     SearchWitnessView, StaticSearchContext,

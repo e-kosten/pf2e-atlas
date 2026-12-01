@@ -156,6 +156,7 @@ pub(crate) fn run_similar(o: SimilarOptions) -> Result<ExitCode, String> {
         service
             .search_page(
                 SearchResultsRequest {
+                    include_journal_pages: None,
                     include_summary_definitions: o.json,
                     result_detail: if o.explain {
                         atlas_app_model::SearchResultDetail::Evidence

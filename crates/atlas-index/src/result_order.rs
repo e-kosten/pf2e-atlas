@@ -16,8 +16,18 @@ pub struct SourceUnitPrice {
     pub copper: SourceQueryFact<f64>,
 }
 
+/// Page rows reuse their parent's root for eligibility, with their own sort name.
+pub struct SearchOrderTarget<'a> {
+    pub key: &'a RecordKey,
+    pub page: Option<(&'a str, &'a atlas_domain::OwnedContentLocator)>,
+}
+
 /// Each rule puts unavailable values last independently; later rules break unavailable ties.
 pub(crate) fn attribute_order(sort: &ResultSort) -> Result<String, IndexError> {
+    attribute_order_for(sort, None)
+}
+
+fn attribute_order_for(sort: &ResultSort, page_name: Option<&str>) -> Result<String, IndexError> {
     sort.validate()
         .map_err(|message| IndexError::Invalid(message.into()))?;
     let ResultSort::Attributes { rules } = sort else {
@@ -25,14 +35,18 @@ pub(crate) fn attribute_order(sort: &ResultSort) -> Result<String, IndexError> {
             "attribute ordering requires attribute rules".into(),
         ));
     };
+    let root_name = "CASE WHEN r.name_state='value' THEN r.name_lookup_key END";
+    let name = page_name
+        .map(|value| format!("coalesce({value}, {root_name})"))
+        .unwrap_or_else(|| root_name.to_owned());
     let mut comparisons = Vec::new();
     for rule in rules {
         let direction = match rule.direction {
             atlas_domain::SortDirection::Asc => "ASC",
             atlas_domain::SortDirection::Desc => "DESC",
         };
-        if rule.field == atlas_domain::SortField::Name {
-            comparisons.push(format!("CASE WHEN r.name_state='value' THEN 0 ELSE 1 END,CASE WHEN r.name_state='value' THEN r.name_lookup_key ELSE NULL END {direction}"));
+        let value = if rule.field == atlas_domain::SortField::Name {
+            name.clone()
         } else {
             let field = if rule.field == atlas_domain::SortField::UnitPrice {
                 bound_unit_price_cp()?
@@ -44,25 +58,39 @@ pub(crate) fn attribute_order(sort: &ResultSort) -> Result<String, IndexError> {
                     None,
                 )
             };
-            comparisons.push(format!("CASE WHEN ({})='value' THEN 0 ELSE 1 END,CASE WHEN ({})='value' THEN ({}) ELSE NULL END {direction}", field.state, field.state, field.value));
-        }
+            let root_only = page_name
+                .map(|value| format!("{value} IS NULL AND "))
+                .unwrap_or_default();
+            format!(
+                "CASE WHEN {root_only}({})='value' THEN ({}) END",
+                field.state, field.value
+            )
+        };
+        comparisons.push(format!("({value}) IS NULL, ({value}) {direction}"));
     }
-    comparisons.push("CASE WHEN r.name_state='value' THEN 0 ELSE 1 END,CASE WHEN r.name_state='value' THEN r.name_lookup_key ELSE NULL END ASC,r.key ASC".into());
+    comparisons.push(format!("({name}) IS NULL, ({name}) ASC, r.key ASC"));
     Ok(comparisons.join(","))
 }
+
+fn random_digest(domain: &[u8], text: &str, seed: u32) -> [u8; 32] {
+    use sha2::{Digest, Sha256};
+    let mut hash = Sha256::new();
+    hash.update(domain);
+    hash.update(seed.to_be_bytes());
+    hash.update((text.len() as u64).to_be_bytes());
+    hash.update(text.as_bytes());
+    hash.finalize().into()
+}
+
+const ROOT_RANDOM_DOMAIN: &[u8] = b"pf2e-atlas/result-order/random/v1\0";
+const PAGE_RANDOM_DOMAIN: &[u8] = b"pf2e-atlas/result-order/random-page/v1\0";
+
 /// Stable Random v1: SHA-256 of the ASCII domain ending in NUL, seed u32 BE,
 /// canonical-key UTF-8 length u64 BE, then canonical-key UTF-8. Digest ASC, key ASC.
 pub(crate) fn random_order(keys: &mut [RecordKey], seed: u32) {
-    use sha2::{Digest, Sha256};
     keys.sort_by_cached_key(|key| {
         let text = key.to_string();
-        let mut hash = Sha256::new();
-        hash.update(b"pf2e-atlas/result-order/random/v1\0");
-        hash.update(seed.to_be_bytes());
-        hash.update((text.len() as u64).to_be_bytes());
-        hash.update(text.as_bytes());
-        let digest: [u8; 32] = hash.finalize().into();
-        (digest, text)
+        (random_digest(ROOT_RANDOM_DOMAIN, &text, seed), text)
     });
 }
 fn key_values(keys: &[RecordKey]) -> Result<String, IndexError> {
@@ -71,6 +99,59 @@ fn key_values(keys: &[RecordKey]) -> Result<String, IndexError> {
     )?)
 }
 impl SqliteIndexReader {
+    /// Order the accepted targets, returning their input offsets. The caller
+    /// supplies distinct checked page locators and a deterministic intake order.
+    pub fn order_search_targets(
+        &self,
+        targets: &[SearchOrderTarget<'_>],
+        sort: &ResultSort,
+    ) -> Result<Vec<usize>, IndexError> {
+        if let ResultSort::Random { seed } = sort {
+            let mut keyed = targets
+                .iter()
+                .enumerate()
+                .map(|(offset, target)| {
+                    let (domain, identity) = match target.page {
+                        None => (ROOT_RANDOM_DOMAIN, target.key.to_string()),
+                        Some((_, locator)) => (
+                            PAGE_RANDOM_DOMAIN,
+                            serde_json::to_string(&(target.key, locator))
+                                .map_err(|e| IndexError::Invalid(e.to_string()))?,
+                        ),
+                    };
+                    Ok((random_digest(domain, &identity, *seed), identity, offset))
+                })
+                .collect::<Result<Vec<_>, IndexError>>()?;
+            keyed.sort_unstable();
+            return Ok(keyed.into_iter().map(|(_, _, offset)| offset).collect());
+        }
+        let order = attribute_order_for(sort, Some("json_extract(requested.value, '$[1]')"))?;
+        let values: Vec<_> = targets
+            .iter()
+            .map(|target| {
+                (
+                    target.key,
+                    target
+                        .page
+                        .map(|(title, _)| atlas_domain::normalize_record_name(title)),
+                )
+            })
+            .collect();
+        let args =
+            serde_json::to_string(&values).map_err(|e| IndexError::Invalid(e.to_string()))?;
+        let sql = format!(
+            "SELECT requested.key FROM json_each(?) requested
+             JOIN records r ON r.key=json_extract(requested.value, '$[0]')
+             WHERE r.document_kind<>'Macro' ORDER BY {order}, requested.key ASC"
+        );
+        self.count_statement();
+        self.native()?
+            .prepare(&sql)?
+            .query_map([args], |row| row.get(0))?
+            .collect::<Result<Vec<_>, _>>()
+            .map_err(Into::into)
+    }
+
     /// Order matching product keys, preserving request multiplicity. Callers can
     /// detect missing candidates by comparing the result and request lengths.
     pub fn order_record_keys(

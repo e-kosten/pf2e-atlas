@@ -127,6 +127,7 @@ fn sole_gemma_manifest_resolves_omitted_requests_and_readiness_without_model_ass
     let page = service
         .search_page(
             atlas_app_model::SearchResultsRequest {
+                include_journal_pages: None,
                 include_summary_definitions: true,
                 result_detail: atlas_app_model::SearchResultDetail::Evidence,
                 connection_scope: None,
@@ -180,6 +181,7 @@ fn no_query_command_supports_lexical_search_and_explicitly_prohibits_query_infer
             .is_none()
     );
     let request = |mode| atlas_app_model::SearchResultsRequest {
+        include_journal_pages: None,
         include_summary_definitions: true,
         result_detail: atlas_app_model::SearchResultDetail::Evidence,
         connection_scope: None,

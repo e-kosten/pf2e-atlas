@@ -134,9 +134,9 @@ pub use read_content::{
     SourceRelationshipDirection, SourceRelationshipRequest,
 };
 pub use read_units::{
-    ExactJournalPages, SourceIdentityMatch, SourceIdentityVector, SourceKeyPage, SourceLexicalHit,
-    SourceLexicalRootHit, SourceRemasterPair, SourceVectorCandidateRequest, SourceVectorHit,
-    validate_lexical_text,
+    ExactJournalPages, JournalTitleMatch, SourceIdentityMatch, SourceIdentityVector, SourceKeyPage,
+    SourceLexicalHit, SourceLexicalRootHit, SourceRemasterPair, SourceVectorCandidateRequest,
+    SourceVectorHit, validate_lexical_text,
 };
 #[cfg(any(test, feature = "test-support"))]
 pub use reader::SourceReadMetrics;
@@ -175,7 +175,7 @@ mod relationship_query;
 pub use relationship_query::{RelationshipOccurrencePage, RelationshipOccurrencePageRequest};
 
 mod result_order;
-pub use result_order::SourceUnitPrice;
+pub use result_order::{SearchOrderTarget, SourceUnitPrice};
 
 #[cfg(test)]
 mod embedding_values_tests;

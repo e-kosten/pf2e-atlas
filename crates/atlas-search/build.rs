@@ -12,6 +12,9 @@ mod creature_catalog;
 #[path = "src/creature_link_catalog.rs"]
 mod creature_link_catalog;
 
+#[path = "src/journal_page_catalog.rs"]
+mod journal_page_catalog;
+
 #[path = "src/variants/catalog.rs"]
 mod catalog;
 
@@ -72,10 +75,40 @@ fn main() {
         .and_then(|()| build_creature_families::bundle())
         .and_then(|()| build_creature_families::bundle_copy_links())
         .and_then(|()| build_creature_families::bundle_adaptations())
+        .and_then(|()| bundle_journal_pages())
     {
         eprintln!("family catalog: {error}");
         std::process::exit(1);
     }
+}
+
+fn bundle_journal_pages() -> Result<(), Box<dyn Error>> {
+    let source = Path::new("journal-page-search.toml");
+    println!("cargo:rerun-if-changed={}", source.display());
+    println!("cargo:rerun-if-changed=src/journal_page_catalog.rs");
+    let catalog: journal_page_catalog::Catalog = read(source)?;
+    let mut pages = BTreeSet::new();
+    for group in &catalog.groups {
+        if group.pages.is_empty() {
+            return Err(invalid(source, format!("empty page group for {}", group.journal)).into());
+        }
+        for page in &group.pages {
+            if page.len() != 16 || !page.bytes().all(|byte| byte.is_ascii_alphanumeric()) {
+                return Err(
+                    invalid(source, format!("invalid page {} / {page}", group.journal)).into(),
+                );
+            }
+            if !pages.insert((&group.journal, page)) {
+                return Err(
+                    invalid(source, format!("duplicate page {} / {page}", group.journal)).into(),
+                );
+            }
+        }
+    }
+    let destination = PathBuf::from(std::env::var_os("OUT_DIR").ok_or("missing OUT_DIR")?)
+        .join("journal_page_search.json");
+    fs::write(destination, serde_json::to_vec(&catalog)?)?;
+    Ok(())
 }
 
 fn bundle() -> Result<(), Box<dyn Error>> {

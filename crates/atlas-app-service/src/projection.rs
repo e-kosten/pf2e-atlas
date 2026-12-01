@@ -264,6 +264,25 @@ pub(crate) fn search_results_view(
                     })
                     .unzip();
                 atlas_app_model::SearchResultRow {
+                    journal_page: r.journal_page.map(|hit| {
+                        let category = hit.label().into();
+                        let owners = vec![hit.page.locator];
+                        atlas_app_model::JournalPageSearchResultView {
+                            title: hit.page.title,
+                            category,
+                            navigation: RecordNavigationView {
+                                record_key: r.record.key.to_string(),
+                                source_fingerprint: navigation_fingerprint(
+                                    &owners,
+                                    retrieval.source_fingerprint(),
+                                ),
+                                owners,
+                                field: None,
+                                passage: None,
+                                spell_rank: None,
+                            },
+                        }
+                    }),
                     exact_journal_pages: r.exact_journal_pages.map(|matches| {
                         atlas_app_model::ExactJournalPagesView {
                             pages: matches

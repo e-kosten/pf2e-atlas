@@ -1,7 +1,10 @@
 import { RecordEditionBadge } from "./RecordEditionBadge";
 import { Button } from "antd";
 import type { ReactNode } from "react";
-import type { RecordSummaryView } from "../../generated/atlas";
+import type {
+  JournalPageSearchResultView,
+  RecordSummaryView,
+} from "../../generated/atlas";
 import { RecordIdentityBadges } from "./RecordIdentityBadges";
 import { RecordRarity } from "./RecordRarity";
 import { useRecordResultLink } from "./useRecordResultLink";
@@ -15,6 +18,8 @@ export function RecordBrowseSummary({
   qualifiers,
   searchCard = false,
   previewOnEnter = false,
+  journalPage,
+  resultKey,
 }: {
   record: RecordSummaryView;
   selected: boolean;
@@ -25,13 +30,15 @@ export function RecordBrowseSummary({
   qualifiers?: string[];
   searchCard?: boolean;
   previewOnEnter?: boolean;
+  journalPage?: JournalPageSearchResultView;
+  resultKey?: string;
 }) {
   const link = useRecordResultLink({
     recordKey: record.record_key,
     selected,
     disabled,
     href,
-    previewOnEnter,
+    previewOnEnter: journalPage !== undefined || previewOnEnter,
     onPreview,
   });
   const classification = [record.kind_label, record.level?.toString()]
@@ -46,16 +53,18 @@ export function RecordBrowseSummary({
       scenario?.scenario_context && scenario.uses.some(({ label }) => label === source)
     );
   const displayQualifiers = qualifiers ?? record.creature_display?.qualifiers ?? [];
-  const metadata = [
-    ...new Set(
-      [
-        scenario?.scenario_context,
-        record.unit_price_label,
-        showSource ? source : undefined,
-        ...displayQualifiers,
-      ].filter((value): value is string => Boolean(value)),
-    ),
-  ];
+  const metadata = journalPage
+    ? [record.title]
+    : [
+        ...new Set(
+          [
+            scenario?.scenario_context,
+            record.unit_price_label,
+            showSource ? source : undefined,
+            ...displayQualifiers,
+          ].filter((value): value is string => Boolean(value)),
+        ),
+      ];
   return (
     <Button
       className={
@@ -78,17 +87,19 @@ export function RecordBrowseSummary({
         },
       }}
       {...link}
+      data-result-key={resultKey}
       block
       color="default"
       variant="text"
       disabled={disabled}
     >
       <div className="reference-result__title">
-        <strong>{record.title}</strong> <span>{classification}</span>
+        <strong>{journalPage?.title ?? record.title}</strong>{" "}
+        <span>{journalPage?.category ?? classification}</span>
       </div>
       {(!searchCard || metadata.length > 0 || context) && (
         <div className="reference-result__metadata">
-          {!searchCard && (
+          {!journalPage && !searchCard && (
             <>
               <RecordRarity rarity={record.rarity} linked={false} />
               <RecordEditionBadge edition={record.edition} />
@@ -97,14 +108,16 @@ export function RecordBrowseSummary({
           {searchCard
             ? metadata.length > 0 && <span>{metadata.join(" · ")}</span>
             : metadata.map((value) => <span key={value}>{value}</span>)}
-          {context && <span>{context}</span>}
+          {!journalPage && context && <span>{context}</span>}
         </div>
       )}
-      <RecordIdentityBadges
-        identity={searchCard ? record : { traits: record.traits }}
-        linked={false}
-        className="reference-result__traits"
-      />
+      {!journalPage && (
+        <RecordIdentityBadges
+          identity={searchCard ? record : { traits: record.traits }}
+          linked={false}
+          className="reference-result__traits"
+        />
+      )}
     </Button>
   );
 }

@@ -32,6 +32,7 @@ fn abandoned_public_read_never_opens_lazy_command_reader() {
     let error = service
         .search_page(
             SearchResultsRequest {
+                include_journal_pages: None,
                 include_summary_definitions: true,
                 result_detail: atlas_app_model::SearchResultDetail::Evidence,
                 connection_scope: None,

@@ -184,6 +184,7 @@ struct KindScope<'a> {
     named_parent: Option<&'a str>,
     kind_filter: QueryPredicate,
     has_refinements: bool,
+    explicit_journals: bool,
 }
 
 fn kind_scope<'a>(filter: &'a QueryPredicate, journal_packs: &[&'a str]) -> Option<KindScope<'a>> {
@@ -218,6 +219,10 @@ fn kind_scope<'a>(filter: &'a QueryPredicate, journal_packs: &[&'a str]) -> Opti
     }
 
     let include = include?;
+    let explicit_journals = !include.is_empty()
+        && include
+            .iter()
+            .all(|id| *id == "journal" || root_kind::journal_pack(id).is_some());
     let has_all_journals = include.contains(&"journal");
     let atoms: Vec<&str> = ROOT_KINDS
         .iter()
@@ -268,7 +273,12 @@ fn kind_scope<'a>(filter: &'a QueryPredicate, journal_packs: &[&'a str]) -> Opti
         named_parent,
         kind_filter,
         has_refinements,
+        explicit_journals,
     })
+}
+
+pub(crate) fn journal_only_kind_scope(filter: &QueryPredicate) -> bool {
+    kind_scope(filter, &[]).is_some_and(|scope| scope.explicit_journals && !scope.atoms.is_empty())
 }
 
 fn quick_specialists(

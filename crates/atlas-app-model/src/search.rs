@@ -51,6 +51,9 @@ pub use atlas_domain::SearchResultDetail;
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct SearchResultsRequest {
+    /// Include independently paginated journal page targets in submitted text Search.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub include_journal_pages: Option<bool>,
     /// Enrich row rarity and trait labels with catalog definitions. When false,
     /// rows retain their base labels and omit catalog-provided rarity help.
     #[serde(default = "include_summary_definitions")]
@@ -193,6 +196,10 @@ pub struct SearchResultsPage {
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct SearchResultRow {
+    /// An independently ranked page from the containing journal in `record`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "openapi", schema(nullable = false))]
+    pub journal_page: Option<JournalPageSearchResultView>,
     /// Direct page-title destinations on a journal row, independent of match evidence.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "openapi", schema(nullable = false))]
@@ -213,6 +220,14 @@ pub struct SearchResultRow {
 pub struct ExactJournalPagesView {
     pub pages: Vec<JournalPageLinkView>,
     pub additional_count: usize,
+}
+
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct JournalPageSearchResultView {
+    pub title: String,
+    pub category: String,
+    pub navigation: RecordNavigationView,
 }
 
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]

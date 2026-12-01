@@ -308,6 +308,34 @@ describe("useSearchWorkspace", () => {
     expect(apiMocks.searchPage.mock.lastCall?.[0].page.number).toBe(5);
   });
 
+  it("keeps the parent result selected for a direct embedded ability link", async () => {
+    const key = "actors:scout";
+    const navigation: RecordNavigationView = {
+      ...rootNavigation(key),
+      embedded_path: [{ collection: "/items", identity: { Stable: "scout-ability" } }],
+    };
+    const url = atlasRouter.buildLocation(
+      searchDestination({
+        selectedRecordKey: key,
+        query: "?q=scout",
+        selection: navigation,
+      }),
+    ).href;
+    history.replaceState(null, "", url);
+    apiMocks.searchPage.mockResolvedValue(searchResultsPage([key]));
+    apiMocks.getRecordDetail.mockResolvedValue({
+      ...detailFixture(key),
+      selected: navigation,
+      artifact_generation: "generation-a",
+    });
+    const { result } = renderHook(
+      () => useSearchWorkspace({ searchProfile: "bge-base" }),
+      { wrapper: queryClientWrapper() },
+    );
+    await waitFor(() => expect(result.current.resultPage?.rows).toHaveLength(1));
+    expect(result.current.selectedResultKey).toBe(key);
+  });
+
   it("retains both independently returned legacy and remaster matches with the server's total", async () => {
     history.replaceState(null, "", "/search?q=opportunity");
     const keys = ["glossary:attack-of-opportunity", "glossary:reactive-strike"];
@@ -334,6 +362,7 @@ describe("useSearchWorkspace", () => {
     );
     expect(result.current.resultPage?.page.total).toBe(2);
     expect(apiMocks.searchPage.mock.lastCall?.[0]).toEqual({
+      include_journal_pages: true,
       search_profile: "bge-base",
       ranking: "score",
       page: { number: 1, size: 25 },
@@ -2234,6 +2263,7 @@ describe("useSearchWorkspace", () => {
     await waitFor(() => expect(apiMocks.searchPage).toHaveBeenCalledTimes(4));
     expect(apiMocks.searchPage).toHaveBeenLastCalledWith(
       {
+        include_journal_pages: true,
         ranking: "score",
         search_profile: "bge-base",
         criteria: {
@@ -2724,6 +2754,7 @@ describe("useSearchWorkspace", () => {
     await waitFor(() =>
       expect(apiMocks.searchPage).toHaveBeenCalledWith(
         {
+          include_journal_pages: true,
           ranking: "score",
           search_profile: "bge-base",
           expected_artifact_generation: "generation-a",

@@ -39,6 +39,7 @@ import { ReferenceHelpHost } from "../../shared/records/ReferenceHelpHost";
 import { SearchResultsTable } from "./SearchResultsTable";
 import { useSearchTablePreview } from "./useSearchTablePreview";
 import { SearchMatchContext } from "../../shared/records/SearchMatchContext";
+import { searchResultKey } from "../../shared/records/searchResultIdentity";
 import { ReaderMatchNavigation } from "../../shared/records/ReaderMatchNavigation";
 
 export function SearchView({
@@ -442,6 +443,7 @@ export function SearchView({
           }
           readerStatus={pending === "evidence" ? pendingLabel : undefined}
           selectedRecordKey={tableLayout ? null : workspace.selectedRecordKey}
+          selectedResultKey={tableLayout ? null : workspace.selectedResultKey}
           onSelect={(row, request, anchor) => {
             if (tableLayout)
               tablePreview.open(row.record.record_key, anchor, request.navigation);
@@ -450,6 +452,7 @@ export function SearchView({
                 row.record.record_key,
                 request,
                 early?.artifact_generation,
+                searchResultKey(row),
               );
           }}
           onClearSelection={

@@ -81,6 +81,7 @@ pub struct SearchWitness {
 pub struct TextSearchRecord {
     pub record: SourceRecordSummary,
     pub exact_journal_pages: Option<atlas_index::ExactJournalPages>,
+    pub journal_page: Option<crate::JournalSearchHit>,
     pub matches: Vec<SearchWitness>,
     pub lexical_rank: Option<usize>,
     pub semantic_similarity: Option<f64>,
@@ -137,7 +138,57 @@ pub(crate) struct CandidateRequest<'a> {
 
     pub vector: Option<&'a [f32]>,
     pub exclude: Option<&'a RecordKey>,
+    pub excluded_title_units: &'a [i64],
 }
+enum RankedTarget {
+    Root(RankedRoot),
+    Page(crate::JournalSearchHit),
+}
+
+impl RankedTarget {
+    fn order_target(&self) -> atlas_index::SearchOrderTarget<'_> {
+        match self {
+            Self::Root(root) => atlas_index::SearchOrderTarget {
+                key: &root.key,
+                page: None,
+            },
+            Self::Page(hit) => atlas_index::SearchOrderTarget {
+                key: &hit.page.journal,
+                page: Some((&hit.page.title, &hit.page.locator)),
+            },
+        }
+    }
+
+    fn into_record(self, record: SourceRecordSummary) -> TextSearchRecord {
+        match self {
+            Self::Root(root) => TextSearchRecord {
+                record,
+                exact_journal_pages: None,
+                journal_page: None,
+                matches: root.witnesses,
+                lexical_rank: root.lexical_rank,
+                semantic_similarity: root.similarity,
+                score: root.score,
+            },
+            Self::Page(hit) => TextSearchRecord {
+                record,
+                exact_journal_pages: None,
+                journal_page: Some(hit),
+                matches: vec![],
+                lexical_rank: None,
+                semantic_similarity: None,
+                score: 0.0,
+            },
+        }
+    }
+}
+
+struct RankedSearch {
+    roots: Vec<RankedRoot>,
+    pages: Vec<crate::JournalSearchHit>,
+    semantic_window: Option<usize>,
+}
+
 pub(crate) fn label(location: &SourceUnitLocation) -> Option<String> {
     match &location.address {
         Some(
@@ -211,6 +262,14 @@ impl AtlasRetrievalService {
         &mut self,
         request: TextSearchRequest<'_>,
     ) -> Result<TextSearchResult, SearchError> {
+        self.search_text_with_journal_pages(request, crate::JournalPageSearch::Disabled)
+    }
+
+    pub fn search_text_with_journal_pages(
+        &mut self,
+        request: TextSearchRequest<'_>,
+        exposure: crate::JournalPageSearch,
+    ) -> Result<TextSearchResult, SearchError> {
         Self::validate_search_sort(&request.sort)?;
         if request.query.trim().is_empty() {
             return Err(SearchError::invalid_search_options(
@@ -225,6 +284,15 @@ impl AtlasRetrievalService {
         } else {
             None
         };
+        let journal_pages = if request.mode.uses_fts()
+            && request.content_scope == atlas_domain::SearchContentScope::All
+            && request.lexical == atlas_domain::LexicalOptions::default()
+        {
+            self.journal_search_hits(exposure, request.query, &predicate, request.scope)?
+        } else {
+            vec![]
+        };
+        let promoted_units: Vec<_> = journal_pages.iter().map(|hit| hit.page.unit_id).collect();
         let (roots, window) = self.rank_candidates(CandidateRequest {
             result_detail: request.result_detail,
             lexical: request.lexical,
@@ -238,26 +306,35 @@ impl AtlasRetrievalService {
 
             vector: vector.as_deref(),
             exclude: None,
+            excluded_title_units: &promoted_units,
         })?;
-        let mut result = self.finish_results(
+        let mut result = self.finish_search_targets(
             &search_profile,
-            roots,
+            RankedSearch {
+                roots,
+                pages: journal_pages,
+                semantic_window: window,
+            },
             request.page,
-            window,
             request.sort,
             request.result_detail,
         )?;
         let journals = result
             .records
             .iter()
-            .filter(|row| row.record.document_kind == "JournalEntry")
+            .filter(|row| row.record.document_kind == "JournalEntry" && row.journal_page.is_none())
             .map(|row| &row.record.key)
             .collect::<Vec<_>>();
-        let mut pages =
-            self.index
-                .exact_journal_pages(&journals, request.query, request.content_scope)?;
+        let mut pages = self.index.exact_journal_pages(
+            &journals,
+            request.query,
+            request.content_scope,
+            &promoted_units,
+        )?;
         for row in &mut result.records {
-            row.exact_journal_pages = pages.remove(&row.record.key);
+            if row.journal_page.is_none() {
+                row.exact_journal_pages = pages.remove(&row.record.key);
+            }
         }
         Ok(result)
     }
@@ -340,13 +417,14 @@ impl AtlasRetrievalService {
             });
             let mut identities = self.index.lookup_name_or_alias(identity_text)?;
             identities.extend(reviewed_labels.iter().cloned());
-            let mut lexical = self.index.lexical_root_candidates(
+            let mut lexical = self.index.lexical_root_candidates_excluding(
                 text,
                 query,
                 scope.keys(),
                 content_scope,
                 options,
                 request.result_detail.includes_evidence(),
+                request.excluded_title_units,
             )?;
             let tier = |key: &RecordKey, name_starts_with_query: bool| {
                 if identities
@@ -475,26 +553,92 @@ impl AtlasRetrievalService {
         sort: atlas_domain::ResultSort,
         detail: atlas_domain::SearchResultDetail,
     ) -> Result<TextSearchResult, SearchError> {
-        let roots = self.order_ranked_roots(roots, sort.clone())?;
-        let total = roots.len();
-        let selected = roots
-            .into_iter()
-            .skip(page.offset()? as usize)
-            .take(page.size() as usize)
+        self.finish_search_targets(
+            search_profile,
+            RankedSearch {
+                roots,
+                pages: vec![],
+                semantic_window: window,
+            },
+            page,
+            sort,
+            detail,
+        )
+    }
+
+    fn finish_search_targets(
+        &self,
+        search_profile: &atlas_domain::SearchProfileId,
+        candidates: RankedSearch,
+        page: SearchPage,
+        sort: atlas_domain::ResultSort,
+        detail: atlas_domain::SearchResultDetail,
+    ) -> Result<TextSearchResult, SearchError> {
+        let RankedSearch {
+            roots,
+            pages,
+            semantic_window: window,
+        } = candidates;
+        let candidate_roots = roots.len();
+        let total = candidate_roots + pages.len();
+        let offset = page.offset()? as usize;
+        let limit = page.size() as usize;
+        let selected = if pages.is_empty() || matches!(sort, atlas_domain::ResultSort::Relevance {})
+        {
+            let roots = self.order_ranked_roots(roots, sort.clone())?;
+            let exact_roots = roots.partition_point(|root| root.tier == 0);
+            let mut roots = roots.into_iter().map(RankedTarget::Root);
+            let prefix: Vec<_> = roots.by_ref().take(exact_roots).collect();
+            prefix
+                .into_iter()
+                .chain(pages.into_iter().map(RankedTarget::Page))
+                .chain(roots)
+                .skip(offset)
+                .take(limit)
+                .collect::<Vec<_>>()
+        } else {
+            let mut targets = roots
+                .into_iter()
+                .map(RankedTarget::Root)
+                .chain(pages.into_iter().map(RankedTarget::Page))
+                .map(Some)
+                .collect::<Vec<_>>();
+            let order_inputs = targets
+                .iter()
+                .flatten()
+                .map(RankedTarget::order_target)
+                .collect::<Vec<_>>();
+            let order = self.index.order_search_targets(&order_inputs, &sort)?;
+            if order.len() != total {
+                return Err(SearchError::artifact_contract_violation(
+                    "ordered search targets are missing",
+                ));
+            }
+            order
+                .into_iter()
+                .skip(offset)
+                .take(limit)
+                .map(|index| {
+                    targets
+                        .get_mut(index)
+                        .and_then(Option::take)
+                        .ok_or_else(|| {
+                            SearchError::artifact_contract_violation(
+                                "ordered search target is invalid",
+                            )
+                        })
+                })
+                .collect::<Result<Vec<_>, _>>()?
+        };
+        let keys = selected
+            .iter()
+            .map(|target| target.order_target().key.clone())
             .collect::<Vec<_>>();
-        let keys = selected.iter().map(|r| r.key.clone()).collect::<Vec<_>>();
         let summaries = self.summaries(&keys)?;
         let mut records = selected
             .into_iter()
             .zip(summaries)
-            .map(|(root, record)| TextSearchRecord {
-                record,
-                exact_journal_pages: None,
-                matches: root.witnesses,
-                lexical_rank: root.lexical_rank,
-                semantic_similarity: root.similarity,
-                score: root.score,
-            })
+            .map(|(target, record)| target.into_record(record))
             .collect::<Vec<_>>();
         if records.iter().any(|record| !record.matches.is_empty()) {
             self.hydrate_text_matches(&mut records, detail)?;
@@ -509,7 +653,7 @@ impl AtlasRetrievalService {
             coverage: SearchCoverage {
                 exhaustive: window.is_none(),
                 semantic_unit_window: window,
-                candidate_roots: total,
+                candidate_roots,
                 count_basis: if window.is_some() {
                     "accepted bounded root candidates"
                 } else {

@@ -5173,6 +5173,12 @@ export interface InitiativeRollView {
   rolls: ParticipantRollView[];
 }
 
+export interface JournalPageSearchResultView {
+  category: string;
+  navigation: RecordNavigationView;
+  title: string;
+}
+
 export interface LevelOverrideInputView {
   /** @nullable */
   value?: number | null;
@@ -6330,6 +6336,8 @@ export interface SimilarityEvidenceView {
 export interface SearchResultRow {
   /** Direct page-title destinations on a journal row, independent of match evidence. */
   exact_journal_pages?: ExactJournalPagesView;
+  /** An independently ranked page from the containing journal in `record`. */
+  journal_page?: JournalPageSearchResultView;
   matches: SearchWitnessView[];
   /** Display destinations coalesced across retrieval lanes; raw witnesses remain above. */
   matching_sections?: SearchMatchSectionView[];
@@ -6408,6 +6416,11 @@ export interface SearchResultsRequest {
   criteria: SearchCriteria;
   /** @nullable */
   expected_artifact_generation?: string | null;
+  /**
+     * Include independently paginated journal page targets in submitted text Search.
+     * @nullable
+     */
+  include_journal_pages?: boolean | null;
   /**
      * Enrich row rarity and trait labels with catalog definitions. When false,
      * rows retain their base labels and omit catalog-provided rarity help.

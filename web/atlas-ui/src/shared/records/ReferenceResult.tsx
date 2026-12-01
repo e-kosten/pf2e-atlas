@@ -9,6 +9,7 @@ import type {
 } from "../../generated/atlas";
 import { RelationshipEvidence } from "./RelationshipEvidence";
 import { RecordBrowseSummary } from "./RecordBrowseSummary";
+import { searchResultKey } from "./searchResultIdentity";
 export function ReferenceResult({
   row,
   selected,
@@ -80,10 +81,14 @@ export function ReferenceResult({
     return () => document.removeEventListener("keydown", escape, true);
   }, [matchesOpen, setMatchesOpen]);
   const record = row.record;
+  const page = row.journal_page;
+  const destination = page?.navigation ?? navigation;
   return (
     <div className={`reference-result${selected ? " reference-result--selected" : ""}`}>
       <RecordBrowseSummary
         record={record}
+        journalPage={page}
+        resultKey={page ? searchResultKey(row) : undefined}
         selected={selected}
         disabled={disabled}
         onPreview={onPreview}
@@ -92,11 +97,11 @@ export function ReferenceResult({
         searchCard={searchCard}
         previewOnEnter={previewOnEnter}
         href={
-          navigation
+          destination
             ? destinationHref(
                 recordDestination({
-                  recordKey: navigation.record_key,
-                  selection: navigation,
+                  recordKey: destination.record_key,
+                  selection: destination,
                 }),
               )
             : undefined

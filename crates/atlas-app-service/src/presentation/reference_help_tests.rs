@@ -425,6 +425,7 @@ fn alternate_melee_and_spell_patch_traits_keep_labels_and_raw_identity() {
 
 fn list_request(filter: Option<atlas_domain::QueryPredicate>) -> SearchResultsRequest {
     SearchResultsRequest {
+        include_journal_pages: None,
         include_summary_definitions: true,
         result_detail: atlas_app_model::SearchResultDetail::Evidence,
         connection_scope: None,
@@ -644,6 +645,7 @@ fn browse_summary_keeps_canonical_trait_labels_and_rarity_fallback() {
             .worker
             .search_page(
                 SearchResultsRequest {
+                    include_journal_pages: None,
                     include_summary_definitions: false,
                     ..list_request(None)
                 },
