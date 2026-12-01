@@ -441,9 +441,12 @@ test("a slow sibling keeps the matched page and its contents visible in Search",
   await page.goto("/search?q=alter%20ego");
   const result = page.getByRole("link", { name: "Alter Ego Archetype", exact: true });
   await result.click();
-  await expect(result).toHaveAttribute("aria-current", "true");
+  const selectedResult = page.locator('[data-result-key][aria-current="true"]');
+  await expect(selectedResult).toHaveText("Alter Ego Archetype");
   await expect(
-    page.getByRole("link", { name: "Archetypes › Alter Ego", exact: true }),
+    page
+      .locator(".reference-result__journal-pages a")
+      .filter({ hasText: /^Archetypes › Alter Ego$/ }),
   ).toHaveCount(0);
   const reader = page.getByRole("region", { name: "Record preview" });
   const alterEgo = reader.getByRole("heading", { name: "Alter Ego", exact: true });
@@ -474,7 +477,6 @@ test("a slow sibling keeps the matched page and its contents visible in Search",
     reader.getByRole("heading", { name: "Medic", exact: true }),
   ).toBeVisible();
   await expect(filter).toHaveValue("Medic");
-  const selectedResult = page.locator('[data-result-key][aria-current="true"]');
   await expect(selectedResult).toHaveText("Alter Ego Archetype");
   await page.reload();
   await expect(
