@@ -1,4 +1,3 @@
-import { useState } from "react";
 import { referenceQueryMeta } from "../queries/referenceQueries";
 import { userErrorMessage } from "../feedback/errorMessages";
 import { isSharedFailure } from "../feedback/errorMessages";
@@ -6,6 +5,7 @@ import {
   queryOptions,
   useQueries,
   useQuery,
+  useQueryClient,
   type UseQueryResult,
 } from "@tanstack/react-query";
 import { assertSearchIdentity } from "../search/searchIdentity";
@@ -182,11 +182,7 @@ function optionCountQuery(
       !context.text?.trim() &&
       literals.length > 0 &&
       (!fieldId.includes("[]") || !!addressedClause),
-    meta: {
-      ...referenceQueryMeta,
-      fieldId,
-      discoveryIdentity: context && discoveryIdentity({ context, clauseId: null }),
-    },
+    meta: referenceQueryMeta,
     retry: false,
     queryFn: async ({ signal }) => {
       if (!context) throw new Error("Missing filter count context");
@@ -204,14 +200,25 @@ function optionCountQuery(
   });
 }
 
+function isCurrentDiscoveryResult(
+  query: Pick<UseQueryResult, "isSuccess" | "isPlaceholderData" | "isStale">,
+  invalidated: boolean | undefined,
+) {
+  // A same-key background read may preserve a usable answer. An explicit
+  // invalidation (such as a saved-list edit) invalidates its membership too.
+  return query.isSuccess && !query.isPlaceholderData && !(query.isStale && invalidated);
+}
+
 function optionCountResult(
   query: UseQueryResult<FilterCountsView>,
   literals: QueryLiteral[],
   enabled: boolean,
+  invalidated: boolean | undefined,
 ) {
-  const result = query.data?.counts;
+  const current = isCurrentDiscoveryResult(query, invalidated);
+  const result = current ? query.data?.counts : undefined;
   const counts =
-    result?.status === "available" && !query.error && enabled
+    result?.status === "available" && enabled
       ? new Map(
           result.value.options.map((option) => [
             String(option.value),
@@ -219,11 +226,8 @@ function optionCountResult(
           ]),
         )
       : new Map<string, number>();
-  // The previous response can still annotate its rows while a new batch arrives.
   const pendingValues =
-    enabled && query.isFetching && (query.isPending || query.isPlaceholderData)
-      ? new Set(literals.map(String).filter((value) => !counts.has(value)))
-      : undefined;
+    enabled && query.isFetching && !current ? new Set(literals.map(String)) : undefined;
   return { counts, pendingValues };
 }
 
@@ -237,16 +241,22 @@ export function useFilterOptionCounts(
   queryKeyPrefix: readonly unknown[] = [],
 ) {
   const literals = [...new Set(values)].slice(0, literalLimit);
-  const query = useQuery({
-    ...optionCountQuery(context, fieldId, clauseId, literals, enabled, queryKeyPrefix),
-    placeholderData: (previous, previousQuery) =>
-      previousQuery?.meta?.fieldId === fieldId &&
-      JSON.stringify(previousQuery.meta.discoveryIdentity) ===
-        JSON.stringify(context && discoveryIdentity({ context, clauseId: null }))
-        ? previous
-        : undefined,
-  });
-  return optionCountResult(query, literals, enabled);
+  const client = useQueryClient();
+  const options = optionCountQuery(
+    context,
+    fieldId,
+    clauseId,
+    literals,
+    enabled,
+    queryKeyPrefix,
+  );
+  const query = useQuery(options);
+  return optionCountResult(
+    query,
+    literals,
+    enabled,
+    client.getQueryState(options.queryKey)?.isInvalidated,
+  );
 }
 
 /** Fixed catalog batches preserve known zeros when more groups are opened. */
@@ -267,45 +277,23 @@ export function useKindOverflowCounts(
       if (batch.some((value) => displayed.has(value))) batches.push(batch);
     }
   }
-  // A saved list's request key includes the edited filter. Its discovery
-  // identity already includes the list, without tying placeholders to that edit.
-  const identity = batches.length
-    ? JSON.stringify([
-        context?.kind === "saved_list" ? [] : queryKeyPrefix,
-        context && discoveryIdentity({ context, clauseId: null }),
-      ])
-    : null;
-  const [retained, setRetained] = useState<{
-    identity: string | null;
-    batches: ReadonlyMap<string, FilterCountsView>;
-  }>();
-  const previous = retained?.identity === identity ? retained.batches : undefined;
-  const batchKeys = batches.map((batch) => JSON.stringify(batch));
-  const replies = useQueries({
-    queries: batches.map((batch, index) => ({
-      ...optionCountQuery(context, "kind", clauseId, batch, true, queryKeyPrefix),
-      placeholderData: previous?.get(batchKeys[index]),
-    })),
-  });
+  const client = useQueryClient();
+  const queries = batches.map((batch) =>
+    optionCountQuery(context, "kind", clauseId, batch, true, queryKeyPrefix),
+  );
+  const replies = useQueries({ queries });
   const counts = new Map<string, number>();
   const pendingValues = new Set<string>();
-  let settled: Map<string, FilterCountsView> | undefined;
   for (const [index, reply] of replies.entries()) {
-    const result = optionCountResult(reply, batches[index], true);
+    const result = optionCountResult(
+      reply,
+      batches[index],
+      true,
+      client.getQueryState(queries[index].queryKey)?.isInvalidated,
+    );
     for (const [value, count] of result.counts) counts.set(value, count);
     for (const value of result.pendingValues ?? []) pendingValues.add(value);
-    if (reply.isPending || reply.isPlaceholderData) continue;
-    const key = batchKeys[index];
-    const data = !reply.error ? reply.data : undefined;
-    if (data !== previous?.get(key)) {
-      settled ??= new Map(previous);
-      if (data) settled.set(key, data);
-      else settled.delete(key);
-    }
   }
-  // useQueries has no previous-query placeholder callback. Only retain settled
-  // data within the same discovery scope, as the single-batch picker does.
-  if (settled) setRetained({ identity, batches: settled });
   return { counts, pendingValues };
 }
 
@@ -325,8 +313,8 @@ function discoveryIdentity(value?: {
       return containsLink(node.predicate);
     return false;
   }
-  // Ordinary selection edits keep menu rows stable. Link eligibility includes
-  // its Boolean placement, so it cannot reuse an earlier universe's counts.
+  // Ordinary selection edits can retain provisional labels. Do not carry them
+  // across changes in relationship eligibility, including its Boolean placement.
   return containsLink(_filter ?? null) ? { ...identity, filter: _filter } : identity;
 }
 
@@ -360,7 +348,16 @@ export function useFilterVocabulary(
     pageGeneration === undefined
       ? applicable?.context.expected_artifact_generation
       : pageGeneration;
-  return useQuery<OptionPage>({
+  const client = useQueryClient();
+  const addressedClause = existingClauseId(
+    applicable?.context,
+    applicable?.clauseId ?? null,
+  );
+  const canNarrow =
+    applicable &&
+    !applicable.context.text?.trim() &&
+    (!fieldId.includes("[]") || addressedClause);
+  const options = queryOptions<OptionPage>({
     meta: referenceQueryMeta,
     queryKey: [
       "filter-vocabulary",
@@ -383,22 +380,15 @@ export function useFilterVocabulary(
       (!expected || previous?.generation === expected) &&
       JSON.stringify(previousQuery?.queryKey.slice(0, 4)) ===
         JSON.stringify(["filter-vocabulary", scope, fieldId, text]) &&
-      JSON.stringify(
-        discoveryIdentity(previousQuery?.queryKey[6] as typeof applicable),
-      ) === JSON.stringify(discoveryIdentity(applicable))
+      ((!previous?.contextual && applicable) ||
+        JSON.stringify(
+          discoveryIdentity(previousQuery?.queryKey[6] as typeof applicable),
+        ) === JSON.stringify(discoveryIdentity(applicable)))
         ? previous
         : undefined,
     queryFn: async ({ signal }) => {
       let generation = expected;
-      const addressedClause = existingClauseId(
-        applicable?.context,
-        applicable?.clauseId ?? null,
-      );
-      if (
-        applicable &&
-        !applicable.context.text?.trim() &&
-        (!fieldId.includes("[]") || addressedClause)
-      ) {
+      if (applicable && canNarrow) {
         const result = await discoverFilterValues(
           {
             kind: "contextual",
@@ -456,4 +446,13 @@ export function useFilterVocabulary(
       };
     },
   });
+  const query = useQuery(options);
+  return {
+    ...query,
+    isContextualPending: !!canNarrow && query.isFetching,
+    isPageCurrent: isCurrentDiscoveryResult(
+      query,
+      client.getQueryState(options.queryKey)?.isInvalidated,
+    ),
+  };
 }

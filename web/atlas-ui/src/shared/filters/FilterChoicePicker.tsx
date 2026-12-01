@@ -236,8 +236,12 @@ function FilterChoicePicker({
       restart: query.errorUpdatedAt,
     });
   }
+  const total = query.data?.values.total_values ?? 0;
+  if (query.isPageCurrent && offset > 0 && offset >= total) {
+    setPage(activePage ? { ...activePage, offset: 0 } : undefined);
+  }
   function goToPage(nextOffset: number) {
-    if (query.data)
+    if (query.isPageCurrent && query.data)
       setPage({
         identity: pageIdentity,
         offset: nextOffset,
@@ -329,14 +333,14 @@ function FilterChoicePicker({
     );
   }
   const contextualCounts =
-    countsEnabled && !query.error ? query.data?.counts : undefined;
+    countsEnabled && query.isPageCurrent ? query.data?.counts : undefined;
   const kindOverflow = isRootKind && choices.length > countLimit;
   const optionCountContext =
     countContext && query.data?.generation
       ? { ...countContext, expected_artifact_generation: query.data.generation }
       : countContext;
   const requestCounts =
-    open && countsEnabled && !staleConnection && (closedChoices || !!query.data);
+    open && countsEnabled && !staleConnection && (closedChoices || query.isPageCurrent);
   // Count the whole Kind tree when it fits in one request so expansion doesn't
   // fetch a new batch. Larger catalogs prioritize roots in fixed batches.
   const optionCounts = useFilterOptionCounts(
@@ -411,7 +415,6 @@ function FilterChoicePicker({
   const displayedChoices = offSearch.length
     ? choices.filter((choice) => !offSearch.includes(choice))
     : choices;
-  const total = query.data?.values.total_values ?? 0;
   const displayedTotal = query.data?.contextual ? total - offSearch.length : total;
   const pageSize = BigInt(VOCABULARY_PAGE_SIZE);
   const pages = (BigInt(total) + pageSize - 1n) / pageSize;
@@ -590,7 +593,9 @@ function FilterChoicePicker({
       >
         {!closedChoices && (
           <div className="common-choice-footer">
-            {(showAllValues || (query.data?.contextual && !query.error)) && (
+            {(showAllValues ||
+              query.isContextualPending ||
+              (query.data?.contextual && !query.error)) && (
               <Checkbox
                 checked={showAllValues}
                 onChange={(event) => {
@@ -602,7 +607,7 @@ function FilterChoicePicker({
               </Checkbox>
             )}
             <div className="common-choice-progress">
-              {query.data && (
+              {query.isPageCurrent && text === search && query.data && (
                 <Typography.Text type="secondary" role="status">
                   {new Intl.NumberFormat().format(displayedTotal)}{" "}
                   {displayedTotal === 1 ? "value" : "values"}
@@ -626,7 +631,12 @@ function FilterChoicePicker({
               <Button
                 size="small"
                 aria-label="Previous values"
-                disabled={offset === 0 || query.isFetching}
+                disabled={
+                  offset === 0 ||
+                  !query.isPageCurrent ||
+                  text !== search ||
+                  query.isFetching
+                }
                 onClick={() => goToPage(Math.max(0, offset - VOCABULARY_PAGE_SIZE))}
               >
                 Previous
@@ -635,7 +645,10 @@ function FilterChoicePicker({
                 size="small"
                 aria-label="More values"
                 disabled={
-                  BigInt(offset) + pageSize >= BigInt(total) || query.isFetching
+                  !query.isPageCurrent ||
+                  text !== search ||
+                  BigInt(offset) + pageSize >= BigInt(total) ||
+                  query.isFetching
                 }
                 onClick={() => goToPage(offset + VOCABULARY_PAGE_SIZE)}
               >

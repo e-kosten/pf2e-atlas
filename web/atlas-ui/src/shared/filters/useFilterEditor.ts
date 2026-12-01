@@ -59,7 +59,7 @@ function draftLinkIds(query: RuleGroupType): Set<string> {
     ),
   );
 }
-const criteriaIdentity = (search: SearchFormState) =>
+const criteriaIdentity = (search: Pick<SearchFormState, "filter" | "filterError">) =>
   JSON.stringify([
     search.filter ? encodeFilterUrl(search.filter) : "",
     search.filterError,
@@ -79,13 +79,18 @@ export function useFilterEditor(
   if (draft && draft.baseline !== baseline) setDraft(null);
   const prepared = useMemo(() => {
     try {
-      const query =
-        draft?.baseline === baseline
-          ? draft.query
-          : predicateBuilder(search.filter, definitions);
+      const activeDraft = draft?.baseline === baseline ? draft : null;
+      const query = activeDraft?.query ?? predicateBuilder(search.filter, definitions);
       let error = search.filterError;
+      let criteriaCurrent = false;
       try {
-        builderPredicate(query, definitions);
+        const filter = builderPredicate(query, definitions);
+        // An untouched editor may normalize older URL structures, such as a
+        // compact Senses rule. It still represents the committed criteria.
+        criteriaCurrent =
+          !error &&
+          (!activeDraft ||
+            criteriaIdentity({ filter, filterError: null }) === baseline);
       } catch (failure) {
         error ||= failure instanceof Error ? failure.message : String(failure);
       }
@@ -98,10 +103,11 @@ export function useFilterEditor(
           },
         ),
       );
-      return { query, error, linkRuleIds };
+      return { query, error, linkRuleIds, criteriaCurrent };
     } catch (error) {
       return {
         query: null,
+        criteriaCurrent: false,
         linkRuleIds: new Map<string, string>(),
         error: error instanceof Error ? error.message : String(error),
       };
@@ -291,6 +297,7 @@ export function useFilterEditor(
       };
     },
     query: prepared.query,
+    criteriaCurrent: prepared.criteriaCurrent,
     error: prepared.error,
     change,
     changeCommon,

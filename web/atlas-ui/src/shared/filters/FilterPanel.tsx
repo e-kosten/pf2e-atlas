@@ -435,7 +435,11 @@ export function FilterControls({
           workspace.filterApplicabilityCurrent === true && !prepared.error
         }
         onChange={prepared.change}
-        workspace={countWorkspace}
+        workspace={{
+          ...countWorkspace,
+          filterCountsEnabled:
+            countWorkspace.filterCountsEnabled && prepared.criteriaCurrent,
+        }}
         allowRecordLinks={!!pane}
       />
     ) : null;

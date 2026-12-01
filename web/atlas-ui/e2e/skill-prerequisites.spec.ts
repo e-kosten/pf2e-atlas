@@ -34,6 +34,12 @@ async function choose(page: Page, control: Locator, option: string | RegExp) {
     .click();
 }
 
+function skillChoices(page: Page) {
+  return page
+    .getByRole("dialog", { name: "Skill choices", exact: true })
+    .or(page.getByRole("group", { name: "Skill choices", exact: true }));
+}
+
 async function selectAcrobatics(page: Page, collection: Locator) {
   await expect(collection.getByRole("combobox", { name: "Add condition" })).toHaveCount(
     0,
@@ -44,7 +50,7 @@ async function selectAcrobatics(page: Page, collection: Locator) {
   });
   await expect(trigger).toBeFocused();
   await trigger.click();
-  const choices = page.getByRole("dialog", { name: "Skill choices", exact: true });
+  const choices = skillChoices(page);
   await choices
     .getByRole("button", { name: "Skill: Acrobatics, activate to select", exact: true })
     .click();
@@ -442,4 +448,72 @@ test("adds a second skill to a saved compact row without changing the shared ran
   await expect(pane.getByRole("link", { name: /^Acrobat Dedication\b/ })).toHaveCount(
     0,
   );
+});
+
+test("keeps skill choices usable while contextual counts refresh", async ({ page }) => {
+  const filter = encodeFilterUrl({
+    kind: "all_of",
+    children: [
+      { kind: "in", field: "kind", values: ["character_advancement"] },
+      {
+        kind: "exists",
+        collection: "feat.skill_prerequisites",
+        scope_id: "skills",
+        predicate: {
+          kind: "all_of",
+          children: [
+            { kind: "in", field: "skill", values: ["intimidation", "diplomacy"] },
+            { kind: "compare", field: "rank", op: "eq", value: "expert" },
+          ],
+        },
+      },
+      { kind: "compare", field: "level_or_rank", op: "lte", value: 20 },
+    ],
+  });
+  await page.goto("/search?filter=" + filter);
+  const drawer = await openAdvanced(page);
+  const opener = drawer.getByRole("button", { name: "Edit Skill values" });
+  const popup = skillChoices(page);
+  const diplomacy = popup.getByRole("button", { name: /^Skill: Diplomacy,/ });
+  const count = diplomacy.getByLabel(/matching records/);
+  await opener.click();
+  await expect(count).toBeVisible();
+  const previous = await count.textContent();
+  await popup.getByRole("textbox", { name: "Search skill choices" }).press("Escape");
+
+  const { promise: hold, resolve: release } = Promise.withResolvers<void>();
+  let requests = 0;
+  let extraCounts = 0;
+  await page.route("**/api/filters/counts", async (route) => {
+    if (route.request().postDataJSON()?.field_id === "feat.skill_prerequisites[].skill")
+      extraCounts += 1;
+    await route.continue();
+  });
+  await page.route("**/api/filters/values", async (route) => {
+    const data = route.request().postDataJSON();
+    if (
+      data?.kind === "contextual" &&
+      data.field_id === "feat.skill_prerequisites[].skill"
+    ) {
+      requests += 1;
+      await hold;
+    }
+    await route.continue();
+  });
+  try {
+    await drawer.getByRole("textbox", { name: /Level.*maximum/ }).fill("4");
+    await opener.click();
+    await expect.poll(() => requests).toBe(1);
+    await expect(diplomacy).toBeVisible();
+    await expect(count).toHaveCount(0);
+    await expect(popup.getByText(/^\d+ values$/)).toHaveCount(0);
+    await expect(
+      popup.getByRole("checkbox", { name: "Show all values" }),
+    ).toBeEnabled();
+    expect(extraCounts).toBe(0);
+  } finally {
+    release();
+  }
+  await expect(count).toBeVisible();
+  await expect(count).not.toHaveText(previous ?? "");
 });
