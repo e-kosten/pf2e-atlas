@@ -1,3 +1,4 @@
+import { useContextualBack } from "../../app/contextualBack";
 import {
   MarkdownDocument,
   MarkdownExcerpt,
@@ -155,10 +156,33 @@ export function useListEntryNote({
   const guard: TabCloseGuard = () =>
     save.isPending ? "pending" : dirty ? "dirty" : undefined;
   useTabCloseGuard(guard);
-  useDesktopHistoryGuard(guard);
 
   const identity =
     entry && !detached ? JSON.stringify([entry.listRef, entry.recordKey]) : undefined;
+  const noteHistory = useContextualBack((snapshot: typeof pane) => {
+    setPane(snapshot?.identity === identity && !removed ? snapshot : undefined);
+  });
+  const reviewEntry = useRef<object | null>(null);
+  const conflictHistory = useContextualBack((token: object | null) => {
+    reviewEntry.current = token;
+    setDraft((current) =>
+      current?.review && !pending
+        ? { ...current, reviewOpen: current.token === token }
+        : current,
+    );
+  });
+  const { enter: enterReview, retire: retireReview } = conflictHistory;
+  const openReviewToken = active?.reviewOpen ? active.token : null;
+  useLayoutEffect(() => {
+    if (openReviewToken && reviewEntry.current !== openReviewToken) {
+      reviewEntry.current = openReviewToken;
+      enterReview(null, openReviewToken);
+    } else if (!openReviewToken && reviewEntry.current && !save.isPending) {
+      reviewEntry.current = null;
+      retireReview();
+    }
+  }, [enterReview, openReviewToken, retireReview, save.isPending]);
+  useDesktopHistoryGuard(guard, conflictHistory.containsTraversal);
   const paneMode = pane?.identity === identity ? pane?.mode : undefined;
   const removedWhileReading = paneMode === "read" && removed && !active;
   const reading = paneMode === "read" && (!!note.data?.note || !!active) && !removed;
@@ -182,10 +206,13 @@ export function useListEntryNote({
     reading,
     removedWhileReading,
     openPane(mode: "read" | "edit") {
-      if (identity) setPane({ identity, mode });
+      if (!identity) return;
+      const next = { identity, mode };
+      if (mode === "read" && paneMode !== "read") noteHistory.enter(undefined, next);
+      setPane(next);
     },
     closePane() {
-      setPane(undefined);
+      if (paneMode !== "read" || !noteHistory.back()) setPane(undefined);
     },
     editor,
     draft: active,
@@ -211,6 +238,7 @@ export function useListEntryNote({
       if (active?.entry.recordKey === recordKey) setRetainedDraft(active.token);
     },
     finish() {
+      conflictHistory.retire(false);
       setDraft(null);
       setRetainedDraft(undefined);
       save.reset();
@@ -227,7 +255,8 @@ export function useListEntryNote({
       if (active) void refreshReview(active);
     },
     setReviewOpen(reviewOpen: boolean) {
-      if (pending) return;
+      if (pending || !active?.review) return;
+      if (!reviewOpen && conflictHistory.back()) return;
       setDraft((current) => (current?.review ? { ...current, reviewOpen } : current));
     },
     overwrite() {

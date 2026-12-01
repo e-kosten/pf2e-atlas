@@ -72,6 +72,29 @@ test("browse controls share one desktop toolbar above independently scrollable p
   await noPageOverflow(page);
 });
 
+test("narrow Results and browser Back return through the same reader entry", async ({
+  page,
+}, info) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/search?similar=browser-rules:rule000000000001");
+  const row = page.locator(".reference-results [data-record-key]").first();
+  const back = page.getByRole("button", { name: "Results", exact: true });
+  await activate(row, info);
+  await expect(back).toBeVisible();
+
+  await page.goBack();
+  await expect(row).toBeVisible();
+  await expect(row).toHaveAttribute("aria-current", "true");
+  await expect(row).toBeFocused();
+  await page.goForward();
+  await expect(back).toBeVisible();
+
+  await activate(back, info);
+  await expect(row).toBeFocused();
+  await page.goForward();
+  await expect(back).toBeVisible();
+});
+
 test(
   "fresh Similar uses Relevance and restores the originating browse sort",
   {
@@ -3650,6 +3673,15 @@ test("reference feedback: traits reuse one drawer and retain mixed record histor
   await expect(
     page.locator(".record-preview-drawer-root").getByRole("dialog"),
   ).toHaveCount(1);
+  await page.goBack();
+  await expect(
+    drawer.getByRole("heading", { name: "Lantern Ward", exact: true }),
+  ).toBeVisible();
+  await expect(light).toBeFocused();
+  await page.goForward();
+  await expect(
+    drawer.getByRole("heading", { name: "Light", exact: true }),
+  ).toBeVisible();
   await activate(drawer.getByRole("button", { name: "Back", exact: true }), info);
   await expect(
     drawer.getByRole("heading", { name: "Lantern Ward", exact: true }),

@@ -1,3 +1,4 @@
+import { useContextualBack } from "../../app/contextualBack";
 import { EntityActionsMenu } from "../../shared/ui/actions/EntityActionsMenu";
 import { canFocusTabElement } from "../../app/DesktopTabContext";
 import { useAtlasRouter } from "../../app/router";
@@ -214,9 +215,31 @@ function EncounterDetail({ route, onCloseDirectEditor }: EncounterDetailViewProp
     presentation: selected?.presentation,
     reloadEncounter: () => encounter.refetch({ throwOnError: true }),
   });
-  const revealParticipant = (key: string) => {
+  function returnToRoster() {
+    focusDestination.current = "roster";
+    setParticipantOpen(false);
+    recordPreview.closeForNavigation();
+  }
+  const participantHistory = useContextualBack(
+    (key: string | null) => {
+      if (key === null) {
+        returnToRoster();
+      } else if (
+        encounter.data?.participants.some(
+          (participant) => participant.participant_key === key,
+        )
+      ) {
+        revealParticipant(key, false);
+      } else {
+        returnToRoster();
+      }
+    },
+    () => (participantOpen ? selectedParticipantKey : null),
+  );
+  function revealParticipant(key: string, interactive = true) {
+    if (interactive && narrow && !participantOpen) participantHistory.enter(null, key);
     setSelectedParticipantKey(key);
-    recordPreview.close();
+    recordPreview.closeForNavigation();
     setParticipantOpen(true);
     if (narrow) {
       if (!participantOpen) {
@@ -230,10 +253,10 @@ function EncounterDetail({ route, onCloseDirectEditor }: EncounterDetailViewProp
       if (participantOpen) focusParticipant();
       else focusDestination.current = "participant";
     }
-  };
+  }
   const followTurn = (view: typeof encounter.data) => {
     if (view?.current_turn_participant_key) {
-      revealParticipant(view.current_turn_participant_key);
+      revealParticipant(view.current_turn_participant_key, false);
       const reader = host.current?.querySelector<HTMLElement>(".encounter-record-pane");
       if (reader) reader.scrollTop = 0;
       followAfterRefresh.current = false;
@@ -511,9 +534,7 @@ function EncounterDetail({ route, onCloseDirectEditor }: EncounterDetailViewProp
           <div className="encounter-mobile-navigation">
             <Button
               onClick={() => {
-                focusDestination.current = "roster";
-                setParticipantOpen(false);
-                recordPreview.close();
+                if (!participantHistory.back()) returnToRoster();
               }}
             >
               Back to roster

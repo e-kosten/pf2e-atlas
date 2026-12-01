@@ -36,7 +36,7 @@ export function PickerReference({
     preview.help?.definition_key,
     landing,
   );
-  const back = readingHistory.canGoBack ? readingHistory.onBack : preview.close;
+  const back = readingHistory.canGoBack ? readingHistory.onBack : preview.backToOwner;
   return (
     <div className="picker-reference" data-reference-host>
       <div className="picker-reference__actions" data-reference-header>

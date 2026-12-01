@@ -1,3 +1,5 @@
+import { isPrimaryActivation } from "./navigation";
+import { rememberReturnOrigin, returnToOrigin } from "./contextualBack";
 import { Alert, Button, Tooltip } from "antd";
 import { Link, useRouterState } from "@tanstack/react-router";
 import {
@@ -164,11 +166,21 @@ function SettingsRow({
   label: string;
   value?: string;
 }) {
+  const router = useAtlasRouter();
   return (
     <Link
       className="desktop-settings__row"
       to="/settings/$pane"
       params={{ pane: to.slice("/settings/".length) }}
+      onClick={(event) => {
+        if (!isPrimaryActivation(event)) return;
+        event.preventDefault();
+        void router.navigate({
+          to: "/settings/$pane",
+          params: { pane: to.slice("/settings/".length) },
+          state: rememberReturnOrigin(router),
+        });
+      }}
       data-settings-target={to}
     >
       <span>{label}</span>
@@ -264,8 +276,12 @@ function SettingsPage({ pane, windows }: { pane: Pane; windows: boolean }) {
           {windows && pane !== "updates" && (
             <Link
               to="/settings"
+              replace
               className="desktop-settings__back"
               aria-label="Back to Settings"
+              onClick={(event) =>
+                returnToOrigin(router, event, (href) => href === "/settings")
+              }
             >
               <ArrowLeft size={16} /> Settings
             </Link>

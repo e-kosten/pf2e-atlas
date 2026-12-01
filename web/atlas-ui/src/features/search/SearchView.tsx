@@ -83,14 +83,14 @@ export function SearchView({
   );
   const settings = useRef<SearchSettingsHandle>(null);
   const filters = useRef<AdvancedFiltersHandle>(null);
-  function openControl(control: ComparisonControl) {
+  function openControl(control: ComparisonControl, recordHistory = true) {
     if (control === "filters") filters.current?.open();
-    else settings.current?.open(control);
+    else settings.current?.open(control, recordHistory);
   }
   const request = historyState.atlasComparisonControl;
   useEffect(() => {
     if (!request || !sameSimilaritySeed(request.seed, seed)) return;
-    openControl(request.open);
+    openControl(request.open, false);
     void atlasRouter.navigate({
       to: ".",
       search: true,

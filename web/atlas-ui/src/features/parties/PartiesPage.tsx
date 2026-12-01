@@ -1,3 +1,6 @@
+import { useAtlasRouter } from "../../app/router";
+import { isPrimaryActivation } from "../../app/navigation";
+import { rememberReturnOrigin, returnToOrigin } from "../../app/contextualBack";
 import { ArrowLeft, Plus } from "lucide-react";
 import { DirectoryHeader } from "../../shared/ui/pages/EntityIndexPage";
 import { CharacterSectionNav } from "./CharacterSectionNav";
@@ -135,6 +138,7 @@ function PartyDirectory({
   selected?: string;
   restorationId: string;
 }) {
+  const router = useAtlasRouter();
   const current = useRef<HTMLLIElement>(null);
   useLayoutEffect(() => {
     const row = current.current;
@@ -172,6 +176,15 @@ function PartyDirectory({
               {...partyDestination(party.party_key)}
               resetScroll={false}
               data-party-key={party.party_key}
+              onClick={(event) => {
+                if (!isPrimaryActivation(event)) return;
+                event.preventDefault();
+                void router.navigate({
+                  ...partyDestination(party.party_key),
+                  resetScroll: false,
+                  state: rememberReturnOrigin(router),
+                });
+              }}
               aria-current={party.party_key === selected ? "page" : undefined}
             >
               <strong>{party.name}</strong>
@@ -196,6 +209,7 @@ export function PartiesWorkspace({
   selected?: string;
   children: ReactNode;
 }) {
+  const router = useAtlasRouter();
   const query = useParties();
   const tab = useDesktopTab();
   const active = tab?.active ?? true;
@@ -267,6 +281,14 @@ export function PartiesWorkspace({
           {...partiesDestination()}
           resetScroll={false}
           className="party-directory-back"
+          replace
+          onClick={(event) =>
+            returnToOrigin(
+              router,
+              event,
+              (href) => new URL(href, window.location.origin).pathname === "/parties",
+            )
+          }
         >
           <ArrowLeft size={14} aria-hidden="true" />
           Back to parties

@@ -1,3 +1,4 @@
+import { rememberReturnOrigin } from "../../app/contextualBack";
 import { useAtlasRouter } from "../../app/router";
 import { useSavedWritesPaused } from "../../shared/feedback/SavedWritesPaused";
 import { AddToRecordButton } from "../record-actions/AddToRecordButton";
@@ -545,15 +546,15 @@ export function ListDetailView({ route, onCloseDirectEditor }: ListDetailViewPro
                 name: item?.record?.title ?? item?.snapshot.title ?? "record",
                 generation: null,
                 commit: () =>
-                  navigateDestination(
-                    listDestination({
+                  atlasRouter.navigate({
+                    ...listDestination({
                       slug: route.slug,
                       selectedRecordKey: recordKey,
                       query: listQuery,
                     }),
-                    undefined,
-                    atlasRouter,
-                  ),
+                    resetScroll: false,
+                    state: rememberReturnOrigin(atlasRouter),
+                  }),
               });
             }}
           />

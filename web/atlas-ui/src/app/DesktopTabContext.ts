@@ -1,6 +1,6 @@
 import type { ResolvedColorScheme } from "../shared/theme/atlasTheme";
 import { useDesktopAttachment } from "./desktopBridge";
-import { useRouter } from "@tanstack/react-router";
+import { useRouter, type RouterHistory } from "@tanstack/react-router";
 import { createContext, useContext, useLayoutEffect } from "react";
 
 export type TabCloseGuard = () => "pending" | "dirty" | undefined;
@@ -26,7 +26,13 @@ export function useTabCloseGuard(guard: TabCloseGuard) {
   useLayoutEffect(() => register?.(guard), [guard, register]);
 }
 
-export function useDesktopHistoryGuard(guard: TabCloseGuard) {
+export function useDesktopHistoryGuard(
+  guard: TabCloseGuard,
+  retainsDraft?: (
+    from: RouterHistory["location"],
+    to: RouterHistory["location"],
+  ) => boolean,
+) {
   const platform = useDesktopAttachment()?.historyNavigation;
   const active = useDesktopTab()?.active ?? true;
   const history = useRouter({ warn: false })?.history;
@@ -34,10 +40,16 @@ export function useDesktopHistoryGuard(guard: TabCloseGuard) {
     if (!platform || !active || !history) return;
     return history.block({
       enableBeforeUnload: false,
-      blockerFn: ({ action }) =>
-        action !== "PUSH" && action !== "REPLACE" && Boolean(guard()),
+      blockerFn: ({ action, currentLocation, nextLocation }) => {
+        if (action === "PUSH" || action === "REPLACE") return false;
+        const status = guard();
+        return (
+          status === "pending" ||
+          (status === "dirty" && !retainsDraft?.(currentLocation, nextLocation))
+        );
+      },
     });
-  }, [active, guard, history, platform]);
+  }, [active, guard, history, platform, retainsDraft]);
 }
 
 export function canFocusTabElement(

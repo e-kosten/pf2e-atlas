@@ -1,9 +1,9 @@
 import { waitFor } from "@testing-library/react";
 import { macHistoryEnabled } from "./desktopBridge";
-import { createMacBrowserHistory } from "./desktopMacHistory";
+import { createMacBrowserHistory, traverseContextualBack } from "./desktopMacHistory";
 
 type Command = {
-  action: "status" | "rollback" | "finish";
+  action: "status" | "rollback" | "finish" | "go";
   id?: number;
   superseded?: boolean;
 };
@@ -208,3 +208,63 @@ it.each(["router", "browser"])(
     expect(calls.filter(({ action }) => action === "rollback")).toHaveLength(1);
   },
 );
+
+it("waits for the native finish acknowledgement before continuing a named return", async () => {
+  const acknowledge = deferred<boolean>();
+  let moves = 0;
+  const { routerHistory, back, calls } = setup((request) => {
+    if (request.action === "go") back(++moves);
+    if (request.action === "finish" && request.id === 1) return acknowledge.promise;
+  });
+  routerHistory.push("/lists", {
+    atlasContextualSteps: [{ owner: "reader", id: "nested", index: 2 }],
+  });
+  routerHistory.flush();
+  await waitFor(() => expect(routerHistory.canGoBack()).toBe(true));
+
+  traverseContextualBack(routerHistory, 0, (entry) =>
+    entry.state.__TSR_index === 1 ? entry.href === "/lists" : entry.href === "/search",
+  );
+  await waitFor(() =>
+    expect(calls).toContainEqual({
+      action: "finish",
+      id: 1,
+      superseded: false,
+    }),
+  );
+  expect(routerHistory.location.state.__TSR_index).toBe(1);
+  expect(moves).toBe(1);
+  expect(routerHistory.canGoBack()).toBe(false);
+
+  acknowledge.resolve(true);
+  await waitFor(() => expect(routerHistory.location.href).toBe("/search"));
+  expect(moves).toBe(2);
+});
+
+it("stops a named return at the last committed view when the next traversal is blocked", async () => {
+  let moves = 0;
+  const { routerHistory, back, calls } = setup((request) => {
+    if (request.action === "go") back(++moves);
+    if (request.action === "rollback") window.history.forward();
+  });
+  routerHistory.push("/lists", {
+    atlasContextualSteps: [{ owner: "reader", id: "nested", index: 2 }],
+  });
+  routerHistory.flush();
+  await waitFor(() => expect(routerHistory.canGoBack()).toBe(true));
+  routerHistory.block({
+    blockerFn: ({ nextLocation }) => nextLocation.href === "/search",
+  });
+
+  traverseContextualBack(routerHistory, 0, () => true);
+  await waitFor(() =>
+    expect(calls).toContainEqual({
+      action: "finish",
+      id: 2,
+      superseded: false,
+    }),
+  );
+  expect(routerHistory.location.state.__TSR_index).toBe(1);
+  expect(window.location.pathname).toBe("/lists");
+  expect(moves).toBe(2);
+});

@@ -1,3 +1,4 @@
+import { returnToOrigin } from "../../app/contextualBack";
 import { MarkdownDocument } from "../../shared/documents/MarkdownDocument";
 import { AtlasDrawer } from "../../shared/ui/overlays/AtlasDrawer";
 import { useAtlasRouter } from "../../app/router";
@@ -5,7 +6,7 @@ import { CopyEntityLink } from "../../app/CopyEntityLink";
 import { DisplayChip } from "../../shared/ui/DisplayChip";
 import { useSavedWritesPaused } from "../../shared/feedback/SavedWritesPaused";
 import { ErrorNotice } from "../../shared/feedback/ErrorNotice";
-import { isPrimaryActivation, navigateDestination } from "../../app/navigation";
+import { isPrimaryActivation } from "../../app/navigation";
 import { listsDestination } from "../../app/destinations";
 import { WorkspaceContextBar } from "../../shared/layout/WorkspaceContextBar";
 import { Button, Typography } from "antd";
@@ -62,8 +63,14 @@ export function ListBrowseHeader({
             href="/lists"
             onClick={(event) => {
               if (!isPrimaryActivation(event)) return;
+              returnToOrigin(
+                atlasRouter,
+                event,
+                (href) => new URL(href, window.location.origin).pathname === "/lists",
+              );
+              if (event.defaultPrevented) return;
               event.preventDefault();
-              navigateDestination(listsDestination(), undefined, atlasRouter);
+              void atlasRouter.navigate({ ...listsDestination(), replace: true });
             }}
           >
             <ArrowLeft size={14} aria-hidden="true" />

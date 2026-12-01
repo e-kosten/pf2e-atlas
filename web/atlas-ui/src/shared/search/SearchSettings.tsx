@@ -1,3 +1,4 @@
+import { useContextualBack } from "../../app/contextualBack";
 import { useDismissOnReadingNavigation } from "../ui/overlays/useDismissOnReadingNavigation";
 import {
   Activity,
@@ -79,7 +80,9 @@ type SettingsDraft = {
 };
 
 type SettingsTarget = "settings" | "sections" | "reselect";
-export type SearchSettingsHandle = { open: (target: SettingsTarget) => void };
+export type SearchSettingsHandle = {
+  open: (target: SettingsTarget, recordHistory?: boolean) => void;
+};
 
 export function SearchSettings({
   ref,
@@ -120,6 +123,19 @@ export function SearchSettings({
   const [draft, setDraft] = useState<SettingsDraft | null>(null);
   const display = effectiveMatchDisplay(draft?.matchDisplay ?? null, Boolean(seed));
   const [partsOpen, setPartsOpen] = useState(false);
+  const pendingApply = useRef<object | null>(null);
+  const partsHistory = useContextualBack(setPartsOpen, () => partsOpen);
+  function showSections() {
+    if (!partsOpen) partsHistory.enter(false, true);
+    setPartsOpen(true);
+    setSourceVisited(true);
+    setSourceView("sections");
+  }
+  function closeSettings(returnToBase = true) {
+    pendingApply.current = null;
+    partsHistory.retire(returnToBase);
+    setDraft(null);
+  }
   const chooseSectionsRef = useRef<HTMLButtonElement>(null);
   const editorHeadingRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -267,16 +283,17 @@ export function SearchSettings({
   ]
     .filter(Boolean)
     .join("; ");
-  useDismissOnReadingNavigation(draft !== null, () => setDraft(null));
+  useDismissOnReadingNavigation(draft !== null, () => closeSettings(false));
 
   useImperativeHandle(ref, () => ({ open: openSettings }));
 
-  function openSettings(target: SettingsTarget = "settings") {
+  function openSettings(target: SettingsTarget = "settings", recordHistory = true) {
     const sections = target !== "settings";
     const reselect = target === "reselect";
     setSourceView("sections");
     setSourceTarget(null);
     setSourceSnapshot(null);
+    if (sections && recordHistory) partsHistory.enter(false, true);
     setPartsOpen(sections);
     setSourceVisited(sections);
     setReloadInventory((current) => (reselect ? current + 1 : 0));
@@ -313,6 +330,7 @@ export function SearchSettings({
   function apply() {
     if (
       !draft ||
+      pendingApply.current ||
       !validModel ||
       invalidParts ||
       unsupportedSource ||
@@ -365,43 +383,54 @@ export function SearchSettings({
           ? {}
           : { ranking: draft.ranking }),
     };
-    const saved =
-      changedModel === null
-        ? profile.applyPreferences(nextPreferences)
-        : profile.applyPreferences(nextPreferences, changedModel);
-    if (!presentationOnly)
-      onApply(
-        {
-          ...search,
-          ranking: seed || keywordSettings ? search.ranking : draft.ranking,
-          searchContent: draft.searchContent,
-          ...(seed
-            ? {
-                similarity: nextSimilarity,
-                sourceSections:
-                  nextSimilarity?.method === "baseline"
-                    ? undefined
-                    : draft.sourceSections,
-                similarityGeneration:
-                  nextSimilarity?.method !== "baseline" &&
-                  draft.sourceSections === "custom"
-                    ? (draft.generation ?? inventory.data?.artifact_generation)
-                    : undefined,
-              }
-            : {}),
-          filterError:
-            search.filterError === UNKNOWN_SEARCH_RANKING ||
-            search.filterError === INVALID_SIMILARITY_SETTINGS
-              ? null
-              : search.filterError,
-        },
-        draft.model,
-      );
-    setDraft(null);
-    if (!saved)
-      void message.warning(
-        "Search settings apply to this tab, but could not be remembered in this browser.",
-      );
+    const token = {};
+    pendingApply.current = token;
+    const clearPending = () => {
+      if (pendingApply.current === token) pendingApply.current = null;
+    };
+    const applySearch = () => {
+      if (pendingApply.current !== token) return;
+      clearPending();
+      const saved =
+        changedModel === null
+          ? profile.applyPreferences(nextPreferences)
+          : profile.applyPreferences(nextPreferences, changedModel);
+      if (!presentationOnly) {
+        onApply(
+          {
+            ...search,
+            ranking: seed || keywordSettings ? search.ranking : draft.ranking,
+            searchContent: draft.searchContent,
+            ...(seed
+              ? {
+                  similarity: nextSimilarity,
+                  sourceSections:
+                    nextSimilarity?.method === "baseline"
+                      ? undefined
+                      : draft.sourceSections,
+                  similarityGeneration:
+                    nextSimilarity?.method !== "baseline" &&
+                    draft.sourceSections === "custom"
+                      ? (draft.generation ?? inventory.data?.artifact_generation)
+                      : undefined,
+                }
+              : {}),
+            filterError:
+              search.filterError === UNKNOWN_SEARCH_RANKING ||
+              search.filterError === INVALID_SIMILARITY_SETTINGS
+                ? null
+                : search.filterError,
+          },
+          draft.model,
+        );
+      }
+      setDraft(null);
+      if (!saved)
+        void message.warning(
+          "Search settings apply to this tab, but could not be remembered in this browser.",
+        );
+    };
+    if (!partsHistory.retire(true, applySearch, clearPending)) applySearch();
   }
   const modelOptions: { value: string; label: string; disabled?: boolean }[] =
     profile.profiles
@@ -528,7 +557,7 @@ export function SearchSettings({
       <Modal
         title={showingSource ? "Choose sections" : "Search settings"}
         open={draft !== null}
-        onCancel={() => setDraft(null)}
+        onCancel={() => closeSettings()}
         onOk={apply}
         okText="Apply"
         width={
@@ -570,6 +599,7 @@ export function SearchSettings({
                       }
                     : null,
                 );
+                partsHistory.retire();
                 setPartsOpen(false);
               }}
             >
@@ -604,7 +634,9 @@ export function SearchSettings({
               >
                 <Button
                   icon={<ArrowLeft size={16} aria-hidden="true" />}
-                  onClick={() => setPartsOpen(false)}
+                  onClick={() => {
+                    if (!partsHistory.back()) setPartsOpen(false);
+                  }}
                   aria-label="Back to search settings"
                 >
                   Search settings
@@ -764,21 +796,13 @@ export function SearchSettings({
                                         ? inventory.data?.artifact_generation
                                         : undefined,
                                   });
-                                  if (sourceSections === "custom") {
-                                    setPartsOpen(true);
-                                    setSourceVisited(true);
-                                    setSourceView("sections");
-                                  }
+                                  if (sourceSections === "custom") showSections();
                                 }}
                               />
                               <Button
                                 className="search-settings__choose"
                                 ref={chooseSectionsRef}
-                                onClick={() => {
-                                  setPartsOpen(true);
-                                  setSourceVisited(true);
-                                  setSourceView("sections");
-                                }}
+                                onClick={showSections}
                               >
                                 Choose sections
                               </Button>
