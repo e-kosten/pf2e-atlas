@@ -18,6 +18,7 @@ import {
   readThenBack,
   sentinel,
   showSearchFilters,
+  waitForReferenceDrawer,
 } from "./reading";
 
 test("browse controls share one desktop toolbar above independently scrollable panes", async ({
@@ -970,21 +971,7 @@ test("closing a reference with a feature-action tooltip preserves the owner view
   expect(Math.max(position.pane, position.page)).toBeGreaterThan(0);
   await link.press("Enter");
   const drawer = page.getByRole("dialog", { name: "Off-Guard", exact: true });
-  await expect(drawer).toBeVisible();
-  // Focusing the action during entry can scroll the drawer root horizontally
-  // in WebKit, shifting the close control until the next tap resets that scroll.
-  await expect(
-    page.locator(".record-preview-drawer-root .ant-drawer-content-wrapper"),
-  ).toHaveCSS("transform", "none");
-  await expect
-    .poll(() =>
-      drawer.evaluate((node) =>
-        Math.abs(
-          node.getBoundingClientRect().right - document.documentElement.clientWidth,
-        ),
-      ),
-    )
-    .toBeLessThan(1);
+  await waitForReferenceDrawer(drawer);
   const save = drawer.getByRole("button", { name: "Add to list", exact: true });
   await expectControlGaps(
     drawer.locator(
