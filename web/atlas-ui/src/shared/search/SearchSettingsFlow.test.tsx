@@ -1,3 +1,5 @@
+import { createBrowserHistory, RouterContextProvider } from "@tanstack/react-router";
+import { createAtlasRouter, type AtlasRouter } from "../../app/router";
 import { App, ConfigProvider } from "antd";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
@@ -36,10 +38,13 @@ beforeEach(() => {
 function setup(
   state = search as SearchFormState,
   preferences = DEFAULT_SEARCH_PREFERENCES,
+  router?: AtlasRouter,
 ) {
   const apply = vi.fn();
-  const remember = vi.fn(() => true);
-  render(
+  const remember = vi.fn(
+    (_preferences: SearchPreferences, _model?: string | null) => true,
+  );
+  const settings = (
     <QueryClientProvider
       client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
     >
@@ -72,7 +77,14 @@ function setup(
           </SearchProfileContext>
         </App>
       </ConfigProvider>
-    </QueryClientProvider>,
+    </QueryClientProvider>
+  );
+  render(
+    router ? (
+      <RouterContextProvider router={router}>{settings}</RouterContextProvider>
+    ) : (
+      settings
+    ),
   );
   fireEvent.click(screen.getByRole("button", { name: "Search settings" }));
   return { apply, remember };
@@ -256,3 +268,45 @@ it.each([
     );
   },
 );
+
+it("applies the model and section draft together after returning from the section editor", async () => {
+  window.history.replaceState(null, "", "/search?page=2");
+  const history = createBrowserHistory();
+  const router = createAtlasRouter(history);
+  try {
+    api.parts.mockImplementation(async ({ search_profile }) => ({
+      ...similarityPartsFixture("generation-1"),
+      search_profile,
+    }));
+    const { apply, remember } = setup(search, DEFAULT_SEARCH_PREFERENCES, router);
+    remember.mockImplementation(() => {
+      // A model preference can trigger a page correction immediately.
+      history.replace("/search?search_profile=embeddinggemma");
+      return true;
+    });
+    fireEvent.click(screen.getByText("Advanced settings"));
+    fireEvent.mouseDown(screen.getByRole("combobox", { name: "Search model" }));
+    fireEvent.click(
+      await screen.findByText("EmbeddingGemma", {
+        selector: ".ant-select-item-option-content",
+      }),
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Choose sections" }));
+    fireEvent.click(await screen.findByRole("checkbox", { name: "Reset" }));
+    fireEvent.click(screen.getByRole("button", { name: "Apply" }));
+    expect(remember).not.toHaveBeenCalled();
+    await waitFor(() =>
+      expect(remember).toHaveBeenCalledWith(expect.any(Object), "embeddinggemma"),
+    );
+    expect(apply).toHaveBeenCalledWith(
+      expect.objectContaining({
+        sourceSections: "custom",
+        similarity: expect.objectContaining({ parts: ["description-b"] }),
+      }),
+      "embeddinggemma",
+    );
+    expect(history.canGoBack()).toBe(false);
+  } finally {
+    history.destroy();
+  }
+});

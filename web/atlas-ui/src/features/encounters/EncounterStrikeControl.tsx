@@ -1,3 +1,4 @@
+import { useContextualBack } from "../../app/contextualBack";
 import { recordSelection } from "../../shared/records/recordDetailQuery";
 import { referenceQueryMeta } from "../../shared/queries/referenceQueries";
 import { isSharedFailure } from "../../shared/feedback/errorMessages";
@@ -190,6 +191,12 @@ function StrikeRollPopover({
   const attackResult = result?.kind === "attack" ? result : undefined;
   const damageResult = result?.kind === "damage" ? result : undefined;
   const original = roll.result?.request;
+  const rollHistory = useContextualBack((receipt: string | null) => {
+    setContextRequested(receipt !== null && receipt === original?.request_id && open);
+  });
+  const closeContext = () => {
+    if (!rollHistory.back()) setContextRequested(false);
+  };
   const resultOptions = roll.result?.options ?? options;
   const strikeContext =
     contextRequested && original?.action.kind === "attack" && attackResult
@@ -233,6 +240,7 @@ function StrikeRollPopover({
                 modifier_override: null,
               },
       };
+      rollHistory.retire();
       setContextRequested(false);
       const result = await rollEncounterStrike(encounterKey, request);
       if (
@@ -262,6 +270,7 @@ function StrikeRollPopover({
       afterOpenChange={afterOpenChange}
       onOpenChange={(next) => {
         setOpen(next);
+        if (!next) rollHistory.retire();
         if (next) {
           setContextRequested(false);
           if (!disabled && !result && !roll.error) act();
@@ -282,7 +291,7 @@ function StrikeRollPopover({
                   type="text"
                   icon={<ArrowLeft size={16} />}
                   aria-label="Back to roll"
-                  onClick={() => setContextRequested(false)}
+                  onClick={closeContext}
                 />
               </Tooltip>
             )}
@@ -331,6 +340,7 @@ function StrikeRollPopover({
                     contextOrigin.current = event.currentTarget;
                     contextDialog.current =
                       event.currentTarget.closest("[role=dialog]");
+                    if (!contextRequested) rollHistory.enter(null, original.request_id);
                     setContextRequested(true);
                     onBeginStrike?.({
                       strike: { participant_key: participantKey, reference },

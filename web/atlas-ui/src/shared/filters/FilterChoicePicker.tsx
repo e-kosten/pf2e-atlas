@@ -501,10 +501,10 @@ function FilterChoicePicker({
           preview.destination
             ? {
                 origin: preview.anchor,
-                onDismiss: preview.closeForNavigation,
+                onDismiss: preview.close,
                 onBack: preview.readingHistory.canGoBack
                   ? preview.readingHistory.onBack
-                  : preview.close,
+                  : preview.backToOwner,
                 content: <PickerReference preview={preview} label={label} />,
               }
             : undefined

@@ -76,9 +76,11 @@ Trait Similar links retain an explicit search profile across tab and order chang
 source-default profiles remain implicit. List slugs are created once and remain
 stable through ordinary display-name edits.
 
-Router restores page scrolling. Existing bounded list/reader positions and Drawer
-history/focus remain with shared reading owners. URL updates restore only changed
-criteria/reading addresses, preserving unfinished local editors and in-progress
+Router restores page scrolling and owns contextual traversal. Explicit local
+view transitions use same-address history entries scoped to the active router
+and view session. Local owners keep bounded positions, focus, drafts and the
+state required to restore an eligible view. URL updates restore only changed
+criteria or reading addresses, preserving unfinished local editors and in-progress
 reading when paging or changing profiles.
 
 ## Consequences

@@ -167,6 +167,29 @@ it("delivers an early request to a single Windows Settings tab and returns focus
   await waitFor(() =>
     expect(screen.getByRole("link", { name: /Release channel.*Stable/ })).toHaveFocus(),
   );
+  fireEvent.keyDown(window, { key: "ArrowRight", altKey: true });
+  expect(await screen.findByRole("heading", { name: "Release channel" })).toBeVisible();
+  const notification = invoke.mock.calls
+    .filter(([command]) => command === "desktop_tabs_state")
+    .slice(-1)[0];
+  const { snapshot } = notification![1] as {
+    snapshot: { active: string; activation: number };
+  };
+  act(() =>
+    window.dispatchEvent(
+      new CustomEvent("atlas-windows-tab-command", {
+        detail: {
+          kind: "history",
+          direction: "back",
+          tab: snapshot.active,
+          activation: snapshot.activation,
+        },
+      }),
+    ),
+  );
+  await waitFor(() =>
+    expect(screen.getByRole("link", { name: /Release channel.*Stable/ })).toHaveFocus(),
+  );
   expect(getReadiness).not.toHaveBeenCalled();
 });
 

@@ -82,11 +82,11 @@ function RecordSourceDocument({
   );
   const { inspect } = reading;
   const root = useRef<HTMLDivElement>(null);
+  const inspectedTarget = useRef<SimilaritySourceTarget>(null);
   useLayoutEffect(() => {
-    if (target)
-      inspect({
-        navigation: target.part.navigation ?? document,
-      });
+    if (target === inspectedTarget.current) return;
+    inspectedTarget.current = target;
+    if (target) inspect({ navigation: target.part.navigation ?? document });
   }, [target, document, inspect]);
   const focusedVisit = useRef<number | null>(null);
   useLayoutEffect(() => {

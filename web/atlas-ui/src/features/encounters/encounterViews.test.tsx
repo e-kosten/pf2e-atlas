@@ -1371,7 +1371,7 @@ describe("encounter views", () => {
         expect(screen.getByLabelText("HP summary")).toHaveTextContent("24/24"),
       );
       fireEvent.click(back);
-      expect(scrollTo).toHaveBeenLastCalledWith({ top: 160 });
+      await waitFor(() => expect(scrollTo).toHaveBeenLastCalledWith({ top: 160 }));
       expect(roster.scrollTop).toBe(85);
       expect(
         roster.querySelector('[data-participant-key="participant_b"]'),

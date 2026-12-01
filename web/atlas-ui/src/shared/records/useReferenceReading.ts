@@ -1,3 +1,4 @@
+import { useContextualBack } from "../../app/contextualBack";
 import { isJournalPassage } from "./journalPassage";
 import { isArtifactGenerationChanged } from "../queries/referenceQueries";
 import { useReferenceQueryRetirement } from "../queries/useReferenceQueryRetirement";
@@ -77,7 +78,7 @@ export function useReferenceReading(
       },
       action:
         | {
-            kind: "select" | "inspect" | "rank";
+            kind: "select" | "inspect" | "rank" | "restore";
             request: ReadingRequest | null;
             basis?: { generation: string; epoch: number };
           }
@@ -94,6 +95,13 @@ export function useReferenceReading(
               restoringHistory: true,
             }
           : state;
+      if (action.kind === "restore")
+        return {
+          ...state,
+          request: action.request,
+          basis: action.basis,
+          restoringHistory: true,
+        };
       const same = JSON.stringify(state.request) === JSON.stringify(action.request);
       return {
         request: action.request,
@@ -115,14 +123,29 @@ export function useReferenceReading(
   const generation =
     ownerGeneration ??
     (session.basis?.epoch === epoch ? session.basis.generation : undefined);
+  type Visit = Pick<typeof session, "request" | "basis"> & { epoch: number };
+  const contextual = useContextualBack<Visit>(
+    (visit) => {
+      if (enabled && visit.epoch === epoch) dispatch({ ...visit, kind: "restore" });
+    },
+    () => ({ request, basis: session.basis, epoch }),
+  );
+  const { enter, available } = contextual;
   const inspect = useCallback(
-    (request: ReadingRequest | null, generation?: string | null) =>
+    (next: ReadingRequest | null, generation?: string | null) => {
+      const basis = generation ? { generation, epoch } : session.basis;
+      if (request && next && JSON.stringify(next) !== JSON.stringify(request))
+        enter(
+          { request, basis: session.basis, epoch },
+          { request: next, basis, epoch },
+        );
       dispatch({
-        kind: "inspect",
-        request,
-        basis: generation ? { generation, epoch } : undefined,
-      }),
-    [epoch],
+        kind: available ? "select" : "inspect",
+        request: next,
+        basis,
+      });
+    },
+    [available, enter, epoch, request, session.basis],
   );
   const select = useCallback(
     (request: ReadingRequest | null, generation?: string | null) =>
@@ -233,8 +256,10 @@ export function useReferenceReading(
     restoringHistory: session.restoringHistory,
     inspect,
     select,
-    canGoBack: session.history.length > 0,
-    back: () => dispatch({ kind: "back" }),
+    canGoBack: contextual.canGoBack || session.history.length > 0,
+    back: () => {
+      if (!contextual.back()) dispatch({ kind: "back" });
+    },
     detail: retained?.detail,
     parentDetail: retained?.parent,
     landing: fallback ? undefined : (request?.match ?? request?.landing),

@@ -1,3 +1,4 @@
+import { useContextualBack } from "../../app/contextualBack";
 import { useAtlasRouter } from "../../app/router";
 import { isPrimaryActivation } from "../../app/navigation";
 import { Button, Grid, Splitter } from "antd";
@@ -39,6 +40,7 @@ export function BrowseReader({
   observeWidth = false,
   showRelated,
   returnLabel,
+  manageReaderHistory = true,
 }: {
   children: ReactNode | ((rowAction: ReactNode) => ReactNode);
   resultsHeader?: ReactNode;
@@ -67,6 +69,7 @@ export function BrowseReader({
   observeWidth?: boolean;
   showRelated?: boolean;
   returnLabel?: string;
+  manageReaderHistory?: boolean;
 }) {
   const atlasRouter = useAtlasRouter();
   const tableLayout = resultsLayout === "table";
@@ -103,6 +106,9 @@ export function BrowseReader({
     };
   }, []);
   const beforePreview = useRef<HTMLElement | null>(null);
+  const openingResult = useRef<{ key: string; index: number; href: string } | null>(
+    null,
+  );
   const focusedResult = useRef<HTMLElement | null>(null);
   const readerOpen =
     !tableLayout && reading.request !== null && closedRequest !== reading.request;
@@ -162,20 +168,6 @@ export function BrowseReader({
       });
     }
   }, [resultsIdentity, resultsLayout, narrow, readerOpen]);
-  function rememberOpener(target: EventTarget) {
-    const element =
-      target instanceof Element
-        ? target.closest<HTMLElement>("[data-record-key]")
-        : null;
-    if (element) {
-      beforePreview.current = element;
-    }
-  }
-  function closeReader() {
-    onReaderClose?.();
-    setClosedRequest(reading.request);
-    restoreResultsFocus();
-  }
   const restoreResultsFocus = useCallback((removedKey?: string) => {
     requestAnimationFrame(() => {
       const original = beforePreview.current;
@@ -193,6 +185,52 @@ export function BrowseReader({
       trigger?.focus({ preventScroll: true });
     });
   }, []);
+  function showResults() {
+    onReaderClose?.();
+    setClosedRequest(reading.request);
+    restoreResultsFocus();
+  }
+  const paneBack = useContextualBack(
+    (opened: ReferenceReading["request"]) => {
+      if (opened) {
+        if (!reading.request) reading.select(opened);
+        setClosedRequest(undefined);
+      } else {
+        showResults();
+      }
+    },
+    () => (readerOpen ? reading.request : null),
+  );
+  const enterReader = paneBack.enter;
+  useLayoutEffect(() => {
+    const pending = openingResult.current;
+    if (!pending || !readerOpen || !narrow) return;
+    const key = reading.request?.navigation.record_key;
+    if (key !== pending.key) return;
+    openingResult.current = null;
+    const index = atlasRouter.history.location.state.__TSR_index;
+    if (index === pending.index) enterReader(null, reading.request);
+    else if (index === pending.index + 1) enterReader(null, reading.request, pending);
+  }, [atlasRouter, enterReader, narrow, readerOpen, reading.request]);
+
+  function rememberOpener(target: EventTarget) {
+    const element =
+      target instanceof Element
+        ? target.closest<HTMLElement>("[data-record-key]")
+        : null;
+    if (element) {
+      beforePreview.current = element;
+      const key = element.dataset.recordKey;
+      if (key && manageReaderHistory && narrow && !tableLayout && !readerOpen) {
+        const { href, state } = atlasRouter.history.location;
+        openingResult.current = { href, key, index: state.__TSR_index };
+      }
+    }
+  }
+  function closeReader() {
+    if (paneBack.returnToBase()) return;
+    showResults();
+  }
   const handledRemoval = useRef<string | undefined>(undefined);
   useLayoutEffect(() => {
     if (!removedSelectionKey) handledRemoval.current = undefined;

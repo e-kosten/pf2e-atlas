@@ -1,3 +1,4 @@
+import { useContextualBack } from "../../app/contextualBack";
 import { useDismissOnReadingNavigation } from "../ui/overlays/useDismissOnReadingNavigation";
 import { RecordContextError } from "./recordContextError";
 import { recordReadingIdentity } from "./useRetainedRecord";
@@ -45,6 +46,11 @@ function previewBookmark(anchor?: HTMLElement) {
 }
 
 type ReadingBookmark = ReturnType<typeof previewBookmark> & { scroll: number };
+type PreviewVisit = {
+  frame: ReadingFrame;
+  bookmark: ReadingBookmark;
+  owner: string;
+};
 
 type PendingReference = {
   frame: ReadingFrame;
@@ -189,12 +195,74 @@ export function useRecordPreview(
     };
   }, [expanded, anchor]);
 
+  const clearSession = useCallback(
+    (reason: ReferenceHelpCloseReason, preserveHistory = false) => {
+      const returnOwner = returnToOwner.current;
+      returnToOwner.current = undefined;
+      if (!returnOwner && reason === "return" && opener.current?.isConnected)
+        opener.current.focus({ preventScroll: true });
+      if (!preserveHistory) opener.current = null;
+      session.current += 1;
+      setReloadState(null);
+      setPending(null);
+      setOpeningOwner(null);
+      setPresented(false);
+      setClosing(false);
+      setFrame(null);
+      setAnchor(null);
+      setHistory([]);
+      setRestoringHistory(false);
+      returnOwner?.(reason);
+    },
+    [],
+  );
+  const contextual = useContextualBack<PreviewVisit | null>(
+    (visit) => {
+      if (!visit) {
+        clearSession("return", true);
+        return;
+      }
+      if (visit.owner !== owner || generationChanged || closing) return;
+      session.current += 1;
+      setPending(null);
+      setReloadState(null);
+      if (surface === "drawer") setOpeningOwner(owner);
+      setFrame(visit.frame);
+      setAnchor(opener.current);
+      setRestore(visit.bookmark);
+      setRestoringHistory(true);
+    },
+    () => {
+      if (!frame || activePending || generationChanged || closing) return;
+      const element = document.activeElement;
+      const bookmark = previewBookmark(
+        element instanceof HTMLElement ? element : undefined,
+      );
+      return {
+        frame,
+        owner,
+        bookmark: { ...bookmark, scroll: bookmark.scroll ?? restore.scroll },
+      };
+    },
+    () => clearSession("navigate", true),
+  );
+  const {
+    enter: enterContext,
+    updateOrigin,
+    replaceFrame,
+    retire: retireContext,
+  } = contextual;
+  const routerBack = contextual.available;
+  useLayoutEffect(() => {
+    if (generationChanged) retireContext(false);
+  }, [generationChanged, retireContext]);
+
   const commitFrame = useCallback(
     (
       next: ReadingFrame,
       previous?: { frame: ReadingFrame; bookmark: ReturnType<typeof previewBookmark> },
     ) => {
-      if (previous)
+      if (previous && !routerBack)
         setHistory((prior) =>
           [
             ...prior,
@@ -211,7 +279,7 @@ export function useRecordPreview(
       setRestore(startOfDocument);
       setRestoringHistory(false);
     },
-    [],
+    [routerBack],
   );
 
   useLayoutEffect(() => {
@@ -231,6 +299,14 @@ export function useRecordPreview(
       frame,
       bookmark: { ...focus, scroll: current.scroll ?? activePending.bookmark.scroll },
     };
+    if (query.pendingGenerationChanged) retireContext(false);
+    else if (routerBack) {
+      updateOrigin({
+        frame,
+        owner,
+        bookmark: { ...previous.bookmark, scroll: previous.bookmark.scroll ?? 0 },
+      });
+    }
     // Read the live DOM bookmark before the document and its links are replaced.
     // eslint-disable-next-line react-hooks/set-state-in-effect
     commitFrame(
@@ -241,6 +317,10 @@ export function useRecordPreview(
     activePending,
     commitFrame,
     frame,
+    owner,
+    retireContext,
+    routerBack,
+    updateOrigin,
     query.pendingGenerationChanged,
     query.pendingSettled,
   ]);
@@ -342,24 +422,13 @@ export function useRecordPreview(
     }
   };
 
-  const finishSession = useCallback((reason: ReferenceHelpCloseReason) => {
-    const returnOwner = returnToOwner.current;
-    returnToOwner.current = undefined;
-    if (!returnOwner && reason === "return" && opener.current?.isConnected)
-      opener.current.focus({ preventScroll: true });
-    opener.current = null;
-    session.current += 1;
-    setReloadState(null);
-    setPending(null);
-    setOpeningOwner(null);
-    setPresented(false);
-    setClosing(false);
-    setFrame(null);
-    setAnchor(null);
-    setHistory([]);
-    setRestoringHistory(false);
-    returnOwner?.(reason);
-  }, []);
+  const finishSession = useCallback(
+    (reason: ReferenceHelpCloseReason) => {
+      retireContext(reason === "return");
+      clearSession(reason);
+    },
+    [clearSession, retireContext],
+  );
   const close = useCallback(() => finishSession("return"), [finishSession]);
   const closeForNavigation = useCallback(
     () => finishSession("navigate"),
@@ -397,6 +466,18 @@ export function useRecordPreview(
     (next: ReadingFrame, trigger?: HTMLElement) => {
       if (closing) return;
       const distinct = frame && !sameDocument(frame, next);
+      const visit = { frame: next, bookmark: startOfDocument, owner };
+      if (activePending) {
+        replaceFrame(visit);
+      } else if (distinct && frame && (surface === "inline" || presented)) {
+        const bookmark = previewBookmark(trigger);
+        enterContext(
+          { frame, bookmark: { ...bookmark, scroll: bookmark.scroll ?? 0 }, owner },
+          visit,
+        );
+      } else if (!frame && surface === "inline") {
+        enterContext(null, visit);
+      }
       if (surface === "drawer" && presented && distinct && frame) {
         setPending({
           frame: next,
@@ -427,13 +508,16 @@ export function useRecordPreview(
       );
     },
     [
+      activePending,
       closing,
       commitFrame,
+      enterContext,
       displayedGeneration,
       frame,
       owner,
       presented,
       query.retirement,
+      replaceFrame,
       surface,
     ],
   );
@@ -510,6 +594,9 @@ export function useRecordPreview(
   return {
     anchor,
     close,
+    backToOwner: () => {
+      if (!contextual.back()) close();
+    },
     closeForNavigation,
     startClosing,
     showDrawer,
@@ -557,18 +644,29 @@ export function useRecordPreview(
     open,
     changeRank: (spell_rank: number | undefined) => {
       const current = selection ?? detail?.selected;
-      if (current) {
-        setPending(null);
-        setFrame(
-          (prior) =>
-            prior && {
-              ...prior,
-              selection: { ...current, spell_rank },
-              generation: sourceGeneration,
-              fields: detail?.selected_fields ?? prior.fields,
-            },
+      if (!current || !frame) return;
+      const next = {
+        ...frame,
+        selection: { ...current, spell_rank },
+        generation: sourceGeneration,
+        fields: detail?.selected_fields ?? frame.fields,
+      };
+      if (activePending) {
+        const element = document.activeElement;
+        const bookmark = previewBookmark(
+          element instanceof HTMLElement ? element : undefined,
         );
+        updateOrigin({
+          frame: next,
+          owner,
+          bookmark: { ...bookmark, scroll: bookmark.scroll ?? restore.scroll },
+        });
+        contextual.cancelLatest();
+      } else {
+        contextual.replaceFrame({ frame: next, owner, bookmark: restore });
       }
+      setPending(null);
+      setFrame(next);
     },
     selection,
     landing,
@@ -584,8 +682,10 @@ export function useRecordPreview(
       ]),
       restoringHistory,
       restore,
-      canGoBack: history.length > 0,
+      canGoBack:
+        contextual.depth > (surface === "inline" ? 1 : 0) || history.length > 0,
       onBack: () => {
+        if (contextual.back()) return;
         if (activePending) {
           setPending(null);
           return;

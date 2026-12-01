@@ -475,6 +475,10 @@ it("opens and returns to the addressed page when reading one of its sections", a
   expect(screen.queryByRole("button", { name: "Whole document" })).toBeNull();
   view.rerender(presentation({ part: section, visit: 1 }));
   expect(await screen.findByText("Selected page section")).toBeVisible();
+  await act(async () => atlasRouter.history.back());
+  expect(await screen.findByText("Complete page")).toBeVisible();
+  await act(async () => atlasRouter.history.forward());
+  expect(await screen.findByText("Selected page section")).toBeVisible();
   fireEvent.click(screen.getByRole("button", { name: "Whole document" }));
   expect(await screen.findByText("Complete page")).toBeVisible();
   for (const [, request] of api.detail.mock.calls)

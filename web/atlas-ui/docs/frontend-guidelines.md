@@ -289,8 +289,14 @@ Root link errors reuse the existing themed application shell and disable retaine
 Search requests. After in-app recovery, focus the destination content container
 without focusing an input or opening a phone keyboard. Modified links retain
 native behavior.
-Page scroll restoration belongs to Router; bounded result/reader scroll and
-Drawer Back/focus remain with shared reading components.
+Router owns page scroll and the history entries for contextual Back. An explicit
+view change with a Back control creates one reversible step. Browser and desktop
+Back reverse the latest step. A named return control can traverse directly to its
+verified origin. Preserve a direct destination for a view opened by a link
+without that history. Feature owners restore bounded scroll, focus and live
+drafts. Forward restores eligible view state without repeating the action that
+opened it. In narrow Search, Results retains the selected row and its URL while
+history distinguishes the results pane from the reader.
 
 Selected text in record and trait reading uses the shared `SelectionSearch` action.
 Reading articles opt in with `data-selection-search`; editable fields and disabled
@@ -1417,9 +1423,10 @@ local history. Never stack document Drawers or choose a host after seeing conten
 length. Small fact explanations and short local choices may still use Popover.
 
 Drawer Back restores the prior exact address, selected rank, landing and reading
-position. Close and Escape finish the reference session and restore its original
-opener without scrolling the host. Browser history remains ordinary page
-navigation. Native full-page links, modified clicks and middle clicks preserve
+position. Following a link within the Drawer creates a step in the current tab's
+history. The first Back returns to the original reference. Close and Escape finish
+the session, retire its nested steps and restore the original opener without
+scrolling the host. Native full-page links, modified clicks and middle clicks preserve
 browser behavior and exact destinations. Opening a reference does not alter an
 Add candidate, saved-list membership, selected participant or unfinished draft.
 

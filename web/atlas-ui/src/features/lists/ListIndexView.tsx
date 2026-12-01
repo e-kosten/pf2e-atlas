@@ -1,3 +1,4 @@
+import { rememberReturnOrigin } from "../../app/contextualBack";
 import { MarkdownExcerpt } from "../../shared/documents/MarkdownDocument";
 import { useAtlasRouter, type AtlasRouter } from "../../app/router";
 import { useDesktopTab } from "../../app/DesktopTabContext";
@@ -312,7 +313,7 @@ export function ListIndexView(_props: ListIndexViewProps) {
               slug: list.slug,
               selectedRecordKey: null,
             }),
-            undefined,
+            { returnOrigin: rememberReturnOrigin(atlasRouter).atlasReturnOrigin },
             atlasRouter,
           )
         }
@@ -356,7 +357,7 @@ function listIndexColumns(
             slug: list.slug,
             selectedRecordKey: null,
           }),
-          undefined,
+          { returnOrigin: rememberReturnOrigin(atlasRouter).atlasReturnOrigin },
           atlasRouter,
         );
       }}

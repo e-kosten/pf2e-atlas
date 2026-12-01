@@ -21,6 +21,7 @@ export function navigateDestination(
   destination: Destination,
   options: {
     dismissReadingOverlays?: boolean;
+    returnOrigin?: HistoryState["atlasReturnOrigin"];
     searchBrowseSort?: HistoryState["atlasSearchBrowseSort"];
   } = {},
   router: AtlasRouter = atlasRouter,
@@ -53,6 +54,7 @@ export function navigateDestination(
     ...destination,
     state: {
       atlasOwnerOrigin: origin,
+      atlasReturnOrigin: options.returnOrigin,
       ...(options.searchBrowseSort
         ? { atlasSearchBrowseSort: options.searchBrowseSort }
         : {}),

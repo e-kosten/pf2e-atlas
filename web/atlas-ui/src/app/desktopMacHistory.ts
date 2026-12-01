@@ -58,6 +58,7 @@ type Pop = {
   destination: Entry;
   receipt?: Promise<number | undefined>;
   finish?: { superseded: boolean };
+  afterFinish?: () => void;
 };
 
 function sameEntry(a: Entry, b: Entry) {
@@ -76,11 +77,49 @@ function browserEntry(): Entry {
   return { href: pathname + search + hash, state: window.history.state };
 }
 
+type BackWalk = {
+  target: number;
+  expected: (entry: Entry) => boolean;
+  source: Entry;
+  token: string;
+};
+
+const contextualBack = new WeakMap<
+  RouterHistory,
+  {
+    walk: (target: number, expected: BackWalk["expected"]) => void;
+    afterFinish: (onSettled: (entry: Entry) => void) => boolean;
+  }
+>();
+
+export function traverseContextualBack(
+  history: RouterHistory,
+  target: number,
+  expected: BackWalk["expected"],
+) {
+  const distance = history.location.state.__TSR_index - target;
+  if (distance === 1) history.back();
+  else if (distance > 1) {
+    const adapter = contextualBack.get(history);
+    if (adapter) adapter.walk(target, expected);
+    else history.go(-distance);
+  }
+}
+
+export function afterContextualBack(
+  history: RouterHistory,
+  onSettled: (entry: Entry) => void,
+) {
+  if (!contextualBack.get(history)?.afterFinish(onSettled))
+    queueMicrotask(() => onSettled(history.location));
+}
+
 export function createMacBrowserHistory(): RouterHistory {
   let pop: Pop | undefined;
   let returning: Pop | undefined;
   let attached: string | undefined;
   let destroyed = false;
+  let walk: BackWalk | undefined;
   const deferredWrites: Array<() => void> = [];
   const browser = window.history;
 
@@ -199,6 +238,17 @@ export function createMacBrowserHistory(): RouterHistory {
     ));
   }
 
+  function matchesWalk(observed: Pop, entry: Entry) {
+    return Boolean(
+      walk &&
+      walk.token === observed.token &&
+      sameEntry(walk.source, observed.source) &&
+      sameEntry(observed.destination, entry) &&
+      entry.state.__TSR_index === walk.source.state.__TSR_index - 1 &&
+      walk.expected(entry),
+    );
+  }
+
   function finish(observed: Pop, superseded = false) {
     if (observed.finish) {
       observed.finish.superseded ||= superseded;
@@ -216,6 +266,27 @@ export function createMacBrowserHistory(): RouterHistory {
       }
       if (!owns(observed)) return;
       pop = undefined;
+      const entry = history.location;
+      if (
+        observed.afterFinish &&
+        !finish.superseded &&
+        sameEntry(observed.destination, entry)
+      ) {
+        walk = undefined;
+        observed.afterFinish();
+        return;
+      }
+      if (
+        !walk ||
+        finish.superseded ||
+        !matchesWalk(observed, entry) ||
+        entry.state.__TSR_index <= walk.target
+      ) {
+        walk = undefined;
+        return;
+      }
+      walk.source = entry;
+      macHistory.traverse("back");
     });
   }
 
@@ -246,6 +317,7 @@ export function createMacBrowserHistory(): RouterHistory {
       return;
     }
     const observed = { token, source: history.location, destination };
+    if (walk && !matchesWalk(observed, destination)) walk = undefined;
     pop = observed;
     void receipt(observed);
   }
@@ -254,6 +326,7 @@ export function createMacBrowserHistory(): RouterHistory {
   const unsubscribe = history.subscribe(({ action, location }) => {
     const observed = pop;
     if (action.type === "PUSH" || action.type === "REPLACE") {
+      walk = undefined;
       queueMicrotask(() => {
         if (destroyed) return;
         history.flush();
@@ -316,14 +389,39 @@ export function createMacBrowserHistory(): RouterHistory {
     if (!pop) go(...args);
   };
   history.canGoBack = () => snapshot.back;
-  history.back = () => macHistory.traverse("back");
-  history.forward = () => macHistory.traverse("forward");
+  history.back = () => {
+    walk = undefined;
+    macHistory.traverse("back");
+  };
+  history.forward = () => {
+    walk = undefined;
+    macHistory.traverse("forward");
+  };
+  contextualBack.set(history, {
+    walk(target, expected) {
+      const token = readDesktopAttachment()?.token;
+      if (!token || pop || !snapshot.back) return;
+      walk = { target, expected, source: history.location, token };
+      macHistory.traverse("back");
+    },
+    afterFinish(onSettled) {
+      if (!pop || returning || !sameEntry(history.location, pop.destination))
+        return false;
+      const prior = pop.afterFinish;
+      pop.afterFinish = () => {
+        prior?.();
+        onSettled(history.location);
+      };
+      return true;
+    },
+  });
 
   const status = () => void request({ action: "status" }).catch(report);
   const attach = () => {
     const token = readDesktopAttachment()?.token;
     if (token === attached) return;
     attached = token;
+    walk = undefined;
     pop = undefined;
     returning = undefined;
     deferredWrites.length = 0;
@@ -338,6 +436,8 @@ export function createMacBrowserHistory(): RouterHistory {
   const destroy = history.destroy;
   history.destroy = () => {
     destroyed = true;
+    walk = undefined;
+    contextualBack.delete(history);
     unsubscribe();
     window.removeEventListener("popstate", capturePop, true);
     window.removeEventListener("atlas-desktop-setup", attach);

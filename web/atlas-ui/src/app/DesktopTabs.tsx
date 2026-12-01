@@ -1,3 +1,4 @@
+import { rememberReturnOrigin } from "./contextualBack";
 import { ConfigProvider } from "antd";
 import { useQueryClient } from "@tanstack/react-query";
 import { arrayMove } from "@dnd-kit/sortable";
@@ -86,7 +87,7 @@ function createTab(href: string) {
     settings,
     router,
     traverseHistory(direction: HistoryDirection) {
-      if (!settings) history[direction]();
+      history[direction]();
     },
     setVisible(visible: boolean, activation: number) {
       active = visible;
@@ -265,7 +266,12 @@ export function DesktopTabs({ initialHref }: { initialHref: string }) {
         destination !== "general" &&
         existing.router.latestLocation.pathname !== href
       ) {
-        return existing.router.navigate({ href });
+        return existing.router.navigate({
+          href,
+          ...(!active.settings || existing.router.history.location.href === "/settings"
+            ? { state: rememberReturnOrigin(existing.router) }
+            : {}),
+        });
       }
     },
     reportCommandFailure,
@@ -413,8 +419,7 @@ export function DesktopTabs({ initialHref }: { initialHref: string }) {
         if (event.key === "ArrowLeft" || event.key === "ArrowRight") {
           event.preventDefault();
           const direction = event.key === "ArrowLeft" ? "back" : "forward";
-          if (active.settings) active.router.history[direction]();
-          else active.traverseHistory(direction);
+          active.traverseHistory(direction);
         }
         return;
       }

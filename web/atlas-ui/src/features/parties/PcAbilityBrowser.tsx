@@ -1,3 +1,4 @@
+import { useContextualBack } from "../../app/contextualBack";
 import type { CharacterAbilityView as AbilityView } from "../../app/routeSearch";
 import { Button, Dropdown, Input, List, Space, Typography } from "antd";
 import { Ellipsis } from "lucide-react";
@@ -105,6 +106,14 @@ export function PcAbilityBrowser({
     JSON.stringify([requestedView, revision]),
     generation ?? null,
   );
+  const abilityHistory = useContextualBack(
+    (next: AbilityView | null) => {
+      selection.cancel();
+      link.reset();
+      setLocalView(next);
+    },
+    () => localView,
+  );
   const selectRecord = reading.select;
   const abilityRows = useRef(new Map<string, HTMLElement>());
   const abilityFilter = useRef<React.ComponentRef<typeof Input>>(null);
@@ -161,14 +170,18 @@ export function PcAbilityBrowser({
   function open(next: AbilityView, anchor?: HTMLElement | null) {
     if (!view && anchor) opener.current = anchor;
     if (navigation) navigation.open(next);
-    else setLocalView(next);
+    else {
+      if (localView) abilityHistory.replaceFrame(next);
+      else abilityHistory.enter(null, next);
+      setLocalView(next);
+    }
   }
 
   function close() {
     selection.cancel();
     link.reset();
     if (navigation) navigation.close();
-    else setLocalView(null);
+    else if (!abilityHistory.back()) setLocalView(null);
   }
 
   function startSearch(ability: PcAbilityView, anchor?: HTMLElement | null) {
@@ -179,17 +192,23 @@ export function PcAbilityBrowser({
 
   function submitLink(
     abilityKey: string,
-    selection: PcAbilitySelection,
+    candidate: PcAbilitySelection,
     recordTitle?: string,
   ) {
     link.mutate(
-      { abilityKey, selection, recordTitle },
+      { abilityKey, selection: candidate, recordTitle },
       {
         onSuccess: () => {
           const active = currentView.current;
           if (active?.kind !== "find" || active.abilityKey !== abilityKey) return;
           linkedAbility.current = abilityKey;
-          close();
+          if (navigation) close();
+          else {
+            selection.cancel();
+            link.reset();
+            abilityHistory.retire();
+            setLocalView(null);
+          }
         },
       },
     );
@@ -235,6 +254,7 @@ export function PcAbilityBrowser({
           fullWidthUntilSelection
           observeWidth
           returnLabel="Back to abilities"
+          manageReaderHistory={false}
           onReaderClose={close}
           onClearSelection={close}
           renderResultsPaneHeader={() => (

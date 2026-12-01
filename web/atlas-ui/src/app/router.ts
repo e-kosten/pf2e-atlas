@@ -55,6 +55,8 @@ declare module "@tanstack/react-router" {
     atlasReadingDismissal?: string;
     atlasCharacterOrigin?: { href: string; index: number };
     atlasFilterResetNotice?: boolean;
+    atlasContextualSteps?: import("./contextualBack").ContextualStep[];
+    atlasReturnOrigin?: { href: string; index: number; session: string };
     atlasOwnerOrigin?: { recordKey: string; href: string };
   }
 }
