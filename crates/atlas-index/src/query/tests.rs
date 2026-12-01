@@ -2570,3 +2570,190 @@ fn feat_attribute_prerequisites_match_the_written_modifier_for_one_attribute() {
         ]
     );
 }
+
+#[test]
+fn grouped_prerequisite_facet_counts_agree_with_exact_replacement_searches() {
+    use crate::discovery::{
+        QueryFacetContext, QueryValueCountsRequest, QueryValuesRequest, field_value_counts,
+        field_values,
+    };
+    let db = database();
+    let skill = |name, rank| json!({"kind":"proficiency","subject":{"kind":"skill","name":name},"minimum":rank});
+    let any_skill = |rank| json!({"kind":"proficiency","subject":{"kind":"skill_group","group":"any_skill"},"minimum":rank});
+    let attribute =
+        |name, minimum| json!({"kind":"attribute_minimum","attribute":name,"minimum":minimum});
+    for (id, members) in [
+        (
+            1,
+            vec![
+                skill("Acrobatics", "trained"),
+                skill("Athletics", "expert"),
+                skill("Athletics", "expert"),
+                attribute("strength", 2),
+                attribute("dexterity", 3),
+            ],
+        ),
+        (
+            2,
+            vec![
+                any_skill("expert"),
+                skill("Acrobatics", "expert"),
+                skill("Athletics", "trained"),
+                attribute("strength", 3),
+            ],
+        ),
+        (
+            3,
+            vec![skill("Acrobatics", "master"), attribute("strength", 4)],
+        ),
+        (
+            4,
+            vec![skill("Acrobatics", "expert"), attribute("strength", 3)],
+        ),
+    ] {
+        root(&db, id, "feat", "common");
+        db.execute(
+            "INSERT INTO record_progression(record_id, requirements_json) VALUES (?,?)",
+            rusqlite::params![
+                id,
+                json!([{ "expression": {"kind":"any_of","children":members} }]).to_string()
+            ],
+        )
+        .unwrap();
+    }
+    db.execute("UPDATE records SET level=8 WHERE record_id=4", [])
+        .unwrap();
+    let root_conditions = "level_or_rank <= 4 && feat.skill_prerequisites.exists(q, q.skill == 'athletics' && q.rank <= 'expert')";
+    let context = QueryFacetContext::default();
+    for (collection, field, values, sibling, sibling_expression) in [
+        (
+            "feat.skill_prerequisites",
+            "skill",
+            ["acrobatics", "athletics", "medicine"],
+            json!({"kind":"compare","field":"rank","op":"gte","value":"expert"}),
+            "p.rank >= 'expert'",
+        ),
+        (
+            "feat.skill_prerequisites",
+            "rank",
+            ["trained", "expert", "master"],
+            json!({"kind":"compare","field":"skill","op":"eq","value":"acrobatics"}),
+            "p.skill == 'acrobatics'",
+        ),
+        (
+            "feat.attribute_prerequisites",
+            "attribute",
+            ["strength", "dexterity", "intelligence"],
+            json!({"kind":"compare","field":"minimum","op":"gte","value":3}),
+            "p.minimum >= 3",
+        ),
+    ] {
+        let field_id = format!("{collection}[].{field}");
+        let addressed: QueryPredicate = serde_json::from_value(json!({
+            "kind": "exists", "collection":collection,"scope_id":"facet",
+            "predicate":{"kind":"all_of","children":[
+                {"kind":"compare","clause_id":"choice","field":field,"op":"eq","value":values[0]},
+                sibling
+            ]}
+        }))
+        .unwrap();
+        let query = validate_query(&QueryPredicate::new(QueryExpression::AllOf {
+            children: vec![
+                parse_where(root_conditions).unwrap().predicate().clone(),
+                addressed,
+            ],
+        }))
+        .unwrap();
+        let counts_request = QueryValueCountsRequest {
+            field: field_id.clone(),
+            clause_id: Some("choice".into()),
+            query: query.clone(),
+            context: context.clone(),
+            values: values
+                .iter()
+                .map(|v| QueryLiteral::String((*v).into()))
+                .collect(),
+        };
+        let exact = |value: &str| {
+            result(&db, &format!("{root_conditions} && {collection}.exists(p, p.{field} == '{value}' && {sibling_expression})")).len() as u64
+        };
+        let counts = available(field_value_counts(&db, &counts_request).unwrap());
+        assert_eq!(
+            counts
+                .options
+                .iter()
+                .map(|option| option.distinct_roots)
+                .collect::<Vec<_>>(),
+            values.map(exact),
+            "{field}"
+        );
+        let mut page_request = QueryValuesRequest {
+            only_matching: true,
+            field: field_id,
+            clause_id: Some("choice".into()),
+            query,
+            context: context.clone(),
+            text: Some(values[1].into()),
+            offset: 0,
+            limit: 2,
+        };
+        let page = available(field_values(&db, &page_request).unwrap());
+        assert_eq!(page.total_values, 2);
+        assert_eq!(page.options.len(), 2);
+        for option in &page.options {
+            let QueryLiteral::String(value) = &option.value else {
+                panic!("expected categorical value")
+            };
+            assert_eq!(option.distinct_roots, exact(value));
+            assert_eq!(option.selected, value == values[0]);
+        }
+        page_request.offset = 2;
+        let retained = available(field_values(&db, &page_request).unwrap());
+        assert_eq!(retained.total_values, 2);
+        assert_eq!(retained.options.len(), 1);
+        assert!(retained.options[0].selected);
+        page_request.context.eligible_keys = Some(vec![]);
+        let empty_page = available(field_values(&db, &page_request).unwrap());
+        assert_eq!(empty_page.total_values, 1);
+        assert_eq!(empty_page.options[0].distinct_roots, 0);
+        let empty_counts = available(
+            field_value_counts(
+                &db,
+                &QueryValueCountsRequest {
+                    context: page_request.context,
+                    ..counts_request.clone()
+                },
+            )
+            .unwrap(),
+        );
+        assert!(
+            empty_counts
+                .options
+                .iter()
+                .all(|option| option.distinct_roots == 0)
+        );
+        let independent = available(
+            field_value_counts(
+                &db,
+                &QueryValueCountsRequest {
+                    clause_id: None,
+                    query: parse_where(root_conditions).unwrap(),
+                    ..counts_request
+                },
+            )
+            .unwrap(),
+        );
+        assert_eq!(
+            independent
+                .options
+                .iter()
+                .map(|option| option.distinct_roots)
+                .collect::<Vec<_>>(),
+            values.map(|value| result(
+                &db,
+                &format!("{root_conditions} && {collection}.exists(p, p.{field} == '{value}')")
+            )
+            .len() as u64)
+        );
+    }
+}

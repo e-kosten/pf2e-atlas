@@ -18,7 +18,7 @@ use atlas_domain::{
     query_discovery::{QueryFieldCounts, QueryStateCount, QueryValueOption, QueryValueOptions},
 };
 use rusqlite::{Connection, params_from_iter, types::Value};
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 /// Structured discovery may restrict eligibility to an explicit record-key scope.
 #[derive(Debug, Clone, Default)]
@@ -507,17 +507,14 @@ pub(crate) fn field_value_counts(
     validate_value_counts(&request.field, &request.values)?;
     let d = field(&request.field)?;
 
-    let target = match request.clause_id.as_deref() {
-        Some(id) => match remove_clause(&request.query, id, d)? {
-            QueryFacetOutcome::Available {
-                value: (_, target, _),
-            } => Some(target),
+    let (base, target, member) =
+        match facet_value_context(&request.query, request.clause_id.as_deref(), d)? {
+            QueryFacetOutcome::Available { value } => value,
             QueryFacetOutcome::Unavailable { reason } => {
                 return Ok(QueryFacetOutcome::Unavailable { reason });
             }
-        },
-        None => None,
-    };
+        };
+
     let mut values = Vec::new();
     for value in &request.values {
         if !values.contains(value) {
@@ -525,24 +522,164 @@ pub(crate) fn field_value_counts(
         }
     }
     let total_values = values.len() as u64;
+    let clause_id = request.clause_id.as_deref();
+    let selection = selected(target.as_ref());
+    let options = if !values.is_empty() && is_prerequisite_choice(d) {
+        validate_prerequisite_replacements(d, &request.query, clause_id, &values)?;
+        let counts =
+            grouped_prerequisite_counts(connection, d, &base, &request.context, member.as_ref())?;
+        prerequisite_options(values, &selection, &counts)
+    } else {
+        count_options(
+            connection,
+            d,
+            &request.query,
+            clause_id,
+            &request.context,
+            values,
+            &selection,
+        )?
+    };
     Ok(QueryFacetOutcome::Available {
         value: QueryValueOptions {
             field: request.field.clone(),
-            options: count_options(
-                connection,
-                d,
-                &request.query,
-                request.clause_id.as_deref(),
-                &request.context,
-                values,
-                &selected(target.as_ref()),
-            )?,
+            options,
             total_values,
             exhaustive: true,
             count_basis: "exact counterfactual displayed roots".into(),
         },
     })
 }
+fn replacement_query(
+    d: &Descriptor,
+    query: &ValidatedQuery,
+    clause_id: Option<&str>,
+    root_base: Option<&QueryPredicate>,
+    value: &QueryLiteral,
+) -> Result<ValidatedQuery, IndexError> {
+    let candidate = candidate_clause(d, value)?;
+    let predicate = if let Some(base) = root_base {
+        QueryPredicate::new(QueryExpression::AllOf {
+            children: vec![base.clone(), candidate],
+        })
+    } else if let Some(id) = clause_id {
+        replace_clause(query.predicate(), id, &candidate)
+    } else {
+        let candidate = if let Some(scope) = &d.definition.scope {
+            QueryPredicate::new(QueryExpression::Exists {
+                collection: scope.clone(),
+                scope_id: "discovery-option".to_owned(),
+                predicate: Box::new(candidate),
+            })
+        } else {
+            candidate
+        };
+        QueryPredicate::new(QueryExpression::AllOf {
+            children: vec![query.predicate().clone(), candidate],
+        })
+    };
+    Ok(validate_query(&predicate)?)
+}
+
+type FacetValueContext = (
+    ValidatedQuery,
+    Option<QueryPredicate>,
+    Option<QueryPredicate>,
+);
+
+fn facet_value_context(
+    query: &ValidatedQuery,
+    clause_id: Option<&str>,
+    d: &Descriptor,
+) -> Result<QueryFacetOutcome<FacetValueContext>, IndexError> {
+    match clause_id {
+        Some(id) => {
+            Ok(remove_clause(query, id, d)?
+                .map(|(base, target, member)| (base, Some(target), member)))
+        }
+        None => Ok(QueryFacetOutcome::Available {
+            value: (query.clone(), None, None),
+        }),
+    }
+}
+
+fn is_prerequisite_choice(d: &Descriptor) -> bool {
+    matches!(d.binding, Binding::PrerequisiteMember { .. })
+        && d.definition.field_type == QueryFieldType::String
+}
+
+fn grouped_prerequisite_counts(
+    connection: &Connection,
+    d: &Descriptor,
+    base: &ValidatedQuery,
+    context: &QueryFacetContext,
+    member: Option<&QueryPredicate>,
+) -> Result<BTreeMap<String, u64>, IndexError> {
+    let mut compiled = compile_eligibility(base, context)?;
+    let (from, _) = occurrences(d)?;
+    let field = bound_field(d, d.definition.scope.as_deref());
+    let member = member
+        .map(|predicate| {
+            compile_node(
+                predicate,
+                d.definition.scope.as_deref(),
+                &mut compiled.parameters,
+            )
+        })
+        .transpose()?
+        .unwrap_or_else(|| "1".to_owned());
+    // The self-excluded root query preserves other collection clauses. Applying
+    // the remaining member predicate here keeps the value and its rank or
+    // modifier on the same prerequisite, even if multiple members match a root.
+    let sql = format!(
+        "SELECT {value}, COUNT(DISTINCT r.record_id) FROM {from} ({eligible}) AND ({member})
+         AND ({state})='value' AND ({value}) IS NOT NULL GROUP BY 1",
+        value = field.value,
+        eligible = compiled.expression,
+        state = field.state,
+    );
+    Ok(connection
+        .prepare(&sql)?
+        .query_map(params_from_iter(&compiled.parameters), |row| {
+            Ok((row.get(0)?, row.get(1)?))
+        })?
+        .collect::<Result<_, _>>()?)
+}
+
+fn validate_prerequisite_replacements(
+    d: &Descriptor,
+    query: &ValidatedQuery,
+    clause_id: Option<&str>,
+    values: &[QueryLiteral],
+) -> Result<(), IndexError> {
+    // A grouped read does not bypass limits on the replacement predicate.
+    for value in values {
+        replacement_query(d, query, clause_id, None, value)?;
+    }
+    Ok(())
+}
+
+fn prerequisite_options(
+    values: Vec<QueryLiteral>,
+    selected: &[QueryLiteral],
+    counts: &BTreeMap<String, u64>,
+) -> Vec<QueryValueOption> {
+    values
+        .into_iter()
+        .map(|value| {
+            let count = match &value {
+                QueryLiteral::String(value) => counts.get(value).copied().unwrap_or_default(),
+                _ => 0,
+            };
+            QueryValueOption {
+                selected: selected.contains(&value),
+                value,
+                distinct_roots: count,
+            }
+        })
+        .collect()
+}
+
 fn count_options(
     connection: &Connection,
     d: &crate::query::catalog::Descriptor,
@@ -569,30 +706,8 @@ fn count_options(
         let counts = kind_counts(connection, &base, context)?;
         return kind_options(d, &base, values, selected, &counts);
     }
-    let with_choice = |value: &QueryLiteral| -> Result<ValidatedQuery, IndexError> {
-        let candidate = candidate_clause(d, value)?;
-        let p = if let Some(base) = &root_base {
-            QueryPredicate::new(QueryExpression::AllOf {
-                children: vec![base.clone(), candidate],
-            })
-        } else if let Some(id) = clause_id {
-            replace_clause(query.predicate(), id, &candidate)
-        } else {
-            let candidate = if let Some(scope) = &d.definition.scope {
-                QueryPredicate::new(QueryExpression::Exists {
-                    collection: scope.clone(),
-                    scope_id: "discovery-option".to_owned(),
-                    predicate: Box::new(candidate),
-                })
-            } else {
-                candidate
-            };
-            QueryPredicate::new(QueryExpression::AllOf {
-                children: vec![query.predicate().clone(), candidate],
-            })
-        };
-        Ok(validate_query(&p)?)
-    };
+    let with_choice =
+        |value: &QueryLiteral| replacement_query(d, query, clause_id, root_base.as_ref(), value);
     let grouped_traits =
         matches!(d.binding, Binding::Traits) && d.definition.scope.is_none() && values.len() > 1;
     if (d.definition.id == "actions" && !values.is_empty()) || grouped_traits {
@@ -726,21 +841,22 @@ pub(crate) fn field_values(
     )?;
     let d = field(&request.field)?;
 
-    let (base, target, member) = if let Some(id) = &request.clause_id {
-        let (base, target, member) = match remove_clause(&request.query, id, d)? {
-            QueryFacetOutcome::Available { value } => value,
-            QueryFacetOutcome::Unavailable { reason } => {
-                return Ok(QueryFacetOutcome::Unavailable { reason });
-            }
-        };
-        (base, Some(target), member)
-    } else {
-        (request.query.clone(), None, None)
+    let clause_id = request.clause_id.as_deref();
+    let (base, target, member) = match facet_value_context(&request.query, clause_id, d)? {
+        QueryFacetOutcome::Available { value } => value,
+        QueryFacetOutcome::Unavailable { reason } => {
+            return Ok(QueryFacetOutcome::Unavailable { reason });
+        }
     };
     let kind_counts = matches!(d.binding, Binding::RootKind)
         .then(|| kind_counts(connection, &base, &request.context))
         .transpose()?;
-    let mut values = match &kind_counts {
+    let prerequisite_counts = is_prerequisite_choice(d)
+        .then(|| {
+            grouped_prerequisite_counts(connection, d, &base, &request.context, member.as_ref())
+        })
+        .transpose()?;
+    let mut values = match kind_counts.as_ref().or(prerequisite_counts.as_ref()) {
         Some(counts) => counts.keys().cloned().map(QueryLiteral::String).collect(),
         None => enumerate_values(connection, d, &base, &request.context, member.as_ref())?,
     };
@@ -798,17 +914,21 @@ pub(crate) fn field_values(
             page.push(value.clone());
         }
     }
-    let options = match kind_counts {
-        Some(counts) => kind_options(d, &base, page, &selected, &counts)?,
-        None => count_options(
+    let options = if let Some(counts) = kind_counts {
+        kind_options(d, &base, page, &selected, &counts)?
+    } else if let Some(counts) = prerequisite_counts {
+        validate_prerequisite_replacements(d, &request.query, clause_id, &page)?;
+        prerequisite_options(page, &selected, &counts)
+    } else {
+        count_options(
             connection,
             d,
             &request.query,
-            request.clause_id.as_deref(),
+            clause_id,
             &request.context,
             page,
             &selected,
-        )?,
+        )?
     };
     Ok(QueryFacetOutcome::Available {
         value: QueryValueOptions {
