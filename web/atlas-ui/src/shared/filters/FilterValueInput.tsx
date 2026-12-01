@@ -72,7 +72,8 @@ export function FilterValueInput({
     definition.id,
     clauseId,
     visibleChoices.map((choice) => choice.value),
-    open && countsEnabled,
+    // Choice counts measure equality. They do not count matches up to a bound.
+    open && countsEnabled && operator !== "gte" && operator !== "lte",
     countLimit,
     countQueryKey,
   );

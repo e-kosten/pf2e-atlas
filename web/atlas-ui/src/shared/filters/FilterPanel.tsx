@@ -1,3 +1,5 @@
+import { SkillPrerequisiteFilter } from "./SkillPrerequisiteFilter";
+import { SKILL_PREREQUISITES, skillPrerequisiteLabel } from "./skillPrerequisites";
 import { FilterDisclosure, FilterDisclosureButton } from "./FilterDisclosure";
 import { FilterFieldSelect } from "./FilterFieldSelect";
 import { useSearchToolbarMotion } from "./useSearchToolbarMotion";
@@ -470,6 +472,13 @@ export function FilterControls({
       }
     />
   );
+  const prerequisiteMembers = fields.filter(
+    (field) => field.definition.scope === SKILL_PREREQUISITES,
+  );
+  const quickDefinitions = (field: FilterEditorFieldView) =>
+    field.definition.id === SKILL_PREREQUISITES
+      ? [field.definition, ...prerequisiteMembers.map((member) => member.definition)]
+      : [field.definition];
   const quickFields = toolbarIds.flatMap((id) => {
     const field = fields.find((candidate) => candidate.definition.id === id);
     if (!field) return [];
@@ -582,6 +591,7 @@ export function FilterControls({
               <CommonFilter
                 key={id + ":" + draftRevision}
                 field={field}
+                prerequisiteMembers={prerequisiteMembers}
                 pending={pending}
                 keepEditing={workspace.filterToolbarKindMatches === true}
                 layout={commonLayout}
@@ -595,7 +605,11 @@ export function FilterControls({
                 }
                 condition={
                   prepared.query
-                    ? commonDraftCondition(prepared.query, field.definition)
+                    ? commonDraftCondition(
+                        prepared.query,
+                        field.definition,
+                        quickDefinitions(field),
+                      )
                     : { status: "empty", clause: null }
                 }
                 range={
@@ -606,7 +620,12 @@ export function FilterControls({
                 onChange={(replacement) => {
                   if (!pending && prepared.query)
                     prepared.changeCommon(
-                      replaceCommonDraft(prepared.query, field.definition, replacement),
+                      replaceCommonDraft(
+                        prepared.query,
+                        field.definition,
+                        replacement,
+                        quickDefinitions(field),
+                      ),
                       field.definition,
                     );
                 }}
@@ -719,11 +738,17 @@ export function FilterControls({
               rangeLabel={
                 field.definition.field_type === "number"
                   ? rangeSummary(conditionRange(clause))
-                  : undefined
+                  : skillPrerequisiteLabel(clause)
               }
               onRemove={(event) => {
                 const query = prepared.query;
-                const draft = query && commonDraftCondition(query, field.definition);
+                const draft =
+                  query &&
+                  commonDraftCondition(
+                    query,
+                    field.definition,
+                    quickDefinitions(field),
+                  );
                 if (
                   !query ||
                   draft?.status !== "editable" ||
@@ -739,7 +764,12 @@ export function FilterControls({
                   event.currentTarget,
                 );
                 prepared.changeCommon(
-                  replaceCommonDraft(query, field.definition, null),
+                  replaceCommonDraft(
+                    query,
+                    field.definition,
+                    null,
+                    quickDefinitions(field),
+                  ),
                   field.definition,
                 );
               }}
@@ -905,6 +935,7 @@ export function FilterControls({
 
 function CommonFilter({
   field,
+  prerequisiteMembers,
   pending,
   keepEditing,
   applied,
@@ -919,6 +950,7 @@ function CommonFilter({
   selectionContainer,
 }: {
   field: FilterEditorFieldView;
+  prerequisiteMembers: FilterEditorFieldView[];
   pending: boolean;
   keepEditing: boolean;
   selectionContainer?: HTMLElement | null;
@@ -968,6 +1000,16 @@ function CommonFilter({
         >
           {field.label}
         </Button>
+      ) : field.definition.id === SKILL_PREREQUISITES ? (
+        <SkillPrerequisiteFilter
+          field={field}
+          memberFields={prerequisiteMembers}
+          clause={condition.clause}
+          pending={pending}
+          keepEditing={keepEditing}
+          selectionContainer={selectionContainer}
+          onChange={update}
+        />
       ) : field.definition.field_type === "number" ? (
         layout === "panel" ? (
           <CommonRange

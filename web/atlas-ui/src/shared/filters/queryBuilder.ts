@@ -1,3 +1,4 @@
+import { SKILL_PREREQUISITES } from "./skillPrerequisites";
 import { dynamicChoiceGroup } from "./kindChoiceTree";
 import type { RuleGroupType, RuleType } from "react-querybuilder";
 import { commonCondition, type CommonCondition } from "./filterControls";
@@ -74,6 +75,7 @@ function commonDraftNodes(
 export function commonDraftCondition(
   query: RuleGroupType,
   field: QueryFieldDefinition,
+  fields = [field],
 ): CommonCondition {
   const matching = commonDraftNodes(query, field);
   if (!matching) return { status: "advanced", clause: null };
@@ -83,13 +85,25 @@ export function commonDraftCondition(
   ): RuleType[] {
     return "rules" in node ? node.rules.flatMap(collect) : [node];
   });
+  if (field.path === SKILL_PREREQUISITES && leaves.length === 1) {
+    const group = leaves[0].value as RuleGroupType | undefined;
+    if (
+      !group?.rules?.length ||
+      group.rules.some((rule) => {
+        if ("rules" in rule) return true;
+        const member = fields.find((candidate) => candidate.id === rule.field);
+        return !member || isClearedOperand(rule, member);
+      })
+    )
+      return { status: "advanced", clause: null };
+  }
   // A quick control must not replace multiple authored rows just because one
   // of them currently contributes no predicate.
   if (leaves.length > 1 && leaves.some((rule) => isClearedOperand(rule, field)))
     return { status: "advanced", clause: null };
   try {
     return commonCondition(
-      builderPredicate({ combinator: "and", rules: matching }, [field]),
+      builderPredicate({ combinator: "and", rules: matching }, fields),
       field,
     );
   } catch {
@@ -139,9 +153,10 @@ export function commonDraftRange(
 export function canReplaceCommonDraft(
   query: RuleGroupType,
   field: QueryFieldDefinition,
+  fields = [field],
 ): boolean {
   return (
-    commonDraftCondition(query, field).status !== "advanced" ||
+    commonDraftCondition(query, field, fields).status !== "advanced" ||
     commonDraftRange(query, field) !== null
   );
 }
@@ -150,8 +165,9 @@ export function replaceCommonDraft(
   query: RuleGroupType,
   field: QueryFieldDefinition,
   replacement: QueryPredicate | null,
+  fields = [field],
 ): RuleGroupType {
-  const next = predicateBuilder(replacement, [field]);
+  const next = predicateBuilder(replacement, fields);
   const existingGroups = new Map<string, PredicateGroup>();
   function remember(group: PredicateGroup) {
     if (group.id) existingGroups.set(group.id, group);
@@ -180,7 +196,7 @@ export function replaceCommonDraft(
           : next,
       )
     : null;
-  if (!canReplaceCommonDraft(query, field))
+  if (!canReplaceCommonDraft(query, field, fields))
     throw new Error("Edit this condition in advanced filters");
   return replaceCommonNodes(query, field.id, nextNode);
 }

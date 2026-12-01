@@ -144,6 +144,16 @@ pub(crate) fn bound_field(d: &Descriptor, scope: Option<&str>) -> BoundField {
                 state: format!("c.{column}_state"),
                 owner_id: "c.id".to_owned(),
             },
+            Binding::SkillPrerequisites => BoundField {
+                value: "NULL".to_owned(),
+                state: "'value'".to_owned(),
+                owner_id: "r.record_id".to_owned(),
+            },
+            Binding::SkillPrerequisiteMember { column } => BoundField {
+                value: format!("json_extract(c.value, '$.{column}')"),
+                state: "'value'".to_owned(),
+                owner_id: "c.id".to_owned(),
+            },
             Binding::Traits => binding(
                 &Binding::Common {
                     column: "traits",
@@ -241,6 +251,9 @@ pub(crate) fn member_relation(
     }
     if matches!(d.binding, Binding::Traits) {
         return Ok(trait_relation(alias, scope));
+    }
+    if matches!(d.binding, Binding::SkillPrerequisites) {
+        return Ok(super::skill_prerequisites::member_relation(alias));
     }
     let (parent, table, owner, kind) = match &d.binding {
         Binding::Set {
@@ -430,14 +443,30 @@ fn compile_tree(
         QueryExpression::Compare { field, op, value } => {
             let d = checked_descriptor(scope, field)?;
             let b = comparison_field(d, scope);
+            let operand = parameter(parameters, scalar(value)?);
+            let (left, right) = if d.supports_rank_bounds()
+                && matches!(op, QueryCompare::Gte | QueryCompare::Lte)
+            {
+                // The catalog lists proficiency ranks in game order. Keep the
+                // string literals for equality, membership and discovery.
+                let arms = d
+                    .definition
+                    .choices
+                    .iter()
+                    .enumerate()
+                    .map(|(index, rank)| format!("WHEN '{rank}' THEN {index}"))
+                    .collect::<Vec<_>>()
+                    .join(" ");
+                (
+                    format!("CASE {} {arms} END", b.value),
+                    format!("CASE {operand} {arms} END"),
+                )
+            } else {
+                (b.value, operand)
+            };
             let comparison = guarded(
                 b.state,
-                format!(
-                    "{} {} {}",
-                    b.value,
-                    comparison_operator(*op),
-                    parameter(parameters, scalar(value)?)
-                ),
+                format!("{left} {} {right}", comparison_operator(*op)),
             );
             if scope == Some("senses") && field == "range" {
                 let unlimited_types = SENSE_RULES

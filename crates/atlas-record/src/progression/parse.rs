@@ -672,25 +672,7 @@ fn rank_prefix(text: &str) -> Option<(ProficiencyRank, &str)> {
 }
 
 fn core_skill_subject(value: &str) -> Option<ProficiencySubject> {
-    const SKILLS: &[&str] = &[
-        "Acrobatics",
-        "Arcana",
-        "Athletics",
-        "Crafting",
-        "Deception",
-        "Diplomacy",
-        "Intimidation",
-        "Medicine",
-        "Nature",
-        "Occultism",
-        "Performance",
-        "Religion",
-        "Society",
-        "Stealth",
-        "Survival",
-        "Thievery",
-    ];
-    let name = SKILLS
+    let name = super::STANDARD_SKILLS
         .iter()
         .find(|name| name.eq_ignore_ascii_case(value))?;
     Some(ProficiencySubject::Skill {

@@ -2,6 +2,9 @@
 use serde::{Deserialize, Serialize};
 use serde_json::Number;
 
+/// Root collection of modeled feat skill prerequisites.
+pub const SKILL_PREREQUISITES: &str = "feat.skill_prerequisites";
+
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]

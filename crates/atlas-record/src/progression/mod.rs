@@ -157,6 +157,26 @@ impl PrerequisiteExpression {
     }
 }
 
+/// PF2e standard named skills used in prerequisite clauses.
+pub const STANDARD_SKILLS: &[&str] = &[
+    "Acrobatics",
+    "Arcana",
+    "Athletics",
+    "Crafting",
+    "Deception",
+    "Diplomacy",
+    "Intimidation",
+    "Medicine",
+    "Nature",
+    "Occultism",
+    "Performance",
+    "Religion",
+    "Society",
+    "Stealth",
+    "Survival",
+    "Thievery",
+];
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum ProficiencySubject {
