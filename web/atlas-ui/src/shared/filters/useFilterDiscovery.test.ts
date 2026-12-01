@@ -523,6 +523,31 @@ it("abandons initial saved-list counts and values when list membership changes",
   });
 });
 
+it("carries invalidated list membership with a retained vocabulary page during pagination", async () => {
+  const scope = { kind: "saved_list", list_ref: "research" } as const;
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const respond = api.discoverFilterValues.getMockImplementation()!;
+  api.discoverFilterValues
+    .mockImplementationOnce(respond)
+    .mockImplementation(() => new Promise(() => {}));
+  function ListWrapper({ children }: { children: ReactNode }) {
+    return createElement(QueryClientProvider, { client }, children);
+  }
+  const { result, rerender } = renderHook(
+    ({ offset }) => useFilterVocabulary(scope, "traits", "", offset, []),
+    { wrapper: ListWrapper, initialProps: { offset: 0 } },
+  );
+  await waitFor(() => expect(result.current.isPageCurrent).toBe(true));
+  act(() => {
+    void invalidateSavedListQueries(client, ["research"]);
+    rerender({ offset: 40 });
+  });
+  expect(result.current.data?.offset).toBe(0);
+  expect(result.current.isPlaceholderData).toBe(true);
+  expect(result.current.isPageInvalidated).toBe(true);
+  expect(result.current.isPageCurrent).toBe(false);
+});
+
 it("hides prior counts while a different filter refreshes", async () => {
   const { result, rerender } = renderHook(
     ({ activeContext }) =>

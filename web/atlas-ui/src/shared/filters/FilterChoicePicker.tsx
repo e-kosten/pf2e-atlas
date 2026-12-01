@@ -392,14 +392,42 @@ function FilterChoicePicker({
   const awaitingKindCount = (value: string) =>
     !text.trim() && (pendingValues?.has(value) ?? false);
   const kindCountsPending = kindRows?.some(({ value }) => awaitingKindCount(value));
+  const kindMenuScope = isRootKind && open ? narrowingKey : null;
+  const [retainedKindRows, setRetainedKindRows] = useState<{
+    scope: string;
+    values: string[];
+  }>();
+  const retainedKinds =
+    retainedKindRows?.scope === kindMenuScope ? retainedKindRows.values : [];
   const visibleKindRows = kindRows?.filter(
     (option) =>
       text.trim() ||
       selected.includes(option.value) ||
-      (!awaitingKindCount(option.value) && counts.get(option.value) !== 0) ||
+      (counts.get(option.value) !== 0 &&
+        (!awaitingKindCount(option.value) || retainedKinds.includes(option.value))) ||
       // Keep the parent reachable when a selected child has zero results.
       selected.some((value) => hierarchy?.parents.get(value) === option.value),
   );
+  // Remember only visible positive rows. During another count read, they can
+  // stay usable without displaying an old count or treating an old zero as final.
+  if (kindMenuScope && visibleKindRows) {
+    const values = visibleKindRows
+      .map((option) => option.value)
+      .filter(
+        (value) =>
+          (counts.get(value) ?? 0) > 0 ||
+          (awaitingKindCount(value) && retainedKinds.includes(value)),
+      );
+    if (
+      retainedKindRows?.scope !== kindMenuScope ||
+      values.length !== retainedKinds.length ||
+      values.some((value, index) => value !== retainedKinds[index])
+    ) {
+      setRetainedKindRows({ scope: kindMenuScope, values });
+    }
+  } else if (retainedKindRows) {
+    setRetainedKindRows(undefined);
+  }
   // Contextual pages and the Actions catalog can carry off-search selections.
   // The Advanced operand already displays these in its field.
   const searchTerm = search.trim().toLowerCase();
@@ -416,6 +444,17 @@ function FilterChoicePicker({
     ? choices.filter((choice) => !offSearch.includes(choice))
     : choices;
   const displayedTotal = query.data?.contextual ? total - offSearch.length : total;
+  // A retained independent catalog page still describes the rows on screen
+  // during pagination. Contextual or invalidated pages have no current totals.
+  const showPageTotal =
+    text === search &&
+    (query.isPageCurrent ||
+      (query.data &&
+        query.isPlaceholderData &&
+        !query.isPageInvalidated &&
+        !query.isContextualPending &&
+        !query.data.contextual &&
+        query.data.offset !== offset));
   const pageSize = BigInt(VOCABULARY_PAGE_SIZE);
   const pages = (BigInt(total) + pageSize - 1n) / pageSize;
   const literal = text.trim();
@@ -607,7 +646,7 @@ function FilterChoicePicker({
               </Checkbox>
             )}
             <div className="common-choice-progress">
-              {query.isPageCurrent && text === search && query.data && (
+              {showPageTotal && query.data && (
                 <Typography.Text type="secondary" role="status">
                   {new Intl.NumberFormat().format(displayedTotal)}{" "}
                   {displayedTotal === 1 ? "value" : "values"}

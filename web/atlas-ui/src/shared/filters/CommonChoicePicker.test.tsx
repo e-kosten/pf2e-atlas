@@ -260,7 +260,9 @@ describe("compact common choice picker", () => {
                   String(value),
                 )
                   ? 3
-                  : 0,
+                  : context.filter && value === "armor"
+                    ? 4
+                    : 0,
                 selected: false,
               })),
               total_values: values.length,
@@ -328,7 +330,10 @@ describe("compact common choice picker", () => {
       fireEvent.click(weapon);
       await waitFor(() => expect(heldRefresh.length).toBeGreaterThan(0));
       expect(screen.getByRole("button", { name: /^Kind: Creature,/ })).toBe(creature);
+      expect(within(creature).queryByLabelText(/matching records/)).toBeNull();
       await act(async () => heldRefresh.forEach((finish) => finish()));
+      const armor = await screen.findByRole("button", { name: /^Kind: Armor,/ });
+      expect(within(armor).getByLabelText("4 matching records")).toBeInTheDocument();
     },
   );
   it("counts the displayed open vocabulary page and selected literals independently", async () => {

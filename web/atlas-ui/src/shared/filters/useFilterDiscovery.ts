@@ -329,6 +329,7 @@ type OptionPage = {
   pageKey: string;
   offset: number;
   counts?: ReadonlyMap<string, number>;
+  retainedFromInvalidatedPage?: boolean;
 };
 function searchPageKey(text: string, offset: number) {
   return JSON.stringify([text, offset]);
@@ -384,7 +385,9 @@ export function useFilterVocabulary(
         JSON.stringify(
           discoveryIdentity(previousQuery?.queryKey[6] as typeof applicable),
         ) === JSON.stringify(discoveryIdentity(applicable)))
-        ? previous
+        ? previous && previousQuery?.state.isInvalidated
+          ? { ...previous, retainedFromInvalidatedPage: true }
+          : previous
         : undefined,
     queryFn: async ({ signal }) => {
       let generation = expected;
@@ -447,12 +450,13 @@ export function useFilterVocabulary(
     },
   });
   const query = useQuery(options);
+  const isPageInvalidated =
+    query.data?.retainedFromInvalidatedPage ||
+    client.getQueryState(options.queryKey)?.isInvalidated;
   return {
     ...query,
     isContextualPending: !!canNarrow && query.isFetching,
-    isPageCurrent: isCurrentDiscoveryResult(
-      query,
-      client.getQueryState(options.queryKey)?.isInvalidated,
-    ),
+    isPageCurrent: isCurrentDiscoveryResult(query, isPageInvalidated),
+    isPageInvalidated,
   };
 }
