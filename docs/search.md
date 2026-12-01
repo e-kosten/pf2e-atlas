@@ -98,6 +98,10 @@ to read its full prerequisites. The filter matches named standard skills and
 unrestricted skill requirements. Requirements tied to a group such as Recall
 Knowledge remain in the feat’s rules.
 
+In **Advanced filters**, use **at least** or **at most** on **Required rank**.
+For example, Medicine with a required rank of **at most Expert** finds feats
+that list Trained or Expert Medicine.
+
 ### Compare results in a table
 
 Choose **Table** beside Sort after selecting **All spells**, **All equipment**,

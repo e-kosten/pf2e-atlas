@@ -443,14 +443,30 @@ fn compile_tree(
         QueryExpression::Compare { field, op, value } => {
             let d = checked_descriptor(scope, field)?;
             let b = comparison_field(d, scope);
+            let operand = parameter(parameters, scalar(value)?);
+            let (left, right) = if d.supports_rank_bounds()
+                && matches!(op, QueryCompare::Gte | QueryCompare::Lte)
+            {
+                // The catalog lists proficiency ranks in game order. Keep the
+                // string literals for equality, membership and discovery.
+                let arms = d
+                    .definition
+                    .choices
+                    .iter()
+                    .enumerate()
+                    .map(|(index, rank)| format!("WHEN '{rank}' THEN {index}"))
+                    .collect::<Vec<_>>()
+                    .join(" ");
+                (
+                    format!("CASE {} {arms} END", b.value),
+                    format!("CASE {operand} {arms} END"),
+                )
+            } else {
+                (b.value, operand)
+            };
             let comparison = guarded(
                 b.state,
-                format!(
-                    "{} {} {}",
-                    b.value,
-                    comparison_operator(*op),
-                    parameter(parameters, scalar(value)?)
-                ),
+                format!("{left} {} {right}", comparison_operator(*op)),
             );
             if scope == Some("senses") && field == "range" {
                 let unlimited_types = SENSE_RULES

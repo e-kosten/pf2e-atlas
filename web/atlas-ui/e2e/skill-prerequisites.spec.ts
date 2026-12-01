@@ -22,14 +22,14 @@ function search(kind: string[], dedications = false) {
   return "/search?filter=" + encodeURIComponent(filter);
 }
 
-async function selectSkill(page: Page, skill: string) {
+async function selectSkill(page: Page, skill: string, requiredRank = "Trained") {
   const trigger = page.getByRole("button", { name: "Skill prerequisite", exact: true });
   await trigger.click();
   const dialog = page.getByRole("dialog", { name: "Skill prerequisite" });
   await dialog.getByRole("combobox", { name: "Prerequisite skill" }).click();
   await page.getByRole("option", { name: skill, exact: true }).click();
   await dialog.getByRole("combobox", { name: "Required rank" }).click();
-  await page.getByRole("option", { name: "Trained", exact: true }).click();
+  await page.getByRole("option", { name: requiredRank, exact: true }).click();
   await dialog.getByRole("button", { name: "Apply", exact: true }).press("Enter");
   await expect(dialog).toBeHidden();
   await expect(trigger).toBeFocused();
@@ -97,4 +97,23 @@ test("combines a skill alternative and the Dedication trait in Character Advance
     pane.getByRole("link", { name: /^Cavalier Dedication\b/ }),
   ).toBeVisible();
   await expect(pane.getByRole("link", { name: /^Assurance\b/ })).toHaveCount(0);
+});
+
+test("uses inclusive required-rank bounds in Advanced filters", async ({ page }) => {
+  await page.goto(search(["skill_feat", "class_feat"]));
+  await selectSkill(page, "Acrobatics", "Expert");
+  await page.getByRole("button", { name: "Advanced filters" }).click();
+  const comparison = page.getByRole("combobox", {
+    name: "Condition for Required rank",
+  });
+  const pane = page.getByRole("region", { name: "Search results" });
+  await comparison.click();
+  await page.getByRole("option", { name: "at least", exact: true }).click();
+  await expect(pane.getByRole("link", { name: /^Kip Up\b/ })).toBeVisible();
+  await expect(pane.getByRole("link", { name: /^Assurance\b/ })).toHaveCount(0);
+
+  await comparison.click();
+  await page.getByRole("option", { name: "at most", exact: true }).click();
+  await expect(pane.getByRole("link", { name: /^Assurance\b/ })).toBeVisible();
+  await expect(pane.getByRole("link", { name: /^Kip Up\b/ })).toHaveCount(0);
 });

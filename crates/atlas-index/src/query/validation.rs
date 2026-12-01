@@ -209,8 +209,11 @@ pub fn validate_query(predicate: &QueryPredicate) -> Result<ValidatedQuery, Quer
             QueryExpression::Compare { field, op, value } => {
                 let d = resolve(field)?;
                 literal(d, value)?;
+                let rank_bound =
+                    d.supports_rank_bounds() && matches!(op, QueryCompare::Gte | QueryCompare::Lte);
                 if d.definition.field_type != QueryFieldType::Number
                     && !matches!(op, QueryCompare::Eq | QueryCompare::Neq)
+                    && !rank_bound
                 {
                     Err(error(
                         "operator_type",

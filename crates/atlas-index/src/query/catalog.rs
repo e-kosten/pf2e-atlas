@@ -5,7 +5,7 @@ use atlas_foundry_model::generated::*;
 use serde::de::{self, DeserializeOwned};
 use std::{fmt, sync::OnceLock};
 
-pub const QUERY_CAPABILITY_VERSION: u32 = 15;
+pub const QUERY_CAPABILITY_VERSION: u32 = 16;
 const ACTORS: &[&str] = &[
     "npc",
     "hazard",
@@ -279,6 +279,14 @@ pub(crate) enum Binding {
 pub(crate) struct Descriptor {
     pub definition: QueryFieldDefinition,
     pub binding: Binding,
+}
+impl Descriptor {
+    pub(super) fn supports_rank_bounds(&self) -> bool {
+        matches!(
+            self.binding,
+            Binding::SkillPrerequisiteMember { column: "rank" }
+        )
+    }
 }
 fn field(
     path: &str,
@@ -1465,6 +1473,12 @@ fn build() -> Result<Vec<Descriptor>, String> {
             values,
             None,
         );
+        if descriptor.supports_rank_bounds() {
+            descriptor
+                .definition
+                .operators
+                .extend(["gte".into(), "lte".into()]);
+        }
         descriptor.definition.scope = Some(SKILL_PREREQUISITES.to_owned());
         descriptor.definition.id = format!("{SKILL_PREREQUISITES}[].{path}");
         fields.push(descriptor);

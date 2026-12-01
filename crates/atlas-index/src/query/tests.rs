@@ -2087,7 +2087,7 @@ fn filtered_links_preserve_direction_scope_and_unknown_witnesses() {
 #[test]
 fn static_kind_catalog_declares_groups_dynamic_syntax_and_independent_embedded_choices() {
     let catalog = query_capabilities().unwrap();
-    assert_eq!(catalog.version, 15);
+    assert_eq!(catalog.version, 16);
     let kind = catalog
         .fields
         .iter()
@@ -2439,6 +2439,31 @@ fn feat_skill_prerequisites_bind_the_skill_and_written_rank_to_one_modeled_leaf(
     ] {
         assert_eq!(result(&db, expression), expected, "{expression}");
     }
+    for (expression, expected) in [
+        (
+            "feat.skill_prerequisites.exists(p, p.skill == 'acrobatics' && p.rank >= 'expert')",
+            vec![2, 4],
+        ),
+        (
+            "feat.skill_prerequisites.exists(p, p.skill == 'acrobatics' && p.rank <= 'trained')",
+            vec![1, 2],
+        ),
+        (
+            "feat.skill_prerequisites.exists(p, p.skill == 'acrobatics' && p.rank >= 'trained')",
+            vec![1, 2, 4],
+        ),
+        (
+            "feat.skill_prerequisites.exists(p, p.skill == 'acrobatics' && p.rank <= 'expert')",
+            vec![1, 2, 4],
+        ),
+        (
+            "feat.skill_prerequisites.exists(p, p.skill == 'acrobatics' && p.rank >= 'master')",
+            vec![],
+        ),
+    ] {
+        assert_eq!(result(&db, expression), expected, "{expression}");
+    }
+    assert!(parse_where("feat.skill_prerequisites.exists(p, p.skill >= 'acrobatics')").is_err());
     let counts = available(
         crate::discovery::field_counts(
             &db,
