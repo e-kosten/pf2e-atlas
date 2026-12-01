@@ -1,6 +1,7 @@
 //! Structural composition of checked prepared HTML. Never parses Foundry macros.
+use atlas_domain::{DefinitionKey, DefinitionNamespace};
 use ego_tree::NodeRef;
-use scraper::{ElementRef, Html, Node};
+use scraper::{ElementRef, Html, Node, Selector};
 use std::collections::{BTreeMap, HashMap};
 
 pub fn escape_content_text(value: &str) -> String {
@@ -9,6 +10,73 @@ pub fn escape_content_text(value: &str) -> String {
         .replace('<', "&lt;")
         .replace('>', "&gt;")
         .replace('"', "&quot;")
+}
+
+/// Resolve only explicit tag rows in prepared reader HTML. Their order is also
+/// used by the section-rendering copy, which preserves list topology.
+pub fn prepared_rule_tag_keys(html: &str) -> Vec<(usize, DefinitionKey)> {
+    if !html.contains("data-atlas-rule-tags") {
+        return vec![];
+    }
+    let Ok(items) = Selector::parse("ul[data-atlas-rule-tags] > li") else {
+        return vec![];
+    };
+    let Ok(interactive) =
+        Selector::parse("a, button, [data-atlas-reference], [data-atlas-interaction]")
+    else {
+        return vec![];
+    };
+    let fragment = Html::parse_fragment(html);
+    fragment
+        .select(&items)
+        .enumerate()
+        .filter_map(|(ordinal, item)| {
+            if item.attr("data-atlas-tag-spacer").is_some()
+                || item.select(&interactive).next().is_some()
+            {
+                return None;
+            }
+            let (namespace, token) = if let Some(rarity) = item.attr("data-atlas-rarity") {
+                (DefinitionNamespace::Rarity, rarity.to_owned())
+            } else if let Some(trait_key) = item.attr("data-atlas-rule-trait") {
+                (DefinitionNamespace::Trait, trait_key.to_owned())
+            } else {
+                let label = item.text().collect::<String>();
+                (
+                    DefinitionNamespace::Trait,
+                    label.trim().to_ascii_lowercase(),
+                )
+            };
+            DefinitionKey::new(namespace, token)
+                .ok()
+                .map(|key| (ordinal, key))
+        })
+        .collect()
+}
+
+#[cfg(test)]
+#[test]
+fn tag_help_keys_keep_prepared_positions_and_skip_existing_references() {
+    let html = r#"<ul><li>agile</li></ul><ul data-atlas-rule-tags>
+      <li data-atlas-rarity="rare">Rare</li>
+      <li data-atlas-tag-spacer></li>
+      <li><p>Archetype</p></li>
+      <li data-atlas-rule-trait="skill">Compétence</li>
+      <li><span data-atlas-reference="0">agile</span></li>
+      <li>Free text</li>
+    </ul>"#;
+    let keys: Vec<_> = prepared_rule_tag_keys(html)
+        .into_iter()
+        .map(|(ordinal, key)| (ordinal, key.to_string()))
+        .collect();
+    assert_eq!(
+        keys,
+        [
+            (0, "rarity:rare".to_owned()),
+            (2, "trait:archetype".to_owned()),
+            (3, "trait:skill".to_owned()),
+        ],
+    );
 }
 
 /// Transient insertion HTML and checked source-navigation facts, not a source tree.

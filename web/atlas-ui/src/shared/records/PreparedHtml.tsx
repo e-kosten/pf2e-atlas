@@ -51,7 +51,9 @@ export function prepareReadingHtml(html: string) {
         !hasReadingAttributes(item) &&
         Array.from(item.childNodes).every(isBlankMarkup)
       ) {
-        item.remove();
+        // Rule-tag help is addressed by position in its prepared list.
+        if (list.hasAttribute("data-atlas-rule-tags")) item.setAttribute("hidden", "");
+        else item.remove();
       }
     }
     if (Array.from(list.childNodes).every(isBlankMarkup)) list.remove();

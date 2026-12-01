@@ -12,6 +12,7 @@ export type ReferencePreviewOptions = {
   preview: ReturnType<typeof useRecordPreview>;
   readingContext?: ReactNode;
   fallbackFocus?: () => HTMLElement | null | undefined;
+  primaryCopy?: boolean;
 };
 
 type HelpHostProps = {
@@ -73,6 +74,7 @@ function ReferenceHelpSession({
   preview,
   readingContext,
   fallbackFocus,
+  primaryCopy,
 }: HelpHostProps & ReferencePreviewOptions) {
   const atlasRouter = useAtlasRouter();
   const { destination, closeForNavigation } = preview;
@@ -92,6 +94,7 @@ function ReferenceHelpSession({
       {children}
       <RecordPreviewDrawer
         preview={preview}
+        primaryCopy={primaryCopy}
         actions={preview.detail && recordActions?.(preview.detail.record)}
         visibleOwnerRecordKey={visibleOwnerRecordKey}
         readingContext={readingContext}

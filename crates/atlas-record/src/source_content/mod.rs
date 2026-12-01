@@ -63,7 +63,7 @@ pub use definition_references::{
 mod inclusion;
 pub use inclusion::{
     PreparedHtmlInclusion, PreparedInclusionSourceLink, compose_prepared_inclusions,
-    escape_content_text, terminal_prepared_reference,
+    escape_content_text, prepared_rule_tag_keys, terminal_prepared_reference,
 };
 
 mod reading_metadata;

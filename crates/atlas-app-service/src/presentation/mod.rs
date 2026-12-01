@@ -287,7 +287,12 @@ pub(crate) fn record_presentation(
             inline_page: None,
         })),
         SourceNodeView::JournalPage(page) => {
-            RecordBodyView::JournalPage(Box::new(journal::page_presentation(page)))
+            let mut presentation = journal::page_presentation(page);
+            let pages = journal::contents(record, retrieval.source_fingerprint());
+            if pages.value.as_ref().is_some_and(|pages| pages.len() > 1) {
+                presentation.journal_pages = Some(pages);
+            }
+            RecordBodyView::JournalPage(Box::new(presentation))
         }
         SourceNodeView::Table(table) => {
             RecordBodyView::RollTable(Box::new(RollTablePresentationView {

@@ -5,6 +5,7 @@ import type { useRecordPreview } from "./useRecordPreview";
 
 export function RecordPreviewDrawer({
   preview,
+  primaryCopy,
   ...options
 }: Pick<
   RecordPreviewContentProps,
@@ -16,11 +17,13 @@ export function RecordPreviewDrawer({
   | "readingContext"
 > & {
   preview: ReturnType<typeof useRecordPreview>;
+  primaryCopy?: boolean;
 }) {
   if (!preview.destination || !preview.showDrawer) return null;
   return (
     <RecordReferenceDrawer
       {...options}
+      primaryCopy={primaryCopy}
       actions={
         options.actions && (
           <ConfigProvider componentDisabled={preview.navigationPending || undefined}>

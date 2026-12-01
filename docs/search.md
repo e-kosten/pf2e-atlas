@@ -51,6 +51,11 @@ Open **Reference** in the header to browse **Ancestries**, **Classes**, and
 **Archetypes** as full pages. The **GM Screen** and **Player Screen** open in
 the reference drawer so you can look up a rule and return to the same place.
 
+From a page in a multi-page journal, open **Contents** to find another page in
+the same reader. **On this page** jumps to a section of the current page.
+**Copy page link** copies a link to the current page. **Add journal to list**
+adds the containing journal.
+
 Advanced filters offer the same **Kind** choices. **Foundry document type** selects
 source documents such as Item or JournalEntry. **Foundry subtype** selects their
 authored subtype, such as feat or spell.

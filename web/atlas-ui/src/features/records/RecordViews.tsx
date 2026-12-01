@@ -1,5 +1,5 @@
 import { isJournalPassage } from "../../shared/records/journalPassage";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { recordNavigationIdentity } from "../../shared/records/recordNavigationIdentity";
 import { useAtlasRouter } from "../../app/router";
 import { CopyEntityLink } from "../../app/CopyEntityLink";
@@ -15,17 +15,22 @@ import {
   retireReferenceQueries,
 } from "../../shared/queries/referenceQueries";
 import { ErrorNotice } from "../../shared/feedback/ErrorNotice";
-import { Button } from "antd";
+import { App, Button } from "antd";
 import { rootNavigation } from "../../shared/records/useReferenceReading";
 import type { RecordPageInput } from "../../app/destinations";
 import { recordDestination } from "../../app/destinations";
+import { navigateDestination } from "../../app/navigation";
 import { usePageTitle } from "../../shared/browser/usePageTitle";
 import { recordLayout } from "../../shared/records/recordLayout";
 import { DocumentPagePane } from "../../shared/records/DocumentPagePane";
 import { AddToRecordButton } from "../record-actions/AddToRecordButton";
 import { RecordDetailPane } from "../../shared/records/RecordDetailPane";
 import { ReferenceHelpHost } from "../../shared/records/ReferenceHelpHost";
+import { useRecordPreview } from "../../shared/records/useRecordPreview";
 import { useRecordDetail } from "../../shared/records/useRecordDetail";
+import { recordDetailQueryOptions } from "../../shared/records/recordDetailQuery";
+import { journalPageNavigation } from "../../shared/records/readingUrlNavigation";
+import type { RecordReferenceHandler } from "../../shared/records/PreparedContent";
 import { recordReadingIdentity } from "../../shared/records/useRetainedRecord";
 type RecordViewProps = {
   route: RecordPageInput;
@@ -43,6 +48,10 @@ export function RecordView({ route }: RecordViewProps) {
     generation,
     undefined,
     isJournalPassage(route.landing),
+  );
+  const preview = useRecordPreview(undefined, detail.data?.artifact_generation);
+  const copyPreviewPage = Boolean(
+    preview.showDrawer && preview.detail && journalPageNavigation(preview.detail),
   );
   const client = useQueryClient();
   const reload = async () => {
@@ -70,6 +79,7 @@ export function RecordView({ route }: RecordViewProps) {
   };
   return (
     <ReferenceHelpHost
+      recordPreview={{ preview, primaryCopy: copyPreviewPage }}
       generation={detail.data?.artifact_generation}
       visibleOwnerRecordKey={
         detail.data?.selected.embedded_path.length === 0
@@ -85,6 +95,7 @@ export function RecordView({ route }: RecordViewProps) {
         detail={detail}
         reload={reload}
         changeRank={changeRank}
+        copyPreviewPage={copyPreviewPage}
       />
     </ReferenceHelpHost>
   );
@@ -95,13 +106,66 @@ function RecordViewContent({
   detail,
   reload,
   changeRank,
+  copyPreviewPage,
 }: RecordViewProps & {
   detail: ReturnType<typeof useRecordDetail>;
+  copyPreviewPage: boolean;
   reload: () => Promise<void>;
   changeRank: (rank: number | undefined) => void;
 }) {
   usePageTitle(detail.data?.presentation.identity.title ?? "Record");
   const onReference = useReferenceRecordNavigation()!;
+  const router = useAtlasRouter();
+  const client = useQueryClient();
+  const { message } = App.useApp();
+  const pageRequest = useRef(0);
+  const [pendingPage, setPendingPage] = useState<string>();
+  useEffect(() => {
+    const retire = () => {
+      pageRequest.current++;
+    };
+    const unsubscribe = router.subscribe("onBeforeNavigate", () => {
+      retire();
+      setPendingPage(undefined);
+    });
+    return () => {
+      retire();
+      unsubscribe();
+    };
+  }, [router]);
+  const page = detail.data && journalPageNavigation(detail.data);
+  const openJournalPage: RecordReferenceHandler = async (
+    recordKey,
+    _anchor,
+    selection,
+  ) => {
+    const id = ++pageRequest.current;
+    const location = router.state.location.href;
+    const stillCurrent = () =>
+      id === pageRequest.current && router.state.location.href === location;
+    setPendingPage(location);
+    try {
+      const next = await client.fetchQuery(
+        recordDetailQueryOptions(recordKey, selection),
+      );
+      if (!stillCurrent()) return;
+      if (next.artifact_generation !== detail.data?.artifact_generation) {
+        void message.error(
+          "The reference collection changed. Reload this journal and try again.",
+        );
+        return;
+      }
+      navigateDestination(
+        recordDestination({ recordKey, selection }),
+        undefined,
+        router,
+      );
+    } catch {
+      if (stillCurrent()) void message.error("Could not open this journal page.");
+    } finally {
+      if (id === pageRequest.current) setPendingPage(undefined);
+    }
+  };
   const generation = detail.data?.artifact_generation;
   const property = useDefinitionDetail(
     generation === undefined ? null : (route.definitionKey ?? null),
@@ -123,6 +187,7 @@ function RecordViewContent({
         <DocumentPagePane layout={recordLayout(detail.data?.presentation)}>
           <RecordDetailPane
             sectionLanding={route.section}
+            onJournalPage={openJournalPage}
             identityActions={
               <>
                 <AddToRecordButton
@@ -133,9 +198,14 @@ function RecordViewContent({
                 {detail.data?.record.record_key === route.recordKey && (
                   <CopyEntityLink
                     kind="record"
-                    primary
+                    primary={!copyPreviewPage}
                     identity={route.recordKey}
-                    title={detail.data.record.title}
+                    page={page}
+                    title={
+                      page
+                        ? detail.data.presentation.identity.title
+                        : detail.data.record.title
+                    }
                   />
                 )}
               </>
@@ -197,7 +267,11 @@ function RecordViewContent({
               isArtifactGenerationChanged(detail.error) ? "Reload record" : "Retry"
             }
             onReload={reload}
-            loading={detail.isLoading || detail.isFetching}
+            loading={
+              detail.isLoading ||
+              detail.isFetching ||
+              pendingPage === router.state.location.href
+            }
             onReference={onReference}
             onRankChange={changeRank}
           />

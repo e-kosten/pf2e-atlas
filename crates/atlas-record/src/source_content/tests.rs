@@ -74,6 +74,46 @@ fn prepare(markup: &str) -> PreparedSourceContent {
 }
 
 #[test]
+fn journal_tag_lists_retain_rarity_and_trait_presentation_without_marking_prose() {
+    let page = SourceContentLocator {
+        owners: vec![OwnedContentLocator {
+            collection: "/pages".into(),
+            identity: OwnedContentIdentity::Stable("abcdef0123456789".into()),
+        }],
+        field: "/text/content".into(),
+        ..locator()
+    };
+    let source = concat!(
+        "<ul class='tags paizo-style'><li class='tag rarity uncommon'>Uncommon</li></ul>",
+        "<h2>Change of Face</h2><ul class='paizo-style tags'>",
+        "<li class='tag traits'><p>archetype</p></li><li class='tag traits'>skill</li><li><p></p></li></ul>",
+        "<ul data-atlas-rule-tags><li data-atlas-rarity='rare'>A bullet</li></ul>",
+        "<ul class='tags paizo-style'><li class='tag traits'>mixed</li><li>ordinary</li></ul>",
+    );
+    let content = prepare_source_content(
+        page,
+        source,
+        audience(),
+        ContentVisibilityRule::All,
+        None,
+        None,
+        &FormulaContext::default(),
+    )
+    .unwrap();
+    assert_eq!(content.html.matches("data-atlas-rule-tags").count(), 2);
+    assert!(content.html.contains("data-atlas-rarity=\"uncommon\""));
+    assert!(content.html.contains("<li><p>archetype</p></li>"));
+    assert_eq!(content.html.matches("data-atlas-tag-spacer").count(), 1);
+    assert!(content.html.contains("<ul><li>A bullet</li></ul>"));
+    assert!(
+        content
+            .html
+            .contains("<ul><li>mixed</li><li>ordinary</li></ul>")
+    );
+    assert_eq!(content.text, prepare(source).text);
+}
+
+#[test]
 fn unavailable_reference_labels_preserve_authored_names_and_diagnostic_identity() {
     let target = "Compendium.pf2e.bestiary-family-ability-glossary.Item.(Harrowkin) Harrowkin Suit";
     let named = prepare(&format!("@UUID[{target}]"));
