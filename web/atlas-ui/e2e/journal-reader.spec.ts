@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { readUrl } from "./readingUrl";
+import { encodeFilterUrl } from "../src/shared/filters/filterUrl";
 
 test("card 18 reads inline and its references and copied section still reach their own destinations", async ({
   page,
@@ -86,4 +87,211 @@ test("the journal contents keeps ancestry dividers and GM Screen section pages i
   await expect(
     page.getByRole("dialog", { name: "Running the Game", exact: true }),
   ).toContainText("Pathfinder GM Core");
+});
+
+test("opens the curated references over the selected Search result", async ({
+  page,
+}) => {
+  const filter = encodeFilterUrl({ kind: "in", field: "kind", values: ["all_spells"] });
+  await page.goto(`/search?q=fire&filter=${encodeURIComponent(filter)}`);
+  const results = page.getByRole("region", { name: "Search results" });
+  const selected = results.locator("[data-record-key]").first();
+  await selected.click();
+  await expect(selected).toHaveAttribute("aria-current", "true");
+  const origin = page.url();
+  const scroll = results.locator(".reference-results__scroll");
+  const scrollTop = () => scroll.evaluate((element) => element.scrollTop);
+  await scroll.evaluate((element) => (element.scrollTop = 240));
+  const position = await scrollTop();
+
+  const trigger = page.getByRole("button", { name: "Reference", exact: true });
+  const menu = page.getByRole("menu", { name: "Reference", exact: true });
+  const names = ["GM Screen", "Player Screen", "Ancestries", "Classes", "Archetypes"];
+  const headings = ["GM Screen", "Player Screen", "Index", "Classes", "Index"];
+  const usefulLinks = ["DCs by Level", "Skill Actions", "Dwarf", "Champion", "Rules"];
+  await trigger.press("Enter");
+  await expect(menu.getByRole("link")).toHaveText(names);
+  await expect(menu.getByText("At the table", { exact: true })).toBeVisible();
+  await expect(menu.getByText("Character options", { exact: true })).toBeVisible();
+
+  for (const [i, name] of names.entries()) {
+    const shortcut = menu.getByRole("link", { name, exact: true });
+    const href = (await shortcut.getAttribute("href"))!;
+    if (i === 0) {
+      // Ant manages focus on the item while the anchor exposes a native href.
+      const item = menu.getByRole("menuitem", { name, exact: true });
+      await expect(item).toBeFocused();
+      await page.keyboard.press("Enter");
+    } else {
+      await shortcut.click();
+    }
+    const drawer = page.getByRole("dialog", { name: headings[i], exact: true });
+    await expect(drawer).toBeVisible();
+    await expect(trigger).toHaveAttribute("aria-expanded", "false");
+    const fullPage = drawer.getByRole("link", { name: "Open reference full page" });
+    const initialAddress = readUrl(new URL(href, origin));
+    expect(
+      readUrl(new URL((await fullPage.getAttribute("href"))!, origin)),
+    ).toMatchObject({
+      record_key: initialAddress.record_key,
+      embedded_path: initialAddress.embedded_path,
+    });
+
+    if (name === "Classes") {
+      await drawer.getByRole("textbox", { name: "Find a page" }).fill("Champion");
+    }
+    const usefulLink = drawer
+      .getByRole("link", { name: usefulLinks[i], exact: true })
+      .first();
+    await expect(usefulLink).toBeVisible();
+    if (name === "GM Screen" || name === "Classes") {
+      await usefulLink.click();
+      const nested = page.getByRole("dialog", { name: usefulLinks[i], exact: true });
+      await expect(nested).toBeVisible();
+      await expect(page.getByRole("dialog")).toHaveCount(1);
+      await nested.getByRole("button", { name: "Back", exact: true }).click();
+      await expect(drawer).toBeVisible();
+    }
+    await drawer.getByRole("button", { name: "Close reference preview" }).click();
+    await expect(drawer).toBeHidden();
+    await expect(trigger).toBeFocused();
+    await expect(page).toHaveURL(origin);
+    await expect(selected).toHaveAttribute("aria-current", "true");
+    expect(await scrollTop()).toBe(position);
+    await trigger.click();
+  }
+
+  const nativeLink = menu.getByRole("link", { name: "Player Screen", exact: true });
+  const href = (await nativeLink.getAttribute("href"))!;
+  const [nativePage] = await Promise.all([
+    page.context().waitForEvent("page"),
+    nativeLink.click({
+      modifiers: [process.platform === "darwin" ? "Meta" : "Control"],
+    }),
+  ]);
+  try {
+    await expect(nativePage).toHaveURL(new URL(href, origin).href);
+    await expect(
+      nativePage.getByRole("heading", { name: "Player Screen", exact: true }),
+    ).toBeVisible();
+    await expect(page).toHaveURL(origin);
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+  } finally {
+    await nativePage.close();
+  }
+});
+
+test("cancels a pending Reference open and handles absent journals and pages locally", async ({
+  page,
+}) => {
+  await page.goto("/lists");
+  const origin = page.url();
+  const trigger = page.getByRole("button", { name: "Reference", exact: true });
+  const menu = page.getByRole("menu", { name: "Reference", exact: true });
+  const drawer = page.getByRole("dialog");
+  const held = Promise.withResolvers<void>();
+  const requested = Promise.withResolvers<void>();
+  await page.route("**/api/records/detail", async (route) => {
+    const key = route.request().postDataJSON().record_key;
+    if (key === "journals:S55aqwWIzpQRFhcq") {
+      requested.resolve();
+      await held.promise;
+      await route.continue();
+      return;
+    }
+    if (key === "journals:vx5FGEG34AxI2dow") {
+      await route.fulfill({
+        status: 400,
+        json: {
+          code: "invalid_request",
+          message: "selected document does not exist in this source snapshot",
+        },
+      });
+      return;
+    }
+    await route.continue();
+  });
+  await page.route("**/api/records/journals%3Akzxu2dI7tFxv6Ix6", (route) =>
+    route.fulfill({
+      status: 404,
+      json: { code: "record_not_found", message: "missing root" },
+    }),
+  );
+  await page.clock.install();
+  try {
+    await trigger.click();
+    await menu.getByRole("link", { name: "GM Screen", exact: true }).click();
+    await requested.promise;
+    await expect(trigger).toBeFocused();
+    await expect(drawer).toHaveCount(0);
+    await trigger.press("Escape");
+  } finally {
+    held.resolve();
+  }
+  // Let cancellation and the delayed-open timer complete.
+  await page.clock.fastForward(550);
+  await expect(drawer).toHaveCount(0);
+  for (const [name, error] of [
+    ["Classes", "Record unavailable"],
+    ["Archetypes", "Unable to load this record"],
+  ]) {
+    await trigger.click();
+    await menu.getByRole("link", { name, exact: true }).click();
+    await expect(drawer.getByText(error, { exact: true })).toBeVisible();
+    await drawer.getByRole("button", { name: "Close reference preview" }).click();
+    await expect(drawer).toHaveCount(0);
+    await expect(trigger).toBeFocused();
+    await expect(page).toHaveURL(origin);
+  }
+});
+
+test("closing the GM Screen returns to the selected encounter participant", async ({
+  page,
+}) => {
+  const created = await page.request.post("/api/encounters", {
+    data: { name: `Reference menu encounter ${Date.now()}` },
+  });
+  expect(created.ok()).toBe(true);
+  const { encounter } = await created.json();
+  const path = `/api/encounters/${encounter.encounter_key}`;
+  try {
+    const added = await page.request.post(`${path}/participants/record`, {
+      data: {
+        request_id: crypto.randomUUID(),
+        record_ref: "pathfinder-bestiary:LHHgGSs0ELCR4CYK",
+        quantity: 1,
+      },
+    });
+    expect(added.ok()).toBe(true);
+    await page.goto(`/encounters/${encounter.slug}`);
+    const participant = page.getByRole("button", { name: "Ghoul", exact: true });
+    await participant.click();
+    await expect(participant).toHaveAttribute("aria-pressed", "true");
+    const inspector = page.locator(".encounter-record-pane");
+    await expect(
+      inspector.getByRole("heading", { name: "Special abilities" }),
+    ).toBeAttached();
+    const scrollTop = () => inspector.evaluate((element) => element.scrollTop);
+    await inspector.evaluate((element) => (element.scrollTop = 120));
+    const position = await scrollTop();
+    expect(position).toBeGreaterThan(0);
+    const origin = page.url();
+
+    const trigger = page.getByRole("button", { name: "Reference", exact: true });
+    await trigger.click();
+    await page
+      .getByRole("menu", { name: "Reference" })
+      .getByRole("link", { name: "GM Screen" })
+      .click();
+    const reference = page.getByRole("dialog", { name: "GM Screen", exact: true });
+    await expect(reference).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(reference).toBeHidden();
+    await expect(trigger).toBeFocused();
+    await expect(participant).toHaveAttribute("aria-pressed", "true");
+    await expect(page).toHaveURL(origin);
+    expect(await scrollTop()).toBe(position);
+  } finally {
+    expect((await page.request.delete(path)).ok()).toBe(true);
+  }
 });

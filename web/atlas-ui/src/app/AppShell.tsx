@@ -42,6 +42,7 @@ import type {
   ColorSchemePreference,
   ResolvedColorScheme,
 } from "../shared/theme/atlasTheme";
+import { ReferenceMenu } from "./ReferenceMenu";
 import { AtlasMark } from "../shared/branding/AtlasMark";
 
 type AppShellProps = {
@@ -196,6 +197,7 @@ export function AppShell({
           theme={resolvedColorScheme}
         />
         <div className="action-group topbar__actions">
+          <ReferenceMenu />
           <DesktopHistoryControls />
           <Popover
             trigger="click"

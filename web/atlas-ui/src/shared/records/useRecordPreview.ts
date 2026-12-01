@@ -186,7 +186,9 @@ export function useRecordPreview(
   // reading surface opens rather than when a hidden first read begins.
   useLayoutEffect(() => {
     const element = opener.current;
-    if (!expanded || !element) return;
+    // Menu triggers report their own popup state even while the reader is open.
+    if (!expanded || !element || element.getAttribute("aria-haspopup") === "menu")
+      return;
     const previous = element.getAttribute("aria-expanded");
     element.setAttribute("aria-expanded", "true");
     return () => {
