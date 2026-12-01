@@ -46,6 +46,26 @@ function recordHref(key: string) {
   return new RegExp(key.replace(":", "(?::|%3A)"));
 }
 
+async function openProgressionFor(page: Page, record: Locator, touch = false) {
+  await (touch ? record.tap() : record.click());
+  const destination = page.getByRole("dialog").getByRole("link", {
+    name: "Open progression",
+    exact: true,
+  });
+  await (touch ? destination.tap() : destination.click());
+}
+
+async function expandedBranch(page: Page, panel: Locator, label: string) {
+  const id = await panel
+    .getByRole("button", { name: `Collapse ${label}`, exact: true })
+    .getAttribute("aria-controls");
+  return page.locator(`[id="${id}"]`);
+}
+
+async function showRequirementDetails(row: Locator) {
+  await row.getByText(/^(Prerequisite details|Also requires)$/).click();
+}
+
 function useTopDown(page: Page) {
   return page.addInitScript(() => {
     localStorage.setItem("atlas.progression.graphOrientation", "top-down");
@@ -989,9 +1009,10 @@ test("keeps the spell repertoire qualifier visible when browsing the spell's dep
   await page.goto("/records/" + DISPEL_MAGIC);
   await page.getByRole("link", { name: DEPENDENT_FEATS_LINK, exact: true }).click();
   const explore = page.getByRole("region", { name: "Explore record", exact: true });
-  await explore
-    .getByRole("button", { name: "Expand Interweave Dispel", exact: true })
-    .click();
+  const interweave = explore.getByRole("listitem").filter({
+    has: page.getByRole("link", { name: "Interweave Dispel", exact: true }),
+  });
+  await showRequirementDetails(interweave);
   await expect(
     explore.getByRole("link", {
       name: "Dispel Magic in your spell repertoire",
@@ -1024,12 +1045,10 @@ test("preserves the heritage and innate casting alternatives in both directions"
       },
     ),
   ).toBeVisible();
-  await explore
-    .getByRole("link", {
-      name: "Explore progression for Kijimuna Gnome heritage",
-      exact: true,
-    })
-    .click();
+  await openProgressionFor(
+    page,
+    explore.getByRole("link", { name: "Kijimuna Gnome heritage", exact: true }),
+  );
   const dependent = explore.getByRole("listitem").filter({
     has: page.getByRole("link", { name: "Kijimuna Whistle", exact: true }),
   });
@@ -1058,12 +1077,10 @@ test("opens exact deity alternatives in the drawer and exposes their reverse bra
   await expect(
     explore.getByRole("link", { name: "Worshipper of Angradd", exact: true }),
   ).toBeVisible();
-  await explore
-    .getByRole("link", {
-      name: "Explore progression for Worshipper of Torag",
-      exact: true,
-    })
-    .click();
+  await openProgressionFor(
+    page,
+    explore.getByRole("link", { name: "Worshipper of Torag", exact: true }),
+  );
   const dependent = explore.getByRole("listitem").filter({
     has: page.getByRole("link", { name: "Forge-Blessed Shot", exact: true }),
   });
@@ -1125,9 +1142,6 @@ test("keeps the two-skill requirement together when expanding a dependent feat",
       exact: true,
     }),
   ).toBeVisible();
-  await explore
-    .getByRole("button", { name: "Expand Halcyon Spellcasting Sage", exact: true })
-    .click();
   await expect(explore.getByText("Also requires", { exact: true })).toBeVisible();
   await expect(
     explore.getByText("Legendary in either Arcana or Nature and master in the other", {
@@ -1393,12 +1407,13 @@ test("opens the casting prerequisite in a spell drawer and follows its reverse e
       exact: true,
     }),
   ).toHaveAttribute("href", recordHref(DETECT_MAGIC));
-  await explore
-    .getByRole("link", {
-      name: "Explore progression for Can cast the Detect Magic cantrip",
+  await openProgressionFor(
+    page,
+    explore.getByRole("link", {
+      name: "Can cast the Detect Magic cantrip",
       exact: true,
-    })
-    .click();
+    }),
+  );
   await expect(
     explore.getByRole("link", { name: "Arcane Sight", exact: true }),
   ).toHaveAttribute("href", recordHref(ARCANE_SIGHT));
@@ -1421,9 +1436,7 @@ test("retains both branches of a feat or casting alternative in reverse", async 
   await expect(
     row.getByText("Alternative prerequisite", { exact: true }),
   ).toBeVisible();
-  await row
-    .getByRole("button", { name: "Expand Shory Aerialist", exact: true })
-    .click();
+  await showRequirementDetails(row);
   await expect(row.getByText("Any of", { exact: true })).toBeVisible();
   await expect(
     row.getByRole("link", { name: "Shory Aeromancer", exact: true }),
@@ -1450,9 +1463,10 @@ test("opens the reviewed Spellstrike action and explores its dependent feats", a
 
   await page.getByRole("button", { name: "Progression", exact: true }).click();
   const explore = page.getByRole("region", { name: "Explore record", exact: true });
-  await explore
-    .getByRole("link", { name: "Explore progression for Spellstrike", exact: true })
-    .click();
+  await openProgressionFor(
+    page,
+    explore.getByRole("link", { name: "Spellstrike", exact: true }),
+  );
   await expect(
     explore.getByRole("heading", { name: "Required by", exact: true }),
   ).toBeVisible();
@@ -1492,9 +1506,11 @@ test("shows both Quick Vengeance alternatives through drawers and reverse progre
       await expect(drawer).toBeHidden();
       await expect(alternative).toBeFocused();
 
-      await explore
-        .getByRole("link", { name: `Explore progression for ${name}`, exact: true })
-        .tap();
+      await openProgressionFor(
+        page,
+        explore.getByRole("link", { name, exact: true }),
+        true,
+      );
       const row = explore.getByRole("listitem").filter({
         has: page.getByRole("link", { name: "Quick Vengeance", exact: true }),
       });
@@ -1565,9 +1581,11 @@ test("opens Powerful Fist in the drawer and shows the reverse alternative on tou
     await expect(
       explore.getByText("member of a House of Perfection", { exact: true }),
     ).toBeVisible();
-    await explore
-      .getByRole("link", { name: "Explore progression for Powerful Fist", exact: true })
-      .tap();
+    await openProgressionFor(
+      page,
+      explore.getByRole("link", { name: "Powerful Fist", exact: true }),
+      true,
+    );
     await expect(
       explore.getByRole("heading", { name: "Required by", exact: true }),
     ).toBeVisible();
@@ -1581,12 +1599,7 @@ test("opens Powerful Fist in the drawer and shows the reverse alternative on tou
     await expect(
       reverse.getByText("Alternative prerequisite", { exact: true }),
     ).toBeVisible();
-    await reverse
-      .getByRole("button", {
-        name: "Expand Student of Perfection Dedication",
-        exact: true,
-      })
-      .tap();
+    await reverse.getByText("Prerequisite details", { exact: true }).tap();
     await expect(reverse.getByText("Any of", { exact: true })).toBeVisible();
     await expect(
       reverse.getByText("Expert in unarmed attacks", { exact: true }),
@@ -1628,7 +1641,7 @@ test("reads a class choice in a drawer and explores its level-ordered dependents
   });
   await expect(progressionChoice).toHaveAttribute("href", recordHref(MAESTRO));
   await expect(progressionChoice.locator("..")).toHaveText("Maestro muse");
-  await explore.getByRole("link", { name: "Explore progression for Maestro" }).click();
+  await openProgressionFor(page, progressionChoice);
   await expect(
     explore.getByRole("heading", { name: "Required by", exact: true }),
   ).toBeVisible();
@@ -1674,9 +1687,11 @@ test("preserves a shared class qualifier and exposes every reverse alternative o
     const names = ["Armor Innovation", "Construct Innovation", "Weapon Innovation"];
     for (const name of names) {
       await expect(explore.getByRole("link", { name, exact: true })).toBeVisible();
-      await explore
-        .getByRole("link", { name: `Explore progression for ${name}`, exact: true })
-        .tap();
+      await openProgressionFor(
+        page,
+        explore.getByRole("link", { name, exact: true }),
+        true,
+      );
       const reverse = explore.getByRole("listitem").filter({
         has: page.getByRole("link", { name: "Full Automation", exact: true }),
       });
@@ -1684,9 +1699,7 @@ test("preserves a shared class qualifier and exposes every reverse alternative o
         reverse.getByText("Alternative prerequisite", { exact: true }),
       ).toBeVisible();
       if (name === "Armor Innovation") {
-        await reverse
-          .getByRole("button", { name: "Expand Full Automation", exact: true })
-          .tap();
+        await reverse.getByText("Prerequisite details", { exact: true }).tap();
         await expect(reverse.getByText("Any of", { exact: true })).toBeVisible();
         for (const option of names) {
           await expect(
@@ -1708,23 +1721,12 @@ test("preserves a shared class qualifier and exposes every reverse alternative o
   }
 });
 
-test("keeps compact branches open through a drawer visit and deliberate refocus", async ({
+test("keeps downward branches open through a drawer and an exact Graph handoff", async ({
   page,
 }) => {
   await page.goto("/records/" + BATTLE_MEDICINE);
-  const prerequisiteShortcut = page.getByRole("button", {
-    name: "Progression",
-    exact: true,
-  });
-  await expect(prerequisiteShortcut).toBeVisible();
-  await expect(
-    page.getByRole("link", { name: DEPENDENT_FEATS_LINK, exact: true }),
-  ).toHaveCount(0);
-  await prerequisiteShortcut.press("Enter");
+  await page.getByRole("button", { name: "Progression", exact: true }).press("Enter");
   const explore = page.getByRole("region", { name: "Explore record", exact: true });
-  await expect(
-    explore.getByRole("heading", { name: "Required by", exact: true }),
-  ).toBeVisible();
   await explore
     .getByRole("button", { name: "Expand Godless Healing", exact: true })
     .click();
@@ -1734,144 +1736,105 @@ test("keeps compact branches open through a drawer visit and deliberate refocus"
   await expect(
     explore.getByRole("link", { name: "Mortal Healing", exact: true }),
   ).toBeVisible();
-  await expect(explore.getByText("Matching prerequisite", { exact: true })).toHaveCount(
-    0,
-  );
 
-  const expand = explore.getByRole("button", {
-    name: "Expand Medic Dedication",
-    exact: true,
-  });
-  await expand.press("Enter");
+  await explore
+    .getByRole("button", { name: "Expand Medic Dedication", exact: true })
+    .press("Enter");
   await expect(
     explore.getByRole("button", { name: "Collapse Medic Dedication", exact: true }),
   ).toBeFocused();
   await expect(explore.getByText("Trained in Medicine", { exact: true })).toHaveCount(
     1,
   );
-  const doctorsVisitation = explore.locator(".record-progression__relation").filter({
-    has: page.getByRole("link", { name: "Doctor's Visitation", exact: true }),
+  const visitation = explore.getByRole("link", {
+    name: "Doctor's Visitation",
+    exact: true,
   });
-  await expect(
-    doctorsVisitation.getByRole("link", {
-      name: "Explore progression for Doctor's Visitation",
-    }),
-  ).toBeVisible();
-  await expect(
-    doctorsVisitation.getByRole("button", { name: "Expand Doctor's Visitation" }),
-  ).toHaveCount(0);
-  await doctorsVisitation
-    .getByRole("link", { name: "Doctor's Visitation", exact: true })
-    .click();
-  const doctorDrawer = page.getByRole("dialog", { name: "Doctor's Visitation" });
-  await expect(doctorDrawer).toBeVisible();
-  await page.keyboard.press("Escape");
-  await expect(doctorDrawer).toBeHidden();
-  await expect(explore.getByText("Matching prerequisite", { exact: true })).toHaveCount(
-    0,
+  await visitation.click();
+  const preview = page.getByRole("dialog", { name: "Doctor's Visitation" });
+  await expect(preview.getByRole("link", { name: "Open progression" })).toBeVisible();
+  await expect(preview.getByRole("link", { name: "View graph" })).toHaveAttribute(
+    "href",
+    expect.stringContaining("record_progression_view=graph"),
   );
+  await page.keyboard.press("Escape");
+  await expect(visitation).toBeFocused();
   await explore
     .getByRole("button", { name: "Expand Treat Condition", exact: true })
     .click();
-  const treatCondition = explore
-    .getByRole("listitem")
-    .filter({
-      has: page.getByRole("button", { name: "Collapse Treat Condition", exact: true }),
-    })
-    .last();
-  await expect(
-    treatCondition.getByRole("link", { name: "Preventative Treatment", exact: true }),
-  ).toBeVisible();
-  await expect(
-    treatCondition.getByRole("button", {
-      name: "Expand Preventative Treatment",
+  const followUp = (await expandedBranch(page, explore, "Treat Condition")).getByRole(
+    "link",
+    {
+      name: "Preventative Treatment",
       exact: true,
-    }),
+    },
+  );
+  await expect(followUp).toBeVisible();
+  await expect(
+    explore.getByRole("button", { name: "Expand Preventative Treatment", exact: true }),
   ).toHaveCount(0);
-  await expect(
-    explore.getByRole("link", { name: "Medic Dedication", exact: true }),
-  ).toHaveCount(1);
-  await explore
-    .getByRole("button", { name: "Expand Holistic Care", exact: true })
-    .click();
-  await expect(
-    explore.getByText("Trained in Diplomacy", { exact: true }),
-  ).toBeVisible();
-  await explore
-    .getByRole("button", { name: "Expand Preventative Treatment", exact: true })
-    .click();
-  const directPreventative = explore
-    .getByRole("listitem")
-    .filter({
-      has: page.getByRole("button", {
-        name: "Collapse Preventative Treatment",
-        exact: true,
-      }),
-    })
-    .last();
-  await expect(
-    directPreventative.getByRole("link", { name: "Treat Condition", exact: true }),
-  ).toBeVisible();
 
-  const currentUrl = page.url();
-  const medic = explore.getByRole("link", { name: "Medic Dedication", exact: true });
-  await medic.press("Enter");
-  const drawer = page.getByRole("dialog", { name: "Medic Dedication" });
-  await expect(drawer).toBeVisible();
-  await expect(page).toHaveURL(currentUrl);
-  await page.keyboard.press("Escape");
-  await expect(drawer).toBeHidden();
-  await expect(medic).toBeFocused();
-  await expect(
-    explore.getByText("can't have a patron deity", { exact: true }),
-  ).toBeVisible();
-
-  await explore
-    .getByRole("link", {
-      name: "Explore progression for Medic Dedication",
-      exact: true,
-    })
-    .click();
+  const origin = page.url();
+  const handoff = explore.getByRole("link", {
+    name: "View Medic Dedication in graph",
+    exact: true,
+  });
+  await handoff.click();
   await expect(page).toHaveURL(
     (url) =>
       decodeURIComponent(url.pathname).endsWith(MEDIC) &&
-      url.searchParams.get("record_tab") === "progression",
+      url.searchParams.get("record_progression_view") === "graph",
   );
-  await expect(
-    explore.getByRole("link", { name: "Battle Medicine", exact: true }).first(),
-  ).toBeVisible();
+  await expect(explore.locator(".progression-graph__viewport")).toBeVisible();
   await page.goBack();
-  await expect(page).toHaveURL(
-    (url) =>
-      decodeURIComponent(url.pathname).endsWith(BATTLE_MEDICINE) &&
-      url.searchParams.get("record_tab") === "progression",
-  );
+  await expect(page).toHaveURL(origin);
   await expect(
-    explore.getByRole("link", { name: "Medic Dedication", exact: true }),
+    (await expandedBranch(page, explore, "Treat Condition")).getByRole("link", {
+      name: "Preventative Treatment",
+      exact: true,
+    }),
   ).toBeVisible();
   await expect(
     explore.getByText("can't have a patron deity", { exact: true }),
   ).toBeVisible();
-  await treatCondition
-    .getByRole("link", {
-      name: "Explore progression for Preventative Treatment",
-      exact: true,
-    })
-    .click();
-  const prerequisites = explore
+});
+
+test("expands prerequisites only and keeps access separate from dependents", async ({
+  page,
+}) => {
+  await page.goto(`/records/${MEDIC}?record_view=explore&record_tab=progression`);
+  const explore = page.getByRole("region", { name: "Explore record", exact: true });
+  const requirements = explore
     .getByRole("heading", { name: "Prerequisites", exact: true })
     .locator("..");
+  await requirements
+    .getByRole("button", { name: "Expand Battle Medicine", exact: true })
+    .click();
   await expect(
-    prerequisites.getByRole("link", { name: "Medic Dedication", exact: true }),
+    requirements.getByRole("link", { name: "View Battle Medicine in graph" }),
   ).toBeVisible();
   await expect(
-    prerequisites.getByRole("link", { name: "Treat Condition", exact: true }),
-  ).toBeVisible();
+    requirements.getByText("Trained in Medicine", { exact: true }),
+  ).toHaveCount(2);
   await expect(
-    explore
-      .getByRole("heading", { name: "Available through", exact: true })
-      .locator("..")
-      .getByRole("link", { name: "Medic Dedication", exact: true }),
+    requirements.getByRole("link", { name: "Godless Healing", exact: true }),
+  ).toHaveCount(0);
+
+  const requiredBy = explore
+    .getByRole("heading", { name: "Required by", exact: true })
+    .locator("..");
+  await requiredBy
+    .getByRole("button", { name: "Expand Treat Condition", exact: true })
+    .click();
+  await expect(
+    requiredBy.getByRole("link", { name: "Preventative Treatment", exact: true }),
+  ).toBeVisible();
+  const pool = explore
+    .locator("details")
+    .filter({ has: page.getByText("Archetype feats", { exact: true }) });
+  await pool.getByText("Archetype feats", { exact: true }).click();
+  await expect(
+    pool.getByRole("link", { name: "Treat Condition", exact: true }),
   ).toBeVisible();
 });
 
@@ -1882,29 +1845,30 @@ test("keeps a deep branch aligned with the full progression width", async ({
   await page.goto("/records/" + BATTLE_MEDICINE);
   await page.getByRole("button", { name: "Progression", exact: true }).click();
   const explore = page.getByRole("region", { name: "Explore record", exact: true });
-  for (const name of [
-    "Mage's Field Dressing",
-    "War Mage Dedication",
-    "Arcana of Iron",
-  ]) {
+  for (const name of ["Medic Dedication", "Treat Condition"]) {
     await explore.getByRole("button", { name: "Expand " + name, exact: true }).click();
   }
   await expect(
-    explore.getByRole("link", { name: "Secrets of Steel", exact: true }),
+    explore.getByRole("link", { name: "Preventative Treatment", exact: true }),
   ).toBeVisible();
   await expect(
-    explore.getByRole("button", { name: "Expand Secrets of Steel", exact: true }),
+    explore.getByRole("button", { name: "Expand Preventative Treatment", exact: true }),
   ).toHaveCount(0);
   const row = (name: string) =>
     explore.locator(".record-progression__relation").filter({
       has: page.getByRole("link", { name, exact: true }),
     });
-  const topRight = await row("Mage's Field Dressing")
+  const topRight = await row("Medic Dedication")
     .first()
     .evaluate((item) => item.getBoundingClientRect().right);
-  const deepRight = await row("Secrets of Steel").evaluate(
-    (item) => item.getBoundingClientRect().right,
-  );
+  const deepRight = await (
+    await expandedBranch(page, explore, "Treat Condition")
+  )
+    .locator(".record-progression__relation")
+    .filter({
+      has: page.getByRole("link", { name: "Preventative Treatment", exact: true }),
+    })
+    .evaluate((item) => item.getBoundingClientRect().right);
   expect(Math.abs(topRight - deepRight)).toBeLessThanOrEqual(2);
 });
 
@@ -2720,12 +2684,7 @@ test("shows both alternatives and identifies the matching reverse branch", async
   await expect(heritage).toHaveAttribute("href", recordHref(BUDDING_SPEAKER));
   await expect(training).toHaveAttribute("href", recordHref(SPEAKER_TRAINING));
 
-  await explore
-    .getByRole("button", { name: /expand budding speaker centaur/i })
-    .click();
-  await explore
-    .getByRole("link", { name: /explore progression for budding speaker centaur/i })
-    .click();
+  await openProgressionFor(page, heritage);
   await expect(
     explore.getByRole("heading", { name: "Required by", exact: true }),
   ).toBeVisible();
@@ -2737,28 +2696,14 @@ test("shows both alternatives and identifies the matching reverse branch", async
   await expect(
     defenseBranch.getByText("Alternative prerequisite", { exact: true }),
   ).toBeVisible();
-  await defenseBranch
-    .getByRole("button", { name: "Expand Speaker's Defense", exact: true })
-    .click();
+  await showRequirementDetails(defenseBranch);
   await expect(defenseBranch.getByText("Any of", { exact: true })).toBeVisible();
   await expect(
     defenseBranch.getByRole("link", { name: "Speaker in Training", exact: true }),
   ).toBeVisible();
   await page.goBack();
-  await explore
-    .getByRole("button", { name: /collapse budding speaker centaur/i })
-    .click();
-  await expect(training).toHaveCount(1);
   await expect(training).toBeVisible();
-  await explore
-    .getByRole("button", { name: "Expand Speaker in Training", exact: true })
-    .click();
-  await explore
-    .getByRole("link", {
-      name: "Explore progression for Speaker in Training",
-      exact: true,
-    })
-    .click();
+  await openProgressionFor(page, training);
   await expect(defense).toBeVisible();
   await expect(
     defenseBranch.getByText("Alternative prerequisite", { exact: true }),
@@ -2814,14 +2759,8 @@ test("explores Aiuvarin’s elf feat access on a narrow touch viewport", async (
       )
       .toBeLessThanOrEqual(2);
 
-    await explore.getByRole("button", { name: "Expand Elven Lore", exact: true }).tap();
-    const refocus = explore.getByRole("link", {
-      name: "Explore progression for Elven Lore",
-      exact: true,
-    });
-    await refocus.scrollIntoViewIfNeeded();
     const before = await page.evaluate(() => Math.round(window.scrollY));
-    await refocus.tap();
+    await openProgressionFor(page, feat, true);
     await expect(
       explore.getByRole("heading", { name: "Available through", exact: true }),
     ).toBeVisible();
@@ -2830,7 +2769,6 @@ test("explores Aiuvarin’s elf feat access on a narrow touch viewport", async (
 
     await page.goBack();
     await expect(feat).toBeVisible();
-    await expect(refocus).toBeVisible();
     await expect
       .poll(async () =>
         Math.abs((await page.evaluate(() => Math.round(window.scrollY))) - before),
@@ -2946,9 +2884,6 @@ test("keeps the Iruxi fangs choice visible when following the requirement in rev
   const reverse = explore.getByRole("listitem").filter({
     has: page.getByRole("link", { name: "Envenom Fangs", exact: true }),
   });
-  await reverse
-    .getByRole("button", { name: "Expand Envenom Fangs", exact: true })
-    .click();
   await expect(reverse).toContainText("Iruxi Armaments (Fangs)");
 
   await explore.getByText("Graph", { exact: true }).click();

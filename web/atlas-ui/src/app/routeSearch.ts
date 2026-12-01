@@ -142,6 +142,7 @@ function readingSearch(search: AtlasSearchParams): AtlasSearchParams {
   if (definition.definitionKey) result.definition_key = definition.definitionKey;
   if (view.view === "explore") result.record_view = "explore";
   if (view.tab) result.record_tab = view.tab;
+  if (view.progressionGraph) result.record_progression_view = "graph";
   return result;
 }
 

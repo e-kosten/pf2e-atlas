@@ -5490,6 +5490,7 @@ export interface ProgressionRequirementView {
   companion?: CompanionCapability;
   /** @minimum 0 */
   depth: number;
+  has_prerequisites?: boolean;
   kind: ProgressionRequirementKind;
   label: string;
   /** Authored text following the linked label, rendered outside the link. */
@@ -5512,7 +5513,6 @@ export interface ProgressionAccessEntryView {
      * @nullable
      */
   feat_level?: number | null;
-  has_related_progression: boolean;
   id: string;
   /**
      * The route's level, if this is an exact offering or grant.
@@ -5578,8 +5578,7 @@ export const ProgressionDirection = {
 } as const;
 
 export interface ProgressionEntryView {
-  /** Whether the record has dependents or ancestry feat access to browse. */
-  has_related_progression: boolean;
+  has_prerequisite_dependents?: boolean;
   /** @minimum 0 */
   level?: number;
   navigation: RecordNavigationView;

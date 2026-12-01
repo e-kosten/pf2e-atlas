@@ -146,8 +146,10 @@ from checked evidence and compares the complete set. The app service uses
 the class reader's indexed class feat predicate for native and multiclass
 pool membership. Scheduled and fixed grants reuse exact declared-grant
 occurrences. Progression pages keep the offered level, printed feat level
-and selector level distinct. The dedication overview attributes any matching
-prerequisite to the offering before paging the remaining dependents.
+and selector level distinct. The browser shows the complete prerequisite relationships in List and Graph.
+Access sections retain the offering even when the same entry also has a prerequisite
+relationship. List uses direction-specific hints from the existing index for row
+expansion controls.
 
 `BuildArtifactOptions` composes source paths, locale, selected profile configurations, batching/reuse and output paths.
 `CapturedBuildInputs` owns those options, the source capture and verified supplement

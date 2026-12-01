@@ -2,7 +2,7 @@ use crate::{AtlasRetrievalService, SearchError};
 use atlas_domain::RecordKey;
 use atlas_index::{PrerequisiteDependent, ProgressionPage};
 use atlas_record::progression::ProgressionRecord;
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 impl AtlasRetrievalService {
     pub fn access_sources(
@@ -79,14 +79,11 @@ impl AtlasRetrievalService {
         Ok(self.index.progression_availability(key)?)
     }
 
-    pub fn related_progression_keys(
+    pub fn prerequisite_branches(
         &self,
         keys: &[RecordKey],
-        include_incoming_access: bool,
-    ) -> Result<BTreeSet<RecordKey>, SearchError> {
-        Ok(self
-            .index
-            .related_progression_keys(keys, include_incoming_access)?)
+    ) -> Result<BTreeMap<RecordKey, atlas_index::PrerequisiteBranches>, SearchError> {
+        Ok(self.index.prerequisite_branches(keys)?)
     }
 
     pub fn read_prerequisite_dependents(

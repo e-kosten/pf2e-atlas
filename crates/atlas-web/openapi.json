@@ -14753,9 +14753,6 @@
               "null"
             ]
           },
-          "has_related_progression": {
-            "type": "boolean"
-          },
           "id": {
             "type": "string"
           },
@@ -14815,7 +14812,6 @@
           "navigation",
           "title",
           "slot",
-          "has_related_progression",
           "notes",
           "context",
           "requirements",
@@ -14918,8 +14914,7 @@
       },
       "ProgressionEntryView": {
         "properties": {
-          "has_related_progression": {
-            "description": "Whether the record has dependents or ancestry feat access to browse.",
+          "has_prerequisite_dependents": {
             "type": "boolean"
           },
           "level": {
@@ -14949,7 +14944,6 @@
         "required": [
           "navigation",
           "title",
-          "has_related_progression",
           "requirements",
           "witnesses"
         ],
@@ -15062,6 +15056,9 @@
           "depth": {
             "minimum": 0,
             "type": "integer"
+          },
+          "has_prerequisites": {
+            "type": "boolean"
           },
           "kind": {
             "$ref": "#/components/schemas/ProgressionRequirementKind"

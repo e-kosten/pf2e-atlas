@@ -89,7 +89,6 @@ pub struct ProgressionAccessEntryView {
     /// The route's level, if this is an exact offering or grant.
     pub level: Option<u8>,
     pub slot: String,
-    pub has_related_progression: bool,
     pub feat_level: Option<u8>,
     pub selector_level: Option<u8>,
     pub notes: Vec<String>,
@@ -157,6 +156,8 @@ pub struct ProgressionRequirementView {
     #[serde(skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "openapi", schema(nullable = false))]
     pub companion: Option<CompanionCapability>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub has_prerequisites: bool,
 }
 
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
@@ -177,8 +178,8 @@ pub struct ProgressionEntryView {
     #[serde(skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "openapi", schema(nullable = false))]
     pub level: Option<u8>,
-    /// Whether the record has dependents or ancestry feat access to browse.
-    pub has_related_progression: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub has_prerequisite_dependents: bool,
     pub requirements: Vec<ProgressionRequirementView>,
     pub witnesses: Vec<ProgressionWitnessView>,
 }

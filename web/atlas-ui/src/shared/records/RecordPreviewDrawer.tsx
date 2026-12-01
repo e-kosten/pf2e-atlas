@@ -32,6 +32,7 @@ export function RecordPreviewDrawer({
       navigationStatus={preview.navigationStatus}
       onStartClose={preview.startClosing}
       destination={preview.destination}
+      origin={preview.origin}
       definition={preview.definition}
       help={preview.help}
       onHelp={preview.openHelp}

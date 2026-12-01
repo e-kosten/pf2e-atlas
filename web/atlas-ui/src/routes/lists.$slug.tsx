@@ -28,6 +28,7 @@ function ListWorkspace() {
     focus: _focus,
     record_view: _view,
     record_tab: _tab,
+    record_progression_view: _progressionView,
     ...criteria
   } = search;
   const navigate = Route.useNavigate();

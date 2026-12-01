@@ -2,7 +2,11 @@ import { useAtlasRouter } from "../../app/router";
 import { AtlasDrawer as Drawer } from "../ui/overlays/AtlasDrawer";
 import { destinationHref, navigateDestination } from "../../app/navigation";
 import { usePreviewReadingPosition } from "./usePreviewReadingPosition";
-import { ConfigProvider, Spin } from "antd";
+import { Button, ConfigProvider, Spin } from "antd";
+import { useQuery } from "@tanstack/react-query";
+import { recordProgressionDestination } from "../../app/destinations";
+import { isPrimaryActivation } from "../../app/navigation";
+import { hasProgressionGraph, progressionQuery } from "./recordExploreQueries";
 import { useId, useRef, useState } from "react";
 import { DefinitionDetailPane, DefinitionAttribution } from "./DefinitionDetailPane";
 import {
@@ -18,7 +22,7 @@ import type {
 } from "./recordPreviewTypes";
 import { usePreviewContentFocus } from "./usePreviewContentFocus";
 import { RecordPresentationIdentity } from "./RecordPresentation";
-import type { RecordNavigationView } from "../../generated/atlas";
+import type { RecordDetailView, RecordNavigationView } from "../../generated/atlas";
 import { SourceSectionSelectionContext } from "./SourceSectionSelectionContext";
 import { DocumentIdentityHeader } from "./DocumentIdentityHeader";
 import { readingNavigationForUrl } from "./readingUrlNavigation";
@@ -42,6 +46,7 @@ export function RecordReferenceDrawer({
   retryLabel,
   onClose,
   onNavigateAway,
+  origin,
   restoreAnchorFocus = true,
   fallbackFocus,
   onReference,
@@ -202,7 +207,19 @@ export function RecordReferenceDrawer({
                 <RecordPreviewActions
                   actions={context === "encounter" ? undefined : recordActions}
                   contextActions={context === "encounter" ? recordActions : undefined}
-                  secondaryActions={secondaryActions}
+                  secondaryActions={
+                    <>
+                      {secondaryActions}
+                      {origin === "progression-list" &&
+                        detail?.progression &&
+                        detail.record.record_key !== visibleOwnerRecordKey && (
+                          <ProgressionPreviewActions
+                            detail={detail}
+                            onNavigateAway={onNavigateAway ?? onClose}
+                          />
+                        )}
+                    </>
+                  }
                   readingHistory={readingHistory}
                   onClose={close}
                   onOpenFullPage={openFullPage}
@@ -290,5 +307,42 @@ export function RecordReferenceDrawer({
         )}
       </section>
     </Drawer>
+  );
+}
+
+function ProgressionPreviewActions({
+  detail,
+  onNavigateAway,
+}: {
+  detail: RecordDetailView;
+  onNavigateAway: () => void;
+}) {
+  const router = useAtlasRouter();
+  const query = useQuery(
+    progressionQuery(detail.selected, detail.artifact_generation, { branch: true }),
+  );
+  if (isArtifactGenerationChanged(query.error)) return null;
+  const graph = query.data && hasProgressionGraph(query.data);
+  const action = (label: string, graph = false) => {
+    const destination = recordProgressionDestination(detail.selected, graph);
+    return (
+      <Button
+        href={destinationHref(destination)}
+        onClick={(event) => {
+          if (!isPrimaryActivation(event)) return;
+          event.preventDefault();
+          void navigateDestination(destination, undefined, router);
+          onNavigateAway();
+        }}
+      >
+        {label}
+      </Button>
+    );
+  };
+  return (
+    <>
+      {action("Open progression")}
+      {graph && action("View graph", true)}
+    </>
   );
 }
