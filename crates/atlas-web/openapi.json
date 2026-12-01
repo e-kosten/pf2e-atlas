@@ -12387,6 +12387,10 @@
       },
       "JournalPagePresentationView": {
         "properties": {
+          "journal_pages": {
+            "$ref": "#/components/schemas/FactView_Vec_JournalContentsEntryView",
+            "description": "Body-free outline of the containing journal for an exact page read."
+          },
           "media_notice": {
             "type": [
               "string",

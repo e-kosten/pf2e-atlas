@@ -1,3 +1,5 @@
+use std::collections::BTreeMap;
+
 use super::parser::parse_foundry_content_with_localization;
 use scraper::{Html, Selector};
 
@@ -44,6 +46,7 @@ pub fn prepare_source_content(
         interactions: Vec::new(),
         diagnostics: Vec::new(),
         block: String::new(),
+        rule_tag_list: false,
         formula_context,
     };
     let audiences = match visibility {
@@ -98,6 +101,7 @@ pub fn prepare_reference_definition(
         interactions: Vec::new(),
         diagnostics: Vec::new(),
         block: String::new(),
+        rule_tag_list: false,
         formula_context,
     };
     let html = projection.nodes(&parsed.document.nodes, "", &[], true, false);
@@ -129,7 +133,11 @@ pub(super) fn sanitizer() -> ammonia::Builder<'static> {
             ["data-atlas-action-glyph", "data-atlas-roll-formula"],
         )
         .add_tag_attributes("ol", ["start"])
-        .add_tag_attributes("li", ["value"])
+        .add_tag_attributes("ul", ["data-atlas-rule-tags"])
+        .add_tag_attributes(
+            "li",
+            ["value", "data-atlas-rarity", "data-atlas-tag-spacer"],
+        )
         .add_tag_attributes("td", ["colspan", "rowspan"])
         .add_tag_attributes("th", ["colspan", "rowspan"]);
     builder
@@ -142,6 +150,57 @@ fn escape(text: &str) -> String {
         .replace('"', "&quot;")
 }
 
+fn class_tokens(attributes: &BTreeMap<String, Option<String>>) -> impl Iterator<Item = &str> {
+    attributes
+        .get("class")
+        .and_then(Option::as_deref)
+        .unwrap_or_default()
+        .split_ascii_whitespace()
+}
+
+fn has_class(attributes: &BTreeMap<String, Option<String>>, name: &str) -> bool {
+    class_tokens(attributes).any(|class| class == name)
+}
+
+fn rarity_class(attributes: &BTreeMap<String, Option<String>>) -> Option<&str> {
+    if !has_class(attributes, "tag") || !has_class(attributes, "rarity") {
+        return None;
+    }
+    class_tokens(attributes)
+        .find(|class| matches!(*class, "common" | "uncommon" | "rare" | "unique"))
+}
+
+fn is_blank_tag_item(children: &[ParsedNode]) -> bool {
+    children.iter().all(|child| match child {
+        ParsedNode::Text { text } => text.trim().is_empty(),
+        ParsedNode::HtmlElement { tag, children, .. } if tag == "p" => children
+            .iter()
+            .all(|child| matches!(child, ParsedNode::Text { text } if text.trim().is_empty())),
+        _ => false,
+    })
+}
+
+fn is_rule_tag_list(children: &[ParsedNode]) -> bool {
+    let mut has_tag = false;
+    for child in children {
+        match child {
+            ParsedNode::Text { text } if text.trim().is_empty() => {}
+            ParsedNode::HtmlElement {
+                tag, attributes, ..
+            } if tag == "li"
+                && ((has_class(attributes, "tag") && has_class(attributes, "traits"))
+                    || rarity_class(attributes).is_some()) =>
+            {
+                has_tag = true;
+            }
+            ParsedNode::HtmlElement { tag, children, .. }
+                if tag == "li" && is_blank_tag_item(children) => {}
+            _ => return false,
+        }
+    }
+    has_tag
+}
+
 struct Projection<'a> {
     origin: PreparationOrigin<'a>,
     authored_hash: &'a str,
@@ -152,6 +211,7 @@ struct Projection<'a> {
     interactions: Vec<ContentInteraction>,
     diagnostics: Vec<ContentInterpretationDiagnostic>,
     block: String,
+    rule_tag_list: bool,
     formula_context: &'a super::FormulaContext,
 }
 
@@ -316,6 +376,23 @@ impl Projection<'_> {
                 let mut attributes = attributes.clone();
                 // Only this preparation call may create its fact markers.
                 attributes.retain(|name, _| !name.starts_with("data-atlas-"));
+                let rule_tag_list = tag == "ul"
+                    && matches!(self.origin, PreparationOrigin::Record(locator)
+                        if locator.field == "/text/content"
+                            && matches!(locator.owners.as_slice(), [page] if page.collection == "/pages"))
+                    && has_class(&attributes, "tags")
+                    && has_class(&attributes, "paizo-style")
+                    && is_rule_tag_list(children);
+                if rule_tag_list {
+                    attributes.insert("data-atlas-rule-tags".into(), Some(String::new()));
+                }
+                if tag == "li" && self.rule_tag_list {
+                    if let Some(rarity) = rarity_class(&attributes) {
+                        attributes.insert("data-atlas-rarity".into(), Some(rarity.to_owned()));
+                    } else if is_blank_tag_item(children) {
+                        attributes.insert("data-atlas-tag-spacer".into(), Some(String::new()));
+                    }
+                }
                 if tag == "a" {
                     let uuid = attributes.get("data-uuid").and_then(Option::as_deref);
                     let has_uuid = uuid.is_some();
@@ -339,8 +416,11 @@ impl Projection<'_> {
                         }
                     }
                 }
+                let parent_rule_tag_list =
+                    std::mem::replace(&mut self.rule_tag_list, rule_tag_list);
                 let children_html =
                     self.nodes(children, path, &audiences, visible, in_link || tag == "a");
+                self.rule_tag_list = parent_rule_tag_list;
                 self.block = previous_block;
                 if !visible {
                     return String::new();

@@ -3944,19 +3944,6 @@ export interface TableResultPresentationView {
   weight: NumberFactView;
 }
 
-export interface JournalPagePresentationView {
-  /** @nullable */
-  media_notice: string | null;
-  show_body_heading: FactViewBool;
-}
-
-export interface InlineJournalPageView {
-  content: PreparedContentFieldView[];
-  page: JournalPagePresentationView;
-  relationships: RecordRelationshipView[];
-  relationships_truncated: boolean;
-}
-
 export type FactViewVecJournalContentsEntryViewValue = ({
   is_heading_only: boolean;
   link: EmbeddedRecordLinkView;
@@ -3971,6 +3958,21 @@ export type FactViewVecJournalContentsEntryViewValue = ({
 export interface FactViewVecJournalContentsEntryView {
   state: QueryFieldState;
   value: FactViewVecJournalContentsEntryViewValue;
+}
+
+export interface JournalPagePresentationView {
+  /** Body-free outline of the containing journal for an exact page read. */
+  journal_pages?: FactViewVecJournalContentsEntryView;
+  /** @nullable */
+  media_notice: string | null;
+  show_body_heading: FactViewBool;
+}
+
+export interface InlineJournalPageView {
+  content: PreparedContentFieldView[];
+  page: JournalPagePresentationView;
+  relationships: RecordRelationshipView[];
+  relationships_truncated: boolean;
 }
 
 export interface JournalPresentationView {

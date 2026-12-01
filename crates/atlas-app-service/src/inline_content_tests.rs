@@ -370,11 +370,7 @@ fn inline_content_honors_all_observed_source_option_combinations() {
         let (html, bindings) = body(&detail);
         assert!(html.contains("Complete feature rules.") && html.contains("Know the basics"));
         assert_eq!(html.contains("<h4>"), header, "{options}: {html}");
-        assert_eq!(
-            html.contains("prepared-inclusion__traits"),
-            traits,
-            "{options}"
-        );
+        assert_eq!(html.contains("data-atlas-rule-tags"), traits, "{options}");
         assert_eq!(html.contains("Test Source"), publication, "{options}");
         assert_eq!(html.contains("<hr>"), rule, "{options}");
         // Stored relationship provenance remains available even when the authored

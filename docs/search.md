@@ -46,6 +46,10 @@ To browse equipment except weapons, include **All equipment** and exclude **Weap
 Champion class page, select **All journals** and search for **Champion**.
 Choose **Classes › Champion** on the Classes result. **Archetypes › Champion**
 opens the separate archetype page. Select the journal title to browse its outline.
+From a page in a multi-page journal, open **Contents** to find another page in
+the same reader. **On this page** jumps to a section of the current page.
+**Copy page link** opens that exact page, and **Add journal to list** adds the
+containing journal.
 
 Advanced filters offer the same **Kind** choices. **Foundry document type** selects
 source documents such as Item or JournalEntry. **Foundry subtype** selects their

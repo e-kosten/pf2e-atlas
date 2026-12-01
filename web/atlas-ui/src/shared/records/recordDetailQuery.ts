@@ -47,6 +47,9 @@ export function recordDetailQueryOptions(
       ...(generation == null ? [] : [generation]),
     ],
     meta: referenceQueryMeta,
+    ...(selection?.embedded_path[0]?.collection === "/pages"
+      ? { staleTime: 10_000 }
+      : {}),
     queryFn: async ({ signal }) => {
       const detail = await getRecordDetail(recordKey!, request, signal);
       signal.throwIfAborted();

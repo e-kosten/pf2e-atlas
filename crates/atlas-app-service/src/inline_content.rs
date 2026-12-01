@@ -301,18 +301,23 @@ impl Composer<'_> {
                 .map(|t| self.r.trait_label(t).unwrap_or(t).to_owned())
                 .collect();
             traits.sort();
-            if let Some(rarity) = item.rarity().value() {
-                let rarity = serde_json::to_value(rarity)
-                    .ok()
-                    .and_then(|v| v.as_str().map(str::to_owned));
-                if let Some(rarity) = rarity.filter(|v| v != "common") {
-                    traits.insert(0, self.r.trait_label(&rarity).unwrap_or(&rarity).into());
+            let rarity = item
+                .rarity()
+                .value()
+                .and_then(|rarity| serde_json::to_value(rarity).ok())
+                .and_then(|rarity| rarity.as_str().map(str::to_owned))
+                .filter(|rarity| matches!(rarity.as_str(), "uncommon" | "rare" | "unique"));
+            if rarity.is_some() || !traits.is_empty() {
+                out.push_str("<ul data-atlas-rule-tags>");
+                if let Some(rarity) = rarity {
+                    let label = self.r.trait_label(&rarity).unwrap_or(&rarity);
+                    out.push_str(&format!(
+                        "<li data-atlas-rarity=\"{rarity}\">{}</li>",
+                        escape(label)
+                    ));
                 }
-            }
-            if !traits.is_empty() {
-                out.push_str("<ul class=\"prepared-inclusion__traits\">");
-                for t in traits {
-                    out.push_str(&format!("<li>{}</li>", escape(&t)));
+                for trait_label in traits {
+                    out.push_str(&format!("<li>{}</li>", escape(&trait_label)));
                 }
                 out.push_str("</ul>");
             }

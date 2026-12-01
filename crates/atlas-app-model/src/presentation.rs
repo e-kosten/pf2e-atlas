@@ -845,6 +845,10 @@ pub struct InlineJournalPageView {
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct JournalPagePresentationView {
+    /// Body-free outline of the containing journal for an exact page read.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "openapi", schema(nullable = false))]
+    pub journal_pages: Option<FactView<Vec<JournalContentsEntryView>>>,
     pub show_body_heading: FactView<bool>,
     #[cfg_attr(feature = "openapi", schema(required))]
     pub media_notice: Option<String>,

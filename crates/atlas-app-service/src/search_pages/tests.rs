@@ -188,10 +188,19 @@ fn exact_journal_page_links_are_scoped_bounded_and_independent_of_passage_eviden
                     passage: None,
                     source_fingerprint: link.navigation.source_fingerprint.clone(),
                 };
-                assert_eq!(
-                    worker.record_detail_at(open.clone()).unwrap().selected,
-                    link.navigation
-                );
+                let page_detail = worker.record_detail_at(open.clone()).unwrap();
+                assert_eq!(page_detail.selected, link.navigation);
+                let atlas_app_model::RecordBodyView::JournalPage(selected_page) =
+                    page_detail.presentation.body
+                else {
+                    panic!("journal page")
+                };
+                let journal = worker.record_detail(&row.record.record_key).unwrap();
+                let atlas_app_model::RecordBodyView::Journal(journal) = journal.presentation.body
+                else {
+                    panic!("containing journal")
+                };
+                assert_eq!(selected_page.journal_pages, Some(journal.pages));
                 open.expected_artifact_generation = Some("stale-page-generation".into());
                 assert_eq!(
                     worker

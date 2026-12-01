@@ -4,6 +4,7 @@ use atlas_record::source_record::{SourceContentFormat, SourceContentRole};
 
 pub(crate) fn page_presentation(page: &JournalPageSource) -> JournalPagePresentationView {
     JournalPagePresentationView {
+        journal_pages: None,
         show_body_heading: fact(
             SourceFieldView::from(&page.title)
                 .and_then(|title| (&title.show).into())
