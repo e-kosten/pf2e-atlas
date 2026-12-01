@@ -5,6 +5,20 @@ per project, alongside interaction and transition assertions. References are
 separated by OS and project; keep the pinned Playwright version, viewport, theme
 and fixture state identical. See CONTRIBUTING.md for deliberate capture/review.
 
+## Reference in global navigation
+
+The header includes Reference beside Characters on desktop and in the top row
+on phones. The macOS capture updates 37 frames that show the header. The three
+phone WebKit precedence frames begin below it and retain their exact matches.
+Small Chromium antialiasing differences also appear on a few control edges.
+
+The macOS 27.2.1 arm64 capture used product commit `1c83a7ab3` and Playwright
+1.65.0, with fixture SHA-256
+`469f647ea28924df57a12bb44ecb037525ac2788ab2c830d466e324a701867fd` and
+frontend index SHA-256
+`c4d82c37615715f9ea42928aa76daf5c02089c0d84e0d6c643a4af6ad4f4203d`.
+All 17 capture and desktop overlay cases passed.
+
 ## Combined action spacing and quiet encounter sections
 
 These frames preserve both the action group spacing from PR #421 and the empty
