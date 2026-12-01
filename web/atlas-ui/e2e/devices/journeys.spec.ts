@@ -971,6 +971,20 @@ test("closing a reference with a feature-action tooltip preserves the owner view
   await link.press("Enter");
   const drawer = page.getByRole("dialog", { name: "Off-Guard", exact: true });
   await expect(drawer).toBeVisible();
+  // Focusing the action during entry can scroll the drawer root horizontally
+  // in WebKit, shifting the close control until the next tap resets that scroll.
+  await expect(
+    page.locator(".record-preview-drawer-root .ant-drawer-content-wrapper"),
+  ).toHaveCSS("transform", "none");
+  await expect
+    .poll(() =>
+      drawer.evaluate((node) =>
+        Math.abs(
+          node.getBoundingClientRect().right - document.documentElement.clientWidth,
+        ),
+      ),
+    )
+    .toBeLessThan(1);
   const save = drawer.getByRole("button", { name: "Add to list", exact: true });
   await expectControlGaps(
     drawer.locator(
