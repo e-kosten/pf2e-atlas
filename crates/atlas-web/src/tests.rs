@@ -2879,7 +2879,13 @@ async fn progression_transport_projects_both_directions_and_alternative_witness(
     assert_eq!(forward["prerequisites"][4]["label"], "Trained in Medicine");
     let follow_up = &forward["required_by"]["entries"][0];
     assert_eq!(follow_up["title"], "Aftercare");
-    assert_eq!(follow_up["has_related_progression"], false);
+    assert!(follow_up.get("has_prerequisite_dependents").is_none());
+    assert_eq!(follow_up["requirements"][0]["has_prerequisites"], true);
+    assert!(
+        forward["prerequisites"][2]
+            .get("has_prerequisites")
+            .is_none()
+    );
 
     let mut selected = detail["selected"].clone();
     selected["record_key"] = json!("feats:prerequisite0001");
@@ -2894,7 +2900,7 @@ async fn progression_transport_projects_both_directions_and_alternative_witness(
     let dependent = &reverse["required_by"]["entries"][0];
     assert_eq!(dependent["title"], "Emergency Medic");
     assert_eq!(dependent["level"], 2);
-    assert_eq!(dependent["has_related_progression"], true);
+    assert_eq!(dependent["has_prerequisite_dependents"], true);
     assert_eq!(dependent["witnesses"][0]["alternative"], true);
     assert_eq!(
         dependent["witnesses"][0]["path"],

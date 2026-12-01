@@ -100,7 +100,7 @@ pub(super) fn from_pool(
         if grants.is_empty() {
             return Err(unavailable());
         }
-        return finish_page(retrieval, page(grants, offset));
+        return Ok(page(grants, offset));
     }
     if matches!(kind, Pool::ClassFeats | Pool::ClassFeatures) {
         let class = verified_class(record).ok_or_else(unavailable)?;
@@ -121,19 +121,16 @@ pub(super) fn from_pool(
         let records = retrieval
             .get_records(GetRecordsRequest { record_keys: &keys })?
             .records;
-        return finish_page(
-            retrieval,
-            page(
-                grants
-                    .into_iter()
-                    .filter_map(|(key, level)| {
-                        let member = records.iter().find(|record| record.key == key)?;
-                        Some(entry(retrieval, member, level, "Scheduled grant"))
-                    })
-                    .collect(),
-                offset,
-            ),
-        );
+        return Ok(page(
+            grants
+                .into_iter()
+                .filter_map(|(key, level)| {
+                    let member = records.iter().find(|record| record.key == key)?;
+                    Some(entry(retrieval, member, level, "Scheduled grant"))
+                })
+                .collect(),
+            offset,
+        ));
     }
 
     let routes = retrieval
@@ -265,6 +262,16 @@ fn forward(
     } else {
         Default::default()
     };
+    let progressions = required
+        .into_iter()
+        .map(|key| {
+            let progression = retrieval.read_progression(&key)?;
+            Ok((key, progression))
+        })
+        .collect::<AppServiceResult<BTreeMap<_, _>>>()?;
+    let linked = super::prerequisite_targets(progressions.values().flatten());
+    let titles = super::prerequisite_titles(retrieval, &linked)?;
+    let branches = retrieval.prerequisite_branches(&linked)?;
     let mut entries = Vec::with_capacity(routes.len());
     for group in &routes {
         let route = &group[0];
@@ -300,13 +307,10 @@ fn forward(
                 row.notes.extend(access_notes(&selector.mechanism));
             }
         }
-        if required.contains(&target.key)
-            && let Some(progression) = retrieval.read_progression(&target.key)?
-        {
+        if let Some(progression) = progressions.get(&target.key).and_then(Option::as_ref) {
             // A link can witness either a mandatory clause or an alternative.
-            let titles = super::prerequisite_titles(retrieval, std::iter::once(&progression))?;
             let (requirements, witnesses) =
-                super::requirement_views(&progression, retrieval, &titles);
+                super::requirement_views(progression, retrieval, &titles, &branches);
             let direct = progression.record_targets();
             row.witnesses = witnesses
                 .into_iter()
@@ -334,13 +338,10 @@ fn forward(
         }
         entries.push(row);
     }
-    finish_page(
-        retrieval,
-        ProgressionAccessPageView {
-            entries,
-            next_offset,
-        },
-    )
+    Ok(ProgressionAccessPageView {
+        entries,
+        next_offset,
+    })
 }
 
 fn unavailable() -> AppServiceError {
@@ -399,7 +400,7 @@ pub(super) fn reverse(
             .map_err(|error| AppServiceError::invalid_request(error.to_string()))?;
         routes.extend(multiclass_routes(retrieval, record, &classes)?);
     }
-    finish_page(retrieval, page(routes, offset))
+    Ok(page(routes, offset))
 }
 
 fn explicit_entry(
@@ -623,34 +624,6 @@ fn native_class_membership(
     Ok(found)
 }
 
-pub(super) fn add_native_continuations(
-    retrieval: &AtlasRetrievalService,
-    records: &[SourceRecordSummary],
-    related: &mut BTreeSet<RecordKey>,
-) -> AppServiceResult<()> {
-    let (memberships, _) = native_class_membership(retrieval, records)?;
-    related.extend(memberships.into_keys());
-    let features = records
-        .iter()
-        .filter(|record| {
-            record.key.pack().as_str() == "classfeatures"
-                && !related.contains(&record.key)
-                && retrieval.is_pf2e_record(&record.key)
-        })
-        .map(|record| record.key.clone())
-        .collect();
-    related.extend(scheduled_features(retrieval, features)?);
-    related.extend(
-        records
-            .iter()
-            .filter(|record| {
-                retrieval.is_pf2e_record(&record.key) && verified_class(record).is_some()
-            })
-            .map(|record| record.key.clone()),
-    );
-    Ok(())
-}
-
 fn scheduled_features(
     retrieval: &AtlasRetrievalService,
     features: Vec<RecordKey>,
@@ -680,27 +653,6 @@ fn scheduled_features(
             _ => None,
         })
         .collect())
-}
-
-fn finish_page(
-    retrieval: &AtlasRetrievalService,
-    mut page: ProgressionAccessPageView,
-) -> AppServiceResult<ProgressionAccessPageView> {
-    let keys = page
-        .entries
-        .iter()
-        .map(|entry| RecordKey::parse(&entry.navigation.record_key))
-        .collect::<Result<Vec<_>, _>>()
-        .map_err(|error| AppServiceError::invalid_request(error.to_string()))?;
-    let mut related = retrieval.related_progression_keys(&keys, true)?;
-    let records = retrieval
-        .get_records(GetRecordsRequest { record_keys: &keys })?
-        .records;
-    add_native_continuations(retrieval, &records, &mut related)?;
-    for (entry, key) in page.entries.iter_mut().zip(keys) {
-        entry.has_related_progression = related.contains(&key);
-    }
-    Ok(page)
 }
 
 fn set_route_identity(
@@ -799,17 +751,14 @@ fn class_feat_page(
         ListRecordsRequest::new(Some(&filter), SearchPage::new(number, PAGE_SIZE as u32)?)
             .with_sort(ResultSort::attribute(SortField::Level, SortDirection::Asc)),
     )?;
-    finish_page(
-        retrieval,
-        ProgressionAccessPageView {
-            entries: records
-                .records
-                .iter()
-                .map(|record| entry(retrieval, record, display_level(record), slot))
-                .collect(),
-            next_offset: records.page.has_more.then_some(offset + PAGE_SIZE),
-        },
-    )
+    Ok(ProgressionAccessPageView {
+        entries: records
+            .records
+            .iter()
+            .map(|record| entry(retrieval, record, display_level(record), slot))
+            .collect(),
+        next_offset: records.page.has_more.then_some(offset + PAGE_SIZE),
+    })
 }
 
 fn class_schedule(
@@ -896,7 +845,6 @@ fn entry(
         title: context.title,
         level,
         slot: slot.into(),
-        has_related_progression: false,
         feat_level: None,
         selector_level: None,
         notes: Vec::new(),

@@ -63,7 +63,6 @@ function dependent(record: string): ProgressionEntryView {
   return {
     navigation: navigation(record),
     title: record,
-    has_related_progression: false,
     requirements: [requirement("root", "/root")],
     witnesses: [{ path: "/root", alternative: false }],
   };

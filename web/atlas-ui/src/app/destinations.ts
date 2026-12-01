@@ -56,6 +56,7 @@ function readingSearch(
     "focus",
     "record_view",
     "record_tab",
+    "record_progression_view",
     "definition_key",
   ])
     delete search[key];
@@ -72,6 +73,7 @@ function readingSearch(
   }
   if (input.view === "explore") search.record_view = "explore";
   if (input.tab) search.record_tab = input.tab;
+  if (input.progressionGraph) search.record_progression_view = "graph";
   if (input.definitionKey) search.definition_key = input.definitionKey;
   return search;
 }
@@ -97,6 +99,19 @@ export function recordDestination(input: RecordPageInput) {
     hash: input.section ? encodeURIComponent(input.section) : "",
   });
 }
+export function recordProgressionDestination(
+  selection: RecordNavigationView,
+  graph = false,
+) {
+  return recordDestination({
+    recordKey: selection.record_key,
+    selection,
+    view: "explore",
+    tab: "progression",
+    progressionGraph: graph ? true : undefined,
+  });
+}
+
 export function searchDestination(input: SearchPageInput = {}) {
   const params = readingSearch({ ...input, recordKey: input.selectedRecordKey });
   if (input.page !== undefined) params.page = String(input.page);

@@ -4,6 +4,12 @@ import { AtlasDrawer as Drawer } from "../ui/overlays/AtlasDrawer";
 import { destinationHref, navigateDestination } from "../../app/navigation";
 import { usePreviewReadingPosition } from "./usePreviewReadingPosition";
 import { ConfigProvider, Spin } from "antd";
+import { useQuery } from "@tanstack/react-query";
+import { GitFork, ListTree } from "lucide-react";
+import { recordProgressionDestination } from "../../app/destinations";
+import { isPrimaryActivation } from "../../app/navigation";
+import { PaneIconLink } from "../ui/actions/PaneAction";
+import { hasProgressionGraph, progressionQuery } from "./recordExploreQueries";
 import { useId, useRef, useState } from "react";
 import { DefinitionDetailPane, DefinitionAttribution } from "./DefinitionDetailPane";
 import {
@@ -19,7 +25,7 @@ import type {
 } from "./recordPreviewTypes";
 import { usePreviewContentFocus } from "./usePreviewContentFocus";
 import { RecordPresentationIdentity } from "./RecordPresentation";
-import type { RecordNavigationView } from "../../generated/atlas";
+import type { RecordDetailView, RecordNavigationView } from "../../generated/atlas";
 import { SourceSectionSelectionContext } from "./SourceSectionSelectionContext";
 import { DocumentIdentityHeader } from "./DocumentIdentityHeader";
 import { journalPageNavigation, readingNavigationForUrl } from "./readingUrlNavigation";
@@ -43,6 +49,7 @@ export function RecordReferenceDrawer({
   retryLabel,
   onClose,
   onNavigateAway,
+  origin,
   restoreAnchorFocus = true,
   fallbackFocus,
   onReference,
@@ -209,6 +216,15 @@ export function RecordReferenceDrawer({
                   secondaryActions={
                     <>
                       {secondaryActions}
+                      {origin?.kind === "progression-list" &&
+                        detail?.progression &&
+                        detail.record.record_key !== visibleOwnerRecordKey && (
+                          <ProgressionPreviewActions
+                            detail={detail}
+                            rememberHandoff={origin.rememberHandoff}
+                            onNavigateAway={onNavigateAway ?? onClose}
+                          />
+                        )}
                       {page && detail && (
                         <CopyEntityLink
                           kind="record"
@@ -307,5 +323,48 @@ export function RecordReferenceDrawer({
         )}
       </section>
     </Drawer>
+  );
+}
+
+function ProgressionPreviewActions({
+  detail,
+  rememberHandoff,
+  onNavigateAway,
+}: {
+  detail: RecordDetailView;
+  rememberHandoff: () => void;
+  onNavigateAway: () => void;
+}) {
+  const router = useAtlasRouter();
+  const query = useQuery(
+    progressionQuery(detail.selected, detail.artifact_generation, { branch: true }),
+  );
+  if (isArtifactGenerationChanged(query.error)) return null;
+  const graph = query.data && hasProgressionGraph(query.data);
+  const action = (label: string, graph = false) => {
+    const destination = recordProgressionDestination(detail.selected, graph);
+    const Icon = graph ? GitFork : ListTree;
+    return (
+      <PaneIconLink
+        outlined
+        size="middle"
+        label={label}
+        icon={<Icon size={16} aria-hidden="true" />}
+        href={destinationHref(destination)}
+        onClick={(event) => {
+          if (!isPrimaryActivation(event)) return;
+          event.preventDefault();
+          rememberHandoff();
+          void navigateDestination(destination, undefined, router);
+          onNavigateAway();
+        }}
+      />
+    );
+  };
+  return (
+    <>
+      {action("Open progression")}
+      {graph && action("View graph", true)}
+    </>
   );
 }

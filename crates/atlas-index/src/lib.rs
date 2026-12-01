@@ -77,7 +77,9 @@ mod persistence;
 #[cfg(test)]
 mod profile_tests;
 mod progression;
-pub use progression::{PROGRESSION_RECIPE, PrerequisiteDependent, ProgressionPage};
+pub use progression::{
+    PROGRESSION_RECIPE, PrerequisiteBranches, PrerequisiteDependent, ProgressionPage,
+};
 mod projections;
 mod publication_delta;
 pub mod query;

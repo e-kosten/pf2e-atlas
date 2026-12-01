@@ -189,9 +189,15 @@ export function ReferenceReader({
     },
     [address, saved],
   );
-  const onReference: RecordReferenceHandler = (key, anchor, selection, landing) => {
+  const onReference: RecordReferenceHandler = (
+    key,
+    anchor,
+    selection,
+    landing,
+    origin,
+  ) => {
     rememberPosition(anchor);
-    preview.open(key, anchor, selection, landing);
+    preview.open(key, anchor, selection, landing, origin);
   };
   const onHelp: ReferenceHelpHandler = (help, anchor, generation, finishOwner) => {
     rememberPosition(anchor);

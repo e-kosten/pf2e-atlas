@@ -3,15 +3,20 @@ import {
   Fragment,
   lazy,
   Suspense,
+  useCallback,
   useLayoutEffect,
+  useId,
   useMemo,
   useRef,
   type ReactNode,
 } from "react";
-import { ChevronDown, ChevronRight, Compass } from "lucide-react";
+import { ChevronDown, ChevronRight, GitFork } from "lucide-react";
 import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
 import { AtlasLink } from "../../app/AtlasLink";
-import { recordDestination } from "../../app/destinations";
+import {
+  recordDestination,
+  recordProgressionDestination,
+} from "../../app/destinations";
 import {
   destinationHref,
   isPrimaryActivation,
@@ -39,7 +44,10 @@ import { InlineContext, InlineIconLink } from "../ui/actions/InlineAction";
 import { PaneIconButton } from "../ui/actions/PaneAction";
 import type { RecordReferenceHandler } from "./PreparedContent";
 import { ProgressionError } from "./ProgressionError";
-import { useRecordReadingVisit } from "./recordExploreLocation";
+import {
+  useRecordExploreLocation,
+  useRecordReadingVisit,
+} from "./recordExploreLocation";
 import {
   loadProgression,
   progressionQuery,
@@ -48,10 +56,11 @@ import {
 
 const ProgressionGraph = lazy(() => import("./ProgressionGraph"));
 type ProgressionMode = "list" | "graph";
-const LIST_VIEW: {
+type ProgressionViewState = {
   mode: ProgressionMode;
   scroll: Partial<Record<ProgressionMode, number>>;
-} = { mode: "list", scroll: {} };
+  handoffFocus?: string;
+};
 
 interface ProgressionContext {
   generation: string;
@@ -61,6 +70,8 @@ interface ProgressionContext {
   companionAcquisition: readonly CompanionAcquisitionView[];
   expandedBranches: readonly string[];
   setBranchExpanded: (key: string, open: boolean) => void;
+  rememberHandoff: (key: string) => void;
+  restoreHandoff: (key: string, link: HTMLElement) => void;
   onReference: RecordReferenceHandler;
   onReload?: () => void;
   reloadLabel?: string;
@@ -84,6 +95,7 @@ export function RecordProgression({
 }) {
   const generation = detail.artifact_generation;
   const visit = useRecordReadingVisit();
+  const { progressionGraph } = useRecordExploreLocation();
   const client = useQueryClient();
   const historyKey = ["progression-expanded", generation, detail.selected, visit];
   const { data: expandedBranches } = useQuery({
@@ -98,19 +110,27 @@ export function RecordProgression({
     () => ["progression-view", generation, detail.selected, visit],
     [detail.selected, generation, visit],
   );
+  const entry: ProgressionViewState = {
+    mode: progressionGraph ? "graph" : "list",
+    scroll: {},
+  };
   const { data: view } = useQuery({
     queryKey: viewKey,
     meta: referenceQueryMeta,
-    queryFn: () => LIST_VIEW,
-    initialData: LIST_VIEW,
+    queryFn: () => entry,
+    initialData: entry,
     enabled: false,
   });
   const surface = useRef<HTMLDivElement>(null);
+  const restoredHandoff = useRef<{ visitKey: typeof viewKey; linkKey: string }>(
+    undefined,
+  );
   useLayoutEffect(() => {
     const panel = surface.current;
     const scroller = progressionScroller(panel);
     if (!panel || !scroller) return;
-    const offset = client.getQueryData<typeof LIST_VIEW>(viewKey)?.scroll[view.mode];
+    const offset =
+      client.getQueryData<ProgressionViewState>(viewKey)?.scroll[view.mode];
     let restored = offset == null;
     const restoreScroll = () => {
       if (offset == null || scroller.scrollHeight - scroller.clientHeight + 1 < offset)
@@ -130,7 +150,7 @@ export function RecordProgression({
     return () => {
       observer?.disconnect();
       // A toggle already captured the outgoing offset before changing mode.
-      const stored = client.getQueryData<typeof LIST_VIEW>(viewKey);
+      const stored = client.getQueryData<ProgressionViewState>(viewKey);
       if (
         restored &&
         stored?.mode === view.mode &&
@@ -143,6 +163,29 @@ export function RecordProgression({
       }
     };
   }, [client, view.mode, viewKey]);
+  const rememberHandoff = useCallback(
+    (key: string) => {
+      client.setQueryData<ProgressionViewState>(
+        viewKey,
+        (current) => current && { ...current, handoffFocus: key },
+      );
+    },
+    [client, viewKey],
+  );
+  const restoreHandoff = useCallback(
+    (key: string, link: HTMLElement) => {
+      const current = client.getQueryData<ProgressionViewState>(viewKey);
+      if (current?.handoffFocus !== key) return;
+      const restored = restoredHandoff.current;
+      if (restored?.visitKey === viewKey && restored.linkKey === key) return;
+      // Keep the bookmark for later history traversal, but restore it once per mount.
+      restoredHandoff.current = { visitKey: viewKey, linkKey: key };
+      // A deeply expanded row may mount after the reader has already accepted input.
+      if (link.ownerDocument.activeElement === link.ownerDocument.body)
+        link.focus({ preventScroll: true });
+    },
+    [client, viewKey],
+  );
   if (!detail.progression) {
     return <p>No linked progression is available for this record.</p>;
   }
@@ -160,6 +203,7 @@ export function RecordProgression({
     if (view.mode === mode) return;
     const scrollTop = progressionScroller(surface.current)?.scrollTop ?? 0;
     client.setQueryData(viewKey, {
+      ...view,
       mode,
       scroll: { ...view.scroll, [view.mode]: scrollTop },
     });
@@ -177,7 +221,7 @@ export function RecordProgression({
         onChange={changeMode}
       />
       {view.mode === "list" ? (
-        <ProgressionOverview
+        <ProgressionList
           selection={progressionSelection(detail.selected)}
           generation={generation}
           ancestors={[]}
@@ -186,6 +230,8 @@ export function RecordProgression({
           companionAcquisition={[]}
           expandedBranches={expandedBranches}
           setBranchExpanded={setBranchExpanded}
+          rememberHandoff={rememberHandoff}
+          restoreHandoff={restoreHandoff}
           onReference={onReference}
           onReload={onReload}
           reloadLabel={reloadLabel}
@@ -216,165 +262,170 @@ function progressionScroller(node: HTMLElement | null) {
   return document.scrollingElement;
 }
 
-function progressionBranch(
+function withPrerequisites(
   context: ProgressionContext,
-  recordKey: string,
-  companionAcquisition = context.companionAcquisition,
+  selection: RecordNavigationView,
+  requirements: ProgressionRequirementView[],
 ): ProgressionContext {
-  return {
-    ...context,
-    ancestors: [...context.ancestors, recordKey],
-    shownPrerequisiteKeys: NO_SHOWN_PREREQUISITES,
-    companionAcquisition,
-  };
-}
-
-function ProgressionOverview({
-  selection,
-  requirements,
-  witnesses,
-  ...context
-}: ProgressionContext & {
-  selection: RecordNavigationView;
-  requirements?: ProgressionRequirementView[];
-  witnesses?: ProgressionWitness[];
-}) {
-  const { generation, ancestors } = context;
-  const nested = ancestors.length > 0;
-  const Heading = nested ? "h4" : "h3";
-  const query = useQuery(progressionQuery(selection, generation, { branch: nested }));
-  const generationChanged = isArtifactGenerationChanged(query.error);
-  const data = generationChanged ? undefined : query.data;
-  const branch = progressionBranch(
-    context,
-    selection.record_key,
-    generationChanged ? [] : data?.companion_acquisition,
-  );
-  const shownRequirements = generationChanged
-    ? undefined
-    : (requirements ?? data?.prerequisites);
-  const flatRequirements = flatPrerequisites(shownRequirements);
-  const additionalRequirements = alsoRequires(
-    flatRequirements,
-    witnesses,
-    context.shownPrerequisiteKeys,
-  );
-  const visibleRequirements = additionalRequirements ?? shownRequirements;
-  const requiredBy = data?.required_by;
-  const access = data?.available_through;
-  const pools = data?.ancestry_feat_pools ?? [];
-  // Branches already display their prerequisite path. Keep the full route
-  // and its qualifiers on the record's own Progression tab.
-  const visiblePath = nested
-    ? new Set([
-        ...ancestors,
-        ...(shownRequirements?.flatMap(({ navigation }) =>
-          navigation ? [navigation.record_key] : [],
-        ) ?? []),
-      ])
-    : NO_SHOWN_PREREQUISITES;
-  const routePage = data?.access_routes;
-  const hasRoutes = Boolean(
-    routePage?.next_offset != null ||
-    routePage?.entries.some((entry) => !visiblePath.has(entry.navigation.record_key)),
-  );
-  const hasConnections = Boolean(
-    visibleRequirements?.length ||
-    requiredBy?.entries.length ||
-    access?.entries.length ||
-    hasRoutes ||
-    data?.access_pools.length ||
-    pools.length,
-  );
-  // Carry only exact, unconditional facts along forward progression branches.
   const shownPrerequisiteKeys = new Set(context.shownPrerequisiteKeys);
   shownPrerequisiteKeys.add(`record:${selection.record_key}`);
-  for (const requirement of flatRequirements ?? []) {
+  for (const requirement of flatPrerequisites(requirements) ?? []) {
     const key = prerequisiteKey(requirement);
     if (key !== undefined) shownPrerequisiteKeys.add(key);
   }
+  return { ...context, shownPrerequisiteKeys };
+}
+
+function ProgressionList({
+  selection,
+  ...context
+}: ProgressionContext & { selection: RecordNavigationView }) {
+  const query = useQuery(
+    progressionQuery(selection, context.generation, { branch: true }),
+  );
+  if (isArtifactGenerationChanged(query.error))
+    return (
+      <ProgressionError
+        error={query.error}
+        onReload={context.onReload}
+        reloadLabel={context.reloadLabel}
+      />
+    );
+  const data = query.data;
+  if (!data) {
+    return query.error ? (
+      <ProgressionError
+        error={query.error}
+        retry={() => void query.refetch()}
+        onReload={context.onReload}
+        reloadLabel={context.reloadLabel}
+      />
+    ) : (
+      <LoadingStatus label="Loading progression…" />
+    );
+  }
+
+  const root = {
+    ...context,
+    ancestors: [selection.record_key],
+    companionAcquisition: data.companion_acquisition ?? [],
+  };
+  const {
+    prerequisites,
+    required_by: dependents,
+    ancestry_feat_pools: ancestryPools,
+    access_pools: accessPools,
+    access_routes: routes,
+    available_through: access,
+  } = data;
+  const hasRoutes = routes.entries.length > 0 || routes.next_offset != null;
+  const hasAccess = access.entries.length > 0;
+  const hasConnections =
+    prerequisites.length ||
+    dependents.entries.length ||
+    ancestryPools.length ||
+    accessPools.length ||
+    hasRoutes ||
+    hasAccess;
 
   return (
     <div className="record-progression">
-      <ProgressionRequirements
-        entries={visibleRequirements}
-        additional={additionalRequirements !== undefined}
-        context={branch}
-        witnesses={witnesses}
-      />
-      {query.isPending && <LoadingStatus label="Loading progression…" />}
-      {query.error && (
-        <ProgressionError
-          error={query.error}
-          retry={() => void query.refetch()}
-          onReload={context.onReload}
-          reloadLabel={context.reloadLabel}
-        />
-      )}
-      {requiredBy && requiredBy.entries.length > 0 && (
+      {prerequisites.length > 0 && (
         <section>
-          <Heading>{ancestors.length ? "Leads to" : "Required by"}</Heading>
+          <h3>Prerequisites</h3>
+          <RequirementList entries={prerequisites} context={root} />
+        </section>
+      )}
+      {dependents.entries.length > 0 && (
+        <section>
+          <h3>Required by</h3>
           <ProgressionResults
             selection={selection}
-            context={{ ...branch, shownPrerequisiteKeys }}
-            direction={nested ? "required_by" : "overview_dependents"}
-            initialPage={requiredBy}
+            context={withPrerequisites(root, selection, prerequisites)}
+            direction="required_by"
+            initialPage={dependents}
           />
         </section>
       )}
-      {pools.length > 0 && (
+      {ancestryPools.length > 0 && (
         <section>
-          <Heading>Ancestry feat access</Heading>
+          <h3>Ancestry feat access</h3>
           <ul className="record-progression__pools">
-            {pools.map((pool) => (
+            {ancestryPools.map((pool) => (
               <li key={pool.trait_key}>
                 <AncestryFeatPool
                   label={pool.label}
                   traitKey={pool.trait_key}
                   selection={selection}
-                  context={branch}
+                  context={root}
                 />
               </li>
             ))}
           </ul>
         </section>
       )}
-      {!!data?.access_pools.length && (
+      {accessPools.length > 0 && (
         <ul className="record-progression__pools">
-          {data.access_pools.map((pool) => (
+          {accessPools.map((pool) => (
             <li key={pool.kind}>
-              <AccessPool pool={pool} selection={selection} context={branch} />
+              <AccessPool pool={pool} selection={selection} context={root} />
             </li>
           ))}
         </ul>
       )}
-      {(Boolean(access?.entries.length) || hasRoutes) && (
+      {(hasRoutes || hasAccess) && (
         <section>
-          <Heading>Available through</Heading>
+          <h3>Available through</h3>
           {hasRoutes && (
-            <AccessResults
-              selection={selection}
-              context={branch}
-              initialPage={routePage}
-              omittedKeys={visiblePath}
-            />
+            <AccessResults selection={selection} context={root} initialPage={routes} />
           )}
-          {!!access?.entries.length && (
+          {hasAccess && (
             <ProgressionResults
               selection={selection}
-              context={branch}
+              context={root}
               direction="available_through"
               initialPage={access}
             />
           )}
         </section>
       )}
-      {data && !hasConnections && !ancestors.length && (
+      {!hasConnections && (
         <p className="record-progression__empty">
           No linked progression is available for this record.
         </p>
       )}
     </div>
+  );
+}
+
+function PrerequisiteBranch({
+  selection,
+  context,
+}: {
+  selection: RecordNavigationView;
+  context: ProgressionContext;
+}) {
+  const query = useQuery(
+    progressionQuery(selection, context.generation, { branch: true }),
+  );
+  if (query.error)
+    return (
+      <ProgressionError
+        error={query.error}
+        retry={() => void query.refetch()}
+        onReload={context.onReload}
+        reloadLabel={context.reloadLabel}
+      />
+    );
+  if (!query.data) return <LoadingStatus label="Loading prerequisites…" />;
+  return (
+    <RequirementList
+      entries={query.data.prerequisites}
+      context={{
+        ...context,
+        companionAcquisition: query.data.companion_acquisition ?? [],
+      }}
+    />
   );
 }
 
@@ -419,7 +470,8 @@ function AccessPool({
   selection: RecordNavigationView;
   context: ProgressionContext;
 }) {
-  const key = JSON.stringify([...context.path, "access-pool", pool.kind]);
+  const poolContext = { ...context, path: [...context.path, "access-pool", pool.kind] };
+  const key = JSON.stringify(poolContext.path);
   const expanded = context.expandedBranches.includes(key);
   return (
     <details
@@ -432,7 +484,7 @@ function AccessPool({
           {pool.notes.map((note) => (
             <p key={note}>{note}</p>
           ))}
-          <AccessResults selection={selection} context={context} pool={pool.kind} />
+          <AccessResults selection={selection} context={poolContext} pool={pool.kind} />
         </>
       )}
     </details>
@@ -444,15 +496,13 @@ function AccessResults({
   context,
   pool,
   initialPage,
-  omittedKeys = NO_SHOWN_PREREQUISITES,
 }: {
   selection: RecordNavigationView;
   context: ProgressionContext;
   pool?: ProgressionAccessPoolKind;
   initialPage?: ProgressionAccessPageView;
-  omittedKeys?: ReadonlySet<string>;
 }) {
-  const { generation, onReference } = context;
+  const { generation } = context;
   const direction = pool ? "access_pool" : "access_routes";
   const query = useInfiniteQuery({
     meta: referenceQueryMeta,
@@ -479,10 +529,7 @@ function AccessResults({
   const pages = isArtifactGenerationChanged(query.error)
     ? undefined
     : query.data?.pages;
-  const entries =
-    pages?.flatMap((page) =>
-      page.entries.filter((entry) => !omittedKeys.has(entry.navigation.record_key)),
-    ) ?? [];
+  const entries = pages?.flatMap((page) => page.entries) ?? [];
   return (
     <>
       {entries.length > 0 && (
@@ -496,12 +543,7 @@ function AccessResults({
                 level={entry.level}
                 requirements={entry.requirements}
                 witnesses={entry.witnesses}
-                hasRelatedProgression={entry.has_related_progression}
-                metadata={
-                  entry.slot && (
-                    <span className="record-progression__witness">{entry.slot}</span>
-                  )
-                }
+                metadata={entry.slot}
                 details={
                   <>
                     {!!entry.offerings?.length && (
@@ -521,17 +563,26 @@ function AccessResults({
                       entry.notes.length > 0) && (
                       <ul className="record-progression__access-details">
                         {entry.feat_level != null && (
-                          <li>Feat level {entry.feat_level}</li>
+                          <li className="record-progression__access-level">
+                            Feat level {entry.feat_level}
+                          </li>
                         )}
                         {entry.selector_level != null && (
-                          <li>Selector level {entry.selector_level}</li>
+                          <li className="record-progression__access-level">
+                            Selector level {entry.selector_level}
+                          </li>
                         )}
                         {entry.context.map((record) => (
                           <li key={record.navigation.record_key}>
                             {record.role && <span>{record.role} </span>}
                             <ProgressionRecordLink
                               navigation={record.navigation}
-                              onReference={onReference}
+                              context={context}
+                              occurrence={JSON.stringify([
+                                direction,
+                                entry.id,
+                                record.navigation.record_key,
+                              ])}
                               secondary
                             >
                               {record.title}
@@ -564,6 +615,7 @@ function AccessResults({
       )}
       {!!pages && query.hasNextPage && !query.error && (
         <Button
+          className="record-progression__more"
           size="small"
           onClick={() => void query.fetchNextPage()}
           loading={query.isFetchingNextPage}
@@ -584,7 +636,7 @@ function ProgressionResults({
 }: {
   selection: RecordNavigationView;
   context: ProgressionContext;
-  direction: "required_by" | "overview_dependents" | "pool" | "available_through";
+  direction: "required_by" | "pool" | "available_through";
   traitKey?: string;
   initialPage?: ProgressionPageView;
 }) {
@@ -604,7 +656,7 @@ function ProgressionResults({
         signal,
       );
       return {
-        page: result[direction === "overview_dependents" ? "required_by" : direction],
+        page: result[direction],
         companionAcquisition: result.companion_acquisition ?? [],
       };
     },
@@ -644,14 +696,20 @@ function ProgressionResults({
                   requirements={entry.requirements}
                   witnesses={entry.witnesses}
                   level={entry.level}
-                  hasRelatedProgression={entry.has_related_progression}
+                  direction={
+                    direction === "required_by" && entry.has_prerequisite_dependents
+                      ? "down"
+                      : undefined
+                  }
                 />
               </li>
             )),
           )}
         </ul>
       )}
-      {pages && entries.length === 0 && <p>No linked feats in this pool.</p>}
+      {direction === "pool" && pages && entries.length === 0 && (
+        <p>No linked feats in this pool.</p>
+      )}
       {query.isPending && <LoadingStatus label="Loading progression…" />}
       {query.error && (
         <ProgressionError
@@ -665,6 +723,7 @@ function ProgressionResults({
       )}
       {!!pages && query.hasNextPage && !query.error && (
         <Button
+          className="record-progression__more"
           size="small"
           onClick={() => void query.fetchNextPage()}
           loading={query.isFetchingNextPage}
@@ -736,40 +795,7 @@ function alsoRequires(
     .map((leaf) => ({ ...leaf, depth: 0 }));
 }
 
-function ProgressionRequirements({
-  entries,
-  additional,
-  context,
-  witnesses,
-}: {
-  entries?: ProgressionRequirementView[];
-  additional: boolean;
-  context: ProgressionContext;
-  witnesses?: ProgressionWitness[];
-}) {
-  if (!entries?.length) return null;
-  const Heading = context.ancestors.length > 1 ? "h4" : "h3";
-  return (
-    <section className={additional ? "record-progression__additional" : undefined}>
-      <Heading>{additional ? "Also requires" : "Prerequisites"}</Heading>
-      <RequirementList
-        entries={entries}
-        context={context}
-        witnesses={additional ? undefined : witnesses}
-      />
-    </section>
-  );
-}
-
-function RequirementList({
-  entries,
-  context,
-  witnesses,
-}: {
-  entries: ProgressionRequirementView[];
-  context: ProgressionContext;
-  witnesses?: ProgressionWitness[];
-}) {
+function requirementTree(entries: ProgressionRequirementView[]) {
   const roots: RequirementNode[] = [];
   const stack: RequirementNode[] = [];
   for (const item of entries) {
@@ -779,35 +805,49 @@ function RequirementList({
     (parent ? parent.children : roots).push(node);
     stack.push(node);
   }
-  const witnessByPath = new Map(witnesses?.map((match) => [match.path, match]));
-  return <RequirementNodes nodes={roots} context={context} witnesses={witnessByPath} />;
+  return roots;
+}
+
+function RequirementList({
+  entries,
+  context,
+}: {
+  entries: ProgressionRequirementView[];
+  context: ProgressionContext;
+}) {
+  return <RequirementNodes nodes={requirementTree(entries)} context={context} />;
 }
 
 function RequirementNodes({
   nodes,
   context,
-  witnesses,
 }: {
   nodes: RequirementNode[];
   context: ProgressionContext;
-  witnesses: Map<string, ProgressionWitness>;
 }) {
   return (
     <ul className="record-progression__requirements">
       {nodes.map(({ item, children }) => {
-        const witness = witnesses.get(item.path);
         const acquisition =
           item.companion &&
           context.companionAcquisition.find(
             ({ capability }) => capability === item.companion,
           );
         return (
-          <li key={item.path}>
+          <li
+            key={item.path}
+            className={
+              !item.navigation && !children.length
+                ? "record-progression__fact"
+                : undefined
+            }
+          >
             {item.navigation ? (
               <ProgressionReference
                 label={item.label}
                 linkSuffix={item.link_suffix}
                 navigation={item.navigation}
+                direction={item.has_prerequisites ? "up" : undefined}
                 context={{
                   ...context,
                   path: [...context.path, "requirement", item.path],
@@ -825,25 +865,91 @@ function RequirementNodes({
                 path={item.path}
               />
             )}
-            {witness && (witness.alternative || !witness.retain_requirement) && (
-              <span className="record-progression__witness">
-                {witness.alternative
-                  ? "Alternative prerequisite"
-                  : "Matching prerequisite"}
-              </span>
-            )}
             {children.length > 0 && (
-              <RequirementNodes
-                nodes={children}
-                context={context}
-                witnesses={witnesses}
-              />
+              <RequirementNodes nodes={children} context={context} />
             )}
           </li>
         );
       })}
     </ul>
   );
+}
+
+function RequirementProse({
+  entries,
+  label,
+  context,
+}: {
+  entries: ProgressionRequirementView[];
+  label: string;
+  context: ProgressionContext;
+}) {
+  const acquisitions = context.companionAcquisition.flatMap((acquisition) => {
+    const leaf = entries.find(({ companion }) => companion === acquisition.capability);
+    return leaf ? [{ acquisition, path: leaf.path }] : [];
+  });
+  return (
+    <>
+      <div className="record-progression__meta">
+        <strong>{label}</strong>{" "}
+        {requirementPhrase(requirementTree(entries), context, "and")}
+      </div>
+      {acquisitions.map(({ acquisition, path }) => (
+        <CompanionAcquisition
+          key={path}
+          acquisition={acquisition}
+          context={context}
+          path={path}
+        />
+      ))}
+    </>
+  );
+}
+
+function requirementPhrase(
+  nodes: RequirementNode[],
+  context: ProgressionContext,
+  conjunction: "and" | "or",
+): ReactNode {
+  return nodes.map(({ item, children }, index) => {
+    // Keep nested alternatives and conjunctions readable as units inside another group.
+    const grouped = nodes.length > 1 && children.length > 1;
+    const last = index === nodes.length - 1;
+    const comma = nodes.length > 2 || (grouped && conjunction === "and");
+    const separator = last ? `${comma ? "," : ""} ${conjunction} ` : ", ";
+    return (
+      <Fragment key={item.path}>
+        {index > 0 && separator}
+        {children.length > 0 ? (
+          <>
+            {grouped && "("}
+            {requirementPhrase(
+              children,
+              context,
+              item.kind === "any_of" ? "or" : "and",
+            )}
+            {grouped && ")"}
+          </>
+        ) : (
+          <span>
+            {item.navigation ? (
+              <ProgressionRecordLink
+                navigation={item.navigation}
+                context={context}
+                occurrence={item.path}
+                secondary
+              >
+                {item.label}
+              </ProgressionRecordLink>
+            ) : (
+              item.label
+            )}
+            {item.link_suffix}
+          </span>
+        )}
+      </Fragment>
+    );
+  });
 }
 
 function CompanionAcquisition({
@@ -855,12 +961,11 @@ function CompanionAcquisition({
   context: ProgressionContext;
   path: string;
 }) {
-  const key = JSON.stringify([
-    ...context.path,
-    "companion",
-    path,
-    acquisition.capability,
-  ]);
+  const acquisitionContext = {
+    ...context,
+    path: [...context.path, "companion", path, acquisition.capability],
+  };
+  const key = JSON.stringify(acquisitionContext.path);
   const expanded = context.expandedBranches.includes(key);
   const special = acquisition.providers.filter((provider) => provider.special);
   const specialRoutes = acquisition.providers.flatMap((provider) =>
@@ -883,10 +988,19 @@ function CompanionAcquisition({
                   key={provider.record.navigation.record_key}
                   className="record-progression__provider"
                 >
-                  <CompanionOption option={provider.record} context={context} />
+                  <CompanionOption
+                    option={provider.record}
+                    context={acquisitionContext}
+                  />
                   <CompanionRoutes
                     routes={provider.routes.filter((route) => !route.special)}
-                    context={context}
+                    context={{
+                      ...acquisitionContext,
+                      path: [
+                        ...acquisitionContext.path,
+                        provider.record.navigation.record_key,
+                      ],
+                    }}
                   />
                 </li>
               ))}
@@ -901,11 +1015,14 @@ function CompanionAcquisition({
               <ul>
                 {special.map((provider) => (
                   <li key={provider.record.navigation.record_key}>
-                    <CompanionOption option={provider.record} context={context} />
+                    <CompanionOption
+                      option={provider.record}
+                      context={acquisitionContext}
+                    />
                   </li>
                 ))}
               </ul>
-              <CompanionRoutes routes={specialRoutes} context={context} />
+              <CompanionRoutes routes={specialRoutes} context={acquisitionContext} />
             </div>
           )}
         </div>
@@ -924,19 +1041,23 @@ function CompanionRoutes({
   if (!routes.length) return null;
   return (
     <ul className="record-progression__acquisition-routes">
-      {routes.map(({ steps }) => (
-        <li key={JSON.stringify(steps.map((step) => step.navigation.record_key))}>
-          {steps.map((step, index) => (
-            <span
-              key={step.navigation.record_key}
-              className="record-progression__route-step"
-            >
-              {index > 0 && <ChevronRight size={13} aria-hidden="true" />}
-              <CompanionOption option={step} context={context} />
-            </span>
-          ))}
-        </li>
-      ))}
+      {routes.map(({ steps }) => {
+        const route = JSON.stringify(steps.map((step) => step.navigation.record_key));
+        const routeContext = { ...context, path: [...context.path, "route", route] };
+        return (
+          <li key={route}>
+            {steps.map((step, index) => (
+              <span
+                key={step.navigation.record_key}
+                className="record-progression__route-step"
+              >
+                {index > 0 && <ChevronRight size={13} aria-hidden="true" />}
+                <CompanionOption option={step} context={routeContext} />
+              </span>
+            ))}
+          </li>
+        );
+      })}
     </ul>
   );
 }
@@ -958,7 +1079,8 @@ function CompanionOption({
               {navigation ? (
                 <ProgressionRecordLink
                   navigation={navigation}
-                  onReference={context.onReference}
+                  context={context}
+                  occurrence={JSON.stringify([option.navigation.record_key, label])}
                   secondary
                 >
                   {label}
@@ -975,10 +1097,7 @@ function CompanionOption({
       {!option.contexts?.length && option.label && (
         <span className="record-progression__companion-meta">{option.label}</span>
       )}
-      <ProgressionRecordLink
-        navigation={option.navigation}
-        onReference={context.onReference}
-      >
+      <ProgressionRecordLink navigation={option.navigation} context={context}>
         {option.title}
       </ProgressionRecordLink>
       {option.level != null && option.level > 0 && (
@@ -990,19 +1109,36 @@ function CompanionOption({
   );
 }
 
+function useProgressionHandoffFocus(
+  key: string,
+  restore: ProgressionContext["restoreHandoff"],
+) {
+  return useCallback(
+    (link: HTMLElement | null) => {
+      if (link) restore(key, link);
+    },
+    [key, restore],
+  );
+}
+
 function ProgressionRecordLink({
   navigation,
-  onReference,
+  context,
+  occurrence = navigation.record_key,
   children,
   secondary = false,
 }: {
   navigation: RecordNavigationView;
-  onReference: RecordReferenceHandler;
+  context: ProgressionContext;
+  occurrence?: string;
   children: ReactNode;
   secondary?: boolean;
 }) {
+  const linkKey = JSON.stringify([...context.path, "reference", occurrence]);
+  const focusOnReturn = useProgressionHandoffFocus(linkKey, context.restoreHandoff);
   return (
     <AtlasLink
+      ref={focusOnReturn}
       {...recordDestination({
         recordKey: navigation.record_key,
         selection: navigation,
@@ -1015,7 +1151,17 @@ function ProgressionRecordLink({
       onClick={(event) => {
         if (!isPrimaryActivation(event)) return;
         event.preventDefault();
-        onReference(navigation.record_key, event.currentTarget, navigation);
+        context.onReference(
+          navigation.record_key,
+          event.currentTarget,
+          navigation,
+          undefined,
+          {
+            kind: "progression-list",
+            linkKey,
+            rememberHandoff: () => context.rememberHandoff(linkKey),
+          },
+        );
       }}
     >
       {children}
@@ -1033,7 +1179,7 @@ function ProgressionReference({
   level,
   metadata,
   details,
-  hasRelatedProgression = true,
+  direction,
 }: {
   context: ProgressionContext;
   label: string;
@@ -1044,69 +1190,60 @@ function ProgressionReference({
   level?: number | null;
   metadata?: ReactNode;
   details?: ReactNode;
-  hasRelatedProgression?: boolean;
+  direction?: "up" | "down";
 }) {
-  const router = useAtlasRouter();
-  const key = JSON.stringify(context.path);
-  const additionalRequirements = hasRelatedProgression
-    ? undefined
-    : alsoRequires(
-        flatPrerequisites(requirements),
-        witnesses,
-        context.shownPrerequisiteKeys,
-      );
-  const visibleRequirements = additionalRequirements ?? requirements;
-  const canExpand =
-    !context.ancestors.includes(navigation.record_key) &&
-    (hasRelatedProgression || Boolean(visibleRequirements?.length));
+  const branchId = useId();
+  const key = JSON.stringify([...context.path, direction]);
+  const canExpand = Boolean(
+    direction && !context.ancestors.includes(navigation.record_key),
+  );
   const expanded = canExpand && context.expandedBranches.includes(key);
+  const additional = alsoRequires(
+    flatPrerequisites(requirements),
+    witnesses,
+    context.shownPrerequisiteKeys,
+  );
+  const visibleRequirements = additional ?? requirements ?? [];
+  const branch = {
+    ...context,
+    ancestors: [...context.ancestors, navigation.record_key],
+  };
   const alternatives =
-    witnesses?.length && witnesses.every((entry) => entry.alternative);
-  const address = { recordKey: navigation.record_key, selection: navigation };
-  const destination = recordDestination({
-    ...address,
-    view: "explore",
-    tab: "progression",
-  });
-  const explore = context.ancestors[0] !== navigation.record_key && (
-    <InlineIconLink
-      label={"Explore progression for " + label}
-      title="Explore progression"
-      icon={<Compass aria-hidden="true" />}
-      href={destinationHref(destination)}
-      onClick={(event) => {
-        if (!isPrimaryActivation(event)) return;
-        event.preventDefault();
-        void navigateDestination(destination, undefined, router);
-      }}
-    />
-  );
-
-  const recordLink = (
-    <ProgressionRecordLink navigation={navigation} onReference={context.onReference}>
-      {label}
-    </ProgressionRecordLink>
-  );
-
+    witnesses?.length && witnesses.every((witness) => witness.alternative);
   return (
     <div className="record-progression__branch">
       <div className="record-progression__relation">
         <div className="record-progression__identity">
-          <InlineContext actions={explore}>
-            {linkSuffix ? (
-              <span>
-                {recordLink}
-                {linkSuffix}
-              </span>
-            ) : (
-              recordLink
-            )}
-          </InlineContext>
-          {metadata}
-          {Boolean(alternatives) && !expanded && (
-            <span className="record-progression__witness">
-              Alternative prerequisite
-            </span>
+          <div className="record-progression__name">
+            <InlineContext
+              actions={
+                expanded && (
+                  <OpenProgressionGraph
+                    branchKey={key}
+                    label={label}
+                    navigation={navigation}
+                    remember={context.rememberHandoff}
+                    restore={context.restoreHandoff}
+                  />
+                )
+              }
+            >
+              <ProgressionRecordLink navigation={navigation} context={context}>
+                {label}
+              </ProgressionRecordLink>
+              {linkSuffix}
+            </InlineContext>
+          </div>
+          {metadata && <div className="record-progression__meta">{metadata}</div>}
+          {visibleRequirements.length > 0 && (
+            <RequirementProse
+              entries={visibleRequirements}
+              label={additional ? "Also requires" : "Prerequisites"}
+              context={{ ...context, path: [...context.path, "details"] }}
+            />
+          )}
+          {Boolean(alternatives) && (
+            <div className="record-progression__meta">Alternative prerequisite</div>
           )}
         </div>
         {level != null && (
@@ -1116,6 +1253,7 @@ function ProgressionReference({
           <PaneIconButton
             label={expanded ? "Collapse " + label : "Expand " + label}
             aria-expanded={expanded}
+            aria-controls={expanded ? branchId : undefined}
             onClick={() => context.setBranchExpanded(key, !expanded)}
             icon={expanded ? <ChevronDown size={16} /> : <ChevronRight size={16} />}
           />
@@ -1123,26 +1261,54 @@ function ProgressionReference({
       </div>
       {details}
       {expanded && (
-        <div className="record-progression__branches">
-          {hasRelatedProgression ? (
-            <ProgressionOverview
-              {...context}
-              selection={navigation}
-              requirements={requirements}
-              witnesses={witnesses}
-            />
+        <div className="record-progression__branches" id={branchId}>
+          {direction === "up" ? (
+            <PrerequisiteBranch context={branch} selection={navigation} />
           ) : (
-            <div className="record-progression">
-              <ProgressionRequirements
-                entries={visibleRequirements}
-                additional={additionalRequirements !== undefined}
-                context={progressionBranch(context, navigation.record_key)}
-                witnesses={witnesses}
+            <section>
+              <h4>Leads to</h4>
+              <ProgressionResults
+                selection={navigation}
+                context={withPrerequisites(branch, navigation, requirements ?? [])}
+                direction="required_by"
               />
-            </div>
+            </section>
           )}
         </div>
       )}
     </div>
+  );
+}
+
+function OpenProgressionGraph({
+  branchKey,
+  label,
+  navigation,
+  remember,
+  restore,
+}: {
+  branchKey: string;
+  label: string;
+  navigation: RecordNavigationView;
+  remember: ProgressionContext["rememberHandoff"];
+  restore: ProgressionContext["restoreHandoff"];
+}) {
+  const router = useAtlasRouter();
+  const destination = recordProgressionDestination(navigation, true);
+  const focusOnReturn = useProgressionHandoffFocus(branchKey, restore);
+  return (
+    <InlineIconLink
+      ref={focusOnReturn}
+      href={destinationHref(destination)}
+      label={`View ${label} in graph`}
+      title="View in graph"
+      icon={<GitFork aria-hidden="true" />}
+      onClick={(event) => {
+        if (!isPrimaryActivation(event)) return;
+        event.preventDefault();
+        remember(branchKey);
+        void navigateDestination(destination, undefined, router);
+      }}
+    />
   );
 }
