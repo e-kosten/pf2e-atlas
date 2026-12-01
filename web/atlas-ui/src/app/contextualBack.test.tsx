@@ -33,8 +33,25 @@ test("one history serves Back, Forward, and a named return across nested views",
         >
           Read reference
         </button>
+        <button
+          onClick={() => {
+            reading.enter(true, true);
+            setReference(true);
+          }}
+        >
+          Read from an open reference
+        </button>
         <button onClick={() => reading.back()}>Back</button>
         <button onClick={() => results.returnToBase()}>Return to results</button>
+        <button
+          onClick={() => {
+            results.retire();
+            setReader(false);
+            setReference(false);
+          }}
+        >
+          Dismiss reader
+        </button>
         <button
           onClick={() => {
             reading.retire();
@@ -85,4 +102,21 @@ test("one history serves Back, Forward, and a named return across nested views",
   expect(view).toHaveTextContent("Record");
   await act(async () => history.back());
   expect(view).toHaveTextContent("Results");
+
+  click("Read record");
+  click("Read from an open reference");
+  expect(view).toHaveTextContent("Reference");
+  click("Dismiss reader");
+  expect(view).toHaveTextContent("Results");
+  await act(async () => history.forward());
+  await act(async () => history.forward());
+  expect(view).toHaveTextContent("Results");
+  await act(async () => history.back());
+  expect(view).toHaveTextContent("Results");
+  await act(async () => history.forward());
+  await act(async () => history.forward());
+  await act(async () => history.push("/lists"));
+  await act(async () => history.back());
+  expect(view).toHaveTextContent("Results");
+  expect(history.canGoBack()).toBe(false);
 });

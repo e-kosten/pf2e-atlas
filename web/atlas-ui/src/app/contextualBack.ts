@@ -10,6 +10,7 @@ export type ContextualStep = {
   owner: string;
   id: string;
   index: number;
+  baseHref?: string;
 };
 
 type RetiredStep = { index: number; baseHref: string };
@@ -151,9 +152,12 @@ export function useContextualBack<Frame>(
     if (!router) return;
     const history = router.history;
     let previous = history.location;
+    const isRetired = (step: ContextualStep) =>
+      retiredByRouter.get(router)?.has(step.id);
     function updateDepth(location: Entry) {
       const eligible = (location.state.atlasContextualSteps ?? []).filter(
-        (step) => step.owner === owner && frames.current.has(step.id),
+        (step) =>
+          step.owner === owner && frames.current.has(step.id) && !isRetired(step),
       );
       const active = eligible[eligible.length - 1];
       setDepth(
@@ -176,13 +180,15 @@ export function useContextualBack<Frame>(
       const incoming = lastStep(toSteps, owner);
       if (outgoing?.id === incoming?.id) return;
 
-      const departingFrame = outgoing && frames.current.get(outgoing.id);
+      const departingFrame =
+        outgoing && !isRetired(outgoing) && frames.current.get(outgoing.id);
       if (departingFrame) {
         const snapshot = onCapture();
         if (snapshot !== undefined) departingFrame.after = snapshot;
       }
 
-      const arrivingFrame = incoming && frames.current.get(incoming.id);
+      const arrivingFrame =
+        incoming && !isRetired(incoming) && frames.current.get(incoming.id);
       if (arrivingFrame) {
         if (!outgoing && location.state.__TSR_index > from.state.__TSR_index) {
           const root = toSteps.find((step) => step.owner === owner);
@@ -199,7 +205,8 @@ export function useContextualBack<Frame>(
       const root = fromSteps.find((step) => step.owner === owner);
       const baseline = root && frames.current.get(root.id);
       if (root && baseline) {
-        if (location.state.__TSR_index === root.index - 1) onRestore(baseline.before);
+        if (!isRetired(root) && location.state.__TSR_index === root.index - 1)
+          onRestore(baseline.before);
         else onExit();
       }
     });
@@ -229,12 +236,13 @@ export function useContextualBack<Frame>(
         owner,
         id: crypto.randomUUID(),
         index: location.state.__TSR_index + (existingOrigin ? 0 : 1),
+        baseHref: existingOrigin?.href ?? location.href,
       };
       frames.current.set(step.id, {
         before,
         after,
         index: step.index,
-        baseHref: existingOrigin?.href ?? location.href,
+        baseHref: step.baseHref,
       });
       if (frames.current.size > 48)
         frames.current.delete(frames.current.keys().next().value!);
@@ -304,20 +312,27 @@ export function useContextualBack<Frame>(
     [currentSteps, owner],
   );
 
+  const ownedSuffix = useCallback(() => {
+    if (!router) return;
+    const steps = currentSteps();
+    const start = steps.findIndex(
+      (step) => step.owner === owner && frames.current.has(step.id),
+    );
+    if (start < 0) return;
+    const suffix = steps.slice(start);
+    const index = router.history.location.state.__TSR_index;
+    const base = frames.current.get(suffix[0]!.id)!;
+    const target = index - suffix.length;
+    if (suffix.every((step, i) => step.index === target + i + 1))
+      return { suffix, base, index, target };
+  }, [currentSteps, owner, router]);
+
   const returnToBase = useCallback(
     (onReturned?: () => void, onInterrupted?: () => void) => {
-      if (!router || !router.history.canGoBack()) return false;
-      const steps = currentSteps();
-      const start = steps.findIndex(
-        (step) => step.owner === owner && frames.current.has(step.id),
-      );
-      if (start < 0) return false;
-      const suffix = steps.slice(start);
-      const index = router.history.location.state.__TSR_index;
-      const base = frames.current.get(suffix[0]!.id)!;
-      if (!suffix.every((step, i) => step.index === index - suffix.length + i + 1))
-        return false;
-      const target = index - suffix.length;
+      if (!router?.history.canGoBack()) return false;
+      const destination = ownedSuffix();
+      if (!destination) return false;
+      const { suffix, base, index, target } = destination;
       if (onReturned) {
         const history = router.history;
         const unsubscribe = history.subscribe(({ action, location }) => {
@@ -353,7 +368,7 @@ export function useContextualBack<Frame>(
       );
       return true;
     },
-    [currentSteps, owner, router],
+    [ownedSuffix, router],
   );
 
   const retire = useCallback(
@@ -363,6 +378,15 @@ export function useContextualBack<Frame>(
         const entries = retiredSteps(router);
         for (const [id, { index, baseHref }] of frames.current)
           entries.set(id, { index, baseHref });
+        const destination = returnToOrigin && ownedSuffix();
+        if (destination) {
+          const href = router.history.location.href;
+          // Explicitly ending the parent view also ends its nested same-address views.
+          for (const step of destination.suffix) {
+            if (step.baseHref === href)
+              entries.set(step.id, { index: step.index, baseHref: href });
+          }
+        }
         while (entries.size > 144) entries.delete(entries.keys().next().value!);
       }
       const traveling = returnToOrigin && returnToBase(onReturned, onInterrupted);
@@ -370,7 +394,7 @@ export function useContextualBack<Frame>(
       setDepth(0);
       return traveling;
     },
-    [returnToBase, router],
+    [ownedSuffix, returnToBase, router],
   );
 
   const cancelLatest = useCallback(() => {
