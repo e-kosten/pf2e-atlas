@@ -1192,6 +1192,19 @@ fn editor_metadata_preserves_catalog_authority_and_orders_common_product_fields(
             .find(|f| f.definition.id == definition.id)
             .unwrap();
         assert_eq!(field.definition, definition);
+        if definition.path == "rarity" {
+            assert_eq!(
+                field
+                    .choices
+                    .iter()
+                    .map(|choice| choice.value.clone())
+                    .collect::<Vec<_>>(),
+                ["common", "uncommon", "rare", "unique"]
+                    .map(|value| atlas_domain::QueryLiteral::String(value.into())),
+                "{}",
+                definition.id
+            );
+        }
         assert_eq!(
             field
                 .operators
