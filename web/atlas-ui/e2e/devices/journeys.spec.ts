@@ -789,11 +789,61 @@ test("range filter focus follows the opening input and Escape closes only the ra
   await expect(picker).toBeVisible();
 });
 
+test("adding and removing Kind keeps the range editable in the toolbar", async ({
+  page,
+}, info) => {
+  await page.goto("/search");
+  await showSearchFilters(page, info);
+  const generalRange = page.getByRole("button", { name: /^Edit Level \/ Rank range:/ });
+  await activate(generalRange, info);
+  await page.getByRole("textbox", { name: "Level / Rank minimum" }).fill("0");
+  await expect(generalRange).toHaveAccessibleName(
+    "Edit Level / Rank range: 0 or higher",
+  );
+  await page.keyboard.press("Escape");
+
+  await activate(
+    page.getByRole("button", { name: "Edit Kind filter", exact: true }),
+    info,
+  );
+  await activate(page.getByRole("button", { name: /^Kind: Creature, neutral;/ }), info);
+  const close = page.getByRole("button", { name: "Close", exact: true });
+  if (await close.isVisible()) await activate(close, info);
+  else await page.keyboard.press("Escape");
+
+  const level = page.getByRole("button", { name: "Edit Level range: 0 or higher" });
+  await activate(level, info);
+  await expect(page.getByRole("textbox", { name: "Level minimum" })).toHaveValue("0");
+  await page.getByRole("textbox", { name: "Level maximum" }).fill("4");
+  await expect(
+    page.getByRole("button", { name: "Edit Level range: 0 to 4" }),
+  ).toBeEnabled();
+  await page.keyboard.press("Escape");
+
+  await activate(
+    page.getByRole("button", { name: "Remove included Creature from Kind" }),
+    info,
+  );
+  await expect(generalRange).toHaveAccessibleName("Edit Level / Rank range: 0 to 4");
+  await activate(generalRange, info);
+  await expect(page.getByRole("textbox", { name: "Level / Rank minimum" })).toHaveValue(
+    "0",
+  );
+  await expect(page.getByRole("textbox", { name: "Level / Rank maximum" })).toHaveValue(
+    "4",
+  );
+});
+
 test("a quick range keeps typing local until the current toolbar is ready", async ({
   page,
 }, info) => {
   const kind = { kind: "in", field: "kind", values: ["creature"] } as const;
-  const firstBound = { kind: "compare", field: "level", op: "gte", value: 1 } as const;
+  const firstBound = {
+    kind: "compare",
+    field: "level_or_rank",
+    op: "gte",
+    value: 1,
+  } as const;
   const { promise: hold, resolve: release } = Promise.withResolvers<void>();
   let held = false;
   await page.route("**/api/filters/editor", async (route) => {
