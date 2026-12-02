@@ -558,6 +558,38 @@ fn actor_collection_availability_is_independent_of_zero_and_empty() {
     }
 }
 #[test]
+fn creature_land_speed_omits_an_explicit_null_leaf_in_the_reader() {
+    for (speed, expected) in [
+        (
+            json!({"value":null,"otherSpeeds":[{"type":"fly","value":60}]}),
+            QueryFieldState::NotApplicable,
+        ),
+        (
+            json!({"value":null,"otherSpeeds":[]}),
+            QueryFieldState::NotApplicable,
+        ),
+        (json!({"value":0,"otherSpeeds":[]}), QueryFieldState::Value),
+        (json!(null), QueryFieldState::Null),
+        (json!({"otherSpeeds":[]}), QueryFieldState::Missing),
+        (json!({"value":"unknown"}), QueryFieldState::Invalid),
+    ] {
+        let input = record(
+            "actors",
+            "Actor",
+            json!({"_id":"aaaaaaaaaaaaaaaa","type":"npc","system":{"attributes":{"speed":speed}}}),
+        );
+        let node = SourceQueryView::new(input.record.source(), "actors", "").source;
+        let actor = actor::authored_actor(&input.record, node, "fixture", None);
+        assert_eq!(actor.land_speed.state, expected, "{speed}");
+        assert_eq!(
+            actor.land_speed.value.as_ref(),
+            speed.get("value").and_then(serde_json::Value::as_number),
+            "{speed}"
+        );
+    }
+}
+
+#[test]
 fn custom_iwr_qualifiers_use_the_authored_label_without_evaluating_predicates() {
     let input = record(
         "actors",

@@ -18,6 +18,7 @@ import {
   ActorSkills,
   ActorAwareness,
   ActorMovement,
+  hasActorMovement,
   ActorLanguages,
   type CastingAnnotations,
 } from "./ActorReference";
@@ -97,12 +98,10 @@ export function CreatureReference({
     : actor;
   const activities = overviewActor.activities.value ?? [];
   const hasStatistics =
+    hasActorMovement(actor) ||
     [
       actor.perception,
       actor.senses,
-      actor.land_speed,
-      actor.movement,
-      actor.movement_details,
       actor.perception_details,
       actor.languages,
       actor.language_details,

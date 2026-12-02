@@ -92,7 +92,13 @@ pub(in crate::commands::record) fn render(
     line(out, "");
     line(out, "");
     optional_text(out, "Movement details", &actor.movement_details);
-    optional_number(out, "Speed", &actor.land_speed, false, " feet");
+    if actor.land_speed.state == QueryFieldState::NotApplicable
+        && actor.movement.value.as_ref().is_some_and(Vec::is_empty)
+    {
+        line(out, "No speed listed");
+    } else {
+        optional_number(out, "Speed", &actor.land_speed, false, " feet");
+    }
     if let Some(movements) = collection(out, "Other speeds", &actor.movement) {
         for movement in movements {
             line(

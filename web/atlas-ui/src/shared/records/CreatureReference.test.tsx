@@ -19,6 +19,43 @@ import {
 const render = (ui: React.ReactNode) =>
   renderWithContext(ui, { wrapper: RouterTestContext });
 
+it("shows a fly Speed, an unlisted Speed, and an explicit zero distinctly", () => {
+  const actor = actorFixture();
+  actor.land_speed = { state: "not_applicable", value: null, adjustment: null };
+  actor.movement = knownFact([
+    { movement_type: knownFact("fly"), feet: numberFact(60) },
+  ]);
+  // Movement should keep Statistics visible even when all other facts are absent.
+  const absent = { state: "not_applicable" as const, value: null };
+  actor.perception = { ...absent, adjustment: null };
+  actor.senses = absent;
+  actor.perception_details = absent;
+  actor.abilities = absent;
+  actor.skills = absent;
+  actor.languages = absent;
+  actor.language_details = absent;
+  const props = { recordKey: "actors:flyer", prose: null, onReference: vi.fn() };
+  const { rerender } = render(<CreatureReference {...props} actor={actor} />);
+
+  expect(screen.getByText("fly").parentElement).toHaveTextContent("fly 60 feet");
+  expect(screen.queryByText("Speed")).not.toBeInTheDocument();
+  expect(screen.queryByText("No speed listed")).not.toBeInTheDocument();
+
+  const withoutSpeeds = { ...actor, movement: knownFact([]) };
+  rerender(<CreatureReference {...props} actor={withoutSpeeds} />);
+  expect(screen.getByText("No speed listed")).toBeVisible();
+  expect(screen.queryByText("[null]")).not.toBeInTheDocument();
+
+  rerender(
+    <CreatureReference
+      {...props}
+      actor={{ ...withoutSpeeds, land_speed: numberFact(0) }}
+    />,
+  );
+  expect(screen.getByText("Speed").parentElement).toHaveTextContent("Speed 0 feet");
+  expect(screen.queryByText("No speed listed")).not.toBeInTheDocument();
+});
+
 it("prioritizes complete prose in exploration and retains it after encounter tasks", () => {
   const actor = actorFixture();
   actor.movement_details = { state: "missing", value: null };
