@@ -413,13 +413,18 @@ export function ActorAwareness({
     </div>
   );
 }
+export function hasActorMovement(actor: ActorPresentationView) {
+  return (
+    hasReadingFact(actor.land_speed) ||
+    hasReadingFact(actor.movement, { required: true }) ||
+    hasReadingFact(actor.movement_details)
+  );
+}
+
 export function ActorMovement({ actor }: { actor: ActorPresentationView }) {
-  if (
-    ![actor.land_speed, actor.movement, actor.movement_details].some((fact) =>
-      hasReadingFact(fact as FactView<unknown>),
-    )
-  )
-    return null;
+  if (!hasActorMovement(actor)) return null;
+  const noSpeedListed =
+    actor.land_speed.state === "not_applicable" && actor.movement.value?.length === 0;
   return (
     <section className="actor-reference__movement">
       <div className="record-fact-list">
@@ -428,6 +433,7 @@ export function ActorMovement({ actor }: { actor: ActorPresentationView }) {
             <NumberFact fact={actor.land_speed} unit=" feet" label="Speed" />
           </FactRow>
         )}
+        {noSpeedListed && <div>No speed listed</div>}
         {actor.movement.state !== "value" && (
           <FactLine label="Other movement" fact={actor.movement} />
         )}

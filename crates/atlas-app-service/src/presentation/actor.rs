@@ -165,7 +165,10 @@ pub(crate) fn authored_actor(
         skills: fact(a.npc_skills().map(|_| skills)),
         movement,
         movement_details: fact(a.movement_details().map(str::to_owned)),
-        land_speed: number(a.land_speed()),
+        land_speed: number(
+            a.npc_speed()
+                .and_then(|speed| omit_null_leaf((&speed.value).into())),
+        ),
         immunities: if defenses {
             iwr(a.iwr(ActorIwrKind::Immunity))
         } else {

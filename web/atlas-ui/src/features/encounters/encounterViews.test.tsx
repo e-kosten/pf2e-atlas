@@ -1649,6 +1649,7 @@ describe("encounter views", () => {
       within(runtimeSection).getByRole("button", { name: "Spend reaction" }),
     ).toBeEnabled();
     expect(screen.queryByText("Speed")).not.toBeInTheDocument();
+    expect(screen.queryByText("No speed listed")).not.toBeInTheDocument();
     expect(screen.getByLabelText("HP summary")).toBeVisible();
     expect(screen.queryByRole("navigation", { name: "Creature sections" })).toBeNull();
   });
@@ -4192,6 +4193,7 @@ function participantPresentationFixture({
     speed === undefined
       ? { state: "not_applicable", value: null, adjustment: null }
       : numberFact(speed);
+  if (kind === "pc") actor.movement = unavailableFact("not_applicable");
   if (speedBase !== undefined)
     actor.land_speed.adjustment = {
       authored: speedBase,
