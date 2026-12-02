@@ -795,12 +795,17 @@ test("adding and removing Kind keeps the range editable in the toolbar", async (
   await page.goto("/search");
   await showSearchFilters(page, info);
   const generalRange = page.getByRole("button", { name: /^Edit Level \/ Rank range:/ });
+  const generalEditor = page.getByRole("dialog", { name: "Level / Rank", exact: true });
+  const generalMinimum = generalEditor.getByRole("textbox", {
+    name: "Level / Rank minimum",
+  });
   await activate(generalRange, info);
-  await page.getByRole("textbox", { name: "Level / Rank minimum" }).fill("0");
+  await generalMinimum.fill("0");
   await expect(generalRange).toHaveAccessibleName(
     "Edit Level / Rank range: 0 or higher",
   );
-  await page.keyboard.press("Escape");
+  await generalMinimum.press("Escape");
+  await expect(generalEditor).toBeHidden();
 
   await activate(
     page.getByRole("button", { name: "Edit Kind filter", exact: true }),
@@ -812,13 +817,18 @@ test("adding and removing Kind keeps the range editable in the toolbar", async (
   else await page.keyboard.press("Escape");
 
   const level = page.getByRole("button", { name: "Edit Level range: 0 or higher" });
+  const levelEditor = page.getByRole("dialog", { name: "Level", exact: true });
+  const levelMaximum = levelEditor.getByRole("textbox", { name: "Level maximum" });
   await activate(level, info);
-  await expect(page.getByRole("textbox", { name: "Level minimum" })).toHaveValue("0");
-  await page.getByRole("textbox", { name: "Level maximum" }).fill("4");
+  await expect(levelEditor.getByRole("textbox", { name: "Level minimum" })).toHaveValue(
+    "0",
+  );
+  await levelMaximum.fill("4");
   await expect(
     page.getByRole("button", { name: "Edit Level range: 0 to 4" }),
   ).toBeEnabled();
-  await page.keyboard.press("Escape");
+  await levelMaximum.press("Escape");
+  await expect(levelEditor).toBeHidden();
 
   await activate(
     page.getByRole("button", { name: "Remove included Creature from Kind" }),
@@ -826,12 +836,10 @@ test("adding and removing Kind keeps the range editable in the toolbar", async (
   );
   await expect(generalRange).toHaveAccessibleName("Edit Level / Rank range: 0 to 4");
   await activate(generalRange, info);
-  await expect(page.getByRole("textbox", { name: "Level / Rank minimum" })).toHaveValue(
-    "0",
-  );
-  await expect(page.getByRole("textbox", { name: "Level / Rank maximum" })).toHaveValue(
-    "4",
-  );
+  await expect(generalMinimum).toHaveValue("0");
+  await expect(
+    generalEditor.getByRole("textbox", { name: "Level / Rank maximum" }),
+  ).toHaveValue("4");
 });
 
 test("a saved exact Level range stays editable until cleared", async ({
@@ -850,7 +858,8 @@ test("a saved exact Level range stays editable until cleared", async ({
     page.getByRole("button", { name: "Edit Level range: 3 or higher" }),
     info,
   );
-  const minimum = page.getByRole("textbox", { name: "Level minimum" });
+  const levelEditor = page.getByRole("dialog", { name: "Level", exact: true });
+  const minimum = levelEditor.getByRole("textbox", { name: "Level minimum" });
   await expect(minimum).toHaveValue("3");
   await minimum.fill("");
   await expect(
@@ -861,7 +870,8 @@ test("a saved exact Level range stays editable until cleared", async ({
   await expect(
     page.getByRole("button", { name: "Edit Level range: 2 or higher" }),
   ).toBeEnabled();
-  await page.keyboard.press("Escape");
+  await minimum.press("Escape");
+  await expect(levelEditor).toBeHidden();
   await activate(
     page.getByRole("button", { name: "Remove included Creature from Kind" }),
     info,
