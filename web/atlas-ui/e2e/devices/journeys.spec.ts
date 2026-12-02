@@ -789,11 +789,108 @@ test("range filter focus follows the opening input and Escape closes only the ra
   await expect(picker).toBeVisible();
 });
 
+test("adding and removing Kind keeps the range editable in the toolbar", async ({
+  page,
+}, info) => {
+  await page.goto("/search");
+  await showSearchFilters(page, info);
+  const generalRange = page.getByRole("button", { name: /^Edit Level \/ Rank range:/ });
+  const generalEditor = page.getByRole("dialog", { name: "Level / Rank", exact: true });
+  const generalMinimum = generalEditor.getByRole("textbox", {
+    name: "Level / Rank minimum",
+  });
+  await activate(generalRange, info);
+  await generalMinimum.fill("0");
+  await expect(generalRange).toHaveAccessibleName(
+    "Edit Level / Rank range: 0 or higher",
+  );
+  await generalMinimum.press("Escape");
+  await expect(generalEditor).toBeHidden();
+
+  await activate(
+    page.getByRole("button", { name: "Edit Kind filter", exact: true }),
+    info,
+  );
+  await activate(page.getByRole("button", { name: /^Kind: Creature, neutral;/ }), info);
+  const close = page.getByRole("button", { name: "Close", exact: true });
+  if (await close.isVisible()) await activate(close, info);
+  else await page.keyboard.press("Escape");
+
+  const level = page.getByRole("button", { name: "Edit Level range: 0 or higher" });
+  const levelEditor = page.getByRole("dialog", { name: "Level", exact: true });
+  const levelMaximum = levelEditor.getByRole("textbox", { name: "Level maximum" });
+  await activate(level, info);
+  await expect(levelEditor.getByRole("textbox", { name: "Level minimum" })).toHaveValue(
+    "0",
+  );
+  await levelMaximum.fill("4");
+  await expect(
+    page.getByRole("button", { name: "Edit Level range: 0 to 4" }),
+  ).toBeEnabled();
+  await levelMaximum.press("Escape");
+  await expect(levelEditor).toBeHidden();
+
+  await activate(
+    page.getByRole("button", { name: "Remove included Creature from Kind" }),
+    info,
+  );
+  await expect(generalRange).toHaveAccessibleName("Edit Level / Rank range: 0 to 4");
+  await activate(generalRange, info);
+  await expect(generalMinimum).toHaveValue("0");
+  await expect(
+    generalEditor.getByRole("textbox", { name: "Level / Rank maximum" }),
+  ).toHaveValue("4");
+});
+
+test("a saved exact Level range stays editable until cleared", async ({
+  page,
+}, info) => {
+  const filter = encodeFilterUrl({
+    kind: "all_of",
+    children: [
+      { kind: "in", field: "kind", values: ["creature"] },
+      { kind: "compare", field: "level", op: "gte", value: 3 },
+    ],
+  });
+  await page.goto(`/search?filter=${filter}`);
+  await showSearchFilters(page, info);
+  await activate(
+    page.getByRole("button", { name: "Edit Level range: 3 or higher" }),
+    info,
+  );
+  const levelEditor = page.getByRole("dialog", { name: "Level", exact: true });
+  const minimum = levelEditor.getByRole("textbox", { name: "Level minimum" });
+  await expect(minimum).toHaveValue("3");
+  await minimum.fill("");
+  await expect(
+    page.getByRole("button", { name: "Edit Level range: Any" }),
+  ).toBeEnabled();
+  await expect(minimum).toBeFocused();
+  await minimum.fill("2");
+  await expect(
+    page.getByRole("button", { name: "Edit Level range: 2 or higher" }),
+  ).toBeEnabled();
+  await minimum.press("Escape");
+  await expect(levelEditor).toBeHidden();
+  await activate(
+    page.getByRole("button", { name: "Remove included Creature from Kind" }),
+    info,
+  );
+  await expect(
+    page.getByRole("button", { name: "Edit Level / Rank range: 2 or higher" }),
+  ).toBeEnabled();
+});
+
 test("a quick range keeps typing local until the current toolbar is ready", async ({
   page,
 }, info) => {
   const kind = { kind: "in", field: "kind", values: ["creature"] } as const;
-  const firstBound = { kind: "compare", field: "level", op: "gte", value: 1 } as const;
+  const firstBound = {
+    kind: "compare",
+    field: "level_or_rank",
+    op: "gte",
+    value: 1,
+  } as const;
   const { promise: hold, resolve: release } = Promise.withResolvers<void>();
   let held = false;
   await page.route("**/api/filters/editor", async (route) => {

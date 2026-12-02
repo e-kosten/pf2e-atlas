@@ -342,11 +342,14 @@ fn quick_specialists(
 
 fn active_field(predicate: &QueryPredicate, id: &str) -> bool {
     match &predicate.expression {
-        QueryExpression::AllOf { children } => children.iter().any(|child| active_field(child, id)),
+        QueryExpression::AllOf { children } | QueryExpression::AnyOf { children } => {
+            children.iter().any(|child| active_field(child, id))
+        }
         QueryExpression::Not { predicate } => active_field(predicate, id),
         QueryExpression::Compare { field, .. }
         | QueryExpression::In { field, .. }
-        | QueryExpression::SetMatch { field, .. } => field == id,
+        | QueryExpression::SetMatch { field, .. }
+        | QueryExpression::StateMatch { field, .. } => field == id,
         _ => false,
     }
 }
@@ -378,21 +381,33 @@ pub(crate) fn resolve(
     let scope = filter
         .and_then(|filter| kind_scope(filter, &journal_packs))
         .filter(|scope| !scope.atoms.is_empty());
-    let toolbar_ids: Vec<_> = if let Some(scope) = scope.as_ref() {
+    let numeric = scope.as_ref().and_then(|scope| {
         let can_show = |id| {
             fields
                 .get(id)
                 .is_some_and(|field| scope.atoms.iter().any(|kind| covers(field, kind)))
         };
-        let numeric = match (can_show(LEVEL), can_show(RANK)) {
-            (true, true) => Some(LEVEL_OR_RANK),
-            (true, false) => Some(LEVEL),
-            (false, true) => Some(RANK),
-            (false, false) => None,
+        let (scoped_field, label) = match (can_show(LEVEL), can_show(RANK)) {
+            (true, true) => (LEVEL_OR_RANK, fields.get(LEVEL_OR_RANK)?.label.as_str()),
+            (true, false) => (LEVEL, "Level"),
+            (false, true) => (RANK, "Rank"),
+            (false, false) => return None,
         };
+        // New ranges use one predicate across Kind changes. An existing exact
+        // field can still use the quick editor in its original scope.
+        let id = if filter.is_some_and(|filter| {
+            active_field(filter, scoped_field) && !active_field(filter, LEVEL_OR_RANK)
+        }) {
+            scoped_field
+        } else {
+            LEVEL_OR_RANK
+        };
+        Some((id, label))
+    });
+    let toolbar_ids: Vec<_> = if let Some(scope) = scope.as_ref() {
         ["kind"]
             .into_iter()
-            .chain(numeric)
+            .chain(numeric.map(|(id, _)| id))
             .chain([RARITY, TRAITS].into_iter().filter(|id| {
                 fields.get(id).is_some_and(|field| {
                     let parent_recommends = scope.named_parent == Some("character_advancement")
@@ -415,7 +430,15 @@ pub(crate) fn resolve(
 
     let toolbar_fields = toolbar_ids
         .iter()
-        .filter_map(|id| fields.get(id).map(|field| quick_view(field)))
+        .filter_map(|id| {
+            let mut view = quick_view(fields.get(id)?);
+            if let Some((numeric_id, label)) = numeric
+                && *id == numeric_id
+            {
+                view.label = label.into();
+            }
+            Some(view)
+        })
         .collect();
     let retained_fields = [LEVEL, RANK, LEVEL_OR_RANK, RARITY, TRAITS, PRICE, BULK]
         .into_iter()
@@ -471,6 +494,77 @@ mod tests {
             .iter()
             .map(|field| field.field_id.as_str())
             .collect()
+    }
+
+    fn field_order(toolbar: &SearchFilterToolbarView) -> Vec<&str> {
+        toolbar
+            .fields
+            .iter()
+            .map(|field| match field.field_id.as_str() {
+                LEVEL_OR_RANK => field.label.as_str(),
+                id => id,
+            })
+            .collect()
+    }
+
+    #[test]
+    fn range_keeps_the_common_field_as_kind_changes() {
+        for (selection, label) in [
+            (&[][..], Some("Level / Rank")),
+            (&["creature"][..], Some("Level")),
+            (&["all_spells"][..], Some("Rank")),
+            (&["creature", "all_spells"][..], Some("Level / Rank")),
+            (&["background"][..], None),
+        ] {
+            let range = json!({"kind":"compare","field":LEVEL_OR_RANK,"op":"gte","value":3});
+            let filter = if selection.is_empty() {
+                range
+            } else {
+                json!({"kind":"all_of","children":[kind(selection),range]})
+            };
+            let toolbar = view(filter);
+            let numeric = toolbar
+                .fields
+                .iter()
+                .find(|field| matches!(field.field_id.as_str(), LEVEL | RANK | LEVEL_OR_RANK));
+            assert_eq!(
+                numeric.map(|field| (field.field_id.as_str(), field.label.as_str())),
+                label.map(|label| (LEVEL_OR_RANK, label)),
+                "{selection:?}",
+            );
+            assert_eq!(
+                toolbar
+                    .retained_fields
+                    .iter()
+                    .any(|field| field.field_id == LEVEL_OR_RANK),
+                label.is_none(),
+                "{selection:?}",
+            );
+        }
+    }
+
+    #[test]
+    fn existing_exact_ranges_stay_editable_in_the_matching_scope() {
+        for (selection, id, label) in [("creature", LEVEL, "Level"), ("all_spells", RANK, "Rank")] {
+            let scope = kind(&[selection]);
+            let exact = json!({"kind":"compare","field":id,"op":"gte","value":3});
+            let toolbar = view(json!({"kind":"all_of","children":[scope,exact]}));
+            let numeric = &toolbar.fields[1];
+            assert_eq!(
+                (numeric.field_id.as_str(), numeric.label.as_str()),
+                (id, label)
+            );
+            assert!(toolbar.retained_fields.is_empty());
+
+            let toolbar = view(exact.clone());
+            assert!(ids(&toolbar).contains(&LEVEL_OR_RANK));
+            assert_eq!(toolbar.retained_fields[0].field_id, id);
+
+            let common = json!({"kind":"compare","field":LEVEL_OR_RANK,"op":"lte","value":4});
+            let toolbar = view(json!({"kind":"all_of","children":[scope,exact,common]}));
+            assert_eq!(toolbar.fields[1].field_id, LEVEL_OR_RANK);
+            assert_eq!(toolbar.retained_fields[0].field_id, id);
+        }
     }
 
     #[test]
@@ -550,29 +644,33 @@ mod tests {
         for (selection, expected) in [
             (
                 &["armor", "weapon"][..],
-                vec!["kind", LEVEL, RARITY, TRAITS, PRICE, BULK],
+                vec!["kind", "Level", RARITY, TRAITS, PRICE, BULK],
             ),
             (
                 &["weapon", "armor"],
-                vec!["kind", LEVEL, RARITY, TRAITS, PRICE, BULK],
+                vec!["kind", "Level", RARITY, TRAITS, PRICE, BULK],
             ),
-            (&["weapon", "armor", "kit"], vec!["kind", LEVEL]),
-            (&equipment[..], vec!["kind", LEVEL]),
+            (&["weapon", "armor", "kit"], vec!["kind", "Level"]),
+            (&equipment[..], vec!["kind", "Level"]),
             (
                 &["all_equipment", "armor"],
-                vec!["kind", LEVEL, RARITY, TRAITS, PRICE, BULK],
+                vec!["kind", "Level", RARITY, TRAITS, PRICE, BULK],
             ),
-            (&["all_equipment", "background"], vec!["kind", LEVEL]),
-            (&spell_kinds[..], vec!["kind", RANK, RARITY, TRAITS]),
-            (&["spell", "ritual"], vec!["kind", RANK, RARITY, TRAITS]),
+            (&["all_equipment", "background"], vec!["kind", "Level"]),
+            (&spell_kinds[..], vec!["kind", "Rank", RARITY, TRAITS]),
+            (&["spell", "ritual"], vec!["kind", "Rank", RARITY, TRAITS]),
             (
                 &["cantrip", "focus_spell", "spell"],
-                vec!["kind", RANK, RARITY, TRAITS, TRADITION, CAST_ACTIONS],
+                vec!["kind", "Rank", RARITY, TRAITS, TRADITION, CAST_ACTIONS],
             ),
-            (&["cantrip", "ritual"], vec!["kind", RANK, RARITY, TRAITS]),
-            (&["spell", "background"], vec!["kind", RANK, RARITY]),
+            (&["cantrip", "ritual"], vec!["kind", "Rank", RARITY, TRAITS]),
+            (&["spell", "background"], vec!["kind", "Rank", RARITY]),
         ] {
-            assert_eq!(ids(&view(kind(selection))), expected, "{selection:?}");
+            assert_eq!(
+                field_order(&view(kind(selection))),
+                expected,
+                "{selection:?}"
+            );
         }
     }
 
@@ -584,11 +682,11 @@ mod tests {
             ]}))
         };
         assert_eq!(
-            ids(&without(&["kit"])),
-            ["kind", LEVEL, RARITY, TRAITS, PRICE, BULK]
+            field_order(&without(&["kit"])),
+            ["kind", "Level", RARITY, TRAITS, PRICE, BULK]
         );
         assert_eq!(
-            ids(&without(&[
+            field_order(&without(&[
                 "ammunition",
                 "armor",
                 "consumable",
@@ -597,7 +695,7 @@ mod tests {
                 "shield",
                 "weapon"
             ])),
-            ["kind", LEVEL, PRICE, BULK]
+            ["kind", "Level", PRICE, BULK]
         );
     }
 
@@ -644,28 +742,34 @@ mod tests {
     fn only_ordinary_root_kind_conjunctions_adapt() {
         let toolbar =
             view(json!({"kind":"any_of","children":[kind(&["spell"]),kind(&["background"])]}));
-        assert_eq!(ids(&toolbar), vec!["kind", LEVEL_OR_RANK, RARITY, TRAITS]);
+        assert_eq!(
+            field_order(&toolbar),
+            vec!["kind", "Level / Rank", RARITY, TRAITS]
+        );
         assert!(toolbar.kind_scope.is_none());
 
         let exclusion = json!({"kind":"all_of","children":[kind(&["all_spells"]),
             {"kind":"not","predicate":kind(&["spell"])}]});
         let toolbar = view(exclusion.clone());
         assert_eq!(
-            ids(&toolbar),
-            vec!["kind", RANK, RARITY, TRAITS, TRADITION, CAST_ACTIONS]
+            field_order(&toolbar),
+            vec!["kind", "Rank", RARITY, TRAITS, TRADITION, CAST_ACTIONS]
         );
         assert_eq!(serde_json::to_value(toolbar.kind_scope).unwrap(), exclusion);
         assert!(!toolbar.has_refinements);
         let only_rituals = view(json!({"kind":"all_of","children":[kind(&["all_spells"]),
             {"kind":"not","predicate":kind(&["spell", "cantrip", "focus_spell"])}]}));
         assert_eq!(
-            ids(&only_rituals),
-            vec!["kind", RANK, RARITY, TRAITS, CAST_TIME]
+            field_order(&only_rituals),
+            vec!["kind", "Rank", RARITY, TRAITS, CAST_TIME]
         );
         let empty = view(json!({"kind":"all_of","children":[kind(&["spell"]),
             {"kind":"not","predicate":kind(&["all_spells"])}]}));
         assert!(empty.kind_scope.is_none());
-        assert_eq!(ids(&empty), vec!["kind", LEVEL_OR_RANK, RARITY, TRAITS]);
+        assert_eq!(
+            field_order(&empty),
+            vec!["kind", "Level / Rank", RARITY, TRAITS]
+        );
     }
 
     #[test]
@@ -687,24 +791,24 @@ mod tests {
     fn every_public_kind_has_its_approved_ordered_toolbar() {
         let expected: &[(&str, &[&str])] = &[
             ("action", &[TRAITS, "action.type", "action.category"]),
-            ("affliction", &[LEVEL, TRAITS]),
-            ("all_deities", &[LEVEL]),
-            ("all_equipment", &[LEVEL, RARITY, TRAITS, PRICE, BULK]),
+            ("affliction", &["Level", TRAITS]),
+            ("all_deities", &["Level"]),
+            ("all_equipment", &["Level", RARITY, TRAITS, PRICE, BULK]),
             (
                 "all_spells",
-                &[RANK, RARITY, TRAITS, TRADITION, CAST_ACTIONS],
+                &["Rank", RARITY, TRAITS, TRADITION, CAST_ACTIONS],
             ),
-            ("ammunition", &[LEVEL, RARITY, TRAITS, PRICE]),
+            ("ammunition", &["Level", RARITY, TRAITS, PRICE]),
             (
                 "ancestry",
                 &[RARITY, TRAITS, "ancestry.default_boosts", "ancestry.vision"],
             ),
-            ("ancestry_feat", &[LEVEL, RARITY, TRAITS, "action.type"]),
-            ("ancestry_feature", &[LEVEL, TRAITS]),
+            ("ancestry_feat", &["Level", RARITY, TRAITS, "action.type"]),
+            ("ancestry_feature", &["Level", TRAITS]),
             (
                 "armor",
                 &[
-                    LEVEL,
+                    "Level",
                     RARITY,
                     TRAITS,
                     "armor.category",
@@ -712,8 +816,8 @@ mod tests {
                     PRICE,
                 ],
             ),
-            ("army", &[LEVEL, RARITY]),
-            ("army_tactic", &[LEVEL, TRAITS]),
+            ("army", &["Level", RARITY]),
+            ("army_tactic", &["Level", TRAITS]),
             ("army_war_action", &[TRAITS, "action.count"]),
             (
                 "background",
@@ -723,26 +827,29 @@ mod tests {
                     "background.skill_training",
                 ],
             ),
-            ("bonus_feat", &[LEVEL, TRAITS, "action.type"]),
-            ("cantrip", &[RANK, RARITY, TRAITS, TRADITION, CAST_ACTIONS]),
+            ("bonus_feat", &["Level", TRAITS, "action.type"]),
+            (
+                "cantrip",
+                &["Rank", RARITY, TRAITS, TRADITION, CAST_ACTIONS],
+            ),
             (
                 "focus_spell",
-                &[RANK, RARITY, TRAITS, TRADITION, CAST_ACTIONS],
+                &["Rank", RARITY, TRAITS, TRADITION, CAST_ACTIONS],
             ),
-            ("character", &[LEVEL, "languages"]),
+            ("character", &["Level", "languages"]),
             (
                 "character_advancement",
-                &[LEVEL, RARITY, TRAITS, "action.type"],
+                &["Level", RARITY, TRAITS, "action.type"],
             ),
             ("character_creation", &[RARITY]),
             ("class", &[RARITY, "class.key_attributes"]),
-            ("class_feat", &[LEVEL, RARITY, TRAITS, "action.type"]),
-            ("class_feature", &[LEVEL, RARITY, TRAITS]),
+            ("class_feat", &["Level", RARITY, TRAITS, "action.type"]),
+            ("class_feature", &["Level", RARITY, TRAITS]),
             ("condition", &[]),
             (
                 "consumable",
                 &[
-                    LEVEL,
+                    "Level",
                     RARITY,
                     TRAITS,
                     "consumable.category",
@@ -750,22 +857,22 @@ mod tests {
                     "physical.usage",
                 ],
             ),
-            ("container", &[LEVEL, RARITY, TRAITS, PRICE, BULK]),
-            ("creature", &[LEVEL, RARITY, TRAITS]),
+            ("container", &["Level", RARITY, TRAITS, PRICE, BULK]),
+            ("creature", &["Level", RARITY, TRAITS]),
             ("deity", &["deity.domains.primary", "deity.favored_weapons"]),
-            ("deity_boon", &[LEVEL, RARITY, TRAITS]),
-            ("deity_curse", &[LEVEL]),
-            ("effect", &[LEVEL, "effect.duration.unit"]),
+            ("deity_boon", &["Level", RARITY, TRAITS]),
+            ("deity_curse", &["Level"]),
+            ("effect", &["Level", "effect.duration.unit"]),
             ("familiar", &[]),
             (
                 "general_equipment",
-                &[LEVEL, RARITY, TRAITS, PRICE, "physical.usage", BULK],
+                &["Level", RARITY, TRAITS, PRICE, "physical.usage", BULK],
             ),
-            ("general_feat", &[LEVEL, RARITY, TRAITS]),
+            ("general_feat", &["Level", RARITY, TRAITS]),
             (
                 "hazard",
                 &[
-                    LEVEL,
+                    "Level",
                     RARITY,
                     TRAITS,
                     "hazard.complexity",
@@ -783,17 +890,17 @@ mod tests {
             ),
             ("journal", &[]),
             ("kingdom_activity", &[TRAITS]),
-            ("kingdom_and_warfare", &[LEVEL, TRAITS]),
-            ("kingdom_feat", &[LEVEL, TRAITS]),
-            ("kingdom_feature", &[LEVEL]),
+            ("kingdom_and_warfare", &["Level", TRAITS]),
+            ("kingdom_feat", &["Level", TRAITS]),
+            ("kingdom_feature", &["Level"]),
             ("kit", &[]),
-            ("mythic_calling", &[LEVEL, RARITY, TRAITS]),
-            ("ritual", &[RANK, RARITY, TRAITS, CAST_TIME]),
+            ("mythic_calling", &["Level", RARITY, TRAITS]),
+            ("ritual", &["Rank", RARITY, TRAITS, CAST_TIME]),
             ("roll_table", &[]),
             (
                 "shield",
                 &[
-                    LEVEL,
+                    "Level",
                     RARITY,
                     TRAITS,
                     "shield.hardness",
@@ -801,15 +908,15 @@ mod tests {
                     PRICE,
                 ],
             ),
-            ("skill_feat", &[LEVEL, RARITY, TRAITS, "action.type"]),
-            ("society_boon", &[LEVEL, RARITY]),
-            ("spell", &[RANK, RARITY, TRAITS, TRADITION, CAST_ACTIONS]),
-            ("treasure", &[LEVEL, PRICE]),
-            ("vehicle", &[LEVEL, RARITY, TRAITS, "body.size"]),
+            ("skill_feat", &["Level", RARITY, TRAITS, "action.type"]),
+            ("society_boon", &["Level", RARITY]),
+            ("spell", &["Rank", RARITY, TRAITS, TRADITION, CAST_ACTIONS]),
+            ("treasure", &["Level", PRICE]),
+            ("vehicle", &["Level", RARITY, TRAITS, "body.size"]),
             (
                 "weapon",
                 &[
-                    LEVEL,
+                    "Level",
                     RARITY,
                     TRAITS,
                     "weapon.category",
@@ -827,10 +934,10 @@ mod tests {
             let expected = std::iter::once("kind")
                 .chain(fields.iter().copied())
                 .collect::<Vec<_>>();
-            assert_eq!(ids(&view(kind(&[id]))), expected, "{id}");
+            assert_eq!(field_order(&view(kind(&[id]))), expected, "{id}");
         }
         for pack in ["journal_pack/journals", "journal_pack/criticaldeck"] {
-            assert_eq!(ids(&view(kind(&[pack]))), ["kind"], "{pack}");
+            assert_eq!(field_order(&view(kind(&[pack]))), ["kind"], "{pack}");
         }
     }
 }
