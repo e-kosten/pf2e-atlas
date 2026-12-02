@@ -24,6 +24,7 @@ import {
   DownOutlined,
   CloseOutlined,
   FilterOutlined,
+  UpOutlined,
 } from "@ant-design/icons";
 import {
   createContext,
@@ -216,6 +217,8 @@ export function FilterControls({
   );
   const [criteriaPreference, setCriteriaOpen] = useState<boolean>();
   const criteriaOpen = criteriaPreference ?? !compactToolbar;
+  const desktopExpanded = !compactToolbar && criteriaOpen;
+  const DisclosureIcon = criteriaOpen ? UpOutlined : DownOutlined;
   const { search, setSearch } = workspace;
   const [advanced, setAdvanced] = useState(false);
   useImperativeHandle(ref, () => ({
@@ -834,16 +837,41 @@ export function FilterControls({
                 {collapseToolbar ? (
                   <div className="filter-controls__search-actions">
                     {searchRowEnd}
-                    <FilterDisclosureButton
-                      ref={disclosure}
-                      className="filter-controls__disclosure"
-                      count={filterCount}
-                      aria-expanded={criteriaOpen}
-                      aria-controls={
-                        compactToolbar ? criteriaId : `${criteriaId} ${selectionsId}`
-                      }
-                      onClick={() => setCriteriaOpen(!criteriaOpen)}
-                    />
+                    <Tooltip
+                      title={desktopExpanded ? "Hide filters" : undefined}
+                      open={desktopExpanded ? undefined : false}
+                      trigger={["hover", "focus"]}
+                    >
+                      <FilterDisclosureButton
+                        ref={disclosure}
+                        className="filter-controls__disclosure"
+                        data-quiet={desktopExpanded || undefined}
+                        count={filterCount}
+                        icon={
+                          compactToolbar ? undefined : (
+                            <DisclosureIcon aria-hidden="true" />
+                          )
+                        }
+                        iconPlacement={compactToolbar ? "start" : "end"}
+                        aria-label={desktopExpanded ? "Hide filters" : undefined}
+                        aria-description={
+                          !compactToolbar && !criteriaOpen && filterCount > 0
+                            ? "Filters are active"
+                            : undefined
+                        }
+                        aria-expanded={criteriaOpen}
+                        aria-controls={
+                          compactToolbar ? criteriaId : `${criteriaId} ${selectionsId}`
+                        }
+                        onClick={() => setCriteriaOpen(!criteriaOpen)}
+                      >
+                        {compactToolbar
+                          ? undefined
+                          : criteriaOpen
+                            ? null
+                            : "Show filters"}
+                      </FilterDisclosureButton>
+                    </Tooltip>
                   </div>
                 ) : (
                   searchRowEnd

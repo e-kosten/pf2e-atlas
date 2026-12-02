@@ -15,15 +15,13 @@ import { PrimaryToolbar } from "../ui/PrimaryToolbar";
 
 export function FilterDisclosureButton({
   count,
+  icon = <FilterOutlined aria-hidden="true" />,
+  children = count ? `Filters (${count})` : "Filters",
   ...props
 }: ComponentPropsWithRef<typeof Button> & { count: number }) {
   return (
-    <Button
-      {...props}
-      icon={<FilterOutlined aria-hidden="true" />}
-      data-applied={count > 0}
-    >
-      {count ? `Filters (${count})` : "Filters"}
+    <Button {...props} icon={icon} data-applied={count > 0}>
+      {children}
     </Button>
   );
 }

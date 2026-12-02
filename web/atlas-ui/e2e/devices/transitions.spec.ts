@@ -96,7 +96,8 @@ test("desktop Search can hide active filters while keeping the open reader", asy
   page,
 }) => {
   await page.goto(landedSearch);
-  const filters = page.getByRole("button", { name: "Filters (1)", exact: true });
+  const hideFilters = page.getByRole("button", { name: "Hide filters", exact: true });
+  const showFilters = page.getByRole("button", { name: "Show filters", exact: true });
   const kind = page.getByRole("button", { name: "Edit Kind filter", exact: true });
   const chip = page.getByRole("button", {
     name: "Remove included Creature from Kind",
@@ -105,18 +106,23 @@ test("desktop Search can hide active filters while keeping the open reader", asy
   const row = page.locator(`[data-record-key="${sentinel}"]`);
   const reader = page.getByRole("heading", { name: /^Signal Pulse\b/ });
 
-  await expect(filters).toHaveAttribute("aria-expanded", "true");
+  await expect(hideFilters).toHaveAttribute("aria-expanded", "true");
   await expect(chip).toBeVisible();
   await expect(reader).toBeVisible();
   const expandedRowTop = (await row.boundingBox())!.y;
-  const filterPosition = (await filters.boundingBox())!.x;
+  const expandedToggle = (await hideFilters.boundingBox())!;
   const filteredUrl = page.url();
 
-  await filters.click();
-  await expect(filters).toHaveAttribute("aria-expanded", "false");
+  await hideFilters.click();
+  await expect(showFilters).toHaveAttribute("aria-expanded", "false");
+  await expect(showFilters).toHaveAccessibleDescription("Filters are active");
+  await expect(showFilters).toBeFocused();
   await expect(kind).toBeHidden();
   await expect(chip).toBeHidden();
-  expect((await filters.boundingBox())!.x).toBeCloseTo(filterPosition);
+  const collapsedToggle = (await showFilters.boundingBox())!;
+  expect(collapsedToggle.x + collapsedToggle.width).toBeCloseTo(
+    expandedToggle.x + expandedToggle.width,
+  );
   await expect
     .poll(async () => (await row.boundingBox())?.y)
     .toBeLessThan(expandedRowTop);
@@ -126,14 +132,16 @@ test("desktop Search can hide active filters while keeping the open reader", asy
 
   // A deliberate disclosure choice survives the compact-height breakpoint.
   await page.setViewportSize({ width: 1100, height: 500 });
-  await expect(filters).toHaveAttribute("aria-expanded", "false");
+  await expect(
+    page.getByRole("button", { name: "Filters (1)", exact: true }),
+  ).toHaveAttribute("aria-expanded", "false");
   await expect(chip).toBeVisible();
   await page.setViewportSize({ width: 1100, height: 700 });
   await expect(chip).toBeHidden();
-  await filters.press("Enter");
+  await showFilters.press("Enter");
   await expect(chip).toBeVisible();
   await kind.press("Escape");
-  await expect(filters).toBeFocused();
+  await expect(showFilters).toBeFocused();
   await expect(kind).toBeHidden();
   await expect(page).toHaveURL(filteredUrl);
 });
