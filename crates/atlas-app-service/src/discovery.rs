@@ -168,6 +168,15 @@ pub(crate) fn filter_editor_view(
                 vec![]
             })
             .collect();
+        if definition.path == "rarity" {
+            let rarity_order = ["common", "uncommon", "rare", "unique"];
+            choices.sort_by_key(|choice| {
+                rarity_order
+                    .iter()
+                    .position(|rarity| matches!(&choice.value, QueryLiteral::String(value) if value == rarity))
+                    .unwrap_or(rarity_order.len())
+            });
+        }
         if definition.path == "physical.usage" {
             choices = crate::physical_labels::USAGES
                 .iter()
