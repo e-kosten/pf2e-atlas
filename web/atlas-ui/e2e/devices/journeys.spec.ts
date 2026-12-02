@@ -834,6 +834,43 @@ test("adding and removing Kind keeps the range editable in the toolbar", async (
   );
 });
 
+test("a saved exact Level range stays editable until cleared", async ({
+  page,
+}, info) => {
+  const filter = encodeFilterUrl({
+    kind: "all_of",
+    children: [
+      { kind: "in", field: "kind", values: ["creature"] },
+      { kind: "compare", field: "level", op: "gte", value: 3 },
+    ],
+  });
+  await page.goto(`/search?filter=${filter}`);
+  await showSearchFilters(page, info);
+  await activate(
+    page.getByRole("button", { name: "Edit Level range: 3 or higher" }),
+    info,
+  );
+  const minimum = page.getByRole("textbox", { name: "Level minimum" });
+  await expect(minimum).toHaveValue("3");
+  await minimum.fill("");
+  await expect(
+    page.getByRole("button", { name: "Edit Level range: Any" }),
+  ).toBeEnabled();
+  await expect(minimum).toBeFocused();
+  await minimum.fill("2");
+  await expect(
+    page.getByRole("button", { name: "Edit Level range: 2 or higher" }),
+  ).toBeEnabled();
+  await page.keyboard.press("Escape");
+  await activate(
+    page.getByRole("button", { name: "Remove included Creature from Kind" }),
+    info,
+  );
+  await expect(
+    page.getByRole("button", { name: "Edit Level / Rank range: 2 or higher" }),
+  ).toBeEnabled();
+});
+
 test("a quick range keeps typing local until the current toolbar is ready", async ({
   page,
 }, info) => {

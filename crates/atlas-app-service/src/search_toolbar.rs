@@ -342,11 +342,14 @@ fn quick_specialists(
 
 fn active_field(predicate: &QueryPredicate, id: &str) -> bool {
     match &predicate.expression {
-        QueryExpression::AllOf { children } => children.iter().any(|child| active_field(child, id)),
+        QueryExpression::AllOf { children } | QueryExpression::AnyOf { children } => {
+            children.iter().any(|child| active_field(child, id))
+        }
         QueryExpression::Not { predicate } => active_field(predicate, id),
         QueryExpression::Compare { field, .. }
         | QueryExpression::In { field, .. }
-        | QueryExpression::SetMatch { field, .. } => field == id,
+        | QueryExpression::SetMatch { field, .. }
+        | QueryExpression::StateMatch { field, .. } => field == id,
         _ => false,
     }
 }
@@ -378,23 +381,33 @@ pub(crate) fn resolve(
     let scope = filter
         .and_then(|filter| kind_scope(filter, &journal_packs))
         .filter(|scope| !scope.atoms.is_empty());
-    let numeric_label = scope.as_ref().and_then(|scope| {
+    let numeric = scope.as_ref().and_then(|scope| {
         let can_show = |id| {
             fields
                 .get(id)
                 .is_some_and(|field| scope.atoms.iter().any(|kind| covers(field, kind)))
         };
-        match (can_show(LEVEL), can_show(RANK)) {
-            (true, true) => fields.get(LEVEL_OR_RANK).map(|field| field.label.as_str()),
-            (true, false) => Some("Level"),
-            (false, true) => Some("Rank"),
-            (false, false) => None,
-        }
+        let (scoped_field, label) = match (can_show(LEVEL), can_show(RANK)) {
+            (true, true) => (LEVEL_OR_RANK, fields.get(LEVEL_OR_RANK)?.label.as_str()),
+            (true, false) => (LEVEL, "Level"),
+            (false, true) => (RANK, "Rank"),
+            (false, false) => return None,
+        };
+        // New ranges use one predicate across Kind changes. An existing exact
+        // field can still use the quick editor in its original scope.
+        let id = if filter.is_some_and(|filter| {
+            active_field(filter, scoped_field) && !active_field(filter, LEVEL_OR_RANK)
+        }) {
+            scoped_field
+        } else {
+            LEVEL_OR_RANK
+        };
+        Some((id, label))
     });
     let toolbar_ids: Vec<_> = if let Some(scope) = scope.as_ref() {
         ["kind"]
             .into_iter()
-            .chain(numeric_label.map(|_| LEVEL_OR_RANK))
+            .chain(numeric.map(|(id, _)| id))
             .chain([RARITY, TRAITS].into_iter().filter(|id| {
                 fields.get(id).is_some_and(|field| {
                     let parent_recommends = scope.named_parent == Some("character_advancement")
@@ -419,9 +432,8 @@ pub(crate) fn resolve(
         .iter()
         .filter_map(|id| {
             let mut view = quick_view(fields.get(id)?);
-            // Keep the same range predicate as the Kind selection changes.
-            if *id == LEVEL_OR_RANK
-                && let Some(label) = numeric_label
+            if let Some((numeric_id, label)) = numeric
+                && *id == numeric_id
             {
                 view.label = label.into();
             }
@@ -528,6 +540,30 @@ mod tests {
                 label.is_none(),
                 "{selection:?}",
             );
+        }
+    }
+
+    #[test]
+    fn existing_exact_ranges_stay_editable_in_the_matching_scope() {
+        for (selection, id, label) in [("creature", LEVEL, "Level"), ("all_spells", RANK, "Rank")] {
+            let scope = kind(&[selection]);
+            let exact = json!({"kind":"compare","field":id,"op":"gte","value":3});
+            let toolbar = view(json!({"kind":"all_of","children":[scope,exact]}));
+            let numeric = &toolbar.fields[1];
+            assert_eq!(
+                (numeric.field_id.as_str(), numeric.label.as_str()),
+                (id, label)
+            );
+            assert!(toolbar.retained_fields.is_empty());
+
+            let toolbar = view(exact.clone());
+            assert!(ids(&toolbar).contains(&LEVEL_OR_RANK));
+            assert_eq!(toolbar.retained_fields[0].field_id, id);
+
+            let common = json!({"kind":"compare","field":LEVEL_OR_RANK,"op":"lte","value":4});
+            let toolbar = view(json!({"kind":"all_of","children":[scope,exact,common]}));
+            assert_eq!(toolbar.fields[1].field_id, LEVEL_OR_RANK);
+            assert_eq!(toolbar.retained_fields[0].field_id, id);
         }
     }
 

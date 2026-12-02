@@ -581,10 +581,14 @@ export function FilterControls({
           )}
           {quickFields.map((field) => {
             const id = field.definition.id;
+            // Clearing an exact range can change the field behind this editor.
+            const isLevelOrRank =
+              scopedToolbar &&
+              (id === "level" || id === "spell.rank" || id === "level_or_rank");
             const pending = toolbarCriteriaPending && id !== "kind";
             return (
               <CommonFilter
-                key={id + ":" + draftRevision}
+                key={(isLevelOrRank ? "level_or_rank" : id) + ":" + draftRevision}
                 field={field}
                 pending={pending}
                 keepEditing={workspace.filterToolbarKindMatches === true}
