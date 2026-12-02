@@ -1,3 +1,4 @@
+import { literalInputProps } from "../ui/forms/literalInputProps";
 import { FilterDisclosure, FilterDisclosureButton } from "./FilterDisclosure";
 import { FilterFieldSelect } from "./FilterFieldSelect";
 import { useSearchToolbarMotion } from "./useSearchToolbarMotion";
@@ -1232,6 +1233,7 @@ function CommonRange({
         <label className="filter-range__bound" htmlFor={id + "-minimum"}>
           {!compact && <span>Minimum</span>}
           <Input
+            {...literalInputProps}
             ref={minimumRef}
             id={id + "-minimum"}
             prefix={
@@ -1244,7 +1246,6 @@ function CommonRange({
             aria-describedby={message ? id + "-error" : undefined}
             name={field.definition.id + "-minimum"}
             inputMode="decimal"
-            autoComplete="off"
             placeholder="Any"
             status={message ? "error" : undefined}
             value={range[0]}
@@ -1254,6 +1255,7 @@ function CommonRange({
         <label className="filter-range__bound" htmlFor={id + "-maximum"}>
           {!compact && <span>Maximum</span>}
           <Input
+            {...literalInputProps}
             id={id + "-maximum"}
             prefix={
               compact ? (
@@ -1265,7 +1267,6 @@ function CommonRange({
             aria-describedby={message ? id + "-error" : undefined}
             name={field.definition.id + "-maximum"}
             inputMode="decimal"
-            autoComplete="off"
             placeholder="Any"
             status={message ? "error" : undefined}
             value={range[1]}

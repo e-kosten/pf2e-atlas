@@ -1,3 +1,5 @@
+import { literalInputProps } from "../../shared/ui/forms/literalInputProps";
+import { searchableSelectProps } from "../../shared/ui/pickers/searchableSelectProps";
 import { useSavedWritesPaused } from "../../shared/feedback/SavedWritesPaused";
 import { isUnconfirmedMutation } from "../../api/apiError";
 import { CheckListDirectory } from "./CheckListDirectory";
@@ -110,6 +112,7 @@ export function CreateListModal({
           rules={[{ required: true, whitespace: true, message: "Name is required." }]}
         >
           <Input
+            {...literalInputProps}
             aria-invalid={nameConflict ? true : undefined}
             onChange={() => {
               if (nameConflict) create.reset();
@@ -138,6 +141,7 @@ export function CreateListModal({
           }
         >
           <Select
+            {...searchableSelectProps}
             loading={lists.isFetching}
             mode="tags"
             showSearch={{ optionFilterProp: "label" }}

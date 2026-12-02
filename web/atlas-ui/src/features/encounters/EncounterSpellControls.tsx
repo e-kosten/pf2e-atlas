@@ -1,3 +1,4 @@
+import { literalInputProps } from "../../shared/ui/forms/literalInputProps";
 import { referenceQueryMeta } from "../../shared/queries/referenceQueries";
 import { userErrorMessage } from "../../shared/feedback/errorMessages";
 import { ErrorNotice } from "../../shared/feedback/ErrorNotice";
@@ -343,6 +344,7 @@ export function EncounterSpellResources({
             <span>{resource.label}</span>
             <Space>
               <InputNumber
+                {...literalInputProps}
                 aria-label={`${resource.label} remaining`}
                 min={0}
                 max={resource.capacity}

@@ -1,3 +1,4 @@
+import { literalInputProps } from "../../shared/ui/forms/literalInputProps";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import { Button, Segmented, Select } from "antd";
 import { useRef, useState } from "react";
@@ -170,6 +171,7 @@ function PageJump({
     <label className="page-jump">
       <span className="sr-only">Current page</span>
       <input
+        {...literalInputProps}
         aria-label="Current page"
         className="inline-editable"
         disabled={disabled}

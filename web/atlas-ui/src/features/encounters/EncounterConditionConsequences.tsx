@@ -1,3 +1,4 @@
+import { literalInputProps } from "../../shared/ui/forms/literalInputProps";
 import { referenceQueryMeta } from "../../shared/queries/referenceQueries";
 import { userErrorMessage } from "../../shared/feedback/errorMessages";
 import { ErrorNotice } from "../../shared/feedback/ErrorNotice";
@@ -86,6 +87,7 @@ export function EncounterConditionConsequences({
           <label>
             Level{" "}
             <InputNumber
+              {...literalInputProps}
               aria-label="Level for Drained"
               min={-1}
               max={Number.MAX_SAFE_INTEGER}

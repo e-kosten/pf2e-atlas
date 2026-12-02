@@ -1,3 +1,4 @@
+import { literalInputProps } from "../../shared/ui/forms/literalInputProps";
 import { useContextualBack } from "../../app/contextualBack";
 import type { CharacterAbilityView as AbilityView } from "../../app/routeSearch";
 import { Button, Dropdown, Input, List, Space, Typography } from "antd";
@@ -264,6 +265,7 @@ export function PcAbilityBrowser({
                 {doc?.imported && (
                   <>
                     <Input
+                      {...literalInputProps}
                       aria-label="Find an ability"
                       ref={abilityFilter}
                       placeholder="Find an ability"

@@ -1,3 +1,4 @@
+import { literalInputProps } from "../../shared/ui/forms/literalInputProps";
 import { Button, InputNumber, Space, Tooltip } from "antd";
 import { Minus, Plus, X } from "lucide-react";
 export function ConditionValueInput({
@@ -66,6 +67,7 @@ export function ConditionValueInput({
         />
       </Tooltip>
       <InputNumber
+        {...literalInputProps}
         aria-label={name}
         min={minimum === 0 ? undefined : minimum}
         changeOnBlur={minimum !== 0}

@@ -1,3 +1,4 @@
+import { literalInputProps } from "../../shared/ui/forms/literalInputProps";
 import { userErrorMessage } from "../../shared/feedback/errorMessages";
 import { ErrorNotice } from "../../shared/feedback/ErrorNotice";
 import { Dice5 } from "lucide-react";
@@ -260,6 +261,7 @@ export function EncounterPersistentRecovery({
                     rules={[nonNegativeIntegerRule(true)]}
                   >
                     <InputNumber
+                      {...literalInputProps}
                       aria-label="Recovery DC"
                       min={0}
                       max={100}

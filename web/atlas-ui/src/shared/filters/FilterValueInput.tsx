@@ -1,3 +1,5 @@
+import { literalInputProps } from "../ui/forms/literalInputProps";
+import { searchableSelectProps } from "../ui/pickers/searchableSelectProps";
 import { Input, Select, theme } from "antd";
 import { useState } from "react";
 import { AdvancedVocabularyPicker } from "./FilterChoicePicker";
@@ -108,6 +110,7 @@ export function FilterValueInput({
     return (
       <div className="filter-range">
         <Input
+          {...literalInputProps}
           aria-label={label + " minimum"}
           name={definition.id + "-minimum"}
           inputMode="decimal"
@@ -116,6 +119,7 @@ export function FilterValueInput({
           onChange={(event) => onChange([event.target.value, range[1]])}
         />
         <Input
+          {...literalInputProps}
           aria-label={label + " maximum"}
           name={definition.id + "-maximum"}
           inputMode="decimal"
@@ -130,6 +134,7 @@ export function FilterValueInput({
   if (field.short_choices)
     return (
       <Select
+        {...searchableSelectProps}
         className="filter-value-control"
         aria-label={label}
         placeholder="Choose value…"
@@ -218,9 +223,9 @@ export function FilterValueInput({
     );
   return (
     <Input
+      {...literalInputProps}
       aria-label={label}
       name={definition.id}
-      autoComplete="off"
       inputMode={definition.field_type === "number" ? "decimal" : undefined}
       placeholder={definition.units ? definition.units + "…" : "Value…"}
       value={String(value ?? "")}

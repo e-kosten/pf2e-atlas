@@ -1,3 +1,4 @@
+import { literalInputProps } from "../../shared/ui/forms/literalInputProps";
 import { MarkdownEditor } from "../../shared/documents/MarkdownEditor";
 import { useSavedWritesPaused } from "../../shared/feedback/SavedWritesPaused";
 import { ErrorNotice } from "../../shared/feedback/ErrorNotice";
@@ -95,7 +96,7 @@ export function CreateEncounterModal({
           label="Name"
           rules={[{ required: true, whitespace: true, message: "Name is required." }]}
         >
-          <Input />
+          <Input {...literalInputProps} />
         </Form.Item>
       </Form>
     </EncounterModal>
@@ -261,7 +262,7 @@ export function EditEncounterForm({
             },
           ]}
         >
-          <Input />
+          <Input {...literalInputProps} />
         </Form.Item>
         <Form.Item name="description" label="Description">
           <Input />
@@ -283,6 +284,7 @@ export function EditEncounterForm({
           ]}
         >
           <InputNumber
+            {...literalInputProps}
             min={1}
             max={86400}
             precision={0}

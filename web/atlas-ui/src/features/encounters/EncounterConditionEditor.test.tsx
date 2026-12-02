@@ -224,9 +224,10 @@ it("keeps optional details collapsed for basic entry and reveals them on request
   expect(screen.queryByRole("textbox", { name: "Condition note" })).toBeNull();
   fireEvent.click(screen.getByRole("button", { name: /^(Add|Hide) details$/ }));
 
-  await waitFor(() =>
-    expect(screen.getByRole("textbox", { name: "Condition note" })).toBeVisible(),
-  );
+  const note = await screen.findByRole("textbox", { name: "Condition note" });
+  expect(note).toBeVisible();
+  expect(note).not.toHaveAttribute("autocomplete", "off");
+  expect(note).not.toHaveAttribute("autocorrect", "off");
 });
 
 it("defaults round timing to self and lets the GM choose another boundary and turn", async () => {
@@ -516,7 +517,15 @@ it("offers one numeric default flat-check DC and one-row damage fields without r
   expect(screen.getByPlaceholderText("Formula, e.g. 1d6")).toHaveAccessibleName(
     "Damage formula",
   );
-  expect(screen.getByRole("combobox", { name: "Damage type" })).toBeVisible();
+  for (const field of [
+    screen.getByRole("combobox", { name: "Add condition" }),
+    screen.getByRole("combobox", { name: "Damage type" }),
+    screen.getByRole("textbox", { name: "Damage formula" }),
+  ]) {
+    expect(field).toBeInstanceOf(HTMLInputElement);
+    expect(field).toHaveAttribute("autocomplete", "off");
+    expect(field).toHaveAttribute("autocorrect", "off");
+  }
   expect(screen.queryByRole("combobox", { name: "Persistent recovery" })).toBeNull();
   fireEvent.change(screen.getByRole("textbox", { name: "Damage formula" }), {
     target: { value: "2d6" },

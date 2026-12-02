@@ -1,3 +1,4 @@
+import { literalInputProps } from "../../shared/ui/forms/literalInputProps";
 import { ErrorNotice } from "../../shared/feedback/ErrorNotice";
 import { Button, Form, Input, Space } from "antd";
 import { useEffect, useId, type ReactNode } from "react";
@@ -86,7 +87,7 @@ export function EncounterHpEditor({
         }}
       >
         <Form.Item name="current" label="Current HP">
-          <Input aria-label="Current HP" placeholder="Unknown" />
+          <Input {...literalInputProps} aria-label="Current HP" placeholder="Unknown" />
         </Form.Item>
         <Form.Item
           name="maximum"
@@ -104,10 +105,10 @@ export function EncounterHpEditor({
             ) : undefined
           }
         >
-          <Input aria-label="Maximum HP" placeholder="Unknown" />
+          <Input {...literalInputProps} aria-label="Maximum HP" placeholder="Unknown" />
         </Form.Item>
         <Form.Item name="temporary" label="Temporary HP">
-          <Input aria-label="Temporary HP" />
+          <Input {...literalInputProps} aria-label="Temporary HP" />
         </Form.Item>
         <Space wrap>
           <Button

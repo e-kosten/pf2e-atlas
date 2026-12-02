@@ -1,3 +1,4 @@
+import { literalInputProps } from "../../shared/ui/forms/literalInputProps";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Button, Checkbox, Form, Input, InputNumber } from "antd";
 import type { InputRef } from "antd";
@@ -182,7 +183,7 @@ export function RenameParty({
           label="Party name"
           rules={[{ required: true, whitespace: true, message: "Enter a party name." }]}
         >
-          <Input ref={input} maxLength={255} />
+          <Input {...literalInputProps} ref={input} maxLength={255} />
         </Form.Item>
       </Form>
     </PartyEditDialog>
@@ -261,6 +262,7 @@ export function SetPartyLevels({
         <div className="party-level-target">
           <label htmlFor={`${id}-level`}>New level</label>
           <InputNumber
+            {...literalInputProps}
             id={`${id}-level`}
             ref={input}
             min={1}

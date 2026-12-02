@@ -1,3 +1,4 @@
+import { literalInputProps } from "../../shared/ui/forms/literalInputProps";
 import { isUnconfirmedMutation } from "../../api/apiError";
 import { Button, Flex, Input, List, Select } from "antd";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
@@ -236,6 +237,7 @@ export function CharacterPicker({
     >
       <div className="character-picker">
         <Input
+          {...literalInputProps}
           ref={search}
           aria-label="Find a character"
           placeholder="Find a character"

@@ -1,3 +1,5 @@
+import { literalInputProps } from "../../shared/ui/forms/literalInputProps";
+import { searchableSelectProps } from "../../shared/ui/pickers/searchableSelectProps";
 import { AtlasApiError, isUnconfirmedMutation } from "../../api/apiError";
 import {
   MarkdownEditor,
@@ -644,8 +646,8 @@ function AddToRecordModal({
               rules={[{ required: true, whitespace: true, message: "Enter a name." }]}
             >
               <Input
+                {...literalInputProps}
                 ref={nameInput}
-                autoComplete="off"
                 aria-invalid={nameConflict ? true : undefined}
                 onChange={() => {
                   if (nameConflict) submit.reset();
@@ -656,6 +658,7 @@ function AddToRecordModal({
             <>
               <div className="record-destination-picker__choices">
                 <Select
+                  {...searchableSelectProps}
                   className="record-destination-picker__select"
                   ref={choiceInput}
                   aria-label={kind === "list" ? "Saved list" : "Encounter"}
@@ -723,7 +726,7 @@ function AddToRecordModal({
                   },
                 ]}
               >
-                <InputNumber min={1} max={50} />
+                <InputNumber {...literalInputProps} min={1} max={50} />
               </Form.Item>
             </div>
           )}

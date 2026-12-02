@@ -1,3 +1,4 @@
+import { literalInputProps } from "../ui/forms/literalInputProps";
 import {
   Tooltip,
   Button,
@@ -182,8 +183,8 @@ function SearchTextInput({ onClear, ...input }: SearchTextInputProps) {
   return (
     <Input.Search
       {...input}
+      {...literalInputProps}
       className="reference-search-entry"
-      autoComplete="off"
       suffix={
         <Tooltip title="Clear search" trigger={["hover", "focus"]}>
           <Button

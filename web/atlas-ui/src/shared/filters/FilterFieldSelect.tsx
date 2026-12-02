@@ -1,3 +1,4 @@
+import { searchableSelectProps } from "../ui/pickers/searchableSelectProps";
 import { Select, type RefSelectProps, type SelectProps } from "antd";
 import type { DefaultOptionType } from "antd/es/select";
 import { useLayoutEffect, useRef, useState } from "react";
@@ -68,6 +69,7 @@ export function FilterFieldSelect<Value, Option extends DefaultOptionType>({
   return (
     <Select<Value, Option>
       {...props}
+      {...searchableSelectProps}
       ref={select}
       placement={popup.placement}
       popupMatchSelectWidth={popup.width}
