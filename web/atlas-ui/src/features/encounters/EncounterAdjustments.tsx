@@ -1,3 +1,5 @@
+import { searchableSelectProps } from "../../shared/ui/pickers/searchableSelectProps";
+import { literalInputProps } from "../../shared/ui/forms/literalInputProps";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Button, Flex, Form, Input, InputNumber, Select, Space, Tooltip } from "antd";
 import { Copy, Pencil, Plus, X } from "lucide-react";
@@ -582,6 +584,7 @@ function AdjustmentEditor({
                 style={{ flex: "1 1 12rem", minWidth: 0 }}
               >
                 <Select
+                  {...searchableSelectProps}
                   showSearch={{ optionFilterProp: "label" }}
                   placeholder="Choose a statistic"
                   options={Array.from(groupedChoices, ([label, options]) => ({
@@ -598,6 +601,7 @@ function AdjustmentEditor({
                 validateStatus={amount === 0 ? "error" : undefined}
               >
                 <InputNumber
+                  {...literalInputProps}
                   min={-10000}
                   max={10000}
                   precision={0}
@@ -606,7 +610,11 @@ function AdjustmentEditor({
               </Form.Item>
             </Flex>
             <Form.Item label="Name" name="name">
-              <Input placeholder="GM adjustment" maxLength={120} />
+              <Input
+                {...literalInputProps}
+                placeholder="GM adjustment"
+                maxLength={120}
+              />
             </Form.Item>
             <Form.Item label="Modifier type" name="modifierType">
               <Select
@@ -642,6 +650,7 @@ function AdjustmentEditor({
                       name="remaining"
                     >
                       <InputNumber
+                        {...literalInputProps}
                         placeholder={String(current.timing.remaining)}
                         min={1}
                         max={Number.MAX_SAFE_INTEGER}

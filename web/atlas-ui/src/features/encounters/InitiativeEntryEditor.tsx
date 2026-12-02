@@ -1,3 +1,4 @@
+import { literalInputProps } from "../../shared/ui/forms/literalInputProps";
 import { Alert, Button, Form, Input, InputNumber, type GetRef } from "antd";
 import { useEffectEvent, useLayoutEffect, useRef, useState } from "react";
 import type { AddEncounterInitiativeEntryRequest } from "../../generated/atlas";
@@ -128,7 +129,7 @@ export function InitiativeEntryEditor({
               label="Name"
               rules={[{ required: true, whitespace: true }]}
             >
-              <Input />
+              <Input {...literalInputProps} />
             </Form.Item>
             <Form.Item
               name="initiative"
@@ -143,7 +144,7 @@ export function InitiativeEntryEditor({
                 },
               ]}
             >
-              <InputNumber />
+              <InputNumber {...literalInputProps} />
             </Form.Item>
           </div>
         </>

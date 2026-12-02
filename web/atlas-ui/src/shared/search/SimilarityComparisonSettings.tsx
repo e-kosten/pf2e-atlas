@@ -1,3 +1,4 @@
+import { literalInputProps } from "../ui/forms/literalInputProps";
 import { useId } from "react";
 import { Form, Select, InputNumber, Slider, Typography } from "antd";
 import type { SimilarityPreferences } from "./searchPreferences";
@@ -110,6 +111,7 @@ export function SimilarityComparisonSettings({
               }
             />
             <InputNumber
+              {...literalInputProps}
               aria-label="Match decay"
               min={0}
               max={1}

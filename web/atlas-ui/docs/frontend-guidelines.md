@@ -508,6 +508,13 @@ Ant Design 6 is the selected component library. Generic application UI should us
 - `Modal`, `Popover`, `Tooltip`, `Alert`, `Empty`, `Tag`, and `Pagination` for standard application states.
 - Ant Design loading, disabled, empty, and error affordances where they fit.
 
+Use `literalInputProps` for fields that should preserve what the user types,
+including search queries, names, tags, numbers, formulas, and imported text.
+Use `searchableSelectProps` for editable Ant Select controls, including tag and
+multi-select search, so the policy reaches the native input. Keep Atlas matches
+and suggestions available. Leave notes and descriptions to their editor's
+typing settings.
+
 Wrap or compose Ant Design when Atlas has a repeated product interaction that should behave consistently across surfaces. Keep custom Atlas components for product-specific surfaces such as record presentation, PF2e stat/rendering layouts, rich result summaries when Ant list/table primitives cannot express the layout cleanly, and encounter-runtime panels. Do not hand-roll generic buttons, icon buttons, links, navigation controls, table selection states, overlays, or form controls when an Ant component exists.
 
 When styling Ant components, prefer `ConfigProvider` component tokens such as `Table.rowSelectedBg` and semantic global tokens such as `colorPrimaryBg`, `colorPrimaryBgHover`, `colorPrimaryBorder`, `colorPrimaryText`, `colorLink`, and `controlItemBgActive`. Avoid using `colorPrimary` directly as a foreground text color or low-opacity highlight fill.

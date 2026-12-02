@@ -1,3 +1,4 @@
+import { literalInputProps } from "../../shared/ui/forms/literalInputProps";
 import { isUnconfirmedMutation } from "../../api/apiError";
 import { Button, Form, Input, InputNumber } from "antd";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
@@ -135,7 +136,7 @@ export function EncounterPcAdd({
             },
           ]}
         >
-          <Input maxLength={255} />
+          <Input {...literalInputProps} maxLength={255} />
         </Form.Item>
         <div className="encounter-pc-add__stats">
           <Form.Item
@@ -150,7 +151,7 @@ export function EncounterPcAdd({
               },
             ]}
           >
-            <InputNumber min={1} max={20} />
+            <InputNumber {...literalInputProps} min={1} max={20} />
           </Form.Item>
           <Form.Item
             name="maxHp"
@@ -164,7 +165,7 @@ export function EncounterPcAdd({
               },
             ]}
           >
-            <InputNumber aria-label="Max HP" min={0} />
+            <InputNumber {...literalInputProps} aria-label="Max HP" min={0} />
           </Form.Item>
           <Form.Item
             name="initiative"
@@ -178,7 +179,7 @@ export function EncounterPcAdd({
               },
             ]}
           >
-            <InputNumber aria-label="Initiative" />
+            <InputNumber {...literalInputProps} aria-label="Initiative" />
           </Form.Item>
         </div>
       </Form>

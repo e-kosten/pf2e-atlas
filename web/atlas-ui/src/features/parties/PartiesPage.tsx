@@ -1,3 +1,4 @@
+import { literalInputProps } from "../../shared/ui/forms/literalInputProps";
 import { useAtlasRouter } from "../../app/router";
 import { isPrimaryActivation } from "../../app/navigation";
 import { rememberReturnOrigin, returnToOrigin } from "../../app/contextualBack";
@@ -93,7 +94,7 @@ function NewParty({ onClose }: { onClose: () => void }) {
               { required: true, whitespace: true, message: "Enter a party name." },
             ]}
           >
-            <Input maxLength={255} />
+            <Input {...literalInputProps} maxLength={255} />
           </Form.Item>
         </Form>
       </AtlasModal>

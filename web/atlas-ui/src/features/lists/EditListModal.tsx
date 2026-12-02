@@ -1,3 +1,5 @@
+import { literalInputProps } from "../../shared/ui/forms/literalInputProps";
+import { searchableSelectProps } from "../../shared/ui/pickers/searchableSelectProps";
 import { MarkdownEditor } from "../../shared/documents/MarkdownEditor";
 import { useSavedWritesPaused } from "../../shared/feedback/SavedWritesPaused";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -361,6 +363,7 @@ function ListEditor({
             }
           >
             <Input
+              {...literalInputProps}
               aria-invalid={nameConflict ? true : undefined}
               onChange={() => {
                 if (nameConflict) update.reset();
@@ -372,6 +375,7 @@ function ListEditor({
           </Form.Item>
           <Form.Item label="Tags" name="tags">
             <Select
+              {...searchableSelectProps}
               mode="tags"
               showSearch={{ optionFilterProp: "label" }}
               options={tagOptions}

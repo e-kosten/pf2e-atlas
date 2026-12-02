@@ -121,14 +121,25 @@ test("condition edits recover from failed previews and stay open during Apply", 
   }
 });
 
-async function selectOption(page: Page, name: string, value: string) {
+async function selectOption(
+  page: Page,
+  name: string,
+  prefix: string,
+  value: string,
+  method: "click" | "tap" | "keyboard",
+) {
   const control = page.getByRole("combobox", { name, exact: true });
-  await control.fill(value, { timeout: 10000 });
-  await page
-    .locator(".ant-select-dropdown:visible")
-    .getByText(value, { exact: true })
-    .click({ timeout: 10000 });
-  await expect(page.locator(".ant-select-dropdown:visible")).toHaveCount(0);
+  await expect(control).toHaveAttribute("autocomplete", "off");
+  await expect(control).toHaveAttribute("autocorrect", "off");
+  await control.pressSequentially(prefix);
+  await expect(control).toHaveValue(prefix);
+  const dropdown = page.locator(".ant-select-dropdown:visible");
+  const option = dropdown.getByText(value, { exact: true });
+  await expect(option).toBeVisible();
+  if (method === "keyboard") await control.press("Enter");
+  else if (method === "tap") await option.tap();
+  else await option.click();
+  await expect(dropdown).toHaveCount(0);
 }
 
 test("persistent sources stay visible after reload and Remove acts directly without a confirmation", async ({
@@ -190,11 +201,23 @@ test("persistent sources stay visible after reload and Remove acts directly with
       }
       const editor = page.getByRole("dialog", { name: "Add condition", exact: true });
       await expect(editor).toBeVisible();
-      await selectOption(page, "Add condition", definition.name);
+      await selectOption(
+        page,
+        "Add condition",
+        "pers",
+        definition.name,
+        info.project.use.hasTouch ? "tap" : "keyboard",
+      );
       await editor
         .getByRole("textbox", { name: "Damage formula", exact: true })
         .fill(formula);
-      await selectOption(page, "Damage type", damageType.label);
+      await selectOption(
+        page,
+        "Damage type",
+        "fir",
+        damageType.label,
+        info.project.use.hasTouch ? "tap" : "click",
+      );
       await noPageOverflow(page);
       if (formula === "1d6")
         await page.screenshot({

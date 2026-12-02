@@ -1,3 +1,4 @@
+import { literalInputProps } from "../../shared/ui/forms/literalInputProps";
 import { Pencil, Plus, RotateCcw, X } from "lucide-react";
 import { Button, Form, Input, Space, Tooltip } from "antd";
 import { useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
@@ -328,7 +329,7 @@ export function EncounterManualTrackers({
               { max: 120 },
             ]}
           >
-            <Input maxLength={120} />
+            <Input {...literalInputProps} maxLength={120} />
           </Form.Item>
           <EncounterDurationFields
             participants={participants}

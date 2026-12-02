@@ -1,3 +1,4 @@
+import { literalInputProps } from "../../shared/ui/forms/literalInputProps";
 import { userErrorMessage } from "../../shared/feedback/errorMessages";
 import { ErrorNotice } from "../../shared/feedback/ErrorNotice";
 import { Alert, Button, Form, InputNumber, Segmented, Space } from "antd";
@@ -464,6 +465,7 @@ export function EncounterPersistentDamageBatch({
                             rules={[nonNegativeIntegerRule(true)]}
                           >
                             <InputNumber
+                              {...literalInputProps}
                               aria-label={`${label} damage amount`}
                               aria-describedby={tableDamageHintId}
                               min={0}

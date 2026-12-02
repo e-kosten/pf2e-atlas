@@ -1,3 +1,4 @@
+import { literalInputProps } from "../ui/forms/literalInputProps";
 import { Button, Input, Popover, Typography, type GetRef } from "antd";
 import { useEffect, useRef, useState } from "react";
 import { recordDestination } from "../../app/destinations";
@@ -147,6 +148,7 @@ export function JournalContents({
       <h3>Contents</h3>
       {(pages.value.length > 20 || query) && (
         <Input
+          {...literalInputProps}
           aria-label="Find a page"
           placeholder="Find a page…"
           value={query}

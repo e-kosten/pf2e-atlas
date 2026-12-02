@@ -1,3 +1,4 @@
+import { literalInputProps } from "../../shared/ui/forms/literalInputProps";
 import { isUnconfirmedMutation } from "../../api/apiError";
 import { Button, Form, Input, Space } from "antd";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
@@ -206,7 +207,7 @@ export function CharacterEditor({
           },
         ]}
       >
-        <Input ref={nameInput} maxLength={255} />
+        <Input {...literalInputProps} ref={nameInput} maxLength={255} />
       </Form.Item>
       <Form.Item
         label="Level"
@@ -220,7 +221,7 @@ export function CharacterEditor({
           },
         ]}
       >
-        <Input inputMode="numeric" placeholder="—" />
+        <Input {...literalInputProps} inputMode="numeric" placeholder="—" />
       </Form.Item>
     </Form>
   );

@@ -1,3 +1,4 @@
+import { searchableSelectProps } from "../ui/pickers/searchableSelectProps";
 import { Select } from "antd";
 import type { FilterEditorFieldView } from "../../generated/atlas";
 import { actorMetric, type ActorMetricKind } from "./actorMetricFields";
@@ -30,6 +31,7 @@ export function ActorMetricPicker({
   return (
     <>
       <Select
+        {...searchableSelectProps}
         virtual={false}
         aria-label={kind === "ability" ? "Ability" : "Skill"}
         placeholder={kind === "ability" ? "Choose an ability…" : "Choose a skill…"}

@@ -1,3 +1,4 @@
+import { literalInputProps } from "../../shared/ui/forms/literalInputProps";
 import { rememberReturnOrigin } from "../../app/contextualBack";
 import { MarkdownExcerpt } from "../../shared/documents/MarkdownDocument";
 import { useAtlasRouter, type AtlasRouter } from "../../app/router";
@@ -158,6 +159,7 @@ export function ListIndexView(_props: ListIndexViewProps) {
       toolbar={
         <PrimaryToolbar className="list-index-view__filters">
           <Input
+            {...literalInputProps}
             className="list-index-view__search"
             aria-label="Search saved lists"
             placeholder="Search lists…"

@@ -1,3 +1,4 @@
+import { literalInputProps } from "../../shared/ui/forms/literalInputProps";
 import { referenceQueryMeta } from "../../shared/queries/referenceQueries";
 import { ErrorNotice } from "../../shared/feedback/ErrorNotice";
 import { useQuery } from "@tanstack/react-query";
@@ -219,6 +220,7 @@ function DifficultyReference({
           <label htmlFor={levelId}>
             Party level
             <InputNumber
+              {...literalInputProps}
               className="encounter-difficulty__input"
               id={levelId}
               aria-label="Party level"
@@ -238,6 +240,7 @@ function DifficultyReference({
           <label htmlFor={sizeId}>
             Party size
             <InputNumber
+              {...literalInputProps}
               className="encounter-difficulty__input"
               id={sizeId}
               aria-label="PC count"

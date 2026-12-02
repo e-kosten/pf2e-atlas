@@ -1,3 +1,4 @@
+import { literalInputProps } from "../../shared/ui/forms/literalInputProps";
 import { isUnconfirmedMutation } from "../../api/apiError";
 import { Button, Input, Space, Typography } from "antd";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
@@ -230,11 +231,11 @@ export function PathbuilderImport({
             )}
             <label htmlFor={textareaId}>Pathbuilder JSON</label>
             <Input.TextArea
+              {...literalInputProps}
               id={textareaId}
               className="character-import__json"
               value={text}
               rows={16}
-              autoComplete="off"
               spellCheck={false}
               disabled={busy}
               onChange={(event) => {
