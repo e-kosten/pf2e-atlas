@@ -473,13 +473,28 @@
   gap: var(--space-control);
 }
 
+/* Keep the toggle in place when the filter rows stop contributing to the width. */
+.filter-toolbar--collapsible .filter-controls__search-row {
+  inline-size: 40rem;
+  max-inline-size: 100%;
+}
+
 .filter-controls__disclosure.ant-btn {
+  flex-shrink: 0;
+}
+
+.filter-toolbar--collapsible .filter-controls__criteria[hidden],
+.filter-toolbar--collapsible .filter-controls__selections[hidden] {
   display: none;
 }
 
 @media (max-width: 767px), (max-height: 520px) {
   .filter-toolbar--collapsible > .filter-controls__chrome {
     width: 100%;
+  }
+
+  .filter-toolbar--collapsible .filter-controls__search-row {
+    inline-size: 100%;
   }
 
   .filter-toolbar--collapsible
@@ -491,15 +506,6 @@
     .filter-controls__search-row
     > .reference-search-entry--similar {
     flex-basis: min(100%, 15rem);
-  }
-
-  .filter-controls__disclosure.ant-btn {
-    display: inline-flex;
-    flex-shrink: 0;
-  }
-
-  .filter-toolbar--collapsible .filter-controls__criteria[data-expanded="false"] {
-    display: none;
   }
 
   .filter-toolbar--collapsible .filter-controls__criteria {
@@ -855,7 +861,8 @@
   flex: none;
 }
 
-.pane-filter-trigger[data-applied="true"] {
+.pane-filter-trigger[data-applied="true"],
+.filter-controls__disclosure[data-applied="true"][aria-expanded="false"] {
   border-color: var(--selection-border);
   background: var(--selection-bg);
 }

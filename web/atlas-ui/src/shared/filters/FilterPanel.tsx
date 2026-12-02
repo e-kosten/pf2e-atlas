@@ -40,6 +40,7 @@ import {
   useLayoutEffect,
   useRef,
   useState,
+  useSyncExternalStore,
 } from "react";
 import {
   QueryBuilder,
@@ -135,6 +136,18 @@ import {
   type ActorMetricKind,
 } from "./actorMetricFields";
 
+const compactToolbarMedia = "(max-width: 767px), (max-height: 520px)";
+
+function subscribeCompactToolbar(onChange: () => void) {
+  const media = window.matchMedia(compactToolbarMedia);
+  media.addEventListener("change", onChange);
+  return () => media.removeEventListener("change", onChange);
+}
+
+function isCompactToolbar() {
+  return window.matchMedia(compactToolbarMedia).matches;
+}
+
 const getAdvancedPopupContainer = (trigger?: HTMLElement) =>
   trigger?.closest<HTMLElement>(".advanced-filter-drawer-root") ?? document.body;
 
@@ -195,8 +208,14 @@ export function FilterControls({
 }) {
   const searchErrorId = useId();
   const criteriaId = useId();
+  const selectionsId = criteriaId + "-selections";
   const disclosure = useRef<HTMLButtonElement>(null);
-  const [criteriaOpen, setCriteriaOpen] = useState(false);
+  const compactToolbar = useSyncExternalStore(
+    subscribeCompactToolbar,
+    isCompactToolbar,
+  );
+  const [criteriaPreference, setCriteriaOpen] = useState<boolean>();
+  const criteriaOpen = criteriaPreference ?? !compactToolbar;
   const { search, setSearch } = workspace;
   const [advanced, setAdvanced] = useState(false);
   useImperativeHandle(ref, () => ({
@@ -699,6 +718,8 @@ export function FilterControls({
   const selections = (
     <div
       className="filter-controls__selections"
+      id={collapseToolbar ? selectionsId : undefined}
+      hidden={collapseToolbar && !compactToolbar && !criteriaOpen}
       role="group"
       aria-label="Applied filters"
       onClickCapture={
@@ -818,7 +839,9 @@ export function FilterControls({
                       className="filter-controls__disclosure"
                       count={filterCount}
                       aria-expanded={criteriaOpen}
-                      aria-controls={criteriaId}
+                      aria-controls={
+                        compactToolbar ? criteriaId : `${criteriaId} ${selectionsId}`
+                      }
                       onClick={() => setCriteriaOpen(!criteriaOpen)}
                     />
                   </div>
@@ -837,7 +860,7 @@ export function FilterControls({
               role={collapseToolbar ? "group" : undefined}
               aria-label={collapseToolbar ? "Filter criteria" : undefined}
               className="filter-controls__criteria"
-              data-expanded={criteriaOpen}
+              hidden={collapseToolbar && !criteriaOpen}
               onFocusCapture={
                 collapseToolbar && !criteriaOpen
                   ? () => setCriteriaOpen(true)

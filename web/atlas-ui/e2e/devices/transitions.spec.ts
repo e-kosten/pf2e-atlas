@@ -92,6 +92,52 @@ test("an open reference and unfinished query survive crossing the reader breakpo
   await noPageOverflow(page);
 });
 
+test("desktop Search can hide active filters while keeping the open reader", async ({
+  page,
+}) => {
+  await page.goto(landedSearch);
+  const filters = page.getByRole("button", { name: "Filters (1)", exact: true });
+  const kind = page.getByRole("button", { name: "Edit Kind filter", exact: true });
+  const chip = page.getByRole("button", {
+    name: "Remove included Creature from Kind",
+    exact: true,
+  });
+  const row = page.locator(`[data-record-key="${sentinel}"]`);
+  const reader = page.getByRole("heading", { name: /^Signal Pulse\b/ });
+
+  await expect(filters).toHaveAttribute("aria-expanded", "true");
+  await expect(chip).toBeVisible();
+  await expect(reader).toBeVisible();
+  const expandedRowTop = (await row.boundingBox())!.y;
+  const filterPosition = (await filters.boundingBox())!.x;
+  const filteredUrl = page.url();
+
+  await filters.click();
+  await expect(filters).toHaveAttribute("aria-expanded", "false");
+  await expect(kind).toBeHidden();
+  await expect(chip).toBeHidden();
+  expect((await filters.boundingBox())!.x).toBeCloseTo(filterPosition);
+  await expect
+    .poll(async () => (await row.boundingBox())?.y)
+    .toBeLessThan(expandedRowTop);
+  await expect(reader).toBeVisible();
+  await expect(page).toHaveURL(filteredUrl);
+  await expect(page.getByRole("combobox", { name: "Search records" })).toBeVisible();
+
+  // A deliberate disclosure choice survives the compact-height breakpoint.
+  await page.setViewportSize({ width: 1100, height: 500 });
+  await expect(filters).toHaveAttribute("aria-expanded", "false");
+  await expect(chip).toBeVisible();
+  await page.setViewportSize({ width: 1100, height: 700 });
+  await expect(chip).toBeHidden();
+  await filters.press("Enter");
+  await expect(chip).toBeVisible();
+  await kind.press("Escape");
+  await expect(filters).toBeFocused();
+  await expect(kind).toBeHidden();
+  await expect(page).toHaveURL(filteredUrl);
+});
+
 test("320 CSS pixel reflow keeps keyboard filters, results and the reader operable", async ({
   page,
 }) => {
