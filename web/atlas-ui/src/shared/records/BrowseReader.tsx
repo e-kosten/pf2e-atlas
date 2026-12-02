@@ -4,12 +4,20 @@ import { isPrimaryActivation } from "../../app/navigation";
 import { Button, Grid, Splitter } from "antd";
 import { X } from "lucide-react";
 import { PaneIconButton } from "../ui/actions/PaneAction";
-import { useCallback, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import {
+  useCallback,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type ContextType,
+  type ReactNode,
+} from "react";
 import { ReferenceReader, type ReaderFooter } from "./ReferenceReader";
 import { useBrowsePositions, type BrowsePositions } from "./useBrowsePositions";
 import { type ReferenceReading } from "./useReferenceReading";
 import type { RecordSummaryView } from "../../generated/atlas";
 import { BrowsePaneHeader } from "./BrowsePaneHeader";
+import { ContextualRecordExploreLocation } from "./recordExploreLocation";
 // The browse host owns layout, scroll and mobile return. Features own rows,
 // queries, selection and mutation semantics; no search DTO is required here.
 export function BrowseReader({
@@ -40,6 +48,7 @@ export function BrowseReader({
   fullWidthUntilSelection = false,
   observeWidth = false,
   showRelated,
+  exploreLocation,
   returnLabel,
   manageReaderHistory = true,
 }: {
@@ -70,6 +79,7 @@ export function BrowseReader({
   fullWidthUntilSelection?: boolean;
   observeWidth?: boolean;
   showRelated?: boolean;
+  exploreLocation?: ContextType<typeof ContextualRecordExploreLocation>;
   returnLabel?: string;
   manageReaderHistory?: boolean;
 }) {
@@ -367,7 +377,7 @@ export function BrowseReader({
       </div>
     </section>
   );
-  const reader = (
+  const referenceReader = (
     <ReferenceReader
       emptyMessage={readerEmptyMessage}
       reading={reading}
@@ -444,6 +454,13 @@ export function BrowseReader({
             )
       }
     />
+  );
+  const reader = exploreLocation ? (
+    <ContextualRecordExploreLocation value={exploreLocation}>
+      {referenceReader}
+    </ContextualRecordExploreLocation>
+  ) : (
+    referenceReader
   );
   return (
     <div
