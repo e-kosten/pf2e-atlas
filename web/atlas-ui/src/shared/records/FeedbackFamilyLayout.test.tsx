@@ -160,49 +160,56 @@ it("omits the service-selected empty hazard defense block without hiding IWR", (
   expect(screen.queryByText("AC")).toBeNull();
 });
 
-it("renders selected casting membership with parent context, ranks and exact customized navigation", () => {
-  const entry = {
-    ...activityFixture("Occult Innate Spells"),
-    kind: "casting_entry" as const,
-  };
-  const spell = {
-    ...activityFixture("Local Dimension Door"),
-    kind: "spell" as const,
-    base_rank: numberFact(4),
-    authored_cast_rank: numberFact(5),
-    casting_ranks: [5],
-    casting_entry: entry.navigation,
-    association: knownFact("raw-casting-id"),
-    navigation: {
-      ...entry.navigation,
-      embedded_path: [{ collection: "items", identity: { Stable: "custom-spell" } }],
-    },
-  };
-  entry.casting_context = {
-    parent: { ...entry.navigation, embedded_path: [], source_fingerprint: null },
-    parent_title: "Fabled Harrowkin",
-    spells: knownFact([spell]),
-  };
-  const detail = detailFixture("actors:ghoul", "Occult Innate Spells");
-  detail.presentation.body = { kind: "activity", value: entry };
-  const onReference = vi.fn();
-  render(
-    <RecordPresentation presentation={detail.presentation} onReference={onReference} />,
-  );
-  expect(
-    screen.getByRole("heading", { name: "Spells for Fabled Harrowkin" }),
-  ).toBeVisible();
-  expect(screen.queryByText("Base rank 4")).toBeNull();
-  expect(screen.getByText("Rank 5")).toBeVisible();
-  expect(screen.queryByText("raw-casting-id")).toBeNull();
-  expect(screen.queryByText("No structured damage")).toBeNull();
-  fireEvent.click(screen.getByRole("link", { name: "Local Dimension Door" }));
-  expect(onReference).toHaveBeenCalledWith(
-    spell.navigation.record_key,
-    expect.any(HTMLElement),
-    { ...spell.navigation, spell_rank: 5 },
-  );
-});
+it.each([5, undefined])(
+  "renders selected casting membership and preserves the projected navigation rank %s",
+  (spellRank) => {
+    const entry = {
+      ...activityFixture("Occult Innate Spells"),
+      kind: "casting_entry" as const,
+    };
+    const spell = {
+      ...activityFixture("Local Dimension Door"),
+      kind: "spell" as const,
+      base_rank: numberFact(4),
+      authored_cast_rank: numberFact(5),
+      casting_ranks: [5],
+      casting_entry: entry.navigation,
+      association: knownFact("raw-casting-id"),
+      navigation: {
+        ...entry.navigation,
+        embedded_path: [{ collection: "items", identity: { Stable: "custom-spell" } }],
+        spell_rank: spellRank,
+      },
+    };
+    entry.casting_context = {
+      parent: { ...entry.navigation, embedded_path: [], source_fingerprint: null },
+      parent_title: "Fabled Harrowkin",
+      spells: knownFact([spell]),
+    };
+    const detail = detailFixture("actors:ghoul", "Occult Innate Spells");
+    detail.presentation.body = { kind: "activity", value: entry };
+    const onReference = vi.fn();
+    render(
+      <RecordPresentation
+        presentation={detail.presentation}
+        onReference={onReference}
+      />,
+    );
+    expect(
+      screen.getByRole("heading", { name: "Spells for Fabled Harrowkin" }),
+    ).toBeVisible();
+    expect(screen.queryByText("Base rank 4")).toBeNull();
+    expect(screen.getByText("Rank 5")).toBeVisible();
+    expect(screen.queryByText("raw-casting-id")).toBeNull();
+    expect(screen.queryByText("No structured damage")).toBeNull();
+    fireEvent.click(screen.getByRole("link", { name: "Local Dimension Door" }));
+    expect(onReference).toHaveBeenCalledWith(
+      spell.navigation.record_key,
+      expect.any(HTMLElement),
+      spell.navigation,
+    );
+  },
+);
 
 it("omits known-empty optional headings while preserving unavailable and control-only content", () => {
   render(

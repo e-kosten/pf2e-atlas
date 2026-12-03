@@ -3770,3 +3770,215 @@ async fn encounter_embedded_reading_checks_the_participant_and_revision() {
     assert_eq!(status, StatusCode::CONFLICT, "{body}");
     assert_eq!(body["code"], "encounter_turn_conflict");
 }
+
+#[tokio::test]
+async fn encounter_default_spell_rank_follows_level_in_references_rolls_and_casts() {
+    let caster = "actors:rankcaster000001";
+    let owner = json!({"collection":"/items","identity":{"Stable":"rankspell0000001"}});
+    let fixture = Fixture::with_reference_data(
+        false,
+        None,
+        None,
+        16,
+        vec![atlas_search::test_support::record(
+            "actors",
+            "Actor",
+            json!({
+                "_id":"rankcaster000001","type":"npc","name":"Rank caster",
+                "system":{"details":{"level":{"value":8}},"attributes":{"adjustment":null,"hp":{"max":80}}},
+                "items":[
+                    {"_id":"rankentry0000001","type":"spellcastingEntry","name":"Innate spells",
+                     "system":{"prepared":{"value":"innate"},"spelldc":{"value":18,"dc":26}}},
+                    {"_id":"rankspell0000001","type":"spell","name":"Test lance",
+                     "system":{"level":{"value":1},"traits":{"value":["cantrip","attack"]},"location":{"value":"rankentry0000001"},
+                         "damage":{"main":{"formula":"2d4","type":"spirit"}},
+                         "heightening":{"type":"interval","interval":1,"damage":{"main":"1d4"}},
+                         "description":{"value":"<p>@Damage[(@item.rank)d4[spirit]] and [[/r 1d4 #Literal]].</p>"}}
+                    },
+                    {"_id":"rankbroken000001","type":"spell","name":"Unsupported preview",
+                     "system":{"level":{"value":1},"traits":{"value":[]},"location":{"value":"rankentry0000001"},
+                         "heightening":{"type":"fixed","levels":{"2":{"description":{"value":"Changed text"}}}},
+                         "description":{"value":"<p>[[/r 1d4 #Literal]].</p>"}}
+                    }
+                ]
+            }),
+        )],
+    );
+    let path = format!("/api/encounters/{}", fixture.encounter_key);
+    let (_, added) = fixture
+        .json(
+            Method::POST,
+            &format!("{path}/participants/record"),
+            Some(json!({"request_id":"rank-caster","record_ref":caster,"quantity":2})),
+        )
+        .await;
+    let current = || fixture.service.encounter(&fixture.encounter_key).unwrap();
+    let before = current();
+    let mut copies = before
+        .participants
+        .iter()
+        .filter(|p| p.record_key.as_deref() == Some(caster));
+    let participant = copies
+        .next()
+        .unwrap_or_else(|| panic!("missing caster: {added}"));
+    let second = copies.next().unwrap();
+    let subject = format!("{path}/participants/{}", participant.participant_key);
+    let reference = format!("{subject}/reference");
+    let selection = |id: &Value, rank: Option<u8>| {
+        let snapshot = current();
+        let mut selection = json!({"address":{"record_key":caster,"embedded_path":[id]}});
+        if let Some(rank) = rank {
+            selection["spell_rank"] = json!(rank);
+        }
+        json!({"expected_encounter_revision":snapshot.revision,"artifact_generation":snapshot.artifact_generation,"selection":selection})
+    };
+    let active_roll = |fields: &Value, kind| -> Value {
+        fields
+            .as_array()
+            .unwrap()
+            .iter()
+            .flat_map(|field| field["body"]["controls"].as_array().into_iter().flatten())
+            .map(|entry| &entry["control"])
+            .find(|control| control["kind"] == kind)
+            .unwrap()["roll"]
+            .clone()
+    };
+
+    let (status, normal) = fixture
+        .json(Method::POST, &reference, Some(selection(&owner, None)))
+        .await;
+    assert_eq!(status, StatusCode::OK, "{normal}");
+    assert_eq!(normal["selected"]["spell_rank"], 4);
+    let stale = active_roll(&normal["presentation"]["content"], "command");
+    assert_eq!(stale["spell_rank"], 4);
+    assert_eq!(
+        stale["encounter"]["participant_revision"],
+        participant.revision
+    );
+    let (status, body) = fixture
+        .json(
+            Method::PATCH,
+            &subject,
+            Some(json!({"expected_revision":participant.revision,"participant_variant":"elite"})),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+
+    let (status, elite) = fixture
+        .json(Method::POST, &reference, Some(selection(&owner, None)))
+        .await;
+    assert_eq!(status, StatusCode::OK, "{elite}");
+    assert_eq!(elite["selected"]["spell_rank"], 5);
+    let spell = &elite["presentation"]["body"]["value"];
+    assert_eq!(spell["runtime_attack"]["state"], "value");
+    assert_eq!(spell["runtime_attack"]["value"], 20);
+    assert_eq!(spell["runtime_difficulty_class"]["state"], "value");
+    assert_eq!(spell["runtime_difficulty_class"]["value"], 28);
+    let (status, explicit) = fixture
+        .json(Method::POST, &reference, Some(selection(&owner, Some(4))))
+        .await;
+    assert_eq!(status, StatusCode::OK, "{explicit}");
+    assert_eq!(explicit["selected"]["spell_rank"], 4);
+    let (_, unchanged) = fixture
+        .json(
+            Method::POST,
+            &format!("{path}/participants/{}/reference", second.participant_key),
+            Some(selection(&owner, None)),
+        )
+        .await;
+    assert_eq!(unchanged["selected"]["spell_rank"], 4);
+
+    let unsupported_owner = json!({"collection":"/items","identity":{"Stable":"rankbroken000001"}});
+    let (status, unsupported) = fixture
+        .json(
+            Method::POST,
+            &reference,
+            Some(selection(&unsupported_owner, Some(2))),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{unsupported}");
+    assert_eq!(
+        unsupported["presentation"]["body"]["value"]["rank"]["state"],
+        "missing"
+    );
+    assert_eq!(
+        unsupported["presentation"]["body"]["value"]["base_rank"]["value"],
+        1
+    );
+    assert!(active_roll(&unsupported["presentation"]["content"], "command").is_null());
+
+    let snapshot = current();
+    let request = json!({
+        "expected_encounter_revision":snapshot.revision,
+        "reading":{"parent":{"record_key":caster},"artifact_generation":snapshot.artifact_generation,
+            "selection":{"kind":"activity","address":{"record_key":caster,"owner":owner}}}
+    });
+    let (status, batch) = fixture
+        .json(
+            Method::POST,
+            &format!("{subject}/embedded-reading"),
+            Some(request),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{batch}");
+    assert!(
+        batch["entries"][0]["navigation"]
+            .get("spell_rank")
+            .is_none()
+    );
+    let offer = active_roll(&batch["entries"][0]["content"], "damage");
+    assert_eq!(offer["spell_rank"], 5);
+    assert_eq!(
+        offer,
+        active_roll(&elite["presentation"]["content"], "damage")
+    );
+    let (status, body) = fixture
+        .json(
+            Method::POST,
+            "/api/rolls/content",
+            Some(json!({"offer":offer})),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["components"][0]["outcome"]["formula"], "5d4+2");
+    let (status, body) = fixture
+        .json(
+            Method::POST,
+            "/api/rolls/content",
+            Some(json!({"offer":stale})),
+        )
+        .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+
+    let current_caster = snapshot
+        .participants
+        .iter()
+        .find(|p| p.participant_key == participant.participant_key)
+        .unwrap();
+    let casting = current_caster.spellcasting.as_ref().unwrap();
+    let mut cast_selection = casting
+        .spells
+        .iter()
+        .find(|spell| spell.title == "Test lance")
+        .unwrap()
+        .navigation
+        .clone();
+    for (rank, expected) in [
+        (
+            explicit["selected"]["spell_rank"].as_u64().unwrap(),
+            StatusCode::BAD_REQUEST,
+        ),
+        (
+            elite["selected"]["spell_rank"].as_u64().unwrap(),
+            StatusCode::OK,
+        ),
+    ] {
+        cast_selection.spell_rank = Some(rank as u8);
+        let (status, body) = fixture.json(Method::POST, &format!("{subject}/spells"),
+            Some(json!({"expected_revision":current_caster.revision,"action":{"kind":"cast","selection":cast_selection}}))).await;
+        assert_eq!(status, expected, "{body}");
+        if expected == StatusCode::BAD_REQUEST {
+            assert_eq!(body["message"], "No tracked resource for this rank");
+        }
+    }
+}

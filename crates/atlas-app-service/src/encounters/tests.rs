@@ -2839,8 +2839,7 @@ fn strike_rolls_are_stateless_and_use_checked_effective_damage() {
     secondary.damage_id = "fire".into();
     secondary.formula = "1d4".into();
     secondary.damage_type = Some("fire".into());
-    secondary.ability = None;
-    secondary.ability_known = true;
+    secondary.ability = super::stat_block::AbilityDomain::Absent;
     strike.damage.push(secondary);
     for (traits, attack, damage) in [
         (vec![], 11, Some("(1d6+4)-1")),
@@ -2866,7 +2865,6 @@ fn strike_rolls_are_stateless_and_use_checked_effective_damage() {
         strike.attack_ability = typed.activities[0].attack_ability;
         strike.traits_known = typed.activities[0].traits_known;
         strike.damage[0].ability = typed.activities[0].damage[0].ability;
-        strike.damage[0].ability_known = typed.activities[0].damage[0].ability_known;
         let effective = super::rules::project_participant(&local, &baseline, true, &[]);
         let strike = effective
             .activities

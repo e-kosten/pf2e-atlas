@@ -46,6 +46,7 @@ pub(super) fn catalog(
     saved: &[SpellResource],
     expended: &[String],
     fingerprint: Option<&str>,
+    rank_context: spell_context::RankContext,
 ) -> EncounterSpellcastingView {
     let mut entries: BTreeMap<&str, Vec<&SpellcastingEntrySource>> = BTreeMap::new();
     record.visit_immediate_actor_items(|_, _, item| {
@@ -99,9 +100,6 @@ pub(super) fn catalog(
         let Some(system) = spell.system.as_value() else {
             return;
         };
-        let Some(base) = spell_context::base_rank(spell) else {
-            return;
-        };
         let Some(id) = spell._id.as_value() else {
             return;
         };
@@ -134,7 +132,21 @@ pub(super) fn catalog(
         let traits = system.traits.as_value().and_then(|t| t.value.as_value());
         let has_trait = |name: &str| traits.is_some_and(|ts| ts.iter().any(|t| t.as_str() == name));
         let automatic = has_trait("cantrip") || has_trait("focus");
-        let known_ranks = spell_context::ranks(record, spell);
+        let (known_ranks, _) = spell_context::rank_selection(record, spell, rank_context);
+        let focus_capacity =
+            focus.filter(|_| has_trait("focus") && !has_trait("cantrip") && entry.is_some());
+        if let Some(capacity) = focus_capacity {
+            add_resource(
+                "focus".into(),
+                "focus",
+                "Focus points".into(),
+                capacity,
+                EncounterSpellResourceScope::Entry,
+            );
+        }
+        let Some(base) = spell_context::base_rank(spell) else {
+            return;
+        };
         let title = spell
             .name
             .as_value()
@@ -166,23 +178,9 @@ pub(super) fn catalog(
                     }))
             {
                 reason = None;
-            } else if automatic
-                && known_ranks.contains(&rank)
-                && has_trait("focus")
-                && entry.is_some()
-            {
-                if let Some(capacity) = focus {
-                    let pool = "focus".to_string();
-                    add_resource(
-                        pool.clone(),
-                        "focus",
-                        "Focus points".into(),
-                        capacity,
-                        EncounterSpellResourceScope::Entry,
-                    );
-                    resource_key = Some(pool);
-                    reason = None;
-                }
+            } else if focus_capacity.is_some() && known_ranks.contains(&rank) {
+                resource_key = Some("focus".into());
+                reason = None;
             } else if !automatic && let Some(entry) = entry {
                 let slot = slots(entry)
                     .into_iter()
@@ -276,7 +274,7 @@ pub(super) fn catalog(
 }
 
 pub(super) fn initial_resources(record: &SourceBackedRecord) -> Vec<SpellResource> {
-    catalog(record, &[], &[], None)
+    catalog(record, &[], &[], None, spell_context::RankContext::Authored)
         .resources
         .into_iter()
         .map(|r| SpellResource {

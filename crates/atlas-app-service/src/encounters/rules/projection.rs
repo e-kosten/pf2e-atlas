@@ -202,9 +202,7 @@ fn project_for_opponent(
                     continue;
                 }
                 let context = Context {
-                    target: Target::Damage {
-                        ability_known: damage.ability_known,
-                    },
+                    target: Target::Damage,
                     ability: damage.ability,
                     initiative: false,
                     auditory: Some(false),
@@ -234,7 +232,7 @@ fn project_for_opponent(
         }
         let context = Context {
             target: Target::Speed,
-            ability: None,
+            ability: AbilityDomain::Absent,
             initiative: false,
             auditory: Some(false),
         };
@@ -605,9 +603,7 @@ fn project_uncertain_sources(
                         cause.value,
                         level,
                         &Context {
-                            target: Target::Damage {
-                                ability_known: damage.ability_known,
-                            },
+                            target: Target::Damage,
                             ability: damage.ability,
                             initiative: false,
                             auditory: Some(false),

@@ -28,15 +28,67 @@ pub(crate) fn base_rank(source: &SpellSource) -> Option<u8> {
         .map(|rank| rank as u8)
 }
 
+#[derive(Clone, Copy)]
+pub(crate) enum ResolvedRank {
+    Unselected,
+    Selected(u8),
+    Unavailable,
+}
+
+impl ResolvedRank {
+    pub(crate) fn value(self) -> Option<u8> {
+        match self {
+            Self::Selected(rank) => Some(rank),
+            _ => None,
+        }
+    }
+}
+
+impl From<Option<u8>> for ResolvedRank {
+    fn from(rank: Option<u8>) -> Self {
+        rank.map_or(Self::Unselected, Self::Selected)
+    }
+}
+
+#[derive(Clone, Copy)]
+pub(crate) enum RankContext {
+    Authored,
+    Encounter(Option<i64>),
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) enum RankBasis {
+    Fixed(Vec<u8>),
+    Automatic { base: u8, override_rank: Option<u8> },
+    Unavailable,
+}
+
+impl RankBasis {
+    pub(crate) fn ranks(&self, level: Option<f64>) -> Vec<u8> {
+        match self {
+            Self::Fixed(ranks) => ranks.clone(),
+            Self::Automatic {
+                base,
+                override_rank,
+            } => override_rank
+                .or_else(|| level.map(|v| (v / 2.0).ceil().clamp(1.0, 10.0) as u8))
+                .map(|rank| vec![rank.max(*base)])
+                .unwrap_or_default(),
+            Self::Unavailable => vec![],
+        }
+    }
+}
+
 pub(crate) fn ranks(record: &SourceBackedRecord, source: &SpellSource) -> Vec<u8> {
-    let Some(base) = base_rank(source) else {
-        return vec![];
-    };
-    let Some(system) = source.system.as_value() else {
-        return vec![];
-    };
-    let parent = record.node_at(&[]);
-    // Only an immediate actor spell belongs to that actor's casting collections.
+    rank_selection(record, source, RankContext::Authored).0
+}
+
+/// Returns the offered ranks and whether the encounter default uses live actor level.
+pub(crate) fn rank_selection(
+    record: &SourceBackedRecord,
+    source: &SpellSource,
+    context: RankContext,
+) -> (Vec<u8>, bool) {
     // A consumable's nested spell has its own authored casting context.
     let mut direct_actor_spell = false;
     record.visit_immediate_actor_items(|_, _, item| {
@@ -44,8 +96,43 @@ pub(crate) fn ranks(record: &SourceBackedRecord, source: &SpellSource) -> Vec<u8
             direct_actor_spell |= std::ptr::eq(candidate, source);
         }
     });
-    let parent = parent.filter(|_| direct_actor_spell);
-    let Some(parent @ SourceNodeView::Actor(_)) = parent else {
+    let parent = record.node_at(&[]).filter(|_| direct_actor_spell);
+    let basis = rank_basis(record, source, parent.is_some());
+    if let RankContext::Encounter(level) = context
+        && matches!(
+            parent,
+            Some(SourceNodeView::Actor(ActorSourcePF2e::NPCSource(_)))
+        )
+        && matches!(basis, RankBasis::Automatic { .. })
+    {
+        return (basis.ranks(level.map(|level| level as f64)), true);
+    }
+    let level = parent.and_then(|parent| {
+        SourceQueryView {
+            source: parent,
+            pack_id: "",
+            pack_label: "",
+        }
+        .actor()
+        .level()
+        .value()
+        .and_then(|n| n.as_f64())
+    });
+    (basis.ranks(level), false)
+}
+
+pub(crate) fn rank_basis(
+    record: &SourceBackedRecord,
+    source: &SpellSource,
+    direct_actor_spell: bool,
+) -> RankBasis {
+    let Some(base) = base_rank(source) else {
+        return RankBasis::Unavailable;
+    };
+    let Some(system) = source.system.as_value() else {
+        return RankBasis::Unavailable;
+    };
+    if !direct_actor_spell {
         return match system.location.as_value().map_or_else(
             || {
                 if matches!(system.location, SourcePresence::Invalid(_)) {
@@ -56,12 +143,12 @@ pub(crate) fn ranks(record: &SourceBackedRecord, source: &SpellSource) -> Vec<u8
             },
             |location| override_rank(&location.heightened_level),
         ) {
-            Ok(rank) => vec![rank.unwrap_or(base).max(base)],
-            Err(()) => vec![],
+            Ok(rank) => RankBasis::Fixed(vec![rank.unwrap_or(base).max(base)]),
+            Err(()) => RankBasis::Unavailable,
         };
-    };
+    }
     if matches!(system.location, SourcePresence::Invalid(_)) {
-        return vec![];
+        return RankBasis::Unavailable;
     }
     let location = system.location.as_value();
     let entry_id = location.and_then(|l| l.value.as_value());
@@ -100,25 +187,13 @@ pub(crate) fn ranks(record: &SourceBackedRecord, source: &SpellSource) -> Vec<u8
                 _ => Ok(None),
             }
         });
-        let Ok(rank) = rank else {
-            return vec![];
+        return match rank {
+            Ok(override_rank) => RankBasis::Automatic {
+                base,
+                override_rank,
+            },
+            Err(()) => RankBasis::Unavailable,
         };
-        let level = SourceQueryView {
-            source: parent,
-            pack_id: "",
-            pack_label: "",
-        }
-        .actor()
-        .level();
-        return rank
-            .or_else(|| {
-                level
-                    .value()
-                    .and_then(|n| n.as_f64())
-                    .map(|v| (v / 2.0).ceil().clamp(1.0, 10.0) as u8)
-            })
-            .map(|r| vec![r.max(base)])
-            .unwrap_or_default();
     }
     if let Some(entry) = entry
         && entry.prepared.as_value().and_then(|p| p.value.as_value())
@@ -156,12 +231,12 @@ pub(crate) fn ranks(record: &SourceBackedRecord, source: &SpellSource) -> Vec<u8
         }
         ranks.dedup();
         if !ranks.is_empty() {
-            return ranks;
+            return RankBasis::Fixed(ranks);
         }
     }
     match location.map_or(Ok(None), |l| override_rank(&l.heightened_level)) {
-        Ok(rank) => vec![rank.unwrap_or(base).max(base)],
-        Err(()) => vec![],
+        Ok(rank) => RankBasis::Fixed(vec![rank.unwrap_or(base).max(base)]),
+        Err(()) => RankBasis::Unavailable,
     }
 }
 
@@ -235,6 +310,39 @@ mod tests {
                 }
             });
             assert_eq!(visited, 1);
+        }
+    }
+    #[test]
+    fn live_automatic_ranks_keep_source_overrides_and_level_bounds() {
+        for (spell_override, entry_override, level, expected) in [
+            (None, None, Some(8), vec![4]),
+            (None, None, Some(9), vec![5]),
+            (None, None, None, vec![]),
+            (None, None, Some(99), vec![10]),
+            (None, None, Some(-1), vec![2]),
+            (None, Some(6), None, vec![6]),
+            (Some(3), Some(6), Some(9), vec![3]),
+        ] {
+            let input = record(
+                "actors",
+                "Actor",
+                json!({
+                    "_id":"aaaaaaaaaaaaaaaa","type":"npc","system":{"details":{"level":{"value":8}}},
+                    "items":[
+                        {"_id":"eeeeeeeeeeeeeeee","type":"spellcastingEntry","system":{"autoHeightenLevel":{"value":entry_override}}},
+                        {"_id":"ssssssssssssssss","type":"spell","system":{"level":{"value":2},"traits":{"value":["cantrip"]},
+                            "location":{"value":"eeeeeeeeeeeeeeee","autoHeightenLevel":spell_override}}}
+                    ]
+                }),
+            );
+            input.record.visit_immediate_actor_items(|_, _, item| {
+                if let ItemSourceView::SpellSource(spell) = item {
+                    assert_eq!(
+                        rank_selection(&input.record, spell, RankContext::Encounter(level)),
+                        (expected.clone(), true)
+                    );
+                }
+            });
         }
     }
 }

@@ -913,7 +913,12 @@ parser participates in this policy.
 Spells and their owned copies display contextual casting ranks and supported
 fixed/interval heightening over a transient checked-source copy. Invalid context
 and unsupported calculations remain explicit. Partial form changes remain
-reference information; interactive form execution is deferred. Rank preview is
+reference information; interactive form execution is deferred. An immediate NPC
+spell that auto-heightens uses the participant’s current effective level after
+checked spell and entry rank overrides. A default encounter link omits the rank
+so it follows the participant. Explicit rank selection remains a preview.
+Encounter roll offers bind to the checked participant revision when the rank
+affects their context. Rank preview is
 read-only. Encounter casting separately spends revision-checked participant
 resources or toggles manual expenditure markers; it does not roll dice, execute
 effects or advance turns. Renderers share semantic responses while independently formatting
@@ -961,7 +966,9 @@ reference readers. App-service checks the participant against current local stat
 decodes one checked parent, reads selected content and composes the bounded runtime
 overlay in Rust. Casting entries retain their associated local spell roster;
 equipment keeps its customized authored view. Spells retain full authored details
-and current runtime notes without calculating spell forms or damage adjustments.
+and current runtime notes. Supported spell rank changes, adjusted statistics
+and damage components are calculated in the same checked read. The browser
+renders the resulting ranks and resource eligibility.
 Runtime detail uses a separate cache keyed by participant presentation and complete
 selection; it never seeds immutable reference caches. Changed participants, stale
 generations and missing selections remain explicit. Content-free

@@ -179,6 +179,7 @@ export function EncounterInspectorPane({
   standardRecoveryDc?: number;
   preview: ReturnType<typeof useRecordPreview>;
 }) {
+  const inspector = useRef<HTMLElement>(null);
   if (!participant) {
     return (
       <section className="encounter-pane detail-empty">Select a participant.</section>
@@ -203,6 +204,7 @@ export function EncounterInspectorPane({
       generation={artifactGeneration ?? undefined}
     >
       <section
+        ref={inspector}
         className="encounter-pane encounter-record-pane"
         tabIndex={-1}
         aria-label="Participant"
@@ -262,6 +264,17 @@ export function EncounterInspectorPane({
           preview={preview}
           context="encounter"
           visibleOwnerRecordKey={participant.record_key}
+          fallbackFocus={() => {
+            const pane = inspector.current;
+            const href = preview.anchor?.closest("a")?.getAttribute("href");
+            if (!pane || !href) return pane;
+            return (
+              Array.from(pane.querySelectorAll<HTMLAnchorElement>("a[href]")).find(
+                (link) =>
+                  link.getAttribute("href") === href && link.getClientRects().length,
+              ) ?? pane
+            );
+          }}
           actions={
             preview.detail?.presentation.body.kind === "spell" && (
               <EncounterSpellControls

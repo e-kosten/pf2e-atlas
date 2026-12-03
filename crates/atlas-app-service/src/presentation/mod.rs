@@ -35,13 +35,15 @@ use atlas_record::source_record::{
 };
 pub(crate) use facts::token as source_token;
 use facts::*;
+use spell_context::{RankContext, ResolvedRank};
 
 fn selected_spell_rank(
     record: &SourceBackedRecord,
     source: &atlas_foundry_model::generated::SpellSource,
     requested: Option<u8>,
-) -> crate::AppServiceResult<(Option<u8>, bool)> {
-    let ranks = spell_context::ranks(record, source);
+    context: RankContext,
+) -> crate::AppServiceResult<(ResolvedRank, bool)> {
+    let (ranks, encounter_default) = spell_context::rank_selection(record, source, context);
     if let Some(rank) = requested
         && (!(1..=10).contains(&rank)
             || spell_context::base_rank(source).is_some_and(|base| rank < base))
@@ -51,7 +53,12 @@ fn selected_spell_rank(
         ));
     }
     let rank = requested.or_else(|| (ranks.len() == 1).then(|| ranks[0]));
-    Ok((rank, ranks.len() > 1))
+    let resolved = if rank.is_none() && encounter_default {
+        ResolvedRank::Unavailable
+    } else {
+        rank.into()
+    };
+    Ok((resolved, ranks.len() > 1))
 }
 
 /// Resolve the same effective rank as the reader without constructing display statistics.
@@ -59,30 +66,40 @@ pub(crate) fn content_casting_rank(
     record: &SourceBackedRecord,
     node: SourceNodeView<'_>,
     requested: Option<u8>,
-) -> crate::AppServiceResult<Option<u8>> {
+    context: RankContext,
+) -> crate::AppServiceResult<ResolvedRank> {
     match node {
         SourceNodeView::Item(ItemSourceView::SpellSource(source)) => {
-            let (rank, _) = selected_spell_rank(record, source, requested)?;
-            Ok(rank.filter(|rank| spell_rank::heighten(source, *rank).is_ok()))
+            let (rank, _) = selected_spell_rank(record, source, requested, context)?;
+            Ok(match rank {
+                ResolvedRank::Selected(rank) if spell_rank::heighten(source, rank).is_err() => {
+                    ResolvedRank::Unavailable
+                }
+                _ => rank,
+            })
         }
         SourceNodeView::Item(ItemSourceView::EffectSource(source)) => {
-            Ok(spell_effect::selected_rank(source, requested)?.map(|(_, rank)| rank))
+            Ok(spell_effect::selected_rank(source, requested)?
+                .map(|(_, rank)| rank)
+                .into())
         }
         _ if requested.is_some() => Err(crate::AppServiceError::invalid_request(
             "Rank preview requires a spell.",
         )),
-        _ => Ok(None),
+        _ => Ok(ResolvedRank::Unselected),
     }
 }
 pub(crate) fn apply_casting_rank(
     record: &SourceBackedRecord,
     node: SourceNodeView<'_>,
     requested: Option<u8>,
+    context: RankContext,
     presentation: &mut RecordPresentationView,
     retrieval: &atlas_search::AtlasRetrievalService,
-) -> crate::AppServiceResult<Option<u8>> {
+) -> crate::AppServiceResult<ResolvedRank> {
     if let SourceNodeView::Item(ItemSourceView::EffectSource(source)) = node {
-        return spell_effect::apply_rank(source, requested, presentation, retrieval);
+        return spell_effect::apply_rank(source, requested, presentation, retrieval)
+            .map(Into::into);
     }
     let SourceNodeView::Item(ItemSourceView::SpellSource(source)) = node else {
         if requested.is_some() {
@@ -90,25 +107,41 @@ pub(crate) fn apply_casting_rank(
                 "Rank preview requires a spell.",
             ));
         }
-        return Ok(None);
+        return Ok(ResolvedRank::Unselected);
     };
-    let (rank, multiple) = selected_spell_rank(record, source, requested)?;
-    let Some(rank) = rank else {
-        if multiple && let RecordBodyView::Spell(view) = &mut presentation.body {
-            view.rank_note =
-                Some("Prepared at multiple ranks. Choose a rank to preview its mechanics.".into());
+    let (rank, multiple) = selected_spell_rank(record, source, requested, context)?;
+    let Some(selected_rank) = rank.value() else {
+        if let RecordBodyView::Spell(view) = &mut presentation.body {
+            if matches!(rank, ResolvedRank::Unavailable) {
+                view.rank = number(SourceFieldView::Missing);
+                view.rank_note = Some(
+                    "Automatic casting rank requires the participant’s effective level.".into(),
+                );
+                presentation.identity.level_label = None;
+                presentation.classification = presentation.identity.kind_label.clone();
+            } else if multiple {
+                view.rank_note = Some(
+                    "Prepared at multiple ranks. Choose a rank to preview its mechanics.".into(),
+                );
+            }
         }
-        return Ok(None);
+        return Ok(rank);
     };
+    let rank = selected_rank;
     let effective = match spell_rank::heighten(source, rank) {
         Ok(effective) => effective,
         Err(reason) => {
             if let RecordBodyView::Spell(view) = &mut presentation.body {
+                if matches!(context, RankContext::Encounter(_)) {
+                    view.rank = number(SourceFieldView::Missing);
+                    presentation.identity.level_label = None;
+                    presentation.classification = presentation.identity.kind_label.clone();
+                }
                 view.rank_note = Some(format!(
                     "Showing original mechanics; rank {rank} preview is unavailable. {reason}"
                 ));
             }
-            return Ok(None);
+            return Ok(ResolvedRank::Unavailable);
         }
     };
     let mut view = spell::authored_spell(&effective);
@@ -144,7 +177,7 @@ pub(crate) fn apply_casting_rank(
         })
         .collect();
     presentation.body = RecordBodyView::Spell(Box::new(view));
-    Ok(Some(rank))
+    Ok(ResolvedRank::Selected(rank))
 }
 
 /// One dispatch policy for selected item bodies and summary link usefulness.
