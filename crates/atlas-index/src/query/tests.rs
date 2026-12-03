@@ -2087,7 +2087,7 @@ fn filtered_links_preserve_direction_scope_and_unknown_witnesses() {
 #[test]
 fn static_kind_catalog_declares_groups_dynamic_syntax_and_independent_embedded_choices() {
     let catalog = query_capabilities().unwrap();
-    assert_eq!(catalog.version, 18);
+    assert_eq!(catalog.version, 19);
     let kind = catalog
         .fields
         .iter()
@@ -2756,4 +2756,166 @@ fn grouped_prerequisite_facet_counts_agree_with_exact_replacement_searches() {
             .len() as u64)
         );
     }
+}
+
+#[test]
+fn casting_prerequisites_keep_spell_and_access_on_one_authored_leaf() {
+    use crate::discovery::{
+        QueryFacetContext, QueryValuesRequest, QueryVocabularyRequest, field_values,
+        field_vocabulary,
+    };
+    let db = database();
+    let casting = |requirement| json!({"kind":"casting","requirement":requirement});
+    let alpha = "test:0000000000000010";
+    let beta = "test:0000000000000011";
+    let stale = "test:0000000000000012";
+    let named = |key, access: Option<&str>| {
+        casting(json!({
+            "kind":"named_spell","record_key":key,"access":access.map(|kind| json!({"kind":kind}))
+        }))
+    };
+    for (id, expression) in [
+        (
+            1,
+            json!({"kind":"any_of","children":[named(alpha,Some("from_spell_slot")),named(beta,Some("in_repertoire"))]}),
+        ),
+        (2, named(alpha, None)),
+        (3, named(alpha, Some("in_repertoire"))),
+        (4, casting(json!({"kind":"focus_pool"}))),
+        (
+            5,
+            casting(json!({"kind":"qualified","criterion":{"kind":"cast_rank","from_slots":true}})),
+        ),
+        (6, casting(json!({"kind":"spell_slots"}))),
+    ] {
+        root(&db, id, "feat", "common");
+        db.execute(
+            "INSERT INTO record_progression(record_id, requirements_json) VALUES (?,?)",
+            rusqlite::params![id, json!([{"expression":expression}]).to_string()],
+        )
+        .unwrap();
+    }
+    for (id, name) in [(10, "Zeta Spell"), (11, "Alpha Spell")] {
+        root(&db, id, "spell", "common");
+        db.execute(
+            "UPDATE records SET name_state='value', name=?1, name_lookup_key=lower(?1) WHERE record_id=?2",
+            rusqlite::params![name,id],
+        ).unwrap();
+    }
+    let specific = |key| {
+        format!(
+            "{CASTING_PREREQUISITES}.exists(p, p.availability['spell'] == 'value' && p.spell == '{key}')"
+        )
+    };
+    let access = |key, route| {
+        format!(
+            "{CASTING_PREREQUISITES}.exists(p, p.availability['spell'] == 'value' && p.spell == '{key}' && p.availability['access'] == 'value' && p.access == '{route}')"
+        )
+    };
+    for (query, expected) in [
+        (
+            format!("{CASTING_PREREQUISITES}.exists(p, true)"),
+            vec![1, 2, 3, 4, 5, 6],
+        ),
+        (
+            format!("{CASTING_PREREQUISITES}.exists(p, p.spell_slots == true)"),
+            vec![1, 5, 6],
+        ),
+        (specific(alpha), vec![1, 2, 3]),
+        (access(alpha, "in_repertoire"), vec![3]),
+        (
+            format!(
+                "source.type == 'feat' && !({})",
+                access(alpha, "in_repertoire")
+            ),
+            vec![1, 2, 4, 5, 6],
+        ),
+        (
+            format!("source.type == 'feat' && !({})", specific(stale)),
+            vec![1, 2, 3, 4, 5, 6],
+        ),
+    ] {
+        assert_eq!(result(&db, &query), expected, "{query}");
+    }
+    assert!(parse_where(&specific("spell title")).is_err());
+
+    let vocabulary = |text: Option<&str>, offset| {
+        field_vocabulary(
+            &db,
+            &QueryVocabularyRequest {
+                field: CASTING_PREREQUISITE_SPELL.into(),
+                eligible_keys: None,
+                text: text.map(str::to_owned),
+                offset,
+                limit: 1,
+                selected_values: vec![],
+            },
+        )
+        .unwrap()
+    };
+    assert_eq!(vocabulary(None, 0).total_values, 2);
+    assert_eq!(
+        vocabulary(None, 0).options[0].value,
+        QueryLiteral::String(beta.into())
+    );
+    assert_eq!(
+        vocabulary(None, 1).options[0].value,
+        QueryLiteral::String(alpha.into())
+    );
+    assert_eq!(
+        vocabulary(Some("zeta"), 0).options[0].value,
+        QueryLiteral::String(alpha.into())
+    );
+
+    db.execute("UPDATE records SET name='Shared Spell', name_lookup_key='shared spell' WHERE record_id IN (10,11)", []).unwrap();
+    assert_eq!(vocabulary(Some("shared"), 0).total_values, 2);
+    assert_eq!(
+        vocabulary(Some("shared"), 0).options[0].value,
+        QueryLiteral::String(alpha.into())
+    );
+    assert_eq!(
+        vocabulary(Some("shared"), 1).options[0].value,
+        QueryLiteral::String(beta.into())
+    );
+    assert_eq!(result(&db, &specific(beta)), vec![1]);
+
+    let query: QueryPredicate = serde_json::from_value(json!({
+        "kind":"exists","collection":CASTING_PREREQUISITES,"scope_id":"casting",
+        "predicate":{"kind":"all_of","children":[
+            {"kind":"compare","field":"spell","clause_id":"choice","op":"eq","value":alpha},
+            {"kind":"state_match","field":"spell","state":"value"},
+            {"kind":"compare","field":"access","op":"eq","value":"in_repertoire"},
+            {"kind":"state_match","field":"access","state":"value"}
+        ]}
+    }))
+    .unwrap();
+    let counts = available(
+        field_values(
+            &db,
+            &QueryValuesRequest {
+                field: CASTING_PREREQUISITE_SPELL.into(),
+                clause_id: Some("choice".into()),
+                query: validate_query(&query).unwrap(),
+                context: QueryFacetContext {
+                    eligible_keys: Some(vec!["test:0000000000000001".parse().unwrap()]),
+                },
+                only_matching: false,
+                text: None,
+                offset: 0,
+                limit: 10,
+            },
+        )
+        .unwrap(),
+    );
+    assert_eq!(
+        counts
+            .options
+            .into_iter()
+            .map(|option| (option.value, option.distinct_roots))
+            .collect::<Vec<_>>(),
+        vec![
+            (QueryLiteral::String(alpha.into()), 0),
+            (QueryLiteral::String(beta.into()), 1)
+        ],
+    );
 }

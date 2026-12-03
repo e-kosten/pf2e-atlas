@@ -25,6 +25,7 @@ export function FilterValueInput({
   label = field.label,
   countContext,
   countsEnabled = true,
+  allowUnaddressedMember,
   countQueryKey,
   clauseId = null,
   countLimit = 0,
@@ -39,6 +40,7 @@ export function FilterValueInput({
   label?: string;
   countContext?: FilterDiscoveryContext;
   countsEnabled?: boolean;
+  allowUnaddressedMember?: boolean;
   countQueryKey?: readonly unknown[];
   clauseId?: string | null;
   countLimit?: number;
@@ -215,6 +217,7 @@ export function FilterValueInput({
         label={label}
         countContext={countContext}
         countsEnabled={countsEnabled}
+        allowUnaddressedMember={allowUnaddressedMember}
         countQueryKey={countQueryKey}
         clauseId={clauseId}
         countLimit={countLimit}

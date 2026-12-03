@@ -32,6 +32,15 @@ pub(super) fn literal(d: &Descriptor, value: &QueryLiteral) -> Result<(), QueryE
     use QueryFieldType::*;
     match (&d.definition.field_type, value) {
         (String, QueryLiteral::String(value)) => {
+            if d.definition.id == atlas_domain::query::CASTING_PREREQUISITE_SPELL
+                && atlas_domain::RecordKey::parse(value).is_err()
+            {
+                return Err(error(
+                    "invalid_record_key",
+                    "Use an exact spell record key",
+                    Some(&d.definition.id),
+                ));
+            }
             if !d.definition.choices.is_empty()
                 && !d.definition.choices.contains(value)
                 && !(matches!(d.binding, super::catalog::Binding::RootKind)

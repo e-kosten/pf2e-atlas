@@ -1,6 +1,7 @@
 //! Product labels/help decorate query-owned choices without changing their scope.
 use crate::{AppServiceResult, definitions::HelpContext};
 use atlas_app_model::*;
+use atlas_domain::query::CASTING_PREREQUISITE_SPELL;
 use atlas_domain::{
     DefinitionKey, DefinitionNamespace as N, QueryFieldDefinition, QueryLiteral, RecordKey,
 };
@@ -128,12 +129,13 @@ fn decorate(
     }
 }
 
-fn action_choices<'a>(
+fn record_choices<'a>(
     r: &AtlasRetrievalService,
     field: &str,
     values: impl Iterator<Item = &'a QueryLiteral>,
 ) -> AppServiceResult<BTreeMap<String, FilterChoiceView>> {
-    if field != "actions" {
+    let casting_spell = field == CASTING_PREREQUISITE_SPELL;
+    if field != "actions" && !casting_spell {
         return Ok(BTreeMap::new());
     }
     let keys: Vec<_> = values
@@ -141,9 +143,14 @@ fn action_choices<'a>(
             QueryLiteral::String(key) => RecordKey::parse(key).ok(),
             _ => None,
         })
-        .filter(|key| key.pack().as_str() == "bestiary-ability-glossary-srd")
+        .filter(|key| casting_spell || key.pack().as_str() == "bestiary-ability-glossary-srd")
         .collect();
-    Ok(r.get_records(GetRecordsRequest { record_keys: &keys })?
+    if keys.is_empty() {
+        return Ok(BTreeMap::new());
+    }
+    let source_type = if casting_spell { "spell" } else { "action" };
+    let mut choices: BTreeMap<_, _> = r
+        .get_records(GetRecordsRequest { record_keys: &keys })?
         .records
         .into_iter()
         .filter(|record| {
@@ -151,10 +158,19 @@ fn action_choices<'a>(
                 && record
                     .source_type
                     .as_value()
-                    .is_some_and(|value| value == "action")
+                    .is_some_and(|value| value == source_type)
         })
         .filter_map(|record| {
-            let label = record.name.as_value()?.clone();
+            let name = record.name.as_value()?;
+            let label = if casting_spell {
+                let source = record
+                    .publication_title
+                    .as_value()
+                    .unwrap_or(&record.pack_label);
+                format!("{name} ({source})")
+            } else {
+                name.clone()
+            };
             let key = record.key.to_string();
             let navigation = crate::definitions::record_navigation(
                 record.key,
@@ -177,7 +193,31 @@ fn action_choices<'a>(
                 },
             ))
         })
-        .collect())
+        .collect();
+    if casting_spell {
+        let mut collisions = BTreeMap::new();
+        for choice in choices.values() {
+            *collisions.entry(choice.label.clone()).or_insert(0_u32) += 1;
+        }
+        for (key, choice) in &mut choices {
+            if collisions[&choice.label] > 1 {
+                choice.label = format!("{} [{key}]", choice.label);
+            }
+        }
+        for key in keys {
+            let key = key.to_string();
+            choices
+                .entry(key.clone())
+                .or_insert_with(|| FilterChoiceView {
+                    value: QueryLiteral::String(key.clone()),
+                    label: format!("Spell unavailable ({key})"),
+                    help: None,
+                    parent_kind: None,
+                    search_aliases: vec![],
+                });
+        }
+    }
+    Ok(choices)
 }
 fn fallback_label(definition: &QueryFieldDefinition, value: &QueryLiteral) -> Option<String> {
     let QueryLiteral::String(value) = value else {
@@ -215,7 +255,7 @@ pub(crate) fn options(
     let kind_packs = (options.field == "kind")
         .then(|| r.journal_kind_packs())
         .transpose()?;
-    let actions = action_choices(r, &options.field, options.options.iter().map(|o| &o.value))?;
+    let records = record_choices(r, &options.field, options.options.iter().map(|o| &o.value))?;
     Ok(FilterValueOptionsView {
         field: options.field.clone(),
         total_values: options.total_values,
@@ -229,7 +269,7 @@ pub(crate) fn options(
                 {
                     crate::kind_choices::choice(id, packs)
                 } else if let QueryLiteral::String(key) = &o.value
-                    && let Some(choice) = actions.get(key)
+                    && let Some(choice) = records.get(key)
                 {
                     choice.clone()
                 } else {
@@ -258,7 +298,7 @@ pub(crate) fn vocabulary(
     let kind_packs = (values.field == "kind")
         .then(|| r.journal_kind_packs())
         .transpose()?;
-    let mut actions = action_choices(
+    let mut records = record_choices(
         r,
         &values.field,
         values
@@ -275,7 +315,7 @@ pub(crate) fn vocabulary(
                 return crate::kind_choices::choice(id, packs);
             }
             if let QueryLiteral::String(key) = &o.value
-                && let Some(choice) = actions.remove(key)
+                && let Some(choice) = records.remove(key)
             {
                 return choice;
             }
@@ -283,13 +323,13 @@ pub(crate) fn vocabulary(
             decorate(&context, namespace, o.value, label)
         })
         .collect::<Vec<_>>();
-    // Existing Actions selections need readable labels even outside this page or scope.
+    // Record selections need readable labels even outside this page or scope.
     options.extend(
         values
             .selected_values
             .iter()
             .filter_map(|value| match value {
-                QueryLiteral::String(key) => actions.remove(key),
+                QueryLiteral::String(key) => records.remove(key),
                 _ => None,
             }),
     );
