@@ -942,3 +942,21 @@
     max-height: 20dvh;
   }
 }
+
+.filter-named-prerequisite {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.filter-named-prerequisite__record {
+  flex: 1 1 12rem;
+  min-inline-size: 0;
+  justify-content: flex-start;
+}
+
+.filter-named-prerequisite__record > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}

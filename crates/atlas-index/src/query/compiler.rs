@@ -174,6 +174,15 @@ pub(crate) fn bound_field(d: &Descriptor, scope: Option<&str>) -> BoundField {
                 }
                 .to_owned(),
             },
+            Binding::HasPrerequisites | Binding::HasDependents => BoundField {
+                value: match b {
+                    Binding::HasPrerequisites => crate::progression::HAS_PREREQUISITES,
+                    _ => crate::progression::HAS_PREREQUISITE_DEPENDENTS,
+                }
+                .into(),
+                state: "'value'".into(),
+                owner_id: "r.record_id".into(),
+            },
             // Reuse audience-admitted, nonempty prepared sections. An owned
             // spell or ability does not stand in for its parent's description.
             Binding::HasDescription => BoundField {
@@ -413,6 +422,12 @@ fn compile_tree(
         format!("CASE WHEN ({state})='value' THEN ({value}) ELSE NULL END")
     };
     let truth = match &p.expression {
+        QueryExpression::NamedPrerequisiteAnchor {} => {
+            crate::progression::compile_named_prerequisite_anchor()
+        }
+        QueryExpression::NamedPrerequisite { record_key, mode } => {
+            crate::progression::compile_named_prerequisite(record_key, *mode, parameters)
+        }
         QueryExpression::Relationship { relationship } => {
             crate::relationship_query::compile_relationship(relationship, parameters)?
         }

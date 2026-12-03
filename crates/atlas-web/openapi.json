@@ -11525,6 +11525,12 @@
           "limits": {
             "$ref": "#/components/schemas/QueryLimits"
           },
+          "named_prerequisite_records": {
+            "items": {
+              "$ref": "#/components/schemas/NamedPrerequisiteRecordView"
+            },
+            "type": "array"
+          },
           "relationship_clauses": {
             "items": {
               "$ref": "#/components/schemas/RelationshipClausePresentationView"
@@ -12832,6 +12838,37 @@
         },
         "required": [
           "named"
+        ],
+        "type": "object"
+      },
+      "NamedPrerequisiteMode": {
+        "enum": [
+          "direct",
+          "any_depth",
+          "indirect"
+        ],
+        "type": "string"
+      },
+      "NamedPrerequisiteRecordView": {
+        "properties": {
+          "record_key": {
+            "$ref": "#/components/schemas/RecordKey"
+          },
+          "source": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "title": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "record_key"
         ],
         "type": "object"
       },
@@ -15856,6 +15893,43 @@
       "QueryExpression": {
         "oneOf": [
           {
+            "description": "Fixed eligibility for the record picker.",
+            "properties": {
+              "kind": {
+                "enum": [
+                  "named_prerequisite_anchor"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "named_prerequisite"
+                ],
+                "type": "string"
+              },
+              "mode": {
+                "$ref": "#/components/schemas/NamedPrerequisiteMode"
+              },
+              "record_key": {
+                "$ref": "#/components/schemas/RecordKey"
+              }
+            },
+            "required": [
+              "record_key",
+              "mode",
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
             "properties": {
               "kind": {
                 "enum": [
@@ -16109,6 +16183,43 @@
       },
       "QueryExpressionInputSchema": {
         "oneOf": [
+          {
+            "description": "Fixed eligibility for the record picker.",
+            "properties": {
+              "kind": {
+                "enum": [
+                  "named_prerequisite_anchor"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "named_prerequisite"
+                ],
+                "type": "string"
+              },
+              "mode": {
+                "$ref": "#/components/schemas/NamedPrerequisiteMode"
+              },
+              "record_key": {
+                "$ref": "#/components/schemas/RecordKey"
+              }
+            },
+            "required": [
+              "record_key",
+              "mode",
+              "kind"
+            ],
+            "type": "object"
+          },
           {
             "properties": {
               "kind": {

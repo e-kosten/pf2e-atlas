@@ -69,6 +69,15 @@ impl utoipa::PartialSchema for QueryLiteral {
     }
 }
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum NamedPrerequisiteMode {
+    Direct,
+    AnyDepth,
+    Indirect,
+}
+
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct QueryPredicate {
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -82,6 +91,12 @@ pub struct QueryPredicate {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum QueryExpression {
+    /// Fixed eligibility for the record picker.
+    NamedPrerequisiteAnchor {},
+    NamedPrerequisite {
+        record_key: crate::RecordKey,
+        mode: NamedPrerequisiteMode,
+    },
     Relationship {
         relationship: crate::QueryRelationship,
     },

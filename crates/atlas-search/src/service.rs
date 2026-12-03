@@ -147,6 +147,7 @@ impl AtlasRetrievalService {
             return Ok(prepared.query.clone());
         }
         let query = atlas_index::validate_query(predicate)?;
+        self.validate_named_prerequisites(predicate)?;
         crate::relationship_selection::visit_selections(predicate, &mut |selection| {
             self.checked_relationship_selection(selection).map(|_| ())
         })?;

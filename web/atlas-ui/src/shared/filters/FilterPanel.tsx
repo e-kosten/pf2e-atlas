@@ -1,6 +1,11 @@
 import { literalInputProps } from "../ui/forms/literalInputProps";
 import { FilterDisclosure, FilterDisclosureButton } from "./FilterDisclosure";
 import { FilterFieldSelect } from "./FilterFieldSelect";
+import { NamedPrerequisiteInput } from "./NamedPrerequisiteInput";
+import {
+  isNamedPrerequisiteMode,
+  namedPrerequisiteModes,
+} from "./namedPrerequisiteMode";
 import { useSearchToolbarMotion } from "./useSearchToolbarMotion";
 import { restoreOverlayFocus } from "../ui/overlays/restoreOverlayFocus";
 import { createPortal } from "react-dom";
@@ -73,6 +78,7 @@ import {
   commonDraftRange,
   BOOLEAN_CONDITION,
   LINK_CONDITION,
+  NAMED_PREREQUISITE_CONDITION,
   RELATED_CONDITION,
   emptyGroup,
   isClearedOperand,
@@ -167,6 +173,7 @@ export function FilterControls({
   layout = "panel",
   collapseToolbar = false,
   scopedToolbar = false,
+  allowNamedPrerequisites = false,
   searchRowEnd,
   searchInputRef,
   searchInputError,
@@ -184,6 +191,7 @@ export function FilterControls({
   layout?: "panel" | "toolbar";
   collapseToolbar?: boolean;
   scopedToolbar?: boolean;
+  allowNamedPrerequisites?: boolean;
   pane?: { narrow: boolean; summary: ReactNode };
   searchRowEnd?: ReactNode;
   searchInputRef?: RefObject<InputRef | null>;
@@ -442,6 +450,7 @@ export function FilterControls({
             countWorkspace.filterCountsEnabled && prepared.criteriaCurrent,
         }}
         allowRecordLinks={!!pane}
+        allowNamedPrerequisites={allowNamedPrerequisites}
       />
     ) : null;
   const commonLayout = layout === "panel" ? "panel" : "toolbar";
@@ -1324,6 +1333,7 @@ type BuilderContext = {
   narrowFields: boolean;
   relatedTarget: boolean;
   allowRecordLinks: boolean;
+  allowNamedPrerequisites: boolean;
   workspace: FilterPanelState;
   addCondition: (path: number[], fieldId: string) => void;
   pendingConditionRef: RefObject<string | null>;
@@ -1338,6 +1348,7 @@ function StructuredBuilder({
   useApplicability = false,
   relatedTarget = false,
   allowRecordLinks = false,
+  allowNamedPrerequisites = false,
   workspace,
 }: {
   editor: FilterEditorView;
@@ -1347,6 +1358,7 @@ function StructuredBuilder({
   useApplicability?: boolean;
   relatedTarget?: boolean;
   allowRecordLinks?: boolean;
+  allowNamedPrerequisites?: boolean;
   workspace: FilterPanelState;
 }) {
   const pendingConditionRef = useRef<string | null>(null);
@@ -1381,6 +1393,7 @@ function StructuredBuilder({
                   options: [
                     { name: RELATED_CONDITION, label: "Related entries" },
                     { name: LINK_CONDITION, label: "Record links" },
+                    { name: NAMED_PREREQUISITE_CONDITION, label: "Named prerequisite" },
                   ],
                 },
               ]
@@ -1409,14 +1422,19 @@ function StructuredBuilder({
                 { name: "incoming", label: "Links to" },
                 { name: "outgoing", label: "Linked from" },
               ]
-            : id === BOOLEAN_CONDITION
-              ? [{ name: "constant", label: "Matches" }]
-              : (
-                  visible.find((field) => field.definition.id === id)?.operators ?? []
-                ).map((operator) => ({
-                  name: operator.operator,
-                  label: operator.label,
+            : id === NAMED_PREREQUISITE_CONDITION
+              ? namedPrerequisiteModes.map(({ value, label }) => ({
+                  name: value,
+                  label,
                 }))
+              : id === BOOLEAN_CONDITION
+                ? [{ name: "constant", label: "Matches" }]
+                : (
+                    visible.find((field) => field.definition.id === id)?.operators ?? []
+                  ).map((operator) => ({
+                    name: operator.operator,
+                    label: operator.label,
+                  }))
         }
         context={
           {
@@ -1426,6 +1444,7 @@ function StructuredBuilder({
             narrowFields: useApplicability && isPositiveConjunction(query, visible),
             relatedTarget,
             allowRecordLinks,
+            allowNamedPrerequisites,
             workspace,
             pendingConditionRef,
             addCondition: (path, fieldId) => {
@@ -1443,7 +1462,9 @@ function StructuredBuilder({
                     operator:
                       fieldId === LINK_CONDITION || fieldId === RELATED_CONDITION
                         ? "incoming"
-                        : (operator?.operator ?? "eq"),
+                        : fieldId === NAMED_PREREQUISITE_CONDITION
+                          ? "direct"
+                          : (operator?.operator ?? "eq"),
                     value: operator
                       ? transitionOperand(null, operator.operand, null)
                       : "",
@@ -1631,9 +1652,15 @@ function filterFieldGroups(
     narrowFields,
     relatedTarget,
     allowRecordLinks,
+    allowNamedPrerequisites,
   }: Pick<
     BuilderContext,
-    "editor" | "scope" | "narrowFields" | "relatedTarget" | "allowRecordLinks"
+    | "editor"
+    | "scope"
+    | "narrowFields"
+    | "relatedTarget"
+    | "allowRecordLinks"
+    | "allowNamedPrerequisites"
   >,
   addingCondition: boolean,
   currentField?: string,
@@ -1692,7 +1719,24 @@ function filterFieldGroups(
                 searchText: field.label,
               },
             ];
-          }),
+          })
+          .concat(
+            scope === null &&
+              !relatedTarget &&
+              (allowNamedPrerequisites ||
+                currentField === NAMED_PREREQUISITE_CONDITION) &&
+              group.fields.some(
+                (field) => field.definition.id === "feat.skill_prerequisites",
+              )
+              ? [
+                  {
+                    value: NAMED_PREREQUISITE_CONDITION,
+                    label: "Named prerequisite",
+                    searchText: "Named prerequisite direct indirect dependents",
+                  },
+                ]
+              : [],
+          ),
       }))
       .filter((group) => group.options.length),
     ...(scope === null && !relatedTarget
@@ -1736,13 +1780,26 @@ function filterFieldGroups(
   ];
 }
 function BuilderFieldSelector(props: FieldSelectorProps) {
-  const { editor, scope, narrowFields, relatedTarget, allowRecordLinks } =
-    props.context as BuilderContext;
+  const {
+    editor,
+    scope,
+    narrowFields,
+    relatedTarget,
+    allowRecordLinks,
+    allowNamedPrerequisites,
+  } = props.context as BuilderContext;
   const editing = useContext(RuleEditContext);
   const selectedKind = scope === null ? actorMetricKind(props.value ?? "~") : null;
   const addingCondition = !props.value || props.value === "~";
   const groups = filterFieldGroups(
-    { editor, scope, narrowFields, relatedTarget, allowRecordLinks },
+    {
+      editor,
+      scope,
+      narrowFields,
+      relatedTarget,
+      allowRecordLinks,
+      allowNamedPrerequisites,
+    },
     addingCondition,
     props.value,
   );
@@ -1955,7 +2012,12 @@ function booleanComparison(
 function BuilderOperatorSelector(props: OperatorSelectorProps) {
   const editing = useContext(RuleEditContext);
   if (isActorMetricChooser(props.field)) return null;
-  if (props.field === LINK_CONDITION || props.field === RELATED_CONDITION) return null;
+  if (
+    props.field === LINK_CONDITION ||
+    props.field === RELATED_CONDITION ||
+    props.field === NAMED_PREREQUISITE_CONDITION
+  )
+    return null;
   const { editor } = props.context as BuilderContext;
   const field = editor.groups
     .flatMap((group) => group.fields)
@@ -2043,19 +2105,52 @@ function countOtherLinkRules(group: RuleGroupType, ruleId: string | undefined): 
     if ("rules" in node) return count + countOtherLinkRules(node, ruleId);
     if (node.id === ruleId) return count;
     if (node.field === LINK_CONDITION && node.value?.selection) return count + 1;
+    if (node.field === NAMED_PREREQUISITE_CONDITION && node.value) return count + 1;
     if (node.field === RELATED_CONDITION && node.value?.query) return count + 1;
     return count;
   }, 0);
 }
 function BuilderValueEditor(props: ValueEditorProps) {
   const editing = useContext(RuleEditContext);
-  const { editor, query, scope, workspace } = props.context as BuilderContext;
+  const { editor, query, scope, workspace, allowNamedPrerequisites } =
+    props.context as BuilderContext;
   const [editingRange, setEditingRange] = useState(false);
   const links = useContext(LinkEditingContext);
   const fields = editor.groups.flatMap((group) => group.fields);
   const embedded = fields.find(
     (field) => field.definition.id === props.field && isEmbeddedEntryField(field),
   );
+  if (editing && props.field === NAMED_PREREQUISITE_CONDITION) {
+    const { rule, replace } = editing;
+    const key = typeof rule.value === "string" ? rule.value : "";
+    const generation =
+      workspace.filterDiscoveryContext?.expected_artifact_generation ??
+      editor.artifact_generation;
+    return (
+      <NamedPrerequisiteInput
+        recordKey={key}
+        mode={isNamedPrerequisiteMode(rule.operator) ? rule.operator : "direct"}
+        presentation={
+          generation === editor.artifact_generation
+            ? editor.named_prerequisite_records?.find(
+                (entry) => entry.record_key === key,
+              )
+            : undefined
+        }
+        generation={generation}
+        draftIdentity={() => JSON.stringify(query)}
+        canPick={allowNamedPrerequisites}
+        disabled={
+          props.disabled ||
+          (!key &&
+            countOtherLinkRules(query, rule.id) >= editor.limits.relationship_leaves)
+        }
+        excluded={!!rule.meta?.atlasExcluded}
+        onRecordChange={(value) => replace({ ...rule, value }, false)}
+        onModeChange={(operator) => replace({ ...rule, operator }, false)}
+      />
+    );
+  }
   if (editing && props.field === LINK_CONDITION) {
     return (
       <div className="filter-rule-value">

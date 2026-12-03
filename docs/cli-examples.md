@@ -208,6 +208,20 @@ Prerequisite filters find feats with matching leaves in their modeled requiremen
 ```bash
 atlas search --where 'feat.skill_prerequisites.exists(p, p.skill == "medicine" && p.rank == "trained")'
 atlas search --trait dedication --where 'feat.attribute_prerequisites.exists(p, p.attribute == "charisma" && p.minimum == 2)'
+# Find records at least two prerequisite steps downstream of Battle Medicine.
+atlas search --where 'named_prerequisite("feats-srd:wYerMk6F1RZb0Fwt", "indirect")'
+```
+
+The named prerequisite predicate takes an exact record key and one of
+`direct`, `any_depth`, or `indirect`. The indirect mode matches records whose
+shortest prerequisite path takes at least two steps.
+
+Use the Boolean fields `has_prerequisites` and `has_dependents` to filter by
+listed clauses or resolved incoming prerequisite links.
+
+```bash
+atlas search --trait dedication --where 'level == 2 && has_prerequisites == false'
+atlas search --where 'has_dependents == true'
 ```
 
 A match can be one branch of an alternative. Read progression to see the full

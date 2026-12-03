@@ -1,6 +1,7 @@
 import { dynamicChoiceGroup } from "./kindChoiceTree";
 import type { RuleGroupType, RuleType } from "react-querybuilder";
 import { commonCondition, type CommonCondition } from "./filterControls";
+import { isNamedPrerequisiteMode } from "./namedPrerequisiteMode";
 import { ACTOR_METRIC_CHOOSERS } from "./actorMetricFields";
 import type {
   QueryPredicate,
@@ -14,6 +15,7 @@ import type {
 export const BOOLEAN_CONDITION = "atlas:boolean-constant";
 export const LINK_CONDITION = "atlas:record-link";
 export const RELATED_CONDITION = "atlas:related-entries";
+export const NAMED_PREREQUISITE_CONDITION = "atlas:named-prerequisite";
 type PredicateGroup = RuleGroupType & {
   atlasSinglePredicate?: boolean;
   atlasNotClauseId?: string;
@@ -315,6 +317,22 @@ export function builderPredicate(
           ? { kind: "not", clause_id: rule.meta.atlasNotClauseId, predicate }
           : predicate,
       );
+    if (node.field === NAMED_PREREQUISITE_CONDITION) {
+      if (!node.value) continue;
+      if (
+        scope !== null ||
+        !isNamedPrerequisiteMode(node.operator) ||
+        typeof node.value !== "string"
+      )
+        throw new Error("Choose a record and a named prerequisite mode");
+      append({
+        kind: "named_prerequisite",
+        clause_id: node.id,
+        mode: node.operator,
+        record_key: node.value,
+      });
+      continue;
+    }
     if (node.field === RELATED_CONDITION) {
       if (!node.value) continue;
       if (
@@ -517,6 +535,15 @@ function predicateNode(
     predicate.kind === "not"
   )
     return predicateBuilder(predicate, fields, scope);
+  if (predicate.kind === "named_prerequisite_anchor")
+    throw new Error("The prerequisite picker filter is fixed.");
+  if (predicate.kind === "named_prerequisite")
+    return {
+      id: predicate.clause_id,
+      field: NAMED_PREREQUISITE_CONDITION,
+      operator: predicate.mode,
+      value: predicate.record_key,
+    };
   if (predicate.kind === "related_match")
     return {
       id: predicate.clause_id,

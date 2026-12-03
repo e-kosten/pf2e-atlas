@@ -359,3 +359,20 @@ it("round-trips a filtered link without changing its target Boolean scope", () =
   expect(encodeFilterUrl(restored)).toBe(encoded);
   expect(restored).toMatchObject(filter);
 });
+
+it.each(["direct", "any_depth", "indirect"] as const)(
+  "round-trips a named prerequisite at %s within a group",
+  (mode) => {
+    const filter: QueryPredicate = {
+      kind: "all_of",
+      children: [
+        { kind: "named_prerequisite", record_key: "feats-srd:wYerMk6F1RZb0Fwt", mode },
+        { kind: "compare", field: "level", op: "eq", value: 4 },
+      ],
+    };
+    const encoded = encodeFilterUrl(filter);
+    const restored = decodeFilterUrl(encoded);
+    expect(encodeFilterUrl(restored)).toBe(encoded);
+    expect(restored).toMatchObject(filter);
+  },
+);

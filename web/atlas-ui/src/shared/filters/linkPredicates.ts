@@ -123,7 +123,12 @@ export function linkClauses(filter: QueryPredicate | null): LinkLeaf[] {
 
 export function countLinkConditions(filter: QueryPredicate | null): number {
   if (!filter) return 0;
-  if (filter.kind === "relationship" || filter.kind === "related_match") return 1;
+  if (
+    filter.kind === "relationship" ||
+    filter.kind === "related_match" ||
+    filter.kind === "named_prerequisite"
+  )
+    return 1;
   if (filter.kind === "all_of" || filter.kind === "any_of")
     return filter.children.reduce(
       (count, child) => count + countLinkConditions(child),

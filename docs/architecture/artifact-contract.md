@@ -320,6 +320,11 @@ Catalog v14 adds Focus Spell using the same projections and offline refresh.
 The Spell selector narrows to ordinary spells. All spells covers the same roots
 as before the split.
 
+Catalog v18 exposes two root Boolean fields for listed prerequisite clauses
+and resolved dependents. Both read the existing Progression data. The
+standard offline catalog refresh republishes the filter catalog and reuses
+the retained source snapshots and vectors.
+
 Background skill training covers authored named skills and finite choices with
 a verified skill-rank binding. Hazard Disable skills use the artifact audience
 and explicit tagged check alternatives. Spell range recognizes whole-value

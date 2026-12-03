@@ -458,6 +458,7 @@ export function ListDetailView({ route, onCloseDirectEditor }: ListDetailViewPro
           renderResultsPaneHeader={(actions) =>
             listView && (
               <FilterControls
+                allowNamedPrerequisites
                 filterState={{
                   search: filters,
                   acceptedSearchSubmission,

@@ -10,6 +10,7 @@ pub enum SearchErrorKind {
     ArtifactContractViolation,
     InvalidFilter,
     InvalidOptions,
+    NamedPrerequisiteUnavailable,
     SimilaritySourceLimit,
     SimilarityCandidateLimit,
     SimilarityNoContent,

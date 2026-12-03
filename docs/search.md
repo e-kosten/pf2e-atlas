@@ -104,8 +104,9 @@ can edit the full expression.
 
 ### Find feats and dedications by prerequisite
 
-Choose **Character Advancement** in **Kind**, then use **Advanced** and
-**Add condition**. Both prerequisite filters are under **Feats**.
+To focus on feats, choose **Character Advancement** in **Kind**. For skill and
+attribute requirements, open **Advanced**, then **Add condition**, and look under
+**Feats**.
 
 - **Skill prerequisite** pairs one or more skills with an optional **Required
   rank**. With several skills selected, a feat can match any of them at that
@@ -116,6 +117,26 @@ Choose **Character Advancement** in **Kind**, then use **Advanced** and
   modifier**. To find dedications that list a Charisma requirement of +2 or
   lower, choose **Charisma**, set **Required modifier** to **at most** 2,
   and add **Dedication** in **Traits**.
+
+**Named prerequisite** is also under **Feats** and searches across record kinds.
+Choose the exact record to start from. **Direct only** finds entries that list
+it in a prerequisite. **Direct and indirect** includes the whole chain.
+**Indirect only** finds entries whose shortest path takes at least two steps.
+For example, a level 4 filter still finds Doctor’s Visitation downstream of
+Battle Medicine through the level 2 Medic Dedication.
+
+The **Named prerequisite** picker shows records with at least one dependent
+eligible for that filter. Its choices are the same for every depth mode.
+
+In Search and Saved Lists, the **Common** group in **Advanced** offers two
+conditions across record kinds.
+
+- **Has prerequisites** checks for any listed requirement, including wording
+  Atlas has yet to fully interpret. Set it to **No** to find dedications
+  without a listed prerequisite.
+- **Has dependents** checks for any resolved prerequisite link to a record.
+  This includes qualified links such as Interweave Dispel’s requirement
+  involving Dispel Magic.
 
 Use **Add group** to combine whole prerequisite conditions with **All
 conditions match** or **At least one condition matches**. Within each

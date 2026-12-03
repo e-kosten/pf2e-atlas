@@ -230,8 +230,8 @@ pub use filter::{
     FilterDiscoveryContext, FilterEditorFieldView, FilterEditorGroupView, FilterEditorView,
     FilterFieldPlacement, FilterOperandView, FilterOperatorView, FilterUnitFieldView,
     FilterValidationResult, FilterValueListView, FilterValueOptionView, FilterValueOptionsView,
-    FilterVocabularyScope, FilterVocabularyView, SearchFilterToolbarView, SearchQuickFieldView,
-    SenseQualifierView,
+    FilterVocabularyScope, FilterVocabularyView, NamedPrerequisiteRecordView,
+    SearchFilterToolbarView, SearchQuickFieldView, SenseQualifierView,
 };
 pub use graph::{
     GraphContextView, GraphContextViewRequest, GraphSectionView, RecordListView,

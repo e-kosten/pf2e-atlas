@@ -1698,6 +1698,15 @@ export const ClassScheduleKind = {
   skill_increase: 'skill_increase',
 } as const;
 
+export type NamedPrerequisiteMode = typeof NamedPrerequisiteMode[keyof typeof NamedPrerequisiteMode];
+
+
+export const NamedPrerequisiteMode = {
+  direct: 'direct',
+  any_depth: 'any_depth',
+  indirect: 'indirect',
+} as const;
+
 export type QueryRelationshipDirection = typeof QueryRelationshipDirection[keyof typeof QueryRelationshipDirection];
 
 
@@ -1749,6 +1758,12 @@ export const QuerySetMatch = {
 } as const;
 
 export type QueryExpression = {
+  kind: 'named_prerequisite_anchor';
+} | {
+  kind: 'named_prerequisite';
+  mode: NamedPrerequisiteMode;
+  record_key: RecordKey;
+} | {
   kind: 'relationship';
   relationship: QueryRelationship;
 } | {
@@ -2875,6 +2890,12 @@ export interface QueryRelationshipInputSchema {
 }
 
 export type QueryExpressionInputSchema = {
+  kind: 'named_prerequisite_anchor';
+} | {
+  kind: 'named_prerequisite';
+  mode: NamedPrerequisiteMode;
+  record_key: RecordKey;
+} | {
   kind: 'relationship';
   relationship: QueryRelationshipInputSchema;
 } | {
@@ -4918,6 +4939,14 @@ export interface QueryLimits {
   source_bytes: number;
 }
 
+export interface NamedPrerequisiteRecordView {
+  record_key: RecordKey;
+  /** @nullable */
+  source?: string | null;
+  /** @nullable */
+  title?: string | null;
+}
+
 export type RelationshipClausePresentationView = {
   clause_id: string;
   record: RecordSummaryView;
@@ -4974,6 +5003,7 @@ export interface FilterEditorView {
   common_field_ids: string[];
   groups: FilterEditorGroupView[];
   limits: QueryLimits;
+  named_prerequisite_records?: NamedPrerequisiteRecordView[];
   relationship_clauses: RelationshipClausePresentationView[];
   search_toolbar?: SearchFilterToolbarView;
   sense_qualifiers?: SenseQualifierView[];

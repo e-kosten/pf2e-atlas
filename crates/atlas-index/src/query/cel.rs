@@ -161,6 +161,41 @@ fn lower(
                     predicate: Box::new(lower(&c.args[0], None, depth + 1, nodes)?),
                 }
             }
+            "named_prerequisite" => {
+                let [key, mode] = c.args.as_slice() else {
+                    return Err(error(
+                        "named_prerequisite",
+                        "Provide a record key and a mode",
+                        None,
+                    ));
+                };
+                let QueryLiteral::String(key) = literal(key)? else {
+                    return Err(error("named_prerequisite", "Use an exact record key", None));
+                };
+                use atlas_domain::NamedPrerequisiteMode;
+                let mode = match literal(mode)? {
+                    QueryLiteral::String(mode) if mode == "direct" => NamedPrerequisiteMode::Direct,
+                    QueryLiteral::String(mode) if mode == "any_depth" => {
+                        NamedPrerequisiteMode::AnyDepth
+                    }
+                    QueryLiteral::String(mode) if mode == "indirect" => {
+                        NamedPrerequisiteMode::Indirect
+                    }
+                    _ => {
+                        return Err(error(
+                            "named_prerequisite",
+                            "Use direct, any_depth, or indirect",
+                            None,
+                        ));
+                    }
+                };
+                QueryExpression::NamedPrerequisite {
+                    record_key: key.parse().map_err(|_| {
+                        error("named_prerequisite", "Use an exact record key", None)
+                    })?,
+                    mode,
+                }
+            }
             "links_to" | "linked_from" => {
                 if var.is_some() {
                     return Err(error(

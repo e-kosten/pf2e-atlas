@@ -13,6 +13,58 @@ use std::collections::{BTreeMap, BTreeSet};
 
 pub const PROGRESSION_RECIPE: &str = "record-progression/v8";
 pub(crate) const PREREQUISITE_KIND: &str = "Prerequisite";
+
+pub(crate) fn compile_named_prerequisite(
+    record_key: &RecordKey,
+    mode: atlas_domain::NamedPrerequisiteMode,
+    parameters: &mut Vec<rusqlite::types::Value>,
+) -> String {
+    use atlas_domain::NamedPrerequisiteMode;
+    let key = crate::query::compiler::parameter(parameters, record_key.to_string().into());
+    let definitions = format!(
+        "anchor(id) AS (SELECT record_id FROM records WHERE key={key}),
+         edges(target, child) AS NOT MATERIALIZED (
+            SELECT o.target_record_id, o.record_id FROM {NAMED_PREREQUISITE_EDGES}
+         ),
+         direct(id) AS (SELECT DISTINCT child FROM edges JOIN anchor ON target=anchor.id)"
+    );
+    if mode == NamedPrerequisiteMode::Direct {
+        return format!(
+            "r.record_id IN (WITH {definitions} SELECT id FROM direct WHERE id NOT IN anchor)"
+        );
+    }
+    let exclude_direct = if mode == NamedPrerequisiteMode::Indirect {
+        " AND id NOT IN direct"
+    } else {
+        ""
+    };
+    // UNION visits each record once even when several paths or a cycle reach it.
+    format!(
+        "r.record_id IN (WITH RECURSIVE {definitions},
+         reachable(id) AS (
+             SELECT id FROM direct
+             UNION
+             SELECT child FROM edges JOIN reachable ON target=reachable.id
+         ) SELECT id FROM reachable WHERE id NOT IN anchor{exclude_direct})"
+    )
+}
+// The projected occurrence path identifies a typed expression. For example,
+// /requirements/0/expression/children/1 becomes $[0].expression.children[1].
+// Named spells and linked build conditions also publish prerequisite occurrences.
+const NAMED_PREREQUISITE_EDGES: &str = "relationship_occurrences o
+    JOIN record_progression p ON p.record_id=o.record_id
+    WHERE o.kind='Prerequisite' AND o.origin='structured'
+    AND o.resolution='resolved_record' AND o.owners_json='[]'
+    AND o.target_owners_json IS NULL AND o.target_record_id<>o.record_id
+    AND json_extract(p.requirements_json,
+        '$[' || replace(replace(substr(o.occurrence_path,length('/requirements/')+1) || ']',
+         '/children/', '].children['), '/expression]', '].expression') || '.kind'
+    )='record'";
+
+pub(crate) fn compile_named_prerequisite_anchor() -> String {
+    format!("r.record_id IN (SELECT DISTINCT o.target_record_id FROM {NAMED_PREREQUISITE_EDGES})")
+}
+
 pub(crate) const ORDINARY_RELATIONSHIP: &str = "o.kind NOT IN ('Prerequisite','FeatAccess')";
 
 pub struct ProgressionPage<T> {
@@ -44,7 +96,11 @@ const HERITAGE_ACCESS_MATCH: &str = "EXISTS(
     JOIN trait_members tm ON tm.value=json_extract(access.value,'$.trait_key')
     WHERE tm.record_key=r.key AND tm.owners_json='[]' AND tm.lookup_member=1
 )";
-const HAS_PREREQUISITE_DEPENDENTS: &str = "EXISTS(
+pub(crate) const HAS_PREREQUISITES: &str = "EXISTS(
+    SELECT 1 FROM record_progression p
+    WHERE p.record_id=r.record_id AND p.requirements_json IS NOT NULL
+)";
+pub(crate) const HAS_PREREQUISITE_DEPENDENTS: &str = "EXISTS(
     SELECT 1 FROM relationship_occurrences o
     WHERE o.target_record_id=r.record_id AND o.kind='Prerequisite'
 )";
@@ -173,8 +229,7 @@ impl SqliteIndexReader {
         self.count_statement();
         let mut statement = self.native()?.prepare_cached(&format!(
             "SELECT r.key,
-                EXISTS(SELECT 1 FROM record_progression p
-                    WHERE p.record_id=r.record_id AND p.requirements_json IS NOT NULL),
+                {HAS_PREREQUISITES},
                 {HAS_PREREQUISITE_DEPENDENTS}
              FROM records r WHERE r.key IN (SELECT value FROM json_each(?1))",
         ))?;
@@ -595,6 +650,119 @@ mod tests {
     use crate::{SourceRelationshipDirection, SourceRelationshipRequest};
     use atlas_domain::{QueryRecordSelection, QueryRelationship, QueryRelationshipDirection};
     use serde_json::json;
+
+    #[test]
+    fn named_prerequisite_walk_keeps_nearest_mode_and_only_named_edges() {
+        let db = Connection::open_in_memory().unwrap();
+        db.execute_batch(
+            "CREATE TABLE records(record_id INTEGER PRIMARY KEY, key TEXT, document_kind TEXT);
+             CREATE TABLE record_progression(
+                 record_id INTEGER PRIMARY KEY, requirements_json TEXT, ancestry_access_json TEXT
+             );
+             CREATE TABLE relationship_occurrences(
+                 record_id, target_record_id, occurrence_path, kind, origin,
+                 resolution, owners_json, target_owners_json
+             );",
+        )
+        .unwrap();
+        for id in 1..=12 {
+            db.execute(
+                "INSERT INTO records VALUES (?1, ?2, 'Item')",
+                params![id, format!("feats:record{id:010}")],
+            )
+            .unwrap();
+            let expression = match id {
+                4 => json!({"kind": "any_of", "children": [
+                    {"kind": "proficiency"},
+                    {"kind": "all_of", "children": [{"kind":"record","evidence":"qualified_title"}]}
+                ]}),
+                5 => json!({"kind":"build_condition"}),
+                6 => json!({"kind":"casting"}),
+                12 => json!({"kind":"unresolved","text":"A requirement without a linked record"}),
+                _ => json!({"kind":"record"}),
+            };
+            if id <= 7 || id == 12 {
+                db.execute(
+                    "INSERT INTO record_progression VALUES (?1, ?2, NULL)",
+                    params![id, json!([{"expression": expression}]).to_string()],
+                )
+                .unwrap();
+            }
+        }
+        db.execute(
+            "INSERT INTO record_progression VALUES (8, NULL, '[{}]')",
+            [],
+        )
+        .unwrap();
+        for (target, child, kind) in [
+            (1, 2, "Prerequisite"),
+            (1, 2, "Prerequisite"),
+            (1, 3, "Prerequisite"),
+            (2, 3, "Prerequisite"),
+            (2, 4, "Prerequisite"),
+            (4, 1, "Prerequisite"),
+            (1, 5, "Prerequisite"),
+            (1, 6, "Prerequisite"),
+            (5, 7, "Prerequisite"),
+            (6, 7, "Prerequisite"),
+            (11, 8, "FeatAccess"),
+            (9, 6, "Prerequisite"),
+            (10, 5, "Prerequisite"),
+        ] {
+            let path = if child == 4 {
+                "/requirements/0/expression/children/1/children/0"
+            } else {
+                "/requirements/0/expression"
+            };
+            db.execute(
+                "INSERT INTO relationship_occurrences VALUES
+                 (?1, ?2, ?3, ?4, 'structured', 'resolved_record', '[]', NULL)",
+                params![child, target, path, kind],
+            )
+            .unwrap();
+        }
+        let ids = |query: &crate::ValidatedQuery| {
+            let compiled = crate::query::compiler::compile_predicate(query).unwrap();
+            assert!(compiled.proofs.is_empty());
+            db.prepare(&format!(
+                "SELECT r.record_id FROM records r WHERE ({}) ORDER BY r.record_id",
+                compiled.expression
+            ))
+            .unwrap()
+            .query_map(rusqlite::params_from_iter(compiled.parameters), |row| {
+                row.get::<_, i64>(0)
+            })
+            .unwrap()
+            .collect::<Result<Vec<_>, _>>()
+            .unwrap()
+        };
+        for (expression, expected) in [
+            (
+                r#"named_prerequisite("feats:record0000000001", "direct")"#,
+                vec![2, 3],
+            ),
+            (
+                r#"named_prerequisite("feats:record0000000001", "any_depth")"#,
+                vec![2, 3, 4],
+            ),
+            (
+                r#"named_prerequisite("feats:record0000000001", "indirect")"#,
+                vec![4],
+            ),
+            ("has_prerequisites == true", vec![1, 2, 3, 4, 5, 6, 7, 12]),
+            ("has_prerequisites == false", vec![8, 9, 10, 11]),
+            ("has_dependents == true", vec![1, 2, 4, 5, 6, 9, 10]),
+            ("has_dependents == false", vec![3, 7, 8, 11, 12]),
+        ] {
+            let query = crate::query::parse_where(expression).unwrap();
+            assert_eq!(ids(&query), expected, "{expression}");
+        }
+        let anchors = crate::query::validate_query(&atlas_domain::QueryPredicate::new(
+            atlas_domain::QueryExpression::NamedPrerequisiteAnchor {},
+        ))
+        .unwrap();
+        assert_eq!(ids(&anchors), vec![1, 2, 4, 5, 6]);
+    }
 
     #[test]
     fn excluded_operand_replays_against_authored_span_not_presentation_label() {
