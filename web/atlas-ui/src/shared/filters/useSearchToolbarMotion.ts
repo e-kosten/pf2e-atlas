@@ -10,13 +10,15 @@ export function useSearchToolbarMotion(
   toolbar: RefObject<HTMLElement | null>,
   chrome: RefObject<HTMLDivElement | null>,
   quickControls: RefObject<HTMLDivElement | null>,
+  disclosureBody: RefObject<HTMLDivElement | null>,
 ) {
   const previousFields = useRef<readonly string[]>([]);
 
-  // Opening or closing Filters starts a new layout so its controls can respond immediately.
+  // Reset measurements on disclosure changes. The desktop rows animate their own height.
   useLayoutEffect(() => {
     const frame = toolbar.current;
     const content = chrome.current;
+    const body = disclosureBody.current;
     if (!enabled || !frame?.animate || !content) return;
 
     const preference = window.matchMedia(reducedMotion);
@@ -30,6 +32,7 @@ export function useSearchToolbarMotion(
       settled = end;
       if (
         preference.matches ||
+        body?.getAnimations().some((animation) => animation.playState === "running") ||
         !start.height ||
         !end.height ||
         start.width !== end.width
@@ -53,7 +56,7 @@ export function useSearchToolbarMotion(
       preference.removeEventListener("change", stop);
       stop();
     };
-  }, [chrome, criteriaOpen, enabled, toolbar]);
+  }, [chrome, criteriaOpen, disclosureBody, enabled, toolbar]);
 
   useLayoutEffect(() => {
     const previous = previousFields.current;

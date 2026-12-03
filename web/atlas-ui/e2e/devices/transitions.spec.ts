@@ -92,6 +92,119 @@ test("an open reference and unfinished query survive crossing the reader breakpo
   await noPageOverflow(page);
 });
 
+test("desktop Search can hide active filters while keeping the open reader", async ({
+  page,
+}) => {
+  await page.goto(landedSearch);
+  const hideFilters = page.getByRole("button", { name: "Hide filters", exact: true });
+  const showFilters = page.getByRole("button", { name: "Filters (1)", exact: true });
+  const kind = page.getByRole("button", { name: "Edit Kind filter", exact: true });
+  const chip = page.getByRole("button", {
+    name: "Remove included Creature from Kind",
+    exact: true,
+  });
+  const row = page.locator(`[data-record-key="${sentinel}"]`);
+  const reader = page.getByRole("heading", { name: /^Signal Pulse\b/ });
+  const clear = page.getByRole("button", { name: "Clear Kind", exact: true });
+
+  await expect(hideFilters).toHaveAttribute("aria-expanded", "true");
+  await expect(chip).toBeVisible();
+  await expect(reader).toBeVisible();
+  await expect(clear).toBeEnabled();
+  const expandedRowTop = (await row.boundingBox())!.y;
+  const expandedToggle = (await hideFilters.boundingBox())!;
+  const clearBox = (await clear.boundingBox())!;
+  expect(expandedToggle.x + expandedToggle.width).toBeCloseTo(
+    clearBox.x + clearBox.width,
+  );
+  const filteredUrl = page.url();
+
+  const heights = await hideFilters.evaluate(async (button: HTMLButtonElement) => {
+    const toolbar = button.closest(".filter-toolbar")!;
+    const height = () => toolbar.getBoundingClientRect().height;
+    const frames = [height()];
+    button.click();
+    for (let frame = 0; frame < 8; frame++) {
+      await new Promise(requestAnimationFrame);
+      frames.push(height());
+    }
+    return frames;
+  });
+  expect(
+    heights.slice(1).every((height, index) => height <= heights[index] + 0.5),
+    `Filter toolbar heights during collapse: ${heights.join(", ")}`,
+  ).toBe(true);
+  await expect(showFilters).toHaveAttribute("aria-expanded", "false");
+  await expect(showFilters).toBeFocused();
+  await expect(kind).toBeHidden();
+  await expect(chip).toBeHidden();
+  const collapsedToggle = (await showFilters.boundingBox())!;
+  expect(collapsedToggle.x + collapsedToggle.width).toBeCloseTo(
+    expandedToggle.x + expandedToggle.width,
+  );
+  await expect
+    .poll(async () => (await row.boundingBox())?.y)
+    .toBeLessThan(expandedRowTop);
+  await expect(reader).toBeVisible();
+  await expect(page).toHaveURL(filteredUrl);
+  await expect(page.getByRole("combobox", { name: "Search records" })).toBeVisible();
+
+  // A deliberate disclosure choice survives the compact-height breakpoint.
+  await page.setViewportSize({ width: 1100, height: 500 });
+  await expect(showFilters).toHaveAttribute("aria-expanded", "false");
+  await expect(chip).toBeVisible();
+  await page.setViewportSize({ width: 1100, height: 700 });
+  await expect(chip).toBeHidden();
+  await showFilters.press("Enter");
+  await expect(chip).toBeVisible();
+  await kind.press("Escape");
+  await expect(showFilters).toBeFocused();
+  await expect(kind).toBeHidden();
+  await expect(page).toHaveURL(filteredUrl);
+});
+
+test("focused desktop filters stay open when the toolbar becomes compact", async ({
+  page,
+}) => {
+  await page.goto(`/search?filter=${creatureFilter}`);
+  const kind = page.getByRole("button", { name: "Edit Kind filter", exact: true });
+  await expect(kind).toBeVisible();
+  await kind.focus();
+
+  await page.setViewportSize({ width: 1100, height: 500 });
+  await expect(
+    page.getByRole("button", { name: "Filters (1)", exact: true }),
+  ).toHaveAttribute("aria-expanded", "true");
+  await expect(kind).toBeFocused();
+});
+
+test("sparse desktop Search keeps filter actions beside the criteria", async ({
+  page,
+}) => {
+  const filter = encodeFilterUrl({
+    kind: "in",
+    field: "kind",
+    values: ["condition"],
+  });
+  await page.goto(`/search?filter=${filter}`);
+  const clear = page.getByRole("button", { name: "Clear Kind", exact: true });
+  const advanced = page.getByRole("button", { name: "Advanced filters", exact: true });
+  const links = page.getByRole("button", { name: "Links", exact: true });
+  const query = page.getByRole("combobox", { name: "Search records", exact: true });
+  await expect(clear).toBeEnabled();
+
+  const [linksBox, advancedBox, clearBox, queryBox] = await Promise.all([
+    links.boundingBox(),
+    advanced.boundingBox(),
+    clear.boundingBox(),
+    query.boundingBox(),
+  ]);
+  expect(advancedBox!.x - (linksBox!.x + linksBox!.width)).toBeCloseTo(
+    clearBox!.x - (advancedBox!.x + advancedBox!.width),
+  );
+  expect(queryBox!.width).toBeGreaterThan(300);
+});
+
 test("320 CSS pixel reflow keeps keyboard filters, results and the reader operable", async ({
   page,
 }) => {

@@ -46,6 +46,7 @@ import {
   useLayoutEffect,
   useRef,
   useState,
+  useSyncExternalStore,
 } from "react";
 import {
   QueryBuilder,
@@ -142,6 +143,18 @@ import {
   type ActorMetricKind,
 } from "./actorMetricFields";
 
+const compactToolbarMedia = "(max-width: 767px), (max-height: 520px)";
+
+function subscribeCompactToolbar(onChange: () => void) {
+  const media = window.matchMedia(compactToolbarMedia);
+  media.addEventListener("change", onChange);
+  return () => media.removeEventListener("change", onChange);
+}
+
+function isCompactToolbar() {
+  return window.matchMedia(compactToolbarMedia).matches;
+}
+
 const getAdvancedPopupContainer = (trigger?: HTMLElement) =>
   trigger?.closest<HTMLElement>(".advanced-filter-drawer-root") ?? document.body;
 
@@ -204,8 +217,16 @@ export function FilterControls({
 }) {
   const searchErrorId = useId();
   const criteriaId = useId();
+  const filterBodyId = useId();
   const disclosure = useRef<HTMLButtonElement>(null);
-  const [criteriaOpen, setCriteriaOpen] = useState(false);
+  const compactToolbar = useSyncExternalStore(
+    subscribeCompactToolbar,
+    isCompactToolbar,
+  );
+  const [criteriaPreference, setCriteriaOpen] = useState<boolean>();
+  const criteriaOpen = criteriaPreference ?? !compactToolbar;
+  const desktopToolbar = collapseToolbar && !compactToolbar;
+  const desktopExpanded = desktopToolbar && criteriaOpen;
   const { search, setSearch } = workspace;
   const [advanced, setAdvanced] = useState(false);
   useImperativeHandle(ref, () => ({
@@ -228,6 +249,7 @@ export function FilterControls({
   const prepared = useFilterEditor(search, fields, setSearch);
   const toolbarFrame = useRef<HTMLElement>(null);
   const toolbarChrome = useRef<HTMLDivElement>(null);
+  const toolbarBody = useRef<HTMLDivElement>(null);
   const quickControls = useRef<HTMLDivElement>(null);
   const focusedQuickControl = useRef<{ id: string; element: HTMLElement }>(null);
   const toolbar = scopedToolbar ? editor?.search_toolbar : undefined;
@@ -244,6 +266,7 @@ export function FilterControls({
     toolbarFrame,
     toolbarChrome,
     quickControls,
+    toolbarBody,
   );
   useLayoutEffect(() => {
     const previous = focusedQuickControl.current;
@@ -790,6 +813,39 @@ export function FilterControls({
       )}
     </div>
   );
+  const criteriaGroup = (
+    <div
+      id={criteriaId}
+      role={collapseToolbar ? "group" : undefined}
+      aria-label={collapseToolbar ? "Filter criteria" : undefined}
+      className="filter-controls__criteria"
+      hidden={collapseToolbar && compactToolbar && !criteriaOpen}
+      onFocusCapture={
+        collapseToolbar && criteriaPreference !== true
+          ? () => setCriteriaOpen(true)
+          : undefined
+      }
+      // Inner popups and drawers own Escape while their editors are active.
+      onKeyDown={(event) => {
+        if (
+          event.key === "Escape" &&
+          !event.defaultPrevented &&
+          disclosure.current?.getClientRects().length &&
+          !advanced &&
+          !picker?.open &&
+          event.currentTarget.contains(event.target as Node)
+        ) {
+          event.preventDefault();
+          event.stopPropagation();
+          disclosure.current.focus({ preventScroll: true });
+          setCriteriaOpen(false);
+        }
+      }}
+    >
+      {criteria}
+      {!collapseToolbar && selections}
+    </div>
+  );
   return (
     <LinkEditingContext value={linkEditing}>
       <aside
@@ -827,14 +883,24 @@ export function FilterControls({
                 {collapseToolbar ? (
                   <div className="filter-controls__search-actions">
                     {searchRowEnd}
-                    <FilterDisclosureButton
-                      ref={disclosure}
-                      className="filter-controls__disclosure"
-                      count={filterCount}
-                      aria-expanded={criteriaOpen}
-                      aria-controls={criteriaId}
-                      onClick={() => setCriteriaOpen(!criteriaOpen)}
-                    />
+                    <Tooltip
+                      title={desktopExpanded ? "Hide filters" : undefined}
+                      open={desktopExpanded ? undefined : false}
+                      trigger={["hover", "focus"]}
+                    >
+                      <FilterDisclosureButton
+                        ref={disclosure}
+                        className="filter-controls__disclosure"
+                        count={filterCount}
+                        desktopToolbar={desktopToolbar}
+                        aria-expanded={criteriaOpen}
+                        aria-controls={compactToolbar ? criteriaId : filterBodyId}
+                        onClick={(event) => {
+                          event.currentTarget.focus({ preventScroll: true });
+                          setCriteriaOpen(!criteriaOpen);
+                        }}
+                      />
+                    </Tooltip>
                   </div>
                 ) : (
                   searchRowEnd
@@ -842,42 +908,33 @@ export function FilterControls({
               </PrimaryToolbar>
             )}
             {searchInputError && (
-              <Typography.Text id={searchErrorId} type="danger" role="alert">
+              <Typography.Text
+                id={searchErrorId}
+                className="filter-controls__search-error"
+                type="danger"
+                role="alert"
+              >
                 {searchInputError}
               </Typography.Text>
             )}
-            <div
-              id={criteriaId}
-              role={collapseToolbar ? "group" : undefined}
-              aria-label={collapseToolbar ? "Filter criteria" : undefined}
-              className="filter-controls__criteria"
-              data-expanded={criteriaOpen}
-              onFocusCapture={
-                collapseToolbar && !criteriaOpen
-                  ? () => setCriteriaOpen(true)
-                  : undefined
-              }
-              // Inner popups and drawers own Escape while their editors are active.
-              onKeyDown={(event) => {
-                if (
-                  event.key === "Escape" &&
-                  !event.defaultPrevented &&
-                  disclosure.current?.getClientRects().length &&
-                  !advanced &&
-                  !picker?.open &&
-                  event.currentTarget.contains(event.target as Node)
-                ) {
-                  event.preventDefault();
-                  event.stopPropagation();
-                  disclosure.current.focus({ preventScroll: true });
-                  setCriteriaOpen(false);
-                }
-              }}
-            >
-              {criteria}
-              {!collapseToolbar && selections}
-            </div>
-            {collapseToolbar && selections}
+            {collapseToolbar ? (
+              <div
+                id={filterBodyId}
+                ref={desktopToolbar ? toolbarBody : undefined}
+                className="filter-controls__body"
+                data-expanded={criteriaOpen}
+                inert={desktopToolbar && !criteriaOpen}
+              >
+                <div className="filter-controls__body-clip">
+                  <div className="filter-controls__body-content">
+                    {criteriaGroup}
+                    {selections}
+                  </div>
+                </div>
+              </div>
+            ) : (
+              criteriaGroup
+            )}
           </div>
         )}
         <Drawer
