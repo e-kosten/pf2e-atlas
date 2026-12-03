@@ -376,7 +376,14 @@ fn every_catalog_binding_executes_against_actual_schema() {
                 field,
                 op: QueryCompare::Eq,
                 value: QueryLiteral::String(
-                    d.choices.first().cloned().unwrap_or_else(|| "x".to_owned()),
+                    d.choices
+                        .first()
+                        .map(String::as_str)
+                        .unwrap_or(match d.id.as_str() {
+                            CASTING_PREREQUISITE_SPELL => "test:0000000000000001",
+                            _ => "x",
+                        })
+                        .to_owned(),
                 ),
             },
             QueryFieldType::Boolean => QueryExpression::Compare {

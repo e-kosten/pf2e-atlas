@@ -1,7 +1,7 @@
 use super::prerequisites::PrerequisiteKind;
 use atlas_domain::query::{
-    ATTRIBUTE_PREREQUISITES, CASTING_PREREQUISITES, QueryChoiceGroup, QueryValueDiscovery,
-    SKILL_PREREQUISITES,
+    ATTRIBUTE_PREREQUISITES, CASTING_PREREQUISITE_SPELL, CASTING_PREREQUISITES, QueryChoiceGroup,
+    QueryValueDiscovery, SKILL_PREREQUISITES,
 };
 use atlas_domain::root_kind::{JOURNAL_PACK_PREFIX, ROOT_KINDS};
 use atlas_domain::{QueryCapability, QueryFieldDefinition, QueryFieldType, QueryLimits};
@@ -1657,13 +1657,15 @@ fn build() -> Result<Vec<Descriptor>, String> {
         d.label = super::labels::field_label(&d.path, d.scope.as_deref())?.to_owned();
         let prefix = if d.scope.is_some() { "entry." } else { "" };
         let field = format!("{prefix}{}", d.path);
-        let quoted = serde_json::Value::String(
-            d.choices
-                .first()
-                .cloned()
-                .unwrap_or_else(|| "example".into()),
-        )
-        .to_string();
+        let sample = d
+            .choices
+            .first()
+            .map(std::string::String::as_str)
+            .unwrap_or(match d.id.as_str() {
+                CASTING_PREREQUISITE_SPELL => "spells-srd:9WGeBwIIbbUuWKq0",
+                _ => "example",
+            });
+        let quoted = serde_json::Value::String(sample.to_owned()).to_string();
         let example = match d.field_type {
             Number => format!("{field} >= 0"),
             Boolean => format!("{field} == true"),
