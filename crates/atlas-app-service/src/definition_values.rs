@@ -183,7 +183,7 @@ fn fallback_label(definition: &QueryFieldDefinition, value: &QueryLiteral) -> Op
     let QueryLiteral::String(value) = value else {
         return None;
     };
-    if let Some(label) = crate::discovery::kind_field_choice_label(&definition.path, value) {
+    if let Some(label) = crate::discovery::field_choice_label(&definition.path, value) {
         return Some(label);
     }
     if definition.path == "physical.base_type" {

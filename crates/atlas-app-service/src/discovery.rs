@@ -140,8 +140,8 @@ pub(crate) fn filter_editor_view(
                 }
                 FilterChoiceView {
                     value: QueryLiteral::String(value.clone()),
-                    label: kind_field_choice_label(&definition.path, value)
-                        .unwrap_or_else(|| choice_label(&definition.path, value)),
+                    label: field_choice_label(&definition.path, value)
+                        .unwrap_or_else(|| words(value)),
                     parent_kind: None,
                     search_aliases: vec![],
                     help: None,
@@ -362,17 +362,27 @@ fn product_group(d: &QueryFieldDefinition) -> ProductGroup {
         _ => ProductGroup::Other,
     }
 }
-pub(crate) fn kind_field_choice_label(path: &str, value: &str) -> Option<String> {
-    match path {
-        "kind" => Some(crate::projection::kind_label(value)),
-        "background.restricted_attribute_boosts"
-        | "ancestry.default_boosts"
-        | "ancestry.default_flaws"
-        | "class.key_attributes" => Some(crate::presentation::attribute_label(value).to_owned()),
-        "deity.favored_weapons" => Some(crate::physical_labels::base_type(value)),
-        "ancestry.vision" if value == "low-light-vision" => Some("Low-light vision".into()),
-        _ => None,
-    }
+pub(crate) fn field_choice_label(path: &str, value: &str) -> Option<String> {
+    let label = match (path, value) {
+        ("kind", _) => return Some(crate::projection::kind_label(value)),
+        (
+            "background.restricted_attribute_boosts"
+            | "ancestry.default_boosts"
+            | "ancestry.default_flaws"
+            | "class.key_attributes",
+            _,
+        ) => crate::presentation::attribute_label(value),
+        ("deity.favored_weapons", _) => return Some(crate::physical_labels::base_type(value)),
+        ("ancestry.vision", "low-light-vision") => "Low-light vision",
+        ("spell.recorded_defenses", "ac") => "AC",
+        ("spell.recorded_defenses", "no_defense") => "No recorded defense",
+        ("spell.saving_throws", "no_save") => "No recorded save",
+        ("spell.duration.kind", "maximum") => "Up to a limit",
+        ("spell.duration.kind", "conditional") => "Varies or conditional",
+        ("spell.duration.kind", "unlisted") => "No listed duration",
+        _ => return None,
+    };
+    Some(label.to_owned())
 }
 
 const EFFECT_DURATION_UNITS: &[&str] = &["rounds", "minutes", "hours", "days"];
@@ -388,18 +398,6 @@ fn duration_unit_fields(prefix: &str, units: &[&str]) -> Vec<atlas_app_model::Fi
             unit: (*unit).into(),
         })
         .collect()
-}
-
-fn choice_label(path: &str, value: &str) -> String {
-    match (path, value) {
-        ("spell.recorded_defenses", "ac") => "AC".into(),
-        ("spell.recorded_defenses", "no_defense") => "No recorded defense".into(),
-        ("spell.saving_throws", "no_save") => "No recorded save".into(),
-        ("spell.duration.kind", "maximum") => "Up to a limit".into(),
-        ("spell.duration.kind", "conditional") => "Varies or conditional".into(),
-        ("spell.duration.kind", "unlisted") => "No listed duration".into(),
-        _ => words(value),
-    }
 }
 
 pub(crate) fn words(value: &str) -> String {
