@@ -1,5 +1,6 @@
 import { destinationHref, isPrimaryActivation } from "../../app/navigation";
 import { recordDestination } from "../../app/destinations";
+import { AtlasLink } from "../../app/AtlasLink";
 import { useEffect, useRef, type ReactNode } from "react";
 import { activityAnchor, landOnActivity } from "./embeddedNavigation";
 import { Typography } from "antd";
@@ -9,6 +10,7 @@ import type {
   ActorPresentationView,
   CreatureRecallKnowledgeView,
   FactView,
+  RecordNavigationView,
 } from "../../generated/atlas";
 import {
   ActorActivities,
@@ -102,6 +104,7 @@ export function CreatureReference({
     : actor;
   const activities = overviewActor.activities.value ?? [];
   const hasStatistics =
+    Boolean(actor.recall_knowledge) ||
     hasActorMovement(actor) ||
     [
       actor.perception,
@@ -194,7 +197,6 @@ export function CreatureReference({
           </nav>
         )}
         <div className="creature-reference__body">
-          {actor.recall_knowledge && <RecallKnowledge value={actor.recall_knowledge} />}
           {!encounter && prose && (
             <section
               id={id("description")}
@@ -258,6 +260,12 @@ export function CreatureReference({
                         headingLevel={4}
                         encounter={encounter}
                       />
+                      {actor.recall_knowledge && (
+                        <RecallKnowledge
+                          value={actor.recall_knowledge}
+                          onReference={onReference}
+                        />
+                      )}
                       <ActorMovement actor={actor} />
                       <ActorLanguages actor={actor} />
                     </div>
@@ -347,20 +355,35 @@ function CreatureConditions({
   );
 }
 
+// Creature Identification in the Foundry GM Screen journal.
+const creatureIdentification: RecordNavigationView = {
+  record_key: "journals:S55aqwWIzpQRFhcq",
+  embedded_path: [{ collection: "/pages", identity: { Stable: "oEyx39yADr2OjfTz" } }],
+  field: null,
+  passage: null,
+  source_fingerprint: null,
+};
+
 function RecallKnowledge({
   value: { skills, dc },
+  onReference,
 }: {
   value: CreatureRecallKnowledgeView;
+  onReference: RecordReferenceHandler;
 }) {
+  const recordKey = creatureIdentification.record_key;
   return (
     <p className="creature-reference__recall-knowledge">
-      <Typography.Link
-        href="https://2e.aonprd.com/Rules.aspx?ID=2638"
-        target="_blank"
-        rel="noreferrer"
+      <AtlasLink
+        {...recordDestination({ recordKey, selection: creatureIdentification })}
+        onClick={(event) => {
+          if (!isPrimaryActivation(event)) return;
+          event.preventDefault();
+          onReference(recordKey, event.currentTarget, creatureIdentification);
+        }}
       >
         Recall Knowledge
-      </Typography.Link>
+      </AtlasLink>
       {skills.length > 0 && (
         <>
           {" · "}

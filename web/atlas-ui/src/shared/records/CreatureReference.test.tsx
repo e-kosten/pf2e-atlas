@@ -466,8 +466,17 @@ it("lists authored conditions alongside defenses and preserves embedded landing"
   expect(screen.getByRole("link", { name: "Clumsy" })).toBeVisible();
 });
 
-it("shows the supplied Unique DC and explains the level and rarity", async () => {
+it("places Recall Knowledge after Skills and opens the Creature Identification page", async () => {
   const actor = actorFixture();
+  actor.skills = knownFact([
+    {
+      key: "intimidation",
+      label: "Intimidation",
+      modifier: numberFact(48),
+      note: knownFact(""),
+      conditional: knownFact([]),
+    },
+  ]);
   actor.recall_knowledge = {
     skills: [{ value: "religion", label: "Religion" }],
     dc: {
@@ -479,17 +488,37 @@ it("shows the supplied Unique DC and explains the level and rarity", async () =>
       unique_dc: 60,
     },
   };
+  const onReference = vi.fn();
   render(
     <CreatureReference
       actor={actor}
       recordKey="actors:treerazer"
       prose={null}
-      onReference={vi.fn()}
+      onReference={onReference}
     />,
   );
 
   const rule = screen.getByRole("link", { name: "Recall Knowledge" });
-  expect(rule).toHaveAttribute("href", "https://2e.aonprd.com/Rules.aspx?ID=2638");
+  const statistics = screen
+    .getByRole("heading", { name: "Statistics" })
+    .closest("section");
+  expect(statistics).toContainElement(rule);
+  const skill = within(statistics!).getByText("Intimidation");
+  expect(
+    skill.compareDocumentPosition(rule) & Node.DOCUMENT_POSITION_FOLLOWING,
+  ).toBeTruthy();
+  expect(rule).toHaveAttribute(
+    "href",
+    expect.stringMatching(/^\/records\/journals:S55aqwWIzpQRFhcq\?at=/),
+  );
+  fireEvent.click(rule);
+  expect(onReference).toHaveBeenCalledWith("journals:S55aqwWIzpQRFhcq", rule, {
+    record_key: "journals:S55aqwWIzpQRFhcq",
+    embedded_path: [{ collection: "/pages", identity: { Stable: "oEyx39yADr2OjfTz" } }],
+    field: null,
+    passage: null,
+    source_fingerprint: null,
+  });
   expect(rule.parentElement).toHaveTextContent("Religion");
   const dc = screen.getByRole("button", {
     name: /DC 50 \(60 for Unique information\)/,
@@ -506,8 +535,16 @@ it("shows the supplied Unique DC and explains the level and rarity", async () =>
   ).toBeInTheDocument();
 });
 
-it("keeps supplied skill options visible while the encounter DC is unavailable", () => {
+it("shows supplied identification skills when the encounter has no other statistics", () => {
+  const absent = { state: "not_applicable", value: null } as const;
   const actor = actorFixture();
+  actor.perception = { ...absent, adjustment: null };
+  actor.land_speed = { ...absent, adjustment: null };
+  actor.senses = absent;
+  actor.movement = absent;
+  actor.abilities = absent;
+  actor.skills = absent;
+  actor.languages = absent;
   const props = {
     recordKey: "actors:construct",
     prose: null,

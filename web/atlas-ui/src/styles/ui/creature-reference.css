@@ -51,7 +51,7 @@
   min-width: 0;
 }
 .creature-reference__recall-knowledge {
-  margin-block: 0 var(--space-group);
+  margin: 0;
 }
 .creature-reference__outline a {
   display: inline-block;
