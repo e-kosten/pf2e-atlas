@@ -211,7 +211,7 @@ function EncounterDetail({ route, onCloseDirectEditor }: EncounterDetailViewProp
     generation: encounter.data?.artifact_generation ?? null,
     parentRecordKey: selected?.record_key,
     conditions: selected?.conditions,
-    revision: selected?.revision,
+    encounterRevision: encounter.data?.revision,
     presentation: selected?.presentation,
     reloadEncounter: () => encounter.refetch({ throwOnError: true }),
   });

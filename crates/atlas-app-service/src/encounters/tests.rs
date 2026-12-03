@@ -2911,6 +2911,7 @@ fn strike_rolls_are_stateless_and_use_checked_effective_damage() {
         participant_key: p.participant_key.clone(),
         expected_participant_revision: p.revision,
         reference: EncounterReferenceRequest {
+            expected_encounter_revision: None,
             condition_id: None,
             artifact_generation: current.artifact_generation.clone().unwrap(),
             selection: RecordDetailRequest {
@@ -3590,4 +3591,87 @@ fn initiative_entry_takes_a_turn_without_actor_resources_and_round_trips() {
         .find(|p| p.participant_key == row.participant_key)
         .unwrap();
     assert_eq!(reset_entry.initiative, Some(20));
+}
+
+#[test]
+fn creature_recall_knowledge_preserves_skills_when_effective_level_is_unknown() {
+    use crate::{executor::RetrievalExecutor, test_support::fixture_worker_with_executor};
+    use atlas_local_state::{ParticipantVariant, ParticipantVariantOrigin};
+    use atlas_search::test_support::{open_source_fixture, record};
+    use serde_json::json;
+
+    let source = json!({
+        "_id":"recallcreature01", "type":"npc", "name":"Mixed creature",
+        "system":{
+            "details":{"level":{"value":8}},
+            "traits":{"rarity":"uncommon","value":["beast","construct","mindless"]}
+        }
+    });
+    let baseline = authored_arithmetic_baseline(source.clone());
+    let level_less = json!({
+        "_id":"recallleveless01", "type":"npc", "name":"Creature with no source level",
+        "system":{"traits":{"rarity":"uncommon","value":["construct"]}}
+    });
+    let mut overridden = authored_arithmetic_baseline(level_less.clone());
+    let fixture = fixture_worker_with_executor(RetrievalExecutor::from_test_fixture_factory(
+        1,
+        16,
+        move || {
+            Ok(open_source_fixture(
+                vec![
+                    record("actors", "Actor", source.clone()),
+                    record("actors", "Actor", level_less.clone()),
+                ],
+                false,
+            )?)
+        },
+    ));
+    let key = "actors:recallcreature01";
+    let authored = fixture.worker.record_detail(key).unwrap().presentation;
+    let mut unresolved = baseline;
+    unresolved.adjusted_level = super::rules::effective_level(
+        None,
+        ParticipantVariant::Normal,
+        ParticipantVariantOrigin::InheritedUnknown,
+        unresolved.level.as_ref(),
+        true,
+    );
+    let composed = crate::presentation::compose_participant(authored, &unresolved, true);
+    let RecordBodyView::Creature(actor) = composed.body else {
+        panic!("creature presentation");
+    };
+    let recall = actor.recall_knowledge.unwrap();
+    let skills: Vec<_> = recall
+        .skills
+        .iter()
+        .map(|skill| skill.value.as_str())
+        .collect();
+    assert_eq!(skills, ["arcana", "crafting", "nature"]);
+    assert!(recall.dc.is_none());
+    assert!(serde_json::to_value(recall).unwrap().get("dc").is_none());
+
+    let level_less = fixture
+        .worker
+        .record_detail("actors:recallleveless01")
+        .unwrap();
+    assert!(overridden.level.is_none());
+    overridden.adjusted_level = super::rules::effective_level(
+        Some(9),
+        ParticipantVariant::Normal,
+        ParticipantVariantOrigin::Explicit,
+        overridden.level.as_ref(),
+        true,
+    );
+    let composed =
+        crate::presentation::compose_participant(level_less.presentation, &overridden, false);
+    let RecordBodyView::Creature(actor) = composed.body else {
+        panic!("creature presentation");
+    };
+    assert_eq!(actor.recall_knowledge.unwrap().dc.unwrap().value, 28);
+
+    let record = fixture.worker.record_detail(key).unwrap();
+    let RecordBodyView::Creature(actor) = record.presentation.body else {
+        panic!("creature presentation");
+    };
+    assert_eq!(actor.recall_knowledge.unwrap().dc.unwrap().value, 26);
 }

@@ -190,6 +190,13 @@ included in that total use a GM-entered net change. Existing condition replaceme
 their precedence. Movement restrictions apply to the GM-adjusted subtotal and
 preserve zero. Unsupported or unavailable statistics do not get invented bases.
 
+Eligible literal inline DCs use the participant's applicable condition modifiers,
+typed stacking and NPC adjustment in the shared rules owner. The save statistic
+identifies the roller's check. The source DC has its own selector with no
+attribute basis. Flat checks, immutable checks and resolved expressions keep
+their authored calculation. This projection covers supported encounter modifiers.
+Foundry's additional inline-check rule elements require their own runtime support.
+
 A manual adjustment lasts until ended. A timed adjustment retains an original
 duration and independent saved progress. Re-anchoring and metadata edits preserve
 progress. A committed turn boundary or explicit overnight recovery updates

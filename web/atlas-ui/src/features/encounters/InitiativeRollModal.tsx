@@ -1,3 +1,4 @@
+import { searchableSelectProps } from "../../shared/ui/pickers/searchableSelectProps";
 import { referenceQueryMeta } from "../../shared/queries/referenceQueries";
 import { userErrorMessage } from "../../shared/feedback/errorMessages";
 import { ErrorNotice } from "../../shared/feedback/ErrorNotice";
@@ -426,6 +427,7 @@ function InitiativeForm({
               )}
               <div className="initiative-roll-controls">
                 <Select
+                  {...searchableSelectProps}
                   aria-label={`${name} initiative statistic`}
                   showSearch={{ optionFilterProp: "label" }}
                   className="initiative-roll-row__statistic"

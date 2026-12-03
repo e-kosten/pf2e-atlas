@@ -1,3 +1,4 @@
+import { literalInputProps } from "../ui/forms/literalInputProps";
 import { Button, Form, Input, Select, Typography } from "antd";
 import { useRef, useState } from "react";
 import type { RuleGroupType, RuleType } from "react-querybuilder";
@@ -233,6 +234,7 @@ export function CollectionValueInput({
                     }
                   >
                     <Input
+                      {...literalInputProps}
                       aria-label={amount.label}
                       inputMode="decimal"
                       suffix={amount.definition.units}

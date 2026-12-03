@@ -14,6 +14,7 @@ import { documentHeadings, markAuthoredHeadingDepth } from "./documentHeadings";
 import "../../styles/ui/journal-reading.css";
 import {
   useMemo,
+  useContext,
   useEffectEvent,
   useLayoutEffect,
   useRef,
@@ -23,6 +24,7 @@ import {
 } from "react";
 import { createPortal } from "react-dom";
 import { CheckDetails } from "./CheckDetails";
+import { InlineDcCurrent } from "./encounterReading";
 import { ContentRoll } from "../dice/ContentRoll";
 import type {
   PreparedContentFieldView,
@@ -132,6 +134,7 @@ export function PreparedContentBody({
   references: (PreparedReferenceView | RecordRelationshipView)[];
   onReference: RecordReferenceHandler;
 }) {
+  const inlineDcsCurrent = useContext(InlineDcCurrent);
   const sourceSelection = useSourceSectionSelection(sourceLocation, sourceFingerprint);
   const supportedVersion =
     sourceLocation && "trait_key" in sourceLocation
@@ -349,7 +352,8 @@ export function PreparedContentBody({
         marker.removeAttribute("href");
         marker.removeAttribute("role");
         marker.removeAttribute("tabindex");
-        if (control.kind === "check" && control.details) {
+        if (control.kind === "check" && (control.details || control.inline_dc)) {
+          const dc = control.inline_dc;
           const identity = `check:${namespace ?? "host"}:${marker.getAttribute("data-atlas-interaction")}`;
           activeRolls.add(identity);
           let host = rollHosts.current.get(identity);
@@ -368,7 +372,7 @@ export function PreparedContentBody({
             (previousText !== undefined || !marker.childElementCount) &&
             !marker.closest("a, [data-atlas-reference], button"),
           );
-          const label = text || "Check";
+          const label = (inlineDcsCurrent ? dc?.label : undefined) ?? (text || "Check");
           if (useText) {
             if (previousText === undefined) {
               plainCheckText.current.set(host, authoredText);
@@ -387,6 +391,8 @@ export function PreparedContentBody({
               <CheckDetails
                 label={label}
                 details={control.details}
+                inlineDc={dc}
+                current={inlineDcsCurrent}
                 iconOnly={!useText}
               />,
               host,
@@ -538,7 +544,7 @@ export function PreparedContentBody({
     }
     setInteractionPortals(portals);
     return () => listeners.forEach((remove) => remove());
-  }, [body, references, openReference, html]);
+  }, [body, references, openReference, html, inlineDcsCurrent]);
   useLayoutEffect(() => {
     if (sourceHtml === undefined) return;
     const excluded = new Set<number>(JSON.parse(excludedSections));

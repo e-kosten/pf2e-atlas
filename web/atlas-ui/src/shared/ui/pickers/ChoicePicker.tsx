@@ -1,3 +1,4 @@
+import { literalInputProps } from "../forms/literalInputProps";
 import { FilterEditorPopover } from "./FilterEditorPopover";
 import { restoreOverlayFocus } from "../overlays/restoreOverlayFocus";
 import { createPortal } from "react-dom";
@@ -244,12 +245,11 @@ export function ChoicePicker({
   const menuContent = (
     <>
       <Input
+        {...literalInputProps}
         ref={input}
         aria-label={"Search " + label.toLowerCase() + " choices"}
         name={id + "-choices"}
         placeholder={"Search " + label.toLowerCase() + "…"}
-        autoComplete="off"
-        autoCorrect="off"
         value={text}
         allowClear
         onBlur={() => {

@@ -1209,6 +1209,25 @@
             "state": "missing",
             "value": null
           },
+          "recall_knowledge": {
+            "dc": {
+              "base_dc": 16,
+              "level": 2,
+              "rarity_adjustment": 2,
+              "rarity_label": "Uncommon",
+              "value": 18
+            },
+            "skills": [
+              {
+                "label": "Arcana",
+                "value": "arcana"
+              },
+              {
+                "label": "Crafting",
+                "value": "crafting"
+              }
+            ]
+          },
           "resistances": {
             "state": "value",
             "value": []
@@ -1354,11 +1373,21 @@
         "level_label": "Level 2",
         "pack": "actors",
         "publication": null,
-        "rarity": null,
+        "rarity": {
+          "label": "Uncommon",
+          "value": "uncommon"
+        },
         "record_key": "actors:cccccccccccccccc",
         "source_type": "npc",
         "title": "Test Creature",
-        "traits": []
+        "traits": [
+          {
+            "kind": "trait",
+            "label": "construct",
+            "trait_key": "trait:construct",
+            "value": "construct"
+          }
+        ]
       }
     },
     "record": {
@@ -1369,11 +1398,21 @@
       "level_label": "Level 1",
       "pack": "actors",
       "publication": null,
-      "rarity": null,
+      "rarity": {
+        "label": "Uncommon",
+        "value": "uncommon"
+      },
       "record_key": "actors:cccccccccccccccc",
       "source_type": "npc",
       "title": "Test Creature",
-      "traits": []
+      "traits": [
+        {
+          "kind": "trait",
+          "label": "construct",
+          "trait_key": "trait:construct",
+          "value": "construct"
+        }
+      ]
     },
     "relationships": [],
     "relationships_truncated": false,

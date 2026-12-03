@@ -983,6 +983,18 @@ fn uncertain_source(
 }
 
 #[test]
+fn inline_dc_is_uncertain_only_when_a_possible_penalty_can_change_it() {
+    let mut participant = participant();
+    participant.conditions = vec![condition(10, ConditionRule::Frightened, Some(2))];
+
+    for (sickened, expected) in [(Some(1), Some(-2)), (Some(3), None), (None, None)] {
+        let sources = uncertain_source(ConditionRule::Sickened, sickened);
+        let modifiers = super::inline_dc::inline_dc_modifiers(&participant, &sources, true);
+        assert_eq!(modifiers.value, expected, "possible Sickened {sickened:?}");
+    }
+}
+
+#[test]
 fn uncertain_source_penalty_marks_only_affected_values_and_retains_known_calculation() {
     let mut baseline = source_baseline();
     baseline.source_conditions = uncertain_source(ConditionRule::Clumsy, Some(1));

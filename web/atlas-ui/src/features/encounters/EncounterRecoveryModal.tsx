@@ -1,3 +1,4 @@
+import { literalInputProps } from "../../shared/ui/forms/literalInputProps";
 import { referenceQueryMeta } from "../../shared/queries/referenceQueries";
 import { useId, useState } from "react";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
@@ -166,6 +167,7 @@ export function EncounterRecoveryModal({
             </div>
             {rest && active && healingMode === "natural" && (
               <InputNumber
+                {...literalInputProps}
                 className="encounter-recovery__amount"
                 stringMode
                 min="0"

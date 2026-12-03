@@ -227,6 +227,7 @@ mod tests {
             expected_participant_revision: actor.revision,
             participant_key: actor.participant_key.clone(),
             reference: EncounterReferenceRequest {
+                expected_encounter_revision: None,
                 condition_id: None,
                 artifact_generation: current.artifact_generation.clone().unwrap(),
                 selection: RecordDetailRequest {

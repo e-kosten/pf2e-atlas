@@ -33,6 +33,7 @@ pub(super) fn value(
 pub(super) enum Target<'a> {
     Statistic(&'a StatisticTarget),
     Attack,
+    InlineDc,
     Damage { ability_known: bool },
     Speed,
 }
@@ -94,7 +95,7 @@ impl<'a> Context<'a> {
             });
         }
         Some(match selector {
-            "all" => check,
+            "all" => check || matches!(self.target, Target::InlineDc),
             "all-speeds" => matches!(self.target, Target::Speed),
             "attack-roll" => matches!(self.target, Target::Attack),
             "ac" => statistic == Some(&StatisticTarget::ArmorClass),

@@ -179,6 +179,16 @@ fn actor_values(
     visit: &mut impl FnMut(N, &mut ReferenceValueView),
 ) {
     one(&mut actor.size, N::Size, visit);
+    if let Some(recall_knowledge) = &mut actor.recall_knowledge {
+        for skill in &mut recall_knowledge.skills {
+            let label = skill.label.clone();
+            visit(N::Skill, skill);
+            // Local fixtures and custom corpora can supply the token as the fallback label.
+            if skill.label == skill.value {
+                skill.label = label;
+            }
+        }
+    }
     many(&mut actor.languages, N::Language, visit);
     for sense in actor.senses.value.iter_mut().flatten() {
         one(&mut sense.sense, N::Sense, visit);

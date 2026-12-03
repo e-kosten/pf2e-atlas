@@ -1,3 +1,4 @@
+import { literalInputProps } from "../../shared/ui/forms/literalInputProps";
 import { MarkdownEditor } from "../../shared/documents/MarkdownEditor";
 import { userErrorMessage } from "../../shared/feedback/errorMessages";
 import { ErrorNotice } from "../../shared/feedback/ErrorNotice";
@@ -248,7 +249,7 @@ function ParticipantSettingsForm({
             { required: true, whitespace: true, message: "Enter a participant name." },
           ]}
         >
-          <Input aria-label="Participant name" />
+          <Input {...literalInputProps} aria-label="Participant name" />
         </Form.Item>
         <Form.Item
           name="initiative"
@@ -262,7 +263,11 @@ function ParticipantSettingsForm({
             },
           ]}
         >
-          <Input aria-label="Participant initiative" inputMode="numeric" />
+          <Input
+            {...literalInputProps}
+            aria-label="Participant initiative"
+            inputMode="numeric"
+          />
         </Form.Item>
         <Form.Item name="side" label="Side" rules={[{ required: true }]}>
           <Select
@@ -337,6 +342,7 @@ function LifeSettings({
         <div className="encounter-life-settings__fields">
           <Form.Item label="Death threshold" style={{ marginBottom: 0 }}>
             <InputNumber
+              {...literalInputProps}
               style={{ width: "100%" }}
               aria-label="Death threshold"
               disabled={disabled}

@@ -385,6 +385,9 @@
           "perception_details": {
             "$ref": "#/components/schemas/FactView_String"
           },
+          "recall_knowledge": {
+            "$ref": "#/components/schemas/CreatureRecallKnowledgeView"
+          },
           "resistances": {
             "$ref": "#/components/schemas/FactView_Vec_IwrEntryView"
           },
@@ -3812,6 +3815,9 @@
               "details": {
                 "$ref": "#/components/schemas/CheckDetailsView"
               },
+              "inline_dc": {
+                "$ref": "#/components/schemas/InlineCheckDcView"
+              },
               "kind": {
                 "enum": [
                   "check"
@@ -4654,6 +4660,62 @@
           "use_id",
           "adjustment",
           "record_key"
+        ],
+        "type": "object"
+      },
+      "CreatureRecallKnowledgeDcView": {
+        "properties": {
+          "base_dc": {
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "level": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "rarity_adjustment": {
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "rarity_label": {
+            "type": "string"
+          },
+          "unique_dc": {
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "value": {
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "level",
+          "base_dc",
+          "rarity_label",
+          "rarity_adjustment",
+          "value"
+        ],
+        "type": "object"
+      },
+      "CreatureRecallKnowledgeView": {
+        "properties": {
+          "dc": {
+            "$ref": "#/components/schemas/CreatureRecallKnowledgeDcView"
+          },
+          "skills": {
+            "items": {
+              "$ref": "#/components/schemas/ReferenceValueView"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "skills"
         ],
         "type": "object"
       },
@@ -6820,6 +6882,23 @@
         ],
         "type": "object"
       },
+      "EncounterEmbeddedReadingRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "expected_encounter_revision": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "reading": {
+            "$ref": "#/components/schemas/EmbeddedReadingRequest"
+          }
+        },
+        "required": [
+          "expected_encounter_revision",
+          "reading"
+        ],
+        "type": "object"
+      },
       "EncounterHpAction": {
         "description": "A deliberate HP operation, interpreted against the checked current participant.",
         "oneOf": [
@@ -7670,6 +7749,13 @@
             "type": "string"
           },
           "condition_id": {
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "expected_encounter_revision": {
             "format": "int64",
             "type": [
               "integer",
@@ -12338,6 +12424,57 @@
           "key",
           "label",
           "modifier"
+        ],
+        "type": "object"
+      },
+      "InlineCheckDcValueView": {
+        "properties": {
+          "alternative": {
+            "minimum": 0,
+            "type": "integer"
+          },
+          "effective": {
+            "description": "An unavailable value leaves the printed value readable.",
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "printed": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "alternative",
+          "printed",
+          "effective"
+        ],
+        "type": "object"
+      },
+      "InlineCheckDcView": {
+        "properties": {
+          "label": {
+            "description": "An alternate label for generated check text only.",
+            "type": "string"
+          },
+          "modifiers": {
+            "items": {
+              "$ref": "#/components/schemas/StatModifierView"
+            },
+            "type": "array"
+          },
+          "values": {
+            "items": {
+              "$ref": "#/components/schemas/InlineCheckDcValueView"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "values",
+          "modifiers"
         ],
         "type": "object"
       },
@@ -27062,6 +27199,71 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ConditionEventPreviewView"
+                }
+              }
+            },
+            "description": "Successful response"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConflictResponse"
+                }
+              }
+            },
+            "description": "Application or browser contract conflict"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AppError"
+                }
+              }
+            },
+            "description": "Atlas error"
+          }
+        }
+      }
+    },
+    "/api/encounters/{encounter_ref}/participants/{participant_key}/embedded-reading": {
+      "post": {
+        "operationId": "encounterEmbeddedReading",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "encounter_ref",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "participant_key",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EncounterEmbeddedReadingRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EmbeddedReadingBatchView"
                 }
               }
             },

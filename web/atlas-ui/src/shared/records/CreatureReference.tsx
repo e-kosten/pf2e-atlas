@@ -1,5 +1,6 @@
 import { destinationHref, isPrimaryActivation } from "../../app/navigation";
 import { recordDestination } from "../../app/destinations";
+import { AtlasLink } from "../../app/AtlasLink";
 import { useEffect, useRef, type ReactNode } from "react";
 import { activityAnchor, landOnActivity } from "./embeddedNavigation";
 import { Typography } from "antd";
@@ -7,7 +8,9 @@ import type {
   ActorActivityView,
   ActorEmbeddedConditionView,
   ActorPresentationView,
+  CreatureRecallKnowledgeView,
   FactView,
+  RecordNavigationView,
 } from "../../generated/atlas";
 import {
   ActorActivities,
@@ -18,12 +21,16 @@ import {
   ActorSkills,
   ActorAwareness,
   ActorMovement,
+  hasActorMovement,
   ActorLanguages,
   type CastingAnnotations,
 } from "./ActorReference";
 import type { EmbeddedReadingContext } from "./EmbeddedAbilityReading";
 import { FactLine, FactRow, hasReadingFact } from "./presentationFacts";
 import type { RecordReferenceHandler } from "./PreparedContent";
+import { ReferenceValues } from "./ReferenceHelp";
+import { ValueExplanation } from "../ui/ValueExplanation";
+import { CalculationTable } from "../ui/tables/CalculationTable";
 import "../../styles/ui/creature-reference.css";
 import {
   ActorEncounterLayout,
@@ -97,12 +104,11 @@ export function CreatureReference({
     : actor;
   const activities = overviewActor.activities.value ?? [];
   const hasStatistics =
+    Boolean(actor.recall_knowledge) ||
+    hasActorMovement(actor) ||
     [
       actor.perception,
       actor.senses,
-      actor.land_speed,
-      actor.movement,
-      actor.movement_details,
       actor.perception_details,
       actor.languages,
       actor.language_details,
@@ -254,6 +260,12 @@ export function CreatureReference({
                         headingLevel={4}
                         encounter={encounter}
                       />
+                      {actor.recall_knowledge && (
+                        <RecallKnowledge
+                          value={actor.recall_knowledge}
+                          onReference={onReference}
+                        />
+                      )}
                       <ActorMovement actor={actor} />
                       <ActorLanguages actor={actor} />
                     </div>
@@ -340,5 +352,74 @@ function CreatureConditions({
         );
       })}
     </FactRow>
+  );
+}
+
+// Creature Identification in the Foundry GM Screen journal.
+const creatureIdentification: RecordNavigationView = {
+  record_key: "journals:S55aqwWIzpQRFhcq",
+  embedded_path: [{ collection: "/pages", identity: { Stable: "oEyx39yADr2OjfTz" } }],
+  field: null,
+  passage: null,
+  source_fingerprint: null,
+};
+
+function RecallKnowledge({
+  value: { skills, dc },
+  onReference,
+}: {
+  value: CreatureRecallKnowledgeView;
+  onReference: RecordReferenceHandler;
+}) {
+  const recordKey = creatureIdentification.record_key;
+  return (
+    <p className="creature-reference__recall-knowledge">
+      <AtlasLink
+        {...recordDestination({ recordKey, selection: creatureIdentification })}
+        onClick={(event) => {
+          if (!isPrimaryActivation(event)) return;
+          event.preventDefault();
+          onReference(recordKey, event.currentTarget, creatureIdentification);
+        }}
+      >
+        Recall Knowledge
+      </AtlasLink>
+      {skills.length > 0 && (
+        <>
+          {" · "}
+          <ReferenceValues values={skills} separator=" or " />
+        </>
+      )}
+      {dc && (
+        <>
+          {" · "}
+          <ValueExplanation
+            label="Recall Knowledge DC"
+            title="Recall Knowledge DC"
+            content={
+              <CalculationTable
+                label="Recall Knowledge DC calculation"
+                valueLabel="DC"
+                rows={[
+                  {
+                    key: "level",
+                    label: `Level ${dc.level}`,
+                    value: String(dc.base_dc),
+                  },
+                  {
+                    key: "rarity",
+                    label: dc.rarity_label,
+                    value: `+${dc.rarity_adjustment}`,
+                  },
+                ]}
+              />
+            }
+          >
+            DC {dc.value}
+            {dc.unique_dc !== undefined && ` (${dc.unique_dc} for Unique information)`}
+          </ValueExplanation>
+        </>
+      )}
+    </p>
   );
 }

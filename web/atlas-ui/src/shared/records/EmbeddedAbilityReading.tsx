@@ -3,9 +3,14 @@ import { referenceQueryMeta } from "../queries/referenceQueries";
 import { ErrorNotice } from "../feedback/ErrorNotice";
 import { Alert, Button, Collapse, Space } from "antd";
 import { LoadingStatus } from "../ui/LoadingStatus";
-import { useInfiniteQuery } from "@tanstack/react-query";
+import { useInfiniteQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { getEmbeddedReading } from "../../api/atlasApi";
+import {
+  InlineDcCurrent,
+  isEncounterReadingStale,
+  readEmbeddedContent,
+  type EncounterReadingBinding,
+} from "./encounterReading";
 import type {
   ActorActivityView,
   ActorAbilityGroupView,
@@ -24,6 +29,7 @@ export type EmbeddedReadingContext = {
     usage?: import("react").ReactNode;
   };
   generation: string;
+  encounter?: EncounterReadingBinding;
   parent: RecordNavigationView;
   landing?: RecordNavigationView;
   // The reading host can restore a history bookmark only after this target's
@@ -93,6 +99,8 @@ function OwnedAbilityBatch({
   context: EmbeddedReadingContext;
   onReference: RecordReferenceHandler;
 }) {
+  const client = useQueryClient();
+  const revision = context.encounter?.revision;
   const [open, setOpen] = useState(true);
   const [retryDirection, setRetryDirection] = useState<"next" | "previous">("next");
   const section = useRef<HTMLDivElement>(null);
@@ -109,6 +117,8 @@ function OwnedAbilityBatch({
   const identity = JSON.stringify([
     context?.generation,
     context?.parent,
+    context.encounter?.encounterRef,
+    context.encounter?.participantKey,
     "abilities",
     includeSectionRendering,
     group,
@@ -125,8 +135,9 @@ function OwnedAbilityBatch({
       cursor: null,
       target,
     } as EmbeddedReadingSelection,
-    queryFn: ({ pageParam, signal }) =>
-      getEmbeddedReading(
+    queryFn: async ({ pageParam, signal }) => ({
+      revision,
+      batch: await readEmbeddedContent(
         {
           parent: { record_key: context!.parent.record_key },
           artifact_generation: context!.generation,
@@ -134,8 +145,10 @@ function OwnedAbilityBatch({
           ...(includeSectionRendering ? { include_section_rendering: true } : {}),
         },
         signal,
+        context.encounter,
       ),
-    getNextPageParam: (last) =>
+    }),
+    getNextPageParam: ({ batch: last }) =>
       last.next
         ? ({
             kind: "abilities",
@@ -144,7 +157,7 @@ function OwnedAbilityBatch({
             target: null,
           } as EmbeddedReadingSelection)
         : undefined,
-    getPreviousPageParam: (first) =>
+    getPreviousPageParam: ({ batch: first }) =>
       first.previous
         ? ({
             kind: "abilities",
@@ -153,10 +166,38 @@ function OwnedAbilityBatch({
             target: null,
           } as EmbeddedReadingSelection)
         : undefined,
-    staleTime: Infinity,
+    staleTime: (query) =>
+      query.state.data?.pages.every((page) => page.revision === revision)
+        ? Infinity
+        : 0,
     retry: false,
   });
-  const pages = reading.data?.pages ?? [];
+  const lastRequest = useRef({ identity, revision });
+  const { refetch } = reading;
+  useEffect(() => {
+    if (!open) return;
+    if (lastRequest.current.identity !== identity) {
+      lastRequest.current = { identity, revision };
+      return;
+    }
+    if (lastRequest.current.revision === revision) return;
+    let active = true;
+    // Keep the loaded pages and refetch their existing reading ranges.
+    void client.cancelQueries({ queryKey, exact: true }).then(() => {
+      if (!active) return;
+      lastRequest.current = { identity, revision };
+      void refetch();
+    });
+    return () => {
+      active = false;
+    };
+  }, [client, identity, open, queryKey, refetch, revision]);
+  const snapshot = isArtifactGenerationChanged(reading.error)
+    ? undefined
+    : reading.data;
+  const pages = snapshot?.pages.map((page) => page.batch) ?? [];
+  const pagesCurrent = !!snapshot?.pages.every((page) => page.revision === revision);
+  const inlineDcsCurrent = !reading.isError && pagesCurrent;
   const entries = pages.flatMap((page) => page.entries);
   const first = pages[0];
   const last = pages[pages.length - 1];
@@ -263,12 +304,14 @@ function OwnedAbilityBatch({
                   ))
               }
             />
-            <ContentFields
-              inlineAbility
-              fields={entry.content}
-              relationships={entry.relationships}
-              onReference={onReference}
-            />
+            <InlineDcCurrent value={inlineDcsCurrent}>
+              <ContentFields
+                inlineAbility
+                fields={entry.content}
+                relationships={entry.relationships}
+                onReference={onReference}
+              />
+            </InlineDcCurrent>
             {controls?.usage && (
               <div className="embedded-ability-reading__usage">{controls.usage}</div>
             )}
@@ -292,7 +335,9 @@ function OwnedAbilityBatch({
                 size="small"
                 disabled={isArtifactGenerationChanged(reading.error)}
                 onClick={() => {
-                  if (!pages.length) void reading.refetch();
+                  if (isEncounterReadingStale(reading.error) && context.reloadParent)
+                    context.reloadParent();
+                  else if (!pages.length || !pagesCurrent) void refetch();
                   else if (retryDirection === "previous")
                     void reading.fetchPreviousPage();
                   else void reading.fetchNextPage();

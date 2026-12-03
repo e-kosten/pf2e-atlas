@@ -167,36 +167,25 @@ impl<'a> ActorQueryView<'a> {
     }
     /// Primary authored speed in feet; a null value does not mask other speeds.
     pub fn land_speed(self) -> SourceFieldView<'a, &'a Number> {
-        actor_projection!(
-            self,
-            s,
-            [NPCSource],
-            [
-                CharacterSource,
-                HazardSource,
-                ArmySource,
-                VehicleSource,
-                LootSource,
-                FamiliarSource,
-                PartySource
-            ],
-            SourceFieldView::from(&s.system)
-                .and_then(|s| (&s.attributes).into())
-                .and_then(|s| (&s.speed).into())
-                .and_then(|s| (&s.value).into())
-        )
+        self.npc_speed().and_then(|speed| (&speed.value).into())
     }
-    pub fn speeds(self) -> SourceFieldView<'a, ActorSpeeds<'a>> {
+
+    /// The NPC's authored movement fields before defaults and rule elements.
+    pub fn npc_speed(self) -> SourceFieldView<'a, &'a NPCAttributesSourceSpeed> {
         match self.source {
             SourceNodeView::Actor(ActorSourcePF2e::NPCSource(s)) => {
                 SourceFieldView::from(&s.system)
                     .and_then(|s| (&s.attributes).into())
                     .and_then(|s| (&s.speed).into())
-                    .and_then(|s| (&s.other_speeds).into())
-                    .map(|s| ActorSpeeds::Npc(s))
             }
             _ => SourceFieldView::NotApplicable,
         }
+    }
+
+    pub fn speeds(self) -> SourceFieldView<'a, ActorSpeeds<'a>> {
+        self.npc_speed()
+            .and_then(|speed| (&speed.other_speeds).into())
+            .map(|speeds| ActorSpeeds::Npc(speeds))
     }
     /// Known NPC perception omissions use the pinned template vision=true default.
     /// Missing or invalid ancestors remain unknown.

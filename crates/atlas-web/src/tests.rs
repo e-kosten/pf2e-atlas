@@ -1239,6 +1239,11 @@ fn encounter_and_party_input_schemas_match_nullable_fields_and_quantity_bounds()
         ("CreatureScenarioContext", "expected", false),
         ("AddEncounterInitiativeEntryRequest", "note", false),
         (
+            "EncounterReferenceRequest",
+            "expected_encounter_revision",
+            false,
+        ),
+        (
             "EncounterAdjustmentRequest",
             "expected_reference_revision",
             false,
@@ -3643,4 +3648,65 @@ async fn unreadable_counterpart_evidence_does_not_prevent_reading_the_record() {
     assert_eq!(body["presentation"]["identity"]["edition"], "legacy");
     assert_eq!(body["remaster_relationships"]["kind"], "error");
     let _: atlas_app_model::RecordDetailView = serde_json::from_value(body).unwrap();
+}
+
+#[tokio::test]
+async fn encounter_embedded_reading_checks_the_participant_and_revision() {
+    let fixture = Fixture::new();
+    let path = format!("/api/encounters/{}", fixture.encounter_key);
+    let (status, body) = fixture
+        .json(
+            Method::POST,
+            &format!("{path}/participants/record"),
+            Some(json!({"request_id":"reader-npc","record_ref":ACTOR,"quantity":1})),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let detail = fixture.service.encounter(&fixture.encounter_key).unwrap();
+    let creature = detail
+        .participants
+        .iter()
+        .find(|participant| participant.record_key.as_deref() == Some(ACTOR))
+        .unwrap();
+    let reading = json!({
+        "expected_encounter_revision": detail.revision,
+        "reading": {
+            "parent": {"record_key": ACTOR},
+            "artifact_generation": detail.artifact_generation,
+            "selection": {"kind":"actor_content"},
+        }
+    });
+    let participant_path = format!("{path}/participants/{}", creature.participant_key);
+    let (status, body) = fixture
+        .json(
+            Method::POST,
+            &format!("{participant_path}/embedded-reading"),
+            Some(reading.clone()),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let batch: atlas_app_model::EmbeddedReadingBatchView = serde_json::from_value(body).unwrap();
+    assert_eq!(batch.parent.record_key, ACTOR);
+    let (status, body) = fixture
+        .json(
+            Method::POST,
+            &format!(
+                "{path}/participants/{}/embedded-reading",
+                fixture.participant_key
+            ),
+            Some(reading.clone()),
+        )
+        .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+    let mut stale = reading;
+    stale["expected_encounter_revision"] = json!(detail.revision - 1);
+    let (status, body) = fixture
+        .json(
+            Method::POST,
+            &format!("{participant_path}/embedded-reading"),
+            Some(stale),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CONFLICT, "{body}");
+    assert_eq!(body["code"], "encounter_turn_conflict");
 }

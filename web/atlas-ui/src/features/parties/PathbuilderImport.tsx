@@ -1,3 +1,4 @@
+import { literalInputProps } from "../../shared/ui/forms/literalInputProps";
 import { isUnconfirmedMutation } from "../../api/apiError";
 import { Button, Input, Space, Typography } from "antd";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
@@ -48,6 +49,11 @@ export function PathbuilderImport({
   >({});
   const [linksExpired, setLinksExpired] = useState(false);
   const reviewedGeneration = useRef<string>(undefined);
+  const retireAbilityHistory = useRef<(() => void) | null>(null);
+  function closeImport() {
+    retireAbilityHistory.current?.();
+    setClosing(true);
+  }
   const chooseLink = useMutation({
     mutationFn: async ({ abilityKey, selection, recordTitle }: AbilityLinkChange) => {
       if (selection.kind !== "manual" || !recordTitle) return;
@@ -76,7 +82,14 @@ export function PathbuilderImport({
     },
     onSuccess: (next) => {
       const { view } = next;
-      if (reviewedGeneration.current !== view.artifact_generation) {
+      const generationChanged = reviewedGeneration.current !== view.artifact_generation;
+      if (
+        generationChanged ||
+        review.data?.view.character_revision !== view.character_revision
+      ) {
+        retireAbilityHistory.current?.();
+      }
+      if (generationChanged) {
         if (Object.keys(ruleLinks).length) setLinksExpired(true);
         setRuleLinks({});
       }
@@ -96,7 +109,7 @@ export function PathbuilderImport({
     onSuccess: async (saved) => {
       await refreshCharacters(client);
       if (!saved.available) return;
-      setClosing(true);
+      closeImport();
       onSaved?.(saved.character_key);
     },
   });
@@ -167,10 +180,10 @@ export function PathbuilderImport({
       title={character ? "New import from Pathbuilder" : "Import from Pathbuilder"}
       width={reviewing ? 1060 : undefined}
       layout={reviewing ? "browse" : "form"}
-      onCancel={() => setClosing(true)}
+      onCancel={closeImport}
       confirmDiscard={{
         when: () => Boolean(text.trim()),
-        onDiscard: () => setClosing(true),
+        onDiscard: closeImport,
       }}
       afterClose={onClose}
       confirmLoading={busy}
@@ -185,6 +198,7 @@ export function PathbuilderImport({
             <Button
               disabled={busy || uncertain}
               onClick={() => {
+                retireAbilityHistory.current?.();
                 setReviewing(false);
                 save.reset();
               }}
@@ -230,11 +244,11 @@ export function PathbuilderImport({
             )}
             <label htmlFor={textareaId}>Pathbuilder JSON</label>
             <Input.TextArea
+              {...literalInputProps}
               id={textareaId}
               className="character-import__json"
               value={text}
               rows={16}
-              autoComplete="off"
               spellCheck={false}
               disabled={busy}
               onChange={(event) => {
@@ -373,6 +387,7 @@ export function PathbuilderImport({
                     </Button>
                   }
                   blocked={busy || uncertain || canReview || Boolean(review.error)}
+                  retireHistoryRef={retireAbilityHistory}
                   review
                 />
               )}

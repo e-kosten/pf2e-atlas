@@ -2,10 +2,12 @@ import {
   Activity,
   useCallback,
   useContext,
+  useId,
   useImperativeHandle,
   useRef,
   useState,
   useLayoutEffect,
+  type MouseEvent,
   type ReactNode,
   type Ref,
 } from "react";
@@ -14,6 +16,7 @@ import { Button } from "antd";
 import { PaneIconButton } from "../ui/actions/PaneAction";
 import { BookOpen, Compass } from "lucide-react";
 import { AtlasLink } from "../../app/AtlasLink";
+import { recordProgressionDestination } from "../../app/destinations";
 import { isPrimaryActivation } from "../../app/navigation";
 import { useAtlasRouter } from "../../app/router";
 import { readingView, type RecordExploreTab } from "../../app/urlState";
@@ -53,7 +56,7 @@ export function RecordReadingWorkspace({
   reloadLabel?: string;
   retireProgressionRef?: Ref<() => void>;
 }) {
-  const { mode, setMode } = useRecordExploreLocation();
+  const { mode, setMode, contextual } = useRecordExploreLocation();
   const router = useAtlasRouter();
   const visit = useRecordReadingVisit();
   const client = useContext(QueryClientContext);
@@ -62,11 +65,17 @@ export function RecordReadingWorkspace({
   const previousMode = useRef(mode);
   const root = useRef<HTMLDivElement>(null);
   const bookmark = useRef(0);
+  const accessLinkId = useId();
   const pending = useRef<object | null>(null);
   const focusProgression = useRef(false);
+  const progressionOpener = useRef<{ abilityKey?: string; element: HTMLElement }>(
+    undefined,
+  );
+  const contextualActive = contextual?.active ?? true;
+  const abilityKey = contextual?.abilityKey;
   const scope =
-    mode === "read" && detail?.progression
-      ? JSON.stringify([visit, detail.artifact_generation, detail.selected])
+    mode === "read" && detail?.progression && contextualActive
+      ? JSON.stringify([visit, detail.artifact_generation, detail.selected, abilityKey])
       : null;
   const current = preparation?.scope === scope ? preparation : null;
   if (preparation && !current) setPreparation(null);
@@ -90,8 +99,23 @@ export function RecordReadingWorkspace({
     while (host && !/(auto|scroll)/.test(getComputedStyle(host).overflowY))
       host = host.parentElement;
     const scroller = host ?? document.scrollingElement;
-    if (mode === "read" && scroller) scroller.scrollTop = bookmark.current;
-    if (mode === "explore" && focusProgression.current) {
+    const opener = progressionOpener.current;
+    const focused = document.activeElement;
+    const ownedFocus =
+      contextualActive &&
+      opener &&
+      opener.abilityKey === abilityKey &&
+      (focused === document.body || root.current?.contains(focused));
+    if (mode === "read") {
+      if (scroller) scroller.scrollTop = bookmark.current;
+      if (ownedFocus) {
+        const target = opener.element.isConnected
+          ? opener.element
+          : document.getElementById(accessLinkId);
+        target?.focus({ preventScroll: true });
+      }
+    }
+    if (mode === "explore" && (focusProgression.current || ownedFocus)) {
       root.current
         ?.querySelector<HTMLElement>(
           '.record-explore [role="tab"][aria-selected="true"]',
@@ -99,7 +123,7 @@ export function RecordReadingWorkspace({
         ?.focus({ preventScroll: true });
     }
     focusProgression.current = false;
-  }, [mode]);
+  }, [mode, abilityKey, contextualActive, accessLinkId]);
   function changeMode(next: "read" | "explore", tab?: RecordExploreTab) {
     if (next === "explore") {
       let host = root.current?.parentElement ?? null;
@@ -110,8 +134,10 @@ export function RecordReadingWorkspace({
     }
     setMode(next, tab);
   }
-  async function openProgression(initiator: HTMLElement) {
+  async function openProgression(initiator: HTMLElement, retry = false) {
     if (!detail || !client || !scope || pending.current) return;
+    if (contextual && !retry && initiator === document.activeElement)
+      progressionOpener.current = { abilityKey, element: initiator };
     const token = {};
     const origin = router.latestLocation;
     const stillReading = () => {
@@ -120,7 +146,7 @@ export function RecordReadingWorkspace({
         pending.current === token &&
         location.href === origin.href &&
         (location.state.__TSR_key ?? location.href) === visit &&
-        readingView(location.search).view !== "explore"
+        (contextual || readingView(location.search).view !== "explore")
       );
     };
     pending.current = token;
@@ -141,6 +167,39 @@ export function RecordReadingWorkspace({
       if (pending.current === token) pending.current = null;
     }
   }
+  function activateProgressionLink(event: MouseEvent<HTMLElement>) {
+    if (!isPrimaryActivation(event)) return;
+    event.preventDefault();
+    void openProgression(event.currentTarget);
+  }
+  const accessLabel = detail?.progression?.has_prerequisite_dependents
+    ? "Dependent feats"
+    : "Feat access";
+  const accessLink =
+    scope &&
+    detail &&
+    (contextual ? (
+      <AtlasLink
+        {...recordProgressionDestination(detail.selected)}
+        id={accessLinkId}
+        onClick={activateProgressionLink}
+      >
+        {accessLabel}
+      </AtlasLink>
+    ) : (
+      <AtlasLink
+        to="."
+        search={(current) => ({
+          ...current,
+          record_view: "explore",
+          record_tab: "progression",
+        })}
+        hash={true}
+        onClick={activateProgressionLink}
+      >
+        {accessLabel}
+      </AtlasLink>
+    ));
   const reload = progressionNeedsReload(current?.error);
   return (
     <div className="record-workspace" data-reading-mode={mode} ref={root}>
@@ -148,29 +207,14 @@ export function RecordReadingWorkspace({
         <PaneIconButton
           outlined
           label={mode === "read" ? "Explore related records" : "Read document"}
-          onClick={() => changeMode(mode === "read" ? "explore" : "read")}
+          onClick={() => {
+            retire();
+            if (mode === "read") progressionOpener.current = undefined;
+            changeMode(mode === "read" ? "explore" : "read");
+          }}
           icon={mode === "read" ? <Compass size={16} /> : <BookOpen size={16} />}
         />,
-        scope && (
-          <AtlasLink
-            to="."
-            search={(current) => ({
-              ...current,
-              record_view: "explore",
-              record_tab: "progression",
-            })}
-            hash={true}
-            onClick={(event) => {
-              if (!isPrimaryActivation(event)) return;
-              event.preventDefault();
-              void openProgression(event.currentTarget);
-            }}
-          >
-            {detail?.progression?.has_prerequisite_dependents
-              ? "Dependent feats"
-              : "Feat access"}
-          </AtlasLink>
-        ),
+        accessLink,
       )}
       {current?.kind === "pending" && (
         <div className="record-workspace__progression-loading">
@@ -187,7 +231,9 @@ export function RecordReadingWorkspace({
               size="small"
               disabled={reload && !onReload}
               onClick={
-                reload ? onReload : (event) => void openProgression(event.currentTarget)
+                reload
+                  ? onReload
+                  : (event) => void openProgression(event.currentTarget, true)
               }
             >
               {reload ? reloadLabel : "Retry"}
@@ -200,7 +246,10 @@ export function RecordReadingWorkspace({
       <Activity mode={mode === "read" ? "visible" : "hidden"}>
         <OpenRecordProgression
           value={
-            scope ? (event) => void openProgression(event.currentTarget) : undefined
+            // Keep the focused shortcut mounted in the hidden document for Back.
+            scope || (contextual && contextualActive && detail?.progression)
+              ? (event) => void openProgression(event.currentTarget)
+              : undefined
           }
         >
           <div className="record-workspace__reading">{children}</div>

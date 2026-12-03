@@ -1,3 +1,4 @@
+import { literalInputProps } from "../../shared/ui/forms/literalInputProps";
 import {
   Button,
   Flex,
@@ -49,6 +50,7 @@ export function EncounterDurationFields({
           <Space.Compact>
             <Form.Item name="durationAmount" noStyle rules={amountRules}>
               <InputNumber
+                {...literalInputProps}
                 aria-label="Duration amount"
                 min={0}
                 max={maximumAmount}

@@ -85,6 +85,7 @@ fn addressed_condition_formula_includes_the_creatures_authored_condition_value()
     let saved = &current.participants[0].conditions[0];
     assert_eq!(saved.value, Some(2));
     let request = EncounterReferenceRequest {
+        expected_encounter_revision: None,
         artifact_generation: current.artifact_generation.unwrap(),
         condition_id: Some(saved.condition_id),
         selection: RecordDetailRequest {
@@ -179,6 +180,7 @@ fn selected_reference_preserves_local_documents_and_composes_current_participant
     let generation = current.artifact_generation.unwrap();
     let participant = &current.participants[0];
     let request = |id: &str| EncounterReferenceRequest {
+        expected_encounter_revision: None,
         condition_id: None,
         artifact_generation: generation.clone(),
         selection: RecordDetailRequest {
@@ -417,6 +419,7 @@ fn selected_reference_preserves_local_documents_and_composes_current_participant
             &encounter.slug,
             &participant.participant_key,
             EncounterReferenceRequest {
+                expected_encounter_revision: None,
                 condition_id: None,
                 artifact_generation: generation,
                 selection: RecordDetailRequest {
@@ -492,6 +495,7 @@ fn restarted_encounter_reference_requires_reload_when_only_full_build_context_ch
     let generation_a = current.artifact_generation.unwrap();
     let participant_key = current.participants[0].participant_key.clone();
     let request_a = EncounterReferenceRequest {
+        expected_encounter_revision: None,
         condition_id: None,
         artifact_generation: generation_a.clone(),
         selection: RecordDetailRequest {
@@ -667,6 +671,7 @@ fn contextual_reference_uses_current_actor_level_and_effective_condition_value()
     let current = f.worker.encounter(&encounter.slug).unwrap();
     let participant = &current.participants[0];
     let request = EncounterReferenceRequest {
+        expected_encounter_revision: None,
         condition_id: None,
         artifact_generation: current.artifact_generation.clone().unwrap(),
         selection: RecordDetailRequest {
@@ -924,6 +929,7 @@ fn contextual_reference_uses_current_actor_level_and_effective_condition_value()
             &encounter.slug,
             &fallback.participant_key,
             EncounterReferenceRequest {
+                expected_encounter_revision: None,
                 condition_id: None,
                 artifact_generation: current.artifact_generation.unwrap(),
                 selection: RecordDetailRequest {
@@ -944,4 +950,277 @@ fn contextual_reference_uses_current_actor_level_and_effective_condition_value()
     let content = serde_json::to_string(&fallback.presentation.content).unwrap();
     assert!(content.contains(">4d6"));
     assert!(f.worker.roll_content(get_roll(&fallback)).is_ok());
+}
+
+#[test]
+fn inline_dcs_follow_the_checked_participant_and_preserve_authored_checks() {
+    let f = fixture_worker_with_executor(RetrievalExecutor::from_test_fixture_factory(
+        1,
+        16,
+        || {
+            Ok(open_source_fixture(
+                vec![
+                    record(
+                        "actors",
+                        "Actor",
+                        json!({
+                            "_id":"exampleWarWraith","name":"War Wraith","type":"npc",
+                            "system":{"details":{"level":{"value":9}},"attributes":{"adjustment":null,"hp":{"max":130}},"traits":{"value":[]}},
+                            "items":[{
+                                "_id":"gripOfFearAction","name":"Grip of Fear","type":"action",
+                                "system":{"description":{"value":concat!(
+                                    "<p>The target attempts a @Check[will|dc:28|basic|showDC:all] save.</p>",
+                                    "<p>@Check[fortitude,will|dc:28|adjustment:0,2|showDC:all] ",
+                                    "@Check[will|dc:25|immutable:false|showDC:all] ",
+                                    "@Check[flat|dc:11|showDC:all] ",
+                                    "@Check[will|dc:28|showDC:none] ",
+                                    "<b>@Check[will|dc:28|showDC:all]{Resist the curse}</b> ",
+                                    "@Check[will|dc:resolve(28)|showDC:all].</p>"
+                                )}}
+                            }]
+                        }),
+                    ),
+                    record(
+                        "conditionitems",
+                        "Item",
+                        json!({
+                            "_id":"TBSHQspnbcqxsmjL","name":"Frightened","type":"condition",
+                            "system":{"slug":"frightened","value":{"isValued":true,"value":1}}
+                        }),
+                    ),
+                    record(
+                        "conditionitems",
+                        "Item",
+                        json!({
+                            "_id":"fesd1n5eVhpCSS18","name":"Sickened","type":"condition",
+                            "system":{"slug":"sickened","value":{"isValued":true,"value":1}}
+                        }),
+                    ),
+                    record(
+                        "conditionitems",
+                        "Item",
+                        json!({
+                            "_id":"e1XGnhKNSQIm5IXg","name":"Stupefied","type":"condition",
+                            "system":{"slug":"stupefied","value":{"isValued":true,"value":1}}
+                        }),
+                    ),
+                ],
+                false,
+            )?)
+        },
+    ));
+    let encounter = f
+        .worker
+        .create_encounter(CreateEncounterRequest {
+            name: "Inline DCs".into(),
+            description: None,
+            note: None,
+        })
+        .unwrap()
+        .encounter;
+    let record_key = "actors:exampleWarWraith";
+    for (quantity, participant_variant) in
+        [(2, None), (1, Some(EncounterParticipantVariantView::Elite))]
+    {
+        f.worker
+            .add_encounter_record_participant(
+                &encounter.slug,
+                AddEncounterRecordParticipantRequest {
+                    request_id: crate::test_support::next_request_id(),
+                    creature_scenario: None,
+                    record_ref: record_key.into(),
+                    quantity,
+                    participant_variant,
+                    initiative: None,
+                },
+            )
+            .unwrap();
+    }
+    let before = f.worker.encounter(&encounter.slug).unwrap();
+    let mut normal = before
+        .participants
+        .iter()
+        .filter(|entry| entry.participant_variant == EncounterParticipantVariantView::Normal);
+    let conditioned = &normal.next().unwrap().participant_key;
+    let other = &normal.next().unwrap().participant_key;
+    let elite = &before
+        .participants
+        .iter()
+        .find(|entry| entry.participant_variant == EncounterParticipantVariantView::Elite)
+        .unwrap()
+        .participant_key;
+    for (who, condition, value) in [
+        (conditioned, "TBSHQspnbcqxsmjL", 2),
+        (conditioned, "fesd1n5eVhpCSS18", 1),
+        (other, "e1XGnhKNSQIm5IXg", 2),
+        (elite, "TBSHQspnbcqxsmjL", 2),
+    ] {
+        let revision = f.worker.encounter(&encounter.slug).unwrap().revision;
+        f.worker
+            .add_encounter_participant_condition(
+                &encounter.slug,
+                who,
+                AddEncounterParticipantConditionRequest {
+                    expected_reference_revision: None,
+                    request_id: crate::test_support::next_request_id(),
+                    event_intent: Default::default(),
+                    decisions: Default::default(),
+                    expected_encounter_revision: revision,
+                    condition_ref: Some(format!("conditionitems:{condition}")),
+                    name: None,
+                    value: Some(value),
+                    source_participant_key: None,
+                    duration: None,
+                    note: None,
+                    scope: Default::default(),
+                    extra_action: Default::default(),
+                    immunity_override: false,
+                    parameters: Default::default(),
+                    origin: None,
+                },
+            )
+            .unwrap();
+    }
+    let current = f.worker.encounter(&encounter.slug).unwrap();
+    let reading = EmbeddedReadingRequest {
+        include_section_rendering: true,
+        parent: EmbeddedReadingParent {
+            record_key: record_key.into(),
+        },
+        artifact_generation: current.artifact_generation.unwrap(),
+        selection: EmbeddedReadingSelection::Abilities {
+            group: None,
+            cursor: None,
+            target: None,
+        },
+    };
+    let fields = |view: EmbeddedReadingBatchView| view.entries.into_iter().next().unwrap();
+    let get_checks = |content: &[PreparedContentFieldView]| {
+        content
+            .iter()
+            .flat_map(|field| match &field.body {
+                PreparedFieldBodyView::Html { controls, .. } => controls.as_slice(),
+                _ => &[],
+            })
+            .filter_map(|control| match &control.control {
+                ContentControlKindView::Check { inline_dc, .. } => Some(inline_dc.clone()),
+                _ => None,
+            })
+            .collect::<Vec<_>>()
+    };
+    let static_entry = fields(f.worker.embedded_reading(reading.clone()).unwrap());
+    assert!(
+        get_checks(&static_entry.content)
+            .iter()
+            .all(Option::is_none)
+    );
+    let selected_reading = |revision| EncounterEmbeddedReadingRequest {
+        expected_encounter_revision: revision,
+        reading: reading.clone(),
+    };
+    let read = |who| {
+        fields(
+            f.worker
+                .encounter_embedded_reading(
+                    &encounter.slug,
+                    who,
+                    selected_reading(current.revision),
+                )
+                .unwrap(),
+        )
+    };
+    let active = read(conditioned);
+    let clean = read(other);
+    let checks = get_checks(&active.content);
+    let first = checks[0].as_ref().unwrap();
+    assert_eq!(first.label.as_deref(), Some("DC 26 basic Will save"));
+    assert_eq!(first.values[0].printed, 28);
+    assert_eq!(first.values[0].effective, Some(26));
+    assert_eq!(
+        first
+            .modifiers
+            .iter()
+            .map(|modifier| (modifier.label.as_str(), modifier.value))
+            .collect::<Vec<_>>(),
+        [("Frightened", -2)]
+    );
+    assert_eq!(
+        checks[1]
+            .as_ref()
+            .unwrap()
+            .values
+            .iter()
+            .map(|value| value.effective)
+            .collect::<Vec<_>>(),
+        [Some(26), Some(28)]
+    );
+    assert!(checks[2..5].iter().all(Option::is_none));
+    assert!(checks[5].as_ref().unwrap().label.is_none());
+    assert_eq!(checks[5].as_ref().unwrap().values[0].effective, Some(26));
+    assert!(checks[6].is_none());
+    assert_eq!(
+        get_checks(&clean.content)[0].as_ref().unwrap().values[0].effective,
+        Some(28)
+    );
+    let elite_checks = get_checks(&read(elite).content);
+    let elite_dc = elite_checks[0].as_ref().unwrap();
+    assert_eq!(elite_dc.values[0].effective, Some(28));
+    assert_eq!(
+        elite_dc
+            .modifiers
+            .iter()
+            .map(|modifier| (modifier.label.as_str(), modifier.value))
+            .collect::<Vec<_>>(),
+        [("Elite", 2), ("Frightened", -2)],
+    );
+    assert_eq!(
+        active.content[0].section_rendering,
+        static_entry.content[0].section_rendering
+    );
+
+    let request = |revision| EncounterReferenceRequest {
+        expected_encounter_revision: Some(revision),
+        condition_id: None,
+        artifact_generation: reading.artifact_generation.clone(),
+        selection: RecordDetailRequest {
+            include_section_rendering: false,
+            expected_artifact_generation: None,
+            record_key: record_key.into(),
+            owners: active.navigation.owners.clone(),
+            fields: vec![],
+            passage: None,
+            spell_rank: None,
+            source_fingerprint: active.navigation.source_fingerprint.clone(),
+        }
+        .into_selection(),
+    };
+    let detail = f
+        .worker
+        .encounter_reference(
+            &encounter.slug,
+            conditioned,
+            request(current.revision),
+            true,
+        )
+        .unwrap();
+    assert_eq!(get_checks(&detail.presentation.content), checks);
+    let stale_read = f.worker.encounter_embedded_reading(
+        &encounter.slug,
+        conditioned,
+        selected_reading(before.revision),
+    );
+    assert_eq!(
+        stale_read.unwrap_err().into_app_error().code,
+        AppErrorCode::EncounterTurnConflict
+    );
+    let stale_reference = f.worker.encounter_reference(
+        &encounter.slug,
+        conditioned,
+        request(before.revision),
+        false,
+    );
+    assert_eq!(
+        stale_reference.unwrap_err().into_app_error().code,
+        AppErrorCode::EncounterTurnConflict
+    );
 }

@@ -1,3 +1,4 @@
+import { literalInputProps } from "../ui/forms/literalInputProps";
 import { FilterDisclosure, FilterDisclosureButton } from "./FilterDisclosure";
 import { FilterFieldSelect } from "./FilterFieldSelect";
 import { useSearchToolbarMotion } from "./useSearchToolbarMotion";
@@ -604,10 +605,14 @@ export function FilterControls({
           )}
           {quickFields.map((field) => {
             const id = field.definition.id;
+            // Clearing an exact range can change the field behind this editor.
+            const isLevelOrRank =
+              scopedToolbar &&
+              (id === "level" || id === "spell.rank" || id === "level_or_rank");
             const pending = toolbarCriteriaPending && id !== "kind";
             return (
               <CommonFilter
-                key={id + ":" + draftRevision}
+                key={(isLevelOrRank ? "level_or_rank" : id) + ":" + draftRevision}
                 field={field}
                 pending={pending}
                 keepEditing={workspace.filterToolbarKindMatches === true}
@@ -1284,6 +1289,7 @@ function CommonRange({
         <label className="filter-range__bound" htmlFor={id + "-minimum"}>
           {!compact && <span>Minimum</span>}
           <Input
+            {...literalInputProps}
             ref={minimumRef}
             id={id + "-minimum"}
             prefix={
@@ -1296,7 +1302,6 @@ function CommonRange({
             aria-describedby={message ? id + "-error" : undefined}
             name={field.definition.id + "-minimum"}
             inputMode="decimal"
-            autoComplete="off"
             placeholder="Any"
             status={message ? "error" : undefined}
             value={range[0]}
@@ -1306,6 +1311,7 @@ function CommonRange({
         <label className="filter-range__bound" htmlFor={id + "-maximum"}>
           {!compact && <span>Maximum</span>}
           <Input
+            {...literalInputProps}
             id={id + "-maximum"}
             prefix={
               compact ? (
@@ -1317,7 +1323,6 @@ function CommonRange({
             aria-describedby={message ? id + "-error" : undefined}
             name={field.definition.id + "-maximum"}
             inputMode="decimal"
-            autoComplete="off"
             placeholder="Any"
             status={message ? "error" : undefined}
             value={range[1]}

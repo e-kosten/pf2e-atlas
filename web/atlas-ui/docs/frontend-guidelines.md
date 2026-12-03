@@ -508,6 +508,13 @@ Ant Design 6 is the selected component library. Generic application UI should us
 - `Modal`, `Popover`, `Tooltip`, `Alert`, `Empty`, `Tag`, and `Pagination` for standard application states.
 - Ant Design loading, disabled, empty, and error affordances where they fit.
 
+Use `literalInputProps` for fields that should preserve what the user types,
+including search queries, names, tags, numbers, formulas, and imported text.
+Use `searchableSelectProps` for editable Ant Select controls, including tag and
+multi-select search, so the policy reaches the native input. Keep Atlas matches
+and suggestions available. Leave notes and descriptions to their editor's
+typing settings.
+
 Wrap or compose Ant Design when Atlas has a repeated product interaction that should behave consistently across surfaces. Keep custom Atlas components for product-specific surfaces such as record presentation, PF2e stat/rendering layouts, rich result summaries when Ant list/table primitives cannot express the layout cleanly, and encounter-runtime panels. Do not hand-roll generic buttons, icon buttons, links, navigation controls, table selection states, overlays, or form controls when an Ant component exists.
 
 When styling Ant components, prefer `ConfigProvider` component tokens such as `Table.rowSelectedBg` and semantic global tokens such as `colorPrimaryBg`, `colorPrimaryBgHover`, `colorPrimaryBorder`, `colorPrimaryText`, `colorLink`, and `controlItemBgActive`. Avoid using `colorPrimary` directly as a foreground text color or low-opacity highlight fill.
@@ -2151,8 +2158,14 @@ Prepared `@Check` and `@Template` content reads as ordinary rules text. Render t
 backend's labels and qualifiers as text. When a check has trait details, style its
 plain label as a link and use it to open the explanation. Keep a separate
 details icon for formatted labels and labels inside a reference so authored
-formatting and links remain usable. Checks without trait details and area labels
+formatting and links remain usable. Area labels and checks without extra details
 read as text.
+In an encounter, render the current participant's inline DC label and check
+details from the backend. Keep the prepared text and loaded ability ranges in
+place during refresh. Use the authored label while a matching encounter revision
+is pending. Custom labels remain intact and expose the calculated DC through
+check details.
+
 Literal damage/inline-roll dice controls keep their explicit rolling behavior.
 Context-dependent formulas stay authored rather than acquiring guessed values.
 

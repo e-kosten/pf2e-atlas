@@ -1,3 +1,4 @@
+import { literalInputProps } from "./literalInputProps";
 import { Input } from "antd";
 import type { InputProps, InputRef } from "antd";
 import { useEffect, useRef, useState } from "react";
@@ -78,6 +79,7 @@ export function EditableCommitField({
 
   return (
     <Input
+      {...literalInputProps}
       ref={inputRef}
       aria-label={ariaLabel}
       className={className}

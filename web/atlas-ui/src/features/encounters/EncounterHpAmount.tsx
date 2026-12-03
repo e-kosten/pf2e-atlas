@@ -1,3 +1,4 @@
+import { literalInputProps } from "../../shared/ui/forms/literalInputProps";
 import { Button, Input, Tooltip } from "antd";
 import { useId, useRef, useState } from "react";
 import type { EncounterHpAction } from "../../generated/atlas";
@@ -42,6 +43,7 @@ export function EncounterHpAmount({
       </label>
       <div className="action-group encounter-hp-control__row">
         <Input
+          {...literalInputProps}
           id={id}
           aria-label="HP change"
           disabled={disabled && !pending}

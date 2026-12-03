@@ -558,6 +558,38 @@ fn actor_collection_availability_is_independent_of_zero_and_empty() {
     }
 }
 #[test]
+fn creature_land_speed_omits_an_explicit_null_leaf_in_the_reader() {
+    for (speed, expected) in [
+        (
+            json!({"value":null,"otherSpeeds":[{"type":"fly","value":60}]}),
+            QueryFieldState::NotApplicable,
+        ),
+        (
+            json!({"value":null,"otherSpeeds":[]}),
+            QueryFieldState::NotApplicable,
+        ),
+        (json!({"value":0,"otherSpeeds":[]}), QueryFieldState::Value),
+        (json!(null), QueryFieldState::Null),
+        (json!({"otherSpeeds":[]}), QueryFieldState::Missing),
+        (json!({"value":"unknown"}), QueryFieldState::Invalid),
+    ] {
+        let input = record(
+            "actors",
+            "Actor",
+            json!({"_id":"aaaaaaaaaaaaaaaa","type":"npc","system":{"attributes":{"speed":speed}}}),
+        );
+        let node = SourceQueryView::new(input.record.source(), "actors", "").source;
+        let actor = actor::authored_actor(&input.record, node, "fixture", None);
+        assert_eq!(actor.land_speed.state, expected, "{speed}");
+        assert_eq!(
+            actor.land_speed.value.as_ref(),
+            speed.get("value").and_then(serde_json::Value::as_number),
+            "{speed}"
+        );
+    }
+}
+
+#[test]
 fn custom_iwr_qualifiers_use_the_authored_label_without_evaluating_predicates() {
     let input = record(
         "actors",
@@ -3202,4 +3234,64 @@ fn sole_journal_page_reuses_the_exact_read_and_keeps_root_ownership() {
     assert!(inline.content.iter().any(
         |field| matches!(&field.body, PreparedFieldBodyView::Plain { text } if text == "Landscape")
     ));
+}
+
+#[test]
+fn creature_identification_shows_known_dc_or_skills_and_excludes_other_actors() {
+    let f =
+        fixture_worker_with_executor(RetrievalExecutor::from_test_fixture_factory(1, 16, || {
+            Ok(open_source_fixture(
+                [
+                    (
+                        "recallbrainchild",
+                        "npc",
+                        json!({"rarity":"rare","value":["illusion","mental"]}),
+                    ),
+                    ("recallnorarity01", "npc", json!({"value":["construct"]})),
+                    (
+                        "recallcharacter1",
+                        "character",
+                        json!({"rarity":"common","value":["humanoid"]}),
+                    ),
+                ]
+                .into_iter()
+                .map(|(id, kind, traits)| {
+                    record(
+                        "actors",
+                        "Actor",
+                        json!({"_id":id,"name":id,"type":kind,"system":{
+                            "details":{"level":{"value":11}},
+                            "traits":traits
+                        }}),
+                    )
+                })
+                .collect(),
+                false,
+            )?)
+        }));
+    let detail = f.worker.record_detail("actors:recallbrainchild").unwrap();
+    let recall = actor(&detail.presentation)
+        .recall_knowledge
+        .as_ref()
+        .unwrap();
+    assert!(recall.skills.is_empty());
+    assert_eq!(recall.dc.as_ref().unwrap().value, 33);
+
+    let detail = f.worker.record_detail("actors:recallnorarity01").unwrap();
+    let recall = actor(&detail.presentation)
+        .recall_knowledge
+        .as_ref()
+        .unwrap();
+    assert_eq!(recall.skills.len(), 2);
+    assert!(recall.dc.is_none());
+
+    let detail = f.worker.record_detail("actors:recallcharacter1").unwrap();
+    let actor = actor(&detail.presentation);
+    assert!(actor.recall_knowledge.is_none());
+    assert!(
+        serde_json::to_value(actor)
+            .unwrap()
+            .get("recall_knowledge")
+            .is_none()
+    );
 }

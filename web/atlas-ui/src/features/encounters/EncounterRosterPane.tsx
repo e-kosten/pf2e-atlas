@@ -1,3 +1,4 @@
+import { literalInputProps } from "../../shared/ui/forms/literalInputProps";
 import { restoreOverlayFocus } from "../../shared/ui/overlays/restoreOverlayFocus";
 import type { ReorderPlacement } from "../../generated/atlas";
 import { EncounterRecordAdjustment } from "./EncounterRecordAdjustment";
@@ -578,6 +579,7 @@ export function EncounterRosterPane({
             ]}
           >
             <InputNumber
+              {...literalInputProps}
               className="encounter-add-quantity"
               aria-label="Quantity"
               min={1}

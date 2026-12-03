@@ -192,7 +192,7 @@ pub use similarity::{
 pub use embedded_reading::{
     EmbeddedActivityAddress, EmbeddedReadingBatchView, EmbeddedReadingCursor,
     EmbeddedReadingEntryView, EmbeddedReadingParent, EmbeddedReadingRequest,
-    EmbeddedReadingSelection,
+    EmbeddedReadingSelection, EncounterEmbeddedReadingRequest,
 };
 pub use encounter::{
     ActionBudgetView, AddEncounterInitiativeEntryRequest, AddEncounterManualParticipantRequest,
@@ -253,9 +253,10 @@ pub use list::{
 pub use prepared_content::{
     CheckDetailsView, ContentControlKindView, ContentControlView, ContentRollComponentResultView,
     ContentRollComponentView, ContentRollEncounterContext, ContentRollOffer,
-    ContentRollPresentationView, ContentRollResultView, PreparedContentFieldView,
-    PreparedFieldBodyView, PreparedInclusionView, PreparedReferenceView, PreparedRuleTagHelpView,
-    PreparedSectionRenderingView, RollContentRequest, RollUnitView, RoutineHeaderView,
+    ContentRollPresentationView, ContentRollResultView, InlineCheckDcValueView, InlineCheckDcView,
+    PreparedContentFieldView, PreparedFieldBodyView, PreparedInclusionView, PreparedReferenceView,
+    PreparedRuleTagHelpView, PreparedSectionRenderingView, RollContentRequest, RollUnitView,
+    RoutineHeaderView,
 };
 pub use presentation::{
     ActionCostView, ActionGlyphView, ActivityEffectReferenceView, ActivityFrequencyView,
@@ -263,21 +264,21 @@ pub use presentation::{
     ActorEmbeddedConditionView, ActorModifierView, ActorMovementView, ActorPresentationView,
     ActorRuntimeView, ActorSavesView, ActorSenseView, ActorSkillView, AmmunitionReferenceView,
     ArmorReferenceView, CastingEntryContextView, ConditionalSkillView, ConsumableDamageView,
-    ConsumablePresentationView, ContainerReferenceView, DamageComponentView, EffectDurationView,
-    EmbeddedRecordLinkView, EncounterContextualArmorClassView, EncounterSenseView, FactView,
-    HazardPresentationView, HeighteningDamageView, InlineJournalPageView, IwrEntryView,
-    JournalContentsEntryView, JournalPagePresentationView, JournalPresentationView,
-    KitEntryReferenceView, KitReferenceView, NumberAdjustmentView, NumberFactView,
-    PhysicalBaseTypeView, PhysicalDetailsView, PhysicalMaterialReferenceView,
-    PhysicalPresentationView, PhysicalPriceView, RecordBodyView, RecordGrantLinkView,
-    RecordGrantsView, RecordPresentationView, RitualCastingView, RollTablePresentationView,
-    RollTableRowView, ShieldReferenceView, SpellAreaView, SpellChangeView, SpellDefenseView,
-    SpellEffectChoiceView, SpellEffectFactView, SpellEffectPreviewView, SpellEffectStrikeView,
-    SpellFixedLevelView, SpellFormView, SpellHeighteningChangeView, SpellHeighteningView,
-    SpellPresentationView, SpellRankChangeView, SpellRankFactView, StrikeRangeView,
-    TableResultPresentationView, WeaponAmmunitionReferenceView, WeaponDamageReferenceView,
-    WeaponMeleeReferenceView, WeaponPersistentReferenceView, WeaponReferenceView,
-    WeaponRuneReferenceView,
+    ConsumablePresentationView, ContainerReferenceView, CreatureRecallKnowledgeDcView,
+    CreatureRecallKnowledgeView, DamageComponentView, EffectDurationView, EmbeddedRecordLinkView,
+    EncounterContextualArmorClassView, EncounterSenseView, FactView, HazardPresentationView,
+    HeighteningDamageView, InlineJournalPageView, IwrEntryView, JournalContentsEntryView,
+    JournalPagePresentationView, JournalPresentationView, KitEntryReferenceView, KitReferenceView,
+    NumberAdjustmentView, NumberFactView, PhysicalBaseTypeView, PhysicalDetailsView,
+    PhysicalMaterialReferenceView, PhysicalPresentationView, PhysicalPriceView, RecordBodyView,
+    RecordGrantLinkView, RecordGrantsView, RecordPresentationView, RitualCastingView,
+    RollTablePresentationView, RollTableRowView, ShieldReferenceView, SpellAreaView,
+    SpellChangeView, SpellDefenseView, SpellEffectChoiceView, SpellEffectFactView,
+    SpellEffectPreviewView, SpellEffectStrikeView, SpellFixedLevelView, SpellFormView,
+    SpellHeighteningChangeView, SpellHeighteningView, SpellPresentationView, SpellRankChangeView,
+    SpellRankFactView, StrikeRangeView, TableResultPresentationView, WeaponAmmunitionReferenceView,
+    WeaponDamageReferenceView, WeaponMeleeReferenceView, WeaponPersistentReferenceView,
+    WeaponReferenceView, WeaponRuneReferenceView,
 };
 pub use readiness::{AppReadinessStatus, AppReadinessView, SearchProfileReadinessView};
 pub use record::{

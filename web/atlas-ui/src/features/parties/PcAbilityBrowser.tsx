@@ -1,14 +1,18 @@
+import { literalInputProps } from "../../shared/ui/forms/literalInputProps";
 import { useContextualBack } from "../../app/contextualBack";
 import type { CharacterAbilityView as AbilityView } from "../../app/routeSearch";
+import { readingView, type RecordExploreTab } from "../../app/urlState";
 import { Button, Dropdown, Input, List, Space, Typography } from "antd";
 import { Ellipsis } from "lucide-react";
 import {
   useId,
+  useImperativeHandle,
   useLayoutEffect,
   useMemo,
   useRef,
   useState,
   type ReactNode,
+  type Ref,
 } from "react";
 import type {
   PcAbilitySelection,
@@ -38,6 +42,10 @@ export type AbilityNavigation = {
 };
 
 type AbilityDocument = Pick<PcReferenceView, "sections" | "imported">;
+type AbilityFrame = {
+  view: AbilityView;
+  explore?: { identity: string; tab?: RecordExploreTab };
+};
 export type AbilityLinkChange = {
   abilityKey: string;
   selection: PcAbilitySelection;
@@ -65,6 +73,7 @@ export function PcAbilityBrowser({
   generation,
   revision,
   onReviewImport,
+  retireHistoryRef,
 }: {
   doc?: AbilityDocument | null;
   toolbar?: ReactNode;
@@ -77,11 +86,17 @@ export function PcAbilityBrowser({
   generation?: string;
   revision?: number;
   onReviewImport?: () => void;
+  retireHistoryRef?: Ref<() => void>;
 }) {
   const titleId = useId();
   const [filter, setFilter] = useState("");
-  const [localView, setLocalView] = useState<AbilityView | null>(null);
-  const requestedView = navigation ? navigation.view : localView;
+  const [localFrame, setLocalFrame] = useState<AbilityFrame | null>(null);
+  const currentFrame = useRef(localFrame);
+  function showFrame(frame: AbilityFrame | null) {
+    currentFrame.current = frame;
+    setLocalFrame(frame);
+  }
+  const requestedView = navigation ? navigation.view : (localFrame?.view ?? null);
   const sections = doc?.sections;
   const abilities = useMemo(
     () => sections?.flatMap((section) => section.abilities) ?? [],
@@ -107,13 +122,26 @@ export function PcAbilityBrowser({
     generation ?? null,
   );
   const abilityHistory = useContextualBack(
-    (next: AbilityView | null) => {
+    (next: AbilityFrame | null) => {
       selection.cancel();
       link.reset();
-      setLocalView(next);
+      showFrame(next);
     },
-    () => localView,
+    () => currentFrame.current,
   );
+  const retireHistory = abilityHistory.retire;
+  useImperativeHandle(retireHistoryRef, () => () => {
+    selection.cancel();
+    showFrame(null);
+    retireHistory(false);
+  });
+  const detail = reading.detail;
+  const exploreIdentity =
+    review && view?.kind === "read" && recordKey === detail?.record.record_key && detail
+      ? JSON.stringify([view.abilityKey, detail.artifact_generation, detail.selected])
+      : undefined;
+  const explore = localFrame?.explore;
+  const exploring = Boolean(explore && explore.identity === exploreIdentity);
   const selectRecord = reading.select;
   const abilityRows = useRef(new Map<string, HTMLElement>());
   const abilityFilter = useRef<React.ComponentRef<typeof Input>>(null);
@@ -171,9 +199,12 @@ export function PcAbilityBrowser({
     if (!view && anchor) opener.current = anchor;
     if (navigation) navigation.open(next);
     else {
-      if (localView) abilityHistory.replaceFrame(next);
-      else abilityHistory.enter(null, next);
-      setLocalView(next);
+      // A prepared selection can settle after the reader entered Explore.
+      const previous = currentFrame.current;
+      const frame = { view: next };
+      if (!previous || previous.explore) abilityHistory.enter(previous, frame);
+      else abilityHistory.replaceFrame(frame);
+      showFrame(frame);
     }
   }
 
@@ -181,7 +212,37 @@ export function PcAbilityBrowser({
     selection.cancel();
     link.reset();
     if (navigation) navigation.close();
-    else if (!abilityHistory.back()) setLocalView(null);
+    else if (!(review ? abilityHistory.returnToBase() : abilityHistory.back()))
+      showFrame(null);
+  }
+
+  function readDocument() {
+    if (!exploring || !localFrame) return;
+    if (abilityHistory.back()) return;
+    const frame = { view: localFrame.view };
+    abilityHistory.replaceFrame(frame);
+    showFrame(frame);
+  }
+
+  function setExploreMode(mode: "read" | "explore", tab?: RecordExploreTab) {
+    if (currentFrame.current !== localFrame) return;
+    if (mode === "read") {
+      readDocument();
+    } else if (active && localFrame && exploreIdentity && !exploring) {
+      const frame = { ...localFrame, explore: { identity: exploreIdentity, tab } };
+      abilityHistory.enter(localFrame, frame);
+      showFrame(frame);
+    }
+  }
+
+  function setExploreTab(tab: string) {
+    if (!localFrame || !explore || !exploring) return;
+    const frame = {
+      ...localFrame,
+      explore: { ...explore, tab: readingView({ record_tab: tab }).tab },
+    };
+    abilityHistory.replaceFrame(frame);
+    showFrame(frame);
   }
 
   function startSearch(ability: PcAbilityView, anchor?: HTMLElement | null) {
@@ -207,7 +268,7 @@ export function PcAbilityBrowser({
             selection.cancel();
             link.reset();
             abilityHistory.retire();
-            setLocalView(null);
+            showFrame(null);
           }
         },
       },
@@ -246,6 +307,22 @@ export function PcAbilityBrowser({
       )}
       <div className="pc-ability-browser__list" hidden={finding}>
         <BrowseReader
+          exploreLocation={
+            review
+              ? {
+                  contextual: {
+                    active: active && view?.kind === "read",
+                    abilityKey: view?.abilityKey,
+                  },
+                  mode: exploring ? "explore" : "read",
+                  tab: exploring ? explore?.tab : undefined,
+                  progressionGraph: undefined,
+                  setMode: setExploreMode,
+                  setTab: setExploreTab,
+                  resetUnavailableVersions: readDocument,
+                }
+              : undefined
+          }
           resultsLabel="PC abilities"
           resultsIdentity={filter}
           resultsLoading={false}
@@ -264,6 +341,7 @@ export function PcAbilityBrowser({
                 {doc?.imported && (
                   <>
                     <Input
+                      {...literalInputProps}
                       aria-label="Find an ability"
                       ref={abilityFilter}
                       placeholder="Find an ability"
@@ -548,7 +626,10 @@ export function PcAbilityBrowser({
           label={abilityLabel(selected)}
           query={view.query ?? selected.label}
           onSearch={(query) => open({ ...view, query })}
-          onBack={close}
+          onBack={() => {
+            if (review && abilityHistory.depth > 1 && abilityHistory.back()) return;
+            close();
+          }}
           onLink={({ key, title, generation }) =>
             submitLink(
               selected.ability_key,

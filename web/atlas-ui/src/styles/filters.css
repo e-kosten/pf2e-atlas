@@ -601,16 +601,12 @@
 
   .filter-toolbar--collapsible .filter-controls__search-row {
     inline-size: 100%;
-  }
-
-  .filter-toolbar--collapsible
-    .filter-controls__search-row:has(> .reference-search-entry--similar) {
     flex-wrap: wrap;
   }
 
   .filter-toolbar--collapsible
     .filter-controls__search-row
-    > .reference-search-entry--similar {
+    > :is(.reference-search-entry, .reference-search-entry--similar) {
     flex-basis: min(100%, 15rem);
   }
 

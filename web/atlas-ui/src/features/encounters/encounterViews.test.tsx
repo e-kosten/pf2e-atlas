@@ -88,6 +88,7 @@ const apiMocks = vi.hoisted(() => ({
   getRecordDetail: vi.fn(),
   getEncounterReference: vi.fn(),
   getEmbeddedReading: vi.fn(),
+  getEncounterEmbeddedReading: vi.fn(),
   searchPage: vi.fn(),
   removeEncounterParticipant: vi.fn(),
   removeEncounterParticipantCondition: vi.fn(),
@@ -130,6 +131,7 @@ vi.mock("../../api/atlasApi", async (importOriginal) => ({
   getRecordDetail: apiMocks.getRecordDetail,
   getEncounterReference: apiMocks.getEncounterReference,
   getEmbeddedReading: apiMocks.getEmbeddedReading,
+  getEncounterEmbeddedReading: apiMocks.getEncounterEmbeddedReading,
   searchPage: apiMocks.searchPage,
   removeEncounterParticipant: apiMocks.removeEncounterParticipant,
   removeEncounterParticipantCondition: apiMocks.removeEncounterParticipantCondition,
@@ -345,8 +347,12 @@ describe("encounter views", () => {
       participant_key: "participant_new",
       available: true,
     });
-    apiMocks.getEmbeddedReading.mockImplementation(
-      async ({ parent, artifact_generation }) => ({
+    apiMocks.getEncounterEmbeddedReading.mockImplementation(
+      async (
+        _encounter,
+        _participant,
+        { reading: { parent, artifact_generation } },
+      ) => ({
         parent,
         artifact_generation,
         availability: "value",
@@ -1649,6 +1655,7 @@ describe("encounter views", () => {
       within(runtimeSection).getByRole("button", { name: "Spend reaction" }),
     ).toBeEnabled();
     expect(screen.queryByText("Speed")).not.toBeInTheDocument();
+    expect(screen.queryByText("No speed listed")).not.toBeInTheDocument();
     expect(screen.getByLabelText("HP summary")).toBeVisible();
     expect(screen.queryByRole("navigation", { name: "Creature sections" })).toBeNull();
   });
@@ -2153,6 +2160,7 @@ describe("encounter views", () => {
       "participant_a",
       expect.objectContaining({
         artifact_generation: initial.artifact_generation,
+        expected_encounter_revision: initial.revision,
         selection: {
           address: {
             record_key: claw.navigation.record_key,
@@ -2166,7 +2174,7 @@ describe("encounter views", () => {
       expect.any(AbortSignal),
     );
     expect(apiMocks.getRecordDetail).not.toHaveBeenCalled();
-    const updated = encounterDetailFixture();
+    const updated = { ...encounterDetailFixture(), revision: initial.revision + 1 };
     if (updated.participants[0].presentation!.body.kind !== "creature")
       throw new Error("expected creature fixture");
     updated.participants[0].presentation!.body.value.activities.value![0].attack =
@@ -2195,12 +2203,17 @@ describe("encounter views", () => {
       within(preview).getByText("Elite: Current source adjustment retained."),
     ).toBeVisible();
     expect(apiMocks.getEncounterReference).toHaveBeenCalledTimes(2);
-    expect(apiMocks.getEmbeddedReading).toHaveBeenCalledTimes(1);
-    expect(
-      apiMocks.getEmbeddedReading.mock.calls.every(
-        ([request]) => request.selection.kind === "actor_content",
-      ),
-    ).toBe(true);
+    expect(apiMocks.getEncounterEmbeddedReading).toHaveBeenCalledTimes(2);
+    expect(apiMocks.getEncounterEmbeddedReading).toHaveBeenLastCalledWith(
+      "encounter_ambush",
+      "participant_a",
+      expect.objectContaining({
+        expected_encounter_revision: updated.revision,
+        reading: expect.objectContaining({ selection: { kind: "actor_content" } }),
+      }),
+      expect.any(AbortSignal),
+    );
+    expect(apiMocks.getEmbeddedReading).not.toHaveBeenCalled();
     expect(apiMocks.getRecordDetail).not.toHaveBeenCalled();
   });
 
@@ -2255,6 +2268,10 @@ describe("encounter views", () => {
   });
 
   it("opens condition references with their current participant and condition identity", async () => {
+    setEncounterDetail({
+      ...encounterDetailFixture("participant_a", { revision: 4 }),
+      revision: 17,
+    });
     apiMocks.getEncounterReference.mockResolvedValue(
       detailFixture("conditionitems:TBSHQspnbcqxsmjL", "Frightened Condition"),
     );
@@ -2268,6 +2285,7 @@ describe("encounter views", () => {
         "participant_a",
         expect.objectContaining({
           condition_id: 7,
+          expected_encounter_revision: 17,
           selection: expect.objectContaining({
             address: expect.objectContaining({
               record_key: "conditionitems:TBSHQspnbcqxsmjL",
@@ -4192,6 +4210,7 @@ function participantPresentationFixture({
     speed === undefined
       ? { state: "not_applicable", value: null, adjustment: null }
       : numberFact(speed);
+  if (kind === "pc") actor.movement = unavailableFact("not_applicable");
   if (speedBase !== undefined)
     actor.land_speed.adjustment = {
       authored: speedBase,

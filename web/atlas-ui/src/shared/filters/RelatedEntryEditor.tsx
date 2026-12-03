@@ -1,3 +1,4 @@
+import { searchableSelectProps } from "../ui/pickers/searchableSelectProps";
 import { Button, Checkbox, Select, Typography, type SelectProps } from "antd";
 import { useId, useRef, useState, type ReactNode } from "react";
 import type { RuleGroupType } from "react-querybuilder";
@@ -297,6 +298,7 @@ export function RelatedEntryEditor({
               />
               {draft.relation === "contains" && (
                 <RelatedEntrySelect
+                  {...searchableSelectProps}
                   label="Entry type"
                   placeholder="Choose a type…"
                   value={draft.collection}

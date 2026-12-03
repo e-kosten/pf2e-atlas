@@ -691,6 +691,21 @@ pub(crate) async fn encounter_reference(
         .await?,
     ))
 }
+#[utoipa::path(post, path = "/api/encounters/{encounter_ref}/participants/{participant_key}/embedded-reading", operation_id = "encounterEmbeddedReading", params(("encounter_ref" = String, Path), ("participant_key" = String, Path)), request_body = atlas_app_model::EncounterEmbeddedReadingRequest, responses((status = 200, description = "Successful response", body = atlas_app_model::EmbeddedReadingBatchView), (status = 409, description = "Application or browser contract conflict", body = crate::error::ConflictResponse), (status = "default", description = "Atlas error", body = atlas_app_model::AppError)))]
+pub(crate) async fn encounter_embedded_reading(
+    State(state): State<AtlasWebState>,
+    Path((encounter_ref, participant_key)): Path<(String, String)>,
+    payload: Result<Json<atlas_app_model::EncounterEmbeddedReadingRequest>, JsonRejection>,
+) -> Result<impl IntoResponse, WebError> {
+    let Json(request) = payload.map_err(WebError::invalid_request)?;
+    Ok(Json(
+        call_service(state, move |service| {
+            service.encounter_embedded_reading(&encounter_ref, &participant_key, request)
+        })
+        .await?,
+    ))
+}
+
 #[utoipa::path(post, path = "/api/records/embedded-reading", operation_id = "embeddedReading", request_body = atlas_app_model::EmbeddedReadingRequest, responses((status = 200, description = "Successful response", body = atlas_app_model::EmbeddedReadingBatchView), (status = 409, description = "Application or browser contract conflict", body = crate::error::ConflictResponse), (status = "default", description = "Atlas error", body = atlas_app_model::AppError)))]
 pub(crate) async fn embedded_reading(
     State(state): State<AtlasWebState>,

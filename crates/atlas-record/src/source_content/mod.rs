@@ -25,6 +25,7 @@ mod parser;
 mod parser_tests;
 mod preparation;
 mod read_only_text;
+pub use read_only_text::inline_check_label;
 #[cfg(test)]
 mod tests;
 mod text_projection;

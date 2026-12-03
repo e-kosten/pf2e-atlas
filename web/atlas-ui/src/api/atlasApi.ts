@@ -33,6 +33,7 @@ import type {
   RecordDetailRequest,
   EmbeddedReadingRequest,
   EmbeddedReadingBatchView,
+  EncounterEmbeddedReadingRequest,
   RemoveSavedListItemRequest,
   ReorderEncounterParticipantRequest,
   ReorderSavedListItemRequest,
@@ -171,6 +172,22 @@ export async function getEmbeddedReading(
     intent: "read",
     signal,
   });
+}
+export function getEncounterEmbeddedReading(
+  encounterRef: string,
+  participantKey: string,
+  request: EncounterEmbeddedReadingRequest,
+  signal?: AbortSignal,
+): Promise<EmbeddedReadingBatchView> {
+  return http.encounterEmbeddedReading(
+    encounterRef,
+    participantKey,
+    checkRequest(request),
+    {
+      intent: "read",
+      signal,
+    },
+  );
 }
 export async function getEncounterReference(
   encounterRef: string,

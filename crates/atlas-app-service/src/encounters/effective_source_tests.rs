@@ -400,6 +400,7 @@ fn supported_source_detection_options_reach_strike_context_and_contextual_ac() {
                     strike: EncounterStrikeOptionsRequest {
                         participant_key: observer.participant_key.clone(),
                         reference: EncounterReferenceRequest {
+                            expected_encounter_revision: None,
                             condition_id: None,
                             artifact_generation: current.artifact_generation.clone().unwrap(),
                             selection: RecordDetailRequest {

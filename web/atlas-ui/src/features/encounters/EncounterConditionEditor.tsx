@@ -1,3 +1,5 @@
+import { literalInputProps } from "../../shared/ui/forms/literalInputProps";
+import { searchableSelectProps } from "../../shared/ui/pickers/searchableSelectProps";
 import { ErrorNotice } from "../../shared/feedback/ErrorNotice";
 import { nonNegativeIntegerRule } from "../../shared/ui/forms/nonNegativeIntegerRule";
 import { conditionDraft, type ConditionFormValues } from "./conditionDraft";
@@ -440,6 +442,7 @@ export function EncounterConditionEditor({
           >
             <Select
               ref={conditionPicker}
+              {...searchableSelectProps}
               aria-label="Add condition"
               showSearch={{ optionFilterProp: "label" }}
               options={definitions.map((d) => ({
@@ -510,10 +513,15 @@ export function EncounterConditionEditor({
             <h3>Damage</h3>
             <div className="encounter-condition-damage-fields">
               <Form.Item name="persistentFormula">
-                <Input aria-label="Damage formula" placeholder="Formula, e.g. 1d6" />
+                <Input
+                  {...literalInputProps}
+                  aria-label="Damage formula"
+                  placeholder="Formula, e.g. 1d6"
+                />
               </Form.Item>
               <Form.Item name="persistentDamageType">
                 <Select
+                  {...searchableSelectProps}
                   aria-label="Damage type"
                   allowClear
                   placeholder="Type"
@@ -551,7 +559,11 @@ export function EncounterConditionEditor({
                   ),
                 ]}
               >
-                <InputNumber aria-label="Flat check DC" step={1} />
+                <InputNumber
+                  {...literalInputProps}
+                  aria-label="Flat check DC"
+                  step={1}
+                />
               </Form.Item>
             </Space>
           </>
@@ -599,7 +611,7 @@ export function EncounterConditionEditor({
                   { max: 512, message: "Use 512 characters or fewer." },
                 ]}
               >
-                <Input aria-label="Subject description" />
+                <Input {...literalInputProps} aria-label="Subject description" />
               </Form.Item>
             )}
           </>
@@ -616,7 +628,7 @@ export function EncounterConditionEditor({
             label="Recovery DC"
             rules={[nonNegativeIntegerRule(false)]}
           >
-            <InputNumber aria-label="Sickened recovery DC" />
+            <InputNumber {...literalInputProps} aria-label="Sickened recovery DC" />
           </Form.Item>
         )}
         {(definition?.editor_kind === "unconscious" || !!unconscious) && (
@@ -649,7 +661,11 @@ export function EncounterConditionEditor({
                 label="Minimum"
                 rules={[nonNegativeIntegerRule(true)]}
               >
-                <InputNumber aria-label="Frightened minimum" min={0} />
+                <InputNumber
+                  {...literalInputProps}
+                  aria-label="Frightened minimum"
+                  min={0}
+                />
               </Form.Item>
             )}
           </Space>
@@ -660,7 +676,7 @@ export function EncounterConditionEditor({
             label="Broken threshold"
             rules={[nonNegativeIntegerRule(false)]}
           >
-            <InputNumber aria-label="Broken threshold" min={0} />
+            <InputNumber {...literalInputProps} aria-label="Broken threshold" min={0} />
           </Form.Item>
         )}
         {definition?.supports_duration_instead_of_value && (
@@ -755,6 +771,7 @@ export function EncounterConditionEditor({
             ]}
           >
             <Select
+              {...searchableSelectProps}
               aria-label={definition.scope_label}
               mode="multiple"
               onSelect={(key: string) => {
@@ -780,6 +797,7 @@ export function EncounterConditionEditor({
           <>
             <Form.Item name="extraActionKeys" label="Extra action">
               <Select
+                {...searchableSelectProps}
                 aria-label="Extra action"
                 mode="multiple"
                 onChange={(keys: string[]) => {

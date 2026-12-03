@@ -19,6 +19,43 @@ import {
 const render = (ui: React.ReactNode) =>
   renderWithContext(ui, { wrapper: RouterTestContext });
 
+it("shows a fly Speed, an unlisted Speed, and an explicit zero distinctly", () => {
+  const actor = actorFixture();
+  actor.land_speed = { state: "not_applicable", value: null, adjustment: null };
+  actor.movement = knownFact([
+    { movement_type: knownFact("fly"), feet: numberFact(60) },
+  ]);
+  // Movement should keep Statistics visible even when all other facts are absent.
+  const absent = { state: "not_applicable" as const, value: null };
+  actor.perception = { ...absent, adjustment: null };
+  actor.senses = absent;
+  actor.perception_details = absent;
+  actor.abilities = absent;
+  actor.skills = absent;
+  actor.languages = absent;
+  actor.language_details = absent;
+  const props = { recordKey: "actors:flyer", prose: null, onReference: vi.fn() };
+  const { rerender } = render(<CreatureReference {...props} actor={actor} />);
+
+  expect(screen.getByText("fly").parentElement).toHaveTextContent("fly 60 feet");
+  expect(screen.queryByText("Speed")).not.toBeInTheDocument();
+  expect(screen.queryByText("No speed listed")).not.toBeInTheDocument();
+
+  const withoutSpeeds = { ...actor, movement: knownFact([]) };
+  rerender(<CreatureReference {...props} actor={withoutSpeeds} />);
+  expect(screen.getByText("No speed listed")).toBeVisible();
+  expect(screen.queryByText("[null]")).not.toBeInTheDocument();
+
+  rerender(
+    <CreatureReference
+      {...props}
+      actor={{ ...withoutSpeeds, land_speed: numberFact(0) }}
+    />,
+  );
+  expect(screen.getByText("Speed").parentElement).toHaveTextContent("Speed 0 feet");
+  expect(screen.queryByText("No speed listed")).not.toBeInTheDocument();
+});
+
 it("prioritizes complete prose in exploration and retains it after encounter tasks", () => {
   const actor = actorFixture();
   actor.movement_details = { state: "missing", value: null };
@@ -427,4 +464,104 @@ it("lists authored conditions alongside defenses and preserves embedded landing"
   expect(screen.getByRole("button", { name: "Add condition" })).toBeVisible();
   expect(screen.queryByText("Clumsy 2")).toBeNull();
   expect(screen.getByRole("link", { name: "Clumsy" })).toBeVisible();
+});
+
+it("places Recall Knowledge after Skills and opens the Creature Identification page", async () => {
+  const actor = actorFixture();
+  actor.skills = knownFact([
+    {
+      key: "intimidation",
+      label: "Intimidation",
+      modifier: numberFact(48),
+      note: knownFact(""),
+      conditional: knownFact([]),
+    },
+  ]);
+  actor.recall_knowledge = {
+    skills: [{ value: "religion", label: "Religion" }],
+    dc: {
+      level: 25,
+      base_dc: 50,
+      rarity_label: "Unique",
+      rarity_adjustment: 10,
+      value: 50,
+      unique_dc: 60,
+    },
+  };
+  const onReference = vi.fn();
+  render(
+    <CreatureReference
+      actor={actor}
+      recordKey="actors:treerazer"
+      prose={null}
+      onReference={onReference}
+    />,
+  );
+
+  const rule = screen.getByRole("link", { name: "Recall Knowledge" });
+  const statistics = screen
+    .getByRole("heading", { name: "Statistics" })
+    .closest("section");
+  expect(statistics).toContainElement(rule);
+  const skill = within(statistics!).getByText("Intimidation");
+  expect(
+    skill.compareDocumentPosition(rule) & Node.DOCUMENT_POSITION_FOLLOWING,
+  ).toBeTruthy();
+  expect(rule).toHaveAttribute(
+    "href",
+    expect.stringMatching(/^\/records\/journals:S55aqwWIzpQRFhcq\?at=/),
+  );
+  fireEvent.click(rule);
+  expect(onReference).toHaveBeenCalledWith("journals:S55aqwWIzpQRFhcq", rule, {
+    record_key: "journals:S55aqwWIzpQRFhcq",
+    embedded_path: [{ collection: "/pages", identity: { Stable: "oEyx39yADr2OjfTz" } }],
+    field: null,
+    passage: null,
+    source_fingerprint: null,
+  });
+  expect(rule.parentElement).toHaveTextContent("Religion");
+  const dc = screen.getByRole("button", {
+    name: /DC 50 \(60 for Unique information\)/,
+  });
+  fireEvent.click(dc);
+  const explanation = await screen.findByRole("dialog", {
+    name: "Recall Knowledge DC",
+  });
+  expect(
+    within(explanation).getByRole("row", { name: "Level 25 50" }),
+  ).toBeInTheDocument();
+  expect(
+    within(explanation).getByRole("row", { name: "Unique +10" }),
+  ).toBeInTheDocument();
+});
+
+it("shows supplied identification skills when the encounter has no other statistics", () => {
+  const absent = { state: "not_applicable", value: null } as const;
+  const actor = actorFixture();
+  actor.perception = { ...absent, adjustment: null };
+  actor.land_speed = { ...absent, adjustment: null };
+  actor.senses = absent;
+  actor.movement = absent;
+  actor.abilities = absent;
+  actor.skills = absent;
+  actor.languages = absent;
+  const props = {
+    recordKey: "actors:construct",
+    prose: null,
+    onReference: vi.fn(),
+    encounter: true,
+  };
+  const { rerender } = render(<CreatureReference {...props} actor={actor} />);
+  expect(screen.queryByRole("link", { name: "Recall Knowledge" })).toBeNull();
+  actor.recall_knowledge = {
+    skills: [
+      { value: "arcana", label: "Arcana" },
+      { value: "crafting", label: "Crafting" },
+    ],
+  };
+  rerender(<CreatureReference {...props} actor={actor} />);
+  expect(
+    screen.getByRole("link", { name: "Recall Knowledge" }).parentElement,
+  ).toHaveTextContent("Arcana or Crafting");
+  expect(screen.queryByRole("button", { name: /Recall Knowledge DC/ })).toBeNull();
 });

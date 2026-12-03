@@ -59,6 +59,17 @@ const referenceRequest = {
 function expectRuntimePresentation(presentation: RecordPresentationView) {
   const body = presentation.body;
   if (body.kind !== "creature") throw new Error("fixture must remain a creature");
+  expect(body.value.recall_knowledge?.skills.map(({ value }) => value)).toEqual([
+    "arcana",
+    "crafting",
+  ]);
+  expect(body.value.recall_knowledge?.dc).toEqual({
+    level: 2,
+    base_dc: 16,
+    rarity_label: "Uncommon",
+    rarity_adjustment: 2,
+    value: 18,
+  });
   const ac = body.value.armor_class;
   expect(ac.value).toBe(17);
   expect(ac.adjustment?.authored).toBe(16);

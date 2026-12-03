@@ -1,4 +1,5 @@
 import { ConfigProvider } from "antd";
+import { InlineDcCurrent, ParticipantReading } from "./encounterReading";
 import { RecordReferenceDrawer } from "./RecordReferenceDrawer";
 import type { RecordPreviewContentProps } from "./recordPreviewTypes";
 import type { useRecordPreview } from "./useRecordPreview";
@@ -21,39 +22,45 @@ export function RecordPreviewDrawer({
 }) {
   if (!preview.destination || !preview.showDrawer) return null;
   return (
-    <RecordReferenceDrawer
-      {...options}
-      primaryCopy={primaryCopy}
-      actions={
-        options.actions && (
-          <ConfigProvider componentDisabled={preview.navigationPending || undefined}>
-            {options.actions}
-          </ConfigProvider>
-        )
-      }
-      openingStatus={preview.openingStatus}
-      navigationStatus={preview.navigationStatus}
-      onStartClose={preview.startClosing}
-      destination={preview.destination}
-      origin={preview.origin}
-      definition={preview.definition}
-      help={preview.help}
-      onHelp={preview.openHelp}
-      anchor={preview.anchor}
-      detail={preview.detail}
-      loading={preview.loading}
-      error={preview.error}
-      onRetry={preview.retry}
-      onReload={preview.reload}
-      retryLabel={preview.retryLabel}
-      reloadLabel={preview.reloadLabel}
-      onClose={preview.close}
-      onNavigateAway={preview.closeForNavigation}
-      onReference={preview.open}
-      onRankChange={preview.changeRank}
-      readingHistory={preview.readingHistory}
-      requestedNavigation={preview.selection}
-      landing={preview.landing}
-    />
+    <ParticipantReading value={preview.participantReading}>
+      <InlineDcCurrent value={preview.inlineDcsCurrent}>
+        <RecordReferenceDrawer
+          {...options}
+          primaryCopy={primaryCopy}
+          actions={
+            options.actions && (
+              <ConfigProvider
+                componentDisabled={preview.navigationPending || undefined}
+              >
+                {options.actions}
+              </ConfigProvider>
+            )
+          }
+          openingStatus={preview.openingStatus}
+          navigationStatus={preview.navigationStatus}
+          onStartClose={preview.startClosing}
+          destination={preview.destination}
+          origin={preview.origin}
+          definition={preview.definition}
+          help={preview.help}
+          onHelp={preview.openHelp}
+          anchor={preview.anchor}
+          detail={preview.detail}
+          loading={preview.loading}
+          error={preview.error}
+          onRetry={preview.retry}
+          onReload={preview.reload}
+          retryLabel={preview.retryLabel}
+          reloadLabel={preview.reloadLabel}
+          onClose={preview.close}
+          onNavigateAway={preview.closeForNavigation}
+          onReference={preview.open}
+          onRankChange={preview.changeRank}
+          readingHistory={preview.readingHistory}
+          requestedNavigation={preview.selection}
+          landing={preview.landing}
+        />
+      </InlineDcCurrent>
+    </ParticipantReading>
   );
 }

@@ -5,7 +5,11 @@ import { ErrorNotice } from "../../shared/feedback/ErrorNotice";
 import type { ComponentProps } from "react";
 import { Button, Spin } from "antd";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { getEmbeddedReading } from "../../api/atlasApi";
+import {
+  InlineDcCurrent,
+  isEncounterReadingStale,
+  readEmbeddedContent,
+} from "../../shared/records/encounterReading";
 import { RecordPresentation } from "../../shared/records/RecordPresentation";
 import { isArtifactGenerationChanged } from "../../shared/queries/referenceQueries";
 import { useRetainedRecord } from "../../shared/records/useRetainedRecord";
@@ -20,9 +24,11 @@ export function EncounterActorReading(
   const identity = JSON.stringify([
     reading?.parent,
     reading?.generation,
+    reading?.encounter?.encounterRef,
+    reading?.encounter?.participantKey,
     "actor_content",
   ]);
-  const queryKey = ["embedded-reading", identity];
+  const queryKey = ["embedded-reading", identity, reading?.encounter?.revision];
   const enabled =
     Boolean(reading) &&
     (presentation.body.kind === "creature" || presentation.body.kind === "hazard");
@@ -31,13 +37,14 @@ export function EncounterActorReading(
     queryKey,
     enabled,
     queryFn: ({ signal }) =>
-      getEmbeddedReading(
+      readEmbeddedContent(
         {
           parent: { record_key: reading!.parent.record_key },
           artifact_generation: reading!.generation,
           selection: { kind: "actor_content" },
         },
         signal,
+        reading?.encounter,
       ),
     staleTime: Infinity,
     retry: false,
@@ -50,7 +57,17 @@ export function EncounterActorReading(
     query.error,
   );
   const entry = enabled ? data?.entries[0] : undefined;
-  const changed = isArtifactGenerationChanged(query.error);
+  const changed =
+    isArtifactGenerationChanged(query.error) || isEncounterReadingStale(query.error);
+  const reloadParent = () => {
+    if (reading?.reloadParent) reading.reloadParent();
+    else if (tab) {
+      void client.invalidateQueries({
+        predicate: ({ queryKey }) =>
+          queryKey[0] === "encounter" || queryKey[0] === "encounter-route",
+      });
+    } else window.location.reload();
+  };
   return (
     <div className="encounter-actor-reading">
       {enabled && query.isFetching && (
@@ -73,33 +90,29 @@ export function EncounterActorReading(
           action={
             <Button
               size="small"
-              onClick={() => {
-                if (changed) {
-                  if (reading?.reloadParent) reading.reloadParent();
-                  else if (tab) {
-                    void client.invalidateQueries({
-                      predicate: ({ queryKey }) =>
-                        queryKey[0] === "encounter" ||
-                        queryKey[0] === "encounter-route",
-                    });
-                  } else window.location.reload();
-                } else void query.refetch();
-              }}
+              onClick={() => (changed ? reloadParent() : void query.refetch())}
             >
               {changed ? "Reload encounter" : "Retry"}
             </Button>
           }
         />
       )}
-      <RecordPresentation
-        {...props}
-        presentation={
-          entry ? { ...presentation, content: entry.content } : presentation
-        }
-        relationships={
-          entry ? [...relationships, ...entry.relationships] : relationships
-        }
-      />
+      <InlineDcCurrent value={!query.isError && entry === query.data?.entries[0]}>
+        <RecordPresentation
+          {...props}
+          reading={
+            reading
+              ? { ...reading, reloadParent, reloadParentLabel: "Reload encounter" }
+              : undefined
+          }
+          presentation={
+            entry ? { ...presentation, content: entry.content } : presentation
+          }
+          relationships={
+            entry ? [...relationships, ...entry.relationships] : relationships
+          }
+        />
+      </InlineDcCurrent>
     </div>
   );
 }
