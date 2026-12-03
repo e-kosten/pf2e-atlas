@@ -1,6 +1,5 @@
 #!/usr/bin/env python3
 """Audit Atlas's committed lockfiles without installing packages."""
-from datetime import UTC, datetime, date
 import json
 from pathlib import Path
 import subprocess
@@ -21,7 +20,6 @@ CARGO_LOCKFILES = ("Cargo.lock", "dev-tools/dice-prototype/server/Cargo.lock")
 DESKTOP_MANIFEST = "desktop/src-tauri/Cargo.toml"
 DESKTOP_LOCKFILE = "desktop/src-tauri/Cargo.lock"
 OSV_API = "https://api.osv.dev/v1/"
-MINIMATCH_REVIEW = date(2026, 12, 4)
 
 
 def osv(path, payload=None):
@@ -108,18 +106,8 @@ def audit_npm():
                     raise ValueError(f"npm audit cannot locate {name} in {project}")
                 for node in nodes:
                     package = packages[node]
-                    accepted = (
-                        project == "web/atlas-ui"
-                        and node == "node_modules/@typescript-eslint/typescript-estree/node_modules/minimatch"
-                        and package["version"] == "10.2.6"
-                        and package.get("dev") is True
-                        and advisory["url"] == "https://github.com/advisories/GHSA-g3hv-75wg-m249"
-                        and advisory["severity"] == "moderate"
-                        and datetime.now(UTC).date() < MINIMATCH_REVIEW
-                    )
-                    label = "scoped exception" if accepted else "advisory"
-                    print(f"{label}: {project}/{node}@{package['version']} {advisory['url']}")
-                    active += not accepted
+                    print(f"advisory: {project}/{node}@{package['version']} {advisory['url']}")
+                    active += 1
         if total and not direct:
             raise ValueError(f"npm audit did not identify the underlying advisory in {project}")
         print(f"npm scanned {project}.")
