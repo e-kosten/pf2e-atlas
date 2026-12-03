@@ -7,6 +7,7 @@ import type {
   ActorActivityView,
   ActorEmbeddedConditionView,
   ActorPresentationView,
+  CreatureRecallKnowledgeView,
   FactView,
 } from "../../generated/atlas";
 import {
@@ -25,6 +26,9 @@ import {
 import type { EmbeddedReadingContext } from "./EmbeddedAbilityReading";
 import { FactLine, FactRow, hasReadingFact } from "./presentationFacts";
 import type { RecordReferenceHandler } from "./PreparedContent";
+import { ReferenceValues } from "./ReferenceHelp";
+import { ValueExplanation } from "../ui/ValueExplanation";
+import { CalculationTable } from "../ui/tables/CalculationTable";
 import "../../styles/ui/creature-reference.css";
 import {
   ActorEncounterLayout,
@@ -190,6 +194,7 @@ export function CreatureReference({
           </nav>
         )}
         <div className="creature-reference__body">
+          {actor.recall_knowledge && <RecallKnowledge value={actor.recall_knowledge} />}
           {!encounter && prose && (
             <section
               id={id("description")}
@@ -339,5 +344,59 @@ function CreatureConditions({
         );
       })}
     </FactRow>
+  );
+}
+
+function RecallKnowledge({
+  value: { skills, dc },
+}: {
+  value: CreatureRecallKnowledgeView;
+}) {
+  return (
+    <p className="creature-reference__recall-knowledge">
+      <Typography.Link
+        href="https://2e.aonprd.com/Rules.aspx?ID=2638"
+        target="_blank"
+        rel="noreferrer"
+      >
+        Recall Knowledge
+      </Typography.Link>
+      {skills.length > 0 && (
+        <>
+          {" · "}
+          <ReferenceValues values={skills} separator=" or " />
+        </>
+      )}
+      {dc && (
+        <>
+          {" · "}
+          <ValueExplanation
+            label="Recall Knowledge DC"
+            title="Recall Knowledge DC"
+            content={
+              <CalculationTable
+                label="Recall Knowledge DC calculation"
+                valueLabel="DC"
+                rows={[
+                  {
+                    key: "level",
+                    label: `Level ${dc.level}`,
+                    value: String(dc.base_dc),
+                  },
+                  {
+                    key: "rarity",
+                    label: dc.rarity_label,
+                    value: `+${dc.rarity_adjustment}`,
+                  },
+                ]}
+              />
+            }
+          >
+            DC {dc.value}
+            {dc.unique_dc !== undefined && ` (${dc.unique_dc} for Unique information)`}
+          </ValueExplanation>
+        </>
+      )}
+    </p>
   );
 }

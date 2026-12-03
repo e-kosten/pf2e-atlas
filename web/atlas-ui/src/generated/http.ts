@@ -570,14 +570,17 @@ export interface FactViewVecActorMovementView {
   value: FactViewVecActorMovementViewValue;
 }
 
-export interface FactViewF64 {
-  state: QueryFieldState;
-  value: number | null;
-}
-
-export interface EncounterContextualArmorClassView {
-  opponent_key: string;
-  value: FactViewF64;
+export interface CreatureRecallKnowledgeDcView {
+  /** @minimum 0 */
+  base_dc: number;
+  level: number;
+  /** @minimum 0 */
+  rarity_adjustment: number;
+  rarity_label: string;
+  /** @minimum 0 */
+  unique_dc?: number;
+  /** @minimum 0 */
+  value: number;
 }
 
 /**
@@ -587,6 +590,21 @@ export interface ReferenceValueView {
   help?: ReferenceHelpView;
   label: string;
   value: string;
+}
+
+export interface CreatureRecallKnowledgeView {
+  dc?: CreatureRecallKnowledgeDcView;
+  skills: ReferenceValueView[];
+}
+
+export interface FactViewF64 {
+  state: QueryFieldState;
+  value: number | null;
+}
+
+export interface EncounterContextualArmorClassView {
+  opponent_key: string;
+  value: FactViewF64;
 }
 
 export interface EncounterSenseView {
@@ -669,6 +687,7 @@ export interface ActorPresentationView {
   movement_details: FactViewString;
   perception: NumberFactView;
   perception_details: FactViewString;
+  recall_knowledge?: CreatureRecallKnowledgeView;
   resistances: FactViewVecIwrEntryView;
   ritual_difficulty_class: NumberFactView;
   runtime: ActorRuntimeView | null;

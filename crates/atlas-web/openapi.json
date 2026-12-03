@@ -385,6 +385,9 @@
           "perception_details": {
             "$ref": "#/components/schemas/FactView_String"
           },
+          "recall_knowledge": {
+            "$ref": "#/components/schemas/CreatureRecallKnowledgeView"
+          },
           "resistances": {
             "$ref": "#/components/schemas/FactView_Vec_IwrEntryView"
           },
@@ -4654,6 +4657,62 @@
           "use_id",
           "adjustment",
           "record_key"
+        ],
+        "type": "object"
+      },
+      "CreatureRecallKnowledgeDcView": {
+        "properties": {
+          "base_dc": {
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "level": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "rarity_adjustment": {
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "rarity_label": {
+            "type": "string"
+          },
+          "unique_dc": {
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "value": {
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "level",
+          "base_dc",
+          "rarity_label",
+          "rarity_adjustment",
+          "value"
+        ],
+        "type": "object"
+      },
+      "CreatureRecallKnowledgeView": {
+        "properties": {
+          "dc": {
+            "$ref": "#/components/schemas/CreatureRecallKnowledgeDcView"
+          },
+          "skills": {
+            "items": {
+              "$ref": "#/components/schemas/ReferenceValueView"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "skills"
         ],
         "type": "object"
       },

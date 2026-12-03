@@ -163,6 +163,9 @@ pub struct ActorPresentationView {
     pub size: FactView<crate::ReferenceValueView>,
     pub hardness: NumberFactView,
     pub ritual_difficulty_class: NumberFactView,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "openapi", schema(nullable = false))]
+    pub recall_knowledge: Option<CreatureRecallKnowledgeView>,
     pub defense_notes: ActorDefenseNotesView,
     pub level: NumberFactView,
     pub armor_class: NumberFactView,
@@ -186,6 +189,26 @@ pub struct ActorPresentationView {
     pub activities: FactView<Vec<ActorActivityView>>,
     #[cfg_attr(feature = "openapi", schema(required))]
     pub runtime: Option<ActorRuntimeView>,
+}
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct CreatureRecallKnowledgeView {
+    pub skills: Vec<crate::ReferenceValueView>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "openapi", schema(nullable = false))]
+    pub dc: Option<CreatureRecallKnowledgeDcView>,
+}
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct CreatureRecallKnowledgeDcView {
+    pub level: i32,
+    pub base_dc: u8,
+    pub rarity_label: String,
+    pub rarity_adjustment: u8,
+    pub value: u8,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "openapi", schema(nullable = false))]
+    pub unique_dc: Option<u8>,
 }
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

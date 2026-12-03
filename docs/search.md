@@ -57,6 +57,10 @@ Open **Reference** in the header to browse **Ancestries**, **Classes**, and
 **Archetypes** as full pages. The **GM Screen** and **Player Screen** open in
 the reference drawer so you can look up a rule and return to the same place.
 
+A creature's **Recall Knowledge** line shows the usual identification skills
+and suggested DC. Select the DC to see its level and rarity adjustment. A Unique
+creature also shows the higher DC for information specific to that individual.
+
 From a page in a multi-page journal, open **Contents** to find another page in
 the same reader. **On this page** jumps to a section of the current page.
 **Copy page link** copies a link to the current page. **Add journal to list**

@@ -68,7 +68,7 @@ pub(crate) fn record_add_variant(
     }
 }
 
-pub(super) fn integer(value: &Number) -> Option<i64> {
+pub(crate) fn integer(value: &Number) -> Option<i64> {
     if let Some(i) = value.as_i64() {
         return Some(i);
     }

@@ -465,3 +465,66 @@ it("lists authored conditions alongside defenses and preserves embedded landing"
   expect(screen.queryByText("Clumsy 2")).toBeNull();
   expect(screen.getByRole("link", { name: "Clumsy" })).toBeVisible();
 });
+
+it("shows the supplied Unique DC and explains the level and rarity", async () => {
+  const actor = actorFixture();
+  actor.recall_knowledge = {
+    skills: [{ value: "religion", label: "Religion" }],
+    dc: {
+      level: 25,
+      base_dc: 50,
+      rarity_label: "Unique",
+      rarity_adjustment: 10,
+      value: 50,
+      unique_dc: 60,
+    },
+  };
+  render(
+    <CreatureReference
+      actor={actor}
+      recordKey="actors:treerazer"
+      prose={null}
+      onReference={vi.fn()}
+    />,
+  );
+
+  const rule = screen.getByRole("link", { name: "Recall Knowledge" });
+  expect(rule).toHaveAttribute("href", "https://2e.aonprd.com/Rules.aspx?ID=2638");
+  expect(rule.parentElement).toHaveTextContent("Religion");
+  const dc = screen.getByRole("button", {
+    name: /DC 50 \(60 for Unique information\)/,
+  });
+  fireEvent.click(dc);
+  const explanation = await screen.findByRole("dialog", {
+    name: "Recall Knowledge DC",
+  });
+  expect(
+    within(explanation).getByRole("row", { name: "Level 25 50" }),
+  ).toBeInTheDocument();
+  expect(
+    within(explanation).getByRole("row", { name: "Unique +10" }),
+  ).toBeInTheDocument();
+});
+
+it("keeps supplied skill options visible while the encounter DC is unavailable", () => {
+  const actor = actorFixture();
+  const props = {
+    recordKey: "actors:construct",
+    prose: null,
+    onReference: vi.fn(),
+    encounter: true,
+  };
+  const { rerender } = render(<CreatureReference {...props} actor={actor} />);
+  expect(screen.queryByRole("link", { name: "Recall Knowledge" })).toBeNull();
+  actor.recall_knowledge = {
+    skills: [
+      { value: "arcana", label: "Arcana" },
+      { value: "crafting", label: "Crafting" },
+    ],
+  };
+  rerender(<CreatureReference {...props} actor={actor} />);
+  expect(
+    screen.getByRole("link", { name: "Recall Knowledge" }).parentElement,
+  ).toHaveTextContent("Arcana or Crafting");
+  expect(screen.queryByRole("button", { name: /Recall Knowledge DC/ })).toBeNull();
+});

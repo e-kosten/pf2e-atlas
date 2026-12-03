@@ -144,6 +144,7 @@ pub(crate) fn authored_actor(
         },
         hardness: number(a.creature_hardness()),
         ritual_difficulty_class: number(a.ritual_difficulty_class()),
+        recall_knowledge: None,
         defense_notes: ActorDefenseNotesView {
             armor_class: fact(a.armor_class_details().map(str::to_owned)),
             hit_points: fact(a.hit_point_details().map(str::to_owned)),
@@ -769,7 +770,13 @@ pub(crate) fn compose_participant(
     adjustment_unknown: bool,
 ) -> RecordPresentationView {
     let (a, hazard) = match &mut presentation.body {
-        RecordBodyView::Creature(a) => (a.as_mut(), None),
+        RecordBodyView::Creature(a) => {
+            a.recall_knowledge = super::recall_knowledge::project(
+                &presentation.identity,
+                block.adjusted_level.as_ref(),
+            );
+            (a.as_mut(), None)
+        }
         RecordBodyView::Hazard(h) => (&mut h.actor, Some((&mut h.stealth, &mut h.hardness))),
         _ => return presentation,
     };
@@ -1062,6 +1069,7 @@ pub(crate) fn manual_presentation(
             size: unavailable(),
             hardness: number(SourceFieldView::NotApplicable),
             ritual_difficulty_class: number(SourceFieldView::NotApplicable),
+            recall_knowledge: None,
             defense_notes: ActorDefenseNotesView {
                 armor_class: unavailable(),
                 hit_points: unavailable(),
