@@ -2360,6 +2360,66 @@ async fn participant_revision_is_required_and_stale_edits_return_409() {
 }
 
 #[tokio::test]
+async fn participant_variant_patch_rejects_ineligible_actors_and_preserves_legacy_hp() {
+    use atlas_app_model::EncounterParticipantVariantView;
+
+    for kind in ["hazard", "pc"] {
+        let fixture = Fixture::new();
+        fixture.seed_legacy_variant(kind);
+        let path = format!(
+            "/api/encounters/{}/participants/{}",
+            fixture.encounter_key, fixture.participant_key
+        );
+        let read = || fixture.service.encounter(&fixture.encounter_key).unwrap();
+        let original = read();
+        let participant = &original.participants[0];
+        for variant in ["elite", "weak"] {
+            let (status, body) = fixture.json(Method::PATCH, &path, Some(json!({
+                "expected_revision":participant.revision, "participant_variant":variant, "note":"Rejected"
+            }))).await;
+            assert_eq!(status, StatusCode::BAD_REQUEST, "{kind}: {body}");
+            assert_eq!(body["code"], "invalid_request");
+            let after = read();
+            assert_eq!(after.revision, original.revision);
+            assert_eq!(after.participants[0], *participant);
+        }
+        let (status, body) = fixture
+            .json(
+                Method::PATCH,
+                &path,
+                Some(json!({
+                    "expected_revision":participant.revision, "note":"Legacy edit"
+                })),
+            )
+            .await;
+        assert_eq!(status, StatusCode::OK, "{kind}: {body}");
+        let edited = read().participants.remove(0);
+        assert_eq!(
+            edited.participant_variant,
+            EncounterParticipantVariantView::Elite
+        );
+        let (status, body) = fixture
+            .json(
+                Method::PATCH,
+                &path,
+                Some(json!({
+                    "expected_revision":edited.revision, "participant_variant":"normal"
+                })),
+            )
+            .await;
+        assert_eq!(status, StatusCode::OK, "{kind}: {body}");
+        let repaired = read().participants.remove(0);
+        assert_eq!(
+            repaired.participant_variant,
+            EncounterParticipantVariantView::Normal
+        );
+        assert_eq!(repaired.hp_origin, "derived_edited");
+        assert_eq!((repaired.max_hp, repaired.current_hp), (Some(43), Some(31)));
+        assert_eq!(repaired.note.as_deref(), Some("Legacy edit"));
+    }
+}
+
+#[tokio::test]
 async fn turn_review_and_advance_use_explicit_revision_path_and_typed_failures() {
     let fixture = Fixture::new();
     let (status, review) = fixture

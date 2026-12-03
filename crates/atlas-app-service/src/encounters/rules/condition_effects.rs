@@ -155,6 +155,17 @@ pub(super) fn modifiers<'a>(
     level: Option<i64>,
     context: &'a Context<'a>,
 ) -> impl Iterator<Item = (ModifierType, Option<i64>)> + 'a {
+    modifier_candidates(rule, magnitude, level, context)
+        .map(|(kind, amount, selected)| (kind, amount.filter(|_| selected)))
+}
+
+/// Keep the candidate amount when only its applicability needs context.
+pub(super) fn modifier_candidates<'a>(
+    rule: ConditionRule,
+    magnitude: Option<i64>,
+    level: Option<i64>,
+    context: &'a Context<'a>,
+) -> impl Iterator<Item = (ModifierType, Option<i64>, bool)> + 'a {
     rule.definition()
         .modifiers
         .iter()
@@ -172,18 +183,15 @@ pub(super) fn modifiers<'a>(
             }
             let known = match (selected, context.predicate(effect.predicate)) {
                 (Some(false), _) | (_, Some(false)) => return None,
-                (Some(true), Some(true)) => Some(true),
-                _ => None,
+                (Some(true), Some(true)) => true,
+                _ => false,
             };
             let modifier_type = match effect.modifier_type {
                 ConditionModifierType::Status => ModifierType::Status,
                 ConditionModifierType::Circumstance => ModifierType::Circumstance,
                 ConditionModifierType::Untyped => ModifierType::Adjustment,
             };
-            Some((
-                modifier_type,
-                known.and_then(|_| value(effect.value, magnitude, level)),
-            ))
+            Some((modifier_type, value(effect.value, magnitude, level), known))
         })
 }
 

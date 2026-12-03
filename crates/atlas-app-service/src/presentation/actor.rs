@@ -926,17 +926,13 @@ pub(crate) fn compose_participant(
                 activity.attack.value = Some(roll.adjusted_value.clone());
                 if !roll.modifiers.is_empty()
                     || !roll.suppressed_modifiers.is_empty()
-                    || v.calculation_unavailable.is_some()
+                    || !v.attack_unavailable.is_empty()
                 {
                     activity.attack.adjustment = Some(NumberAdjustmentView {
                         authored: roll.base_value.clone(),
                         applied: modifier_views(&roll.modifiers),
                         suppressed: modifier_views(&roll.suppressed_modifiers),
-                        notes: if v.calculation_unavailable.is_some() {
-                            v.notes.clone()
-                        } else {
-                            vec![]
-                        },
+                        notes: v.attack_unavailable.clone(),
                     });
                 }
             }
@@ -944,23 +940,21 @@ pub(crate) fn compose_participant(
                 activity.difficulty_class.value = Some(dc.adjusted_value.clone());
                 if !dc.modifiers.is_empty()
                     || !dc.suppressed_modifiers.is_empty()
-                    || v.calculation_unavailable.is_some()
+                    || !v.dc_unavailable.is_empty()
                 {
                     activity.difficulty_class.adjustment = Some(NumberAdjustmentView {
                         authored: dc.base_value.clone(),
                         applied: modifier_views(&dc.modifiers),
                         suppressed: modifier_views(&dc.suppressed_modifiers),
-                        notes: if v.calculation_unavailable.is_some() {
-                            v.notes.clone()
-                        } else {
-                            vec![]
-                        },
+                        notes: v.dc_unavailable.clone(),
                     });
                 }
             }
-            if v.calculation_unavailable.is_some() {
+            if !v.attack_unavailable.is_empty() {
                 activity.attack.value = None;
                 activity.attack.state = atlas_domain::QueryFieldState::Missing;
+            }
+            if !v.dc_unavailable.is_empty() {
                 activity.difficulty_class.value = None;
                 activity.difficulty_class.state = atlas_domain::QueryFieldState::Missing;
             }
@@ -974,8 +968,17 @@ pub(crate) fn compose_participant(
                     }
                 }
             }
-            activity.notes.extend(v.notes.clone());
-            activity.attack_options = if v.calculation_unavailable.is_none()
+            for note in v
+                .notes
+                .iter()
+                .chain(&v.attack_unavailable)
+                .chain(&v.dc_unavailable)
+            {
+                if !activity.notes.contains(note) {
+                    activity.notes.push(note.clone());
+                }
+            }
+            activity.attack_options = if v.attack_unavailable.is_empty()
                 && v.kind == crate::encounters::mechanics::MechanicActivityKindView::Strike
             {
                 super::strike::project_attack_options(

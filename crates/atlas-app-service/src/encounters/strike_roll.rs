@@ -1,3 +1,4 @@
+use crate::damage_roll_totals::{DamageGroup, damage_sum, group_damage};
 #[cfg(test)]
 use crate::presentation::strike::attack_options;
 use crate::{AppServiceError, AppServiceResult, AtlasAppService};
@@ -158,9 +159,20 @@ fn roll_damage(
             Ok(component)
         })
         .collect::<atlas_local_state::LocalStateResult<Vec<_>>>()?;
-    let damage_totals = damage_totals(&damage)?;
-    let (damage_total, damage_minimum_adjustment) = damage_sum(&damage_totals, false)?;
-    let (persistent_total, persistent_minimum_adjustment) = damage_sum(&damage_totals, true)?;
+    let groups = damage_groups(&damage).map_err(atlas_local_state::LocalStateError::from)?;
+    let (damage_total, damage_minimum_adjustment) =
+        damage_sum(&groups, false).map_err(atlas_local_state::LocalStateError::from)?;
+    let (persistent_total, persistent_minimum_adjustment) =
+        damage_sum(&groups, true).map_err(atlas_local_state::LocalStateError::from)?;
+    let damage_totals = groups
+        .into_iter()
+        .map(|group| StrikeDamageTotalView {
+            damage_type: group.damage_type,
+            persistent: group.persistent,
+            raw_total: group.raw_total,
+            total: group.raw_total.max(0),
+        })
+        .collect();
     Ok(StrikeRollResult::Damage {
         damage,
         damage_totals,
@@ -251,55 +263,16 @@ mod tests {
     }
 }
 
-// PF2e 8.6.1 damage/formula.ts combines precision/splash into damage-type
-// instances; persistent remains a separate instance. DamageInstance.total floors
-// each instance at zero and DamageRoll._evaluateASTAsync floors the roll at one.
-fn damage_totals(
+fn damage_groups(
     components: &[StrikeDamageRollView],
-) -> atlas_local_state::LocalStateResult<Vec<StrikeDamageTotalView>> {
-    let mut totals: Vec<StrikeDamageTotalView> = vec![];
-    for component in components {
-        let Some(outcome) = &component.outcome else {
-            continue;
-        };
-        let damage_type = component.damage_type.as_deref().unwrap_or("untyped");
-        let persistent = component.category.as_deref() == Some("persistent");
-        if let Some(group) = totals
-            .iter_mut()
-            .find(|g| g.damage_type == damage_type && g.persistent == persistent)
-        {
-            group.raw_total = group
-                .raw_total
-                .checked_add(outcome.total)
-                .ok_or(atlas_dice::DiceError::Limit)?;
-            group.total = group.raw_total.max(0);
-        } else {
-            totals.push(StrikeDamageTotalView {
-                damage_type: damage_type.into(),
-                persistent,
-                raw_total: outcome.total,
-                total: outcome.total.max(0),
-            });
-        }
-    }
-    Ok(totals)
-}
-fn damage_sum(
-    groups: &[StrikeDamageTotalView],
-    persistent: bool,
-) -> atlas_local_state::LocalStateResult<(Option<i32>, i32)> {
-    let selected: Vec<_> = groups
-        .iter()
-        .filter(|g| g.persistent == persistent)
-        .collect();
-    if selected.is_empty() {
-        return Ok((None, 0));
-    }
-    let total = selected.iter().try_fold(0_i32, |sum, g| {
-        sum.checked_add(g.total).ok_or(atlas_dice::DiceError::Limit)
-    })?;
-    let minimum_adjustment = i32::from(total == 0);
-    Ok((Some(total + minimum_adjustment), minimum_adjustment))
+) -> Result<Vec<DamageGroup>, atlas_dice::DiceError> {
+    group_damage(components.iter().filter_map(|component| {
+        Some((
+            component.damage_type.as_deref().unwrap_or("untyped"),
+            component.category.as_deref() == Some("persistent"),
+            component.outcome.as_ref()?.total,
+        ))
+    }))
 }
 
 #[cfg(test)]
@@ -330,27 +303,22 @@ mod damage_tests {
             component(8, "fire", Some("persistent")),
             component(2, "cold", None),
         ];
-        let groups = damage_totals(&components).unwrap();
+        let groups = damage_groups(&components).unwrap();
         assert_eq!(
             groups
                 .iter()
                 .map(|group| (
                     group.damage_type.as_str(),
                     group.persistent,
-                    group.raw_total,
-                    group.total
+                    group.raw_total
                 ))
                 .collect::<Vec<_>>(),
-            [
-                ("fire", false, -1, 0),
-                ("fire", true, 8, 8),
-                ("cold", false, 2, 2)
-            ]
+            [("fire", false, -1), ("fire", true, 8), ("cold", false, 2)]
         );
         assert_eq!(damage_sum(&groups, false).unwrap(), (Some(2), 0));
         assert_eq!(damage_sum(&groups, true).unwrap(), (Some(8), 0));
         assert_eq!(components[0].outcome.as_ref().unwrap().total, -5);
-        let zero = damage_totals(&[component(-5, "fire", None)]).unwrap();
+        let zero = damage_groups(&[component(-5, "fire", None)]).unwrap();
         assert_eq!(damage_sum(&zero, false).unwrap(), (Some(1), 1));
         assert_eq!(damage_sum(&zero, true).unwrap(), (None, 0));
     }
@@ -423,8 +391,8 @@ pub(super) fn resolve_strike(
                 && activity.kind == super::stat_block::MechanicActivityKindView::Strike
         })
         .ok_or_else(|| AppServiceError::invalid_request("Select a strike."))?;
-    if let Some(reason) = &activity.calculation_unavailable {
-        return Err(AppServiceError::invalid_request(reason));
+    if let Some(note) = activity.attack_unavailable.first() {
+        return Err(AppServiceError::invalid_request(&note.reason));
     }
     let attacks = crate::presentation::strike::project_attack_options(
         activity

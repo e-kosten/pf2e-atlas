@@ -125,6 +125,58 @@ fn false_apply_mod_does_not_require_an_ability() {
 }
 
 #[test]
+fn mixed_spell_damage_adjusts_after_heightening_and_preserves_healing_only() {
+    use super::super::stat_block::DamageEffectKindView;
+
+    let source = atlas_search::test_support::record("actors", "Actor", json!({
+        "_id":"aaaaaaaaaaaaaaaa", "type":"npc", "name":"Healer",
+        "system":{"details":{"level":{"value":4}},"attributes":{"adjustment":null}},
+        "items":[
+            {"_id":"bbbbbbbbbbbbbbbb","type":"spellcastingEntry","name":"Divine","system":{"ability":{"value":"wis"},"spelldc":{"value":12,"dc":22}}},
+            {"_id":"cccccccccccccccc","type":"spell","name":"Heal","system":{
+                "level":{"value":1},"location":{"value":"bbbbbbbbbbbbbbbb"},"traits":{"value":[]},"ritual":null,
+                "damage":{"0":{"formula":"1d8","applyMod":false,"type":"vitality","kinds":["damage","healing"],"category":null},
+                    "1":{"formula":"1d6","applyMod":false,"type":"untyped","kinds":["healing"],"category":null}},
+                "heightening":{"type":"interval","interval":1,"damage":{"0":"1d8"}}
+            }}
+        ]
+    })).record;
+    let baseline = super::authored_stat_baseline(&source, "fixture", None).unwrap();
+    let spell = |block: &super::super::stat_block::StatBlockView| {
+        block
+            .activities
+            .iter()
+            .find(|activity| activity.label == "Heal")
+            .unwrap()
+            .clone()
+    };
+    let owners = spell(&baseline).navigation.owners;
+    let mut actor = participant();
+    for (rank, variant, expected) in [
+        (1, ParticipantVariant::Elite, "(1d8)+4"),
+        (2, ParticipantVariant::Elite, "(2d8)+4"),
+        (2, ParticipantVariant::Weak, "(2d8)-4"),
+    ] {
+        actor.participant_variant = variant;
+        let selected =
+            super::authored_stat_baseline(&source, "fixture", Some((&owners, rank))).unwrap();
+        let projected = spell(&super::project_participant(&actor, &selected, true, &[]));
+        assert_eq!(projected.damage[0].damage_id, "0");
+        assert_eq!(projected.damage[0].effect_kind, DamageEffectKindView::Mixed);
+        assert_eq!(
+            projected.damage[0].adjusted_formula.as_deref(),
+            Some(expected)
+        );
+        assert_eq!(projected.damage[1].damage_id, "1");
+        assert_eq!(
+            projected.damage[1].effect_kind,
+            DamageEffectKindView::Healing
+        );
+        assert_eq!(projected.damage[1].adjusted_formula, None);
+    }
+}
+
+#[test]
 fn invalid_selected_rank_does_not_fall_back_to_an_exact_base_spell() {
     let source = source(json!(false), "1d6", Some(5));
     let baseline = super::authored_stat_baseline(&source, "fixture", None).unwrap();
@@ -141,7 +193,7 @@ fn invalid_selected_rank_does_not_fall_back_to_an_exact_base_spell() {
         .iter()
         .find(|activity| activity.label == "Bolt")
         .unwrap();
-    assert!(spell.calculation_unavailable.is_some());
+    assert!(!spell.attack_unavailable.is_empty() && !spell.dc_unavailable.is_empty());
     assert!(spell.rolls.is_empty());
     assert!(spell.difficulty_class.is_none());
     assert!(

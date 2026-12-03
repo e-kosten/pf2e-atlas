@@ -6,7 +6,7 @@ import type { ComponentProps } from "react";
 import { Button, Spin } from "antd";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
-  InlineDcCurrent,
+  EncounterContentCurrent,
   isEncounterReadingStale,
   readEmbeddedContent,
 } from "../../shared/records/encounterReading";
@@ -97,7 +97,9 @@ export function EncounterActorReading(
           }
         />
       )}
-      <InlineDcCurrent value={!query.isError && entry === query.data?.entries[0]}>
+      <EncounterContentCurrent
+        value={!query.isError && entry === query.data?.entries[0]}
+      >
         <RecordPresentation
           {...props}
           reading={
@@ -112,7 +114,7 @@ export function EncounterActorReading(
             entry ? [...relationships, ...entry.relationships] : relationships
           }
         />
-      </InlineDcCurrent>
+      </EncounterContentCurrent>
     </div>
   );
 }

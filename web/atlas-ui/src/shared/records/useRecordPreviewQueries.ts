@@ -190,7 +190,7 @@ export function useRecordPreviewQueries(
   );
   const data = suspended || visible?.contextualError ? undefined : retained;
   return {
-    inlineDcsCurrent: data === visibleQuery?.data && !visibleQuery?.isError,
+    encounterContentCurrent: data === visibleQuery?.data && !visibleQuery?.isError,
     detail: data && "record" in data ? data : undefined,
     definition: data && "definition_key" in data ? data : undefined,
     error: visible?.contextualError ?? visibleQuery?.error ?? null,

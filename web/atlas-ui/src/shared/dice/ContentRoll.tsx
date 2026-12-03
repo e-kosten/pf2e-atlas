@@ -23,6 +23,7 @@ export function ContentRoll({
 }) {
   const [open, setOpen] = useState(false);
   const headingId = useId();
+  const dialogId = useId();
   const { heading, components } = presentation;
   const roll = useDiceRoll<ContentRollResultView>({ retainResultOnError: true });
   const { trigger, content, afterOpenChange } = useDicePopoverFocus(open);
@@ -46,6 +47,7 @@ export function ContentRoll({
           ref={content}
           tabIndex={-1}
           role="dialog"
+          id={dialogId}
           aria-labelledby={headingId}
           className="atlas-dice-popover content-roll"
           onKeyDown={(event) => {
@@ -87,6 +89,12 @@ export function ContentRoll({
               )}
             </div>
           ))}
+          {roll.result?.damage_total && !roll.animating && (
+            <span>
+              <strong>Damage total {roll.result.damage_total.total}</strong>
+              {roll.result.damage_total.minimum_adjustment > 0 && " (minimum 1)"}
+            </span>
+          )}
           {roll.error && (
             <span role="alert">
               {roll.error}
@@ -109,6 +117,9 @@ export function ContentRoll({
       >
         <InlineIconButton
           ref={trigger}
+          aria-controls={open ? dialogId : undefined}
+          aria-expanded={open}
+          aria-haspopup="dialog"
           tooltip={false}
           icon={<Dices aria-hidden="true" />}
           label={`${roll.result ? "View roll for" : "Roll"} ${label}`}

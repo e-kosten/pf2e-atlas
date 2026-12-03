@@ -197,6 +197,16 @@ attribute basis. Flat checks, immutable checks and resolved expressions keep
 their authored calculation. This projection covers supported encounter modifiers.
 Foundry's additional inline-check rule elements require their own runtime support.
 
+The same checked participant supplies effective actor level and variant to
+the inline damage reader and roller. The variant modifies the first eligible
+damage component once. The base adjustment doubles for known limited uses,
+including an ability frequency or death note, limited spell use, or the authored
+limited-use roll option. Pure healing keeps its authored flat value and can
+resolve against effective level. Mixed structured spell damage and healing
+uses the selected spell rank and retains both modes on its shared component.
+Spell attacks and spell DCs carry separate availability and note attribution
+through the activity view and the GM adjustment preview.
+
 A manual adjustment lasts until ended. A timed adjustment retains an original
 duration and independent saved progress. Re-anchoring and metadata edits preserve
 progress. A committed turn boundary or explicit overnight recovery updates

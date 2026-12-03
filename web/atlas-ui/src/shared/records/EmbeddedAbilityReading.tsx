@@ -6,7 +6,7 @@ import { LoadingStatus } from "../ui/LoadingStatus";
 import { useInfiniteQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
-  InlineDcCurrent,
+  EncounterContentCurrent,
   isEncounterReadingStale,
   readEmbeddedContent,
   type EncounterReadingBinding,
@@ -197,7 +197,7 @@ function OwnedAbilityBatch({
     : reading.data;
   const pages = snapshot?.pages.map((page) => page.batch) ?? [];
   const pagesCurrent = !!snapshot?.pages.every((page) => page.revision === revision);
-  const inlineDcsCurrent = !reading.isError && pagesCurrent;
+  const encounterContentCurrent = !reading.isError && pagesCurrent;
   const entries = pages.flatMap((page) => page.entries);
   const first = pages[0];
   const last = pages[pages.length - 1];
@@ -304,14 +304,14 @@ function OwnedAbilityBatch({
                   ))
               }
             />
-            <InlineDcCurrent value={inlineDcsCurrent}>
+            <EncounterContentCurrent value={encounterContentCurrent}>
               <ContentFields
                 inlineAbility
                 fields={entry.content}
                 relationships={entry.relationships}
                 onReference={onReference}
               />
-            </InlineDcCurrent>
+            </EncounterContentCurrent>
             {controls?.usage && (
               <div className="embedded-ability-reading__usage">{controls.usage}</div>
             )}

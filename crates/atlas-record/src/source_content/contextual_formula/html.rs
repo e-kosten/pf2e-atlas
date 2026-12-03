@@ -11,6 +11,7 @@ pub fn render_contextual_interactions(
     html: &str,
     interactions: &[ContentInteraction],
     context: &FormulaContext,
+    damage_context: Option<&FormulaContext>,
 ) -> String {
     let replacements: BTreeMap<_, _> = interactions
         .iter()
@@ -19,8 +20,12 @@ pub fn render_contextual_interactions(
                 (
                     ContentInteractionKind::Damage { formula, options },
                     ContentInteractionLabel::Damage | ContentInteractionLabel::HealingPoints,
-                ) => contextual_damage_text(formula, context, options.contains_key("shortLabel"))?
-                    .html(),
+                ) => contextual_damage_text(
+                    formula,
+                    damage_context.unwrap_or(context),
+                    options.contains_key("shortLabel"),
+                )?
+                .html(),
                 (
                     ContentInteractionKind::Check { statistic, options },
                     ContentInteractionLabel::Check {

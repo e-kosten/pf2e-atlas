@@ -123,11 +123,7 @@ pub(crate) fn read_encounter_reference(
         r,
         &source.source,
         &mut selected,
-        crate::prepared_content::RuntimeContentContext {
-            actor_level: block.adjusted_level.as_ref().and_then(|n| n.as_i64()),
-            inline_dc,
-            ..runtime
-        },
+        actor_content_runtime(&source.source, participant, runtime.binding, inline_dc)?,
     )?;
     Ok(selected)
 }
@@ -162,17 +158,79 @@ pub(crate) fn read_participant(
     Ok((encounter, index))
 }
 
-pub(crate) fn participant_inline_dc_modifiers(
+pub(crate) fn participant_content_runtime(
     r: &mut atlas_search::AtlasRetrievalService,
     source: &atlas_record::source_record::SourceBackedRecord,
     participant: &atlas_local_state::EncounterParticipant,
-) -> AppServiceResult<super::InlineDcModifiers> {
+    encounter_key: &str,
+    generation: &str,
+) -> AppServiceResult<crate::prepared_content::RuntimeContentContext> {
     let conditions = super::hydration::source_conditions(source, r)?;
-    Ok(super::rules::inline_dc::inline_dc_modifiers(
+    let inline_dc = super::rules::inline_dc::inline_dc_modifiers(
         participant,
         &conditions,
         super::hydration::adjustment_applicable(source),
-    ))
+    );
+    actor_content_runtime(
+        source,
+        participant,
+        content_binding(encounter_key, participant, generation, None),
+        Some(inline_dc),
+    )
+}
+
+fn content_binding(
+    encounter_key: &str,
+    participant: &atlas_local_state::EncounterParticipant,
+    generation: &str,
+    condition_id: Option<i64>,
+) -> atlas_app_model::ContentRollEncounterContext {
+    atlas_app_model::ContentRollEncounterContext {
+        encounter_ref: encounter_key.into(),
+        participant_key: participant.participant_key.clone(),
+        participant_revision: participant.revision,
+        artifact_generation: generation.into(),
+        condition_id,
+    }
+}
+
+fn actor_content_runtime(
+    source: &atlas_record::source_record::SourceBackedRecord,
+    participant: &atlas_local_state::EncounterParticipant,
+    binding: atlas_app_model::ContentRollEncounterContext,
+    inline_dc: Option<super::InlineDcModifiers>,
+) -> AppServiceResult<crate::prepared_content::RuntimeContentContext> {
+    use atlas_local_state::ParticipantVariantOrigin;
+    use atlas_record::source_record::{ActorQueryView, SourceNodeView};
+
+    let root = source
+        .node_at(&[])
+        .filter(|root| matches!(root, SourceNodeView::Actor(_)))
+        .ok_or_else(|| {
+            AppServiceError::invalid_request("this participant has no actor runtime context")
+        })?;
+    let adjustment_applicable = super::hydration::adjustment_applicable(source);
+    let npc_damage_delta = if !adjustment_applicable {
+        Some(0)
+    } else if participant.variant_origin == ParticipantVariantOrigin::InheritedUnknown {
+        None
+    } else {
+        Some(super::mechanics::npc_adjustment_delta(
+            participant.participant_variant,
+        ))
+    };
+    Ok(crate::prepared_content::RuntimeContentContext {
+        actor_level: super::rules::effective_participant_level(
+            participant,
+            (ActorQueryView { source: root }).level().value(),
+            adjustment_applicable,
+        )
+        .and_then(|value| value.as_i64()),
+        badge_value: None,
+        binding,
+        inline_dc,
+        npc_damage_delta,
+    })
 }
 
 fn checked_reference(
@@ -192,13 +250,12 @@ fn checked_reference(
         request.expected_encounter_revision,
     )?;
     let participant = &encounter.participants[index];
-    let binding = atlas_app_model::ContentRollEncounterContext {
-        encounter_ref: encounter.encounter.encounter_key.clone(),
-        participant_key: participant.participant_key.clone(),
-        participant_revision: participant.revision,
-        artifact_generation: request.artifact_generation.clone(),
-        condition_id: request.condition_id,
-    };
+    let binding = content_binding(
+        &encounter.encounter.encounter_key,
+        participant,
+        &request.artifact_generation,
+        request.condition_id,
+    );
     let condition = if let Some(condition_id) = request.condition_id {
         let condition = participant
             .conditions
@@ -267,6 +324,7 @@ fn checked_reference(
             badge_value,
             binding,
             inline_dc: None,
+            npc_damage_delta: None,
         },
     ))
 }
@@ -294,21 +352,12 @@ pub(crate) fn roll_control(
     if request.condition_id.is_none() {
         let source = loaded.source();
         check_participant_selection(source, &request.selection.address.owners)?;
-        let root = source
-            .node_at(&[])
-            .ok_or_else(|| AppServiceError::invalid_request("participant source is unavailable"))?;
-        if !matches!(root, atlas_record::source_record::SourceNodeView::Actor(_)) {
-            return Err(AppServiceError::invalid_request(
-                "this participant has no actor runtime context",
-            ));
-        }
-        let actor = atlas_record::source_record::ActorQueryView { source: root };
-        runtime.actor_level = super::rules::effective_participant_level(
+        runtime = actor_content_runtime(
+            source,
             &encounter.participants[index],
-            actor.level().value(),
-            super::hydration::adjustment_applicable(source),
-        )
-        .and_then(|level| level.as_i64());
+            runtime.binding,
+            None,
+        )?;
     }
     loaded.roll_control(&request.selection, ordinal, Some(runtime))
 }

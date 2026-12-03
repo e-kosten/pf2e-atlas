@@ -9,6 +9,7 @@ mod completions;
 mod content_roll;
 mod content_roll_presentation;
 mod contextual_references;
+mod damage_roll_totals;
 mod physical_labels;
 
 mod connection_scope;

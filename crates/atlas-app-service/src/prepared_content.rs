@@ -9,14 +9,19 @@ use atlas_record::source_content::{
 };
 use atlas_record::source_record::{SourceContentFormat, SourceContentSelection, SourceFieldView};
 
+mod inline_damage;
+
 pub(crate) struct RuntimeContentContext {
     pub actor_level: Option<i64>,
     pub badge_value: Option<i64>,
     pub binding: ContentRollEncounterContext,
     pub inline_dc: Option<crate::encounters::InlineDcModifiers>,
+    /// None means the actor's variant is unavailable. Conditions have their own context.
+    pub npc_damage_delta: Option<i64>,
 }
 
 /// One field namespace's values and the identities needed to recheck its dice.
+#[derive(Clone)]
 pub(crate) struct PreparedContentContext<'a> {
     pub include_section_rendering: bool,
     pub fingerprint: &'a str,
@@ -24,8 +29,10 @@ pub(crate) struct PreparedContentContext<'a> {
     pub item_traits: Vec<String>,
     pub formula: atlas_record::source_content::FormulaContext,
     pub spell_rank: Option<u8>,
-    pub encounter: Option<ContentRollEncounterContext>,
-    inline_dc: Option<&'a crate::encounters::InlineDcModifiers>,
+    actor_content_owner: bool,
+    runtime: Option<&'a RuntimeContentContext>,
+    effective_formula: Option<atlas_record::source_content::FormulaContext>,
+    limited_damage: Option<bool>,
 }
 impl<'a> PreparedContentContext<'a> {
     pub fn source(
@@ -43,10 +50,12 @@ impl<'a> PreparedContentContext<'a> {
         if let Some(SourceNodeView::Item(item)) = node {
             formula.item_level = item.item_level().value().and_then(|n| n.as_i64())
         }
-        // Only the actor itself and its immediate owned items have this parent.
-        if (owners.is_empty() || owners.len() == 1 && owners[0].collection == "/items")
-            && let Some(root @ SourceNodeView::Actor(_)) = record.node_at(&[])
-        {
+        // Resolve actor context only for the root and its immediate owned items.
+        let actor_root = record.node_at(&[]).filter(|node| {
+            matches!(node, SourceNodeView::Actor(_))
+                && (owners.is_empty() || owners.len() == 1 && owners[0].collection == "/items")
+        });
+        if let Some(root) = actor_root {
             let actor = ActorQueryView { source: root };
             let level = actor.level().value().and_then(|n| n.as_i64());
             formula.actor_level = if let Some(variant) =
@@ -92,8 +101,13 @@ impl<'a> PreparedContentContext<'a> {
             item_traits,
             spell_rank: formula.item_rank,
             formula,
-            encounter: None,
-            inline_dc: None,
+            actor_content_owner: actor_root.is_some(),
+            runtime: None,
+            effective_formula: None,
+            limited_damage: match node {
+                Some(SourceNodeView::Item(item)) => crate::encounters::inline_damage_limited(item),
+                _ => Some(false),
+            },
         }
     }
     pub(crate) fn with_section_rendering(mut self, include: bool) -> Self {
@@ -101,17 +115,14 @@ impl<'a> PreparedContentContext<'a> {
         self
     }
 
-    pub(crate) fn with_inline_dc(
-        mut self,
-        inline_dc: Option<&'a crate::encounters::InlineDcModifiers>,
-    ) -> Self {
-        self.inline_dc = inline_dc;
+    pub(crate) fn with_runtime(mut self, runtime: Option<&'a RuntimeContentContext>) -> Self {
+        self.runtime = runtime
+            .filter(|runtime| runtime.binding.condition_id.is_some() || self.actor_content_owner);
         self
     }
 
     pub(crate) fn apply_runtime(
         &mut self,
-        runtime: &RuntimeContentContext,
         interactions: &[atlas_record::source_content::ContentInteraction],
     ) {
         let required = interactions.iter().any(|control| match &control.kind {
@@ -122,11 +133,29 @@ impl<'a> PreparedContentContext<'a> {
             }
             _ => false,
         });
-        if required {
-            self.formula.actor_level = runtime.actor_level;
-            self.formula.badge_value = runtime.badge_value;
+        self.effective_formula = self.runtime.filter(|_| required).map(|runtime| {
+            let mut formula = self.formula.clone();
+            formula.actor_level = runtime.actor_level;
+            formula.badge_value = runtime.badge_value;
+            formula
+        });
+    }
+
+    fn evaluated_formula(&self) -> &atlas_record::source_content::FormulaContext {
+        self.effective_formula.as_ref().unwrap_or(&self.formula)
+    }
+
+    fn actor_runtime(&self) -> Option<&RuntimeContentContext> {
+        self.runtime
+            .filter(|runtime| runtime.binding.condition_id.is_none())
+    }
+
+    fn roll_binding(&self) -> Option<ContentRollEncounterContext> {
+        if self.effective_formula.is_some() {
+            self.runtime.map(|runtime| runtime.binding.clone())
+        } else {
+            None
         }
-        self.encounter = required.then(|| runtime.binding.clone());
     }
 }
 
@@ -158,6 +187,13 @@ pub(crate) fn prepared_fields(
         if !field_visible(s, audience) {
             continue;
         }
+        let cached = cache.iter().find(|c| c.locator == locator);
+        let runtime_context = context.runtime.and(cached).map(|cached| {
+            let mut context = context.clone();
+            context.apply_runtime(&cached.interactions);
+            context
+        });
+        let context = runtime_context.as_ref().unwrap_or(context);
         let body = match (s.text, s.format) {
             (SourceFieldView::Value(text), SourceFieldView::Value(SourceContentFormat::Plain)) => {
                 PreparedFieldBodyView::Plain { text: text.clone() }
@@ -177,7 +213,7 @@ pub(crate) fn prepared_fields(
                     });
                     continue;
                 }
-                let cached = cache.iter().find(|c| c.locator == locator).ok_or_else(|| {
+                let cached = cached.ok_or_else(|| {
                     AppServiceError::new(
                         AppErrorCode::ArtifactIncompatible,
                         "selected rich field has no prepared outcome",
@@ -220,20 +256,25 @@ pub(crate) fn prepared_fields(
         // substitutions change the displayed text. Render both copies with the
         // same field context after deriving those annotations.
         let section_rendering = if context.include_section_rendering {
-            match cache
-                .iter()
-                .find(|cached| cached.locator == locator)
-                .and_then(|cached| cached.html.as_ref().map(|html| (cached, html)))
-            {
+            match cached.and_then(|cached| cached.html.as_ref().map(|html| (cached, html))) {
                 Some((cached, html)) if matches!(body, PreparedFieldBodyView::Html { .. }) => {
-                    contextual_section_rendering(html, &cached.interactions, &context.formula)?
+                    let mut rendering = section_rendering(&PreparedFieldBodyView::Html {
+                        html: html.clone(),
+                        controls: vec![],
+                        inclusions: vec![],
+                    })?;
+                    if let Some(rendering) = &mut rendering {
+                        rendering.html =
+                            render_field_content(&rendering.html, &cached.interactions, context);
+                    }
+                    rendering
                 }
                 _ => section_rendering(&body)?,
             }
         } else {
             None
         };
-        fields.push(PreparedContentFieldView {
+        let mut field = PreparedContentFieldView {
             routine_header: None,
             rule_tag_help: Default::default(),
             section_rendering,
@@ -241,17 +282,9 @@ pub(crate) fn prepared_fields(
             role: format!("{:?}", s.role).to_lowercase(),
             source_fingerprint: navigation_fingerprint(owners, context.fingerprint),
             body,
-        });
-    }
-    for field in &mut fields {
-        if let Some(rendering) = &mut field.section_rendering
-            && let Some(cached) = cache.iter().find(|cached| {
-                cached.locator.field == field.locator.field && cached.locator.owners == owners
-            })
-        {
-            rendering.html = render_field_content(&rendering.html, &cached.interactions, context);
-        }
-        project_routine_header(field, context.retrieval)?;
+        };
+        project_routine_header(&mut field, context.retrieval)?;
+        fields.push(field);
     }
     Ok(fields)
 }
@@ -262,7 +295,7 @@ fn inline_check_dc(
     options: &std::collections::BTreeMap<String, String>,
     context: &PreparedContentContext<'_>,
 ) -> Option<InlineCheckDcView> {
-    let modifiers = context.inline_dc?;
+    let modifiers = context.runtime?.inline_dc.as_ref()?;
     if ["immutable", "against", "defense"]
         .iter()
         .any(|key| options.contains_key(*key))
@@ -353,14 +386,17 @@ pub(crate) fn content_controls(
                     }
                 }
                 ContentInteractionKind::Damage { formula, options } => {
-                    let parts = source
+                    let mut parts = source
                         .and_then(|(_, ctx)| {
                             atlas_record::source_content::resolved_contextual_damage(
                                 formula,
-                                &ctx.formula,
+                                ctx.evaluated_formula(),
                             )
                         })
                         .or_else(|| atlas_record::source_content::literal_damage(formula));
+                    let encounter_damage = source.and_then(|(_, ctx)| {
+                        inline_damage::project(i, formula, options, ctx, &mut parts)
+                    });
                     let roll = source.and_then(|(locator, context)| {
                         let parts = parts.as_ref()?;
                         (parts.iter().any(|p| p.has_dice)
@@ -385,7 +421,10 @@ pub(crate) fn content_controls(
                             source: content_location(locator.clone()),
                             source_fingerprint: context.fingerprint.to_owned(),
                             spell_rank: context.spell_rank,
-                            encounter: context.encounter.clone(),
+                            encounter: context
+                                .actor_runtime()
+                                .map(|runtime| runtime.binding.clone())
+                                .or_else(|| context.roll_binding()),
                             ordinal: i.ordinal,
                             authored_formula: formula.clone(),
                             authored_command: None,
@@ -396,6 +435,7 @@ pub(crate) fn content_controls(
                         options: options.clone(),
                         literal: parts.map(super::content_roll_presentation::damage_presentation),
                         roll,
+                        encounter_damage,
                     }
                 }
                 ContentInteractionKind::Command {
@@ -408,7 +448,7 @@ pub(crate) fn content_controls(
                             atlas_record::source_content::resolved_contextual_roll(
                                 command,
                                 arguments,
-                                &ctx.formula,
+                                ctx.evaluated_formula(),
                             )
                         })
                         .or_else(|| {
@@ -422,7 +462,7 @@ pub(crate) fn content_controls(
                             source: content_location(locator.clone()),
                             source_fingerprint: context.fingerprint.to_owned(),
                             spell_rank: context.spell_rank,
-                            encounter: context.encounter.clone(),
+                            encounter: context.roll_binding(),
                             ordinal: i.ordinal,
                             authored_formula: arguments.clone(),
                             authored_command: Some(command.clone()),
@@ -479,6 +519,7 @@ pub(crate) fn contextual_section_rendering(
             &rendering.html,
             interactions,
             formula,
+            None,
         );
     }
     Ok(rendering)
@@ -530,7 +571,9 @@ pub(crate) fn resolve_runtime_content(
         .any(|field| match &field.body {
             PreparedFieldBodyView::Html { controls, .. } => {
                 controls.iter().any(|control| match &control.control {
-                    ContentControlKindView::Damage { formula, .. } => formula.contains('@'),
+                    ContentControlKindView::Damage { formula, .. } => {
+                        formula.contains('@') || runtime.binding.condition_id.is_none()
+                    }
                     ContentControlKindView::Command { arguments, .. } => arguments.contains('@'),
                     ContentControlKindView::Check { options, .. } => {
                         options.values().any(|v| v.contains('@'))
@@ -558,7 +601,10 @@ pub(crate) fn resolve_runtime_content(
         .collect::<Vec<_>>();
     let mut context =
         PreparedContentContext::source(r, source, &view.selected.owners, view.selected.spell_rank)
-            .with_inline_dc(runtime.inline_dc.as_ref());
+            .with_runtime(Some(&runtime));
+    if context.runtime.is_none() {
+        return Ok(());
+    }
     if context.formula.item_is_spell {
         context.formula.item_rank = view.selected.spell_rank;
         context.spell_rank = view.selected.spell_rank;
@@ -577,7 +623,8 @@ pub(crate) fn resolve_runtime_content(
             })
             && let Some(authored) = &cached.html
         {
-            context.apply_runtime(&runtime, &cached.interactions);
+            let mut context = context.clone();
+            context.apply_runtime(&cached.interactions);
             let marked;
             let authored = if let Some(address) = view.selected.passage.as_ref()
                 && view.selected.field.as_deref() == Some(field.locator.field.as_str())
@@ -717,7 +764,12 @@ pub(crate) fn render_field_content(
             apply_check_traits(options, &context.item_traits);
         }
     }
-    atlas_record::source_content::render_contextual_interactions(html, &effective, &context.formula)
+    atlas_record::source_content::render_contextual_interactions(
+        html,
+        &effective,
+        context.evaluated_formula(),
+        context.actor_runtime().map(|_| &context.formula),
+    )
 }
 
 fn apply_check_traits(

@@ -1181,6 +1181,7 @@ fn inline_damage_labels_follow_foundry_while_retaining_roll_annotations() {
             &content.html,
             &content.interactions,
             &FormulaContext::default(),
+            None,
         );
         assert_eq!(prepared_plain_text(&updated).unwrap(), expected);
     }
@@ -1193,6 +1194,7 @@ fn inline_damage_labels_follow_foundry_while_retaining_roll_annotations() {
             &short.html,
             &short.interactions,
             &FormulaContext::default(),
+            None,
         ))
         .unwrap(),
         "2d4",

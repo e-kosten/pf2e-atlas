@@ -793,6 +793,7 @@ pub struct UpdateEncounterParticipantEdit {
     )]
     #[cfg_attr(feature = "openapi", schema(nullable = false))]
     pub side: Option<EncounterParticipantSideView>,
+    /// Elite and Weak apply to creatures. Normal can clear an older hazard or PC variant.
     #[serde(
         default,
         skip_serializing_if = "Option::is_none",

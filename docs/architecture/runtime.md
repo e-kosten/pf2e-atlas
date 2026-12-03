@@ -1184,15 +1184,21 @@ expressions with recognized options receive a roll offer after any supported
 variables resolve from checked source, selected rank or encounter context. Literal
 `/r`, `/gmr` and `/br` commands share the same source-bound endpoint and transient
 local result surface, retaining their original modes without Foundry chat routing. These are authored
-base-formula reference rolls: known traits/domains/roll options stay attributed
-metadata and never trigger actor synthetics. Unknown options or dynamic option
-values receive no roll offer. Mixed types
-retain separate labeled outcomes. This stateless endpoint performs no saved-state
-writes or HP changes. Numeric context is reread and checked before rolling;
+base-formula reference rolls with supported encounter level and NPC variant
+adjustments. Known traits, domains and roll options remain attributed metadata.
+Unknown options or dynamic option values receive no roll offer. Immediate
+adjusted damage retains each raw typed outcome. The roll service groups by
+damage type, floors each group at zero and the pool at one, and returns an
+adjusted total when that calculation changes the result. This endpoint performs
+no saved-state writes or HP changes. Numeric context is reread and checked before rolling;
 unresolved values receive no executable offer. The reader holds transient
 results, reuses them when reopening the popover, and replaces them only on explicit
 Reroll; there is no persistent roll history. The browser renders supplied previews
 and outcomes using the shared dice surface rather than parsing formulas.
+Participant inspector and drawer readings keep canonical markup and source
+addresses. Effective generated labels and roll offers are projected alongside
+that markup. A retained reading presents the authored damage label while its
+runtime result is stale, and a new offer starts with a fresh roll result.
 
 Derived action references back to the containing root action retain their verified
 destination in the app projection and carry a self-action fact. Reader surfaces

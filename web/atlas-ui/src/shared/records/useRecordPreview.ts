@@ -616,7 +616,7 @@ export function useRecordPreview(
     definition,
     openHelp,
     detail,
-    inlineDcsCurrent: query.inlineDcsCurrent,
+    encounterContentCurrent: query.encounterContentCurrent,
     participantReading:
       detail &&
       requestedContext &&

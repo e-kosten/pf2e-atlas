@@ -54,7 +54,7 @@ impl AtlasAppService {
                 read_embedded(
                     workspace.retrieval_mut(),
                     request.reading,
-                    Some(participant),
+                    Some((participant, &encounter.encounter.encounter_key)),
                 )
             },
         )
@@ -64,7 +64,7 @@ impl AtlasAppService {
 fn read_embedded(
     r: &mut atlas_search::AtlasRetrievalService,
     request: EmbeddedReadingRequest,
-    participant: Option<&atlas_local_state::EncounterParticipant>,
+    participant: Option<(&atlas_local_state::EncounterParticipant, &str)>,
 ) -> AppServiceResult<EmbeddedReadingBatchView> {
     let key = RecordKey::parse(&request.parent.record_key)
         .map_err(|e| AppServiceError::invalid_request(e.to_string()))?;
@@ -246,9 +246,15 @@ fn read_embedded(
         })
         .collect();
     let content = r.read_attributed_content(&locators)?;
-    let inline_dc = participant
-        .map(|p| {
-            crate::encounters::reference::participant_inline_dc_modifiers(r, &detail.source, p)
+    let runtime = participant
+        .map(|(participant, encounter_key)| {
+            crate::encounters::reference::participant_content_runtime(
+                r,
+                &detail.source,
+                participant,
+                encounter_key,
+                &generation,
+            )
         })
         .transpose()?;
     let mut entries = vec![];
@@ -281,7 +287,7 @@ fn read_embedded(
                     None,
                 )
                 .with_section_rendering(request.include_section_rendering)
-                .with_inline_dc(inline_dc.as_ref()),
+                .with_runtime(runtime.as_ref()),
             )?,
             relationships: relationship_views(
                 content

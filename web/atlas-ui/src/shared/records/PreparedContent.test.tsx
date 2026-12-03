@@ -2,6 +2,7 @@ import { referenceRecordTarget } from "./recordReferenceDestination";
 import { RouterTestContext } from "../../test/router";
 import { within, waitFor, fireEvent, render, screen } from "@testing-library/react";
 import { PreparedContent } from "./PreparedContent";
+import { EncounterContentCurrent } from "./encounterReading";
 import { ReferenceHelpProvider } from "./ReferenceHelp";
 import type { PreparedContentFieldView } from "../../generated/atlas";
 import { destinationHref } from "../../app/navigation";
@@ -9,6 +10,105 @@ import { recordDestination } from "../../app/destinations";
 import { detailFixture } from "../../test/fixtures";
 import { ConfigProvider, theme } from "antd";
 import * as api from "../../api/atlasApi";
+
+it.each(["trigger", "dialog"])(
+  "restores authored damage and parks %s focus until the current offer arrives",
+  async (focusTarget) => {
+    const field = detailFixture("actors:source", "Source", "rules:other").presentation
+      .content[0];
+    const onReference = vi.fn();
+    const view = (current: boolean, revision: number, delta: string) => (
+      <EncounterContentCurrent value={current}>
+        <PreparedContent
+          content={{
+            ...field,
+            body: {
+              kind: "html",
+              inclusions: [],
+              html: '<div><span data-atlas-interaction="0"><span data-atlas-roll-formula>9d6</span> mental</span> damage.</div>',
+              controls: [
+                {
+                  ordinal: 0,
+                  control: {
+                    kind: "damage",
+                    formula: "9d6[mental]",
+                    options: {},
+                    literal: {
+                      heading: "Mental damage",
+                      components: [
+                        {
+                          formula: `9d6${delta}`,
+                          label: "mental damage",
+                          unit: null,
+                          expression: {
+                            kind: "dice",
+                            sides: [6, 6, 6, 6, 6, 6, 6, 6, 6],
+                          },
+                        },
+                      ],
+                    },
+                    encounter_damage: {
+                      label: { before: "", formula: `9d6${delta}`, after: " mental" },
+                      unavailable_reason: null,
+                    },
+                    roll: {
+                      content_interpretation_version: "fixture",
+                      source: field.locator,
+                      source_fingerprint: "fixture",
+                      ordinal: 0,
+                      authored_formula: "9d6[mental]",
+                      authored_command: null,
+                      encounter: {
+                        encounter_ref: "test",
+                        participant_key: "wraith",
+                        participant_revision: revision,
+                        artifact_generation: "fixture",
+                        condition_id: null,
+                      },
+                    },
+                  },
+                },
+              ],
+            },
+          }}
+          onReference={onReference}
+        />
+      </EncounterContentCurrent>
+    );
+    const roll = vi.spyOn(api, "rollContent").mockResolvedValue({ components: [] });
+    const { container, rerender } = render(
+      <ConfigProvider theme={{ token: { motion: false } }}>
+        {view(true, 1, "+2")}
+      </ConfigProvider>,
+    );
+    const refresh = (current: boolean, revision: number, delta: string) =>
+      rerender(
+        <ConfigProvider theme={{ token: { motion: false } }}>
+          {view(current, revision, delta)}
+        </ConfigProvider>,
+      );
+    const marker = container.querySelector("[data-atlas-interaction]");
+    expect(screen.getByText("9d6+2")).toBeInTheDocument();
+    const trigger = screen.getByRole("button", { name: "Roll 9d6+2 mental damage" });
+    trigger.focus();
+    if (focusTarget === "dialog") {
+      fireEvent.click(trigger);
+      const dialog = await screen.findByRole("dialog", { name: "Mental damage" });
+      await waitFor(() => expect(dialog).toHaveFocus());
+    }
+    refresh(false, 1, "+2");
+    expect(screen.getByText("9d6")).toBeInTheDocument();
+    expect(screen.queryByRole("button")).toBeNull();
+    expect(marker).toHaveFocus();
+    refresh(true, 2, "-2");
+    expect(screen.getByText("9d6-2")).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "Roll 9d6-2 mental damage" }),
+    ).toHaveFocus();
+    expect(screen.queryByRole("dialog", { name: "Mental damage" })).toBeNull();
+    roll.mockRestore();
+  },
+);
 
 it.each(["click", "Enter", " "])(
   "keeps missing-context damage as prose on %s",

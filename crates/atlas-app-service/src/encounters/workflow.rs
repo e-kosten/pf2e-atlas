@@ -526,6 +526,15 @@ impl AtlasAppService {
             .map(participant_variant)
             .unwrap_or(existing.participant_variant);
         let variant_edited = metadata.participant_variant.is_some();
+        let creature = existing.participant_kind == ParticipantKind::Creature;
+        if variant_edited
+            && !creature
+            && new_variant != atlas_local_state::ParticipantVariant::Normal
+        {
+            return Err(AppServiceError::invalid_request(
+                "Elite and Weak adjustments apply only to creatures.",
+            ));
+        }
         let current_edited = hp.current.is_some();
         let defeated = metadata.defeated.unwrap_or(existing.defeated);
         let hazard_disabled = metadata.hazard_disabled.unwrap_or(existing.hazard_disabled);
@@ -546,7 +555,9 @@ impl AtlasAppService {
             max_hp = value;
             hp_origin = atlas_local_state::ParticipantHpOrigin::Explicit;
         } else if matches!(hp.maximum, Some(MaximumHpEdit::Derive))
-            || (variant_edited && hp_origin != atlas_local_state::ParticipantHpOrigin::Explicit)
+            || (variant_edited
+                && creature
+                && hp_origin != atlas_local_state::ParticipantHpOrigin::Explicit)
         {
             let saved = existing.clone();
             let encounter_key = detail.encounter.encounter_key.clone();

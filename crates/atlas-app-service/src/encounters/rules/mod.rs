@@ -17,6 +17,7 @@ pub(super) use applicability::{
     condition_applicability,
 };
 mod source_facts;
+pub(crate) use source_facts::inline_damage_limited;
 pub(super) use source_facts::{authored_stat_baseline, source_applicability};
 pub(super) mod source_ability_state;
 pub(super) mod source_conditions;

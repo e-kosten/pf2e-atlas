@@ -1045,13 +1045,92 @@ fn uncertain_source_penalty_marks_only_affected_values_and_retains_known_calcula
         .iter()
         .find(|activity| activity.label == "Finesse claw")
         .unwrap();
-    assert!(strike.calculation_unavailable.is_some());
+    assert!(!strike.attack_unavailable.is_empty());
     let spell = projected
         .activities
         .iter()
         .find(|activity| activity.label == "Bolt")
         .unwrap();
-    assert!(spell.calculation_unavailable.is_none());
+    assert!(spell.attack_unavailable.is_empty() && spell.dc_unavailable.is_empty());
+}
+
+#[test]
+fn spell_attack_and_dc_unavailability_are_independent() {
+    use atlas_domain::{AdjustmentModifierType, AdjustmentTarget};
+    let mut baseline = source_baseline();
+    for (rule, attack, dc, target, observed) in [
+        (
+            ConditionRule::Prone,
+            false,
+            true,
+            AdjustmentTarget::SpellDcs,
+            22,
+        ),
+        (
+            ConditionRule::Stupefied,
+            true,
+            false,
+            AdjustmentTarget::SpellAttacks,
+            9,
+        ),
+    ] {
+        let mut p = participant();
+        if rule == ConditionRule::Stupefied {
+            p.adjustments.push(atlas_local_state::EncounterAdjustment {
+                adjustment_key: "fixture".into(),
+                target: AdjustmentTarget::SpellAttacks,
+                name: "Known status penalty".into(),
+                amount: -3,
+                modifier_type: AdjustmentModifierType::Status,
+                timing: None,
+            });
+        }
+        baseline.source_conditions = uncertain_source(rule, Some(2));
+        let projected = project_participant(&p, &baseline, true, &[]);
+        let spell = projected
+            .activities
+            .iter()
+            .find(|activity| activity.label == "Bolt")
+            .unwrap();
+        assert_eq!(spell.attack_unavailable.is_empty(), attack);
+        assert_eq!(spell.dc_unavailable.is_empty(), dc);
+        let preview = super::gm_adjustments::observe(&projected, &baseline, &target, "fixture");
+        assert_eq!(
+            preview[0]
+                .value
+                .as_ref()
+                .and_then(serde_json::Number::as_i64),
+            Some(observed)
+        );
+    }
+}
+
+#[test]
+fn spell_eligibility_uncertainty_only_hides_values_the_penalty_could_change() {
+    let mut baseline = source_baseline();
+    for activity in &mut baseline.activities {
+        activity.attack_ability = None;
+        if let Some(dc) = &mut activity.difficulty_class {
+            dc.ability = None;
+        }
+    }
+    let mut p = participant();
+    p.conditions
+        .push(condition(1, ConditionRule::Clumsy, Some(1)));
+    for certain in [false, true] {
+        if certain {
+            p.conditions
+                .push(condition(2, ConditionRule::Frightened, Some(2)));
+        }
+        let projected = project_participant(&p, &baseline, true, &[]);
+        let spell = projected
+            .activities
+            .iter()
+            .find(|activity| activity.label == "Bolt")
+            .unwrap();
+        assert_eq!(spell.attack_unavailable.is_empty(), certain);
+        assert_eq!(spell.dc_unavailable.is_empty(), certain);
+    }
 }
 
 #[test]
@@ -1084,7 +1163,7 @@ fn known_stronger_penalty_keeps_values_known_despite_uncertain_source_activation
             .iter()
             .find(|activity| activity.label == label)
             .unwrap();
-        assert_eq!(activity.calculation_unavailable, None);
+        assert!(activity.attack_unavailable.is_empty() && activity.dc_unavailable.is_empty());
         assert_eq!(activity.rolls[0].adjusted_value.as_i64(), Some(modifier));
     }
     assert_eq!(
@@ -1248,8 +1327,8 @@ fn unknown_strike_attribute_does_not_silently_ignore_a_penalty() {
         .iter()
         .find(|a| a.label == "Finesse claw")
         .unwrap();
-    assert!(strike.calculation_unavailable.is_some());
-    assert!(strike.rolls.is_empty());
+    assert!(!strike.attack_unavailable.is_empty());
+    assert!(strike.dc_unavailable.is_empty());
 }
 
 #[test]
