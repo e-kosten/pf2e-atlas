@@ -1227,7 +1227,9 @@ pub(crate) fn number_with_uncertainty(
     fact
 }
 
-fn modifier_views(modifiers: &[crate::encounters::mechanics::Modifier]) -> Vec<StatModifierView> {
+pub(crate) fn modifier_views(
+    modifiers: &[crate::encounters::mechanics::Modifier],
+) -> Vec<StatModifierView> {
     use crate::encounters::mechanics::ModifierType;
     modifiers
         .iter()

@@ -25,7 +25,7 @@ export type EncounterPreviewContext = {
   identity: string;
   generation: string | null;
   parentRecordKey: string | undefined;
-  revision?: number;
+  encounterRevision?: number;
   conditions?: { condition_id: number; condition_key?: string | null }[];
   presentation: RecordPresentationView | undefined;
   reloadEncounter?: () => Promise<unknown>;
@@ -138,7 +138,7 @@ function previewQuery(
         requestedContext.generation,
         recordKey,
         requestedContext.conditionId?.toString(),
-        encounterContext?.revision?.toString(),
+        encounterContext?.encounterRevision?.toString(),
         JSON.stringify(encounterContext?.presentation),
         selection,
       ],
@@ -150,6 +150,7 @@ function previewQuery(
           {
             artifact_generation: requestedContext.generation!,
             condition_id: requestedContext.conditionId,
+            expected_encounter_revision: encounterContext?.encounterRevision,
             selection: recordSelection({ ...selection!, record_key: recordKey }),
           },
           signal,
@@ -189,6 +190,7 @@ export function useRecordPreviewQueries(
   );
   const data = suspended || visible?.contextualError ? undefined : retained;
   return {
+    inlineDcsCurrent: data === visibleQuery?.data && !visibleQuery?.isError,
     detail: data && "record" in data ? data : undefined,
     definition: data && "definition_key" in data ? data : undefined,
     error: visible?.contextualError ?? visibleQuery?.error ?? null,

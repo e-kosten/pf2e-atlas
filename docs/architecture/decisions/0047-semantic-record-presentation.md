@@ -85,6 +85,13 @@ The browser uses the shared explanation popup for additional check traits and th
 existing trait-definition navigation. It neither parses macro options nor offers a
 save roll through that information control. Unknown identifiers remain visible.
 
+The encounter inspector and selected-document reader both project inline DCs
+from the participant's current encounter revision and the checked source
+generation. The inspector uses the existing bounded batch selection under
+participant ownership. Rust returns the effective values and generated label as
+transient check metadata. Authored labels and section anchors remain available
+during refresh. See [ADR0055](0055-encounter-condition-evaluation.md) for eligibility.
+
 Renderers format those values independently, including signs and units. Neither
 renderer parses source DTOs or prose to recover mechanics.
 

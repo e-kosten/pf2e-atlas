@@ -110,16 +110,69 @@ pub(crate) fn read_encounter_reference(
     let source = records
         .get(&source_key)
         .ok_or_else(|| AppServiceError::invalid_request("participant source is unavailable"))?;
+    let inline_dc = (selected.selected.owners.is_empty()
+        || matches!(selected.selected.owners.as_slice(), [owner] if owner.collection == "/items"))
+    .then(|| {
+        super::rules::inline_dc::inline_dc_modifiers(
+            participant,
+            &baseline.source_conditions,
+            adjustment_applicable,
+        )
+    });
     crate::prepared_content::resolve_runtime_content(
         r,
         &source.source,
         &mut selected,
         crate::prepared_content::RuntimeContentContext {
             actor_level: block.adjusted_level.as_ref().and_then(|n| n.as_i64()),
+            inline_dc,
             ..runtime
         },
     )?;
     Ok(selected)
+}
+
+pub(crate) fn read_participant(
+    workspace: &mut atlas_runtime::WorkspaceRead,
+    encounter_ref: &str,
+    participant_key: &str,
+    expected_revision: Option<i64>,
+) -> AppServiceResult<(atlas_local_state::EncounterWithParticipants, usize)> {
+    let encounter = workspace
+        .local_state()?
+        .encounters()
+        .get_with_participants(encounter_ref)?
+        .ok_or_else(|| super::projection::encounter_not_found(encounter_ref))?;
+    if expected_revision.is_some_and(|expected| expected != encounter.encounter.revision) {
+        return Err(AppServiceError::new(
+            AppErrorCode::EncounterTurnConflict,
+            "Encounter changed while loading rules text.",
+        ));
+    }
+    let index = encounter
+        .participants
+        .iter()
+        .position(|p| p.participant_key == participant_key)
+        .ok_or_else(|| {
+            AppServiceError::new(
+                AppErrorCode::EncounterParticipantNotFound,
+                "participant is no longer in this encounter",
+            )
+        })?;
+    Ok((encounter, index))
+}
+
+pub(crate) fn participant_inline_dc_modifiers(
+    r: &mut atlas_search::AtlasRetrievalService,
+    source: &atlas_record::source_record::SourceBackedRecord,
+    participant: &atlas_local_state::EncounterParticipant,
+) -> AppServiceResult<super::InlineDcModifiers> {
+    let conditions = super::hydration::source_conditions(source, r)?;
+    Ok(super::rules::inline_dc::inline_dc_modifiers(
+        participant,
+        &conditions,
+        super::hydration::adjustment_applicable(source),
+    ))
 }
 
 fn checked_reference(
@@ -132,21 +185,12 @@ fn checked_reference(
     usize,
     crate::prepared_content::RuntimeContentContext,
 )> {
-    let encounter = workspace
-        .local_state()?
-        .encounters()
-        .get_with_participants(encounter_ref)?
-        .ok_or_else(|| super::projection::encounter_not_found(encounter_ref))?;
-    let index = encounter
-        .participants
-        .iter()
-        .position(|p| p.participant_key == participant_key)
-        .ok_or_else(|| {
-            AppServiceError::new(
-                AppErrorCode::EncounterParticipantNotFound,
-                "participant is no longer in this encounter",
-            )
-        })?;
+    let (encounter, index) = read_participant(
+        workspace,
+        encounter_ref,
+        participant_key,
+        request.expected_encounter_revision,
+    )?;
     let participant = &encounter.participants[index];
     let binding = atlas_app_model::ContentRollEncounterContext {
         encounter_ref: encounter.encounter.encounter_key.clone(),
@@ -222,6 +266,7 @@ fn checked_reference(
             actor_level: None,
             badge_value,
             binding,
+            inline_dc: None,
         },
     ))
 }
@@ -233,6 +278,7 @@ pub(crate) fn roll_control(
     ordinal: usize,
 ) -> AppServiceResult<atlas_app_model::ContentControlView> {
     let request = EncounterReferenceRequest {
+        expected_encounter_revision: None,
         artifact_generation: binding.artifact_generation.clone(),
         condition_id: binding.condition_id,
         selection,

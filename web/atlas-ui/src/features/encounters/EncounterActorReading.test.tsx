@@ -10,7 +10,10 @@ import type {
   RecordPresentationView,
 } from "../../generated/atlas";
 import type { EmbeddedReadingContext } from "../../shared/records/EmbeddedAbilityReading";
-const api = vi.hoisted(() => ({ getEmbeddedReading: vi.fn() }));
+const api = vi.hoisted(() => ({
+  getEmbeddedReading: vi.fn(),
+  getEncounterEmbeddedReading: vi.fn(),
+}));
 vi.mock("../../api/atlasApi", async (original) => ({
   ...(await original<typeof import("../../api/atlasApi")>()),
   ...api,
@@ -95,6 +98,7 @@ function setup() {
 }
 beforeEach(() => {
   api.getEmbeddedReading.mockReset();
+  api.getEncounterEmbeddedReading.mockReset();
 });
 it("adds authored rules without replacing runtime controls or fetching again on value edits", async () => {
   let resolve!: (value: EmbeddedReadingBatchView) => void;
@@ -218,3 +222,75 @@ it.each([
     expect(screen.getByRole("textbox", { name: "Current HP" })).toBeEnabled();
   },
 );
+
+it("uses the matching encounter DC and keeps printed rules and focus during a failed refresh", async () => {
+  const atRevision = (revision: number): EmbeddedReadingContext => ({
+    ...reading,
+    encounter: { encounterRef: "encounter", participantKey: "pillar", revision },
+  });
+  const current = batch(atRevision(4));
+  current.entries[0].content[0].body = {
+    kind: "html",
+    html: '<p>On entry, attempt a <span data-atlas-interaction="0">DC 28 basic Will save</span>.</p>',
+    inclusions: [],
+    controls: [
+      {
+        ordinal: 0,
+        control: {
+          kind: "check",
+          statistic: "will",
+          options: { dc: "28" },
+          inline_dc: {
+            label: "DC 26 basic Will save",
+            values: [{ alternative: 0, printed: 28, effective: 26 }],
+            modifiers: [
+              {
+                source: "frightened",
+                label: "Frightened",
+                value: -2,
+                modifier_type: "status",
+              },
+            ],
+          },
+        },
+      },
+    ],
+  };
+  api.getEncounterEmbeddedReading.mockResolvedValueOnce(current);
+  let reject!: (error: Error) => void;
+  api.getEncounterEmbeddedReading.mockImplementationOnce(
+    () =>
+      new Promise((_, failure) => {
+        reject = failure;
+      }),
+  );
+  const { renderReading } = setup();
+  const { rerender } = render(renderReading(atRevision(4)));
+  const check = await screen.findByRole("button", {
+    name: "Check details: DC 26 basic Will save",
+  });
+  fireEvent.click(check);
+  expect(check).toHaveAttribute("aria-expanded", "true");
+  expect(await screen.findByText("Frightened −2")).toBeInTheDocument();
+  fireEvent.click(check);
+  check.focus();
+  rerender(renderReading(atRevision(5)));
+  expect(
+    screen.getByRole("button", { name: "Check details: DC 28 basic Will save" }),
+  ).toBe(check);
+  expect(screen.queryByText("DC 26 basic Will save")).not.toBeInTheDocument();
+  expect(check).toHaveFocus();
+  await waitFor(() =>
+    expect(api.getEncounterEmbeddedReading).toHaveBeenLastCalledWith(
+      "encounter",
+      "pillar",
+      expect.objectContaining({ expected_encounter_revision: 5 }),
+      expect.any(AbortSignal),
+    ),
+  );
+  await act(async () => reject(new Error("Read failed")));
+  expect(
+    screen.getByRole("button", { name: "Check details: DC 28 basic Will save" }),
+  ).toBe(check);
+  expect(check).toHaveFocus();
+});

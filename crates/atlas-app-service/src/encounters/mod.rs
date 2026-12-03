@@ -64,7 +64,7 @@ mod strike_context;
 
 mod condition_recovery;
 
-pub(crate) use rules::attack_progression;
+pub(crate) use rules::{attack_progression, inline_dc::InlineDcModifiers};
 
 #[cfg(test)]
 mod turn_resource_tests;

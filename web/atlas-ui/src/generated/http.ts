@@ -2283,6 +2283,24 @@ export interface ContainerReferenceView {
   stowing: FactViewBool;
 }
 
+export interface InlineCheckDcValueView {
+  /** @minimum 0 */
+  alternative: number;
+  /**
+     * An unavailable value leaves the printed value readable.
+     * @nullable
+     */
+  effective: number | null;
+  printed: number;
+}
+
+export interface InlineCheckDcView {
+  /** An alternate label for generated check text only. */
+  label?: string;
+  modifiers: StatModifierView[];
+  values: InlineCheckDcValueView[];
+}
+
 /**
  * A validated formula before rolling; carries no outcomes or kept/discarded claims.
  */
@@ -2360,6 +2378,7 @@ export interface ContentRollOffer {
 
 export type ContentControlKindView = {
   details?: CheckDetailsView;
+  inline_dc?: InlineCheckDcView;
   kind: 'check';
   options: {[key: string]: string};
   /** @nullable */
@@ -4277,6 +4296,11 @@ export interface EncounterDifficultyReferenceInput {
   party_size?: number | null;
 }
 
+export interface EncounterEmbeddedReadingRequest {
+  expected_encounter_revision: number;
+  reading: EmbeddedReadingRequest;
+}
+
 export interface EncounterIndexView {
   encounters: EncounterSummaryView[];
 }
@@ -4399,6 +4423,8 @@ export interface EncounterReferenceRequest {
   artifact_generation: string;
   /** @nullable */
   condition_id?: number | null;
+  /** @nullable */
+  expected_encounter_revision?: number | null;
   selection: RecordSelection;
 }
 
@@ -8617,6 +8643,44 @@ return fetchGenerated<ConditionEventPreviewView>(getPreviewEncounterConditionUpd
     method: 'POST',
     headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
     body: JSON.stringify(updateEncounterParticipantConditionRequest)
+  }
+);}
+
+
+
+export const getEncounterEmbeddedReadingUrl = (encounterRef: string,
+    participantKey: string,) => {
+
+
+
+
+  return `/api/encounters/${encodeURIComponent(String(encounterRef))}/participants/${encodeURIComponent(String(participantKey))}/embedded-reading`
+}
+
+export const encounterEmbeddedReading = async (encounterRef: string,
+    participantKey: string,
+    encounterEmbeddedReadingRequest: EncounterEmbeddedReadingRequest, options?: Parameters<typeof fetchGenerated>[1]): Promise<EmbeddedReadingBatchView> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return fetchGenerated<EmbeddedReadingBatchView>(getEncounterEmbeddedReadingUrl(encounterRef,participantKey),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(encounterEmbeddedReadingRequest)
   }
 );}
 

@@ -192,7 +192,7 @@ pub use similarity::{
 pub use embedded_reading::{
     EmbeddedActivityAddress, EmbeddedReadingBatchView, EmbeddedReadingCursor,
     EmbeddedReadingEntryView, EmbeddedReadingParent, EmbeddedReadingRequest,
-    EmbeddedReadingSelection,
+    EmbeddedReadingSelection, EncounterEmbeddedReadingRequest,
 };
 pub use encounter::{
     ActionBudgetView, AddEncounterInitiativeEntryRequest, AddEncounterManualParticipantRequest,
@@ -253,9 +253,10 @@ pub use list::{
 pub use prepared_content::{
     CheckDetailsView, ContentControlKindView, ContentControlView, ContentRollComponentResultView,
     ContentRollComponentView, ContentRollEncounterContext, ContentRollOffer,
-    ContentRollPresentationView, ContentRollResultView, PreparedContentFieldView,
-    PreparedFieldBodyView, PreparedInclusionView, PreparedReferenceView, PreparedRuleTagHelpView,
-    PreparedSectionRenderingView, RollContentRequest, RollUnitView, RoutineHeaderView,
+    ContentRollPresentationView, ContentRollResultView, InlineCheckDcValueView, InlineCheckDcView,
+    PreparedContentFieldView, PreparedFieldBodyView, PreparedInclusionView, PreparedReferenceView,
+    PreparedRuleTagHelpView, PreparedSectionRenderingView, RollContentRequest, RollUnitView,
+    RoutineHeaderView,
 };
 pub use presentation::{
     ActionCostView, ActionGlyphView, ActivityEffectReferenceView, ActivityFrequencyView,

@@ -2911,6 +2911,7 @@ fn strike_rolls_are_stateless_and_use_checked_effective_damage() {
         participant_key: p.participant_key.clone(),
         expected_participant_revision: p.revision,
         reference: EncounterReferenceRequest {
+            expected_encounter_revision: None,
             condition_id: None,
             artifact_generation: current.artifact_generation.clone().unwrap(),
             selection: RecordDetailRequest {

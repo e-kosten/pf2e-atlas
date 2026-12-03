@@ -34,6 +34,27 @@ pub struct RoutineHeaderView {
 
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct InlineCheckDcView {
+    /// An alternate label for generated check text only.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "openapi", schema(nullable = false))]
+    pub label: Option<String>,
+    pub values: Vec<InlineCheckDcValueView>,
+    pub modifiers: Vec<crate::StatModifierView>,
+}
+
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct InlineCheckDcValueView {
+    pub alternative: usize,
+    pub printed: i64,
+    /// An unavailable value leaves the printed value readable.
+    #[cfg_attr(feature = "openapi", schema(required))]
+    pub effective: Option<i64>,
+}
+
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct CheckDetailsView {
     pub traits: Vec<crate::RecordBadgeView>,
 }
@@ -86,6 +107,9 @@ pub enum ContentControlKindView {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         #[cfg_attr(feature = "openapi", schema(nullable = false))]
         details: Option<CheckDetailsView>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(feature = "openapi", schema(nullable = false))]
+        inline_dc: Option<InlineCheckDcView>,
     },
     Damage {
         formula: String,

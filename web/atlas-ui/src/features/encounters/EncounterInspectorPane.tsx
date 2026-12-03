@@ -787,6 +787,11 @@ function EncounterParticipantSurface({
             artifactGeneration && participant.record_key
               ? {
                   generation: artifactGeneration,
+                  encounter: {
+                    encounterRef: encounterKey,
+                    participantKey: participant.participant_key,
+                    revision: encounterRevision,
+                  },
                   renderAbilityControls: (navigation) => {
                     const abilities =
                       participant.ability_states?.filter(

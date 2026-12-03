@@ -9,7 +9,8 @@ import {
 } from "../../app/navigation";
 import { searchDestination } from "../../app/destinations";
 import { Button, Empty, Space, Spin } from "antd";
-import { useCallback, useRef, type ReactNode, type Ref } from "react";
+import { ParticipantReading } from "./encounterReading";
+import { useCallback, useContext, useRef, type ReactNode, type Ref } from "react";
 import type { AtlasApiError } from "../../api/atlasApi";
 import type { RecordDetailView } from "../../generated/atlas";
 import {
@@ -93,6 +94,7 @@ export function RecordDetailPane({
     anchor: HTMLElement,
   ) => void;
 }) {
+  const encounter = useContext(ParticipantReading);
   const atlasRouter = useAtlasRouter();
   const retireProgression = useRef<(() => void) | null>(null);
   const onReference = useCallback<RecordReferenceHandler>(
@@ -282,6 +284,7 @@ export function RecordDetailPane({
                 showProgression={showRelated && Boolean(detail.progression)}
                 reading={{
                   generation: detail.artifact_generation,
+                  encounter,
                   parent: {
                     record_key: detail.record.record_key,
                     embedded_path: [],

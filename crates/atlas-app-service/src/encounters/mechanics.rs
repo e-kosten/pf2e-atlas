@@ -79,6 +79,14 @@ pub(crate) fn integer(value: &Number) -> Option<i64> {
     (n.is_finite() && n.fract() == 0.0 && n >= i64::MIN as f64 && n < 9223372036854775808.0)
         .then_some(n as i64)
 }
+pub(super) fn npc_adjustment_delta(variant: ParticipantVariant) -> i64 {
+    match variant {
+        ParticipantVariant::Normal => 0,
+        ParticipantVariant::Elite => 2,
+        ParticipantVariant::Weak => -2,
+    }
+}
+
 pub(super) fn hp_delta(variant: ParticipantVariant, level: i64) -> i64 {
     match variant {
         ParticipantVariant::Normal => 0,
