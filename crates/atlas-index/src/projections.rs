@@ -9,11 +9,15 @@ use crate::{
     },
 };
 use atlas_domain::{OwnedContentLocator, RecordKey};
-use atlas_foundry_model::generated::SkillSlug;
+use atlas_foundry_model::{
+    SourcePresence,
+    generated::{DamageKind, SkillSlug, SpellSource, SpellSystemSourceDamage},
+};
 use atlas_record::source_record::{
     ActorIwrKind, ActorIwrType, ActorQueryView, ActorSave, ClassProficiency, ItemSourceView,
     SourceFieldView, SourceNodeView, SourceQueryView, hazard_disable_skills,
 };
+use atlas_record::spell_filters::{CastDefense, SpellDuration, visit_cast_facts};
 use rusqlite::types::Value;
 use serde::Serialize;
 use serde_json::Number;
@@ -583,6 +587,143 @@ fn creation_rows(
     Ok(())
 }
 
+#[derive(Default)]
+struct SpellFilterRows {
+    include_defenses: bool,
+    defenses: Vec<Option<CastDefense>>,
+    forms: Vec<(
+        Option<String>,
+        Option<SourcePresence<SpellSystemSourceDamage>>,
+    )>,
+}
+
+fn spell_filters(
+    source: &SpellSource,
+    item: ItemSourceView<'_>,
+    row: &mut ProjectionRow,
+) -> Result<SpellFilterRows, IndexError> {
+    let duration = item.spell_duration_text().map(SpellDuration::parse);
+    text(duration.map(|duration| duration.kind.as_str()))?.field(row, "duration_kind");
+    if let Some(duration) = duration.value() {
+        if let Some(seconds) = duration.seconds {
+            row.id("duration_seconds", seconds);
+        }
+        if let Some((unit, amount)) = duration.calendar {
+            row.text("duration_calendar_unit", unit);
+            row.id("duration_calendar_amount", amount);
+        }
+    }
+
+    let mut facts = SpellFilterRows::default();
+    let system = SourceFieldView::from(&source.system);
+    let defense_state = match system {
+        SourceFieldView::Value(system) => match &system.ritual {
+            SourcePresence::Value(_) => "not_applicable",
+            SourcePresence::Missing | SourcePresence::Null => {
+                facts.include_defenses = true;
+                "value"
+            }
+            SourcePresence::Invalid(_) => "invalid",
+        },
+        SourceFieldView::Invalid(_) => "invalid",
+        _ => "missing",
+    };
+    row.text("recorded_defense_state", defense_state);
+    if let Some(system) = system.value() {
+        // Foundry clears spell damage on rituals.
+        if !matches!(system.ritual, SourcePresence::Value(_)) {
+            visit_cast_facts(system, |form, cast| {
+                facts.defenses.push(cast.as_ref().map(|cast| cast.defense));
+                facts
+                    .forms
+                    .push((form.map(str::to_owned), cast.map(|cast| cast.damage)));
+            });
+        }
+    } else {
+        facts.forms.push((None, None));
+    }
+    if matches!(item.spell_ritual(), SourceFieldView::Invalid(_)) {
+        facts.forms.clear();
+        facts.forms.push((None, None));
+    }
+    Ok(facts)
+}
+
+impl SpellFilterRows {
+    fn append_rows(self, id: i64, rows: &mut Vec<ProjectionRow>) -> Result<(), IndexError> {
+        if self.include_defenses {
+            for &value in CastDefense::VALUES.iter().chain(&["no_save"]) {
+                let absent = matches!(value, "no_defense" | "no_save");
+                let mut matched = Some(absent);
+                for cast in &self.defenses {
+                    let member = cast.and_then(|cast| cast.matches(value));
+                    // Positive choices match any form. Absence requires every form.
+                    matched = match (matched, member) {
+                        (Some(a), Some(b)) => Some(if absent { a && b } else { a || b }),
+                        (Some(known), None) | (None, Some(known)) if known != absent => Some(known),
+                        _ => None,
+                    };
+                }
+                let mut row = ProjectionRow::new("spell_filter_defenses");
+                row.projection_id("spell_id", Local(id));
+                row.text("value", value);
+                if let Some(matched) = matched {
+                    row.id("matches", i64::from(matched));
+                }
+                rows.push(row);
+            }
+        }
+        for (form, damage) in self.forms {
+            let form = match (form, &damage) {
+                (Some(key), _) => format!("form:{key}"),
+                (None, Some(_)) => "base".to_owned(),
+                (None, None) => "unavailable".to_owned(),
+            };
+            match damage {
+                Some(SourcePresence::Value(damage)) => {
+                    for (key, entry) in &damage.entries {
+                        let mut row = Self::effect_row(id, &form, &format!("entry:{key}"));
+                        if let Value::Text(value) =
+                            choice(SourceFieldView::from(&entry.r#type))?.value
+                        {
+                            row.text("type", &value);
+                        }
+                        let kinds = match entry.formula.as_value() {
+                            Some(formula) if matches!(formula.trim(), "" | "0") => {
+                                Some((false, false))
+                            }
+                            Some(_) => match &entry.kinds {
+                                SourcePresence::Value(kinds) => Some((
+                                    kinds.is_empty() || kinds.contains(&DamageKind::Damage),
+                                    kinds.contains(&DamageKind::Healing),
+                                )),
+                                SourcePresence::Missing => Some((true, false)),
+                                _ => None,
+                            },
+                            None => None,
+                        };
+                        if let Some((damage, healing)) = kinds {
+                            row.id("damage", i64::from(damage));
+                            row.id("healing", i64::from(healing));
+                        }
+                        rows.push(row);
+                    }
+                }
+                _ => rows.push(Self::effect_row(id, &form, "unavailable")),
+            }
+        }
+        Ok(())
+    }
+
+    fn effect_row(id: i64, form: &str, entry: &str) -> ProjectionRow {
+        let mut row = ProjectionRow::new("spell_filter_effects");
+        row.projection_id("spell_id", Local(id));
+        row.text("form_key", form);
+        row.text("entry_key", entry);
+        row
+    }
+}
+
 fn item_rows(
     i: ItemSourceView<'_>,
     root: Option<i64>,
@@ -590,7 +731,7 @@ fn item_rows(
     ids: &mut ProjectionIds,
     rows: &mut Vec<ProjectionRow>,
 ) -> Result<(), IndexError> {
-    if matches!(i, ItemSourceView::SpellSource(_)) {
+    if let ItemSourceView::SpellSource(source) = i {
         let (mut r, id) = owner_row("spell_projection", root, child, ids)?;
         number(i.spell_rank())?.field(&mut r, "rank");
         boolean(i.spell_focus())?.field(&mut r, "focus");
@@ -613,7 +754,14 @@ fn item_rows(
         boolean(i.spell_sustained())?.field(&mut r, "sustained");
         state(&i.spell_traditions()).collection(&mut r, "traditions_state");
         state(&i.spell_damage()).collection(&mut r, "damage_state");
+        let spell_filters = root
+            .is_some()
+            .then(|| spell_filters(source, i, &mut r))
+            .transpose()?;
         rows.push(r);
+        if let Some(filters) = spell_filters {
+            filters.append_rows(id, rows)?;
+        }
         sets(
             i.spell_traditions(),
             rows,

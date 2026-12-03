@@ -181,7 +181,7 @@ The [runtime migration ledger](../../crates/atlas-runtime/src/release_history.rs
 orders subsequent scope-specific SQL.
 The [local-state release schema](../../crates/atlas-local-state/src/release/schema.sql)
 and its three saved-owner table definitions own saved-domain DDL. The production
-paths are direct creation at schema 52 and the authenticated schema 42 through 51 upgrades
+paths are direct creation at schema 54 and authenticated upgrades from schema 42 through 53
 described in [ADR0051](./decisions/0051-persistent-workspace.md#release-schema-and-migration-admission).
 Migrations 1–41 are retained in Git history. Their descriptions here record
 the provenance of retained formats. FTS5, sqlite-vec, dynamic eligibility relations and validation
@@ -324,6 +324,15 @@ Catalog v18 exposes two root Boolean fields for listed prerequisite clauses
 and resolved dependents. Both read the existing Progression data. The
 standard offline catalog refresh republishes the filter catalog and reuses
 the retained source snapshots and vectors.
+
+Workspace migration 54 adds the root spell filter fields and their defense and
+effective effect rows. Catalog v19 and `authored-query/v7` populate them through
+the query projection shared by publication and retained-source backfill. Known
+defenses can satisfy inclusion when another form is unavailable. Exclusion
+requires known absence. Damage type and damage kind match the same effective
+entry. The existing authored spell fields retain their original comparisons.
+Fixed and capped durations have distinct numeric bindings. Sustained remains a
+separate authored Boolean.
 
 Background skill training covers authored named skills and finite choices with
 a verified skill-rank binding. Hazard Disable skills use the artifact audience

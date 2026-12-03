@@ -1696,6 +1696,12 @@ function contextualFieldLabel(field: FilterEditorFieldView) {
       return null;
   }
 }
+const authoredSpellFilters = new Set([
+  "spell.defense.save",
+  "spell.damage",
+  "spell.duration_text",
+]);
+
 type FilterFieldOption = {
   value: string;
   label: string;
@@ -1735,6 +1741,9 @@ function filterFieldGroups(
             (field) =>
               field.definition.scope === scope &&
               !isEmbeddedEntryField(field) &&
+              (scope !== null ||
+                field.definition.id === currentField ||
+                !authoredSpellFilters.has(field.definition.id)) &&
               (field.definition.id === currentField ||
                 !relatedTarget ||
                 scope === null ||

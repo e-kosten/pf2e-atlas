@@ -46,26 +46,11 @@ macro_rules! patch_fields {
         object(&mut system.area, &patch.area, |a, b| {
             members!(a, b, value, r#type, details);
         });
-        object(&mut system.defense, &patch.defense, |a, b| {
-            object(&mut a.save, &b.save, |a, b| {
-                members!(a, b, statistic, basic)
-            });
-            object(&mut a.passive, &b.passive, |a, b| members!(a, b, statistic));
-        });
+        atlas_record::spell_filters::merge_defense(&mut system.defense, &patch.defense);
         object(&mut system.traits, &patch.traits, |a, b| {
             members!(a, b, value, traditions, rarity, other_tags);
         });
-        object(&mut system.damage, &patch.damage, |a, b| {
-            for (id, component) in &b.entries {
-                if let Some((_, target)) = a.entries.iter_mut().find(|(key, _)| key == id) {
-                    members!(
-                        target, component, formula, r#type, kinds, category, materials, apply_mod
-                    );
-                } else {
-                    a.entries.push((id.clone(), component.clone()));
-                }
-            }
-        });
+        atlas_record::spell_filters::merge_damage(&mut system.damage, &patch.damage);
     }};
 }
 

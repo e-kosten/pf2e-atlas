@@ -8,7 +8,7 @@ use atlas_foundry_model::generated::*;
 use serde::de::{self, DeserializeOwned};
 use std::{fmt, sync::OnceLock};
 
-pub const QUERY_CAPABILITY_VERSION: u32 = 18;
+pub const QUERY_CAPABILITY_VERSION: u32 = 19;
 const ACTORS: &[&str] = &[
     "npc",
     "hazard",
@@ -279,6 +279,17 @@ pub(crate) enum Binding {
     Duration {
         unit: &'static str,
     },
+    SpellDuration {
+        unit: &'static str,
+        maximum: bool,
+    },
+    SpellDefenses {
+        saves_only: bool,
+    },
+    SpellEffect {
+        kind: &'static str,
+    },
+    SpellDamageTypes,
 }
 #[derive(Debug, Clone)]
 pub(crate) struct Descriptor {
@@ -346,6 +357,11 @@ fn field(
                 "hazard.disable_skills" => "canonical skills in audience-visible check tags in the Disable field",
                 "spell.cast_range" => "explicit authored casting distance in feet, including touch-or-distance alternatives",
                 "spell.touch_range" => "explicit authored touch range, including touch-or-distance alternatives",
+                "spell.recorded_defenses" | "spell.saving_throws" => "Foundry defense fields and non-ritual Attack spell AC default",
+                "spell.deals_damage" | "spell.heals_hp" | "spell.damage_types" => "effective damage and healing entries at base rank, including authored casting forms",
+                "spell.duration.kind" => "normalized authored base duration",
+                p if p.starts_with("spell.maximum_duration.") => "explicit base duration cap; calendar units compare within the authored unit",
+                p if p.starts_with("spell.duration.") => "fixed base duration; calendar units compare within the authored unit",
                 _ => "authored source; known values only",
             }.to_owned(),
             value_discovery: match ty {
@@ -1389,6 +1405,66 @@ fn build() -> Result<Vec<Descriptor>, String> {
         .collect();
     child_items.extend(item_fields.clone());
     fields.extend(item_fields);
+    use atlas_record::spell_filters::{CastDefense, DurationKind};
+    for (path, binding, values) in [
+        (
+            "spell.recorded_defenses",
+            Binding::SpellDefenses { saves_only: false },
+            CastDefense::VALUES.to_vec(),
+        ),
+        (
+            "spell.saving_throws",
+            Binding::SpellDefenses { saves_only: true },
+            CastDefense::SAVE_VALUES.to_vec(),
+        ),
+        ("spell.damage_types", Binding::SpellDamageTypes, Vec::new()),
+    ] {
+        let values = if matches!(binding, Binding::SpellDamageTypes) {
+            choices::<ModularConfigDamageType>()?
+        } else {
+            values.into_iter().map(str::to_owned).collect()
+        };
+        fields.push(field(path, Set, &["spell"], binding, values, None));
+    }
+    for (path, kind) in [
+        ("spell.deals_damage", "damage"),
+        ("spell.heals_hp", "healing"),
+    ] {
+        fields.push(field(
+            path,
+            Boolean,
+            &["spell"],
+            Binding::SpellEffect { kind },
+            Vec::new(),
+            None,
+        ));
+    }
+    fields.push(field(
+        "spell.duration.kind",
+        String,
+        &["spell"],
+        family("spell_projection", "duration_kind"),
+        DurationKind::VALUES
+            .iter()
+            .map(|value| (*value).to_owned())
+            .collect(),
+        None,
+    ));
+    for unit in [
+        "rounds", "minutes", "hours", "days", "weeks", "months", "years",
+    ] {
+        for (prefix, maximum) in [("spell.duration", false), ("spell.maximum_duration", true)] {
+            fields.push(field(
+                &format!("{prefix}.{unit}"),
+                Number,
+                &["spell"],
+                Binding::SpellDuration { unit, maximum },
+                Vec::new(),
+                Some(unit),
+            ));
+        }
+    }
+
     fields.push(field(
         "spell.damage",
         Collection,

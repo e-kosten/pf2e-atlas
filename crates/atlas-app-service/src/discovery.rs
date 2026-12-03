@@ -141,7 +141,7 @@ pub(crate) fn filter_editor_view(
                 FilterChoiceView {
                     value: QueryLiteral::String(value.clone()),
                     label: kind_field_choice_label(&definition.path, value)
-                        .unwrap_or_else(|| words(value)),
+                        .unwrap_or_else(|| choice_label(&definition.path, value)),
                     parent_kind: None,
                     search_aliases: vec![],
                     help: None,
@@ -202,6 +202,11 @@ pub(crate) fn filter_editor_view(
             "class.key_attributes" => Some("Uses attributes on the base class. Class feature choices are separate.".into()),
             "hazard.disable_skills" => Some("Uses skill checks tagged in the visible Disable section.".into()),
             "spell.cast_range" => Some("Uses explicit distances. Touch alternatives can also match Has touch range.".into()),
+            "spell.recorded_defenses" | "spell.saving_throws" => Some("Uses Foundry’s recorded saves and passive defenses, including the AC default for Attack spells. Checks written only in the description are outside these fields.".into()),
+            "spell.deals_damage" | "spell.heals_hp" | "spell.damage_types" => Some("Uses recorded effects at base rank, including casting forms.".into()),
+            "spell.duration.kind" => Some("Uses the base spell’s listed duration.".into()),
+            id if id.starts_with("spell.duration.") => Some("Compares fixed durations at base rank.".into()),
+            id if id.starts_with("spell.maximum_duration.") => Some("Compares explicit ‘up to’ limits at base rank.".into()),
             "source.document_kind" => Some("Source document classification; use Kind for reference categories.".into()),
             _ => None,
         };
@@ -238,24 +243,17 @@ pub(crate) fn filter_editor_view(
             }),
             _ => None,
         };
-        let unit_fields = if ["rounds", "minutes", "hours", "days"]
-            .iter()
-            .any(|unit| definition.id == format!("effect.duration.{unit}"))
-        {
-            ["rounds", "minutes", "hours", "days"]
-                .iter()
-                .map(|unit| atlas_app_model::FilterUnitFieldView {
-                    field_id: format!("effect.duration.{unit}"),
-                    unit: (*unit).into(),
-                })
-                .collect()
-        } else {
-            Vec::new()
-        };
-        let label = if unit_fields.is_empty() {
-            label
-        } else {
-            "Duration".into()
+        let (label, unit_fields) = match definition.id.rsplit_once('.') {
+            Some(("effect.duration", unit)) if EFFECT_DURATION_UNITS.contains(&unit) => (
+                "Duration".into(),
+                duration_unit_fields("effect.duration", EFFECT_DURATION_UNITS),
+            ),
+            Some((path @ ("spell.duration" | "spell.maximum_duration"), unit))
+                if SPELL_DURATION_UNITS.contains(&unit) =>
+            {
+                (label, duration_unit_fields(path, SPELL_DURATION_UNITS))
+            }
+            _ => (label, Vec::new()),
         };
         let field = FilterEditorFieldView {
             applicable: true,
@@ -374,6 +372,33 @@ pub(crate) fn kind_field_choice_label(path: &str, value: &str) -> Option<String>
         "deity.favored_weapons" => Some(crate::physical_labels::base_type(value)),
         "ancestry.vision" if value == "low-light-vision" => Some("Low-light vision".into()),
         _ => None,
+    }
+}
+
+const EFFECT_DURATION_UNITS: &[&str] = &["rounds", "minutes", "hours", "days"];
+const SPELL_DURATION_UNITS: &[&str] = &[
+    "minutes", "rounds", "hours", "days", "weeks", "months", "years",
+];
+
+fn duration_unit_fields(prefix: &str, units: &[&str]) -> Vec<atlas_app_model::FilterUnitFieldView> {
+    units
+        .iter()
+        .map(|unit| atlas_app_model::FilterUnitFieldView {
+            field_id: format!("{prefix}.{unit}"),
+            unit: (*unit).into(),
+        })
+        .collect()
+}
+
+fn choice_label(path: &str, value: &str) -> String {
+    match (path, value) {
+        ("spell.recorded_defenses", "ac") => "AC".into(),
+        ("spell.recorded_defenses", "no_defense") => "No recorded defense".into(),
+        ("spell.saving_throws", "no_save") => "No recorded save".into(),
+        ("spell.duration.kind", "maximum") => "Up to a limit".into(),
+        ("spell.duration.kind", "conditional") => "Varies or conditional".into(),
+        ("spell.duration.kind", "unlisted") => "No listed duration".into(),
+        _ => words(value),
     }
 }
 

@@ -364,6 +364,8 @@ const PROJECTION_TABLES: &[&str] = &[
     "spell_projection",
     "spell_traditions",
     "spell_damage_entries",
+    "spell_filter_defenses",
+    "spell_filter_effects",
     "spell_damage_kinds",
     "physical_projection",
     "weapon_projection",

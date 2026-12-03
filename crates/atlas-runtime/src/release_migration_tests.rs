@@ -73,7 +73,18 @@ fn expect_new_reference_storage(
         ),
         (
             "spell_projection",
-            vec![missing.clone(), Null, missing, Null],
+            vec![
+                missing.clone(),
+                Null,
+                missing.clone(),
+                Null,
+                missing.clone(),
+                missing,
+                Null,
+                Null,
+                Null,
+                Null,
+            ],
         ),
     ] {
         for row in tables.get_mut(table).unwrap() {
@@ -94,6 +105,8 @@ fn expect_new_reference_storage(
         "deity_sanctification_options",
         "hazard_disable_skills",
         "record_progression",
+        "spell_filter_defenses",
+        "spell_filter_effects",
     ] {
         assert_eq!(tables.insert(name.into(), vec![]), None);
     }

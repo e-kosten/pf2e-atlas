@@ -1491,6 +1491,63 @@ fn query_catalog_and_preparation_identity_require_current_artifacts() {
 }
 
 #[test]
+fn incremental_spell_publication_updates_defense_duration_and_removed_forms() {
+    let mut input = fixture(false);
+    let update_spell = |input: &mut IndexBuildInput, system| {
+        let mut spell = record(
+            "items",
+            "Item",
+            json!({"_id":"cccccccccccccccc","name":"Dragon Spell","type":"spell","system":system}),
+        );
+        spell.preparation_context_hash = input.context.preparation_sha256().unwrap();
+        input.records[2] = spell;
+        synchronize_fixture_terms(input);
+    };
+    update_spell(
+        &mut input,
+        json!({
+            "traits":{"value":["attack"]},"defense":null,"damage":{},
+            "duration":{"value":"10 minutes","sustained":false},
+            "overlays":{"ray":{"overlayType":"override","system":{
+                "damage":{"one":{"formula":"2d6","type":"fire"}}
+            }}}
+        }),
+    );
+    let (_directory, path) = build(&input);
+    let facts = || {
+        let connection = Connection::open(&path).unwrap();
+        connection
+            .query_row(
+                "SELECT f.matches,p.duration_seconds,
+                (SELECT count(*) FROM spell_filter_effects e WHERE e.spell_id=p.id AND e.damage=1)
+             FROM spell_projection p JOIN spell_filter_defenses f ON f.spell_id=p.id
+             WHERE f.value='ac'",
+                [],
+                |row| {
+                    Ok((
+                        row.get::<_, bool>(0)?,
+                        row.get::<_, i64>(1)?,
+                        row.get::<_, i64>(2)?,
+                    ))
+                },
+            )
+            .unwrap()
+    };
+    assert_eq!(facts(), (true, 600, 1));
+
+    update_spell(
+        &mut input,
+        json!({
+            "traits":{"value":[]},"defense":null,"damage":{},
+            "duration":{"value":"1 hour","sustained":false}
+        }),
+    );
+    crate::test_support::publish_input(&path, &input).unwrap();
+    assert_eq!(facts(), (false, 3600, 0));
+    crate::validate_artifact(&path).unwrap();
+}
+
+#[test]
 fn incremental_publication_preserves_unchanged_rows_and_saved_references() {
     let input = fixture(true);
     let (_directory, path) = build(&input);

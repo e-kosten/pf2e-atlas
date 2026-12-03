@@ -17,6 +17,7 @@ const RARITY: &str = "rarity";
 const TRAITS: &str = "traits";
 const TRADITION: &str = "spell.traditions";
 const CAST_ACTIONS: &str = "spell.casting_form";
+const SPELL_DEFENSE: &str = "spell.recorded_defenses";
 const CAST_TIME: &str = "spell.casting_time";
 
 fn specialists(kind: &str) -> &'static [&'static str] {
@@ -42,7 +43,7 @@ fn specialists(kind: &str) -> &'static [&'static str] {
         "heritage" => &["heritage.ancestry.slug", "heritage.versatile"],
         "ritual" => &[CAST_TIME],
         "shield" => &["shield.hardness", "shield.broken_threshold", PRICE],
-        "cantrip" | "focus_spell" | "spell" => &[TRADITION, CAST_ACTIONS],
+        "cantrip" | "focus_spell" | "spell" => &[TRADITION, CAST_ACTIONS, SPELL_DEFENSE],
         "vehicle" => &["body.size"],
         "weapon" => &[
             "weapon.category",
@@ -116,7 +117,9 @@ fn family(kind: &str) -> Option<&'static str> {
 
 fn covers(field: &FilterEditorFieldView, kind: &str) -> bool {
     let usable = match field.definition.id.as_str() {
-        TRADITION | CAST_ACTIONS => matches!(kind, "cantrip" | "focus_spell" | "spell"),
+        TRADITION | CAST_ACTIONS | SPELL_DEFENSE => {
+            matches!(kind, "cantrip" | "focus_spell" | "spell")
+        }
         CAST_TIME => kind == "ritual",
         LEVEL => !matches!(kind, "army_war_action" | "kingdom_activity"),
         _ => true,
@@ -287,7 +290,7 @@ fn quick_specialists(
 ) -> Vec<&'static str> {
     let named_fields: &[&str] = match scope.named_parent {
         Some("all_equipment") => &[PRICE, BULK],
-        Some("all_spells") => &[TRADITION, CAST_ACTIONS],
+        Some("all_spells") => &[TRADITION, CAST_ACTIONS, SPELL_DEFENSE],
         _ => &[],
     };
     if !named_fields.is_empty() {
@@ -333,6 +336,13 @@ fn quick_specialists(
             .then(a.cmp(b))
     });
     let limit = match scope.atoms.as_slice() {
+        atoms
+            if atoms
+                .iter()
+                .all(|kind| matches!(*kind, "spell" | "cantrip" | "focus_spell")) =>
+        {
+            3
+        }
         ["weapon"] => 4,
         ["armor" | "consumable" | "general_equipment" | "shield"] => 3,
         _ => 2,
@@ -661,7 +671,15 @@ mod tests {
             (&["spell", "ritual"], vec!["kind", "Rank", RARITY, TRAITS]),
             (
                 &["cantrip", "focus_spell", "spell"],
-                vec!["kind", "Rank", RARITY, TRAITS, TRADITION, CAST_ACTIONS],
+                vec![
+                    "kind",
+                    "Rank",
+                    RARITY,
+                    TRAITS,
+                    TRADITION,
+                    CAST_ACTIONS,
+                    SPELL_DEFENSE,
+                ],
             ),
             (&["cantrip", "ritual"], vec!["kind", "Rank", RARITY, TRAITS]),
             (&["spell", "background"], vec!["kind", "Rank", RARITY]),
@@ -753,7 +771,15 @@ mod tests {
         let toolbar = view(exclusion.clone());
         assert_eq!(
             field_order(&toolbar),
-            vec!["kind", "Rank", RARITY, TRAITS, TRADITION, CAST_ACTIONS]
+            vec![
+                "kind",
+                "Rank",
+                RARITY,
+                TRAITS,
+                TRADITION,
+                CAST_ACTIONS,
+                SPELL_DEFENSE
+            ]
         );
         assert_eq!(serde_json::to_value(toolbar.kind_scope).unwrap(), exclusion);
         assert!(!toolbar.has_refinements);
@@ -796,7 +822,14 @@ mod tests {
             ("all_equipment", &["Level", RARITY, TRAITS, PRICE, BULK]),
             (
                 "all_spells",
-                &["Rank", RARITY, TRAITS, TRADITION, CAST_ACTIONS],
+                &[
+                    "Rank",
+                    RARITY,
+                    TRAITS,
+                    TRADITION,
+                    CAST_ACTIONS,
+                    SPELL_DEFENSE,
+                ],
             ),
             ("ammunition", &["Level", RARITY, TRAITS, PRICE]),
             (
@@ -830,11 +863,25 @@ mod tests {
             ("bonus_feat", &["Level", TRAITS, "action.type"]),
             (
                 "cantrip",
-                &["Rank", RARITY, TRAITS, TRADITION, CAST_ACTIONS],
+                &[
+                    "Rank",
+                    RARITY,
+                    TRAITS,
+                    TRADITION,
+                    CAST_ACTIONS,
+                    SPELL_DEFENSE,
+                ],
             ),
             (
                 "focus_spell",
-                &["Rank", RARITY, TRAITS, TRADITION, CAST_ACTIONS],
+                &[
+                    "Rank",
+                    RARITY,
+                    TRAITS,
+                    TRADITION,
+                    CAST_ACTIONS,
+                    SPELL_DEFENSE,
+                ],
             ),
             ("character", &["Level", "languages"]),
             (
@@ -910,7 +957,17 @@ mod tests {
             ),
             ("skill_feat", &["Level", RARITY, TRAITS, "action.type"]),
             ("society_boon", &["Level", RARITY]),
-            ("spell", &["Rank", RARITY, TRAITS, TRADITION, CAST_ACTIONS]),
+            (
+                "spell",
+                &[
+                    "Rank",
+                    RARITY,
+                    TRAITS,
+                    TRADITION,
+                    CAST_ACTIONS,
+                    SPELL_DEFENSE,
+                ],
+            ),
             ("treasure", &["Level", PRICE]),
             ("vehicle", &["Level", RARITY, TRAITS, "body.size"]),
             (

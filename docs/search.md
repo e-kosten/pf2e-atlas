@@ -89,7 +89,7 @@ For **Base Type**, search with a readable name such as “Chain Mail,” or use
 Choose **Kind** to start browsing with an empty search box or narrow your
 current search. Search brings frequently used filters into the quick row.
 **Background** shows **Restricted boost** and **Skill training**. **All spells**
-shows **Rank**, **Tradition**, and **Cast actions**.
+shows **Rank**, **Tradition**, **Cast actions**, and **Defense**.
 
 For a selection of several kinds, quick filters generally cover the entire
 selection. Named groups can offer useful filters with narrower coverage. For
@@ -101,6 +101,26 @@ filters. When only the Kind selection remains, use **Clear Kind** to return to
 all kinds. The search box has its own clear action. Applied filters stay
 visible when their quick control moves out of the toolbar, and **Advanced**
 can edit the full expression.
+
+### Find spells by defense, effect, or duration
+
+In **Defense**, include Fortitude or Will to fill a gap in a repertoire, or
+exclude Reflex. The choices use Foundry’s recorded saves and passive defenses,
+including the AC default for non-ritual Attack spells. In Advanced, **Saving
+Throw** offers **No recorded save**, which also finds AC attacks. **No recorded
+defense** covers spells with no save or passive defense in those fields. Some
+spells describe additional checks in their rules text.
+
+In Advanced, **Deals damage** and **Heals HP** can both match a spell. **Damage
+Type** finds damage of that type, including damage from an authored casting
+form. For example, choose Fire to find Blazing Bolt.
+
+**Duration** compares fixed base durations in the unit you choose. **Maximum
+duration** compares explicit “up to” limits. Use **Duration kind** for choices
+such as **Unlimited** or **Until daily preparations**. **Sustained** is a
+separate condition. For example, combine **Duration** of at least 10 minutes
+with **Sustained** set to **No**. The spell page shows the original duration,
+including any conditions in the rules text.
 
 ### Find feats and dedications by prerequisite
 

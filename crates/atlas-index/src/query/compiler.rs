@@ -207,6 +207,39 @@ pub(crate) fn bound_field(d: &Descriptor, scope: Option<&str>) -> BoundField {
                 ),
                 owner_id: "r.record_id".to_owned(),
             },
+            Binding::SpellDuration { unit, maximum } => spell_duration(unit, *maximum),
+            Binding::SpellDefenses { saves_only } => {
+                let owner_id = spell_owner();
+                let excluded = non_defense_members(*saves_only);
+                let state = family_field("spell_projection", "recorded_defense_state", false, None);
+                BoundField {
+                    value: "NULL".into(),
+                    state: format!(
+                        "CASE coalesce({state},'missing') WHEN 'value' THEN
+                           CASE WHEN EXISTS(SELECT 1 FROM spell_filter_defenses s
+                             WHERE s.spell_id={owner_id} AND s.value NOT IN ({excluded}) AND s.matches IS NOT NULL)
+                             THEN 'value' ELSE 'invalid' END
+                           ELSE coalesce({state},'missing') END"
+                    ),
+                    owner_id,
+                }
+            }
+            Binding::SpellDamageTypes => BoundField {
+                value: "NULL".into(),
+                state: spell_effect_state(&spell_effect(
+                    "e.damage AND e.type IS NOT NULL",
+                    "e.damage AND (e.type IS NOT NULL OR NULL)",
+                )),
+                owner_id: spell_owner(),
+            },
+            Binding::SpellEffect { kind } => {
+                let value = spell_effect(&format!("e.{kind}"), &format!("e.{kind}"));
+                BoundField {
+                    state: spell_effect_state(&value),
+                    value,
+                    owner_id: spell_owner(),
+                }
+            }
             Binding::Duration { unit } => {
                 let unit_state =
                     family_field("effect_projection", "duration_unit_state", false, scope);
@@ -231,6 +264,53 @@ pub(crate) fn bound_field(d: &Descriptor, scope: Option<&str>) -> BoundField {
     }
     result
 }
+fn spell_owner() -> String {
+    family_field("spell_projection", "id", false, None)
+}
+
+fn non_defense_members(saves_only: bool) -> &'static str {
+    if saves_only {
+        "'ac','no_defense'"
+    } else {
+        "'no_save'"
+    }
+}
+
+fn spell_duration(unit: &str, maximum: bool) -> BoundField {
+    let kind = family_field("spell_projection", "duration_kind", false, None);
+    let kind_state = family_field("spell_projection", "duration_kind_state", false, None);
+    let expected = if maximum { "maximum" } else { "fixed" };
+    let value = if let Some(divisor) = atlas_record::spell_filters::elapsed_seconds(unit) {
+        let seconds = family_field("spell_projection", "duration_seconds", false, None);
+        format!("({seconds} / {divisor}.0)")
+    } else {
+        let calendar_unit = family_field("spell_projection", "duration_calendar_unit", false, None);
+        let amount = family_field("spell_projection", "duration_calendar_amount", false, None);
+        format!("CASE WHEN {calendar_unit}='{unit}' THEN {amount} END")
+    };
+    BoundField {
+        state: format!(
+            "CASE WHEN coalesce({kind_state},'missing')<>'value' THEN coalesce({kind_state},'missing')
+             WHEN {kind}='{expected}' AND ({value}) IS NOT NULL THEN 'value' ELSE 'not_applicable' END"
+        ),
+        value,
+        owner_id: spell_owner(),
+    }
+}
+
+fn spell_effect(witness: &str, completeness: &str) -> String {
+    let owner = spell_owner();
+    format!(
+        "CASE WHEN EXISTS(SELECT 1 FROM spell_filter_effects e WHERE e.spell_id={owner} AND ({witness}) IS TRUE) THEN 1
+              WHEN {owner} IS NULL OR EXISTS(SELECT 1 FROM spell_filter_effects e
+                WHERE e.spell_id={owner} AND ({completeness}) IS NULL) THEN NULL ELSE 0 END"
+    )
+}
+
+fn spell_effect_state(value: &str) -> String {
+    format!("CASE WHEN ({value}) IS NULL THEN 'missing' ELSE 'value' END")
+}
+
 pub(super) fn family_applicability(d: &Descriptor, scope: Option<&str>) -> Option<String> {
     (!d.definition.family_types.is_empty()).then(|| {
         let families = d
@@ -263,6 +343,24 @@ pub(crate) fn member_relation(
     }
     if let Binding::Prerequisites(kind) = d.binding {
         return Ok(super::prerequisites::member_relation(kind, alias));
+    }
+    if let Binding::SpellDefenses { saves_only } = d.binding {
+        let extra = if saves_only {
+            "'ac','no_defense'"
+        } else {
+            "'no_save'"
+        };
+        return Ok(format!(
+            "spell_filter_defenses {alias} WHERE {alias}.spell_id={} AND {alias}.matches=1 AND {alias}.value NOT IN ({extra})",
+            spell_owner()
+        ));
+    }
+    if matches!(d.binding, Binding::SpellDamageTypes) {
+        return Ok(format!(
+            "(SELECT spell_id,type AS value FROM spell_filter_effects WHERE damage=1 AND type IS NOT NULL) {alias}
+             WHERE {alias}.spell_id={}",
+            spell_owner()
+        ));
     }
     let (parent, table, owner, kind) = match &d.binding {
         Binding::Set {
@@ -525,12 +623,22 @@ fn compile_tree(
             let b = bound_field(d, scope);
             let checks = values
                 .iter()
-                .map(|v| {
-                    Ok(format!(
-                        "EXISTS(SELECT 1 FROM {} AND t.value={})",
-                        member_relation(d, scope, "t")?,
-                        parameter(parameters, Value::Text(v.clone()))
-                    ))
+                .map(|value| {
+                    let parameter = parameter(parameters, Value::Text(value.clone()));
+                    Ok(match d.binding {
+                        Binding::SpellDefenses { .. } => format!(
+                            "(SELECT t.matches FROM spell_filter_defenses t WHERE t.spell_id={} AND t.value={parameter})",
+                            spell_owner()
+                        ),
+                        Binding::SpellDamageTypes => {
+                            let expression = format!("e.damage AND e.type={parameter}");
+                            spell_effect(&expression, &expression)
+                        }
+                        _ => format!(
+                            "EXISTS(SELECT 1 FROM {} AND t.value={parameter})",
+                            member_relation(d, scope, "t")?,
+                        ),
+                    })
                 })
                 .collect::<Result<Vec<_>, crate::IndexError>>()?;
             let check = checks.join(if *op == QuerySetMatch::IncludesAll {
@@ -538,14 +646,16 @@ fn compile_tree(
             } else {
                 " OR "
             });
-            guarded(
-                b.state,
-                if *op == QuerySetMatch::ExcludesAny {
-                    format!("NOT ({check})")
-                } else {
-                    check
-                },
-            )
+            let check = if *op == QuerySetMatch::ExcludesAny {
+                format!("NOT ({check})")
+            } else {
+                check
+            };
+            if matches!(d.binding, Binding::SpellDamageTypes) {
+                check
+            } else {
+                guarded(b.state, check)
+            }
         }
         QueryExpression::Exists {
             collection,
