@@ -812,7 +812,9 @@ export function FilterControls({
       className="filter-controls__criteria"
       hidden={collapseToolbar && compactToolbar && !criteriaOpen}
       onFocusCapture={
-        collapseToolbar && !criteriaOpen ? () => setCriteriaOpen(true) : undefined
+        collapseToolbar && criteriaPreference !== true
+          ? () => setCriteriaOpen(true)
+          : undefined
       }
       // Inner popups and drawers own Escape while their editors are active.
       onKeyDown={(event) => {
@@ -884,7 +886,10 @@ export function FilterControls({
                         desktopToolbar={desktopToolbar}
                         aria-expanded={criteriaOpen}
                         aria-controls={compactToolbar ? criteriaId : filterBodyId}
-                        onClick={() => setCriteriaOpen(!criteriaOpen)}
+                        onClick={(event) => {
+                          event.currentTarget.focus({ preventScroll: true });
+                          setCriteriaOpen(!criteriaOpen);
+                        }}
                       />
                     </Tooltip>
                   </div>

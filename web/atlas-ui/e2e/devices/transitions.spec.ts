@@ -123,7 +123,6 @@ test("desktop Search can hide active filters while keeping the open reader", asy
     const toolbar = button.closest(".filter-toolbar")!;
     const height = () => toolbar.getBoundingClientRect().height;
     const frames = [height()];
-    button.focus();
     button.click();
     for (let frame = 0; frame < 8; frame++) {
       await new Promise(requestAnimationFrame);
@@ -162,6 +161,21 @@ test("desktop Search can hide active filters while keeping the open reader", asy
   await expect(showFilters).toBeFocused();
   await expect(kind).toBeHidden();
   await expect(page).toHaveURL(filteredUrl);
+});
+
+test("focused desktop filters stay open when the toolbar becomes compact", async ({
+  page,
+}) => {
+  await page.goto(`/search?filter=${creatureFilter}`);
+  const kind = page.getByRole("button", { name: "Edit Kind filter", exact: true });
+  await expect(kind).toBeVisible();
+  await kind.focus();
+
+  await page.setViewportSize({ width: 1100, height: 500 });
+  await expect(
+    page.getByRole("button", { name: "Filters (1)", exact: true }),
+  ).toHaveAttribute("aria-expanded", "true");
+  await expect(kind).toBeFocused();
 });
 
 test("sparse desktop Search keeps filter actions beside the criteria", async ({
