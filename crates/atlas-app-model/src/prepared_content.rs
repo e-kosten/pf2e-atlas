@@ -114,6 +114,9 @@ pub enum ContentControlKindView {
     Damage {
         formula: String,
         options: std::collections::BTreeMap<String, String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(feature = "openapi", schema(nullable = false))]
+        encounter_damage: Option<EncounterInlineDamageView>,
         #[cfg_attr(feature = "openapi", schema(required))]
         literal: Option<ContentRollPresentationView>,
         #[cfg_attr(feature = "openapi", schema(required))]
@@ -133,6 +136,27 @@ pub enum ContentControlKindView {
         shape: Option<String>,
         options: std::collections::BTreeMap<String, String>,
     },
+}
+
+/// A participant-bound presentation for one authored damage interaction.
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct EncounterInlineDamageView {
+    #[cfg_attr(feature = "openapi", schema(required))]
+    pub label: Option<InlineDamageLabelView>,
+    #[cfg_attr(feature = "openapi", schema(required))]
+    pub unavailable_reason: Option<String>,
+    /// Types of the evaluated parts, in source order, when the immediate damage minimum applies.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub immediate_damage_types: Vec<String>,
+}
+
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct InlineDamageLabelView {
+    pub before: String,
+    pub formula: String,
+    pub after: String,
 }
 
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
@@ -202,6 +226,16 @@ pub struct ContentRollEncounterContext {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ContentRollResultView {
     pub components: Vec<ContentRollComponentResultView>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "openapi", schema(nullable = false))]
+    pub damage_total: Option<ContentRollDamageTotalView>,
+}
+
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ContentRollDamageTotalView {
+    pub total: i32,
+    pub minimum_adjustment: i32,
 }
 
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]

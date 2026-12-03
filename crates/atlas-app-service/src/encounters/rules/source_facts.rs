@@ -315,7 +315,7 @@ pub(in crate::encounters) fn authored_stat_baseline(
         let casting_ability = entry.and_then(casting_ability);
         let attack = entry.and_then(|entry| match entry {ItemSourceView::SpellcastingEntrySource(source) => SourceFieldView::from(&source.system).and_then(|s| (&s.spelldc).into()).and_then(|s| (&s.value).into()).value(), _ => None}).or_else(|| item.melee_attack().value());
         let dc = entry.and_then(|entry| match entry {ItemSourceView::SpellcastingEntrySource(source) => SourceFieldView::from(&source.system).and_then(|s| (&s.spelldc).into()).and_then(|s| (&s.dc).into()).value(), _ => None});
-        let mut activity = MechanicActivityView {calculation_unavailable: heightening_error, traits_known: traits.is_some(), is_ranged: ranged, activity_id: node.id().value().cloned().unwrap_or_default(), label: node.name().value().cloned().unwrap_or_default(), kind, traits: traits.unwrap_or_default(), navigation, notes: vec![], rolls: vec![], damage: vec![], attack_ability: if kind == MechanicActivityKindView::Strike {attack_ability} else {casting_ability}, difficulty_class: dc.map(|n| StatValueView { notes: vec![],target: StatisticTarget::SpellDc, label: "Spell DC".into(), ability: casting_ability, base_value: n.clone(), adjusted_value: n.clone(), modifiers: vec![], suppressed_modifiers: vec![]}), spell_usage: spell_usage(item)};
+        let mut activity = MechanicActivityView {attack_unavailable: vec![], dc_unavailable: vec![], traits_known: traits.is_some(), is_ranged: ranged, activity_id: node.id().value().cloned().unwrap_or_default(), label: node.name().value().cloned().unwrap_or_default(), kind, traits: traits.unwrap_or_default(), navigation, notes: vec![], rolls: vec![], damage: vec![], attack_ability: if kind == MechanicActivityKindView::Strike {attack_ability} else {casting_ability}, difficulty_class: dc.map(|n| StatValueView { notes: vec![],target: StatisticTarget::SpellDc, label: "Spell DC".into(), ability: casting_ability, base_value: n.clone(), adjusted_value: n.clone(), modifiers: vec![], suppressed_modifiers: vec![]}), spell_usage: spell_usage(item)};
         if let Some(number) = attack { activity.rolls.push(ActivityRollView {roll_id: "attack".into(), label: "Attack".into(), base_value: number.clone(), adjusted_value: number.clone(), surface: ActivityRollSurfaceView::AttackRoll, modifiers: vec![], suppressed_modifiers: vec![]}); }
         if let Some(damage) = item.melee_damage().value() {
             for (source_ordinal, (id, damage)) in damage.entries.iter().enumerate() {
@@ -353,11 +353,19 @@ pub(in crate::encounters) fn authored_stat_baseline(
                 activity.damage.push(DamageExpressionView {ability_known: apply_ability == Some(false) || ability.is_some(), ability, unavailable_reason, source_ordinal, damage_id: id.clone(), label: None, formula: formula.clone(), adjusted_formula: None, damage_type: SourceFieldView::from(&damage.r#type).value().copied().map(atlas_foundry_model::generated::ModularConfigDamageType::as_str).map(str::to_owned), category, effect_kind, modifiers: ability_modifiers, suppressed_modifiers: vec![]});
             }
         }
-        if let Some(reason) = &activity.calculation_unavailable {
+        if let Some(reason) = heightening_error {
             activity.rolls.clear();
             activity.difficulty_class = None;
-            for damage in &mut activity.damage {damage.unavailable_reason=Some(reason.clone());}
-            activity.notes.push(atlas_app_model::RuntimeEffectNoteView {source:"spell-rank".into(),label:"Spell rank".into(),reason:reason.clone()});
+            for damage in &mut activity.damage {
+                damage.unavailable_reason = Some(reason.clone());
+            }
+            let note = atlas_app_model::RuntimeEffectNoteView {
+                source: "spell-rank".into(),
+                label: "Spell rank".into(),
+                reason,
+            };
+            activity.attack_unavailable.push(note.clone());
+            activity.dc_unavailable.push(note);
         }
         block.activities.push(activity);
     });
@@ -441,6 +449,45 @@ fn casting_ability(
             SourceAbility::Empty => Ability::Charisma,
         })
 }
+pub(crate) fn inline_damage_limited(
+    item: atlas_record::source_record::ItemSourceView<'_>,
+) -> Option<bool> {
+    use super::super::stat_block::SpellUsage;
+    use atlas_record::source_record::ItemSourceView;
+
+    fn present<T>(field: SourceFieldView<'_, T>) -> Option<bool> {
+        match field {
+            SourceFieldView::Value(_) => Some(true),
+            SourceFieldView::Missing | SourceFieldView::Null | SourceFieldView::NotApplicable => {
+                Some(false)
+            }
+            _ => None,
+        }
+    }
+
+    match item {
+        ItemSourceView::AbilitySource(ability) => {
+            let frequency = present(item.activity_frequency());
+            let death_note = match SourceFieldView::from(&ability.system)
+                .and_then(|system| (&system.death_note).into())
+            {
+                SourceFieldView::Value(value) => Some(*value),
+                SourceFieldView::Missing | SourceFieldView::Null => Some(false),
+                _ => None,
+            };
+            if frequency == Some(true) || death_note == Some(true) {
+                Some(true)
+            } else {
+                Some(frequency? || death_note?)
+            }
+        }
+        ItemSourceView::SpellSource(_) => {
+            spell_usage(item).map(|usage| usage == SpellUsage::Limited)
+        }
+        _ => Some(false),
+    }
+}
+
 fn spell_usage(
     item: atlas_record::source_record::ItemSourceView<'_>,
 ) -> Option<super::super::stat_block::SpellUsage> {

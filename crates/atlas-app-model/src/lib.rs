@@ -252,8 +252,9 @@ pub use list::{
 };
 pub use prepared_content::{
     CheckDetailsView, ContentControlKindView, ContentControlView, ContentRollComponentResultView,
-    ContentRollComponentView, ContentRollEncounterContext, ContentRollOffer,
-    ContentRollPresentationView, ContentRollResultView, InlineCheckDcValueView, InlineCheckDcView,
+    ContentRollComponentView, ContentRollDamageTotalView, ContentRollEncounterContext,
+    ContentRollOffer, ContentRollPresentationView, ContentRollResultView,
+    EncounterInlineDamageView, InlineCheckDcValueView, InlineCheckDcView, InlineDamageLabelView,
     PreparedContentFieldView, PreparedFieldBodyView, PreparedInclusionView, PreparedReferenceView,
     PreparedRuleTagHelpView, PreparedSectionRenderingView, RollContentRequest, RollUnitView,
     RoutineHeaderView,

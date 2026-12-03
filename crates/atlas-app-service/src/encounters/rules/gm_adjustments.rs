@@ -203,7 +203,11 @@ pub(in crate::encounters) fn observe(
         .map(|source| {
             let effective = block.activities.iter().find(|activity| {
                 activity.navigation == source.navigation
-                    && activity.calculation_unavailable.is_none()
+                    && if *target == AdjustmentTarget::SpellDcs {
+                        activity.dc_unavailable.is_empty()
+                    } else {
+                        activity.attack_unavailable.is_empty()
+                    }
             });
             let value = effective.and_then(|activity| {
                 if *target == AdjustmentTarget::SpellDcs {

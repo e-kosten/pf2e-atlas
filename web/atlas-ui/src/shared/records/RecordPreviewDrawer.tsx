@@ -1,5 +1,5 @@
 import { ConfigProvider } from "antd";
-import { InlineDcCurrent, ParticipantReading } from "./encounterReading";
+import { EncounterContentCurrent, ParticipantReading } from "./encounterReading";
 import { RecordReferenceDrawer } from "./RecordReferenceDrawer";
 import type { RecordPreviewContentProps } from "./recordPreviewTypes";
 import type { useRecordPreview } from "./useRecordPreview";
@@ -23,7 +23,7 @@ export function RecordPreviewDrawer({
   if (!preview.destination || !preview.showDrawer) return null;
   return (
     <ParticipantReading value={preview.participantReading}>
-      <InlineDcCurrent value={preview.inlineDcsCurrent}>
+      <EncounterContentCurrent value={preview.encounterContentCurrent}>
         <RecordReferenceDrawer
           {...options}
           primaryCopy={primaryCopy}
@@ -60,7 +60,7 @@ export function RecordPreviewDrawer({
           requestedNavigation={preview.selection}
           landing={preview.landing}
         />
-      </InlineDcCurrent>
+      </EncounterContentCurrent>
     </ParticipantReading>
   );
 }

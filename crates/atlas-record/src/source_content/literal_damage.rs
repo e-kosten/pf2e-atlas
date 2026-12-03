@@ -10,6 +10,8 @@ pub struct LiteralDamageComponent {
     pub has_dice: bool,
     pub expression: atlas_dice::RollPreviewExpression,
     pub kind: LiteralDamageKind,
+    pub damage_type: String,
+    pub persistent: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -193,6 +195,8 @@ fn component(value: &str) -> Option<LiteralDamageComponent> {
             damage_type.to_owned()
         },
         has_dice,
+        damage_type: damage_type.to_owned(),
+        persistent: damage_type == "bleed" || tags.contains(&"persistent"),
         expression,
         kind: if healing && tags.contains(&"damage") {
             LiteralDamageKind::DamageOrHealing

@@ -3849,6 +3849,9 @@
           },
           {
             "properties": {
+              "encounter_damage": {
+                "$ref": "#/components/schemas/EncounterInlineDamageView"
+              },
               "formula": {
                 "type": "string"
               },
@@ -4068,6 +4071,23 @@
         ],
         "type": "object"
       },
+      "ContentRollDamageTotalView": {
+        "properties": {
+          "minimum_adjustment": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "total": {
+            "format": "int32",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "total",
+          "minimum_adjustment"
+        ],
+        "type": "object"
+      },
       "ContentRollEncounterContext": {
         "description": "Identity and revision only; numeric context is always reread on the server.",
         "properties": {
@@ -4261,6 +4281,9 @@
               "$ref": "#/components/schemas/ContentRollComponentResultView"
             },
             "type": "array"
+          },
+          "damage_total": {
+            "$ref": "#/components/schemas/ContentRollDamageTotalView"
           }
         },
         "required": [
@@ -7089,6 +7112,39 @@
         },
         "required": [
           "encounters"
+        ],
+        "type": "object"
+      },
+      "EncounterInlineDamageView": {
+        "description": "A participant-bound presentation for one authored damage interaction.",
+        "properties": {
+          "immediate_damage_types": {
+            "description": "Types of the evaluated parts, in source order, when the immediate damage minimum applies.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "label": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/InlineDamageLabelView"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "unavailable_reason": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "label",
+          "unavailable_reason"
         ],
         "type": "object"
       },
@@ -12481,6 +12537,25 @@
         "required": [
           "values",
           "modifiers"
+        ],
+        "type": "object"
+      },
+      "InlineDamageLabelView": {
+        "properties": {
+          "after": {
+            "type": "string"
+          },
+          "before": {
+            "type": "string"
+          },
+          "formula": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "before",
+          "formula",
+          "after"
         ],
         "type": "object"
       },
@@ -24019,7 +24094,8 @@
             ]
           },
           "participant_variant": {
-            "$ref": "#/components/schemas/EncounterParticipantVariantView"
+            "$ref": "#/components/schemas/EncounterParticipantVariantView",
+            "description": "Elite and Weak apply to creatures. Normal can clear an older hazard or PC variant."
           },
           "side": {
             "$ref": "#/components/schemas/EncounterParticipantSideView"

@@ -131,6 +131,7 @@ fn contextual_rendering_preserves_authored_labels_references_and_source_options(
             item_rank: Some(5),
             ..context
         },
+        None,
     );
     assert!(rendered.contains("DC 7 flat check"));
     assert!(!rendered.contains("your stupefied value"));
@@ -193,6 +194,7 @@ fn healing_uses_the_authored_hit_point_unit_without_losing_typed_or_mixed_labels
             actor_level: Some(5),
             ..Default::default()
         },
+        None,
     );
     let text = prepared_plain_text(&rendered).unwrap();
     assert!(text.contains("Regains 3d6 Hit Points. 1d6 Hit Points."));

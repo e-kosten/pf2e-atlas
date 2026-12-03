@@ -384,14 +384,13 @@ impl<'a> LoadedRecordDetail<'a> {
             self.source(),
             &request.address.owners,
             rank,
-        );
+        )
+        .with_runtime(runtime.as_ref());
         if context.formula.item_is_spell {
             context.spell_rank = rank;
             context.formula.item_rank = rank;
         }
-        if let Some(runtime) = runtime {
-            context.apply_runtime(&runtime, &cached.interactions);
-        }
+        context.apply_runtime(&cached.interactions);
         crate::prepared_content::content_controls(
             std::slice::from_ref(interaction),
             Some((&locator, &context)),

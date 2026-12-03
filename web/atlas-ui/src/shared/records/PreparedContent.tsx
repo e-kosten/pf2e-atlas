@@ -24,9 +24,11 @@ import {
 } from "react";
 import { createPortal } from "react-dom";
 import { CheckDetails } from "./CheckDetails";
-import { InlineDcCurrent } from "./encounterReading";
+import { EncounterContentCurrent } from "./encounterReading";
 import { ContentRoll } from "../dice/ContentRoll";
+import { ValueExplanation } from "../ui/ValueExplanation";
 import type {
+  InlineDamageLabelView,
   PreparedContentFieldView,
   PreparedFieldBodyView,
   PreparedReferenceView,
@@ -52,6 +54,36 @@ export type RecordReferenceHandler = (
 const NO_RELATIONSHIPS: RecordRelationshipView[] = [];
 // Plain check/area text inside a reference remains part of that reference.
 const ACTIVATION_MARKER = "[data-atlas-reference]";
+
+type DamageLabelState = { authored: Node[]; current?: InlineDamageLabelView };
+
+function showDamageLabel(
+  marker: HTMLElement,
+  labels: WeakMap<HTMLElement, DamageLabelState>,
+  label: InlineDamageLabelView | undefined,
+) {
+  let state = labels.get(marker);
+  if (!state) {
+    state = { authored: Array.from(marker.childNodes) };
+    labels.set(marker, state);
+  }
+  if (
+    state.current?.before === label?.before &&
+    state.current?.formula === label?.formula &&
+    state.current?.after === label?.after
+  )
+    return;
+  state.current = label;
+  if (!label) {
+    marker.replaceChildren(...state.authored);
+    return;
+  }
+  const formula = marker.ownerDocument.createElement("span");
+  formula.setAttribute("data-atlas-roll-formula", "");
+  formula.textContent = label.formula;
+  marker.replaceChildren(label.before, formula, label.after);
+}
+
 export function PreparedContent({
   content,
   relationships = NO_RELATIONSHIPS,
@@ -134,7 +166,7 @@ export function PreparedContentBody({
   references: (PreparedReferenceView | RecordRelationshipView)[];
   onReference: RecordReferenceHandler;
 }) {
-  const inlineDcsCurrent = useContext(InlineDcCurrent);
+  const encounterContentCurrent = useContext(EncounterContentCurrent);
   const sourceSelection = useSourceSectionSelection(sourceLocation, sourceFingerprint);
   const supportedVersion =
     sourceLocation && "trait_key" in sourceLocation
@@ -166,6 +198,13 @@ export function PreparedContentBody({
   const [interactionPortals, setInteractionPortals] = useState<ReactPortal[]>([]);
   const rollHosts = useRef(new Map<string, HTMLElement>());
   const plainCheckText = useRef(new WeakMap<HTMLElement, string>());
+  const damageLabels = useRef(new WeakMap<HTMLElement, DamageLabelState>());
+  const damageActions = useRef(
+    new WeakMap<HTMLElement, { identity: string; host: HTMLElement }>(),
+  );
+  const parkedRollFocus = useRef<{ marker: HTMLElement; host?: HTMLElement } | null>(
+    null,
+  );
   const referenceHandler = useRef(onReference);
   useLayoutEffect(() => {
     referenceHandler.current = onReference;
@@ -372,7 +411,8 @@ export function PreparedContentBody({
             (previousText !== undefined || !marker.childElementCount) &&
             !marker.closest("a, [data-atlas-reference], button"),
           );
-          const label = (inlineDcsCurrent ? dc?.label : undefined) ?? (text || "Check");
+          const label =
+            (encounterContentCurrent ? dc?.label : undefined) ?? (text || "Check");
           if (useText) {
             if (previousText === undefined) {
               plainCheckText.current.set(host, authoredText);
@@ -392,7 +432,7 @@ export function PreparedContentBody({
                 label={label}
                 details={control.details}
                 inlineDc={dc}
-                current={inlineDcsCurrent}
+                current={encounterContentCurrent}
                 iconOnly={!useText}
               />,
               host,
@@ -410,14 +450,40 @@ export function PreparedContentBody({
         marker.removeAttribute("title");
         return;
       }
-      if (
-        (control?.kind === "damage" || control?.kind === "command") &&
-        control.literal
-      ) {
+      if (control?.kind === "damage" || control?.kind === "command") {
+        const damage =
+          control.kind === "damage" && encounterContentCurrent
+            ? control.encounter_damage
+            : undefined;
+        const offer = control.roll;
+        const literal = control.literal;
+        const useRoll =
+          offer && literal && (encounterContentCurrent || !offer.encounter);
+        const reason = damage?.unavailable_reason;
         marker.removeAttribute("role");
-        marker.removeAttribute("tabindex");
-        if (control.roll) {
-          const identity = `${namespace ?? "host"}:${JSON.stringify(control.roll)}`;
+        const ordinal = marker.getAttribute("data-atlas-interaction");
+        const identity = `${namespace ?? "host"}:${ordinal}:${JSON.stringify(useRoll ? offer : reason)}`;
+        // Keep focus in the reading while a revision-bound action is withdrawn.
+        const previous = damageActions.current.get(marker);
+        if (previous && previous.identity !== identity) {
+          const doc = marker.ownerDocument;
+          const focused = doc.activeElement;
+          const dialogId = previous.host
+            .querySelector("button[aria-controls]")
+            ?.getAttribute("aria-controls");
+          if (
+            previous.host.contains(focused) ||
+            (dialogId && doc.getElementById(dialogId)?.contains(focused))
+          ) {
+            marker.tabIndex = -1;
+            marker.focus({ preventScroll: true });
+            parkedRollFocus.current = { marker };
+          }
+          damageActions.current.delete(marker);
+        }
+        if (control.kind === "damage")
+          showDamageLabel(marker, damageLabels.current, damage?.label ?? undefined);
+        if (useRoll || reason) {
           activeRolls.add(identity);
           let host = rollHosts.current.get(identity);
           if (!host) {
@@ -428,17 +494,30 @@ export function PreparedContentBody({
             marker.querySelectorAll<HTMLElement>("[data-atlas-roll-formula]"),
           ).find((node) => node.closest("[data-atlas-interaction]") === marker);
           const target = formula ?? marker;
+          damageActions.current.set(marker, { identity, host });
           attachInlineAction(
             target.closest<HTMLElement>("a[href], button") ?? target,
             host,
           );
           portals.push(
             createPortal(
-              <ContentRoll offer={control.roll} presentation={control.literal} />,
+              reason ? (
+                <ValueExplanation
+                  iconOnly
+                  label="Encounter formula unavailable"
+                  content={reason}
+                >
+                  {null}
+                </ValueExplanation>
+              ) : useRoll ? (
+                <ContentRoll offer={offer} presentation={literal} />
+              ) : null,
               host,
               identity,
             ),
           );
+          if (parkedRollFocus.current?.marker === marker)
+            parkedRollFocus.current.host = host;
         }
         return;
       }
@@ -544,7 +623,18 @@ export function PreparedContentBody({
     }
     setInteractionPortals(portals);
     return () => listeners.forEach((remove) => remove());
-  }, [body, references, openReference, html, inlineDcsCurrent]);
+  }, [body, references, openReference, html, encounterContentCurrent]);
+  useLayoutEffect(() => {
+    const parked = parkedRollFocus.current;
+    if (!parked) return;
+    if (parked.marker.ownerDocument.activeElement === parked.marker) {
+      const button = parked.host?.querySelector("button");
+      if (!button) return;
+      button.focus({ preventScroll: true });
+    }
+    parked.marker.removeAttribute("tabindex");
+    parkedRollFocus.current = null;
+  }, [interactionPortals]);
   useLayoutEffect(() => {
     if (sourceHtml === undefined) return;
     const excluded = new Set<number>(JSON.parse(excludedSections));

@@ -73,7 +73,7 @@ fn project_for_opponent(
         .senses_known
         .then(|| super::senses::blinded_penalty_applies(&available_senses, None))
         .flatten();
-    for cause in super::causes::resolve_causes(participant, opponent, additional, &sources).active {
+    for cause in &conditions.active {
         let c = cause.source;
         let rule = cause.rule;
         use super::condition_effects::{Context, Target, modifiers};
@@ -157,11 +157,18 @@ fn project_for_opponent(
                         );
                         applied = true;
                     }
-                } else if !activity.rolls.is_empty() {
-                    activity.calculation_unavailable =
-                        Some("The attack's attribute or traits are unavailable.".into());
+                } else if !activity.rolls.is_empty() && !is_spellcasting(activity) {
+                    let note = RuntimeEffectNoteView {
+                        source: c.explanation_key(),
+                        label: c.name().into(),
+                        reason: "The attack's attribute or traits are unavailable.".into(),
+                    };
+                    if !activity.attack_unavailable.contains(&note) {
+                        activity.attack_unavailable.push(note);
+                    }
                 }
             }
+            let spellcasting = is_spellcasting(activity);
             if let Some(dc) = &mut activity.difficulty_class {
                 let context = Context::statistic(&dc.target, dc.ability);
                 for (modifier_type, value) in modifiers(rule, cause.value, level, &context) {
@@ -178,9 +185,15 @@ fn project_for_opponent(
                             },
                         );
                         applied = true;
-                    } else {
-                        activity.calculation_unavailable =
-                            Some("The DC's attribute or traits are unavailable.".into());
+                    } else if !spellcasting {
+                        let note = RuntimeEffectNoteView {
+                            source: c.explanation_key(),
+                            label: c.name().into(),
+                            reason: "The DC's attribute or traits are unavailable.".into(),
+                        };
+                        if !activity.dc_unavailable.contains(&note) {
+                            activity.dc_unavailable.push(note);
+                        }
                     }
                 }
             }
@@ -236,6 +249,28 @@ fn project_for_opponent(
         }
     }
     super::gm_adjustments::apply_all(&mut block, &participant.adjustments);
+    let level = block.adjusted_level.as_ref().and_then(Number::as_i64);
+    for activity in block
+        .activities
+        .iter_mut()
+        .filter(|activity| is_spellcasting(activity))
+    {
+        for cause in &conditions.active {
+            note_activity_uncertainty(
+                activity,
+                cause.rule,
+                cause.value,
+                level,
+                false,
+                &RuntimeEffectNoteView {
+                    source: cause.source.explanation_key(),
+                    label: cause.source.name().into(),
+                    reason: "The condition's attribute or trait requirements are unavailable."
+                        .into(),
+                },
+            );
+        }
+    }
     if let Some((condition, adjustment)) = movement_restriction {
         for speed in &mut block.speeds {
             let adjusted_by_gm = !speed.modifiers.is_empty();
@@ -285,17 +320,6 @@ fn project_for_opponent(
         }
     }
     for activity in &mut block.activities {
-        if let Some(reason) = &activity.calculation_unavailable {
-            activity.rolls.clear();
-            activity.difficulty_class = None;
-            if !activity.notes.iter().any(|note| &note.reason == reason) {
-                activity.notes.push(RuntimeEffectNoteView {
-                    source: "condition-calculation".into(),
-                    label: "Calculation".into(),
-                    reason: reason.clone(),
-                });
-            }
-        }
         for damage in &mut activity.damage {
             let delta: i64 = damage.modifiers.iter().map(|m| m.value).sum();
             if delta != 0 && atlas_dice::prepare(&damage.formula).is_err() {
@@ -447,6 +471,57 @@ fn project_for_opponent(
     block
 }
 
+fn is_spellcasting(activity: &super::super::stat_block::MechanicActivityView) -> bool {
+    matches!(
+        activity.kind,
+        MechanicActivityKindView::CastingEntry | MechanicActivityKindView::Spell
+    )
+}
+
+fn note_activity_uncertainty(
+    activity: &mut super::super::stat_block::MechanicActivityView,
+    rule: ConditionRule,
+    value: Option<i64>,
+    level: Option<i64>,
+    activation_uncertain: bool,
+    note: &RuntimeEffectNoteView,
+) {
+    use super::condition_effects::{Context, Target, modifier_candidates, modifiers};
+    let can_change = |context: &Context<'_>, applied: &[Modifier]| {
+        if is_spellcasting(activity) {
+            modifier_candidates(rule, value, level, context).any(|(kind, amount, selected)| {
+                (activation_uncertain || !selected || amount.is_none())
+                    && modifier_can_change(applied, kind, amount)
+            })
+        } else {
+            modifiers(rule, value, level, context)
+                .any(|(kind, amount)| modifier_can_change(applied, kind, amount))
+        }
+    };
+    let attack = Context {
+        target: Target::Attack,
+        ability: activity.attack_ability,
+        initiative: false,
+        auditory: activity
+            .traits_known
+            .then(|| activity.traits.iter().any(|value| value == "auditory")),
+    };
+    let attack_uncertain = activity
+        .rolls
+        .iter()
+        .any(|roll| can_change(&attack, &roll.modifiers));
+    let dc_uncertain = activity
+        .difficulty_class
+        .as_ref()
+        .is_some_and(|dc| can_change(&Context::statistic(&dc.target, dc.ability), &dc.modifiers));
+    if attack_uncertain && !activity.attack_unavailable.contains(note) {
+        activity.attack_unavailable.push(note.clone());
+    }
+    if dc_uncertain && !activity.dc_unavailable.contains(note) {
+        activity.dc_unavailable.push(note.clone());
+    }
+}
+
 fn project_uncertain_sources(
     block: &mut StatBlockView,
     participant: &EncounterParticipant,
@@ -522,35 +597,7 @@ fn project_uncertain_sources(
             }
         }
         for activity in &mut block.activities {
-            let context = Context {
-                target: Target::Attack,
-                ability: activity.attack_ability,
-                initiative: false,
-                auditory: activity
-                    .traits_known
-                    .then(|| activity.traits.iter().any(|value| value == "auditory")),
-            };
-            let attack_uncertain = activity.rolls.iter().any(|roll| {
-                modifiers(cause.rule, cause.value, level, &context)
-                    .any(|(kind, value)| modifier_can_change(&roll.modifiers, kind, value))
-            });
-            let dc_uncertain = activity.difficulty_class.as_ref().is_some_and(|dc| {
-                modifiers(
-                    cause.rule,
-                    cause.value,
-                    level,
-                    &Context::statistic(&dc.target, dc.ability),
-                )
-                .any(|(kind, value)| modifier_can_change(&dc.modifiers, kind, value))
-            });
-            if attack_uncertain || dc_uncertain {
-                activity
-                    .calculation_unavailable
-                    .get_or_insert_with(|| reason.into());
-                if !activity.notes.contains(&note) {
-                    activity.notes.push(note.clone());
-                }
-            }
+            note_activity_uncertainty(activity, cause.rule, cause.value, level, true, &note);
             for damage in &mut activity.damage {
                 if damage.effect_kind == DamageEffectKindView::Damage
                     && modifiers(
@@ -978,7 +1025,10 @@ fn prepare_participant(
                 if let Some(amount) = damage_delta
                     && let Some(damage) = activity.damage.first_mut().filter(|damage| {
                         damage.source_ordinal == 0
-                            && damage.effect_kind == DamageEffectKindView::Damage
+                            && matches!(
+                                damage.effect_kind,
+                                DamageEffectKindView::Damage | DamageEffectKindView::Mixed
+                            )
                     })
                 {
                     damage.modifiers.push(Modifier {

@@ -2316,6 +2316,23 @@ export interface InlineCheckDcView {
   values: InlineCheckDcValueView[];
 }
 
+export interface InlineDamageLabelView {
+  after: string;
+  before: string;
+  formula: string;
+}
+
+/**
+ * A participant-bound presentation for one authored damage interaction.
+ */
+export interface EncounterInlineDamageView {
+  /** Types of the evaluated parts, in source order, when the immediate damage minimum applies. */
+  immediate_damage_types?: string[];
+  label: InlineDamageLabelView | null;
+  /** @nullable */
+  unavailable_reason: string | null;
+}
+
 /**
  * A validated formula before rolling; carries no outcomes or kept/discarded claims.
  */
@@ -2399,6 +2416,7 @@ export type ContentControlKindView = {
   /** @nullable */
   statistic: string | null;
 } | {
+  encounter_damage?: EncounterInlineDamageView;
   formula: string;
   kind: 'damage';
   literal: ContentRollPresentationView | null;
@@ -2427,6 +2445,11 @@ export interface ContentControlView {
 export interface ContentRollComponentResultView {
   label: string;
   outcome: RollOutcome;
+}
+
+export interface ContentRollDamageTotalView {
+  minimum_adjustment: number;
+  total: number;
 }
 
 /**
@@ -2459,6 +2482,7 @@ export interface ContentRollOfferInputSchema {
 
 export interface ContentRollResultView {
   components: ContentRollComponentResultView[];
+  damage_total?: ContentRollDamageTotalView;
 }
 
 export type CoreFallbackReason = typeof CoreFallbackReason[keyof typeof CoreFallbackReason];
@@ -6874,6 +6898,7 @@ export interface UpdateEncounterParticipantEdit {
   initiative?: number | null;
   /** @nullable */
   note?: string | null;
+  /** Elite and Weak apply to creatures. Normal can clear an older hazard or PC variant. */
   participant_variant?: EncounterParticipantVariantView;
   side?: EncounterParticipantSideView;
 }

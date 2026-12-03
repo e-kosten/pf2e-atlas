@@ -29,6 +29,24 @@ pub(super) struct Fixture {
 }
 
 impl Fixture {
+    pub(super) fn seed_legacy_variant(&self, kind: &str) {
+        let workspace =
+            atlas_runtime::initialize_workspace(self._directory.path().join("workspace.sqlite"))
+                .unwrap();
+        let write = workspace
+            .write(atlas_runtime::WORKSPACE_SCHEMA_VERSION)
+            .unwrap();
+        assert_eq!(
+            write.connection().execute(
+                "UPDATE encounter_participants SET participant_kind=?1, participant_variant='elite',
+                    hp_origin='derived_edited', max_hp=43, current_hp=31 WHERE participant_key=?2",
+                [kind, &self.participant_key],
+            ).unwrap(),
+            1
+        );
+        write.commit().unwrap();
+    }
+
     pub fn corrupt_remaster_evidence(&self) {
         let workspace =
             atlas_runtime::initialize_workspace(self._directory.path().join("workspace.sqlite"))

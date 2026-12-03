@@ -2379,23 +2379,18 @@ fn hazard_uses_authored_hp_hardness_and_stealth_without_npc_adjustments() {
     assert!(p.inherent_conditions.as_ref().unwrap().entries.is_empty());
     let mut change = update(p);
     change.participant_variant = Some(EncounterParticipantVariantView::Elite);
-    let p = {
-        let participant_key = p.participant_key.clone();
-        f.worker
-            .update_encounter_participant(&e.encounter_key, &participant_key, change)
-            .and_then(|receipt| f.worker.encounter(&receipt.encounter_key))
-            .map(|detail| {
-                detail
-                    .participants
-                    .into_iter()
-                    .find(|p| p.participant_key == participant_key)
-                    .unwrap()
-            })
-    }
-    .unwrap();
+    let error = f
+        .worker
+        .update_encounter_participant(&e.encounter_key, &p.participant_key, change)
+        .unwrap_err()
+        .into_app_error();
+    assert_eq!(error.code, AppErrorCode::InvalidRequest);
+    let after = f.worker.encounter(&e.encounter_key).unwrap();
+    assert_eq!(after.revision, d.revision);
+    let p = &after.participants[0];
     assert_eq!((p.max_hp, p.current_hp), (Some(40), Some(40)));
     assert_eq!(
-        actor(&p).armor_class.value.clone().unwrap(),
+        actor(p).armor_class.value.clone().unwrap(),
         serde_json::Number::from(18)
     );
 }

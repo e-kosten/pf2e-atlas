@@ -53,7 +53,8 @@ pub(crate) struct StatValueView {
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct MechanicActivityView {
     pub traits_known: bool,
-    pub calculation_unavailable: Option<String>,
+    pub attack_unavailable: Vec<RuntimeEffectNoteView>,
+    pub dc_unavailable: Vec<RuntimeEffectNoteView>,
     pub is_ranged: Option<bool>,
     pub attack_ability: Option<Ability>,
     pub difficulty_class: Option<StatValueView>,

@@ -629,12 +629,12 @@ fn contextual_reference_uses_current_actor_level_and_effective_condition_value()
                     record(
                         "actors",
                         "Actor",
-                        json!({"_id":"contextActor0001","name":"Context creature","type":"npc","system":{"details":{"level":{"value":7},"publicNotes":"<p>@Damage[(ceil(@actor.level/2))d6[untyped]]</p>"},"attributes":{"adjustment":null,"ac":{"value":22},"hp":{"max":60}},"traits":{"value":[],"rarity":"common"}},"items":[{"_id":"consumable000001","type":"consumable","name":"Scroll","system":{"description":{"value":"<p>@Damage[1d4[fire]]</p>"},"spell":{"_id":"nestedspell00001","type":"spell","name":"Stored spell","system":{"level":{"value":1},"description":{"value":"<p>@Damage[(@item.rank + 1d6)[fire]]</p>"}}}}}]}),
+                        json!({"_id":"contextActor0001","name":"Context creature","type":"npc","system":{"details":{"level":{"value":7},"publicNotes":"<p>@Damage[(ceil(@actor.level/2))d6[healing]]</p>"},"attributes":{"adjustment":null,"ac":{"value":22},"hp":{"max":60}},"traits":{"value":[],"rarity":"common"}},"items":[{"_id":"consumable000001","type":"consumable","name":"Scroll","system":{"description":{"value":"<p>@Damage[1d4[fire]]</p>"},"spell":{"_id":"nestedspell00001","type":"spell","name":"Stored spell","system":{"level":{"value":1},"description":{"value":"<p>@Damage[(@item.rank + 1d6)[fire]]</p>"}}}}},{"_id":"ownedWeapon00001","type":"weapon","name":"Fitted weapon","system":{"subitems":[{"_id":"ownedFitting0001","type":"equipment","name":"Fitted part","system":{"description":{"value":"<p>@Damage[1d6[fire]]</p>"}}}]}}]}),
                     ),
                     record(
                         "actors",
                         "Actor",
-                        json!({"_id":"contextUnknown01","name":"Unknown adjustment","type":"npc","system":{"details":{"level":{"value":7},"publicNotes":"<p>@Damage[(ceil(@actor.level/2))d6[untyped]]</p>"},"attributes":{"adjustment":"unsupported","ac":{"value":22},"hp":{"max":60}}}}),
+                        json!({"_id":"contextUnknown01","name":"Unknown adjustment","type":"npc","system":{"details":{"level":{"value":7},"publicNotes":"<p>@Damage[(ceil(@actor.level/2))d6[healing]]</p>"},"attributes":{"adjustment":"unsupported","ac":{"value":22},"hp":{"max":60}}}}),
                     ),
                     record(
                         "conditionitems",
@@ -729,9 +729,9 @@ fn contextual_reference_uses_current_actor_level_and_effective_condition_value()
         )
         .unwrap();
     let mut forged = get_roll(&literal);
-    assert!(forged.encounter.is_none());
+    assert!(forged.encounter.is_some());
     assert!(f.worker.roll_content(forged.clone()).is_ok());
-    forged.encounter = old.encounter.clone();
+    forged.encounter.as_mut().unwrap().participant_revision += 1;
     assert!(f.worker.roll_content(forged).is_err());
 
     item.selection
@@ -814,6 +814,28 @@ fn contextual_reference_uses_current_actor_level_and_effective_condition_value()
             false,
         )
         .unwrap();
+    let mut nested_part = request.clone();
+    nested_part.selection.address.owners = vec![
+        owner("/items", "ownedWeapon00001"),
+        owner("/system/subitems", "ownedFitting0001"),
+    ];
+    let nested = f
+        .worker
+        .encounter_reference(
+            &encounter.slug,
+            &participant.participant_key,
+            nested_part,
+            false,
+        )
+        .unwrap();
+    let nested_roll = get_roll(&nested);
+    assert!(nested_roll.encounter.is_none());
+    assert_eq!(
+        f.worker.roll_content(nested_roll).unwrap().components[0]
+            .outcome
+            .formula,
+        "1d6"
+    );
     let outcome = f.worker.roll_content(get_roll(&updated)).unwrap();
     assert!((3..=18).contains(&outcome.components[0].outcome.total));
     let addressed = f
@@ -835,7 +857,22 @@ fn contextual_reference_uses_current_actor_level_and_effective_condition_value()
         })
         .unwrap();
     assert!(addressed_html.contains("data-atlas-passage-target"));
-    assert!(addressed_html.contains(">3d6</span>"));
+    assert!(addressed_html.contains(">4d6</span>"));
+    let damage_label = |view: &RecordDetailView| {
+        view.presentation.content.iter().find_map(|field| {
+            let PreparedFieldBodyView::Html { controls, .. } = &field.body else {
+                return None;
+            };
+            controls.iter().find_map(|control| match &control.control {
+                ContentControlKindView::Damage {
+                    encounter_damage: Some(damage),
+                    ..
+                } => damage.label.as_ref().map(|label| label.formula.clone()),
+                _ => None,
+            })
+        })
+    };
+    assert_eq!(damage_label(&addressed).as_deref(), Some("3d6"));
     let current = f.worker.encounter(&encounter.slug).unwrap();
     f.worker
         .add_encounter_participant_condition(
@@ -947,8 +984,7 @@ fn contextual_reference_uses_current_actor_level_and_effective_condition_value()
             false,
         )
         .unwrap();
-    let content = serde_json::to_string(&fallback.presentation.content).unwrap();
-    assert!(content.contains(">4d6"));
+    assert_eq!(damage_label(&fallback).as_deref(), Some("4d6"));
     assert!(f.worker.roll_content(get_roll(&fallback)).is_ok());
 }
 
@@ -975,7 +1011,11 @@ fn inline_dcs_follow_the_checked_participant_and_preserve_authored_checks() {
                                     "@Check[flat|dc:11|showDC:all] ",
                                     "@Check[will|dc:28|showDC:none] ",
                                     "<b>@Check[will|dc:28|showDC:all]{Resist the curse}</b> ",
-                                    "@Check[will|dc:resolve(28)|showDC:all].</p>"
+                                    "@Check[will|dc:resolve(28)|showDC:all].</p>",
+                                    "<p>@Damage[9d6[mental]|immutable] damage. ",
+                                    "@Damage[3d10[mental]|options:item:frequency:limited|shortLabel] mental damage. ",
+                                    "@Damage[15d6[piercing]|traits:area-damage,item:frequency:limited] piercing damage. ",
+                                    "<b>@Damage[1d6[mental]]{Custom damage}</b>.</p>"
                                 )}}
                             }]
                         }),
@@ -1131,6 +1171,63 @@ fn inline_dcs_follow_the_checked_participant_and_preserve_authored_checks() {
     };
     let active = read(conditioned);
     let clean = read(other);
+    let elite_reading = read(elite);
+    let inline_rolls = |content: &[PreparedContentFieldView]| {
+        content
+            .iter()
+            .flat_map(|field| match &field.body {
+                PreparedFieldBodyView::Html { controls, .. } => controls.as_slice(),
+                _ => &[],
+            })
+            .filter_map(|control| match &control.control {
+                ContentControlKindView::Damage {
+                    roll: Some(roll),
+                    literal: Some(literal),
+                    encounter_damage,
+                    ..
+                } => Some((
+                    roll.clone(),
+                    literal.components[0].formula.clone(),
+                    encounter_damage.clone(),
+                )),
+                _ => None,
+            })
+            .collect::<Vec<_>>()
+    };
+    let normal = inline_rolls(&active.content);
+    let stateless = inline_rolls(&static_entry.content);
+    assert_eq!(stateless[0].1, "9d6");
+    assert!(stateless[0].0.encounter.is_none());
+    assert_eq!(normal[0].1, "9d6");
+    assert!(normal[0].0.encounter.is_some());
+    let adjusted = inline_rolls(&elite_reading.content);
+    for ((offer, prepared, damage), formula) in
+        adjusted.iter().zip(["9d6+2", "3d10+4", "15d6+4", "1d6+2"])
+    {
+        assert_eq!(prepared, formula);
+        assert_eq!(
+            f.worker.roll_content(offer.clone()).unwrap().components[0]
+                .outcome
+                .formula,
+            formula
+        );
+        if let Some(label) = damage.as_ref().unwrap().label.as_ref() {
+            assert_eq!(label.formula, formula);
+        }
+    }
+    assert_eq!(adjusted.len(), 4);
+    assert!(
+        adjusted[1]
+            .2
+            .as_ref()
+            .unwrap()
+            .label
+            .as_ref()
+            .unwrap()
+            .after
+            .is_empty()
+    );
+    assert!(adjusted[3].2.as_ref().unwrap().label.is_none());
     let checks = get_checks(&active.content);
     let first = checks[0].as_ref().unwrap();
     assert_eq!(first.label.as_deref(), Some("DC 26 basic Will save"));

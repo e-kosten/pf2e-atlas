@@ -9,7 +9,7 @@ export type EncounterReadingBinding = {
   revision: number;
 };
 
-export const InlineDcCurrent = createContext(true);
+export const EncounterContentCurrent = createContext(true);
 export const ParticipantReading = createContext<EncounterReadingBinding | undefined>(
   undefined,
 );

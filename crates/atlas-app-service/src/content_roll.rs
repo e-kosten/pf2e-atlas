@@ -1,8 +1,8 @@
 //! Stateless reference dice: resolve checked source, validate the whole pool, then roll.
 use crate::{AppServiceError, AppServiceResult, AtlasAppService, ReadExecutionContext};
 use atlas_app_model::{
-    ContentControlKindView, ContentRollComponentResultView, ContentRollOffer,
-    ContentRollResultView, RecordAddress, RecordSelection,
+    ContentControlKindView, ContentRollComponentResultView, ContentRollDamageTotalView,
+    ContentRollOffer, ContentRollResultView, RecordAddress, RecordSelection,
 };
 
 impl AtlasAppService {
@@ -37,17 +37,25 @@ impl AtlasAppService {
                 crate::records::LoadedRecordDetail::load(workspace.retrieval_mut(), &selection)?
                     .roll_control(&selection, request.ordinal, None)?
             };
-            let (current, parts) = match &control.control {
+            let (current, parts, damage_types) = match &control.control {
                 ContentControlKindView::Damage {
                     roll: Some(current),
                     literal: Some(parts),
+                    encounter_damage,
                     ..
-                }
-                | ContentControlKindView::Command {
+                } => (
+                    current,
+                    parts,
+                    encounter_damage
+                        .as_ref()
+                        .map(|damage| damage.immediate_damage_types.as_slice())
+                        .unwrap_or_default(),
+                ),
+                ContentControlKindView::Command {
                     roll: Some(current),
                     literal: Some(parts),
                     ..
-                } => (current, parts),
+                } => (current, parts, &[][..]),
                 _ => {
                     return Err(AppServiceError::invalid_request(
                         "This roll expression cannot be rolled as a reference.",
@@ -77,9 +85,41 @@ impl AtlasAppService {
                         .map_err(|e| AppServiceError::invalid_request(e.to_string()))
                 })
                 .collect::<AppServiceResult<Vec<_>>>()?;
-            Ok(ContentRollResultView { components })
+            let damage_total = immediate_damage_total(
+                damage_types,
+                components.iter().map(|part| part.outcome.total),
+            )
+            .map_err(|error| AppServiceError::invalid_request(error.to_string()))?;
+            Ok(ContentRollResultView {
+                components,
+                damage_total,
+            })
         })
     }
+}
+
+fn immediate_damage_total(
+    types: &[String],
+    totals: impl Iterator<Item = i32>,
+) -> Result<Option<ContentRollDamageTotalView>, atlas_dice::DiceError> {
+    use crate::damage_roll_totals::{damage_sum, group_damage};
+    if types.is_empty() {
+        return Ok(None);
+    }
+    let groups = group_damage(
+        types
+            .iter()
+            .zip(totals)
+            .map(|(kind, total)| (kind.as_str(), false, total)),
+    )?;
+    let raw_total: i64 = groups.iter().map(|group| i64::from(group.raw_total)).sum();
+    let (total, minimum_adjustment) = damage_sum(&groups, false)?;
+    Ok(total
+        .filter(|total| i64::from(*total) != raw_total)
+        .map(|total| ContentRollDamageTotalView {
+            total,
+            minimum_adjustment,
+        }))
 }
 
 #[cfg(test)]
@@ -89,6 +129,25 @@ mod tests {
     use atlas_app_model::PreparedFieldBodyView;
     use atlas_search::test_support::{open_source_fixture, record};
     use serde_json::json;
+
+    #[test]
+    fn inline_damage_floors_typed_groups_before_the_total() {
+        let different =
+            super::immediate_damage_total(&["fire".into(), "cold".into()], [-3, 2].into_iter())
+                .unwrap()
+                .unwrap();
+        assert_eq!((different.total, different.minimum_adjustment), (2, 0));
+        let same =
+            super::immediate_damage_total(&["fire".into(), "fire".into()], [-3, 2].into_iter())
+                .unwrap()
+                .unwrap();
+        assert_eq!((same.total, same.minimum_adjustment), (1, 1));
+        assert!(
+            super::immediate_damage_total(&["fire".into()], [2].into_iter())
+                .unwrap()
+                .is_none()
+        );
+    }
 
     #[test]
     fn reference_rolls_preserve_typed_totals_and_reject_missing_context_or_stale_sources() {
