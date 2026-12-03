@@ -18,7 +18,9 @@ use atlas_local_state::{
     NewSavedList, ReorderSavedListItem, ResolvedSavedListItem, SavedList, SavedListItem,
     SavedListItemStatus, UpdateSavedList, hydrate_saved_list_item,
 };
-use atlas_search::{GetRecordsRequest, RecordRefResolutionResult, ResolveRecordRefRequest};
+use atlas_search::{
+    GetRecordsRequest, RecordRefResolutionResult, ResolveRecordRefRequest, SearchErrorKind,
+};
 use serde_json::json;
 use time::OffsetDateTime;
 use time::format_description::well_known::Rfc3339;
@@ -690,8 +692,26 @@ impl AtlasAppService {
                         .bind_record_membership(&list.list.list_key)
                         .map_err(atlas_runtime::RuntimeError::from)?;
                     let retrieval = session.retrieval();
-                    retrieval
-                        .matching_member_records(&membership, filter.as_ref(), query.as_deref())?
+                    let records = match retrieval.matching_member_records(
+                        &membership,
+                        filter.as_ref(),
+                        query.as_deref(),
+                    ) {
+                        Ok(records) => records,
+                        Err(error)
+                            if error.kind() == SearchErrorKind::NamedPrerequisiteUnavailable =>
+                        {
+                            return Ok(saved_list_without_reference(
+                                list,
+                                sort,
+                                true,
+                                false,
+                                Some(AppServiceError::from(error).into_app_error()),
+                            ));
+                        }
+                        Err(error) => return Err(error.into()),
+                    };
+                    records
                         .into_iter()
                         .map(|record| {
                             (

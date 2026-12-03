@@ -216,7 +216,9 @@ fn search_app_error(kind: SearchErrorKind, message: String) -> AppServiceError {
         SearchErrorKind::SimilaritySourceStale => AppErrorCode::SimilaritySourceStale,
         SearchErrorKind::SimilaritySourceMissing => AppErrorCode::RecordNotFound,
         SearchErrorKind::SimilaritySelectionStale => AppErrorCode::SimilaritySectionsStale,
-        SearchErrorKind::InvalidOptions => AppErrorCode::InvalidRequest,
+        SearchErrorKind::InvalidOptions | SearchErrorKind::NamedPrerequisiteUnavailable => {
+            AppErrorCode::InvalidRequest
+        }
         SearchErrorKind::VectorReadinessRequired => AppErrorCode::VectorReadinessRequired,
         SearchErrorKind::EmbeddingUnavailable => AppErrorCode::EmbeddingModelUnavailable,
         SearchErrorKind::QueryFailed => AppErrorCode::QueryFailed,

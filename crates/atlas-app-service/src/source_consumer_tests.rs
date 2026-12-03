@@ -758,6 +758,67 @@ fn list_results_are_body_free_and_only_product_summaries_are_serialized() {
 }
 
 #[test]
+fn missing_named_prerequisite_retains_the_saved_list_and_allows_filter_recovery() {
+    let f =
+        fixture_worker_with_executor(RetrievalExecutor::from_test_fixture_factory(1, 16, || {
+            Ok(open_source_fixture(
+                vec![record(
+                    "actions",
+                    "Item",
+                    json!({
+                        "_id": "action0000000000", "type": "action", "name": "Saved action"
+                    }),
+                )],
+                false,
+            )?)
+        }));
+    let created = f
+        .worker
+        .create_saved_list(
+            serde_json::from_value(json!({"name": "Prerequisite recovery"})).unwrap(),
+        )
+        .unwrap();
+    let key = &created.list.list_key;
+    f.worker
+        .add_saved_list_item(
+            key,
+            serde_json::from_value(json!({"record_ref": "actions:action0000000000"})).unwrap(),
+        )
+        .unwrap();
+    let sibling = json!({"kind": "compare", "field": "source.type", "op": "eq", "value": "action"});
+    let filtered = f.worker.filter_saved_list(
+        key,
+        FilterSavedListRequest {
+            sort: None,
+            query: None,
+            filter: Some(serde_json::from_value(json!({"kind": "all_of", "children": [
+              {"kind": "named_prerequisite", "record_key": "feats-srd:missing000000000", "mode": "indirect"},
+              sibling.clone()
+            ]})).unwrap()),
+        },
+    ).unwrap();
+    assert_eq!(filtered.list.list_key, *key);
+    assert_eq!(filtered.list.item_count, 1);
+    assert!(filtered.items.is_empty());
+    let error = filtered.reference_error.unwrap();
+    assert_eq!(error.code, AppErrorCode::InvalidRequest);
+    assert!(error.message.contains("named prerequisite"));
+    let recovered = f
+        .worker
+        .filter_saved_list(
+            key,
+            FilterSavedListRequest {
+                sort: None,
+                query: None,
+                filter: Some(serde_json::from_value(sibling).unwrap()),
+            },
+        )
+        .unwrap();
+    assert!(recovered.reference_error.is_none());
+    assert_eq!(recovered.items[0].record_key, "actions:action0000000000");
+}
+
+#[test]
 fn saved_lists_over_1024_batch_summaries_preserve_missing_snapshots_and_export_order() {
     let executor = RetrievalExecutor::from_test_fixture_factory(1, 16, move || {
         let records = (0..1030)

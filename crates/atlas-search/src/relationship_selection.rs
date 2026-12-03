@@ -88,9 +88,12 @@ impl AtlasRetrievalService {
         predicate: &QueryPredicate,
     ) -> Result<(), SearchError> {
         if let Some(key) = self.named_prerequisite_records(predicate)?.missing.first() {
-            return Err(SearchError::invalid_search_options(format!(
-                "The named prerequisite {key} is unavailable. Choose another record or remove the condition."
-            )));
+            return Err(SearchError::new(
+                crate::SearchErrorKind::NamedPrerequisiteUnavailable,
+                format!(
+                    "The named prerequisite {key} is unavailable. Choose another record or remove the condition."
+                ),
+            ));
         }
         Ok(())
     }
