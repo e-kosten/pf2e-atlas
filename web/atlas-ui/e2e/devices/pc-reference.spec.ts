@@ -6,6 +6,9 @@ import type {
   PartyDirectoryView,
   PartyView,
   PcReferenceView,
+  ProgressionRequest,
+  ProgressionView,
+  RecordDetailView,
 } from "../../src/generated/atlas";
 
 function exportedCharacter(name: string, level = 7) {
@@ -1198,6 +1201,171 @@ test("guards inline character drafts when leaving a party", async ({ page }, inf
     await expect(page).toHaveURL(/\/parties\/?$/);
   } finally {
     await deleteParties(page.request, party.party_key);
+  }
+});
+
+test("Pathbuilder rule progression stays with the draft and follows Back and Forward", async ({
+  page,
+}, info) => {
+  await page.route("**/api/records/detail", async (route) => {
+    const response = await route.fetch();
+    if (!response.ok()) return route.fulfill({ response });
+    const detail: RecordDetailView = await response.json();
+    if (detail.record.title !== "Darkvision") return route.fulfill({ response });
+    // Give the checked fixture's linked feature a prerequisite and progression.
+    detail.progression = {
+      has_prerequisite_dependents: false,
+      has_access: false,
+      inline_links: [],
+    };
+    detail.presentation.content.push({
+      locator: {
+        record: detail.record.record_key,
+        field: "system.prerequisites",
+        embedded_path: [],
+      },
+      role: "prerequisite",
+      source_fingerprint: null,
+      body: { kind: "plain", text: "Trained in Medicine" },
+    });
+    await route.fulfill({ response, json: detail });
+  });
+  let requests = 0;
+  let releaseFirst!: () => void;
+  const firstResponse = new Promise<void>((resolve) => {
+    releaseFirst = resolve;
+  });
+  await page.route("**/api/records/progression", async (route) => {
+    const request: ProgressionRequest = route.request().postDataJSON();
+    const headers = {
+      "x-atlas-api-contract": route.request().headers()["x-atlas-api-contract"],
+    };
+    if (++requests === 1) {
+      await firstResponse;
+      await route.fulfill({
+        status: 500,
+        headers,
+        json: { message: "Progression is temporarily unavailable" },
+      });
+      return;
+    }
+    const result: ProgressionView = {
+      artifact_generation: request.artifact_generation,
+      record: {
+        title: "Darkvision",
+        navigation: {
+          record_key: request.record_key,
+          embedded_path: [],
+          field: null,
+          passage: null,
+          source_fingerprint: null,
+        },
+      },
+      result: {
+        kind: "overview",
+        access_pools: [],
+        ancestry_feat_pools: [],
+        available_through: {
+          access_providers: { entries: [] },
+          ancestry_routes: { entries: [] },
+        },
+        prerequisites: [
+          {
+            kind: "proficiency",
+            path: "/medicine",
+            label: "Trained in Medicine",
+            children: [],
+          },
+        ],
+        required_by: { entries: [] },
+      },
+    };
+    await route.fulfill({ headers, json: result });
+  });
+
+  try {
+    await page.goto("/characters");
+    const url = page.url();
+    await activate(page.getByRole("button", { name: "Add PC", exact: true }), info);
+    await activate(page.getByRole("menuitem", { name: "From Pathbuilder" }), info);
+    const importer = page.getByRole("dialog", { name: "Import from Pathbuilder" });
+    const json = exportedCharacter("Progression draft");
+    await importer.getByLabel("Pathbuilder JSON").fill(json);
+    await activate(importer.getByRole("button", { name: "Continue" }), info);
+    const ability = importer.getByRole("button", { name: "Darkvision", exact: true });
+    await activate(ability, info);
+    const reader = importer.getByRole("region", { name: "Record preview" });
+    const action = reader.getByRole("button", { name: "Progression", exact: true });
+    if (info.project.use.hasTouch) await activate(action, info);
+    else await action.press("Enter");
+    await expect(reader.getByText("Loading progression…")).toBeVisible();
+    await expect(
+      reader.getByText("Fixture darkvision reference content."),
+    ).toBeVisible();
+    await activate(action, info);
+    expect(requests).toBe(1);
+    releaseFirst();
+    await expect(reader.getByText("Unable to load progression")).toBeVisible();
+    await activate(reader.getByRole("button", { name: "Retry" }), info);
+    const explore = reader.getByRole("region", { name: "Explore record" });
+    await expect(
+      explore.getByText("Trained in Medicine", { exact: true }),
+    ).toBeVisible();
+    await expect(page).toHaveURL(url);
+    await page.goBack();
+    await expect(action).toBeVisible();
+    if (!info.project.use.hasTouch) await expect(action).toBeFocused();
+    if (info.project.use.hasTouch) await activate(action, info);
+    else await action.press("Enter");
+    const progression = explore.getByRole("tab", { name: /\bProgression$/ });
+    await expect(progression).toHaveAttribute("aria-selected", "true");
+    if (!info.project.use.hasTouch) await expect(progression).toBeFocused();
+    const similar = explore.getByRole("tab", { name: /\bSimilar$/ });
+    await activate(similar, info);
+    await expect(similar).toHaveAttribute("aria-selected", "true");
+
+    await page.goBack();
+    await expect(action).toBeVisible();
+    if (!info.project.use.hasTouch) await expect(action).toBeFocused();
+    await page.goForward();
+    await expect(similar).toHaveAttribute("aria-selected", "true");
+    if (!info.project.use.hasTouch) await expect(similar).toBeFocused();
+    await activate(reader.getByRole("button", { name: "Read document" }), info);
+    await expect(action).toBeVisible();
+    await page.goForward();
+    await expect(similar).toHaveAttribute("aria-selected", "true");
+
+    const linkRule = importer.getByRole("button", {
+      name: "Link rule for Night sight",
+    });
+    if (info.project.name === "desktop-chromium") {
+      await activate(linkRule, info);
+      const picker = importer.getByRole("region", { name: "Ability search" });
+      await expect(
+        picker.getByRole("heading", { name: "Find rule for Night sight" }),
+      ).toBeVisible();
+      await activate(picker.getByRole("button", { name: "Cancel" }), info);
+      await expect(similar).toHaveAttribute("aria-selected", "true");
+    }
+
+    await activate(
+      importer.getByRole("button", { name: /^(Back to abilities|Clear selection)$/ }),
+      info,
+    );
+    await expect(ability).toBeVisible();
+    await expect(ability).toBeFocused();
+    await page.goForward();
+    await expect(action).toBeVisible();
+    await page.goForward();
+    await expect(similar).toHaveAttribute("aria-selected", "true");
+    await activate(importer.getByRole("button", { name: "Edit import" }), info);
+    await expect(importer.getByLabel("Pathbuilder JSON")).toHaveValue(json);
+    await expect(page).toHaveURL(url);
+    await activate(importer.getByRole("button", { name: "Continue" }), info);
+    await expect(ability).toBeVisible();
+    await expect(explore).toBeHidden();
+  } finally {
+    releaseFirst();
   }
 });
 

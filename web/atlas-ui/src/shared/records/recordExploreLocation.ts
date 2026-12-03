@@ -1,10 +1,30 @@
-import { createContext, useCallback, useRef, type MouseEventHandler } from "react";
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useRef,
+  type MouseEventHandler,
+} from "react";
 import { useRouter, useRouterState } from "@tanstack/react-router";
 import { atlasRouter } from "../../app/router";
 import { readingView, type RecordExploreTab } from "../../app/urlState";
 
 export const OpenRecordProgression = createContext<
   MouseEventHandler<HTMLElement> | undefined
+>(undefined);
+
+type RecordExploreLocation = {
+  mode: "read" | "explore";
+  tab?: RecordExploreTab;
+  progressionGraph?: true;
+  setMode: (mode: "read" | "explore", tab?: RecordExploreTab) => void;
+  setTab: (tab: string) => void;
+  resetUnavailableVersions: () => void;
+};
+
+export const ContextualRecordExploreLocation = createContext<
+  | (RecordExploreLocation & { contextual: { active: boolean; abilityKey?: string } })
+  | undefined
 >(undefined);
 
 /** The reader and Atlas browser history use the same short-lived visit identity. */
@@ -18,6 +38,12 @@ export function useRecordReadingVisit() {
 
 /** Reading mode and the active exploration task travel with this history entry. */
 export function useRecordExploreLocation() {
+  const contextual = useContext(ContextualRecordExploreLocation);
+  const route = useRouteExploreLocation();
+  return contextual ?? { ...route, contextual: undefined };
+}
+
+function useRouteExploreLocation(): RecordExploreLocation {
   const contextRouter = useRouter({ warn: false });
   const router = contextRouter ?? atlasRouter;
   const search = useRouterState({ router, select: (state) => state.location.search });
