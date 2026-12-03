@@ -1,4 +1,4 @@
-import { FilterOutlined } from "@ant-design/icons";
+import { FilterOutlined, UpOutlined } from "@ant-design/icons";
 import { Button, Popover, theme } from "antd";
 import {
   useId,
@@ -15,13 +15,34 @@ import { PrimaryToolbar } from "../ui/PrimaryToolbar";
 
 export function FilterDisclosureButton({
   count,
-  icon = <FilterOutlined aria-hidden="true" />,
-  children = count ? `Filters (${count})` : "Filters",
+  desktopToolbar,
+  "aria-expanded": expanded,
   ...props
-}: ComponentPropsWithRef<typeof Button> & { count: number }) {
+}: ComponentPropsWithRef<typeof Button> & { count: number; desktopToolbar?: boolean }) {
+  const label = count ? `Filters (${count})` : "Filters";
+  const icon = desktopToolbar ? (
+    <span className="filter-controls__disclosure-content" aria-hidden="true">
+      <span className="filter-controls__disclosure-icons">
+        <FilterOutlined />
+        <UpOutlined />
+      </span>
+      <span className="filter-controls__disclosure-caption">
+        <span>{label}</span>
+      </span>
+    </span>
+  ) : (
+    <FilterOutlined aria-hidden="true" />
+  );
   return (
-    <Button {...props} icon={icon} data-applied={count > 0}>
-      {children}
+    <Button
+      {...props}
+      icon={icon}
+      aria-expanded={expanded}
+      aria-label={desktopToolbar ? (expanded ? "Hide filters" : label) : undefined}
+      data-applied={count > 0}
+      data-desktop-toolbar={desktopToolbar || undefined}
+    >
+      {desktopToolbar ? null : label}
     </Button>
   );
 }

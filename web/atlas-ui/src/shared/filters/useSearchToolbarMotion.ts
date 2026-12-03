@@ -5,64 +5,39 @@ const reducedMotion = "(prefers-reduced-motion: reduce)";
 
 export function useSearchToolbarMotion(
   enabled: boolean,
-  compactDisclosureOpen: boolean | undefined,
+  criteriaOpen: boolean,
   fieldIds: readonly string[],
   toolbar: RefObject<HTMLElement | null>,
   chrome: RefObject<HTMLDivElement | null>,
   quickControls: RefObject<HTMLDivElement | null>,
-  disclosure: RefObject<HTMLButtonElement | null>,
+  disclosureBody: RefObject<HTMLDivElement | null>,
 ) {
   const previousFields = useRef<readonly string[]>([]);
 
-  // Compact disclosures settle immediately so controls can be tapped as soon as they open.
+  // Reset measurements on disclosure changes. The desktop rows animate their own height.
   useLayoutEffect(() => {
     const frame = toolbar.current;
     const content = chrome.current;
+    const body = disclosureBody.current;
     if (!enabled || !frame?.animate || !content) return;
 
     const preference = window.matchMedia(reducedMotion);
-    const toggle = compactDisclosureOpen === undefined ? disclosure.current : null;
     let settled = frame.getBoundingClientRect();
-    let settledToggleWidth = toggle?.getBoundingClientRect().width;
     let resize: Animation | undefined;
-    let toggleResize: Animation | undefined;
-    const stop = () => {
-      resize?.cancel();
-      toggleResize?.cancel();
-    };
     const observer = new ResizeObserver(() => {
       const start =
         resize?.playState === "running" ? frame.getBoundingClientRect() : settled;
-      const startToggleWidth =
-        toggleResize?.playState === "running"
-          ? toggle?.getBoundingClientRect().width
-          : settledToggleWidth;
-      stop();
+      resize?.cancel();
       const end = frame.getBoundingClientRect();
-      const endToggleWidth = toggle?.getBoundingClientRect().width;
       settled = end;
-      settledToggleWidth = endToggleWidth;
       if (
         preference.matches ||
+        body?.getAnimations().some((animation) => animation.playState === "running") ||
         !start.height ||
         !end.height ||
         start.width !== end.width
       )
         return;
-      if (
-        toggle &&
-        startToggleWidth &&
-        endToggleWidth &&
-        startToggleWidth !== endToggleWidth
-      ) {
-        toggleResize = toggle.animate(
-          [startToggleWidth, endToggleWidth].map((width) => ({
-            inlineSize: `${width}px`,
-            overflow: "clip",
-          })),
-          motion,
-        );
-      }
       if (Math.abs(start.height - end.height) < 1) return;
       // Clip the newly wrapped controls while the results pane makes room for them.
       resize = frame.animate(
@@ -74,13 +49,14 @@ export function useSearchToolbarMotion(
       );
     });
     observer.observe(content);
+    const stop = () => resize?.cancel();
     preference.addEventListener("change", stop);
     return () => {
       observer.disconnect();
       preference.removeEventListener("change", stop);
       stop();
     };
-  }, [chrome, compactDisclosureOpen, disclosure, enabled, toolbar]);
+  }, [chrome, criteriaOpen, disclosureBody, enabled, toolbar]);
 
   useLayoutEffect(() => {
     const previous = previousFields.current;

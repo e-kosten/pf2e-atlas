@@ -105,15 +105,36 @@ test("desktop Search can hide active filters while keeping the open reader", asy
   });
   const row = page.locator(`[data-record-key="${sentinel}"]`);
   const reader = page.getByRole("heading", { name: /^Signal Pulse\b/ });
+  const clear = page.getByRole("button", { name: "Clear Kind", exact: true });
 
   await expect(hideFilters).toHaveAttribute("aria-expanded", "true");
   await expect(chip).toBeVisible();
   await expect(reader).toBeVisible();
+  await expect(clear).toBeEnabled();
   const expandedRowTop = (await row.boundingBox())!.y;
   const expandedToggle = (await hideFilters.boundingBox())!;
+  const clearBox = (await clear.boundingBox())!;
+  expect(expandedToggle.x + expandedToggle.width).toBeCloseTo(
+    clearBox.x + clearBox.width,
+  );
   const filteredUrl = page.url();
 
-  await hideFilters.click();
+  const heights = await hideFilters.evaluate(async (button: HTMLButtonElement) => {
+    const toolbar = button.closest(".filter-toolbar")!;
+    const height = () => toolbar.getBoundingClientRect().height;
+    const frames = [height()];
+    button.focus();
+    button.click();
+    for (let frame = 0; frame < 8; frame++) {
+      await new Promise(requestAnimationFrame);
+      frames.push(height());
+    }
+    return frames;
+  });
+  expect(
+    heights.slice(1).every((height, index) => height <= heights[index] + 0.5),
+    `Filter toolbar heights during collapse: ${heights.join(", ")}`,
+  ).toBe(true);
   await expect(showFilters).toHaveAttribute("aria-expanded", "false");
   await expect(showFilters).toBeFocused();
   await expect(kind).toBeHidden();
