@@ -493,16 +493,13 @@
   }
 
   .filter-toolbar--collapsible > .filter-controls__chrome {
-    min-inline-size: min(40rem, 100%);
+    /* Keep Search usable when its filter row has few controls. */
+    min-inline-size: min(30rem, 100%);
     row-gap: 0;
   }
 
   .filter-toolbar--collapsible .filter-controls__search-error {
     margin-block-start: var(--space-control);
-  }
-
-  .filter-toolbar--collapsible .filter-controls__tools > .filter-panel-actions {
-    margin-inline-start: auto;
   }
 
   .filter-controls__body {

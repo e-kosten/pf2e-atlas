@@ -164,6 +164,33 @@ test("desktop Search can hide active filters while keeping the open reader", asy
   await expect(page).toHaveURL(filteredUrl);
 });
 
+test("sparse desktop Search keeps filter actions beside the criteria", async ({
+  page,
+}) => {
+  const filter = encodeFilterUrl({
+    kind: "in",
+    field: "kind",
+    values: ["condition"],
+  });
+  await page.goto(`/search?filter=${filter}`);
+  const clear = page.getByRole("button", { name: "Clear Kind", exact: true });
+  const advanced = page.getByRole("button", { name: "Advanced filters", exact: true });
+  const links = page.getByRole("button", { name: "Links", exact: true });
+  const query = page.getByRole("combobox", { name: "Search records", exact: true });
+  await expect(clear).toBeEnabled();
+
+  const [linksBox, advancedBox, clearBox, queryBox] = await Promise.all([
+    links.boundingBox(),
+    advanced.boundingBox(),
+    clear.boundingBox(),
+    query.boundingBox(),
+  ]);
+  expect(advancedBox!.x - (linksBox!.x + linksBox!.width)).toBeCloseTo(
+    clearBox!.x - (advancedBox!.x + advancedBox!.width),
+  );
+  expect(queryBox!.width).toBeGreaterThan(300);
+});
+
 test("320 CSS pixel reflow keeps keyboard filters, results and the reader operable", async ({
   page,
 }) => {
