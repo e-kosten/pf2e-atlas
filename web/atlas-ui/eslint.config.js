@@ -23,6 +23,14 @@ export default [
     ],
   },
   js.configs.recommended,
+  {
+    // Keep the additional recommended rules from @eslint/js 10 on ESLint 9.
+    rules: {
+      "no-unassigned-vars": "error",
+      "no-useless-assignment": "error",
+      "preserve-caught-error": ["error", { requireCatchParameter: false }],
+    },
+  },
   ...tseslint.configs.recommended,
   {
     files: ["src/**/*.{ts,tsx}"],
