@@ -2158,8 +2158,14 @@ Prepared `@Check` and `@Template` content reads as ordinary rules text. Render t
 backend's labels and qualifiers as text. When a check has trait details, style its
 plain label as a link and use it to open the explanation. Keep a separate
 details icon for formatted labels and labels inside a reference so authored
-formatting and links remain usable. Checks without trait details and area labels
+formatting and links remain usable. Area labels and checks without extra details
 read as text.
+In an encounter, render the current participant's inline DC label and check
+details from the backend. Keep the prepared text and loaded ability ranges in
+place during refresh. Use the authored label while a matching encounter revision
+is pending. Custom labels remain intact and expose the calculated DC through
+check details.
+
 Literal damage/inline-roll dice controls keep their explicit rolling behavior.
 Context-dependent formulas stay authored rather than acquiring guessed values.
 

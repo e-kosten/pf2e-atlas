@@ -88,6 +88,7 @@ fn documented_routes() -> OpenApiRouter<AtlasWebState> {
         .routes(routes!(crate::handlers::update_encounter_adjustment))
         .routes(routes!(crate::handlers::preview_encounter_adjustment))
         .routes(routes!(crate::handlers::encounter_reference))
+        .routes(routes!(crate::handlers::encounter_embedded_reading))
         .routes(routes!(crate::handlers::apply_encounter_spell_action))
         .routes(routes!(crate::handlers::update_turn_resources))
         .routes(routes!(crate::handlers::apply_persistent_damage))

@@ -497,6 +497,9 @@ pub struct EncounterDetailView {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct EncounterReferenceRequest {
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "openapi", schema(nullable = false))]
+    pub expected_encounter_revision: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub condition_id: Option<i64>,
     pub artifact_generation: String,
     pub selection: crate::RecordSelection,

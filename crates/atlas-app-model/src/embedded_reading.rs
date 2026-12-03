@@ -18,6 +18,14 @@ pub struct EmbeddedReadingRequest {
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
+pub struct EncounterEmbeddedReadingRequest {
+    pub expected_encounter_revision: i64,
+    pub reading: EmbeddedReadingRequest,
+}
+
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct EmbeddedReadingParent {
     pub record_key: String,
 }

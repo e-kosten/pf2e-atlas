@@ -48,6 +48,54 @@ pub(super) fn check_text(
     already_secret: bool,
     context: &super::FormulaContext,
 ) -> String {
+    check_text_with_dcs(
+        statistic,
+        options,
+        authored_noun,
+        already_secret,
+        context,
+        &[],
+    )
+}
+
+/// Format a fresh label for generated check text. Authored label markup is left intact.
+pub fn inline_check_label(
+    interaction: &super::ContentInteraction,
+    options: &BTreeMap<String, String>,
+    replacements: &[Option<i64>],
+) -> Option<String> {
+    let super::ContentInteractionLabel::Check {
+        noun,
+        secret_in_prose,
+    } = &interaction.label
+    else {
+        return None;
+    };
+    let super::ContentInteractionKind::Check {
+        statistic: Some(statistic),
+        ..
+    } = &interaction.kind
+    else {
+        return None;
+    };
+    Some(check_text_with_dcs(
+        statistic,
+        options,
+        noun.as_deref(),
+        *secret_in_prose,
+        &super::FormulaContext::default(),
+        replacements,
+    ))
+}
+
+fn check_text_with_dcs(
+    statistic: &str,
+    options: &BTreeMap<String, String>,
+    authored_noun: Option<&str>,
+    already_secret: bool,
+    context: &super::FormulaContext,
+    replacements: &[Option<i64>],
+) -> String {
     let adjustments: Vec<_> = options
         .get("adjustment")
         .map(|value| value.split(',').map(str::trim).collect())
@@ -84,7 +132,13 @@ pub(super) fn check_text(
                 .filter(|dc| !dc.is_empty())
             {
                 let adjustment = adjustments.get(index).copied().unwrap_or("0");
-                text = match super::contextual_formula::contextual_dc(dc, adjustment, context) {
+                text = match replacements
+                    .get(index)
+                    .copied()
+                    .flatten()
+                    .map(|dc| super::contextual_formula::DcText::Number(dc.to_string()))
+                    .or_else(|| super::contextual_formula::contextual_dc(dc, adjustment, context))
+                {
                     Some(super::contextual_formula::DcText::Number(dc)) => {
                         format!("DC {dc} {text}")
                     }

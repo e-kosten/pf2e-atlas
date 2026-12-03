@@ -4,7 +4,7 @@ use super::super::conditions::{ConditionRule, condition_rule_for_key};
 use super::super::mechanics::{adjusted_npc_level, integer};
 use super::super::stat_block::*;
 use atlas_app_model::*;
-use atlas_local_state::{EncounterParticipant, ParticipantVariant};
+use atlas_local_state::EncounterParticipant;
 use serde_json::Number;
 
 pub(in crate::encounters) fn project_conditions(
@@ -919,11 +919,7 @@ fn prepare_participant(
             .retain(|value| value.target != StatisticTarget::HitPointMaximum);
     }
     let variant = participant.participant_variant;
-    let delta = match variant {
-        ParticipantVariant::Normal => 0,
-        ParticipantVariant::Elite => 2,
-        ParticipantVariant::Weak => -2,
-    };
+    let delta = super::super::mechanics::npc_adjustment_delta(variant);
     if adjustment_applicable
         && participant.variant_origin
             != atlas_local_state::ParticipantVariantOrigin::InheritedUnknown

@@ -1,3 +1,4 @@
+import { isEncounterReadingStale } from "./encounterReading";
 import type { RecordReferenceOrigin } from "./PreparedContent";
 import { useContextualBack } from "../../app/contextualBack";
 import { useDismissOnReadingNavigation } from "../ui/overlays/useDismissOnReadingNavigation";
@@ -615,6 +616,19 @@ export function useRecordPreview(
     definition,
     openHelp,
     detail,
+    inlineDcsCurrent: query.inlineDcsCurrent,
+    participantReading:
+      detail &&
+      requestedContext &&
+      requestedContext.conditionId === undefined &&
+      encounterContext?.encounterRevision !== undefined &&
+      detail.record.record_key === encounterContext.parentRecordKey
+        ? {
+            encounterRef: encounterContext.encounterRef,
+            participantKey: encounterContext.identity,
+            revision: encounterContext.encounterRevision,
+          }
+        : undefined,
     error,
     retry:
       !requestedContext && refreshRequired
@@ -627,7 +641,11 @@ export function useRecordPreview(
               ? encounterContext?.reloadEncounter
                 ? () => void reloadOwner()
                 : undefined
-              : () => void query.refetch?.(),
+              : requestedContext &&
+                  isEncounterReadingStale(error) &&
+                  encounterContext?.reloadEncounter
+                ? () => void reloadOwner()
+                : () => void query.refetch?.(),
     loading,
     reload:
       requestedContext && !encounterContext?.reloadEncounter
@@ -641,7 +659,10 @@ export function useRecordPreview(
         ? "Refresh definition"
         : "Refresh record",
     retryLabel:
-      requestedContext && (reloadState?.kind === "failed" || generationChanged)
+      requestedContext &&
+      (reloadState?.kind === "failed" ||
+        generationChanged ||
+        isEncounterReadingStale(error))
         ? "Reload encounter"
         : refreshRequired
           ? help?.definition_key || standalone

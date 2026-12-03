@@ -13,6 +13,7 @@ pub(crate) struct RuntimeContentContext {
     pub actor_level: Option<i64>,
     pub badge_value: Option<i64>,
     pub binding: ContentRollEncounterContext,
+    pub inline_dc: Option<crate::encounters::InlineDcModifiers>,
 }
 
 /// One field namespace's values and the identities needed to recheck its dice.
@@ -24,6 +25,7 @@ pub(crate) struct PreparedContentContext<'a> {
     pub formula: atlas_record::source_content::FormulaContext,
     pub spell_rank: Option<u8>,
     pub encounter: Option<ContentRollEncounterContext>,
+    inline_dc: Option<&'a crate::encounters::InlineDcModifiers>,
 }
 impl<'a> PreparedContentContext<'a> {
     pub fn source(
@@ -91,10 +93,19 @@ impl<'a> PreparedContentContext<'a> {
             spell_rank: formula.item_rank,
             formula,
             encounter: None,
+            inline_dc: None,
         }
     }
     pub(crate) fn with_section_rendering(mut self, include: bool) -> Self {
         self.include_section_rendering = include;
+        self
+    }
+
+    pub(crate) fn with_inline_dc(
+        mut self,
+        inline_dc: Option<&'a crate::encounters::InlineDcModifiers>,
+    ) -> Self {
+        self.inline_dc = inline_dc;
         self
     }
 
@@ -245,6 +256,72 @@ pub(crate) fn prepared_fields(
     Ok(fields)
 }
 
+fn inline_check_dc(
+    interaction: &atlas_record::source_content::ContentInteraction,
+    statistic: Option<&str>,
+    options: &std::collections::BTreeMap<String, String>,
+    context: &PreparedContentContext<'_>,
+) -> Option<InlineCheckDcView> {
+    let modifiers = context.inline_dc?;
+    if ["immutable", "against", "defense"]
+        .iter()
+        .any(|key| options.contains_key(*key))
+    {
+        return None;
+    }
+    let dc = options
+        .get("dc")?
+        .trim()
+        .parse::<i64>()
+        .ok()
+        .filter(|dc| *dc > 0)?;
+    let statistics = statistic?.split(',').map(str::trim).collect::<Vec<_>>();
+    let adjustments = options
+        .get("adjustment")
+        .map(|text| {
+            text.split(',')
+                .map(|part| part.trim().parse::<i64>())
+                .collect::<Result<Vec<_>, _>>()
+        })
+        .transpose()
+        .ok()?
+        .unwrap_or_default();
+    if adjustments.len() > statistics.len() || statistics.iter().any(|name| name.is_empty()) {
+        return None;
+    }
+
+    let mut replacements = vec![None; statistics.len()];
+    let mut values = Vec::new();
+    for (alternative, name) in statistics.into_iter().enumerate() {
+        if name == "flat" {
+            continue;
+        }
+        let printed = dc.checked_add(adjustments.get(alternative).copied().unwrap_or(0))?;
+        let effective = modifiers.value.and_then(|delta| printed.checked_add(delta));
+        replacements[alternative] = effective;
+        values.push(InlineCheckDcValueView {
+            alternative,
+            printed,
+            effective,
+        });
+    }
+    if values.is_empty() {
+        return None;
+    }
+    let mut label_options = options.clone();
+    apply_check_traits(&mut label_options, &context.item_traits);
+    let label = atlas_record::source_content::inline_check_label(
+        interaction,
+        &label_options,
+        &replacements,
+    );
+    Some(InlineCheckDcView {
+        label,
+        values,
+        modifiers: crate::presentation::actor::modifier_views(&modifiers.applied),
+    })
+}
+
 pub(crate) fn content_controls(
     interactions: &[atlas_record::source_content::ContentInteraction],
     source: Option<(&SourceContentLocator, &PreparedContentContext<'_>)>,
@@ -259,6 +336,9 @@ pub(crate) fn content_controls(
                     ContentControlKindView::Check {
                         statistic: statistic.clone(),
                         options: options.clone(),
+                        inline_dc: source.and_then(|(_, ctx)| {
+                            inline_check_dc(i, statistic.as_deref(), options, ctx)
+                        }),
                         details: check_details(
                             options,
                             source
@@ -454,6 +534,7 @@ pub(crate) fn resolve_runtime_content(
                     ContentControlKindView::Command { arguments, .. } => arguments.contains('@'),
                     ContentControlKindView::Check { options, .. } => {
                         options.values().any(|v| v.contains('@'))
+                            || (runtime.inline_dc.is_some() && options.contains_key("dc"))
                     }
                     ContentControlKindView::Template { .. } => false,
                 })
@@ -476,7 +557,8 @@ pub(crate) fn resolve_runtime_content(
         })
         .collect::<Vec<_>>();
     let mut context =
-        PreparedContentContext::source(r, source, &view.selected.owners, view.selected.spell_rank);
+        PreparedContentContext::source(r, source, &view.selected.owners, view.selected.spell_rank)
+            .with_inline_dc(runtime.inline_dc.as_ref());
     if context.formula.item_is_spell {
         context.formula.item_rank = view.selected.spell_rank;
         context.spell_rank = view.selected.spell_rank;
@@ -632,12 +714,19 @@ pub(crate) fn render_field_content(
     let mut effective = interactions.to_vec();
     for interaction in &mut effective {
         if let ContentInteractionKind::Check { options, .. } = &mut interaction.kind {
-            let traits = atlas_record::source_content::check_traits(options, &context.item_traits);
-            options.remove("overrideTraits");
-            options.insert("traits".into(), traits.join(","));
+            apply_check_traits(options, &context.item_traits);
         }
     }
     atlas_record::source_content::render_contextual_interactions(html, &effective, &context.formula)
+}
+
+fn apply_check_traits(
+    options: &mut std::collections::BTreeMap<String, String>,
+    item_traits: &[String],
+) {
+    let traits = atlas_record::source_content::check_traits(options, item_traits);
+    options.remove("overrideTraits");
+    options.insert("traits".into(), traits.join(","));
 }
 
 pub(crate) fn reference_body(
