@@ -1,7 +1,7 @@
 //! Untargeted Foundry inline DC modifiers for the encounter participant.
 
 use super::condition_effects::{Context, Target, modifiers};
-use super::modifiers::{Modifier, ModifierType};
+use super::modifiers::{Modifier, ModifierType, modifier_can_change};
 use super::source_conditions::SourceConditions;
 use atlas_local_state::{EncounterParticipant, ParticipantVariantOrigin};
 
@@ -66,8 +66,7 @@ pub(in crate::encounters) fn inline_dc_modifiers(
     }
     uncertain |= causes.uncertain.into_iter().any(|cause| {
         modifiers(cause.rule, cause.value, None, &context)
-            .next()
-            .is_some()
+            .any(|(kind, value)| modifier_can_change(&applied, kind, value))
     });
     InlineDcModifiers {
         value: if uncertain { None } else { value.as_i64() },

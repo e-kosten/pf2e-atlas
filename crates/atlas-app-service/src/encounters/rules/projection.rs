@@ -1,4 +1,4 @@
-use crate::encounters::rules::modifiers::{Modifier, ModifierType};
+use super::modifiers::{Modifier, ModifierType, modifier_can_change};
 // Pure encounter condition evaluation and modifier resolution.
 use super::super::conditions::{ConditionRule, condition_rule_for_key};
 use super::super::mechanics::{adjusted_npc_level, integer};
@@ -445,18 +445,6 @@ fn project_for_opponent(
         &block.source_conditions,
     ));
     block
-}
-
-fn modifier_can_change(modifiers: &[Modifier], kind: ModifierType, value: Option<i64>) -> bool {
-    let Some(value) = value else {
-        return true;
-    };
-    value != 0
-        && !modifiers.iter().any(|known| {
-            known.modifier_type == kind
-                && super::modifiers::competes(kind, known.value, value)
-                && !super::modifiers::stronger(value, known.value)
-        })
 }
 
 fn project_uncertain_sources(

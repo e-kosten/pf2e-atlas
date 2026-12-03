@@ -7698,7 +7698,10 @@
           },
           "expected_encounter_revision": {
             "format": "int64",
-            "type": "integer"
+            "type": [
+              "integer",
+              "null"
+            ]
           },
           "selection": {
             "$ref": "#/components/schemas/RecordSelection"

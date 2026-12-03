@@ -4404,7 +4404,8 @@ export interface EncounterReferenceRequest {
   artifact_generation: string;
   /** @nullable */
   condition_id?: number | null;
-  expected_encounter_revision?: number;
+  /** @nullable */
+  expected_encounter_revision?: number | null;
   selection: RecordSelection;
 }
 

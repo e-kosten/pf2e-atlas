@@ -24,6 +24,22 @@ pub(super) fn stronger(candidate: i64, old: i64) -> bool {
     candidate.unsigned_abs() > old.unsigned_abs()
 }
 
+pub(super) fn modifier_can_change(
+    modifiers: &[Modifier],
+    kind: ModifierType,
+    value: Option<i64>,
+) -> bool {
+    let Some(value) = value else {
+        return true;
+    };
+    value != 0
+        && !modifiers.iter().any(|known| {
+            known.modifier_type == kind
+                && competes(kind, known.value, value)
+                && !stronger(value, known.value)
+        })
+}
+
 /// Multiple attack progression consumes established source facts only.
 pub(crate) fn attack_progression(modifier: Option<i64>, agile: Option<bool>) -> Vec<(u8, i32)> {
     let Some(modifier) = modifier.and_then(|value| i32::try_from(value).ok()) else {

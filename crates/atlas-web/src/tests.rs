@@ -1239,6 +1239,11 @@ fn encounter_and_party_input_schemas_match_nullable_fields_and_quantity_bounds()
         ("CreatureScenarioContext", "expected", false),
         ("AddEncounterInitiativeEntryRequest", "note", false),
         (
+            "EncounterReferenceRequest",
+            "expected_encounter_revision",
+            false,
+        ),
+        (
             "EncounterAdjustmentRequest",
             "expected_reference_revision",
             false,
