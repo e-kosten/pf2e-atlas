@@ -860,11 +860,10 @@ fn casting_spell_choices(
         });
     }
     values.sort_by_cached_key(|value| match value {
-        QueryLiteral::String(key) => (
-            names.get(key).is_none(),
-            names.get(key).cloned(),
-            key.clone(),
-        ),
+        QueryLiteral::String(key) => {
+            let name = names.get(key);
+            (name.is_none(), name, key.clone())
+        }
         _ => (true, None, String::new()),
     });
     Ok(())
