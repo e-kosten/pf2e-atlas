@@ -18,6 +18,7 @@ const modes = [
   { value: "any", label: "Any casting requirement" },
   { value: "slots", label: "Spell slots" },
   { value: "focus", label: "Focus pool" },
+  { value: "named", label: "Any named spell" },
   { value: "spell", label: "Specific spell" },
 ] as const;
 const accessOptions = [
@@ -51,12 +52,10 @@ export function compactCastingSelection(query: RuleGroupType): Selection | undef
       return { mode: "any" };
     if (only.field === slotsField && only.operator === "eq" && only.value === true)
       return { mode: "slots" };
-    if (
-      only.field === requirementField &&
-      only.operator === "eq" &&
-      only.value === "focus_pool"
-    )
-      return { mode: "focus" };
+    if (only.field === requirementField && only.operator === "eq") {
+      if (only.value === "focus_pool") return { mode: "focus" };
+      if (only.value === "named_spell") return { mode: "named" };
+    }
     if (only.field === spellField && only.operator === "eq" && only.value === "")
       return { mode: "spell", spell: only };
   }
@@ -121,6 +120,7 @@ export function CastingPrerequisiteInput({
       any: [BOOLEAN_CONDITION, "constant", true],
       slots: [slotsField, "eq", true],
       focus: [requirementField, "eq", "focus_pool"],
+      named: [requirementField, "eq", "named_spell"],
       spell: [spellField, "eq", ""],
     };
     onChange({ ...query, rules: [rule(...ruleByMode[next])] });

@@ -9,10 +9,12 @@ import {
   predicateBuilder,
 } from "./queryBuilder";
 
+const requirement = CASTING_PREREQUISITES + "[].requirement";
 const spell = CASTING_PREREQUISITES + "[].spell";
 const access = CASTING_PREREQUISITES + "[].access";
 const fields = [
   fieldFixture(CASTING_PREREQUISITES, "collection"),
+  { ...fieldFixture(requirement), path: "requirement", scope: CASTING_PREREQUISITES },
   { ...fieldFixture(spell), path: "spell", scope: CASTING_PREREQUISITES },
   { ...fieldFixture(access), path: "access", scope: CASTING_PREREQUISITES },
 ];
@@ -47,6 +49,26 @@ it("applies a casting condition only after an explicit mode and required spell c
   expect(encodeFilterUrl(builderPredicate(restored, fields)!)).toBe(
     encodeFilterUrl(any),
   );
+});
+
+it("restores Any named spell as an authored requirement kind without a selected spell", () => {
+  const predicate: QueryPredicate = {
+    kind: "exists",
+    collection: CASTING_PREREQUISITES,
+    scope_id: "named",
+    predicate: {
+      kind: "compare",
+      field: "requirement",
+      op: "eq",
+      value: "named_spell",
+    },
+  };
+  const encoded = encodeFilterUrl(predicate);
+  const restored = predicateBuilder(decodeFilterUrl(encoded), fields);
+  expect(compactCastingSelection((restored.rules[0] as RuleType).value)).toEqual({
+    mode: "named",
+  });
+  expect(encodeFilterUrl(builderPredicate(restored, fields)!)).toBe(encoded);
 });
 
 it("restores exact spell and access together and preserves other valid collection expressions", () => {

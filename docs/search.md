@@ -119,9 +119,10 @@ attribute requirements, open **Advanced**, then **Add condition**, and look unde
   and add **Dedication** in **Traits**.
 
 **Casting prerequisite** is under **Feats** in Search and Saved Lists.
-Choose **Any casting requirement**, **Spell slots**, **Focus pool**, or
-**Specific spell**. Spell slots includes a listed spell or rank that must be
-cast from a slot. For a specific spell, choose its exact record. For example,
+Choose **Any casting requirement**, **Spell slots**, **Focus pool**,
+**Any named spell**, or **Specific spell**. Spell slots includes a listed spell
+or rank that must be cast from a slot. Any named spell finds feats that name a
+spell in a prerequisite. For a specific spell, choose its exact record. For example,
 **Summon Undead** finds Reanimator Dedication and Necrologist Dedication.
 Open Progression to read the complete requirements, including whether a
 feat requires a spell from a slot, repertoire, or specific grant.

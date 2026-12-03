@@ -40,6 +40,11 @@ test("casting modes and spell replacement counts fit in one compact condition", 
   await expect(reanimator).toBeVisible();
   await select(page, requirement, "Focus pool");
   await expect(results.getByRole("link", { name: /^Force Fang/ })).toBeVisible();
+  await select(page, requirement, "Any named spell");
+  await expect(page.getByText("51 records", { exact: true })).toBeVisible();
+  await expect(drawer.getByRole("button", { name: "Edit Spell values" })).toHaveCount(
+    0,
+  );
   await select(page, requirement, "Specific spell");
   const editSpell = drawer.getByRole("button", { name: "Edit Spell values" });
   const modeRow = await requirement
