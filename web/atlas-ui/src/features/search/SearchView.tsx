@@ -296,6 +296,7 @@ export function SearchView({
           />
         )}
         <FilterControls
+          allowNamedPrerequisites
           key={reset.token ?? "search"}
           ref={filters}
           filterState={workspace}

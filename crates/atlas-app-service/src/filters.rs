@@ -2,7 +2,7 @@ use crate::{AppServiceResult, AtlasAppService, ReadExecutionContext};
 use atlas_app_model::{
     DiscoverFilterCountsRequest, DiscoverFilterEditorRequest, DiscoverFilterValuesRequest,
     FilterCountsView, FilterDiscoveryContext, FilterEditorView, FilterValueListView,
-    FilterValueOptionsView, FilterVocabularyScope,
+    FilterValueOptionsView, FilterVocabularyScope, NamedPrerequisiteRecordView,
 };
 use atlas_domain::{
     QueryCapability, QueryFacetOutcome, QueryFieldCounts, QueryPredicate, RecordKey,
@@ -62,6 +62,37 @@ impl AtlasAppService {
                     .as_ref()
                     .filter(|filter| retrieval.validate_filter(filter).is_ok());
                 let mut editor = enrich_editor(retrieval, editor, filter)?;
+                if let Some(predicate) = request.filter.as_ref() {
+                    let batch = retrieval.named_prerequisite_records(predicate)?;
+                    editor.named_prerequisite_records = batch
+                        .records
+                        .into_iter()
+                        .map(|record| NamedPrerequisiteRecordView {
+                            title: Some(
+                                record
+                                    .name
+                                    .as_value()
+                                    .cloned()
+                                    .unwrap_or_else(|| record.key.to_string()),
+                            ),
+                            source: Some(
+                                record
+                                    .publication_title
+                                    .as_value()
+                                    .cloned()
+                                    .unwrap_or(record.pack_label),
+                            ),
+                            record_key: record.key,
+                        })
+                        .chain(batch.missing.into_iter().map(|record_key| {
+                            NamedPrerequisiteRecordView {
+                                record_key,
+                                title: None,
+                                source: None,
+                            }
+                        }))
+                        .collect();
+                }
                 if request.include_search_toolbar {
                     editor.search_toolbar = Some(crate::search_toolbar::resolve(&editor, filter));
                 }

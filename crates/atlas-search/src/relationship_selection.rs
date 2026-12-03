@@ -39,6 +39,7 @@ impl AtlasRetrievalService {
     /// for clause titles, retrieval, and evidence in the same snapshot.
     pub fn prepare_page_filter(&mut self, predicate: &QueryPredicate) -> Result<(), SearchError> {
         let query = atlas_index::validate_query(predicate)?;
+        self.validate_named_prerequisites(predicate)?;
         let mut selections = Vec::new();
         visit_selections(predicate, &mut |selection| {
             if !selections.iter().any(|(key, _)| key == selection) {
@@ -52,6 +53,48 @@ impl AtlasRetrievalService {
         self.prepared_filter = Some(PreparedFilter { query, selections });
         Ok(())
     }
+    pub fn named_prerequisite_records(
+        &self,
+        predicate: &QueryPredicate,
+    ) -> Result<atlas_index::SourceSummaryBatch, SearchError> {
+        fn collect(predicate: &QueryPredicate, keys: &mut Vec<RecordKey>) {
+            if keys.len() >= atlas_domain::QueryLimits::default().relationship_leaves {
+                return;
+            }
+            match &predicate.expression {
+                QueryExpression::NamedPrerequisite { record_key, .. } => {
+                    if !keys.contains(record_key) {
+                        keys.push(record_key.clone());
+                    }
+                }
+                QueryExpression::AllOf { children } | QueryExpression::AnyOf { children } => {
+                    for child in children {
+                        collect(child, keys);
+                    }
+                }
+                QueryExpression::Not { predicate }
+                | QueryExpression::Exists { predicate, .. }
+                | QueryExpression::RelatedMatch { predicate, .. } => collect(predicate, keys),
+                _ => {}
+            }
+        }
+        let mut keys = Vec::new();
+        collect(predicate, &mut keys);
+        Ok(self.index.read_summaries(&keys)?)
+    }
+
+    pub(crate) fn validate_named_prerequisites(
+        &self,
+        predicate: &QueryPredicate,
+    ) -> Result<(), SearchError> {
+        if let Some(key) = self.named_prerequisite_records(predicate)?.missing.first() {
+            return Err(SearchError::invalid_search_options(format!(
+                "The named prerequisite {key} is unavailable. Choose another record or remove the condition."
+            )));
+        }
+        Ok(())
+    }
+
     pub fn checked_relationship_selection(
         &self,
         s: &QueryRecordSelection,

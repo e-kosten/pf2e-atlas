@@ -1,6 +1,11 @@
 import type { RuleGroupType, RuleType } from "react-querybuilder";
 import type { FilterEditorFieldView } from "../../generated/atlas";
-import { BOOLEAN_CONDITION, LINK_CONDITION, RELATED_CONDITION } from "./queryBuilder";
+import {
+  BOOLEAN_CONDITION,
+  LINK_CONDITION,
+  NAMED_PREREQUISITE_CONDITION,
+  RELATED_CONDITION,
+} from "./queryBuilder";
 import { transitionOperand } from "./operatorTransitions";
 import { sameActorMetricMeasure } from "./actorMetricFields";
 
@@ -41,6 +46,13 @@ export function normalizeBuilderEdit(
           ...node,
           operator: "incoming",
           value: undefined,
+          meta: { ...node.meta, atlasExcluded: false },
+        };
+      if (node.field === NAMED_PREREQUISITE_CONDITION && oldRule.field !== node.field)
+        return {
+          ...node,
+          operator: "direct",
+          value: "",
           meta: { ...node.meta, atlasExcluded: false },
         };
       if (node.field === BOOLEAN_CONDITION && oldRule?.field !== node.field)

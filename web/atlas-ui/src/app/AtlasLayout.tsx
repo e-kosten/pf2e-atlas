@@ -25,8 +25,7 @@ import { isSettingsPath } from "./desktopBridge";
 import { AppShell } from "./AppShell";
 import { currentSearchLocation } from "./searchLocation";
 import { searchDestination, type SearchPageInput } from "./destinations";
-import { LinkPickerContext } from "../shared/filters/LinkPickerContext";
-import { LinkConditionPicker } from "../shared/filters/LinkConditionPicker";
+import { ReferenceFilterPickers } from "../shared/filters/NamedPrerequisitePicker";
 import { BackendCompatibilityGate } from "./BackendCompatibilityGate";
 import { SemanticReadyNotice } from "../shared/search/SemanticReadyNotice";
 import { SavedWritesPaused } from "../shared/feedback/SavedWritesPaused";
@@ -225,7 +224,7 @@ function AtlasWorkspace({
             <AddToRecordButton recordKey={record.record_key} record={record} />
           )}
         >
-          <LinkPickerContext value={LinkConditionPicker}>
+          <ReferenceFilterPickers>
             <AppShell
               activeView={routeError ? "reference" : section}
               searchReturnDestination={
@@ -276,7 +275,7 @@ function AtlasWorkspace({
                 {active && <SelectionSearch key={location.href} />}
               </SemanticReadyNotice>
             </AppShell>
-          </LinkPickerContext>
+          </ReferenceFilterPickers>
         </ReferenceHelpHost>
       </SavedWritesPaused>
     </SearchProfileContext>

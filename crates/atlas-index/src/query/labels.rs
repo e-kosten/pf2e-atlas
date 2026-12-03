@@ -30,6 +30,8 @@ pub(super) fn field_label(path: &str, scope: Option<&str>) -> Result<&'static st
         (_, "source.type") => "Foundry subtype",
         (_, "kind") => "Kind",
         (_, "has_description") => "Has a description",
+        (_, "has_prerequisites") => "Has prerequisites",
+        (_, "has_dependents") => "Has dependents",
         (_, "background.restricted_attribute_boosts") => "Restricted attribute boost",
         (_, "background.has_free_attribute_boost") => "Has a free attribute boost",
         (_, "background.skill_training") => "Skill training option",

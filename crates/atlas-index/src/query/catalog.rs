@@ -8,7 +8,7 @@ use atlas_foundry_model::generated::*;
 use serde::de::{self, DeserializeOwned};
 use std::{fmt, sync::OnceLock};
 
-pub const QUERY_CAPABILITY_VERSION: u32 = 17;
+pub const QUERY_CAPABILITY_VERSION: u32 = 18;
 const ACTORS: &[&str] = &[
     "npc",
     "hazard",
@@ -274,6 +274,8 @@ pub(crate) enum Binding {
     Cantrip,
     LevelOrRank,
     HasDescription,
+    HasPrerequisites,
+    HasDependents,
     Duration {
         unit: &'static str,
     },
@@ -318,6 +320,8 @@ fn field(
             units: unit.map(str::to_owned),
             basis: match path {
                 "kind" => "select a standalone group, exact kind, or journal_pack/<pack-id>; discover journal packs with atlas filters values --field kind",
+                "has_prerequisites" => "at least one listed prerequisite clause, including unresolved clauses",
+                "has_dependents" => "at least one resolved incoming prerequisite link",
                 "has_description" => "nonempty prepared description on the record itself, or readable journal page text; uses the artifact content audience",
                 "level_or_rank" => "authored spell rank and rank state for spells; authored record level and level state for other applicable families; no fallback from unavailable rank",
                 "physical.unit_price_gp" => "authored coin value divided by authored per; denomination omissions=0, per omission=1; converted from copper to gp",
@@ -455,6 +459,12 @@ fn build() -> Result<Vec<Descriptor>, String> {
         Vec::new(),
         None,
     ));
+    for (path, binding) in [
+        ("has_prerequisites", Binding::HasPrerequisites),
+        ("has_dependents", Binding::HasDependents),
+    ] {
+        fields.push(field(path, Boolean, &[], binding, Vec::new(), None));
+    }
     let mut traits = ITEM_TRAITS.to_vec();
     traits.extend(["npc", "hazard", "army", "vehicle"]);
     let mut rarity = ITEM_RARITY.to_vec();

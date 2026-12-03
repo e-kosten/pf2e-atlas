@@ -5,6 +5,7 @@ import type {
   QueryPredicate,
   QuerySetMatch,
 } from "../../generated/atlas";
+import { isNamedPrerequisiteMode } from "./namedPrerequisiteMode";
 import { packSelection, unpackSelection } from "./filterUrlSelection";
 import { invalidFilterUrl, urlLiteral, urlString, urlTuple } from "./filterUrlValues";
 
@@ -43,6 +44,10 @@ function pack(node: QueryPredicate): unknown[] {
       return ["s", node.field, node.op, node.values];
     case "state_match":
       return ["m", node.field, node.state];
+    case "named_prerequisite_anchor":
+      throw new Error("The fixed prerequisite picker filter is not shareable.");
+    case "named_prerequisite":
+      return ["p", node.record_key, node.mode];
     case "related_match":
       return [
         "r",
@@ -135,6 +140,16 @@ export function decodeFilterUrl(encoded: string): QueryPredicate {
           field: urlString(node[1]),
           state: urlString(node[2]) as QueryFieldState,
         };
+      case "p": {
+        urlTuple(node, 3);
+        if (!isNamedPrerequisiteMode(node[2])) invalidFilterUrl();
+        return {
+          kind: "named_prerequisite",
+          clause_id,
+          record_key: urlString(node[1]),
+          mode: node[2],
+        };
+      }
       case "r":
         urlTuple(node, 4);
         if ((node[1] !== "t" && node[1] !== "f") || typeof node[2] !== "boolean")

@@ -868,6 +868,14 @@ CLI browse/text/Similar, contextual discovery and occurrence paging consume thes
 same workflows. Web Advanced and common controls edit the same canonical tree.
 See [ADR0057](./decisions/0057-relationship-scoped-search.md).
 
+Named prerequisite conditions use the same query tree. Index follows resolved
+root occurrences for typed named-record prerequisite leaves and uses a
+deduplicating recursive read for indirect membership. The anchor is excluded.
+Direct membership takes precedence for the indirect-only mode. Final Search
+criteria and saved-list membership apply to the reachable results. The filter
+editor resolves anchor labels by exact root identity, and Progression retains
+the authored expression and its other relationship kinds.
+
 App-service owns workflow composition/search pages, catalog-to-editor controls,
 semantic family presentation and local-state hydration over runtime/search.
 Detail retains a body-free root summary, full selected address, and selected-node
