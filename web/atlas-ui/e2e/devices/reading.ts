@@ -34,9 +34,7 @@ export async function showSearchFilters(page: Page, info: TestInfo) {
   await expect(
     page.getByRole("combobox", { name: "Search records", exact: true }),
   ).toBeVisible();
-  const disclosure = page.getByRole("button", {
-    name: /^(?:Show filters|Filters(?: \(\d+\))?)$/,
-  });
+  const disclosure = page.getByRole("button", { name: /^Filters(?: \(\d+\))?$/ });
   if (
     (await disclosure.isVisible()) &&
     (await disclosure.getAttribute("aria-expanded")) !== "true"

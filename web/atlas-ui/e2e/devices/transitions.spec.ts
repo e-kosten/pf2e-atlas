@@ -97,7 +97,7 @@ test("desktop Search can hide active filters while keeping the open reader", asy
 }) => {
   await page.goto(landedSearch);
   const hideFilters = page.getByRole("button", { name: "Hide filters", exact: true });
-  const showFilters = page.getByRole("button", { name: "Show filters", exact: true });
+  const showFilters = page.getByRole("button", { name: "Filters (1)", exact: true });
   const kind = page.getByRole("button", { name: "Edit Kind filter", exact: true });
   const chip = page.getByRole("button", {
     name: "Remove included Creature from Kind",
@@ -115,7 +115,6 @@ test("desktop Search can hide active filters while keeping the open reader", asy
 
   await hideFilters.click();
   await expect(showFilters).toHaveAttribute("aria-expanded", "false");
-  await expect(showFilters).toHaveAccessibleDescription("Filters are active");
   await expect(showFilters).toBeFocused();
   await expect(kind).toBeHidden();
   await expect(chip).toBeHidden();
@@ -132,9 +131,7 @@ test("desktop Search can hide active filters while keeping the open reader", asy
 
   // A deliberate disclosure choice survives the compact-height breakpoint.
   await page.setViewportSize({ width: 1100, height: 500 });
-  await expect(
-    page.getByRole("button", { name: "Filters (1)", exact: true }),
-  ).toHaveAttribute("aria-expanded", "false");
+  await expect(showFilters).toHaveAttribute("aria-expanded", "false");
   await expect(chip).toBeVisible();
   await page.setViewportSize({ width: 1100, height: 700 });
   await expect(chip).toBeHidden();

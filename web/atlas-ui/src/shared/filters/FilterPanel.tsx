@@ -218,7 +218,6 @@ export function FilterControls({
   const [criteriaPreference, setCriteriaOpen] = useState<boolean>();
   const criteriaOpen = criteriaPreference ?? !compactToolbar;
   const desktopExpanded = !compactToolbar && criteriaOpen;
-  const DisclosureIcon = criteriaOpen ? UpOutlined : DownOutlined;
   const { search, setSearch } = workspace;
   const [advanced, setAdvanced] = useState(false);
   useImperativeHandle(ref, () => ({
@@ -252,11 +251,12 @@ export function FilterControls({
   );
   useSearchToolbarMotion(
     scopedToolbar && !!editor,
-    criteriaOpen,
+    compactToolbar ? criteriaOpen : undefined,
     toolbarIds,
     toolbarFrame,
     toolbarChrome,
     quickControls,
+    disclosure,
   );
   useLayoutEffect(() => {
     const previous = focusedQuickControl.current;
@@ -845,31 +845,20 @@ export function FilterControls({
                       <FilterDisclosureButton
                         ref={disclosure}
                         className="filter-controls__disclosure"
-                        data-quiet={desktopExpanded || undefined}
                         count={filterCount}
                         icon={
-                          compactToolbar ? undefined : (
-                            <DisclosureIcon aria-hidden="true" />
-                          )
+                          desktopExpanded ? (
+                            <UpOutlined aria-hidden="true" />
+                          ) : undefined
                         }
-                        iconPlacement={compactToolbar ? "start" : "end"}
                         aria-label={desktopExpanded ? "Hide filters" : undefined}
-                        aria-description={
-                          !compactToolbar && !criteriaOpen && filterCount > 0
-                            ? "Filters are active"
-                            : undefined
-                        }
                         aria-expanded={criteriaOpen}
                         aria-controls={
                           compactToolbar ? criteriaId : `${criteriaId} ${selectionsId}`
                         }
                         onClick={() => setCriteriaOpen(!criteriaOpen)}
                       >
-                        {compactToolbar
-                          ? undefined
-                          : criteriaOpen
-                            ? null
-                            : "Show filters"}
+                        {desktopExpanded ? null : undefined}
                       </FilterDisclosureButton>
                     </Tooltip>
                   </div>

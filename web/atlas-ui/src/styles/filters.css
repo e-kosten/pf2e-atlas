@@ -481,17 +481,6 @@
 
 .filter-controls__disclosure.ant-btn {
   flex-shrink: 0;
-  margin-inline-start: var(--space-control);
-}
-
-.filter-controls__disclosure.ant-btn[data-quiet] {
-  border-color: transparent;
-  background: transparent;
-  box-shadow: none;
-}
-
-.filter-controls__disclosure.ant-btn[data-quiet]:is(:hover, :focus-visible) {
-  color: var(--link);
 }
 
 .filter-toolbar--collapsible .filter-controls__criteria[hidden],
@@ -506,10 +495,6 @@
 
   .filter-toolbar--collapsible .filter-controls__search-row {
     inline-size: 100%;
-  }
-
-  .filter-controls__disclosure.ant-btn {
-    margin-inline-start: 0;
   }
 
   .filter-toolbar--collapsible
