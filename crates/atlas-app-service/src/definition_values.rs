@@ -149,6 +149,7 @@ fn record_choices<'a>(
         return Ok(BTreeMap::new());
     }
     let source_type = if casting_spell { "spell" } else { "action" };
+    let mut sources = BTreeMap::new();
     let mut choices: BTreeMap<_, _> = r
         .get_records(GetRecordsRequest { record_keys: &keys })?
         .records
@@ -161,17 +162,15 @@ fn record_choices<'a>(
                     .is_some_and(|value| value == source_type)
         })
         .filter_map(|record| {
-            let name = record.name.as_value()?;
-            let label = if casting_spell {
+            let label = record.name.as_value()?.clone();
+            let key = record.key.to_string();
+            if casting_spell {
                 let source = record
                     .publication_title
                     .as_value()
                     .unwrap_or(&record.pack_label);
-                format!("{name} ({source})")
-            } else {
-                name.clone()
-            };
-            let key = record.key.to_string();
+                sources.insert(key.clone(), source.clone());
+            }
             let navigation = crate::definitions::record_navigation(
                 record.key,
                 Vec::new(),
@@ -195,12 +194,19 @@ fn record_choices<'a>(
         })
         .collect();
     if casting_spell {
-        let mut collisions = BTreeMap::new();
+        let mut titles = BTreeMap::new();
         for choice in choices.values() {
-            *collisions.entry(choice.label.clone()).or_insert(0_u32) += 1;
+            *titles.entry(choice.label.to_lowercase()).or_insert(0_u32) += 1;
+        }
+        let mut labels = BTreeMap::new();
+        for (key, choice) in &mut choices {
+            if titles[&choice.label.to_lowercase()] > 1 {
+                choice.label = format!("{} ({})", choice.label, sources[key]);
+            }
+            *labels.entry(choice.label.to_lowercase()).or_insert(0_u32) += 1;
         }
         for (key, choice) in &mut choices {
-            if collisions[&choice.label] > 1 {
+            if labels[&choice.label.to_lowercase()] > 1 {
                 choice.label = format!("{} [{key}]", choice.label);
             }
         }

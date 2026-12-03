@@ -215,6 +215,19 @@
   gap: 8px;
   align-items: stretch;
 }
+.filter-casting-operands {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.filter-casting-spell {
+  flex: 1 1 13rem;
+  min-width: 0;
+}
+.filter-casting-access {
+  align-self: flex-start;
+}
+
 .filter-collection-amount {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);

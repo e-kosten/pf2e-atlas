@@ -1,5 +1,8 @@
+import { Tag } from "antd";
+import { useRef } from "react";
 import type { RuleGroupType, RuleType } from "react-querybuilder";
 import type { FilterEditorFieldView } from "../../generated/atlas";
+import { restoreOverlayFocus } from "../ui/overlays/restoreOverlayFocus";
 import { CompactSelect } from "../ui/pickers/CompactSelect";
 import { FilterValueInput } from "./FilterValueInput";
 import type { FilterPanelState } from "./filterControls";
@@ -18,7 +21,6 @@ const modes = [
   { value: "spell", label: "Specific spell" },
 ] as const;
 const accessOptions = [
-  { value: "", label: "Any access" },
   { value: "in_repertoire", label: "In repertoire" },
   { value: "from_spell_slot", label: "From a spell slot" },
   { value: "granted", label: "Granted spell" },
@@ -104,6 +106,8 @@ export function CastingPrerequisiteInput({
   onChange: (query: RuleGroupType) => void;
 }) {
   const { mode, spell, access } = selection;
+  const spellControl = useRef<HTMLDivElement>(null);
+  const accessLabel = accessOptions.find((option) => option.value === access)?.label;
   function rule(field: string, operator: string, value: string | boolean): RuleType {
     const previous = (query.rules as RuleType[]).find(
       (candidate) => candidate.field === field && candidate.operator === operator,
@@ -147,46 +151,54 @@ export function CastingPrerequisiteInput({
     (canAddFacet || !!existingClauseId(workspace.filterDiscoveryContext, clauseId));
   return (
     <div className="filter-collection-compact">
-      <CompactSelect
-        className="filter-value-control"
-        aria-label="Casting requirement"
-        placeholder="Choose requirement…"
-        options={[...modes]}
-        value={mode}
-        disabled={disabled}
-        onChange={(next) => {
-          const choice = modes.find((entry) => entry.value === next);
-          if (choice) selectMode(choice.value);
-        }}
-      />
-      {mode === "spell" && (
-        <>
-          <FilterValueInput
-            field={field}
-            operator="eq"
-            value={spell?.value}
-            onChange={(value) =>
-              selectSpell(typeof value === "string" ? value : "", access)
-            }
-            scope={workspace.vocabularyScope ?? { kind: "artifact" }}
-            countContext={countContext}
-            allowUnaddressedMember={canAddFacet && !spell?.value}
-            countQueryKey={workspace.filterCountQueryKey}
-            countLimit={workspace.filterEditor?.limits.literal_list ?? 0}
-            clauseId={clauseId}
-            countsEnabled={countsEnabled}
-          />
-          {spell?.value && (
-            <CompactSelect
-              className="filter-value-control"
-              aria-label="Required spell access"
-              options={accessOptions}
-              value={access ?? ""}
-              disabled={disabled}
-              onChange={(next) => selectSpell(String(spell.value), next)}
+      <div className="filter-casting-operands">
+        <CompactSelect
+          aria-label="Casting requirement"
+          placeholder="Choose requirement…"
+          virtual={false}
+          options={[...modes]}
+          value={mode}
+          disabled={disabled}
+          onChange={(next) => {
+            const choice = modes.find((entry) => entry.value === next);
+            if (choice) selectMode(choice.value);
+          }}
+        />
+        {mode === "spell" && (
+          <div className="filter-casting-spell" ref={spellControl}>
+            <FilterValueInput
+              field={field}
+              operator="eq"
+              value={spell?.value}
+              onChange={(value) =>
+                selectSpell(typeof value === "string" ? value : "", access)
+              }
+              scope={workspace.vocabularyScope ?? { kind: "artifact" }}
+              countContext={countContext}
+              allowUnaddressedMember={canAddFacet && !spell?.value}
+              countQueryKey={workspace.filterCountQueryKey}
+              countLimit={workspace.filterEditor?.limits.literal_list ?? 0}
+              clauseId={clauseId}
+              countsEnabled={countsEnabled}
             />
-          )}
-        </>
+          </div>
+        )}
+      </div>
+      {spell?.value && accessLabel && (
+        <Tag
+          className="filter-casting-access"
+          closable={!disabled && { "aria-label": "Remove spell access requirement" }}
+          onClose={(event) => {
+            event.preventDefault();
+            restoreOverlayFocus(
+              () => spellControl.current?.querySelector("button") ?? null,
+              event.currentTarget,
+            );
+            selectSpell(String(spell.value), undefined);
+          }}
+        >
+          {accessLabel}
+        </Tag>
       )}
     </div>
   );
