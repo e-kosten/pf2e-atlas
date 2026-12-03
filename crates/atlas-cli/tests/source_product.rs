@@ -3253,6 +3253,27 @@ fn encounter_management_edits_metadata_and_removes_only_the_selected_copy() {
     let focused = f.data(&["encounters", "show", key, "--participant", second, "--json"]);
     assert_eq!(focused["participants"].as_array().unwrap().len(), 1);
     assert!(focused["participants"][0]["presentation"].is_object());
+    let recall = &focused["participants"][0]["presentation"]["body"]["value"]["recall_knowledge"];
+    assert_eq!(recall["skills"][0]["value"], "society");
+    assert_eq!(recall["skills"][0]["label"], "Society");
+    assert_eq!(recall["dc"]["value"], 15);
+    let guard_key = focused["participants"][0]["record_key"].as_str().unwrap();
+    let records = f.data(&[
+        "record",
+        "get",
+        guard_key,
+        "actions:aaaaaaaaaaaaaaaa",
+        "--detail",
+        "full",
+        "--json",
+    ]);
+    assert_eq!(
+        records["results"][0]["value"]["content"]["body"]["value"]["recall_knowledge"],
+        *recall
+    );
+    let action = &records["results"][1]["value"]["content"]["body"];
+    assert_eq!(action["kind"], "activity");
+    assert!(action["value"].get("recall_knowledge").is_none());
     let human = f.command(&["encounters", "show", key], false);
     let text = String::from_utf8(human.stdout).unwrap();
     assert!(

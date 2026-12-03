@@ -614,6 +614,7 @@ fn actor() -> ActorPresentationView {
         size: missing(),
         hardness: absent_number(),
         ritual_difficulty_class: absent_number(),
+        recall_knowledge: None,
         defense_notes: ActorDefenseNotesView {
             armor_class: missing(),
             hit_points: missing(),

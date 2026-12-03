@@ -234,6 +234,11 @@ async fn browser_wire_fixture_matches_real_router_and_serialized_controls() {
         16
     );
     assert!(ordinary["presentation"]["body"]["value"]["armor_class"]["adjustment"].is_null());
+    let ordinary_recall = &ordinary["presentation"]["body"]["value"]["recall_knowledge"];
+    assert_eq!(ordinary_recall["dc"]["value"], 17);
+    assert_eq!(ordinary_recall["skills"][0]["value"], "arcana");
+    assert_eq!(ordinary_recall["skills"][1]["value"], "crafting");
+    assert!(ordinary_recall["dc"].get("unique_dc").is_none());
     let detail = fixture.service.encounter("ambush").unwrap();
     response(
         &fixture,
@@ -419,6 +424,31 @@ async fn browser_wire_fixture_matches_real_router_and_serialized_controls() {
         &format!("/api/encounters/ambush/participants/{actor_key}/reference"),
         Some(json!({"artifact_generation":generation,"selection":{"address":{"record_key":ACTOR,"embedded_path":[],"source_fingerprint":fixture.source_fingerprint},"fields":[],"passage":null}})),
     ).await;
+    let adjusted_recall = &record_detail["presentation"]["body"]["value"]["recall_knowledge"];
+    assert_eq!(adjusted_recall["dc"]["value"], 18);
+    assert_eq!(adjusted_recall["skills"], ordinary_recall["skills"]);
+    let detail = response(&fixture, Method::GET, "/api/encounters/ambush", None).await;
+    let matching_actor = detail["participants"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|actor| actor["participant_key"] == actor_key)
+        .unwrap();
+    assert_eq!(
+        matching_actor["presentation"]["body"]["value"]["recall_knowledge"],
+        *adjusted_recall
+    );
+    let manual = detail["participants"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|actor| actor["participant_key"] == fixture.participant_key)
+        .unwrap();
+    assert!(
+        manual["presentation"]["body"]["value"]
+            .get("recall_knowledge")
+            .is_none()
+    );
     let armor = &record_detail["presentation"]["body"]["value"]["armor_class"];
     assert_eq!(armor["value"], 17);
     assert_eq!(armor["adjustment"]["authored"], 16);

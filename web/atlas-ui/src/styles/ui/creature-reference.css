@@ -50,6 +50,9 @@
 .creature-reference__body {
   min-width: 0;
 }
+.creature-reference__recall-knowledge {
+  margin: 0;
+}
 .creature-reference__outline a {
   display: inline-block;
   padding-block: 3px;

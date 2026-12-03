@@ -9,6 +9,7 @@ mod immunity_reading;
 mod item_reference;
 pub(crate) mod journal;
 mod physical_reference;
+mod recall_knowledge;
 pub(crate) mod reference_help;
 #[cfg(test)]
 mod reference_help_tests;
@@ -346,6 +347,7 @@ pub(crate) fn record_presentation(
     };
     match &mut body {
         RecordBodyView::Creature(a) => {
+            a.recall_knowledge = recall_knowledge::project(&identity, a.level.value.as_ref());
             for activity in a.activities.value.iter_mut().flatten() {
                 label_traits(activity);
             }

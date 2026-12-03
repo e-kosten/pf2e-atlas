@@ -3235,3 +3235,63 @@ fn sole_journal_page_reuses_the_exact_read_and_keeps_root_ownership() {
         |field| matches!(&field.body, PreparedFieldBodyView::Plain { text } if text == "Landscape")
     ));
 }
+
+#[test]
+fn creature_identification_shows_known_dc_or_skills_and_excludes_other_actors() {
+    let f =
+        fixture_worker_with_executor(RetrievalExecutor::from_test_fixture_factory(1, 16, || {
+            Ok(open_source_fixture(
+                [
+                    (
+                        "recallbrainchild",
+                        "npc",
+                        json!({"rarity":"rare","value":["illusion","mental"]}),
+                    ),
+                    ("recallnorarity01", "npc", json!({"value":["construct"]})),
+                    (
+                        "recallcharacter1",
+                        "character",
+                        json!({"rarity":"common","value":["humanoid"]}),
+                    ),
+                ]
+                .into_iter()
+                .map(|(id, kind, traits)| {
+                    record(
+                        "actors",
+                        "Actor",
+                        json!({"_id":id,"name":id,"type":kind,"system":{
+                            "details":{"level":{"value":11}},
+                            "traits":traits
+                        }}),
+                    )
+                })
+                .collect(),
+                false,
+            )?)
+        }));
+    let detail = f.worker.record_detail("actors:recallbrainchild").unwrap();
+    let recall = actor(&detail.presentation)
+        .recall_knowledge
+        .as_ref()
+        .unwrap();
+    assert!(recall.skills.is_empty());
+    assert_eq!(recall.dc.as_ref().unwrap().value, 33);
+
+    let detail = f.worker.record_detail("actors:recallnorarity01").unwrap();
+    let recall = actor(&detail.presentation)
+        .recall_knowledge
+        .as_ref()
+        .unwrap();
+    assert_eq!(recall.skills.len(), 2);
+    assert!(recall.dc.is_none());
+
+    let detail = f.worker.record_detail("actors:recallcharacter1").unwrap();
+    let actor = actor(&detail.presentation);
+    assert!(actor.recall_knowledge.is_none());
+    assert!(
+        serde_json::to_value(actor)
+            .unwrap()
+            .get("recall_knowledge")
+            .is_none()
+    );
+}
