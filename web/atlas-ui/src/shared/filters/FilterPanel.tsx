@@ -78,6 +78,7 @@ import {
   commonDraftCondition,
   commonDraftRange,
   BOOLEAN_CONDITION,
+  CASTING_PREREQUISITES,
   LINK_CONDITION,
   NAMED_PREREQUISITE_CONDITION,
   RELATED_CONDITION,
@@ -134,6 +135,10 @@ import {
   isEmbeddedEntryField,
 } from "./RelatedEntryEditor";
 import { CollectionValueInput, isCompactCollection } from "./CollectionValueInput";
+import {
+  CastingPrerequisiteInput,
+  compactCastingSelection,
+} from "./CastingPrerequisiteInput";
 import { transitionOperand } from "./operatorTransitions";
 import { ActorMetricPicker } from "./ActorMetricPicker";
 import {
@@ -2085,7 +2090,8 @@ function BuilderOperatorSelector(props: OperatorSelectorProps) {
   const excluded = !!editing?.rule.meta?.atlasExcluded;
   const prerequisite =
     props.field === "feat.skill_prerequisites" ||
-    props.field === "feat.attribute_prerequisites";
+    props.field === "feat.attribute_prerequisites" ||
+    props.field === CASTING_PREREQUISITES;
   if (prerequisite && props.value === "exists" && !excluded) return null;
   const operators =
     field?.operators.filter(
@@ -2336,14 +2342,39 @@ function BuilderValueEditor(props: ValueEditorProps) {
     }
   }
   if (props.operator === "exists") {
-    const query = isBuilderGroup(props.value) ? props.value : emptyGroup();
-    if (isCompactCollection(field, query))
+    const memberQuery = isBuilderGroup(props.value) ? props.value : emptyGroup();
+    if (props.field === CASTING_PREREQUISITES) {
+      const selection = compactCastingSelection(memberQuery);
+      const spellField = fields.find(
+        ({ definition }) => definition.id === CASTING_PREREQUISITES + "[].spell",
+      );
+      if (selection && spellField) {
+        return (
+          <div className="filter-collection-condition">
+            <CastingPrerequisiteInput
+              selection={selection}
+              field={spellField}
+              query={memberQuery}
+              workspace={workspace}
+              canAddFacet={isAdditivePath(query, props.path)}
+              excluded={!!props.rule.meta?.atlasExcluded}
+              disabled={props.disabled}
+              onChange={(value) => {
+                if (editing) editing.replace({ ...editing.rule, value }, false);
+                else props.handleOnChange(value);
+              }}
+            />
+          </div>
+        );
+      }
+    }
+    if (isCompactCollection(field, memberQuery))
       return (
         <div className="filter-collection-condition">
           <CollectionValueInput
             field={field}
             editor={editor}
-            query={query}
+            query={memberQuery}
             onChange={(value) => {
               // The compact control updates member operators and values together.
               if (editing) editing.replace({ ...editing.rule, value }, false);

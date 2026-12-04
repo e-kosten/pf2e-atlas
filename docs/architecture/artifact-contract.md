@@ -325,6 +325,10 @@ and resolved dependents. Both read the existing Progression data. The
 standard offline catalog refresh republishes the filter catalog and reuses
 the retained source snapshots and vectors.
 
+Catalog v19 adds the casting prerequisite collection over the stored Progression
+expression. The offline catalog refresh preserves the stored expressions,
+saved work, and vectors.
+
 Background skill training covers authored named skills and finite choices with
 a verified skill-rank binding. Hazard Disable skills use the artifact audience
 and explicit tagged check alternatives. Spell range recognizes whole-value

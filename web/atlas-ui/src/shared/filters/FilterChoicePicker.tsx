@@ -1,3 +1,4 @@
+import { CASTING_PREREQUISITES } from "./queryBuilder";
 import { isArtifactGenerationChanged } from "../queries/referenceQueries";
 import { ErrorNotice } from "../feedback/ErrorNotice";
 import { Button, Checkbox, Space, Spin, Typography } from "antd";
@@ -35,6 +36,7 @@ type DiscoveryProps = {
   scope: FilterVocabularyScope;
   countContext?: FilterDiscoveryContext;
   countsEnabled?: boolean;
+  allowUnaddressedMember?: boolean;
   countQueryKey?: readonly unknown[];
   countLimit?: number;
   selectionContainer?: HTMLElement | null;
@@ -115,6 +117,7 @@ function FilterChoicePicker({
   edit,
   countContext,
   countsEnabled = true,
+  allowUnaddressedMember,
   countQueryKey,
   countLimit = 0,
   selectionContainer,
@@ -142,28 +145,35 @@ function FilterChoicePicker({
   const [fullCatalogKey, setFullCatalogKey] = useState<string | null>(null);
   const closedChoices = field.short_choices;
   const isActions = field.definition.id === "actions";
+  const isCastingSpell = field.definition.id === CASTING_PREREQUISITES + "[].spell";
+  const recordLabels = isActions || isCastingSpell;
+  const labelGeneration = isCastingSpell
+    ? countContext?.expected_artifact_generation
+    : undefined;
   const isRootKind = field.definition.id === "kind";
   const [expandedGroups, setExpandedGroups] = useState<ReadonlySet<string>>(new Set());
-  const labelScope = JSON.stringify([scope, field.definition.id]);
+  const labelScope = JSON.stringify([scope, field.definition.id, labelGeneration]);
   const [retained, setRetained] = useState<{
     scope: string;
     labels: ReadonlyMap<string, string>;
   }>();
   const retainedLabels = retained?.scope === labelScope ? retained.labels : undefined;
-  const unresolvedActions = isActions
+  const unresolvedRecords = recordLabels
     ? selected.filter((value) => !retainedLabels?.has(value))
     : [];
-  // Contextual suggestions may omit a saved action. Resolve its label separately.
-  const actionLabels = useFilterVocabulary(
+  // Contextual suggestions can omit a selected record.
+  const labelLookup = useFilterVocabulary(
     scope,
     field.definition.id,
     "",
     0,
-    unresolvedActions,
-    unresolvedActions.length > 0,
+    unresolvedRecords,
+    unresolvedRecords.length > 0,
+    undefined,
+    labelGeneration,
   );
   const loadSelectedLabels =
-    !isActions && field.allow_custom_values === false && selected.length > 0;
+    !recordLabels && field.allow_custom_values === false && selected.length > 0;
   const allowNarrowing = edit.kind !== "operand" || edit.allowNarrowing;
   const narrowingContext = countsEnabled && allowNarrowing ? countContext : undefined;
   const clauseId =
@@ -211,7 +221,7 @@ function FilterChoicePicker({
     selected,
     (open || loadSelectedLabels) && !closedChoices,
     open && narrowingContext && !showAllValues && !staleConnection
-      ? { context: narrowingContext, clauseId }
+      ? { context: narrowingContext, clauseId, allowUnaddressedMember }
       : undefined,
     activePage
       ? activePage.generation
@@ -301,15 +311,17 @@ function FilterChoicePicker({
   }
   // A vocabulary page can disappear when the picker changes search or count scope.
   // Keep the resolved labels of saved selections independently of that page.
-  if (unresolvedActions.length) {
+  if (unresolvedRecords.length) {
     const learned = [
-      ...(actionLabels.data?.values.options ?? []),
+      ...(labelLookup.isPlaceholderData
+        ? []
+        : (labelLookup.data?.values.options ?? [])),
       ...(query.isPlaceholderData ? [] : choices),
     ].filter(
       ({ value, help }) =>
-        help?.destination.kind === "record" &&
+        (isCastingSpell || help?.destination.kind === "record") &&
         typeof value === "string" &&
-        unresolvedActions.includes(value),
+        unresolvedRecords.includes(value),
     );
     if (learned.length) {
       setRetained({
@@ -325,10 +337,14 @@ function FilterChoicePicker({
     return (
       choices.find((option) => option.value === value)?.label ??
       retainedLabels?.get(value) ??
-      (isActions
-        ? actionLabels.isPending || actionLabels.isFetching
-          ? "Loading action…"
-          : "Unavailable action"
+      (recordLabels
+        ? labelLookup.isPending || labelLookup.isFetching
+          ? isCastingSpell
+            ? "Loading spell…"
+            : "Loading action…"
+          : isCastingSpell
+            ? "Spell unavailable"
+            : "Unavailable action"
         : displayLabel(sentenceCase(filterValueLabel(field, value))))
     );
   }
@@ -367,6 +383,7 @@ function FilterChoicePicker({
     requestCounts && !kindOverflow,
     countLimit,
     countQueryKey,
+    allowUnaddressedMember,
   );
   const overflowCounts = useKindOverflowCounts(
     optionCountContext,
