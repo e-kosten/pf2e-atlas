@@ -20,7 +20,7 @@ import {
   useState,
   useRef,
 } from "react";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { hashKey, useQuery, useQueryClient } from "@tanstack/react-query";
 import { searchExact, searchPage, searchRecovery } from "../../api/atlasApi";
 import type { NameSuggestionContext } from "../../shared/search/useNameSuggestions";
 import type { WorkspaceSearchDefault } from "../../shared/search/SearchProfileContext";
@@ -183,6 +183,7 @@ export type SearchWorkspaceState = {
   resultTable?: SearchResultTableState;
   earlyExactMatches?: ExactSearchView;
   recoveryAction?: SearchRecoveryAction | null;
+  dismissRecovery?: () => void;
   nameSuggestions?: NameSuggestionContext;
   resultFilter: QueryPredicate | null;
   filterEditor: FilterEditorView | undefined;
@@ -630,35 +631,34 @@ export function useSearchWorkspace({
     exactEnabled && exactQuery.data?.artifact_generation === requestGeneration
       ? exactQuery.data
       : undefined;
-  const recoveryKey = [
-    "search-recovery",
-    searchExecutionToken,
-    requestGeneration,
-    retrieval.epoch,
-  ];
+  const recoveryRequest = requestGeneration
+    ? {
+        query: exactText,
+        filter: search.filter,
+        mode: textMode,
+        search_content: search.searchContent ?? ("all" as const),
+        include_journal_pages: true,
+        expected_artifact_generation: requestGeneration,
+      }
+    : null;
+  const recoveryKey = ["search-recovery", recoveryRequest, retrieval.epoch];
+  const recoveryIdentity = hashKey(recoveryKey);
+  const [dismissedRecovery, setDismissedRecovery] = useState<string>();
+  const recoveryDismissed = dismissedRecovery === recoveryIdentity;
   const recoveryQuery = useQuery({
     queryKey: recoveryKey,
     meta: referenceQueryMeta,
     enabled:
       exactEnabled &&
       !searchDebouncing &&
-      !!requestGeneration &&
+      !!recoveryRequest &&
+      !recoveryDismissed &&
       (exactMatches?.total === 0 || exactQuery.isError),
     retry: false,
     queryFn: ({ signal }) => {
-      if (!requestGeneration)
+      if (!recoveryRequest)
         throw new Error("Search recovery requires a reference generation");
-      return searchRecovery(
-        {
-          query: exactText,
-          filter: search.filter,
-          mode: textMode,
-          search_content: search.searchContent ?? "all",
-          include_journal_pages: true,
-          expected_artifact_generation: requestGeneration,
-        },
-        signal,
-      );
+      return searchRecovery(recoveryRequest, signal);
     },
   });
   useReferenceQueryRetirement(recoveryKey);
@@ -1300,7 +1300,9 @@ export function useSearchWorkspace({
     resultPage: result?.page,
     resultTable,
     earlyExactMatches,
+    dismissRecovery: () => setDismissedRecovery(recoveryIdentity),
     recoveryAction:
+      !recoveryDismissed &&
       exactEnabled &&
       !exactMatches?.total &&
       !pendingReplacement &&

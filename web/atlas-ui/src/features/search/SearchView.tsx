@@ -8,6 +8,8 @@ import {
 } from "../../shared/filters/useFilterUrlRecovery";
 import { usePageTitle } from "../../shared/browser/usePageTitle";
 import { Alert, Button, Spin, type InputRef } from "antd";
+import { CloseOutlined } from "@ant-design/icons";
+import { PaneIconButton } from "../../shared/ui/actions/PaneAction";
 import { AddToRecordButton } from "../record-actions/AddToRecordButton";
 import {
   FilterControls,
@@ -513,6 +515,17 @@ export function SearchView({
                         </Button>
                       ))}
                     </>
+                  )}
+                  {workspace.dismissRecovery && (
+                    <PaneIconButton
+                      className="search-recovery__dismiss"
+                      icon={<CloseOutlined />}
+                      label="Dismiss search suggestion"
+                      onClick={() => {
+                        workspace.dismissRecovery?.();
+                        searchInput.current?.focus({ preventScroll: true });
+                      }}
+                    />
                   )}
                 </div>
               )}

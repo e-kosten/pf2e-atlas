@@ -26,7 +26,7 @@ import {
   fireEvent,
   waitFor,
 } from "@testing-library/react";
-import type { ReactNode } from "react";
+import { useLayoutEffect, type ReactNode } from "react";
 import type {
   FilterEditorView,
   SearchResultsRequest,
@@ -167,6 +167,33 @@ describe("useSearchWorkspace", () => {
       ),
     );
   });
+
+  it.each([
+    { kind: "spelling", queries: ["Fireball"] },
+    { kind: "clear_filters" },
+  ] as const)(
+    "dismisses $kind for the current search and offers advice for a new search",
+    async (action) => {
+      seedSearchUrl("firball");
+      apiMocks.searchRecovery.mockResolvedValue({
+        artifact_generation: "generation-a",
+        action,
+      });
+      render(<SearchRecoveryWorkspace />, { wrapper: queryClientWrapper() });
+      fireEvent.click(
+        await screen.findByRole("button", { name: "Dismiss search suggestion" }),
+      );
+      expect(screen.queryByRole("group", { name: "Search suggestions" })).toBeNull();
+      const input = screen.getByRole("combobox", { name: "Search records" });
+      expect(input).toHaveValue("firball");
+      expect(input).toHaveFocus();
+      fireEvent.change(input, { target: { value: "firebal" } });
+      fireEvent.keyDown(input, { key: "Enter", code: "Enter" });
+      expect(
+        await screen.findByRole("button", { name: "Dismiss search suggestion" }),
+      ).toBeVisible();
+    },
+  );
 
   it("ignores a late spelling response after another query is submitted", async () => {
     seedSearchUrl("firbeall");
@@ -1065,8 +1092,11 @@ describe("useSearchWorkspace", () => {
       .mockRejectedValue(new Error("Ranking timed out"));
     let workspace!: ReturnType<typeof useSearchWorkspace>;
     function Workspace() {
-      workspace = useSearchWorkspace({ searchProfile: "bge-base" });
-      return <SearchView workspace={workspace} />;
+      const current = useSearchWorkspace({ searchProfile: "bge-base" });
+      useLayoutEffect(() => {
+        workspace = current;
+      }, [current]);
+      return <SearchView workspace={current} />;
     }
     render(
       <ConfigProvider theme={{ token: { motion: false } }}>
@@ -1638,17 +1668,20 @@ describe("useSearchWorkspace", () => {
       );
     let workspace!: ReturnType<typeof useSearchWorkspace>;
     function SettingsWorkspace() {
-      workspace = useSearchWorkspace({ searchProfile: "bge-base" });
+      const current = useSearchWorkspace({ searchProfile: "bge-base" });
+      useLayoutEffect(() => {
+        workspace = current;
+      }, [current]);
       return (
         <>
           <SearchSettings
-            search={workspace.search}
+            search={current.search}
             seed={{ kind: "record", record_key: "hazards:brown-mold" }}
-            generation={workspace.resultPage?.artifact_generation}
-            onApply={workspace.applySettings!}
+            generation={current.resultPage?.artifact_generation}
+            onApply={current.applySettings!}
           />
           <output aria-label="Result collection">
-            {workspace.resultPage?.artifact_generation}
+            {current.resultPage?.artifact_generation}
           </output>
         </>
       );
@@ -2498,8 +2531,11 @@ describe("useSearchWorkspace", () => {
     async (activation) => {
       let workspace!: SearchWorkspaceState;
       function Harness() {
-        workspace = useSearchWorkspace({ searchProfile: "bge-base" });
-        return <FilterControls filterState={workspace} />;
+        const current = useSearchWorkspace({ searchProfile: "bge-base" });
+        useLayoutEffect(() => {
+          workspace = current;
+        }, [current]);
+        return <FilterControls filterState={current} />;
       }
       render(<Harness />, { wrapper: queryClientWrapper() });
       await waitFor(() => expect(apiMocks.discoverFilterEditor).toHaveBeenCalled());
@@ -2558,12 +2594,15 @@ describe("useSearchWorkspace", () => {
     );
     let workspace!: SearchWorkspaceState;
     function Harness() {
-      workspace = useSearchWorkspace({ searchProfile: "bge-base" });
+      const current = useSearchWorkspace({ searchProfile: "bge-base" });
+      useLayoutEffect(() => {
+        workspace = current;
+      }, [current]);
       return (
         <>
-          <FilterControls filterState={workspace} />
+          <FilterControls filterState={current} />
           <output aria-label="Displayed result">
-            {workspace.resultPage?.rows[0]?.record.record_key}
+            {current.resultPage?.rows[0]?.record.record_key}
           </output>
         </>
       );
@@ -3391,13 +3430,16 @@ it("retains the producing filter during paging and clears its evidence on change
   apiMocks.getRelationshipOccurrences.mockImplementation(() => new Promise(() => {}));
   let live!: ReturnType<typeof useSearchWorkspace>;
   function Harness() {
-    live = useSearchWorkspace({ searchProfile: "bge-base" });
-    const p = live.resultPage;
-    return p && live.resultFilter ? (
+    const current = useSearchWorkspace({ searchProfile: "bge-base" });
+    useLayoutEffect(() => {
+      live = current;
+    }, [current]);
+    const p = current.resultPage;
+    return p && current.resultFilter ? (
       <RelationshipEvidence
         evidence={p.rows[0].relationship_evidence[0]}
         summary={p.relationship_clauses[0]}
-        filter={live.resultFilter}
+        filter={current.resultFilter}
         generation={p.artifact_generation}
         resultKey="actors:goblin"
       />
