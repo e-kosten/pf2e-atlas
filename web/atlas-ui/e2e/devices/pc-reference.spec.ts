@@ -361,12 +361,12 @@ test("Pathbuilder character rules stay shared between parties and encounters", a
     );
     const backpack = page.getByRole("heading", { name: "Backpack", exact: true });
     await expect(backpack).toBeVisible();
-    await expect(
-      backpack
-        .locator("..")
-        .locator('[tabindex="-1"][id]')
-        .filter({ hasText: /^Rope$/ }),
-    ).toBeFocused();
+    const ropeInBackpack = backpack
+      .locator("..")
+      .locator('[tabindex="-1"][id]')
+      .filter({ hasText: /^Rope$/ });
+    await expect(ropeInBackpack).toBeFocused();
+    await expect(ropeInBackpack).toBeInViewport();
     await expect(
       page
         .getByRole("tabpanel", { name: "Inventory" })

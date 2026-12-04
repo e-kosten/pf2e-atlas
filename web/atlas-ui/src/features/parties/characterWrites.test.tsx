@@ -298,6 +298,7 @@ it("reviews retained rule corrections and refreshes a stale revision without los
   fireEvent.click(screen.getByRole("button", { name: "Continue" }));
   await screen.findByText("1 saved link retained");
   expect(api.previewPathbuilderPc).toHaveBeenCalledWith("{}", "c");
+  fireEvent.click(screen.getByRole("tab", { name: "Rule links" }));
   expect(screen.getByText("Counterspell (Prepared)")).toBeInTheDocument();
   fireEvent.click(screen.getByRole("button", { name: "Update character" }));
   fireEvent.click(await screen.findByRole("button", { name: "Review latest changes" }));
