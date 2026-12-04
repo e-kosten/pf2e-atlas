@@ -5629,6 +5629,8 @@ export interface ProgressionRequirementView {
   link_suffix?: string;
   navigation?: RecordNavigationView;
   path: string;
+  /** Stable typed identity for graph traversal, separate from the authored path. */
+  subject_key?: string;
 }
 
 export interface ProgressionWitnessView {
@@ -5725,6 +5727,78 @@ export interface ProgressionAvailableThroughView {
   ancestry_routes: ProgressionPageView;
 }
 
+export type ProgressionGraphSubject = {
+  kind: 'record';
+  record_key: string;
+} | {
+  key: string;
+  kind: 'requirement';
+};
+
+export interface ProgressionGraphNodeView {
+  kind: ProgressionRequirementKind;
+  label: string;
+  /**
+     * @minimum 0
+     * @nullable
+     */
+  level?: number | null;
+  navigation?: RecordNavigationView | null;
+  subject: ProgressionGraphSubject;
+}
+
+export type ProgressionPathAccessKind = typeof ProgressionPathAccessKind[keyof typeof ProgressionPathAccessKind];
+
+
+export const ProgressionPathAccessKind = {
+  offer: 'offer',
+  grant: 'grant',
+  required_dedication: 'required_dedication',
+  declared_grant: 'declared_grant',
+  rank_increase: 'rank_increase',
+  reference: 'reference',
+  companion_access: 'companion_access',
+} as const;
+
+export interface ProgressionPathAccessView {
+  evidence?: RecordNavigationView | null;
+  evidence_location?: ContentLocationView;
+  /**
+     * @minimum 0
+     * @nullable
+     */
+  feat_level?: number | null;
+  id: string;
+  kind: ProgressionPathAccessKind;
+  label: string;
+  /**
+     * @minimum 0
+     * @nullable
+     */
+  level?: number | null;
+  notes?: string[];
+  /**
+     * @minimum 0
+     * @nullable
+     */
+  selector_level?: number | null;
+}
+
+export interface ProgressionGraphLinkView {
+  neighbor: ProgressionGraphNodeView;
+  route: ProgressionPathAccessView;
+}
+
+export interface ProgressionGraphPageView {
+  dependents: ProgressionEntryView[];
+  links: ProgressionGraphLinkView[];
+  /**
+     * @minimum 0
+     * @nullable
+     */
+  next_offset?: number | null;
+}
+
 export interface ProgressionInlineLinkView {
   field: string;
   /** Display casing when it differs from the written text used to locate the link. */
@@ -5767,39 +5841,6 @@ export interface ProgressionOverviewView {
   pool_preview?: ProgressionPoolPageView;
   prerequisites: ProgressionRequirementView[];
   required_by: ProgressionPageView;
-}
-
-export type ProgressionPathAccessKind = typeof ProgressionPathAccessKind[keyof typeof ProgressionPathAccessKind];
-
-
-export const ProgressionPathAccessKind = {
-  offer: 'offer',
-  grant: 'grant',
-  required_dedication: 'required_dedication',
-} as const;
-
-export interface ProgressionPathAccessView {
-  evidence?: RecordNavigationView | null;
-  evidence_location?: ContentLocationView;
-  /**
-     * @minimum 0
-     * @nullable
-     */
-  feat_level?: number | null;
-  id: string;
-  kind: ProgressionPathAccessKind;
-  label: string;
-  /**
-     * @minimum 0
-     * @nullable
-     */
-  level?: number | null;
-  notes?: string[];
-  /**
-     * @minimum 0
-     * @nullable
-     */
-  selector_level?: number | null;
 }
 
 export type ProgressionPathDirection = typeof ProgressionPathDirection[keyof typeof ProgressionPathDirection];
@@ -5846,6 +5887,12 @@ export type ProgressionRead = {
   /** @minimum 0 */
   offset: number;
 } | {
+  direction: ProgressionPathDirection;
+  kind: 'graph';
+  /** @minimum 0 */
+  offset: number;
+  subject: ProgressionGraphSubject;
+} | {
   kind: 'pool';
   /** @minimum 0 */
   offset: number;
@@ -5885,6 +5932,13 @@ export type ProgressionResult = ProgressionOverviewView & {
   direction: ProgressionPathDirection;
   kind: 'paths';
   page: ProgressionPathPageView;
+} | {
+  direction: ProgressionPathDirection;
+  kind: 'graph';
+  /** @minimum 0 */
+  offset: number;
+  page: ProgressionGraphPageView;
+  subject: ProgressionGraphSubject;
 } | ProgressionPoolPageView & {
   kind: 'pool';
 };
@@ -5917,6 +5971,7 @@ export interface RecordDetailRequest {
 
 export interface RecordProgressionHintView {
   has_access?: boolean;
+  has_graph_only_paths?: boolean;
   has_prerequisite_dependents: boolean;
   inline_links: ProgressionInlineLinkView[];
 }

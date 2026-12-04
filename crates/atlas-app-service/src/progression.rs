@@ -1,4 +1,5 @@
 mod access;
+mod graph;
 
 use crate::{AppServiceError, AppServiceResult, AtlasAppService, ReadExecutionContext};
 use atlas_app_model::{
@@ -115,6 +116,16 @@ impl AtlasAppService {
                     direction,
                     page: path_page(retrieval, &key, direction, offset)?,
                 },
+                ProgressionRead::Graph {
+                    subject,
+                    direction,
+                    offset,
+                } => ProgressionResult::Graph {
+                    page: graph::page(retrieval, &subject, direction, offset)?,
+                    subject,
+                    direction,
+                    offset,
+                },
                 ProgressionRead::Pool { pool, offset } => {
                     ProgressionResult::Pool(pool_page(retrieval, &record, pool, offset)?)
                 }
@@ -228,7 +239,7 @@ fn has_paths(retrieval: &AtlasRetrievalService, key: &RecordKey) -> AppServiceRe
             return Ok(true);
         }
     }
-    Ok(false)
+    graph::has_record_paths(retrieval, key)
 }
 
 fn path_page(
@@ -482,6 +493,11 @@ fn companion_capabilities(result: &ProgressionResult) -> BTreeSet<CompanionCapab
                 add(&entry.record.requirements, &mut capabilities);
             }
         }
+        ProgressionResult::Graph { page: graph, .. } => {
+            for entry in &graph.dependents {
+                add(&entry.requirements, &mut capabilities);
+            }
+        }
         ProgressionResult::Pool(entries) => pool(entries, &mut capabilities),
     }
     capabilities
@@ -494,7 +510,10 @@ pub(crate) fn record_hint(
 ) -> AppServiceResult<Option<RecordProgressionHintView>> {
     let prerequisite_availability = retrieval.progression_availability(source.key())?;
     let has_access = access::available(retrieval, summary)?;
-    if prerequisite_availability.is_none() && !has_access {
+    let has_graph_only_paths = prerequisite_availability.is_none()
+        && !has_access
+        && graph::has_record_paths(retrieval, source.key())?;
+    if prerequisite_availability.is_none() && !has_access && !has_graph_only_paths {
         return Ok(None);
     }
     let mut inline_links = Vec::new();
@@ -545,6 +564,7 @@ pub(crate) fn record_hint(
         inline_links,
         has_prerequisite_dependents: prerequisite_availability.unwrap_or(false),
         has_access,
+        has_graph_only_paths,
     }))
 }
 
@@ -600,6 +620,16 @@ fn project_page(
     offset: usize,
     has_more: bool,
 ) -> AppServiceResult<ProgressionPageView> {
+    project_matched_page(retrieval, members, offset, has_more, false)
+}
+
+fn project_matched_page(
+    retrieval: &AtlasRetrievalService,
+    members: Vec<(RecordKey, Vec<String>)>,
+    offset: usize,
+    has_more: bool,
+    for_subject: bool,
+) -> AppServiceResult<ProgressionPageView> {
     if members.is_empty() {
         return Ok(ProgressionPageView::default());
     }
@@ -623,9 +653,17 @@ fn project_page(
                 "Progression target disappeared.",
             )
         })?;
-        let (requirements, witnesses, condensable_match) = projection.matched_tree(&key, |path| {
-            evidence.iter().any(|match_path| match_path == path)
-        });
+        let matches = |path: &str| evidence.iter().any(|match_path| match_path == path);
+        let (requirements, witnesses, condensable_match) = if for_subject {
+            let (tree, witnesses) = projection
+                .records
+                .get(&key)
+                .map(|record| requirement_views(record, &projection, Some(&matches)))
+                .unwrap_or_default();
+            (tree, witnesses, None)
+        } else {
+            projection.matched_tree(&key, matches)
+        };
         entries.push(ProgressionEntryView {
             navigation: navigation(&key, retrieval),
             title: record_title(summary),
@@ -678,7 +716,7 @@ impl<'a> RequirementProjection<'a> {
     ) -> (Vec<ProgressionRequirementView>, Vec<ProgressionWitnessView>) {
         self.records
             .get(key)
-            .map(|record| requirement_views(record, self))
+            .map(|record| requirement_views(record, self, None))
             .unwrap_or_default()
     }
 
@@ -722,6 +760,7 @@ fn condensable_match(
 fn requirement_views(
     record: &ProgressionRecord,
     projection: &RequirementProjection<'_>,
+    graph_match: Option<&dyn Fn(&str) -> bool>,
 ) -> (Vec<ProgressionRequirementView>, Vec<ProgressionWitnessView>) {
     let mut rendered = RequirementViews {
         retrieval: projection.retrieval,
@@ -734,7 +773,13 @@ fn requirement_views(
     for (index, clause) in record.requirements.iter().enumerate() {
         clause.visit_nodes(index, |expression, path, depth, alternative| {
             finish_requirement_nodes(&mut stack, &mut roots, depth);
-            stack.push(rendered.node(expression, path, alternative));
+            let mut node = rendered.node(expression, path, alternative, graph_match);
+            if let Ok(Some(atlas_record::progression::ProgressionSubject::Requirement(key))) =
+                expression.progression_subject(&clause.locator.record)
+            {
+                node.subject_key = Some(key);
+            }
+            stack.push(node);
         });
     }
     finish_requirement_nodes(&mut stack, &mut roots, 0);
@@ -743,6 +788,7 @@ fn requirement_views(
             kind: ProgressionRequirementKind::AllOf,
             children: roots,
             label: "All of".to_owned(),
+            subject_key: None,
             link_suffix: None,
             path: "/requirements".to_owned(),
             navigation: None,
@@ -781,6 +827,7 @@ impl RequirementViews<'_> {
         expression: &PrerequisiteExpression,
         path: &str,
         alternative: bool,
+        graph_match: Option<&dyn Fn(&str) -> bool>,
     ) -> ProgressionRequirementView {
         use PrerequisiteExpression as Expr;
         use ProgressionRequirementKind as Kind;
@@ -878,6 +925,9 @@ impl RequirementViews<'_> {
                     label.replace_range(range, title);
                 }
             }
+            navigation(record_key, self.retrieval)
+        });
+        if graph_match.map_or(destination.is_some(), |matches| matches(path)) {
             self.witnesses.push(ProgressionWitnessView {
                 path: path.to_owned(),
                 alternative,
@@ -894,8 +944,7 @@ impl RequirementViews<'_> {
                     Expr::BuildCondition { condition, .. } if condition.linked_choice_requires_qualification()
                 ),
             });
-            navigation(record_key, self.retrieval)
-        });
+        }
         let has_prerequisites = expression
             .linked_record()
             .and_then(|(key, _)| self.branches.get(key))
@@ -906,6 +955,7 @@ impl RequirementViews<'_> {
             label,
             link_suffix,
             path: path.to_owned(),
+            subject_key: None,
             navigation: destination,
             has_prerequisites,
             companion: match expression {

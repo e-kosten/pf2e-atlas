@@ -811,6 +811,57 @@ for (const order of [
   });
 }
 
+test("shares a skill-rank card and follows its rank and grant paths", async ({
+  page,
+}) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.goto(
+    "/records/" +
+      MEDIC +
+      "?record_view=explore&record_tab=progression&record_progression_view=graph",
+  );
+  const canvas = page.locator(".progression-graph__viewport");
+  const trained = canvas.getByRole("button", {
+    name: "Trained in Medicine",
+    exact: true,
+  });
+  await expect(trained).toHaveCount(1);
+  await canvas
+    .getByRole("button", {
+      name: "Expand prerequisites for Battle Medicine",
+      exact: true,
+    })
+    .press("Enter");
+  await expect(trained).toHaveCount(1);
+  await trained.press("Enter");
+  await canvas
+    .getByRole("button", {
+      name: "Expand downstream connections for Trained in Medicine",
+      exact: true,
+    })
+    .press("Enter");
+  const expert = canvas.getByRole("button", {
+    name: "Expert in Medicine",
+    exact: true,
+  });
+  await expect(expert).toBeVisible();
+  await expert.press("Enter");
+  await canvas
+    .getByRole("button", {
+      name: "Expand prerequisites for Expert in Medicine",
+      exact: true,
+    })
+    .press("Enter");
+  await expect(
+    page
+      .getByRole("complementary", { name: "Selected graph entry" })
+      .getByRole("button", {
+        name: /Medic Dedication grants.*Expert in Medicine/,
+      }),
+  ).toBeVisible();
+  await expect(trained).toHaveCount(1);
+});
+
 test("reveals Fireball’s new branch at the current zoom", async ({ page }) => {
   await useTopDown(page);
   await page.emulateMedia({ reducedMotion: "reduce" });

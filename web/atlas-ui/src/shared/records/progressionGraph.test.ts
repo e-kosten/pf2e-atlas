@@ -138,7 +138,7 @@ describe("Progression graph relationships", () => {
       ["Fighter", undefined, 102],
     ] as const;
     const graph = start(overview(), "Combat Grab");
-    const root = graph.records.get("record:root")!;
+    const root = graph.nodes.get("record:root")!;
     const expanded = expandGraphBranch(graph, root, [
       {
         kind: "paths",
@@ -171,7 +171,7 @@ describe("Progression graph relationships", () => {
 
   it("adds a late offer to the named prerequisite connector in place", () => {
     const graph = withDependents(overview([dependent("option")]));
-    const root = graph.records.get("record:root")!;
+    const root = graph.nodes.get("record:root")!;
     const [prerequisite] = graphContents(graph).relations.values();
     const expanded = expandGraphBranch(graph, root, [
       {
@@ -215,7 +215,7 @@ describe("Progression graph relationships", () => {
 
   it("keeps the offer connector ID when a later upstream expansion finds the prerequisite", () => {
     const graph = start(overview(), "Root");
-    const root = graph.records.get("record:root")!;
+    const root = graph.nodes.get("record:root")!;
     const record = dependent("option");
     const route: ProgressionPathAccessView = {
       id: "offer",
@@ -239,7 +239,7 @@ describe("Progression graph relationships", () => {
     ])!;
     const [offer] = graphContents(offered).relations.values();
     expect(connectionTreatment(offer)).toBe("offer");
-    const option = offered.records.get("record:option")!;
+    const option = offered.nodes.get("record:option")!;
     const combined = expandGraphBranch(offered, option, [
       {
         kind: "prerequisites",

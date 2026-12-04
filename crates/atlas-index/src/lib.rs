@@ -83,7 +83,9 @@ pub use progression::{
 mod progression_grants;
 pub use progression_grants::CheckedProgressionGrant;
 mod progression_paths;
+mod progression_subjects;
 pub use progression_paths::{ProgressionAccessKind, ProgressionPathNeighbor, ProgressionPathRoute};
+pub use progression_subjects::{DeclaredGrantPath, SkillGrantPath};
 mod projections;
 mod publication_delta;
 pub mod query;

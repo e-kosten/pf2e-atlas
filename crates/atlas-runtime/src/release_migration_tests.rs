@@ -1298,3 +1298,79 @@ fn schema_50_rejects_corrupt_frozen_membership_before_replacing_backup_or_live_s
         assert_eq!(frozen, payload);
     }
 }
+
+#[test]
+fn schema_56_moves_only_generated_progression_relationships() {
+    let directory = tempfile::tempdir().unwrap();
+    let workspace = schema_42(&directory.path().join("workspace.sqlite"));
+    workspace
+        .migrate_history(
+            MigrationHistory {
+                migrations: &RELEASE_HISTORY.migrations[..RELEASE_HISTORY.migrations.len() - 1],
+                ..RELEASE_HISTORY
+            },
+            |_| Ok(()),
+        )
+        .unwrap();
+    let write = workspace.write(55).unwrap();
+    write.connection().execute_batch(
+        "INSERT INTO saved_lists(owner_id,list_key,slug,name,revision,created_at,updated_at)
+           VALUES(1,'list_graph_upgrade','graph-upgrade','Graph upgrade',3,'created','updated');
+         INSERT INTO relationship_occurrences(record_id,owners_json,field_path,ordinal,origin,kind,resolution)
+         SELECT record_id,'[]','/system/prerequisites',91,'structured','Prerequisite','unresolved' FROM records LIMIT 1;
+         INSERT INTO relationship_occurrences(record_id,owners_json,field_path,ordinal,origin,kind,resolution)
+         SELECT record_id,'[]','/system/items',92,'structured','FeatAccess','unresolved' FROM records LIMIT 1;
+         INSERT INTO relationship_occurrences(record_id,owners_json,field_path,ordinal,origin,kind,resolution)
+         SELECT record_id,'[]','/system/items',93,'structured','DeclaredGrant','unresolved' FROM records LIMIT 1;",
+    ).unwrap();
+    let declared: usize = write
+        .connection()
+        .query_row(
+            "SELECT count(*) FROM relationship_occurrences WHERE kind='DeclaredGrant'",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap();
+    let legacy: usize = write.connection().query_row(
+        "SELECT count(*) FROM relationship_occurrences WHERE kind IN ('Prerequisite','FeatAccess')",
+        [], |row| row.get(0),
+    ).unwrap();
+    assert!(legacy >= 2 && declared >= 1);
+    write.commit().unwrap();
+
+    initialize_workspace(workspace.path()).unwrap();
+    let read = workspace.read(WORKSPACE_SCHEMA_VERSION).unwrap();
+    let connection = read.connection();
+    assert_eq!(connection.query_row(
+        "SELECT count(*) FROM relationship_occurrences WHERE kind IN ('Prerequisite','FeatAccess')",
+        [], |row| row.get::<_, usize>(0),
+    ).unwrap(), 0);
+    assert_eq!(
+        connection
+            .query_row(
+                "SELECT count(*) FROM relationship_occurrences WHERE kind='DeclaredGrant'",
+                [],
+                |row| row.get::<_, usize>(0),
+            )
+            .unwrap(),
+        declared
+    );
+    assert_eq!(
+        connection
+            .query_row(
+                "SELECT revision FROM saved_lists WHERE list_key='list_graph_upgrade'",
+                [],
+                |row| row.get::<_, u32>(0),
+            )
+            .unwrap(),
+        3
+    );
+    assert_eq!(
+        connection
+            .query_row("SELECT count(*) FROM progression_edges", [], |row| row
+                .get::<_, usize>(0))
+            .unwrap(),
+        0
+    );
+    assert!(archive_path(&workspace).is_file());
+}

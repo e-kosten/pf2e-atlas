@@ -1,11 +1,7 @@
-//! Explicit access routes use the same occurrence store with their own read scope.
-use crate::{
-    IndexError, PublicationSpool, SourceRelationshipDetails, SourceStoredRelationship,
-    SqliteIndexReader,
-};
+//! Explicit access routes in the progression edge projection.
+use crate::{IndexError, PublicationSpool, SqliteIndexReader, progression::indexed_key};
 use atlas_domain::RecordKey;
-use atlas_record::progression::access::FeatAccess;
-use atlas_record::source_content::{ContentReferenceResolution, ContentReferenceTarget};
+use atlas_record::{progression::access::FeatAccess, source_content::SourceContentLocator};
 use rusqlite::{Connection, params};
 use std::collections::BTreeMap;
 
@@ -15,38 +11,28 @@ pub(crate) fn publish(
     ids: &BTreeMap<RecordKey, i64>,
 ) -> Result<(), IndexError> {
     let mut ordinal = 0;
+    let mut insert = c.prepare_cached(
+        "INSERT INTO progression_edges(kind,owner_record_id,source_record_id,target_record_id,
+             field_path,ordinal,mechanism_json) VALUES('feat_access',?1,?1,?2,?3,?4,?5)",
+    )?;
     spool.feat_access.visit(&mut |fact| {
-        let id = crate::writer::product_id(ids, &fact.source.record)?;
-        if !ids.contains_key(&fact.target) || fact.target == fact.source.record {
-            return Err(invalid("access route destination is not admitted"));
+        let owner = crate::writer::product_id(ids, &fact.source.record)?;
+        if fact.target == fact.source.record || !fact.source.owners.is_empty() {
+            return Err(IndexError::Invalid(
+                "access route has an invalid owner or destination".into(),
+            ));
         }
-        crate::writer::write_relationship(
-            c,
-            id,
-            &SourceStoredRelationship {
-                locator: fact.source,
-                ordinal,
-                origin: "structured".into(),
-                kind: "FeatAccess".into(),
-                authored_target: None,
-                occurrence_path: None,
-                resolution: ContentReferenceResolution::Resolved(ContentReferenceTarget::Record {
-                    key: fact.target,
-                }),
-                details: SourceRelationshipDetails {
-                    feat_access: Some(fact.mechanism),
-                    ..SourceRelationshipDetails::default()
-                },
-            },
-            ids,
-        )?;
+        let target = crate::writer::product_id(ids, &fact.target)?;
+        insert.execute(params![
+            owner,
+            target,
+            fact.source.field,
+            ordinal,
+            serde_json::to_string(&fact.mechanism)?,
+        ])?;
         ordinal += 1;
         Ok(())
     })
-}
-
-fn invalid(message: &str) -> IndexError {
-    IndexError::Invalid(message.to_owned())
 }
 
 fn read(
@@ -55,38 +41,30 @@ fn read(
     values: &[&dyn rusqlite::ToSql],
 ) -> Result<Vec<FeatAccess>, IndexError> {
     let sql = format!(
-        "{} WHERE o.kind='FeatAccess' AND ({predicate}) ORDER BY o.ordinal",
-        crate::read_content::RELATIONSHIP_SELECT
+        "SELECT s.key,t.key,e.field_path,e.mechanism_json
+         FROM progression_edges e JOIN records s ON s.record_id=e.source_record_id
+         JOIN records t ON t.record_id=e.target_record_id
+         WHERE e.kind='feat_access' AND ({predicate}) ORDER BY e.ordinal"
     );
     let mut statement = c.prepare_cached(&sql)?;
-    let rows = statement.query_map(values, crate::read_content::relationship_row)?;
+    let rows = statement.query_map(values, |row| {
+        Ok((
+            row.get::<_, String>(0)?,
+            row.get::<_, String>(1)?,
+            row.get(2)?,
+            row.get::<_, String>(3)?,
+        ))
+    })?;
     rows.map(|row| {
-        let mut row = row?;
-        if row.origin != "structured"
-            || row.authored_target.is_some()
-            || row.occurrence_path.is_some()
-        {
-            return Err(invalid(
-                "access route attribution differs from checked evidence",
-            ));
-        }
-        let ContentReferenceResolution::Resolved(ContentReferenceTarget::Record { key }) =
-            row.resolution
-        else {
-            return Err(invalid("access route has no exact record target"));
-        };
-        let mechanism = row
-            .details
-            .feat_access
-            .take()
-            .ok_or_else(|| invalid("access route has no mechanism"))?;
-        if row.details != SourceRelationshipDetails::default() {
-            return Err(invalid("access route has unexpected relationship details"));
-        }
+        let (source, target, field, mechanism) = row?;
         Ok(FeatAccess {
-            source: row.locator,
-            target: key,
-            mechanism,
+            source: SourceContentLocator {
+                record: indexed_key(source)?,
+                owners: Vec::new(),
+                field,
+            },
+            target: indexed_key(target)?,
+            mechanism: serde_json::from_str(&mechanism)?,
         })
     })
     .collect()
@@ -95,7 +73,7 @@ fn read(
 impl SqliteIndexReader {
     pub fn feat_access_from(&self, key: &RecordKey) -> Result<Vec<FeatAccess>, IndexError> {
         self.count_statement();
-        read(self.native()?, "r.key=?", &[&key.to_string()])
+        read(self.native()?, "s.key=?", &[&key.to_string()])
     }
 
     pub fn feat_access_to(&self, keys: &[RecordKey]) -> Result<Vec<FeatAccess>, IndexError> {
@@ -105,7 +83,7 @@ impl SqliteIndexReader {
         self.count_statement();
         read(
             self.native()?,
-            "o.target_record_id IN (SELECT target.record_id FROM records target
+            "e.target_record_id IN (SELECT target.record_id FROM records target
              WHERE target.key IN (SELECT value FROM json_each(?)))",
             &[&serde_json::to_string(keys)?],
         )
@@ -115,8 +93,8 @@ impl SqliteIndexReader {
         self.count_statement();
         Ok(self.native()?.prepare_cached(
             "SELECT 1 FROM records r WHERE key=?1 AND (
-                EXISTS(SELECT 1 FROM relationship_occurrences o WHERE record_id=r.record_id AND kind='FeatAccess')
-                OR EXISTS(SELECT 1 FROM relationship_occurrences o WHERE target_record_id=r.record_id AND kind='FeatAccess')
+                EXISTS(SELECT 1 FROM progression_edges e WHERE e.source_record_id=r.record_id AND e.kind='feat_access')
+                OR EXISTS(SELECT 1 FROM progression_edges e WHERE e.target_record_id=r.record_id AND e.kind='feat_access')
              )"
         )?.exists(params![key.to_string()])?)
     }
@@ -157,7 +135,6 @@ fn validate_routes(c: &Connection, expected: &[FeatAccess]) -> Result<usize, Ind
 mod tests {
     use super::*;
     use atlas_record::progression::access::AccessMechanism;
-    use atlas_record::source_content::SourceContentLocator;
 
     #[test]
     fn replay_rejects_a_missing_access_occurrence() {
@@ -169,19 +146,12 @@ mod tests {
         let field = "/system/rules/0/choices/filter";
         let mechanism = AccessMechanism::ClassOption { level: 1 };
         db.execute(
-            "INSERT INTO relationship_occurrences
-             (record_id,owners_json,field_path,ordinal,origin,kind,resolution,target_record_id,details_json)
-             SELECT r.record_id,'[]',?3,0,'structured','FeatAccess','resolved_record',t.record_id,?4
+            "INSERT INTO progression_edges(kind,owner_record_id,source_record_id,target_record_id,field_path,ordinal,mechanism_json)
+             SELECT 'feat_access',r.record_id,r.record_id,t.record_id,?3,0,?4
              FROM records r CROSS JOIN records t WHERE r.key=?1 AND t.key=?2",
             params![
-                source.to_string(),
-                target.to_string(),
-                field,
-                serde_json::to_string(&SourceRelationshipDetails {
-                    feat_access: Some(mechanism.clone()),
-                    ..Default::default()
-                })
-                .unwrap()
+                source.to_string(), target.to_string(), field,
+                serde_json::to_string(&mechanism).unwrap(),
             ],
         )
         .unwrap();
@@ -195,11 +165,8 @@ mod tests {
             mechanism,
         }];
         assert_eq!(validate_routes(&db, &expected).unwrap(), 1);
-        db.execute(
-            "DELETE FROM relationship_occurrences WHERE kind='FeatAccess'",
-            [],
-        )
-        .unwrap();
+        db.execute("DELETE FROM progression_edges WHERE kind='feat_access'", [])
+            .unwrap();
         assert!(
             validate_routes(&db, &expected)
                 .unwrap_err()

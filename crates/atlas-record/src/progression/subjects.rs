@@ -1,0 +1,283 @@
+use super::{
+    BuildCondition, BuildFact, PrerequisiteExpression, ProficiencyRank, ProficiencySubject,
+    STANDARD_SKILLS, SelectionRequirement,
+};
+use crate::source_record::{ItemSourceView, SourceBackedRecord, SourceNodeView, class_choices};
+use atlas_domain::{CompanionCapability, RecordKey};
+use atlas_foundry_model::{
+    RuleSource, SourceContext, SourcePresence,
+    generated::{
+        JSONValue, SourceFromSchemaAELikeSchemaMode as Mode,
+        SourceFromSchemaAELikeSchemaPhase as Phase,
+    },
+};
+use serde_json::Value;
+
+#[derive(Debug, PartialEq, Eq)]
+pub enum ProgressionSubject<'a> {
+    Record(&'a RecordKey),
+    Requirement(String),
+}
+
+impl PrerequisiteExpression {
+    /// Groups and unresolved prose keep their identity within the owning expression.
+    pub fn progression_subject(
+        &self,
+        owner: &RecordKey,
+    ) -> Result<Option<ProgressionSubject<'_>>, serde_json::Error> {
+        use PrerequisiteExpression as Expr;
+        match self {
+            Expr::AllOf { .. } | Expr::AnyOf { .. } | Expr::Unresolved { .. } => Ok(None),
+            Expr::Record { record_key, .. } => Ok(Some(ProgressionSubject::Record(record_key))),
+            _ => {
+                let mut value = serde_json::to_value(self)?;
+                semantic_fields(&mut value);
+                if let Expr::BuildCondition { condition, .. } = self
+                    && requires_owner(condition)
+                    && let Value::Object(fields) = &mut value
+                {
+                    fields.insert("context_owner".into(), Value::String(owner.to_string()));
+                }
+                Ok(Some(ProgressionSubject::Requirement(
+                    serde_json::to_string(&value)?,
+                )))
+            }
+        }
+    }
+}
+
+pub fn skill_rank_subject_key(
+    subject: ProficiencySubject,
+    minimum: ProficiencyRank,
+) -> Result<String, serde_json::Error> {
+    let mut value = serde_json::to_value(PrerequisiteExpression::Proficiency { subject, minimum })?;
+    semantic_fields(&mut value);
+    serde_json::to_string(&value)
+}
+
+pub fn companion_subject_key(capability: CompanionCapability) -> Result<String, serde_json::Error> {
+    let mut value = serde_json::to_value(PrerequisiteExpression::Companion {
+        capability,
+        label: String::new(),
+    })?;
+    semantic_fields(&mut value);
+    serde_json::to_string(&value)
+}
+
+fn semantic_fields(value: &mut Value) {
+    if let Value::Object(fields) = value {
+        for metadata in ["label", "name_range", "operand_range", "text_range"] {
+            fields.remove(metadata);
+        }
+        if fields.contains_key("record_key") {
+            fields.remove("name");
+        }
+        for (key, value) in fields {
+            semantic_fields(value);
+            if let Value::Array(items) = value {
+                for item in &mut *items {
+                    semantic_fields(item);
+                }
+                if matches!(
+                    key.as_str(),
+                    "any_of"
+                        | "traditions"
+                        | "accepted_philosophies"
+                        | "traits"
+                        | "options"
+                        | "bases"
+                        | "groups"
+                ) {
+                    items.sort_by_cached_key(Value::to_string);
+                    items.dedup();
+                }
+            }
+        }
+    }
+}
+
+fn requires_owner(condition: &BuildCondition) -> bool {
+    matches!(
+        condition,
+        BuildCondition::Selection(SelectionRequirement::KineticElementCount { .. })
+            | BuildCondition::Fact(BuildFact::Count {
+                subjects: super::CountedBuildFacts::OtherArchetypeClassFeats { .. },
+                ..
+            })
+    )
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub struct FixedSkillGrant {
+    pub field: String,
+    pub subject: ProficiencySubject,
+    pub rank: ProficiencyRank,
+}
+
+pub fn fixed_skill_grants(record: &SourceBackedRecord) -> Vec<FixedSkillGrant> {
+    let SourceNodeView::Item(item) = SourceNodeView::from(record.source()) else {
+        return Vec::new();
+    };
+    let mut grants = Vec::new();
+    if let Some(rules) = item.rules().value() {
+        for (index, rule) in rules.iter().enumerate() {
+            let field = format!("/system/rules/{index}");
+            let Ok(RuleSource::ActiveEffectLike(rule)) = rule.interpret(SourceContext::new(
+                record.key().to_string(),
+                "checked source",
+                &field,
+            )) else {
+                continue;
+            };
+            if rule.mode.as_value() != Some(&Mode::Upgrade)
+                || !class_choices::unconditional(
+                    &rule.ignored,
+                    &rule.predicate,
+                    &rule.requires_equipped,
+                    &rule.requires_investment,
+                )
+                || !matches!(
+                    rule.phase,
+                    SourcePresence::Missing
+                        | SourcePresence::Value(Phase::ApplyAEs | Phase::BeforeDerived)
+                )
+            {
+                continue;
+            }
+            let Some(subject) = rule.path.as_value().and_then(|path| {
+                named_skill(path.strip_prefix("system.skills.")?.strip_suffix(".rank")?)
+            }) else {
+                continue;
+            };
+            let Some(JSONValue::Number(rank)) = rule.value.as_value() else {
+                continue;
+            };
+            let Some(rank) = numeric_rank(rank.as_u64()) else {
+                continue;
+            };
+            grants.push(FixedSkillGrant {
+                field,
+                subject,
+                rank,
+            });
+        }
+    }
+    let skills = match item {
+        ItemSourceView::ClassSource(class) => class
+            .system
+            .as_value()
+            .and_then(|system| system.trained_skills.as_value())
+            .and_then(|training| training.value.as_value()),
+        ItemSourceView::BackgroundSource(background) => background
+            .system
+            .as_value()
+            .and_then(|system| system.trained_skills.as_value())
+            .and_then(|training| {
+                for (index, name) in training.lore.as_value().into_iter().flatten().enumerate() {
+                    if let Some(subject @ ProficiencySubject::Lore { .. }) =
+                        super::parse::proficiency_subject(name)
+                    {
+                        grants.push(FixedSkillGrant {
+                            field: format!("/system/trainedSkills/lore/{index}"),
+                            subject,
+                            rank: ProficiencyRank::Trained,
+                        });
+                    }
+                }
+                training.value.as_value()
+            }),
+        _ => None,
+    };
+    for (index, skill) in skills.into_iter().flatten().enumerate() {
+        if let Ok(Value::String(name)) = serde_json::to_value(skill)
+            && let Some(subject) = named_skill(&name)
+        {
+            grants.push(FixedSkillGrant {
+                field: format!("/system/trainedSkills/value/{index}"),
+                subject,
+                rank: ProficiencyRank::Trained,
+            });
+        }
+    }
+    grants
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub enum DeclaredGrantCondition {
+    SkillRank {
+        skill: String,
+        rank: ProficiencyRank,
+    },
+    Other,
+}
+
+/// Interpret a condition only at the exact authored GrantItem declaration.
+pub fn declared_grant_condition(
+    record: &SourceBackedRecord,
+    field: &str,
+) -> Option<DeclaredGrantCondition> {
+    use atlas_foundry_model::generated::{PredicateStatement, StringOrNumber};
+    let index: usize = field
+        .strip_prefix("/system/rules/")?
+        .strip_suffix("/uuid")?
+        .parse()
+        .ok()?;
+    let SourceNodeView::Item(item) = SourceNodeView::from(record.source()) else {
+        return None;
+    };
+    let rule = item.rules().value()?.get(index)?;
+    let RuleSource::GrantItem(grant) = rule
+        .interpret(SourceContext::new(
+            record.key().to_string(),
+            "checked grant",
+            field,
+        ))
+        .ok()?
+    else {
+        return None;
+    };
+    if class_choices::unconditional(
+        &grant.ignored,
+        &grant.predicate,
+        &grant.requires_equipped,
+        &grant.requires_investment,
+    ) {
+        return None;
+    }
+    if class_choices::unconditional(
+        &grant.ignored,
+        &SourcePresence::Missing,
+        &grant.requires_equipped,
+        &grant.requires_investment,
+    ) && let Some([PredicateStatement::GreaterThanEqualTo(check)]) =
+        grant.predicate.as_value().map(Vec::as_slice)
+        && let Some((key, StringOrNumber::Number(rank))) = check.gte.as_value()
+        && let Some(slug) = key
+            .strip_prefix("skill:")
+            .and_then(|value| value.strip_suffix(":rank"))
+        && let Some(ProficiencySubject::Skill { name }) = named_skill(slug)
+        && let Some(rank) = numeric_rank(rank.as_u64())
+    {
+        return Some(DeclaredGrantCondition::SkillRank { skill: name, rank });
+    }
+    Some(DeclaredGrantCondition::Other)
+}
+
+fn numeric_rank(rank: Option<u64>) -> Option<ProficiencyRank> {
+    match rank {
+        Some(1) => Some(ProficiencyRank::Trained),
+        Some(2) => Some(ProficiencyRank::Expert),
+        Some(3) => Some(ProficiencyRank::Master),
+        Some(4) => Some(ProficiencyRank::Legendary),
+        _ => None,
+    }
+}
+
+fn named_skill(value: &str) -> Option<ProficiencySubject> {
+    STANDARD_SKILLS
+        .iter()
+        .find(|name| name.eq_ignore_ascii_case(value))
+        .map(|name| ProficiencySubject::Skill {
+            name: (*name).into(),
+        })
+}

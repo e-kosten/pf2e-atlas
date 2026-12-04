@@ -30,6 +30,8 @@ import {
   graphDirections,
   hideOtherBranches,
   recordId,
+  graphItemId,
+  graphSubject,
   startGraph,
   type GraphBranchPage,
   type GraphContents,
@@ -85,8 +87,13 @@ type BranchRead = Extract<
   ReturnType<typeof branchPageSource>,
   { kind: "query" }
 >["read"];
-type BranchFamily = "requirements" | "paths";
-const branchFamilies = ["requirements", "paths"] as const;
+const recordBranchFamilies = ["requirements", "paths", "graph"] as const;
+const subjectBranchFamilies = ["graph"] as const;
+type BranchFamily = (typeof recordBranchFamilies)[number];
+
+function branchFamilies(item: GraphItem) {
+  return item.kind === "record" ? recordBranchFamilies : subjectBranchFamilies;
+}
 const initialView: SavedView = {};
 const idle: ReadonlyMap<string, Operation> = new Map();
 const concurrentReads = 3;
@@ -117,11 +124,16 @@ function branchFamilySatisfied(
 
 function branchPageSource(
   overview: ProgressionOverview,
-  recordKey: string,
+  item: GraphItem,
   direction: GraphDirection,
   offset: number,
   family: BranchFamily,
 ) {
+  const subject = graphSubject(item)!;
+  const recordKey =
+    subject.kind === "record"
+      ? subject.record_key
+      : overview.record.navigation.record_key;
   if (
     family === "requirements" &&
     offset === 0 &&
@@ -136,15 +148,22 @@ function branchPageSource(
   const read = progressionQuery(
     recordKey,
     overview.artifact_generation,
-    family === "paths"
+    family === "graph"
       ? {
-          kind: "paths",
+          kind: "graph",
+          subject,
           direction: direction === "up" ? "incoming" : "outgoing",
           offset,
         }
-      : direction === "up"
-        ? { kind: "prerequisites" }
-        : { kind: "required_by", offset },
+      : family === "paths"
+        ? {
+            kind: "paths",
+            direction: direction === "up" ? "incoming" : "outgoing",
+            offset,
+          }
+        : direction === "up"
+          ? { kind: "prerequisites" }
+          : { kind: "required_by", offset },
   );
   return { kind: "query", read } as const;
 }
@@ -167,16 +186,11 @@ function checkBranch(
   overview: ProgressionOverview,
   family: BranchFamily,
 ): { branch: BranchStatus; read?: BranchRead } {
-  if (
-    item.kind !== "record" ||
-    !item.navigation ||
-    branchFamilySatisfied(frame.graph, id, direction, family)
-  )
+  if (!graphSubject(item) || branchFamilySatisfied(frame.graph, id, direction, family))
     return { branch: { status: "exhausted" } };
-  const recordKey = item.navigation.record_key;
   let offset = 0;
   for (;;) {
-    const source = branchPageSource(overview, recordKey, direction, offset, family);
+    const source = branchPageSource(overview, item, direction, offset, family);
     let page: GraphBranchPage;
     if (source.kind === "overview") {
       page = source.page;
@@ -311,8 +325,7 @@ export function useProgressionGraph(
       detail.record.level ?? undefined,
     );
     return incoming
-      ? (expandGraphBranch(graph, graph.records.get(graph.anchor)!, [incoming]) ??
-          graph)
+      ? (expandGraphBranch(graph, graph.nodes.get(graph.anchor)!, [incoming]) ?? graph)
       : graph;
   }, [overview, incoming, detail.record.title, detail.record.level]);
 
@@ -383,7 +396,7 @@ export function useProgressionGraph(
     const priority = new Set([selected, ...visible]);
     for (const id of new Set([...priority, ...frame.canvas.items.keys()])) {
       const item = frame.canvas.items.get(id);
-      if (item?.kind !== "record" || !item.navigation) continue;
+      if (!item || !graphSubject(item)) continue;
       const statuses = new Map<GraphDirection, BranchStatus>();
       branches.set(id, statuses);
       for (const direction of graphDirections) {
@@ -392,7 +405,7 @@ export function useProgressionGraph(
           statuses.set(direction, operation);
           continue;
         }
-        const candidates = branchFamilies.map((family) =>
+        const candidates = branchFamilies(item).map((family) =>
           checkBranch(frame, id, item, direction, client, overview, family),
         );
         const branch = combineBranchStatus(...candidates.map(({ branch }) => branch));
@@ -523,8 +536,7 @@ export function useProgressionGraph(
       return;
     const owner = attached;
     const direction = action === "up" || action === "down" ? action : undefined;
-    const navigation = item.navigation;
-    if (direction && (item.kind !== "record" || !navigation)) return;
+    if (direction && !graphSubject(item)) return;
 
     const token = Symbol();
     const canceled: string[] = [];
@@ -549,10 +561,9 @@ export function useProgressionGraph(
     async function run() {
       const pages: GraphBranchPage[] = [];
       let readFailure: Error | undefined;
-      if (navigation && direction && current && item) {
-        const recordKey = navigation.record_key;
+      if (direction && current && item) {
         let graph = current.graph;
-        for (const family of branchFamilies) {
+        for (const family of branchFamilies(item)) {
           if (branchFamilySatisfied(graph, id, direction, family)) continue;
           const visible = graphContents(graph).items;
           const added: GraphBranchPage[] = [];
@@ -561,7 +572,7 @@ export function useProgressionGraph(
             while (valid()) {
               const source = branchPageSource(
                 overview,
-                recordKey,
+                item,
                 direction,
                 offset,
                 family,
@@ -580,8 +591,8 @@ export function useProgressionGraph(
               // Existing cards can gain more witnesses without growing the canvas.
               // Limit new access cards to one page per expansion.
               if (
-                family === "paths" &&
-                additions.some(({ item }) => !visible.has(recordId(item.navigation!)))
+                family !== "requirements" &&
+                additions.some(({ item }) => !visible.has(graphItemId(item)!))
               )
                 break;
               const next = continuation(page, offset);
@@ -593,8 +604,7 @@ export function useProgressionGraph(
             if (!valid()) return;
             readFailure ??= asError(error);
           }
-          if (family === "requirements")
-            graph = expandGraphBranch(graph, item, added) ?? graph;
+          graph = expandGraphBranch(graph, item, added) ?? graph;
           pages.push(...added);
         }
       }

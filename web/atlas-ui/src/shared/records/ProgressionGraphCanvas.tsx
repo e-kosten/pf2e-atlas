@@ -39,7 +39,11 @@ import {
 } from "./progressionGraphCamera";
 import { cardLabel, cardMetadata } from "./progressionGraphCards";
 import { connectorGeometry, connectorMayCross } from "./progressionGraphConnectors";
-import { graphDirections, type GraphDirection } from "./progressionGraphModel";
+import {
+  graphDirections,
+  graphSubject,
+  type GraphDirection,
+} from "./progressionGraphModel";
 import {
   connectionStyles,
   connectionTreatment,
@@ -890,7 +894,7 @@ function ProgressionCard({
   onFocus: React.FocusEventHandler<HTMLButtonElement>;
 }) {
   const metadata = cardMetadata(data);
-  const hasDirections = data.kind === "record" && !!data.navigation;
+  const hasDirections = graphSubject(data) !== undefined;
   const Prerequisites = orientation === "left-to-right" ? ChevronLeft : ChevronUp;
   const Dependents = orientation === "left-to-right" ? ChevronRight : ChevronDown;
   return (

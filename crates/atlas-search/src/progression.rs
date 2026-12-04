@@ -30,6 +30,47 @@ impl AtlasRetrievalService {
             .read_progression_paths(key, direction, offset, limit)?)
     }
 
+    pub fn has_progression_subject(&self, subject: &str) -> Result<bool, SearchError> {
+        Ok(self.index.has_progression_subject(subject)?)
+    }
+
+    pub fn read_subject_dependents(
+        &self,
+        subject: &str,
+        offset: usize,
+        limit: usize,
+    ) -> Result<ProgressionPage<PrerequisiteDependent>, SearchError> {
+        Ok(self.index.read_subject_dependents(subject, offset, limit)?)
+    }
+
+    pub fn read_subject_references(&self, subject: &str) -> Result<Vec<RecordKey>, SearchError> {
+        Ok(self.index.read_subject_references(subject)?)
+    }
+
+    pub fn read_skill_grant_paths(
+        &self,
+        record: Option<&RecordKey>,
+        subject: Option<&str>,
+        offset: usize,
+        limit: usize,
+    ) -> Result<ProgressionPage<atlas_index::SkillGrantPath>, SearchError> {
+        Ok(self
+            .index
+            .read_skill_grant_paths(record, subject, offset, limit)?)
+    }
+
+    pub fn read_declared_grant_paths(
+        &self,
+        record: &RecordKey,
+        direction: atlas_index::SourceRelationshipDirection,
+        offset: usize,
+        limit: usize,
+    ) -> Result<ProgressionPage<atlas_index::DeclaredGrantPath>, SearchError> {
+        Ok(self
+            .index
+            .read_declared_grant_paths(record, direction, offset, limit)?)
+    }
+
     pub fn feat_access_from(
         &self,
         key: &RecordKey,

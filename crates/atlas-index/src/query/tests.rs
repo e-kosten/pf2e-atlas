@@ -18,6 +18,7 @@ pub(super) fn database() -> Connection {
         include_str!("../record_progression.sql"),
         include_str!("../spell_filter_projections.sql"),
         include_str!("../spell_cast_actions.sql"),
+        include_str!("../progression_edges.sql"),
     ))
     .unwrap();
     db.execute("INSERT INTO packs VALUES('test','Test')", [])

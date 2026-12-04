@@ -415,7 +415,6 @@ pub(crate) fn write_content(
                                 occurrence_path: Some(reference.path.clone()),
                                 resolution: reference.resolution.clone(),
                                 details: SourceRelationshipDetails {
-                                    feat_access: None,
                                     availability: None,
                                     reference_kind: Some(reference.kind.clone()),
                                     label: Some(reference.label.clone()),
