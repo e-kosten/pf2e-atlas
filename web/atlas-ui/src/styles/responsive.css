@@ -58,6 +58,7 @@
 @media (max-width: 760px) {
   .topbar {
     --topbar-nav-padding: var(--space-control);
+    --topbar-reference-underline-offset: -1px;
     gap: 4px;
     padding: 6px 12px 0;
   }
