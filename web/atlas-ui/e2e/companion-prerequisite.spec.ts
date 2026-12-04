@@ -1,4 +1,5 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
+import { encodeFilterUrl } from "../src/shared/filters/filterUrl";
 
 async function openAdvanced(page: Page) {
   const advanced = page.getByRole("button", { name: "Advanced filters", exact: true });
@@ -23,6 +24,47 @@ async function choose(page: Page, control: Locator, label: string) {
   await control.click();
   await page.getByRole("option", { name: label, exact: true }).click();
 }
+
+test("Advanced uses the same field-to-value spacing for Kind and Companion", async ({
+  page,
+}) => {
+  const filter = encodeFilterUrl({
+    kind: "all_of",
+    children: [
+      { kind: "in", field: "kind", values: ["character_advancement"] },
+      {
+        kind: "exists",
+        collection: "feat.companion_prerequisites",
+        scope_id: "companion",
+        predicate: {
+          kind: "all_of",
+          children: [
+            { kind: "state_match", field: "category", state: "value" },
+            { kind: "compare", field: "category", op: "eq", value: "pet" },
+          ],
+        },
+      },
+    ],
+  });
+  await page.goto("/search?filter=" + filter);
+  const drawer = await openAdvanced(page);
+  await expect(drawer.getByTitle("Pet", { exact: true })).toBeVisible();
+
+  const gapBeforeControl = (control: Locator) =>
+    control.evaluate((input) => {
+      const row = input.closest(".rule")!;
+      const field = row.querySelector(".rule-fields")!.getBoundingClientRect();
+      const select = input.closest(".ant-select")!.getBoundingClientRect();
+      return select.top - field.bottom;
+    });
+  const operatorGap = await gapBeforeControl(
+    drawer.getByRole("combobox", { name: "Condition for Kind", exact: true }),
+  );
+  const companionGap = await gapBeforeControl(
+    drawer.getByRole("combobox", { name: "Companion type", exact: true }),
+  );
+  expect(companionGap).toBeCloseTo(operatorGap, 0);
+});
 
 test("one companion condition switches categories and restores from its URL", async ({
   page,

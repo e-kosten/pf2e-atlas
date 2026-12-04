@@ -209,6 +209,11 @@
   min-width: 0;
   width: 100%;
 }
+.filter-collection-condition {
+  /* Keep inline controls from adding a text baseline gap inside the value row. */
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+}
 .filter-collection-compact {
   display: flex;
   flex-direction: column;
