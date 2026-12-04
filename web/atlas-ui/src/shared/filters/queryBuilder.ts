@@ -11,8 +11,9 @@ import type {
   QuerySetMatch,
   QueryFieldState,
 } from "../../generated/atlas";
-// A structural builder condition, never a backend catalog field.
 export const CASTING_PREREQUISITES = "feat.casting_prerequisites";
+export const COMPANION_PREREQUISITES = "feat.companion_prerequisites";
+// A structural builder condition, never a backend catalog field.
 export const BOOLEAN_CONDITION = "atlas:boolean-constant";
 export const LINK_CONDITION = "atlas:record-link";
 export const RELATED_CONDITION = "atlas:related-entries";
@@ -399,7 +400,12 @@ export function builderPredicate(
     } else if (node.operator === "exists") {
       if (scope !== null) throw new Error("Nested collection filters are unavailable");
       const child = builderPredicate(node.value ?? emptyGroup(), fields, field.path);
-      if (!child && (field.path === "senses" || field.path === CASTING_PREREQUISITES))
+      if (
+        !child &&
+        (field.path === "senses" ||
+          field.path === CASTING_PREREQUISITES ||
+          field.path === COMPANION_PREREQUISITES)
+      )
         continue;
       append({
         kind: "exists",

@@ -79,6 +79,7 @@ import {
   commonDraftRange,
   BOOLEAN_CONDITION,
   CASTING_PREREQUISITES,
+  COMPANION_PREREQUISITES,
   LINK_CONDITION,
   NAMED_PREREQUISITE_CONDITION,
   RELATED_CONDITION,
@@ -139,6 +140,11 @@ import {
   CastingPrerequisiteInput,
   compactCastingSelection,
 } from "./CastingPrerequisiteInput";
+import {
+  CompanionPrerequisiteInput,
+  companionCategoryField,
+  compactCompanionSelection,
+} from "./CompanionPrerequisiteInput";
 import { transitionOperand } from "./operatorTransitions";
 import { ActorMetricPicker } from "./ActorMetricPicker";
 import {
@@ -2100,7 +2106,8 @@ function BuilderOperatorSelector(props: OperatorSelectorProps) {
   const prerequisite =
     props.field === "feat.skill_prerequisites" ||
     props.field === "feat.attribute_prerequisites" ||
-    props.field === CASTING_PREREQUISITES;
+    props.field === CASTING_PREREQUISITES ||
+    props.field === COMPANION_PREREQUISITES;
   if (prerequisite && props.value === "exists" && !excluded) return null;
   const operators =
     field?.operators.filter(
@@ -2352,6 +2359,27 @@ function BuilderValueEditor(props: ValueEditorProps) {
   }
   if (props.operator === "exists") {
     const memberQuery = isBuilderGroup(props.value) ? props.value : emptyGroup();
+    if (props.field === COMPANION_PREREQUISITES) {
+      const category = fields.find(
+        ({ definition }) => definition.id === companionCategoryField,
+      );
+      const selection = category && compactCompanionSelection(memberQuery, category);
+      if (category && selection)
+        return (
+          <div className="filter-collection-condition">
+            <CompanionPrerequisiteInput
+              field={category}
+              query={memberQuery}
+              selection={selection}
+              disabled={props.disabled}
+              onChange={(value) => {
+                if (editing) editing.replace({ ...editing.rule, value }, false);
+                else props.handleOnChange(value);
+              }}
+            />
+          </div>
+        );
+    }
     if (props.field === CASTING_PREREQUISITES) {
       const selection = compactCastingSelection(memberQuery);
       const spellField = fields.find(

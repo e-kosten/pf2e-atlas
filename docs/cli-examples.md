@@ -241,6 +241,15 @@ atlas search --trait dedication --where 'feat.casting_prerequisites.exists(p, p.
 atlas search --where 'feat.casting_prerequisites.exists(p, p.availability["spell"] == "value" && p.spell == "spells-srd:9WGeBwIIbbUuWKq0" && p.availability["access"] == "value" && p.access == "from_spell_slot")'
 ```
 
+Use `feat.companion_prerequisites` to find any companion requirement or one
+broad category. The availability check makes a requirement with no selectable
+category, such as united companion, a false match for the named category.
+
+```bash
+atlas search --where 'feat.companion_prerequisites.exists(p, true)'
+atlas search --where 'feat.companion_prerequisites.exists(p, p.availability["category"] == "value" && p.category == "animal_companion")'
+```
+
 Use the Boolean fields `has_prerequisites` and `has_dependents` to filter by
 listed clauses or resolved incoming prerequisite links.
 

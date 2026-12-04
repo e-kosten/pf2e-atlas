@@ -13,6 +13,11 @@ pub const CASTING_PREREQUISITES: &str = "feat.casting_prerequisites";
 /// The exact spell cited by a casting prerequisite.
 pub const CASTING_PREREQUISITE_SPELL: &str = "feat.casting_prerequisites[].spell";
 
+/// Collection of typed companion requirements authored for a feat.
+pub const COMPANION_PREREQUISITES: &str = "feat.companion_prerequisites";
+/// The broad selectable category of a companion prerequisite.
+pub const COMPANION_PREREQUISITE_CATEGORY: &str = "feat.companion_prerequisites[].category";
+
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
