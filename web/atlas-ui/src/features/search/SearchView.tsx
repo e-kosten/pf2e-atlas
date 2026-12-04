@@ -473,37 +473,35 @@ export function SearchView({
           reading={workspace.reading}
           positions={workspace.positions}
           resultsHeader={
-            <>
-              <ResultPaneHeader
-                workspace={workspace}
-                onViewChange={changeResultView}
-                pendingLabel={
-                  pending === "search" || pending === "evidence"
-                    ? undefined
-                    : pendingLabel
-                }
-              />
+            <ResultPaneHeader
+              workspace={workspace}
+              onViewChange={changeResultView}
+              pendingLabel={
+                pending === "search" || pending === "evidence"
+                  ? undefined
+                  : pendingLabel
+              }
+            >
               {recovery && (
                 <div
                   className="search-recovery"
                   role="group"
                   aria-label="Search suggestions"
                 >
-                  {recovery.kind === "clear_filters" ? (
-                    <>
-                      <span role="status">An exact match is outside your filters.</span>
+                  <span role="status">
+                    {recovery.kind === "clear_filters"
+                      ? "An exact match is outside your filters."
+                      : recovery.queries.length === 1
+                        ? "Did you mean?"
+                        : "Possible spellings"}
+                  </span>
+                  <div className="search-recovery__actions">
+                    {recovery.kind === "clear_filters" ? (
                       <Button type="link" onClick={() => applyRecovery()}>
                         Clear filters
                       </Button>
-                    </>
-                  ) : (
-                    <>
-                      <span role="status">
-                        {recovery.queries.length === 1
-                          ? "Did you mean?"
-                          : "Possible spellings"}
-                      </span>
-                      {recovery.queries.map((query) => (
+                    ) : (
+                      recovery.queries.map((query) => (
                         <Button
                           key={query}
                           type="link"
@@ -511,25 +509,25 @@ export function SearchView({
                         >
                           {query}
                         </Button>
-                      ))}
-                    </>
-                  )}
-                  {workspace.dismissRecovery && (
-                    <Button
-                      type="text"
-                      size="small"
-                      aria-label="Dismiss search suggestion"
-                      onClick={() => {
-                        workspace.dismissRecovery?.();
-                        searchInput.current?.focus({ preventScroll: true });
-                      }}
-                    >
-                      Dismiss
-                    </Button>
-                  )}
+                      ))
+                    )}
+                    {workspace.dismissRecovery && (
+                      <Button
+                        type="text"
+                        size="small"
+                        aria-label="Dismiss search suggestion"
+                        onClick={() => {
+                          workspace.dismissRecovery?.();
+                          searchInput.current?.focus({ preventScroll: true });
+                        }}
+                      >
+                        Dismiss
+                      </Button>
+                    )}
+                  </div>
                 </div>
               )}
-            </>
+            </ResultPaneHeader>
           }
           recordActions={(record) => (
             <AddToRecordButton
