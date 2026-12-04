@@ -153,16 +153,20 @@ several parties, and **Characters → All characters** includes PCs without a pa
 
 For a Pathbuilder character, copy the text from Pathbuilder’s **Export JSON**.
 Choose **Add PC → From Pathbuilder** in **Characters** or in a party roster.
-Paste the JSON and choose **Continue**. Select an ability to read its matched
-rule. Use **Link rule…** or **Change link** to choose a link. Read a search
+Paste the JSON and choose **Continue**. Open **Rule links** and select an
+ability to read its matched rule. Use **Link rule…** or **Change link** to choose a link. Read a search
 result and select **Link this rule**. You can leave abilities unlinked and
 resolve them later. Choose **Add character** or **Add to party** to save the
 character and your chosen links. In an encounter, use **Add → Existing
 character** to add the imported PC. PCs entered manually in an encounter are
 also saved in Characters for reuse.
 
-Open a character by name to see its party memberships and grouped abilities.
-Filter abilities and select one to read its rules. **Find rule** opens a search
+Open a character by name to see its party memberships and sheet. Use **Find in
+character** to jump to an action, check, feat, spell, or piece of equipment.
+An imported sheet describes the exported build. Unavailable values stay empty,
+and a manually entered character can be filled in later with **Import from
+Pathbuilder**. Published pregens open the same read-only sheet from Explore.
+In **Rule links**, filter abilities and select one to read its rules. **Find rule** opens a search
 for an unresolved ability. Review a match and choose **Link this rule** to save
 it. Use **Change link** to correct a match. When the original automatic match
 is available, **Use automatic match** restores it. **Character actions → Refresh

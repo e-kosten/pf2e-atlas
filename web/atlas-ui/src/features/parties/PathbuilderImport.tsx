@@ -19,7 +19,7 @@ import { ErrorNotice } from "../../shared/feedback/ErrorNotice";
 import { useSavedWritesPaused } from "../../shared/feedback/SavedWritesPaused";
 import { AtlasModal } from "../../shared/ui/overlays/AtlasModal";
 import { refreshCharacters } from "./characterQueries";
-import { CharacterSheet } from "./CharacterSheet";
+import { CharacterSheet } from "../../shared/characters/CharacterSheet";
 import { PcAbilityBrowser, type AbilityLinkChange } from "./PcAbilityBrowser";
 
 type ImportReview = {
@@ -347,7 +347,7 @@ export function PathbuilderImport({
             <CharacterSheet
               key={`${draft.artifact_generation}-${draft.character_revision ?? "new"}`}
               generation={draft.artifact_generation}
-              defaultTab="abilities"
+              defaultTab="stats"
               headingLevel={draft.level}
               sheet={draft.sheet}
               active={!closing}
@@ -368,8 +368,9 @@ export function PathbuilderImport({
               reviewSummary={
                 <ImportSummary changes={draft.changes} sheet={draft.sheet} />
               }
-              abilities={(available) => (
+              abilities={(available, target) => (
                 <PcAbilityBrowser
+                  abilityTarget={target}
                   generation={draft.artifact_generation}
                   active={available && !closing}
                   onReviewImport={
@@ -400,6 +401,7 @@ export function PathbuilderImport({
 }
 
 const summaryLabels = {
+  actions: "Actions",
   stats: "Stats",
   progression: "Progression",
   magic: "Magic",

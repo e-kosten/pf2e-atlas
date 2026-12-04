@@ -1,6 +1,6 @@
 import { Button, Collapse, Tabs, Typography } from "antd";
 import { useQuery } from "@tanstack/react-query";
-import { useId, useMemo, useState, type ReactNode } from "react";
+import { useId, useLayoutEffect, useMemo, useState, type ReactNode } from "react";
 import { getCharacterImportDetails, getCharacterSheet } from "../../api/atlasApi";
 import type {
   CharacterSheetView,
@@ -12,22 +12,25 @@ import type {
   SheetRowView,
   SheetSectionKind,
 } from "../../generated/atlas";
-import { ErrorNotice } from "../../shared/feedback/ErrorNotice";
-import { referenceQueryMeta } from "../../shared/queries/referenceQueries";
-import { ReferenceHelpLink } from "../../shared/records/ReferenceHelp";
-import { landReadingTarget } from "../../shared/records/landReadingTarget";
-import { FactRow } from "../../shared/records/presentationFacts";
-import { ValueExplanation } from "../../shared/ui/ValueExplanation";
-import { LoadingStatus } from "../../shared/ui/LoadingStatus";
+import { ErrorNotice } from "../feedback/ErrorNotice";
+import { referenceQueryMeta } from "../queries/referenceQueries";
+import { ReferenceHelpLink } from "../records/ReferenceHelp";
+import { landReadingTarget } from "../records/landReadingTarget";
+import { FactRow } from "../records/presentationFacts";
+import { ValueExplanation } from "../ui/ValueExplanation";
+import { LoadingStatus } from "../ui/LoadingStatus";
 
 import { CharacterSpellRanks } from "./CharacterSpellRanks";
 import { CharacterInventory } from "./CharacterInventory";
 import { CharacterProgression } from "./CharacterProgression";
-import { SheetFacts, SheetLabel } from "./CharacterSheetParts";
+import { SheetFacts, SheetLabel, type SheetPresentation } from "./CharacterSheetParts";
+import { CharacterStatus } from "./CharacterStatus";
+import { CharacterFind, sheetGroupKey } from "./CharacterFind";
 
 type SheetTab = SheetSectionKind | "abilities" | "details" | "review";
 const sectionLabels: Record<SheetSectionKind, string> = {
-  stats: "Stats",
+  actions: "Actions",
+  stats: "Checks",
   progression: "Progression",
   magic: "Magic",
   inventory: "Inventory",
@@ -40,6 +43,7 @@ export function SavedCharacterSheet({
   headingLevel,
   defaultTab,
   emptySheetAction,
+  encounter = false,
   abilityRoute,
   abilities,
   active = true,
@@ -48,10 +52,11 @@ export function SavedCharacterSheet({
   character: PcReferenceView;
   headingLevel?: number;
   emptySheetAction?: ReactNode;
+  encounter?: boolean;
   refreshCharacter: () => Promise<number | undefined>;
   defaultTab: "stats" | "abilities";
   abilityRoute?: { active: boolean; close: () => void };
-  abilities: (active: boolean) => ReactNode;
+  abilities: (active: boolean, target?: string) => ReactNode;
   active?: boolean;
 }) {
   return (
@@ -60,9 +65,10 @@ export function SavedCharacterSheet({
       headingLevel={headingLevel}
       abilityRoute={abilityRoute}
       abilitySections={character.sections}
-      abilities={(visible) => abilities(visible && active)}
+      abilities={(visible, target) => abilities(visible && active, target)}
       saved={character}
       emptySheetAction={emptySheetAction}
+      encounter={encounter}
       refreshCharacter={refreshCharacter}
       active={active}
     />
@@ -73,10 +79,12 @@ export function CharacterSheet({
   defaultTab,
   headingLevel,
   emptySheetAction,
+  encounter = false,
   abilityRoute,
-  abilitySections,
-  abilities,
+  abilitySections = [],
+  abilities = () => null,
   sheet: draftSheet,
+  documentFlow = false,
   draftDetails,
   priorDetailsChanged = false,
   saved,
@@ -88,13 +96,15 @@ export function CharacterSheet({
   defaultTab: "stats" | "abilities";
   headingLevel?: number;
   abilityRoute?: { active: boolean; close: () => void };
-  abilitySections: PcAbilitySectionView[];
-  abilities: (active: boolean) => ReactNode;
+  abilitySections?: PcAbilitySectionView[];
+  abilities?: (active: boolean, target?: string) => ReactNode;
   sheet?: CharacterSheetView;
+  documentFlow?: boolean;
   draftDetails?: (signal: AbortSignal) => Promise<ImportDetailsView>;
   priorDetailsChanged?: boolean;
   saved?: PcReferenceView;
   emptySheetAction?: ReactNode;
+  encounter?: boolean;
   refreshCharacter?: () => Promise<number | undefined>;
   active?: boolean;
   reviewSummary?: ReactNode;
@@ -106,6 +116,13 @@ export function CharacterSheet({
   // Revision-keyed sheet reads can briefly unmount the Magic pane during a refresh.
   const [openPreparations, setOpenPreparations] = useState<string[]>([]);
   const skillsHeadingId = useId();
+  const anchorPrefix = useId();
+  const [landing, setLanding] = useState<string>();
+  const [ruleTarget, setRuleTarget] = useState<string>();
+  function openRuleTarget(key: string) {
+    setRuleTarget(key);
+    setSelected("abilities");
+  }
   const draftId = useId();
   const characterKey = saved?.character_key;
   const revision = saved?.character_revision;
@@ -123,16 +140,29 @@ export function CharacterSheet({
       }
       return response;
     },
-    enabled: active && Boolean(saved?.imported),
+    enabled: active && characterKey !== undefined,
+    placeholderData: (previous) =>
+      previous?.character_key === characterKey ? previous : undefined,
     retry: false,
     meta: referenceQueryMeta,
   });
   const sheet = draftSheet ?? sheetQuery.data?.sheet;
+  const defenseRows = sheet?.sections
+    .find((section) => section.kind === "stats")
+    ?.groups.find((group) => group.label === "Defenses & movement")?.rows;
+  const hpRow = defenseRows?.find((row) => row.label === "Max HP");
+  const acRow = defenseRows?.find((row) => row.label === "AC");
+  const hasReference = abilitySections.some((section) => section.abilities.length);
+  const hasSheetFacts = Boolean(
+    sheet?.sections.some((section) => section.groups.length),
+  );
   const showAbilities = Boolean(
-    abilityRoute?.active || abilitySections.some((section) => section.abilities.length),
+    abilityRoute?.active ||
+    (hasReference && (!hasSheetFacts || selected === "abilities")),
   );
   const showDetails = Boolean(sheet?.has_additional_details || priorDetailsChanged);
   const sections: SheetSectionKind[] = [
+    "actions",
     "inventory",
     "magic",
     "progression",
@@ -175,6 +205,22 @@ export function CharacterSheet({
     [abilitySections],
   );
 
+  useLayoutEffect(() => {
+    if (!landing) return;
+    const frame = requestAnimationFrame(() => {
+      const target = document.getElementById(`${anchorPrefix}-${landing}`);
+      if (!target) return;
+      target.focus({ preventScroll: true });
+      const boundary = target.closest<HTMLElement>(
+        '[role="dialog"], .atlas-app__content',
+      );
+      if (boundary) landReadingTarget(target, boundary);
+      else target.scrollIntoView({ block: "nearest" });
+      setLanding(undefined);
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [anchorPrefix, landing, openPreparations, selectedTab]);
+
   async function retryRead(refetch: () => Promise<unknown>) {
     if (!refreshCharacter || (await refreshCharacter()) === revision) await refetch();
   }
@@ -182,23 +228,54 @@ export function CharacterSheet({
   function renderGroups(kind: SheetSectionKind, groups: SheetGroupView[]) {
     if (kind === "inventory")
       return (
-        <CharacterInventory groups={groups} links={links} generation={generation} />
+        <CharacterInventory
+          groups={groups}
+          links={links}
+          generation={generation}
+          anchorPrefix={anchorPrefix}
+          onRuleTarget={openRuleTarget}
+        />
       );
     if (kind === "progression")
       return (
-        <CharacterProgression groups={groups} links={links} generation={generation} />
+        <CharacterProgression
+          groups={groups}
+          links={links}
+          generation={generation}
+          anchorPrefix={anchorPrefix}
+          onRuleTarget={openRuleTarget}
+        />
       );
-    const skills = groups.find((group) => group.kind === "skills");
     return (
       <div className={`character-sheet__groups character-sheet__groups--${kind}`}>
         <div className="character-sheet__group-stack">
           {groups.map((group, index) => {
-            if (group === skills) return null;
-            const key = `${group.label}-${index}`;
+            const key = sheetGroupKey(group.label, index);
+            const rows =
+              group.label === "Defenses & movement"
+                ? group.rows.filter(
+                    (row) =>
+                      !(
+                        (row.label === "AC" && sheet?.status?.armor_class) ||
+                        (row.label === "Max HP" && sheet?.status?.max_hp !== undefined)
+                      ),
+                  )
+                : group.rows;
+            if (!rows.length && !group.spell_ranks?.length) return null;
             return (
-              <SheetGroup key={key} group={group} links={links} generation={generation}>
+              <SheetGroup
+                key={key}
+                group={rows === group.rows ? group : { ...group, rows }}
+                links={links}
+                generation={generation}
+                anchorPrefix={anchorPrefix}
+                onRuleTarget={openRuleTarget}
+                headingId={group.kind === "skills" ? skillsHeadingId : undefined}
+              >
                 {group.spell_ranks?.length ? (
                   <CharacterSpellRanks
+                    groupKey={key}
+                    anchorPrefix={anchorPrefix}
                     ranks={group.spell_ranks}
                     links={links}
                     generation={generation}
@@ -216,21 +293,13 @@ export function CharacterSheet({
             );
           })}
         </div>
-        {skills && (
-          <SheetGroup
-            group={skills}
-            links={links}
-            generation={generation}
-            headingId={skillsHeadingId}
-          />
-        )}
       </div>
     );
   }
 
   function renderSection(kind: SheetSectionKind) {
     if (kind !== selectedTab && !sheet) return null;
-    if (sheetQuery.error)
+    if (sheetQuery.error && !sheet)
       return (
         <ErrorNotice
           error={sheetQuery.error}
@@ -240,7 +309,7 @@ export function CharacterSheet({
           }
         />
       );
-    if (!sheet && saved?.imported && sheetQuery.isPending)
+    if (!sheet && saved && sheetQuery.isPending)
       return <LoadingStatus label="Loading character sheet…" />;
     if (!sheet && emptySheetAction)
       return (
@@ -263,7 +332,8 @@ export function CharacterSheet({
       );
     const groups = sheet.sections.find((section) => section.kind === kind)?.groups;
     const importedName = saved && saved.name !== sheet.name ? sheet.name : undefined;
-    const showImportedLevel = sheet.level !== headingLevel;
+    const showImportedLevel =
+      saved?.imported && sheet.level !== undefined && sheet.level !== headingLevel;
     const hasSkills = groups?.some(
       (group) => group.kind === "skills" && group.rows.length > 0,
     );
@@ -307,7 +377,10 @@ export function CharacterSheet({
         {groups?.length ? (
           renderGroups(kind, groups)
         ) : (
-          <p>This export has no {sectionLabels[kind].toLocaleLowerCase()} to show.</p>
+          <>
+            <p>No sheet details are available for this character.</p>
+            {emptySheetAction}
+          </>
         )}
       </>
     );
@@ -318,72 +391,129 @@ export function CharacterSheet({
     label: sectionLabels.stats,
     children: <div className="character-sheet__pane">{renderSection("stats")}</div>,
   };
-  if (saved && !saved.imported && !sheet && visible.size === 1 && emptySheetAction) {
+  if (
+    saved &&
+    !saved.imported &&
+    !hasSheetFacts &&
+    visible.size === 1 &&
+    emptySheetAction
+  ) {
     return <div className="character-sheet">{stats.children}</div>;
   }
   const lookup = {
     key: "abilities",
-    label: "Abilities",
-    children: abilities(selectedTab === "abilities"),
+    label: "Rule links",
+    children: abilities(selectedTab === "abilities", ruleTarget),
   };
   return (
-    <Tabs
-      className="character-sheet"
-      size="small"
-      activeKey={selectedTab}
-      onChange={(tab) => {
-        setSelected(tab as SheetTab);
-        if (abilityRoute?.active && tab !== "abilities") abilityRoute.close();
-      }}
-      items={[
-        ...(showAbilities
-          ? defaultTab === "stats"
-            ? [stats, lookup]
-            : [lookup, stats]
-          : [stats]),
-        ...visibleSections.map((kind) => ({
-          key: kind,
-          label: sectionLabels[kind],
-          children: <div className="character-sheet__pane">{renderSection(kind)}</div>,
-        })),
-        ...(reviewSummary
-          ? [
-              {
-                key: "review",
-                label: "Import summary",
-                children: <div className="character-sheet__pane">{reviewSummary}</div>,
-              },
-            ]
-          : []),
-        ...(showDetails
-          ? [
-              {
-                key: "details",
-                label: "Additional import details",
-                children: (
-                  <div className="character-sheet__pane">
-                    {detailsQuery.error && (
-                      <ErrorNotice
-                        error={detailsQuery.error}
-                        title="Could not load import details"
-                        action={
-                          <Button onClick={() => void retryRead(detailsQuery.refetch)}>
-                            Retry
-                          </Button>
-                        }
-                      />
-                    )}
-                    {detailsQuery.isFetching && !detailsQuery.data && (
-                      <LoadingStatus label="Loading import details…" />
-                    )}
-                    {detailsQuery.data && <ImportDetails details={detailsQuery.data} />}
-                  </div>
-                ),
-              },
-            ]
-          : []),
-      ]}
-    />
+    <div
+      className={`character-sheet character-sheet--shared${documentFlow ? " character-sheet--document" : ""}`}
+    >
+      {sheet?.status && (
+        <CharacterStatus
+          status={sheet.status}
+          hpRow={hpRow}
+          acRow={acRow}
+          anchorPrefix={anchorPrefix}
+          includeHp={!encounter}
+        />
+      )}
+      {sheet && hasSheetFacts && (
+        <div className="character-sheet__toolbar">
+          <CharacterFind
+            key={JSON.stringify([characterKey ?? sheet.name, revision, generation])}
+            sheet={sheet}
+            excludeRowId={
+              encounter && sheet.status.max_hp !== undefined
+                ? hpRow?.occurrence_id
+                : undefined
+            }
+            sectionLabels={sectionLabels}
+            onMatch={(match) => {
+              if (abilityRoute?.active) abilityRoute.close();
+              setSelected(match.section);
+              setRuleTarget(undefined);
+              if (match.preparedGroup) {
+                const group = match.preparedGroup;
+                setOpenPreparations((current) =>
+                  current.includes(group) ? current : [...current, group],
+                );
+              }
+              setLanding(match.rowId);
+            }}
+          />
+          {hasReference && selectedTab !== "abilities" && (
+            <Button onClick={() => setSelected("abilities")}>Rule links</Button>
+          )}
+        </div>
+      )}
+      <Tabs
+        className="character-sheet__tabs"
+        size="small"
+        activeKey={selectedTab}
+        onChange={(tab) => {
+          setSelected(tab as SheetTab);
+          if (tab !== "abilities") setRuleTarget(undefined);
+          if (abilityRoute?.active && tab !== "abilities") abilityRoute.close();
+        }}
+        items={[
+          ...(showAbilities
+            ? defaultTab === "stats"
+              ? [stats, lookup]
+              : [lookup, stats]
+            : [stats]),
+          ...visibleSections.map((kind) => ({
+            key: kind,
+            label: sectionLabels[kind],
+            children: (
+              <div className="character-sheet__pane">{renderSection(kind)}</div>
+            ),
+          })),
+          ...(reviewSummary
+            ? [
+                {
+                  key: "review",
+                  label: "Import summary",
+                  children: (
+                    <div className="character-sheet__pane">{reviewSummary}</div>
+                  ),
+                },
+              ]
+            : []),
+          ...(showDetails
+            ? [
+                {
+                  key: "details",
+                  label: "Additional import details",
+                  children: (
+                    <div className="character-sheet__pane">
+                      {detailsQuery.error && (
+                        <ErrorNotice
+                          error={detailsQuery.error}
+                          title="Could not load import details"
+                          action={
+                            <Button
+                              onClick={() => void retryRead(detailsQuery.refetch)}
+                            >
+                              Retry
+                            </Button>
+                          }
+                        />
+                      )}
+                      {detailsQuery.isFetching && !detailsQuery.data && (
+                        <LoadingStatus label="Loading import details…" />
+                      )}
+                      {detailsQuery.data && (
+                        <ImportDetails details={detailsQuery.data} />
+                      )}
+                    </div>
+                  ),
+                },
+              ]
+            : []),
+        ]}
+      />
+    </div>
   );
 }
 
@@ -393,10 +523,10 @@ function SheetGroup({
   generation,
   headingId,
   children,
-}: {
+  anchorPrefix,
+  onRuleTarget,
+}: SheetPresentation & {
   group: SheetGroupView;
-  links: Map<string, string | undefined>;
-  generation?: string;
   headingId?: string;
   children?: ReactNode;
 }) {
@@ -404,7 +534,15 @@ function SheetGroup({
     const points = group.rows[0]?.summary_value;
     if (points === undefined) return null;
     return (
-      <p className="character-magic__focus-pool">
+      <p
+        className="character-magic__focus-pool"
+        id={
+          anchorPrefix && group.rows[0]?.occurrence_id
+            ? `${anchorPrefix}-${group.rows[0].occurrence_id}`
+            : undefined
+        }
+        tabIndex={-1}
+      >
         <strong>{group.label}</strong> {points} {points === "1" ? "point" : "points"}
       </p>
     );
@@ -414,12 +552,29 @@ function SheetGroup({
   const compact =
     !aligned && group.rows.every((row) => row.summary_value !== undefined);
   const items = group.rows.map((row, index) => {
-    const content = <SheetRow row={row} links={links} generation={generation} />;
+    const content = (
+      <SheetRow
+        row={row}
+        links={links}
+        generation={generation}
+        anchorPrefix={anchorPrefix}
+        onRuleTarget={onRuleTarget}
+        skill={skills}
+      />
+    );
     const key = `${row.label}-${index}`;
     return compact ? <div key={key}>{content}</div> : <li key={key}>{content}</li>;
   });
   return (
-    <section className={skills ? "character-sheet__skills" : undefined}>
+    <section
+      className={
+        skills
+          ? "character-sheet__skills"
+          : group.label === "Perception & saves"
+            ? "character-sheet__saves"
+            : undefined
+      }
+    >
       <h3 id={headingId} tabIndex={headingId ? -1 : undefined}>
         {group.label}
       </h3>
@@ -442,12 +597,43 @@ function SheetRow({
   row,
   links,
   generation,
-}: {
+  anchorPrefix,
+  onRuleTarget,
+  skill,
+}: SheetPresentation & {
   row: SheetRowView;
-  links: Map<string, string | undefined>;
-  generation?: string;
+  skill: boolean;
 }) {
-  const label = <SheetLabel row={row} links={links} generation={generation} />;
+  const label = (
+    <SheetLabel
+      row={row}
+      links={links}
+      generation={generation}
+      anchorPrefix={anchorPrefix}
+      onRuleTarget={onRuleTarget}
+    />
+  );
+  if (skill) {
+    const rank = row.facts.find((fact) => fact.label === "Rank")?.value;
+    const modifier = row.facts.find((fact) => fact.label === "Base modifier")?.value;
+    return (
+      <div className="character-sheet__skill">
+        <strong>{label}</strong>
+        <small>{rank ?? "Unknown"}</small>
+        {modifier ? (
+          <ValueExplanation
+            label={`Show details for ${row.label}`}
+            title={row.label}
+            content={<SheetFacts facts={row.facts} />}
+          >
+            {modifier}
+          </ValueExplanation>
+        ) : (
+          <span aria-label="Modifier unavailable">—</span>
+        )}
+      </div>
+    );
+  }
   if (row.summary_value !== undefined) {
     const hasDetails =
       row.facts.length > 1 ||
@@ -473,6 +659,20 @@ function SheetRow({
   return (
     <>
       <strong>{label}</strong>
+      {row.granted_by && (
+        <span className="character-sheet__grant">
+          Granted by{" "}
+          <ReferenceHelpLink
+            help={{
+              definition_key: null,
+              destination: { kind: "record", navigation: row.granted_by.navigation },
+            }}
+            generation={generation}
+          >
+            {row.granted_by.label}
+          </ReferenceHelpLink>
+        </span>
+      )}
       {row.facts.length > 0 && <SheetFacts facts={row.facts} />}
     </>
   );

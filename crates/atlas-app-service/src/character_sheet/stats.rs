@@ -6,7 +6,7 @@ use crate::{
 use atlas_app_model::{ReferenceDestinationView, ReferenceHelpView};
 use atlas_domain::{DefinitionKey, DefinitionNamespace};
 
-const SKILLS: &[(&str, &str, usize)] = &[
+pub(super) const SKILLS: &[(&str, &str, usize)] = &[
     ("acrobatics", "Acrobatics", 1),
     ("arcana", "Arcana", 3),
     ("athletics", "Athletics", 0),
@@ -24,7 +24,7 @@ const SKILLS: &[(&str, &str, usize)] = &[
     ("survival", "Survival", 4),
     ("thievery", "Thievery", 1),
 ];
-const SAVES: &[(&str, &str, usize)] = &[
+pub(super) const SAVES: &[(&str, &str, usize)] = &[
     ("perception", "Perception", 4),
     ("fortitude", "Fortitude", 2),
     ("reflex", "Reflex", 1),
@@ -167,6 +167,18 @@ impl Statistics {
         ]
     }
     fn into_sheet(mut self, mut identity: Identity) -> Vec<SheetGroupView> {
+        let (mut standard, lores): (Vec<_>, Vec<_>) = self
+            .skills
+            .rows
+            .into_iter()
+            .partition(|row| SKILLS.iter().any(|(_, label, _)| row.label == *label));
+        for &(_, label, _) in SKILLS {
+            if !standard.iter().any(|row| row.label == label) {
+                standard.push(row(label, Vec::new()));
+            }
+        }
+        standard.sort_by_cached_key(|row| normalize_record_name(&row.label));
+        self.skills.rows = standard;
         self.defenses.rows.extend(identity.resistances);
         self.scores.rows.extend(identity.key_ability);
         identity.details.rows.extend(identity.languages);
@@ -177,6 +189,7 @@ impl Statistics {
             identity.details,
             self.scores,
             self.skills,
+            group("Lore", lores),
             self.bonuses,
         ]
     }
@@ -269,20 +282,9 @@ fn statistics(sheet: &PathbuilderSheet) -> Statistics {
         vitals.push(compact_row("AC", shown(&ac.ac_total), facts));
     }
     if let Some(attributes) = value(&sheet.attributes) {
-        let max_hp = || {
-            let ancestry = *value(&attributes.ancestry_hp)?;
-            let hp_per_level = value(&attributes.class_hp)?
-                .checked_add(modifiers[2]?)?
-                .checked_add(*value(&attributes.bonus_hp_per_level)?)?;
-            hp_per_level
-                .checked_mul(sheet.level)?
-                .checked_add(ancestry)?
-                .checked_add(*value(&attributes.bonus_hp)?)
-        };
         let mut hp_facts = vec![fact_value(
             "Max HP",
-            max_hp()
-                .filter(|hp| *hp > 0)
+            super::preparation::imported_max_hp(sheet)
                 .map_or_else(|| "Unavailable".into(), |hp| hp.to_string()),
         )];
         add_facts(
@@ -409,9 +411,8 @@ fn proficiency_row(
     let mut facts = Vec::new();
     // The rank alone does not establish an untrained proficiency bonus.
     // For example, Untrained Improvisation can contribute the character's level.
-    let proficiency = rank_value
-        .filter(|rank| matches!(rank, 2 | 4 | 6 | 8))
-        .and_then(|rank| sheet.level.checked_add(rank));
+    let proficiency =
+        rank_value.and_then(|rank| super::preparation::proficiency_bonus(sheet.level, rank, false));
     let base = modifier
         .zip(proficiency)
         .and_then(|(ability, proficiency)| ability.checked_add(proficiency));

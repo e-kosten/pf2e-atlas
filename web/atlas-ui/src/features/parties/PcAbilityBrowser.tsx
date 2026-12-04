@@ -5,6 +5,8 @@ import { readingView, type RecordExploreTab } from "../../app/urlState";
 import { Button, Dropdown, Input, List, Space, Typography } from "antd";
 import { Ellipsis } from "lucide-react";
 import {
+  useEffect,
+  useEffectEvent,
   useId,
   useImperativeHandle,
   useLayoutEffect,
@@ -74,6 +76,7 @@ export function PcAbilityBrowser({
   revision,
   onReviewImport,
   retireHistoryRef,
+  abilityTarget,
 }: {
   doc?: AbilityDocument | null;
   toolbar?: ReactNode;
@@ -87,6 +90,7 @@ export function PcAbilityBrowser({
   revision?: number;
   onReviewImport?: () => void;
   retireHistoryRef?: Ref<() => void>;
+  abilityTarget?: string;
 }) {
   const titleId = useId();
   const [filter, setFilter] = useState("");
@@ -250,6 +254,16 @@ export function PcAbilityBrowser({
     link.reset();
     open({ kind: "find", abilityKey: ability.ability_key }, anchor);
   }
+
+  const openTarget = useEffectEvent((key: string) => {
+    const ability = abilities.find((entry) => entry.ability_key === key);
+    if (ability) startSearch(ability);
+  });
+  useEffect(() => {
+    if (!active || !abilityTarget) return;
+    const frame = requestAnimationFrame(() => openTarget(abilityTarget));
+    return () => cancelAnimationFrame(frame);
+  }, [active, abilityTarget]);
 
   function submitLink(
     abilityKey: string,

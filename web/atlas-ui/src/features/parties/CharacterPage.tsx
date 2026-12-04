@@ -11,7 +11,7 @@ import { LoadingStatus } from "../../shared/ui/LoadingStatus";
 import { useSavedWritesPaused } from "../../shared/feedback/SavedWritesPaused";
 import { EntityActionsMenu } from "../../shared/ui/actions/EntityActionsMenu";
 import { useDeleteCharacter } from "./useDeleteCharacter";
-import { SavedCharacterSheet } from "./CharacterSheet";
+import { SavedCharacterSheet } from "../../shared/characters/CharacterSheet";
 import { CharacterEditor } from "./CharacterEditor";
 import { CharacterMemberships } from "./CharactersPage";
 import {
@@ -23,15 +23,14 @@ import { CharacterSectionNav } from "./CharacterSectionNav";
 import { PathbuilderImport } from "./PathbuilderImport";
 import type { PcReferenceView } from "../../generated/atlas";
 
-const shortCharacterHeight = 520;
-const shortCharacterWorkspace = `(max-height: ${shortCharacterHeight}px)`;
+const scrollableCharacterWorkspace = "(max-height: 520px), (max-width: 600px)";
 
 type CharacterScrollPosition = { pane: HTMLElement; offset: number };
 
 function useCharacterWorkspaceScroll() {
   const workspace = useRef<HTMLDivElement>(null);
   const [scrollPage, setScrollPage] = useState(
-    () => window.matchMedia(shortCharacterWorkspace).matches,
+    () => window.matchMedia(scrollableCharacterWorkspace).matches,
   );
   const handoff = useRef<CharacterScrollPosition | undefined>(undefined);
   const pagePosition = useRef<CharacterScrollPosition | undefined>(undefined);
@@ -42,7 +41,7 @@ function useCharacterWorkspaceScroll() {
     if (!root || !page) return;
     const workspaceRoot = root;
     const pageScroller = page;
-    const media = window.matchMedia(shortCharacterWorkspace);
+    const media = window.matchMedia(scrollableCharacterWorkspace);
 
     function currentPane() {
       const panes = Array.from(
@@ -59,11 +58,7 @@ function useCharacterWorkspaceScroll() {
 
     function rememberPagePosition() {
       // The browser may clamp the outer scroll position before the resize event.
-      if (
-        window.innerHeight > shortCharacterHeight ||
-        !workspaceRoot.hasAttribute("data-scroll-page")
-      )
-        return;
+      if (!media.matches || !workspaceRoot.hasAttribute("data-scroll-page")) return;
       const previousPane = pagePosition.current?.pane;
       const pane = previousPane?.getClientRects().length ? previousPane : currentPane();
       if (pane) {
@@ -243,8 +238,9 @@ function CharacterDocument({
         }
         refreshCharacter={refreshCharacter}
         abilityRoute={{ active: Boolean(navigation.view), close: navigation.close }}
-        abilities={(active) => (
+        abilities={(active, target) => (
           <PcAbilityBrowser
+            abilityTarget={target}
             navigation={navigation}
             doc={character}
             revision={character.character_revision}

@@ -214,8 +214,8 @@ it.each([
     } else {
       expect(screen.getByText(`Level ${savedLevel}`, { exact: true })).toBeVisible();
     }
-    const stats = within(await screen.findByRole("tabpanel", { name: "Stats" }));
-    await stats.findByText("This export has no stats to show.");
+    const stats = within(await screen.findByRole("tabpanel", { name: "Checks" }));
+    await stats.findByText("No sheet details are available for this character.");
     const attribution = stats.queryByText(/^Imported\b/);
     if (provenance === null) expect(attribution).not.toBeInTheDocument();
     else expect(attribution).toHaveTextContent(new RegExp(`^${provenance}$`));
@@ -279,9 +279,11 @@ it("keeps preparations open for the same caster across a revision refresh and re
       queryKey: characterQueryKey(character.character_key),
     });
   });
-  await waitFor(() =>
-    expect(screen.queryByRole("tab", { name: "Magic" })).not.toBeInTheDocument(),
+  expect(screen.getByRole("tab", { name: "Magic" })).toHaveAttribute(
+    "aria-selected",
+    "true",
   );
+  expect(panels()[1]).toHaveAttribute("aria-expanded", "true");
   await act(async () => finish(magicSheet(revised)));
   await screen.findByRole("tabpanel", { name: "Magic" });
   expect(panels()[0]).toHaveAttribute("aria-expanded", "false");
@@ -295,7 +297,12 @@ it("keeps preparations open for the same caster across a revision refresh and re
 });
 
 async function openAbilities() {
-  fireEvent.click(await screen.findByRole("tab", { name: "Abilities" }));
+  const entry = await waitFor(
+    () =>
+      screen.queryByRole("button", { name: "Rule links" }) ??
+      screen.getByRole("tab", { name: "Rule links" }),
+  );
+  fireEvent.click(entry);
 }
 
 it("keeps the linking task visible through preparing, loading, populated and empty searches", async () => {
@@ -558,7 +565,7 @@ it.each(["character page", "encounter drawer"])(
         ) : undefined}
       </Harness>,
     );
-    if (host === "character page") await openAbilities();
+    await openAbilities();
     fireEvent.click(
       await screen.findByRole("button", { name: "Search for Mature Animal Companion" }),
     );
@@ -634,6 +641,7 @@ it.each(["cancel", "retry", "new generation"] as const)(
         name: character.name,
         level: 7,
         has_additional_details: false,
+        status: {},
         sections: [],
       },
       sections: [{ kind: "feat", label: "Feats", abilities: [ambiguous] }],
@@ -662,6 +670,7 @@ it.each(["cancel", "retry", "new generation"] as const)(
     });
     fireEvent.click(screen.getByRole("button", { name: "Continue" }));
 
+    await openAbilities();
     expect(await screen.findByText("Multiple matches")).toBeVisible();
     fireEvent.click(
       screen.getByRole("button", { name: "Link rule for Mature Animal Companion" }),
@@ -755,6 +764,7 @@ it("keeps rule review from replacing an unconfirmed import request", async () =>
     target: { value: "{}" },
   });
   fireEvent.click(screen.getByRole("button", { name: "Continue" }));
+  await openAbilities();
   fireEvent.click(
     await screen.findByRole("button", {
       name: "Link rule for Mature Animal Companion",

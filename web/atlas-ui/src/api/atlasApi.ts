@@ -158,9 +158,14 @@ export async function getRecordDetail(
   recordKey: string,
   selection?: RecordDetailRequest,
   signal?: AbortSignal,
+  includeCharacterSheet = false,
 ): Promise<RecordDetailView> {
   const detail = await (selection
-    ? http.recordDetailAt(checkRequest(selection), { intent: "read", signal })
+    ? http.recordDetailAt(
+        checkRequest(selection),
+        includeCharacterSheet ? { include_character_sheet: true } : undefined,
+        { intent: "read", signal },
+      )
     : http.getRecordDetail(recordKey, { signal }));
   return detail;
 }

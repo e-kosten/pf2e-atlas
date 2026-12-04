@@ -1,0 +1,83 @@
+import { Button } from "antd";
+import { Link2 } from "lucide-react";
+import type { SheetFactView, SheetRowView } from "../../generated/atlas";
+import { ReferenceHelpLink } from "../records/ReferenceHelp";
+import { rootNavigation } from "../records/useReferenceReading";
+
+export type SheetPresentation = {
+  links: Map<string, string | undefined>;
+  generation?: string;
+  anchorPrefix?: string;
+  onRuleTarget?: (abilityKey: string) => void;
+};
+
+export function SheetLabel({
+  row,
+  links,
+  recordKey = row.ability_key ? links.get(row.ability_key) : row.record_key,
+  generation,
+  anchorPrefix,
+  onRuleTarget,
+}: SheetPresentation & { row: SheetRowView; recordKey?: string }) {
+  const label = (
+    <ReferenceHelpLink
+      help={
+        row.navigation
+          ? {
+              definition_key: null,
+              destination: { kind: "record", navigation: row.navigation },
+            }
+          : recordKey
+            ? {
+                definition_key: null,
+                destination: { kind: "record", navigation: rootNavigation(recordKey) },
+              }
+            : null
+      }
+      generation={generation}
+    >
+      {row.label}
+    </ReferenceHelpLink>
+  );
+  return (
+    <>
+      {anchorPrefix && row.occurrence_id ? (
+        <span id={`${anchorPrefix}-${row.occurrence_id}`} tabIndex={-1}>
+          {label}
+        </span>
+      ) : (
+        label
+      )}
+      {onRuleTarget && row.ability_key && !recordKey && (
+        <Button
+          className="character-sheet__rule-target"
+          aria-label={`Find rule for ${row.label}`}
+          size="small"
+          type="text"
+          icon={<Link2 size={14} />}
+          onClick={() => onRuleTarget(row.ability_key!)}
+        />
+      )}
+    </>
+  );
+}
+
+export function SheetFacts({
+  facts,
+  className = "",
+}: {
+  facts: SheetFactView[];
+  className?: string;
+}) {
+  if (!facts.length) return null;
+  return (
+    <dl className={`character-sheet__values ${className}`}>
+      {facts.map((fact, index) => (
+        <div key={`${fact.label}-${index}`}>
+          <dt>{fact.label}</dt>
+          <dd>{fact.display_value ?? fact.value}</dd>
+        </div>
+      ))}
+    </dl>
+  );
+}

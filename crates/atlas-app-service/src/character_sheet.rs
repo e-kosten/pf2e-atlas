@@ -1,6 +1,8 @@
 mod details;
 mod inventory;
 mod magic;
+mod pregen;
+mod preparation;
 mod progression;
 mod source_details;
 mod stats;
@@ -12,6 +14,7 @@ use crate::{
 use atlas_app_model::{
     CharacterSheetResponse, CharacterSheetView, SheetFactRole, SheetFactView, SheetGroupKind,
     SheetGroupView, SheetRowKind, SheetRowView, SheetSectionKind, SheetSectionView,
+    SheetStatusView,
 };
 use atlas_domain::{RecordKey, SourceRecordSummary, normalize_record_name};
 use atlas_local_state::{PcAbilityKind, PcReference};
@@ -49,6 +52,7 @@ impl SheetLayout<'_> {
 pub(super) struct SheetGroups {
     pub(super) context: BTreeMap<CharacterSection, Vec<SheetGroupView>>,
     pub(super) sections: Vec<SheetSectionView>,
+    shield: Option<atlas_app_model::SheetShieldView>,
 }
 
 pub(super) fn project_groups(
@@ -110,6 +114,7 @@ pub(super) fn project_groups(
             output.sections.push(section(kind, combined));
         }
     }
+    output.shield = linked_items.active_shield();
     Ok(output)
 }
 
@@ -117,6 +122,7 @@ pub(super) struct ProjectedImport<'a> {
     pub(super) json: &'a str,
     pub(super) parsed: PathbuilderSheet,
     pub(super) groups: SheetGroups,
+    imported_actions: Vec<SheetRowView>,
 }
 
 impl<'a> ProjectedImport<'a> {
@@ -128,17 +134,62 @@ impl<'a> ProjectedImport<'a> {
     ) -> AppServiceResult<Self> {
         let parsed = read_sheet(json)?;
         let groups = project_groups(&parsed, reference, retrieval, layout)?;
+        let imported_actions = match (reference, retrieval) {
+            (Some(reference), Some(retrieval)) if layout.includes_sheet() => {
+                progression::imported_actions(reference, retrieval)?
+            }
+            _ => Vec::new(),
+        };
         Ok(Self {
             json,
             parsed,
             groups,
+            imported_actions,
         })
     }
 
-    pub(super) fn into_sheet(self) -> AppServiceResult<CharacterSheetView> {
+    pub(super) fn into_sheet(mut self) -> AppServiceResult<CharacterSheetView> {
+        let attacks = inventory::weapon_actions(&mut self.groups.sections);
+        if !self.imported_actions.is_empty() {
+            let moved: std::collections::HashSet<_> = self
+                .imported_actions
+                .iter()
+                .filter_map(|row| row.ability_key.as_deref())
+                .collect();
+            for group in self
+                .groups
+                .sections
+                .iter_mut()
+                .filter(|section| section.kind == SheetSectionKind::Progression)
+                .flat_map(|section| &mut section.groups)
+                .filter(|group| group.kind == Some(SheetGroupKind::SpecialAbilities))
+            {
+                group.rows.retain(|row| {
+                    row.ability_key
+                        .as_deref()
+                        .is_none_or(|key| !moved.contains(key))
+                });
+            }
+            for section in &mut self.groups.sections {
+                section
+                    .groups
+                    .retain(|group| !group.rows.is_empty() || !group.spell_ranks.is_empty());
+            }
+        }
+        let actions = section(
+            SheetSectionKind::Actions,
+            vec![attacks, group("Actions", self.imported_actions)],
+        );
+        if !actions.groups.is_empty() {
+            self.groups.sections.push(actions);
+        }
+        assign_occurrence_ids(&mut self.groups.sections);
+        let mut status = preparation::imported_status(&self.parsed);
+        status.shield = self.groups.shield;
         Ok(CharacterSheetView {
             name: self.parsed.name.trim().to_owned(),
-            level: self.parsed.level,
+            level: Some(self.parsed.level),
+            status,
             has_additional_details: source_details::has_source_details(self.json)?,
             sections: self.groups.sections,
         })
@@ -170,10 +221,17 @@ impl AtlasAppService {
                         .into_sheet()
                     })
                     .transpose()?;
+                let sheet = sheet.unwrap_or_else(|| CharacterSheetView {
+                    name: character.name,
+                    level: character.level,
+                    status: SheetStatusView::default(),
+                    has_additional_details: false,
+                    sections: Vec::new(),
+                });
                 Ok(CharacterSheetResponse {
                     character_key: character.character_key,
                     character_revision: character.revision,
-                    sheet,
+                    sheet: Some(sheet),
                 })
             },
         )
@@ -288,6 +346,9 @@ fn compact_row(
 
 fn row(label: impl Into<String>, facts: Vec<SheetFactView>) -> SheetRowView {
     SheetRowView {
+        granted_by: None,
+        occurrence_id: None,
+        navigation: None,
         label: label.into(),
         kind: None,
         summary_value: None,
@@ -428,4 +489,44 @@ fn companions(sheet: &PathbuilderSheet) -> Vec<SheetGroupView> {
         ))
     });
     vec![group("Companions", rows.collect())]
+}
+
+pub(super) fn published_pregen(
+    detail: &atlas_search::SourceRecordDetail,
+    retrieval: &AtlasRetrievalService,
+    view: &atlas_app_model::RecordDetailView,
+) -> Option<CharacterSheetView> {
+    use atlas_foundry_model::{FoundryDocumentSource, generated::ActorSourcePF2e};
+
+    let source = &detail.source;
+    let key = source.key();
+    if key.pack().as_str() != "paizo-pregens" || !retrieval.is_pf2e_record(key) {
+        return None;
+    }
+    let FoundryDocumentSource::Actor(actor) = source.source() else {
+        return None;
+    };
+    let ActorSourcePF2e::CharacterSource(character) = actor.as_ref() else {
+        return None;
+    };
+    let atlas_app_model::RecordBodyView::Creature(actor) = &view.presentation.body else {
+        return None;
+    };
+    Some(pregen::project(
+        source,
+        character,
+        retrieval.source_fingerprint(),
+        actor.activities.value.as_deref().unwrap_or_default(),
+    ))
+}
+
+fn assign_occurrence_ids(sections: &mut [SheetSectionView]) {
+    for section in sections {
+        for (group_index, group) in section.groups.iter_mut().enumerate() {
+            for (row_index, row) in group.rows.iter_mut().enumerate() {
+                row.occurrence_id
+                    .get_or_insert_with(|| format!("{:?}-{group_index}-{row_index}", section.kind));
+            }
+        }
+    }
 }

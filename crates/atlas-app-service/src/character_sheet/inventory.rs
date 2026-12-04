@@ -1,6 +1,51 @@
 use super::*;
 use crate::pathbuilder_sheet::ImportedEquipment;
 use atlas_domain::RecordKind;
+use atlas_foundry_model::{FoundryDocumentSource, generated::ItemSourcePF2e};
+use atlas_record::source_record::ItemSourceView;
+
+#[derive(Default)]
+struct EquipmentDefinition {
+    bulk: Option<String>,
+    capacity: Option<String>,
+    shield_hardness: Option<String>,
+    shield_max_hp: Option<String>,
+    shield: bool,
+}
+
+impl EquipmentDefinition {
+    fn from_item(item: &ItemSourcePF2e) -> Self {
+        let mut facts = Self {
+            bulk: ItemSourceView::from(item)
+                .physical_bulk()
+                .value()
+                .map(ToString::to_string),
+            ..Self::default()
+        };
+        match item {
+            ItemSourcePF2e::ContainerSource(container) => {
+                facts.capacity = container
+                    .system
+                    .as_value()
+                    .and_then(|s| s.bulk.as_value()?.capacity.as_value())
+                    .map(ToString::to_string);
+            }
+            ItemSourcePF2e::ShieldSource(shield) => {
+                facts.shield = true;
+                if let Some(system) = shield.system.as_value() {
+                    facts.shield_hardness = system.hardness.as_value().map(ToString::to_string);
+                    facts.shield_max_hp = system
+                        .hp
+                        .as_value()
+                        .and_then(|hp| hp.max.as_value())
+                        .map(ToString::to_string);
+                }
+            }
+            _ => {}
+        }
+        facts
+    }
+}
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
 enum ItemFamily {
@@ -12,6 +57,8 @@ enum ItemFamily {
 pub(super) struct ItemLinks<'a> {
     retrieval: Option<&'a AtlasRetrievalService>,
     matches: HashMap<(ItemFamily, String), Option<RecordKey>>,
+    definitions: HashMap<RecordKey, EquipmentDefinition>,
+    active_shields: Vec<Option<String>>,
 }
 
 impl<'a> ItemLinks<'a> {
@@ -19,7 +66,23 @@ impl<'a> ItemLinks<'a> {
         Self {
             retrieval,
             matches: HashMap::new(),
+            definitions: HashMap::new(),
+            active_shields: Vec::new(),
         }
+    }
+
+    pub(super) fn active_shield(&self) -> Option<atlas_app_model::SheetShieldView> {
+        let [Some(name)] = self.active_shields.as_slice() else {
+            return None;
+        };
+        Some(atlas_app_model::SheetShieldView {
+            name: name.clone(),
+            current_hp: None,
+            max_hp: None,
+            hardness: None,
+            broken_threshold: None,
+            raised: None,
+        })
     }
 
     fn link(
@@ -27,12 +90,12 @@ impl<'a> ItemLinks<'a> {
         row: &mut SheetRowView,
         family: ItemFamily,
         base: &str,
-    ) -> AppServiceResult<()> {
+    ) -> AppServiceResult<bool> {
         let Some(retrieval) = self.retrieval else {
-            return Ok(());
+            return Ok(false);
         };
         if base.trim().is_empty() {
-            return Ok(());
+            return Ok(false);
         }
         let key = (family, normalize_record_name(base));
         if !self.matches.contains_key(&key) {
@@ -53,7 +116,47 @@ impl<'a> ItemLinks<'a> {
             self.matches.insert(key.clone(), target);
         }
         row.record_key.clone_from(&self.matches[&key]);
-        Ok(())
+        let Some(record_key) = &row.record_key else {
+            return Ok(false);
+        };
+        if !self.definitions.contains_key(record_key) {
+            let facts = retrieval
+                .read_source_records(std::slice::from_ref(record_key))?
+                .first()
+                .and_then(|source| match source.source() {
+                    FoundryDocumentSource::Item(item) => Some(EquipmentDefinition::from_item(item)),
+                    _ => None,
+                })
+                .unwrap_or_default();
+            self.definitions.insert(record_key.clone(), facts);
+        }
+        let facts = &self.definitions[record_key];
+        add_role_facts(
+            &mut row.facts,
+            [
+                (
+                    SheetFactRole::ItemDefinition,
+                    "Base item Bulk",
+                    facts.bulk.clone(),
+                ),
+                (
+                    SheetFactRole::ItemDefinition,
+                    "Base container capacity",
+                    facts.capacity.clone(),
+                ),
+                (
+                    SheetFactRole::ItemDefinition,
+                    "Base shield Hardness",
+                    facts.shield_hardness.clone(),
+                ),
+                (
+                    SheetFactRole::ItemDefinition,
+                    "Base shield maximum HP",
+                    facts.shield_max_hp.clone(),
+                ),
+            ],
+        );
+        Ok(facts.shield)
     }
 }
 
@@ -149,7 +252,19 @@ pub(super) fn equipment(
             ),
             facts,
         );
-        links.link(&mut item, ItemFamily::Armor, base)?;
+        let shield = links.link(&mut item, ItemFamily::Armor, base)?;
+        if shield {
+            item.kind = Some(SheetRowKind::Shield);
+        }
+        let shield_candidate = shield
+            || value(&worn.proficiency)
+                .is_some_and(|proficiency| proficiency.eq_ignore_ascii_case("shield"));
+        if shield_candidate && value(&worn.worn) == Some(&true) {
+            let particular = shield && value(&worn.quantity) == Some(&1);
+            links
+                .active_shields
+                .push(particular.then(|| item.label.clone()));
+        }
         armor.push(item);
     }
 
@@ -191,6 +306,7 @@ pub(super) fn equipment(
                 label.to_owned()
             };
             let mut metadata = row("Container", facts);
+            links.link(&mut metadata, ItemFamily::Any, label)?;
             metadata.kind = Some(SheetRowKind::ContainerMetadata);
             let mut container_group =
                 typed_group(SheetGroupKind::Container, display, vec![metadata]);
@@ -281,4 +397,32 @@ fn damage_type(value: &str) -> &str {
         "B, P or S" => "Bludgeoning, piercing, or slashing",
         label => label,
     }
+}
+
+pub(super) fn weapon_actions(sections: &mut [SheetSectionView]) -> SheetGroupView {
+    let rows = sections
+        .iter_mut()
+        .find(|section| section.kind == SheetSectionKind::Inventory)
+        .and_then(|section| {
+            section
+                .groups
+                .iter_mut()
+                .find(|group| group.kind == Some(SheetGroupKind::Weapons))
+        })
+        .into_iter()
+        .flat_map(|group| &mut group.rows)
+        .filter_map(|weapon| {
+            let facts = weapon
+                .facts
+                .extract_if(.., |fact| fact.role == Some(SheetFactRole::Primary))
+                .collect::<Vec<_>>();
+            if facts.is_empty() {
+                return None;
+            }
+            let mut strike = row(&weapon.label, facts);
+            strike.record_key.clone_from(&weapon.record_key);
+            Some(strike)
+        })
+        .collect();
+    group("Weapon attacks", rows)
 }

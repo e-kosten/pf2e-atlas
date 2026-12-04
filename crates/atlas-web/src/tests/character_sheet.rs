@@ -197,7 +197,8 @@ async fn sheet_wire_preserves_layout_roles_and_omits_absent_optional_fields() {
         [
             "Defenses & movement",
             "Perception & saves",
-            "Character details"
+            "Character details",
+            "Skills",
         ]
     );
     let progression = &section("progression")["groups"][0];
@@ -225,12 +226,136 @@ async fn sheet_wire_preserves_layout_roles_and_omits_absent_optional_fields() {
         json!({"label":"Quantity","value":"0","role":"quantity"})
     );
     assert_eq!(bag["rows"][1]["facts"][1]["role"], "state");
-    let weapon = &inventory
-        .iter()
-        .find(|group| group["kind"] == "weapons")
-        .unwrap()["rows"][0];
+    let attack = &section("actions")["groups"][0]["rows"][0];
+    assert_eq!(attack["label"], "Dagger");
     assert_eq!(
-        weapon["facts"][0],
+        attack["facts"][0],
         json!({"label":"Attack","value":"+0","role":"primary"})
     );
+}
+
+#[tokio::test]
+async fn manual_characters_use_the_sheet_without_inventing_level_or_vitals() {
+    let fixture = Fixture::without_reference();
+    atlas_runtime::initialize_workspace(fixture.service.workspace_path()).unwrap();
+    for (input, level) in [
+        (json!({"request_id":"name-only","name":"Fern"}), None),
+        (
+            json!({"request_id":"with-level","name":"Fern","level":7}),
+            Some(7),
+        ),
+    ] {
+        let (status, created) = fixture
+            .json(Method::POST, "/api/characters", Some(input))
+            .await;
+        assert_eq!(status, StatusCode::OK, "{created}");
+        let key = created["character_key"].as_str().unwrap();
+        let (status, response) = fixture
+            .json(Method::GET, &format!("/api/characters/{key}/sheet"), None)
+            .await;
+        assert_eq!(status, StatusCode::OK);
+        let sheet = &response["sheet"];
+        assert_eq!(sheet["name"], "Fern");
+        assert_eq!(
+            sheet.get("level").and_then(serde_json::Value::as_i64),
+            level
+        );
+        assert_eq!(sheet.get("level").is_some(), level.is_some());
+        assert_eq!(sheet["status"], json!({}));
+        assert_eq!(sheet["sections"], json!([]));
+    }
+}
+
+#[tokio::test]
+async fn public_pregen_sheet_is_opt_in_and_bound_to_the_root_and_generation() {
+    let actor = json!({
+        "_id":"atlasPregen00001","name":"Fern the Pregen","type":"character",
+        "system":{"details":{"level":{"value":5}},"attributes":{"hp":{"value":12,"temp":0}}},
+        "items":[
+            {"_id":"atlasAction00001","name":"Fern Action","type":"action",
+                "flags":{"pf2e":{"grantedBy":{"id":"atlasFeat0000001","onDelete":"cascade"}}},
+                "system":{"description":{"value":"<p>Public action.</p>","gm":"<p>Hidden advice.</p>"}}},
+            {"_id":"atlasFeat0000001","name":"Fern Feat","type":"feat","system":{"level":{"value":1,"taken":2}}},
+            {"_id":"atlasCaster00001","name":"Fern Divine Magic","type":"spellcastingEntry","system":{
+                "prepared":{"value":"prepared"},"tradition":{"value":"divine"},"spelldc":{"dc":19},
+                "slots":{
+                    "slot2":{"max":1,"prepared":[{"id":"atlasSpell000001"}]},
+                    "slot3":{"max":1,"prepared":[{"id":"atlasSpell000001"}]}
+                }
+            }},
+            {"_id":"atlasSpell000001","name":"Fern Spell","type":"spell","system":{
+                "level":{"value":1},"location":{"value":"atlasCaster00001"},"traditions":{"value":["divine"]}
+            }},
+            {"_id":"atlasShield00001","name":"Fern Shield","type":"shield","system":{
+                "equipped":{"carryType":"held","handsHeld":1},"hp":{"value":8,"max":20},"hardness":5
+            }}
+        ]
+    });
+    let fixture = Fixture::with_reference_data(
+        false,
+        None,
+        Some(true),
+        16,
+        vec![
+            atlas_search::test_support::record("paizo-pregens", "Actor", actor.clone()),
+            atlas_search::test_support::record("actors", "Actor", actor),
+        ],
+    );
+    let path = "/api/records/detail";
+    let opted_in = "/api/records/detail?include_character_sheet=true";
+    let body = json!({"record_key":"paizo-pregens:atlasPregen00001"});
+    for target in [path, opted_in, path] {
+        let (status, record) = fixture.json(Method::POST, target, Some(body.clone())).await;
+        assert_eq!(status, StatusCode::OK);
+        if target == opted_in {
+            let sheet = &record["character_sheet"];
+            assert_eq!(sheet["name"], "Fern the Pregen", "{record}");
+            assert_eq!(sheet["status"]["current_hp"], 12);
+            assert!(sheet["status"].get("max_hp").is_none());
+            assert!(!sheet.to_string().contains("Hidden advice"));
+            assert_eq!(sheet["status"]["shield"]["current_hp"], 8);
+            assert_eq!(sheet["status"]["shield"]["broken_threshold"], 10);
+            let sections = sheet["sections"].as_array().unwrap();
+            let actions = sections
+                .iter()
+                .find(|entry| entry["kind"] == "actions")
+                .unwrap();
+            assert_eq!(
+                actions["groups"][0]["rows"][0]["granted_by"]["label"],
+                "Fern Feat"
+            );
+            let magic = sections
+                .iter()
+                .find(|entry| entry["kind"] == "magic")
+                .unwrap();
+            assert_eq!(magic["groups"][0]["label"], "Fern Divine Magic");
+            let rows = magic["groups"][0]["rows"].as_array().unwrap();
+            let ranks: Vec<_> = rows
+                .iter()
+                .filter(|row| row["label"] == "Fern Spell")
+                .map(|row| row["navigation"]["spell_rank"].as_u64().unwrap())
+                .collect();
+            assert_eq!(ranks, vec![2, 3]);
+        } else {
+            assert!(record.get("character_sheet").is_none());
+        }
+        assert!(record.get("presentation").is_some());
+    }
+    let embedded = json!({
+        "record_key":"paizo-pregens:atlasPregen00001",
+        "embedded_path":[{"collection":"/items","identity":{"Stable":"atlasAction00001"}}]
+    });
+    let (status, record) = fixture.json(Method::POST, opted_in, Some(embedded)).await;
+    assert_eq!(status, StatusCode::OK, "{record}");
+    assert!(record.get("character_sheet").is_none());
+    let other = json!({"record_key":"actors:atlasPregen00001"});
+    let (status, record) = fixture.json(Method::POST, opted_in, Some(other)).await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(record.get("character_sheet").is_none());
+    let stale = json!({
+        "record_key":"paizo-pregens:atlasPregen00001",
+        "expected_artifact_generation":"old-generation"
+    });
+    let (status, _) = fixture.json(Method::POST, opted_in, Some(stale)).await;
+    assert_eq!(status, StatusCode::CONFLICT);
 }

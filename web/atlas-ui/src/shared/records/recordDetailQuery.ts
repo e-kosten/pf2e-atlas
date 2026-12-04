@@ -14,10 +14,20 @@ export function recordDetailQueryOptions(
   generation?: string | null,
   fields?: string[],
   includeSectionRendering = false,
+  includeCharacterSheet = false,
 ) {
+  const readCharacterSheet =
+    includeCharacterSheet &&
+    recordKey?.startsWith("paizo-pregens:") &&
+    !fields?.length &&
+    !selection?.embedded_path.length &&
+    !selection?.field &&
+    !selection?.passage &&
+    selection?.spell_rank === undefined;
   const request =
     recordKey !== null &&
-    (includeSectionRendering ||
+    (readCharacterSheet ||
+      includeSectionRendering ||
       generation != null ||
       fields?.length ||
       selection?.embedded_path.length ||
@@ -45,13 +55,16 @@ export function recordDetailQueryOptions(
       recordKey,
       request ?? null,
       ...(generation == null ? [] : [generation]),
+      ...(readCharacterSheet ? ["character-sheet"] : []),
     ],
     meta: referenceQueryMeta,
     ...(selection?.embedded_path[0]?.collection === "/pages"
       ? { staleTime: 10_000 }
       : {}),
     queryFn: async ({ signal }) => {
-      const detail = await getRecordDetail(recordKey!, request, signal);
+      const detail = await (readCharacterSheet
+        ? getRecordDetail(recordKey!, request, signal, true)
+        : getRecordDetail(recordKey!, request, signal));
       signal.throwIfAborted();
       if (generation != null && detail.artifact_generation !== generation)
         throw new AtlasApiError(409, "The reference collection changed.", {

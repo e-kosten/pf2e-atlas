@@ -9,7 +9,7 @@ import { referenceQueryMeta } from "../../shared/queries/referenceQueries";
 import { LoadingStatus } from "../../shared/ui/LoadingStatus";
 import { AtlasDrawer } from "../../shared/ui/overlays/AtlasDrawer";
 import { useCharacters, useSavedAbilityLink } from "./characterQueries";
-import { SavedCharacterSheet } from "./CharacterSheet";
+import { SavedCharacterSheet } from "../../shared/characters/CharacterSheet";
 import { PcAbilityBrowser } from "./PcAbilityBrowser";
 
 type EncounterLocation = {
@@ -211,14 +211,16 @@ export function PcCharacterDrawer({
         <SavedCharacterSheet
           key={doc.character_key}
           character={doc}
-          defaultTab="abilities"
+          encounter
+          defaultTab={doc.imported ? "stats" : "abilities"}
           headingLevel={doc.level}
           refreshCharacter={async () =>
             (await reference.refetch()).data?.character_revision
           }
           active={!closing}
-          abilities={(active) => (
+          abilities={(active, target) => (
             <PcAbilityBrowser
+              abilityTarget={target}
               active={active}
               revision={doc.character_revision}
               doc={doc}

@@ -271,6 +271,15 @@ Existing characters receive no synthesized export. The complete source describes
 the imported build and retains unfamiliar fields. App-service reads verified
 facts on demand, independently of the current character name and level.
 
+The shared character sheet is a read projection. A manual PC uses its stored
+identity and optional level. A saved import uses the original export and the
+compact rule references in the owner-bound read. Its prepared facts describe
+the export's level. An opt-in public pregen read derives available facts from
+the checked Foundry actor and its owned items in the same reference snapshot.
+Pregen reads do not open saved state. Character-sheet presentation adds no
+persistent current actor, advancement plan, or archive format. Combat HP and
+conditions remain encounter participant state.
+
 New Pathbuilder creation, refresh and encounter-addition receipts bind the exact accepted
 export text through a digest. A version marker selects the full import intent
 for new receipts and the original intent for legacy receipts. Both recover the

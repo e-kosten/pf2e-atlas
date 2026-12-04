@@ -48,6 +48,7 @@ export function RecordView({ route }: RecordViewProps) {
     generation,
     undefined,
     isJournalPassage(route.landing),
+    true,
   );
   const preview = useRecordPreview(undefined, detail.data?.artifact_generation);
   const copyPreviewPage = Boolean(

@@ -195,14 +195,31 @@ impl AtlasAppService {
         &self,
         request: RecordDetailRequest,
     ) -> AppServiceResult<RecordDetailView> {
+        self.record_detail_at_with_sheet(request, false)
+    }
+
+    pub fn record_detail_at_with_sheet(
+        &self,
+        request: RecordDetailRequest,
+        include_character_sheet: bool,
+    ) -> AppServiceResult<RecordDetailView> {
         self.with_retrieval(&crate::ReadExecutionContext::uncancellable(), move |r| {
             crate::definitions::check_generation(
                 request.expected_artifact_generation.as_deref(),
                 &r.artifact_generation()?,
             )?;
             let include_section_rendering = request.include_section_rendering;
-            read_record_detail(r, request.into_selection(), include_section_rendering)
-                .map(|(_, view)| view)
+            let include_character_sheet = include_character_sheet
+                && request.owners.is_empty()
+                && request.fields.is_empty()
+                && request.passage.is_none()
+                && request.spell_rank.is_none();
+            let (detail, mut view) =
+                read_record_detail(r, request.into_selection(), include_section_rendering)?;
+            if include_character_sheet {
+                view.character_sheet = crate::character_sheet::published_pregen(&detail, r, &view);
+            }
+            Ok(view)
         })
     }
     /// Return a citation's exact checked text alongside the selected reference.
@@ -857,6 +874,7 @@ impl<'a> LoadedRecordDetail<'a> {
             None
         };
         let mut view = RecordDetailView {
+            character_sheet: None,
             progression,
             selected_fields: if request.fields.len() > 1 {
                 request.fields.clone()

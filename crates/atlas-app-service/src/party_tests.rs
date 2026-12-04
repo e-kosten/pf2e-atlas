@@ -1580,7 +1580,7 @@ fn character_sheet_review_preserves_occurrences_and_detects_same_count_changes()
         Some("Intelligence")
     );
     assert_eq!(
-        rows(SheetSectionKind::Inventory)
+        rows(SheetSectionKind::Actions)
             .iter()
             .find(|row| row.label == "Dagger")
             .unwrap()
@@ -1601,8 +1601,9 @@ fn character_sheet_review_preserves_occurrences_and_detects_same_count_changes()
         .iter()
         .find(|group| group.kind == Some(atlas_app_model::SheetGroupKind::Skills))
         .unwrap();
-    assert_eq!(skills.rows[0].label, "Academia Lore");
-    assert_eq!(skills.rows[1].label, "Acrobatics");
+    assert_eq!(skills.rows.len(), 16);
+    assert_eq!(skills.rows[0].label, "Acrobatics");
+    assert_eq!(identity_row("Academia Lore").label, "Academia Lore");
     assert_eq!(
         identity_row("Acrobatics").summary_value.as_deref(),
         Some("+2")

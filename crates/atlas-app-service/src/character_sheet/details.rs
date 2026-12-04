@@ -68,11 +68,20 @@ pub(crate) fn compare_imports(
 ) -> AppServiceResult<ImportChangesView> {
     let mut sections = Vec::new();
     if let Some(before) = previous {
-        for (previous, incoming_section) in
-            before.groups.sections.iter().zip(&incoming.groups.sections)
-        {
+        for incoming_section in &incoming.groups.sections {
+            let empty = SheetSectionView {
+                kind: incoming_section.kind,
+                groups: Vec::new(),
+            };
+            let previous = before
+                .groups
+                .sections
+                .iter()
+                .find(|previous| previous.kind == incoming_section.kind)
+                .unwrap_or(&empty);
             let label = match incoming_section.kind {
                 SheetSectionKind::Stats => "Stats",
+                SheetSectionKind::Actions => "Actions",
                 SheetSectionKind::Progression => "Progression",
                 SheetSectionKind::Magic => "Magic",
                 SheetSectionKind::Inventory => "Inventory",
@@ -215,7 +224,7 @@ fn compare_section(
     previous: &SheetSectionView,
     incoming: &SheetSectionView,
 ) -> ImportSectionChangesView {
-    type RowFacts<'a> = (Option<&'a str>, &'a [SheetFactView]);
+    type RowFacts<'a> = (Option<&'a str>, Vec<&'a SheetFactView>);
     type Rows<'a> = BTreeMap<(Option<&'a str>, &'a str, &'a str), (&'a str, Vec<RowFacts<'a>>)>;
     fn rows(section: &SheetSectionView) -> Rows<'_> {
         let mut rows = Rows::new();
@@ -231,7 +240,13 @@ fn compare_section(
                 rows.entry((container, group_key, &row.label))
                     .or_insert_with(|| (display, Vec::new()))
                     .1
-                    .push((row.summary_value.as_deref(), &row.facts));
+                    .push((
+                        row.summary_value.as_deref(),
+                        row.facts
+                            .iter()
+                            .filter(|fact| fact.role != Some(SheetFactRole::ItemDefinition))
+                            .collect(),
+                    ));
             }
         }
         rows
@@ -245,7 +260,7 @@ fn compare_section(
             .unwrap_or((group, Vec::new()));
         let mut unchanged = HashMap::new();
         for facts in &previous {
-            *unchanged.entry(*facts).or_insert(0usize) += 1;
+            *unchanged.entry(facts).or_insert(0usize) += 1;
         }
         let mut matched = 0;
         for facts in &incoming {

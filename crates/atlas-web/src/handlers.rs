@@ -652,14 +652,34 @@ pub(crate) async fn record_detail(
         call_service(state, move |service| service.record_detail(&record_key)).await?,
     ))
 }
-#[utoipa::path(post, path = "/api/records/detail", operation_id = "recordDetailAt", request_body = RecordDetailRequest, responses((status = 200, description = "Successful response", body = atlas_app_model::RecordDetailView), (status = 409, description = "Application or browser contract conflict", body = crate::error::ConflictResponse), (status = "default", description = "Atlas error", body = atlas_app_model::AppError)))]
+#[derive(serde::Deserialize, utoipa::IntoParams)]
+#[into_params(parameter_in = Query)]
+pub(crate) struct RecordDetailOptions {
+    /// Include the read-only character sheet for a full built-in pregen read.
+    pub include_character_sheet: Option<bool>,
+}
+
+#[utoipa::path(post, path = "/api/records/detail", operation_id = "recordDetailAt", request_body = RecordDetailRequest, params(RecordDetailOptions), responses((status = 200, description = "Successful response", body = atlas_app_model::RecordDetailView), (status = 409, description = "Application or browser contract conflict", body = crate::error::ConflictResponse), (status = "default", description = "Atlas error", body = atlas_app_model::AppError)))]
 pub(crate) async fn record_detail_at(
     State(state): State<AtlasWebState>,
+    options: Result<Query<RecordDetailOptions>, QueryRejection>,
     payload: Result<Json<RecordDetailRequest>, JsonRejection>,
 ) -> Result<impl IntoResponse, WebError> {
+    let Query(options) = options.map_err(|error| {
+        WebError(atlas_app_model::AppError::new(
+            atlas_app_model::AppErrorCode::InvalidRequest,
+            format!("invalid record detail query: {error}"),
+        ))
+    })?;
     let Json(request) = payload.map_err(WebError::invalid_request)?;
     Ok(Json(
-        call_service(state, move |service| service.record_detail_at(request)).await?,
+        call_service(state, move |service| {
+            service.record_detail_at_with_sheet(
+                request,
+                options.include_character_sheet.unwrap_or(false),
+            )
+        })
+        .await?,
     ))
 }
 #[derive(serde::Deserialize, utoipa::ToSchema)]

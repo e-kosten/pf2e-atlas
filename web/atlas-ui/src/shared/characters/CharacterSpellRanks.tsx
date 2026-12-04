@@ -1,18 +1,22 @@
 import { Collapse } from "antd";
 import type { SheetSpellRankView } from "../../generated/atlas";
-import { ReferenceHelpLink } from "../../shared/records/ReferenceHelp";
-import { SpellListRow } from "../../shared/records/SpellListRow";
-import { rootNavigation } from "../../shared/records/useReferenceReading";
+import { ReferenceHelpLink } from "../records/ReferenceHelp";
+import { SpellListRow } from "../records/SpellListRow";
+import { rootNavigation } from "../records/useReferenceReading";
+import { spellRowId } from "./CharacterFind";
 import type { SheetPresentation } from "./CharacterSheetParts";
 
 export function CharacterSpellRanks({
   ranks,
   links,
   generation,
+  anchorPrefix,
+  groupKey,
   open,
   onOpenChange,
 }: SheetPresentation & {
   ranks: SheetSpellRankView[];
+  groupKey: string;
   open: boolean;
   onOpenChange: (open: boolean) => void;
 }) {
@@ -44,7 +48,15 @@ export function CharacterSpellRanks({
               {spells.map((spell, i) => {
                 const key = spell.ability_key && links.get(spell.ability_key);
                 return (
-                  <span key={spell.label}>
+                  <span
+                    key={i}
+                    id={
+                      anchorPrefix
+                        ? `${anchorPrefix}-${spellRowId(groupKey, index, list, i)}`
+                        : undefined
+                    }
+                    tabIndex={-1}
+                  >
                     {i > 0 && ", "}
                     <ReferenceHelpLink
                       help={

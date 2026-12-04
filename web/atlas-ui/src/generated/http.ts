@@ -1604,6 +1604,7 @@ export const SheetFactRole = {
   category: 'category',
   choice: 'choice',
   acquired_level: 'acquired_level',
+  item_definition: 'item_definition',
   primary: 'primary',
 } as const;
 
@@ -1614,18 +1615,27 @@ export interface SheetFactView {
   value: string;
 }
 
+export interface SheetGrantView {
+  label: string;
+  navigation: RecordNavigationView;
+}
+
 export type SheetRowKind = typeof SheetRowKind[keyof typeof SheetRowKind];
 
 
 export const SheetRowKind = {
   container_metadata: 'container_metadata',
+  shield: 'shield',
 } as const;
 
 export interface SheetRowView {
   ability_key?: string;
   facts: SheetFactView[];
+  granted_by?: SheetGrantView;
   kind?: SheetRowKind;
   label: string;
+  navigation?: RecordNavigationView;
+  occurrence_id?: string;
   record_key?: RecordKey;
   summary_help?: ReferenceHelpView;
   summary_value?: string;
@@ -1657,6 +1667,7 @@ export type SheetSectionKind = typeof SheetSectionKind[keyof typeof SheetSection
 
 
 export const SheetSectionKind = {
+  actions: 'actions',
   stats: 'stats',
   progression: 'progression',
   magic: 'magic',
@@ -1670,11 +1681,43 @@ export interface SheetSectionView {
   kind: SheetSectionKind;
 }
 
+export type SheetTotalBasis = typeof SheetTotalBasis[keyof typeof SheetTotalBasis];
+
+
+export const SheetTotalBasis = {
+  prepared: 'prepared',
+  base: 'base',
+  imported: 'imported',
+} as const;
+
+export interface SheetTotalView {
+  basis: SheetTotalBasis;
+  value: number;
+}
+
+export interface SheetShieldView {
+  broken_threshold?: number;
+  current_hp?: number;
+  hardness?: number;
+  max_hp?: number;
+  name: string;
+  raised?: boolean;
+}
+
+export interface SheetStatusView {
+  armor_class?: SheetTotalView;
+  current_hp?: number;
+  max_hp?: SheetTotalView;
+  shield?: SheetShieldView;
+  temporary_hp?: number;
+}
+
 export interface CharacterSheetView {
   has_additional_details: boolean;
-  level: number;
+  level?: number;
   name: string;
   sections: SheetSectionView[];
+  status: SheetStatusView;
 }
 
 export interface CharacterSheetResponse {
@@ -5907,6 +5950,7 @@ export interface RecordDetailView {
   adapted_from?: RecordTitleLinkView;
   artifact_generation: string;
   canonical_record?: RecordTitleLinkView;
+  character_sheet?: CharacterSheetView;
   creature_family?: CreatureFamilyView;
   creature_overrides?: CreatureOverrideView[];
   /** Default adjustment for adding this root creature to an encounter. */
@@ -6963,6 +7007,11 @@ export type PersistentDamageReviewParams = {
 export type SavedListsParams = {
   /** Include archived lists */
   include_archived?: boolean;
+};
+
+export type RecordDetailAtParams = {
+  /** Include the read-only character sheet for a full built-in pregen read. */
+  include_character_sheet?: boolean;
 };
 
 export const getCharactersUrl = () => {
@@ -10223,15 +10272,23 @@ export const readiness = async ( options?: Parameters<typeof fetchGenerated>[1])
 
 
 
-export const getRecordDetailAtUrl = () => {
+export const getRecordDetailAtUrl = (params?: RecordDetailAtParams,) => {
+  const normalizedParams = new URLSearchParams();
 
+  Object.entries(params || {}).forEach(([key, value]) => {
 
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
 
+  const stringifiedParams = normalizedParams.toString();
 
-  return `/api/records/detail`
+  return stringifiedParams.length > 0 ? `/api/records/detail?${stringifiedParams}` : `/api/records/detail`
 }
 
-export const recordDetailAt = async (recordDetailRequest: RecordDetailRequest, options?: Parameters<typeof fetchGenerated>[1]): Promise<RecordDetailView> => {
+export const recordDetailAt = async (recordDetailRequest: RecordDetailRequest,
+    params?: RecordDetailAtParams, options?: Parameters<typeof fetchGenerated>[1]): Promise<RecordDetailView> => {
 
     const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
     if (!h) return {};
@@ -10247,7 +10304,7 @@ export const recordDetailAt = async (recordDetailRequest: RecordDetailRequest, o
     }
     return headers;
   };
-return fetchGenerated<RecordDetailView>(getRecordDetailAtUrl(),
+return fetchGenerated<RecordDetailView>(getRecordDetailAtUrl(params),
   {
     ...options,
     method: 'POST',

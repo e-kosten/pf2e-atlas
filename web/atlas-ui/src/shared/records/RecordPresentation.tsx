@@ -662,10 +662,12 @@ export function RecordPresentation({
   visibleOwnerRecordKey,
   sectionLanding,
   actorEncounter,
+  actorSheet,
   progressionLinks,
   showProgression,
 }: {
   actorEncounter?: ActorEncounterContent;
+  actorSheet?: ReactNode;
   progressionLinks?: ProgressionInlineLinkView[];
   showProgression?: boolean;
   sectionLanding?: string;
@@ -828,20 +830,26 @@ export function RecordPresentation({
           </ReferenceProfiles>
         )
       )}
-      {body.kind === "creature" && (
-        <CreatureReference
-          actor={body.value}
-          recordKey={presentation.identity.record_key}
-          prose={flavor}
-          encounter={encounter}
-          encounterContent={actorEncounter}
-          reading={reading}
-          onReference={onReference}
-          activityRolls={activityRolls}
-          castingAnnotations={castingAnnotations}
-          sectionLanding={sectionLanding}
-        />
-      )}
+      {body.kind === "creature" &&
+        (actorSheet ? (
+          <>
+            {actorSheet}
+            {flavor}
+          </>
+        ) : (
+          <CreatureReference
+            actor={body.value}
+            recordKey={presentation.identity.record_key}
+            prose={flavor}
+            encounter={encounter}
+            encounterContent={actorEncounter}
+            reading={reading}
+            onReference={onReference}
+            activityRolls={activityRolls}
+            castingAnnotations={castingAnnotations}
+            sectionLanding={sectionLanding}
+          />
+        ))}
       {body.kind === "hazard" && (
         <HazardReference
           hazard={body.value}
@@ -953,7 +961,8 @@ export function RecordPresentation({
           onReference={onReference}
         />
       )}
-      {body.kind !== "journal" &&
+      {!actorSheet &&
+        body.kind !== "journal" &&
         !(body.kind === "roll_table" && selection && reading?.generation) &&
         (body.kind === "roll_table"
           ? (body.value.results.value ?? []).map((row) => row.link)
