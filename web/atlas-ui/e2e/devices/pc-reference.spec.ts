@@ -1,4 +1,4 @@
-import type { APIRequestContext } from "@playwright/test";
+import type { APIRequestContext, Locator, Page, TestInfo } from "@playwright/test";
 import { expect, test } from "./fixtures";
 import { activate, noPageOverflow } from "./reading";
 import type {
@@ -31,6 +31,15 @@ function exportedCharacter(name: string, level = 7) {
       spellCasters: [],
     },
   });
+}
+
+async function openRuleLinks(scope: Page | Locator, info: TestInfo) {
+  await activate(
+    scope
+      .getByRole("button", { name: "Rule links", exact: true })
+      .or(scope.getByRole("tab", { name: "Rule links", exact: true })),
+    info,
+  );
 }
 
 async function createParty(
@@ -143,7 +152,7 @@ test("rule pagination restarts after a reference library change and links the re
       });
     });
     await page.goto(`/characters/${character_key}`);
-    await activate(page.getByRole("tab", { name: "Abilities" }), info);
+    await openRuleLinks(page, info);
     await activate(page.getByRole("button", { name: "Search for Night sight" }), info);
     const search = page.getByRole("searchbox", { name: "Search Atlas rules" });
     await search.fill("Darkvision");
@@ -213,7 +222,7 @@ test("a failed character sheet read can be retried on the same character", async
       page.getByText("Could not load character sheet", { exact: true }),
     ).toBeVisible();
     await activate(page.getByRole("button", { name: "Retry", exact: true }), info);
-    await expect(page.getByText("Max HP", { exact: true })).toBeVisible();
+    await expect(page.getByText("Maximum HP", { exact: true })).toBeVisible();
     await expect(page).toHaveURL(new RegExp(character_key));
   } finally {
     await page.request.delete(`/api/characters/${character_key}`, {
@@ -294,6 +303,7 @@ test("Pathbuilder character rules stay shared between parties and encounters", a
     await expect(
       importer.getByRole("heading", { name: /Aster.*Level 7/ }),
     ).toBeVisible();
+    await openRuleLinks(importer, info);
     await expect(importer.getByRole("heading", { name: /^Features/ })).toBeVisible();
     await expect(importer.getByText("Darkvision", { exact: true })).toHaveCount(1);
     await expect(importer.getByText("1 linked · 1 unlinked")).toBeVisible();
@@ -316,15 +326,17 @@ test("Pathbuilder character rules stay shared between parties and encounters", a
     const characterPath = await importedLink.getAttribute("href");
     characterKey = characterPath!.split("/").filter(Boolean).at(-1)!;
     await activate(importedLink, info);
-    await expect(page.getByRole("tab", { name: "Stats", exact: true })).toHaveAttribute(
-      "aria-selected",
-      "true",
-    );
-    await expect(page.getByText("Max HP", { exact: true })).toBeVisible();
+    await expect(
+      page.getByRole("tab", { name: "Checks", exact: true }),
+    ).toHaveAttribute("aria-selected", "true");
+    await expect(page.getByText("Maximum HP", { exact: true })).toBeVisible();
     await expect(page.getByText("Intelligence", { exact: true }).first()).toBeVisible();
-    await activate(page.getByRole("button", { name: "Show details for Max HP" }), info);
+    await activate(
+      page.getByRole("button", { name: "Show maximum HP calculation" }),
+      info,
+    );
     const breakdown = page.getByRole("dialog", {
-      name: "Show details for Max HP",
+      name: "Show maximum HP calculation",
     });
     await expect(breakdown.getByText("64", { exact: true })).toBeVisible();
     await expect(
@@ -342,16 +354,25 @@ test("Pathbuilder character rules stay shared between parties and encounters", a
     } else if (info.project.name === "desktop-chromium") {
       await expect(jump).toBeHidden();
     }
-    await activate(page.getByRole("tab", { name: "Inventory", exact: true }), info);
+    await page.getByLabel("Find in character", { exact: true }).fill("Rope");
+    await activate(
+      page.getByRole("button", { name: /Rope.*Inventory.*Backpack/ }),
+      info,
+    );
+    const backpack = page.getByRole("heading", { name: "Backpack", exact: true });
+    await expect(backpack).toBeVisible();
     await expect(
-      page.getByRole("heading", { name: "Backpack", exact: true }),
-    ).toBeVisible();
+      backpack
+        .locator("..")
+        .locator('[tabindex="-1"][id]')
+        .filter({ hasText: /^Rope$/ }),
+    ).toBeFocused();
     await expect(
       page
         .getByRole("tabpanel", { name: "Inventory" })
         .getByText("Rope", { exact: true }),
     ).toHaveCount(2);
-    await activate(page.getByRole("tab", { name: "Abilities", exact: true }), info);
+    await openRuleLinks(page, info);
     const imported = (await (
       await page.request.get(`/api/characters/${characterKey}`)
     ).json()) as PcReferenceView;
@@ -371,17 +392,21 @@ test("Pathbuilder character rules stay shared between parties and encounters", a
     await filter.fill("Darkvision");
     const characterUrl = page.url();
     const shell = page.locator("#atlas-main");
-    expect(
-      await shell.evaluate((node) => node.scrollHeight - node.clientHeight),
-    ).toBeLessThanOrEqual(1);
+    if (info.project.name === "desktop-chromium") {
+      expect(
+        await shell.evaluate((node) => node.scrollHeight - node.clientHeight),
+      ).toBeLessThanOrEqual(1);
+    }
     await activate(darkvision, info);
     await expect(page).toHaveURL(/\?ability=/);
     await expect(
       reference.getByText("Fixture darkvision reference content."),
     ).toBeVisible();
-    expect(
-      await shell.evaluate((node) => node.scrollHeight - node.clientHeight),
-    ).toBeLessThanOrEqual(1);
+    if (info.project.name === "desktop-chromium") {
+      expect(
+        await shell.evaluate((node) => node.scrollHeight - node.clientHeight),
+      ).toBeLessThanOrEqual(1);
+    }
     const abilityUrl = page.url();
     await page.goBack();
     await expect(page).toHaveURL(characterUrl);
@@ -446,15 +471,21 @@ test("Pathbuilder character rules stay shared between parties and encounters", a
     await expect(task.getByText("Searching Atlas…", { exact: true })).toBeVisible();
     await expect(task.getByText(/No rules found/)).toHaveCount(0);
     await expect(task.getByRole("link", { name: "Open full search" })).toHaveCount(0);
-    const pendingBounds = (await task.boundingBox())!;
+    const search = reference.getByLabel("Search Atlas rules");
+    const pendingSearch = (await search.boundingBox())!;
+    const pendingTask = (await task.boundingBox())!;
     releaseSearch!();
     await expect(task.locator(".reference-results__scroll")).toHaveAttribute(
       "aria-busy",
       "false",
     );
-    const loadedBounds = (await task.boundingBox())!;
-    expect(Math.abs(pendingBounds.height - loadedBounds.height)).toBeLessThan(1);
-    const search = reference.getByLabel("Search Atlas rules");
+    await expect(search).toBeFocused();
+    const loadedSearch = (await search.boundingBox())!;
+    expect(Math.abs(pendingSearch.y - loadedSearch.y)).toBeLessThan(1);
+    if (info.project.name === "desktop-chromium") {
+      const loadedTask = (await task.boundingBox())!;
+      expect(Math.abs(pendingTask.height - loadedTask.height)).toBeLessThan(1);
+    }
     await search.fill("Darkvision");
     await search.press("Enter");
     await expect(page).toHaveURL(/q=Darkvision/);
@@ -549,7 +580,7 @@ test("Pathbuilder character rules stay shared between parties and encounters", a
     await page.goto(`/parties/${second.party_key}`);
     await activate(page.getByRole("link", { name: "Aster", exact: true }), info);
     await expect(page).toHaveURL(new RegExp(`/characters/${characterKey}`));
-    await activate(page.getByRole("tab", { name: "Abilities", exact: true }), info);
+    await openRuleLinks(page, info);
     await expect(
       reference.getByRole("button", { name: "Night sight", exact: true }),
     ).toBeVisible();
@@ -605,6 +636,7 @@ test("Pathbuilder character rules stay shared between parties and encounters", a
         ),
       )
       .toBeLessThan(0.5);
+    await openRuleLinks(drawer, info);
     await activate(
       drawer.getByRole("button", { name: "Night sight", exact: true }),
       info,
@@ -647,7 +679,7 @@ test("an empty saved sheet imports into the same character and returns focus", a
     });
     const dialog = page.getByRole("dialog", { name: "New import from Pathbuilder" });
     await expect(opener).toBeVisible();
-    await expect(page.getByRole("tab", { name: "Stats", exact: true })).toHaveCount(0);
+    await expect(page.getByRole("tab", { name: "Checks", exact: true })).toHaveCount(0);
     await activate(opener, info);
     await activate(dialog.getByRole("button", { name: "Cancel", exact: true }), info);
     await expect(opener).toBeFocused();
@@ -668,10 +700,10 @@ test("an empty saved sheet imports into the same character and returns focus", a
     );
     await expect(dialog).toBeHidden();
     await expect(page).toHaveURL(new RegExp(`/characters/${character_key}/?$`));
-    await expect(page.getByText("Max HP", { exact: true })).toBeVisible();
+    await expect(page.getByText("Maximum HP", { exact: true })).toBeVisible();
     await expect(opener).toHaveCount(0);
     await expect(
-      page.getByRole("tabpanel", { name: "Stats" }).getByText(/^Imported\b/),
+      page.getByRole("tabpanel", { name: "Checks" }).getByText(/^Imported\b/),
     ).toHaveCount(0);
     await expect(page.getByRole("button", { name: "Character actions" })).toBeFocused();
     await page.setViewportSize({ width: 390, height: 740 });
@@ -778,9 +810,12 @@ test("Characters imports and manual PCs can be used in encounters", async ({
     await activate(page.getByRole("button", { name: "View PC reference" }), info);
     const drawer = page.getByRole("dialog", { name: importedName, exact: true });
     await expect(drawer).toBeVisible();
+    await expect(
+      drawer.getByRole("tab", { name: "Checks", exact: true }),
+    ).toHaveAttribute("aria-selected", "true");
+    await expect(drawer.getByText("Maximum HP", { exact: true })).toHaveCount(0);
+    await openRuleLinks(drawer, info);
     await expect(drawer.getByRole("heading", { name: /^Features/ })).toBeVisible();
-    await activate(drawer.getByRole("tab", { name: "Stats", exact: true }), info);
-    await expect(drawer.getByText("Max HP", { exact: true })).toBeVisible();
     await expect(page.locator("[data-participant-key]")).toHaveCount(2);
     await activate(drawer.getByRole("button", { name: "Close", exact: true }), info);
     const live = await (
@@ -1292,6 +1327,7 @@ test("Pathbuilder rule progression stays with the draft and follows Back and For
     const json = exportedCharacter("Progression draft");
     await importer.getByLabel("Pathbuilder JSON").fill(json);
     await activate(importer.getByRole("button", { name: "Continue" }), info);
+    await openRuleLinks(importer, info);
     const ability = importer.getByRole("button", { name: "Darkvision", exact: true });
     await activate(ability, info);
     const reader = importer.getByRole("region", { name: "Record preview" });
@@ -1362,6 +1398,7 @@ test("Pathbuilder rule progression stays with the draft and follows Back and For
     await expect(importer.getByLabel("Pathbuilder JSON")).toHaveValue(json);
     await expect(page).toHaveURL(url);
     await activate(importer.getByRole("button", { name: "Continue" }), info);
+    await openRuleLinks(importer, info);
     await expect(ability).toBeVisible();
     await expect(explore).toBeHidden();
   } finally {

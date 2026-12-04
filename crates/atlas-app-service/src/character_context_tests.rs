@@ -361,7 +361,10 @@ fn sheet_places_imported_stats_by_use_and_keeps_cli_section_membership() {
         .find(|s| s.kind == SheetSectionKind::Stats)
         .unwrap()
         .groups;
-    assert_eq!(groups.len(), 1);
+    assert_eq!(groups.len(), 2);
+    let skills = groups.iter().find(|group| group.label == "Skills").unwrap();
+    assert_eq!(skills.rows.len(), 16);
+    assert!(skills.rows.iter().all(|row| row.summary_value.is_none()));
     assert_eq!(
         rows(groups, "Ability scores"),
         [("Key ability", "Intelligence")]
