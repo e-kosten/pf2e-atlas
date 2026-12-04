@@ -139,6 +139,12 @@
   margin-inline-start: auto;
 }
 
+.encounter-condition-override-reason {
+  flex-basis: 100%;
+  margin: 0;
+  color: var(--muted);
+}
+
 .encounter-recovery-roll {
   display: flex;
   align-items: flex-start;

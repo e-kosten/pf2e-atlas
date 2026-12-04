@@ -36,6 +36,51 @@ async function apply(expected?: Record<string, unknown>) {
   fireEvent.click(screen.getByRole("button", { name: "Apply" }));
 }
 
+it("shows the immunity before submitting an explicit override", async () => {
+  const onSave = vi.fn().mockResolvedValue(undefined);
+  render(
+    <EncounterConditionEditor
+      definitions={[
+        {
+          condition_ref: "conditionitems:sickened",
+          name: "Sickened",
+          editor_kind: "sickened",
+          supports_duration_instead_of_value: false,
+          scope_label: null,
+          supports_extra_action: false,
+          eligibility: { kind: "immune", reason: "This hazard is immune to Sickened." },
+          has_value: true,
+          default_value: 1,
+          automation_level: "automated",
+          applies_to: ["hazard"],
+          categories: [],
+        },
+      ]}
+      participants={[]}
+      participantKind="hazard"
+      disabled={false}
+      pending={false}
+      onSave={onSave}
+    />,
+  );
+  fireEvent.mouseDown(screen.getByRole("combobox", { name: "Add condition" }));
+  fireEvent.click(await screen.findByText("Sickened · immune"));
+  const applyOverride = await screen.findByRole("button", { name: "Add anyway" });
+  expect(screen.getByRole("status")).toHaveTextContent(
+    "This hazard is immune to Sickened.",
+  );
+  expect(onSave).not.toHaveBeenCalled();
+  fireEvent.click(applyOverride);
+  await waitFor(() =>
+    expect(onSave).toHaveBeenCalledWith(
+      expect.objectContaining({
+        condition_ref: "conditionitems:sickened",
+        immunity_override: true,
+      }),
+    ),
+  );
+});
+
 it("preserves duration Stunned without manufacturing a numeric value", async () => {
   const onSave = vi.fn().mockResolvedValue(undefined);
   render(

@@ -52,6 +52,7 @@ impl SourceConditions {
                 entries: vec![],
                 authored_complete: true,
                 uncertain_types: vec![],
+                hazard_sickened: None,
             },
             entries: vec![],
             options: vec![],

@@ -20,6 +20,7 @@ pub(in crate::encounters) struct ConditionImmunityFacts {
     pub entries: Vec<ConditionImmunity>,
     pub authored_complete: bool,
     pub uncertain_types: Vec<&'static str>,
+    pub(super) hazard_sickened: Option<ConditionImmunityState>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -34,6 +35,11 @@ pub(super) fn condition_immunity(
     facts: &ConditionImmunityFacts,
     slug: &str,
 ) -> ConditionImmunityState {
+    if slug == "sickened"
+        && let Some(state) = facts.hazard_sickened
+    {
+        return state;
+    }
     if facts.entries.iter().any(|immunity| {
         immunity.slug == slug && immunity.coverage == ImmunityCoverage::Unconditional
     }) {
@@ -52,6 +58,7 @@ impl From<Vec<ConditionImmunity>> for ConditionImmunityFacts {
             entries,
             authored_complete: true,
             uncertain_types: vec![],
+            hazard_sickened: None,
         }
     }
 }
@@ -79,6 +86,17 @@ pub(in crate::encounters) fn condition_applicability(
     };
     if !condition.applies_to.contains(&kind) {
         return None;
+    }
+    if kind == EncounterConditionApplicabilityView::Hazard && slug == "sickened" {
+        return Some(match facts.immunities.hazard_sickened {
+            Some(ConditionImmunityState::Available) => EncounterConditionEligibilityView::Available,
+            Some(ConditionImmunityState::Immune) => EncounterConditionEligibilityView::Immune {
+                reason: "This hazard is immune to Sickened.".into(),
+            },
+            _ => EncounterConditionEligibilityView::Immune {
+                reason: "Hazards are immune to Sickened by default. Confirm any exception before applying it.".into(),
+            },
+        });
     }
     if slug == "broken" {
         let petrified = super::causes::condition_causes(participant, None, sources)

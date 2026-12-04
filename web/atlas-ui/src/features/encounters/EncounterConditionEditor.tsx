@@ -111,6 +111,8 @@ export function EncounterConditionEditor({
     "unspecified",
   ];
   const eligibility = definition?.eligibility;
+  const overrideReason =
+    !condition && eligibility?.kind === "immune" ? eligibility.reason : undefined;
   const persistent =
     condition?.parameters.kind === "persistent_damage" ||
     condition?.parameters.kind === "persistent_damage_reminder"
@@ -283,6 +285,11 @@ export function EncounterConditionEditor({
   }, [draftIdentity, form]);
   const actions = (
     <div className="encounter-condition-footer">
+      {overrideReason && (
+        <p className="encounter-condition-override-reason" role="status">
+          {overrideReason}
+        </p>
+      )}
       <Space wrap>
         {durationUnit === "none" &&
           !durationInstead &&
@@ -315,6 +322,7 @@ export function EncounterConditionEditor({
         pending={pending || preparing}
         reloadRequired={!!onReload}
         onRemove={onRemove}
+        applyLabel={overrideReason ? "Add anyway" : undefined}
       />
     </div>
   );
@@ -908,12 +916,14 @@ export function EncounterConditionEditorActions({
   pending,
   reloadRequired,
   onRemove,
+  applyLabel = "Apply",
 }: {
   formId: string;
   disabled: boolean;
   pending: boolean;
   reloadRequired: boolean;
   onRemove?: () => void;
+  applyLabel?: string;
 }) {
   return (
     <Space wrap>
@@ -929,7 +939,7 @@ export function EncounterConditionEditorActions({
         disabled={disabled || reloadRequired}
         loading={pending}
       >
-        Apply
+        {applyLabel}
       </Button>
     </Space>
   );

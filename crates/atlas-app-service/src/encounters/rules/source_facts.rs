@@ -803,7 +803,8 @@ pub(in crate::encounters) fn source_applicability(
     hazard: bool,
 ) -> super::ConditionApplicabilityFacts {
     use atlas_record::source_record::ActorIwrEntry;
-    let actor = SourceQueryView::new(record.source(), record.key().pack().as_str(), "").actor();
+    let query = SourceQueryView::new(record.source(), record.key().pack().as_str(), "");
+    let actor = query.actor();
     let effective = super::effective_immunities::effective_immunities(record);
     let immunities = super::ConditionImmunityFacts {
         entries: effective
@@ -828,6 +829,8 @@ pub(in crate::encounters) fn source_applicability(
             .collect(),
         authored_complete: effective.authored_complete,
         uncertain_types: effective.uncertain_types,
+        hazard_sickened: (query.source.source_type().value() == Some("hazard"))
+            .then(|| super::hazard_sickened::immunity(record, actor)),
     };
     // Pinned hazard/document.ts derives BT=floor(max/2) and hasHealth=max>0.
     let maximum = hazard
