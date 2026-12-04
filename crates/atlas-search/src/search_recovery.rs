@@ -5,7 +5,7 @@ use crate::{
 use atlas_domain::{QueryPredicate, SearchContentScope, normalize_record_name};
 use std::{
     collections::{BTreeMap, BTreeSet},
-    ops::Range,
+    ops::{Bound, Range},
     sync::{Arc, Mutex, OnceLock},
 };
 
@@ -16,6 +16,7 @@ const MAX_QUERY_BYTES: usize = 256;
 const MAX_WORDS: usize = 24;
 const MAX_ALTERNATIVES: usize = 3;
 const MAX_WORD_CANDIDATES: usize = 12;
+const MAX_TITLE_ELIGIBILITY_CHECKS: usize = 16;
 const MAX_COMPARISONS: usize = 160_000;
 
 pub struct SearchRecoveryRequest<'a> {
@@ -44,48 +45,168 @@ struct Name {
     label: String,
     normalized: String,
     words: Vec<String>,
+    letters: usize,
 }
 
 #[derive(Default)]
-struct Words(BTreeMap<usize, BTreeSet<String>>);
+struct Words {
+    by_length: BTreeMap<usize, BTreeSet<Arc<str>>>,
+    by_suffix: BTreeMap<(usize, [char; 2]), Vec<Arc<str>>>,
+}
 
 impl Words {
-    fn insert(&mut self, word: String) {
-        self.0.entry(word.chars().count()).or_default().insert(word);
+    fn insert(&mut self, word: &str) {
+        let length = word.chars().count();
+        let forms = self.by_length.entry(length).or_default();
+        if forms.contains(word) {
+            return;
+        }
+        let form = Arc::<str>::from(word);
+        forms.insert(form.clone());
+        if let Some(suffix) = last_two(word) {
+            self.by_suffix
+                .entry((length, suffix))
+                .or_default()
+                .push(form);
+        }
     }
 
     fn contains(&self, word: &str) -> bool {
-        self.0
+        self.by_length
             .get(&word.chars().count())
             .is_some_and(|words| words.contains(word))
     }
 
-    fn neighbors<'a>(
-        &'a self,
-        word: &str,
-        min_length: usize,
-        max_matches: usize,
-        budget: &mut Budget<'_>,
-    ) -> Result<Vec<&'a str>, SearchError> {
-        let count = word.chars().count();
-        let mut matches = Vec::new();
-        for candidate in self
-            .0
-            .range(count.saturating_sub(1).max(min_length)..=count + 1)
-            .flat_map(|(_, forms)| forms)
-        {
-            if !budget.step()? {
-                return Ok(vec![]);
-            }
-            if one_typo(word, candidate) {
-                matches.push(candidate.as_str());
-                if matches.len() > max_matches {
-                    break;
-                }
+    fn nearby<'a>(&'a self, word: &str) -> impl Iterator<Item = &'a str> {
+        let length = word.chars().count();
+        let prefix_end = word.char_indices().nth(2).map_or(word.len(), |(i, _)| i);
+        let prefix = &word[..prefix_end];
+        let suffix = last_two(word);
+        self.by_length
+            .range(length.saturating_sub(1).max(4)..=length + 1)
+            .flat_map(move |(&size, forms)| {
+                // At length five or above, one edit must preserve the first
+                // two or the last two characters. Shorter words can change both.
+                let use_edges = size.min(length) >= 5;
+                let start = if use_edges { prefix } else { "" };
+                let prefix_matches = forms
+                    .range::<str, _>((Bound::Included(start), Bound::Unbounded))
+                    .map(Arc::as_ref)
+                    .take_while(move |form| form.starts_with(start));
+                let suffix_matches = suffix
+                    .filter(|_| use_edges)
+                    .and_then(|suffix| self.by_suffix.get(&(size, suffix)))
+                    .into_iter()
+                    .flatten()
+                    .map(Arc::as_ref)
+                    .filter(move |form| !form.starts_with(start));
+                prefix_matches.chain(suffix_matches)
+            })
+    }
+}
+
+fn last_two(word: &str) -> Option<[char; 2]> {
+    let mut letters = word.chars().rev();
+    let last = letters.next()?;
+    Some([letters.next()?, last])
+}
+
+#[derive(Default)]
+struct WordSources {
+    english: bool,
+    atlas: bool,
+}
+
+fn word_candidates<'a>(
+    original: &str,
+    atlas: &'a Words,
+    english: &'a Words,
+    budget: &mut Budget<'_>,
+) -> Result<BTreeMap<&'a str, WordSources>, SearchError> {
+    let mut candidates = BTreeMap::<&str, WordSources>::new();
+    // Each spelling shared by both vocabularies is verified only once.
+    for form in english.nearby(original) {
+        if !budget.step()? {
+            break;
+        }
+        if one_typo(original, form) {
+            candidates.insert(
+                form,
+                WordSources {
+                    english: true,
+                    atlas: atlas.contains(form),
+                },
+            );
+            if candidates.len() > MAX_WORD_CANDIDATES {
+                return Ok(candidates);
             }
         }
-        Ok(matches)
     }
+    for form in atlas
+        .nearby(original)
+        .filter(|form| !english.contains(form))
+    {
+        if !budget.step()? {
+            break;
+        }
+        if one_typo(original, form) {
+            candidates.insert(
+                form,
+                WordSources {
+                    english: false,
+                    atlas: true,
+                },
+            );
+            if candidates.len() > MAX_WORD_CANDIDATES {
+                break;
+            }
+        }
+    }
+    Ok(candidates)
+}
+
+fn english_typo(original: &str, candidate: &str) -> bool {
+    if adjacent_swap(original, candidate) {
+        return true;
+    }
+    if let Some(rest) = candidate.strip_prefix(original) {
+        // Appending a different final letter also looks like completing shorthand.
+        return rest.chars().next_back() == original.chars().next_back();
+    }
+    let length = original.chars().count();
+    let candidate_length = candidate.chars().count();
+    if length.min(candidate_length) >= 5 {
+        return true;
+    }
+    if length == candidate_length {
+        return false;
+    }
+    let (longer, shorter) = if length > candidate_length {
+        (original, candidate)
+    } else {
+        (candidate, original)
+    };
+    if let Some(extra) = longer.strip_prefix(shorter) {
+        extra.chars().next() == shorter.chars().next_back()
+    } else if let Some(extra) = longer.strip_suffix(shorter) {
+        extra.chars().next() == shorter.chars().next()
+    } else {
+        true
+    }
+}
+
+fn adjacent_swap(original: &str, candidate: &str) -> bool {
+    let mut pairs = original.chars().zip(candidate.chars());
+    let Some((first, swapped)) = pairs.find(|(left, right)| left != right) else {
+        return false;
+    };
+    first.is_alphabetic()
+        && swapped.is_alphabetic()
+        && !is_combining_mark(first)
+        && !is_combining_mark(swapped)
+        && pairs.next() == Some((swapped, first))
+        && pairs.all(|(left, right)| left == right)
+        && original.chars().count() == candidate.chars().count()
 }
 
 struct Budget<'a> {
@@ -149,7 +270,7 @@ fn words(text: &str) -> Vec<Word> {
 fn one_typo(original: &str, candidate: &str) -> bool {
     let len = original.chars().count();
     let other_len = candidate.chars().count();
-    if len.min(other_len) < 4 || len.abs_diff(other_len) > 1 || original == candidate {
+    if len.abs_diff(other_len) > 1 || original == candidate {
         return false;
     }
     if len.min(other_len) >= 5 {
@@ -172,7 +293,7 @@ fn english_words() -> &'static Words {
     ENGLISH.get_or_init(|| {
         let mut vocabulary = Words::default();
         for word in include_str!("../english-word-list/words.txt").lines() {
-            vocabulary.insert(word.to_owned());
+            vocabulary.insert(word);
         }
         vocabulary
     })
@@ -211,7 +332,7 @@ impl SearchRecoveryVocabulary {
                 .map(|word| word.normalized)
                 .collect();
             for token in &tokens {
-                vocabulary.words.insert(token.clone());
+                vocabulary.words.insert(token);
             }
             if !tokens.is_empty() && label.len() <= MAX_QUERY_BYTES {
                 vocabulary
@@ -220,6 +341,7 @@ impl SearchRecoveryVocabulary {
                     .or_default()
                     .push(Name {
                         label,
+                        letters: letter_count(&normalized),
                         normalized,
                         words: tokens,
                     });
@@ -227,7 +349,7 @@ impl SearchRecoveryVocabulary {
         }
         for (identifier, label) in &retrieval.artifact_context().used_trait_labels {
             for token in words(identifier).into_iter().chain(words(label)) {
-                vocabulary.words.insert(token.normalized);
+                vocabulary.words.insert(&token.normalized);
             }
         }
         let vocabulary = Arc::new(vocabulary);
@@ -259,6 +381,44 @@ fn known(word: &Word, vocabulary: &Words, english: Option<&Words>) -> bool {
     word.protected
         || vocabulary.contains(&word.normalized)
         || english.is_some_and(|dictionary| dictionary.contains(&word.normalized))
+}
+
+fn letter_count(text: &str) -> usize {
+    text.chars().filter(|c| c.is_alphabetic()).count()
+}
+
+fn title_edits(
+    text: &str,
+    tokens: &[Word],
+    recognized: &[bool],
+    name: &Name,
+    limit: usize,
+) -> Option<usize> {
+    if limit == 0 {
+        return None;
+    }
+    let mut edits = Vec::new();
+    for ((word, recognized), candidate) in tokens.iter().zip(recognized).zip(&name.words) {
+        if word.normalized == *candidate {
+            continue;
+        }
+        if edits.len() == limit
+            || word.protected
+            || !candidate
+                .chars()
+                .all(|c| c.is_alphabetic() || is_combining_mark(c))
+            || if *recognized {
+                !adjacent_swap(&word.normalized, candidate)
+            } else {
+                !one_typo(&word.normalized, candidate)
+            }
+        {
+            return None;
+        }
+        edits.push((word.span.clone(), candidate.as_str()));
+    }
+    (!edits.is_empty() && normalize_record_name(&substitute(text, &edits)) == name.normalized)
+        .then_some(edits.len())
 }
 
 impl AtlasRetrievalService {
@@ -308,48 +468,45 @@ impl AtlasRetrievalService {
             remaining: MAX_COMPARISONS,
             cancelled,
         };
-        let mut queries = Vec::new();
+        let recognized: Vec<_> = tokens
+            .iter()
+            .map(|word| known(word, &vocabulary.words, english))
+            .collect();
         if let Some(names) = vocabulary.names.get(&tokens.len()) {
-            let mut matched_names = BTreeMap::<&str, (usize, &str)>::new();
+            let query_letters = letter_count(&normalize_record_name(text));
+            let mut nearest = BTreeMap::<&str, &str>::new();
+            let mut fewest_edits = tokens.len();
             for name in names {
                 if !budget.step()? {
                     return Ok(None);
                 }
-                let mut edits = Vec::new();
-                for (word, candidate) in tokens.iter().zip(&name.words) {
-                    if word.normalized == *candidate {
-                        continue;
+                let edit_limit = (query_letters.min(name.letters) / 4).min(fewest_edits);
+                if let Some(edits) = title_edits(text, &tokens, &recognized, name, edit_limit) {
+                    if edits < fewest_edits {
+                        nearest.clear();
+                        fewest_edits = edits;
                     }
-                    if known(word, &vocabulary.words, english)
-                        || !one_typo(&word.normalized, candidate)
-                    {
-                        edits.clear();
-                        break;
-                    }
-                    edits.push((word.span.clone(), candidate.as_str()));
-                }
-                if !edits.is_empty()
-                    && normalize_record_name(&substitute(text, &edits)) == name.normalized
-                {
-                    matched_names.insert(&name.normalized, (edits.len(), &name.label));
-                    if matched_names.len() > 16 {
-                        return Ok(None);
-                    }
+                    nearest.entry(&name.normalized).or_insert(&name.label);
                 }
             }
-            if !matched_names.is_empty() {
-                let best = matched_names.values().map(|(count, _)| *count).min();
-                for (_, (count, label)) in matched_names {
-                    if Some(count) == best
-                        && !self.resolve_search_name(label, request.filter)?.is_empty()
-                    {
-                        queries.push(label.to_owned());
-                    }
-                    if queries.len() > MAX_ALTERNATIVES {
+            if !nearest.is_empty() {
+                // Exact eligibility checks are database reads, separate from text comparisons.
+                if nearest.len() > MAX_TITLE_ELIGIBILITY_CHECKS {
+                    return Ok(None);
+                }
+                let mut queries = Vec::new();
+                for label in nearest.into_values() {
+                    if !budget.step()? {
                         return Ok(None);
                     }
+                    if !self.resolve_search_name(label, request.filter)?.is_empty() {
+                        queries.push(label.to_owned());
+                        if queries.len() > MAX_ALTERNATIVES {
+                            return Ok(None);
+                        }
+                    }
                 }
-                // A nearby name with no eligible target is not a generic-word typo.
+                // An excluded nearest title can still be what the user meant.
                 return Ok((!queries.is_empty()).then_some(SearchRecovery::Spelling(queries)));
             }
         }
@@ -357,50 +514,36 @@ impl AtlasRetrievalService {
             return Ok(None);
         };
         let mut options = Vec::new();
-        for word in &tokens {
-            if known(word, &vocabulary.words, Some(english)) || word.normalized.chars().count() < 4
-            {
+        for (word, recognized) in tokens.iter().zip(recognized) {
+            if recognized || word.normalized.chars().count() < 4 {
                 continue;
             }
-            let mut candidates = vocabulary.words.neighbors(
-                &word.normalized,
-                4,
-                MAX_WORD_CANDIDATES,
-                &mut budget,
-            )?;
+            let candidates =
+                word_candidates(&word.normalized, &vocabulary.words, english, &mut budget)?;
             if budget.remaining == 0 {
                 return Ok(None);
             }
             if candidates.len() > MAX_WORD_CANDIDATES {
                 continue;
             }
-            if candidates.is_empty() {
-                candidates = english.neighbors(&word.normalized, 5, 1, &mut budget)?;
-                if budget.remaining == 0 {
-                    return Ok(None);
+            let mut choices = Vec::new();
+            for (candidate, sources) in candidates {
+                if (sources.english && english_typo(&word.normalized, candidate))
+                    || (sources.atlas
+                        && self.index.has_literal_search_match(
+                            candidate,
+                            &eligible,
+                            request.content_scope,
+                        )?)
+                {
+                    choices.push(candidate);
                 }
-                // Keep English-only guesses to a single close spelling.
-                if candidates.len() != 1 {
-                    continue;
-                }
-            } else {
-                let supported = candidates.into_iter().filter_map(|candidate| {
-                    match self.index.has_literal_search_match(
-                        candidate,
-                        &eligible,
-                        request.content_scope,
-                    ) {
-                        Ok(true) => Some(Ok(candidate)),
-                        Ok(false) => None,
-                        Err(error) => Some(Err(error)),
-                    }
-                });
-                candidates = supported.collect::<Result<_, _>>()?;
             }
-            if !candidates.is_empty() && candidates.len() <= MAX_ALTERNATIVES {
-                options.push((word.span.clone(), candidates));
+            if !choices.is_empty() && choices.len() <= MAX_ALTERNATIVES {
+                options.push((word.span.clone(), choices));
             }
         }
+        let mut queries = Vec::new();
         let ambiguity = options
             .iter()
             .filter(|(_, choices)| choices.len() > 1)
@@ -445,5 +588,49 @@ impl AtlasRetrievalService {
             }
         }
         Ok((!queries.is_empty()).then_some(SearchRecovery::Spelling(queries)))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn whole_titles_get_one_edit_per_four_letters() {
+        for (query, target, expected) in [
+            ("Fye", "Fey", None),
+            ("Faer", "Fear", Some(1)),
+            ("Hnut Pey", "Hunt Epy", None),
+            ("Hnut Pery", "Hunt Pry", None),
+            ("Hnut Pery", "Hunt Prey", Some(2)),
+            ("Hnut-Prey", "Hunt-Prey", None),
+            ("“Faer”", "Fear", None),
+        ] {
+            let normalized = normalize_record_name(target);
+            let name = Name {
+                label: target.to_owned(),
+                letters: letter_count(&normalized),
+                normalized,
+                words: words(target)
+                    .into_iter()
+                    .map(|word| word.normalized)
+                    .collect(),
+            };
+            let tokens = words(query);
+            let limit = letter_count(&normalize_record_name(query)).min(name.letters) / 4;
+            assert_eq!(
+                title_edits(query, &tokens, &vec![false; tokens.len()], &name, limit),
+                expected,
+                "{query} → {target}",
+            );
+        }
+    }
+
+    #[test]
+    fn recognized_title_words_can_only_swap_adjacent_letters() {
+        assert!(adjacent_swap("blot", "bolt"));
+        assert!(!adjacent_swap("ball", "bolt"));
+        assert!(!adjacent_swap("aq\u{301}vex", "aqv\u{301}ex"));
+        assert!(!adjacent_swap("aq\u{345}vex", "aqv\u{345}ex"));
     }
 }

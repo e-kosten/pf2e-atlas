@@ -2208,7 +2208,13 @@ async fn search_recovery_clears_filters_only_for_an_excluded_exact_match() {
             spell.clone(),
             json!({"kind":"clear_filters"}),
         ),
-        ("Alternate 0", fire, json!({"kind":"clear_filters"})),
+        ("Alternate 0", fire.clone(), json!({"kind":"clear_filters"})),
+        (
+            "Bremble",
+            fire.clone(),
+            json!({"kind":"spelling","queries":["Bramble"]}),
+        ),
+        ("Hnut Pery", fire, json!(null)),
         ("a missing record", spell, json!(null)),
     ] {
         let (status, response) = fixture
@@ -2262,6 +2268,36 @@ async fn search_recovery_offers_whole_queries_without_embeddings() {
             "Bremble",
             "hybrid",
             json!({"kind":"spelling","queries":["Bramble","Brimble"]}),
+        ),
+        (
+            "Lightning Blot",
+            "hybrid",
+            json!({"kind":"spelling","queries":["Lightning Bolt"]}),
+        ),
+        (
+            "Ligthning Blot",
+            "hybrid",
+            json!({"kind":"spelling","queries":["Lightning Bolt"]}),
+        ),
+        (
+            "Summon Fye",
+            "hybrid",
+            json!({"kind":"spelling","queries":["Summon Fey"]}),
+        ),
+        (
+            "Faer",
+            "hybrid",
+            json!({"kind":"spelling","queries":["Fear"]}),
+        ),
+        ("Zorbt", "hybrid", json!(null)),
+        ("Summon Fly", "hybrid", json!(null)),
+        ("lightning ball", "hybrid", json!(null)),
+        ("fye", "hybrid", json!(null)),
+        ("an unfamiliar respec", "hybrid", json!(null)),
+        (
+            "Some prety long thing with a tpyo",
+            "hybrid",
+            json!({"kind":"spelling","queries":["Some piety long thing with a typo","Some pretty long thing with a typo","Some prey long thing with a typo"]}),
         ),
         ("\"Treaet Woudns\"", "hybrid", json!(null)),
         ("actions:abcdefghijklmnop", "hybrid", json!(null)),
