@@ -2096,7 +2096,7 @@ fn filtered_links_preserve_direction_scope_and_unknown_witnesses() {
 #[test]
 fn static_kind_catalog_declares_groups_dynamic_syntax_and_independent_embedded_choices() {
     let catalog = query_capabilities().unwrap();
-    assert_eq!(catalog.version, 21);
+    assert_eq!(catalog.version, 22);
     let kind = catalog
         .fields
         .iter()
