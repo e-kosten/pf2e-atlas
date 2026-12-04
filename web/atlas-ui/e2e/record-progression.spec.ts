@@ -938,12 +938,21 @@ test("inspects all Medicine grants and draws a chosen route without growing the 
     name: "Show Field Medic in graph",
     exact: true,
   });
+  const actionBox = (await show.boundingBox())!;
+  const nameBox = (await fieldMedic.boundingBox())!;
+  expect(actionBox.x + actionBox.width).toBeLessThanOrEqual(nameBox.x);
+  await show.hover();
+  await expect(
+    page.getByRole("tooltip", { name: "Show in graph", exact: true }),
+  ).toBeVisible();
+  await page.mouse.move(0, 0);
   await show.press("Enter");
   const locate = providers.getByRole("button", {
     name: "Locate Field Medic in graph",
     exact: true,
   });
   await expect(locate).toBeVisible();
+  expect((await locate.boundingBox())!.x).toBeCloseTo(actionBox.x);
   await expect(edges).toHaveCount(edgeCount + 1);
   await expect(fieldMedic).toBeVisible();
   await expect(

@@ -4,6 +4,7 @@ import {
   ArrowDown,
   ArrowRight,
   ChevronRight,
+  GitFork,
   LocateFixed,
   Maximize2,
   PanelBottom,
@@ -32,6 +33,7 @@ import {
   loadingFeedbackDelay,
   useDelayedLoading,
 } from "../ui/LoadingStatus";
+import { InlineIconButton } from "../ui/actions/InlineAction";
 import { PaneIconButton } from "../ui/actions/PaneAction";
 import { AtlasModal } from "../ui/overlays/AtlasModal";
 import type { RecordReferenceHandler } from "./PreparedContent";
@@ -1115,60 +1117,84 @@ function InspectionRows({
             className="progression-graph__choice"
             data-choice-kind={choice.kind}
           >
-            {edge && !navigation ? (
-              <RelationshipRow
-                label={choice.label}
-                description={description}
-                ariaLabel={
-                  choice.kind === "access"
-                    ? connectionLabel(edge, contents)
-                    : choice.label
-                }
-                onSelect={() => onView(choice, edge)}
-              />
-            ) : (
-              <div className="progression-graph__choice-heading">
-                <div className="progression-graph__choice-label">
-                  {navigation ? (
-                    <AtlasLink
-                      {...recordDestination({
-                        recordKey: navigation.record_key,
-                        selection: navigation,
-                      })}
-                      onClick={(event) => onReference(event, navigation)}
-                    >
-                      {choice.label}
-                    </AtlasLink>
+            <div className="progression-graph__choice-heading">
+              <InlineIconButton
+                className="progression-graph__choice-action"
+                label={`${action} ${choice.label} in graph`}
+                title={`${action} in graph`}
+                icon={
+                  connection ? (
+                    <LocateFixed aria-hidden="true" />
                   ) : (
-                    choice.label
+                    <GitFork aria-hidden="true" />
+                  )
+                }
+                loading={
+                  operation?.status === "pending"
+                    ? { delay: loadingFeedbackDelay }
+                    : false
+                }
+                onClick={(event) =>
+                  connection
+                    ? onLocate(connection)
+                    : onShow(choice, direction, event.currentTarget)
+                }
+              />
+              {edge && !navigation ? (
+                <RelationshipRow
+                  label={choice.label}
+                  description={description}
+                  ariaLabel={
+                    choice.kind === "access"
+                      ? connectionLabel(edge, contents)
+                      : choice.label
+                  }
+                  onSelect={() => onView(choice, edge)}
+                />
+              ) : (
+                <>
+                  <div className="progression-graph__choice-label">
+                    {navigation ? (
+                      <AtlasLink
+                        {...recordDestination({
+                          recordKey: navigation.record_key,
+                          selection: navigation,
+                        })}
+                        onClick={(event) => onReference(event, navigation)}
+                      >
+                        {choice.label}
+                      </AtlasLink>
+                    ) : (
+                      choice.label
+                    )}
+                    {description && (
+                      <span className="progression-graph__route-description">
+                        {description}
+                      </span>
+                    )}
+                  </div>
+                  {edge && (
+                    <InlineIconButton
+                      className="progression-graph__choice-view"
+                      label={
+                        choice.kind === "access"
+                          ? connectionLabel(edge, contents)
+                          : choice.label
+                      }
+                      title={
+                        choice.kind === "access" ? "Inspect connection" : "Select card"
+                      }
+                      aria-description={
+                        choice.kind === "access" ? "Inspect connection" : "Select card"
+                      }
+                      icon={<ChevronRight size={14} aria-hidden="true" />}
+                      onClick={() => onView(choice, edge)}
+                      tooltip={false}
+                    />
                   )}
-                  {description && (
-                    <span className="progression-graph__route-description">
-                      {description}
-                    </span>
-                  )}
-                </div>
-                {edge && (
-                  <PaneIconButton
-                    className="progression-graph__choice-view"
-                    label={
-                      choice.kind === "access"
-                        ? connectionLabel(edge, contents)
-                        : choice.label
-                    }
-                    title={
-                      choice.kind === "access" ? "Inspect connection" : "Select card"
-                    }
-                    aria-description={
-                      choice.kind === "access" ? "Inspect connection" : "Select card"
-                    }
-                    icon={<ChevronRight size={14} aria-hidden="true" />}
-                    onClick={() => onView(choice, edge)}
-                    tooltip={false}
-                  />
-                )}
-              </div>
-            )}
+                </>
+              )}
+            </div>
             {choice.kind === "prerequisite" && choice.clause.children.length > 0 && (
               <AccessRequirements
                 requirements={choice.clause.children}
@@ -1184,24 +1210,6 @@ function InspectionRows({
                   {note}
                 </div>
               ))}
-            <Button
-              className="progression-graph__choice-action"
-              type="link"
-              size="small"
-              aria-label={`${action} ${choice.label} in graph`}
-              loading={
-                operation?.status === "pending"
-                  ? { delay: loadingFeedbackDelay }
-                  : false
-              }
-              onClick={(event) =>
-                connection
-                  ? onLocate(connection)
-                  : onShow(choice, direction, event.currentTarget)
-              }
-            >
-              {action} in graph
-            </Button>
             {operation?.status === "failed" && (
               <GraphActionError error={operation.error} />
             )}

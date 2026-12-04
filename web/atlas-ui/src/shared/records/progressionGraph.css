@@ -437,18 +437,24 @@
 .progression-graph__choice-heading {
   display: flex;
   align-items: flex-start;
-  justify-content: space-between;
   gap: 4px;
 }
+.progression-graph__choice-heading > .progression-graph__choice-label,
+.progression-graph__choice-heading > .progression-graph__relationship {
+  flex: 1;
+  min-inline-size: 0;
+  padding-inline: 0;
+}
+.progression-graph__choice-heading > .progression-graph__choice-label {
+  padding-block: 2px;
+}
+.progression-graph__choice-action,
 .progression-graph__choice-view {
   flex: none;
 }
 .progression-graph__choice-label {
   padding-inline: 6px;
   overflow-wrap: anywhere;
-}
-.progression-graph__choice-action.ant-btn {
-  padding-inline: 6px;
 }
 .progression-graph__route-description {
   display: block;
@@ -507,6 +513,12 @@
   }
   .progression-graph__inspector .ant-btn {
     min-height: 38px;
+  }
+  .progression-graph__choice-action.inline-icon-action.ant-btn.ant-btn-icon-only {
+    min-inline-size: 38px;
+  }
+  .progression-graph__choice-heading > .progression-graph__choice-label {
+    padding-block-start: 8px;
   }
   .progression-graph__node[data-directions] {
     grid-template-columns: minmax(0, 1fr) 34px;
