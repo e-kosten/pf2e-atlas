@@ -1814,3 +1814,27 @@ it("distinguishes a failed name lookup from an unavailable Links target", async 
     await screen.findByText(/Links to Record unavailable · Main entry only/),
   ).toBeVisible();
 });
+
+it("offers normalized spell duration and Sustained while retaining an authored duration condition", () => {
+  const breakpoint = vi.spyOn(Grid, "useBreakpoint").mockReturnValue({ lg: true });
+  renderControls(
+    editorFixture([
+      fieldFixture("spell.duration_text", "string", "Authored duration"),
+      fieldFixture("spell.duration.minutes", "number", "Duration"),
+      fieldFixture("spell.sustained", "boolean", "Sustained"),
+    ]),
+    {
+      kind: "compare",
+      field: "spell.duration_text",
+      op: "eq",
+      value: "1 hour",
+    },
+  );
+  fireEvent.click(screen.getByRole("button", { name: "Advanced filters" }));
+  expect(screen.getByText("1 hour")).toBeInTheDocument();
+  fireEvent.mouseDown(screen.getByRole("combobox", { name: "Add condition" }));
+  expect(screen.getByRole("option", { name: "Duration" })).toBeInTheDocument();
+  expect(screen.getByRole("option", { name: "Sustained" })).toBeInTheDocument();
+  expect(screen.queryByRole("option", { name: "Authored duration" })).toBeNull();
+  breakpoint.mockRestore();
+});

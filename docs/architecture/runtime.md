@@ -413,13 +413,17 @@ active reference output. Explicit setup overrides update that intent; omitted
 options preserve it. Adding a profile retains already requested profiles.
 
 Runtime composes reference and saved-domain SQL into the release checkpoint and
-one ordered migration ledger. Storage creates new workspaces at schema 52 and
-upgrades authenticated schema 42 through 51 workspaces after runtime captures saved
+one ordered migration ledger. Storage creates new workspaces at schema 54 and
+upgrades authenticated schema 42 through 53 workspaces after runtime captures saved
 state in a recovery archive. See
 [release schema and migration admission](decisions/0051-persistent-workspace.md#release-schema-and-migration-admission).
 Supported query-catalog changes rebuild typed projections from retained DTOs and
 validated prepared checks without source admission or inference. Other component changes require their corresponding
 preparation work; physical schema version alone is not an inference invalidation.
+Root spell search facts reuse the typed source interpretation of casting-form
+defense and damage patches. The same projection derives Foundry-backed defense,
+effective damage and healing, and normalized base duration on new imports,
+incremental refreshes, and upgrades from retained source.
 
 The reference-entry migration moves existing trait content/evidence to its canonical
 owner without source acquisition or inference. It leaves existing record and trait

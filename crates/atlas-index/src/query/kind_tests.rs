@@ -1,3 +1,4 @@
+use super::parse_where;
 use super::tests::{database, result};
 use crate::foundation_tests::record;
 use atlas_record::source_content::{ContentAudience, ContentVisibilityRule};
@@ -258,5 +259,182 @@ fn casting_range_distinguishes_touch_distance_and_unknown_in_both_scopes() {
             "embedded.spells.exists(s, s.spell.cast_range == 30 && s.spell.touch_range == true)"
         ),
         vec![5]
+    );
+}
+
+fn spell(system: Value) -> (&'static str, Value) {
+    ("Item", json!({"type":"spell","system":system}))
+}
+
+#[test]
+fn spell_defense_filters_preserve_foundry_defaults_and_unknown_members() {
+    let db = fixtures(vec![
+        spell(json!({"ritual":null,"defense":null,"traits":{"value":["attack"]}})),
+        spell(
+            json!({"ritual":null,"defense":{"save":{"statistic":"fortitude"}},
+                     "traits":{"value":["attack"]}}),
+        ),
+        spell(
+            json!({"ritual":null,"defense":{"passive":{"statistic":"reflex-dc"}},
+                     "traits":{"value":["attack"]}}),
+        ),
+        spell(json!({"ritual":null,"defense":null,"traits":{"value":[]}})),
+        spell(json!({"ritual":{},"defense":null,"traits":{"value":["attack"]}})),
+        spell(
+            json!({"ritual":null,"defense":{"save":{"statistic":"fortitude"}},
+                     "traits":{"value":[]},"overlays":{"unknown":{"overlayType":"override","system":18}}}),
+        ),
+        spell(json!({"ritual":null,"defense":42,"traits":{"value":[]}})),
+    ]);
+
+    assert_eq!(result(&db, "'ac' in spell.recorded_defenses"), vec![1, 2]);
+    assert_eq!(
+        result(&db, "'fortitude' in spell.recorded_defenses"),
+        vec![2, 6]
+    );
+    assert_eq!(
+        result(&db, "'no_save' in spell.saving_throws"),
+        vec![1, 3, 4]
+    );
+    assert_eq!(
+        result(&db, "'no_defense' in spell.recorded_defenses"),
+        vec![4]
+    );
+    assert_eq!(
+        result(
+            &db,
+            "'fortitude' in spell.recorded_defenses && !('reflex' in spell.recorded_defenses)"
+        ),
+        vec![2],
+    );
+    assert_eq!(result(&db, "spell.defense.save == 'fortitude'"), vec![2, 6],);
+    assert_eq!(
+        result(&db, "availability['spell.recorded_defenses'] == 'invalid'"),
+        vec![7]
+    );
+
+    let query =
+        parse_where("!('reflex' in spell.recorded_defenses || 'will' in spell.recorded_defenses)")
+            .unwrap();
+    let counts = crate::discovery::field_values(
+        &db,
+        &crate::discovery::QueryValuesRequest {
+            only_matching: true,
+            field: "spell.recorded_defenses".into(),
+            clause_id: None,
+            query,
+            context: Default::default(),
+            text: None,
+            offset: 0,
+            limit: 20,
+        },
+    )
+    .unwrap();
+    let atlas_domain::QueryFacetOutcome::Available { value } = counts else {
+        panic!("expected counts for available defense values");
+    };
+    let count = |choice: &str| {
+        value
+            .options
+            .iter()
+            .find(|entry| entry.value == atlas_domain::QueryLiteral::String(choice.to_owned()))
+            .unwrap()
+            .distinct_roots
+    };
+    assert_eq!(count("ac"), 2);
+    assert_eq!(count("fortitude"), 1);
+    assert!(parse_where("embedded.spells.exists(s, 'ac' in s.spell.recorded_defenses)").is_err());
+}
+
+#[test]
+fn spell_effect_filters_use_effective_entries_and_preserve_legacy_base_predicates() {
+    let db = fixtures(vec![
+        spell(
+            json!({"damage":{},"overlays":{"one":{"overlayType":"override",
+            "system":{"damage":{"ray":{"formula":"2d6","type":"fire"}}}}}}),
+        ),
+        spell(
+            json!({"damage":{"heal":{"formula":"1d8","type":"vitality","kinds":["damage","healing"]}}}),
+        ),
+        spell(
+            json!({"damage":{"heal":{"formula":"1d8","type":"fire","kinds":["healing"]},
+                               "hit":{"formula":"1d6","type":"cold","kinds":["damage"]}}}),
+        ),
+        spell(
+            json!({"damage":{"heal":{"formula":"1d8","type":"untyped","kinds":["healing"]}},
+                     "defense":{"save":{"statistic":"fortitude"}}}),
+        ),
+        spell(json!({"damage":{},"overlays":{"unknown":{"overlayType":"override","system":18}}})),
+        spell(json!({"damage":{}})),
+        spell(
+            json!({"damage":{"same":{"formula":"1d8","type":"fire","kinds":["healing"]}},
+                     "overlays":{"one":{"overlayType":"override",
+                         "system":{"damage":{"same":{"kinds":["damage"]}}}}}}),
+        ),
+    ]);
+
+    assert_eq!(result(&db, "spell.deals_damage == true"), vec![1, 2, 3, 7]);
+    assert_eq!(result(&db, "spell.heals_hp == true"), vec![2, 3, 4, 7]);
+    assert_eq!(result(&db, "spell.deals_damage == false"), vec![4, 6]);
+    assert_eq!(
+        result(
+            &db,
+            "spell.deals_damage == true && 'fire' in spell.damage_types"
+        ),
+        vec![1, 7]
+    );
+    assert_eq!(
+        result(&db, "spell.damage.exists(d, d.type == 'fire')"),
+        vec![3, 7]
+    );
+}
+
+#[test]
+fn spell_duration_filters_compare_fixed_values_caps_and_calendar_units_independently() {
+    let duration =
+        |value, sustained| spell(json!({"duration":{"value":value,"sustained":sustained}}));
+    let db = fixtures(vec![
+        duration("1 hour", false),
+        duration("up to 10 minutes", false),
+        duration("until the end of your next turn", false),
+        duration("", true),
+        duration("sustained up to 1 minute", true),
+        duration("1 minute or 8 hours", false),
+        duration("2 months", false),
+        duration("unlimited", false),
+        duration("1 minute", true),
+    ]);
+
+    assert_eq!(
+        result(
+            &db,
+            "spell.duration.minutes >= 10 && spell.sustained == false"
+        ),
+        vec![1]
+    );
+    assert_eq!(
+        result(&db, "spell.maximum_duration.minutes >= 1"),
+        vec![2, 5]
+    );
+    assert_eq!(
+        result(&db, "spell.duration.kind == 'until_next_turn'"),
+        vec![3]
+    );
+    assert_eq!(
+        result(
+            &db,
+            "spell.duration.kind == 'unlisted' && spell.sustained == true"
+        ),
+        vec![4]
+    );
+    assert_eq!(result(&db, "spell.duration.kind == 'conditional'"), vec![6]);
+    assert_eq!(result(&db, "spell.duration.months >= 2"), vec![7]);
+    assert_eq!(result(&db, "spell.duration_text == 'unlimited'"), vec![8]);
+    assert_eq!(
+        result(
+            &db,
+            "spell.duration.rounds == 10 && spell.sustained == true"
+        ),
+        vec![9]
     );
 }

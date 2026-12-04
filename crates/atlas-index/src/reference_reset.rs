@@ -56,6 +56,8 @@ pub(crate) fn clear(connection: &Connection) -> Result<(), IndexError> {
          DELETE FROM actor_speeds;
          DELETE FROM actor_senses;
          DELETE FROM actor_projection;
+         DELETE FROM spell_filter_defenses;
+         DELETE FROM spell_filter_effects;
          DELETE FROM spell_damage_kinds;
          DELETE FROM spell_damage_entries;
          DELETE FROM spell_traditions;

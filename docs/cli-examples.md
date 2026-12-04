@@ -170,6 +170,21 @@ when several requirements must match the same ability, spell or other contained
 entry. See [collection expressions](#collection-expressions) for examples and
 [discovery details](#filter-discovery-details) for counts and scripting options.
 
+### Filter spells
+
+```bash
+atlas search --kind all_spells --where '"will" in spell.recorded_defenses && "occult" in spell.traditions && spell.rank <= 2'
+atlas search --kind all_spells --where '"no_save" in spell.saving_throws'
+atlas search --kind all_spells --where 'spell.deals_damage == true && "fire" in spell.damage_types'
+atlas search --kind all_spells --where 'spell.duration.minutes >= 10 && spell.sustained == false'
+```
+
+Use `atlas filters fields --group spells` to discover choices and units. For an
+explicit upper limit, use a field such as `spell.maximum_duration.minutes`.
+`spell.duration.kind` selects named choices such as `unlimited` and
+`until_daily_preparations`. Existing predicates such as `spell.duration_text`
+and `spell.damage.exists(...)` still read the authored base spell fields.
+
 ## Read definitions
 
 Discover trait tokens for filtering with `atlas filters values --field traits`.

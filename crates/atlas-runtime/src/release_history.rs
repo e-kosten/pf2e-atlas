@@ -88,6 +88,12 @@ pub(crate) const RELEASE_HISTORY: MigrationHistory<'static> = MigrationHistory {
             sql: include_str!("../../atlas-index/src/record_progression.sql"),
             backfill: None,
         },
+        Migration {
+            version: 54,
+            name: "spell-search-filters",
+            sql: include_str!("../../atlas-index/src/spell_filter_projections.sql"),
+            backfill: None,
+        },
     ],
     baseline_provenance: Some(PROVENANCE),
 };

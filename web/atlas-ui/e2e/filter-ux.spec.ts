@@ -521,6 +521,7 @@ test("compact choices keep keyboard focus, mix states and dismiss their mobile d
 }) => {
   await page.setViewportSize({ width: 460, height: 900 });
   await page.goto("/search");
+  await page.getByRole("button", { name: "Filters", exact: true }).click();
   const trigger = page.getByRole("button", {
     name: "Edit Kind filter",
     exact: true,
