@@ -152,10 +152,7 @@ export function CharacterSheet({
   const hasSheetFacts = Boolean(
     sheet?.sections.some((section) => section.groups.length),
   );
-  const showAbilities = Boolean(
-    abilityRoute?.active ||
-    (hasReference && (!hasSheetFacts || selected === "abilities")),
-  );
+  const showAbilities = hasReference || Boolean(abilityRoute?.active);
   const showDetails = Boolean(sheet?.has_additional_details || priorDetailsChanged);
   const sections: SheetSectionKind[] = [
     "actions",
@@ -440,9 +437,6 @@ export function CharacterSheet({
               setLanding(match.rowId);
             }}
           />
-          {hasReference && selectedTab !== "abilities" && (
-            <Button onClick={() => setSelected("abilities")}>Rule links</Button>
-          )}
         </div>
       )}
       <Tabs
@@ -548,7 +542,8 @@ function SheetGroup({
     );
   }
   const skills = group.kind === "skills";
-  const attributes = group.kind === "attributes";
+  const quickChecks =
+    group.kind === "attributes" || group.label === "Perception & saves";
   const aligned = skills || group.kind === "proficiencies";
   const compact =
     !aligned && group.rows.every((row) => row.summary_value !== undefined);
@@ -569,18 +564,16 @@ function SheetGroup({
   });
   return (
     <section
-      aria-label={attributes ? group.label : undefined}
+      aria-label={quickChecks ? group.label : undefined}
       className={
         skills
           ? "character-sheet__skills"
-          : attributes
-            ? "character-sheet__attributes"
-            : group.label === "Perception & saves"
-              ? "character-sheet__saves"
-              : undefined
+          : quickChecks
+            ? "character-sheet__quick-checks"
+            : undefined
       }
     >
-      {!attributes && (
+      {!quickChecks && (
         <h3 id={headingId} tabIndex={headingId ? -1 : undefined}>
           {group.label}
         </h3>
@@ -635,7 +628,7 @@ function SheetRow({
             title={row.label}
             content={<SheetFacts facts={row.facts} />}
           >
-            {modifier}
+            <span className="character-sheet__skill-number">{modifier}</span>
           </ValueExplanation>
         ) : (
           <span aria-label="Modifier unavailable">—</span>

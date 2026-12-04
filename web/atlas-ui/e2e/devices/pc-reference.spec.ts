@@ -34,12 +34,7 @@ function exportedCharacter(name: string, level = 7) {
 }
 
 async function openRuleLinks(scope: Page | Locator, info: TestInfo) {
-  await activate(
-    scope
-      .getByRole("button", { name: "Rule links", exact: true })
-      .or(scope.getByRole("tab", { name: "Rule links", exact: true })),
-    info,
-  );
+  await activate(scope.getByRole("tab", { name: "Rule links", exact: true }), info);
 }
 
 async function createParty(
@@ -330,10 +325,28 @@ test("Pathbuilder character rules stay shared between parties and encounters", a
       page.getByRole("tab", { name: "Checks", exact: true }),
     ).toHaveAttribute("aria-selected", "true");
     await expect(page.getByText("Maximum HP", { exact: true })).toBeVisible();
+    await expect(
+      page.getByRole("tab", { name: "Rule links", exact: true }),
+    ).toBeVisible();
     const checks = page.getByRole("tabpanel", { name: "Checks", exact: true });
     const attributes = checks.getByRole("region", { name: "Attributes", exact: true });
     await expect(attributes.getByText("Intelligence", { exact: true })).toBeVisible();
     await expect(checks.getByText("Key ability", { exact: true })).toHaveCount(0);
+    await expect(
+      checks.getByRole("heading", { name: "Perception & saves" }),
+    ).toHaveCount(0);
+    const stealth = checks.getByRole("button", {
+      name: "Show details for Stealth: +12",
+    });
+    const modifier = stealth.getByText("+12", { exact: true });
+    await expect(modifier).toBeVisible();
+    expect(
+      await modifier.evaluate((node) => {
+        const text = document.createRange();
+        text.selectNodeContents(node);
+        return text.getClientRects().length;
+      }),
+    ).toBe(1);
     await activate(
       attributes.getByRole("button", { name: "Show details for Intelligence: +4" }),
       info,

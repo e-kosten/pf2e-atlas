@@ -106,30 +106,7 @@ pub(super) fn project(
         .filter(|row| !row.facts.is_empty())
         .collect();
 
-    let ranks = system.and_then(|s| s.skills.as_value());
-    let standard = ranks
-        .map(|s| {
-            [
-                &s.acrobatics,
-                &s.arcana,
-                &s.athletics,
-                &s.crafting,
-                &s.deception,
-                &s.diplomacy,
-                &s.intimidation,
-                &s.medicine,
-                &s.nature,
-                &s.occultism,
-                &s.performance,
-                &s.religion,
-                &s.society,
-                &s.stealth,
-                &s.survival,
-                &s.thievery,
-            ]
-            .map(|r| number(&r.as_value()?.rank))
-        })
-        .unwrap_or([None; 16]);
+    let standard = standard_skill_ranks(system, skill_rank_rules(actor, items));
     use SkillSlug as Skill;
     let slugs = [
         Skill::Acrobatics,
@@ -153,17 +130,11 @@ pub(super) fn project(
     let background_trained = background.and_then(|b| b.trained_skills.as_value()?.value.as_value());
     let skills = std::array::from_fn(|index| {
         let (_, label, ability) = SKILLS[index];
-        let at_least_trained = level == Some(1)
-            && [class_trained, background_trained]
-                .into_iter()
-                .flatten()
-                .any(|taken| taken.contains(&slugs[index]));
-        let rank = standard[index];
-        let rank = if at_least_trained {
-            Some(rank.unwrap_or(0).max(1))
-        } else {
-            rank
-        };
+        let at_least_trained = [class_trained, background_trained]
+            .into_iter()
+            .flatten()
+            .any(|taken| taken.contains(&slugs[index]));
+        let rank = standard[index].map(|rank| if at_least_trained { rank.max(1) } else { rank });
         let skill = check(label, level, rank, abilities[ability]);
         (!skill.facts.is_empty()).then_some(skill)
     });
@@ -269,6 +240,171 @@ fn check(label: &str, level: Option<i64>, rank: Option<i64>, ability: Option<i64
     .flatten()
     .collect();
     compact_row(label, base.map(|value| format!("{value:+}")), facts)
+}
+
+fn standard_skill_ranks(
+    system: Option<&CharacterSystemSource>,
+    rules: [SkillRankRule; SKILLS.len()],
+) -> [Option<i64>; SKILLS.len()] {
+    let Some(system) = system else {
+        return [None; SKILLS.len()];
+    };
+    let skills = match &system.skills {
+        SourcePresence::Missing => return rules.map(|rule| rule.apply(Some(0))),
+        SourcePresence::Value(skills) => skills,
+        _ => return [None; SKILLS.len()],
+    };
+    let source = [
+        &skills.acrobatics,
+        &skills.arcana,
+        &skills.athletics,
+        &skills.crafting,
+        &skills.deception,
+        &skills.diplomacy,
+        &skills.intimidation,
+        &skills.medicine,
+        &skills.nature,
+        &skills.occultism,
+        &skills.performance,
+        &skills.religion,
+        &skills.society,
+        &skills.stealth,
+        &skills.survival,
+        &skills.thievery,
+    ];
+    std::array::from_fn(|index| {
+        let rank = match source[index] {
+            // Foundry initializes omitted standard skills at rank zero.
+            SourcePresence::Missing => Some(0),
+            SourcePresence::Value(skill) => match &skill.rank {
+                SourcePresence::Missing => Some(0),
+                rank => number(rank),
+            },
+            _ => None,
+        };
+        rules[index].apply(rank)
+    })
+}
+
+#[derive(Clone, Copy, Default)]
+struct SkillRankRule {
+    minimum: i64,
+    unresolved: bool,
+}
+
+impl SkillRankRule {
+    fn apply(self, source: Option<i64>) -> Option<i64> {
+        source
+            .filter(|_| !self.unresolved)
+            .map(|rank| rank.max(self.minimum))
+    }
+}
+
+fn skill_rank_rules(
+    actor: &CharacterSource,
+    items: &[ItemSourcePF2e],
+) -> [SkillRankRule; SKILLS.len()] {
+    use atlas_record::source_record::SourceFieldView;
+
+    let unknown = [SkillRankRule {
+        minimum: 0,
+        unresolved: true,
+    }; SKILLS.len()];
+    if !matches!(actor.effects, SourcePresence::Missing)
+        && !matches!(&actor.effects, SourcePresence::Value(effects) if effects.is_empty())
+    {
+        return unknown;
+    }
+    let mut ranks = [SkillRankRule::default(); SKILLS.len()];
+    for item in items {
+        let item = ItemSourceView::from(item);
+        let rules = match item.rules() {
+            SourceFieldView::Missing => continue,
+            SourceFieldView::Value(rules) => rules,
+            _ => return unknown,
+        };
+        for rule in rules {
+            if matches!(rule.ignored.as_value(), Some(JSONValue::Boolean(true))) {
+                continue;
+            }
+            match rule.key.as_value().map(String::as_str) {
+                Some("ActiveEffectLike") => {
+                    let Ok(Some(SourceValue::String(path))) = rule_field(rule, "path") else {
+                        return unknown;
+                    };
+                    if matches!(path.as_str(), "system" | "system.skills") || path.starts_with('{')
+                    {
+                        return unknown;
+                    }
+                    let Some(path) = path.strip_prefix("system.skills.") else {
+                        continue;
+                    };
+                    if !path.ends_with(".rank") && path.contains('.') && !path.contains('{') {
+                        continue;
+                    }
+                    let slug = path.strip_suffix(".rank").unwrap_or(path);
+                    let Some(index) = SKILLS.iter().position(|(key, _, _)| *key == slug) else {
+                        return unknown;
+                    };
+                    let rank = &mut ranks[index];
+                    if let Some(minimum) = fixed_skill_upgrade(item, rule, path) {
+                        rank.minimum = rank.minimum.max(minimum);
+                    } else {
+                        rank.unresolved = true;
+                    }
+                }
+                Some("GrantItem")
+                    if !matches!(
+                        rule_field(rule, "inMemoryOnly"),
+                        Ok(None | Some(SourceValue::Boolean(false)))
+                    ) =>
+                {
+                    return unknown;
+                }
+                None => return unknown,
+                _ => {}
+            }
+        }
+    }
+    ranks
+}
+
+fn fixed_skill_upgrade(
+    item: ItemSourceView<'_>,
+    rule: &RuleElementSource,
+    path: &str,
+) -> Option<i64> {
+    if !path.ends_with(".rank")
+        || !matches!(
+            item,
+            ItemSourceView::FeatSource(_)
+                | ItemSourceView::ClassSource(_)
+                | ItemSourceView::BackgroundSource(_)
+        )
+        || !matches!(
+            rule.ignored,
+            SourcePresence::Missing | SourcePresence::Value(JSONValue::Boolean(false))
+        )
+        || !matches!(rule.predicate, SourcePresence::Missing)
+        || !matches!(rule.requires_equipped, SourcePresence::Missing)
+        || !matches!(rule.requires_investment, SourcePresence::Missing)
+        || !matches!(rule.remove_upon_create, SourcePresence::Missing)
+        || !rule
+            .additional_fields
+            .fields()
+            .iter()
+            .all(|(key, _)| matches!(key.as_str(), "mode" | "path" | "value"))
+    {
+        return None;
+    }
+    if !matches!(rule_field(rule, "mode"), Ok(Some(SourceValue::String(mode))) if mode == "upgrade")
+    {
+        return None;
+    }
+    let Ok(Some(SourceValue::Number(rank))) = rule_field(rule, "value") else {
+        return None;
+    };
+    rank.as_i64().filter(|rank| (0..=4).contains(rank))
 }
 
 fn attribute_index(attribute: Attribute) -> usize {
@@ -446,20 +582,21 @@ fn has_prepared_hp(actor: &CharacterSource, items: &[ItemSourcePF2e]) -> bool {
         })
 }
 
+fn rule_field<'a>(rule: &'a RuleElementSource, name: &str) -> Result<Option<&'a SourceValue>, ()> {
+    let mut fields = rule
+        .additional_fields
+        .fields()
+        .iter()
+        .filter(|(key, _)| key == name);
+    let first = fields.next();
+    if fields.next().is_some() {
+        return Err(());
+    }
+    Ok(first.map(|(_, value)| value))
+}
+
 fn hp_disjoint_rule(rule: &RuleElementSource) -> bool {
-    let source_field = |name: &str| {
-        let mut fields = rule
-            .additional_fields
-            .fields()
-            .iter()
-            .filter(|(key, _)| key == name);
-        let first = fields.next();
-        if fields.next().is_some() {
-            return Err(());
-        }
-        Ok(first.map(|(_, value)| value))
-    };
-    let text = |name| match source_field(name) {
+    let text = |name| match rule_field(rule, name) {
         Ok(Some(SourceValue::String(value))) => Some(value.as_str()),
         _ => None,
     };
@@ -476,7 +613,7 @@ fn hp_disjoint_rule(rule: &RuleElementSource) -> bool {
         // Normal grants create owned documents during writes. An in-memory
         // condition can be created during prepare and needs separate coverage.
         Some("GrantItem") => matches!(
-            source_field("inMemoryOnly"),
+            rule_field(rule, "inMemoryOnly"),
             Ok(None | Some(SourceValue::Boolean(false)))
         ),
         Some(
@@ -1032,7 +1169,16 @@ mod tests {
         let saves = &checks.groups[1].rows;
         let fortitude = saves.iter().find(|row| row.label == "Fortitude").unwrap();
         assert_eq!(fortitude.summary_value.as_deref(), Some("+7"));
-        assert_eq!(checks.groups[2].rows.len(), 16);
+        let skills = &checks.groups[2].rows;
+        assert_eq!(skills.len(), 16);
+        let arcana = skills.iter().find(|row| row.label == "Arcana").unwrap();
+        assert_eq!(arcana.summary_value.as_deref(), Some("+0"));
+        assert!(
+            arcana
+                .facts
+                .iter()
+                .any(|fact| fact.label == "Rank" && fact.value == "Untrained")
+        );
         let profile = &sheet.sections[1];
         assert_eq!(profile.kind, SheetSectionKind::Profile);
         assert_eq!(profile.groups[0].rows[0].label, "Ancestry");
@@ -1050,12 +1196,17 @@ mod tests {
             Some("Strength")
         );
         let mut altered = serde_json::from_slice::<serde_json::Value>(bytes).unwrap();
+        altered["system"]["skills"]["medicine"] = serde_json::json!({"rank":0});
         altered["items"]
             .as_array_mut()
             .unwrap()
             .push(serde_json::json!({
                 "_id":"otherRule0000001","name":"Unmodeled change","type":"feat",
-                "system":{"rules":[{"key":"FlatModifier","selector":"hp-per-level","value":1}]}
+                "system":{"rules":[
+                    {"key":"FlatModifier","selector":"hp-per-level","value":1},
+                    {"key":"ActiveEffectLike","path":"system.skills.arcana.rank","mode":"upgrade","value":1},
+                    {"key":"ActiveEffectLike","path":"system.skills.medicine.rank","mode":"upgrade","value":1,"predicate":["target:trait:humanoid"]}
+                ]}
             }));
         let altered = serde_json::to_vec(&altered).unwrap();
         let ActorSourcePF2e::CharacterSource(altered) = parse_actor_source_pf2e(
@@ -1067,5 +1218,12 @@ mod tests {
         };
         let sheet = project(&record, &altered, "test-source", &[], &[]);
         assert_eq!(sheet.status.max_hp, Some(base_total(22)));
+        let skills = &sheet.sections[0].groups[2].rows;
+        let arcana = skills.iter().find(|row| row.label == "Arcana").unwrap();
+        assert_eq!(arcana.summary_value.as_deref(), Some("+3"));
+        let medicine = skills.iter().find(|row| row.label == "Medicine").unwrap();
+        assert!(medicine.summary_value.is_none());
+        let society = skills.iter().find(|row| row.label == "Society").unwrap();
+        assert_eq!(society.summary_value.as_deref(), Some("+0"));
     }
 }

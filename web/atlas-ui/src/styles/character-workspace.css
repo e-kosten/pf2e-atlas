@@ -475,7 +475,7 @@ strong.character-status__readout {
 }
 .character-sheet__skill {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto 2ch;
+  grid-template-columns: minmax(0, 1fr) auto minmax(3ch, max-content);
   align-items: baseline;
   gap: var(--space-control);
   min-inline-size: 0;
@@ -484,6 +484,12 @@ strong.character-status__readout {
 }
 .character-sheet__skill strong {
   overflow-wrap: anywhere;
+}
+.character-sheet__skill > :last-child {
+  justify-self: end;
+}
+.character-sheet__skill-number {
+  white-space: nowrap;
 }
 .character-sheet [tabindex="-1"]:focus-visible {
   outline: 2px solid var(--link);
@@ -524,16 +530,6 @@ strong.character-status__readout {
   overflow: visible;
 }
 
-.character-sheet__groups--stats .character-sheet__saves .record-fact-list {
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-}
-
-@container (min-width: 42rem) {
-  .character-sheet__groups--stats .character-sheet__saves .record-fact-list {
-    grid-template-columns: repeat(4, minmax(0, 1fr));
-  }
-}
-
 .record-view__pane--creature:has(.character-sheet--document),
 .reference-reader--creature
   .reference-reader__scroll
@@ -566,17 +562,18 @@ strong.character-status__readout {
   }
 }
 
-.character-sheet__attributes {
+.character-sheet__groups--stats > .character-sheet__group-stack {
+  row-gap: var(--space-control);
+}
+
+.character-sheet__quick-checks {
   padding-block-end: var(--space-control);
   border-block-end: 1px solid var(--line);
 }
 
-.character-sheet__groups--stats .character-sheet__attributes .record-fact-list {
+.character-sheet__groups--stats .character-sheet__quick-checks .record-fact-list {
   display: flex;
   flex-wrap: wrap;
-}
-
-.character-sheet__attributes .record-fact {
   font-variant-numeric: tabular-nums;
 }
 

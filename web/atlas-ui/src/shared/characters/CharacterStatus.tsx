@@ -76,7 +76,9 @@ export function CharacterStatus({
           tabIndex={-1}
         >
           <div className="character-status__line">
-            <span>Armor Class</span>
+            <span>
+              {armor_class.basis === "base" ? "Base Armor Class" : "Armor Class"}
+            </span>
             <strong className="character-status__readout">
               {acRow && acRow.facts.length > 1 ? (
                 <ValueExplanation
@@ -90,7 +92,7 @@ export function CharacterStatus({
                 armor_class.value
               )}
             </strong>
-            <small>{armor_class.basis === "base" ? "Base" : "At import"}</small>
+            {armor_class.basis === "imported" && <small>At import</small>}
           </div>
         </div>
       )}

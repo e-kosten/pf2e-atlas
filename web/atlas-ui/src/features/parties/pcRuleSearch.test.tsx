@@ -297,11 +297,7 @@ it("keeps preparations open for the same caster across a revision refresh and re
 });
 
 async function openAbilities() {
-  const entry = await waitFor(
-    () =>
-      screen.queryByRole("button", { name: "Rule links" }) ??
-      screen.getByRole("tab", { name: "Rule links" }),
-  );
+  const entry = await screen.findByRole("tab", { name: "Rule links" });
   fireEvent.click(entry);
 }
 
