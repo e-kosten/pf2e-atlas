@@ -43,6 +43,12 @@ partial data; incomplete authored lists and uncertain trait rules remain explici
 Unknown traits never become an empty trait list. Effect immunity such as mental
 immunity does not become blanket immunity to all conditions it could cause.
 
+Hazards inherit Sickened immunity under Player Core's Object Immunities and
+GM Core's hazard rules. Condition admission uses checked source declarations for
+specific exceptions. A broad removal of object immunities leaves the scope of
+the exception to the GM, who can apply Sickened through the usual immunity
+override. Saved condition sources continue to resolve as admitted.
+
 Independent saved condition sources retain identity, scope, parameters, duration
 and origin. Resolve scope before suppression and derive maintained grants without
 saving duplicate child rows. The resolver carries known and uncertain causes
@@ -189,6 +195,11 @@ aggregate baseline, matching Foundry's NPC model. Equipment changes already
 included in that total use a GM-entered net change. Existing condition replacements keep
 their precedence. Movement restrictions apply to the GM-adjusted subtotal and
 preserve zero. Unsupported or unavailable statistics do not get invented bases.
+
+Hazard Stealth uses the existing Stealth adjustment target. The hazard's
+Detection DC carries the same applied and suppressed modifiers, with the
+authored and effective totals each derived by adding 10. Future hazard
+initiative rolls use effective Stealth through the same statistic.
 
 Eligible literal inline DCs use the participant's applicable condition modifiers,
 typed stacking and NPC adjustment in the shared rules owner. The save statistic

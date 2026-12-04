@@ -18,7 +18,7 @@ pub(super) fn apply_all(block: &mut StatBlockView, adjustments: &[EncounterAdjus
             },
             value: adjustment.amount,
         };
-        if let Some(target) = statistic(&adjustment.target) {
+        if let Some(target) = statistic(block, &adjustment.target) {
             for stat in block.values.iter_mut().filter(|stat| stat.target == target) {
                 apply(stat, modifier.clone());
             }
@@ -71,13 +71,22 @@ pub(super) fn apply_all(block: &mut StatBlockView, adjustments: &[EncounterAdjus
     }
 }
 
-fn statistic(target: &AdjustmentTarget) -> Option<StatisticTarget> {
+fn statistic(block: &StatBlockView, target: &AdjustmentTarget) -> Option<StatisticTarget> {
     Some(match target {
         AdjustmentTarget::ArmorClass => StatisticTarget::ArmorClass,
         AdjustmentTarget::Fortitude => StatisticTarget::Save(StatisticSave::Fortitude),
         AdjustmentTarget::Reflex => StatisticTarget::Save(StatisticSave::Reflex),
         AdjustmentTarget::Will => StatisticTarget::Save(StatisticSave::Will),
         AdjustmentTarget::Perception => StatisticTarget::Perception,
+        AdjustmentTarget::Skill { key }
+            if key == "stealth"
+                && block
+                    .values
+                    .iter()
+                    .any(|stat| stat.target == StatisticTarget::HazardStealth) =>
+        {
+            StatisticTarget::HazardStealth
+        }
         AdjustmentTarget::Skill { key } => StatisticTarget::Skill(key.clone()),
         _ => return None,
     })
@@ -124,6 +133,9 @@ pub(in crate::encounters) fn targets(block: &StatBlockView) -> Vec<EncounterAdju
         .into_iter()
         .chain(block.values.iter().filter_map(|value| match &value.target {
             StatisticTarget::Skill(key) => Some(Skill { key: key.clone() }),
+            StatisticTarget::HazardStealth => Some(Skill {
+                key: "stealth".into(),
+            }),
             _ => None,
         }))
         .chain(block.speeds.iter().map(|speed| Speed {
@@ -165,7 +177,7 @@ pub(in crate::encounters) fn observe(
             .iter()
             .any(|modifier| modifier.source == adjustment_key)
     };
-    if let Some(statistic) = statistic(target) {
+    if let Some(statistic) = statistic(authored, target) {
         let Some(stat) = block.values.iter().find(|stat| stat.target == statistic) else {
             return vec![];
         };

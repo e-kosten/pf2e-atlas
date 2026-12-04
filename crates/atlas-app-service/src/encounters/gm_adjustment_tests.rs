@@ -2,6 +2,10 @@ use crate::test_support::{FixtureWorker, encounter_fixture_worker};
 use atlas_app_model::*;
 
 fn fixture() -> (FixtureWorker, String, String) {
+    fixture_for("actors:testCreature1000")
+}
+
+fn fixture_for(record_ref: &str) -> (FixtureWorker, String, String) {
     let f = encounter_fixture_worker();
     let encounter = f
         .worker
@@ -20,7 +24,7 @@ fn fixture() -> (FixtureWorker, String, String) {
                 request_id: crate::test_support::next_request_id(),
                 creature_scenario: None,
                 participant_variant: None,
-                record_ref: "actors:testCreature1000".into(),
+                record_ref: record_ref.into(),
                 quantity: 1,
                 initiative: Some(20),
             },
@@ -28,6 +32,55 @@ fn fixture() -> (FixtureWorker, String, String) {
         .unwrap();
     let detail = f.worker.encounter(&encounter).unwrap();
     (f, encounter, detail.participants[0].participant_key.clone())
+}
+
+#[test]
+fn hazard_gm_stealth_adjusts_detection_dc_and_initiative_without_replacing_saved_total() {
+    let (f, encounter, actor) = fixture_for("Test Hazard 1");
+    let target = AdjustmentTarget::Skill {
+        key: "stealth".into(),
+    };
+    let (preview, _) = apply(
+        &f,
+        &encounter,
+        &actor,
+        request(
+            &f,
+            &encounter,
+            "stealth",
+            EncounterAdjustmentAction::Add {
+                value: adjustment(target, 2),
+            },
+        ),
+    );
+    assert_eq!(
+        preview.rows,
+        vec![EncounterAdjustmentPreviewRow {
+            label: "Stealth".into(),
+            before: Some(12.into()),
+            after: Some(14.into()),
+            suppressed: false,
+        }]
+    );
+    let detail = f.worker.encounter(&encounter).unwrap();
+    let participant = &detail.participants[0];
+    assert_eq!(participant.initiative, Some(20));
+    let RecordBodyView::Hazard(hazard) = &participant.presentation.as_ref().unwrap().body else {
+        panic!("expected hazard");
+    };
+    assert_eq!(hazard.detection_dc.value, Some(24.into()));
+    assert_eq!(
+        hazard.detection_dc.adjustment.as_ref().unwrap().authored,
+        22.into()
+    );
+
+    let options = f.worker.encounter_initiative_options(&encounter).unwrap();
+    let stealth = options.participants[0]
+        .statistics
+        .iter()
+        .find(|stat| stat.key == "hazard.stealth")
+        .unwrap();
+    assert_eq!(stealth.modifier, 14);
 }
 
 fn request(

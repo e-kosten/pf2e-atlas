@@ -1139,6 +1139,10 @@ and explicit regain allocate retained action/reaction stock through the guarded
 event owner. Explicit Stunned loss uses that recorded remaining stock or the same
 source-backed regain forecast. Turn receipts recover before reference loading;
 new source-dependent allocations and Spend check the prepared reference revision.
+New Sickened applications to hazards use the printed object immunity default,
+checked exceptions and the GM's explicit override. Saved conditions continue to
+resolve through the existing cause path. Hazard Stealth adjustments feed both
+the Detection DC breakdown and future hazard initiative rolls.
 A rules-owned RegainPlan supplies allocation facts and the presentation adapter;
 regain and explicit Stunned recovery share one consumption reducer. Ordinary
 strikes evaluate display-only dice in a checked workspace read, retain the latest
