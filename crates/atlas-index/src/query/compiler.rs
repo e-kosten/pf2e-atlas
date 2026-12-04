@@ -545,17 +545,17 @@ fn compile_tree(
         format!("CASE WHEN ({state})='value' THEN ({value}) ELSE NULL END")
     };
     let truth = match &p.expression {
-        QueryExpression::ProgressionFromAnchor { link_type } => {
+        QueryExpression::ProgressionFromAnchor { link_types } => {
             crate::progression_paths::compile_progression_from_anchor(
-                reader, *link_type, parameters,
+                reader, link_types, parameters,
             )?
         }
         QueryExpression::ProgressionFrom {
             record_key,
-            link_type,
+            link_types,
             mode,
         } => crate::progression_paths::compile_progression_from(
-            reader, record_key, *link_type, *mode, parameters,
+            reader, record_key, link_types, *mode, parameters,
         )?,
         QueryExpression::Relationship { relationship } => {
             crate::relationship_query::compile_relationship(relationship, parameters)?

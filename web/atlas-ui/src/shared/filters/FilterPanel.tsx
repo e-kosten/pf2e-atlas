@@ -3,9 +3,9 @@ import { FilterDisclosure, FilterDisclosureButton } from "./FilterDisclosure";
 import { FilterFieldSelect } from "./FilterFieldSelect";
 import { ProgressionFromInput } from "./ProgressionFromInput";
 import {
-  DEFAULT_PROGRESSION_LINK_TYPE,
+  DEFAULT_PROGRESSION_LINK_TYPES,
   isProgressionDepth,
-  isProgressionLinkType,
+  normalizeProgressionLinkTypes,
   progressionDepthOptions,
 } from "./progressionFromOptions";
 import { useSearchToolbarMotion } from "./useSearchToolbarMotion";
@@ -1538,7 +1538,7 @@ function StructuredBuilder({
                     value: operator
                       ? transitionOperand(null, operator.operand, null)
                       : fieldId === PROGRESSION_FROM_CONDITION
-                        ? { recordKey: "", linkType: DEFAULT_PROGRESSION_LINK_TYPE }
+                        ? { recordKey: "", linkTypes: DEFAULT_PROGRESSION_LINK_TYPES }
                         : "",
                   },
                   path,
@@ -2199,18 +2199,17 @@ function BuilderValueEditor(props: ValueEditorProps) {
   );
   if (editing && props.field === PROGRESSION_FROM_CONDITION) {
     const { rule, replace } = editing;
-    const { recordKey, linkType } = rule.value ?? {};
+    const { recordKey, linkTypes } = rule.value ?? {};
     const key = typeof recordKey === "string" ? recordKey : "";
-    const selectedLinkType = isProgressionLinkType(linkType)
-      ? linkType
-      : DEFAULT_PROGRESSION_LINK_TYPE;
+    const selectedLinkTypes =
+      normalizeProgressionLinkTypes(linkTypes) ?? DEFAULT_PROGRESSION_LINK_TYPES;
     const generation =
       workspace.filterDiscoveryContext?.expected_artifact_generation ??
       editor.artifact_generation;
     return (
       <ProgressionFromInput
         recordKey={key}
-        linkType={selectedLinkType}
+        linkTypes={selectedLinkTypes}
         mode={isProgressionDepth(rule.operator) ? rule.operator : "direct"}
         presentation={
           generation === editor.artifact_generation
@@ -2228,12 +2227,12 @@ function BuilderValueEditor(props: ValueEditorProps) {
         excluded={!!rule.meta?.atlasExcluded}
         onRecordChange={(value) =>
           replace(
-            { ...rule, value: { recordKey: value, linkType: selectedLinkType } },
+            { ...rule, value: { recordKey: value, linkTypes: selectedLinkTypes } },
             false,
           )
         }
-        onLinkTypeChange={(value) =>
-          replace({ ...rule, value: { recordKey: key, linkType: value } }, false)
+        onLinkTypesChange={(value) =>
+          replace({ ...rule, value: { recordKey: key, linkTypes: value } }, false)
         }
         onModeChange={(operator) => replace({ ...rule, operator }, false)}
       />

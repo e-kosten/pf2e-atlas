@@ -1703,8 +1703,9 @@ export type ProgressionLinkType = typeof ProgressionLinkType[keyof typeof Progre
 
 export const ProgressionLinkType = {
   prerequisites: 'prerequisites',
-  offers_and_grants: 'offers_and_grants',
-  any: 'any',
+  offers: 'offers',
+  grants: 'grants',
+  required_dedications: 'required_dedications',
 } as const;
 
 export type ProgressionDepth = typeof ProgressionDepth[keyof typeof ProgressionDepth];
@@ -1768,10 +1769,12 @@ export const QuerySetMatch = {
 
 export type QueryExpression = {
   kind: 'progression_from_anchor';
-  link_type: ProgressionLinkType;
+  /** @minItems 1 */
+  link_types: ProgressionLinkType[];
 } | {
   kind: 'progression_from';
-  link_type: ProgressionLinkType;
+  /** @minItems 1 */
+  link_types: ProgressionLinkType[];
   mode: ProgressionDepth;
   record_key: RecordKey;
 } | {
@@ -2926,10 +2929,12 @@ export interface QueryRelationshipInputSchema {
 
 export type QueryExpressionInputSchema = {
   kind: 'progression_from_anchor';
-  link_type: ProgressionLinkType;
+  /** @minItems 1 */
+  link_types: ProgressionLinkType[];
 } | {
   kind: 'progression_from';
-  link_type: ProgressionLinkType;
+  /** @minItems 1 */
+  link_types: ProgressionLinkType[];
   mode: ProgressionDepth;
   record_key: RecordKey;
 } | {

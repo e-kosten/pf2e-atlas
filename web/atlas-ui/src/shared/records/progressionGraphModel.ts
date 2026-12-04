@@ -35,13 +35,14 @@ type Requirements = readonly ProgressionRequirementView[];
 type GraphAccess = {
   source: string;
   target: string;
+  connectorId: string;
   routes: readonly ProgressionPathAccessView[];
   optionRequirements: Requirements;
 };
 type GraphAddition = {
   item: GraphItem;
   requirements?: Requirements;
-  access?: GraphAccess;
+  access?: Omit<GraphAccess, "connectorId">;
 };
 export type GraphBranchPage = Extract<
   ProgressionView["result"],
@@ -111,7 +112,7 @@ export function graphContents(graph: GraphModel): GraphContents {
         if (source !== owner) references.push({ source, target: id });
       }
       if (id !== target) {
-        const edge = JSON.stringify([owner, entry.path, id, target]);
+        const edge = requirementId(owner, entry.path, id, target);
         relations.set(edge, { id: edge, source: id, target, alternative });
       }
       for (const child of entry.children)
@@ -135,22 +136,26 @@ export function graphContents(graph: GraphModel): GraphContents {
       )
       .map((edge) => [accessKey(edge.source, edge.target), edge.id]),
   );
-  for (const [key, { source, target, routes, optionRequirements }] of graph.access) {
+  for (const [
+    key,
+    { source, target, connectorId, routes, optionRequirements },
+  ] of graph.access) {
     for (const id of [source, target]) {
       const record = graph.records.get(id);
       if (record && !items.has(id)) items.set(id, record);
     }
     const matched = requirementsByPair.get(key);
-    const id = matched ?? key;
-    const relation = relations.get(id) ?? {
-      id,
+    const requirement = matched ? relations.get(matched) : undefined;
+    if (matched && matched !== connectorId) relations.delete(matched);
+    const relation = requirement ?? {
       source,
       target,
       alternative: false,
       accessOnly: true as const,
     };
-    relations.set(id, {
+    relations.set(connectorId, {
       ...relation,
+      id: connectorId,
       access: routes,
       optionRequirements: graph.requirements.get(target) ?? optionRequirements,
     });
@@ -160,6 +165,27 @@ export function graphContents(graph: GraphModel): GraphContents {
 
 function accessKey(source: string, target: string) {
   return JSON.stringify(["access", source, target]);
+}
+
+function requirementId(owner: string, path: string, source: string, target: string) {
+  return JSON.stringify([owner, path, source, target]);
+}
+
+function directRequirementId(
+  requirements: Requirements | undefined,
+  source: string,
+  target: string,
+) {
+  if (!requirements) return;
+  for (let index = requirements.length - 1; index >= 0; index--) {
+    const entry = requirements[index];
+    if (
+      entry.kind === "record" &&
+      entry.navigation &&
+      recordId(entry.navigation) === source
+    )
+      return requirementId(target, entry.path, source, target);
+  }
 }
 
 export function accessLabel({ kind, level }: ProgressionPathAccessView) {
@@ -267,11 +293,16 @@ export function expandGraphBranch(
       const id = recordId(addition.item.navigation!);
       records.set(id, addition.item);
       if (addition.requirements) requirements.set(id, addition.requirements);
-      if (addition.access)
-        access.set(
-          accessKey(addition.access.source, addition.access.target),
-          addition.access,
-        );
+      if (addition.access) {
+        const { source, target } = addition.access;
+        const key = accessKey(source, target);
+        // Later pages may supply another role for a connector already drawn.
+        const connectorId =
+          access.get(key)?.connectorId ??
+          directRequirementId(requirements.get(target), source, target) ??
+          key;
+        access.set(key, { ...addition.access, connectorId });
+      }
       changed = true;
     }
   }

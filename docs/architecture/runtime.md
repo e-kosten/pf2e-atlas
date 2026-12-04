@@ -877,17 +877,19 @@ See [ADR0057](./decisions/0057-relationship-scoped-search.md).
 Progression from conditions and Graph branches read the same directed
 connection relation. Named-record leaves point from the required record to
 the requiring record. Verified offers and grants point from the provider to
-the option or granted record. Class and ancestry pools use indexed membership,
+the option or granted record. Required dedication edges point from the class
+archetype to its required dedication. Class and ancestry pools use indexed membership,
 and a multiclass selector expands only to feats inside its checked class pool
 and level cap. The index checks declared grant candidates against retained
 source in the admitted read snapshot. Graph reads scope this work by endpoint.
+Search checks grant bodies only when Grants is among the selected types.
 Qualified casting and build conditions retain their authored context in Graph.
 
 Search walks selected connections with a deduplicating recursive read.
 It excludes the starting record and gives direct membership precedence.
 Final Search criteria and saved-list membership apply to the reachable roots.
 The picker finds exact starting records with outgoing connections of the
-selected type.
+selected types.
 
 Casting prerequisites reuse the stored progression expression at query time.
 A casting collection member corresponds to one casting expression leaf,

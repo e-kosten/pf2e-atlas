@@ -13,7 +13,7 @@ import { LinkConditionPicker } from "./LinkConditionPicker";
 
 function ProgressionFromPicker({
   open,
-  linkType,
+  linkTypes,
   onCancel,
   afterClose,
   onSelect,
@@ -24,7 +24,7 @@ function ProgressionFromPicker({
   return (
     <SearchPickerModal
       title="Choose a starting record"
-      fixedFilter={{ kind: "progression_from_anchor", link_type: linkType }}
+      fixedFilter={{ kind: "progression_from_anchor", link_types: linkTypes }}
       open={open}
       form={form}
       onCancel={onCancel}
@@ -39,7 +39,7 @@ function ProgressionFromPicker({
       selectedRecordKey={selection?.record.record_key ?? null}
       confirmLabel="Choose record"
       emptyPrompt="Search for a record."
-      emptyResults="No matching records for this link type."
+      emptyResults="No matching records for the selected connection types."
       focusSearchOnOpen
       footerLayout="actions"
       status={error && <span role="alert">{error}</span>}

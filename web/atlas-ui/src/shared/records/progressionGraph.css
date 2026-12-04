@@ -336,6 +336,14 @@
 .progression-graph__requirements + .progression-graph__requirements {
   border-block-start: 1px solid var(--line);
 }
+.progression-graph__branch-rows {
+  margin-block-start: 6px;
+}
+.progression-graph__branch-rows h6 {
+  margin: 0 0 2px;
+  color: var(--muted);
+  font-size: 0.75rem;
+}
 .progression-graph__requirements > summary {
   cursor: pointer;
   font-size: 0.8125rem;

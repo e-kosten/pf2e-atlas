@@ -2,6 +2,7 @@ import { compressToEncodedURIComponent } from "lz-string";
 import type { QueryPredicate, QueryRecordSelection } from "../../generated/atlas";
 import { decodeFilterUrl, encodeFilterUrl } from "./filterUrl";
 import {
+  DEFAULT_PROGRESSION_LINK_TYPES,
   progressionDepthOptions,
   progressionLinkTypeOptions,
 } from "./progressionFromOptions";
@@ -365,19 +366,19 @@ it("round-trips a filtered link without changing its target Boolean scope", () =
 });
 
 it.each(
-  progressionLinkTypeOptions.flatMap(({ value: link_type }) =>
-    progressionDepthOptions.map(({ value: mode }) => ({ link_type, mode })),
+  progressionLinkTypeOptions.flatMap(({ value }) =>
+    progressionDepthOptions.map(({ value: mode }) => ({ link_types: [value], mode })),
   ),
 )(
-  "round-trips $link_type progression at $mode within a group",
-  ({ link_type, mode }) => {
+  "round-trips $link_types progression at $mode within a group",
+  ({ link_types, mode }) => {
     const filter: QueryPredicate = {
       kind: "all_of",
       children: [
         {
           kind: "progression_from",
           record_key: "feats-srd:wYerMk6F1RZb0Fwt",
-          link_type,
+          link_types,
           mode,
         },
         { kind: "compare", field: "level", op: "eq", value: 4 },
@@ -389,3 +390,37 @@ it.each(
     expect(restored).toMatchObject(filter);
   },
 );
+
+const progressionRecord = "feats-srd:wYerMk6F1RZb0Fwt";
+
+it("gives reordered or repeated connection types the same share URL", () => {
+  const filter: QueryPredicate = {
+    kind: "progression_from",
+    record_key: progressionRecord,
+    link_types: DEFAULT_PROGRESSION_LINK_TYPES,
+    mode: "any_depth",
+  };
+  const encoded = encodeFilterUrl({
+    ...filter,
+    link_types: ["required_dedications", "offers", "grants", "offers", "prerequisites"],
+  });
+  expect(encoded).toBe(encodeFilterUrl(filter));
+  expect(decodeFilterUrl(encoded)).toMatchObject(filter);
+});
+
+it.each([
+  { linkTypes: "offers_and_grants" },
+  { linkTypes: [] },
+  { linkTypes: ["offers", "unsupported"] },
+])("rejects a progression URL with link types $linkTypes", ({ linkTypes }) => {
+  const encoded =
+    "4." +
+    compressToEncodedURIComponent(
+      JSON.stringify([
+        "a",
+        ["g", progressionRecord, linkTypes, "direct"],
+        ["c", "level", "eq", 4],
+      ]),
+    ).replace(/\+/g, "_");
+  expect(() => decodeFilterUrl(encoded)).toThrow("Invalid filter URL");
+});

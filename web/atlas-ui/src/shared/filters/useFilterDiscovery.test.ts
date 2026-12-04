@@ -552,7 +552,7 @@ it.each([
   ["a spell search", { kind: "in", field: "kind", values: ["spell"] }],
   [
     "the progression picker",
-    { kind: "progression_from_anchor", link_type: "offers_and_grants" },
+    { kind: "progression_from_anchor", link_types: ["offers", "grants"] },
   ],
 ] satisfies [string, QueryPredicate][])(
   "keeps a quick picker's counts through an edit to its own condition in %s",

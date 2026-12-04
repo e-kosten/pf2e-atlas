@@ -688,15 +688,15 @@ mod tests {
         };
         for (expression, expected) in [
             (
-                r#"progression_from("feats:record0000000001", "prerequisites", "direct")"#,
+                r#"progression_from("feats:record0000000001", ["prerequisites"], "direct")"#,
                 vec![2, 3],
             ),
             (
-                r#"progression_from("feats:record0000000001", "prerequisites", "any_depth")"#,
+                r#"progression_from("feats:record0000000001", ["prerequisites"], "any_depth")"#,
                 vec![2, 3, 4],
             ),
             (
-                r#"progression_from("feats:record0000000001", "prerequisites", "indirect")"#,
+                r#"progression_from("feats:record0000000001", ["prerequisites"], "indirect")"#,
                 vec![4],
             ),
             ("has_prerequisites == true", vec![1, 2, 3, 4, 5, 6, 7, 12]),
@@ -709,7 +709,7 @@ mod tests {
         }
         let anchors = crate::query::validate_query(&atlas_domain::QueryPredicate::new(
             atlas_domain::QueryExpression::ProgressionFromAnchor {
-                link_type: atlas_domain::ProgressionLinkType::Prerequisites,
+                link_types: [atlas_domain::ProgressionLinkType::Prerequisites].into(),
             },
         ))
         .unwrap();
@@ -1109,6 +1109,30 @@ mod tests {
         let reader = crate::test_support::open_reader(&path).unwrap();
         let anchor = "feats-srd:featdedication01".parse().unwrap();
         let target: RecordKey = "feats-srd:grantedfeat00001".parse().unwrap();
+        let search = |key, types, depth| {
+            let source = format!("progression_from('{key}', {types}, '{depth}') && level <= 4");
+            let predicate = crate::query::parse_where(&source).unwrap();
+            reader
+                .eligible_keys(
+                    &predicate,
+                    None,
+                    atlas_domain::ResultSort::attribute(
+                        atlas_domain::SortField::Name,
+                        atlas_domain::SortDirection::Asc,
+                    ),
+                    0,
+                    10,
+                )
+                .unwrap()
+                .keys
+        };
+        for types in ["['offers']", "['required_dedications']"] {
+            assert!(search(&anchor, types, "direct").is_empty());
+        }
+        assert_eq!(reader.read_metrics().source_body_decodes, 0);
+        assert_eq!(search(&anchor, "['grants']", "direct"), [target.clone()]);
+        assert_eq!(reader.read_metrics().source_body_decodes, 1);
+
         let graph = reader
             .read_progression_paths(&anchor, SourceRelationshipDirection::Outgoing, 0, 10)
             .unwrap();
@@ -1123,23 +1147,57 @@ mod tests {
             }]
         ));
 
-        let predicate = crate::query::parse_where(
-            r#"progression_from("feats-srd:jM72TjJ965jocBV8", "any", "indirect") && level <= 4"#,
+        let root = &"feats-srd:jM72TjJ965jocBV8".parse().unwrap();
+        for types in ["['grants']", "['prerequisites']"] {
+            assert!(search(root, types, "indirect").is_empty());
+        }
+        assert_eq!(
+            search(root, "['grants', 'prerequisites']", "indirect"),
+            [target]
+        );
+    }
+
+    #[test]
+    fn progression_connection_types_use_the_same_canonical_set_in_json_and_cel() {
+        let from_json = serde_json::from_value::<atlas_domain::QueryPredicate>(json!({
+            "kind": "progression_from",
+            "record_key": "feats-srd:jM72TjJ965jocBV8",
+            "link_types": ["grants", "offers", "grants"],
+            "mode": "direct"
+        }))
+        .unwrap();
+        let from_cel = crate::query::parse_where(
+            "progression_from('feats-srd:jM72TjJ965jocBV8', ['offers', 'grants'], 'direct')",
         )
         .unwrap();
-        let results = reader
-            .eligible_keys(
-                &predicate,
-                None,
-                atlas_domain::ResultSort::attribute(
-                    atlas_domain::SortField::Name,
-                    atlas_domain::SortDirection::Asc,
-                ),
-                0,
-                10,
-            )
-            .unwrap();
-        assert_eq!(results.keys, vec![target]);
+        assert_eq!(from_json.expression, from_cel.predicate().expression);
+        assert_eq!(
+            serde_json::to_value(from_json).unwrap()["link_types"],
+            json!(["offers", "grants"])
+        );
+    }
+
+    #[test]
+    fn progression_connection_types_require_a_nonempty_list_of_known_roles() {
+        for types in ["[]", "'prerequisites'", "['any']", "[4]"] {
+            let source =
+                format!("progression_from('feats-srd:jM72TjJ965jocBV8', {types}, 'direct')");
+            assert_eq!(
+                crate::query::parse_where(&source).unwrap_err().code,
+                "progression_from"
+            );
+        }
+        let empty_anchor = serde_json::from_value(json!({
+            "kind": "progression_from_anchor",
+            "link_types": []
+        }))
+        .unwrap();
+        assert_eq!(
+            crate::query::validate_query(&empty_anchor)
+                .unwrap_err()
+                .code,
+            "progression_from"
+        );
     }
 
     #[test]

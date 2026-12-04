@@ -162,10 +162,10 @@ fn lower(
                 }
             }
             "progression_from" => {
-                let [key, link_type, mode] = c.args.as_slice() else {
+                let [key, link_types, mode] = c.args.as_slice() else {
                     return Err(error(
                         "progression_from",
-                        "Provide a record key, link type, and depth",
+                        "Provide a record key, a list of connection types, and depth",
                         None,
                     ));
                 };
@@ -173,22 +173,30 @@ fn lower(
                     return Err(error("progression_from", "Use an exact record key", None));
                 };
                 use atlas_domain::{ProgressionDepth, ProgressionLinkType};
-                let link_type = match literal(link_type)? {
-                    QueryLiteral::String(value) if value == "prerequisites" => {
-                        ProgressionLinkType::Prerequisites
-                    }
-                    QueryLiteral::String(value) if value == "offers_and_grants" => {
-                        ProgressionLinkType::OffersAndGrants
-                    }
-                    QueryLiteral::String(value) if value == "any" => ProgressionLinkType::Any,
-                    _ => {
-                        return Err(error(
-                            "progression_from",
-                            "Use prerequisites, offers_and_grants, or any",
-                            None,
-                        ));
-                    }
+                let invalid_types = || {
+                    error(
+                        "progression_from",
+                        "Use a list of connection types: prerequisites, offers, grants, required_dedications",
+                        None,
+                    )
                 };
+                let Expr::List(list) = &link_types.expr else {
+                    return Err(invalid_types());
+                };
+                if !list.optional_indices.is_empty() {
+                    return Err(invalid_types());
+                }
+                let link_types = list
+                    .elements
+                    .iter()
+                    .map(|entry| {
+                        let QueryLiteral::String(value) = literal(entry)? else {
+                            return Err(invalid_types());
+                        };
+                        serde_json::from_value::<ProgressionLinkType>(value.into())
+                            .map_err(|_| invalid_types())
+                    })
+                    .collect::<Result<_, _>>()?;
                 let mode = match literal(mode)? {
                     QueryLiteral::String(mode) if mode == "direct" => ProgressionDepth::Direct,
                     QueryLiteral::String(mode) if mode == "any_depth" => ProgressionDepth::AnyDepth,
@@ -205,7 +213,7 @@ fn lower(
                     record_key: key
                         .parse()
                         .map_err(|_| error("progression_from", "Use an exact record key", None))?,
-                    link_type,
+                    link_types,
                     mode,
                 }
             }

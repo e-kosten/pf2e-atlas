@@ -8,7 +8,7 @@ import {
 } from "./queryBuilder";
 import { transitionOperand } from "./operatorTransitions";
 import { sameActorMetricMeasure } from "./actorMetricFields";
-import { DEFAULT_PROGRESSION_LINK_TYPE } from "./progressionFromOptions";
+import { DEFAULT_PROGRESSION_LINK_TYPES } from "./progressionFromOptions";
 
 /** Apply an operator/field change atomically before the new control is rendered. */
 export function normalizeBuilderEdit(
@@ -53,7 +53,7 @@ export function normalizeBuilderEdit(
         return {
           ...node,
           operator: "direct",
-          value: { recordKey: "", linkType: DEFAULT_PROGRESSION_LINK_TYPE },
+          value: { recordKey: "", linkTypes: DEFAULT_PROGRESSION_LINK_TYPES },
           meta: { ...node.meta, atlasExcluded: false },
         };
       if (node.field === BOOLEAN_CONDITION && oldRule?.field !== node.field)

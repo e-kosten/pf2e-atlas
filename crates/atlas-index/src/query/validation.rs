@@ -168,12 +168,19 @@ pub fn validate_query(predicate: &QueryPredicate) -> Result<ValidatedQuery, Quer
             }
         };
         let result = (|| match &p.expression {
-            QueryExpression::ProgressionFrom { .. }
-            | QueryExpression::ProgressionFromAnchor { .. } => {
+            QueryExpression::ProgressionFrom { link_types, .. }
+            | QueryExpression::ProgressionFromAnchor { link_types } => {
                 if scope.is_some() || inside_related {
                     return Err(error(
                         "mixed_scope",
                         "Progression paths apply to result records",
+                        None,
+                    ));
+                }
+                if link_types.is_empty() {
+                    return Err(error(
+                        "progression_from",
+                        "Choose at least one progression connection type",
                         None,
                     ));
                 }

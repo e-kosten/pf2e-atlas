@@ -4,7 +4,7 @@ import type { PickerSelection } from "../ui/pickers/SearchPickerModal";
 
 export type ProgressionFromPickerProps = {
   open: boolean;
-  linkType: ProgressionLinkType;
+  linkTypes: ProgressionLinkType[];
   onCancel: () => void;
   afterClose: () => void;
   onSelect: (selection: PickerSelection) => string | null;

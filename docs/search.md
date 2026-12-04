@@ -169,11 +169,13 @@ In **Advanced → Relationships**, **Progression from** finds records downstream
 of a starting record. Choose which connections to follow.
 
 - **Prerequisites** follows exact named-record requirements.
-- **Offers and grants** follows options and grants from their providers. For
-  example, Wrestler Dedication offers Combat Grab at level 4. Combat Grab still
-  has printed level 2 for the Search Level filter.
-- **Any progression path** can follow requirements, offers, and grants along
-  the same chain.
+- **Offers** follows options you can choose. Wrestler Dedication offers Combat
+  Grab at level 4. Combat Grab has printed level 2 for the Search Level filter.
+- **Grants** follows records automatically granted by their providers.
+- **Required dedications** follows class archetypes to their required dedication.
+
+All four are selected by default. Each step can use any selected connection
+type, including a different type from the preceding step.
 
 **Direct only** follows one connection. **Direct and indirect** follows the
 whole chain. **Indirect only** finds records whose shortest path under the
@@ -181,7 +183,7 @@ selected connection types has at least two steps. Other filters apply to the
 end of the path. For example, a level 4 filter still finds Doctor’s Visitation
 downstream of Battle Medicine through the level 2 Medic Dedication.
 
-The picker shows starting records with at least one connection of the selected
+The picker shows starting records with at least one outgoing connection of any selected
 type. Open the result’s Progression Graph to see the connections and how each
 route works. Qualified spell and build condition references appear on their
 requirement cards.

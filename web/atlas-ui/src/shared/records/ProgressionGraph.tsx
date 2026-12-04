@@ -59,11 +59,14 @@ import {
 } from "./progressionGraphSession";
 import type { ExpansionFraming, GraphViewport } from "./progressionGraphCamera";
 import type { GraphOrientation } from "./progressionGraphOrientation";
+import { edgeStyle, type ProgressionEdge } from "./progressionGraphLayout";
 import {
-  edgePatterns,
-  edgeStyle,
-  type ProgressionEdge,
-} from "./progressionGraphLayout";
+  connectionRoles,
+  connectionStyles,
+  connectionTreatment,
+  downstreamConnections,
+  type ConnectionTreatment,
+} from "./progressionGraphPresentation";
 import { ProgressionError } from "./ProgressionError";
 import {
   hasProgressionGraph,
@@ -530,6 +533,7 @@ function GraphWorkspace({
     (edge) => edge.access && edge.source === selected,
   );
   const ordinaryConnections = connections.filter((edge) => !edge.accessOnly);
+  const selectedTreatment = connector && connectionTreatment(connector);
   const accessOnlyUp =
     !inputs &&
     (providers.length > 0 ||
@@ -610,8 +614,8 @@ function GraphWorkspace({
     >
       <div className="progression-graph__identity">
         <h4 ref={inspectorHeading} tabIndex={-1} aria-label={connector?.ariaLabel}>
-          {connector ? (
-            connectionKind(connector)
+          {selectedTreatment ? (
+            connectionStyles[selectedTreatment].label
           ) : navigation ? (
             <AtlasLink
               {...recordDestination({
@@ -632,6 +636,13 @@ function GraphWorkspace({
         </h4>
         {!connector && item.level != null && (
           <div className="progression-graph__meta">Level {item.level}</div>
+        )}
+        {connector && selectedTreatment === "multiple" && (
+          <div className="progression-graph__meta">
+            {connectionRoles(connector)
+              .map((role) => connectionStyles[role].label)
+              .join(", ")}
+          </div>
         )}
         <Button
           type="text"
@@ -777,15 +788,8 @@ function GraphWorkspace({
                 onSelect={(id) => selectConnector(id, true)}
               />
             )}
-            <AccessConnections
-              title="Offers and grants"
-              edges={offerings}
-              direction="down"
-              contents={contents}
-              onSelect={(id) => selectConnector(id, true)}
-            />
             <DirectionSection
-              title="Required by"
+              title="Downstream connections"
               direction="down"
               branch={statuses?.get("down")}
               collapsible={graph.pruning.has("collapse-down")}
@@ -794,18 +798,34 @@ function GraphWorkspace({
               onReload={onReload}
               reloadLabel={reloadLabel}
             >
-              {dependents.length > 0 && (
-                <ul className="progression-graph__rows">
-                  {dependents.map((id) => (
-                    <li key={id}>
-                      <RelationshipRow
-                        label={contents.items.get(id)!.label}
-                        onSelect={() => select(id, true)}
+              {dependents.length > 0 || offerings.length > 0 ? (
+                <>
+                  {dependents.length > 0 && (
+                    <BranchRows title="Required by">
+                      <ul className="progression-graph__rows">
+                        {dependents.map((id) => (
+                          <li key={id}>
+                            <RelationshipRow
+                              label={contents.items.get(id)!.label}
+                              onSelect={() => select(id, true)}
+                            />
+                          </li>
+                        ))}
+                      </ul>
+                    </BranchRows>
+                  )}
+                  {offerings.length > 0 && (
+                    <BranchRows title="Access routes">
+                      <AccessRows
+                        edges={offerings}
+                        direction="down"
+                        contents={contents}
+                        onSelect={(id) => selectConnector(id, true)}
                       />
-                    </li>
-                  ))}
-                </ul>
-              )}
+                    </BranchRows>
+                  )}
+                </>
+              ) : null}
             </DirectionSection>
             {ordinaryConnections.length > 0 && (
               <details className="progression-graph__requirements">
@@ -842,14 +862,18 @@ function GraphWorkspace({
       )}
     </aside>
   );
-  const legend = (
-    <div className="progression-graph__legend">
-      <LegendItem kind="prerequisite">Prerequisite</LegendItem>
-      <LegendItem kind="reference">Referenced record</LegendItem>
-      <LegendItem kind="alternative">Alternative</LegendItem>
-      {layout.edges.some((edge) => edge.access) && (
-        <LegendItem kind="access">Offer or grant</LegendItem>
-      )}
+  const treatments = new Set(layout.edges.map(connectionTreatment));
+  const legend = treatments.size > 0 && (
+    <div
+      className="progression-graph__legend"
+      role="group"
+      aria-label="Connection legend"
+    >
+      {(Object.keys(connectionStyles) as ConnectionTreatment[])
+        .filter((kind) => treatments.has(kind))
+        .map((kind) => (
+          <LegendItem key={kind} kind={kind} />
+        ))}
     </div>
   );
 
@@ -891,14 +915,13 @@ function GraphWorkspace({
   );
 }
 
-function connectionKind(edge: ProgressionEdge) {
-  if (edge.reference) return "Referenced record";
-  if (edge.accessOnly)
-    return edge.access?.length === 1 ? accessLabel(edge.access[0]) : "Access";
-  if (edge.access)
-    return edge.alternative ? "Alternative and access" : "Prerequisite and access";
-  if (edge.alternative) return "Alternative";
-  return "Prerequisite";
+function BranchRows({ title, children }: { title: string; children: ReactNode }) {
+  return (
+    <section className="progression-graph__branch-rows" aria-label={title}>
+      <h6>{title}</h6>
+      {children}
+    </section>
+  );
 }
 
 type AccessRowsProps = {
@@ -993,13 +1016,8 @@ function connectionLabel(edge: ProgressionEdge, contents: GraphContents) {
   return owner ? `${edge.ariaLabel} (${owner})` : edge.ariaLabel;
 }
 
-function LegendItem({
-  kind,
-  children,
-}: {
-  kind: keyof typeof edgePatterns;
-  children: ReactNode;
-}) {
+function LegendItem({ kind }: { kind: ConnectionTreatment }) {
+  const { label, dash } = connectionStyles[kind];
   return (
     <span>
       <svg width="23" height="8" aria-hidden="true">
@@ -1010,10 +1028,10 @@ function LegendItem({
           y2="4"
           stroke="currentColor"
           strokeWidth={edgeStyle.strokeWidth}
-          strokeDasharray={edgePatterns[kind]}
+          strokeDasharray={dash}
         />
       </svg>
-      {children}
+      {label}
     </span>
   );
 }
@@ -1063,9 +1081,7 @@ function DirectionSection({
 }) {
   const status = branch?.status;
   const directionLabel =
-    controlLabel ?? (direction === "up" ? "prerequisites" : "required by");
-  const readLabel =
-    controlLabel ?? (direction === "up" ? "prerequisites" : "dependents");
+    controlLabel ?? (direction === "up" ? "prerequisites" : downstreamConnections);
   const fold = direction === "up" ? "collapse-up" : "collapse-down";
   const error =
     branch?.status === "failed"
@@ -1087,7 +1103,9 @@ function DirectionSection({
               size="small"
               data-expand={direction}
               aria-label={
-                status === "failed" ? `Retry ${readLabel}` : `Expand ${directionLabel}`
+                status === "failed"
+                  ? `Retry ${directionLabel}`
+                  : `Expand ${directionLabel}`
               }
               loading={status === "pending" ? { delay: loadingFeedbackDelay } : false}
               onClick={(event) => operate(direction, event.currentTarget)}
@@ -1114,7 +1132,7 @@ function DirectionSection({
           {status === "checking" && (
             <LoadingStatus
               className="progression-graph__meta"
-              label={`Checking ${readLabel}…`}
+              label={`Checking ${directionLabel}…`}
             />
           )}
         </div>

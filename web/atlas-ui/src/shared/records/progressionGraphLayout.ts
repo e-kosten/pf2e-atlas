@@ -5,6 +5,7 @@ import {
   type GraphContents,
   type GraphRelation,
 } from "./progressionGraphModel";
+import { connectionRoles, connectionStyles } from "./progressionGraphPresentation";
 
 export type GraphPoint = { x: number; y: number };
 export type ProgressionNode = {
@@ -33,12 +34,6 @@ export const edgeStyle = {
   arrowHalfWidth: 4,
   arrowGap: 3,
 };
-export const edgePatterns = {
-  prerequisite: undefined,
-  alternative: "6 3",
-  reference: "1 4",
-  access: "9 3 2 3",
-} as const;
 const arrowApproach = Math.ceil(
   edgeStyle.cornerRadius +
     edgeStyle.strokeWidth +
@@ -608,12 +603,19 @@ function renderLayout(
         (route) =>
           `${source.label} ${accessLabel(route).toLowerCase()} · ${target.label}`,
       ) ?? [];
+    const roles = connectionRoles(relation);
+    const types =
+      roles.length > 1
+        ? [roles.map((role) => connectionStyles[role].label).join(", ")]
+        : [];
     return {
       ...relation,
       data: {},
       ariaLabel: relation.reference
         ? `${target.label} references ${source.label}`
-        : [...(relation.accessOnly ? [] : [requirement]), ...routes].join(". "),
+        : [...types, ...(relation.accessOnly ? [] : [requirement]), ...routes].join(
+            ". ",
+          ),
       arrow: !relation.reference && !isJoin(target),
     };
   });

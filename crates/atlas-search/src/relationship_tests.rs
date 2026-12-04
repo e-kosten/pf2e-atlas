@@ -490,7 +490,7 @@ fn progression_from_admission_preserves_available_zero_match_roots() {
     let (mut service, _artifact) =
         open_input_fixture(input(vec![effect("aaaaaaaaaaaaaaaa", "Target", "")], false)).unwrap();
     let available = atlas_index::parse_where(
-        "progression_from('items:aaaaaaaaaaaaaaaa', 'prerequisites', 'any_depth')",
+        "progression_from('items:aaaaaaaaaaaaaaaa', ['prerequisites'], 'any_depth')",
     )
     .unwrap();
     assert_eq!(
@@ -504,8 +504,8 @@ fn progression_from_admission_preserves_available_zero_match_roots() {
         0
     );
     for expression in [
-        "!progression_from('items:missing000000000', 'prerequisites', 'direct')",
-        "true || progression_from('items:missing000000000', 'prerequisites', 'indirect')",
+        "!progression_from('items:missing000000000', ['prerequisites'], 'direct')",
+        "true || progression_from('items:missing000000000', ['prerequisites'], 'indirect')",
     ] {
         let missing = atlas_index::parse_where(expression).unwrap();
         assert!(service.validate_filter(missing.predicate()).is_err());

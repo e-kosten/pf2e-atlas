@@ -3,6 +3,8 @@ import { encodeFilterUrl } from "../src/shared/filters/filterUrl";
 
 const battleMedicine = "feats-srd:wYerMk6F1RZb0Fwt";
 const wrestlerDedication = "feats-srd:5npovgLMUlvtot2J";
+const warriorOfLegend = "classfeatures:HssOCNIpcsmoeQ8T";
+const connectionTypes = ["Prerequisites", "Offers", "Grants", "Required dedications"];
 
 async function openAdvanced(page: Page) {
   const advanced = page.getByRole("button", { name: "Advanced filters", exact: true });
@@ -27,9 +29,38 @@ async function setDepth(page: Page, drawer: Locator, name: string) {
   await page.getByRole("option", { name, exact: true }).click();
 }
 
-async function setLinkType(page: Page, drawer: Locator, name: string) {
-  await drawer.getByRole("combobox", { name: "Progression link type" }).click();
-  await page.getByRole("option", { name, exact: true }).click();
+async function openConnectionTypes(page: Page, drawer: Locator) {
+  const field = drawer.getByRole("combobox", { name: "Progression connection types" });
+  await field.click();
+  const option = (name: string) => page.getByRole("option", { name, exact: true });
+  await expect(option(connectionTypes[0])).toBeVisible();
+  return { field, option };
+}
+
+async function setConnectionTypes(page: Page, drawer: Locator, ...selected: string[]) {
+  const { field, option } = await openConnectionTypes(page, drawer);
+  for (const name of [
+    ...selected,
+    ...connectionTypes.filter((type) => !selected.includes(type)),
+  ]) {
+    const checked = String(selected.includes(name));
+    if ((await option(name).getAttribute("aria-selected")) !== checked) {
+      await option(name).click();
+      await expect(option(name)).toHaveAttribute("aria-selected", checked);
+    }
+  }
+  await field.press("Escape");
+  await expect(option(connectionTypes[0])).toBeHidden();
+}
+
+async function chooseStartingRecord(page: Page, recordKey: string, title: string) {
+  const picker = page.getByRole("dialog", { name: "Choose a starting record" });
+  const search = picker.getByRole("searchbox", { name: "Search records" });
+  await search.fill(title);
+  await search.press("Enter");
+  await picker.locator('[data-record-key="' + recordKey + '"]').click();
+  await picker.getByRole("button", { name: "Choose record", exact: true }).click();
+  await expect(picker).toBeHidden();
 }
 
 test("one progression condition edits all three depths and restores the exact record", async ({
@@ -40,20 +71,18 @@ test("one progression condition edits all three depths and restores the exact re
   await addCondition(drawer, "Progression from");
   const choose = drawer.getByRole("button", { name: "Choose starting record" });
   await expect(choose).toBeFocused();
-  await expect(
-    drawer.getByTitle("Any progression path", { exact: true }),
-  ).toBeVisible();
+  await expect(drawer.getByText("All connection types", { exact: true })).toBeVisible();
   await expect(drawer.getByTitle("Direct only", { exact: true })).toBeVisible();
-  await setLinkType(page, drawer, "Prerequisites");
+  const all = await openConnectionTypes(page, drawer);
+  for (const type of connectionTypes)
+    await expect(all.option(type)).toHaveAttribute("aria-selected", "true");
+  await all.field.press("Escape");
+  await setConnectionTypes(page, drawer, "Prerequisites");
+  const one = await openConnectionTypes(page, drawer);
+  await expect(one.option("Prerequisites")).toBeDisabled();
+  await one.field.press("Escape");
   await choose.press("Enter");
-
-  const picker = page.getByRole("dialog", { name: "Choose a starting record" });
-  const search = picker.getByRole("searchbox", { name: "Search records" });
-  await search.fill("Battle Medicine");
-  await search.press("Enter");
-  await picker.locator('[data-record-key="' + battleMedicine + '"]').click();
-  await picker.getByRole("button", { name: "Choose record", exact: true }).click();
-  await expect(picker).toBeHidden();
+  await chooseStartingRecord(page, battleMedicine, "Battle Medicine");
   const selected = drawer.getByRole("button", {
     name: "Change starting record Battle Medicine",
   });
@@ -93,7 +122,7 @@ test("a result level filter allows a lower-level prerequisite to connect the cha
       {
         kind: "progression_from",
         record_key: battleMedicine,
-        link_type: "prerequisites",
+        link_types: ["prerequisites"],
         mode: "indirect",
       },
       { kind: "compare", field: "level", op: "eq", value: 4 },
@@ -127,7 +156,7 @@ test("an unavailable starting record remains editable beside another condition",
       {
         kind: "progression_from",
         record_key: "feats-srd:missing000000000",
-        link_type: "offers_and_grants",
+        link_types: ["offers", "grants"],
         mode: "indirect",
       },
       { kind: "compare", field: "level", op: "eq", value: 4 },
@@ -159,7 +188,7 @@ test("the prerequisites picker follows exact indexed anchors across kinds", asyn
   await page.goto("/search?filter=" + filter);
   const drawer = await openAdvanced(page);
   await addCondition(drawer, "Progression from");
-  await setLinkType(page, drawer, "Prerequisites");
+  await setConnectionTypes(page, drawer, "Prerequisites");
   await drawer.getByRole("button", { name: "Choose starting record" }).click();
   const picker = page.getByRole("dialog", { name: "Choose a starting record" });
   const search = picker.getByRole("searchbox", { name: "Search records" });
@@ -173,7 +202,7 @@ test("the prerequisites picker follows exact indexed anchors across kinds", asyn
   ).toHaveCount(0);
 });
 
-test("offers use the selected starting record and keep its identity when the link type changes", async ({
+test("offers use the selected starting record and keep its identity when the connection types change", async ({
   page,
 }) => {
   const filter = encodeFilterUrl({
@@ -185,15 +214,9 @@ test("offers use the selected starting record and keep its identity when the lin
   await page.goto("/search?filter=" + filter);
   const drawer = await openAdvanced(page);
   await addCondition(drawer, "Progression from");
-  await setLinkType(page, drawer, "Offers and grants");
+  await setConnectionTypes(page, drawer, "Offers");
   await drawer.getByRole("button", { name: "Choose starting record" }).click();
-  const picker = page.getByRole("dialog", { name: "Choose a starting record" });
-  const search = picker.getByRole("searchbox", { name: "Search records" });
-  await search.fill("Wrestler Dedication");
-  await search.press("Enter");
-  await picker.locator('[data-record-key="' + wrestlerDedication + '"]').click();
-  await picker.getByRole("button", { name: "Choose record", exact: true }).click();
-  await expect(picker).toBeHidden();
+  await chooseStartingRecord(page, wrestlerDedication, "Wrestler Dedication");
 
   const results = page.getByRole("region", { name: "Search results" });
   const combatGrab = results.getByRole("link", { name: /^Combat Grab\b/ });
@@ -201,12 +224,46 @@ test("offers use the selected starting record and keep its identity when the lin
     name: "Change starting record Wrestler Dedication",
   });
   await expect(combatGrab).toBeVisible();
-  await setLinkType(page, drawer, "Prerequisites");
+  await setConnectionTypes(page, drawer, "Prerequisites");
   await expect(combatGrab).toHaveCount(0);
   await expect(selected).toBeVisible();
-  await setLinkType(page, drawer, "Any progression path");
+  await setConnectionTypes(page, drawer, "Offers", "Grants");
   await expect(combatGrab).toBeVisible();
   await expect(selected).toBeVisible();
+});
+
+test("the selected connection types distinguish offers, grants and required dedications", async ({
+  page,
+}) => {
+  const starts = [
+    { key: wrestlerDedication, name: "Titan Wrestler", link_types: ["grants"] },
+    {
+      key: warriorOfLegend,
+      name: "Warrior of Legend Dedication",
+      link_types: ["required_dedications"],
+    },
+  ] as const;
+  for (const { key, name, link_types } of starts) {
+    const progression = {
+      kind: "progression_from",
+      record_key: key,
+      mode: "direct",
+    } as const;
+    const results = page.getByRole("region", { name: "Search results" });
+    const row = results.getByRole("link", { name: new RegExp("^" + name + "\\b") });
+    const selected = encodeFilterUrl({ ...progression, link_types: [...link_types] });
+    await page.goto("/search?filter=" + selected);
+    await expect(row).toBeVisible();
+    const offers = encodeFilterUrl({ ...progression, link_types: ["offers"] });
+    await page.goto("/search?filter=" + offers);
+    if (key === wrestlerDedication)
+      await expect(results.getByRole("link", { name: /^Combat Grab\b/ })).toBeVisible();
+    else
+      await expect(
+        results.getByText("No matching records.", { exact: true }),
+      ).toBeVisible();
+    await expect(row).toHaveCount(0);
+  }
 });
 
 test("Advanced prerequisite presence conditions compose with a progression filter", async ({
@@ -215,7 +272,7 @@ test("Advanced prerequisite presence conditions compose with a progression filte
   const filter = encodeFilterUrl({
     kind: "progression_from",
     record_key: battleMedicine,
-    link_type: "prerequisites",
+    link_types: ["prerequisites"],
     mode: "any_depth",
   });
   await page.goto("/search?filter=" + filter);
@@ -239,4 +296,65 @@ test("Advanced prerequisite presence conditions compose with a progression filte
   }
   await expect(visit).toBeVisible();
   await expect(medic).toHaveCount(0);
+});
+
+test("Saved Lists restores combined connection types beside a Level limit", async ({
+  page,
+}) => {
+  const slug = "progression-filter-" + crypto.randomUUID();
+  const created = await page.request.post("/api/lists", {
+    data: { slug, name: "Progression filter check" },
+  });
+  expect(created.ok()).toBeTruthy();
+  const { list } = await created.json();
+  try {
+    for (const record_ref of [
+      "feats-srd:dF1HR6TqyMz03o6F",
+      "feats-srd:KxaYlC50zzHysJj8",
+      "feats-srd:w0nSRBNwexM5Dh0D",
+    ]) {
+      const added = await page.request.post(`/api/lists/${slug}/items`, {
+        data: { record_ref },
+      });
+      expect(added.ok()).toBeTruthy();
+    }
+    await page.goto(`/lists/${slug}`);
+    const drawer = await openAdvanced(page);
+    await addCondition(drawer, "Progression from");
+    await setConnectionTypes(page, drawer, "Offers", "Grants");
+    await drawer.getByRole("button", { name: "Choose starting record" }).click();
+    await chooseStartingRecord(page, wrestlerDedication, "Wrestler Dedication");
+    const combatGrab = page.getByRole("link", { name: /^Combat Grab\b/ });
+    const titanWrestler = page.getByRole("link", { name: /^Titan Wrestler\b/ });
+    const whirlingThrow = page.getByRole("link", { name: /^Whirling Throw\b/ });
+    await expect(whirlingThrow).toBeVisible();
+    await addCondition(drawer, "Level");
+    const maximumName = /^Level(?: \/ Rank)? maximum$/i;
+    await drawer.getByRole("textbox", { name: maximumName }).fill("4");
+    await expect(combatGrab).toBeVisible();
+    await expect(titanWrestler).toBeVisible();
+    await expect(whirlingThrow).toHaveCount(0);
+
+    await page.reload();
+    await expect(combatGrab).toBeVisible();
+    await expect(titanWrestler).toBeVisible();
+    await expect(whirlingThrow).toHaveCount(0);
+    const restored = await openAdvanced(page);
+    await expect(restored.getByRole("textbox", { name: maximumName })).toHaveValue("4");
+    await expect(
+      restored.getByRole("button", {
+        name: "Change starting record Wrestler Dedication",
+      }),
+    ).toBeVisible();
+    const { field, option } = await openConnectionTypes(page, restored);
+    for (const type of connectionTypes)
+      await expect(option(type)).toHaveAttribute(
+        "aria-selected",
+        String(type === "Offers" || type === "Grants"),
+      );
+    await field.press("Escape");
+  } finally {
+    const deleted = await page.request.delete(`/api/lists/${list.list_key}`);
+    expect(deleted.ok()).toBeTruthy();
+  }
 });

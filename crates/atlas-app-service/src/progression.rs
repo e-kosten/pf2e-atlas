@@ -329,17 +329,25 @@ fn path_page(
 fn path_access_label(kind: ProgressionAccessKind) -> (ProgressionPathAccessKind, &'static str) {
     use ProgressionAccessKind::*;
     use ProgressionPathAccessKind::{Grant, Offer, RequiredDedication};
-    match kind {
-        ArchetypeFeat => (Offer, "Archetype feat"),
-        ClassFeat => (Offer, "Class feat"),
-        ClassOption => (Offer, "Class choice"),
-        ClassArchetypeEntry => (Offer, "Class archetype"),
-        ClassArchetypeDedication => (RequiredDedication, "Required dedication"),
-        MulticlassFeat => (Offer, "Multiclass feat"),
-        AncestryFeat => (Offer, "Ancestry feat"),
-        ScheduledGrant => (Grant, "Scheduled grant"),
-        FixedGrant => (Grant, "Fixed grant"),
-    }
+    let role = if kind.is_grant() {
+        Grant
+    } else if kind.is_required_dedication() {
+        RequiredDedication
+    } else {
+        Offer
+    };
+    let label = match kind {
+        ArchetypeFeat => "Archetype feat",
+        ClassFeat => "Class feat",
+        ClassOption => "Class choice",
+        ClassArchetypeEntry => "Class archetype",
+        ClassArchetypeDedication => "Required dedication",
+        MulticlassFeat => "Multiclass feat",
+        AncestryFeat => "Ancestry feat",
+        ScheduledGrant => "Scheduled grant",
+        FixedGrant => "Fixed grant",
+    };
+    (role, label)
 }
 
 fn available_through(

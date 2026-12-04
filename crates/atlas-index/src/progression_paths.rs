@@ -16,7 +16,10 @@ use rusqlite::{
     Row, params_from_iter,
     types::{Value, ValueRef},
 };
-use std::{cell::RefCell, collections::BTreeMap};
+use std::{
+    cell::RefCell,
+    collections::{BTreeMap, BTreeSet},
+};
 
 // The projected occurrence path identifies a typed expression. For example,
 // /requirements/0/expression/children/1 becomes $[0].expression.children[1].
@@ -44,13 +47,23 @@ pub enum ProgressionAccessKind {
 }
 
 impl ProgressionAccessKind {
+    const REQUIRED_DEDICATION_KIND: &str = "class_archetype_dedication";
+
+    pub fn is_required_dedication(self) -> bool {
+        self == Self::ClassArchetypeDedication
+    }
+
+    pub fn is_grant(self) -> bool {
+        matches!(self, Self::ScheduledGrant | Self::FixedGrant)
+    }
+
     fn parse(value: &str) -> Result<Self, IndexError> {
         Ok(match value {
             "archetype_feat" => Self::ArchetypeFeat,
             "class_feat" => Self::ClassFeat,
             "class_option" => Self::ClassOption,
             "class_archetype_entry" => Self::ClassArchetypeEntry,
-            "class_archetype_dedication" => Self::ClassArchetypeDedication,
+            Self::REQUIRED_DEDICATION_KIND => Self::ClassArchetypeDedication,
             "multiclass_feat" => Self::MulticlassFeat,
             "ancestry_feat" => Self::AncestryFeat,
             "scheduled_grant" => Self::ScheduledGrant,
@@ -89,14 +102,14 @@ pub struct ProgressionPathNeighbor {
 pub(crate) fn compile_progression_from(
     reader: Option<&SqliteIndexReader>,
     record_key: &RecordKey,
-    link_type: ProgressionLinkType,
+    link_types: &BTreeSet<ProgressionLinkType>,
     mode: ProgressionDepth,
     parameters: &mut Vec<Value>,
 ) -> Result<String, IndexError> {
     let key = parameter(parameters, record_key.to_string().into());
     let endpoint = (mode == ProgressionDepth::Direct)
         .then_some((record_key, SourceRelationshipDirection::Outgoing));
-    let edges = connection_sql(reader, link_type, endpoint, parameters)?;
+    let edges = connection_sql(reader, link_types, endpoint, parameters)?;
     let anchor_filter = if endpoint.is_some() {
         " WHERE source=(SELECT id FROM anchor)"
     } else {
@@ -130,16 +143,16 @@ pub(crate) fn compile_progression_from(
 
 pub(crate) fn compile_progression_from_anchor(
     reader: Option<&SqliteIndexReader>,
-    link_type: ProgressionLinkType,
+    link_types: &BTreeSet<ProgressionLinkType>,
     parameters: &mut Vec<Value>,
 ) -> Result<String, IndexError> {
-    let edges = connection_sql(reader, link_type, None, parameters)?;
+    let edges = connection_sql(reader, link_types, None, parameters)?;
     Ok(format!("r.record_id IN (SELECT source FROM ({edges}))"))
 }
 
 fn connection_sql(
     reader: Option<&SqliteIndexReader>,
-    link_type: ProgressionLinkType,
+    link_types: &BTreeSet<ProgressionLinkType>,
     endpoint: Option<(&RecordKey, SourceRelationshipDirection)>,
     parameters: &mut Vec<Value>,
 ) -> Result<String, IndexError> {
@@ -157,7 +170,11 @@ fn connection_sql(
                 NULL AS mechanism,NULL AS ancestry_trait
          FROM relationship_occurrences o {occurrence_index} {NAMED_PREREQUISITE_JOINS}"
     );
-    if link_type == ProgressionLinkType::Prerequisites {
+    use ProgressionLinkType::{Grants, Offers, Prerequisites, RequiredDedications};
+    let offers = link_types.contains(&Offers);
+    let grants = link_types.contains(&Grants);
+    let dedications = link_types.contains(&RequiredDedications);
+    if !offers && !grants && !dedications {
         return Ok(prerequisite);
     }
     let reader = reader.ok_or_else(|| {
@@ -169,43 +186,81 @@ fn connection_sql(
         .as_ref()
         .filter(|preparation| preparation.source_package.as_deref() == Some("pf2e"))
     else {
-        return Ok(if link_type == ProgressionLinkType::Any {
+        return Ok(if link_types.contains(&Prerequisites) {
             prerequisite
         } else {
-            format!("SELECT * FROM ({prerequisite}) WHERE 0")
+            format!("{prerequisite} AND 0")
         });
     };
-    let grants = reader.progression_grant_input(endpoint)?;
-    let grants = parameter(parameters, grants.into());
-    let packs = parameter(
-        parameters,
-        serde_json::to_string(&preparation.pack_systems)?.into(),
-    );
-    let classes = parameter(
-        parameters,
-        serde_json::to_string(
-            &CLASSES
-                .iter()
-                .map(|class| (class.id, class.slug, class.sha256))
-                .collect::<Vec<_>>(),
-        )?
-        .into(),
-    );
-    let prerequisites = if link_type == ProgressionLinkType::Any {
-        format!("UNION ALL {prerequisite}")
-    } else {
-        String::new()
-    };
 
-    let class_kind = crate::query::root_kind::CLASSIFICATION_SQL;
-    Ok(format!(
-        "WITH
-         eligible_packs AS (
-             SELECT pack_id FROM packs
-             WHERE NOT EXISTS(SELECT 1 FROM json_each({packs}) excluded
-                              WHERE excluded.key=pack_id AND excluded.value IS NOT 'pf2e')
-         ),
-         verified_classes AS (
+    let mut definitions = Vec::new();
+    let mut branches = Vec::new();
+    if link_types.contains(&Prerequisites) {
+        branches.push(prerequisite);
+    }
+    if offers || dedications {
+        let packs = parameter(
+            parameters,
+            serde_json::to_string(&preparation.pack_systems)?.into(),
+        );
+        definitions.push(format!(
+            "eligible_packs AS (
+                SELECT pack_id FROM packs
+                WHERE NOT EXISTS(SELECT 1 FROM json_each({packs}) excluded
+                                 WHERE excluded.key=pack_id AND excluded.value IS NOT 'pf2e')
+             )"
+        ));
+        let dedication_kind = ProgressionAccessKind::REQUIRED_DEDICATION_KIND;
+        let dedication_filter = match (offers, dedications) {
+            (true, false) => format!(
+                " AND json_extract(o.details_json,'$.feat_access.kind')<>'{dedication_kind}'"
+            ),
+            (false, true) => format!(
+                " AND json_extract(o.details_json,'$.feat_access.kind')='{dedication_kind}'"
+            ),
+            _ => String::new(),
+        };
+        definitions.push(format!(
+            "explicit_access AS {materialized} (
+             SELECT o.record_id AS source,o.target_record_id AS target,o.occurrence_id,
+                    json_extract(o.details_json,'$.feat_access') mechanism,
+                    json_object('record',s.key,'owners',json(o.owners_json),'field',o.field_path) locator,
+                    t.level AS printed_level
+             FROM relationship_occurrences o {occurrence_index}
+             JOIN records s ON s.record_id=o.record_id
+             JOIN eligible_packs sp ON sp.pack_id=s.pack_id
+             JOIN records t ON t.record_id=o.target_record_id
+             JOIN eligible_packs tp ON tp.pack_id=t.pack_id
+             WHERE o.kind='FeatAccess' AND o.origin='structured' AND o.resolution='resolved_record'
+               AND o.owners_json='[]' AND t.record_id<>s.record_id{dedication_filter}
+         )"
+        ));
+        branches.push(
+            "SELECT source,target,json_extract(mechanism,'$.kind') AS kind,
+                'offer:' || occurrence_id AS witness,json_extract(mechanism,'$.level') AS level,
+                CASE WHEN json_extract(mechanism,'$.kind')='archetype_feat'
+                       AND printed_level<>json_extract(mechanism,'$.level')
+                     THEN printed_level END AS feat_level,
+                NULL AS selector_level,coalesce(json_extract(mechanism,'$.evidence.field'),locator)
+                AS evidence,NULL AS occurrence_path,mechanism,NULL AS ancestry_trait
+         FROM explicit_access WHERE json_extract(mechanism,'$.kind')<>'multiclass_pool'"
+                .to_owned(),
+        );
+    }
+    if offers {
+        let classes = parameter(
+            parameters,
+            serde_json::to_string(
+                &CLASSES
+                    .iter()
+                    .map(|class| (class.id, class.slug, class.sha256))
+                    .collect::<Vec<_>>(),
+            )?
+            .into(),
+        );
+        let class_kind = crate::query::root_kind::CLASSIFICATION_SQL;
+        definitions.push(format!(
+            "verified_classes AS (
              SELECT cl.record_id,json_extract(identity.value,'$[1]') slug
              FROM json_each({classes}) identity
              JOIN records cl ON cl.key='classes:' || json_extract(identity.value,'$[0]')
@@ -221,30 +276,10 @@ fn connection_sql(
              WHERE r.traits_state='value' AND ({class_kind})='class_feat'
                AND NOT EXISTS (SELECT 1 FROM trait_members t
                                WHERE t.record_key=r.key AND t.owners_json='[]' AND t.value='archetype')
-         ),
-         explicit_access AS {materialized} (
-             SELECT o.record_id AS source,o.target_record_id AS target,o.occurrence_id,
-                    json_extract(o.details_json,'$.feat_access') mechanism,
-                    json_object('record',s.key,'owners',json(o.owners_json),'field',o.field_path) locator,
-                    t.level AS printed_level
-             FROM relationship_occurrences o {occurrence_index}
-             JOIN records s ON s.record_id=o.record_id
-             JOIN eligible_packs sp ON sp.pack_id=s.pack_id
-             JOIN records t ON t.record_id=o.target_record_id
-             JOIN eligible_packs tp ON tp.pack_id=t.pack_id
-             WHERE o.kind='FeatAccess' AND o.origin='structured' AND o.resolution='resolved_record'
-               AND o.owners_json='[]' AND t.record_id<>s.record_id
-         )
-         SELECT source,target,json_extract(mechanism,'$.kind') AS kind,
-                'offer:' || occurrence_id AS witness,json_extract(mechanism,'$.level') AS level,
-                CASE WHEN json_extract(mechanism,'$.kind')='archetype_feat'
-                       AND printed_level<>json_extract(mechanism,'$.level')
-                     THEN printed_level END AS feat_level,
-                NULL AS selector_level,coalesce(json_extract(mechanism,'$.evidence.field'),locator)
-                AS evidence,NULL AS occurrence_path,mechanism,NULL AS ancestry_trait
-         FROM explicit_access WHERE json_extract(mechanism,'$.kind')<>'multiclass_pool'
-         UNION ALL
-         SELECT class_id,feat_id,'class_feat','class',level,NULL,NULL,NULL,NULL,NULL,NULL
+         )"
+        ));
+        branches.push(
+            "SELECT class_id,feat_id,'class_feat','class',level,NULL,NULL,NULL,NULL,NULL,NULL
          FROM class_feats
          UNION ALL
          SELECT a.source,f.feat_id,'multiclass_feat','selector:' || a.occurrence_id,NULL,f.level,
@@ -270,14 +305,28 @@ fn connection_sql(
          WHERE pool.ancestry_access_json IS NOT NULL AND r.source_type='feat'
            AND r.record_id<>pool.record_id
            AND EXISTS(SELECT 1 FROM ability_projection a
-                      WHERE a.root_record_id=r.record_id AND a.category='ancestry')
-         UNION ALL
-         SELECT json_extract(value,'$[0]'),json_extract(value,'$[1]'),json_extract(value,'$[2]'),
-                'grant:' || json_extract(value,'$[3]'),json_extract(value,'$[4]'),
-                NULL,NULL,json_extract(value,'$[5]'),NULL,NULL,NULL
-         FROM json_each({grants})
-         {prerequisites}"
-    ))
+                      WHERE a.root_record_id=r.record_id AND a.category='ancestry')"
+                .to_owned(),
+        );
+    }
+    if grants {
+        let input = parameter(parameters, reader.progression_grant_input(endpoint)?.into());
+        branches.push(format!(
+            "SELECT json_extract(value,'$[0]') AS source,json_extract(value,'$[1]') AS target,
+                json_extract(value,'$[2]') AS kind,'grant:' || json_extract(value,'$[3]') AS witness,
+                json_extract(value,'$[4]') AS level,NULL AS feat_level,NULL AS selector_level,
+                json_extract(value,'$[5]') AS evidence,NULL AS occurrence_path,
+                NULL AS mechanism,NULL AS ancestry_trait
+         FROM json_each({input})"
+        ));
+    }
+
+    let edges = branches.join(" UNION ALL ");
+    if definitions.is_empty() {
+        Ok(edges)
+    } else {
+        Ok(format!("WITH {} {edges}", definitions.join(", ")))
+    }
 }
 
 // Repeated facet alternatives share the same checked bodies only inside the
@@ -418,7 +467,7 @@ impl SqliteIndexReader {
         let anchor = parameter(&mut parameters, key.to_string().into());
         let edges = connection_sql(
             Some(self),
-            ProgressionLinkType::Any,
+            &ProgressionLinkType::ALL.into_iter().collect(),
             Some((key, direction)),
             &mut parameters,
         )?;

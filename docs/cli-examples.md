@@ -225,14 +225,14 @@ Prerequisite filters find feats with matching leaves in their modeled requiremen
 atlas search --where 'feat.skill_prerequisites.exists(p, p.skill == "medicine" && p.rank == "trained")'
 atlas search --trait dedication --where 'feat.attribute_prerequisites.exists(p, p.attribute == "charisma" && p.minimum == 2)'
 # Find records at least two prerequisite steps downstream of Battle Medicine.
-atlas search --where 'progression_from("feats-srd:wYerMk6F1RZb0Fwt", "prerequisites", "indirect")'
+atlas search --where 'progression_from("feats-srd:wYerMk6F1RZb0Fwt", ["prerequisites"], "indirect")'
 ```
 
-`progression_from` takes an exact starting record key, a connection type
-(`prerequisites`, `offers_and_grants`, or `any`), and a depth
-(`direct`, `any_depth`, or `indirect`). The indirect mode matches records
-whose shortest path under the selected connection type takes at least two
-steps. Use `any` to follow a chain that mixes connection types.
+`progression_from` takes an exact starting record key, a nonempty list of
+connection types (`prerequisites`, `offers`, `grants`, `required_dedications`),
+and a depth (`direct`, `any_depth`, or `indirect`). Each step can use any
+of the selected types. The indirect mode matches records whose shortest path
+under those types takes at least two steps.
 
 Use `feat.casting_prerequisites` to find authored casting requirements.
 Match the exact spell key and its access route in one condition. The

@@ -1,4 +1,4 @@
-import { Button, Typography } from "antd";
+import { Button, Select, Typography } from "antd";
 import { useContext, useState } from "react";
 import type {
   ProgressionDepth,
@@ -8,7 +8,7 @@ import type {
 import { CompactSelect } from "../ui/pickers/CompactSelect";
 import {
   isProgressionDepth,
-  isProgressionLinkType,
+  normalizeProgressionLinkTypes,
   progressionDepthOptions,
   progressionLinkTypeOptions,
 } from "./progressionFromOptions";
@@ -22,12 +22,12 @@ type OpenPicker = {
   open: boolean;
   draft: string;
   opener: HTMLElement;
-  linkType: ProgressionLinkType;
+  linkTypes: ProgressionLinkType[];
 };
 
 export function ProgressionFromInput({
   recordKey,
-  linkType,
+  linkTypes,
   mode,
   presentation,
   generation,
@@ -36,11 +36,11 @@ export function ProgressionFromInput({
   disabled,
   excluded,
   onRecordChange,
-  onLinkTypeChange,
+  onLinkTypesChange,
   onModeChange,
 }: {
   recordKey: string;
-  linkType: ProgressionLinkType;
+  linkTypes: ProgressionLinkType[];
   mode: ProgressionDepth;
   presentation: ProgressionFromRecordView | undefined;
   generation: string | undefined;
@@ -49,7 +49,7 @@ export function ProgressionFromInput({
   disabled?: boolean;
   excluded: boolean;
   onRecordChange: (key: string) => void;
-  onLinkTypeChange: (type: ProgressionLinkType) => void;
+  onLinkTypesChange: (types: ProgressionLinkType[]) => void;
   onModeChange: (mode: ProgressionDepth) => void;
 }) {
   const hasPicker = !!useContext(ProgressionFromPickerContext);
@@ -66,6 +66,7 @@ export function ProgressionFromInput({
   const label = !recordKey
     ? "Choose starting record"
     : (record?.title ?? (record ? "Record unavailable" : recordKey));
+  const allLinkTypes = linkTypes.length === progressionLinkTypeOptions.length;
   function close() {
     setPicker((current) => current && { ...current, open: false });
   }
@@ -83,19 +84,32 @@ export function ProgressionFromInput({
             open: true,
             draft: draftIdentity(),
             opener: event.currentTarget,
-            linkType,
+            linkTypes,
           })
         }
       >
         {label}
       </Button>
-      <CompactSelect
-        aria-label="Progression link type"
-        popupMatchSelectWidth={false}
-        value={linkType}
-        options={progressionLinkTypeOptions}
+      <Select
+        className="filter-progression-from__types"
+        aria-label="Progression connection types"
+        mode="multiple"
+        showSearch={false}
+        virtual={false}
+        maxTagCount={allLinkTypes ? 0 : "responsive"}
+        maxTagPlaceholder={
+          allLinkTypes
+            ? "All connection types"
+            : (omittedValues) => "+" + omittedValues.length
+        }
+        value={linkTypes}
+        options={progressionLinkTypeOptions.map((option) => ({
+          ...option,
+          disabled: linkTypes.length === 1 && linkTypes[0] === option.value,
+        }))}
         onChange={(value) => {
-          if (isProgressionLinkType(value)) onLinkTypeChange(value);
+          const selected = normalizeProgressionLinkTypes(value);
+          if (selected) onLinkTypesChange(selected);
         }}
         disabled={disabled || !canPick}
       />
@@ -113,7 +127,7 @@ export function ProgressionFromInput({
       {hasPicker && picker && (
         <ProgressionFromPickerHost
           open={picker.open}
-          linkType={picker.linkType}
+          linkTypes={picker.linkTypes}
           onCancel={close}
           afterClose={() => {
             restoreOverlayFocus(picker.opener, null);

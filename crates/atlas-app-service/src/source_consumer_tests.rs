@@ -792,7 +792,7 @@ fn missing_progression_from_retains_the_saved_list_and_allows_filter_recovery() 
             sort: None,
             query: None,
             filter: Some(serde_json::from_value(json!({"kind": "all_of", "children": [
-              {"kind": "progression_from", "record_key": "feats-srd:missing000000000", "link_type": "prerequisites", "mode": "indirect"},
+              {"kind": "progression_from", "record_key": "feats-srd:missing000000000", "link_types": ["prerequisites"], "mode": "indirect"},
               sibling.clone()
             ]})).unwrap()),
         },

@@ -1,7 +1,10 @@
 import { dynamicChoiceGroup } from "./kindChoiceTree";
 import type { RuleGroupType, RuleType } from "react-querybuilder";
 import { commonCondition, type CommonCondition } from "./filterControls";
-import { isProgressionDepth, isProgressionLinkType } from "./progressionFromOptions";
+import {
+  isProgressionDepth,
+  normalizeProgressionLinkTypes,
+} from "./progressionFromOptions";
 import { ACTOR_METRIC_CHOOSERS } from "./actorMetricFields";
 import type {
   QueryPredicate,
@@ -320,21 +323,24 @@ export function builderPredicate(
           : predicate,
       );
     if (node.field === PROGRESSION_FROM_CONDITION) {
-      const { recordKey, linkType } = node.value ?? {};
+      const { recordKey, linkTypes } = node.value ?? {};
       if (!recordKey) continue;
+      const selected = normalizeProgressionLinkTypes(linkTypes);
       if (
         scope !== null ||
         !isProgressionDepth(node.operator) ||
-        !isProgressionLinkType(linkType) ||
+        !selected ||
         typeof recordKey !== "string"
       )
-        throw new Error("Choose a starting record, link type and progression depth");
+        throw new Error(
+          "Choose a starting record, connection types and progression depth",
+        );
       append({
         kind: "progression_from",
         clause_id: node.id,
         mode: node.operator,
         record_key: recordKey,
-        link_type: linkType,
+        link_types: selected,
       });
       continue;
     }
@@ -553,7 +559,7 @@ function predicateNode(
       id: predicate.clause_id,
       field: PROGRESSION_FROM_CONDITION,
       operator: predicate.mode,
-      value: { recordKey: predicate.record_key, linkType: predicate.link_type },
+      value: { recordKey: predicate.record_key, linkTypes: predicate.link_types },
     };
   if (predicate.kind === "related_match")
     return {

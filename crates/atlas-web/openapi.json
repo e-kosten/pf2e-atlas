@@ -15265,8 +15265,9 @@
       "ProgressionLinkType": {
         "enum": [
           "prerequisites",
-          "offers_and_grants",
-          "any"
+          "offers",
+          "grants",
+          "required_dedications"
         ],
         "type": "string"
       },
@@ -16145,12 +16146,16 @@
                 ],
                 "type": "string"
               },
-              "link_type": {
-                "$ref": "#/components/schemas/ProgressionLinkType"
+              "link_types": {
+                "items": {
+                  "$ref": "#/components/schemas/ProgressionLinkType"
+                },
+                "minItems": 1,
+                "type": "array"
               }
             },
             "required": [
-              "link_type",
+              "link_types",
               "kind"
             ],
             "type": "object"
@@ -16163,8 +16168,12 @@
                 ],
                 "type": "string"
               },
-              "link_type": {
-                "$ref": "#/components/schemas/ProgressionLinkType"
+              "link_types": {
+                "items": {
+                  "$ref": "#/components/schemas/ProgressionLinkType"
+                },
+                "minItems": 1,
+                "type": "array"
               },
               "mode": {
                 "$ref": "#/components/schemas/ProgressionDepth"
@@ -16175,7 +16184,7 @@
             },
             "required": [
               "record_key",
-              "link_type",
+              "link_types",
               "mode",
               "kind"
             ],
@@ -16444,12 +16453,16 @@
                 ],
                 "type": "string"
               },
-              "link_type": {
-                "$ref": "#/components/schemas/ProgressionLinkType"
+              "link_types": {
+                "items": {
+                  "$ref": "#/components/schemas/ProgressionLinkType"
+                },
+                "minItems": 1,
+                "type": "array"
               }
             },
             "required": [
-              "link_type",
+              "link_types",
               "kind"
             ],
             "type": "object"
@@ -16462,8 +16475,12 @@
                 ],
                 "type": "string"
               },
-              "link_type": {
-                "$ref": "#/components/schemas/ProgressionLinkType"
+              "link_types": {
+                "items": {
+                  "$ref": "#/components/schemas/ProgressionLinkType"
+                },
+                "minItems": 1,
+                "type": "array"
               },
               "mode": {
                 "$ref": "#/components/schemas/ProgressionDepth"
@@ -16474,7 +16491,7 @@
             },
             "required": [
               "record_key",
-              "link_type",
+              "link_types",
               "mode",
               "kind"
             ],
