@@ -150,7 +150,7 @@
   --graph-canvas-min: 230px;
   --graph-inspector-min: 214px;
   display: grid;
-  grid-template-rows: auto minmax(min-content, 1fr);
+  grid-template-rows: auto minmax(0, 1fr);
   block-size: 100%;
 }
 .progression-graph--fullscreen .progression-graph__legend {
@@ -332,6 +332,14 @@
 .progression-graph__identity .progression-graph__meta {
   margin-top: 3px;
 }
+.progression-graph__inspector-nav {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.progression-graph__inspector-nav .ant-btn {
+  padding-inline: 0;
+}
 .progression-graph__identity .progression-graph__inspector-jump {
   margin-block-start: 4px;
   padding-inline-start: 0;
@@ -417,6 +425,19 @@
 .progression-graph__relationship.ant-btn > span {
   min-width: 0;
   overflow-wrap: anywhere;
+}
+.progression-graph__choice {
+  padding-block: 4px;
+}
+.progression-graph__choice + .progression-graph__choice {
+  border-block-start: 1px solid var(--line);
+}
+.progression-graph__choice-label {
+  padding-inline: 6px;
+  overflow-wrap: anywhere;
+}
+.progression-graph__choice-action.ant-btn {
+  padding-inline: 6px;
 }
 .progression-graph__route-description {
   display: block;

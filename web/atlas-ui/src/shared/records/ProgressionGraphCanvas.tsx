@@ -9,6 +9,7 @@ import {
   LocateFixed,
   Maximize,
   Minus,
+  PanelRightOpen,
   Plus,
 } from "lucide-react";
 import {
@@ -150,7 +151,12 @@ export function ProgressionGraphCanvas({
   initialCenter?: GraphViewport;
   branches: ReadonlyMap<string, ReadonlyMap<GraphDirection, BranchStatus>>;
   onVisible: (ids: string[]) => void;
-  onExpand: (id: string, direction: GraphDirection, trigger: HTMLElement) => void;
+  onExpand: (
+    id: string,
+    direction: GraphDirection,
+    trigger: HTMLElement,
+    inspect: boolean,
+  ) => void;
   onSelect: (id: string) => void;
   onSelectConnector: (id?: string) => void;
   onCamera: (camera: GraphCamera, settled: boolean) => void;
@@ -801,10 +807,13 @@ export function ProgressionGraphCanvas({
               node={node}
               orientation={orientation}
               directions={branches.get(node.id)}
+              showTooltips={showTooltips}
               selected={!connector && selected === node.id}
               endpoint={node.id === connector?.source || node.id === connector?.target}
               onSelect={() => onSelect(node.id)}
-              onExpand={(direction, trigger) => onExpand(node.id, direction, trigger)}
+              onExpand={(direction, trigger, inspect) =>
+                onExpand(node.id, direction, trigger, inspect)
+              }
               onFocus={(event) => {
                 if (
                   !restoringFocus.has(event.currentTarget) &&
@@ -880,6 +889,7 @@ function ProgressionCard({
   selected,
   endpoint,
   directions,
+  showTooltips,
   onSelect,
   onExpand,
   onFocus,
@@ -889,8 +899,9 @@ function ProgressionCard({
   selected: boolean;
   endpoint: boolean;
   directions?: ReadonlyMap<GraphDirection, BranchStatus>;
+  showTooltips: boolean;
   onSelect: () => void;
-  onExpand: (direction: GraphDirection, trigger: HTMLElement) => void;
+  onExpand: (direction: GraphDirection, trigger: HTMLElement, inspect: boolean) => void;
   onFocus: React.FocusEventHandler<HTMLButtonElement>;
 }) {
   const metadata = cardMetadata(data);
@@ -924,12 +935,18 @@ function ProgressionCard({
           {graphDirections.map((direction) => {
             const branch = directions?.get(direction);
             const retry = branch?.status === "failed" && branch.confirmed;
-            if (branch?.status !== "ready" && branch?.status !== "pending" && !retry)
+            const inspect = branch?.status === "inspect";
+            if (
+              branch?.status !== "ready" &&
+              branch?.status !== "pending" &&
+              !retry &&
+              !inspect
+            )
               return null;
-            const label =
-              direction === "up"
-                ? `${retry ? "Retry prerequisites for" : "Expand prerequisites for"} ${data.label}`
-                : `${retry ? "Retry" : "Expand"} ${downstreamConnections} for ${data.label}`;
+            const action = inspect ? "Inspect" : retry ? "Retry" : "Expand";
+            const directionLabel =
+              direction === "up" ? "prerequisites" : downstreamConnections;
+            const label = `${action} ${directionLabel} for ${data.label}`;
             return (
               <PaneIconButton
                 key={direction}
@@ -939,15 +956,18 @@ function ProgressionCard({
                   branch.status === "pending" ? { delay: loadingFeedbackDelay } : false
                 }
                 icon={
-                  direction === "up" ? (
+                  inspect ? (
+                    <PanelRightOpen size={14} />
+                  ) : direction === "up" ? (
                     <Prerequisites size={15} />
                   ) : (
                     <Dependents size={15} />
                   )
                 }
                 onFocus={onFocus}
-                tooltip={false}
-                onClick={(event) => onExpand(direction, event.currentTarget)}
+                tooltip={inspect && showTooltips}
+                onFocusCapture={ignorePointerFocusForTooltip}
+                onClick={(event) => onExpand(direction, event.currentTarget, inspect)}
               />
             );
           })}

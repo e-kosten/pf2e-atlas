@@ -22,7 +22,10 @@ import {
   type LayoutChange,
 } from "./progressionGraphLayout";
 import {
-  branchAdditions,
+  addGraphChoices,
+  branchChoices,
+  choiceConnector,
+  choiceConnectors,
   canvasProgression,
   collapseGraphBranch,
   expandGraphBranch,
@@ -30,11 +33,11 @@ import {
   graphDirections,
   hideOtherBranches,
   recordId,
-  graphItemId,
   graphSubject,
   startGraph,
   type GraphBranchPage,
   type GraphContents,
+  type GraphChoice,
   type GraphDirection,
   type GraphItem,
   type GraphModel,
@@ -51,7 +54,7 @@ import { progressionQuery, type ProgressionOverview } from "./recordExploreQueri
 export type GraphAction = GraphDirection | "collapse-up" | "collapse-down" | "hide";
 export type Operation = { status: "pending" } | { status: "failed"; error: Error };
 export type BranchStatus =
-  | { status: "ready" | "exhausted" | "pending" | "checking" }
+  | { status: "ready" | "inspect" | "exhausted" | "pending" | "checking" }
   | { status: "failed"; error: Error; confirmed: boolean };
 
 type Frame = {
@@ -75,6 +78,7 @@ type Attachment = {
   queue: Promise<void>;
   requests: Map<string, { token: symbol; expanding: boolean }>;
   probing: Set<string>;
+  retries: Map<string, { subject: string; read: BranchRead }>;
   layoutToken?: symbol;
   stale: boolean;
 };
@@ -102,6 +106,10 @@ function actionKey(id: string, action: GraphAction) {
   return JSON.stringify([id, action]);
 }
 
+function choiceOperationKey(id: string, choice: GraphChoice) {
+  return JSON.stringify([id, choice.id, "choice"]);
+}
+
 function asError(error: unknown) {
   return error instanceof Error ? error : new Error("Unable to update progression.");
 }
@@ -111,15 +119,6 @@ function continuation(result: GraphBranchPage, offset: number) {
   if (next != null && next <= offset)
     throw new Error("Invalid dependent page continuation.");
   return next;
-}
-
-function branchFamilySatisfied(
-  graph: GraphModel,
-  id: string,
-  direction: GraphDirection,
-  family: BranchFamily,
-) {
-  return family === "requirements" && direction === "up" && graph.requirements.has(id);
 }
 
 function branchPageSource(
@@ -177,55 +176,80 @@ function branchReadDispatch(client: QueryClient, read: BranchRead) {
   };
 }
 
-function checkBranch(
-  frame: Frame,
-  id: string,
-  item: GraphItem,
-  direction: GraphDirection,
+export type InspectedChoice = { choice: GraphChoice; connector?: string };
+type BranchInspection = {
+  rows: InspectedChoice[];
+  pending: boolean;
+  error?: Error;
+};
+
+function scanBranch(
   client: QueryClient,
   overview: ProgressionOverview,
-  family: BranchFamily,
-): { branch: BranchStatus; read?: BranchRead } {
-  if (!graphSubject(item) || branchFamilySatisfied(frame.graph, id, direction, family))
-    return { branch: { status: "exhausted" } };
-  let offset = 0;
-  for (;;) {
-    const source = branchPageSource(overview, item, direction, offset, family);
-    let page: GraphBranchPage;
-    if (source.kind === "overview") {
-      page = source.page;
-    } else {
-      const { read } = source;
-      const query = client.getQueryState(read.queryKey);
-      if (isArtifactGenerationChanged(query?.error))
-        return { branch: { status: "checking" }, read };
-      if (!query?.data) {
-        if (query?.status === "error" && query.fetchStatus !== "fetching")
-          return {
-            branch: { status: "failed", error: asError(query.error), confirmed: false },
-          };
-        return { branch: { status: "checking" }, read };
+  item: GraphItem,
+  direction: GraphDirection,
+  inspect: boolean,
+) {
+  const choices = new Map<string, GraphChoice>();
+  const reads: BranchRead[] = [];
+  const retries: BranchRead[] = [];
+  let error: Error | undefined;
+  let pending = false;
+  for (const family of branchFamilies(item)) {
+    let offset = 0;
+    for (;;) {
+      const source = branchPageSource(overview, item, direction, offset, family);
+      let page: GraphBranchPage;
+      if (source.kind === "overview") {
+        page = source.page;
+      } else {
+        const { read } = source;
+        const query = client.getQueryState(read.queryKey);
+        if (isArtifactGenerationChanged(query?.error)) {
+          pending = true;
+          reads.push(read);
+          break;
+        }
+        if (!query?.data) {
+          if (query?.status === "error" && query.fetchStatus !== "fetching") {
+            error ??= asError(query.error);
+            retries.push(read);
+          } else {
+            pending = true;
+            if (inspect || offset === 0) reads.push(read);
+          }
+          break;
+        }
+        page = query.data.result;
       }
-      page = query.data.result;
-    }
-    if (!branchAdditions(frame.graph, item, page).next().done)
-      return { branch: { status: "ready" } };
-    try {
-      const next = continuation(page, offset);
-      if (next == null) return { branch: { status: "exhausted" } };
-      offset = next;
-    } catch (error) {
-      return { branch: { status: "failed", error: asError(error), confirmed: false } };
+      for (const choice of branchChoices(item, page)) {
+        const existing = choices.get(choice.id);
+        if (existing?.kind === "access" && existing.optionRequirements.length) continue;
+        choices.set(choice.id, choice);
+      }
+      try {
+        const next = continuation(page, offset);
+        if (next == null) break;
+        offset = next;
+      } catch (continuationError) {
+        error ??= asError(continuationError);
+        break;
+      }
     }
   }
+  return { choices, pending, error, reads, retries };
 }
 
-function combineBranchStatus(...branches: BranchStatus[]) {
-  for (const status of ["ready", "failed", "checking"] as const) {
-    const branch = branches.find((candidate) => candidate.status === status);
-    if (branch) return branch;
+function fitsShortcut(frame: Frame, item: GraphItem, choices: GraphChoice[]) {
+  if (choices.length > 4) return false;
+  const graph = addGraphChoices(frame.graph, item, choices);
+  if (!graph) return false;
+  const next = canvasProgression(graphContents(graph));
+  let added = 0;
+  for (const id of next.items.keys()) {
+    if (!frame.canvas.items.has(id) && ++added > 8) return false;
   }
-  return { status: "exhausted" } as const;
+  return true;
 }
 
 function foldDirection(action: GraphAction) {
@@ -334,6 +358,7 @@ export function useProgressionGraph(
       queue: Promise.resolve(),
       requests: new Map(),
       probing: new Set(),
+      retries: new Map(),
       stale: !!client.getQueryData<SavedView>(key)?.staleError,
     };
     attachment.current = owner;
@@ -389,10 +414,15 @@ export function useProgressionGraph(
     };
   }, [client, initialGraph, key, preferredOrientation, surface]);
 
-  const { branches, reads } = useMemo(() => {
+  const { branches, reads, inspection, shortcuts, retries } = useMemo(() => {
     const branches = new Map<string, Map<GraphDirection, BranchStatus>>();
     const reads = new Map<string, BranchRead>();
-    if (!frame || staleError) return { branches, reads, cacheVersion };
+    const inspection = new Map<GraphDirection, BranchInspection>();
+    const shortcuts = new Map<string, GraphChoice[]>();
+    const retries = new Map<GraphDirection, BranchRead[]>();
+    const result = { branches, reads, inspection, shortcuts, retries, cacheVersion };
+    if (!frame || staleError) return result;
+    const painted = choiceConnectors(frame.canvas);
     const priority = new Set([selected, ...visible]);
     for (const id of new Set([...priority, ...frame.canvas.items.keys()])) {
       const item = frame.canvas.items.get(id);
@@ -400,29 +430,45 @@ export function useProgressionGraph(
       const statuses = new Map<GraphDirection, BranchStatus>();
       branches.set(id, statuses);
       for (const direction of graphDirections) {
+        const inspect = id === selected && !connector;
+        const scan = scanBranch(client, overview, item, direction, inspect);
         const operation = operations.get(actionKey(id, direction));
-        if (operation?.status === "pending") {
-          statuses.set(direction, operation);
-          continue;
+        const rows = [...scan.choices.values()].map((choice) => ({
+          choice,
+          connector: choiceConnector(painted, choice),
+        }));
+        const unseen = rows
+          .filter(({ connector }) => !connector)
+          .map(({ choice }) => choice);
+        if (inspect) {
+          inspection.set(direction, { rows, pending: scan.pending, error: scan.error });
+          retries.set(direction, scan.retries);
         }
-        const candidates = branchFamilies(item).map((family) =>
-          checkBranch(frame, id, item, direction, client, overview, family),
-        );
-        const branch = combineBranchStatus(...candidates.map(({ branch }) => branch));
-        if (operation?.status === "failed" && branch.status !== "exhausted") {
+        if (priority.has(id))
+          for (const read of scan.reads) reads.set(JSON.stringify(read.queryKey), read);
+
+        const key = actionKey(id, direction);
+        const small =
+          unseen.length &&
+          !scan.pending &&
+          !scan.error &&
+          fitsShortcut(frame, item, unseen);
+        if (small) shortcuts.set(key, unseen);
+        if (operation?.status === "pending") statuses.set(direction, operation);
+        else if (operation?.status === "failed")
           statuses.set(direction, { ...operation, confirmed: true });
-        } else {
-          statuses.set(direction, branch);
-          if (priority.has(id))
-            for (const { read } of candidates)
-              if (read) reads.set(JSON.stringify(read.queryKey), read);
-        }
+        else if (small) statuses.set(direction, { status: "ready" });
+        else if (unseen.length || scan.error || (scan.pending && rows.length))
+          statuses.set(direction, { status: "inspect" });
+        else
+          statuses.set(direction, { status: scan.pending ? "checking" : "exhausted" });
       }
     }
-    return { branches, reads, cacheVersion };
+    return result;
   }, [
     cacheVersion,
     client,
+    connector,
     frame,
     operations,
     overview,
@@ -434,11 +480,18 @@ export function useProgressionGraph(
   useEffect(() => {
     const owner = attachment.current;
     if (!owner || owner.stale) return;
-    for (const [id, read] of reads) {
+    const pending = new Map<string, BranchRead>();
+    for (const [id, retry] of owner.retries) {
+      if (retry.subject === selected && !connector) pending.set(id, retry.read);
+      else owner.retries.delete(id);
+    }
+    for (const [id, read] of reads) pending.set(id, read);
+    for (const [id, read] of pending) {
       if (owner.probing.size >= concurrentReads) break;
       if (owner.probing.has(id)) continue;
       const { options, canProbe } = branchReadDispatch(client, read);
-      if (!canProbe) continue;
+      const retry = owner.retries.delete(id);
+      if (!canProbe && !retry) continue;
       owner.probing.add(id);
       void client
         .fetchQuery(options)
@@ -449,7 +502,7 @@ export function useProgressionGraph(
             refreshCache((value) => value + 1);
         });
     }
-  }, [client, invalidate, reads]);
+  }, [client, connector, invalidate, reads, selected]);
 
   const pruning = useMemo(() => {
     const actions = new Set<GraphAction>();
@@ -523,20 +576,26 @@ export function useProgressionGraph(
     });
   }
 
+  function retryInspection(direction: GraphDirection) {
+    const owner = attachment.current;
+    if (!owner || owner.stale) return;
+    for (const read of retries.get(direction) ?? [])
+      owner.retries.set(JSON.stringify(read.queryKey), { subject: selected, read });
+    refreshCache((version) => version + 1);
+  }
+
   function operate(
     id: string,
     action: GraphAction,
     beforeCommit: (before: Frame, after: Frame) => void,
+    choice?: GraphChoice,
   ) {
-    const attached = attachment.current;
-    const current = client.getQueryData<SavedView>(key)?.frame;
-    const item = current?.canvas.items.get(id);
-    const operation = actionKey(id, action);
-    if (!attached || attached.stale || !item || attached.requests.has(operation))
-      return;
-    const owner = attached;
+    const owner = attachment.current;
     const direction = action === "up" || action === "down" ? action : undefined;
-    if (direction && !graphSubject(item)) return;
+    const operation = choice ? choiceOperationKey(id, choice) : actionKey(id, action);
+    if (!owner || owner.stale || owner.requests.has(operation)) return;
+    const choices = choice ? [choice] : shortcuts.get(actionKey(id, action));
+    if (direction && !choices?.length) return;
 
     const token = Symbol();
     const canceled: string[] = [];
@@ -558,100 +617,49 @@ export function useProgressionGraph(
       !owner.stale &&
       owner.requests.get(operation)?.token === token;
 
-    async function run() {
-      const pages: GraphBranchPage[] = [];
-      let readFailure: Error | undefined;
-      if (direction && current && item) {
-        let graph = current.graph;
-        for (const family of branchFamilies(item)) {
-          if (branchFamilySatisfied(graph, id, direction, family)) continue;
-          const visible = graphContents(graph).items;
-          const added: GraphBranchPage[] = [];
-          let offset = 0;
-          try {
-            while (valid()) {
-              const source = branchPageSource(
-                overview,
-                item,
-                direction,
-                offset,
-                family,
-              );
-              const page =
-                source.kind === "overview"
-                  ? source.page
-                  : (
-                      await client.fetchQuery(
-                        branchReadDispatch(client, source.read).options,
-                      )
-                    ).result;
-              if (!valid()) break;
-              const additions = [...branchAdditions(graph, item, page)];
-              if (additions.length) added.push(page);
-              // Existing cards can gain more witnesses without growing the canvas.
-              // Limit new access cards to one page per expansion.
-              if (
-                family !== "requirements" &&
-                additions.some(({ item }) => !visible.has(graphItemId(item)!))
-              )
-                break;
-              const next = continuation(page, offset);
-              if (next == null) break;
-              offset = next;
-            }
-          } catch (error) {
-            invalidate(owner, error);
-            if (!valid()) return;
-            readFailure ??= asError(error);
-          }
-          graph = expandGraphBranch(graph, item, added) ?? graph;
-          pages.push(...added);
-        }
-      }
-      if (!owner || !valid()) return;
-
-      const commit = owner.queue.then(async () => {
-        if (!valid()) return;
-        const frame = client.getQueryData<SavedView>(key)?.frame;
-        const target = frame?.canvas.items.get(id);
-        if (!frame || !target) return;
-        const graph = direction
-          ? expandGraphBranch(frame.graph, target, pages)
-          : prune(frame, id, action);
-        if (!graph) return;
-        const next = await arrange(
-          graph,
-          surface.current ?? document.body,
-          frame.orientation,
-          frame,
-          id,
-          direction ?? (action === "hide" ? "hide" : "collapse"),
-        );
-        if (!valid()) return;
-        if (!next) throw new GraphClearanceError();
-        beforeCommit(frame, next);
-        client.setQueryData<SavedView>(key, (old) => {
-          const selected = old?.selected ?? root;
-          return {
-            ...old,
-            frame: next,
-            selected: next.canvas.items.has(selected)
-              ? selected
-              : next.canvas.items.has(id)
-                ? id
-                : graph.anchor,
-            connectorId: next.layout.edges.some((edge) => edge.id === old?.connectorId)
-              ? old?.connectorId
-              : undefined,
-          };
-        });
+    const commit = owner.queue.then(async () => {
+      if (!valid()) return;
+      const frame = client.getQueryData<SavedView>(key)?.frame;
+      const target = frame?.canvas.items.get(id);
+      if (!frame || !target) return;
+      const painted = choiceConnectors(frame.canvas);
+      const graph = choices
+        ? addGraphChoices(
+            frame.graph,
+            target,
+            choices.filter((choice) => !choiceConnector(painted, choice)),
+          )
+        : prune(frame, id, action);
+      if (!graph) return;
+      const next = await arrange(
+        graph,
+        surface.current ?? document.body,
+        frame.orientation,
+        frame,
+        id,
+        direction ?? (action === "hide" ? "hide" : "collapse"),
+      );
+      if (!valid()) return;
+      if (!next) throw new GraphClearanceError();
+      beforeCommit(frame, next);
+      client.setQueryData<SavedView>(key, (old) => {
+        const selected = old?.selected ?? root;
+        return {
+          ...old,
+          frame: next,
+          selected: next.canvas.items.has(selected)
+            ? selected
+            : next.canvas.items.has(id)
+              ? id
+              : graph.anchor,
+          connectorId: next.layout.edges.some((edge) => edge.id === old?.connectorId)
+            ? old?.connectorId
+            : undefined,
+        };
       });
-      owner.queue = commit.catch(() => undefined);
-      await commit;
-      if (readFailure) throw readFailure;
-    }
-
-    void run().then(
+    });
+    owner.queue = commit.catch(() => undefined);
+    void commit.then(
       () => finish(),
       (error: unknown) => finish(asError(error)),
     );
@@ -675,6 +683,10 @@ export function useProgressionGraph(
     connector,
     selectConnector,
     branches,
+    inspection,
+    retryInspection,
+    choiceOperation: (choice: GraphChoice) =>
+      operations.get(choiceOperationKey(selected, choice)),
     pruning,
     operation: (action: GraphAction) => operations.get(actionKey(selected, action)),
     setVisible: (ids: string[]) =>
