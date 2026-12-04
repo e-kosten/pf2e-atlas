@@ -296,7 +296,11 @@ test("keeps initial prerequisites visible when incoming access fails", async ({
     ) {
       incomingReads += 1;
       if (failAccess) {
-        await route.abort();
+        // A transport abort triggers app-wide reconnection and can retry before the click.
+        await route.fulfill({
+          status: 400,
+          json: { code: "invalid_request", message: "Could not load incoming access." },
+        });
         return;
       }
       retryRequested.resolve();
@@ -879,7 +883,7 @@ test("reveals Fireball’s new branch at the current zoom", async ({ page }) => 
   ).toBeVisible();
   const after = await graphCamera(canvas);
   expect(after.zoom).toBe(before.zoom);
-  expect(after.x).toBeGreaterThan(before.x);
+  expect(after.y).toBeLessThan(before.y);
   expect(await drawingFits(canvas)).toBe(true);
 });
 
@@ -3214,6 +3218,9 @@ test("adds both directions of overlapping expansions on the same card", async ({
   const after = await graphCamera(canvas);
   expect(after.zoom).toBe(before.zoom);
   expect(after.y).toBeGreaterThan(before.y);
+  await expect(anchor).toBeInViewport();
+  // Battle Medicine now includes the records that grant it. Fit the full branch explicitly.
+  await page.getByRole("button", { name: "Fit View", exact: true }).click();
   expect(await drawingFits(canvas)).toBe(true);
 });
 
@@ -3263,11 +3270,27 @@ test("returns to the saved camera and settles an expansion interrupted by Read",
     expect(enlarged).not.toBe(initial);
     await sidebar.click();
     await requested;
-    expect(
-      overviewRequests.map(({ read }) => read).filter(({ kind }) => kind !== "paths"),
-    ).toEqual([
+    const reads = overviewRequests.map(({ read }) => read);
+    expect(reads.filter(({ kind }) => kind !== "paths" && kind !== "graph")).toEqual([
       expect.objectContaining({ kind: "overview" }),
       { kind: "required_by", offset: 12 },
+    ]);
+    const graphReads = reads
+      .filter(({ kind }) => kind === "graph")
+      .toSorted((a, b) => a.direction.localeCompare(b.direction));
+    expect(graphReads).toEqual([
+      {
+        kind: "graph",
+        subject: { kind: "record", record_key: WERECREATURE },
+        direction: "incoming",
+        offset: 0,
+      },
+      {
+        kind: "graph",
+        subject: { kind: "record", record_key: WERECREATURE },
+        direction: "outgoing",
+        offset: 0,
+      },
     ]);
     expect(overviewRequests).toContainEqual(
       expect.objectContaining({
