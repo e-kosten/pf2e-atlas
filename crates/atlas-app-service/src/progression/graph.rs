@@ -410,7 +410,7 @@ fn companion_link(
     neighbor: ProgressionGraphNodeView,
     provider: &atlas_app_model::CompanionProviderView,
 ) -> ProgressionGraphLinkView {
-    let mut notes = Vec::new();
+    let mut notes = provider.record.label.iter().cloned().collect::<Vec<_>>();
     for route in &provider.routes {
         if !route.steps.is_empty() {
             notes.push(
@@ -431,7 +431,11 @@ fn companion_link(
     link(
         neighbor,
         ProgressionPathAccessKind::CompanionAccess,
-        "Companion access",
+        if provider.special {
+            "Special companion access"
+        } else {
+            "Companion access"
+        },
         None,
         None,
         notes,
@@ -527,6 +531,59 @@ mod tests {
     };
     use serde_json::json;
 
+    fn graph_preparation() -> ReferencePreparation {
+        let (expected_entry_count, entry_keys_sha256) =
+            reference_inventory_identity(std::iter::empty()).unwrap();
+        ReferencePreparation {
+            source_package: Some("pf2e".into()),
+            pack_systems: BTreeMap::new(),
+            recipe: "graph-test/v1".into(),
+            input_hash: hash(b"progression graph"),
+            coverage: ReferenceCoverage::TraitsOnly,
+            expected_entry_count,
+            entry_keys_sha256,
+        }
+    }
+
+    #[test]
+    fn special_companion_access_preserves_the_provider_restriction_in_both_directions() {
+        let provider = record(
+            "boons-and-curses",
+            "Item",
+            json!({"_id": "Ks1HaYEuSRybaq8U", "type": "effect", "name": "Calistria - Moderate Boon",
+                   "system": {}}),
+        );
+        let provider_key = provider.record.key().clone();
+        let mut input = input(vec![provider], false);
+        input.context.reference_preparation = Some(graph_preparation());
+        input.records[0].preparation_context_hash = input.context.preparation_sha256().unwrap();
+        let (retrieval, _artifact) = open_input_fixture(input).unwrap();
+        let familiar = companion_subject_key(CompanionCapability::Familiar).unwrap();
+        let providers =
+            subject_paths(&retrieval, &familiar, ProgressionPathDirection::Incoming, 0).unwrap();
+        let capabilities = record_paths(
+            &retrieval,
+            &provider_key,
+            ProgressionPathDirection::Outgoing,
+            0,
+        )
+        .unwrap();
+        for (paths, neighbor) in [
+            (providers, "Calistria - Moderate Boon"),
+            (capabilities, "A familiar"),
+        ] {
+            let route = &paths
+                .links
+                .iter()
+                .find(|link| link.neighbor.label == neighbor)
+                .unwrap()
+                .route;
+            assert_eq!(route.kind, ProgressionPathAccessKind::CompanionAccess);
+            assert_eq!(route.label, "Special companion access");
+            assert_eq!(route.notes, ["While in Calistria’s grace"]);
+        }
+    }
+
     #[test]
     fn skill_expansion_matches_exact_leaves_and_returns_fixed_providers() {
         let mut records = vec![
@@ -580,17 +637,7 @@ mod tests {
             entry.progression = prepare(&entry.record, &entry.source_path, &index, &entry.content);
         }
         let mut input = input(records, false);
-        let (expected_entry_count, entry_keys_sha256) =
-            reference_inventory_identity(std::iter::empty()).unwrap();
-        input.context.reference_preparation = Some(ReferencePreparation {
-            source_package: Some("pf2e".into()),
-            pack_systems: BTreeMap::new(),
-            recipe: "graph-test/v1".into(),
-            input_hash: hash(b"progression graph"),
-            coverage: ReferenceCoverage::TraitsOnly,
-            expected_entry_count,
-            entry_keys_sha256,
-        });
+        input.context.reference_preparation = Some(graph_preparation());
         let preparation_hash = input.context.preparation_sha256().unwrap();
         for record in &mut input.records {
             record

@@ -429,7 +429,7 @@ options preserve it. Adding a profile retains already requested profiles.
 
 Runtime composes reference and saved-domain SQL into the release checkpoint and
 one ordered migration ledger. Storage creates new workspaces at schema 56 and
-upgrades authenticated schema 42 through 54 workspaces after runtime captures saved
+upgrades authenticated schema 42 through 55 workspaces after runtime captures saved
 state in a recovery archive. See
 [release schema and migration admission](decisions/0051-persistent-workspace.md#release-schema-and-migration-admission).
 Supported query-catalog changes rebuild typed projections from retained DTOs and

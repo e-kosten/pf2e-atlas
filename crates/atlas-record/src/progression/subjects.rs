@@ -118,6 +118,10 @@ pub fn fixed_skill_grants(record: &SourceBackedRecord) -> Vec<FixedSkillGrant> {
     let SourceNodeView::Item(item) = SourceNodeView::from(record.source()) else {
         return Vec::new();
     };
+    // Foundry gates physical-item rules on carry state even with equip and invest flags disabled.
+    if item.is_physical() {
+        return Vec::new();
+    }
     let mut grants = Vec::new();
     if let Some(rules) = item.rules().value() {
         for (index, rule) in rules.iter().enumerate() {
@@ -130,6 +134,7 @@ pub fn fixed_skill_grants(record: &SourceBackedRecord) -> Vec<FixedSkillGrant> {
                 continue;
             };
             if rule.mode.as_value() != Some(&Mode::Upgrade)
+                || rule.spinoff.as_value().is_some_and(|slug| !slug.is_empty())
                 || !class_choices::unconditional(
                     &rule.ignored,
                     &rule.predicate,

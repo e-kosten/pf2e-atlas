@@ -3016,12 +3016,48 @@ async fn progression_transport_checks_root_and_generation() {
     assert_eq!(view["result"]["prerequisites"], json!([]));
     assert_eq!(view["record"]["navigation"]["record_key"], ACTION);
 
+    let graph = |key, offset| {
+        json!({"kind":"graph", "subject":{"kind":"requirement", "key":key},
+               "direction":"outgoing", "offset":offset})
+    };
+    let trained_medicine = r#"{"kind":"proficiency","minimum":"trained","subject":{"kind":"skill","name":"Medicine"}}"#;
+    let (status, view) = fixture
+        .json(
+            Method::POST,
+            "/api/records/progression",
+            Some(request(ACTION, generation, graph(trained_medicine, 0))),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{view}");
+    assert_eq!(
+        view["result"]["page"]["links"][0]["neighbor"]["label"],
+        "Expert in Medicine"
+    );
+
     for (key, generation, read, expected) in [
         (
             ACTION,
             &json!("stale-generation"),
             json!({"kind":"overview"}),
             StatusCode::CONFLICT,
+        ),
+        (
+            ACTION,
+            &json!("stale-generation"),
+            graph(trained_medicine, 0),
+            StatusCode::CONFLICT,
+        ),
+        (
+            ACTION,
+            generation,
+            graph("unknown", 0),
+            StatusCode::BAD_REQUEST,
+        ),
+        (
+            ACTION,
+            generation,
+            graph(trained_medicine, 1),
+            StatusCode::BAD_REQUEST,
         ),
         (
             ACTION,
