@@ -4,7 +4,9 @@ use atlas_app_model::{
     FilterEditorGroupView, FilterEditorView, FilterFieldPlacement, FilterOperandView,
     FilterOperatorView,
 };
-use atlas_domain::query::{ATTRIBUTE_PREREQUISITES, SKILL_PREREQUISITES};
+use atlas_domain::query::{
+    ATTRIBUTE_PREREQUISITES, CASTING_PREREQUISITE_SPELL, SKILL_PREREQUISITES,
+};
 use atlas_domain::{QueryCapability, QueryFieldDefinition, QueryFieldType, QueryLiteral};
 use std::collections::BTreeMap;
 
@@ -261,7 +263,8 @@ pub(crate) fn filter_editor_view(
             short_choices: matches!(definition.id.as_str(), "kind" | "rarity")
                 || (!choices.is_empty() && choices.len() <= 12),
             allow_custom_values: (definition.id == "actions"
-                || definition.id == "deity.favored_weapons")
+                || definition.id == "deity.favored_weapons"
+                || definition.id == CASTING_PREREQUISITE_SPELL)
                 .then_some(false),
             definition,
             control,

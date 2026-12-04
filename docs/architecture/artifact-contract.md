@@ -325,8 +325,12 @@ and resolved dependents. Both read the existing Progression data. The
 standard offline catalog refresh republishes the filter catalog and reuses
 the retained source snapshots and vectors.
 
+Catalog v19 adds the casting prerequisite collection over the stored Progression
+expression. The offline catalog refresh preserves the stored expressions,
+saved work, and vectors.
+
 Workspace migration 54 adds the root spell filter fields and their defense and
-effective effect rows. Catalog v19 and `authored-query/v7` populate them through
+effective effect rows. Catalog v20 and `authored-query/v7` populate them through
 the query projection shared by publication and retained-source backfill. Known
 defenses can satisfy inclusion when another form is unavailable. Exclusion
 requires known absence. Damage type and damage kind match the same effective

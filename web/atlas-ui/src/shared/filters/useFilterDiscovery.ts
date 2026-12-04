@@ -164,6 +164,7 @@ function optionCountQuery(
   literals: QueryLiteral[],
   enabled: boolean,
   queryKeyPrefix: readonly unknown[],
+  allowUnaddressedMember = false,
 ) {
   const addressedClause = existingClauseId(context, clauseId);
   return queryOptions({
@@ -175,13 +176,14 @@ function optionCountQuery(
       clauseId,
       literals,
       enabled,
+      allowUnaddressedMember,
     ],
     enabled:
       enabled &&
       !!context &&
       !context.text?.trim() &&
       literals.length > 0 &&
-      (!fieldId.includes("[]") || !!addressedClause),
+      (!fieldId.includes("[]") || !!addressedClause || allowUnaddressedMember),
     meta: referenceQueryMeta,
     retry: false,
     queryFn: async ({ signal }) => {
@@ -239,6 +241,7 @@ export function useFilterOptionCounts(
   enabled: boolean,
   literalLimit: number,
   queryKeyPrefix: readonly unknown[] = [],
+  allowUnaddressedMember = false,
 ) {
   const literals = [...new Set(values)].slice(0, literalLimit);
   const client = useQueryClient();
@@ -249,6 +252,7 @@ export function useFilterOptionCounts(
     literals,
     enabled,
     queryKeyPrefix,
+    allowUnaddressedMember,
   );
   const query = useQuery(options);
   return optionCountResult(
@@ -341,7 +345,11 @@ export function useFilterVocabulary(
   offset: number,
   selectedValues: QueryLiteral[],
   enabled = true,
-  applicable?: { context: FilterDiscoveryContext; clauseId: string | null },
+  applicable?: {
+    context: FilterDiscoveryContext;
+    clauseId: string | null;
+    allowUnaddressedMember?: boolean;
+  },
   pageGeneration?: string | null,
   restart = 0,
 ) {
@@ -357,7 +365,7 @@ export function useFilterVocabulary(
   const canNarrow =
     applicable &&
     !applicable.context.text?.trim() &&
-    (!fieldId.includes("[]") || addressedClause);
+    (!fieldId.includes("[]") || addressedClause || applicable.allowUnaddressedMember);
   const options = queryOptions<OptionPage>({
     meta: referenceQueryMeta,
     queryKey: [

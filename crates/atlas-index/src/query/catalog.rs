@@ -1,6 +1,7 @@
 use super::prerequisites::PrerequisiteKind;
 use atlas_domain::query::{
-    ATTRIBUTE_PREREQUISITES, QueryChoiceGroup, QueryValueDiscovery, SKILL_PREREQUISITES,
+    ATTRIBUTE_PREREQUISITES, CASTING_PREREQUISITE_SPELL, CASTING_PREREQUISITES, QueryChoiceGroup,
+    QueryValueDiscovery, SKILL_PREREQUISITES,
 };
 use atlas_domain::root_kind::{JOURNAL_PACK_PREFIX, ROOT_KINDS};
 use atlas_domain::{QueryCapability, QueryFieldDefinition, QueryFieldType, QueryLimits};
@@ -8,7 +9,7 @@ use atlas_foundry_model::generated::*;
 use serde::de::{self, DeserializeOwned};
 use std::{fmt, sync::OnceLock};
 
-pub const QUERY_CAPABILITY_VERSION: u32 = 19;
+pub const QUERY_CAPABILITY_VERSION: u32 = 20;
 const ACTORS: &[&str] = &[
     "npc",
     "hazard",
@@ -350,6 +351,7 @@ fn field(
                 "background.skill_training" => "directly named skills and verified finite skill-training choices",
                 SKILL_PREREQUISITES => "modeled named skill and unrestricted skill prerequisites, including alternatives",
                 ATTRIBUTE_PREREQUISITES => "modeled attribute modifier requirements, including alternatives",
+                CASTING_PREREQUISITES => "modeled authored casting requirements, including alternatives",
                 "ancestry.default_boosts" => "named choices in authored default restricted boost slots",
                 "ancestry.default_flaws" => "named choices in authored default attribute flaw slots",
                 "class.key_attributes" => "attributes named on the base class",
@@ -1534,6 +1536,7 @@ fn build() -> Result<Vec<Descriptor>, String> {
     for (scope, kind) in [
         (SKILL_PREREQUISITES, PrerequisiteKind::Skill),
         (ATTRIBUTE_PREREQUISITES, PrerequisiteKind::Attribute),
+        (CASTING_PREREQUISITES, PrerequisiteKind::Casting),
     ] {
         fields.push(field(
             scope,
@@ -1567,6 +1570,32 @@ fn build() -> Result<Vec<Descriptor>, String> {
             choices::<atlas_record::progression::Attribute>()?,
         ),
         (ATTRIBUTE_PREREQUISITES, "minimum", Number, Vec::new()),
+        (
+            CASTING_PREREQUISITES,
+            "requirement",
+            String,
+            [
+                "focus_pool",
+                "spell_slots",
+                "spells",
+                "focus_spells",
+                "spellcasting_class_feature",
+                "named_spell",
+                "qualified",
+            ]
+            .map(str::to_owned)
+            .into(),
+        ),
+        (CASTING_PREREQUISITES, "spell", String, Vec::new()),
+        (
+            CASTING_PREREQUISITES,
+            "access",
+            String,
+            ["in_repertoire", "from_spell_slot", "granted"]
+                .map(str::to_owned)
+                .into(),
+        ),
+        (CASTING_PREREQUISITES, "spell_slots", Boolean, Vec::new()),
     ] {
         let mut descriptor = field(
             path,
@@ -1704,13 +1733,15 @@ fn build() -> Result<Vec<Descriptor>, String> {
         d.label = super::labels::field_label(&d.path, d.scope.as_deref())?.to_owned();
         let prefix = if d.scope.is_some() { "entry." } else { "" };
         let field = format!("{prefix}{}", d.path);
-        let quoted = serde_json::Value::String(
-            d.choices
-                .first()
-                .cloned()
-                .unwrap_or_else(|| "example".into()),
-        )
-        .to_string();
+        let sample = d
+            .choices
+            .first()
+            .map(std::string::String::as_str)
+            .unwrap_or(match d.id.as_str() {
+                CASTING_PREREQUISITE_SPELL => "spells-srd:9WGeBwIIbbUuWKq0",
+                _ => "example",
+            });
+        let quoted = serde_json::Value::String(sample.to_owned()).to_string();
         let example = match d.field_type {
             Number => format!("{field} >= 0"),
             Boolean => format!("{field} == true"),

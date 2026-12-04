@@ -8,6 +8,7 @@ use crate::{
     IndexError,
     query::{ValidatedQuery, validate_query},
 };
+use atlas_domain::query::CASTING_PREREQUISITE_SPELL;
 use atlas_domain::{
     FacetUnavailableReason, QueryFacetOutcome, QueryVocabulary, QueryVocabularyBasis,
     QueryVocabularyOption, RecordKey,
@@ -829,6 +830,45 @@ fn matches_value_text(
     }
 }
 
+fn casting_spell_choices(
+    connection: &Connection,
+    values: &mut Vec<QueryLiteral>,
+    selected: &[QueryLiteral],
+    text: Option<&str>,
+) -> Result<(), IndexError> {
+    let keys =
+        serde_json::to_string(values).map_err(|error| IndexError::Invalid(error.to_string()))?;
+    let mut statement = connection.prepare(
+        "SELECT r.key, r.name FROM json_each(?1) keys JOIN records r ON r.key=keys.value
+         WHERE r.source_type='spell' AND r.name_state='value'",
+    )?;
+    let names = statement
+        .query_map([keys], |row| {
+            Ok((
+                row.get::<_, String>(0)?,
+                row.get::<_, String>(1)?.to_lowercase(),
+            ))
+        })?
+        .collect::<Result<BTreeMap<_, _>, _>>()?;
+    if let Some(text) = text {
+        let text = text.to_lowercase();
+        values.retain(|value| {
+            selected.contains(value)
+                || matches!(value, QueryLiteral::String(key)
+                if key.to_lowercase().contains(&text)
+                    || names.get(key).is_some_and(|name| name.contains(&text)))
+        });
+    }
+    values.sort_by_cached_key(|value| match value {
+        QueryLiteral::String(key) => {
+            let name = names.get(key);
+            (name.is_none(), name, key.clone())
+        }
+        _ => (true, None, String::new()),
+    });
+    Ok(())
+}
+
 pub(crate) fn field_values(
     connection: &Connection,
     request: &QueryValuesRequest,
@@ -890,16 +930,20 @@ pub(crate) fn field_values(
             values.push(value);
         }
     }
-    super::value_order::sort_values(&d.definition.path, &mut values);
     let selected = selected(target.as_ref());
-    if let Some(text) = &request.text {
-        let text = text.to_lowercase();
-        let display_names = matching_display_names(connection, d, &text)?;
-        values.retain(|value| {
-            selected.contains(value)
-                || (matches!(value, QueryLiteral::String(_))
-                    && matches_value_text(&d.definition.path, value, &text, &display_names))
-        });
+    if request.field == CASTING_PREREQUISITE_SPELL {
+        casting_spell_choices(connection, &mut values, &selected, request.text.as_deref())?;
+    } else {
+        super::value_order::sort_values(&d.definition.path, &mut values);
+        if let Some(text) = &request.text {
+            let text = text.to_lowercase();
+            let display_names = matching_display_names(connection, d, &text)?;
+            values.retain(|value| {
+                selected.contains(value)
+                    || (matches!(value, QueryLiteral::String(_))
+                        && matches_value_text(&d.definition.path, value, &text, &display_names))
+            });
+        }
     }
     let total_values = values.len() as u64;
     let mut page = values
@@ -1061,12 +1105,18 @@ pub(crate) fn field_vocabulary(
         eligible_keys: request.eligible_keys.clone(),
     };
     let mut values = enumerate_values(connection, d, &base, &context, None)?;
-    if let Some(text) = &request.text {
-        let text = text.to_lowercase();
-        let display_names = matching_display_names(connection, d, &text)?;
-        values.retain(|value| matches_value_text(&d.definition.path, value, &text, &display_names));
+    if request.field == CASTING_PREREQUISITE_SPELL {
+        casting_spell_choices(connection, &mut values, &[], request.text.as_deref())?;
+    } else {
+        if let Some(text) = &request.text {
+            let text = text.to_lowercase();
+            let display_names = matching_display_names(connection, d, &text)?;
+            values.retain(|value| {
+                matches_value_text(&d.definition.path, value, &text, &display_names)
+            });
+        }
+        super::value_order::sort_values(&d.definition.path, &mut values);
     }
-    super::value_order::sort_values(&d.definition.path, &mut values);
     let total_values = values.len() as u64;
     let options = values
         .into_iter()

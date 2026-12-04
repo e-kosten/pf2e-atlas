@@ -5,6 +5,7 @@ use std::sync::OnceLock;
 pub(crate) enum PrerequisiteKind {
     Skill,
     Attribute,
+    Casting,
 }
 
 pub(super) fn member_relation(kind: PrerequisiteKind, alias: &str) -> String {
@@ -16,6 +17,27 @@ pub(super) fn member_relation(kind: PrerequisiteKind, alias: &str) -> String {
                 'minimum', json_extract(node, '$.minimum')
             ))
             FROM requirements WHERE json_extract(node, '$.kind')='attribute_minimum'"
+        }
+        PrerequisiteKind::Casting => {
+            "SELECT json_group_array(json_object(
+                'requirement', kind,
+                'spell', json_extract(requirement, '$.record_key'),
+                'access', json_extract(requirement, '$.access.kind'),
+                'spell_slots', CASE
+                    WHEN kind='spell_slots' THEN 1
+                    WHEN kind='named_spell'
+                        AND json_extract(requirement, '$.access.kind')='from_spell_slot' THEN 1
+                    WHEN kind='qualified'
+                        AND json_extract(requirement, '$.criterion.kind')='cast_rank'
+                        AND json_extract(requirement, '$.criterion.from_slots')=1 THEN 1
+                    ELSE 0
+                END
+            ))
+            FROM (
+                SELECT json_extract(node, '$.requirement') AS requirement,
+                       json_extract(node, '$.requirement.kind') AS kind
+                FROM requirements WHERE json_extract(node, '$.kind')='casting'
+            )"
         }
     };
     // The outer json_each can reference the current root both in EXISTS and in

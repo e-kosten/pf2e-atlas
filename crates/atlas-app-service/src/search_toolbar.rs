@@ -610,7 +610,9 @@ mod tests {
 
     #[test]
     fn applied_prerequisites_are_advanced_in_every_kind_scope() {
-        use atlas_domain::query::{ATTRIBUTE_PREREQUISITES, SKILL_PREREQUISITES};
+        use atlas_domain::query::{
+            ATTRIBUTE_PREREQUISITES, CASTING_PREREQUISITES, SKILL_PREREQUISITES,
+        };
 
         for kinds in [
             &["character_advancement"][..],
@@ -622,10 +624,16 @@ mod tests {
                 {"kind":"exists","collection":SKILL_PREREQUISITES,"scope_id":"skill_scope",
                  "predicate":{"kind":"compare","field":"skill","op":"eq","value":"acrobatics"}},
                 {"kind":"exists","collection":ATTRIBUTE_PREREQUISITES,"scope_id":"attribute_scope",
-                 "predicate":{"kind":"compare","field":"minimum","op":"lte","value":2}}
+                 "predicate":{"kind":"compare","field":"minimum","op":"lte","value":2}},
+                {"kind":"exists","collection":CASTING_PREREQUISITES,"scope_id":"casting_scope",
+                 "predicate":{"kind":"compare","field":"spell_slots","op":"eq","value":true}}
             ]}));
             let quick_ids = ids(&toolbar);
-            for id in [SKILL_PREREQUISITES, ATTRIBUTE_PREREQUISITES] {
+            for id in [
+                SKILL_PREREQUISITES,
+                ATTRIBUTE_PREREQUISITES,
+                CASTING_PREREQUISITES,
+            ] {
                 assert!(!quick_ids.contains(&id));
                 assert!(
                     !toolbar
