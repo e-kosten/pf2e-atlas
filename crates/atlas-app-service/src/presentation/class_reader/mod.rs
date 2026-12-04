@@ -277,15 +277,7 @@ fn journal_reference<'a>(
     matching.next().filter(|_| matching.next().is_none())
 }
 
-pub(crate) fn verified_class(
-    summary: &atlas_domain::SourceRecordSummary,
-) -> Option<&'static sources::ClassSource> {
-    sources::CLASSES.iter().find(|class| {
-        summary.key.pack().as_str() == "classes"
-            && summary.key.id().as_str() == class.id
-            && summary.content_hash == class.sha256
-    })
-}
+pub(crate) use atlas_record::progression::class_sources::verified_class;
 
 pub(crate) fn class_candidates(
     traits: &[String],

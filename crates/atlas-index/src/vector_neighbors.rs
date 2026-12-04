@@ -56,7 +56,7 @@ impl SqliteIndexReader {
         self.require_vectors()?;
         // Compile even an empty successful window, preserving request failures.
         let (mut eligible, mut eligibility_params) =
-            crate::read_units::eligible_sql(request.query, request.keys)?;
+            crate::read_units::eligible_sql(request.query, request.keys, Some(self))?;
         if let Some(exclude) = request.exclude {
             eligible.push_str(&format!(" AND r.key<>?{}", eligibility_params.len() + 1));
             eligibility_params.push(Value::Text(exclude.to_string()));

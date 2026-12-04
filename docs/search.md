@@ -165,15 +165,28 @@ both Animal companion and Construct companion. Animal companion includes
 dragon companions, and Eidolon includes phantom eidolons. Any also includes
 united companions. Open Progression for the full clause and its qualifications.
 
-**Named prerequisite** is also under **Feats** and searches across record kinds.
-Choose the exact record to start from. **Direct only** finds entries that list
-it in a prerequisite. **Direct and indirect** includes the whole chain.
-**Indirect only** finds entries whose shortest path takes at least two steps.
-For example, a level 4 filter still finds Doctor’s Visitation downstream of
-Battle Medicine through the level 2 Medic Dedication.
+In **Advanced → Relationships**, **Progression from** finds records downstream
+of a starting record. Choose which connections to follow.
 
-The **Named prerequisite** picker shows records with at least one dependent
-eligible for that filter. Its choices are the same for every depth mode.
+- **Prerequisites** follows exact named-record requirements.
+- **Offers** follows options you can choose. Wrestler Dedication offers Combat
+  Grab at level 4. Combat Grab has printed level 2 for the Search Level filter.
+- **Grants** follows records automatically granted by their providers.
+- **Required dedications** follows class archetypes to their required dedication.
+
+All four are selected by default. Each step can use any selected connection
+type, including a different type from the preceding step.
+
+**Direct only** follows one connection. **Direct and indirect** follows the
+whole chain. **Indirect only** finds records whose shortest path under the
+selected connection types has at least two steps. Other filters apply to the
+end of the path. For example, a level 4 filter still finds Doctor’s Visitation
+downstream of Battle Medicine through the level 2 Medic Dedication.
+
+The picker shows starting records with at least one outgoing connection of any selected
+type. Open the result’s Progression Graph to see the connections and how each
+route works. Qualified spell and build condition references appear on their
+requirement cards.
 
 In Search and Saved Lists, the **Common** group in **Advanced** offers two
 conditions across record kinds.

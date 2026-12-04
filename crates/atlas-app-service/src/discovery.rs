@@ -306,7 +306,7 @@ pub(crate) fn filter_editor_view(
     Ok(FilterEditorView {
         artifact_generation,
         relationship_clauses,
-        named_prerequisite_records: Vec::new(),
+        progression_from_records: Vec::new(),
         catalog_version: catalog.version,
         limits: catalog.limits,
         groups: groups.into_values().collect(),

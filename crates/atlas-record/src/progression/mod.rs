@@ -4,6 +4,7 @@ mod build_condition;
 mod build_facts;
 mod casting_requirement;
 mod class_choice;
+pub mod class_sources;
 pub mod companions;
 mod mappings;
 mod parse;

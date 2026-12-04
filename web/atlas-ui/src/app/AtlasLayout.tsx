@@ -25,7 +25,7 @@ import { isSettingsPath } from "./desktopBridge";
 import { AppShell } from "./AppShell";
 import { currentSearchLocation } from "./searchLocation";
 import { searchDestination, type SearchPageInput } from "./destinations";
-import { ReferenceFilterPickers } from "../shared/filters/NamedPrerequisitePicker";
+import { ReferenceFilterPickers } from "../shared/filters/ProgressionFromPicker";
 import { BackendCompatibilityGate } from "./BackendCompatibilityGate";
 import { SemanticReadyNotice } from "../shared/search/SemanticReadyNotice";
 import { SavedWritesPaused } from "../shared/feedback/SavedWritesPaused";

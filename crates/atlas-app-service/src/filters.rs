@@ -2,7 +2,7 @@ use crate::{AppServiceResult, AtlasAppService, ReadExecutionContext};
 use atlas_app_model::{
     DiscoverFilterCountsRequest, DiscoverFilterEditorRequest, DiscoverFilterValuesRequest,
     FilterCountsView, FilterDiscoveryContext, FilterEditorView, FilterValueListView,
-    FilterValueOptionsView, FilterVocabularyScope, NamedPrerequisiteRecordView,
+    FilterValueOptionsView, FilterVocabularyScope, ProgressionFromRecordView,
 };
 use atlas_domain::{
     QueryCapability, QueryFacetOutcome, QueryFieldCounts, QueryPredicate, RecordKey,
@@ -63,11 +63,11 @@ impl AtlasAppService {
                     .filter(|filter| retrieval.validate_filter(filter).is_ok());
                 let mut editor = enrich_editor(retrieval, editor, filter)?;
                 if let Some(predicate) = request.filter.as_ref() {
-                    let batch = retrieval.named_prerequisite_records(predicate)?;
-                    editor.named_prerequisite_records = batch
+                    let batch = retrieval.progression_from_records(predicate)?;
+                    editor.progression_from_records = batch
                         .records
                         .into_iter()
-                        .map(|record| NamedPrerequisiteRecordView {
+                        .map(|record| ProgressionFromRecordView {
                             title: Some(
                                 record
                                     .name
@@ -85,7 +85,7 @@ impl AtlasAppService {
                             record_key: record.key,
                         })
                         .chain(batch.missing.into_iter().map(|record_key| {
-                            NamedPrerequisiteRecordView {
+                            ProgressionFromRecordView {
                                 record_key,
                                 title: None,
                                 source: None,

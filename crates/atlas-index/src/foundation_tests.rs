@@ -40,7 +40,7 @@ fn corpus_projection_and_selected_read_plans() -> Result<(), Box<dyn std::error:
         ),
     ] {
         let query = parse_where(expression)?;
-        let (sql, parameters) = crate::read_units::eligible_sql(&query, None)?;
+        let (sql, parameters) = crate::read_units::eligible_sql(&query, None, None)?;
         let rows = db
             .prepare(&format!("EXPLAIN QUERY PLAN {sql}"))?
             .query_map(rusqlite::params_from_iter(parameters), |r| {

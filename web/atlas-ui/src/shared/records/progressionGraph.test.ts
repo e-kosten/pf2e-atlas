@@ -2,9 +2,11 @@ import ELK from "elkjs/lib/elk.bundled.js";
 import { describe, expect, it, vi } from "vitest";
 import type {
   ProgressionEntryView,
+  ProgressionPathAccessView,
   ProgressionRequirementView,
   RecordNavigationView,
 } from "../../generated/atlas";
+import { progressionConnectorsAreClear } from "./progressionGraphConnectors";
 import {
   layoutProgression,
   type GraphLayout,
@@ -24,6 +26,7 @@ import {
   type GraphDirection,
   type GraphModel,
 } from "./progressionGraphModel";
+import { connectionRoles, connectionTreatment } from "./progressionGraphPresentation";
 
 function navigation(record_key: string): RecordNavigationView {
   return {
@@ -127,6 +130,129 @@ function withDependents(view: GraphFixture) {
 }
 
 describe("Progression graph relationships", () => {
+  it("routes the Combat Grab providers to distinct ports on its card", async () => {
+    const providers = [
+      ["Wrestler Dedication", 2, 184],
+      ["Basic Maneuver", 4, 158],
+      ["Advanced Maneuver", 6, 185],
+      ["Fighter", undefined, 102],
+    ] as const;
+    const graph = start(overview(), "Combat Grab");
+    const root = graph.records.get("record:root")!;
+    const expanded = expandGraphBranch(graph, root, [
+      {
+        kind: "paths",
+        direction: "incoming",
+        page: {
+          entries: providers.map(([title, level]) => ({
+            record: {
+              navigation: navigation(title),
+              title,
+              level,
+              requirements: [],
+              witnesses: [],
+            },
+            access: [{ id: title, kind: "offer", label: "Feat", level: 4 }],
+          })),
+        },
+      },
+    ])!;
+    const contents = graphContents(expanded);
+    const sizes = new Map([
+      ["record:root", { width: 50, height: 146 }],
+      ...providers.map(
+        ([label, _, height]) => [`record:${label}`, { width: 50, height }] as const,
+      ),
+    ]);
+    const layout = await layoutProgression(contents, sizes);
+    expect(new Set(layout.edges.map(({ data }) => data?.targetOffset)).size).toBe(4);
+    expect(progressionConnectorsAreClear(layout)).toBe(true);
+  });
+
+  it("adds a late offer to the named prerequisite connector in place", () => {
+    const graph = withDependents(overview([dependent("option")]));
+    const root = graph.records.get("record:root")!;
+    const [prerequisite] = graphContents(graph).relations.values();
+    const expanded = expandGraphBranch(graph, root, [
+      {
+        kind: "paths",
+        direction: "outgoing",
+        page: {
+          entries: [
+            {
+              record: dependent("option"),
+              access: [
+                {
+                  id: "offer",
+                  kind: "offer",
+                  label: "Archetype feat",
+                  level: 4,
+                  feat_level: 2,
+                  selector_level: null,
+                  evidence: null,
+                },
+              ],
+            },
+          ],
+        },
+      },
+    ])!;
+    const contents = canvasProgression(graphContents(expanded));
+    expect([...contents.relations.values()]).toEqual([
+      expect.objectContaining({
+        id: prerequisite.id,
+        source: "record:root",
+        target: "record:option",
+        access: [expect.objectContaining({ id: "offer", level: 4 })],
+      }),
+    ]);
+    const [combined] = contents.relations.values();
+    expect(connectionRoles(combined)).toEqual(["prerequisite", "offer"]);
+    expect(connectionTreatment(combined)).toBe("multiple");
+    expect(shownDependents(contents, "record:root")).toEqual(["record:option"]);
+    expect(graphContents(collapse(expanded, "root", "down")!).items.size).toBe(1);
+  });
+
+  it("keeps the offer connector ID when a later upstream expansion finds the prerequisite", () => {
+    const graph = start(overview(), "Root");
+    const root = graph.records.get("record:root")!;
+    const record = dependent("option");
+    const route: ProgressionPathAccessView = {
+      id: "offer",
+      kind: "offer",
+      label: "Archetype feat",
+      level: 4,
+    };
+    const offered = expandGraphBranch(graph, root, [
+      {
+        kind: "paths",
+        direction: "outgoing",
+        page: {
+          entries: [
+            {
+              record: { ...record, witnesses: [] },
+              access: [route, { ...route, id: "other offering" }],
+            },
+          ],
+        },
+      },
+    ])!;
+    const [offer] = graphContents(offered).relations.values();
+    expect(connectionTreatment(offer)).toBe("offer");
+    const option = offered.records.get("record:option")!;
+    const combined = expandGraphBranch(offered, option, [
+      {
+        kind: "prerequisites",
+        prerequisites: record.requirements,
+      },
+    ])!;
+    const edges = [...graphContents(combined).relations.values()];
+    expect(edges).toHaveLength(1);
+    expect(edges[0].id).toBe(offer.id);
+    expect(connectionRoles(edges[0])).toEqual(["prerequisite", "offer"]);
+    expect(edges[0].access?.map(({ id }) => id)).toEqual(["offer", "other offering"]);
+  });
+
   it("keeps the authored muse qualifier next to the linked record title", () => {
     const view = overview();
     view.prerequisites = [

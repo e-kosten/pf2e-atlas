@@ -100,11 +100,12 @@ pub fn validate_value_discovery(
     Ok(())
 }
 fn compile_eligibility(
+    reader: Option<&crate::SqliteIndexReader>,
     query: &ValidatedQuery,
     context: &QueryFacetContext,
 ) -> Result<CompiledPredicate, IndexError> {
     let (eligible, parameters) =
-        crate::read_units::eligible_sql(query, context.eligible_keys.as_deref())?;
+        crate::read_units::eligible_sql(query, context.eligible_keys.as_deref(), reader)?;
     Ok(CompiledPredicate {
         expression: format!("r.record_id IN ({eligible})"),
         parameters,
@@ -159,6 +160,7 @@ fn occurrences(d: &crate::query::catalog::Descriptor) -> Result<(String, String)
 }
 pub(crate) fn field_counts(
     connection: &Connection,
+    reader: Option<&crate::SqliteIndexReader>,
     request: &QueryCountsRequest,
 ) -> Result<QueryFacetOutcome<QueryFieldCounts>, IndexError> {
     let id = &request.field;
@@ -177,10 +179,17 @@ pub(crate) fn field_counts(
     };
     let b = bound_field(d, d.definition.scope.as_deref());
     let (from, _) = occurrences(d)?;
-    let mut compiled = compile_eligibility(&query, &request.context)?;
+    let mut compiled = compile_eligibility(reader, &query, &request.context)?;
     let member = member
         .as_ref()
-        .map(|p| compile_node(p, d.definition.scope.as_deref(), &mut compiled.parameters))
+        .map(|p| {
+            compile_node(
+                p,
+                d.definition.scope.as_deref(),
+                None,
+                &mut compiled.parameters,
+            )
+        })
         .transpose()?
         .unwrap_or_else(|| "1".to_owned());
     let sql = format!(
@@ -438,11 +447,12 @@ fn selected(target: Option<&QueryPredicate>) -> Vec<QueryLiteral> {
 }
 fn kind_counts(
     connection: &Connection,
+    reader: Option<&crate::SqliteIndexReader>,
     query: &ValidatedQuery,
     context: &QueryFacetContext,
 ) -> Result<std::collections::BTreeMap<String, u64>, IndexError> {
     let (eligible, params) =
-        crate::read_units::eligible_sql(query, context.eligible_keys.as_deref())?;
+        crate::read_units::eligible_sql(query, context.eligible_keys.as_deref(), reader)?;
     crate::query::root_kind::counts(connection, &eligible, &params)
 }
 
@@ -503,6 +513,7 @@ pub fn validate_value_counts(field_id: &str, values: &[QueryLiteral]) -> Result<
 }
 pub(crate) fn field_value_counts(
     connection: &Connection,
+    reader: Option<&crate::SqliteIndexReader>,
     request: &QueryValueCountsRequest,
 ) -> Result<QueryFacetOutcome<QueryValueOptions>, IndexError> {
     validate_value_counts(&request.field, &request.values)?;
@@ -527,12 +538,18 @@ pub(crate) fn field_value_counts(
     let selection = selected(target.as_ref());
     let options = if !values.is_empty() && is_prerequisite_choice(d) {
         validate_prerequisite_replacements(d, &request.query, clause_id, &values)?;
-        let counts =
-            grouped_prerequisite_counts(connection, d, &base, &request.context, member.as_ref())?;
-        prerequisite_options(values, &selection, &counts)
+        let counts = grouped_prerequisite_counts(
+            connection,
+            reader,
+            d,
+            &base,
+            &request.context,
+            member.as_ref(),
+        )?;
+        string_count_options(values, &selection, &counts)
     } else {
         count_options(
-            connection,
+            (connection, reader),
             d,
             &request.query,
             clause_id,
@@ -611,12 +628,13 @@ fn is_prerequisite_choice(d: &Descriptor) -> bool {
 
 fn grouped_prerequisite_counts(
     connection: &Connection,
+    reader: Option<&crate::SqliteIndexReader>,
     d: &Descriptor,
     base: &ValidatedQuery,
     context: &QueryFacetContext,
     member: Option<&QueryPredicate>,
 ) -> Result<BTreeMap<String, u64>, IndexError> {
-    let mut compiled = compile_eligibility(base, context)?;
+    let mut compiled = compile_eligibility(reader, base, context)?;
     let (from, _) = occurrences(d)?;
     let field = bound_field(d, d.definition.scope.as_deref());
     let member = member
@@ -624,6 +642,7 @@ fn grouped_prerequisite_counts(
             compile_node(
                 predicate,
                 d.definition.scope.as_deref(),
+                None,
                 &mut compiled.parameters,
             )
         })
@@ -660,7 +679,7 @@ fn validate_prerequisite_replacements(
     Ok(())
 }
 
-fn prerequisite_options(
+fn string_count_options(
     values: Vec<QueryLiteral>,
     selected: &[QueryLiteral],
     counts: &BTreeMap<String, u64>,
@@ -682,7 +701,7 @@ fn prerequisite_options(
 }
 
 fn count_options(
-    connection: &Connection,
+    (connection, reader): (&Connection, Option<&crate::SqliteIndexReader>),
     d: &crate::query::catalog::Descriptor,
     query: &ValidatedQuery,
     clause_id: Option<&str>,
@@ -704,14 +723,18 @@ fn count_options(
             Some(base) => validate_query(&base)?,
             None => query.clone(),
         };
-        let counts = kind_counts(connection, &base, context)?;
+        let counts = kind_counts(connection, reader, &base, context)?;
         return kind_options(d, &base, values, selected, &counts);
     }
     let with_choice =
         |value: &QueryLiteral| replacement_query(d, query, clause_id, root_base.as_ref(), value);
     let grouped_traits =
         matches!(d.binding, Binding::Traits) && d.definition.scope.is_none() && values.len() > 1;
-    if (d.definition.id == "actions" && !values.is_empty()) || grouped_traits {
+    let grouped_strings = matches!(d.binding, Binding::Common { .. })
+        && d.definition.scope.is_none()
+        && d.definition.field_type == QueryFieldType::String
+        && values.len() > 1;
+    if (d.definition.id == "actions" && !values.is_empty()) || grouped_traits || grouped_strings {
         // Keep the same per-choice validation limits while sharing the database scan.
         for value in &values {
             with_choice(value)?;
@@ -723,41 +746,34 @@ fn count_options(
         let keys = context.eligible_keys.as_deref();
         let (eligible, mut parameters) = if grouped_traits {
             let (mut eligible, parameters) =
-                crate::read_units::eligible_record_keys_sql(&base, keys)?;
+                crate::read_units::eligible_record_keys_sql(&base, keys, reader)?;
             let state = bound_field(d, None).state;
             eligible.push_str(&format!(" AND ({state})='value'"));
             (eligible, parameters)
         } else {
-            crate::read_units::eligible_sql(&base, keys)?
+            crate::read_units::eligible_sql(&base, keys, reader)?
         };
         let slot = format!("?{}", parameters.len() + 1);
         parameters.push(Value::Text(serde_json::to_string(&values)?));
-        let sql = crate::query::grouped_root_set_counts(d, &eligible, &slot).ok_or_else(|| {
-            IndexError::Invalid(format!("{} requires a root set binding", d.definition.id))
+        let sql = crate::query::grouped_root_counts(d, &eligible, &slot).ok_or_else(|| {
+            IndexError::Invalid(format!(
+                "{} requires a grouped root binding",
+                d.definition.id
+            ))
         })?;
         let counts = connection
             .prepare(&sql)?
             .query_map(params_from_iter(&parameters), |row| {
-                Ok((QueryLiteral::String(row.get(0)?), row.get::<_, u64>(1)?))
+                Ok((row.get(0)?, row.get(1)?))
             })?
-            .collect::<Result<Vec<_>, _>>()?;
-        return Ok(values
-            .into_iter()
-            .map(|value| QueryValueOption {
-                selected: selected.contains(&value),
-                distinct_roots: counts
-                    .iter()
-                    .find(|(key, _)| key == &value)
-                    .map_or(0, |(_, count)| *count),
-                value,
-            })
-            .collect());
+            .collect::<Result<BTreeMap<_, _>, _>>()?;
+        return Ok(string_count_options(values, selected, &counts));
     }
     let mut options = Vec::new();
     for value in values {
         let accepted = with_choice(&value)?;
         let (eligible, parameters) =
-            crate::read_units::eligible_sql(&accepted, context.eligible_keys.as_deref())?;
+            crate::read_units::eligible_sql(&accepted, context.eligible_keys.as_deref(), reader)?;
         let sql = format!("WITH matches AS ({eligible}) SELECT COUNT(*) FROM matches");
         let count =
             connection.query_row(&sql, params_from_iter(&parameters), |r| r.get::<_, u64>(0))?;
@@ -871,6 +887,7 @@ fn casting_spell_choices(
 
 pub(crate) fn field_values(
     connection: &Connection,
+    reader: Option<&crate::SqliteIndexReader>,
     request: &QueryValuesRequest,
 ) -> Result<QueryFacetOutcome<QueryValueOptions>, IndexError> {
     validate_value_discovery(
@@ -889,16 +906,30 @@ pub(crate) fn field_values(
         }
     };
     let kind_counts = matches!(d.binding, Binding::RootKind)
-        .then(|| kind_counts(connection, &base, &request.context))
+        .then(|| kind_counts(connection, reader, &base, &request.context))
         .transpose()?;
     let prerequisite_counts = is_prerequisite_choice(d)
         .then(|| {
-            grouped_prerequisite_counts(connection, d, &base, &request.context, member.as_ref())
+            grouped_prerequisite_counts(
+                connection,
+                reader,
+                d,
+                &base,
+                &request.context,
+                member.as_ref(),
+            )
         })
         .transpose()?;
     let mut values = match kind_counts.as_ref().or(prerequisite_counts.as_ref()) {
         Some(counts) => counts.keys().cloned().map(QueryLiteral::String).collect(),
-        None => enumerate_values(connection, d, &base, &request.context, member.as_ref())?,
+        None => enumerate_values(
+            connection,
+            reader,
+            d,
+            &base,
+            &request.context,
+            member.as_ref(),
+        )?,
     };
     if kind_counts.is_some() && !request.only_matching {
         for id in crate::query::root_kind::pack_choices(connection)?.into_keys() {
@@ -962,10 +993,10 @@ pub(crate) fn field_values(
         kind_options(d, &base, page, &selected, &counts)?
     } else if let Some(counts) = prerequisite_counts {
         validate_prerequisite_replacements(d, &request.query, clause_id, &page)?;
-        prerequisite_options(page, &selected, &counts)
+        string_count_options(page, &selected, &counts)
     } else {
         count_options(
-            connection,
+            (connection, reader),
             d,
             &request.query,
             clause_id,
@@ -992,11 +1023,13 @@ pub(crate) fn field_values(
 
 pub(crate) fn matching_field_values(
     connection: &Connection,
+    reader: Option<&crate::SqliteIndexReader>,
     field_id: &str,
     query: &ValidatedQuery,
 ) -> Result<Vec<QueryLiteral>, IndexError> {
     enumerate_values(
         connection,
+        reader,
         field(field_id)?,
         query,
         &QueryFacetContext::default(),
@@ -1006,22 +1039,30 @@ pub(crate) fn matching_field_values(
 
 fn enumerate_values(
     connection: &Connection,
+    reader: Option<&crate::SqliteIndexReader>,
     d: &crate::query::catalog::Descriptor,
     base: &ValidatedQuery,
     context: &QueryFacetContext,
     member: Option<&QueryPredicate>,
 ) -> Result<Vec<QueryLiteral>, IndexError> {
     if matches!(d.binding, Binding::RootKind) {
-        return Ok(kind_counts(connection, base, context)?
+        return Ok(kind_counts(connection, reader, base, context)?
             .into_keys()
             .map(QueryLiteral::String)
             .collect());
     }
-    let mut compiled = compile_eligibility(base, context)?;
+    let mut compiled = compile_eligibility(reader, base, context)?;
     let (from, _) = occurrences(d)?;
     let b = bound_field(d, d.definition.scope.as_deref());
     let member = member
-        .map(|p| compile_node(p, d.definition.scope.as_deref(), &mut compiled.parameters))
+        .map(|p| {
+            compile_node(
+                p,
+                d.definition.scope.as_deref(),
+                None,
+                &mut compiled.parameters,
+            )
+        })
         .transpose()?
         .unwrap_or_else(|| "1".to_owned());
     // SQLite has no LATERAL subqueries. A correlated json_group_array carries
@@ -1104,7 +1145,7 @@ pub(crate) fn field_vocabulary(
     let context = QueryFacetContext {
         eligible_keys: request.eligible_keys.clone(),
     };
-    let mut values = enumerate_values(connection, d, &base, &context, None)?;
+    let mut values = enumerate_values(connection, None, d, &base, &context, None)?;
     if request.field == CASTING_PREREQUISITE_SPELL {
         casting_spell_choices(connection, &mut values, &[], request.text.as_deref())?;
     } else {

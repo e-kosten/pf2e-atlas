@@ -139,7 +139,8 @@ impl SqliteIndexReader {
         } else {
             " AND o.owners_json='[]'"
         };
-        let (eligible, parameters) = crate::read_units::eligible_sql(parent_filter, parent_keys)?;
+        let (eligible, parameters) =
+            crate::read_units::eligible_sql(parent_filter, parent_keys, Some(self))?;
         self.count_statement();
         let mut statement = self.native()?.prepare(&format!(
             "SELECT DISTINCT {candidate}.key FROM relationship_occurrences o JOIN records s ON s.record_id=o.record_id JOIN records t ON t.record_id=o.target_record_id WHERE s.document_kind<>'Macro' AND t.document_kind<>'Macro' AND o.resolution IN ('resolved_record','resolved_owned') AND {parent}.record_id IN ({eligible}) AND {ORDINARY_RELATIONSHIP}{target_scope}{source_scope} ORDER BY {candidate}.key"
@@ -208,7 +209,7 @@ impl SqliteIndexReader {
         query: &crate::ValidatedQuery,
         keys: &[RecordKey],
     ) -> Result<Vec<(RecordKey, String)>, IndexError> {
-        let mut compiled = crate::query::compiler::compile_predicate(query)?;
+        let mut compiled = crate::query::compiler::compile_predicate(query, Some(self))?;
         if compiled.proofs.is_empty() || keys.is_empty() {
             return Ok(vec![]);
         }

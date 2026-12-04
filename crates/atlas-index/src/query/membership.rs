@@ -3,8 +3,8 @@ use super::{
     ValidatedQuery,
     catalog::{Binding, Descriptor},
     compiler::{
-        checked_descriptor, comparison_operator, compile_node, family_applicability, parameter,
-        scalar,
+        bound_field, checked_descriptor, comparison_operator, compile_node, family_applicability,
+        parameter, scalar,
     },
 };
 use atlas_domain::{QueryExpression, QueryPredicate, QuerySetMatch};
@@ -12,14 +12,16 @@ use rusqlite::types::Value;
 
 pub(crate) fn compile_root_membership(
     query: &ValidatedQuery,
+    reader: Option<&crate::SqliteIndexReader>,
 ) -> Result<(String, Vec<Value>), crate::IndexError> {
     let mut parameters = Vec::new();
-    let expression = accepted(query.predicate(), &mut parameters)?;
+    let expression = accepted(query.predicate(), reader, &mut parameters)?;
     Ok((expression, parameters))
 }
 
 fn accepted(
     predicate: &QueryPredicate,
+    reader: Option<&crate::SqliteIndexReader>,
     parameters: &mut Vec<Value>,
 ) -> Result<String, crate::IndexError> {
     let optimized = match &predicate.expression {
@@ -51,7 +53,7 @@ fn accepted(
             "({})",
             children
                 .iter()
-                .map(|child| accepted(child, parameters))
+                .map(|child| accepted(child, reader, parameters))
                 .collect::<Result<Vec<_>, _>>()?
                 .join(" AND ")
         )),
@@ -61,7 +63,7 @@ fn accepted(
         Some(expression) => Ok(expression),
         None => Ok(format!(
             "({}) IS TRUE",
-            compile_node(predicate, None, parameters)?
+            compile_node(predicate, None, reader, parameters)?
         )),
     }
 }
@@ -199,11 +201,21 @@ fn root_set_relation(descriptor: &Descriptor) -> Option<RootRelation> {
     Some(relation)
 }
 
-pub(crate) fn grouped_root_set_counts(
+pub(crate) fn grouped_root_counts(
     descriptor: &Descriptor,
     eligible: &str,
     values_parameter: &str,
 ) -> Option<String> {
+    if matches!(descriptor.binding, Binding::Common { .. }) {
+        let field = bound_field(descriptor, None);
+        let guard = applicable(descriptor, format!("({})='value'", field.state));
+        return Some(format!(
+            "SELECT {value}, COUNT(*) FROM records r WHERE r.record_id IN ({eligible})
+               AND {guard} AND ({value}) IN (SELECT value FROM json_each({values_parameter}))
+             GROUP BY 1",
+            value = field.value,
+        ));
+    }
     if matches!(descriptor.binding, Binding::Traits) {
         // The eligible query already projects unique record keys with known traits.
         // Start from the requested values in the root trait index.

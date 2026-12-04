@@ -1,11 +1,13 @@
 import { literalInputProps } from "../ui/forms/literalInputProps";
 import { FilterDisclosure, FilterDisclosureButton } from "./FilterDisclosure";
 import { FilterFieldSelect } from "./FilterFieldSelect";
-import { NamedPrerequisiteInput } from "./NamedPrerequisiteInput";
+import { ProgressionFromInput } from "./ProgressionFromInput";
 import {
-  isNamedPrerequisiteMode,
-  namedPrerequisiteModes,
-} from "./namedPrerequisiteMode";
+  DEFAULT_PROGRESSION_LINK_TYPES,
+  isProgressionDepth,
+  normalizeProgressionLinkTypes,
+  progressionDepthOptions,
+} from "./progressionFromOptions";
 import { useSearchToolbarMotion } from "./useSearchToolbarMotion";
 import { restoreOverlayFocus } from "../ui/overlays/restoreOverlayFocus";
 import { createPortal } from "react-dom";
@@ -81,7 +83,7 @@ import {
   CASTING_PREREQUISITES,
   COMPANION_PREREQUISITES,
   LINK_CONDITION,
-  NAMED_PREREQUISITE_CONDITION,
+  PROGRESSION_FROM_CONDITION,
   RELATED_CONDITION,
   emptyGroup,
   isClearedOperand,
@@ -197,7 +199,7 @@ export function FilterControls({
   layout = "panel",
   collapseToolbar = false,
   scopedToolbar = false,
-  allowNamedPrerequisites = false,
+  allowProgressionFrom = false,
   searchRowEnd,
   searchInputRef,
   searchInputError,
@@ -215,7 +217,7 @@ export function FilterControls({
   layout?: "panel" | "toolbar";
   collapseToolbar?: boolean;
   scopedToolbar?: boolean;
-  allowNamedPrerequisites?: boolean;
+  allowProgressionFrom?: boolean;
   pane?: { narrow: boolean; summary: ReactNode };
   searchRowEnd?: ReactNode;
   searchInputRef?: RefObject<InputRef | null>;
@@ -484,7 +486,7 @@ export function FilterControls({
             countWorkspace.filterCountsEnabled && prepared.criteriaCurrent,
         }}
         allowRecordLinks={!!pane}
-        allowNamedPrerequisites={allowNamedPrerequisites}
+        allowProgressionFrom={allowProgressionFrom}
       />
     ) : null;
   const commonLayout = layout === "panel" ? "panel" : "toolbar";
@@ -1401,7 +1403,7 @@ type BuilderContext = {
   narrowFields: boolean;
   relatedTarget: boolean;
   allowRecordLinks: boolean;
-  allowNamedPrerequisites: boolean;
+  allowProgressionFrom: boolean;
   workspace: FilterPanelState;
   addCondition: (path: number[], fieldId: string) => void;
   pendingConditionRef: RefObject<string | null>;
@@ -1416,7 +1418,7 @@ function StructuredBuilder({
   useApplicability = false,
   relatedTarget = false,
   allowRecordLinks = false,
-  allowNamedPrerequisites = false,
+  allowProgressionFrom = false,
   workspace,
 }: {
   editor: FilterEditorView;
@@ -1426,7 +1428,7 @@ function StructuredBuilder({
   useApplicability?: boolean;
   relatedTarget?: boolean;
   allowRecordLinks?: boolean;
-  allowNamedPrerequisites?: boolean;
+  allowProgressionFrom?: boolean;
   workspace: FilterPanelState;
 }) {
   const pendingConditionRef = useRef<string | null>(null);
@@ -1457,11 +1459,11 @@ function StructuredBuilder({
           ...(scope === null && !relatedTarget
             ? [
                 {
-                  label: "Related entries",
+                  label: "Relationships",
                   options: [
                     { name: RELATED_CONDITION, label: "Related entries" },
                     { name: LINK_CONDITION, label: "Record links" },
-                    { name: NAMED_PREREQUISITE_CONDITION, label: "Named prerequisite" },
+                    { name: PROGRESSION_FROM_CONDITION, label: "Progression from" },
                   ],
                 },
               ]
@@ -1490,8 +1492,8 @@ function StructuredBuilder({
                 { name: "incoming", label: "Links to" },
                 { name: "outgoing", label: "Linked from" },
               ]
-            : id === NAMED_PREREQUISITE_CONDITION
-              ? namedPrerequisiteModes.map(({ value, label }) => ({
+            : id === PROGRESSION_FROM_CONDITION
+              ? progressionDepthOptions.map(({ value, label }) => ({
                   name: value,
                   label,
                 }))
@@ -1512,7 +1514,7 @@ function StructuredBuilder({
             narrowFields: useApplicability && isPositiveConjunction(query, visible),
             relatedTarget,
             allowRecordLinks,
-            allowNamedPrerequisites,
+            allowProgressionFrom,
             workspace,
             pendingConditionRef,
             addCondition: (path, fieldId) => {
@@ -1530,12 +1532,14 @@ function StructuredBuilder({
                     operator:
                       fieldId === LINK_CONDITION || fieldId === RELATED_CONDITION
                         ? "incoming"
-                        : fieldId === NAMED_PREREQUISITE_CONDITION
+                        : fieldId === PROGRESSION_FROM_CONDITION
                           ? "direct"
                           : (operator?.operator ?? "eq"),
                     value: operator
                       ? transitionOperand(null, operator.operand, null)
-                      : "",
+                      : fieldId === PROGRESSION_FROM_CONDITION
+                        ? { recordKey: "", linkTypes: DEFAULT_PROGRESSION_LINK_TYPES }
+                        : "",
                   },
                   path,
                 ),
@@ -1726,7 +1730,7 @@ function filterFieldGroups(
     narrowFields,
     relatedTarget,
     allowRecordLinks,
-    allowNamedPrerequisites,
+    allowProgressionFrom,
   }: Pick<
     BuilderContext,
     | "editor"
@@ -1734,7 +1738,7 @@ function filterFieldGroups(
     | "narrowFields"
     | "relatedTarget"
     | "allowRecordLinks"
-    | "allowNamedPrerequisites"
+    | "allowProgressionFrom"
   >,
   addingCondition: boolean,
   currentField?: string,
@@ -1796,24 +1800,7 @@ function filterFieldGroups(
                 searchText: field.label,
               },
             ];
-          })
-          .concat(
-            scope === null &&
-              !relatedTarget &&
-              (allowNamedPrerequisites ||
-                currentField === NAMED_PREREQUISITE_CONDITION) &&
-              group.fields.some(
-                (field) => field.definition.id === "feat.skill_prerequisites",
-              )
-              ? [
-                  {
-                    value: NAMED_PREREQUISITE_CONDITION,
-                    label: "Named prerequisite",
-                    searchText: "Named prerequisite direct indirect dependents",
-                  },
-                ]
-              : [],
-          ),
+          }),
       }))
       .filter((group) => group.options.length),
     ...(scope === null && !relatedTarget
@@ -1833,6 +1820,16 @@ function filterFieldGroups(
                       value: LINK_CONDITION,
                       label: "Record links",
                       searchText: "Record links",
+                    },
+                  ]
+                : []),
+              ...(allowProgressionFrom || currentField === PROGRESSION_FROM_CONDITION
+                ? [
+                    {
+                      value: PROGRESSION_FROM_CONDITION,
+                      label: "Progression from",
+                      searchText:
+                        "Progression from prerequisite offers grants direct indirect dependents descendants",
                     },
                   ]
                 : []),
@@ -1863,7 +1860,7 @@ function BuilderFieldSelector(props: FieldSelectorProps) {
     narrowFields,
     relatedTarget,
     allowRecordLinks,
-    allowNamedPrerequisites,
+    allowProgressionFrom,
   } = props.context as BuilderContext;
   const editing = useContext(RuleEditContext);
   const selectedKind = scope === null ? actorMetricKind(props.value ?? "~") : null;
@@ -1875,7 +1872,7 @@ function BuilderFieldSelector(props: FieldSelectorProps) {
       narrowFields,
       relatedTarget,
       allowRecordLinks,
-      allowNamedPrerequisites,
+      allowProgressionFrom,
     },
     addingCondition,
     props.value,
@@ -2092,7 +2089,7 @@ function BuilderOperatorSelector(props: OperatorSelectorProps) {
   if (
     props.field === LINK_CONDITION ||
     props.field === RELATED_CONDITION ||
-    props.field === NAMED_PREREQUISITE_CONDITION
+    props.field === PROGRESSION_FROM_CONDITION
   )
     return null;
   const { editor } = props.context as BuilderContext;
@@ -2184,14 +2181,15 @@ function countOtherLinkRules(group: RuleGroupType, ruleId: string | undefined): 
     if ("rules" in node) return count + countOtherLinkRules(node, ruleId);
     if (node.id === ruleId) return count;
     if (node.field === LINK_CONDITION && node.value?.selection) return count + 1;
-    if (node.field === NAMED_PREREQUISITE_CONDITION && node.value) return count + 1;
+    if (node.field === PROGRESSION_FROM_CONDITION && node.value?.recordKey)
+      return count + 1;
     if (node.field === RELATED_CONDITION && node.value?.query) return count + 1;
     return count;
   }, 0);
 }
 function BuilderValueEditor(props: ValueEditorProps) {
   const editing = useContext(RuleEditContext);
-  const { editor, query, scope, workspace, allowNamedPrerequisites } =
+  const { editor, query, scope, workspace, allowProgressionFrom } =
     props.context as BuilderContext;
   const [editingRange, setEditingRange] = useState(false);
   const links = useContext(LinkEditingContext);
@@ -2199,33 +2197,43 @@ function BuilderValueEditor(props: ValueEditorProps) {
   const embedded = fields.find(
     (field) => field.definition.id === props.field && isEmbeddedEntryField(field),
   );
-  if (editing && props.field === NAMED_PREREQUISITE_CONDITION) {
+  if (editing && props.field === PROGRESSION_FROM_CONDITION) {
     const { rule, replace } = editing;
-    const key = typeof rule.value === "string" ? rule.value : "";
+    const { recordKey, linkTypes } = rule.value ?? {};
+    const key = typeof recordKey === "string" ? recordKey : "";
+    const selectedLinkTypes =
+      normalizeProgressionLinkTypes(linkTypes) ?? DEFAULT_PROGRESSION_LINK_TYPES;
     const generation =
       workspace.filterDiscoveryContext?.expected_artifact_generation ??
       editor.artifact_generation;
     return (
-      <NamedPrerequisiteInput
+      <ProgressionFromInput
         recordKey={key}
-        mode={isNamedPrerequisiteMode(rule.operator) ? rule.operator : "direct"}
+        linkTypes={selectedLinkTypes}
+        mode={isProgressionDepth(rule.operator) ? rule.operator : "direct"}
         presentation={
           generation === editor.artifact_generation
-            ? editor.named_prerequisite_records?.find(
-                (entry) => entry.record_key === key,
-              )
+            ? editor.progression_from_records?.find((entry) => entry.record_key === key)
             : undefined
         }
         generation={generation}
         draftIdentity={() => JSON.stringify(query)}
-        canPick={allowNamedPrerequisites}
+        canPick={allowProgressionFrom}
         disabled={
           props.disabled ||
           (!key &&
             countOtherLinkRules(query, rule.id) >= editor.limits.relationship_leaves)
         }
         excluded={!!rule.meta?.atlasExcluded}
-        onRecordChange={(value) => replace({ ...rule, value }, false)}
+        onRecordChange={(value) =>
+          replace(
+            { ...rule, value: { recordKey: value, linkTypes: selectedLinkTypes } },
+            false,
+          )
+        }
+        onLinkTypesChange={(value) =>
+          replace({ ...rule, value: { recordKey: key, linkTypes: value } }, false)
+        }
         onModeChange={(operator) => replace({ ...rule, operator }, false)}
       />
     );

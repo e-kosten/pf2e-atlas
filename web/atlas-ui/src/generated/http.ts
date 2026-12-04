@@ -1698,10 +1698,20 @@ export const ClassScheduleKind = {
   skill_increase: 'skill_increase',
 } as const;
 
-export type NamedPrerequisiteMode = typeof NamedPrerequisiteMode[keyof typeof NamedPrerequisiteMode];
+export type ProgressionLinkType = typeof ProgressionLinkType[keyof typeof ProgressionLinkType];
 
 
-export const NamedPrerequisiteMode = {
+export const ProgressionLinkType = {
+  prerequisites: 'prerequisites',
+  offers: 'offers',
+  grants: 'grants',
+  required_dedications: 'required_dedications',
+} as const;
+
+export type ProgressionDepth = typeof ProgressionDepth[keyof typeof ProgressionDepth];
+
+
+export const ProgressionDepth = {
   direct: 'direct',
   any_depth: 'any_depth',
   indirect: 'indirect',
@@ -1758,10 +1768,14 @@ export const QuerySetMatch = {
 } as const;
 
 export type QueryExpression = {
-  kind: 'named_prerequisite_anchor';
+  kind: 'progression_from_anchor';
+  /** @minItems 1 */
+  link_types: ProgressionLinkType[];
 } | {
-  kind: 'named_prerequisite';
-  mode: NamedPrerequisiteMode;
+  kind: 'progression_from';
+  /** @minItems 1 */
+  link_types: ProgressionLinkType[];
+  mode: ProgressionDepth;
   record_key: RecordKey;
 } | {
   kind: 'relationship';
@@ -2914,10 +2928,14 @@ export interface QueryRelationshipInputSchema {
 }
 
 export type QueryExpressionInputSchema = {
-  kind: 'named_prerequisite_anchor';
+  kind: 'progression_from_anchor';
+  /** @minItems 1 */
+  link_types: ProgressionLinkType[];
 } | {
-  kind: 'named_prerequisite';
-  mode: NamedPrerequisiteMode;
+  kind: 'progression_from';
+  /** @minItems 1 */
+  link_types: ProgressionLinkType[];
+  mode: ProgressionDepth;
   record_key: RecordKey;
 } | {
   kind: 'relationship';
@@ -4963,7 +4981,7 @@ export interface QueryLimits {
   source_bytes: number;
 }
 
-export interface NamedPrerequisiteRecordView {
+export interface ProgressionFromRecordView {
   record_key: RecordKey;
   /** @nullable */
   source?: string | null;
@@ -5027,7 +5045,7 @@ export interface FilterEditorView {
   common_field_ids: string[];
   groups: FilterEditorGroupView[];
   limits: QueryLimits;
-  named_prerequisite_records?: NamedPrerequisiteRecordView[];
+  progression_from_records?: ProgressionFromRecordView[];
   relationship_clauses: RelationshipClausePresentationView[];
   search_toolbar?: SearchFilterToolbarView;
   sense_qualifiers?: SenseQualifierView[];
@@ -5745,9 +5763,62 @@ export interface ProgressionOverviewView {
   access_pools: ProgressionAccessPoolView[];
   ancestry_feat_pools: ProgressionPoolView[];
   available_through: ProgressionAvailableThroughView;
+  has_graph_paths?: boolean;
   pool_preview?: ProgressionPoolPageView;
   prerequisites: ProgressionRequirementView[];
   required_by: ProgressionPageView;
+}
+
+export type ProgressionPathAccessKind = typeof ProgressionPathAccessKind[keyof typeof ProgressionPathAccessKind];
+
+
+export const ProgressionPathAccessKind = {
+  offer: 'offer',
+  grant: 'grant',
+  required_dedication: 'required_dedication',
+} as const;
+
+export interface ProgressionPathAccessView {
+  evidence?: RecordNavigationView | null;
+  evidence_location?: ContentLocationView;
+  /**
+     * @minimum 0
+     * @nullable
+     */
+  feat_level?: number | null;
+  id: string;
+  kind: ProgressionPathAccessKind;
+  label: string;
+  /**
+     * @minimum 0
+     * @nullable
+     */
+  level?: number | null;
+  notes?: string[];
+  /**
+     * @minimum 0
+     * @nullable
+     */
+  selector_level?: number | null;
+}
+
+export type ProgressionPathDirection = typeof ProgressionPathDirection[keyof typeof ProgressionPathDirection];
+
+
+export const ProgressionPathDirection = {
+  incoming: 'incoming',
+  outgoing: 'outgoing',
+} as const;
+
+export interface ProgressionPathEntryView {
+  access: ProgressionPathAccessView[];
+  record: ProgressionEntryView;
+}
+
+export interface ProgressionPathPageView {
+  entries: ProgressionPathEntryView[];
+  /** @minimum 0 */
+  next_offset?: number;
 }
 
 export type ProgressionRead = {
@@ -5767,6 +5838,11 @@ export type ProgressionRead = {
   offset: number;
 } | {
   kind: 'ancestry_routes';
+  /** @minimum 0 */
+  offset: number;
+} | {
+  direction: ProgressionPathDirection;
+  kind: 'paths';
   /** @minimum 0 */
   offset: number;
 } | {
@@ -5805,6 +5881,10 @@ export type ProgressionResult = ProgressionOverviewView & {
 } | {
   kind: 'ancestry_routes';
   page: ProgressionPageView;
+} | {
+  direction: ProgressionPathDirection;
+  kind: 'paths';
+  page: ProgressionPathPageView;
 } | ProgressionPoolPageView & {
   kind: 'pool';
 };

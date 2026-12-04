@@ -40,10 +40,14 @@ import {
 import { cardLabel, cardMetadata } from "./progressionGraphCards";
 import { connectorGeometry, connectorMayCross } from "./progressionGraphConnectors";
 import { graphDirections, type GraphDirection } from "./progressionGraphModel";
+import {
+  connectionStyles,
+  connectionTreatment,
+  downstreamConnections,
+} from "./progressionGraphPresentation";
 import type { GraphOrientation } from "./progressionGraphOrientation";
 import type { BranchStatus } from "./progressionGraphSession";
 import {
-  edgePatterns,
   edgeStyle,
   type Box,
   type GraphLayout,
@@ -602,6 +606,7 @@ export function ProgressionGraphCanvas({
       for (const edge of layout.edges) {
         const geometry = connectorGeometry(edge)!;
         const visible = !hiddenEdges?.has(edge.id);
+        const dash = connectionStyles[connectionTreatment(edge)].dash ?? null;
         const cell = instance.getCellById(edge.id);
         if (cell?.isEdge()) {
           const old = renderedEdges.current.get(edge.id);
@@ -618,6 +623,7 @@ export function ProgressionGraphCanvas({
             cell.setRouter(router);
             cell.setConnector(connector);
           }
+          cell.attr("line/strokeDasharray", dash);
           cell.setVisible(visible);
         } else {
           instance.addEdge({
@@ -633,11 +639,7 @@ export function ProgressionGraphCanvas({
               line: {
                 stroke: "var(--muted)",
                 strokeWidth: edgeStyle.strokeWidth,
-                strokeDasharray: edge.reference
-                  ? edgePatterns.reference
-                  : edge.alternative
-                    ? edgePatterns.alternative
-                    : null,
+                strokeDasharray: dash,
                 targetMarker: edge.arrow
                   ? {
                       tagName: "path",
@@ -923,7 +925,7 @@ function ProgressionCard({
             const label =
               direction === "up"
                 ? `${retry ? "Retry prerequisites for" : "Expand prerequisites for"} ${data.label}`
-                : `${retry ? "Retry dependents of" : "Expand dependents of"} ${data.label}`;
+                : `${retry ? "Retry" : "Expand"} ${downstreamConnections} for ${data.label}`;
             return (
               <PaneIconButton
                 key={direction}

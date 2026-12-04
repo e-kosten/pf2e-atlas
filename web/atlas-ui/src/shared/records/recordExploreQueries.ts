@@ -46,6 +46,8 @@ function matchesProgressionRead<Read extends ProgressionRead>(
   if (view.result.kind !== read.kind) return false;
   if (read.kind === "pool" && view.result.kind === "pool")
     return samePool(read.pool, view.result.pool);
+  if (read.kind === "paths" && view.result.kind === "paths")
+    return read.direction === view.result.direction;
   return true;
 }
 
@@ -77,10 +79,6 @@ export async function loadProgression<Read extends ProgressionRead>(
     throw invalidProgressionResponse();
   }
   return view;
-}
-
-export function hasProgressionGraph({ result }: ProgressionOverview) {
-  return result.prerequisites.length > 0 || result.required_by.entries.length > 0;
 }
 
 export function progressionQuery<Read extends ProgressionRead>(

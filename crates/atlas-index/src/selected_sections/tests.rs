@@ -80,7 +80,7 @@ fn description_filter_matches_own_readable_text_and_journal_pages() {
     let connection = Connection::open(&path).unwrap();
     let matches = |expression: &str| {
         let query = crate::query::parse_where(expression).unwrap();
-        let (sql, parameters) = crate::read_units::eligible_sql(&query, None).unwrap();
+        let (sql, parameters) = crate::read_units::eligible_sql(&query, None, None).unwrap();
         connection
             .prepare(&format!("WITH eligible AS ({sql}) SELECT r.name FROM eligible e JOIN records r USING(record_id) ORDER BY r.name"))
             .unwrap()
