@@ -54,6 +54,7 @@ export type BranchStatus =
 
 type Frame = {
   version: symbol;
+  layoutRevision?: symbol;
   orientation: GraphOrientation;
   graph: GraphModel;
   contents: GraphContents;
@@ -72,12 +73,12 @@ type Attachment = {
   queue: Promise<void>;
   requests: Map<string, { token: symbol; expanding: boolean }>;
   probing: Set<string>;
-  orientationToken?: symbol;
+  layoutToken?: symbol;
   stale: boolean;
 };
 export class GraphClearanceError extends Error {}
-type OrientationRequest = {
-  orientation: GraphOrientation;
+type LayoutRequest = {
+  orientation?: GraphOrientation;
   status: "pending" | "failed";
 };
 type BranchRead = Extract<
@@ -253,6 +254,7 @@ async function arrange(
     if (progressionConnectorsAreClear(logicalLayout))
       return {
         version: Symbol(),
+        layoutRevision: current?.layoutRevision,
         orientation,
         graph,
         contents,
@@ -300,7 +302,7 @@ export function useProgressionGraph(
   const [operations, setOperations] = useState(idle);
   const [initialError, setInitialError] = useState<Error>();
   const [preferredOrientation] = useState(readGraphOrientation);
-  const [orientationRequest, setOrientationRequest] = useState<OrientationRequest>();
+  const [layoutRequest, setLayoutRequest] = useState<LayoutRequest>();
   const initialGraph = useMemo(() => {
     const graph = startGraph(
       overview.record.navigation,
@@ -360,19 +362,13 @@ export function useProgressionGraph(
       waitForWidth(host),
     ]).then(
       ([frame]) => {
-        if (
-          !live ||
-          owner.stale ||
-          owner.orientationToken ||
-          attachment.current !== owner
-        )
+        if (!live || owner.stale || owner.layoutToken || attachment.current !== owner)
           return;
         if (frame) client.setQueryData<SavedView>(key, (old) => ({ ...old, frame }));
         else setInitialError(new GraphClearanceError());
       },
       (error: unknown) => {
-        if (live && !owner.stale && !owner.orientationToken)
-          setInitialError(asError(error));
+        if (live && !owner.stale && !owner.layoutToken) setInitialError(asError(error));
       },
     );
     return () => {
@@ -473,37 +469,44 @@ export function useProgressionGraph(
     if (settled) client.setQueryData<SavedView>(key, (old) => ({ ...old, camera }));
   }
 
-  function chooseOrientation(orientation: GraphOrientation) {
+  function requestLayout(orientation?: GraphOrientation) {
     const owner = attachment.current;
     if (!owner || owner.stale) return;
     const token = Symbol();
-    owner.orientationToken = token;
+    owner.layoutToken = token;
     const valid = () =>
-      attachment.current === owner && !owner.stale && owner.orientationToken === token;
+      attachment.current === owner && !owner.stale && owner.layoutToken === token;
     const committed = client.getQueryData<SavedView>(key)?.frame;
-    if (committed?.orientation === orientation) {
-      setOrientationRequest(undefined);
+    if (orientation && committed?.orientation === orientation) {
+      setLayoutRequest(undefined);
       return;
     }
 
-    setOrientationRequest({ orientation, status: "pending" });
+    setLayoutRequest({ orientation, status: "pending" });
     const commit = owner.queue.then(async () => {
       if (!valid()) return;
       const before = client.getQueryData<SavedView>(key)?.frame;
       const host = surface.current ?? document.body;
       const [next] = await Promise.all([
-        arrange(before?.graph ?? initialGraph, host, orientation),
+        arrange(
+          before?.graph ?? initialGraph,
+          host,
+          orientation ?? before?.orientation ?? preferredOrientation,
+        ),
         before ? undefined : waitForWidth(host),
       ]);
       if (!valid()) return;
       if (!next) throw new GraphClearanceError();
-      client.setQueryData<SavedView>(key, (old) => ({ ...old, frame: next }));
-      rememberGraphOrientation(orientation);
+      client.setQueryData<SavedView>(key, (old) => ({
+        ...old,
+        frame: { ...next, layoutRevision: token },
+      }));
+      if (orientation) rememberGraphOrientation(orientation);
       setInitialError(undefined);
-      setOrientationRequest(undefined);
+      setLayoutRequest(undefined);
     });
     owner.queue = commit.catch(() => {
-      if (valid()) setOrientationRequest({ orientation, status: "failed" });
+      if (valid()) setLayoutRequest({ orientation, status: "failed" });
     });
   }
 
@@ -676,8 +679,8 @@ export function useProgressionGraph(
     initialError,
     staleError,
     orientation: frame?.orientation ?? preferredOrientation,
-    orientationRequest,
-    chooseOrientation,
+    layoutRequest,
+    requestLayout,
   };
 }
 

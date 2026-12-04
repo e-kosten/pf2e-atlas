@@ -7,6 +7,7 @@ import {
   LocateFixed,
   Maximize2,
   PanelBottom,
+  RotateCw,
 } from "lucide-react";
 import {
   useEffect,
@@ -217,15 +218,13 @@ function GraphWorkspace({
   const inheritedReference = useReferenceRecordNavigation();
   const onReference = readerReference ?? inheritedReference;
   const graph = useProgressionGraph(detail, overview, incoming, visit, surface);
-  const { frame, selected, connector, orientationRequest } = graph;
+  const { frame, selected, connector, layoutRequest } = graph;
   const prepared = !!(frame || graph.initialError || graph.staleError);
   useLayoutEffect(() => {
     if (prepared) onPrepared?.();
   }, [onPrepared, prepared]);
-  const switchingLayout = useDelayedLoading(
-    orientationRequest?.status === "pending",
-    orientationRequest,
-  );
+  const layoutPending = layoutRequest?.status === "pending";
+  const arrangingLayout = useDelayedLoading(layoutPending, layoutRequest);
   const [placement, setPlacement] = useState<{
     fullscreen: boolean;
     center?: GraphViewport;
@@ -239,6 +238,7 @@ function GraphWorkspace({
   const [expansionOverflow, setExpansionOverflow] = useState(false);
   const inspectorButton = useRef<HTMLButtonElement>(null);
   const layoutControl = useRef<HTMLDivElement>(null);
+  const relayoutButton = useRef<HTMLButtonElement>(null);
   const readerReturn = useRef<{ scroller: Element; top: number } | undefined>(
     undefined,
   );
@@ -441,18 +441,26 @@ function GraphWorkspace({
         reloadLabel={reloadLabel}
       />
     );
-  function chooseOrientation(orientation: GraphOrientation) {
+  function requestLayout(orientation?: GraphOrientation) {
     registerCameraIntent();
-    graph.chooseOrientation(orientation);
+    graph.requestLayout(orientation);
   }
 
-  function retryOrientation() {
-    const orientation = orientationRequest?.orientation ?? graph.orientation;
-    const index = layoutOptions.findIndex(({ value }) => value === orientation);
-    const options =
-      layoutControl.current?.querySelectorAll<HTMLInputElement>('input[type="radio"]');
-    options?.[index]?.focus({ preventScroll: true });
-    chooseOrientation(orientation);
+  function retryLayout() {
+    const orientation = layoutRequest?.orientation;
+    if (frame && !orientation) {
+      relayoutButton.current?.focus({ preventScroll: true });
+    } else {
+      const index = layoutOptions.findIndex(
+        ({ value }) => value === (orientation ?? graph.orientation),
+      );
+      const options =
+        layoutControl.current?.querySelectorAll<HTMLInputElement>(
+          'input[type="radio"]',
+        );
+      options?.[index]?.focus({ preventScroll: true });
+    }
+    requestLayout(orientation);
   }
 
   const layoutChoice = (
@@ -461,20 +469,19 @@ function GraphWorkspace({
       className="progression-graph__orientation"
       aria-label="Graph layout"
       options={layoutOptions}
-      value={
-        orientationRequest?.status === "pending"
-          ? orientationRequest.orientation
-          : graph.orientation
-      }
-      onChange={chooseOrientation}
+      value={(layoutPending && layoutRequest.orientation) || graph.orientation}
+      onChange={requestLayout}
     />
   );
-  const layoutFeedback = switchingLayout ? (
-    "Switching layout…"
-  ) : orientationRequest?.status === "failed" ? (
+  const layoutProgress = layoutRequest?.orientation
+    ? "Switching layout…"
+    : "Arranging graph…";
+  const layoutFeedback = arrangingLayout ? (
+    layoutProgress
+  ) : layoutRequest?.status === "failed" ? (
     <>
       Layout failed.{" "}
-      <Button type="link" aria-label="Retry layout" onClick={retryOrientation}>
+      <Button type="link" aria-label="Retry layout" onClick={retryLayout}>
         Retry
       </Button>
     </>
@@ -500,17 +507,14 @@ function GraphWorkspace({
         )}
         {layoutChoice}
         <div className="progression-graph__recovery-actions">
-          <Button
-            onClick={retryOrientation}
-            disabled={orientationRequest?.status === "pending"}
-          >
+          <Button onClick={retryLayout} disabled={layoutPending}>
             Retry
           </Button>
           <Button onClick={onList}>Show list</Button>
         </div>
         <span role="status">
-          {switchingLayout && "Switching layout…"}
-          {orientationRequest?.status === "failed" && "Layout switch failed."}
+          {arrangingLayout && layoutProgress}
+          {layoutRequest?.status === "failed" && "Layout failed."}
         </span>
       </div>
     );
@@ -549,6 +553,7 @@ function GraphWorkspace({
       layout={layout}
       orientation={frame.orientation}
       frameVersion={frame.version}
+      layoutRevision={frame.layoutRevision}
       consumeExpansion={consumeExpansion}
       showTooltips={showTooltips}
       layoutControl={layoutChoice}
@@ -560,6 +565,9 @@ function GraphWorkspace({
               Switching layout…
             </span>
             <span aria-hidden="true" className="progression-graph__feedback-measure">
+              Arranging graph…
+            </span>
+            <span aria-hidden="true" className="progression-graph__feedback-measure">
               Layout failed. Retry
             </span>
             <span aria-hidden="true" className="progression-graph__feedback-measure">
@@ -568,6 +576,17 @@ function GraphWorkspace({
             <span role="status">{layoutFeedback}</span>
           </div>
           <div className="progression-graph__toolbar-actions">
+            <PaneIconButton
+              ref={relayoutButton}
+              label="Re-layout"
+              icon={<RotateCw size={16} aria-hidden="true" />}
+              tooltip={showTooltips}
+              onFocusCapture={ignorePointerFocusForTooltip}
+              aria-disabled={layoutPending}
+              onClick={() => {
+                if (!layoutPending) requestLayout();
+              }}
+            />
             <PaneIconButton
               ref={inspectorButton}
               className="progression-graph__inspector-jump"
