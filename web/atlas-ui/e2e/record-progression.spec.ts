@@ -715,6 +715,74 @@ test("switches the expanded graph in place and remembers the choice across recor
   await expect(canvas).toHaveAttribute("data-orientation", "left-to-right");
 });
 
+test("re-lays out the expanded graph in its current orientation", async ({ page }) => {
+  await useTopDown(page);
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.goto(
+    `/records/${BATTLE_MEDICINE}?record_view=explore&record_tab=progression`,
+  );
+  await page.getByText("Graph", { exact: true }).click();
+  const canvas = page.locator(".progression-graph__viewport");
+  const card = (name: string) => canvas.getByRole("button", { name, exact: true });
+  for (const name of ["Battle Medicine", "Medic Dedication"]) {
+    const expand = card(`Expand dependents of ${name}`);
+    await expand.press("Enter");
+    await expect(expand).toHaveCount(0);
+  }
+  await expect(card("Resuscitate, Level 16")).toBeAttached();
+  const selected = card("Medic Dedication, Level 2");
+  await expect(selected).toHaveAttribute("aria-pressed", "true");
+  await page.getByRole("button", { name: "Focus selected", exact: true }).click();
+  await page.getByRole("button", { name: "Zoom In", exact: true }).click();
+  const { zoom } = await graphCamera(canvas);
+  const before = (await selected.boundingBox())!;
+  const selectedId = await selected.getAttribute("data-graph-node");
+  const positions = () =>
+    canvas.locator(".x6-node").evaluateAll((nodes, anchorId) => {
+      const points = nodes.map((node) => {
+        const transforms = (node as SVGGraphicsElement).transform.baseVal;
+        const matrix = transforms.numberOfItems ? transforms.getItem(0).matrix : null;
+        return {
+          id: node.getAttribute("data-cell-id"),
+          x: matrix?.e ?? 0,
+          y: matrix?.f ?? 0,
+        };
+      });
+      const anchor = points.find(({ id }) => id === anchorId)!;
+      return Object.fromEntries(
+        points.map(({ id, x, y }) => [id, [x - anchor.x, y - anchor.y]]),
+      );
+    }, selectedId);
+  const edges = () =>
+    canvas
+      .locator(".x6-edge")
+      .evaluateAll((paths) =>
+        paths.map((path) => path.getAttribute("data-cell-id")).sort(),
+      );
+  const initial = await positions();
+  const initialEdges = await edges();
+  expect(initialEdges.length).toBeGreaterThan(0);
+
+  const relayout = page.getByRole("button", { name: "Re-layout", exact: true });
+  await relayout.hover();
+  await expect(
+    page.getByRole("tooltip", { name: "Re-layout", exact: true }),
+  ).toBeVisible();
+  await page.mouse.move(0, 0);
+  await relayout.press("Enter");
+  await expect.poll(positions).not.toEqual(initial);
+  expect(Object.keys(await positions()).sort()).toEqual(Object.keys(initial).sort());
+  expect(await edges()).toEqual(initialEdges);
+  await expect(canvas).toHaveAttribute("data-orientation", "top-down");
+  await expect(selected).toHaveAttribute("aria-pressed", "true");
+  await expect(relayout).toBeFocused();
+  expect((await graphCamera(canvas)).zoom).toBe(zoom);
+  const after = (await selected.boundingBox())!;
+  expect(after.x).toBeCloseTo(before.x, 0);
+  expect(after.y).toBeCloseTo(before.y, 0);
+  expect(await routesThroughCards(canvas)).toEqual([]);
+});
+
 test("keeps the live camera when an expansion queues during a layout switch", async ({
   page,
 }) => {
