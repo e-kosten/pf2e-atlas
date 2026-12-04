@@ -799,7 +799,9 @@ function GraphWorkspace({
                   {connector.access.map((route) => (
                     <li key={route.id}>
                       <strong>{accessLabel(route)}</strong>
-                      <div className="progression-graph__meta">{route.label}</div>
+                      {route.label !== accessLabel(route) && (
+                        <div className="progression-graph__meta">{route.label}</div>
+                      )}
                       {route.feat_level != null && (
                         <div className="progression-graph__meta">
                           Printed level {route.feat_level}

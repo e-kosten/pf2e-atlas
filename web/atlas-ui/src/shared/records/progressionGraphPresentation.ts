@@ -32,12 +32,12 @@ export function connectionTreatment(edge: GraphRelation): ConnectionTreatment {
   return roles.length > 1 ? "multiple" : roles[0];
 }
 
-export function accessLabel({ kind, level }: ProgressionPathAccessView) {
+export function accessLabel({ kind, label, level }: ProgressionPathAccessView) {
   const phrase = {
     grant: "Grants",
     declared_grant: "Declares a grant",
     rank_increase: "Standard skill increase",
-    companion_access: "Companion access",
+    companion_access: label,
     reference: "References",
     required_dedication: "Requires dedication",
     offer: "Offers",
