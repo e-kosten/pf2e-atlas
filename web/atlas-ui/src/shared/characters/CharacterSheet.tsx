@@ -270,6 +270,7 @@ export function CharacterSheet({
                 generation={generation}
                 anchorPrefix={anchorPrefix}
                 onRuleTarget={openRuleTarget}
+                actionGroup={kind === "actions"}
                 headingId={group.kind === "skills" ? skillsHeadingId : undefined}
               >
                 {group.spell_ranks?.length ? (
@@ -525,8 +526,10 @@ function SheetGroup({
   children,
   anchorPrefix,
   onRuleTarget,
+  actionGroup,
 }: SheetPresentation & {
   group: SheetGroupView;
+  actionGroup: boolean;
   headingId?: string;
   children?: ReactNode;
 }) {
@@ -560,6 +563,7 @@ function SheetGroup({
         anchorPrefix={anchorPrefix}
         onRuleTarget={onRuleTarget}
         skill={skills}
+        action={actionGroup}
       />
     );
     const key = `${row.label}-${index}`;
@@ -572,7 +576,11 @@ function SheetGroup({
           ? "character-sheet__skills"
           : group.label === "Perception & saves"
             ? "character-sheet__saves"
-            : undefined
+            : ["Character details", "Attributes", "Ability scores"].includes(
+                  group.label,
+                )
+              ? "character-sheet__profile"
+              : undefined
       }
     >
       <h3 id={headingId} tabIndex={headingId ? -1 : undefined}>
@@ -600,9 +608,11 @@ function SheetRow({
   anchorPrefix,
   onRuleTarget,
   skill,
+  action,
 }: SheetPresentation & {
   row: SheetRowView;
   skill: boolean;
+  action: boolean;
 }) {
   const label = (
     <SheetLabel
@@ -656,24 +666,38 @@ function SheetRow({
       </FactRow>
     );
   }
+  const origin = row.granted_by && (
+    <span className="character-sheet__grant">
+      {row.granted_by.label === row.label ? null : "Granted by "}
+      <ReferenceHelpLink
+        help={{
+          definition_key: null,
+          destination: { kind: "record", navigation: row.granted_by.navigation },
+        }}
+        generation={generation}
+      >
+        {row.granted_by.label === row.label ? "Source feat" : row.granted_by.label}
+      </ReferenceHelpLink>
+    </span>
+  );
+  if (action) {
+    return (
+      <div className="character-sheet__action">
+        <div>
+          <strong className="character-sheet__action-title">{label}</strong>
+          {origin}
+        </div>
+        <SheetFacts facts={row.facts} className="character-sheet__action-facts" />
+      </div>
+    );
+  }
   return (
     <>
-      <strong>{label}</strong>
-      {row.granted_by && (
-        <span className="character-sheet__grant">
-          Granted by{" "}
-          <ReferenceHelpLink
-            help={{
-              definition_key: null,
-              destination: { kind: "record", navigation: row.granted_by.navigation },
-            }}
-            generation={generation}
-          >
-            {row.granted_by.label}
-          </ReferenceHelpLink>
-        </span>
-      )}
-      {row.facts.length > 0 && <SheetFacts facts={row.facts} />}
+      <strong className={row.action_cost ? "character-sheet__action-title" : undefined}>
+        {label}
+      </strong>
+      {origin}
+      <SheetFacts facts={row.facts} />
     </>
   );
 }

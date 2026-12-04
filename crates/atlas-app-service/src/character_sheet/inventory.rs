@@ -420,9 +420,10 @@ pub(super) fn weapon_actions(sections: &mut [SheetSectionView]) -> SheetGroupVie
                 return None;
             }
             let mut strike = row(&weapon.label, facts);
+            strike.action_cost = Some(crate::presentation::casting_cost("1"));
             strike.record_key.clone_from(&weapon.record_key);
             Some(strike)
         })
         .collect();
-    group("Weapon attacks", rows)
+    group("Strikes", rows)
 }

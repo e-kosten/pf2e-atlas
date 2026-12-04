@@ -195,8 +195,12 @@ pub(super) fn project(
     })
     .collect();
     let gear = sections.inventory_groups();
-    let mut actions = project_actions(record, activities, source_fingerprint);
-    actions.push(group("Weapon attacks", sections.weapon_attacks));
+    let actions = project_actions(
+        record,
+        activities,
+        source_fingerprint,
+        sections.weapon_attacks,
+    );
     let spellcasting = project_spellcasting(activities);
     let mut sheet = CharacterSheetView {
         name: actor.name.as_value().cloned().unwrap_or_default(),
@@ -584,21 +588,17 @@ impl PregenSections {
                 return;
             }
             Item::FeatSource(feat) => {
-                if let Some(system) = feat.system.as_value() {
-                    if let Some(taken) = system
-                        .level
-                        .as_value()
-                        .and_then(|level| number(&level.taken))
-                    {
-                        row.facts.push(role_fact(
-                            SheetFactRole::AcquiredLevel,
-                            "Acquired at level",
-                            taken,
-                        ));
-                    }
-                    if let Some(slot) = system.location.as_value() {
-                        row.facts.push(fact_value("Slot", slot));
-                    }
+                if let Some(taken) = feat
+                    .system
+                    .as_value()
+                    .and_then(|system| system.level.as_value())
+                    .and_then(|level| number(&level.taken))
+                {
+                    row.facts.push(role_fact(
+                        SheetFactRole::AcquiredLevel,
+                        "Acquired at level",
+                        taken,
+                    ));
                 }
                 Some(&mut self.feats)
             }
@@ -630,6 +630,7 @@ impl PregenSections {
                     let mut attack =
                         super::row(name, vec![fact_value("Base damage", damage.trim())]);
                     attack.navigation = row.navigation.clone();
+                    attack.action_cost = Some(crate::presentation::casting_cost("1"));
                     self.weapon_attacks.push(attack);
                 }
                 Some(&mut self.weapons)
@@ -738,23 +739,36 @@ fn project_actions(
     record: &SourceBackedRecord,
     activities: &[atlas_app_model::ActorActivityView],
     source_fingerprint: &str,
+    weapons: Vec<SheetRowView>,
 ) -> Vec<SheetGroupView> {
     use atlas_app_model::ActorActivityKindView as Kind;
     let strikes = activities
         .iter()
         .filter(|activity| activity.kind == Kind::Strike)
         .map(activity_row)
+        .chain(weapons)
         .collect();
     let actions = activities
         .iter()
-        .filter(|activity| activity.kind == Kind::Ability)
+        .filter(|activity| {
+            activity.kind == Kind::Ability
+                && (activity.family == "action"
+                    || activity.family == "feat"
+                        && activity
+                            .action_cost
+                            .value
+                            .as_ref()
+                            .is_some_and(|cost| cost.label != "passive"))
+        })
         .map(|activity| {
             let mut row = activity_row(activity);
             row.granted_by = grant_origin(record, &activity.navigation.owners, source_fingerprint);
             row
         })
         .collect();
-    vec![group("Strikes", strikes), group("Actions", actions)]
+    let mut groups = vec![group("Strikes", strikes)];
+    groups.extend(action_groups(actions));
+    groups
 }
 
 fn grant_origin(
@@ -797,17 +811,13 @@ fn grant_origin(
 fn activity_row(activity: &atlas_app_model::ActorActivityView) -> SheetRowView {
     let mut row = row(&activity.title, Vec::new());
     row.navigation = Some(activity.navigation.clone());
+    row.action_cost = activity.action_cost.value.clone().or_else(|| {
+        (activity.kind == atlas_app_model::ActorActivityKindView::Strike)
+            .then(|| crate::presentation::casting_cost("1"))
+    });
     add_facts(
         &mut row.facts,
         [
-            (
-                "Action cost",
-                activity
-                    .action_cost
-                    .value
-                    .as_ref()
-                    .map(|cost| cost.label.clone()),
-            ),
             ("Usage", activity.usage.clone()),
             (
                 "Attack",

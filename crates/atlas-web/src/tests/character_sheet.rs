@@ -228,6 +228,7 @@ async fn sheet_wire_preserves_layout_roles_and_omits_absent_optional_fields() {
     assert_eq!(bag["rows"][1]["facts"][1]["role"], "state");
     let attack = &section("actions")["groups"][0]["rows"][0];
     assert_eq!(attack["label"], "Dagger");
+    assert_eq!(attack["action_cost"]["glyph"], "one_action");
     assert_eq!(
         attack["facts"][0],
         json!({"label":"Attack","value":"+0","role":"primary"})
@@ -274,8 +275,8 @@ async fn public_pregen_sheet_is_opt_in_and_bound_to_the_root_and_generation() {
         "items":[
             {"_id":"atlasAction00001","name":"Fern Action","type":"action",
                 "flags":{"pf2e":{"grantedBy":{"id":"atlasFeat0000001","onDelete":"cascade"}}},
-                "system":{"description":{"value":"<p>Public action.</p>","gm":"<p>Hidden advice.</p>"}}},
-            {"_id":"atlasFeat0000001","name":"Fern Feat","type":"feat","system":{"level":{"value":1,"taken":2}}},
+                "system":{"actionType":{"value":"reaction"},"description":{"value":"<p>Public action.</p>","gm":"<p>Hidden advice.</p>"}}},
+            {"_id":"atlasFeat0000001","name":"Fern Feat","type":"feat","system":{"level":{"value":1,"taken":2},"location":"internalFeatLocation01"}},
             {"_id":"atlasCaster00001","name":"Fern Divine Magic","type":"spellcastingEntry","system":{
                 "prepared":{"value":"prepared"},"tradition":{"value":"divine"},"spelldc":{"dc":19},
                 "slots":{
@@ -320,9 +321,22 @@ async fn public_pregen_sheet_is_opt_in_and_bound_to_the_root_and_generation() {
                 .iter()
                 .find(|entry| entry["kind"] == "actions")
                 .unwrap();
+            assert_eq!(actions["groups"][0]["label"], "Reactions");
+            assert_eq!(
+                actions["groups"][0]["rows"][0]["action_cost"]["glyph"],
+                "reaction"
+            );
             assert_eq!(
                 actions["groups"][0]["rows"][0]["granted_by"]["label"],
                 "Fern Feat"
+            );
+            let feats = sections
+                .iter()
+                .find(|entry| entry["kind"] == "progression")
+                .unwrap();
+            assert_eq!(
+                feats["groups"][0]["rows"][0]["facts"],
+                json!([{"label":"Acquired at level","value":"2","role":"acquired_level"}])
             );
             let magic = sections
                 .iter()
@@ -358,4 +372,52 @@ async fn public_pregen_sheet_is_opt_in_and_bound_to_the_root_and_generation() {
     });
     let (status, _) = fixture.json(Method::POST, opted_in, Some(stale)).await;
     assert_eq!(status, StatusCode::CONFLICT);
+}
+
+#[test]
+fn imported_sheet_reads_more_than_one_batch_of_mapped_action_costs() {
+    let names = (0..257)
+        .map(|index| format!("Sheet action {index:03}"))
+        .collect::<Vec<_>>();
+    let records = names
+        .iter()
+        .enumerate()
+        .map(|(index, name)| {
+            atlas_search::test_support::record(
+                "actions",
+                "Item",
+                json!({
+                    "_id": format!("sheetAction{index:05}"),
+                    "name": name,
+                    "type": "action",
+                    "system": {"actionType":{"value":"action"},"actions":{"value":1}}
+                }),
+            )
+        })
+        .collect();
+    let fixture = Fixture::with_reference_data(false, None, Some(true), 16, records);
+    let source = json!({"success":true,"build":{
+        "name":"Many actions",
+        "level":1,
+        "feats":[],
+        "specials":names,
+        "spellCasters":[]
+    }})
+    .to_string();
+    let preview = fixture
+        .service
+        .preview_pathbuilder_pc(&source, None)
+        .unwrap();
+    let section = preview
+        .sheet
+        .sections
+        .iter()
+        .find(|section| section.kind == atlas_app_model::SheetSectionKind::Actions)
+        .unwrap();
+    let rows = &section.groups[0].rows;
+    assert_eq!(rows.len(), 257);
+    assert!(rows.iter().all(|row| {
+        row.action_cost.as_ref().and_then(|cost| cost.glyph)
+            == Some(atlas_app_model::ActionGlyphView::OneAction)
+    }));
 }

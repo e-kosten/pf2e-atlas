@@ -176,10 +176,9 @@ impl<'a> ProjectedImport<'a> {
                     .retain(|group| !group.rows.is_empty() || !group.spell_ranks.is_empty());
             }
         }
-        let actions = section(
-            SheetSectionKind::Actions,
-            vec![attacks, group("Actions", self.imported_actions)],
-        );
+        let mut groups = vec![attacks];
+        groups.extend(action_groups(self.imported_actions));
+        let actions = section(SheetSectionKind::Actions, groups);
         if !actions.groups.is_empty() {
             self.groups.sections.push(actions);
         }
@@ -346,6 +345,7 @@ fn compact_row(
 
 fn row(label: impl Into<String>, facts: Vec<SheetFactView>) -> SheetRowView {
     SheetRowView {
+        action_cost: None,
         granted_by: None,
         occurrence_id: None,
         navigation: None,
@@ -529,4 +529,12 @@ fn assign_occurrence_ids(sections: &mut [SheetSectionView]) {
             }
         }
     }
+}
+
+fn action_groups(rows: Vec<SheetRowView>) -> [SheetGroupView; 2] {
+    let (reactions, actions) = rows.into_iter().partition(|row| {
+        row.action_cost.as_ref().and_then(|cost| cost.glyph)
+            == Some(atlas_app_model::ActionGlyphView::Reaction)
+    });
+    [group("Actions", actions), group("Reactions", reactions)]
 }

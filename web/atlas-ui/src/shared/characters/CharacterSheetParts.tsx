@@ -1,6 +1,7 @@
 import { Button } from "antd";
 import { Link2 } from "lucide-react";
 import type { SheetFactView, SheetRowView } from "../../generated/atlas";
+import { ActionCost } from "../records/ActionCost";
 import { ReferenceHelpLink } from "../records/ReferenceHelp";
 import { rootNavigation } from "../records/useReferenceReading";
 
@@ -47,6 +48,9 @@ export function SheetLabel({
         </span>
       ) : (
         label
+      )}
+      {row.action_cost && (
+        <ActionCost fact={{ state: "value", value: row.action_cost }} omitPassive />
       )}
       {onRuleTarget && row.ability_key && !recordKey && (
         <Button

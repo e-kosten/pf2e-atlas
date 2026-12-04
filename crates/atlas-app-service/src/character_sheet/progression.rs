@@ -97,33 +97,48 @@ pub(super) fn imported_actions(
     reference: &PcReference,
     retrieval: &AtlasRetrievalService,
 ) -> AppServiceResult<Vec<SheetRowView>> {
+    use atlas_foundry_model::FoundryDocumentSource;
     use atlas_record::source_content::{ContentReferenceResolution, ContentReferenceTarget};
-    use atlas_search::{GetRecordsRequest, SourceRelationshipDirection, SourceRelationshipRequest};
+    use atlas_record::source_record::ItemSourceView;
+    use atlas_search::{SourceRelationshipDirection, SourceRelationshipRequest};
 
-    let specials: Vec<_> = reference
+    let mut mapped: Vec<_> = reference
         .abilities
         .iter()
-        .filter(|ability| ability.kind == PcAbilityKind::Special)
+        .filter(|ability| matches!(ability.kind, PcAbilityKind::Special | PcAbilityKind::Feat))
         .filter_map(|ability| Some((ability, ability.record_key()?)))
+        .filter(|(_, key)| retrieval.is_pf2e_record(key))
         .collect();
-    if specials.is_empty() {
+    mapped.sort_by_key(|(ability, _)| ability.kind != PcAbilityKind::Special);
+    let keys: Vec<_> = mapped
+        .iter()
+        .map(|(_, key)| (*key).clone())
+        .collect::<std::collections::BTreeSet<_>>()
+        .into_iter()
+        .collect();
+    if keys.is_empty() {
         return Ok(Vec::new());
     }
-    let keys: Vec<_> = specials.iter().map(|(_, key)| (*key).clone()).collect();
-    let action_keys: std::collections::HashSet<_> = retrieval
-        .get_records(GetRecordsRequest { record_keys: &keys })?
-        .records
-        .into_iter()
-        .filter(|record| {
-            retrieval.is_pf2e_record(&record.key)
-                && record
-                    .source_type
-                    .as_value()
-                    .is_some_and(|kind| kind == "action")
-        })
-        .map(|record| record.key)
-        .collect();
-    if action_keys.is_empty() {
+    let mut actions = HashMap::new();
+    for batch in keys.chunks(256) {
+        actions.extend(
+            retrieval
+                .read_source_records(batch)?
+                .into_iter()
+                .filter_map(|record| {
+                    let FoundryDocumentSource::Item(item) = record.source() else {
+                        return None;
+                    };
+                    let item = ItemSourceView::from(item.as_ref());
+                    let cost = crate::presentation::item_action_cost(item).value;
+                    (item.family() == "action"
+                        || item.family() == "feat"
+                            && cost.as_ref().is_some_and(|cost| cost.label != "passive"))
+                    .then(|| (record.key().clone(), cost))
+                }),
+        );
+    }
+    if actions.is_empty() {
         return Ok(Vec::new());
     }
 
@@ -161,7 +176,7 @@ pub(super) fn imported_actions(
             else {
                 continue;
             };
-            if !action_keys.contains(&target) {
+            if !actions.contains_key(&target) {
                 continue;
             }
             let entries = grantors.entry(target).or_default();
@@ -180,17 +195,27 @@ pub(super) fn imported_actions(
             }
         }
     }
-    Ok(specials
+    let mut shown = std::collections::HashSet::new();
+    Ok(mapped
         .into_iter()
-        .filter(|(_, key)| action_keys.contains(*key))
-        .map(|(ability, key)| {
-            let mut action = row(&ability.label, Vec::new());
+        .filter_map(|(ability, key)| {
+            let cost = actions.get(key)?;
+            if !shown.insert((key, ability.choice.as_deref())) {
+                return None;
+            }
+            let facts = ability
+                .choice
+                .iter()
+                .map(|choice| role_fact(SheetFactRole::Choice, "Choice", choice))
+                .collect();
+            let mut action = row(&ability.label, facts);
             action.ability_key = Some(ability.key.clone());
+            action.action_cost.clone_from(cost);
             action.record_key = Some(key.clone());
             if let Some([origin]) = grantors.get(key).map(Vec::as_slice) {
                 action.granted_by = Some(origin.clone());
             }
-            action
+            Some(action)
         })
         .collect())
 }

@@ -21409,6 +21409,9 @@
           "ability_key": {
             "type": "string"
           },
+          "action_cost": {
+            "$ref": "#/components/schemas/ActionCostView"
+          },
           "facts": {
             "items": {
               "$ref": "#/components/schemas/SheetFactView"

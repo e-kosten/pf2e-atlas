@@ -228,7 +228,6 @@
 }
 
 .character-sheet__groups {
-  max-inline-size: 90ch;
   overflow-wrap: anywhere;
 }
 
@@ -334,12 +333,6 @@
   .character-sheet__snapshot:has(> .character-sheet__skills-jump:only-child) {
     display: none;
   }
-
-  .character-sheet__groups--stats:has(> .character-sheet__skills) {
-    grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr);
-    align-items: start;
-    max-inline-size: 116ch;
-  }
 }
 
 .character-sheet__rank-list {
@@ -398,7 +391,7 @@
   gap: var(--space-group);
   align-items: stretch;
   border-block: 1px solid var(--line);
-  padding-block: var(--space-group);
+  padding-block: var(--space-control);
   margin-block-end: var(--space-group);
 }
 .character-status > div {
@@ -419,12 +412,12 @@
 }
 .character-status__readout,
 .character-status__ac strong {
-  font-size: 1.75rem;
-  line-height: 1.12;
+  font-size: 1rem;
   font-variant-numeric: tabular-nums;
 }
-.character-status__readout > span {
-  font-size: 1rem;
+.character-status__readout strong,
+.character-status__ac strong {
+  font-weight: 600;
 }
 .character-status__hp .encounter-hp-meter {
   margin-block-start: var(--space-control);
@@ -531,5 +524,52 @@
 @container (min-width: 42rem) {
   .character-sheet__groups--stats .character-sheet__saves .record-fact-list {
     grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+
+.record-view__pane--creature:has(.character-sheet--document),
+.reference-reader--creature
+  .reference-reader__scroll
+  > .detail-panel:has(.character-sheet--document) {
+  max-inline-size: 77rem;
+}
+
+.character-sheet__action {
+  display: grid;
+  align-items: baseline;
+  gap: var(--space-micro) var(--space-group);
+}
+
+.character-sheet__action-title {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--space-micro) var(--space-control);
+}
+
+.character-sheet__action .character-sheet__grant {
+  display: block;
+  margin-inline-start: 0;
+  font-size: var(--sheet-detail-size);
+}
+
+@container (min-width: 48rem) {
+  .character-sheet__action:has(.character-sheet__action-facts) {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr);
+  }
+}
+
+@container (min-width: 60rem) {
+  .character-sheet__groups--stats > .character-sheet__group-stack,
+  .character-sheet__groups--actions
+    > .character-sheet__group-stack:has(> :nth-child(2)) {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    align-items: start;
+  }
+
+  .character-sheet__groups--stats
+    > .character-sheet__group-stack
+    > :not(.character-sheet__profile) {
+    grid-column: 1 / -1;
   }
 }

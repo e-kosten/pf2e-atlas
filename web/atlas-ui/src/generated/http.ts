@@ -1630,6 +1630,7 @@ export const SheetRowKind = {
 
 export interface SheetRowView {
   ability_key?: string;
+  action_cost?: ActionCostView;
   facts: SheetFactView[];
   granted_by?: SheetGrantView;
   kind?: SheetRowKind;
