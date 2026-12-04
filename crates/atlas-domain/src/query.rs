@@ -8,6 +8,11 @@ pub const SKILL_PREREQUISITES: &str = "feat.skill_prerequisites";
 /// Root collection of modeled feat attribute prerequisites.
 pub const ATTRIBUTE_PREREQUISITES: &str = "feat.attribute_prerequisites";
 
+/// Collection of typed casting requirements authored for a feat.
+pub const CASTING_PREREQUISITES: &str = "feat.casting_prerequisites";
+/// The exact spell cited by a casting prerequisite.
+pub const CASTING_PREREQUISITE_SPELL: &str = "feat.casting_prerequisites[].spell";
+
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]

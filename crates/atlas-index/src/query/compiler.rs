@@ -149,11 +149,19 @@ pub(crate) fn bound_field(d: &Descriptor, scope: Option<&str>) -> BoundField {
                 state: "'value'".to_owned(),
                 owner_id: "r.record_id".to_owned(),
             },
-            Binding::PrerequisiteMember { column } => BoundField {
-                value: format!("json_extract(c.value, '$.{column}')"),
-                state: "'value'".to_owned(),
-                owner_id: "c.id".to_owned(),
-            },
+            Binding::PrerequisiteMember { column } => {
+                let value = format!("json_extract(c.value, '$.{column}')");
+                let state = if matches!(*column, "spell" | "access") {
+                    format!("CASE WHEN {value} IS NULL THEN 'missing' ELSE 'value' END")
+                } else {
+                    "'value'".to_owned()
+                };
+                BoundField {
+                    value,
+                    state,
+                    owner_id: "c.id".to_owned(),
+                }
+            }
             Binding::Traits => binding(
                 &Binding::Common {
                     column: "traits",

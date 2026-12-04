@@ -876,6 +876,13 @@ criteria and saved-list membership apply to the reachable results. The filter
 editor resolves anchor labels by exact root identity, and Progression retains
 the authored expression and its other relationship kinds.
 
+Casting prerequisites reuse the stored progression expression at query time.
+A casting collection member corresponds to one casting expression leaf,
+including alternatives. Named spell identity and authored access stay on
+that member. Slot matching also recognizes the typed named spell and rank
+forms that explicitly specify slots. Search and discovery share the same
+collection binding.
+
 App-service owns workflow composition/search pages, catalog-to-editor controls,
 semantic family presentation and local-state hydration over runtime/search.
 Detail retains a body-free root summary, full selected address, and selected-node

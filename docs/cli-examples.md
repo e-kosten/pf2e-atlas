@@ -216,6 +216,16 @@ The named prerequisite predicate takes an exact record key and one of
 `direct`, `any_depth`, or `indirect`. The indirect mode matches records whose
 shortest prerequisite path takes at least two steps.
 
+Use `feat.casting_prerequisites` to find authored casting requirements.
+Match the exact spell key and its access route in one condition. The
+availability checks make absent operands false within that condition, including
+when the condition is negated.
+
+```bash
+atlas search --trait dedication --where 'feat.casting_prerequisites.exists(p, p.spell_slots == true)'
+atlas search --where 'feat.casting_prerequisites.exists(p, p.availability["spell"] == "value" && p.spell == "spells-srd:9WGeBwIIbbUuWKq0" && p.availability["access"] == "value" && p.access == "from_spell_slot")'
+```
+
 Use the Boolean fields `has_prerequisites` and `has_dependents` to filter by
 listed clauses or resolved incoming prerequisite links.
 
