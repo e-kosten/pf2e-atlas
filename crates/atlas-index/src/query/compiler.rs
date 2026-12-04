@@ -151,7 +151,7 @@ pub(crate) fn bound_field(d: &Descriptor, scope: Option<&str>) -> BoundField {
             },
             Binding::PrerequisiteMember { column } => {
                 let value = format!("json_extract(c.value, '$.{column}')");
-                let state = if matches!(*column, "spell" | "access") {
+                let state = if matches!(*column, "spell" | "access" | "category") {
                     format!("CASE WHEN {value} IS NULL THEN 'missing' ELSE 'value' END")
                 } else {
                     "'value'".to_owned()

@@ -338,6 +338,10 @@ entry. The existing authored spell fields retain their original comparisons.
 Fixed and capped durations have distinct numeric bindings. Sustained remains a
 separate authored Boolean.
 
+Catalog v21 exposes companion prerequisites over the existing Progression
+expression. The offline catalog refresh uses the same stored expressions and
+preserves saved work and vectors.
+
 Background skill training covers authored named skills and finite choices with
 a verified skill-rank binding. Hazard Disable skills use the artifact audience
 and explicit tagged check alternatives. Spell range recognizes whole-value

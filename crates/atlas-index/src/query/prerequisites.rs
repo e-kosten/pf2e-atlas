@@ -6,6 +6,7 @@ pub(crate) enum PrerequisiteKind {
     Skill,
     Attribute,
     Casting,
+    Companion,
 }
 
 pub(super) fn member_relation(kind: PrerequisiteKind, alias: &str) -> String {
@@ -37,6 +38,26 @@ pub(super) fn member_relation(kind: PrerequisiteKind, alias: &str) -> String {
                 SELECT json_extract(node, '$.requirement') AS requirement,
                        json_extract(node, '$.requirement.kind') AS kind
                 FROM requirements WHERE json_extract(node, '$.kind')='casting'
+            )"
+        }
+        PrerequisiteKind::Companion => {
+            "SELECT json_group_array(json_object('category', category))
+            FROM (
+                SELECT json_extract(node, '$.capability') AS category
+                FROM requirements WHERE json_extract(node, '$.kind')='companion'
+                UNION ALL
+                SELECT CASE json_extract(node, '$.condition.requirement.companion')
+                    WHEN 'animal' THEN 'animal_companion'
+                    WHEN 'dragon_animal' THEN 'animal_companion'
+                    WHEN 'construct' THEN 'construct_companion'
+                    WHEN 'eidolon' THEN 'eidolon'
+                    WHEN 'phantom_eidolon' THEN 'eidolon'
+                    WHEN 'pet' THEN 'pet'
+                END
+                FROM requirements
+                WHERE json_extract(node, '$.kind')='build_condition'
+                    AND json_extract(node, '$.condition.kind')='qualified_companion'
+                    AND json_extract(node, '$.condition.requirement.kind') IN ('has','count')
             )"
         }
     };
