@@ -764,6 +764,11 @@ test("re-lays out the expanded graph in its current orientation", async ({ page 
   expect(initialEdges.length).toBeGreaterThan(0);
 
   const relayout = page.getByRole("button", { name: "Re-layout", exact: true });
+  await relayout.hover();
+  await expect(
+    page.getByRole("tooltip", { name: "Re-layout", exact: true }),
+  ).toBeVisible();
+  await page.mouse.move(0, 0);
   await relayout.press("Enter");
   await expect.poll(positions).not.toEqual(initial);
   expect(Object.keys(await positions()).sort()).toEqual(Object.keys(initial).sort());

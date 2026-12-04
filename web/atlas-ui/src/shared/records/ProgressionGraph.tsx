@@ -7,6 +7,7 @@ import {
   LocateFixed,
   Maximize2,
   PanelBottom,
+  RotateCw,
 } from "lucide-react";
 import {
   useEffect,
@@ -530,16 +531,17 @@ function GraphWorkspace({
             <span role="status">{layoutFeedback}</span>
           </div>
           <div className="progression-graph__toolbar-actions">
-            <Button
+            <PaneIconButton
               ref={relayoutButton}
-              className="progression-graph__relayout"
+              label="Re-layout"
+              icon={<RotateCw size={16} aria-hidden="true" />}
+              tooltip={showTooltips}
+              onFocusCapture={ignorePointerFocusForTooltip}
               aria-disabled={layoutPending}
               onClick={() => {
                 if (!layoutPending) requestLayout();
               }}
-            >
-              Re-layout
-            </Button>
+            />
             <PaneIconButton
               ref={inspectorButton}
               className="progression-graph__inspector-jump"
