@@ -35,11 +35,11 @@ macro_rules! patch_fields {
         for (target, patch) in [
             (&mut system.range, &patch.range),
             (&mut system.target, &patch.target),
-            (&mut system.time, &patch.time),
             (&mut system.cost, &patch.cost),
         ] {
             object(target, patch, |a, b| members!(a, b, value));
         }
+        atlas_record::spell_filters::merge_casting_time(&mut system.time, &patch.time);
         object(&mut system.duration, &patch.duration, |a, b| {
             members!(a, b, value, sustained);
         });

@@ -728,3 +728,93 @@ test("deeply nested field menus and actions fit the narrow Advanced drawer", asy
     drawer.getByRole("combobox", { name: "Has a description", exact: true }),
   ).toBeVisible();
 });
+
+test("cast actions reuse the multi-select and preserve exact casting-form links", async ({
+  page,
+}, info) => {
+  const kind = { kind: "in", field: "kind", values: ["all_spells"] } as const;
+  const filters = (predicate: Parameters<typeof encodeFilterUrl>[0]) =>
+    "/search?filter=" + encodeURIComponent(encodeFilterUrl(predicate));
+  await page.goto(filters({ ...kind, values: [...kind.values] }));
+  const trigger = page.getByRole("button", { name: "Edit Cast actions filter" });
+  await trigger.press("Enter");
+  const options = page.getByRole("button", { name: /^Cast actions: / });
+  await expect(options).toHaveCount(6);
+  for (const name of [
+    "1 action",
+    "2 actions",
+    "3 actions",
+    "Free action",
+    "Reaction",
+    "Longer casts",
+  ]) {
+    await expect(
+      page.getByRole("button", {
+        name: `Cast actions: ${name}, neutral; activate to include`,
+      }),
+    ).toBeVisible();
+  }
+
+  const one = page.getByRole("button", { name: /^Cast actions: 1 action,/ });
+  const two = page.getByRole("button", { name: /^Cast actions: 2 actions,/ });
+  await one.press("Enter");
+  await expect(one).toBeFocused();
+  await two.click();
+  const criterion = () =>
+    decodeFilterUrl(new URL(page.url()).searchParams.get("filter")!);
+  await expect.poll(criterion).toMatchObject({
+    kind: "all_of",
+    children: expect.arrayContaining([
+      {
+        kind: "set_match",
+        field: "spell.cast_actions",
+        op: "includes_any",
+        values: ["one_action", "two_actions"],
+      },
+    ]),
+  });
+  await page.screenshot({ path: info.outputPath("spell-cast-actions.png") });
+  await two.click();
+  await expect.poll(criterion).toMatchObject({
+    kind: "all_of",
+    children: expect.arrayContaining([
+      {
+        kind: "set_match",
+        field: "spell.cast_actions",
+        op: "includes_any",
+        values: ["one_action"],
+      },
+      {
+        kind: "set_match",
+        field: "spell.cast_actions",
+        op: "excludes_any",
+        values: ["two_actions"],
+      },
+    ]),
+  });
+  await two.press("Escape");
+  await page.reload();
+  await expect(
+    page.getByRole("button", { name: "Remove excluded 2 actions from Cast actions" }),
+  ).toBeVisible();
+  await page.getByRole("button", { name: "Advanced filters", exact: true }).click();
+  const advanced = page.getByRole("dialog", { name: "Advanced filters", exact: true });
+  await expect(
+    advanced.getByRole("combobox", { name: "Condition for Cast actions" }),
+  ).toHaveCount(2);
+
+  await page.goto(
+    filters({
+      kind: "all_of",
+      children: [
+        { ...kind, values: [...kind.values] },
+        { kind: "in", field: "spell.casting_form", values: ["one_or_two"] },
+      ],
+    }),
+  );
+  const exact = page.getByRole("button", { name: "Remove Exact casting form filter" });
+  await expect(exact).toBeVisible();
+  await expect(trigger).toBeVisible();
+  await exact.click();
+  await expect.poll(criterion).toMatchObject(kind);
+});

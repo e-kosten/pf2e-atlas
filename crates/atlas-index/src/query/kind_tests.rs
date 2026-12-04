@@ -267,6 +267,109 @@ fn spell(system: Value) -> (&'static str, Value) {
 }
 
 #[test]
+fn spell_cast_actions_match_listed_costs_from_base_and_override_forms() {
+    let db = fixtures(vec![
+        spell(json!({"time":{"value":"1"}})),
+        spell(json!({"time":{"value":"2"},"level":{"value":2}})),
+        spell(json!({"time":{"value":"3"}})),
+        spell(json!({"time":{"value":"1 or 2"}})),
+        spell(json!({"time":{"value":"1 to 3"}})),
+        spell(json!({"time":{"value":"2 or 3"}})),
+        spell(json!({"time":{"value":"0"}})),
+        spell(json!({"time":{"value":"Reaction"}})),
+        spell(json!({"time":{"value":"1 minute"}})),
+        spell(json!({"time":{"value":"2 to 2 rounds"},"overlays":{
+            "short":{"overlayType":"override","system":{"time":{"value":"2 to 3"}}},
+            "long":{"overlayType":"override","system":{"time":{}}}
+        }})),
+        spell(
+            json!({"time":{"value":"2"},"overlays":{"unknown":{"overlayType":"override","system":18}}}),
+        ),
+        spell(json!({"time":{"value":"1 action when targeted"}})),
+        spell(json!({})),
+        spell(json!({"time":{"value":"1 minute"},"ritual":{}})),
+        spell(json!({"time":{"value":"1 or 3"}})),
+    ]);
+
+    for (query, expected) in [
+        ("'one_action' in spell.cast_actions", vec![1, 4, 5, 15]),
+        (
+            "'two_actions' in spell.cast_actions",
+            vec![2, 4, 5, 6, 10, 11],
+        ),
+        (
+            "'three_actions' in spell.cast_actions",
+            vec![3, 5, 6, 10, 15],
+        ),
+        (
+            "'one_action' in spell.cast_actions || 'two_actions' in spell.cast_actions",
+            vec![1, 2, 4, 5, 6, 10, 11, 15],
+        ),
+        (
+            "'one_action' in spell.cast_actions && 'two_actions' in spell.cast_actions",
+            vec![4, 5],
+        ),
+        (
+            "!('three_actions' in spell.cast_actions)",
+            vec![1, 2, 4, 7, 8, 9],
+        ),
+        ("'free' in spell.cast_actions", vec![7]),
+        ("'reaction' in spell.cast_actions", vec![8]),
+        ("'longer' in spell.cast_actions", vec![9, 10]),
+        (
+            "'longer' in spell.cast_actions && !('one_action' in spell.cast_actions)",
+            vec![9, 10],
+        ),
+        (
+            "'two_actions' in spell.cast_actions && spell.rank == 2",
+            vec![2],
+        ),
+        ("spell.casting_form == 'one_or_two'", vec![4]),
+        ("spell.casting_form == 'two_actions'", vec![2, 11]),
+        ("availability['spell.cast_actions'] == 'invalid'", vec![12]),
+        ("availability['spell.cast_actions'] == 'missing'", vec![13]),
+        (
+            "availability['spell.cast_actions'] == 'not_applicable'",
+            vec![14],
+        ),
+    ] {
+        assert_eq!(result(&db, query), expected, "{query}");
+    }
+
+    let query =
+        parse_where("spell.casting_form == 'one_or_two' || spell.casting_form == 'one_to_three'")
+            .unwrap();
+    let counts = crate::discovery::field_values(
+        &db,
+        &crate::discovery::QueryValuesRequest {
+            only_matching: true,
+            field: "spell.cast_actions".into(),
+            clause_id: None,
+            query,
+            context: Default::default(),
+            text: None,
+            offset: 0,
+            limit: 20,
+        },
+    )
+    .unwrap();
+    let atlas_domain::QueryFacetOutcome::Available { value } = counts else {
+        panic!("expected counts for available spell casting options");
+    };
+    let count = |choice: &str| {
+        value
+            .options
+            .iter()
+            .find(|entry| entry.value == atlas_domain::QueryLiteral::String(choice.to_owned()))
+            .unwrap()
+            .distinct_roots
+    };
+    assert_eq!(count("one_action"), 2);
+    assert_eq!(count("two_actions"), 2);
+    assert_eq!(count("three_actions"), 1);
+}
+
+#[test]
 fn spell_defense_filters_preserve_foundry_defaults_and_unknown_members() {
     let db = fixtures(vec![
         spell(json!({"ritual":null,"defense":null,"traits":{"value":["attack"]}})),

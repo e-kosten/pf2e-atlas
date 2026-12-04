@@ -16,7 +16,8 @@ const LEVEL_OR_RANK: &str = "level_or_rank";
 const RARITY: &str = "rarity";
 const TRAITS: &str = "traits";
 const TRADITION: &str = "spell.traditions";
-const CAST_ACTIONS: &str = "spell.casting_form";
+const CAST_ACTIONS: &str = "spell.cast_actions";
+const EXACT_CASTING_FORM: &str = "spell.casting_form";
 const SPELL_DEFENSE: &str = "spell.recorded_defenses";
 const CAST_TIME: &str = "spell.casting_time";
 
@@ -450,20 +451,27 @@ pub(crate) fn resolve(
             Some(view)
         })
         .collect();
-    let retained_fields = [LEVEL, RANK, LEVEL_OR_RANK, RARITY, TRAITS, PRICE, BULK]
-        .into_iter()
-        .chain(
-            ROOT_KINDS
-                .iter()
-                .flat_map(|choice| specialists(choice.id).iter().copied()),
-        )
-        .collect::<BTreeSet<_>>()
-        .into_iter()
-        .filter(|id| {
-            !toolbar_ids.contains(id) && filter.is_some_and(|filter| active_field(filter, id))
-        })
-        .filter_map(|id| fields.get(id).map(|field| quick_view(field)))
-        .collect();
+    let retained_fields = [
+        LEVEL,
+        RANK,
+        LEVEL_OR_RANK,
+        RARITY,
+        TRAITS,
+        PRICE,
+        BULK,
+        EXACT_CASTING_FORM,
+    ]
+    .into_iter()
+    .chain(
+        ROOT_KINDS
+            .iter()
+            .flat_map(|choice| specialists(choice.id).iter().copied()),
+    )
+    .collect::<BTreeSet<_>>()
+    .into_iter()
+    .filter(|id| !toolbar_ids.contains(id) && filter.is_some_and(|filter| active_field(filter, id)))
+    .filter_map(|id| fields.get(id).map(|field| quick_view(field)))
+    .collect();
     let has_refinements = scope.as_ref().is_some_and(|scope| scope.has_refinements);
     let table_kind = scope
         .as_ref()
@@ -481,6 +489,26 @@ pub(crate) fn resolve(
 mod tests {
     use super::*;
     use serde_json::{Value, json};
+
+    #[test]
+    fn an_exact_casting_form_from_a_link_remains_visible_beside_cast_actions() {
+        let toolbar = view(json!({
+            "kind": "all_of",
+            "children": [
+                {"kind":"in","field":"kind","values":["all_spells"]},
+                {"kind":"in","field":EXACT_CASTING_FORM,"values":["one_or_two"]}
+            ]
+        }));
+        assert!(
+            toolbar
+                .fields
+                .iter()
+                .any(|field| field.field_id == CAST_ACTIONS)
+        );
+        assert!(toolbar.retained_fields.iter().any(|field| {
+            field.field_id == EXACT_CASTING_FORM && field.label == "Exact casting form"
+        }));
+    }
 
     fn view(filter: Value) -> SearchFilterToolbarView {
         let filter = serde_json::from_value(filter).unwrap();

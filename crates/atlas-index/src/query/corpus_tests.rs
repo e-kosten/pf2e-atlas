@@ -285,6 +285,7 @@ fn pinned_corpus_item_and_common_projection_oracle() {
         include_str!("../release_schema.sql"),
         include_str!("../kind_filter_projections.sql"),
         include_str!("../spell_filter_projections.sql"),
+        include_str!("../spell_cast_actions.sql"),
     ))
     .unwrap();
     let mut families = BTreeMap::new();

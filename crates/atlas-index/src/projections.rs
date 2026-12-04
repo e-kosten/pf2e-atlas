@@ -17,7 +17,9 @@ use atlas_record::source_record::{
     ActorIwrKind, ActorIwrType, ActorQueryView, ActorSave, ClassProficiency, ItemSourceView,
     SourceFieldView, SourceNodeView, SourceQueryView, hazard_disable_skills,
 };
-use atlas_record::spell_filters::{CastDefense, SpellDuration, visit_cast_facts};
+use atlas_record::spell_filters::{
+    CastAction, CastActions, CastDefense, SpellDuration, visit_cast_facts,
+};
 use rusqlite::types::Value;
 use serde::Serialize;
 use serde_json::Number;
@@ -589,6 +591,7 @@ fn creation_rows(
 
 #[derive(Default)]
 struct SpellFilterRows {
+    cast_actions: Vec<CastActions>,
     include_defenses: bool,
     defenses: Vec<Option<CastDefense>>,
     forms: Vec<(
@@ -633,6 +636,12 @@ fn spell_filters(
         // Foundry clears spell damage on rituals.
         if !matches!(system.ritual, SourcePresence::Value(_)) {
             visit_cast_facts(system, |form, cast| {
+                if defense_state == "value" {
+                    facts.cast_actions.push(
+                        cast.as_ref()
+                            .map_or(CastActions::Invalid, |cast| cast.actions),
+                    );
+                }
                 facts.defenses.push(cast.as_ref().map(|cast| cast.defense));
                 facts
                     .forms
@@ -646,11 +655,50 @@ fn spell_filters(
         facts.forms.clear();
         facts.forms.push((None, None));
     }
+    let cast_actions_state = match defense_state {
+        "value" if facts.cast_actions.iter().any(|cast| cast.is_known()) => "value",
+        "value"
+            if facts
+                .cast_actions
+                .iter()
+                .any(|cast| matches!(cast, CastActions::Invalid)) =>
+        {
+            "invalid"
+        }
+        "value"
+            if facts
+                .cast_actions
+                .iter()
+                .any(|cast| matches!(cast, CastActions::Null)) =>
+        {
+            "null"
+        }
+        "value" => "missing",
+        "missing" if matches!(system, SourceFieldView::Null) => "null",
+        state => state,
+    };
+    row.text("cast_actions_state", cast_actions_state);
     Ok(facts)
 }
 
 impl SpellFilterRows {
     fn append_rows(self, id: i64, rows: &mut Vec<ProjectionRow>) -> Result<(), IndexError> {
+        if !self.cast_actions.is_empty() {
+            let complete = self.cast_actions.iter().all(|cast| cast.is_known());
+            for action in CastAction::VALUES {
+                let known_match = self
+                    .cast_actions
+                    .iter()
+                    .any(|cast| cast.matches(action) == Some(true));
+                let mut row = ProjectionRow::new("spell_filter_cast_actions");
+                row.projection_id("spell_id", Local(id));
+                row.text("value", action.as_str());
+                if known_match || complete {
+                    row.id("matches", i64::from(known_match));
+                }
+                rows.push(row);
+            }
+        }
         if self.include_defenses {
             for &value in CastDefense::VALUES.iter().chain(&["no_save"]) {
                 let absent = matches!(value, "no_defense" | "no_save");

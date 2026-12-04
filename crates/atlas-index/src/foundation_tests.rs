@@ -1491,7 +1491,7 @@ fn query_catalog_and_preparation_identity_require_current_artifacts() {
 }
 
 #[test]
-fn incremental_spell_publication_updates_defense_duration_and_removed_forms() {
+fn incremental_spell_publication_updates_defense_duration_and_removed_casts() {
     let mut input = fixture(false);
     let update_spell = |input: &mut IndexBuildInput, system| {
         let mut spell = record(
@@ -1507,8 +1507,10 @@ fn incremental_spell_publication_updates_defense_duration_and_removed_forms() {
         &mut input,
         json!({
             "traits":{"value":["attack"]},"defense":null,"damage":{},
+            "time":{"value":"2"},
             "duration":{"value":"10 minutes","sustained":false},
             "overlays":{"ray":{"overlayType":"override","system":{
+                "time":{"value":"3"},
                 "damage":{"one":{"formula":"2d6","type":"fire"}}
             }}}
         }),
@@ -1519,7 +1521,8 @@ fn incremental_spell_publication_updates_defense_duration_and_removed_forms() {
         connection
             .query_row(
                 "SELECT f.matches,p.duration_seconds,
-                (SELECT count(*) FROM spell_filter_effects e WHERE e.spell_id=p.id AND e.damage=1)
+                (SELECT count(*) FROM spell_filter_effects e WHERE e.spell_id=p.id AND e.damage=1),
+                (SELECT a.matches FROM spell_filter_cast_actions a WHERE a.spell_id=p.id AND a.value='three_actions')
              FROM spell_projection p JOIN spell_filter_defenses f ON f.spell_id=p.id
              WHERE f.value='ac'",
                 [],
@@ -1528,22 +1531,24 @@ fn incremental_spell_publication_updates_defense_duration_and_removed_forms() {
                         row.get::<_, bool>(0)?,
                         row.get::<_, i64>(1)?,
                         row.get::<_, i64>(2)?,
+                        row.get::<_, bool>(3)?,
                     ))
                 },
             )
             .unwrap()
     };
-    assert_eq!(facts(), (true, 600, 1));
+    assert_eq!(facts(), (true, 600, 1, true));
 
     update_spell(
         &mut input,
         json!({
             "traits":{"value":[]},"defense":null,"damage":{},
+            "time":{"value":"2"},
             "duration":{"value":"1 hour","sustained":false}
         }),
     );
     crate::test_support::publish_input(&path, &input).unwrap();
-    assert_eq!(facts(), (false, 3600, 0));
+    assert_eq!(facts(), (false, 3600, 0, false));
     crate::validate_artifact(&path).unwrap();
 }
 

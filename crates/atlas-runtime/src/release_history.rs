@@ -94,6 +94,12 @@ pub(crate) const RELEASE_HISTORY: MigrationHistory<'static> = MigrationHistory {
             sql: include_str!("../../atlas-index/src/spell_filter_projections.sql"),
             backfill: None,
         },
+        Migration {
+            version: 55,
+            name: "spell-cast-actions",
+            sql: include_str!("../../atlas-index/src/spell_cast_actions.sql"),
+            backfill: None,
+        },
     ],
     baseline_provenance: Some(PROVENANCE),
 };

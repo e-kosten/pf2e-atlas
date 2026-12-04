@@ -181,7 +181,7 @@ The [runtime migration ledger](../../crates/atlas-runtime/src/release_history.rs
 orders subsequent scope-specific SQL.
 The [local-state release schema](../../crates/atlas-local-state/src/release/schema.sql)
 and its three saved-owner table definitions own saved-domain DDL. The production
-paths are direct creation at schema 54 and authenticated upgrades from schema 42 through 53
+paths are direct creation at schema 55 and authenticated upgrades from schema 42 through 54
 described in [ADR0051](./decisions/0051-persistent-workspace.md#release-schema-and-migration-admission).
 Migrations 1–41 are retained in Git history. Their descriptions here record
 the provenance of retained formats. FTS5, sqlite-vec, dynamic eligibility relations and validation
@@ -337,6 +337,16 @@ requires known absence. Damage type and damage kind match the same effective
 entry. The existing authored spell fields retain their original comparisons.
 Fixed and capped durations have distinct numeric bindings. Sustained remains a
 separate authored Boolean.
+
+Workspace migration 55 adds the cast-action availability and membership rows.
+Catalog v21 and `authored-query/v8` derive them from the checked base casting
+time and effective times of structured base-rank forms on non-ritual spells.
+Any known supporting form establishes membership. Exclusion requires known
+absence, so an unavailable form cannot satisfy a negative condition by itself.
+The same membership drives result eligibility and facet counts. Exact authored
+casting-form predicates keep their existing comparisons. The standard offline
+refresh builds the new query facts from retained snapshots and preserves saved
+work and vectors.
 
 Background skill training covers authored named skills and finite choices with
 a verified skill-rank binding. Hazard Disable skills use the artifact audience
