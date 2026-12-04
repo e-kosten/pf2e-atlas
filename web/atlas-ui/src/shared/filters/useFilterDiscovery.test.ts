@@ -550,7 +550,10 @@ it("carries invalidated list membership with a retained vocabulary page during p
 
 it.each([
   ["a spell search", { kind: "in", field: "kind", values: ["spell"] }],
-  ["the prerequisite picker", { kind: "named_prerequisite_anchor" }],
+  [
+    "the progression picker",
+    { kind: "progression_from_anchor", link_type: "offers_and_grants" },
+  ],
 ] satisfies [string, QueryPredicate][])(
   "keeps a quick picker's counts through an edit to its own condition in %s",
   async (_scope, fixedCondition) => {
