@@ -968,7 +968,13 @@ test("fits the full Werecreature drawing below the ordinary zoom floor", async (
     name: "Expand dependents of Werecreature Dedication",
     exact: true,
   });
+  const offers = page
+    .getByRole("region", { name: "Offers and grants" })
+    .getByRole("listitem");
   await expand.press("Enter");
+  await expect(offers).toHaveCount(12);
+  await expand.press("Enter");
+  await expect(offers).toHaveCount(30);
   await expect(expand).toHaveCount(0);
   await page.getByRole("button", { name: "Fit View", exact: true }).click();
   const canvas = page.locator(".progression-graph__viewport");

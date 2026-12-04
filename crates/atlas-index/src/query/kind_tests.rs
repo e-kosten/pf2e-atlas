@@ -341,6 +341,7 @@ fn spell_cast_actions_match_listed_costs_from_base_and_override_forms() {
             .unwrap();
     let counts = crate::discovery::field_values(
         &db,
+        None,
         &crate::discovery::QueryValuesRequest {
             only_matching: true,
             field: "spell.cast_actions".into(),
