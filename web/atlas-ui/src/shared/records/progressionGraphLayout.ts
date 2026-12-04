@@ -789,6 +789,7 @@ function routeEdges(
   const paintedRoute = (edge: ProgressionEdge, route: GraphPoint[]): PaintedRoute => ({
     source: edge.source,
     alternative: edge.alternative,
+    access: edge.access,
     segments: segments(route),
   });
   const accept = (
@@ -1091,7 +1092,7 @@ function cleanTurns(points: GraphPoint[]) {
 }
 
 type Segment = { vertical: boolean; lane: number; start: number; end: number };
-type PaintedRoute = Pick<ProgressionEdge, "source" | "alternative"> & {
+type PaintedRoute = Pick<ProgressionEdge, "source" | "alternative" | "access"> & {
   segments: Segment[];
 };
 
@@ -1120,9 +1121,20 @@ function routeInterference(
     for (const [i, a] of candidate.entries()) {
       for (const [j, b] of other.segments.entries()) {
         if (a.vertical === b.vertical) {
-          if (Math.abs(a.lane - b.lane) >= 7) continue;
+          const separation = Math.abs(a.lane - b.lane);
+          if (separation >= 7) continue;
           const overlap = Math.min(a.end, b.end) - Math.max(a.start, b.start);
           if (overlap <= 0) continue;
+          // A long access connection can otherwise score well by painting
+          // over an unrelated requirement. Preserve the independent tracks.
+          if (
+            (edge.access || other.access) &&
+            edge.source !== other.source &&
+            separation < edgeStyle.strokeWidth &&
+            overlap > edgeStyle.strokeWidth
+          ) {
+            cost += 10_000;
+          }
           const sharedTrunk =
             edge.source === other.source &&
             edge.alternative === other.alternative &&

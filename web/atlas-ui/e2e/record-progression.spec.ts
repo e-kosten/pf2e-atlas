@@ -2092,11 +2092,15 @@ test("keeps a deep branch aligned with the full progression width", async ({
   for (const name of ["Medic Dedication", "Treat Condition"]) {
     await explore.getByRole("button", { name: "Expand " + name, exact: true }).click();
   }
+  const treatment = await expandedBranch(page, explore, "Treat Condition");
   await expect(
-    explore.getByRole("link", { name: "Preventative Treatment", exact: true }),
+    treatment.getByRole("link", { name: "Preventative Treatment", exact: true }),
   ).toBeVisible();
   await expect(
-    explore.getByRole("button", { name: "Expand Preventative Treatment", exact: true }),
+    treatment.getByRole("button", {
+      name: "Expand Preventative Treatment",
+      exact: true,
+    }),
   ).toHaveCount(0);
   const row = (name: string) =>
     explore.locator(".record-progression__relation").filter({
@@ -2105,9 +2109,7 @@ test("keeps a deep branch aligned with the full progression width", async ({
   const topRight = await row("Medic Dedication")
     .first()
     .evaluate((item) => item.getBoundingClientRect().right);
-  const deepRight = await (
-    await expandedBranch(page, explore, "Treat Condition")
-  )
+  const deepRight = await treatment
     .locator(".record-progression__relation")
     .filter({
       has: page.getByRole("link", { name: "Preventative Treatment", exact: true }),
@@ -2495,12 +2497,23 @@ test("anchors War Mage and keeps the reframed camera through Hide and both colla
   const camera = (await cameraTransform.getAttribute("transform"))!;
 
   await action("Hide other branches").click();
-  await expect(viewport.locator("[data-graph-node]")).toHaveCount(15);
+  // The original requirement cards share this branch with four access-only records.
+  const accessCards = [
+    "War Magic, Level 1",
+    "Additional Lore, Level 1",
+    "Secrets of Steel, Level 10",
+    "Battlefield Arcana, Level 12",
+  ];
+  await expect(viewport.locator("[data-graph-node]")).toHaveCount(
+    15 + accessCards.length,
+  );
+  for (const name of accessCards) await expect(card(name)).toBeVisible();
   await expect(cameraTransform).toHaveAttribute("transform", camera);
   expect(await selectedPosition()).toBe(anchor);
 
   await action("Collapse prerequisites").click();
   await expect(spellcasting).toHaveCount(0);
+  await expect(card("War Magic, Level 1")).toHaveCount(0);
   await expect(card("Mage's Field Dressing, Level 4")).toBeVisible();
   await expect(cameraTransform).toHaveAttribute("transform", camera);
   expect(await selectedPosition()).toBe(anchor);
@@ -2564,6 +2577,7 @@ test("fits the War Mage branch at the current zoom and keeps Medic connectors cl
 test("hides other branches, then collapses and reopens a retained direction", async ({
   page,
 }) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
   await page.goto("/records/" + MEDIC + "?record_view=explore&record_tab=progression");
   await page.getByText("Graph", { exact: true }).click();
   await page.getByRole("button", { name: "Open fullscreen graph" }).press("Enter");
@@ -2582,6 +2596,7 @@ test("hides other branches, then collapses and reopens a retained direction", as
   await card("Expand dependents of Treat Condition").press("Enter");
   await expect(card("Holistic Care, Level 6")).toBeVisible();
   await graph.getByRole("button", { name: "Fit View", exact: true }).click();
+  await expect(card("Holistic Care, Level 6")).toBeInViewport({ ratio: 1 });
   const viewport = canvas.locator(".x6-graph-svg-viewport");
   const camera = (await viewport.getAttribute("transform"))!;
 
