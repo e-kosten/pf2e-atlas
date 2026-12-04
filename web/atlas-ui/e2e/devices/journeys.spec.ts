@@ -4044,4 +4044,13 @@ test("Kind rows keep selection and expansion adjoining and leave the scrollbar o
   await activate(expand, info, { x: 2, y: label.height / 2 });
   await expect(page.getByRole("button", { name: "Collapse All spells" })).toBeVisible();
   await expect(group).toHaveAccessibleName(/included; activate to exclude/);
+  const leaf = page.getByRole("button", { name: /^Kind: Spell,/ });
+  await expect(leaf).toHaveAccessibleName(/included by All spells/);
+  await expect
+    .poll(async () => {
+      const groupMarker = (await group.locator(".common-choice-marker").boundingBox())!;
+      const leafMarker = (await leaf.locator(".common-choice-marker").boundingBox())!;
+      return Math.abs(groupMarker.x - leafMarker.x);
+    })
+    .toBeLessThan(1);
 });
