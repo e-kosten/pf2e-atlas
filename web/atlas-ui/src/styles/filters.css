@@ -140,10 +140,6 @@
   align-items: stretch;
   gap: 0;
 }
-.common-choice-option:has(> .common-choice-disclosure) > .common-choice-row {
-  border-start-end-radius: 0;
-  border-end-end-radius: 0;
-}
 .common-choice-view[data-hierarchical]
   .common-choice-option:not(:has(> .common-choice-disclosure))::after {
   content: "";

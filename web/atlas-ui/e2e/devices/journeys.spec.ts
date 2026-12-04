@@ -4046,6 +4046,12 @@ test("Kind rows keep selection and expansion adjoining and leave the scrollbar o
   await expect(group).toHaveAccessibleName(/included; activate to exclude/);
   const leaf = page.getByRole("button", { name: /^Kind: Spell,/ });
   await expect(leaf).toHaveAccessibleName(/included by All spells/);
+  const radius = await leaf.evaluate(
+    (button) => getComputedStyle(button).borderStartEndRadius,
+  );
+  expect(parseFloat(radius)).toBeGreaterThan(0);
+  await expect(group).toHaveCSS("border-start-end-radius", radius);
+  await expect(group).toHaveCSS("border-end-end-radius", radius);
   await expect
     .poll(async () => {
       const groupMarker = (await group.locator(".common-choice-marker").boundingBox())!;
