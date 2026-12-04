@@ -17,7 +17,7 @@ pub struct SqliteIndexReader {
     instance: ArtifactInstance,
     session: atlas_storage::ReadSession,
     vector_error: Option<String>,
-    pub(crate) progression_grants: crate::progression_paths::CheckedGrantInputs,
+    pub(crate) progression_grants: crate::progression_grants::ProgressionGrantCache,
     #[cfg(any(test, feature = "test-support"))]
     read_metrics: std::cell::Cell<SourceReadMetrics>,
 }

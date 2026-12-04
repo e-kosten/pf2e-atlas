@@ -75,23 +75,6 @@ pub(super) fn page<T>(mut entries: Vec<T>, limit: usize) -> ProgressionPage<T> {
 }
 
 impl SqliteIndexReader {
-    pub fn read_class_schedule_grants(
-        &self,
-        key: &RecordKey,
-    ) -> Result<Vec<SourceStoredRelationship>, IndexError> {
-        if key.pack().as_str() != "classes" {
-            return Ok(Vec::new());
-        }
-        self.count_statement();
-        let sql = format!(
-            "{} WHERE r.key=? AND o.kind='DeclaredGrant' AND o.owners_json='[]' AND o.field_path LIKE '/system/items/%/uuid' ORDER BY o.ordinal",
-            crate::read_content::RELATIONSHIP_SELECT
-        );
-        let mut statement = self.native()?.prepare_cached(&sql)?;
-        let rows = statement.query_map([key.to_string()], crate::read_content::relationship_row)?;
-        Ok(rows.collect::<Result<_, _>>()?)
-    }
-
     pub fn read_progression(
         &self,
         key: &RecordKey,
@@ -994,7 +977,9 @@ mod tests {
         assert!(!replay(&stored));
     }
 
-    fn progression_fixture() -> (crate::IndexBuildInput, String) {
+    fn progression_fixture(
+        pack_systems: BTreeMap<String, Option<String>>,
+    ) -> (crate::IndexBuildInput, String) {
         let mut input = fixture(false);
         for pack in ["feats-srd", "classfeatures"] {
             input.packs.push(crate::IndexBuildPack {
@@ -1019,7 +1004,7 @@ mod tests {
             crate::reference_inventory_identity(std::iter::empty()).unwrap();
         input.context.reference_preparation = Some(crate::ReferencePreparation {
             source_package: Some("pf2e".into()),
-            pack_systems: BTreeMap::new(),
+            pack_systems,
             recipe: "fixture-reference/v1".into(),
             input_hash: crate::codec::sha256(b"fixture references"),
             coverage: crate::ReferenceCoverage::TraitsOnly,
@@ -1035,10 +1020,26 @@ mod tests {
         (input, preparation_hash)
     }
 
+    fn resolve_fixture_grants(input: &mut crate::IndexBuildInput) {
+        let mut resolver = atlas_record::source_record::SourceReferenceIndex::default();
+        for source in &input.records {
+            resolver.insert_source(source.record.key(), source.record.source());
+        }
+        for source in &mut input.records {
+            source.relationships = atlas_record::source_record::resolve_source_relationships(
+                &source.record,
+                Some(&resolver),
+            );
+        }
+        input.context.source_file_count = input.records.len();
+        synchronize_fixture_terms(input);
+    }
+
     #[test]
     fn progression_from_combines_a_named_requirement_with_a_checked_grant() {
         use crate::{ProgressionAccessKind, ProgressionPathRoute};
-        let (mut input, preparation_hash) = progression_fixture();
+        use std::sync::Arc;
+        let (mut input, preparation_hash) = progression_fixture(BTreeMap::new());
         for (id, name, level, prerequisites, rules, traits) in [
             (
                 "jM72TjJ965jocBV8",
@@ -1056,7 +1057,8 @@ mod tests {
                 json!([
                     {"key": "GrantItem", "uuid": "Compendium.pf2e.feats-srd.Item.grantedfeat00001"},
                     {"key": "GrantItem", "uuid": "Compendium.pf2e.feats-srd.Item.conditional00001",
-                     "predicate": ["shield-raised"]}
+                     "predicate": ["shield-raised"]},
+                    {"key": "GrantItem", "uuid": "Compendium.pf2e.feats-srd.Item.grantedfeat00001"}
                 ]),
                 json!(["archetype", "dedication"]),
             ),
@@ -1103,27 +1105,12 @@ mod tests {
                 .clone_from(&preparation_hash);
             input.records.push(prepared);
         }
-        let mut resolver = atlas_record::source_record::SourceReferenceIndex::default();
-        for source in &input.records {
-            resolver.insert_source(source.record.key(), source.record.source());
-        }
-        for source in &mut input.records {
-            source.relationships = atlas_record::source_record::resolve_source_relationships(
-                &source.record,
-                Some(&resolver),
-            );
-        }
-        input.context.source_file_count = input.records.len();
-        synchronize_fixture_terms(&mut input);
+        resolve_fixture_grants(&mut input);
         let (_dir, path) = build(&input);
         let reader = crate::test_support::open_reader(&path).unwrap();
         let anchor = "feats-srd:featdedication01".parse().unwrap();
         let target: RecordKey = "feats-srd:grantedfeat00001".parse().unwrap();
-        let candidates = reader
-            .read_feat_rule_grants(&target, SourceRelationshipDirection::Incoming)
-            .unwrap();
-        assert_eq!(candidates.len(), 1);
-        assert_eq!(candidates[0].locator.record, anchor);
+        let root = &"feats-srd:jM72TjJ965jocBV8".parse().unwrap();
         let search = |key, types, depth| {
             let source = format!("progression_from('{key}', {types}, '{depth}') && level <= 4");
             let predicate = crate::query::parse_where(&source).unwrap();
@@ -1145,6 +1132,44 @@ mod tests {
             assert!(search(&anchor, types, "direct").is_empty());
         }
         assert_eq!(reader.read_metrics().source_body_decodes, 0);
+        assert!(
+            reader
+                .checked_progression_grants(root, SourceRelationshipDirection::Outgoing)
+                .unwrap()
+                .is_empty()
+        );
+        assert_eq!(reader.read_metrics().source_body_decodes, 0);
+        let facts = reader
+            .checked_progression_grants(&anchor, SourceRelationshipDirection::Outgoing)
+            .unwrap();
+        assert_eq!(reader.read_metrics().source_body_decodes, 1);
+        assert_eq!(
+            facts
+                .iter()
+                .map(|grant| grant.evidence.field.as_str())
+                .collect::<Vec<_>>(),
+            ["/system/rules/0/uuid", "/system/rules/2/uuid"],
+        );
+        assert!(facts.iter().all(|grant| {
+            grant.target == target
+                && grant.kind == ProgressionAccessKind::FixedGrant
+                && grant.level == Some(2)
+                && grant.evidence.record == anchor
+        }));
+        let metrics = reader.read_metrics();
+        assert!(Arc::ptr_eq(
+            &facts,
+            &reader
+                .checked_progression_grants(&anchor, SourceRelationshipDirection::Outgoing)
+                .unwrap()
+        ));
+        assert!(
+            reader
+                .checked_progression_grants(root, SourceRelationshipDirection::Outgoing)
+                .unwrap()
+                .is_empty()
+        );
+        assert_eq!(reader.read_metrics(), metrics);
         assert_eq!(
             search(&anchor, "['grants']", "direct").as_slice(),
             std::slice::from_ref(&target)
@@ -1156,16 +1181,33 @@ mod tests {
             .unwrap();
         assert_eq!(graph.entries.len(), 1);
         assert_eq!(graph.entries[0].record_key, target);
-        assert!(matches!(
-            graph.entries[0].routes.as_slice(),
-            [ProgressionPathRoute::Access {
+        let [
+            ProgressionPathRoute::Access {
+                id: first,
                 kind: ProgressionAccessKind::FixedGrant,
                 level: Some(2),
                 ..
-            }]
-        ));
+            },
+            ProgressionPathRoute::Access {
+                id: second,
+                kind: ProgressionAccessKind::FixedGrant,
+                level: Some(2),
+                ..
+            },
+        ] = graph.entries[0].routes.as_slice()
+        else {
+            panic!("expected both authored fixed-grant witnesses");
+        };
+        assert_ne!(first, second);
+        assert_eq!(reader.read_metrics().source_body_decodes, 1);
+        assert_eq!(
+            reader
+                .checked_progression_grants(&target, SourceRelationshipDirection::Incoming)
+                .unwrap()
+                .as_ref(),
+            facts.as_ref()
+        );
 
-        let root = &"feats-srd:jM72TjJ965jocBV8".parse().unwrap();
         for types in ["['grants']", "['prerequisites']"] {
             assert!(search(root, types, "indirect").is_empty());
         }
@@ -1173,6 +1215,73 @@ mod tests {
             search(root, "['grants', 'prerequisites']", "indirect"),
             [target]
         );
+    }
+
+    #[test]
+    fn checked_grants_reject_an_unsupported_pack_at_either_endpoint_before_decoding() {
+        for unsupported in ["feats-srd", "classfeatures"] {
+            let (mut input, preparation_hash) =
+                progression_fixture([(unsupported.into(), Some("sf2e".into()))].into());
+            let mut provider = record(
+                "feats-srd",
+                "Item",
+                json!({
+                    "_id": "featdedication01", "name": "Test Dedication", "type": "feat",
+                    "system": {
+                        "category": "skill", "level": {"value": 2},
+                        "traits": {"value": ["archetype", "dedication"]},
+                        "rules": [{
+                            "key": "GrantItem",
+                            "uuid": "Compendium.pf2e.classfeatures.Item.grantedfeat00001"
+                        }]
+                    }
+                }),
+            );
+            let mut target = record(
+                "classfeatures",
+                "Item",
+                json!({
+                    "_id": "grantedfeat00001", "name": "Granted Option", "type": "feat",
+                    "system": {"category": "skill", "level": {"value": 4}}
+                }),
+            );
+            provider
+                .preparation_context_hash
+                .clone_from(&preparation_hash);
+            target
+                .preparation_context_hash
+                .clone_from(&preparation_hash);
+            let provider_key = provider.record.key().clone();
+            let target_key = target.record.key().clone();
+            input.records.extend([provider, target]);
+            resolve_fixture_grants(&mut input);
+            let provider = input
+                .records
+                .iter()
+                .find(|source| source.record.key() == &provider_key)
+                .unwrap();
+            assert!(provider.relationships.iter().any(|grant| {
+                grant.kind == atlas_record::source_record::SourceRelationshipKind::DeclaredGrant
+                    && matches!(&grant.resolution, ContentReferenceResolution::Resolved(
+                        ContentReferenceTarget::Record { key }
+                    ) if key == &target_key)
+            }));
+            let (_dir, path) = build(&input);
+            let reader = crate::test_support::open_reader(&path).unwrap();
+            for (key, direction) in [
+                (&provider_key, SourceRelationshipDirection::Outgoing),
+                (&target_key, SourceRelationshipDirection::Incoming),
+            ] {
+                assert!(
+                    reader
+                        .checked_progression_grants(key, direction)
+                        .unwrap()
+                        .is_empty(),
+                    "{unsupported}: {direction:?}",
+                );
+            }
+            assert_eq!(reader.read_metrics().source_body_decodes, 0);
+        }
     }
 
     #[test]
@@ -1220,7 +1329,7 @@ mod tests {
 
     #[test]
     fn progression_reuses_record_edges_without_entering_ordinary_graph() {
-        let (mut input, preparation_hash) = progression_fixture();
+        let (mut input, preparation_hash) = progression_fixture(BTreeMap::new());
         for (pack, id, name, level, prerequisites) in [
             (
                 "feats-srd",

@@ -1,4 +1,5 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
+import type { ProgressionView } from "../src/generated/atlas";
 import { encodeFilterUrl } from "../src/shared/filters/filterUrl";
 
 const battleMedicine = "feats-srd:wYerMk6F1RZb0Fwt";
@@ -230,6 +231,43 @@ test("offers use the selected starting record and keep its identity when the con
   await setConnectionTypes(page, drawer, "Offers", "Grants");
   await expect(combatGrab).toBeVisible();
   await expect(selected).toBeVisible();
+});
+
+test("List uses native class membership and preserves multiclass level caps", async ({
+  request,
+}) => {
+  const readiness = await request.get("/api/readiness");
+  expect(readiness.ok()).toBeTruthy();
+  const { artifact_generation } = await readiness.json();
+  const fighter = "classes:8zn3cD6GSmoo1LW4";
+  const basicManeuver = "feats-srd:baD02AcIpU7xUBlD";
+  const advancedManeuver = "feats-srd:euWpgjPNcDjeXAWQ";
+  async function providers(record_key: string) {
+    const response = await request.post("/api/records/progression", {
+      data: {
+        record_key,
+        artifact_generation,
+        read: { kind: "access_providers", offset: 0 },
+      },
+    });
+    expect(response.ok()).toBeTruthy();
+    const { result }: ProgressionView = await response.json();
+    if (result.kind !== "access_providers")
+      throw new Error("Expected access providers");
+    return result.page.entries.map(({ navigation, slot, feat_level }) => [
+      navigation.record_key,
+      slot,
+      feat_level,
+    ]);
+  }
+
+  const low = await providers("feats-srd:dF1HR6TqyMz03o6F");
+  expect(low).toContainEqual([fighter, "Class feat", null]);
+  expect(low).toContainEqual([basicManeuver, "Multiclass feat choice", 2]);
+  const high = await providers("feats-srd:2HoDwBAmPIAoKUVF");
+  expect(high).toContainEqual([fighter, "Class feat", null]);
+  expect(high).toContainEqual([advancedManeuver, "Multiclass feat choice", 6]);
+  expect(high.map(([key]) => key)).not.toContain(basicManeuver);
 });
 
 test("the selected connection types distinguish offers, grants and required dedications", async ({

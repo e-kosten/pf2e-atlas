@@ -1,26 +1,19 @@
 //! Read-time progression connections shared by graph pages and query membership.
 use crate::{
     IndexError, ProgressionPage, SourceRelationshipDirection, SqliteIndexReader,
-    feat_access::FIXED_FEAT_GRANT_CANDIDATE,
     progression::{indexed_key, page, query_limit},
     query::compiler::parameter,
 };
 use atlas_domain::{ProgressionDepth, ProgressionLinkType, RecordKey};
 use atlas_record::{
-    progression::{
-        access::{AccessMechanism, checked_class_grant_level, feat_facts, grants_fixed_feat},
-        class_sources::CLASSES,
-    },
+    progression::{access::AccessMechanism, class_sources::CLASSES},
     source_content::SourceContentLocator,
 };
 use rusqlite::{
     Row, params_from_iter,
     types::{Value, ValueRef},
 };
-use std::{
-    cell::RefCell,
-    collections::{BTreeMap, BTreeSet},
-};
+use std::collections::BTreeSet;
 
 // The projected occurrence path identifies a typed expression. For example,
 // /requirements/0/expression/children/1 becomes $[0].expression.children[1].
@@ -34,7 +27,8 @@ const NAMED_PREREQUISITE_JOINS: &str = "JOIN record_progression p ON p.record_id
          '/children/', '].children['), '/expression]', '].expression') || '.kind'
     )='record'";
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "snake_case")]
 pub enum ProgressionAccessKind {
     ArchetypeFeat,
     ClassFeat,
@@ -330,129 +324,7 @@ fn connection_sql(
     }
 }
 
-// Repeated facet alternatives share the same checked bodies only inside the
-// admitted reader. A direct read keeps its endpoint scope.
-#[derive(Default)]
-pub(crate) struct CheckedGrantInputs {
-    encoded: RefCell<BTreeMap<Option<(RecordKey, bool)>, String>>,
-}
-
 impl SqliteIndexReader {
-    fn progression_grant_input(
-        &self,
-        endpoint: Option<(&RecordKey, SourceRelationshipDirection)>,
-    ) -> Result<String, IndexError> {
-        let key = endpoint.map(|(record, direction)| {
-            (
-                record.clone(),
-                direction == SourceRelationshipDirection::Incoming,
-            )
-        });
-        if let Some(input) = self.progression_grants.encoded.borrow().get(&key) {
-            return Ok(input.clone());
-        }
-        let input = self.checked_progression_grants(endpoint)?;
-        self.progression_grants
-            .encoded
-            .borrow_mut()
-            .insert(key, input.clone());
-        Ok(input)
-    }
-
-    fn checked_progression_grants(
-        &self,
-        endpoint: Option<(&RecordKey, SourceRelationshipDirection)>,
-    ) -> Result<String, IndexError> {
-        let position = match endpoint.map(|(_, direction)| direction) {
-            Some(SourceRelationshipDirection::Outgoing) => "r.key=?1 AND",
-            Some(SourceRelationshipDirection::Incoming) => "t.key=?1 AND",
-            None => "",
-        };
-        let key = endpoint.map(|(key, _)| key.to_string());
-        let sql = format!(
-            "SELECT o.record_id,o.target_record_id,o.occurrence_id,r.key,r.content_hash,t.key,
-                    o.field_path,o.authored_target
-             FROM relationship_occurrences o JOIN records r ON r.record_id=o.record_id
-             JOIN records t ON t.record_id=o.target_record_id
-             WHERE {position} o.kind='DeclaredGrant' AND o.origin='structured'
-               AND o.resolution='resolved_record' AND o.authored_target IS NOT NULL
-               AND o.owners_json='[]' AND r.record_id<>t.record_id
-               AND ((r.pack_id='classes' AND r.document_kind='Item' AND r.source_type='class'
-                    AND o.field_path GLOB '/system/items/*/uuid')
-                 OR ({FIXED_FEAT_GRANT_CANDIDATE}))"
-        );
-        self.count_statement();
-        let mut statement = self.native()?.prepare_cached(&sql)?;
-        let mut rows = statement.query(params_from_iter(key.iter()))?;
-        let mut candidates = BTreeMap::<_, Vec<_>>::new();
-        while let Some(row) = rows.next()? {
-            let source = indexed_key(row.get(3)?)?;
-            let target = indexed_key(row.get(5)?)?;
-            let preparation = self.context().reference_preparation.as_ref();
-            if !crate::reference_pack_applies(preparation, "pf2e", source.pack().as_str())
-                || !crate::reference_pack_applies(preparation, "pf2e", target.pack().as_str())
-            {
-                continue;
-            }
-            let scheduled = source.pack().as_str() == "classes";
-            if scheduled {
-                let hash: String = row.get(4)?;
-                if !CLASSES
-                    .iter()
-                    .any(|class| class.id == source.id().as_str() && class.sha256 == hash)
-                {
-                    continue;
-                }
-            }
-            candidates.entry(source).or_default().push((
-                row.get::<_, i64>(0)?,
-                row.get::<_, i64>(1)?,
-                row.get::<_, i64>(2)?,
-                row.get::<_, String>(6)?,
-                row.get::<_, String>(7)?,
-                scheduled,
-            ));
-        }
-        let mut grants = Vec::new();
-        let keys = candidates.keys().cloned().collect::<Vec<_>>();
-        for batch in keys.chunks(256) {
-            let sources = self.read_source_records(batch)?;
-            if sources.len() != batch.len() {
-                return Err(IndexError::Invalid(
-                    "progression grant provider has no source snapshot".into(),
-                ));
-            }
-            for source in sources {
-                for (source_id, target_id, id, field, authored_target, scheduled) in
-                    &candidates[source.key()]
-                {
-                    let (kind, level) = if *scheduled {
-                        let Some(level) =
-                            checked_class_grant_level(&source, field, authored_target)
-                        else {
-                            continue;
-                        };
-                        ("scheduled_grant", level)
-                    } else if grants_fixed_feat(&source, field, authored_target) {
-                        (
-                            "fixed_grant",
-                            feat_facts(&source).map(|(level, _, _, _)| level),
-                        )
-                    } else {
-                        continue;
-                    };
-                    let evidence = SourceContentLocator {
-                        record: source.key().clone(),
-                        owners: Vec::new(),
-                        field: field.clone(),
-                    };
-                    grants.push((source_id, target_id, kind, id, level, evidence));
-                }
-            }
-        }
-        Ok(serde_json::to_string(&grants)?)
-    }
-
     pub fn read_progression_paths(
         &self,
         key: &RecordKey,

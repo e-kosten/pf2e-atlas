@@ -144,9 +144,12 @@ set in the same transaction as the source records, so a changed journal can
 update an unchanged dedication. Index validation replays the access routes
 from checked evidence and compares the complete set. The app service uses
 the class reader's indexed class feat predicate for native and multiclass
-pool membership. Scheduled and fixed grants reuse exact declared-grant
-occurrences. Progression pages keep the offered level, printed feat level
-and selector level distinct.
+pool membership from typed class keys. Scheduled and fixed grants share the
+same checked facts across Progression pages, record hints, and Search. The
+admitted reader reuses verified class snapshots for feat slots and grant
+checks, and binds checked facts to SQL only when the query needs them.
+Progression pages keep the offered level, printed feat level and selector
+level distinct.
 
 The CLI and browser use the app service's focused progression reads. An
 overview composes the first prerequisite, dependent and access results within

@@ -1245,6 +1245,49 @@ mod tests {
     use atlas_record::progression::TextRange;
 
     #[test]
+    fn record_hint_requires_a_verified_scheduled_grant() {
+        use atlas_search::{
+            GetRecordRequest,
+            test_support::{open_source_fixture, record},
+        };
+        use serde_json::json;
+
+        let class = record(
+            "classes",
+            "Item",
+            json!({
+                "_id": "8zn3cD6GSmoo1LW4", "name": "Fighter", "type": "class",
+                "system": {"items": {"feature": {
+                    "uuid": "Compendium.pf2e.classfeatures.Item.grantedfeat00001",
+                    "level": 1
+                }}}
+            }),
+        );
+        let feature = record(
+            "classfeatures",
+            "Item",
+            json!({
+                "_id": "grantedfeat00001", "name": "Fixture Feature", "type": "feat",
+                "system": {"category": "classfeature", "level": {"value": 1}}
+            }),
+        );
+        let (retrieval, _artifact) = open_source_fixture(vec![class, feature], false).unwrap();
+        let key = "classfeatures:grantedfeat00001".parse().unwrap();
+        let detail = retrieval
+            .get_record(GetRecordRequest {
+                record_key: &key,
+                selected_content: &[],
+            })
+            .unwrap()
+            .unwrap();
+        assert!(
+            record_hint(&retrieval, &detail.source, &detail.summary)
+                .unwrap()
+                .is_none()
+        );
+    }
+
+    #[test]
     fn focused_progression_reads_keep_witnesses_on_the_same_generation_across_pages() {
         use crate::executor::RetrievalExecutor;
         use crate::test_support::fixture_worker_with_executor;

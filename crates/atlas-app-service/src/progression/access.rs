@@ -7,12 +7,10 @@ use atlas_app_model::{
     ProgressionRequirementCoverage,
 };
 use atlas_domain::{RecordKey, ResultSort, SortDirection, SortField, SourceRecordSummary};
-use atlas_record::progression::access::{AccessMechanism, FeatAccess, checked_class_grant_level};
-use atlas_record::source_content::{ContentReferenceResolution, ContentReferenceTarget};
-use atlas_record::source_record::{ItemSourceView, SourceNodeView};
+use atlas_record::progression::access::{AccessMechanism, FeatAccess};
 use atlas_search::{
-    AtlasRetrievalService, GetRecordsRequest, ListRecordsRequest, RecordScope, SearchPage,
-    SourceRelationshipDirection,
+    AtlasRetrievalService, CheckedProgressionGrant, GetRecordsRequest, ListRecordsRequest,
+    ProgressionAccessKind, RecordScope, SearchPage, SourceRelationshipDirection,
 };
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -24,6 +22,8 @@ pub(super) fn pools(
     if !retrieval.is_pf2e_record(&record.key) {
         return Ok(result);
     }
+    let grants =
+        retrieval.checked_progression_grants(&record.key, SourceRelationshipDirection::Outgoing)?;
     if let Some(class) = verified_class(record) {
         if has_class_feats(retrieval, class.slug)? {
             result.push(pool(
@@ -32,7 +32,10 @@ pub(super) fn pools(
                 class_schedule(retrieval, &record.key)?,
             ));
         }
-        if !class_grants(retrieval, &record.key)?.is_empty() {
+        if grants
+            .iter()
+            .any(|grant| grant.kind == ProgressionAccessKind::ScheduledGrant)
+        {
             result.push(pool(Pool::ClassFeatures, "Class features", Vec::new()));
         }
     }
@@ -59,12 +62,9 @@ pub(super) fn pools(
             result.push(pool(kind, label, notes));
         }
     }
-    if !fixed_grants(
-        retrieval,
-        &record.key,
-        SourceRelationshipDirection::Outgoing,
-    )?
-    .is_empty()
+    if grants
+        .iter()
+        .any(|grant| grant.kind == ProgressionAccessKind::FixedGrant)
     {
         result.push(pool(
             Pool::FixedGrants,
@@ -147,46 +147,30 @@ fn read_pool(
     if !retrieval.is_pf2e_record(&record.key) {
         return Err(unavailable());
     }
-    if kind == Pool::FixedGrants {
-        let grants = fixed_grants(
-            retrieval,
-            &record.key,
-            SourceRelationshipDirection::Outgoing,
-        )?;
-        if grants.is_empty() {
-            return Err(unavailable());
-        }
-        return Ok(page(grants, offset));
-    }
-    if matches!(kind, Pool::ClassFeats | Pool::ClassFeatures) {
+    if kind == Pool::ClassFeats {
         let class = verified_class(record).ok_or_else(unavailable)?;
-        if kind == Pool::ClassFeats {
-            if !has_class_feats(retrieval, class.slug)? {
-                return Err(unavailable());
-            }
-            return class_feat_page(retrieval, class.slug, None, offset, "Class feat");
-        }
-        let grants = class_grants(retrieval, &record.key)?;
-        if grants.is_empty() {
+        if !has_class_feats(retrieval, class.slug)? {
             return Err(unavailable());
         }
-        let keys = grants
-            .iter()
-            .map(|(key, _)| key.clone())
-            .collect::<Vec<_>>();
-        let records = retrieval
-            .get_records(GetRecordsRequest { record_keys: &keys })?
-            .records;
-        return Ok(page(
-            grants
-                .into_iter()
-                .filter_map(|(key, level)| {
-                    let member = records.iter().find(|record| record.key == key)?;
-                    Some(entry(retrieval, member, level, "Scheduled grant"))
-                })
-                .collect(),
-            offset,
-        ));
+        return class_feat_page(retrieval, class.slug, None, offset, "Class feat");
+    }
+    if matches!(kind, Pool::FixedGrants | Pool::ClassFeatures) {
+        let direction = SourceRelationshipDirection::Outgoing;
+        let grants = retrieval.checked_progression_grants(&record.key, direction)?;
+        let mut scheduled = BTreeSet::new();
+        let grants = grants.iter().filter(|grant| match kind {
+            Pool::FixedGrants => grant.kind == ProgressionAccessKind::FixedGrant,
+            Pool::ClassFeatures => {
+                grant.kind == ProgressionAccessKind::ScheduledGrant
+                    && scheduled.insert((&grant.target, grant.level))
+            }
+            _ => false,
+        });
+        let rows = grant_rows(retrieval, grants, direction)?;
+        if rows.is_empty() {
+            return Err(unavailable());
+        }
+        return Ok(page(rows, offset));
     }
 
     let routes = retrieval
@@ -368,12 +352,18 @@ pub(super) fn reverse(
     if !retrieval.is_pf2e_record(&record.key) {
         return Ok(ProgressionAccessPageView::default());
     }
-    let mut routes = native_routes(retrieval, record)?;
-    routes.extend(fixed_grants(
-        retrieval,
-        &record.key,
-        SourceRelationshipDirection::Incoming,
-    )?);
+    let (memberships, classes) = native_class_membership(retrieval, std::slice::from_ref(record))?;
+    let native_classes = memberships.get(&record.key).map_or(&[][..], Vec::as_slice);
+    let mut routes = native_classes
+        .iter()
+        .filter_map(|key| {
+            let class = classes.get(key)?;
+            Some(entry(retrieval, class, display_level(record), "Class feat"))
+        })
+        .collect::<Vec<_>>();
+    let direction = SourceRelationshipDirection::Incoming;
+    let grants = retrieval.checked_progression_grants(&record.key, direction)?;
+    routes.extend(grant_rows(retrieval, grants.iter(), direction)?);
     let exact = retrieval.feat_access_to(std::slice::from_ref(&record.key))?;
     let origins = exact
         .iter()
@@ -403,14 +393,8 @@ pub(super) fn reverse(
             routes.push(row);
         }
     }
-    if record.root_kind.as_deref() == Some("class_feat") {
-        let classes = routes
-            .iter()
-            .filter(|route| route.slot == "Class feat")
-            .map(|route| RecordKey::parse(&route.navigation.record_key))
-            .collect::<Result<Vec<_>, _>>()
-            .map_err(|error| AppServiceError::invalid_request(error.to_string()))?;
-        routes.extend(multiclass_routes(retrieval, record, &classes)?);
+    if !native_classes.is_empty() {
+        routes.extend(multiclass_routes(retrieval, record, native_classes)?);
     }
     Ok(page(routes, offset))
 }
@@ -507,7 +491,7 @@ fn multiclass_routes(
                 .filter(|target| target.target_key.pack().as_str() == "classfeatures")
                 .map(|target| target.target_key.clone())
                 .collect::<Vec<_>>();
-            for option in retrieval.access_sources(&options)? {
+            for option in retrieval.read_source_records(&options)? {
                 if atlas_record::progression::access::native_option(&option)
                     .is_some_and(|(tags, _)| tags.contains(option_tag))
                     && let Some(summary) = summaries
@@ -525,41 +509,6 @@ fn multiclass_routes(
     Ok(result)
 }
 
-fn native_routes(
-    retrieval: &AtlasRetrievalService,
-    record: &SourceRecordSummary,
-) -> AppServiceResult<Vec<ProgressionAccessEntryView>> {
-    let mut routes = Vec::new();
-    let (memberships, classes) = native_class_membership(retrieval, std::slice::from_ref(record))?;
-    for key in memberships.get(&record.key).into_iter().flatten() {
-        if let Some(class) = classes.get(key) {
-            routes.push(entry(retrieval, class, display_level(record), "Class feat"));
-        }
-    }
-    let grants = retrieval.access_grants_for(std::slice::from_ref(&record.key))?;
-    let keys = grants
-        .iter()
-        .map(|grant| grant.locator.record.clone())
-        .collect::<Vec<_>>();
-    let records = retrieval
-        .get_records(GetRecordsRequest { record_keys: &keys })?
-        .records;
-    let sources = retrieval.access_sources(&keys)?;
-    for grant in grants {
-        let owner = &grant.locator.record;
-        if let Some(class) = records.iter().find(|class| &class.key == owner)
-            && verified_class(class).is_some()
-            && let Some(source) = sources.iter().find(|source| source.key() == owner)
-            && let Some(authored_target) = grant.authored_target.as_deref()
-            && let Some(level) =
-                checked_class_grant_level(source, &grant.locator.field, authored_target)
-        {
-            routes.push(entry(retrieval, class, level, "Scheduled grant"));
-        }
-    }
-    Ok(routes)
-}
-
 pub(super) fn available(
     retrieval: &AtlasRetrievalService,
     record: &SourceRecordSummary,
@@ -570,19 +519,12 @@ pub(super) fn available(
             || !native_class_membership(retrieval, std::slice::from_ref(record))?
                 .0
                 .is_empty()
-            || !scheduled_features(retrieval, vec![record.key.clone()])?.is_empty()
-            || !fixed_grants(
-                retrieval,
-                &record.key,
-                SourceRelationshipDirection::Incoming,
-            )?
-            .is_empty()
-            || !fixed_grants(
-                retrieval,
-                &record.key,
-                SourceRelationshipDirection::Outgoing,
-            )?
-            .is_empty()))
+            || !retrieval
+                .checked_progression_grants(&record.key, SourceRelationshipDirection::Incoming)?
+                .is_empty()
+            || !retrieval
+                .checked_progression_grants(&record.key, SourceRelationshipDirection::Outgoing)?
+                .is_empty()))
 }
 
 type NativeClassMembership = (
@@ -638,37 +580,6 @@ fn native_class_membership(
     Ok(found)
 }
 
-fn scheduled_features(
-    retrieval: &AtlasRetrievalService,
-    features: Vec<RecordKey>,
-) -> AppServiceResult<BTreeSet<RecordKey>> {
-    let grants = retrieval.access_grants_for(&features)?;
-    let keys = grants
-        .iter()
-        .map(|grant| grant.locator.record.clone())
-        .collect::<BTreeSet<_>>()
-        .into_iter()
-        .collect::<Vec<_>>();
-    let owners = retrieval
-        .get_records(GetRecordsRequest { record_keys: &keys })?
-        .records
-        .into_iter()
-        .filter(|owner| retrieval.is_pf2e_record(&owner.key) && verified_class(owner).is_some())
-        .map(|owner| owner.key)
-        .collect::<BTreeSet<_>>();
-    Ok(grants
-        .into_iter()
-        .filter_map(|grant| match grant.resolution {
-            ContentReferenceResolution::Resolved(ContentReferenceTarget::Record { key })
-                if owners.contains(&grant.locator.record) =>
-            {
-                Some(key)
-            }
-            _ => None,
-        })
-        .collect())
-}
-
 fn set_route_identity(
     row: &mut ProgressionAccessEntryView,
     route: &FeatAccess,
@@ -679,73 +590,46 @@ fn set_route_identity(
     Ok(())
 }
 
-fn fixed_grants(
+fn grant_rows<'a>(
     retrieval: &AtlasRetrievalService,
-    key: &RecordKey,
+    grants: impl Iterator<Item = &'a CheckedProgressionGrant>,
     direction: SourceRelationshipDirection,
 ) -> AppServiceResult<Vec<ProgressionAccessEntryView>> {
-    if direction == SourceRelationshipDirection::Outgoing && key.pack().as_str() != "feats-srd" {
-        return Ok(Vec::new());
-    }
-    let grants = retrieval.access_feat_grants(key, direction)?;
-    if grants.is_empty() {
-        return Ok(Vec::new());
-    }
-    let owners = grants
-        .iter()
-        .map(|grant| grant.locator.record.clone())
-        .collect::<Vec<_>>();
-    let sources = retrieval.access_sources(&owners)?;
-    let destination = |grant: &atlas_search::SourceStoredRelationship| match direction {
-        SourceRelationshipDirection::Incoming => Some(grant.locator.record.clone()),
-        SourceRelationshipDirection::Outgoing => match &grant.resolution {
-            ContentReferenceResolution::Resolved(ContentReferenceTarget::Record { key }) => {
-                Some(key.clone())
-            }
-            _ => None,
-        },
-    };
-    let qualified = grants
-        .iter()
-        .filter(|grant| {
-            sources
-                .iter()
-                .find(|source| source.key() == &grant.locator.record)
-                .zip(grant.authored_target.as_deref())
-                .is_some_and(|(source, target)| {
-                    atlas_record::progression::access::grants_fixed_feat(
-                        source,
-                        &grant.locator.field,
-                        target,
-                    )
-                })
+    let rows = grants
+        .map(|grant| {
+            let key = match direction {
+                SourceRelationshipDirection::Incoming => &grant.evidence.record,
+                SourceRelationshipDirection::Outgoing => &grant.target,
+            };
+            (key, grant)
         })
         .collect::<Vec<_>>();
-    let keys = qualified
+    let keys = rows
         .iter()
-        .filter_map(|grant| destination(grant))
-        .filter(|key| retrieval.is_pf2e_record(key))
+        .map(|(key, _)| (*key).clone())
         .collect::<Vec<_>>();
     let records = retrieval
         .get_records(GetRecordsRequest { record_keys: &keys })?
-        .records;
-    let mut rows = Vec::new();
-    for grant in qualified {
-        let Some(target) =
-            destination(grant).and_then(|key| records.iter().find(|record| record.key == key))
-        else {
-            continue;
-        };
-        let level = sources
-            .iter()
-            .find(|source| source.key() == &grant.locator.record)
-            .and_then(atlas_record::progression::access::feat_facts)
-            .map(|(level, _, _, _)| level);
-        let mut row = entry(retrieval, target, level, "Granted by dedication");
-        row.id.push_str(&grant.locator.field);
-        rows.push(row);
-    }
-    Ok(rows)
+        .records
+        .into_iter()
+        .map(|record| (record.key.clone(), record))
+        .collect::<BTreeMap<_, _>>();
+    Ok(rows
+        .into_iter()
+        .filter_map(|(key, grant)| {
+            let record = records.get(key)?;
+            let slot = match grant.kind {
+                ProgressionAccessKind::FixedGrant => "Granted by dedication",
+                ProgressionAccessKind::ScheduledGrant => "Scheduled grant",
+                _ => return None,
+            };
+            let mut row = entry(retrieval, record, grant.level, slot);
+            if grant.kind == ProgressionAccessKind::FixedGrant {
+                row.id.push_str(&grant.evidence.field);
+            }
+            Some(row)
+        })
+        .collect())
 }
 
 fn class_feat_page(
@@ -776,57 +660,15 @@ fn class_schedule(
     retrieval: &AtlasRetrievalService,
     owner: &RecordKey,
 ) -> AppServiceResult<Vec<String>> {
-    let source = retrieval.access_sources(std::slice::from_ref(owner))?;
-    let Some(SourceNodeView::Item(ItemSourceView::ClassSource(class))) = source
-        .first()
-        .map(|source| SourceNodeView::from(source.source()))
-    else {
-        return Ok(Vec::new());
-    };
-    let Some(system) = class.system.as_value() else {
-        return Ok(Vec::new());
-    };
-    let Some(levels) = system
-        .class_feat_levels
-        .as_value()
-        .and_then(|level| level.value.as_value())
-    else {
-        return Ok(Vec::new());
-    };
-    let levels = levels
-        .iter()
-        .filter_map(|level| level.as_u64())
+    let levels = retrieval
+        .progression_class_feat_levels(owner)?
+        .into_iter()
         .map(|level| level.to_string())
         .collect::<Vec<_>>();
     Ok((!levels.is_empty())
         .then(|| format!("Class feat slots at levels {}", levels.join(", ")))
         .into_iter()
         .collect())
-}
-
-fn class_grants(
-    retrieval: &AtlasRetrievalService,
-    owner: &RecordKey,
-) -> AppServiceResult<Vec<(RecordKey, Option<u8>)>> {
-    let source = retrieval.access_sources(std::slice::from_ref(owner))?;
-    let Some(source) = source.first() else {
-        return Ok(Vec::new());
-    };
-    let mut entries = Vec::new();
-    for relationship in retrieval.access_class_grants(owner)? {
-        if let ContentReferenceResolution::Resolved(ContentReferenceTarget::Record { key }) =
-            relationship.resolution
-            && retrieval.is_pf2e_record(&key)
-            && let Some(authored_target) = relationship.authored_target.as_deref()
-            && let Some(level) =
-                checked_class_grant_level(source, &relationship.locator.field, authored_target)
-        {
-            entries.push((key, level));
-        }
-    }
-    entries.sort();
-    entries.dedup();
-    Ok(entries)
 }
 
 fn page(mut entries: Vec<ProgressionAccessEntryView>, offset: usize) -> ProgressionAccessPageView {

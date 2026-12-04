@@ -80,7 +80,10 @@ type OrientationRequest = {
   orientation: GraphOrientation;
   status: "pending" | "failed";
 };
-type BranchRead = ReturnType<typeof branchRead>;
+type BranchRead = Extract<
+  ReturnType<typeof branchPageSource>,
+  { kind: "query" }
+>["read"];
 type BranchFamily = "requirements" | "paths";
 const branchFamilies = ["requirements", "paths"] as const;
 const initialView: SavedView = {};
@@ -102,28 +105,36 @@ function continuation(result: GraphBranchPage, offset: number) {
   return next;
 }
 
-function overviewBranch(
+function branchFamilySatisfied(
+  graph: GraphModel,
+  id: string,
+  direction: GraphDirection,
+  family: BranchFamily,
+) {
+  return family === "requirements" && direction === "up" && graph.requirements.has(id);
+}
+
+function branchPageSource(
   overview: ProgressionOverview,
   recordKey: string,
   direction: GraphDirection,
   offset: number,
-): GraphBranchPage | undefined {
-  if (offset !== 0 || recordKey !== overview.record.navigation.record_key) return;
-  return direction === "up"
-    ? { kind: "prerequisites", prerequisites: overview.result.prerequisites }
-    : { kind: "required_by", page: overview.result.required_by };
-}
-
-function branchRead(
-  recordKey: string,
-  generation: string,
-  direction: GraphDirection,
-  offset: number,
   family: BranchFamily,
 ) {
-  return progressionQuery(
+  if (
+    family === "requirements" &&
+    offset === 0 &&
+    recordKey === overview.record.navigation.record_key
+  ) {
+    const page: GraphBranchPage =
+      direction === "up"
+        ? { kind: "prerequisites", prerequisites: overview.result.prerequisites }
+        : { kind: "required_by", page: overview.result.required_by };
+    return { kind: "overview", page } as const;
+  }
+  const read = progressionQuery(
     recordKey,
-    generation,
+    overview.artifact_generation,
     family === "paths"
       ? {
           kind: "paths",
@@ -134,6 +145,16 @@ function branchRead(
         ? { kind: "prerequisites" }
         : { kind: "required_by", offset },
   );
+  return { kind: "query", read } as const;
+}
+
+function branchReadDispatch(client: QueryClient, read: BranchRead) {
+  const state = client.getQueryState(read.queryKey);
+  const mismatch = isArtifactGenerationChanged(state?.error);
+  return {
+    options: mismatch ? { ...read, staleTime: 0 } : read,
+    canProbe: state?.status !== "error" || mismatch,
+  };
 }
 
 function checkBranch(
@@ -148,40 +169,29 @@ function checkBranch(
   if (
     item.kind !== "record" ||
     !item.navigation ||
-    (family === "requirements" &&
-      direction === "up" &&
-      frame.graph.requirements.has(id))
+    branchFamilySatisfied(frame.graph, id, direction, family)
   )
     return { branch: { status: "exhausted" } };
   const recordKey = item.navigation.record_key;
   let offset = 0;
   for (;;) {
-    let page =
-      family === "requirements"
-        ? overviewBranch(overview, recordKey, direction, offset)
-        : undefined;
-    if (!page) {
-      const read = branchRead(
-        recordKey,
-        overview.artifact_generation,
-        direction,
-        offset,
-        family,
-      );
+    const source = branchPageSource(overview, recordKey, direction, offset, family);
+    let page: GraphBranchPage;
+    if (source.kind === "overview") {
+      page = source.page;
+    } else {
+      const { read } = source;
       const query = client.getQueryState(read.queryKey);
       if (isArtifactGenerationChanged(query?.error))
-        return {
-          branch: { status: "checking" },
-          read: { ...read, staleTime: 0 },
-        };
-      page = query?.data?.result;
-      if (!page) {
+        return { branch: { status: "checking" }, read };
+      if (!query?.data) {
         if (query?.status === "error" && query.fetchStatus !== "fetching")
           return {
             branch: { status: "failed", error: asError(query.error), confirmed: false },
           };
         return { branch: { status: "checking" }, read };
       }
+      page = query.data.result;
     }
     if (!branchAdditions(frame.graph, item, page).next().done)
       return { branch: { status: "ready" } };
@@ -418,14 +428,11 @@ export function useProgressionGraph(
     for (const [id, read] of reads) {
       if (owner.probing.size >= concurrentReads) break;
       if (owner.probing.has(id)) continue;
-      if (
-        read.staleTime !== 0 &&
-        client.getQueryState(read.queryKey)?.status === "error"
-      )
-        continue;
+      const { options, canProbe } = branchReadDispatch(client, read);
+      if (!canProbe) continue;
       owner.probing.add(id);
       void client
-        .fetchQuery(read)
+        .fetchQuery(options)
         .catch((error: unknown) => invalidate(owner, error))
         .finally(() => {
           owner.probing.delete(id);
@@ -543,26 +550,27 @@ export function useProgressionGraph(
         const recordKey = navigation.record_key;
         let graph = current.graph;
         for (const family of branchFamilies) {
-          if (
-            family === "requirements" &&
-            direction === "up" &&
-            graph.requirements.has(id)
-          )
-            continue;
+          if (branchFamilySatisfied(graph, id, direction, family)) continue;
           const visible = graphContents(graph).items;
           const added: GraphBranchPage[] = [];
           let offset = 0;
           try {
             while (valid()) {
+              const source = branchPageSource(
+                overview,
+                recordKey,
+                direction,
+                offset,
+                family,
+              );
               const page =
-                (family === "requirements"
-                  ? overviewBranch(overview, recordKey, direction, offset)
-                  : undefined) ??
-                (
-                  await client.fetchQuery(
-                    branchRead(recordKey, generation, direction, offset, family),
-                  )
-                ).result;
+                source.kind === "overview"
+                  ? source.page
+                  : (
+                      await client.fetchQuery(
+                        branchReadDispatch(client, source.read).options,
+                      )
+                    ).result;
               if (!valid()) break;
               const additions = [...branchAdditions(graph, item, page)];
               if (additions.length) added.push(page);

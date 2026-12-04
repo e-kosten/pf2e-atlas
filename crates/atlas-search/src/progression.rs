@@ -1,10 +1,23 @@
 use crate::{AtlasRetrievalService, SearchError};
 use atlas_domain::RecordKey;
-use atlas_index::{PrerequisiteDependent, ProgressionPage};
+use atlas_index::{CheckedProgressionGrant, PrerequisiteDependent, ProgressionPage};
 use atlas_record::progression::ProgressionRecord;
 use std::collections::BTreeMap;
+use std::sync::Arc;
 
 impl AtlasRetrievalService {
+    pub fn checked_progression_grants(
+        &self,
+        key: &RecordKey,
+        direction: atlas_index::SourceRelationshipDirection,
+    ) -> Result<Arc<[CheckedProgressionGrant]>, SearchError> {
+        Ok(self.index.checked_progression_grants(key, direction)?)
+    }
+
+    pub fn progression_class_feat_levels(&self, key: &RecordKey) -> Result<Vec<u64>, SearchError> {
+        Ok(self.index.progression_class_feat_levels(key)?)
+    }
+
     pub fn read_progression_paths(
         &self,
         key: &RecordKey,
@@ -15,35 +28,6 @@ impl AtlasRetrievalService {
         Ok(self
             .index
             .read_progression_paths(key, direction, offset, limit)?)
-    }
-
-    pub fn access_sources(
-        &self,
-        keys: &[RecordKey],
-    ) -> Result<Vec<atlas_record::source_record::SourceBackedRecord>, SearchError> {
-        Ok(self.index.read_source_records(keys)?)
-    }
-
-    pub fn access_class_grants(
-        &self,
-        key: &RecordKey,
-    ) -> Result<Vec<atlas_index::SourceStoredRelationship>, SearchError> {
-        Ok(self.index.read_class_schedule_grants(key)?)
-    }
-
-    pub fn access_grants_for(
-        &self,
-        features: &[RecordKey],
-    ) -> Result<Vec<atlas_index::SourceStoredRelationship>, SearchError> {
-        Ok(self.index.read_scheduled_class_grant_owners(features)?)
-    }
-
-    pub fn access_feat_grants(
-        &self,
-        key: &RecordKey,
-        direction: atlas_index::SourceRelationshipDirection,
-    ) -> Result<Vec<atlas_index::SourceStoredRelationship>, SearchError> {
-        Ok(self.index.read_feat_rule_grants(key, direction)?)
     }
 
     pub fn feat_access_from(

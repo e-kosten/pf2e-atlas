@@ -284,6 +284,7 @@ test("keeps initial prerequisites visible when incoming access fails", async ({
   page,
 }) => {
   let failAccess = true;
+  let incomingReads = 0;
   const retryRequested = Promise.withResolvers<void>();
   const release = Promise.withResolvers<void>();
   await page.route("**/api/records/progression", async (route) => {
@@ -293,6 +294,7 @@ test("keeps initial prerequisites visible when incoming access fails", async ({
       read.kind === "paths" &&
       read.direction === "incoming"
     ) {
+      incomingReads += 1;
       if (failAccess) {
         await route.abort();
         return;
@@ -317,6 +319,7 @@ test("keeps initial prerequisites visible when incoming access fails", async ({
   await expect(prerequisite).toBeVisible();
 
   try {
+    const readsBeforeRetry = incomingReads;
     failAccess = false;
     await retry.click();
     await retryRequested.promise;
@@ -328,6 +331,7 @@ test("keeps initial prerequisites visible when incoming access fails", async ({
       }),
     ).toBeVisible();
     await expect(retry).toBeHidden();
+    expect(incomingReads).toBe(readsBeforeRetry + 1);
   } finally {
     release.resolve();
   }
