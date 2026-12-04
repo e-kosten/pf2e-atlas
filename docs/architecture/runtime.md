@@ -698,7 +698,9 @@ Main Search also requests optional recovery advice from
 `POST /api/search/recovery`. The generation-checked read uses exact names and
 aliases to compare current and cleared filter eligibility. It can suggest a spelling
 from the checked name and trait vocabulary and the bundled English word list.
-Search owns candidate selection and eligibility. App-service projects the optional
+Search owns candidate selection and eligibility. Equally close prose suggestions
+are ordered by typo shape. Bundled English word-pair counts can move a suggestion
+to the front when its neighbors support a clear lead. App-service projects the optional
 action and the browser applies it only to matching committed criteria. The advice
 requires no query inference and does not delay the ranked page.
 An omitted Similar method selects Passage matches, Any content and decay 0.5.

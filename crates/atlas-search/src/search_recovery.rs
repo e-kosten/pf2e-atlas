@@ -11,6 +11,8 @@ use std::{
 
 use unicode_normalization::char::is_combining_mark;
 
+mod phrases;
+
 const MAX_NAMES: u32 = 50_000;
 const MAX_QUERY_BYTES: usize = 256;
 const MAX_WORDS: usize = 24;
@@ -207,6 +209,39 @@ fn adjacent_swap(original: &str, candidate: &str) -> bool {
         && pairs.next() == Some((swapped, first))
         && pairs.all(|(left, right)| left == right)
         && original.chars().count() == candidate.chars().count()
+}
+
+#[derive(Debug, Eq, Ord, PartialEq, PartialOrd)]
+enum TypoShape {
+    SwapOrRepeatedLetter,
+    InsertionOrDeletion,
+    Substitution,
+}
+
+// Candidates have already passed the single-edit check.
+fn typo_shape(original: &str, candidate: &str) -> TypoShape {
+    use std::cmp::Ordering;
+    let (longer, shorter) = match original.chars().count().cmp(&candidate.chars().count()) {
+        Ordering::Equal => {
+            return if adjacent_swap(original, candidate) {
+                TypoShape::SwapOrRepeatedLetter
+            } else {
+                TypoShape::Substitution
+            };
+        }
+        Ordering::Greater => (original, candidate),
+        Ordering::Less => (candidate, original),
+    };
+    let mut letters = shorter.chars();
+    if let Some((offset, extra)) = longer
+        .char_indices()
+        .find(|&(_, letter)| letters.next() != Some(letter))
+        && (longer[..offset].ends_with(extra)
+            || longer[offset + extra.len_utf8()..].starts_with(extra))
+    {
+        return TypoShape::SwapOrRepeatedLetter;
+    }
+    TypoShape::InsertionOrDeletion
 }
 
 struct Budget<'a> {
@@ -514,7 +549,7 @@ impl AtlasRetrievalService {
             return Ok(None);
         };
         let mut options = Vec::new();
-        for (word, recognized) in tokens.iter().zip(recognized) {
+        for (word_index, (word, &recognized)) in tokens.iter().zip(&recognized).enumerate() {
             if recognized || word.normalized.chars().count() < 4 {
                 continue;
             }
@@ -540,34 +575,27 @@ impl AtlasRetrievalService {
                 }
             }
             if !choices.is_empty() && choices.len() <= MAX_ALTERNATIVES {
-                options.push((word.span.clone(), choices));
+                options.push((word_index, choices));
             }
         }
-        let mut queries = Vec::new();
-        let ambiguity = options
-            .iter()
-            .filter(|(_, choices)| choices.len() > 1)
-            .count();
-        let count = if ambiguity == 1 {
-            options
-                .iter()
-                .map(|(_, choices)| choices.len())
-                .max()
-                .unwrap_or(1)
-        } else {
-            1
-        };
+        let mut ambiguous_words = options.iter().filter(|(_, choices)| choices.len() > 1);
+        let ambiguous = ambiguous_words
+            .next()
+            .filter(|_| ambiguous_words.next().is_none());
+        let count = ambiguous.map_or(1, |(_, choices)| choices.len());
+        let mut queries = Vec::with_capacity(count);
         for index in 0..count {
             let edits: Vec<_> = options
                 .iter()
-                .filter_map(|(span, choices)| {
-                    if choices.len() == 1 {
-                        Some((span.clone(), choices[0]))
-                    } else if ambiguity == 1 {
-                        Some((span.clone(), choices[index]))
+                .filter_map(|(word_index, choices)| {
+                    let choice = if choices.len() == 1 {
+                        choices[0]
+                    } else if ambiguous.is_some() {
+                        choices[index]
                     } else {
-                        None
-                    }
+                        return None;
+                    };
+                    Some((tokens[*word_index].span.clone(), choice))
                 })
                 .collect();
             if edits.is_empty() {
@@ -584,9 +612,49 @@ impl AtlasRetrievalService {
                     .journal_search_hits(journal_pages, &corrected, &eligible, RecordScope::All)?
                     .is_empty()
             {
-                queries.push(corrected);
+                queries.push((index, corrected));
             }
         }
+        if queries.len() > 1
+            && let Some((word_index, choices)) = ambiguous
+        {
+            let word_index = *word_index;
+            let word = &tokens[word_index];
+            let original = &word.normalized;
+            queries.sort_by_key(|(index, _)| typo_shape(original, choices[*index]));
+            let trusted_neighbor = |index: usize| {
+                let neighbor = tokens.get(index)?;
+                let between = if index < word_index {
+                    neighbor.span.end..word.span.start
+                } else {
+                    word.span.end..neighbor.span.start
+                };
+                if neighbor.protected || !text[between].chars().all(char::is_whitespace) {
+                    return None;
+                }
+                if recognized[index] {
+                    return Some(neighbor.normalized.as_str());
+                }
+                options.iter().find_map(|(position, choices)| {
+                    if *position == index
+                        && let [only] = choices[..]
+                    {
+                        Some(only)
+                    } else {
+                        None
+                    }
+                })
+            };
+            let previous = word_index.checked_sub(1).and_then(trusted_neighbor);
+            let next = trusted_neighbor(word_index + 1);
+            if previous.is_some() || next.is_some() {
+                let spellings: Vec<_> = queries.iter().map(|(index, _)| choices[*index]).collect();
+                if let Some(winner) = phrases::preferred_spelling(&spellings, previous, next) {
+                    queries[..=winner].rotate_right(1);
+                }
+            }
+        }
+        let queries: Vec<_> = queries.into_iter().map(|(_, query)| query).collect();
         Ok((!queries.is_empty()).then_some(SearchRecovery::Spelling(queries)))
     }
 }
@@ -594,6 +662,15 @@ impl AtlasRetrievalService {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn repeated_letters_and_swaps_rank_before_other_edits() {
+        let repeat_or_swap = TypoShape::SwapOrRepeatedLetter;
+        assert_eq!(typo_shape("prety", "pretty"), repeat_or_swap);
+        assert_eq!(typo_shape("prettty", "pretty"), repeat_or_swap);
+        assert_eq!(typo_shape("prety", "perty"), repeat_or_swap);
+        assert!(typo_shape("prety", "prey") < typo_shape("prety", "piety"));
+    }
 
     #[test]
     fn whole_titles_get_one_edit_per_four_letters() {

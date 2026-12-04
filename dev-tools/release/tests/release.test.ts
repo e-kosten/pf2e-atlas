@@ -175,6 +175,9 @@ test('notice CLI validates upstream notices and includes their source attributio
   const dictionaryNotice = path.join(root, 'crates/atlas-search/english-word-list/LICENSE.txt');
   mkdirSync(path.dirname(dictionaryNotice), { recursive: true });
   writeFileSync(dictionaryNotice, 'Bundled English dictionary notice\n');
+  const bigramNotice = path.join(root, 'crates/atlas-search/english-novel-bigrams/LICENSE.md');
+  mkdirSync(path.dirname(bigramNotice), { recursive: true });
+  writeFileSync(bigramNotice, 'Bundled English novel bigram counts notice\n');
   const output = path.join(root, 'target/notices/THIRD-PARTY-NOTICES.md');
   for (const empty of [false, true]) {
     if (empty) writeFileSync(notice, ' \n\t');
@@ -191,6 +194,7 @@ test('notice CLI validates upstream notices and includes their source attributio
   const artifact = readFileSync(output, 'utf8');
   assert.ok(artifact.includes(`Source commit: ${noticeFixturePin.commit} (PF2e ${noticeFixturePin.systemVersion})`));
   assert.match(artifact, /## English Speller Database\n\nBundled English dictionary notice/);
+  assert.match(artifact, /## English novel bigram counts\n\nBundled English novel bigram counts notice/);
 });
 
 test('commands preserve usage exit 2 and fatal-input exit 1', (t) => {

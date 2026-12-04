@@ -2297,7 +2297,23 @@ async fn search_recovery_offers_whole_queries_without_embeddings() {
         (
             "Some prety long thing with a tpyo",
             "hybrid",
-            json!({"kind":"spelling","queries":["Some piety long thing with a typo","Some pretty long thing with a typo","Some prey long thing with a typo"]}),
+            json!({"kind":"spelling","queries":["Some pretty long thing with a typo","Some prey long thing with a typo","Some piety long thing with a typo"]}),
+        ),
+        (
+            "build a new house with enough spce for our supplies",
+            "hybrid",
+            json!({"kind":"spelling","queries":[
+                "build a new house with enough space for our supplies",
+                "build a new house with enough spec for our supplies",
+                "build a new house with enough spice for our supplies"
+            ]}),
+        ),
+        (
+            "\"enough\" spce \"for\"",
+            "hybrid",
+            json!({"kind":"spelling","queries":[
+                "\"enough\" spec \"for\"", "\"enough\" space \"for\"", "\"enough\" spice \"for\""
+            ]}),
         ),
         ("\"Treaet Woudns\"", "hybrid", json!(null)),
         ("actions:abcdefghijklmnop", "hybrid", json!(null)),
