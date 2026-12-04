@@ -952,6 +952,7 @@ function ProgressionCard({
                 key={direction}
                 data-direction={direction}
                 label={label}
+                title={`${action} ${direction === "up" ? "incoming connections" : downstreamConnections}`}
                 loading={
                   branch.status === "pending" ? { delay: loadingFeedbackDelay } : false
                 }

@@ -881,9 +881,15 @@ test("inspects all Medicine grants and draws a chosen route without growing the 
   await expect(trained).toBeInViewport();
   const before = await height();
   const edgeCount = await edges.count();
-  await canvas
-    .getByRole("button", { name: "Inspect prerequisites for Trained in Medicine" })
-    .press("Enter");
+  const inspect = canvas.getByRole("button", {
+    name: "Inspect prerequisites for Trained in Medicine",
+  });
+  await inspect.hover();
+  await expect(
+    page.getByRole("tooltip", { name: "Inspect incoming connections", exact: true }),
+  ).toBeVisible();
+  await page.mouse.move(0, 0);
+  await inspect.press("Enter");
   const entry = page.getByRole("complementary", { name: "Selected graph entry" });
   const providers = entry.getByRole("region", {
     name: "Available through",
@@ -896,6 +902,24 @@ test("inspects all Medicine grants and draws a chosen route without growing the 
   await expect(edges).toHaveCount(edgeCount);
   expect(await height()).toBe(before);
 
+  const fieldMedic = providers.getByRole("link", { name: "Field Medic", exact: true });
+  await expect(fieldMedic).toHaveAttribute(
+    "href",
+    recordHref("backgrounds:FKHut73XDUGTnKkP"),
+  );
+  await fieldMedic.press("Enter");
+  const preview = page.getByRole("dialog", { name: "Field Medic", exact: true });
+  await expect(preview).toBeVisible();
+  await expect(edges).toHaveCount(edgeCount);
+  await page.keyboard.press("Escape");
+  await expect(preview).toBeHidden();
+  await expect(fieldMedic).toBeFocused();
+  await expect(
+    entry
+      .getByRole("region", { name: "Required by", exact: true })
+      .getByRole("link", { name: "Battle Medicine", exact: true }),
+  ).toHaveAttribute("href", recordHref(BATTLE_MEDICINE));
+
   const show = providers.getByRole("button", {
     name: "Show Field Medic in graph",
     exact: true,
@@ -907,6 +931,7 @@ test("inspects all Medicine grants and draws a chosen route without growing the 
   });
   await expect(locate).toBeVisible();
   await expect(edges).toHaveCount(edgeCount + 1);
+  await expect(fieldMedic).toBeVisible();
   await expect(
     canvas.getByRole("button", { name: "Field Medic", exact: true }),
   ).toHaveCount(1);

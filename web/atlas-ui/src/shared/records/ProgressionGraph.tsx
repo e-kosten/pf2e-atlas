@@ -1091,6 +1091,10 @@ function InspectionRows({
             : choice.kind === "dependent"
               ? choice.requirementLabel
               : undefined;
+        const navigation =
+          choice.kind === "prerequisite"
+            ? choice.clause.navigation
+            : choice.item.navigation;
         const action = connection
           ? "Locate"
           : operation?.status === "failed"
@@ -1102,7 +1106,7 @@ function InspectionRows({
             className="progression-graph__choice"
             data-choice-kind={choice.kind}
           >
-            {edge ? (
+            {edge && !navigation ? (
               <RelationshipRow
                 label={choice.label}
                 description={description}
@@ -1114,12 +1118,45 @@ function InspectionRows({
                 onSelect={() => onView(choice, edge)}
               />
             ) : (
-              <div className="progression-graph__choice-label">
-                {choice.label}
-                {description && (
-                  <span className="progression-graph__route-description">
-                    {description}
-                  </span>
+              <div className="progression-graph__choice-heading">
+                <div className="progression-graph__choice-label">
+                  {navigation ? (
+                    <AtlasLink
+                      {...recordDestination({
+                        recordKey: navigation.record_key,
+                        selection: navigation,
+                      })}
+                      onClick={(event) => onReference(event, navigation)}
+                    >
+                      {choice.label}
+                    </AtlasLink>
+                  ) : (
+                    choice.label
+                  )}
+                  {description && (
+                    <span className="progression-graph__route-description">
+                      {description}
+                    </span>
+                  )}
+                </div>
+                {edge && (
+                  <PaneIconButton
+                    className="progression-graph__choice-view"
+                    label={
+                      choice.kind === "access"
+                        ? connectionLabel(edge, contents)
+                        : choice.label
+                    }
+                    title={
+                      choice.kind === "access" ? "Inspect connection" : "Select card"
+                    }
+                    aria-description={
+                      choice.kind === "access" ? "Inspect connection" : "Select card"
+                    }
+                    icon={<ChevronRight size={14} aria-hidden="true" />}
+                    onClick={() => onView(choice, edge)}
+                    tooltip={false}
+                  />
                 )}
               </div>
             )}

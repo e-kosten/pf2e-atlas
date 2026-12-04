@@ -432,6 +432,15 @@
 .progression-graph__choice + .progression-graph__choice {
   border-block-start: 1px solid var(--line);
 }
+.progression-graph__choice-heading {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 4px;
+}
+.progression-graph__choice-view {
+  flex: none;
+}
 .progression-graph__choice-label {
   padding-inline: 6px;
   overflow-wrap: anywhere;
