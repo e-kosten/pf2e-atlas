@@ -186,7 +186,7 @@ export function ProgressionGraphCanvas({
       }
       onVisible(
         layout.nodes.flatMap(({ id, data, position, size }) => {
-          if (data.kind !== "record" || !data.navigation) return [];
+          if (!graphSubject(data)) return [];
           return intersectsViewport(position, size, transform, width, height)
             ? [id]
             : [];

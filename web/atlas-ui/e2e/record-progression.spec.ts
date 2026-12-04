@@ -830,6 +830,13 @@ test("shares a skill-rank card and follows its rank and grant paths", async ({
     exact: true,
   });
   await expect(trained).toHaveCount(1);
+  const trainedDownstream = canvas.getByRole("button", {
+    name: "Expand downstream connections for Trained in Medicine",
+    exact: true,
+  });
+  await expect(trained).toBeInViewport();
+  await expect(trained).toHaveAttribute("aria-pressed", "false");
+  await expect(trainedDownstream).toBeVisible();
   await canvas
     .getByRole("button", {
       name: "Expand prerequisites for Battle Medicine",
@@ -837,13 +844,7 @@ test("shares a skill-rank card and follows its rank and grant paths", async ({
     })
     .press("Enter");
   await expect(trained).toHaveCount(1);
-  await trained.press("Enter");
-  await canvas
-    .getByRole("button", {
-      name: "Expand downstream connections for Trained in Medicine",
-      exact: true,
-    })
-    .press("Enter");
+  await trainedDownstream.press("Enter");
   const expert = canvas.getByRole("button", {
     name: "Expert in Medicine",
     exact: true,
