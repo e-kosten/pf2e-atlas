@@ -550,8 +550,8 @@ mod tests {
         let provider = record(
             "boons-and-curses",
             "Item",
-            json!({"_id": "Ks1HaYEuSRybaq8U", "type": "effect", "name": "Calistria - Moderate Boon",
-                   "system": {}}),
+            json!({"_id": "Ks1HaYEuSRybaq8U", "type": "feat", "name": "Calistria - Moderate Boon",
+                   "system": {"category": "deityboon"}}),
         );
         let provider_key = provider.record.key().clone();
         let mut input = input(vec![provider], false);
