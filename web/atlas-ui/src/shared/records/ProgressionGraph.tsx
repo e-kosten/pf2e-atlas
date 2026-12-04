@@ -239,6 +239,7 @@ function GraphWorkspace({
     undefined,
   );
   const [expansionOverflow, setExpansionOverflow] = useState(false);
+  const [located, setLocated] = useState<string>();
   const inspectorButton = useRef<HTMLButtonElement>(null);
   const layoutControl = useRef<HTMLDivElement>(null);
   const relayoutButton = useRef<HTMLButtonElement>(null);
@@ -353,6 +354,7 @@ function GraphWorkspace({
   }
 
   function select(id: string, fromInspector = false) {
+    setLocated(undefined);
     if (fromInspector || selected !== id || connector) registerCameraIntent();
     if (fromInspector) canvasActions.current?.revealCard(id);
     if (selected === id && !connector) return;
@@ -361,6 +363,7 @@ function GraphWorkspace({
   }
 
   function selectConnector(id?: string, fromInspector = false) {
+    setLocated(undefined);
     if (!id && !connector) return;
     registerCameraIntent();
     if (id) canvasActions.current?.frameConnector(id);
@@ -386,6 +389,7 @@ function GraphWorkspace({
     trigger: HTMLElement,
     choice?: GraphChoice,
   ) {
+    setLocated(undefined);
     if (trigger.hasAttribute("data-direction")) select(id);
     const expanding = action === "up" || action === "down";
     if (!expanding) registerCameraIntent();
@@ -572,6 +576,7 @@ function GraphWorkspace({
 
   function locate(id: string) {
     registerCameraIntent();
+    setLocated(id);
     canvasActions.current?.frameConnector(id);
     if (inspectorButton.current?.getClientRects().length) returnToGraph();
   }
@@ -588,6 +593,7 @@ function GraphWorkspace({
   }
 
   const rowHandlers = {
+    subjectLabel: item.label,
     onView: (choice: GraphChoice, edge: ProgressionEdge) => {
       if (choice.kind === "access") {
         selectConnector(edge.id, true);
@@ -668,6 +674,7 @@ function GraphWorkspace({
       ref={canvasActions}
       selected={selected}
       connector={connector}
+      locatedConnector={layout.edges.find(({ id }) => id === located)}
       getCamera={graph.getCamera}
       initialCenter={placement.center}
       branches={graph.branches}
@@ -1058,6 +1065,7 @@ function focusInspectorSection(heading: HTMLElement | null, direction: GraphDire
 function InspectionRows({
   rows,
   direction,
+  subjectLabel,
   layout,
   contents,
   onView,
@@ -1068,6 +1076,7 @@ function InspectionRows({
 }: {
   rows: InspectedChoice[];
   direction: GraphDirection;
+  subjectLabel: string;
   layout: { edges: ProgressionEdge[] };
   contents: GraphContents;
   onView: (choice: GraphChoice, edge: ProgressionEdge) => void;
@@ -1088,7 +1097,7 @@ function InspectionRows({
         const description =
           choice.kind === "access"
             ? accessLabel(choice.route)
-            : choice.kind === "dependent"
+            : choice.kind === "dependent" && choice.requirementLabel !== subjectLabel
               ? choice.requirementLabel
               : undefined;
         const navigation =
@@ -1167,25 +1176,14 @@ function InspectionRows({
               />
             )}
             {choice.kind === "access" &&
-              (choice.route.evidence || choice.route.notes?.length) && (
-                <details className="progression-graph__choice-label">
-                  <summary className="progression-graph__meta">Source details</summary>
-                  {choice.route.notes?.map((note, index) => (
-                    <div key={index}>{note}</div>
-                  ))}
-                  {choice.route.evidence && (
-                    <AtlasLink
-                      {...recordDestination({
-                        recordKey: choice.route.evidence.record_key,
-                        selection: choice.route.evidence,
-                      })}
-                      onClick={(event) => onReference(event, choice.route.evidence!)}
-                    >
-                      Source
-                    </AtlasLink>
-                  )}
-                </details>
-              )}
+              choice.route.notes?.map((note, index) => (
+                <div
+                  key={index}
+                  className="progression-graph__choice-label progression-graph__meta"
+                >
+                  {note}
+                </div>
+              ))}
             <Button
               className="progression-graph__choice-action"
               type="link"

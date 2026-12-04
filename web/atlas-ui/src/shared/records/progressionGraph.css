@@ -26,7 +26,8 @@
   touch-action: none;
   cursor: grab;
 }
-.progression-graph__selected-connector {
+.progression-graph__selected-connector,
+.progression-graph__located-connector {
   /* Use SVG paint so the model's marker offset and route stay fixed. */
   stroke-width: 2.5px;
 }
@@ -270,6 +271,7 @@
   border-style: dashed;
 }
 .progression-graph__node[data-selected],
+.progression-graph__node[data-located],
 .progression-graph__node:has(> .progression-graph__card:focus-visible),
 .progression-graph__node[data-connector-endpoint]:has(
     > .progression-graph__card:focus

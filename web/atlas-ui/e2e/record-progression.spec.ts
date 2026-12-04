@@ -412,6 +412,11 @@ test("draws an inspected dependent when the access request fails and then retrie
       exact: true,
     });
   await expect(dependent).toBeVisible();
+  await expect(
+    dependent
+      .locator("xpath=ancestor::li")
+      .getByText("Medic Dedication", { exact: true }),
+  ).toHaveCount(0);
 
   failAccess = false;
   await retry.click();
@@ -423,6 +428,7 @@ test("draws an inspected dependent when the access request fails and then retrie
   ).toBeVisible();
   await expect(dependent).toBeVisible();
   await expect(retry).toBeHidden();
+  await expect(entry.getByText("Source details", { exact: true })).toHaveCount(0);
 });
 
 test("shows the Medic prerequisite and offer on one selectable connection", async ({
@@ -446,6 +452,9 @@ test("shows the Medic prerequisite and offer on one selectable connection", asyn
   );
   await expect(details.getByText("Prerequisite, Offer", { exact: true })).toBeVisible();
   await expect(details.getByText("Offers at level 4", { exact: true })).toBeVisible();
+  await expect(
+    details.getByRole("link", { name: "Source", exact: true }),
+  ).toBeVisible();
   const connection = page.locator(
     `.x6-edge[data-cell-id*='record:${MEDIC}'][data-cell-id$='"record:${DOCTORS_VISITATION}"]']`,
   );
@@ -539,6 +548,11 @@ test("draws the qualified prerequisite beside its spell in the reverse graph", a
     `/records/${DISPEL_MAGIC}?record_view=explore&record_tab=progression`,
   );
   await page.getByText("Graph", { exact: true }).click();
+  await expect(
+    graphEntry(page)
+      .getByRole("region", { name: "Required by" })
+      .getByText("Dispel Magic in your spell repertoire", { exact: true }),
+  ).toBeVisible();
   await page
     .getByRole("button", {
       name: "Expand downstream connections for Dispel Magic",
@@ -938,7 +952,18 @@ test("inspects all Medicine grants and draws a chosen route without growing the 
   expect(await height()).toBe(before);
   await locate.press("Enter");
   await expect(trained).toHaveAttribute("aria-pressed", "true");
+  await expect(
+    entry.getByRole("heading", { name: "Trained in Medicine" }),
+  ).toBeVisible();
+  await expect(canvas.locator(".progression-graph__located-connector")).toHaveCount(1);
+  const fieldMedicCard = canvas.getByRole("button", {
+    name: "Field Medic",
+    exact: true,
+  });
+  await expect(fieldMedicCard.locator("..")).toHaveAttribute("data-located", "");
   await expect(edges).toHaveCount(edgeCount + 1);
+  await fieldMedicCard.press("Enter");
+  await expect(canvas.locator(".progression-graph__located-connector")).toHaveCount(0);
 });
 
 test("keeps the first grant page visible and retries a failed continuation", async ({

@@ -125,6 +125,7 @@ export function ProgressionGraphCanvas({
   ref,
   selected,
   connector,
+  locatedConnector,
   getCamera,
   initialCenter,
   branches,
@@ -147,6 +148,7 @@ export function ProgressionGraphCanvas({
   ref?: Ref<ProgressionCanvasActions>;
   selected: string;
   connector?: ProgressionEdge;
+  locatedConnector?: ProgressionEdge;
   getCamera: () => GraphCamera | undefined;
   initialCenter?: GraphViewport;
   branches: ReadonlyMap<string, ReadonlyMap<GraphDirection, BranchStatus>>;
@@ -711,7 +713,7 @@ export function ProgressionGraphCanvas({
 
   useLayoutEffect(() => {
     const instance = graph.current!;
-    const id = connector?.id;
+    const id = connector?.id ?? locatedConnector?.id;
     const previous = styledConnector.current;
     if (previous && previous !== id) {
       const edge = instance.getCellById(previous);
@@ -726,11 +728,16 @@ export function ProgressionGraphCanvas({
       if (edge?.isEdge()) {
         edge.setZIndex(1);
         edge.attr("line/stroke", "var(--selection-border)");
-        edge.attr("line/class", "progression-graph__selected-connector");
+        edge.attr(
+          "line/class",
+          connector
+            ? "progression-graph__selected-connector"
+            : "progression-graph__located-connector",
+        );
       }
     }
     styledConnector.current = id;
-  }, [connector?.id, layout]);
+  }, [connector, locatedConnector?.id, layout]);
 
   function adjustCamera(action: (controls: CameraActions) => void) {
     const controls = camera.current;
@@ -810,6 +817,10 @@ export function ProgressionGraphCanvas({
               showTooltips={showTooltips}
               selected={!connector && selected === node.id}
               endpoint={node.id === connector?.source || node.id === connector?.target}
+              located={
+                node.id === locatedConnector?.source ||
+                node.id === locatedConnector?.target
+              }
               onSelect={() => onSelect(node.id)}
               onExpand={(direction, trigger, inspect) =>
                 onExpand(node.id, direction, trigger, inspect)
@@ -888,6 +899,7 @@ function ProgressionCard({
   orientation,
   selected,
   endpoint,
+  located,
   directions,
   showTooltips,
   onSelect,
@@ -898,6 +910,7 @@ function ProgressionCard({
   orientation: GraphOrientation;
   selected: boolean;
   endpoint: boolean;
+  located: boolean;
   directions?: ReadonlyMap<GraphDirection, BranchStatus>;
   showTooltips: boolean;
   onSelect: () => void;
@@ -914,6 +927,7 @@ function ProgressionCard({
       data-kind={data.kind}
       data-selected={selected ? "" : undefined}
       data-connector-endpoint={endpoint ? "" : undefined}
+      data-located={located ? "" : undefined}
       data-directions={hasDirections ? "" : undefined}
     >
       <button
