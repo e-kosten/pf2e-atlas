@@ -74,11 +74,17 @@
   min-block-size: var(--graph-control-size, 34px);
   padding: 0;
 }
+.progression-graph__relayout {
+  block-size: var(--graph-control-size);
+}
 @container progression-canvas (max-width: 34rem) {
   .progression-graph__toolbar {
     grid-template:
       "tools tools"
       "feedback actions" / minmax(0, 1fr) auto;
+  }
+  .progression-graph__relayout {
+    padding-inline: 8px;
   }
 }
 .progression-graph__feedback {

@@ -108,6 +108,7 @@ export function ProgressionGraphCanvas({
   layout,
   orientation,
   frameVersion,
+  layoutRevision,
   consumeExpansion,
   showTooltips,
   layoutControl,
@@ -129,6 +130,7 @@ export function ProgressionGraphCanvas({
   layout: GraphLayout;
   orientation: GraphOrientation;
   frameVersion: symbol;
+  layoutRevision?: symbol;
   consumeExpansion: (version: symbol) => ExpansionFraming | undefined;
   showTooltips: boolean;
   layoutControl: ReactNode;
@@ -545,10 +547,12 @@ export function ProgressionGraphCanvas({
     const element = host.current!;
     const previous = renderedGraph.current;
     const basis = previous ?? restoredGraph.current;
-    const reoriented = basis && basis.orientation !== orientation;
+    const rearranged =
+      basis &&
+      (basis.orientation !== orientation || basis.layoutRevision !== layoutRevision);
     const hiddenEdges =
       previous &&
-      !reoriented &&
+      !rearranged &&
       !element.hasAttribute("data-layout-motion") &&
       !window.matchMedia("(prefers-reduced-motion: reduce)").matches
         ? movingEdges(previous.layout, layout)
@@ -660,13 +664,13 @@ export function ProgressionGraphCanvas({
         : nextPortals,
     );
 
-    renderedGraph.current = { orientation, layout };
+    renderedGraph.current = { orientation, layout, layoutRevision };
     restoredGraph.current = undefined;
     const expansion = takeExpansion(frameVersion);
     if (fitOnMount.current) {
       fitOnMount.current = false;
       camera.current?.fit();
-    } else if (reoriented) {
+    } else if (rearranged) {
       const connector = selectedConnector();
       if (connector) {
         const before = basis.layout.edges.find((edge) => edge.id === connector.id);
@@ -691,7 +695,7 @@ export function ProgressionGraphCanvas({
       }, motionTime);
     }
     camera.current?.settle();
-  }, [frameVersion, layout, orientation]);
+  }, [frameVersion, layout, layoutRevision, orientation]);
 
   useLayoutEffect(() => {
     const instance = graph.current!;
