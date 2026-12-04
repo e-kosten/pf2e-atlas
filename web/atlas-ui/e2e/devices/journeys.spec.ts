@@ -4052,11 +4052,15 @@ test("Kind rows keep selection and expansion adjoining and leave the scrollbar o
   expect(parseFloat(radius)).toBeGreaterThan(0);
   await expect(group).toHaveCSS("border-start-end-radius", radius);
   await expect(group).toHaveCSS("border-end-end-radius", radius);
+  // WebKit can defer rendering a row's contents until it is in view.
+  await leaf.scrollIntoViewIfNeeded();
   await expect
     .poll(async () => {
-      const groupMarker = (await group.locator(".common-choice-marker").boundingBox())!;
-      const leafMarker = (await leaf.locator(".common-choice-marker").boundingBox())!;
-      return Math.abs(groupMarker.x - leafMarker.x);
+      const groupMarker = await group.locator(".common-choice-marker").boundingBox();
+      const leafMarker = await leaf.locator(".common-choice-marker").boundingBox();
+      return groupMarker && leafMarker
+        ? Math.abs(groupMarker.x - leafMarker.x)
+        : Number.POSITIVE_INFINITY;
     })
     .toBeLessThan(1);
 });
