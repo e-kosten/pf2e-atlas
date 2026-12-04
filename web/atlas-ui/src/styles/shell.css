@@ -44,6 +44,7 @@
 }
 
 .topbar {
+  --topbar-nav-padding: var(--space-group);
   flex-shrink: 0;
   display: flex;
   flex-wrap: wrap;
@@ -74,17 +75,43 @@
 .topbar__navigation {
   display: flex;
   flex-shrink: 0;
-  align-items: center;
   margin-inline-end: auto;
 }
 
-.topbar__nav {
+.topbar .topbar__nav.ant-menu-horizontal {
   border-bottom: 0;
   background: transparent;
 }
 
-.topbar__reference {
-  padding-inline: var(--space-group);
+.topbar .topbar__nav.ant-menu-horizontal > .ant-menu-item {
+  /* The top bar owns the separator. Align the items with the adjacent trigger. */
+  top: 0;
+  margin-top: 0;
+  padding-inline: var(--topbar-nav-padding);
+}
+
+.topbar .topbar__reference.ant-btn {
+  height: auto;
+  min-height: var(--control-height);
+  padding: 0 var(--topbar-nav-padding);
+  border: 0;
+  border-radius: 0;
+  color: var(--shell-text);
+}
+
+.topbar .topbar__reference.ant-btn:is(:hover, :active, [aria-expanded="true"]) {
+  border: 0;
+  background: transparent;
+  color: var(--shell-nav-hover-text);
+}
+
+[data-theme="light"] .topbar__reference:is(:hover, [aria-expanded="true"])::after {
+  position: absolute;
+  inset-inline: var(--topbar-nav-padding);
+  inset-block-end: 0;
+  border-block-end: 2px solid var(--primary);
+  pointer-events: none;
+  content: "";
 }
 
 .topbar__actions {
