@@ -1299,7 +1299,10 @@ function CastingSpells({
       };
       group.spells.push({
         ...spell,
-        navigation: { ...spell.navigation, spell_rank: rank },
+        navigation:
+          spell.casting_ranks.length > 1
+            ? { ...spell.navigation, spell_rank: rank }
+            : spell.navigation,
       });
       groups.set(label, group);
     }

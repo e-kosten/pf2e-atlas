@@ -523,6 +523,7 @@ export function RecordPresentationIdentity({
   selection,
   relationships = [],
   onRankChange,
+  encounterRankSelection,
   onOwnerReturn,
   visibleOwnerRecordKey,
   showOwnerReturn = true,
@@ -544,6 +545,7 @@ export function RecordPresentationIdentity({
   selection?: RecordNavigationView;
   relationships?: RecordRelationshipView[];
   onRankChange?: (rank: number | undefined) => void;
+  encounterRankSelection?: RecordNavigationView;
   onOwnerReturn?: (
     parent: string,
     landing: RecordNavigationView,
@@ -625,6 +627,7 @@ export function RecordPresentationIdentity({
             spell={body.value}
             classification={presentation ? recordClassification(presentation) : ""}
             embedded={Boolean(selection?.embedded_path.length)}
+            encounterSelection={encounterRankSelection}
             onChange={onRankChange}
           />
         ) : undefined

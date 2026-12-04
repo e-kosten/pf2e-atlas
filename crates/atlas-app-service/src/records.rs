@@ -1,3 +1,4 @@
+use crate::presentation::spell_context::{RankContext, ResolvedRank};
 use crate::projection::{navigation_fingerprint, relationship_views};
 use crate::{AppServiceError, AppServiceResult, AtlasAppService};
 use atlas_app_model::{
@@ -338,8 +339,14 @@ impl<'a> LoadedRecordDetail<'a> {
                     "selected field is not declared content of the selected document",
                 )
             })?;
-        let rank =
-            crate::presentation::content_casting_rank(self.source(), node, request.spell_rank)?;
+        let rank = crate::presentation::content_casting_rank(
+            self.source(),
+            node,
+            request.spell_rank,
+            runtime
+                .as_ref()
+                .map_or(RankContext::Authored, |context| context.rank_context()),
+        )?;
         if !crate::prepared_content::field_visible(
             &field,
             self.retrieval.artifact_context().audience,
@@ -383,13 +390,9 @@ impl<'a> LoadedRecordDetail<'a> {
             self.retrieval,
             self.source(),
             &request.address.owners,
-            rank,
+            Some(rank),
         )
         .with_runtime(runtime.as_ref());
-        if context.formula.item_is_spell {
-            context.spell_rank = rank;
-            context.formula.item_rank = rank;
-        }
         context.apply_runtime(&cached.interactions);
         crate::prepared_content::content_controls(
             std::slice::from_ref(interaction),
@@ -405,7 +408,7 @@ impl<'a> LoadedRecordDetail<'a> {
         key: &RecordKey,
         request: &RecordSelection,
         selected: &[SourceContentSelection<'_>],
-        spell_rank: Option<u8>,
+        rank: ResolvedRank,
         include_section_rendering: bool,
     ) -> AppServiceResult<SelectedContent> {
         let r = self.retrieval;
@@ -423,17 +426,13 @@ impl<'a> LoadedRecordDetail<'a> {
             })
             .collect();
         let content = r.read_attributed_content(&locators)?;
-        let mut context = crate::prepared_content::PreparedContentContext::source(
+        let context = crate::prepared_content::PreparedContentContext::source(
             r,
             self.source(),
             &request.address.owners,
-            spell_rank,
+            Some(rank),
         )
         .with_section_rendering(include_section_rendering);
-        if context.formula.item_is_spell {
-            context.formula.item_rank = spell_rank;
-            context.spell_rank = spell_rank;
-        }
         let mut fields = crate::prepared_content::prepared_fields(
             key,
             &request.address.owners,
@@ -602,8 +601,13 @@ impl<'a> LoadedRecordDetail<'a> {
             ));
         };
         let selected = selected_fields(node, &request.fields)?;
-        let content =
-            self.read_fields(key, &request, &selected, None, include_section_rendering)?;
+        let content = self.read_fields(
+            key,
+            &request,
+            &selected,
+            ResolvedRank::Unselected,
+            include_section_rendering,
+        )?;
         let (relationships, links_truncated) =
             self.read_relationships(key, &request, content.relationships, None)?;
         Ok(atlas_app_model::InlineJournalPageView {
@@ -625,10 +629,45 @@ impl<'a> LoadedRecordDetail<'a> {
 
     pub(crate) fn project_with_excerpt(
         &self,
-        mut request: RecordSelection,
+        request: RecordSelection,
         projection: ReadingProjection<'_>,
         include_section_rendering: bool,
     ) -> AppServiceResult<(RecordDetailView, Option<String>)> {
+        self.project_in_context(
+            request,
+            projection,
+            include_section_rendering,
+            RankContext::Authored,
+        )
+        .map(|(view, excerpt, _)| (view, excerpt))
+    }
+
+    pub(crate) fn project_encounter(
+        self,
+        request: RecordSelection,
+        include_section_rendering: bool,
+        context: RankContext,
+    ) -> AppServiceResult<(
+        atlas_search::SourceRecordDetail,
+        RecordDetailView,
+        ResolvedRank,
+    )> {
+        let (view, _, rank) = self.project_in_context(
+            request,
+            ReadingProjection::Full,
+            include_section_rendering,
+            context,
+        )?;
+        Ok((self.detail, view, rank))
+    }
+
+    fn project_in_context(
+        &self,
+        mut request: RecordSelection,
+        projection: ReadingProjection<'_>,
+        include_section_rendering: bool,
+        rank_context: RankContext,
+    ) -> AppServiceResult<(RecordDetailView, Option<String>, ResolvedRank)> {
         let r = self.retrieval;
         let detail = &self.detail;
         let key = validate_selection(r, &request)?;
@@ -665,10 +704,11 @@ impl<'a> LoadedRecordDetail<'a> {
             },
             r,
         )?;
-        let spell_rank = crate::presentation::apply_casting_rank(
+        let rank = crate::presentation::apply_casting_rank(
             &detail.source,
             node,
             request.spell_rank,
+            rank_context,
             &mut presentation,
             r,
         )?;
@@ -676,19 +716,13 @@ impl<'a> LoadedRecordDetail<'a> {
             || request.passage.is_some()
             || projection.includes_content(&presentation.body);
         let content = if include_content {
-            self.read_fields(
-                &key,
-                &request,
-                &selected,
-                spell_rank,
-                include_section_rendering,
-            )?
+            self.read_fields(&key, &request, &selected, rank, include_section_rendering)?
         } else {
             SelectedContent::default()
         };
         presentation.content = content.fields;
         let (relationships, grants_truncated) = if include_content {
-            self.read_relationships(&key, &request, content.relationships, spell_rank)?
+            self.read_relationships(&key, &request, content.relationships, rank.value())?
         } else {
             (Vec::new(), false)
         };
@@ -861,7 +895,7 @@ impl<'a> LoadedRecordDetail<'a> {
             record: summary,
             presentation,
             selected: RecordNavigationView {
-                spell_rank,
+                spell_rank: rank.value(),
                 record_key: key.to_string(),
                 source_fingerprint: navigation_fingerprint(
                     &request.address.owners,
@@ -907,7 +941,7 @@ impl<'a> LoadedRecordDetail<'a> {
                 crate::record_grants::attach(&detail.source, &mut view, r, grants_truncated)?;
             }
         }
-        Ok((view, content.excerpt))
+        Ok((view, content.excerpt, rank))
     }
 }
 

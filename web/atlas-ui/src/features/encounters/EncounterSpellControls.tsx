@@ -57,10 +57,7 @@ export function EncounterSpellControls({
         JSON.stringify(displayedSelection.embedded_path),
   );
   if (!spell || detail.presentation.body.kind !== "spell") return null;
-  const rank = detail.presentation.body.value.rank;
-  const selectedRank =
-    displayedSelection.spell_rank ??
-    (rank.state === "value" ? Number(rank.value) : undefined);
+  const selectedRank = displayedSelection.spell_rank;
   const selection = {
     ...spell.navigation,
     source_fingerprint:
@@ -535,9 +532,10 @@ export function encounterCastingAnnotations(props: Actions): CastingAnnotations 
         .map((r) => <SharedResourceControl key={r.key} resource={r} {...props} />),
     spell: (activity) => {
       const spell = spellView(activity);
-      const option = spell?.ranks.find(
-        (r) => r.rank === activity.navigation.spell_rank,
-      );
+      const rank =
+        activity.navigation.spell_rank ??
+        (activity.casting_ranks.length === 1 ? activity.casting_ranks[0] : undefined);
+      const option = spell?.ranks.find((r) => r.rank === rank);
       const resource = resources.find((r) => r.key === option?.resource_key);
       const depleted = !!resource && spellResourceExhausted(resource);
       return {

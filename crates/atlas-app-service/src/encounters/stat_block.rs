@@ -56,9 +56,10 @@ pub(crate) struct MechanicActivityView {
     pub attack_unavailable: Vec<RuntimeEffectNoteView>,
     pub dc_unavailable: Vec<RuntimeEffectNoteView>,
     pub is_ranged: Option<bool>,
-    pub attack_ability: Option<Ability>,
+    pub attack_ability: AbilityDomain,
     pub difficulty_class: Option<StatValueView>,
     pub spell_usage: Option<SpellUsage>,
+    pub spell_rank_basis: Option<crate::presentation::spell_context::RankBasis>,
     pub activity_id: String,
     pub label: String,
     pub kind: MechanicActivityKindView,
@@ -95,8 +96,7 @@ pub(crate) enum ActivityRollSurfaceView {
 
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct DamageExpressionView {
-    pub ability: Option<Ability>,
-    pub ability_known: bool,
+    pub ability: AbilityDomain,
     pub unavailable_reason: Option<String>,
     pub source_ordinal: usize,
     pub damage_id: String,
@@ -140,6 +140,19 @@ impl Ability {
         }
     }
 }
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum AbilityDomain {
+    Known(Ability),
+    Absent,
+    Unknown,
+}
+
+impl From<Option<Ability>> for AbilityDomain {
+    fn from(ability: Option<Ability>) -> Self {
+        ability.map_or(Self::Unknown, Self::Known)
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum SpellUsage {
     AtWill,

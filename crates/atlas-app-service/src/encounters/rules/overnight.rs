@@ -238,6 +238,7 @@ pub(in crate::encounters) fn prepare(
             &p.spell_resources,
             &p.expended_spells,
             Some(&record.source_fingerprint),
+            crate::presentation::spell_context::RankContext::Authored,
         );
         state.spell_resources = catalog
             .resources

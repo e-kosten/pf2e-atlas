@@ -1,6 +1,6 @@
 //! Evaluate generated condition declarations against the application's typed domains.
 use super::super::conditions::ConditionRule;
-use super::super::stat_block::{Ability, StatisticSave, StatisticTarget};
+use super::super::stat_block::{Ability, AbilityDomain, StatisticSave, StatisticTarget};
 use super::modifiers::ModifierType;
 use atlas_foundry_model::generated::condition_definitions::{
     ConditionModifierType, ConditionPredicate, ConditionValue,
@@ -34,12 +34,12 @@ pub(super) enum Target<'a> {
     Statistic(&'a StatisticTarget),
     Attack,
     InlineDc,
-    Damage { ability_known: bool },
+    Damage,
     Speed,
 }
 pub(super) struct Context<'a> {
     pub target: Target<'a>,
-    pub ability: Option<Ability>,
+    pub ability: AbilityDomain,
     pub initiative: bool,
     /// None means an item's auditory trait is unknown; a generic check has no item.
     pub auditory: Option<bool>,
@@ -48,7 +48,7 @@ impl<'a> Context<'a> {
     pub fn statistic(target: &'a StatisticTarget, ability: Option<Ability>) -> Self {
         Self {
             target: Target::Statistic(target),
-            ability,
+            ability: ability.into(),
             initiative: false,
             auditory: Some(false),
         }
@@ -60,7 +60,6 @@ impl<'a> Context<'a> {
         };
         let check = matches!(self.target, Target::Attack)
             || statistic.is_some_and(StatisticTarget::check_or_dc);
-        let ability_based = check || matches!(self.target, Target::Damage { .. });
         let ability = match selector {
             "str-based" | "str-damage" => Some(Ability::Strength),
             "dex-based" => Some(Ability::Dexterity),
@@ -71,28 +70,19 @@ impl<'a> Context<'a> {
             _ => None,
         };
         if let Some(ability) = ability {
-            if !ability_based
-                || (selector == "str-damage" && !matches!(self.target, Target::Damage { .. }))
-            {
+            let applies = if selector == "str-damage" {
+                matches!(self.target, Target::Damage)
+            } else {
+                check
+            };
+            if !applies {
                 return Some(false);
             }
-            if matches!(
-                self.target,
-                Target::Damage {
-                    ability_known: false
-                }
-            ) {
-                return None;
-            }
-            return self.ability.map(|actual| actual == ability).or_else(|| {
-                matches!(
-                    self.target,
-                    Target::Damage {
-                        ability_known: true
-                    }
-                )
-                .then_some(false)
-            });
+            return match self.ability {
+                AbilityDomain::Known(actual) => Some(actual == ability),
+                AbilityDomain::Absent => Some(false),
+                AbilityDomain::Unknown => None,
+            };
         }
         Some(match selector {
             "all" => check || matches!(self.target, Target::InlineDc),
@@ -209,10 +199,8 @@ mod tests {
     #[test]
     fn native_strength_selectors_apply_once_to_each_matching_target() {
         let context = Context {
-            target: Target::Damage {
-                ability_known: true,
-            },
-            ability: Some(Ability::Strength),
+            target: Target::Damage,
+            ability: AbilityDomain::Known(Ability::Strength),
             initiative: false,
             auditory: Some(false),
         };
@@ -234,9 +222,7 @@ mod tests {
                 Some(2),
                 None,
                 &Context {
-                    target: Target::Damage {
-                        ability_known: true
-                    },
+                    target: Target::Damage,
                     ..context
                 }
             )

@@ -1,5 +1,5 @@
 use super::super::conditions::{ConditionRule, modeled_condition_by_rule};
-use super::super::stat_block::StatisticTarget;
+use super::super::stat_block::{AbilityDomain, StatisticTarget};
 use super::*;
 use atlas_local_state::*;
 use serde_json::json;
@@ -961,7 +961,7 @@ fn fascination_hint_resolves_current_named_subject_and_other_description() {
     );
 }
 
-fn uncertain_source(
+pub(super) fn uncertain_source(
     rule: ConditionRule,
     value: Option<i64>,
 ) -> source_conditions::SourceConditions {
@@ -1109,7 +1109,7 @@ fn spell_attack_and_dc_unavailability_are_independent() {
 fn spell_eligibility_uncertainty_only_hides_values_the_penalty_could_change() {
     let mut baseline = source_baseline();
     for activity in &mut baseline.activities {
-        activity.attack_ability = None;
+        activity.attack_ability = AbilityDomain::Unknown;
         if let Some(dc) = &mut activity.difficulty_class {
             dc.ability = None;
         }
@@ -1318,7 +1318,7 @@ fn unknown_strike_attribute_does_not_silently_ignore_a_penalty() {
         .iter_mut()
         .find(|a| a.label == "Finesse claw")
         .unwrap();
-    strike.attack_ability = None;
+    strike.attack_ability = AbilityDomain::Unknown;
     let mut p = participant();
     p.conditions = vec![condition(1, ConditionRule::Enfeebled, Some(2))];
     let projected = project_participant(&p, &baseline, true, &[]);

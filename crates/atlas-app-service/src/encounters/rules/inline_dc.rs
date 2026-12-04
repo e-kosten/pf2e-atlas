@@ -1,5 +1,6 @@
 //! Untargeted Foundry inline DC modifiers for the encounter participant.
 
+use super::super::stat_block::AbilityDomain;
 use super::condition_effects::{Context, Target, modifiers};
 use super::modifiers::{Modifier, ModifierType, modifier_can_change};
 use super::source_conditions::SourceConditions;
@@ -22,7 +23,7 @@ pub(in crate::encounters) fn inline_dc_modifiers(
     let mut suppressed = Vec::new();
     let context = Context {
         target: Target::InlineDc,
-        ability: None,
+        ability: AbilityDomain::Absent,
         initiative: false,
         auditory: Some(false),
     };

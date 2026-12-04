@@ -397,6 +397,12 @@ fn participant_view(
                     &participant.spell_resources,
                     &participant.expended_spells,
                     Some(&record.source_fingerprint),
+                    crate::presentation::spell_context::RankContext::Encounter(
+                        stat_block
+                            .as_ref()
+                            .and_then(|block| block.adjusted_level.as_ref())
+                            .and_then(serde_json::Number::as_i64),
+                    ),
                 )
             }),
         )

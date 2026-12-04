@@ -1,7 +1,10 @@
 import { Button, ConfigProvider, Dropdown } from "antd";
 import { useRef, useState, type KeyboardEvent } from "react";
 import { ChevronDown } from "lucide-react";
-import type { SpellPresentationView } from "../../generated/atlas";
+import type {
+  RecordNavigationView,
+  SpellPresentationView,
+} from "../../generated/atlas";
 import { useMenuFocus } from "../ui/overlays/useMenuFocus";
 
 const tabbableSelector = [
@@ -30,23 +33,27 @@ export function SpellRankControl({
   spell,
   classification,
   embedded,
+  encounterSelection,
   onChange,
 }: {
   spell: SpellPresentationView;
   classification: string;
   embedded: boolean;
+  encounterSelection?: Pick<RecordNavigationView, "spell_rank">;
   onChange: (rank: number | undefined) => void;
 }) {
   const base = Number(spell.base_rank.value);
-  const rank = Number(spell.rank.value);
-  const [openingRank] = useState(() => (embedded ? rank : base));
+  const rank = spell.rank.value == null ? undefined : Number(spell.rank.value);
+  const selectedRank = encounterSelection ? encounterSelection.spell_rank : rank;
+  const [openingRank] = useState(() => (embedded ? selectedRank : base));
+  const showReset = embedded && openingRank !== base && selectedRank !== openingRank;
   const trigger = useRef<HTMLButtonElement>(null);
   const popup = useRef<HTMLDivElement>(null);
   const [open, setOpen] = useState(false);
   useMenuFocus(open, trigger, popup);
-  const chooseRank = (nextRank: number) => {
+  const chooseRank = (nextRank: number | undefined) => {
     setOpen(false);
-    if (nextRank !== rank) onChange(nextRank);
+    if (nextRank !== selectedRank) onChange(nextRank);
     trigger.current?.focus({ preventScroll: true });
   };
   const closeOnEscape = (event: KeyboardEvent<HTMLElement>) => {
@@ -79,7 +86,7 @@ export function SpellRankControl({
               ? "Ritual rank"
               : "Spell rank",
           selectable: true,
-          selectedKeys: [String(rank)],
+          selectedKeys: rank === undefined ? [] : [String(rank)],
           onKeyDown: (event) => {
             closeOnEscape(event);
             if (event.key === "Enter") event.preventDefault();
@@ -100,10 +107,16 @@ export function SpellRankControl({
               key: String(base + i),
               label: `Rank ${base + i}${i === 0 ? " (base)" : ""}`,
             })),
-            ...(embedded && openingRank !== base && rank !== openingRank
+            ...(showReset
               ? [
                   { type: "divider" as const },
-                  { key: "reset", label: `Return to opening rank ${openingRank}` },
+                  {
+                    key: "reset",
+                    label:
+                      openingRank === undefined
+                        ? "Return to default rank"
+                        : `Return to opening rank ${openingRank}`,
+                  },
                 ]
               : []),
           ],

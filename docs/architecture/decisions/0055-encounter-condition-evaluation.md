@@ -205,7 +205,24 @@ limited-use roll option. Pure healing keeps its authored flat value and can
 resolve against effective level. Mixed structured spell damage and healing
 uses the selected spell rank and retains both modes on its shared component.
 Spell attacks and spell DCs carry separate availability and note attribution
-through the activity view and the GM adjustment preview.
+through the activity view and the GM adjustment preview. The overlay follows the
+checked owned occurrence across rank choices. A checked NPC casting entry uses
+Charisma when the source omits its attribute. An invalid declaration or an
+ambiguous link leaves the attribute unresolved.
+
+Check and DC attribute selectors apply only to their own domains. A spell’s
+untyped ability contribution remains part of damage under Stupefied. The
+Strength damage penalty targets the first authored ordinary Strike component,
+while Elite and Weak modify authored component zero. Hazard Strikes have no
+attribute domain and still receive general attack penalties.
+
+Immediate NPC cantrips and focus spells share a checked automatic rank basis.
+Explicit spell and linked-entry overrides take precedence over the participant’s
+effective level. The encounter drawer, inline reads, rolls and Cast preflight
+resolve that basis against the current participant. An explicit preview can
+still choose a different rank. Focus pool membership comes from the checked
+spell, its linked entry and the source capacity, so spending and overnight
+recovery retain the same pool through level changes.
 
 A manual adjustment lasts until ended. A timed adjustment retains an original
 duration and independent saved progress. Re-anchoring and metadata edits preserve

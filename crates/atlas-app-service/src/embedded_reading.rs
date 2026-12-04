@@ -115,6 +115,19 @@ fn read_embedded(
     } else {
         crate::projection::field_state(node.actor_items().availability())
     };
+    use crate::presentation::spell_context::RankContext;
+    let runtime = participant
+        .map(|(participant, encounter_key)| {
+            crate::encounters::reference::participant_content_runtime(
+                r,
+                &detail.source,
+                participant,
+                encounter_key,
+                &generation,
+            )
+        })
+        .transpose()?;
+    let mut activity_rank = None;
     let (page, total, start, single) = match &request.selection {
         EmbeddedReadingSelection::ActorContent => (vec![parent.clone()], 1, 0, true),
         EmbeddedReadingSelection::TableResults { cursor } => {
@@ -188,11 +201,25 @@ fn read_embedded(
                 owners.to_vec(),
                 r.source_fingerprint(),
             );
-            if let atlas_record::source_record::ItemSourceView::SpellSource(source) = item
-                && let [rank] =
-                    crate::presentation::spell_context::ranks(&detail.source, source).as_slice()
-            {
-                navigation.spell_rank = Some(*rank);
+            if let atlas_record::source_record::ItemSourceView::SpellSource(source) = item {
+                let context = runtime
+                    .as_ref()
+                    .map_or(RankContext::Authored, |runtime| runtime.rank_context());
+                let (ranks, encounter_default) = crate::presentation::spell_context::rank_selection(
+                    &detail.source,
+                    source,
+                    context,
+                );
+                let rank = crate::presentation::content_casting_rank(
+                    &detail.source,
+                    SourceNodeView::Item(item),
+                    None,
+                    context,
+                )?;
+                if !encounter_default && let [rank] = ranks.as_slice() {
+                    navigation.spell_rank = Some(*rank);
+                }
+                activity_rank = Some(rank);
             }
             (vec![navigation], 1, 0, true)
         }
@@ -246,17 +273,6 @@ fn read_embedded(
         })
         .collect();
     let content = r.read_attributed_content(&locators)?;
-    let runtime = participant
-        .map(|(participant, encounter_key)| {
-            crate::encounters::reference::participant_content_runtime(
-                r,
-                &detail.source,
-                participant,
-                encounter_key,
-                &generation,
-            )
-        })
-        .transpose()?;
     let mut entries = vec![];
     for (navigation, fields) in &selected {
         let table_links = if table_reading {
@@ -284,7 +300,7 @@ fn read_embedded(
                     r,
                     &detail.source,
                     &navigation.owners,
-                    None,
+                    activity_rank,
                 )
                 .with_section_rendering(request.include_section_rendering)
                 .with_runtime(runtime.as_ref()),
