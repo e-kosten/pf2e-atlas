@@ -23,6 +23,14 @@ export function CharacterStatus({
     includeHp &&
     (current_hp !== undefined || max_hp !== undefined || temporary_hp !== undefined);
   if (!hasHp && !armor_class && !shield) return null;
+  const acFacts = acRow && acRow.facts.length > 1 ? acRow.facts : undefined;
+  const acSource =
+    armor_class?.basis === "base"
+      ? "Calculated from armor, Dexterity, and proficiency before situational modifiers."
+      : armor_class?.basis === "imported"
+        ? "AC reported by Pathbuilder."
+        : undefined;
+
   return (
     <section className="character-status" aria-label="Status">
       {hasHp && (
@@ -76,15 +84,18 @@ export function CharacterStatus({
           tabIndex={-1}
         >
           <div className="character-status__line">
-            <span>
-              {armor_class.basis === "base" ? "Base Armor Class" : "Armor Class"}
-            </span>
+            <span>Armor Class</span>
             <strong className="character-status__readout">
-              {acRow && acRow.facts.length > 1 ? (
+              {acSource || acFacts ? (
                 <ValueExplanation
                   label="Show armor class details"
-                  title="Armor class at import"
-                  content={<SheetFacts facts={acRow.facts} />}
+                  title="Armor Class"
+                  content={
+                    <>
+                      {acSource && <p>{acSource}</p>}
+                      {acFacts && <SheetFacts facts={acFacts} />}
+                    </>
+                  }
                 >
                   {armor_class.value}
                 </ValueExplanation>
@@ -92,7 +103,6 @@ export function CharacterStatus({
                 armor_class.value
               )}
             </strong>
-            {armor_class.basis === "imported" && <small>At import</small>}
           </div>
         </div>
       )}

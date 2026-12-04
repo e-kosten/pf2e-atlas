@@ -88,7 +88,7 @@ export function CharacterSpellRanks({
   return (
     <>
       {preparedOnly && (
-        <h4 className="character-magic__prepared-label">Prepared at export</h4>
+        <h4 className="character-magic__prepared-label">Prepared spells</h4>
       )}
       {renderRanks(preparedOnly ? "prepared" : "known", true)}
       {!preparedOnly && hasPreparations && (
@@ -100,7 +100,7 @@ export function CharacterSpellRanks({
           items={[
             {
               key: "prepared",
-              label: "Prepared at export",
+              label: "Prepared spells",
               children: renderRanks("prepared", false),
             },
           ]}

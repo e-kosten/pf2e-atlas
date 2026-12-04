@@ -447,7 +447,6 @@ strong.character-status__readout {
 .character-status__shield-details > span + span {
   margin-inline-start: var(--space-control);
 }
-.character-status small,
 .character-status__shield-details,
 .character-find small,
 .character-sheet__skill small {

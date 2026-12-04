@@ -260,7 +260,7 @@ it("keeps preparations open for the same caster across a revision refresh and re
     </Harness>
   );
   const view = render(pageFor(character.character_key));
-  const panels = () => screen.getAllByRole("button", { name: "Prepared at export" });
+  const panels = () => screen.getAllByRole("button", { name: "Prepared spells" });
   fireEvent.click(await screen.findByRole("tab", { name: "Magic" }));
   fireEvent.keyDown(panels()[1], { key: " " });
   expect(panels()[0]).toHaveAttribute("aria-expanded", "false");
