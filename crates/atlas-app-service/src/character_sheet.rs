@@ -1,3 +1,4 @@
+mod checks;
 mod details;
 mod inventory;
 mod magic;
@@ -517,6 +518,7 @@ pub(super) fn published_pregen(
         character,
         retrieval.source_fingerprint(),
         actor.activities.value.as_deref().unwrap_or_default(),
+        actor.languages.value.as_deref().unwrap_or_default(),
     ))
 }
 

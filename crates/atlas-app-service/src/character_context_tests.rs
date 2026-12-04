@@ -195,6 +195,7 @@ fn refresh_shares_selected_groups_with_full_comparison_and_skips_unrequested_lin
     source["build"]["money"]["gp"] = json!(8);
     source["build"]["equipment"][0][1] = json!(3);
     source["build"]["level"] = json!(8);
+    source["build"]["keyability"] = json!("wis");
     source["build"]["futureFeature"] = json!("new detail");
     let source = source.to_string();
     let preview = |sections| {
@@ -221,12 +222,13 @@ fn refresh_shares_selected_groups_with_full_comparison_and_skips_unrequested_lin
         );
     }
     let changes = browser.changes.unwrap();
-    assert!(
-        changes
-            .sections
-            .iter()
-            .any(|s| s.label == "Stats" && s.changed.iter().any(|v| v == "Imported level"))
-    );
+    assert!(changes.sections.iter().any(|s| {
+        s.label == "Stats"
+            && s.changed.iter().any(|v| v == "Imported level")
+            && s.changed
+                .iter()
+                .any(|v| v == "Ability scores · Key ability")
+    }));
     assert!(
         changes
             .sections
@@ -295,9 +297,28 @@ fn sheet_places_imported_stats_by_use_and_keeps_cli_section_membership() {
         [("AC", "14"), ("Resistances", "Fire 5")]
     );
     assert_eq!(
-        rows(groups, "Character details"),
+        groups
+            .iter()
+            .map(|group| group.label.as_str())
+            .collect::<Vec<_>>(),
+        [
+            "Attributes",
+            "Defenses & movement",
+            "Perception & saves",
+            "Skills"
+        ]
+    );
+    let profile = &sheet
+        .sections
+        .iter()
+        .find(|s| s.kind == SheetSectionKind::Profile)
+        .unwrap()
+        .groups;
+    assert_eq!(
+        rows(profile, "Character details"),
         [
             ("Background", "Cook"),
+            ("Key ability", "Intelligence"),
             ("Languages", "Common"),
             ("Size", "0"),
             ("Age", "53"),
@@ -305,10 +326,8 @@ fn sheet_places_imported_stats_by_use_and_keeps_cli_section_membership() {
             ("Deity", "Brigh"),
         ]
     );
-    assert_eq!(
-        rows(groups, "Ability scores"),
-        [("Dexterity", "10 (+0)"), ("Key ability", "Intelligence")]
-    );
+    assert_eq!(rows(groups, "Attributes"), [("Dexterity", "+0")]);
+    assert_eq!(groups[0].rows[0].facts[0].value, "10");
     assert!(
         !groups
             .iter()
@@ -361,12 +380,20 @@ fn sheet_places_imported_stats_by_use_and_keeps_cli_section_membership() {
         .find(|s| s.kind == SheetSectionKind::Stats)
         .unwrap()
         .groups;
-    assert_eq!(groups.len(), 2);
-    let skills = groups.iter().find(|group| group.label == "Skills").unwrap();
+    assert_eq!(groups.len(), 1);
+    let skills = &groups[0];
+    assert_eq!(skills.label, "Skills");
     assert_eq!(skills.rows.len(), 16);
     assert!(skills.rows.iter().all(|row| row.summary_value.is_none()));
+    let profile = &preview
+        .sheet
+        .sections
+        .iter()
+        .find(|s| s.kind == SheetSectionKind::Profile)
+        .unwrap()
+        .groups;
     assert_eq!(
-        rows(groups, "Ability scores"),
+        rows(profile, "Character details"),
         [("Key ability", "Intelligence")]
     );
 }

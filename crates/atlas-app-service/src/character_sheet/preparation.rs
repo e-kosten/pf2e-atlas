@@ -20,7 +20,7 @@ pub(super) fn imported_status(sheet: &PathbuilderSheet) -> SheetStatusView {
 
 pub(super) fn imported_max_hp(sheet: &PathbuilderSheet) -> Option<i64> {
     let ability_score = *value(&value(&sheet.abilities)?.con)?;
-    let constitution = ability_score.checked_sub(10)?.div_euclid(2);
+    let constitution = score_modifier(ability_score)?;
     let attributes = value(&sheet.attributes)?;
     maximum_hp(
         sheet.level,
@@ -30,6 +30,10 @@ pub(super) fn imported_max_hp(sheet: &PathbuilderSheet) -> Option<i64> {
         *value(&attributes.bonus_hp_per_level)?,
         *value(&attributes.bonus_hp)?,
     )
+}
+
+pub(super) fn score_modifier(score: i64) -> Option<i64> {
+    score.checked_sub(10).map(|score| score.div_euclid(2))
 }
 
 pub(super) fn maximum_hp(

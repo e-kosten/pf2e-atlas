@@ -23,20 +23,16 @@ import { LoadingStatus } from "../ui/LoadingStatus";
 import { CharacterSpellRanks } from "./CharacterSpellRanks";
 import { CharacterInventory } from "./CharacterInventory";
 import { CharacterProgression } from "./CharacterProgression";
-import { SheetFacts, SheetLabel, type SheetPresentation } from "./CharacterSheetParts";
+import {
+  characterSectionLabels,
+  SheetFacts,
+  SheetLabel,
+  type SheetPresentation,
+} from "./CharacterSheetParts";
 import { CharacterStatus } from "./CharacterStatus";
 import { CharacterFind, sheetGroupKey } from "./CharacterFind";
 
 type SheetTab = SheetSectionKind | "abilities" | "details" | "review";
-const sectionLabels: Record<SheetSectionKind, string> = {
-  actions: "Actions",
-  stats: "Checks",
-  progression: "Progression",
-  magic: "Magic",
-  inventory: "Inventory",
-  companions: "Companions",
-  proficiencies: "Proficiencies",
-};
 
 export function SavedCharacterSheet({
   character,
@@ -168,6 +164,7 @@ export function CharacterSheet({
     "progression",
     "companions",
     "proficiencies",
+    "profile",
   ];
   const visibleSections = sections.filter((kind) =>
     sheet?.sections.some(
@@ -389,7 +386,7 @@ export function CharacterSheet({
 
   const stats = {
     key: "stats",
-    label: sectionLabels.stats,
+    label: characterSectionLabels.stats,
     children: <div className="character-sheet__pane">{renderSection("stats")}</div>,
   };
   if (
@@ -429,7 +426,7 @@ export function CharacterSheet({
                 ? hpRow?.occurrence_id
                 : undefined
             }
-            sectionLabels={sectionLabels}
+            sectionLabels={characterSectionLabels}
             onMatch={(match) => {
               if (abilityRoute?.active) abilityRoute.close();
               setSelected(match.section);
@@ -465,7 +462,7 @@ export function CharacterSheet({
             : [stats]),
           ...visibleSections.map((kind) => ({
             key: kind,
-            label: sectionLabels[kind],
+            label: characterSectionLabels[kind],
             children: (
               <div className="character-sheet__pane">{renderSection(kind)}</div>
             ),
@@ -551,6 +548,7 @@ function SheetGroup({
     );
   }
   const skills = group.kind === "skills";
+  const attributes = group.kind === "attributes";
   const aligned = skills || group.kind === "proficiencies";
   const compact =
     !aligned && group.rows.every((row) => row.summary_value !== undefined);
@@ -571,21 +569,22 @@ function SheetGroup({
   });
   return (
     <section
+      aria-label={attributes ? group.label : undefined}
       className={
         skills
           ? "character-sheet__skills"
-          : group.label === "Perception & saves"
-            ? "character-sheet__saves"
-            : ["Character details", "Attributes", "Ability scores"].includes(
-                  group.label,
-                )
-              ? "character-sheet__profile"
+          : attributes
+            ? "character-sheet__attributes"
+            : group.label === "Perception & saves"
+              ? "character-sheet__saves"
               : undefined
       }
     >
-      <h3 id={headingId} tabIndex={headingId ? -1 : undefined}>
-        {group.label}
-      </h3>
+      {!attributes && (
+        <h3 id={headingId} tabIndex={headingId ? -1 : undefined}>
+          {group.label}
+        </h3>
+      )}
       {items.length > 0 &&
         (compact ? (
           <div className="record-fact-list">{items}</div>

@@ -1,9 +1,24 @@
 import { Button } from "antd";
 import { Link2 } from "lucide-react";
-import type { SheetFactView, SheetRowView } from "../../generated/atlas";
+import type {
+  SheetFactView,
+  SheetRowView,
+  SheetSectionKind,
+} from "../../generated/atlas";
 import { ActionCost } from "../records/ActionCost";
 import { ReferenceHelpLink } from "../records/ReferenceHelp";
 import { rootNavigation } from "../records/useReferenceReading";
+
+export const characterSectionLabels: Record<SheetSectionKind, string> = {
+  actions: "Actions",
+  stats: "Checks",
+  profile: "Profile",
+  progression: "Progression",
+  magic: "Magic",
+  inventory: "Inventory",
+  companions: "Companions",
+  proficiencies: "Proficiencies",
+};
 
 export type SheetPresentation = {
   links: Map<string, string | undefined>;

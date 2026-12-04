@@ -5,31 +5,7 @@ use crate::{
 };
 use atlas_app_model::{ReferenceDestinationView, ReferenceHelpView};
 use atlas_domain::{DefinitionKey, DefinitionNamespace};
-
-pub(super) const SKILLS: &[(&str, &str, usize)] = &[
-    ("acrobatics", "Acrobatics", 1),
-    ("arcana", "Arcana", 3),
-    ("athletics", "Athletics", 0),
-    ("crafting", "Crafting", 3),
-    ("deception", "Deception", 5),
-    ("diplomacy", "Diplomacy", 5),
-    ("intimidation", "Intimidation", 5),
-    ("medicine", "Medicine", 4),
-    ("nature", "Nature", 4),
-    ("occultism", "Occultism", 3),
-    ("performance", "Performance", 5),
-    ("religion", "Religion", 4),
-    ("society", "Society", 3),
-    ("stealth", "Stealth", 1),
-    ("survival", "Survival", 4),
-    ("thievery", "Thievery", 1),
-];
-pub(super) const SAVES: &[(&str, &str, usize)] = &[
-    ("perception", "Perception", 4),
-    ("fortitude", "Fortitude", 2),
-    ("reflex", "Reflex", 1),
-    ("will", "Will", 4),
-];
+use checks::{AttributeValue, Checks, SAVES, SKILLS};
 
 fn identity(
     sheet: &PathbuilderSheet,
@@ -147,54 +123,6 @@ impl Identity {
     }
 }
 
-#[derive(Clone)]
-struct Statistics {
-    defenses: SheetGroupView,
-    saves: SheetGroupView,
-    scores: SheetGroupView,
-    skills: SheetGroupView,
-    bonuses: SheetGroupView,
-}
-
-impl Statistics {
-    fn into_context(self) -> Vec<SheetGroupView> {
-        vec![
-            self.defenses,
-            self.saves,
-            self.scores,
-            self.skills,
-            self.bonuses,
-        ]
-    }
-    fn into_sheet(mut self, mut identity: Identity) -> Vec<SheetGroupView> {
-        let (mut standard, lores): (Vec<_>, Vec<_>) = self
-            .skills
-            .rows
-            .into_iter()
-            .partition(|row| SKILLS.iter().any(|(_, label, _)| row.label == *label));
-        for &(_, label, _) in SKILLS {
-            if !standard.iter().any(|row| row.label == label) {
-                standard.push(row(label, Vec::new()));
-            }
-        }
-        standard.sort_by_cached_key(|row| normalize_record_name(&row.label));
-        self.skills.rows = standard;
-        self.defenses.rows.extend(identity.resistances);
-        self.scores.rows.extend(identity.key_ability);
-        identity.details.rows.extend(identity.languages);
-        identity.details.rows.extend(identity.biography);
-        vec![
-            self.defenses,
-            self.saves,
-            identity.details,
-            self.scores,
-            self.skills,
-            group("Lore", lores),
-            self.bonuses,
-        ]
-    }
-}
-
 pub(super) fn project(
     sheet: &PathbuilderSheet,
     retrieval: Option<&AtlasRetrievalService>,
@@ -217,9 +145,13 @@ pub(super) fn project(
                 .context
                 .insert(StatsSection, stats.clone().into_context());
         }
-        output
-            .sections
-            .push(section(SheetSectionKind::Stats, stats.into_sheet(identity)));
+        let mut stats = stats;
+        stats.defenses.extend(identity.resistances);
+        let mut details = identity.details.rows;
+        details.extend(identity.key_ability);
+        details.extend(identity.languages);
+        details.extend(identity.biography);
+        output.sections.extend(stats.sheet(details));
     } else {
         if layout.selected(IdentitySection) {
             output.context.insert(
@@ -236,36 +168,25 @@ pub(super) fn project(
     Ok(())
 }
 
-fn statistics(sheet: &PathbuilderSheet) -> Statistics {
-    let mut scores = Vec::new();
-    let mut modifiers = [None; 6];
-    if let Some(abilities) = value(&sheet.abilities) {
-        for (i, (label, score)) in [
-            ("Strength", &abilities.str),
-            ("Dexterity", &abilities.dex),
-            ("Constitution", &abilities.con),
-            ("Intelligence", &abilities.int),
-            ("Wisdom", &abilities.wis),
-            ("Charisma", &abilities.cha),
-        ]
-        .into_iter()
-        .enumerate()
-        {
-            if let Some(score) = value(score) {
-                let mut facts = vec![fact_value("Score", score)];
-                let modifier = score.checked_sub(10).map(|value| value.div_euclid(2));
-                modifiers[i] = modifier;
-                let summary = modifier.map_or_else(
-                    || score.to_string(),
-                    |modifier| format!("{score} ({modifier:+})"),
-                );
-                if let Some(modifier) = modifier {
-                    facts.push(fact_value("Modifier", format!("{modifier:+}")));
+fn statistics(sheet: &PathbuilderSheet) -> Checks {
+    let ability_values =
+        value(&sheet.abilities).map_or([AttributeValue::default(); 6], |abilities| {
+            [
+                &abilities.str,
+                &abilities.dex,
+                &abilities.con,
+                &abilities.int,
+                &abilities.wis,
+                &abilities.cha,
+            ]
+            .map(|field| {
+                let score = value(field).copied();
+                AttributeValue {
+                    score,
+                    modifier: score.and_then(super::preparation::score_modifier),
                 }
-                scores.push(compact_row(label, Some(summary), facts));
-            }
-        }
-    }
+            })
+        });
     let mut vitals = Vec::new();
     if let Some(ac) = value(&sheet.ac_total) {
         let mut facts = Vec::new();
@@ -294,7 +215,9 @@ fn statistics(sheet: &PathbuilderSheet) -> Statistics {
                 ("Class per level", shown(&attributes.class_hp)),
                 (
                     "Constitution per level",
-                    modifiers[2].map(|modifier| format!("{modifier:+}")),
+                    ability_values[2]
+                        .modifier
+                        .map(|modifier| format!("{modifier:+}")),
                 ),
                 ("Bonus", signed(&attributes.bonus_hp)),
                 ("Bonus per level", signed(&attributes.bonus_hp_per_level)),
@@ -331,54 +254,56 @@ fn statistics(sheet: &PathbuilderSheet) -> Statistics {
             ));
         }
     }
-    let mut skills = Vec::new();
-    let mut saves = Vec::new();
     let mut labels = std::collections::HashSet::new();
     let ranks = value(&sheet.proficiencies);
-    for (entries, rows) in [(SKILLS, &mut skills), (SAVES, &mut saves)] {
-        for &(key, label, ability) in entries {
-            let rank_value = ranks
-                .and_then(|ranks| ranks.get(key))
-                .and_then(value)
-                .copied();
-            let entry = proficiency_row(sheet, label, rank_value, modifiers[ability]);
-            if !entry.facts.is_empty() {
-                rows.push(entry);
-                labels.insert(label.to_owned());
-            }
+    let mut prepare = |(key, label, ability): (&'static str, &'static str, usize)| {
+        let rank_value = ranks
+            .and_then(|ranks| ranks.get(key))
+            .and_then(value)
+            .copied();
+        let entry = proficiency_row(sheet, label, rank_value, ability_values[ability].modifier);
+        if entry.facts.is_empty() {
+            return None;
         }
-    }
-    for (name, rank) in values(&sheet.lores) {
-        let label = if name.trim().is_empty() {
-            "Unnamed Lore".into()
-        } else {
-            format!("{name} Lore")
-        };
-        labels.insert(label.clone());
-        skills.push(proficiency_row(sheet, &label, Some(*rank), modifiers[3]));
-    }
+        labels.insert(label.to_owned());
+        Some(entry)
+    };
+    let skills = SKILLS.map(&mut prepare);
+    let saves = SAVES.into_iter().filter_map(prepare).collect();
+    let lores = values(&sheet.lores)
+        .map(|(name, rank)| {
+            let label = if name.trim().is_empty() {
+                "Unnamed Lore".into()
+            } else {
+                format!("{name} Lore")
+            };
+            labels.insert(label.clone());
+            proficiency_row(sheet, &label, Some(*rank), ability_values[3].modifier)
+        })
+        .collect();
     let mut other_bonuses = Vec::new();
     for (label, bonuses) in value(&sheet.mods).into_iter().flatten() {
         if !labels.contains(label) {
             other_bonuses.push(row(label, bonus_facts(value(bonuses))));
         }
     }
-    skills.sort_by_cached_key(|row| normalize_record_name(&row.label));
-    let mut skills = group("Skills", skills);
-    skills.kind = Some(SheetGroupKind::Skills);
-    Statistics {
-        defenses: group("Defenses & movement", vitals),
-        saves: group("Perception & saves", saves),
-        scores: group("Ability scores", scores),
+    Checks {
+        attributes: ability_values,
+        defenses: vitals,
+        saves,
         skills,
-        bonuses: group("Other exported bonuses", other_bonuses),
+        lores,
+        bonuses: other_bonuses,
     }
 }
 
 pub(super) fn proficiencies(sheet: &PathbuilderSheet) -> Vec<SheetGroupView> {
     let mut rows = Vec::new();
     for (key, score) in value(&sheet.proficiencies).into_iter().flatten() {
-        if !SKILLS.iter().chain(SAVES).any(|(known, _, _)| known == key)
+        if !SKILLS
+            .iter()
+            .chain(&SAVES)
+            .any(|(known, _, _)| known == key)
             && let Some(score) = value(score)
         {
             rows.push(compact_row(

@@ -2,6 +2,7 @@ use super::*;
 use atlas_app_model::{SheetShieldView, SheetTotalBasis, SheetTotalView};
 use atlas_foundry_model::{SourcePresence, SourceValue, generated::*};
 use atlas_record::source_record::{ItemSourceView, SourceBackedRecord, SourceNodeView};
+use checks::{ATTRIBUTE_LABELS, AttributeValue, Checks, SAVES, SKILLS};
 
 type Attribute = PhysicalSystemSourceApexAttribute;
 
@@ -14,6 +15,7 @@ pub(super) fn project(
     actor: &CharacterSource,
     source_fingerprint: &str,
     activities: &[atlas_app_model::ActorActivityView],
+    languages: &[atlas_app_model::ReferenceValueView],
 ) -> CharacterSheetView {
     use ItemSourcePF2e as Item;
     let system = actor.system.as_value();
@@ -97,10 +99,11 @@ pub(super) fn project(
             ])
         })
         .unwrap_or([None; 4]);
-    let saves = stats::SAVES
+    let saves = SAVES
         .iter()
         .zip(saves)
         .map(|(&(_, label, ability), rank)| check(label, level, rank, abilities[ability]))
+        .filter(|row| !row.facts.is_empty())
         .collect();
 
     let ranks = system.and_then(|s| s.skills.as_value());
@@ -148,24 +151,22 @@ pub(super) fn project(
     ];
     let class_trained = class.and_then(|c| c.trained_skills.as_value()?.value.as_value());
     let background_trained = background.and_then(|b| b.trained_skills.as_value()?.value.as_value());
-    let skills = stats::SKILLS
-        .iter()
-        .zip(slugs)
-        .zip(standard)
-        .map(|((&(_, label, ability), slug), rank)| {
-            let at_least_trained = level == Some(1)
-                && [class_trained, background_trained]
-                    .into_iter()
-                    .flatten()
-                    .any(|taken| taken.contains(&slug));
-            let rank = if at_least_trained {
-                Some(rank.unwrap_or(0).max(1))
-            } else {
-                rank
-            };
-            check(label, level, rank, abilities[ability])
-        })
-        .collect();
+    let skills = std::array::from_fn(|index| {
+        let (_, label, ability) = SKILLS[index];
+        let at_least_trained = level == Some(1)
+            && [class_trained, background_trained]
+                .into_iter()
+                .flatten()
+                .any(|taken| taken.contains(&slugs[index]));
+        let rank = standard[index];
+        let rank = if at_least_trained {
+            Some(rank.unwrap_or(0).max(1))
+        } else {
+            rank
+        };
+        let skill = check(label, level, rank, abilities[ability]);
+        (!skill.facts.is_empty()).then_some(skill)
+    });
 
     let mut sections = PregenSections::default();
     record.visit_immediate_actor_items(|index, locator, item| {
@@ -176,25 +177,45 @@ pub(super) fn project(
         );
         sections.add(index, locator, item, level, abilities[3], navigation);
     });
-    let scores = [
-        "Strength",
-        "Dexterity",
-        "Constitution",
-        "Intelligence",
-        "Wisdom",
-        "Charisma",
-    ]
-    .into_iter()
-    .zip(abilities)
-    .filter_map(|(label, modifier)| {
-        Some(compact_row(
-            label,
-            Some(format!("{:+}", modifier?)),
-            Vec::new(),
-        ))
-    })
-    .collect();
     let gear = sections.inventory_groups();
+    let checks = Checks {
+        attributes: abilities.map(|modifier| AttributeValue {
+            modifier,
+            score: None,
+        }),
+        defenses: Vec::new(),
+        saves,
+        skills,
+        lores: sections.lores,
+        bonuses: Vec::new(),
+    };
+    let mut profile_rows = sections.identity;
+    if let Some(key) = system.and_then(|s| {
+        s.details
+            .as_value()?
+            .keyability
+            .as_value()?
+            .value
+            .as_value()
+    }) {
+        profile_rows.push(compact_row(
+            "Key ability",
+            Some(ATTRIBUTE_LABELS[attribute_index(*key)].into()),
+            Vec::new(),
+        ));
+    }
+    if !languages.is_empty() {
+        let labels = languages
+            .iter()
+            .map(|language| language.label.as_str())
+            .collect::<Vec<_>>();
+        profile_rows.push(compact_row(
+            "Languages",
+            Some(labels.join(", ")),
+            Vec::new(),
+        ));
+    }
+    let [stats, profile] = checks.sheet(profile_rows);
     let actions = project_actions(
         record,
         activities,
@@ -208,16 +229,8 @@ pub(super) fn project(
         status,
         has_additional_details: false,
         sections: vec![
-            section(
-                SheetSectionKind::Stats,
-                vec![
-                    group("Perception & saves", saves),
-                    typed_group(SheetGroupKind::Skills, "Skills", skills),
-                    group("Lore", sections.lores),
-                    group("Character details", sections.identity),
-                    group("Attributes", scores),
-                ],
-            ),
+            stats,
+            profile,
             section(SheetSectionKind::Actions, actions),
             section(
                 SheetSectionKind::Progression,
@@ -258,6 +271,17 @@ fn check(label: &str, level: Option<i64>, rank: Option<i64>, ability: Option<i64
     compact_row(label, base.map(|value| format!("{value:+}")), facts)
 }
 
+fn attribute_index(attribute: Attribute) -> usize {
+    match attribute {
+        Attribute::Str => 0,
+        Attribute::Dex => 1,
+        Attribute::Con => 2,
+        Attribute::Int => 3,
+        Attribute::Wis => 4,
+        Attribute::Cha => 5,
+    }
+}
+
 fn first_level_attributes(
     system: &CharacterSystemSource,
     ancestry: &AncestrySystemSource,
@@ -273,14 +297,7 @@ fn first_level_attributes(
     }
     let mut result = [0; 6];
     let mut apply = |attribute: Attribute, amount: i64| {
-        result[match attribute {
-            Attribute::Str => 0,
-            Attribute::Dex => 1,
-            Attribute::Con => 2,
-            Attribute::Int => 3,
-            Attribute::Wis => 4,
-            Attribute::Cha => 5,
-        }] += amount;
+        result[attribute_index(attribute)] += amount;
     };
     if let Some(boosts) = ancestry.alternate_ancestry_boosts.as_value() {
         for &boost in boosts {
@@ -534,6 +551,24 @@ impl PregenSections {
         let Some(name) = SourceNodeView::Item(item).name().value() else {
             return;
         };
+        let profile_label = match item {
+            Item::AncestrySource(_) => Some("Ancestry"),
+            Item::HeritageSource(_) => Some("Heritage"),
+            Item::ClassSource(_) => Some("Class"),
+            Item::BackgroundSource(_) => Some("Background"),
+            _ => None,
+        };
+        if let Some(label) = profile_label {
+            let mut row = compact_row(label, Some(name.clone()), Vec::new());
+            row.summary_help = Some(atlas_app_model::ReferenceHelpView {
+                definition_key: None,
+                destination: atlas_app_model::ReferenceDestinationView::Record {
+                    navigation: navigation.into(),
+                },
+            });
+            self.identity.push(row);
+            return;
+        }
         let mut row = row(name, Vec::new());
         row.navigation = Some(navigation);
         if let Some(bulk) = item.physical_bulk().value() {
@@ -563,30 +598,6 @@ impl PregenSections {
             }};
         }
         let target = match item {
-            Item::AncestrySource(_) => {
-                row.label = "Ancestry".into();
-                row.summary_value = Some(name.clone());
-                self.identity.push(row);
-                return;
-            }
-            Item::HeritageSource(_) => {
-                row.label = "Heritage".into();
-                row.summary_value = Some(name.clone());
-                self.identity.push(row);
-                return;
-            }
-            Item::BackgroundSource(_) => {
-                row.label = "Background".into();
-                row.summary_value = Some(name.clone());
-                self.identity.push(row);
-                return;
-            }
-            Item::ClassSource(_) => {
-                row.label = "Class".into();
-                row.summary_value = Some(name.clone());
-                self.identity.push(row);
-                return;
-            }
             Item::FeatSource(feat) => {
                 if let Some(taken) = feat
                     .system
@@ -990,7 +1001,7 @@ mod tests {
         let ActorSourcePF2e::CharacterSource(actor) = actor.as_ref() else {
             panic!("character")
         };
-        let sheet = project(&record, actor, "test-source", &[]);
+        let sheet = project(&record, actor, "test-source", &[], &[]);
         assert_eq!(
             (sheet.status.current_hp, sheet.status.max_hp),
             (
@@ -1004,10 +1015,40 @@ mod tests {
         assert_eq!(sheet.status.temporary_hp, Some(0));
         assert_eq!(sheet.status.armor_class, Some(base_total(18)));
         assert!(sheet.status.shield.is_none());
-        let saves = &sheet.sections[0].groups[0].rows;
+        let checks = &sheet.sections[0];
+        assert_eq!(checks.kind, SheetSectionKind::Stats);
+        let first_groups: Vec<_> = checks
+            .groups
+            .iter()
+            .take(3)
+            .map(|group| group.label.as_str())
+            .collect();
+        assert_eq!(first_groups, ["Attributes", "Perception & saves", "Skills"]);
+        let strength = &checks.groups[0].rows[0];
+        assert_eq!(
+            (strength.label.as_str(), strength.summary_value.as_deref()),
+            ("Strength", Some("+4"))
+        );
+        let saves = &checks.groups[1].rows;
         let fortitude = saves.iter().find(|row| row.label == "Fortitude").unwrap();
         assert_eq!(fortitude.summary_value.as_deref(), Some("+7"));
-        assert_eq!(sheet.sections[0].groups[1].rows.len(), 16);
+        assert_eq!(checks.groups[2].rows.len(), 16);
+        let profile = &sheet.sections[1];
+        assert_eq!(profile.kind, SheetSectionKind::Profile);
+        assert_eq!(profile.groups[0].rows[0].label, "Ancestry");
+        assert_eq!(
+            profile.groups[0].rows[0].summary_value.as_deref(),
+            Some("Human")
+        );
+        assert!(profile.groups[0].rows[0].summary_help.is_some());
+        assert_eq!(
+            profile.groups[0]
+                .rows
+                .iter()
+                .find(|row| row.label == "Key ability")
+                .and_then(|row| row.summary_value.as_deref()),
+            Some("Strength")
+        );
         let mut altered = serde_json::from_slice::<serde_json::Value>(bytes).unwrap();
         altered["items"]
             .as_array_mut()
@@ -1024,7 +1065,7 @@ mod tests {
         .unwrap() else {
             panic!("character")
         };
-        let sheet = project(&record, &altered, "test-source", &[]);
+        let sheet = project(&record, &altered, "test-source", &[], &[]);
         assert_eq!(sheet.status.max_hp, Some(base_total(22)));
     }
 }

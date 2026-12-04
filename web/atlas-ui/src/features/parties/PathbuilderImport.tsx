@@ -20,6 +20,7 @@ import { useSavedWritesPaused } from "../../shared/feedback/SavedWritesPaused";
 import { AtlasModal } from "../../shared/ui/overlays/AtlasModal";
 import { refreshCharacters } from "./characterQueries";
 import { CharacterSheet } from "../../shared/characters/CharacterSheet";
+import { characterSectionLabels } from "../../shared/characters/CharacterSheetParts";
 import { PcAbilityBrowser, type AbilityLinkChange } from "./PcAbilityBrowser";
 
 type ImportReview = {
@@ -400,16 +401,6 @@ export function PathbuilderImport({
   );
 }
 
-const summaryLabels = {
-  actions: "Actions",
-  stats: "Stats",
-  progression: "Progression",
-  magic: "Magic",
-  inventory: "Inventory",
-  companions: "Companions",
-  proficiencies: "Proficiencies",
-} as const;
-
 function ImportSummary({
   changes,
   sheet,
@@ -498,7 +489,7 @@ function ImportSummary({
               }
               return (
                 <li key={section.kind}>
-                  {summaryLabels[section.kind]} {entries}{" "}
+                  {characterSectionLabels[section.kind]} {entries}{" "}
                   {entries === 1 ? "entry" : "entries"}
                 </li>
               );

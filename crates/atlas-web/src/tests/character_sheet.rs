@@ -146,7 +146,7 @@ async fn bulk_party_levels_require_an_explicit_value_and_reject_partial_writes()
 async fn sheet_wire_preserves_layout_roles_and_omits_absent_optional_fields() {
     let fixture = Fixture::new();
     let raw = json!({"success":true,"build":{
-        "name":"Layout wire example","level":4,"class":"Wizard",
+        "name":"Layout wire example","level":4,"class":"Wizard","abilities":{"int":18},
         "acTotal":{"acTotal":19},"proficiencies":{"reflex":2},
         "feats":[["Assurance","Athletics","Skill Feat",2]],
         "specials":[],"spellCasters":[],
@@ -195,11 +195,19 @@ async fn sheet_wire_preserves_layout_roles_and_omits_absent_optional_fields() {
     assert_eq!(
         stats,
         [
+            "Attributes",
             "Defenses & movement",
             "Perception & saves",
-            "Character details",
-            "Skills",
+            "Skills"
         ]
+    );
+    let attributes = &section("stats")["groups"][0];
+    assert_eq!(attributes["kind"], "attributes");
+    assert_eq!(attributes["rows"][0]["summary_value"], "+4");
+    assert_eq!(attributes["rows"][0]["facts"][0]["value"], "18");
+    assert_eq!(
+        section("profile")["groups"][0]["rows"][0]["summary_value"],
+        "Wizard"
     );
     let progression = &section("progression")["groups"][0];
     assert_eq!(progression["kind"], "advancement");
@@ -271,7 +279,10 @@ async fn manual_characters_use_the_sheet_without_inventing_level_or_vitals() {
 async fn public_pregen_sheet_is_opt_in_and_bound_to_the_root_and_generation() {
     let actor = json!({
         "_id":"atlasPregen00001","name":"Fern the Pregen","type":"character",
-        "system":{"details":{"level":{"value":5}},"attributes":{"hp":{"value":12,"temp":0}}},
+        "system":{
+            "details":{"level":{"value":5},"languages":{"value":["mwangi"]}},
+            "attributes":{"hp":{"value":12,"temp":0}}
+        },
         "items":[
             {"_id":"atlasAction00001","name":"Fern Action","type":"action",
                 "flags":{"pf2e":{"grantedBy":{"id":"atlasFeat0000001","onDelete":"cascade"}}},
@@ -317,6 +328,16 @@ async fn public_pregen_sheet_is_opt_in_and_bound_to_the_root_and_generation() {
             assert_eq!(sheet["status"]["shield"]["current_hp"], 8);
             assert_eq!(sheet["status"]["shield"]["broken_threshold"], 10);
             let sections = sheet["sections"].as_array().unwrap();
+            let profile = sections
+                .iter()
+                .find(|entry| entry["kind"] == "profile")
+                .unwrap();
+            let languages = &profile["groups"][0]["rows"][0];
+            assert_eq!(languages["label"], "Languages");
+            let admitted =
+                &record["presentation"]["body"]["value"]["languages"]["value"][0]["label"];
+            assert!(admitted.is_string());
+            assert_eq!(&languages["summary_value"], admitted);
             let actions = sections
                 .iter()
                 .find(|entry| entry["kind"] == "actions")

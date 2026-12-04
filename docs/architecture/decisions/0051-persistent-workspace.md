@@ -276,7 +276,10 @@ identity and optional level. A saved import uses the original export and the
 compact rule references in the owner-bound read. Its prepared facts describe
 the export's level. An opt-in public pregen read derives available facts from
 the checked Foundry actor and its owned items in the same reference snapshot.
-Pregen reads do not open saved state. Character-sheet presentation adds no
+Both readers supply available facts to the shared Checks and Profile projection.
+It owns membership and order and uses the same attribute modifier summaries.
+The separate CLI context and import comparison preserve source scores and their
+existing labels. Pregen reads do not open saved state. Character-sheet presentation adds no
 persistent current actor, advancement plan, or archive format. Combat HP and
 conditions remain encounter participant state.
 

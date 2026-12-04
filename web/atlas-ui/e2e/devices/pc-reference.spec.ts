@@ -330,7 +330,28 @@ test("Pathbuilder character rules stay shared between parties and encounters", a
       page.getByRole("tab", { name: "Checks", exact: true }),
     ).toHaveAttribute("aria-selected", "true");
     await expect(page.getByText("Maximum HP", { exact: true })).toBeVisible();
-    await expect(page.getByText("Intelligence", { exact: true }).first()).toBeVisible();
+    const checks = page.getByRole("tabpanel", { name: "Checks", exact: true });
+    const attributes = checks.getByRole("region", { name: "Attributes", exact: true });
+    await expect(attributes.getByText("Intelligence", { exact: true })).toBeVisible();
+    await expect(checks.getByText("Key ability", { exact: true })).toHaveCount(0);
+    await activate(
+      attributes.getByRole("button", { name: "Show details for Intelligence: +4" }),
+      info,
+    );
+    const intelligence = page.getByRole("dialog", {
+      name: "Show details for Intelligence",
+    });
+    await expect(intelligence.getByText("18", { exact: true })).toBeVisible();
+    await activate(
+      intelligence.getByRole("button", { name: "Close explanation" }),
+      info,
+    );
+    await page.getByLabel("Find in character", { exact: true }).fill("Key ability");
+    await activate(page.getByRole("button", { name: /Key ability.*Profile/ }), info);
+    const profile = page.getByRole("tabpanel", { name: "Profile", exact: true });
+    await expect(profile.getByText("Intelligence", { exact: true })).toBeVisible();
+    await expect(profile.getByText("Key ability", { exact: true })).toBeFocused();
+    await activate(page.getByRole("tab", { name: "Checks", exact: true }), info);
     await activate(
       page.getByRole("button", { name: "Show maximum HP calculation" }),
       info,

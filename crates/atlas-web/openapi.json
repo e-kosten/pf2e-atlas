@@ -21352,6 +21352,7 @@
       },
       "SheetGroupKind": {
         "enum": [
+          "attributes",
           "skills",
           "proficiencies",
           "weapons",
@@ -21453,6 +21454,7 @@
         "enum": [
           "actions",
           "stats",
+          "profile",
           "progression",
           "magic",
           "inventory",

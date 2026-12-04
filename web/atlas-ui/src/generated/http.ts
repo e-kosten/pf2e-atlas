@@ -1581,6 +1581,7 @@ export type SheetGroupKind = typeof SheetGroupKind[keyof typeof SheetGroupKind];
 
 
 export const SheetGroupKind = {
+  attributes: 'attributes',
   skills: 'skills',
   proficiencies: 'proficiencies',
   weapons: 'weapons',
@@ -1670,6 +1671,7 @@ export type SheetSectionKind = typeof SheetSectionKind[keyof typeof SheetSection
 export const SheetSectionKind = {
   actions: 'actions',
   stats: 'stats',
+  profile: 'profile',
   progression: 'progression',
   magic: 'magic',
   inventory: 'inventory',

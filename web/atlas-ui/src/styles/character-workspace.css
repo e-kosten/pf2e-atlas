@@ -566,17 +566,24 @@ strong.character-status__readout {
   }
 }
 
+.character-sheet__attributes {
+  padding-block-end: var(--space-control);
+  border-block-end: 1px solid var(--line);
+}
+
+.character-sheet__groups--stats .character-sheet__attributes .record-fact-list {
+  display: flex;
+  flex-wrap: wrap;
+}
+
+.character-sheet__attributes .record-fact {
+  font-variant-numeric: tabular-nums;
+}
+
 @container (min-width: 60rem) {
-  .character-sheet__groups--stats > .character-sheet__group-stack,
   .character-sheet__groups--actions
     > .character-sheet__group-stack:has(> :nth-child(2)) {
     grid-template-columns: repeat(2, minmax(0, 1fr));
     align-items: start;
-  }
-
-  .character-sheet__groups--stats
-    > .character-sheet__group-stack
-    > :not(.character-sheet__profile) {
-    grid-column: 1 / -1;
   }
 }

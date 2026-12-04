@@ -161,8 +161,11 @@ character and your chosen links. In an encounter, use **Add → Existing
 character** to add the imported PC. PCs entered manually in an encounter are
 also saved in Characters for reuse.
 
-Open a character by name to see its party memberships and sheet. Use **Find in
-character** to jump to an action, check, feat, spell, or piece of equipment.
+Open a character by name to see its party memberships and sheet. **Checks**
+starts with attribute modifiers, followed by other check and defense details.
+Open **Profile** for available details such as ancestry, class, and languages.
+Use **Find in character** to jump to an action, check, feat, spell, piece of
+equipment, or profile detail.
 An imported sheet describes the exported build. Unavailable values stay empty,
 and a manually entered character can be filled in later with **Import from
 Pathbuilder**. Published pregens open the same read-only sheet from Explore.

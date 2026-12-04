@@ -81,6 +81,7 @@ pub(crate) fn compare_imports(
                 .unwrap_or(&empty);
             let label = match incoming_section.kind {
                 SheetSectionKind::Stats => "Stats",
+                SheetSectionKind::Profile => continue,
                 SheetSectionKind::Actions => "Actions",
                 SheetSectionKind::Progression => "Progression",
                 SheetSectionKind::Magic => "Magic",
@@ -98,9 +99,25 @@ pub(crate) fn compare_imports(
                     }
                     section
                 };
-                compare_section(&expanded(previous), &expanded(incoming_section))
+                compare_groups(
+                    &expanded(previous).groups,
+                    &expanded(incoming_section).groups,
+                )
+            } else if incoming_section.kind == SheetSectionKind::Stats {
+                // The import summary compares the same source fields even when the sheet
+                // presents the profile on its own tab.
+                compare_groups(
+                    previous
+                        .groups
+                        .iter()
+                        .chain(profile_groups(&before.groups.sections)),
+                    incoming_section
+                        .groups
+                        .iter()
+                        .chain(profile_groups(&incoming.groups.sections)),
+                )
             } else {
-                compare_section(previous, incoming_section)
+                compare_groups(&previous.groups, &incoming_section.groups)
             };
             if incoming_section.kind == SheetSectionKind::Inventory {
                 changes
@@ -220,21 +237,31 @@ fn insert_changes(
     }
 }
 
-fn compare_section(
-    previous: &SheetSectionView,
-    incoming: &SheetSectionView,
+fn profile_groups(sections: &[SheetSectionView]) -> impl Iterator<Item = &SheetGroupView> {
+    sections
+        .iter()
+        .filter(|section| section.kind == SheetSectionKind::Profile)
+        .flat_map(|section| &section.groups)
+}
+
+fn compare_groups<'a>(
+    previous: impl IntoIterator<Item = &'a SheetGroupView>,
+    incoming: impl IntoIterator<Item = &'a SheetGroupView>,
 ) -> ImportSectionChangesView {
     type RowFacts<'a> = (Option<&'a str>, Vec<&'a SheetFactView>);
     type Rows<'a> = BTreeMap<(Option<&'a str>, &'a str, &'a str), (&'a str, Vec<RowFacts<'a>>)>;
-    fn rows(section: &SheetSectionView) -> Rows<'_> {
+    fn rows<'a>(groups: impl IntoIterator<Item = &'a SheetGroupView>) -> Rows<'a> {
         let mut rows = Rows::new();
-        for group in &section.groups {
+        for group in groups {
             for row in &group.rows {
                 let container = group.container_id.as_deref();
-                let display = if group.kind == Some(SheetGroupKind::Advancement) {
-                    "Feats"
-                } else {
-                    &group.label
+                let display = match group.kind {
+                    Some(SheetGroupKind::Advancement) => "Feats",
+                    Some(SheetGroupKind::Attributes) => "Ability scores",
+                    _ if group.label == "Character details" && row.label == "Key ability" => {
+                        "Ability scores"
+                    }
+                    _ => &group.label,
                 };
                 let group_key = if container.is_some() { "" } else { display };
                 rows.entry((container, group_key, &row.label))

@@ -86,6 +86,7 @@ pub struct SheetShieldView {
 pub enum SheetSectionKind {
     Actions,
     Stats,
+    Profile,
     Progression,
     Magic,
     Inventory,
@@ -119,6 +120,7 @@ pub struct SheetGroupView {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum SheetGroupKind {
+    Attributes,
     Skills,
     Proficiencies,
     Weapons,
