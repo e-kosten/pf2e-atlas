@@ -1,5 +1,6 @@
 .progression-graph {
   --graph-panel-gap: 12px;
+  --graph-inline-height: clamp(360px, 56dvh, 690px);
   container: progression-graph / inline-size;
   min-width: 0;
 }
@@ -13,7 +14,7 @@
   display: grid;
   grid-template-rows: auto minmax(0, 1fr);
   container: progression-canvas / inline-size;
-  height: clamp(360px, 56dvh, 690px);
+  height: var(--graph-inline-height);
   border: 1px solid var(--line);
   border-radius: 9px;
   overflow: clip;
@@ -174,10 +175,6 @@
   );
   align-items: stretch;
 }
-.progression-graph--fullscreen .progression-graph__sections {
-  overflow: auto;
-  min-height: 0;
-}
 .progression-graph__relation-text {
   position: absolute;
   width: 1px;
@@ -310,6 +307,14 @@
   border: 1px solid var(--line);
   border-radius: 9px;
   background: var(--panel);
+}
+.progression-graph:not(.progression-graph--fullscreen) .progression-graph__inspector {
+  max-block-size: var(--graph-inline-height);
+}
+.progression-graph__sections {
+  overflow: auto;
+  min-block-size: 0;
+  overscroll-behavior-y: contain;
 }
 .progression-graph__identity,
 .progression-graph__actions {
@@ -455,13 +460,6 @@
   .progression-graph--fullscreen .progression-graph__body {
     grid-template-rows: minmax(var(--graph-canvas-min), 1fr);
     min-height: var(--graph-canvas-min);
-  }
-  .progression-graph:not(.progression-graph--fullscreen) .progression-graph__inspector {
-    max-height: clamp(360px, 56dvh, 690px);
-  }
-  .progression-graph__sections {
-    overflow: auto;
-    min-height: 0;
   }
 }
 @media (pointer: coarse) {

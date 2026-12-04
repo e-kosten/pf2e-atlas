@@ -953,6 +953,43 @@ for (const orientation of ["left-to-right", "top-down"] as const) {
   });
 }
 
+test("scrolls a tall stacked inspector independently of the graph", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.goto(
+    `/records/${WERECREATURE}?record_view=explore&record_tab=progression&record_progression_view=graph`,
+  );
+  const canvas = page.locator(".progression-graph__viewport");
+  await canvas
+    .getByRole("button", {
+      name: "Expand downstream connections for Werecreature Dedication",
+    })
+    .press("Enter");
+  const inspector = page.getByRole("complementary", { name: "Selected graph entry" });
+  const entries = inspector.getByRole("region", { name: "Required by" });
+  await expect(entries.getByRole("listitem")).toHaveCount(28);
+  await page.getByRole("button", { name: "Selected entry", exact: true }).click();
+
+  const sections = inspector.locator(".progression-graph__sections");
+  await sections.hover();
+  const before = await canvas.boundingBox();
+  await page.mouse.wheel(0, 100);
+  const offset = () => sections.evaluate((element) => element.scrollTop);
+  await expect.poll(offset).toBeGreaterThan(0);
+  expect(await canvas.boundingBox()).toEqual(before);
+  await expect(
+    inspector.getByRole("button", { name: "Back to graph" }),
+  ).toBeInViewport();
+
+  await sections.evaluate((element) => (element.scrollTop = element.scrollHeight));
+  const pageOffset = await page.evaluate(() => window.scrollY);
+  await page.mouse.wheel(0, 100);
+  expect(await page.evaluate(() => window.scrollY)).toBe(pageOffset);
+  expect(await canvas.boundingBox()).toEqual(before);
+});
+
 test("keeps an oversized phone branch readable and jumps to the selected entry", async ({
   browser,
   baseURL,
