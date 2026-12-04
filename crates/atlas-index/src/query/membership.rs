@@ -12,14 +12,16 @@ use rusqlite::types::Value;
 
 pub(crate) fn compile_root_membership(
     query: &ValidatedQuery,
+    reader: Option<&crate::SqliteIndexReader>,
 ) -> Result<(String, Vec<Value>), crate::IndexError> {
     let mut parameters = Vec::new();
-    let expression = accepted(query.predicate(), &mut parameters)?;
+    let expression = accepted(query.predicate(), reader, &mut parameters)?;
     Ok((expression, parameters))
 }
 
 fn accepted(
     predicate: &QueryPredicate,
+    reader: Option<&crate::SqliteIndexReader>,
     parameters: &mut Vec<Value>,
 ) -> Result<String, crate::IndexError> {
     let optimized = match &predicate.expression {
@@ -51,7 +53,7 @@ fn accepted(
             "({})",
             children
                 .iter()
-                .map(|child| accepted(child, parameters))
+                .map(|child| accepted(child, reader, parameters))
                 .collect::<Result<Vec<_>, _>>()?
                 .join(" AND ")
         )),
@@ -61,7 +63,7 @@ fn accepted(
         Some(expression) => Ok(expression),
         None => Ok(format!(
             "({}) IS TRUE",
-            compile_node(predicate, None, parameters)?
+            compile_node(predicate, None, reader, parameters)?
         )),
     }
 }

@@ -161,38 +161,51 @@ fn lower(
                     predicate: Box::new(lower(&c.args[0], None, depth + 1, nodes)?),
                 }
             }
-            "named_prerequisite" => {
-                let [key, mode] = c.args.as_slice() else {
+            "progression_from" => {
+                let [key, link_type, mode] = c.args.as_slice() else {
                     return Err(error(
-                        "named_prerequisite",
-                        "Provide a record key and a mode",
+                        "progression_from",
+                        "Provide a record key, link type, and depth",
                         None,
                     ));
                 };
                 let QueryLiteral::String(key) = literal(key)? else {
-                    return Err(error("named_prerequisite", "Use an exact record key", None));
+                    return Err(error("progression_from", "Use an exact record key", None));
                 };
-                use atlas_domain::NamedPrerequisiteMode;
-                let mode = match literal(mode)? {
-                    QueryLiteral::String(mode) if mode == "direct" => NamedPrerequisiteMode::Direct,
-                    QueryLiteral::String(mode) if mode == "any_depth" => {
-                        NamedPrerequisiteMode::AnyDepth
+                use atlas_domain::{ProgressionDepth, ProgressionLinkType};
+                let link_type = match literal(link_type)? {
+                    QueryLiteral::String(value) if value == "prerequisites" => {
+                        ProgressionLinkType::Prerequisites
                     }
-                    QueryLiteral::String(mode) if mode == "indirect" => {
-                        NamedPrerequisiteMode::Indirect
+                    QueryLiteral::String(value) if value == "offers_and_grants" => {
+                        ProgressionLinkType::OffersAndGrants
                     }
+                    QueryLiteral::String(value) if value == "any" => ProgressionLinkType::Any,
                     _ => {
                         return Err(error(
-                            "named_prerequisite",
+                            "progression_from",
+                            "Use prerequisites, offers_and_grants, or any",
+                            None,
+                        ));
+                    }
+                };
+                let mode = match literal(mode)? {
+                    QueryLiteral::String(mode) if mode == "direct" => ProgressionDepth::Direct,
+                    QueryLiteral::String(mode) if mode == "any_depth" => ProgressionDepth::AnyDepth,
+                    QueryLiteral::String(mode) if mode == "indirect" => ProgressionDepth::Indirect,
+                    _ => {
+                        return Err(error(
+                            "progression_from",
                             "Use direct, any_depth, or indirect",
                             None,
                         ));
                     }
                 };
-                QueryExpression::NamedPrerequisite {
-                    record_key: key.parse().map_err(|_| {
-                        error("named_prerequisite", "Use an exact record key", None)
-                    })?,
+                QueryExpression::ProgressionFrom {
+                    record_key: key
+                        .parse()
+                        .map_err(|_| error("progression_from", "Use an exact record key", None))?,
+                    link_type,
                     mode,
                 }
             }

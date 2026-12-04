@@ -421,6 +421,7 @@ fn spell_defense_filters_preserve_foundry_defaults_and_unknown_members() {
             .unwrap();
     let counts = crate::discovery::field_values(
         &db,
+        None,
         &crate::discovery::QueryValuesRequest {
             only_matching: true,
             field: "spell.recorded_defenses".into(),

@@ -486,12 +486,13 @@ fn relationship_admission_checks_negated_and_short_circuited_selections() {
 }
 
 #[test]
-fn named_prerequisite_admission_preserves_available_zero_match_roots() {
+fn progression_from_admission_preserves_available_zero_match_roots() {
     let (mut service, _artifact) =
         open_input_fixture(input(vec![effect("aaaaaaaaaaaaaaaa", "Target", "")], false)).unwrap();
-    let available =
-        atlas_index::parse_where("named_prerequisite('items:aaaaaaaaaaaaaaaa', 'any_depth')")
-            .unwrap();
+    let available = atlas_index::parse_where(
+        "progression_from('items:aaaaaaaaaaaaaaaa', 'prerequisites', 'any_depth')",
+    )
+    .unwrap();
     assert_eq!(
         service
             .list_records(ListRecordsRequest::new(
@@ -503,14 +504,14 @@ fn named_prerequisite_admission_preserves_available_zero_match_roots() {
         0
     );
     for expression in [
-        "!named_prerequisite('items:missing000000000', 'direct')",
-        "true || named_prerequisite('items:missing000000000', 'indirect')",
+        "!progression_from('items:missing000000000', 'prerequisites', 'direct')",
+        "true || progression_from('items:missing000000000', 'prerequisites', 'indirect')",
     ] {
         let missing = atlas_index::parse_where(expression).unwrap();
         assert!(service.validate_filter(missing.predicate()).is_err());
         assert!(service.prepare_page_filter(missing.predicate()).is_err());
         let labels = service
-            .named_prerequisite_records(missing.predicate())
+            .progression_from_records(missing.predicate())
             .unwrap();
         assert_eq!(labels.missing, vec![key("items", "missing000000000")]);
     }

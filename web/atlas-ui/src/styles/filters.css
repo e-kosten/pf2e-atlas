@@ -1069,20 +1069,20 @@
   }
 }
 
-.filter-named-prerequisite {
+.filter-progression-from {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 8px;
+  gap: var(--space-control);
 }
 
-.filter-named-prerequisite__record {
+.filter-progression-from__record {
   flex: 1 1 12rem;
   min-inline-size: 0;
   justify-content: flex-start;
 }
 
-.filter-named-prerequisite__record > span {
+.filter-progression-from__record > span {
   overflow: hidden;
   text-overflow: ellipsis;
 }

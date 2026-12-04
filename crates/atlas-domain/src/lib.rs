@@ -22,9 +22,9 @@ pub mod source_summary;
 pub use source_summary::{SourceLevelBasis, SourceQueryFact, SourceRecordSummary};
 
 pub use query::{
-    NamedPrerequisiteMode, QueryCapability, QueryCompare, QueryError, QueryExpression,
-    QueryFieldDefinition, QueryFieldState, QueryFieldType, QueryLimits, QueryLiteral,
-    QueryPredicate, QuerySetMatch, QueryTruth, QueryValueDiscovery,
+    ProgressionDepth, ProgressionLinkType, QueryCapability, QueryCompare, QueryError,
+    QueryExpression, QueryFieldDefinition, QueryFieldState, QueryFieldType, QueryLimits,
+    QueryLiteral, QueryPredicate, QuerySetMatch, QueryTruth, QueryValueDiscovery,
 };
 pub use source_address::{
     InvalidSourceByteRange, OwnedContentIdentity, OwnedContentLocator, SourceByteRange,

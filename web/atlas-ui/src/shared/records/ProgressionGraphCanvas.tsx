@@ -598,6 +598,13 @@ export function ProgressionGraphCanvas({
       for (const edge of layout.edges) {
         const geometry = connectorGeometry(edge)!;
         const visible = !hiddenEdges?.has(edge.id);
+        const dash = edge.reference
+          ? edgePatterns.reference
+          : edge.alternative
+            ? edgePatterns.alternative
+            : edge.accessOnly
+              ? edgePatterns.access
+              : null;
         const cell = instance.getCellById(edge.id);
         if (cell?.isEdge()) {
           const old = renderedEdges.current.get(edge.id);
@@ -614,6 +621,7 @@ export function ProgressionGraphCanvas({
             cell.setRouter(router);
             cell.setConnector(connector);
           }
+          cell.attr("line/strokeDasharray", dash);
           cell.setVisible(visible);
         } else {
           instance.addEdge({
@@ -629,11 +637,7 @@ export function ProgressionGraphCanvas({
               line: {
                 stroke: "var(--muted)",
                 strokeWidth: edgeStyle.strokeWidth,
-                strokeDasharray: edge.reference
-                  ? edgePatterns.reference
-                  : edge.alternative
-                    ? edgePatterns.alternative
-                    : null,
+                strokeDasharray: dash,
                 targetMarker: edge.arrow
                   ? {
                       tagName: "path",

@@ -6,12 +6,15 @@ use atlas_app_model::{
     CompanionOptionContextView, CompanionOptionView, CompanionProviderView, CompanionRouteView,
     PROGRESSION_PAGE_SIZE as PAGE_SIZE, ProgressionAvailableThroughView, ProgressionEntryView,
     ProgressionInlineLinkView, ProgressionOverviewView, ProgressionPageView,
-    ProgressionPoolContentsView, ProgressionPoolId, ProgressionPoolPageView, ProgressionPoolView,
-    ProgressionRead, ProgressionRecordView, ProgressionRequest, ProgressionRequirementCoverage,
+    ProgressionPathAccessKind, ProgressionPathAccessView, ProgressionPathDirection,
+    ProgressionPathEntryView, ProgressionPathPageView, ProgressionPoolContentsView,
+    ProgressionPoolId, ProgressionPoolPageView, ProgressionPoolView, ProgressionRead,
+    ProgressionRecordView, ProgressionRequest, ProgressionRequirementCoverage,
     ProgressionRequirementKind, ProgressionRequirementView, ProgressionResult, ProgressionView,
     ProgressionWitnessView, RecordProgressionHintView, RecordRefResolutionView,
 };
 use atlas_domain::{CompanionCapability, RecordKey, SourceRecordSummary, normalize_record_name};
+use atlas_record::progression::access::AccessMechanism;
 use atlas_record::progression::companions::{RouteKind, catalogs};
 use atlas_record::progression::{
     Attribute, CastingRequirement, DistinctSkillSet, PrerequisiteExpression, ProficiencyRank,
@@ -19,7 +22,8 @@ use atlas_record::progression::{
 };
 use atlas_record::source_record::{ActorSave, ClassProficiency, SourceBackedRecord};
 use atlas_search::{
-    AtlasRetrievalService, GetRecordsRequest, PrerequisiteBranches, ProgressionPage,
+    AtlasRetrievalService, GetRecordsRequest, PrerequisiteBranches, ProgressionAccessKind,
+    ProgressionPage, ProgressionPathRoute, SourceRelationshipDirection,
 };
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -107,6 +111,10 @@ impl AtlasAppService {
                 ProgressionRead::AncestryRoutes { offset } => ProgressionResult::AncestryRoutes {
                     page: ancestry_routes(retrieval, &key, offset)?,
                 },
+                ProgressionRead::Paths { direction, offset } => ProgressionResult::Paths {
+                    direction,
+                    page: path_page(retrieval, &key, direction, offset)?,
+                },
                 ProgressionRead::Pool { pool, offset } => {
                     ProgressionResult::Pool(pool_page(retrieval, &record, pool, offset)?)
                 }
@@ -189,14 +197,149 @@ fn overview(
     } else {
         None
     };
+    let prerequisites = projection.tree(&record.key).0;
+    let required_by = dependents(retrieval, &record.key, 0)?;
+    let has_graph_paths = if prerequisites.is_empty() && required_by.entries.is_empty() {
+        has_paths(retrieval, &record.key)?
+    } else {
+        true
+    };
     Ok(ProgressionOverviewView {
-        prerequisites: projection.tree(&record.key).0,
-        required_by: dependents(retrieval, &record.key, 0)?,
+        prerequisites,
+        required_by,
         available_through: available_through(retrieval, record)?,
+        has_graph_paths,
         ancestry_feat_pools,
         access_pools,
         pool_preview,
     })
+}
+
+fn has_paths(retrieval: &AtlasRetrievalService, key: &RecordKey) -> AppServiceResult<bool> {
+    for direction in [
+        SourceRelationshipDirection::Incoming,
+        SourceRelationshipDirection::Outgoing,
+    ] {
+        if !retrieval
+            .read_progression_paths(key, direction, 0, 1)?
+            .entries
+            .is_empty()
+        {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
+fn path_page(
+    retrieval: &AtlasRetrievalService,
+    key: &RecordKey,
+    direction: ProgressionPathDirection,
+    offset: usize,
+) -> AppServiceResult<ProgressionPathPageView> {
+    let source_direction = match direction {
+        ProgressionPathDirection::Incoming => SourceRelationshipDirection::Incoming,
+        ProgressionPathDirection::Outgoing => SourceRelationshipDirection::Outgoing,
+    };
+    let page = retrieval.read_progression_paths(key, source_direction, offset, PAGE_SIZE)?;
+    let mut members = Vec::with_capacity(page.entries.len());
+    let mut routes = Vec::with_capacity(page.entries.len());
+    for entry in page.entries {
+        let mut witnesses = Vec::new();
+        let mut access = Vec::new();
+        for route in entry.routes {
+            match route {
+                ProgressionPathRoute::Prerequisite { occurrence_path } => {
+                    if direction == ProgressionPathDirection::Outgoing {
+                        witnesses.push(occurrence_path);
+                    }
+                }
+                ProgressionPathRoute::Access {
+                    id,
+                    kind,
+                    level,
+                    feat_level,
+                    selector_level,
+                    evidence,
+                    mechanism,
+                    ancestry_trait,
+                } => {
+                    let (kind, label) = path_access_label(kind);
+                    let mut notes = mechanism
+                        .as_deref()
+                        .map(access::access_notes)
+                        .unwrap_or_default();
+                    if let Some(label) = ancestry_trait
+                        .as_deref()
+                        .and_then(|key| retrieval.trait_label(key))
+                    {
+                        notes.push(format!("{label} ancestry feat pool"));
+                    }
+                    let readable_field = matches!(
+                        mechanism.as_deref(),
+                        Some(
+                            AccessMechanism::ArchetypeFeat { .. }
+                                | AccessMechanism::ClassArchetypeEntry { .. }
+                                | AccessMechanism::ClassArchetypeDedication { .. }
+                                | AccessMechanism::MulticlassPool { .. }
+                        )
+                    );
+                    let evidence_location =
+                        evidence.clone().map(crate::projection::content_location);
+                    let evidence = evidence.map(|locator| {
+                        let mut view = crate::definitions::record_navigation(
+                            locator.record,
+                            locator.owners,
+                            retrieval.source_fingerprint(),
+                        );
+                        // Offers cite authored prose. Rule declarations and class
+                        // schedule slots open their containing record.
+                        view.field = readable_field.then_some(locator.field);
+                        view
+                    });
+                    access.push(ProgressionPathAccessView {
+                        id,
+                        kind,
+                        label: label.into(),
+                        level,
+                        feat_level,
+                        selector_level,
+                        evidence,
+                        evidence_location,
+                        notes,
+                    });
+                }
+            }
+        }
+        members.push((entry.record_key, witnesses));
+        routes.push(access);
+    }
+    let projected = project_page(retrieval, members, offset, page.has_more)?;
+    Ok(ProgressionPathPageView {
+        entries: projected
+            .entries
+            .into_iter()
+            .zip(routes)
+            .map(|(record, access)| ProgressionPathEntryView { record, access })
+            .collect(),
+        next_offset: projected.next_offset,
+    })
+}
+
+fn path_access_label(kind: ProgressionAccessKind) -> (ProgressionPathAccessKind, &'static str) {
+    use ProgressionAccessKind::*;
+    use ProgressionPathAccessKind::{Grant, Offer, RequiredDedication};
+    match kind {
+        ArchetypeFeat => (Offer, "Archetype feat"),
+        ClassFeat => (Offer, "Class feat"),
+        ClassOption => (Offer, "Class choice"),
+        ClassArchetypeEntry => (Offer, "Class archetype"),
+        ClassArchetypeDedication => (RequiredDedication, "Required dedication"),
+        MulticlassFeat => (Offer, "Multiclass feat"),
+        AncestryFeat => (Offer, "Ancestry feat"),
+        ScheduledGrant => (Grant, "Scheduled grant"),
+        FixedGrant => (Grant, "Fixed grant"),
+    }
 }
 
 fn available_through(
@@ -323,6 +466,11 @@ fn companion_capabilities(result: &ProgressionResult) -> BTreeSet<CompanionCapab
             page(&entries.ancestry_routes, &mut capabilities)
         }
         ProgressionResult::AccessProviders { .. } => {}
+        ProgressionResult::Paths { page, .. } => {
+            for entry in &page.entries {
+                add(&entry.record.requirements, &mut capabilities);
+            }
+        }
         ProgressionResult::Pool(entries) => pool(entries, &mut capabilities),
     }
     capabilities
@@ -1168,6 +1316,27 @@ mod tests {
         assert_eq!(overview.prerequisites, prerequisites);
         assert_eq!(overview.required_by.next_offset, Some(PAGE_SIZE));
         assert_eq!(overview.required_by.entries.len(), PAGE_SIZE);
+
+        let paths = read(
+            ProgressionRead::Paths {
+                direction: ProgressionPathDirection::Outgoing,
+                offset: 0,
+            },
+            Some(focused.artifact_generation.clone()),
+        );
+        let ProgressionResult::Paths { direction, page } = paths.result else {
+            panic!("expected progression paths");
+        };
+        assert_eq!(direction, ProgressionPathDirection::Outgoing);
+        assert_eq!(page.next_offset, Some(PAGE_SIZE));
+        assert!(page.entries.iter().all(|entry| entry.access.is_empty()));
+        assert_eq!(
+            page.entries
+                .iter()
+                .map(|entry| &entry.record)
+                .collect::<Vec<_>>(),
+            overview.required_by.entries.iter().collect::<Vec<_>>()
+        );
 
         let second = read(
             ProgressionRead::RequiredBy { offset: PAGE_SIZE },

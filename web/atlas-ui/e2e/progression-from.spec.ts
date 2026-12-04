@@ -2,6 +2,7 @@ import { expect, test, type Locator, type Page } from "@playwright/test";
 import { encodeFilterUrl } from "../src/shared/filters/filterUrl";
 
 const battleMedicine = "feats-srd:wYerMk6F1RZb0Fwt";
+const wrestlerDedication = "feats-srd:5npovgLMUlvtot2J";
 
 async function openAdvanced(page: Page) {
   const advanced = page.getByRole("button", { name: "Advanced filters", exact: true });
@@ -22,21 +23,31 @@ async function addCondition(drawer: Locator, name: string) {
 }
 
 async function setDepth(page: Page, drawer: Locator, name: string) {
-  await drawer.getByRole("combobox", { name: "Prerequisite depth" }).click();
+  await drawer.getByRole("combobox", { name: "Progression depth" }).click();
   await page.getByRole("option", { name, exact: true }).click();
 }
 
-test("one named prerequisite condition edits all three depths and restores the exact record", async ({
+async function setLinkType(page: Page, drawer: Locator, name: string) {
+  await drawer.getByRole("combobox", { name: "Progression link type" }).click();
+  await page.getByRole("option", { name, exact: true }).click();
+}
+
+test("one progression condition edits all three depths and restores the exact record", async ({
   page,
 }) => {
   await page.goto("/search");
   const drawer = await openAdvanced(page);
-  await addCondition(drawer, "Named prerequisite");
-  const choose = drawer.getByRole("button", { name: "Choose prerequisite record" });
+  await addCondition(drawer, "Progression from");
+  const choose = drawer.getByRole("button", { name: "Choose starting record" });
   await expect(choose).toBeFocused();
+  await expect(
+    drawer.getByTitle("Any progression path", { exact: true }),
+  ).toBeVisible();
+  await expect(drawer.getByTitle("Direct only", { exact: true })).toBeVisible();
+  await setLinkType(page, drawer, "Prerequisites");
   await choose.press("Enter");
 
-  const picker = page.getByRole("dialog", { name: "Choose a prerequisite record" });
+  const picker = page.getByRole("dialog", { name: "Choose a starting record" });
   const search = picker.getByRole("searchbox", { name: "Search records" });
   await search.fill("Battle Medicine");
   await search.press("Enter");
@@ -44,7 +55,7 @@ test("one named prerequisite condition edits all three depths and restores the e
   await picker.getByRole("button", { name: "Choose record", exact: true }).click();
   await expect(picker).toBeHidden();
   const selected = drawer.getByRole("button", {
-    name: "Change prerequisite record Battle Medicine",
+    name: "Change starting record Battle Medicine",
   });
   await expect(selected).toBeFocused();
 
@@ -66,9 +77,10 @@ test("one named prerequisite condition edits all three depths and restores the e
   const restored = await openAdvanced(page);
   await expect(
     restored.getByRole("button", {
-      name: "Change prerequisite record Battle Medicine",
+      name: "Change starting record Battle Medicine",
     }),
   ).toBeVisible();
+  await expect(restored.getByTitle("Prerequisites", { exact: true })).toBeVisible();
   await expect(restored.getByTitle("Indirect only", { exact: true })).toBeVisible();
 });
 
@@ -78,7 +90,12 @@ test("a result level filter allows a lower-level prerequisite to connect the cha
   const filter = encodeFilterUrl({
     kind: "all_of",
     children: [
-      { kind: "named_prerequisite", record_key: battleMedicine, mode: "indirect" },
+      {
+        kind: "progression_from",
+        record_key: battleMedicine,
+        link_type: "prerequisites",
+        mode: "indirect",
+      },
       { kind: "compare", field: "level", op: "eq", value: 4 },
     ],
   });
@@ -101,15 +118,16 @@ test("a result level filter allows a lower-level prerequisite to connect the cha
   ).toBeVisible();
 });
 
-test("an unavailable prerequisite remains editable beside another condition", async ({
+test("an unavailable starting record remains editable beside another condition", async ({
   page,
 }) => {
   const filter = encodeFilterUrl({
     kind: "all_of",
     children: [
       {
-        kind: "named_prerequisite",
+        kind: "progression_from",
         record_key: "feats-srd:missing000000000",
+        link_type: "offers_and_grants",
         mode: "indirect",
       },
       { kind: "compare", field: "level", op: "eq", value: 4 },
@@ -118,7 +136,7 @@ test("an unavailable prerequisite remains editable beside another condition", as
   await page.goto("/search?filter=" + filter);
   const drawer = await openAdvanced(page);
   const missing = drawer.getByRole("button", {
-    name: "Change prerequisite record Record unavailable",
+    name: "Change starting record Record unavailable",
   });
   await expect(missing).toBeVisible();
   await missing
@@ -129,7 +147,7 @@ test("an unavailable prerequisite remains editable beside another condition", as
   await expect(drawer.getByText("Level", { exact: true })).toBeVisible();
 });
 
-test("the named prerequisite picker follows exact indexed anchors across kinds", async ({
+test("the prerequisites picker follows exact indexed anchors across kinds", async ({
   page,
 }) => {
   const filter = encodeFilterUrl({
@@ -140,9 +158,10 @@ test("the named prerequisite picker follows exact indexed anchors across kinds",
   });
   await page.goto("/search?filter=" + filter);
   const drawer = await openAdvanced(page);
-  await addCondition(drawer, "Named prerequisite");
-  await drawer.getByRole("button", { name: "Choose prerequisite record" }).click();
-  const picker = page.getByRole("dialog", { name: "Choose a prerequisite record" });
+  await addCondition(drawer, "Progression from");
+  await setLinkType(page, drawer, "Prerequisites");
+  await drawer.getByRole("button", { name: "Choose starting record" }).click();
+  const picker = page.getByRole("dialog", { name: "Choose a starting record" });
   const search = picker.getByRole("searchbox", { name: "Search records" });
   await search.fill("Spellstrike");
   await search.press("Enter");
@@ -154,12 +173,49 @@ test("the named prerequisite picker follows exact indexed anchors across kinds",
   ).toHaveCount(0);
 });
 
-test("Advanced prerequisite presence conditions compose with a named filter", async ({
+test("offers use the selected starting record and keep its identity when the link type changes", async ({
   page,
 }) => {
   const filter = encodeFilterUrl({
-    kind: "named_prerequisite",
+    kind: "compare",
+    field: "level",
+    op: "eq",
+    value: 2,
+  });
+  await page.goto("/search?filter=" + filter);
+  const drawer = await openAdvanced(page);
+  await addCondition(drawer, "Progression from");
+  await setLinkType(page, drawer, "Offers and grants");
+  await drawer.getByRole("button", { name: "Choose starting record" }).click();
+  const picker = page.getByRole("dialog", { name: "Choose a starting record" });
+  const search = picker.getByRole("searchbox", { name: "Search records" });
+  await search.fill("Wrestler Dedication");
+  await search.press("Enter");
+  await picker.locator('[data-record-key="' + wrestlerDedication + '"]').click();
+  await picker.getByRole("button", { name: "Choose record", exact: true }).click();
+  await expect(picker).toBeHidden();
+
+  const results = page.getByRole("region", { name: "Search results" });
+  const combatGrab = results.getByRole("link", { name: /^Combat Grab\b/ });
+  const selected = drawer.getByRole("button", {
+    name: "Change starting record Wrestler Dedication",
+  });
+  await expect(combatGrab).toBeVisible();
+  await setLinkType(page, drawer, "Prerequisites");
+  await expect(combatGrab).toHaveCount(0);
+  await expect(selected).toBeVisible();
+  await setLinkType(page, drawer, "Any progression path");
+  await expect(combatGrab).toBeVisible();
+  await expect(selected).toBeVisible();
+});
+
+test("Advanced prerequisite presence conditions compose with a progression filter", async ({
+  page,
+}) => {
+  const filter = encodeFilterUrl({
+    kind: "progression_from",
     record_key: battleMedicine,
+    link_type: "prerequisites",
     mode: "any_depth",
   });
   await page.goto("/search?filter=" + filter);

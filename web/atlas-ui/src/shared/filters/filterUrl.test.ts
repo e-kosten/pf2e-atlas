@@ -1,6 +1,10 @@
 import { compressToEncodedURIComponent } from "lz-string";
 import type { QueryPredicate, QueryRecordSelection } from "../../generated/atlas";
 import { decodeFilterUrl, encodeFilterUrl } from "./filterUrl";
+import {
+  progressionDepthOptions,
+  progressionLinkTypeOptions,
+} from "./progressionFromOptions";
 
 describe("self-contained filter URLs", () => {
   const predicate: QueryPredicate = {
@@ -360,13 +364,22 @@ it("round-trips a filtered link without changing its target Boolean scope", () =
   expect(restored).toMatchObject(filter);
 });
 
-it.each(["direct", "any_depth", "indirect"] as const)(
-  "round-trips a named prerequisite at %s within a group",
-  (mode) => {
+it.each(
+  progressionLinkTypeOptions.flatMap(({ value: link_type }) =>
+    progressionDepthOptions.map(({ value: mode }) => ({ link_type, mode })),
+  ),
+)(
+  "round-trips $link_type progression at $mode within a group",
+  ({ link_type, mode }) => {
     const filter: QueryPredicate = {
       kind: "all_of",
       children: [
-        { kind: "named_prerequisite", record_key: "feats-srd:wYerMk6F1RZb0Fwt", mode },
+        {
+          kind: "progression_from",
+          record_key: "feats-srd:wYerMk6F1RZb0Fwt",
+          link_type,
+          mode,
+        },
         { kind: "compare", field: "level", op: "eq", value: 4 },
       ],
     };

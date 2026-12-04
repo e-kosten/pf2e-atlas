@@ -1,24 +1,33 @@
 import { Button, Typography } from "antd";
 import { useContext, useState } from "react";
 import type {
-  NamedPrerequisiteMode,
-  NamedPrerequisiteRecordView,
+  ProgressionDepth,
+  ProgressionFromRecordView,
+  ProgressionLinkType,
 } from "../../generated/atlas";
 import { CompactSelect } from "../ui/pickers/CompactSelect";
 import {
-  isNamedPrerequisiteMode,
-  namedPrerequisiteModes,
-} from "./namedPrerequisiteMode";
+  isProgressionDepth,
+  isProgressionLinkType,
+  progressionDepthOptions,
+  progressionLinkTypeOptions,
+} from "./progressionFromOptions";
 import {
-  NamedPrerequisitePickerContext,
-  NamedPrerequisitePickerHost,
-} from "./NamedPrerequisitePickerContext";
+  ProgressionFromPickerContext,
+  ProgressionFromPickerHost,
+} from "./ProgressionFromPickerContext";
 import { restoreOverlayFocus } from "../ui/overlays/restoreOverlayFocus";
 
-type OpenPicker = { open: boolean; draft: string; opener: HTMLElement };
+type OpenPicker = {
+  open: boolean;
+  draft: string;
+  opener: HTMLElement;
+  linkType: ProgressionLinkType;
+};
 
-export function NamedPrerequisiteInput({
+export function ProgressionFromInput({
   recordKey,
+  linkType,
   mode,
   presentation,
   generation,
@@ -27,23 +36,26 @@ export function NamedPrerequisiteInput({
   disabled,
   excluded,
   onRecordChange,
+  onLinkTypeChange,
   onModeChange,
 }: {
   recordKey: string;
-  mode: NamedPrerequisiteMode;
-  presentation: NamedPrerequisiteRecordView | undefined;
+  linkType: ProgressionLinkType;
+  mode: ProgressionDepth;
+  presentation: ProgressionFromRecordView | undefined;
   generation: string | undefined;
   draftIdentity: () => string;
   canPick: boolean;
   disabled?: boolean;
   excluded: boolean;
   onRecordChange: (key: string) => void;
-  onModeChange: (mode: NamedPrerequisiteMode) => void;
+  onLinkTypeChange: (type: ProgressionLinkType) => void;
+  onModeChange: (mode: ProgressionDepth) => void;
 }) {
-  const hasPicker = !!useContext(NamedPrerequisitePickerContext);
+  const hasPicker = !!useContext(ProgressionFromPickerContext);
   const [picker, setPicker] = useState<OpenPicker | null>(null);
   const [picked, setPicked] = useState<{
-    record: NamedPrerequisiteRecordView;
+    record: ProgressionFromRecordView;
     generation: string;
   } | null>(null);
   const record =
@@ -52,42 +64,56 @@ export function NamedPrerequisiteInput({
       ? picked.record
       : undefined);
   const label = !recordKey
-    ? "Choose record"
+    ? "Choose starting record"
     : (record?.title ?? (record ? "Record unavailable" : recordKey));
   function close() {
     setPicker((current) => current && { ...current, open: false });
   }
   return (
-    <div className="filter-rule-value filter-named-prerequisite">
+    <div className="filter-rule-value filter-progression-from">
       <Button
-        className="filter-named-prerequisite__record"
+        className="filter-progression-from__record"
         disabled={!hasPicker || !canPick || disabled}
         aria-label={
-          recordKey
-            ? "Change prerequisite record " + label
-            : "Choose prerequisite record"
+          recordKey ? "Change starting record " + label : "Choose starting record"
         }
         title={record?.source ?? (recordKey || undefined)}
         onClick={(event) =>
-          setPicker({ open: true, draft: draftIdentity(), opener: event.currentTarget })
+          setPicker({
+            open: true,
+            draft: draftIdentity(),
+            opener: event.currentTarget,
+            linkType,
+          })
         }
       >
         {label}
       </Button>
       <CompactSelect
-        aria-label="Prerequisite depth"
+        aria-label="Progression link type"
+        popupMatchSelectWidth={false}
+        value={linkType}
+        options={progressionLinkTypeOptions}
+        onChange={(value) => {
+          if (isProgressionLinkType(value)) onLinkTypeChange(value);
+        }}
+        disabled={disabled || !canPick}
+      />
+      <CompactSelect
+        aria-label="Progression depth"
         popupMatchSelectWidth={false}
         value={mode}
-        options={namedPrerequisiteModes}
+        options={progressionDepthOptions}
         onChange={(value) => {
-          if (isNamedPrerequisiteMode(value)) onModeChange(value);
+          if (isProgressionDepth(value)) onModeChange(value);
         }}
         disabled={disabled || !canPick}
       />
       {excluded && <Typography.Text type="secondary">Excluded</Typography.Text>}
       {hasPicker && picker && (
-        <NamedPrerequisitePickerHost
+        <ProgressionFromPickerHost
           open={picker.open}
+          linkType={picker.linkType}
           onCancel={close}
           afterClose={() => {
             restoreOverlayFocus(picker.opener, null);

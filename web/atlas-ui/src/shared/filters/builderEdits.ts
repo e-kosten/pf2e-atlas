@@ -3,11 +3,12 @@ import type { FilterEditorFieldView } from "../../generated/atlas";
 import {
   BOOLEAN_CONDITION,
   LINK_CONDITION,
-  NAMED_PREREQUISITE_CONDITION,
+  PROGRESSION_FROM_CONDITION,
   RELATED_CONDITION,
 } from "./queryBuilder";
 import { transitionOperand } from "./operatorTransitions";
 import { sameActorMetricMeasure } from "./actorMetricFields";
+import { DEFAULT_PROGRESSION_LINK_TYPE } from "./progressionFromOptions";
 
 /** Apply an operator/field change atomically before the new control is rendered. */
 export function normalizeBuilderEdit(
@@ -48,11 +49,11 @@ export function normalizeBuilderEdit(
           value: undefined,
           meta: { ...node.meta, atlasExcluded: false },
         };
-      if (node.field === NAMED_PREREQUISITE_CONDITION && oldRule.field !== node.field)
+      if (node.field === PROGRESSION_FROM_CONDITION && oldRule.field !== node.field)
         return {
           ...node,
           operator: "direct",
-          value: "",
+          value: { recordKey: "", linkType: DEFAULT_PROGRESSION_LINK_TYPE },
           meta: { ...node.meta, atlasExcluded: false },
         };
       if (node.field === BOOLEAN_CONDITION && oldRule?.field !== node.field)

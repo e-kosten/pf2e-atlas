@@ -127,14 +127,14 @@ pub(super) fn root(db: &Connection, id: i64, family: &str, rarity: &str) {
 }
 pub(super) fn result(db: &Connection, expression: &str) -> Vec<i64> {
     let query = parse_where(expression).unwrap();
-    let (sql, parameters) = crate::read_units::eligible_sql(&query, None).unwrap();
+    let (sql, parameters) = crate::read_units::eligible_sql(&query, None, None).unwrap();
     let mut s = db.prepare(&format!("{sql} ORDER BY r.record_id")).unwrap();
     let accepted = s
         .query_map(params_from_iter(parameters), |r| r.get::<_, i64>(0))
         .unwrap()
         .collect::<Result<Vec<_>, _>>()
         .unwrap();
-    let compiled = compile_predicate(&query).unwrap();
+    let compiled = compile_predicate(&query, None).unwrap();
     let general = db
         .prepare(&format!(
             "SELECT r.record_id FROM records r WHERE ({}) IS TRUE ORDER BY r.record_id",
@@ -215,7 +215,7 @@ fn cel_supported_examples_and_fail_closed_limits() {
         assert!(parse_where(&expression).is_err());
     }
     let q = parse_where(r#"publication.title=="x' OR 1=1 --""#).unwrap();
-    let compiled = compile_predicate(&q).unwrap();
+    let compiled = compile_predicate(&q, None).unwrap();
     assert!(!compiled.expression.contains("OR 1=1 --"));
     assert!(compiled.parameters.contains(&text("x' OR 1=1 --")));
     for expression in [
@@ -415,7 +415,7 @@ fn every_catalog_binding_executes_against_actual_schema() {
             p
         };
         let query = validate_query(&p).unwrap();
-        let compiled = compile_predicate(&query).unwrap();
+        let compiled = compile_predicate(&query, None).unwrap();
         let sql = format!(
             "SELECT r.record_id FROM records r WHERE ({}) IS TRUE",
             compiled.expression
@@ -609,6 +609,7 @@ fn remaster_relationships_keep_every_matching_root_in_discovery_counts() {
     let options = available(
         field_values(
             &db,
+            None,
             &QueryValuesRequest {
                 only_matching: true,
                 field: "rarity".into(),
@@ -631,6 +632,7 @@ fn remaster_relationships_keep_every_matching_root_in_discovery_counts() {
     let counts = available(
         field_value_counts(
             &db,
+            None,
             &QueryValueCountsRequest {
                 field: "rarity".into(),
                 clause_id: None,
@@ -663,7 +665,7 @@ fn remaster_facets_keep_independent_candidates_and_absent_choices() {
         offset: 0,
         limit: 100,
     };
-    let options = available(field_values(&db, &request).unwrap());
+    let options = available(field_values(&db, None, &request).unwrap());
     let count = |options: &atlas_domain::query_discovery::QueryValueOptions, value: &str| {
         options
             .options
@@ -678,7 +680,7 @@ fn remaster_facets_keep_independent_candidates_and_absent_choices() {
     assert!(options.exhaustive);
     request.only_matching = true;
     request.limit = 1;
-    let narrowed = available(field_values(&db, &request).unwrap());
+    let narrowed = available(field_values(&db, None, &request).unwrap());
     assert_eq!(narrowed.total_values, 2);
     assert!(
         narrowed
@@ -689,7 +691,7 @@ fn remaster_facets_keep_independent_candidates_and_absent_choices() {
     request.only_matching = false;
     request.offset = 100;
     request.limit = 1;
-    let retained = available(field_values(&db, &request).unwrap());
+    let retained = available(field_values(&db, None, &request).unwrap());
     assert_eq!(retained.options.len(), 1);
     assert!(retained.options[0].selected);
     assert_eq!(
@@ -699,7 +701,7 @@ fn remaster_facets_keep_independent_candidates_and_absent_choices() {
     request.offset = 0;
     request.limit = 100;
     request.context.eligible_keys = Some(vec!["test:0000000000000001".parse().unwrap()]);
-    let options = available(field_values(&db, &request).unwrap());
+    let options = available(field_values(&db, None, &request).unwrap());
     assert_eq!(count(&options, "rare"), 1);
     assert_eq!(count(&options, "common"), 0);
     assert!(options.exhaustive);
@@ -731,7 +733,7 @@ fn explicit_value_counts_use_independent_counterfactual_root_sets_and_scopes() {
             .map(|v| QueryLiteral::String(v.into()))
             .to_vec(),
     };
-    let counts = available(field_value_counts(&db, &request).unwrap());
+    let counts = available(field_value_counts(&db, None, &request).unwrap());
     // Every matching root counts independently: rare has {1,3}; common has {2}; unique has {}.
     let expected_roots = [vec![1, 3], vec![2], vec![]];
     assert_eq!(
@@ -749,7 +751,7 @@ fn explicit_value_counts_use_independent_counterfactual_root_sets_and_scopes() {
         "test:0000000000000004".parse().unwrap(),
     ]);
     assert_eq!(
-        available(field_value_counts(&db, &request).unwrap())
+        available(field_value_counts(&db, None, &request).unwrap())
             .options
             .iter()
             .map(|o| o.distinct_roots)
@@ -758,7 +760,7 @@ fn explicit_value_counts_use_independent_counterfactual_root_sets_and_scopes() {
     );
     request.context.eligible_keys = Some(vec![]);
     assert!(
-        available(field_value_counts(&db, &request).unwrap())
+        available(field_value_counts(&db, None, &request).unwrap())
             .options
             .iter()
             .all(|o| o.distinct_roots == 0)
@@ -767,7 +769,7 @@ fn explicit_value_counts_use_independent_counterfactual_root_sets_and_scopes() {
     request.query = parse_where("true").unwrap();
     request.context.eligible_keys = None;
     assert_eq!(
-        available(field_value_counts(&db, &request).unwrap()).options[0].distinct_roots,
+        available(field_value_counts(&db, None, &request).unwrap()).options[0].distinct_roots,
         3
     );
 }
@@ -817,7 +819,7 @@ fn grouped_trait_counts_exclude_the_selected_root_clause_and_keep_eligible_roots
             .map(|value| QueryLiteral::String(value.into()))
             .to_vec(),
     };
-    let counts = available(field_value_counts(&db, &request).unwrap());
+    let counts = available(field_value_counts(&db, None, &request).unwrap());
     assert_eq!(
         counts
             .options
@@ -841,19 +843,19 @@ fn explicit_count_validation_precedes_optional_unavailability() {
         values: vec![QueryLiteral::String("rare".into())],
     };
     assert!(matches!(
-        field_value_counts(&db, &request).unwrap(),
+        field_value_counts(&db, None, &request).unwrap(),
         atlas_domain::QueryFacetOutcome::Unavailable { .. }
     ));
     request.values = vec![QueryLiteral::Boolean(true)];
-    assert!(field_value_counts(&db, &request).is_err());
+    assert!(field_value_counts(&db, None, &request).is_err());
     request.values = vec![QueryLiteral::String("rare".into()); 129];
     assert!(
-        matches!(field_value_counts(&db,&request),Err(crate::IndexError::Query(error)) if error.code=="discovery_limit")
+        matches!(field_value_counts(&db, None,&request),Err(crate::IndexError::Query(error)) if error.code=="discovery_limit")
     );
     request.values = vec![QueryLiteral::String("fire".into())];
     request.field = "traits".into();
     assert!(
-        matches!(field_value_counts(&db,&request),Err(crate::IndexError::Query(error)) if error.code=="facet_target_field")
+        matches!(field_value_counts(&db, None,&request),Err(crate::IndexError::Query(error)) if error.code=="facet_target_field")
     );
 }
 
@@ -885,7 +887,7 @@ fn explicit_value_counts_preserve_other_fields_and_remove_same_field_selections(
     // OR admits spells/NPCs, NOT removes NPCs, so rare roots are exactly {2,5}.
     let expected = [vec![1], vec![2, 5], vec![]];
     assert_eq!(
-        available(field_value_counts(&db, &request).unwrap())
+        available(field_value_counts(&db, None, &request).unwrap())
             .options
             .iter()
             .map(|option| option.distinct_roots)
@@ -897,7 +899,7 @@ fn explicit_value_counts_preserve_other_fields_and_remove_same_field_selections(
     // Every rarity clause is self-excluded; other product eligibility still applies.
     let expected = [vec![1], vec![2, 3, 5], vec![4]];
     assert_eq!(
-        available(field_value_counts(&db, &request).unwrap())
+        available(field_value_counts(&db, None, &request).unwrap())
             .options
             .iter()
             .map(|option| option.distinct_roots)
@@ -907,7 +909,7 @@ fn explicit_value_counts_preserve_other_fields_and_remove_same_field_selections(
     request.clause_id = None;
     request.query = parse_where("true").unwrap();
     request.values.clear();
-    let empty = available(field_value_counts(&db, &request).unwrap());
+    let empty = available(field_value_counts(&db, None, &request).unwrap());
     assert!(empty.options.is_empty());
     assert_eq!(empty.total_values, 0);
 }
@@ -972,10 +974,11 @@ fn child_facets_preserve_remaining_same_child_conditions_and_count_roots_once() 
         offset: 0,
         limit: 100,
     };
-    let options = available(field_values(&db, &request).unwrap());
+    let options = available(field_values(&db, None, &request).unwrap());
     let explicit = available(
         crate::discovery::field_value_counts(
             &db,
+            None,
             &crate::QueryValueCountsRequest {
                 field: request.field.clone(),
                 clause_id: request.clause_id.clone(),
@@ -1001,6 +1004,7 @@ fn child_facets_preserve_remaining_same_child_conditions_and_count_roots_once() 
     let numeric = available(
         crate::discovery::field_counts(
             &db,
+            None,
             &crate::discovery::QueryCountsRequest {
                 field: "embedded.spells[].spell.rank".to_owned(),
                 clause_id: Some("rank-choice".to_owned()),
@@ -1031,7 +1035,7 @@ fn child_facets_preserve_remaining_same_child_conditions_and_count_roots_once() 
         children: vec![request.query.predicate().clone(), other],
     }))
     .unwrap();
-    let independent = available(field_values(&db, &independent).unwrap());
+    let independent = available(field_values(&db, None, &independent).unwrap());
     assert_eq!(
         independent
             .options
@@ -1082,7 +1086,7 @@ fn child_facets_preserve_remaining_same_child_conditions_and_count_roots_once() 
     });
     bad.query = validate_query(&p).unwrap();
     assert!(matches!(
-        field_values(&db, &bad),
+        field_values(&db, None, &bad),
         Ok(atlas_domain::QueryFacetOutcome::Unavailable { .. })
     ));
 }
@@ -1106,7 +1110,7 @@ fn disjunctive_target_facets_are_explicitly_unavailable() {
             limit: 10,
         };
         assert!(matches!(
-            field_values(&db, &request),
+            field_values(&db, None, &request),
             Ok(atlas_domain::QueryFacetOutcome::Unavailable { .. })
         ));
     }
@@ -1125,6 +1129,7 @@ fn state_discovery_partitions_roots_and_labels_child_occurrences() {
     let counts = available(
         field_counts(
             &db,
+            None,
             &QueryCountsRequest {
                 field: "level".to_owned(),
                 clause_id: None,
@@ -1234,40 +1239,40 @@ fn unsupported_facet_ancestry_does_not_hide_malformed_targets_or_limits() {
         limit: 10,
     };
     assert!(matches!(
-        field_values(&db, &request),
+        field_values(&db, None, &request),
         Ok(atlas_domain::QueryFacetOutcome::Unavailable {
             reason: atlas_domain::FacetUnavailableReason::NonConjunctiveContext
         })
     ));
     request.field = "traits".into();
     assert!(
-        matches!(field_values(&db,&request), Err(crate::IndexError::Query(e)) if e.code == "facet_target_field")
+        matches!(field_values(&db, None,&request), Err(crate::IndexError::Query(e)) if e.code == "facet_target_field")
     );
     request.field = "embedded.spells[].rarity".into();
     assert!(
-        matches!(field_values(&db,&request), Err(crate::IndexError::Query(e)) if e.code == "facet_target_scope")
+        matches!(field_values(&db, None,&request), Err(crate::IndexError::Query(e)) if e.code == "facet_target_scope")
     );
     request.field = "rarity".into();
     request.clause_id = Some("absent".into());
     assert!(
-        matches!(field_values(&db,&request), Err(crate::IndexError::Query(e)) if e.code == "clause_id")
+        matches!(field_values(&db, None,&request), Err(crate::IndexError::Query(e)) if e.code == "clause_id")
     );
     request.clause_id = Some("target".into());
     request.limit = 0;
     assert!(
-        matches!(field_values(&db,&request), Err(crate::IndexError::Query(e)) if e.code == "discovery_limit")
+        matches!(field_values(&db, None,&request), Err(crate::IndexError::Query(e)) if e.code == "discovery_limit")
     );
     request.limit = 10;
     request.field = "level_or_rank".into();
     assert!(
-        matches!(field_values(&db,&request), Err(crate::IndexError::Query(e)) if e.code == "discovery_type")
+        matches!(field_values(&db, None,&request), Err(crate::IndexError::Query(e)) if e.code == "discovery_type")
     );
     let group: QueryPredicate = serde_json::from_value(json!({"clause_id":"group","kind":"not","predicate":{"kind":"boolean_constant","value":true}})).unwrap();
     request.field = "rarity".into();
     request.clause_id = Some("group".into());
     request.query = validate_query(&group).unwrap();
     assert!(
-        matches!(field_values(&db,&request), Err(crate::IndexError::Query(e)) if e.code == "facet_target_type")
+        matches!(field_values(&db, None,&request), Err(crate::IndexError::Query(e)) if e.code == "facet_target_type")
     );
 }
 
@@ -1348,6 +1353,7 @@ fn root_facets_ignore_inclusions_and_exclusions_of_the_edited_field() {
         let result = available(
             field_value_counts(
                 &db,
+                None,
                 &QueryValueCountsRequest {
                     field: "rarity".into(),
                     clause_id: Some("target".into()),
@@ -1815,6 +1821,7 @@ fn reference_numeric_filters_use_authored_root_and_embedded_values() {
         let contextual = available(
             crate::discovery::field_values(
                 &db,
+                None,
                 &crate::discovery::QueryValuesRequest {
                     field: field.into(),
                     clause_id: None,
@@ -2335,7 +2342,7 @@ fn kind_facet_uses_context_and_source_pack_id_for_nested_and_dynamic_options() {
         offset: 0,
         limit: 100,
     };
-    let opts = available(field_values(&db, &request).unwrap());
+    let opts = available(field_values(&db, None, &request).unwrap());
     let count = |opts: &atlas_domain::QueryValueOptions, key: &str| {
         opts.options
             .iter()
@@ -2365,7 +2372,7 @@ fn kind_facet_uses_context_and_source_pack_id_for_nested_and_dynamic_options() {
         .map(|v| QueryLiteral::String(v.into()))
         .collect(),
     };
-    let opts = available(field_value_counts(&db, &request).unwrap());
+    let opts = available(field_value_counts(&db, None, &request).unwrap());
     assert_eq!(
         opts.options
             .iter()
@@ -2388,7 +2395,7 @@ fn kind_facet_uses_context_and_source_pack_id_for_nested_and_dynamic_options() {
         limit: 1,
     };
     assert_eq!(
-        available(field_values(&db, &request).unwrap()).options[0].value,
+        available(field_values(&db, None, &request).unwrap()).options[0].value,
         QueryLiteral::String("journal_pack/test".into())
     );
 }
@@ -2476,6 +2483,7 @@ fn feat_skill_prerequisites_bind_the_skill_and_written_rank_to_one_modeled_leaf(
     let counts = available(
         crate::discovery::field_counts(
             &db,
+            None,
             &crate::discovery::QueryCountsRequest {
                 field: "feat.skill_prerequisites[].skill".into(),
                 query: parse_where("feat.skill_prerequisites.exists(p, p.skill == 'acrobatics')")
@@ -2552,6 +2560,7 @@ fn feat_attribute_prerequisites_match_the_written_modifier_for_one_attribute() {
     let counts = available(
         crate::discovery::field_counts(
             &db,
+            None,
             &crate::discovery::QueryCountsRequest {
                 field: "feat.attribute_prerequisites[].minimum".into(),
                 query: parse_where("feat.attribute_prerequisites.exists(p, true)").unwrap(),
@@ -2686,7 +2695,7 @@ fn grouped_prerequisite_facet_counts_agree_with_exact_replacement_searches() {
         let exact = |value: &str| {
             result(&db, &format!("{root_conditions} && {collection}.exists(p, p.{field} == '{value}' && {sibling_expression})")).len() as u64
         };
-        let counts = available(field_value_counts(&db, &counts_request).unwrap());
+        let counts = available(field_value_counts(&db, None, &counts_request).unwrap());
         assert_eq!(
             counts
                 .options
@@ -2706,7 +2715,7 @@ fn grouped_prerequisite_facet_counts_agree_with_exact_replacement_searches() {
             offset: 0,
             limit: 2,
         };
-        let page = available(field_values(&db, &page_request).unwrap());
+        let page = available(field_values(&db, None, &page_request).unwrap());
         assert_eq!(page.total_values, 2);
         assert_eq!(page.options.len(), 2);
         for option in &page.options {
@@ -2717,17 +2726,18 @@ fn grouped_prerequisite_facet_counts_agree_with_exact_replacement_searches() {
             assert_eq!(option.selected, value == values[0]);
         }
         page_request.offset = 2;
-        let retained = available(field_values(&db, &page_request).unwrap());
+        let retained = available(field_values(&db, None, &page_request).unwrap());
         assert_eq!(retained.total_values, 2);
         assert_eq!(retained.options.len(), 1);
         assert!(retained.options[0].selected);
         page_request.context.eligible_keys = Some(vec![]);
-        let empty_page = available(field_values(&db, &page_request).unwrap());
+        let empty_page = available(field_values(&db, None, &page_request).unwrap());
         assert_eq!(empty_page.total_values, 1);
         assert_eq!(empty_page.options[0].distinct_roots, 0);
         let empty_counts = available(
             field_value_counts(
                 &db,
+                None,
                 &QueryValueCountsRequest {
                     context: page_request.context,
                     ..counts_request.clone()
@@ -2744,6 +2754,7 @@ fn grouped_prerequisite_facet_counts_agree_with_exact_replacement_searches() {
         let independent = available(
             field_value_counts(
                 &db,
+                None,
                 &QueryValueCountsRequest {
                     clause_id: None,
                     query: parse_where(root_conditions).unwrap(),
@@ -2859,6 +2870,7 @@ fn companion_prerequisites_match_authored_categories_and_alternatives() {
     let counts = available(
         field_value_counts(
             &db,
+            None,
             &QueryValueCountsRequest {
                 field: COMPANION_PREREQUISITE_CATEGORY.into(),
                 values: categories
@@ -3016,6 +3028,7 @@ fn casting_prerequisites_keep_spell_and_access_on_one_authored_leaf() {
     let counts = available(
         field_values(
             &db,
+            None,
             &QueryValuesRequest {
                 field: CASTING_PREREQUISITE_SPELL.into(),
                 clause_id: Some("choice".into()),

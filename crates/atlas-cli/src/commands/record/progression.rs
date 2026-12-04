@@ -364,7 +364,7 @@ impl Followup<'_> {
                     }
                 }
             }
-            ProgressionResult::Prerequisites { .. } => {}
+            ProgressionResult::Prerequisites { .. } | ProgressionResult::Paths { .. } => {}
             ProgressionResult::RequiredBy { page } => {
                 self.next_json(&mut node["page"], PageRead::RequiredBy, page.next_offset);
             }
@@ -680,6 +680,15 @@ fn print_view(view: &ProgressionView, followup: &Followup<'_>) {
                 PageRead::Ancestry,
                 followup,
             );
+        }
+        ProgressionResult::Paths { page, .. } => {
+            heading("Progression paths");
+            for entry in &page.entries {
+                line(2, &entry.record.title);
+                for route in &entry.access {
+                    line(4, &route.label);
+                }
+            }
         }
         ProgressionResult::Pool(pool) => {
             pool_page(pool, &format!("Pool · {}", pool_arg(&pool.pool)), followup)

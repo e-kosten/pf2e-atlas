@@ -153,8 +153,10 @@ overview composes the first prerequisite, dependent and access results within
 one reference snapshot. Each paged read carries the same reference generation
 and an explicit pool or direction. The app service projects nested requirement
 groups and the occurrence paths that connect each dependent to its matching
-requirements. List and Graph use the complete direct dependent set. A feat
-can appear as both a dependent and an offering. Forward access pools project
+requirements. List and Graph retain direct dependents with their authored requirement
+witnesses. Graph also reads typed progression connections, including options
+and grants, in either direction. A feat can appear as both a dependent and an
+offering. Forward access pools project
 the requirements of each item on the selected page. Reverse provider
 summaries declare omitted coverage. Heritage routes retain their projected
 requirements. Browser layout, disclosure state and navigation remain in the
@@ -872,13 +874,20 @@ CLI browse/text/Similar, contextual discovery and occurrence paging consume thes
 same workflows. Web Advanced and common controls edit the same canonical tree.
 See [ADR0057](./decisions/0057-relationship-scoped-search.md).
 
-Named prerequisite conditions use the same query tree. Index follows resolved
-root occurrences for typed named-record prerequisite leaves and uses a
-deduplicating recursive read for indirect membership. The anchor is excluded.
-Direct membership takes precedence for the indirect-only mode. Final Search
-criteria and saved-list membership apply to the reachable results. The filter
-editor resolves anchor labels by exact root identity, and Progression retains
-the authored expression and its other relationship kinds.
+Progression from conditions and Graph branches read the same directed
+connection relation. Named-record leaves point from the required record to
+the requiring record. Verified offers and grants point from the provider to
+the option or granted record. Class and ancestry pools use indexed membership,
+and a multiclass selector expands only to feats inside its checked class pool
+and level cap. The index checks declared grant candidates against retained
+source in the admitted read snapshot. Graph reads scope this work by endpoint.
+Qualified casting and build conditions retain their authored context in Graph.
+
+Search walks selected connections with a deduplicating recursive read.
+It excludes the starting record and gives direct membership precedence.
+Final Search criteria and saved-list membership apply to the reachable roots.
+The picker finds exact starting records with outgoing connections of the
+selected type.
 
 Casting prerequisites reuse the stored progression expression at query time.
 A casting collection member corresponds to one casting expression leaf,

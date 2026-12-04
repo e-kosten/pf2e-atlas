@@ -126,7 +126,7 @@ pub fn validate_query(predicate: &QueryPredicate) -> Result<ValidatedQuery, Quer
                 field.len() + values.iter().map(String::len).sum::<usize>()
             }
             QueryExpression::StateMatch { field, .. } => field.len(),
-            QueryExpression::NamedPrerequisite { record_key, .. } => record_key.to_string().len(),
+            QueryExpression::ProgressionFrom { record_key, .. } => record_key.to_string().len(),
             QueryExpression::Relationship { relationship } => serde_json::to_string(relationship)
                 .map_err(|_| error("relationship", "Invalid link selection", None))?
                 .len(),
@@ -168,12 +168,12 @@ pub fn validate_query(predicate: &QueryPredicate) -> Result<ValidatedQuery, Quer
             }
         };
         let result = (|| match &p.expression {
-            QueryExpression::NamedPrerequisite { .. }
-            | QueryExpression::NamedPrerequisiteAnchor {} => {
+            QueryExpression::ProgressionFrom { .. }
+            | QueryExpression::ProgressionFromAnchor { .. } => {
                 if scope.is_some() || inside_related {
                     return Err(error(
                         "mixed_scope",
-                        "Named prerequisites apply to result records",
+                        "Progression paths apply to result records",
                         None,
                     ));
                 }
@@ -361,7 +361,8 @@ pub fn validate_query(predicate: &QueryPredicate) -> Result<ValidatedQuery, Quer
         match &p.expression {
             QueryExpression::Relationship { .. }
             | QueryExpression::RelatedMatch { .. }
-            | QueryExpression::NamedPrerequisite { .. } => 1,
+            | QueryExpression::ProgressionFrom { .. }
+            | QueryExpression::ProgressionFromAnchor { .. } => 1,
             QueryExpression::AllOf { children } | QueryExpression::AnyOf { children } => {
                 children.iter().map(count_links).sum()
             }
@@ -374,7 +375,7 @@ pub fn validate_query(predicate: &QueryPredicate) -> Result<ValidatedQuery, Quer
     if count_links(predicate) > QueryLimits::default().relationship_leaves {
         return Err(error(
             "query_limit",
-            "Use at most 16 link or named prerequisite conditions",
+            "Use at most 16 link or progression conditions",
             None,
         ));
     }

@@ -81,6 +81,8 @@ type OrientationRequest = {
   status: "pending" | "failed";
 };
 type BranchRead = ReturnType<typeof branchRead>;
+type BranchFamily = "requirements" | "paths";
+const branchFamilies = ["requirements", "paths"] as const;
 const initialView: SavedView = {};
 const idle: ReadonlyMap<string, Operation> = new Map();
 const concurrentReads = 3;
@@ -94,7 +96,7 @@ function asError(error: unknown) {
 }
 
 function continuation(result: GraphBranchPage, offset: number) {
-  const next = result.kind === "required_by" ? result.page.next_offset : undefined;
+  const next = result.kind === "prerequisites" ? undefined : result.page.next_offset;
   if (next != null && next <= offset)
     throw new Error("Invalid dependent page continuation.");
   return next;
@@ -117,11 +119,20 @@ function branchRead(
   generation: string,
   direction: GraphDirection,
   offset: number,
+  family: BranchFamily,
 ) {
   return progressionQuery(
     recordKey,
     generation,
-    direction === "up" ? { kind: "prerequisites" } : { kind: "required_by", offset },
+    family === "paths"
+      ? {
+          kind: "paths",
+          direction: direction === "up" ? "incoming" : "outgoing",
+          offset,
+        }
+      : direction === "up"
+        ? { kind: "prerequisites" }
+        : { kind: "required_by", offset },
   );
 }
 
@@ -132,23 +143,30 @@ function checkBranch(
   direction: GraphDirection,
   client: QueryClient,
   overview: ProgressionOverview,
+  family: BranchFamily,
 ): { branch: BranchStatus; read?: BranchRead } {
   if (
     item.kind !== "record" ||
     !item.navigation ||
-    (direction === "up" && frame.graph.requirements.has(id))
+    (family === "requirements" &&
+      direction === "up" &&
+      frame.graph.requirements.has(id))
   )
     return { branch: { status: "exhausted" } };
   const recordKey = item.navigation.record_key;
   let offset = 0;
   for (;;) {
-    let page = overviewBranch(overview, recordKey, direction, offset);
+    let page =
+      family === "requirements"
+        ? overviewBranch(overview, recordKey, direction, offset)
+        : undefined;
     if (!page) {
       const read = branchRead(
         recordKey,
         overview.artifact_generation,
         direction,
         offset,
+        family,
       );
       const query = client.getQueryState(read.queryKey);
       if (isArtifactGenerationChanged(query?.error))
@@ -175,6 +193,14 @@ function checkBranch(
       return { branch: { status: "failed", error: asError(error), confirmed: false } };
     }
   }
+}
+
+function combineBranchStatus(...branches: BranchStatus[]) {
+  for (const status of ["ready", "failed", "checking"] as const) {
+    const branch = branches.find((candidate) => candidate.status === status);
+    if (branch) return branch;
+  }
+  return { status: "exhausted" } as const;
 }
 
 function foldDirection(action: GraphAction) {
@@ -234,6 +260,7 @@ async function arrange(
 export function useProgressionGraph(
   detail: RecordDetailView,
   overview: ProgressionOverview,
+  incoming: Extract<GraphBranchPage, { kind: "paths" }>,
   visit: string,
   surface: RefObject<HTMLDivElement | null>,
 ) {
@@ -241,7 +268,7 @@ export function useProgressionGraph(
   const generation = detail.artifact_generation;
   const root = recordId(detail.selected);
   const key = useMemo(
-    () => ["progression-graph", "expressions", generation, detail.selected, visit],
+    () => ["progression-graph", "paths", generation, detail.selected, visit],
     [detail.selected, generation, visit],
   );
   const { data: saved } = useQuery({
@@ -264,16 +291,17 @@ export function useProgressionGraph(
   const [initialError, setInitialError] = useState<Error>();
   const [preferredOrientation] = useState(readGraphOrientation);
   const [orientationRequest, setOrientationRequest] = useState<OrientationRequest>();
-  const initialGraph = useMemo(
-    () =>
-      startGraph(
-        overview.record.navigation,
-        overview.result.prerequisites,
-        detail.record.title,
-        detail.record.level ?? undefined,
-      ),
-    [overview, detail.record.title, detail.record.level],
-  );
+  const initialGraph = useMemo(() => {
+    const graph = startGraph(
+      overview.record.navigation,
+      overview.result.prerequisites,
+      detail.record.title,
+      detail.record.level ?? undefined,
+    );
+    return (
+      expandGraphBranch(graph, graph.records.get(graph.anchor)!, [incoming]) ?? graph
+    );
+  }, [overview, incoming, detail.record.title, detail.record.level]);
 
   useLayoutEffect(() => {
     const owner: Attachment = {
@@ -357,19 +385,17 @@ export function useProgressionGraph(
           statuses.set(direction, operation);
           continue;
         }
-        const { branch, read } = checkBranch(
-          frame,
-          id,
-          item,
-          direction,
-          client,
-          overview,
+        const candidates = branchFamilies.map((family) =>
+          checkBranch(frame, id, item, direction, client, overview, family),
         );
+        const branch = combineBranchStatus(...candidates.map(({ branch }) => branch));
         if (operation?.status === "failed" && branch.status !== "exhausted") {
           statuses.set(direction, { ...operation, confirmed: true });
         } else {
           statuses.set(direction, branch);
-          if (read && priority.has(id)) reads.set(JSON.stringify(read.queryKey), read);
+          if (priority.has(id))
+            for (const { read } of candidates)
+              if (read) reads.set(JSON.stringify(read.queryKey), read);
         }
       }
     }
@@ -506,25 +532,51 @@ export function useProgressionGraph(
 
     async function run() {
       const pages: GraphBranchPage[] = [];
-      if (navigation && direction) {
+      if (navigation && direction && current && item) {
         const recordKey = navigation.record_key;
-        let offset = 0;
-        while (valid()) {
-          const page =
-            overviewBranch(overview, recordKey, direction, offset) ??
-            (
-              await client
-                .fetchQuery(branchRead(recordKey, generation, direction, offset))
-                .catch((error: unknown) => {
-                  invalidate(owner, error);
-                  throw error;
-                })
-            ).result;
-          if (!valid()) return;
-          pages.push(page);
-          const next = continuation(page, offset);
-          if (next == null) break;
-          offset = next;
+        let graph = current.graph;
+        for (const family of branchFamilies) {
+          if (
+            family === "requirements" &&
+            direction === "up" &&
+            graph.requirements.has(id)
+          )
+            continue;
+          const visible = graphContents(graph).items;
+          const added: GraphBranchPage[] = [];
+          let offset = 0;
+          while (valid()) {
+            const page =
+              (family === "requirements"
+                ? overviewBranch(overview, recordKey, direction, offset)
+                : undefined) ??
+              (
+                await client
+                  .fetchQuery(
+                    branchRead(recordKey, generation, direction, offset, family),
+                  )
+                  .catch((error: unknown) => {
+                    invalidate(owner, error);
+                    throw error;
+                  })
+              ).result;
+            if (!valid()) break;
+            const additions = [...branchAdditions(graph, item, page)];
+            if (additions.length) added.push(page);
+            // Existing cards can gain more witnesses without growing the canvas.
+            // Limit new access cards to one page per expansion.
+            if (
+              family === "paths" &&
+              additions.some(({ item }) => !visible.has(recordId(item.navigation!)))
+            )
+              break;
+            const next = continuation(page, offset);
+            if (next == null) break;
+            offset = next;
+          }
+          if (family === "requirements")
+            graph = expandGraphBranch(graph, item, added) ?? graph;
+          pages.push(...added);
         }
       }
       if (!owner || !valid()) return;

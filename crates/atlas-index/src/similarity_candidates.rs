@@ -73,7 +73,7 @@ impl SqliteIndexReader {
         crate::validation::check_vector(vector, model.dimensions)?;
         self.require_vectors()?;
         let table = crate::schema::native_vector_table(model)?;
-        let (mut eligible, mut values) = crate::read_units::eligible_sql(query, keys)?;
+        let (mut eligible, mut values) = crate::read_units::eligible_sql(query, keys, Some(self))?;
         if let Some(exclude) = exclude {
             eligible.push_str(&format!(" AND r.key<>?{}", values.len() + 1));
             values.push(Value::Text(exclude.to_string()));

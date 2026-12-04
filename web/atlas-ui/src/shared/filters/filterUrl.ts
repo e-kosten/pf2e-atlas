@@ -5,7 +5,7 @@ import type {
   QueryPredicate,
   QuerySetMatch,
 } from "../../generated/atlas";
-import { isNamedPrerequisiteMode } from "./namedPrerequisiteMode";
+import { isProgressionDepth, isProgressionLinkType } from "./progressionFromOptions";
 import { packSelection, unpackSelection } from "./filterUrlSelection";
 import { invalidFilterUrl, urlLiteral, urlString, urlTuple } from "./filterUrlValues";
 
@@ -44,10 +44,10 @@ function pack(node: QueryPredicate): unknown[] {
       return ["s", node.field, node.op, node.values];
     case "state_match":
       return ["m", node.field, node.state];
-    case "named_prerequisite_anchor":
-      throw new Error("The fixed prerequisite picker filter is not shareable.");
-    case "named_prerequisite":
-      return ["p", node.record_key, node.mode];
+    case "progression_from_anchor":
+      throw new Error("The fixed progression picker filter is not shareable.");
+    case "progression_from":
+      return ["g", node.record_key, node.link_type, node.mode];
     case "related_match":
       return [
         "r",
@@ -140,14 +140,16 @@ export function decodeFilterUrl(encoded: string): QueryPredicate {
           field: urlString(node[1]),
           state: urlString(node[2]) as QueryFieldState,
         };
-      case "p": {
-        urlTuple(node, 3);
-        if (!isNamedPrerequisiteMode(node[2])) invalidFilterUrl();
+      case "g": {
+        urlTuple(node, 4);
+        if (!isProgressionLinkType(node[2]) || !isProgressionDepth(node[3]))
+          invalidFilterUrl();
         return {
-          kind: "named_prerequisite",
+          kind: "progression_from",
           clause_id,
           record_key: urlString(node[1]),
-          mode: node[2],
+          link_type: node[2],
+          mode: node[3],
         };
       }
       case "r":

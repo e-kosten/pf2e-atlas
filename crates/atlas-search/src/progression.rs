@@ -5,6 +5,18 @@ use atlas_record::progression::ProgressionRecord;
 use std::collections::BTreeMap;
 
 impl AtlasRetrievalService {
+    pub fn read_progression_paths(
+        &self,
+        key: &RecordKey,
+        direction: atlas_index::SourceRelationshipDirection,
+        offset: usize,
+        limit: usize,
+    ) -> Result<ProgressionPage<atlas_index::ProgressionPathNeighbor>, SearchError> {
+        Ok(self
+            .index
+            .read_progression_paths(key, direction, offset, limit)?)
+    }
+
     pub fn access_sources(
         &self,
         keys: &[RecordKey],

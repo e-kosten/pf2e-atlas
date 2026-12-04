@@ -5,6 +5,7 @@ import type {
   ProgressionRequirementView,
   RecordNavigationView,
 } from "../../generated/atlas";
+import { progressionConnectorsAreClear } from "./progressionGraphConnectors";
 import {
   layoutProgression,
   type GraphLayout,
@@ -127,6 +128,84 @@ function withDependents(view: GraphFixture) {
 }
 
 describe("Progression graph relationships", () => {
+  it("routes the Combat Grab providers to distinct ports on its card", async () => {
+    const providers = [
+      ["Wrestler Dedication", 2, 184],
+      ["Basic Maneuver", 4, 158],
+      ["Advanced Maneuver", 6, 185],
+      ["Fighter", undefined, 102],
+    ] as const;
+    const graph = start(overview(), "Combat Grab");
+    const root = graph.records.get("record:root")!;
+    const expanded = expandGraphBranch(graph, root, [
+      {
+        kind: "paths",
+        direction: "incoming",
+        page: {
+          entries: providers.map(([title, level]) => ({
+            record: {
+              navigation: navigation(title),
+              title,
+              level,
+              requirements: [],
+              witnesses: [],
+            },
+            access: [{ id: title, kind: "offer", label: "Feat", level: 4 }],
+          })),
+        },
+      },
+    ])!;
+    const contents = graphContents(expanded);
+    const sizes = new Map([
+      ["record:root", { width: 50, height: 146 }],
+      ...providers.map(
+        ([label, _, height]) => [`record:${label}`, { width: 50, height }] as const,
+      ),
+    ]);
+    const layout = await layoutProgression(contents, sizes);
+    expect(new Set(layout.edges.map(({ data }) => data?.targetOffset)).size).toBe(4);
+    expect(progressionConnectorsAreClear(layout)).toBe(true);
+  });
+
+  it("keeps an offer and named prerequisite between the same cards on one connector", () => {
+    const graph = start(overview(), "Root");
+    const root = graph.records.get("record:root")!;
+    const expanded = expandGraphBranch(graph, root, [
+      {
+        kind: "paths",
+        direction: "outgoing",
+        page: {
+          entries: [
+            {
+              record: dependent("option"),
+              access: [
+                {
+                  id: "offer",
+                  kind: "offer",
+                  label: "Archetype feat",
+                  level: 4,
+                  feat_level: 2,
+                  selector_level: null,
+                  evidence: null,
+                },
+              ],
+            },
+          ],
+        },
+      },
+    ])!;
+    const contents = canvasProgression(graphContents(expanded));
+    expect([...contents.relations.values()]).toEqual([
+      expect.objectContaining({
+        source: "record:root",
+        target: "record:option",
+        access: [expect.objectContaining({ id: "offer", level: 4 })],
+      }),
+    ]);
+    expect(shownDependents(contents, "record:root")).toEqual(["record:option"]);
+    expect(graphContents(collapse(expanded, "root", "down")!).items.size).toBe(1);
+  });
+
   it("keeps the authored muse qualifier next to the linked record title", () => {
     const view = overview();
     view.prerequisites = [

@@ -4,6 +4,8 @@ import type { ProgressionRequest, ProgressionView } from "../src/generated/atlas
 // Exact RecordKeys from the managed PF2e source pin.
 const BATTLE_MEDICINE = "feats-srd:wYerMk6F1RZb0Fwt";
 const MEDIC = "feats-srd:MJg24e9fJd7OASvF";
+const COMBAT_GRAB = "feats-srd:dF1HR6TqyMz03o6F";
+const WRESTLER = "feats-srd:5npovgLMUlvtot2J";
 const WAR_MAGE = "feats-srd:OlGO7dCLaghUXlQb";
 const PATHFINDER_AGENT = "feats-srd:QnB5ArlO4wlRXQ2E";
 const WERECREATURE = "feats-srd:AfreuohzCrdqJdRt";
@@ -112,13 +114,15 @@ async function routesThroughCards(canvas: Locator) {
     ].flatMap((stroke) => {
       const id = stroke.closest(".x6-edge")!.getAttribute("data-cell-id")!;
       const parts = JSON.parse(id) as string[];
-      // Expression routes, reference links, and routes whose join was simplified.
+      // Expression routes, access, reference links, and simplified joins.
       const [source, target] =
         parts.length === 4
           ? parts.slice(2)
-          : parts[0].startsWith("record:")
-            ? parts
-            : [parts[1], JSON.parse(parts[0])[3]];
+          : parts[0] === "access"
+            ? parts.slice(1)
+            : parts[0].startsWith("record:")
+              ? parts
+              : [parts[1], JSON.parse(parts[0])[3]];
       const transform = stroke.getScreenCTM()!;
       const length = stroke.getTotalLength();
       const crossed = new Set<string | null>();
@@ -140,6 +144,76 @@ async function routesThroughCards(canvas: Locator) {
     });
   });
 }
+
+test("opens the two Combat Grab offers and selects the Wrestler route on a phone", async ({
+  browser,
+  baseURL,
+}) => {
+  const context = await browser.newContext({
+    baseURL,
+    viewport: { width: 320, height: 550 },
+    hasTouch: true,
+    isMobile: true,
+    reducedMotion: "reduce",
+  });
+  try {
+    const page = await context.newPage();
+    const read = page.waitForResponse((response) => {
+      if (!response.url().endsWith("/api/records/progression")) return false;
+      const request: ProgressionRequest = response.request().postDataJSON();
+      return (
+        request.record_key === COMBAT_GRAB &&
+        request.read.kind === "paths" &&
+        request.read.direction === "incoming"
+      );
+    });
+    await page.goto(
+      `/records/${COMBAT_GRAB}?record_view=explore&record_tab=progression&record_progression_view=graph`,
+    );
+    const { result }: ProgressionView = await (await read).json();
+    if (result.kind !== "paths")
+      throw new Error("Expected incoming progression paths.");
+    const offering = result.page.entries.find(
+      ({ record }) => record.navigation.record_key === WRESTLER,
+    )?.access[0];
+    expect(offering).toMatchObject({
+      level: 4,
+      feat_level: 2,
+      evidence: { field: "/text/content" },
+      evidence_location: { field: "/text/content" },
+    });
+    const entry = page.getByRole("complementary", { name: "Selected graph entry" });
+    await expect(
+      entry.getByRole("button", { name: /^Fighter offers at level 2/ }),
+    ).toBeVisible();
+    await expect(
+      entry.getByRole("button", { name: /^Wrestler Dedication offers at level 4/ }),
+    ).toBeVisible();
+    await page.getByRole("button", { name: "Open fullscreen graph" }).tap();
+    const dialog = page.getByRole("dialog", { name: "Progression graph" });
+    await dialog.getByRole("button", { name: "Fit View" }).tap();
+    const path = dialog.locator(
+      `.x6-edge[data-cell-id*='record:${WRESTLER}'] path[stroke-width='1.5']`,
+    );
+    const { x, y } = await path.evaluate((element) => {
+      const svg = element as SVGPathElement;
+      const point = svg.getPointAtLength(svg.getTotalLength() / 2);
+      const screen = point.matrixTransform(svg.getScreenCTM()!);
+      return { x: screen.x, y: screen.y };
+    });
+    await page.touchscreen.tap(x, y);
+    await expect(path).toHaveClass(/progression-graph__selected-connector/);
+    const details = dialog.getByRole("complementary", {
+      name: "Selected graph connection",
+    });
+    await expect(details.getByRole("heading")).toHaveAccessibleName(
+      /Wrestler Dedication offers at level 4/,
+    );
+    await expect(details.getByText("Printed level 2", { exact: true })).toBeVisible();
+  } finally {
+    await context.close();
+  }
+});
 
 test("draws the qualified prerequisite beside its spell in the reverse graph", async ({
   page,
@@ -2600,6 +2674,15 @@ test("the sidebar and card each reveal the same 28 direct dependents in one clic
   await expect(dependents).toHaveCount(28);
   const expected = await dependents.allTextContents();
   expect(new Set(expected).size).toBe(28);
+  const access = inspector.getByRole("region", { name: "Offers and grants" });
+  await expect(access.getByRole("listitem")).toHaveCount(12);
+  await sidebar.click();
+  await expect(access.getByRole("listitem")).toHaveCount(30);
+  await expect(
+    access.getByRole("button", {
+      name: /grants Change Shape|grants at level 2.*Change Shape/,
+    }),
+  ).toBeVisible();
   await expect(sidebar).toHaveCount(0);
   await expect(card).toHaveCount(0);
   await inspector
@@ -2647,7 +2730,9 @@ test("keeps a newer zoom when a delayed expansion commits", async ({ page }) => 
     const manualCamera = await graphCamera(canvas);
     release();
     const inspector = page.getByRole("complementary", { name: "Selected graph entry" });
-    await expect(inspector.getByRole("listitem")).toHaveCount(28);
+    await expect(
+      inspector.getByRole("region", { name: "Required by" }).getByRole("listitem"),
+    ).toHaveCount(28);
     expect(await graphCamera(canvas)).toEqual(manualCamera);
     await expect(
       page.getByRole("status").filter({ hasText: "More entries off screen" }),
@@ -2745,10 +2830,17 @@ test("returns to the saved camera and settles an expansion interrupted by Read",
     expect(enlarged).not.toBe(initial);
     await sidebar.click();
     await requested;
-    expect(overviewRequests.map(({ read }) => read)).toEqual([
+    expect(
+      overviewRequests.map(({ read }) => read).filter(({ kind }) => kind !== "paths"),
+    ).toEqual([
       expect.objectContaining({ kind: "overview" }),
       { kind: "required_by", offset: 12 },
     ]);
+    expect(overviewRequests).toContainEqual(
+      expect.objectContaining({
+        read: { kind: "paths", direction: "incoming", offset: 0 },
+      }),
+    );
     await expect(sidebar).toHaveClass(/loading/);
     await expect(card).toHaveClass(/loading/);
     await page.getByRole("button", { name: "Read document", exact: true }).click();
@@ -2766,7 +2858,9 @@ test("returns to the saved camera and settles an expansion interrupted by Read",
     await expect(card).not.toHaveClass(/loading/);
     await expect(page.locator("[data-graph-node]:visible")).toHaveCount(1);
     await sidebar.click();
-    await expect(inspector.getByRole("listitem")).toHaveCount(28);
+    await expect(
+      inspector.getByRole("region", { name: "Required by" }).getByRole("listitem"),
+    ).toHaveCount(28);
   } finally {
     unblock();
   }
@@ -2819,7 +2913,9 @@ test("collapse supersedes a pending direct expansion and a new click can reopen 
     await expect(down).not.toHaveClass(/loading/);
     await expect(page.locator("[data-graph-node]:visible")).toHaveCount(1);
     await down.click();
-    await expect(inspector.getByRole("listitem")).toHaveCount(24);
+    await expect(
+      inspector.getByRole("region", { name: "Required by" }).getByRole("listitem"),
+    ).toHaveCount(24);
   } finally {
     unblock();
   }

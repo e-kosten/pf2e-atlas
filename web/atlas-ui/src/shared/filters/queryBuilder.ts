@@ -1,7 +1,7 @@
 import { dynamicChoiceGroup } from "./kindChoiceTree";
 import type { RuleGroupType, RuleType } from "react-querybuilder";
 import { commonCondition, type CommonCondition } from "./filterControls";
-import { isNamedPrerequisiteMode } from "./namedPrerequisiteMode";
+import { isProgressionDepth, isProgressionLinkType } from "./progressionFromOptions";
 import { ACTOR_METRIC_CHOOSERS } from "./actorMetricFields";
 import type {
   QueryPredicate,
@@ -17,7 +17,7 @@ export const COMPANION_PREREQUISITES = "feat.companion_prerequisites";
 export const BOOLEAN_CONDITION = "atlas:boolean-constant";
 export const LINK_CONDITION = "atlas:record-link";
 export const RELATED_CONDITION = "atlas:related-entries";
-export const NAMED_PREREQUISITE_CONDITION = "atlas:named-prerequisite";
+export const PROGRESSION_FROM_CONDITION = "atlas:progression-from";
 type PredicateGroup = RuleGroupType & {
   atlasSinglePredicate?: boolean;
   atlasNotClauseId?: string;
@@ -319,19 +319,22 @@ export function builderPredicate(
           ? { kind: "not", clause_id: rule.meta.atlasNotClauseId, predicate }
           : predicate,
       );
-    if (node.field === NAMED_PREREQUISITE_CONDITION) {
-      if (!node.value) continue;
+    if (node.field === PROGRESSION_FROM_CONDITION) {
+      const { recordKey, linkType } = node.value ?? {};
+      if (!recordKey) continue;
       if (
         scope !== null ||
-        !isNamedPrerequisiteMode(node.operator) ||
-        typeof node.value !== "string"
+        !isProgressionDepth(node.operator) ||
+        !isProgressionLinkType(linkType) ||
+        typeof recordKey !== "string"
       )
-        throw new Error("Choose a record and a named prerequisite mode");
+        throw new Error("Choose a starting record, link type and progression depth");
       append({
-        kind: "named_prerequisite",
+        kind: "progression_from",
         clause_id: node.id,
         mode: node.operator,
-        record_key: node.value,
+        record_key: recordKey,
+        link_type: linkType,
       });
       continue;
     }
@@ -543,14 +546,14 @@ function predicateNode(
     predicate.kind === "not"
   )
     return predicateBuilder(predicate, fields, scope);
-  if (predicate.kind === "named_prerequisite_anchor")
-    throw new Error("The prerequisite picker filter is fixed.");
-  if (predicate.kind === "named_prerequisite")
+  if (predicate.kind === "progression_from_anchor")
+    throw new Error("The progression picker filter is fixed.");
+  if (predicate.kind === "progression_from")
     return {
       id: predicate.clause_id,
-      field: NAMED_PREREQUISITE_CONDITION,
+      field: PROGRESSION_FROM_CONDITION,
       operator: predicate.mode,
-      value: predicate.record_key,
+      value: { recordKey: predicate.record_key, linkType: predicate.link_type },
     };
   if (predicate.kind === "related_match")
     return {

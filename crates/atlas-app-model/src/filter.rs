@@ -93,7 +93,7 @@ pub struct FilterEditorView {
     pub artifact_generation: String,
     pub relationship_clauses: Vec<crate::RelationshipClausePresentationView>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub named_prerequisite_records: Vec<NamedPrerequisiteRecordView>,
+    pub progression_from_records: Vec<ProgressionFromRecordView>,
     pub catalog_version: u32,
     pub limits: QueryLimits,
     pub groups: Vec<FilterEditorGroupView>,
@@ -107,7 +107,7 @@ pub struct FilterEditorView {
 }
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct NamedPrerequisiteRecordView {
+pub struct ProgressionFromRecordView {
     pub record_key: atlas_domain::RecordKey,
     pub title: Option<String>,
     pub source: Option<String>,

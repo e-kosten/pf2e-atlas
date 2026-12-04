@@ -296,7 +296,7 @@ export function SearchView({
           />
         )}
         <FilterControls
-          allowNamedPrerequisites
+          allowProgressionFrom
           key={reset.token ?? "search"}
           ref={filters}
           filterState={workspace}

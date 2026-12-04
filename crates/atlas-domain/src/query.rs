@@ -81,10 +81,19 @@ impl utoipa::PartialSchema for QueryLiteral {
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
-pub enum NamedPrerequisiteMode {
+pub enum ProgressionDepth {
     Direct,
     AnyDepth,
     Indirect,
+}
+
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ProgressionLinkType {
+    Prerequisites,
+    OffersAndGrants,
+    Any,
 }
 
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
@@ -102,10 +111,13 @@ pub struct QueryPredicate {
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum QueryExpression {
     /// Fixed eligibility for the record picker.
-    NamedPrerequisiteAnchor {},
-    NamedPrerequisite {
+    ProgressionFromAnchor {
+        link_type: ProgressionLinkType,
+    },
+    ProgressionFrom {
         record_key: crate::RecordKey,
-        mode: NamedPrerequisiteMode,
+        link_type: ProgressionLinkType,
+        mode: ProgressionDepth,
     },
     Relationship {
         relationship: crate::QueryRelationship,

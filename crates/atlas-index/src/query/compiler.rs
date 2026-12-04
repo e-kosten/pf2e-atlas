@@ -445,9 +445,10 @@ pub(super) fn scalar(value: &QueryLiteral) -> Result<Value, crate::IndexError> {
 }
 pub(crate) fn compile_predicate(
     query: &ValidatedQuery,
+    reader: Option<&crate::SqliteIndexReader>,
 ) -> Result<CompiledPredicate, crate::IndexError> {
     let mut parameters = Vec::new();
-    let tree = compile_tree(query.predicate(), None, &mut parameters)?;
+    let tree = compile_tree(query.predicate(), None, reader, &mut parameters)?;
     let mut proofs = Vec::new();
     tree.positive_proofs(true, "1", &mut proofs);
     let expression = tree.truth;
@@ -504,9 +505,10 @@ impl CompiledTruth {
 pub(crate) fn compile_node(
     p: &QueryPredicate,
     scope: Option<&str>,
+    reader: Option<&crate::SqliteIndexReader>,
     parameters: &mut Vec<Value>,
 ) -> Result<String, crate::IndexError> {
-    Ok(compile_tree(p, scope, parameters)?.truth)
+    Ok(compile_tree(p, scope, reader, parameters)?.truth)
 }
 
 fn comparison_field(d: &Descriptor, scope: Option<&str>) -> BoundField {
@@ -535,6 +537,7 @@ fn comparison_field(d: &Descriptor, scope: Option<&str>) -> BoundField {
 fn compile_tree(
     p: &QueryPredicate,
     scope: Option<&str>,
+    reader: Option<&crate::SqliteIndexReader>,
     parameters: &mut Vec<Value>,
 ) -> Result<CompiledTruth, crate::IndexError> {
     let mut children_trees = Vec::new();
@@ -542,12 +545,18 @@ fn compile_tree(
         format!("CASE WHEN ({state})='value' THEN ({value}) ELSE NULL END")
     };
     let truth = match &p.expression {
-        QueryExpression::NamedPrerequisiteAnchor {} => {
-            crate::progression::compile_named_prerequisite_anchor()
+        QueryExpression::ProgressionFromAnchor { link_type } => {
+            crate::progression_paths::compile_progression_from_anchor(
+                reader, *link_type, parameters,
+            )?
         }
-        QueryExpression::NamedPrerequisite { record_key, mode } => {
-            crate::progression::compile_named_prerequisite(record_key, *mode, parameters)
-        }
+        QueryExpression::ProgressionFrom {
+            record_key,
+            link_type,
+            mode,
+        } => crate::progression_paths::compile_progression_from(
+            reader, record_key, *link_type, *mode, parameters,
+        )?,
         QueryExpression::Relationship { relationship } => {
             crate::relationship_query::compile_relationship(relationship, parameters)?
         }
@@ -556,7 +565,7 @@ fn compile_tree(
             include_contents,
             predicate,
         } => {
-            let related = compile_tree(predicate, None, parameters)?.truth;
+            let related = compile_tree(predicate, None, reader, parameters)?.truth;
             crate::relationship_query::compile_related_match(
                 *direction,
                 *include_contents,
@@ -691,7 +700,7 @@ fn compile_tree(
             let d = checked_descriptor(None, collection)?;
             let state = bound_field(d, None).state;
             let relation = member_relation(d, None, "c")?;
-            let child = compile_tree(predicate, Some(collection), parameters)?.truth;
+            let child = compile_tree(predicate, Some(collection), reader, parameters)?.truth;
             let child = if matches!(d.binding, Binding::Embedded { .. }) {
                 format!("CASE WHEN c.source_type_state='value' THEN ({child}) ELSE NULL END")
             } else {
@@ -714,7 +723,7 @@ fn compile_tree(
                 children
                     .iter()
                     .map(|c| {
-                        let tree = compile_tree(c, scope, parameters)?;
+                        let tree = compile_tree(c, scope, reader, parameters)?;
                         let truth = tree.truth.clone();
                         children_trees.push(tree);
                         Ok::<_, crate::IndexError>(truth)
@@ -724,7 +733,7 @@ fn compile_tree(
             )
         }
         QueryExpression::Not { predicate } => {
-            let tree = compile_tree(predicate, scope, parameters)?;
+            let tree = compile_tree(predicate, scope, reader, parameters)?;
             let truth = format!("NOT ({})", tree.truth);
             children_trees.push(tree);
             truth

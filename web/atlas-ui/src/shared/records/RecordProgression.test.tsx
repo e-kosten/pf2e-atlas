@@ -12,6 +12,7 @@ import {
 import { createAtlasRouter } from "../../app/router";
 import type {
   ProgressionOverviewView,
+  ProgressionPathEntryView,
   ProgressionRequest,
   ProgressionRequirementView,
   ProgressionView,
@@ -169,15 +170,26 @@ beforeEach(() => {
   }));
 });
 
-function setupGraph() {
+function setupGraph(incoming: ProgressionPathEntryView[] = []) {
   getProgression.mockImplementation(async (request: ProgressionRequest) => {
     switch (request.read.kind) {
       case "prerequisites":
         return response(request, { kind: "prerequisites", prerequisites: [] });
       case "required_by":
         return response(request, { kind: "required_by", page: { entries: [] } });
+      case "paths":
+        return response(request, {
+          kind: "paths",
+          direction: request.read.direction,
+          page: { entries: request.read.direction === "incoming" ? incoming : [] },
+        });
       default:
-        return overview(request, { prerequisites: [alternatives] });
+        return overview(
+          request,
+          incoming.length
+            ? { has_graph_paths: true }
+            : { prerequisites: [alternatives] },
+        );
     }
   });
   const detail = detailFixture(speaker.record_key, "Speaker’s Defense");
@@ -214,6 +226,43 @@ it("opens a record drawer from the graph even without an inherited reference han
     await screen.findByRole("dialog", { name: "Speaker’s Defense" }),
   ).toBeVisible();
   expect(router.latestLocation.href).toBe(graphPath);
+});
+
+it("opens an access-only graph and inspects the route level separately from the printed level", async () => {
+  setupGraph([
+    {
+      record: {
+        navigation: heritage,
+        title: "Budding Speaker",
+        requirements: [],
+        witnesses: [],
+      },
+      access: [
+        {
+          id: "offering",
+          kind: "offer",
+          label: "Archetype feat",
+          level: 4,
+          feat_level: 2,
+          selector_level: null,
+          evidence: heritage,
+        },
+      ],
+    },
+  ]);
+  expect(await screen.findByTestId("painted-graph")).toBeVisible();
+  expect(screen.getByRole("heading", { name: "Available through" })).toBeVisible();
+  fireEvent.click(
+    screen.getByRole("button", { name: /Budding Speaker offers at level 4/ }),
+  );
+  const inspector = await screen.findByRole("complementary", {
+    name: "Selected graph connection",
+  });
+  expect(within(inspector).getByText("Printed level 2")).toBeVisible();
+  expect(within(inspector).getByRole("link", { name: "Source" })).toHaveAttribute(
+    "href",
+    expect.stringContaining(heritage.record_key),
+  );
 });
 
 describe("graph layout recovery", () => {
@@ -326,7 +375,13 @@ it("keeps the mounted List while a cold Graph layout is prepared", async () => {
       ? overview(request, { prerequisites: [alternatives] })
       : request.read.kind === "prerequisites"
         ? response(request, { kind: "prerequisites", prerequisites: [] })
-        : response(request, { kind: "required_by", page: { entries: [] } }),
+        : request.read.kind === "paths"
+          ? response(request, {
+              kind: "paths",
+              direction: request.read.direction,
+              page: { entries: [] },
+            })
+          : response(request, { kind: "required_by", page: { entries: [] } }),
   );
 
   try {
