@@ -153,7 +153,13 @@
   block-size: 100%;
 }
 .progression-graph--fullscreen .progression-graph__legend {
-  padding-block: 0 8px;
+  align-items: center;
+  block-size: 32px;
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  padding-block: 0;
+  scrollbar-width: thin;
+  white-space: nowrap;
 }
 .progression-graph--fullscreen .progression-graph__canvas {
   height: 100%;

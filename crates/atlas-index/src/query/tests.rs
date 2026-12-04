@@ -775,6 +775,49 @@ fn explicit_value_counts_use_independent_counterfactual_root_sets_and_scopes() {
 }
 
 #[test]
+fn grouped_text_counts_keep_family_guards_for_shared_columns() {
+    use crate::discovery::{QueryFacetContext, QueryValueCountsRequest, field_value_counts};
+    let db = database();
+    for (id, family, size) in [
+        (1, "npc", "med"),
+        (2, "equipment", "sm"),
+        (3, "ancestry", "med"),
+    ] {
+        root(&db, id, family, "common");
+        db.execute(
+            "UPDATE records SET size_state='value', size=?2 WHERE record_id=?1",
+            rusqlite::params![id, size],
+        )
+        .unwrap();
+    }
+    for (field, expected) in [
+        ("body.size", [1, 0]),
+        ("physical.size", [0, 1]),
+        ("ancestry.default_size", [1, 0]),
+    ] {
+        let request = QueryValueCountsRequest {
+            field: field.into(),
+            clause_id: None,
+            query: parse_where("true").unwrap(),
+            context: QueryFacetContext::default(),
+            values: ["med", "sm"]
+                .map(|size| QueryLiteral::String(size.into()))
+                .to_vec(),
+        };
+        let counts = available(field_value_counts(&db, None, &request).unwrap());
+        assert_eq!(
+            counts
+                .options
+                .iter()
+                .map(|option| option.distinct_roots)
+                .collect::<Vec<_>>(),
+            expected,
+            "{field}"
+        );
+    }
+}
+
+#[test]
 fn grouped_trait_counts_exclude_the_selected_root_clause_and_keep_eligible_roots() {
     use crate::discovery::{QueryFacetContext, QueryValueCountsRequest, field_value_counts};
     let db = database();

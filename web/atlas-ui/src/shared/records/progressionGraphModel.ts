@@ -119,18 +119,10 @@ export function graphContents(graph: GraphModel): GraphContents {
         addRequirement(child, id, entry.kind === "any_of");
     }
   }
-  // When the referenced record is visible in its own right, link it to each
-  // qualified occurrence without turning the record into proof of that condition.
-  for (const { source, target } of references) {
-    if (!items.has(source)) continue;
-    const id = JSON.stringify([source, target]);
-    relations.set(id, { id, source, target, alternative: false, reference: true });
-  }
   const requirementsByPair = new Map(
     [...relations.values()]
       .filter(
         (edge) =>
-          !edge.reference &&
           items.get(edge.source)?.kind === "record" &&
           items.get(edge.target)?.kind === "record",
       )
@@ -160,6 +152,13 @@ export function graphContents(graph: GraphModel): GraphContents {
       optionRequirements: graph.requirements.get(target) ?? optionRequirements,
     });
   }
+  // When the referenced record is visible in its own right, link it to each
+  // qualified occurrence without turning the record into proof of that condition.
+  for (const { source, target } of references) {
+    if (!items.has(source)) continue;
+    const id = JSON.stringify([source, target]);
+    relations.set(id, { id, source, target, alternative: false, reference: true });
+  }
   return { items, relations };
 }
 
@@ -186,16 +185,6 @@ function directRequirementId(
     )
       return requirementId(target, entry.path, source, target);
   }
-}
-
-export function accessLabel({ kind, level }: ProgressionPathAccessView) {
-  const phrase =
-    kind === "grant"
-      ? "Grants"
-      : kind === "required_dedication"
-        ? "Requires dedication"
-        : "Offers";
-  return level != null ? `${phrase} at level ${level}` : phrase;
 }
 
 function entryItem(entry: ProgressionEntryView): GraphItem {

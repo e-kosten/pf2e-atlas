@@ -37,7 +37,6 @@ import type { RecordReferenceHandler } from "./PreparedContent";
 import { useReferenceRecordNavigation } from "./ReferenceHelp";
 import { ReferenceHelpHost } from "./ReferenceHelpHost";
 import {
-  accessLabel,
   isJoin,
   shownDependents,
   type GraphBranchPage,
@@ -61,6 +60,7 @@ import type { ExpansionFraming, GraphViewport } from "./progressionGraphCamera";
 import type { GraphOrientation } from "./progressionGraphOrientation";
 import { edgeStyle, type ProgressionEdge } from "./progressionGraphLayout";
 import {
+  accessLabel,
   connectionRoles,
   connectionStyles,
   connectionTreatment,
@@ -69,7 +69,7 @@ import {
 } from "./progressionGraphPresentation";
 import { ProgressionError } from "./ProgressionError";
 import {
-  hasProgressionGraph,
+  progressionNeedsReload,
   progressionQuery,
   type ProgressionOverview,
 } from "./recordExploreQueries";
@@ -121,7 +121,7 @@ export default function ProgressionGraph(props: Props) {
       kind: "overview",
     }),
   );
-  const graphAvailable = overview.data && hasProgressionGraph(overview.data);
+  const graphAvailable = overview.data && overview.data.result.has_graph_paths === true;
   const incoming = useQuery({
     ...progressionQuery(detail.selected.record_key, detail.artifact_generation, {
       kind: "paths",
@@ -129,13 +129,16 @@ export default function ProgressionGraph(props: Props) {
       offset: 0,
     }),
     enabled: !!graphAvailable,
+    retryOnMount: false,
   });
-  const error = overview.error ?? incoming.error;
+  const error =
+    overview.error ?? (progressionNeedsReload(incoming.error) ? incoming.error : null);
   const settledWithoutLayout = !!error || graphAvailable === false;
+  const incomingSettled = incoming.isFetched;
   useLayoutEffect(() => {
     if (settledWithoutLayout) onPrepared?.();
   }, [onPrepared, settledWithoutLayout]);
-  if (onPrepared && (!graphAvailable || !incoming.data)) return null;
+  if (onPrepared && (settledWithoutLayout || !incomingSettled)) return null;
   if (error) {
     return (
       <ProgressionError
@@ -169,13 +172,13 @@ export default function ProgressionGraph(props: Props) {
       </Empty>
     );
   }
-  if (!incoming.data) return <LoadingStatus label="Loading progression paths…" />;
+  if (!incomingSettled) return <LoadingStatus label="Loading progression paths…" />;
   const graph = (
     <GraphWorkspace
       {...props}
       onReference={onReference}
       overview={overview.data}
-      incoming={incoming.data.result}
+      incoming={incoming.data?.result}
     />
   );
   return onReference ? (
@@ -204,7 +207,7 @@ function GraphWorkspace({
   incoming,
 }: Props & {
   overview: ProgressionOverview;
-  incoming: Extract<GraphBranchPage, { kind: "paths" }>;
+  incoming: Extract<GraphBranchPage, { kind: "paths" }> | undefined;
 }) {
   // A touch tap or restored focus can leave a tooltip over neighboring controls.
   const showTooltips = useSyncExternalStore(
@@ -539,7 +542,7 @@ function GraphWorkspace({
     (providers.length > 0 ||
       (navigation?.record_key === overview.record.navigation.record_key &&
         !overview.result.prerequisites.length &&
-        incoming.page.entries.some(({ access }) => access.length)));
+        incoming?.page.entries.some(({ access }) => access.length)));
 
   const canvas = (
     <ProgressionGraphCanvas
@@ -863,11 +866,13 @@ function GraphWorkspace({
     </aside>
   );
   const treatments = new Set(layout.edges.map(connectionTreatment));
-  const legend = treatments.size > 0 && (
+  const hasLegend = treatments.size > 0;
+  const legend = (
     <div
       className="progression-graph__legend"
-      role="group"
-      aria-label="Connection legend"
+      role={hasLegend ? "group" : undefined}
+      aria-label={hasLegend ? "Connection legend" : undefined}
+      tabIndex={placement.fullscreen && treatments.size > 1 ? 0 : undefined}
     >
       {(Object.keys(connectionStyles) as ConnectionTreatment[])
         .filter((kind) => treatments.has(kind))
@@ -910,7 +915,7 @@ function GraphWorkspace({
           </div>
         )}
       </AtlasModal>
-      {!placement.fullscreen && legend}
+      {!placement.fullscreen && hasLegend && legend}
     </section>
   );
 }

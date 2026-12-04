@@ -9,6 +9,13 @@ use atlas_record::source_content::{ContentReferenceResolution, ContentReferenceT
 use rusqlite::{Connection, params};
 use std::collections::BTreeMap;
 
+pub(crate) const FIXED_FEAT_GRANT_CANDIDATE: &str = "r.pack_id='feats-srd'
+    AND r.document_kind='Item' AND r.source_type='feat'
+    AND o.field_path GLOB '/system/rules/*/uuid'
+    AND (SELECT count(DISTINCT tm.value) FROM trait_members tm
+         WHERE tm.record_key=r.key AND tm.owners_json='[]'
+           AND tm.value IN ('archetype', 'dedication'))=2";
+
 pub(crate) fn publish(
     c: &Connection,
     spool: &PublicationSpool,
@@ -155,8 +162,7 @@ impl SqliteIndexReader {
         let sql = format!(
             "{} WHERE {selection}=?1 AND o.origin='structured' AND o.kind='DeclaredGrant'
              AND o.resolution='resolved_record' AND o.owners_json='[]'
-             AND o.field_path GLOB '/system/rules/*/uuid'
-             AND r.pack_id='feats-srd' AND r.document_kind='Item' AND r.source_type='feat'
+             AND {FIXED_FEAT_GRANT_CANDIDATE}
              ORDER BY r.key,o.ordinal",
             crate::read_content::RELATIONSHIP_SELECT
         );

@@ -264,7 +264,7 @@ fn path_page(
                     mechanism,
                     ancestry_trait,
                 } => {
-                    let (kind, label) = path_access_label(kind);
+                    let (kind, label) = path_access_label(kind, mechanism.as_deref());
                     let mut notes = mechanism
                         .as_deref()
                         .map(access::access_notes)
@@ -326,7 +326,10 @@ fn path_page(
     })
 }
 
-fn path_access_label(kind: ProgressionAccessKind) -> (ProgressionPathAccessKind, &'static str) {
+fn path_access_label(
+    kind: ProgressionAccessKind,
+    mechanism: Option<&AccessMechanism>,
+) -> (ProgressionPathAccessKind, &'static str) {
     use ProgressionAccessKind::*;
     use ProgressionPathAccessKind::{Grant, Offer, RequiredDedication};
     let role = if kind.is_grant() {
@@ -337,7 +340,7 @@ fn path_access_label(kind: ProgressionAccessKind) -> (ProgressionPathAccessKind,
         Offer
     };
     let label = match kind {
-        ArchetypeFeat => "Archetype feat",
+        ArchetypeFeat => mechanism.map_or("Archetype feat", access::slot),
         ClassFeat => "Class feat",
         ClassOption => "Class choice",
         ClassArchetypeEntry => "Class archetype",

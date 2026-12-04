@@ -260,7 +260,7 @@ async function arrange(
 export function useProgressionGraph(
   detail: RecordDetailView,
   overview: ProgressionOverview,
-  incoming: Extract<GraphBranchPage, { kind: "paths" }>,
+  incoming: Extract<GraphBranchPage, { kind: "paths" }> | undefined,
   visit: string,
   surface: RefObject<HTMLDivElement | null>,
 ) {
@@ -298,9 +298,10 @@ export function useProgressionGraph(
       detail.record.title,
       detail.record.level ?? undefined,
     );
-    return (
-      expandGraphBranch(graph, graph.records.get(graph.anchor)!, [incoming]) ?? graph
-    );
+    return incoming
+      ? (expandGraphBranch(graph, graph.records.get(graph.anchor)!, [incoming]) ??
+          graph)
+      : graph;
   }, [overview, incoming, detail.record.title, detail.record.level]);
 
   useLayoutEffect(() => {
@@ -417,6 +418,11 @@ export function useProgressionGraph(
     for (const [id, read] of reads) {
       if (owner.probing.size >= concurrentReads) break;
       if (owner.probing.has(id)) continue;
+      if (
+        read.staleTime !== 0 &&
+        client.getQueryState(read.queryKey)?.status === "error"
+      )
+        continue;
       owner.probing.add(id);
       void client
         .fetchQuery(read)
@@ -532,6 +538,7 @@ export function useProgressionGraph(
 
     async function run() {
       const pages: GraphBranchPage[] = [];
+      let readFailure: Error | undefined;
       if (navigation && direction && current && item) {
         const recordKey = navigation.record_key;
         let graph = current.graph;
@@ -545,34 +552,35 @@ export function useProgressionGraph(
           const visible = graphContents(graph).items;
           const added: GraphBranchPage[] = [];
           let offset = 0;
-          while (valid()) {
-            const page =
-              (family === "requirements"
-                ? overviewBranch(overview, recordKey, direction, offset)
-                : undefined) ??
-              (
-                await client
-                  .fetchQuery(
+          try {
+            while (valid()) {
+              const page =
+                (family === "requirements"
+                  ? overviewBranch(overview, recordKey, direction, offset)
+                  : undefined) ??
+                (
+                  await client.fetchQuery(
                     branchRead(recordKey, generation, direction, offset, family),
                   )
-                  .catch((error: unknown) => {
-                    invalidate(owner, error);
-                    throw error;
-                  })
-              ).result;
-            if (!valid()) break;
-            const additions = [...branchAdditions(graph, item, page)];
-            if (additions.length) added.push(page);
-            // Existing cards can gain more witnesses without growing the canvas.
-            // Limit new access cards to one page per expansion.
-            if (
-              family === "paths" &&
-              additions.some(({ item }) => !visible.has(recordId(item.navigation!)))
-            )
-              break;
-            const next = continuation(page, offset);
-            if (next == null) break;
-            offset = next;
+                ).result;
+              if (!valid()) break;
+              const additions = [...branchAdditions(graph, item, page)];
+              if (additions.length) added.push(page);
+              // Existing cards can gain more witnesses without growing the canvas.
+              // Limit new access cards to one page per expansion.
+              if (
+                family === "paths" &&
+                additions.some(({ item }) => !visible.has(recordId(item.navigation!)))
+              )
+                break;
+              const next = continuation(page, offset);
+              if (next == null) break;
+              offset = next;
+            }
+          } catch (error) {
+            invalidate(owner, error);
+            if (!valid()) return;
+            readFailure ??= asError(error);
           }
           if (family === "requirements")
             graph = expandGraphBranch(graph, item, added) ?? graph;
@@ -619,6 +627,7 @@ export function useProgressionGraph(
       });
       owner.queue = commit.catch(() => undefined);
       await commit;
+      if (readFailure) throw readFailure;
     }
 
     void run().then(

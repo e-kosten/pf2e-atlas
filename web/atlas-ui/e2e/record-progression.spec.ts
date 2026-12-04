@@ -263,6 +263,124 @@ test("distinguishes all connection treatments present in the War Mage graph", as
   ).toBeVisible();
 });
 
+test("shows a qualified reference to a visible required-dedication provider", async ({
+  page,
+}) => {
+  await page.goto(
+    "/records/feats-srd:HIu1miRRGvGvHevN?record_view=explore&record_tab=progression&record_progression_view=graph",
+  );
+  const entry = page.getByRole("complementary", { name: "Selected graph entry" });
+  await expect(
+    entry.getByRole("region", { name: "Available through" }).getByRole("button", {
+      name: /Seneschal requires dedication at level 2/,
+    }),
+  ).toBeVisible();
+  const legend = page.getByRole("group", { name: "Connection legend" });
+  await expect(legend.getByText("Required dedication", { exact: true })).toBeVisible();
+  await expect(legend.getByText("Referenced record", { exact: true })).toBeVisible();
+});
+
+test("keeps initial prerequisites visible when incoming access fails", async ({
+  page,
+}) => {
+  let failAccess = true;
+  const retryRequested = Promise.withResolvers<void>();
+  const release = Promise.withResolvers<void>();
+  await page.route("**/api/records/progression", async (route) => {
+    const { record_key, read }: ProgressionRequest = route.request().postDataJSON();
+    if (
+      record_key === DOCTORS_VISITATION &&
+      read.kind === "paths" &&
+      read.direction === "incoming"
+    ) {
+      if (failAccess) {
+        await route.abort();
+        return;
+      }
+      retryRequested.resolve();
+      await release.promise;
+    }
+    await route.continue();
+  });
+  await page.goto(
+    `/records/${DOCTORS_VISITATION}?record_view=explore&record_tab=progression&record_progression_view=graph`,
+  );
+  const entry = page.getByRole("complementary", { name: "Selected graph entry" });
+  const retry = entry.getByRole("button", { name: "Retry prerequisites", exact: true });
+  await expect(retry).toBeVisible();
+  const prerequisite = entry
+    .getByRole("region", { name: "Prerequisites" })
+    .getByRole("button", {
+      name: "Medic Dedication",
+      exact: true,
+    });
+  await expect(prerequisite).toBeVisible();
+
+  try {
+    failAccess = false;
+    await retry.click();
+    await retryRequested.promise;
+    await expect(prerequisite).toBeVisible();
+    release.resolve();
+    await expect(
+      entry.getByRole("region", { name: "Available through" }).getByRole("button", {
+        name: /Medic Dedication offers at level 4/,
+      }),
+    ).toBeVisible();
+    await expect(retry).toBeHidden();
+  } finally {
+    release.resolve();
+  }
+});
+
+test("expands ready dependents when the access request fails and then retries it", async ({
+  page,
+}) => {
+  let failAccess = true;
+  await page.route("**/api/records/progression", async (route) => {
+    const { record_key, read }: ProgressionRequest = route.request().postDataJSON();
+    if (
+      failAccess &&
+      record_key === MEDIC &&
+      read.kind === "paths" &&
+      read.direction === "outgoing"
+    ) {
+      await route.abort();
+      return;
+    }
+    await route.continue();
+  });
+  await page.goto(
+    `/records/${MEDIC}?record_view=explore&record_tab=progression&record_progression_view=graph`,
+  );
+  const entry = page.getByRole("complementary", { name: "Selected graph entry" });
+  await entry
+    .getByRole("button", { name: "Expand downstream connections", exact: true })
+    .click();
+  const retry = entry.getByRole("button", {
+    name: "Retry downstream connections",
+    exact: true,
+  });
+  await expect(retry).toBeVisible();
+  const dependent = entry
+    .getByRole("region", { name: "Required by" })
+    .getByRole("button", {
+      name: "Doctor's Visitation",
+      exact: true,
+    });
+  await expect(dependent).toBeVisible();
+
+  failAccess = false;
+  await retry.click();
+  await expect(
+    entry.getByRole("region", { name: "Access routes" }).getByRole("button", {
+      name: /offers at level 4.*Doctor.s Visitation/,
+    }),
+  ).toBeVisible();
+  await expect(dependent).toBeVisible();
+  await expect(retry).toBeHidden();
+});
+
 test("shows the Medic prerequisite and offer on one selectable connection", async ({
   page,
 }) => {

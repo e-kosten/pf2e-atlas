@@ -81,14 +81,6 @@ export async function loadProgression<Read extends ProgressionRead>(
   return view;
 }
 
-export function hasProgressionGraph({ result }: ProgressionOverview) {
-  return (
-    result.has_graph_paths ||
-    result.prerequisites.length > 0 ||
-    result.required_by.entries.length > 0
-  );
-}
-
 export function progressionQuery<Read extends ProgressionRead>(
   recordKey: string,
   generation: string,

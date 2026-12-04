@@ -546,7 +546,7 @@ pub(crate) fn field_value_counts(
             &request.context,
             member.as_ref(),
         )?;
-        prerequisite_options(values, &selection, &counts)
+        string_count_options(values, &selection, &counts)
     } else {
         count_options(
             (connection, reader),
@@ -679,7 +679,7 @@ fn validate_prerequisite_replacements(
     Ok(())
 }
 
-fn prerequisite_options(
+fn string_count_options(
     values: Vec<QueryLiteral>,
     selected: &[QueryLiteral],
     counts: &BTreeMap<String, u64>,
@@ -730,7 +730,11 @@ fn count_options(
         |value: &QueryLiteral| replacement_query(d, query, clause_id, root_base.as_ref(), value);
     let grouped_traits =
         matches!(d.binding, Binding::Traits) && d.definition.scope.is_none() && values.len() > 1;
-    if (d.definition.id == "actions" && !values.is_empty()) || grouped_traits {
+    let grouped_strings = matches!(d.binding, Binding::Common { .. })
+        && d.definition.scope.is_none()
+        && d.definition.field_type == QueryFieldType::String
+        && values.len() > 1;
+    if (d.definition.id == "actions" && !values.is_empty()) || grouped_traits || grouped_strings {
         // Keep the same per-choice validation limits while sharing the database scan.
         for value in &values {
             with_choice(value)?;
@@ -751,26 +755,19 @@ fn count_options(
         };
         let slot = format!("?{}", parameters.len() + 1);
         parameters.push(Value::Text(serde_json::to_string(&values)?));
-        let sql = crate::query::grouped_root_set_counts(d, &eligible, &slot).ok_or_else(|| {
-            IndexError::Invalid(format!("{} requires a root set binding", d.definition.id))
+        let sql = crate::query::grouped_root_counts(d, &eligible, &slot).ok_or_else(|| {
+            IndexError::Invalid(format!(
+                "{} requires a grouped root binding",
+                d.definition.id
+            ))
         })?;
         let counts = connection
             .prepare(&sql)?
             .query_map(params_from_iter(&parameters), |row| {
-                Ok((QueryLiteral::String(row.get(0)?), row.get::<_, u64>(1)?))
+                Ok((row.get(0)?, row.get(1)?))
             })?
-            .collect::<Result<Vec<_>, _>>()?;
-        return Ok(values
-            .into_iter()
-            .map(|value| QueryValueOption {
-                selected: selected.contains(&value),
-                distinct_roots: counts
-                    .iter()
-                    .find(|(key, _)| key == &value)
-                    .map_or(0, |(_, count)| *count),
-                value,
-            })
-            .collect());
+            .collect::<Result<BTreeMap<_, _>, _>>()?;
+        return Ok(string_count_options(values, selected, &counts));
     }
     let mut options = Vec::new();
     for value in values {
@@ -996,7 +993,7 @@ pub(crate) fn field_values(
         kind_options(d, &base, page, &selected, &counts)?
     } else if let Some(counts) = prerequisite_counts {
         validate_prerequisite_replacements(d, &request.query, clause_id, &page)?;
-        prerequisite_options(page, &selected, &counts)
+        string_count_options(page, &selected, &counts)
     } else {
         count_options(
             (connection, reader),

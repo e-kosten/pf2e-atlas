@@ -349,18 +349,25 @@ function discoveryIdentity(value?: {
   if (!value) return null;
   const { filter: _filter, ...identity } = value.context;
   void _filter;
-  function containsLink(node: QueryPredicate | null): boolean {
+  function containsPathFilter(node: QueryPredicate | null): boolean {
     if (!node) return false;
-    if (node.kind === "relationship") return true;
+    if (
+      node.kind === "relationship" ||
+      node.kind === "progression_from" ||
+      node.kind === "progression_from_anchor"
+    )
+      return true;
     if (node.kind === "all_of" || node.kind === "any_of")
-      return node.children.some(containsLink);
+      return node.children.some(containsPathFilter);
     if (node.kind === "not" || node.kind === "exists")
-      return containsLink(node.predicate);
+      return containsPathFilter(node.predicate);
     return false;
   }
   // Ordinary selection edits can retain provisional labels. Do not carry them
-  // across changes in relationship eligibility, including its Boolean placement.
-  return containsLink(_filter ?? null) ? { ...identity, filter: _filter } : identity;
+  // across changes in relationship or progression eligibility, including its Boolean placement.
+  return containsPathFilter(_filter ?? null)
+    ? { ...identity, filter: _filter }
+    : identity;
 }
 
 export const VOCABULARY_PAGE_SIZE = 40;

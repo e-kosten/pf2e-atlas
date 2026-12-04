@@ -425,7 +425,7 @@ fn explicit_entry(
     row
 }
 
-fn slot(mechanism: &AccessMechanism) -> &'static str {
+pub(super) fn slot(mechanism: &AccessMechanism) -> &'static str {
     match mechanism {
         AccessMechanism::ArchetypeFeat { skill: true, .. } => "Skill feat",
         AccessMechanism::ArchetypeFeat { .. } => "Archetype feat",
@@ -536,27 +536,25 @@ fn native_routes(
             routes.push(entry(retrieval, class, display_level(record), "Class feat"));
         }
     }
-    {
-        let grants = retrieval.access_grants_for(std::slice::from_ref(&record.key))?;
-        let keys = grants
-            .iter()
-            .map(|grant| grant.locator.record.clone())
-            .collect::<Vec<_>>();
-        let records = retrieval
-            .get_records(GetRecordsRequest { record_keys: &keys })?
-            .records;
-        let sources = retrieval.access_sources(&keys)?;
-        for grant in grants {
-            let owner = &grant.locator.record;
-            if let Some(class) = records.iter().find(|class| &class.key == owner)
-                && verified_class(class).is_some()
-                && let Some(source) = sources.iter().find(|source| source.key() == owner)
-                && let Some(authored_target) = grant.authored_target.as_deref()
-                && let Some(level) =
-                    checked_class_grant_level(source, &grant.locator.field, authored_target)
-            {
-                routes.push(entry(retrieval, class, level, "Scheduled grant"));
-            }
+    let grants = retrieval.access_grants_for(std::slice::from_ref(&record.key))?;
+    let keys = grants
+        .iter()
+        .map(|grant| grant.locator.record.clone())
+        .collect::<Vec<_>>();
+    let records = retrieval
+        .get_records(GetRecordsRequest { record_keys: &keys })?
+        .records;
+    let sources = retrieval.access_sources(&keys)?;
+    for grant in grants {
+        let owner = &grant.locator.record;
+        if let Some(class) = records.iter().find(|class| &class.key == owner)
+            && verified_class(class).is_some()
+            && let Some(source) = sources.iter().find(|source| source.key() == owner)
+            && let Some(authored_target) = grant.authored_target.as_deref()
+            && let Some(level) =
+                checked_class_grant_level(source, &grant.locator.field, authored_target)
+        {
+            routes.push(entry(retrieval, class, level, "Scheduled grant"));
         }
     }
     Ok(routes)

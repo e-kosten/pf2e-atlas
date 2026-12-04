@@ -29,4 +29,14 @@ export function connectionTreatment(edge: GraphRelation): ConnectionTreatment {
   return roles.length > 1 ? "multiple" : roles[0];
 }
 
+export function accessLabel({ kind, level }: ProgressionPathAccessView) {
+  const phrase =
+    kind === "grant"
+      ? "Grants"
+      : kind === "required_dedication"
+        ? "Requires dedication"
+        : "Offers";
+  return level != null ? `${phrase} at level ${level}` : phrase;
+}
+
 export const downstreamConnections = "downstream connections";

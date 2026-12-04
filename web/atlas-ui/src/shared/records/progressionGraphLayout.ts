@@ -1,11 +1,14 @@
 import {
-  accessLabel,
   isJoin,
   type GraphItem,
   type GraphContents,
   type GraphRelation,
 } from "./progressionGraphModel";
-import { connectionRoles, connectionStyles } from "./progressionGraphPresentation";
+import {
+  accessLabel,
+  connectionRoles,
+  connectionStyles,
+} from "./progressionGraphPresentation";
 
 export type GraphPoint = { x: number; y: number };
 export type ProgressionNode = {

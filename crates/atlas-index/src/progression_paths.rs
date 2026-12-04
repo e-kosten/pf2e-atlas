@@ -1,6 +1,7 @@
 //! Read-time progression connections shared by graph pages and query membership.
 use crate::{
     IndexError, ProgressionPage, SourceRelationshipDirection, SqliteIndexReader,
+    feat_access::FIXED_FEAT_GRANT_CANDIDATE,
     progression::{indexed_key, page, query_limit},
     query::compiler::parameter,
 };
@@ -363,25 +364,22 @@ impl SqliteIndexReader {
         endpoint: Option<(&RecordKey, SourceRelationshipDirection)>,
     ) -> Result<String, IndexError> {
         let position = match endpoint.map(|(_, direction)| direction) {
-            Some(SourceRelationshipDirection::Outgoing) => "s.key=?1 AND",
+            Some(SourceRelationshipDirection::Outgoing) => "r.key=?1 AND",
             Some(SourceRelationshipDirection::Incoming) => "t.key=?1 AND",
             None => "",
         };
         let key = endpoint.map(|(key, _)| key.to_string());
         let sql = format!(
-            "SELECT o.record_id,o.target_record_id,o.occurrence_id,s.key,s.content_hash,t.key,
+            "SELECT o.record_id,o.target_record_id,o.occurrence_id,r.key,r.content_hash,t.key,
                     o.field_path,o.authored_target
-             FROM relationship_occurrences o JOIN records s ON s.record_id=o.record_id
+             FROM relationship_occurrences o JOIN records r ON r.record_id=o.record_id
              JOIN records t ON t.record_id=o.target_record_id
              WHERE {position} o.kind='DeclaredGrant' AND o.origin='structured'
                AND o.resolution='resolved_record' AND o.authored_target IS NOT NULL
-               AND o.owners_json='[]' AND s.record_id<>t.record_id
-               AND ((s.pack_id='classes' AND s.document_kind='Item' AND s.source_type='class'
+               AND o.owners_json='[]' AND r.record_id<>t.record_id
+               AND ((r.pack_id='classes' AND r.document_kind='Item' AND r.source_type='class'
                     AND o.field_path GLOB '/system/items/*/uuid')
-                 OR (s.pack_id='feats-srd' AND s.document_kind='Item' AND s.source_type='feat'
-                    AND o.field_path GLOB '/system/rules/*/uuid' AND EXISTS(
-                        SELECT 1 FROM trait_members tm WHERE tm.record_key=s.key
-                        AND tm.owners_json='[]' AND tm.value='dedication')))"
+                 OR ({FIXED_FEAT_GRANT_CANDIDATE}))"
         );
         self.count_statement();
         let mut statement = self.native()?.prepare_cached(&sql)?;

@@ -922,47 +922,76 @@ it("only uses settled Kind overflow counts and zero visibility from the current 
   expect(result.current.pendingValues).toEqual(new Set(["spell"]));
 });
 
-it("drops contextual vocabulary and counts across relationship scope changes", async () => {
-  const counts = response().counts.value;
-  api.discoverFilterValues
-    .mockResolvedValueOnce({
-      kind: "contextual",
-      search_profile: "bge-base",
-      artifact_generation: "generation-a",
-      outcome: {
-        status: "available",
-        value: {
-          ...counts,
-          options: counts.options.map((option) => ({ ...option, label: option.value })),
-        },
-      },
-    })
-    .mockImplementation(() => new Promise(() => {}));
-  const { result, rerender } = renderHook(
-    ({ activeContext }) =>
-      useFilterVocabulary({ kind: "artifact" }, "traits", "", 0, ["retained"], true, {
-        context: activeContext,
-        clauseId: null,
-      }),
-    { wrapper: wrapper(), initialProps: { activeContext: relationshipContext } },
-  );
-  await waitFor(() => expect(result.current.data?.contextual).toBe(true));
-  const next = {
-    ...relationshipContext,
-    filter: {
-      kind: "relationship" as const,
+it.each<{
+  kind: string;
+  before: QueryPredicate;
+  after: QueryPredicate;
+}>([
+  {
+    kind: "relationship",
+    before: { kind: "relationship", clause_id: "link-0", relationship },
+    after: {
+      kind: "relationship",
       clause_id: "link-0",
       relationship: { ...relationship, include_contents: false },
     },
-  };
-  rerender({ activeContext: next });
-  expect(result.current.data).toBeUndefined();
-  await waitFor(() => expect(api.discoverFilterValues).toHaveBeenCalledTimes(2));
-  expect(api.discoverFilterValues).toHaveBeenLastCalledWith(
-    expect.objectContaining({ kind: "contextual", context: next }),
-    expect.any(AbortSignal),
-  );
-});
+  },
+  {
+    kind: "progression",
+    before: {
+      kind: "progression_from",
+      record_key: "feats-srd:5npovgLMUlvtot2J",
+      link_types: ["offers", "grants"],
+      mode: "direct",
+    },
+    after: {
+      kind: "progression_from",
+      record_key: "feats-srd:5npovgLMUlvtot2J",
+      link_types: ["grants"],
+      mode: "direct",
+    },
+  },
+])(
+  "drops contextual vocabulary and counts across $kind scope changes",
+  async ({ before, after }) => {
+    const counts = response().counts.value;
+    const activeContext = { ...context, filter: before };
+    api.discoverFilterValues
+      .mockResolvedValueOnce({
+        kind: "contextual",
+        search_profile: "bge-base",
+        artifact_generation: "generation-a",
+        outcome: {
+          status: "available",
+          value: {
+            ...counts,
+            options: counts.options.map((option) => ({
+              ...option,
+              label: option.value,
+            })),
+          },
+        },
+      })
+      .mockImplementation(() => new Promise(() => {}));
+    const { result, rerender } = renderHook(
+      ({ activeContext }) =>
+        useFilterVocabulary({ kind: "artifact" }, "traits", "", 0, ["retained"], true, {
+          context: activeContext,
+          clauseId: null,
+        }),
+      { wrapper: wrapper(), initialProps: { activeContext } },
+    );
+    await waitFor(() => expect(result.current.data?.contextual).toBe(true));
+    const next = { ...context, filter: after };
+    rerender({ activeContext: next });
+    expect(result.current.data).toBeUndefined();
+    await waitFor(() => expect(api.discoverFilterValues).toHaveBeenCalledTimes(2));
+    expect(api.discoverFilterValues).toHaveBeenLastCalledWith(
+      expect.objectContaining({ kind: "contextual", context: next }),
+      expect.any(AbortSignal),
+    );
+  },
+);
 
 it("keeps scoped discovery unavailability explicit and falls back to independent count-free vocabulary", async () => {
   api.discoverFilterValues.mockImplementation((request) =>

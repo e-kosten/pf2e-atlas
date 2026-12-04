@@ -1069,6 +1069,16 @@ mod tests {
                 json!([]),
             ),
             (
+                "ordinaryfeat0001",
+                "Ordinary Feat",
+                2,
+                json!([]),
+                json!([
+                    {"key": "GrantItem", "uuid": "Compendium.pf2e.feats-srd.Item.grantedfeat00001"}
+                ]),
+                json!([]),
+            ),
+            (
                 "conditional00001",
                 "Conditional Option",
                 4,
@@ -1109,6 +1119,11 @@ mod tests {
         let reader = crate::test_support::open_reader(&path).unwrap();
         let anchor = "feats-srd:featdedication01".parse().unwrap();
         let target: RecordKey = "feats-srd:grantedfeat00001".parse().unwrap();
+        let candidates = reader
+            .read_feat_rule_grants(&target, SourceRelationshipDirection::Incoming)
+            .unwrap();
+        assert_eq!(candidates.len(), 1);
+        assert_eq!(candidates[0].locator.record, anchor);
         let search = |key, types, depth| {
             let source = format!("progression_from('{key}', {types}, '{depth}') && level <= 4");
             let predicate = crate::query::parse_where(&source).unwrap();
@@ -1130,7 +1145,10 @@ mod tests {
             assert!(search(&anchor, types, "direct").is_empty());
         }
         assert_eq!(reader.read_metrics().source_body_decodes, 0);
-        assert_eq!(search(&anchor, "['grants']", "direct"), [target.clone()]);
+        assert_eq!(
+            search(&anchor, "['grants']", "direct").as_slice(),
+            std::slice::from_ref(&target)
+        );
         assert_eq!(reader.read_metrics().source_body_decodes, 1);
 
         let graph = reader

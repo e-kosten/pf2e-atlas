@@ -117,6 +117,9 @@ function overview(
     ancestry_feat_pools: [],
     access_pools: [],
     available_through: emptyAccess,
+    has_graph_paths: Boolean(
+      fields.prerequisites?.length || fields.required_by?.entries.length,
+    ),
     ...fields,
   });
 }

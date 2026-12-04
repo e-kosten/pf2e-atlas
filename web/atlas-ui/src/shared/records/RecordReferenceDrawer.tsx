@@ -9,7 +9,7 @@ import { GitFork, ListTree } from "lucide-react";
 import { recordProgressionDestination } from "../../app/destinations";
 import { isPrimaryActivation } from "../../app/navigation";
 import { PaneIconLink } from "../ui/actions/PaneAction";
-import { hasProgressionGraph, progressionQuery } from "./recordExploreQueries";
+import { progressionQuery } from "./recordExploreQueries";
 import { useId, useRef, useState } from "react";
 import { DefinitionDetailPane, DefinitionAttribution } from "./DefinitionDetailPane";
 import {
@@ -345,7 +345,7 @@ function ProgressionPreviewActions({
     }),
   );
   if (isArtifactGenerationChanged(query.error)) return null;
-  const graph = query.data && hasProgressionGraph(query.data);
+  const graph = query.data?.result.has_graph_paths === true;
   const action = (label: string, graph = false) => {
     const destination = recordProgressionDestination(detail.selected, graph);
     const Icon = graph ? GitFork : ListTree;
