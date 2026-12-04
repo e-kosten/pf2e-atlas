@@ -410,13 +410,20 @@
 .character-status__shield {
   overflow-wrap: anywhere;
 }
-.character-status__readout,
-.character-status__ac strong {
+.character-status__line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--space-micro) var(--space-control);
+}
+.character-status__readout {
   font-size: 1rem;
+  min-inline-size: 0;
   font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
 }
 .character-status__readout strong,
-.character-status__ac strong {
+strong.character-status__readout {
   font-weight: 600;
 }
 .character-status__hp .encounter-hp-meter {

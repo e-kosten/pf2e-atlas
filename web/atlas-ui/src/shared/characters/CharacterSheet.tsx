@@ -666,9 +666,9 @@ function SheetRow({
       </FactRow>
     );
   }
-  const origin = row.granted_by && (
+  const origin = row.granted_by && row.granted_by.label !== row.label && (
     <span className="character-sheet__grant">
-      {row.granted_by.label === row.label ? null : "Granted by "}
+      Granted by{" "}
       <ReferenceHelpLink
         help={{
           definition_key: null,
@@ -676,7 +676,7 @@ function SheetRow({
         }}
         generation={generation}
       >
-        {row.granted_by.label === row.label ? "Source feat" : row.granted_by.label}
+        {row.granted_by.label}
       </ReferenceHelpLink>
     </span>
   );

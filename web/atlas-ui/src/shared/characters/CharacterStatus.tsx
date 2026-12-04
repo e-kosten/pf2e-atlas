@@ -33,27 +33,29 @@ export function CharacterStatus({
           }
           tabIndex={-1}
         >
-          <span>{current_hp === undefined ? "Maximum HP" : "Hit Points"}</span>
-          <div className="character-status__readout">
-            <strong>
-              {hpRow && hpRow.facts.length > 1 ? (
-                <ValueExplanation
-                  label="Show maximum HP calculation"
-                  title="Maximum HP"
-                  content={<SheetFacts facts={hpRow.facts} />}
-                >
-                  {current_hp ?? max_hp?.value ?? "—"}
-                </ValueExplanation>
-              ) : (
-                (current_hp ?? max_hp?.value ?? "—")
+          <div className="character-status__line">
+            <span>{current_hp === undefined ? "Maximum HP" : "Hit Points"}</span>
+            <span className="character-status__readout">
+              <strong>
+                {hpRow && hpRow.facts.length > 1 ? (
+                  <ValueExplanation
+                    label="Show maximum HP calculation"
+                    title="Maximum HP"
+                    content={<SheetFacts facts={hpRow.facts} />}
+                  >
+                    {current_hp ?? max_hp?.value ?? "—"}
+                  </ValueExplanation>
+                ) : (
+                  (current_hp ?? max_hp?.value ?? "—")
+                )}
+              </strong>
+              {current_hp !== undefined && effectiveMax !== undefined && (
+                <span> / {effectiveMax}</span>
               )}
-            </strong>
-            {current_hp !== undefined && effectiveMax !== undefined && (
-              <span> / {effectiveMax}</span>
-            )}
-            {temporary_hp !== undefined && temporary_hp > 0 && (
-              <span className="character-status__temp">+{temporary_hp} temp</span>
-            )}
+              {temporary_hp !== undefined && temporary_hp > 0 && (
+                <span className="character-status__temp">+{temporary_hp} temp</span>
+              )}
+            </span>
           </div>
           {max_hp?.basis === "base" && current_hp !== undefined && (
             <span>Base maximum {max_hp.value}</span>
@@ -73,21 +75,23 @@ export function CharacterStatus({
           }
           tabIndex={-1}
         >
-          <span>Armor Class</span>
-          <strong>
-            {acRow && acRow.facts.length > 1 ? (
-              <ValueExplanation
-                label="Show armor class details"
-                title="Armor class at import"
-                content={<SheetFacts facts={acRow.facts} />}
-              >
-                {armor_class.value}
-              </ValueExplanation>
-            ) : (
-              armor_class.value
-            )}
-          </strong>
-          <small>{armor_class.basis === "base" ? "Base" : "At import"}</small>
+          <div className="character-status__line">
+            <span>Armor Class</span>
+            <strong className="character-status__readout">
+              {acRow && acRow.facts.length > 1 ? (
+                <ValueExplanation
+                  label="Show armor class details"
+                  title="Armor class at import"
+                  content={<SheetFacts facts={acRow.facts} />}
+                >
+                  {armor_class.value}
+                </ValueExplanation>
+              ) : (
+                armor_class.value
+              )}
+            </strong>
+            <small>{armor_class.basis === "base" ? "Base" : "At import"}</small>
+          </div>
         </div>
       )}
       {shield && (
