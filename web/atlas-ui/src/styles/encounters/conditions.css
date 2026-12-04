@@ -143,6 +143,7 @@
   flex-basis: 100%;
   margin: 0;
   color: var(--muted);
+  text-align: start;
 }
 
 .encounter-recovery-roll {

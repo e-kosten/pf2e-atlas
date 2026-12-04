@@ -464,14 +464,11 @@ export function EncounterConditionEditor({
                 const label = (
                   <span style={{ opacity: immune ? 0.55 : 1 }}>{option.label}</span>
                 );
-                const reason =
-                  eligibility && eligibility.kind !== "available"
-                    ? eligibility.reason
-                    : undefined;
-                const redundant =
-                  immune && reason === `Immune to ${entry?.name.toLowerCase()}.`;
-                return reason && !redundant ? (
-                  <Tooltip title={reason} trigger={["hover", "focus", "click"]}>
+                return eligibility?.kind === "needs_context" ? (
+                  <Tooltip
+                    title={eligibility.reason}
+                    trigger={["hover", "focus", "click"]}
+                  >
                     {label}
                   </Tooltip>
                 ) : (
