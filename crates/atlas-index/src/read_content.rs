@@ -681,27 +681,27 @@ impl SqliteIndexReader {
         &self,
         request: &crate::QueryCountsRequest,
     ) -> Result<atlas_domain::QueryFacetOutcome<atlas_domain::QueryFieldCounts>, IndexError> {
-        crate::discovery::field_counts(self.native()?, request)
+        crate::discovery::field_counts(self.native()?, Some(self), request)
     }
     pub fn matching_field_values(
         &self,
         field: &str,
         query: &crate::ValidatedQuery,
     ) -> Result<Vec<atlas_domain::QueryLiteral>, IndexError> {
-        crate::discovery::matching_field_values(self.native()?, field, query)
+        crate::discovery::matching_field_values(self.native()?, Some(self), field, query)
     }
 
     pub fn field_values(
         &self,
         request: &crate::QueryValuesRequest,
     ) -> Result<atlas_domain::QueryFacetOutcome<atlas_domain::QueryValueOptions>, IndexError> {
-        crate::discovery::field_values(self.native()?, request)
+        crate::discovery::field_values(self.native()?, Some(self), request)
     }
     pub fn field_value_counts(
         &self,
         request: &crate::QueryValueCountsRequest,
     ) -> Result<atlas_domain::QueryFacetOutcome<atlas_domain::QueryValueOptions>, IndexError> {
-        crate::discovery::field_value_counts(self.native()?, request)
+        crate::discovery::field_value_counts(self.native()?, Some(self), request)
     }
     /// Observed qualifier combinations for each sense in the reference corpus.
     pub fn sense_qualifiers(&self) -> Result<Vec<(String, Option<String>, bool)>, IndexError> {

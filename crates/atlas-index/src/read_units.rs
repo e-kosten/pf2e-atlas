@@ -96,23 +96,26 @@ pub struct SourceIdentityVector {
 pub(crate) fn eligible_sql(
     query: &ValidatedQuery,
     keys: Option<&[RecordKey]>,
+    reader: Option<&SqliteIndexReader>,
 ) -> Result<(String, Vec<Value>), IndexError> {
-    eligible_record_field_sql(query, keys, "record_id")
+    eligible_record_field_sql(query, keys, reader, "record_id")
 }
 
 pub(crate) fn eligible_record_keys_sql(
     query: &ValidatedQuery,
     keys: Option<&[RecordKey]>,
+    reader: Option<&SqliteIndexReader>,
 ) -> Result<(String, Vec<Value>), IndexError> {
-    eligible_record_field_sql(query, keys, "key")
+    eligible_record_field_sql(query, keys, reader, "key")
 }
 
 fn eligible_record_field_sql(
     query: &ValidatedQuery,
     keys: Option<&[RecordKey]>,
+    reader: Option<&SqliteIndexReader>,
     field: &'static str,
 ) -> Result<(String, Vec<Value>), IndexError> {
-    let (expression, mut params) = compile_root_membership(query)?;
+    let (expression, mut params) = compile_root_membership(query, reader)?;
     let mut sql = format!(
         "SELECT r.{field} FROM records r WHERE r.document_kind<>'Macro' AND ({expression})"
     );
@@ -359,7 +362,7 @@ impl SqliteIndexReader {
     }
 
     pub fn has_eligible_record(&self, query: &ValidatedQuery) -> Result<bool, IndexError> {
-        let (eligible, params) = eligible_sql(query, None)?;
+        let (eligible, params) = eligible_sql(query, None, Some(self))?;
         self.count_statement();
         Ok(self.native()?.query_row(
             &format!("SELECT EXISTS({eligible})"),
@@ -387,7 +390,7 @@ impl SqliteIndexReader {
         } else {
             Some(crate::result_order::attribute_order(&sort)?)
         };
-        let (eligible, mut params) = eligible_sql(query, keys)?;
+        let (eligible, mut params) = eligible_sql(query, keys, Some(self))?;
         let base = format!(
             "WITH eligible AS ({eligible}) SELECT r.key FROM records r WHERE r.record_id IN(SELECT record_id FROM eligible)"
         );
@@ -451,7 +454,7 @@ impl SqliteIndexReader {
         if expression.is_empty() {
             return Ok(Vec::new());
         }
-        let (eligible, mut params) = eligible_sql(query, keys)?;
+        let (eligible, mut params) = eligible_sql(query, keys, Some(self))?;
         let mut all = Vec::new();
         all.append(&mut params);
         let term_param = all.len() + 1;
@@ -491,7 +494,7 @@ impl SqliteIndexReader {
         let table = crate::schema::native_vector_table(model)?;
         crate::validation::check_vector(vector, model.dimensions)?;
         self.require_vectors()?;
-        let (mut eligible, mut params) = eligible_sql(query, keys)?;
+        let (mut eligible, mut params) = eligible_sql(query, keys, Some(self))?;
         if let Some(exclude) = exclude {
             eligible.push_str(&format!(" AND r.key<>?{}", params.len() + 1));
             params.push(Value::Text(exclude.to_string()));
@@ -571,7 +574,7 @@ impl SqliteIndexReader {
         if expression.is_empty() {
             return Ok(false);
         }
-        let (eligible, mut params) = eligible_sql(query, None)?;
+        let (eligible, mut params) = eligible_sql(query, None, Some(self))?;
         params.push(Value::Text(expression));
         let placeholder = params.len();
         let content = lexical_content_sql(content_scope);
@@ -814,7 +817,7 @@ impl SqliteIndexReader {
         membership: &atlas_storage::RecordMembership<'_>,
         text: Option<&str>,
     ) -> Result<Vec<RecordKey>, IndexError> {
-        let (mut eligible, mut params) = eligible_sql(query, None)?;
+        let (mut eligible, mut params) = eligible_sql(query, None, Some(self))?;
         let connection = self.native()?;
         eligible.push_str(" AND ");
         eligible.push_str(membership.contains_sql(connection)?);
@@ -885,7 +888,7 @@ impl SqliteIndexReader {
         if expression.is_empty() {
             return Ok(vec![]);
         }
-        let (eligible, mut params) = eligible_sql(query, keys)?;
+        let (eligible, mut params) = eligible_sql(query, keys, Some(self))?;
         let text_param = params.len() + 1;
         let (name_prefix, unit_filter) = match options.fields {
             LexicalFields::All => {

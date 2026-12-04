@@ -161,38 +161,59 @@ fn lower(
                     predicate: Box::new(lower(&c.args[0], None, depth + 1, nodes)?),
                 }
             }
-            "named_prerequisite" => {
-                let [key, mode] = c.args.as_slice() else {
+            "progression_from" => {
+                let [key, link_types, mode] = c.args.as_slice() else {
                     return Err(error(
-                        "named_prerequisite",
-                        "Provide a record key and a mode",
+                        "progression_from",
+                        "Provide a record key, a list of connection types, and depth",
                         None,
                     ));
                 };
                 let QueryLiteral::String(key) = literal(key)? else {
-                    return Err(error("named_prerequisite", "Use an exact record key", None));
+                    return Err(error("progression_from", "Use an exact record key", None));
                 };
-                use atlas_domain::NamedPrerequisiteMode;
+                use atlas_domain::{ProgressionDepth, ProgressionLinkType};
+                let invalid_types = || {
+                    error(
+                        "progression_from",
+                        "Use a list of connection types: prerequisites, offers, grants, required_dedications",
+                        None,
+                    )
+                };
+                let Expr::List(list) = &link_types.expr else {
+                    return Err(invalid_types());
+                };
+                if !list.optional_indices.is_empty() {
+                    return Err(invalid_types());
+                }
+                let link_types = list
+                    .elements
+                    .iter()
+                    .map(|entry| {
+                        let QueryLiteral::String(value) = literal(entry)? else {
+                            return Err(invalid_types());
+                        };
+                        serde_json::from_value::<ProgressionLinkType>(value.into())
+                            .map_err(|_| invalid_types())
+                    })
+                    .collect::<Result<_, _>>()?;
                 let mode = match literal(mode)? {
-                    QueryLiteral::String(mode) if mode == "direct" => NamedPrerequisiteMode::Direct,
-                    QueryLiteral::String(mode) if mode == "any_depth" => {
-                        NamedPrerequisiteMode::AnyDepth
-                    }
-                    QueryLiteral::String(mode) if mode == "indirect" => {
-                        NamedPrerequisiteMode::Indirect
-                    }
+                    QueryLiteral::String(mode) if mode == "direct" => ProgressionDepth::Direct,
+                    QueryLiteral::String(mode) if mode == "any_depth" => ProgressionDepth::AnyDepth,
+                    QueryLiteral::String(mode) if mode == "indirect" => ProgressionDepth::Indirect,
                     _ => {
                         return Err(error(
-                            "named_prerequisite",
+                            "progression_from",
                             "Use direct, any_depth, or indirect",
                             None,
                         ));
                     }
                 };
-                QueryExpression::NamedPrerequisite {
-                    record_key: key.parse().map_err(|_| {
-                        error("named_prerequisite", "Use an exact record key", None)
-                    })?,
+                QueryExpression::ProgressionFrom {
+                    record_key: key
+                        .parse()
+                        .map_err(|_| error("progression_from", "Use an exact record key", None))?,
+                    link_types,
                     mode,
                 }
             }

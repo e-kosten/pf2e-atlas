@@ -10,7 +10,7 @@ pub mod root_kind;
 pub(crate) mod validation;
 pub use catalog::{QUERY_CAPABILITY_VERSION, query_capabilities};
 pub use cel::parse_where;
-pub(crate) use membership::{compile_root_membership, grouped_root_set_counts};
+pub(crate) use membership::{compile_root_membership, grouped_root_counts};
 pub use validation::{ValidatedQuery, validate_query};
 #[cfg(test)]
 mod cel_semantics;

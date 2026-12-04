@@ -1,7 +1,7 @@
 //! Explicit access routes use the same occurrence store with their own read scope.
 use crate::{
-    IndexError, PublicationSpool, SourceRelationshipDetails, SourceRelationshipDirection,
-    SourceStoredRelationship, SqliteIndexReader,
+    IndexError, PublicationSpool, SourceRelationshipDetails, SourceStoredRelationship,
+    SqliteIndexReader,
 };
 use atlas_domain::RecordKey;
 use atlas_record::progression::access::FeatAccess;
@@ -109,60 +109,6 @@ impl SqliteIndexReader {
              WHERE target.key IN (SELECT value FROM json_each(?)))",
             &[&serde_json::to_string(keys)?],
         )
-    }
-
-    /// Return exact root grants from class schedules for the requested features.
-    pub fn read_scheduled_class_grant_owners(
-        &self,
-        features: &[RecordKey],
-    ) -> Result<Vec<SourceStoredRelationship>, IndexError> {
-        if features.is_empty() {
-            return Ok(Vec::new());
-        }
-        self.count_statement();
-        let sql = format!(
-            "{} WHERE o.target_record_id IN (
-                 SELECT target.record_id FROM records target
-                 WHERE target.key IN (SELECT value FROM json_each(?1))
-             )
-             AND o.origin='structured' AND o.kind='DeclaredGrant'
-             AND o.resolution='resolved_record' AND o.owners_json='[]'
-             AND o.field_path GLOB '/system/items/*/uuid'
-             AND r.pack_id='classes' AND r.document_kind='Item' AND r.source_type='class'
-             ORDER BY r.key,o.ordinal",
-            crate::read_content::RELATIONSHIP_SELECT
-        );
-        let mut statement = self.native()?.prepare_cached(&sql)?;
-        let rows = statement.query_map(
-            [serde_json::to_string(features)?],
-            crate::read_content::relationship_row,
-        )?;
-        Ok(rows.collect::<Result<_, _>>()?)
-    }
-
-    /// Return resolved grant declarations from root feat rules. Interpretation
-    /// of each rule's conditions remains with the checked source caller.
-    pub fn read_feat_rule_grants(
-        &self,
-        key: &RecordKey,
-        direction: SourceRelationshipDirection,
-    ) -> Result<Vec<SourceStoredRelationship>, IndexError> {
-        self.count_statement();
-        let selection = match direction {
-            SourceRelationshipDirection::Incoming => "t.key",
-            SourceRelationshipDirection::Outgoing => "r.key",
-        };
-        let sql = format!(
-            "{} WHERE {selection}=?1 AND o.origin='structured' AND o.kind='DeclaredGrant'
-             AND o.resolution='resolved_record' AND o.owners_json='[]'
-             AND o.field_path GLOB '/system/rules/*/uuid'
-             AND r.pack_id='feats-srd' AND r.document_kind='Item' AND r.source_type='feat'
-             ORDER BY r.key,o.ordinal",
-            crate::read_content::RELATIONSHIP_SELECT
-        );
-        let mut statement = self.native()?.prepare_cached(&sql)?;
-        let rows = statement.query_map([key.to_string()], crate::read_content::relationship_row)?;
-        Ok(rows.collect::<Result<_, _>>()?)
     }
 
     pub fn feat_access_exists(&self, key: &RecordKey) -> Result<bool, IndexError> {

@@ -103,8 +103,10 @@ pub use progression::{
     ProgressionAccessEntryView, ProgressionAccessOfferingView, ProgressionAccessPageView,
     ProgressionAccessPoolKind, ProgressionAccessPoolView, ProgressionAvailableThroughView,
     ProgressionEntryView, ProgressionInlineLinkView, ProgressionOverviewView, ProgressionPageView,
-    ProgressionPoolContentsView, ProgressionPoolId, ProgressionPoolPageView, ProgressionPoolView,
-    ProgressionRead, ProgressionRecordView, ProgressionRequest, ProgressionRequirementCoverage,
+    ProgressionPathAccessKind, ProgressionPathAccessView, ProgressionPathDirection,
+    ProgressionPathEntryView, ProgressionPathPageView, ProgressionPoolContentsView,
+    ProgressionPoolId, ProgressionPoolPageView, ProgressionPoolView, ProgressionRead,
+    ProgressionRecordView, ProgressionRequest, ProgressionRequirementCoverage,
     ProgressionRequirementKind, ProgressionRequirementView, ProgressionResult, ProgressionView,
     ProgressionWitnessView, RecordProgressionHintView,
 };
@@ -230,7 +232,7 @@ pub use filter::{
     FilterDiscoveryContext, FilterEditorFieldView, FilterEditorGroupView, FilterEditorView,
     FilterFieldPlacement, FilterOperandView, FilterOperatorView, FilterUnitFieldView,
     FilterValidationResult, FilterValueListView, FilterValueOptionView, FilterValueOptionsView,
-    FilterVocabularyScope, FilterVocabularyView, NamedPrerequisiteRecordView,
+    FilterVocabularyScope, FilterVocabularyView, ProgressionFromRecordView,
     SearchFilterToolbarView, SearchQuickFieldView, SenseQualifierView,
 };
 pub use graph::{

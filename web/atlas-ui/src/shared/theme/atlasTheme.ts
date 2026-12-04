@@ -74,6 +74,7 @@ export function atlasCssVariables(scheme: ResolvedColorScheme): CSSProperties {
     "--shell-bg": palette.shell.background,
     "--shell-text": palette.shell.text,
     "--shell-border": palette.shell.border,
+    "--shell-nav-hover-text": palette.navigation.hoverText,
     "--brand-text": palette.brand.text,
     "--brand-mark-ring": palette.brand.mark.ring,
     "--brand-mark-cardinal": palette.brand.mark.cardinal,

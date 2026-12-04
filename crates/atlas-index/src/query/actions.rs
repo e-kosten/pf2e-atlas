@@ -214,6 +214,7 @@ mod tests {
         selected.clause_id = Some("edited".into());
         let outcome = crate::discovery::field_value_counts(
             &db,
+            None,
             &crate::QueryValueCountsRequest {
                 field: "actions".into(),
                 clause_id: selected.clause_id.clone(),

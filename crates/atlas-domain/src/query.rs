@@ -1,6 +1,7 @@
 //! Shared typed filter requests. SQL and CEL ASTs belong to atlas-index.
 use serde::{Deserialize, Serialize};
 use serde_json::Number;
+use std::collections::BTreeSet;
 
 /// Root collection of modeled feat skill prerequisites.
 pub const SKILL_PREREQUISITES: &str = "feat.skill_prerequisites";
@@ -81,10 +82,29 @@ impl utoipa::PartialSchema for QueryLiteral {
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
-pub enum NamedPrerequisiteMode {
+pub enum ProgressionDepth {
     Direct,
     AnyDepth,
     Indirect,
+}
+
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ProgressionLinkType {
+    Prerequisites,
+    Offers,
+    Grants,
+    RequiredDedications,
+}
+
+impl ProgressionLinkType {
+    pub const ALL: [Self; 4] = [
+        Self::Prerequisites,
+        Self::Offers,
+        Self::Grants,
+        Self::RequiredDedications,
+    ];
 }
 
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
@@ -102,10 +122,15 @@ pub struct QueryPredicate {
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum QueryExpression {
     /// Fixed eligibility for the record picker.
-    NamedPrerequisiteAnchor {},
-    NamedPrerequisite {
+    ProgressionFromAnchor {
+        #[cfg_attr(feature = "openapi", schema(value_type = Vec<ProgressionLinkType>, min_items = 1))]
+        link_types: BTreeSet<ProgressionLinkType>,
+    },
+    ProgressionFrom {
         record_key: crate::RecordKey,
-        mode: NamedPrerequisiteMode,
+        #[cfg_attr(feature = "openapi", schema(value_type = Vec<ProgressionLinkType>, min_items = 1))]
+        link_types: BTreeSet<ProgressionLinkType>,
+        mode: ProgressionDepth,
     },
     Relationship {
         relationship: crate::QueryRelationship,

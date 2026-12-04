@@ -699,7 +699,7 @@ impl AtlasAppService {
                     ) {
                         Ok(records) => records,
                         Err(error)
-                            if error.kind() == SearchErrorKind::NamedPrerequisiteUnavailable =>
+                            if error.kind() == SearchErrorKind::ProgressionFromUnavailable =>
                         {
                             return Ok(saved_list_without_reference(
                                 list,
