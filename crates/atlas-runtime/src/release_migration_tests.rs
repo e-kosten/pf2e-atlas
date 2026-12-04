@@ -491,7 +491,7 @@ fn schema_54_upgrade_rebuilds_cast_actions_from_stored_forms() {
         )
         .unwrap();
     let mut prior_context = input.context.clone();
-    prior_context.query_catalog_version = 20;
+    prior_context.query_catalog_version = 21;
     prior_context.query_projection_version = "authored-query/v7".into();
     write.connection().execute(
         "UPDATE artifact_context SET query_catalog_sha256=zeroblob(32),context_json=?1,context_hash=?2",

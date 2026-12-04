@@ -338,8 +338,12 @@ entry. The existing authored spell fields retain their original comparisons.
 Fixed and capped durations have distinct numeric bindings. Sustained remains a
 separate authored Boolean.
 
+Catalog v21 exposes companion prerequisites over the existing Progression
+expression. The offline catalog refresh uses the same stored expressions and
+preserves saved work and vectors.
+
 Workspace migration 55 adds the cast-action availability and membership rows.
-Catalog v21 and `authored-query/v8` derive them from the checked base casting
+Catalog v22 and `authored-query/v8` derive them from the checked base casting
 time and effective times of structured base-rank forms on non-ritual spells.
 Any known supporting form establishes membership. Exclusion requires known
 absence, so an unavailable form cannot satisfy a negative condition by itself.

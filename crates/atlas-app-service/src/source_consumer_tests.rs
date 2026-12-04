@@ -1621,6 +1621,54 @@ fn vocabulary_uses_artifact_or_saved_membership_without_search_conditions_or_cou
 }
 
 #[test]
+fn companion_prerequisite_catalog_exposes_one_feat_condition_and_five_categories() {
+    use atlas_domain::query::{COMPANION_PREREQUISITE_CATEGORY, COMPANION_PREREQUISITES};
+
+    let editor = crate::discovery::filter_editor_view(
+        crate::discover_filter_fields().unwrap(),
+        &[],
+        String::new(),
+        vec![],
+    )
+    .unwrap();
+    let feats = editor
+        .groups
+        .iter()
+        .find(|group| group.id == "feats")
+        .unwrap();
+    let condition = feats
+        .fields
+        .iter()
+        .find(|field| field.definition.id == COMPANION_PREREQUISITES)
+        .unwrap();
+    assert_eq!(condition.label, "Companion prerequisite");
+    assert_eq!(condition.control, FilterControlView::Collection);
+    let category = feats
+        .fields
+        .iter()
+        .find(|field| field.definition.id == COMPANION_PREREQUISITE_CATEGORY)
+        .unwrap();
+    assert_eq!(
+        category.definition.scope.as_deref(),
+        Some(COMPANION_PREREQUISITES)
+    );
+    assert_eq!(
+        category
+            .choices
+            .iter()
+            .map(|choice| choice.label.as_str())
+            .collect::<Vec<_>>(),
+        [
+            "Animal companion",
+            "Familiar",
+            "Construct companion",
+            "Eidolon",
+            "Pet"
+        ]
+    );
+}
+
+#[test]
 fn explicit_collections_share_grouping_and_movement_uses_feet() {
     let editor = crate::discovery::filter_editor_view(
         crate::discover_filter_fields().unwrap(),

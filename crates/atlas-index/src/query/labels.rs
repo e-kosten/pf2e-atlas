@@ -5,7 +5,8 @@ pub(super) fn field_label(path: &str, scope: Option<&str>) -> Result<&'static st
         return Ok(label);
     }
     use atlas_domain::query::{
-        ATTRIBUTE_PREREQUISITES, CASTING_PREREQUISITES, SKILL_PREREQUISITES,
+        ATTRIBUTE_PREREQUISITES, CASTING_PREREQUISITES, COMPANION_PREREQUISITES,
+        SKILL_PREREQUISITES,
     };
     let label = match (scope, path) {
         (_, SKILL_PREREQUISITES) => "Skill prerequisite",
@@ -19,6 +20,8 @@ pub(super) fn field_label(path: &str, scope: Option<&str>) -> Result<&'static st
         (Some(CASTING_PREREQUISITES), "spell") => "Spell",
         (Some(CASTING_PREREQUISITES), "access") => "Required spell access",
         (Some(CASTING_PREREQUISITES), "spell_slots") => "Requires spell slots",
+        (_, COMPANION_PREREQUISITES) => "Companion prerequisite",
+        (Some(COMPANION_PREREQUISITES), "category") => "Companion type",
         (Some("movement.speeds"), "type") => "Movement Type",
         (Some("movement.speeds"), "feet") => "Speed",
         (Some("senses"), "type") => "Sense",

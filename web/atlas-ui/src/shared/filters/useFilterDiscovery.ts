@@ -173,7 +173,11 @@ function quickCountContinuityKey(
   function terms(node: QueryPredicate): string[] {
     return node.kind === "all_of"
       ? node.children.flatMap(terms)
-      : [encodeFilterUrl(node)];
+      : [
+          JSON.stringify(node, (key, value: unknown) =>
+            key === "clause_id" || key === "scope_id" ? undefined : value,
+          ),
+        ];
   }
   return JSON.stringify([
     queryKeyPrefix,
@@ -289,7 +293,7 @@ export function useFilterOptionCounts(
     enabled,
     queryKeyPrefix,
     allowUnaddressedMember,
-    quickCountContinuityKey(context, quickField, queryKeyPrefix),
+    enabled ? quickCountContinuityKey(context, quickField, queryKeyPrefix) : undefined,
   );
   const query = useQuery(options);
   return optionCountResult(

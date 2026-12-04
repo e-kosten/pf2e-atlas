@@ -887,6 +887,12 @@ that member. Slot matching also recognizes the typed named spell and rank
 forms that explicitly specify slots. Search and discovery share the same
 collection binding.
 
+Companion prerequisites use the same collection binding and stored root
+expressions. Plain companion capabilities and qualified companion clauses each
+contribute a member. The searchable categories group dragon companions with
+animal companions and phantom eidolons with eidolons. A united companion
+contributes to collection presence and has no category value.
+
 App-service owns workflow composition/search pages, catalog-to-editor controls,
 semantic family presentation and local-state hydration over runtime/search.
 Detail retains a body-free root summary, full selected address, and selected-node

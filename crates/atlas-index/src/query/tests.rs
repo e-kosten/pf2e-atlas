@@ -2096,7 +2096,7 @@ fn filtered_links_preserve_direction_scope_and_unknown_witnesses() {
 #[test]
 fn static_kind_catalog_declares_groups_dynamic_syntax_and_independent_embedded_choices() {
     let catalog = query_capabilities().unwrap();
-    assert_eq!(catalog.version, 20);
+    assert_eq!(catalog.version, 21);
     let kind = catalog
         .fields
         .iter()
@@ -2765,6 +2765,121 @@ fn grouped_prerequisite_facet_counts_agree_with_exact_replacement_searches() {
             .len() as u64)
         );
     }
+}
+
+#[test]
+fn companion_prerequisites_match_authored_categories_and_alternatives() {
+    use crate::discovery::{QueryFacetContext, QueryValueCountsRequest, field_value_counts};
+    let db = database();
+    let simple = |capability| json!({"kind":"companion","capability":capability});
+    let qualified = |requirement| {
+        json!({
+            "kind":"build_condition","condition":{"kind":"qualified_companion","requirement":requirement}
+        })
+    };
+    let has = |companion| qualified(json!({"kind":"has","companion":companion}));
+    let alternatives =
+        |children: Vec<serde_json::Value>| json!({"kind":"any_of","children":children});
+    for (id, expression) in [
+        (1, alternatives(vec![simple("familiar"), has("animal")])),
+        (2, has("united")),
+        (
+            3,
+            json!({"kind":"all_of","children":[has("dragon_animal"),
+                alternatives(vec![simple("construct_companion"), simple("animal_companion")])
+            ]}),
+        ),
+        (
+            4,
+            alternatives(vec![has("eidolon"), has("phantom_eidolon")]),
+        ),
+        (5, alternatives(vec![has("pet"), has("animal")])),
+        (
+            6,
+            qualified(
+                json!({"kind":"count","companion":"animal","count":{"kind":"at_least","count":2}}),
+            ),
+        ),
+        (7, has("construct")),
+        (
+            8,
+            json!({"kind":"record","record_key":"test:0000000000000001"}),
+        ),
+        (
+            9,
+            json!({"kind":"build_condition","condition":{"kind":"character"}}),
+        ),
+    ] {
+        root(&db, id, "feat", "common");
+        db.execute(
+            "INSERT INTO record_progression(record_id, requirements_json) VALUES (?,?)",
+            rusqlite::params![id, json!([{"expression":expression}]).to_string()],
+        )
+        .unwrap();
+    }
+    root(&db, 10, "feat", "common");
+
+    let category = |value: &str| {
+        format!(
+            "{COMPANION_PREREQUISITES}.exists(p, p.availability['category'] == 'value' && p.category == '{value}')"
+        )
+    };
+    let any = format!("{COMPANION_PREREQUISITES}.exists(p, true)");
+    assert_eq!(result(&db, &any), vec![1, 2, 3, 4, 5, 6, 7]);
+    let categories = [
+        ("animal_companion", vec![1, 3, 5, 6]),
+        ("familiar", vec![1]),
+        ("construct_companion", vec![3, 7]),
+        ("eidolon", vec![4]),
+        ("pet", vec![5]),
+    ];
+    for (value, expected) in &categories {
+        assert_eq!(result(&db, &category(value)), *expected, "{value}");
+    }
+    assert_eq!(
+        result(
+            &db,
+            &format!("{any} && !({})", category("animal_companion"))
+        ),
+        vec![2, 4, 7]
+    );
+    assert_eq!(
+        result(
+            &db,
+            &format!(
+                "{} && {}",
+                category("animal_companion"),
+                category("familiar")
+            )
+        ),
+        vec![1]
+    );
+    assert!(parse_where(&category("united")).is_err());
+
+    let counts = available(
+        field_value_counts(
+            &db,
+            &QueryValueCountsRequest {
+                field: COMPANION_PREREQUISITE_CATEGORY.into(),
+                values: categories
+                    .iter()
+                    .map(|(value, _)| QueryLiteral::String((*value).into()))
+                    .collect(),
+                clause_id: None,
+                query: parse_where("true").unwrap(),
+                context: QueryFacetContext::default(),
+            },
+        )
+        .unwrap(),
+    );
+    assert_eq!(
+        counts
+            .options
+            .iter()
+            .map(|option| option.distinct_roots)
+            .collect::<Vec<_>>(),
+        vec![4, 1, 2, 1, 1]
+    );
 }
 
 #[test]

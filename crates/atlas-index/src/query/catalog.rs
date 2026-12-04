@@ -1,6 +1,7 @@
 use super::prerequisites::PrerequisiteKind;
 use atlas_domain::query::{
-    ATTRIBUTE_PREREQUISITES, CASTING_PREREQUISITE_SPELL, CASTING_PREREQUISITES, QueryChoiceGroup,
+    ATTRIBUTE_PREREQUISITES, CASTING_PREREQUISITE_SPELL, CASTING_PREREQUISITES,
+    COMPANION_PREREQUISITE_CATEGORY, COMPANION_PREREQUISITES, QueryChoiceGroup,
     QueryValueDiscovery, SKILL_PREREQUISITES,
 };
 use atlas_domain::root_kind::{JOURNAL_PACK_PREFIX, ROOT_KINDS};
@@ -9,7 +10,7 @@ use atlas_foundry_model::generated::*;
 use serde::de::{self, DeserializeOwned};
 use std::{fmt, sync::OnceLock};
 
-pub const QUERY_CAPABILITY_VERSION: u32 = 21;
+pub const QUERY_CAPABILITY_VERSION: u32 = 22;
 const ACTORS: &[&str] = &[
     "npc",
     "hazard",
@@ -354,6 +355,7 @@ fn field(
                 SKILL_PREREQUISITES => "modeled named skill and unrestricted skill prerequisites, including alternatives",
                 ATTRIBUTE_PREREQUISITES => "modeled attribute modifier requirements, including alternatives",
                 CASTING_PREREQUISITES => "modeled authored casting requirements, including alternatives",
+                COMPANION_PREREQUISITES => "modeled authored companion requirements, including alternatives",
                 "ancestry.default_boosts" => "named choices in authored default restricted boost slots",
                 "ancestry.default_flaws" => "named choices in authored default attribute flaw slots",
                 "class.key_attributes" => "attributes named on the base class",
@@ -1550,6 +1552,7 @@ fn build() -> Result<Vec<Descriptor>, String> {
         (SKILL_PREREQUISITES, PrerequisiteKind::Skill),
         (ATTRIBUTE_PREREQUISITES, PrerequisiteKind::Attribute),
         (CASTING_PREREQUISITES, PrerequisiteKind::Casting),
+        (COMPANION_PREREQUISITES, PrerequisiteKind::Companion),
     ] {
         fields.push(field(
             scope,
@@ -1609,6 +1612,20 @@ fn build() -> Result<Vec<Descriptor>, String> {
                 .into(),
         ),
         (CASTING_PREREQUISITES, "spell_slots", Boolean, Vec::new()),
+        (
+            COMPANION_PREREQUISITES,
+            "category",
+            String,
+            [
+                "animal_companion",
+                "familiar",
+                "construct_companion",
+                "eidolon",
+                "pet",
+            ]
+            .map(str::to_owned)
+            .into(),
+        ),
     ] {
         let mut descriptor = field(
             path,
@@ -1755,14 +1772,17 @@ fn build() -> Result<Vec<Descriptor>, String> {
                 _ => "example",
             });
         let quoted = serde_json::Value::String(sample.to_owned()).to_string();
+        let available = format!("{prefix}availability[\"{}\"] == \"value\"", d.path);
         let example = match d.field_type {
             Number => format!("{field} >= 0"),
             Boolean => format!("{field} == true"),
+            String if d.id == COMPANION_PREREQUISITE_CATEGORY => {
+                format!("{available} && {field} == {quoted}")
+            }
             String => format!("{field} == {quoted}"),
             Set => format!("{quoted} in {field}"),
             Collection => format!("{field}.exists(entry, true)"),
         };
-        let available = format!("{prefix}availability[\"{}\"] == \"value\"", d.path);
         d.examples = vec![example, available]
             .into_iter()
             .map(|e| match &d.scope {

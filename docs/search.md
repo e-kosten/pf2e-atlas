@@ -157,6 +157,14 @@ spell in a prerequisite. For a specific spell, choose its exact record. For exam
 Open Progression to read the complete requirements, including whether a
 feat requires a spell from a slot, repertoire, or specific grant.
 
+**Companion prerequisite** is under **Feats** in Search and Saved Lists. Choose
+**Any companion requirement**, **Animal companion**, **Familiar**, **Construct
+companion**, **Eidolon**, or **Pet**. A type matches when a listed prerequisite
+mentions it, including within an alternative. Beast Lord Dedication matches
+both Animal companion and Construct companion. Animal companion includes
+dragon companions, and Eidolon includes phantom eidolons. Any also includes
+united companions. Open Progression for the full clause and its qualifications.
+
 **Named prerequisite** is also under **Feats** and searches across record kinds.
 Choose the exact record to start from. **Direct only** finds entries that list
 it in a prerequisite. **Direct and indirect** includes the whole chain.

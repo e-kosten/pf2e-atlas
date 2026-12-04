@@ -85,6 +85,7 @@
   justify-content: space-between;
 }
 .common-choice-menu {
+  --choice-disclosure-width: var(--control-height);
   width: min(320px, calc(100vw - 48px));
   max-width: 100%;
   display: flex;
@@ -97,6 +98,9 @@
 }
 .common-choice-menu[role="dialog"][data-compact] {
   width: min(224px, calc(100vw - 48px));
+}
+.common-choice-menu[role="group"] {
+  --choice-disclosure-width: max(44px, var(--control-height));
 }
 .common-choice-menu > * {
   flex-shrink: 0;
@@ -136,19 +140,19 @@
   align-items: stretch;
   gap: 0;
 }
-.common-choice-option:has(> .common-choice-disclosure) > .common-choice-row {
-  border-start-end-radius: 0;
-  border-end-end-radius: 0;
+.common-choice-view[data-hierarchical]
+  .common-choice-option:not(:has(> .common-choice-disclosure))::after {
+  content: "";
+  flex: 0 0 var(--choice-disclosure-width);
 }
 .common-choice-disclosure {
   border-start-start-radius: 0;
   border-end-start-radius: 0;
-  flex-shrink: 0;
+  flex: 0 0 var(--choice-disclosure-width);
   align-self: stretch;
   height: auto;
 }
 .common-choice-menu[role="group"] .common-choice-disclosure {
-  min-inline-size: 44px;
   min-block-size: 44px;
 }
 .common-choice-option__action {
@@ -208,6 +212,11 @@
 .filter-collection-condition {
   min-width: 0;
   width: 100%;
+}
+.filter-collection-condition {
+  /* Keep inline controls from adding a text baseline gap inside the value row. */
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
 }
 .filter-collection-compact {
   display: flex;

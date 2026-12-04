@@ -781,16 +781,14 @@ test("cast actions reuse the multi-select and preserve exact casting-form links"
       (node) => node.kind === "set_match" && node.field === "spell.cast_actions",
     );
   await expect
-    .poll(() => castConditions(criterion()))
+    .poll(castConditions)
     .toMatchObject([{ op: "includes_any", values: ["one_action", "two_actions"] }]);
   await page.screenshot({ path: info.outputPath("spell-cast-actions.png") });
   await two.click();
-  await expect
-    .poll(() => castConditions(criterion()))
-    .toMatchObject([
-      { op: "includes_any", values: ["one_action"] },
-      { op: "excludes_any", values: ["two_actions"] },
-    ]);
+  await expect.poll(castConditions).toMatchObject([
+    { op: "includes_any", values: ["one_action"] },
+    { op: "excludes_any", values: ["two_actions"] },
+  ]);
   await two.press("Escape");
   await page.reload();
   await expect(
