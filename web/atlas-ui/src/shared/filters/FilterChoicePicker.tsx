@@ -384,6 +384,9 @@ function FilterChoicePicker({
     countLimit,
     countQueryKey,
     allowUnaddressedMember,
+    closedChoices && !isRootKind && edit.kind === "condition" && !field.definition.scope
+      ? field.definition
+      : undefined,
   );
   const overflowCounts = useKindOverflowCounts(
     optionCountContext,

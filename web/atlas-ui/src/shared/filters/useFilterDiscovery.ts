@@ -10,6 +10,7 @@ import {
 } from "@tanstack/react-query";
 import { assertSearchIdentity } from "../search/searchIdentity";
 import { encodeFilterUrl } from "./filterUrl";
+import { commonCondition, replaceCommonCondition } from "./filterControls";
 import {
   discoverFilterCounts,
   discoverFilterEditor,
@@ -21,6 +22,7 @@ import type {
   FilterEditorView,
   FilterVocabularyScope,
   QueryLiteral,
+  QueryFieldDefinition,
   QueryPredicate,
 } from "../../generated/atlas";
 
@@ -157,6 +159,30 @@ export function existingClauseId(
   };
   return visit(context?.filter ?? null) ? clauseId : null;
 }
+function quickCountContinuityKey(
+  context: FilterDiscoveryContext | undefined,
+  field: QueryFieldDefinition | undefined,
+  queryKeyPrefix: readonly unknown[],
+) {
+  if (!context?.expected_artifact_generation || !field) return undefined;
+  const { filter, ...scope } = context;
+  if (commonCondition(filter ?? null, field).status === "advanced") return undefined;
+  // Use the quick editor's clause boundaries only to compare requests. The
+  // server still receives and evaluates the complete predicate.
+  const remaining = replaceCommonCondition(filter ?? null, field, null);
+  function terms(node: QueryPredicate): string[] {
+    return node.kind === "all_of"
+      ? node.children.flatMap(terms)
+      : [encodeFilterUrl(node)];
+  }
+  return JSON.stringify([
+    queryKeyPrefix,
+    scope,
+    field.id,
+    remaining ? terms(remaining) : [],
+  ]);
+}
+
 function optionCountQuery(
   context: FilterDiscoveryContext | undefined,
   fieldId: string,
@@ -165,9 +191,10 @@ function optionCountQuery(
   enabled: boolean,
   queryKeyPrefix: readonly unknown[],
   allowUnaddressedMember = false,
+  continuityKey?: string,
 ) {
   const addressedClause = existingClauseId(context, clauseId);
-  return queryOptions({
+  return queryOptions<FilterCountsView>({
     queryKey: [
       ...(queryKeyPrefix.length ? queryKeyPrefix : ["filter-discovery"]),
       "option-counts",
@@ -177,6 +204,7 @@ function optionCountQuery(
       literals,
       enabled,
       allowUnaddressedMember,
+      continuityKey,
     ],
     enabled:
       enabled &&
@@ -184,7 +212,14 @@ function optionCountQuery(
       !context.text?.trim() &&
       literals.length > 0 &&
       (!fieldId.includes("[]") || !!addressedClause || allowUnaddressedMember),
-    meta: referenceQueryMeta,
+    meta: { ...referenceQueryMeta, countContinuityKey: continuityKey },
+    placeholderData: (previous, previousQuery) =>
+      enabled &&
+      continuityKey !== undefined &&
+      previousQuery?.meta?.countContinuityKey === continuityKey &&
+      !previousQuery.state.isInvalidated
+        ? previous
+        : undefined,
     retry: false,
     queryFn: async ({ signal }) => {
       if (!context) throw new Error("Missing filter count context");
@@ -218,14 +253,14 @@ function optionCountResult(
   invalidated: boolean | undefined,
 ) {
   const current = isCurrentDiscoveryResult(query, invalidated);
-  const result = current ? query.data?.counts : undefined;
+  const retained = query.isPlaceholderData && query.isFetching && !invalidated;
+  const result = current || retained ? query.data?.counts : undefined;
   const counts =
     result?.status === "available" && enabled
       ? new Map(
-          result.value.options.map((option) => [
-            String(option.value),
-            option.distinct_roots,
-          ]),
+          result.value.options
+            .filter((option) => !retained || literals.includes(option.value))
+            .map((option) => [String(option.value), option.distinct_roots]),
         )
       : new Map<string, number>();
   const pendingValues =
@@ -242,6 +277,7 @@ export function useFilterOptionCounts(
   literalLimit: number,
   queryKeyPrefix: readonly unknown[] = [],
   allowUnaddressedMember = false,
+  quickField?: QueryFieldDefinition,
 ) {
   const literals = [...new Set(values)].slice(0, literalLimit);
   const client = useQueryClient();
@@ -253,6 +289,7 @@ export function useFilterOptionCounts(
     enabled,
     queryKeyPrefix,
     allowUnaddressedMember,
+    quickCountContinuityKey(context, quickField, queryKeyPrefix),
   );
   const query = useQuery(options);
   return optionCountResult(
