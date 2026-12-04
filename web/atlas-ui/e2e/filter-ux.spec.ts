@@ -736,8 +736,11 @@ test("cast actions reuse the multi-select and preserve exact casting-form links"
   const filters = (predicate: Parameters<typeof encodeFilterUrl>[0]) =>
     "/search?filter=" + encodeURIComponent(encodeFilterUrl(predicate));
   await page.goto(filters({ ...kind, values: [...kind.values] }));
+  await expect(
+    page.getByRole("status").filter({ hasText: /Page 1, .+ records/ }),
+  ).toBeVisible();
   const trigger = page.getByRole("button", { name: "Edit Cast actions filter" });
-  await trigger.press("Enter");
+  await trigger.click();
   const options = page.getByRole("button", { name: /^Cast actions: / });
   await expect(options).toHaveCount(6);
   for (const name of [
@@ -757,41 +760,37 @@ test("cast actions reuse the multi-select and preserve exact casting-form links"
 
   const one = page.getByRole("button", { name: /^Cast actions: 1 action,/ });
   const two = page.getByRole("button", { name: /^Cast actions: 2 actions,/ });
-  await one.press("Enter");
+  const searchChoices = page.getByRole("textbox", {
+    name: "Search cast actions choices",
+  });
+  await expect(searchChoices).toBeFocused();
+  await searchChoices.press("ArrowDown");
+  await expect(one).toBeFocused();
+  await page.keyboard.press("Enter");
   await expect(one).toBeFocused();
   await two.click();
   const criterion = () =>
     decodeFilterUrl(new URL(page.url()).searchParams.get("filter")!);
-  await expect.poll(criterion).toMatchObject({
-    kind: "all_of",
-    children: expect.arrayContaining([
-      {
-        kind: "set_match",
-        field: "spell.cast_actions",
-        op: "includes_any",
-        values: ["one_action", "two_actions"],
-      },
-    ]),
-  });
+  function conjuncts(
+    node: ReturnType<typeof criterion>,
+  ): ReturnType<typeof criterion>[] {
+    return node.kind === "all_of" ? node.children.flatMap(conjuncts) : [node];
+  }
+  const castConditions = () =>
+    conjuncts(criterion()).filter(
+      (node) => node.kind === "set_match" && node.field === "spell.cast_actions",
+    );
+  await expect
+    .poll(() => castConditions(criterion()))
+    .toMatchObject([{ op: "includes_any", values: ["one_action", "two_actions"] }]);
   await page.screenshot({ path: info.outputPath("spell-cast-actions.png") });
   await two.click();
-  await expect.poll(criterion).toMatchObject({
-    kind: "all_of",
-    children: expect.arrayContaining([
-      {
-        kind: "set_match",
-        field: "spell.cast_actions",
-        op: "includes_any",
-        values: ["one_action"],
-      },
-      {
-        kind: "set_match",
-        field: "spell.cast_actions",
-        op: "excludes_any",
-        values: ["two_actions"],
-      },
-    ]),
-  });
+  await expect
+    .poll(() => castConditions(criterion()))
+    .toMatchObject([
+      { op: "includes_any", values: ["one_action"] },
+      { op: "excludes_any", values: ["two_actions"] },
+    ]);
   await two.press("Escape");
   await page.reload();
   await expect(
@@ -816,5 +815,5 @@ test("cast actions reuse the multi-select and preserve exact casting-form links"
   await expect(exact).toBeVisible();
   await expect(trigger).toBeVisible();
   await exact.click();
-  await expect.poll(criterion).toMatchObject(kind);
+  await expect.poll(() => conjuncts(criterion())).toMatchObject([kind]);
 });
