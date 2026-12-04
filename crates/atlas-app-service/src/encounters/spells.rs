@@ -52,6 +52,9 @@ impl AtlasAppService {
                         &participant.spell_resources,
                         &participant.expended_spells,
                         Some(session.retrieval_mut().source_fingerprint()),
+                        crate::presentation::spell_context::RankContext::Encounter(
+                            super::reference::effective_content_level(&record.source, participant),
+                        ),
                     );
                     // Retain saved pools even when the current source no longer exposes them.
                     let mut resources = participant.spell_resources.clone();

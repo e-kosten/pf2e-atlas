@@ -36,24 +36,30 @@ pub(crate) fn read_encounter_reference(
     request: EncounterReferenceRequest,
     include_section_rendering: bool,
 ) -> AppServiceResult<RecordDetailView> {
-    let (encounter, index, runtime) =
+    let (encounter, index, mut runtime) =
         checked_reference(workspace, encounter_ref, participant_key, &request)?;
     let participant = &encounter.participants[index];
     let r = workspace.retrieval_mut();
+    let loaded = crate::records::LoadedRecordDetail::load(r, &request.selection)?;
+    if request.condition_id.is_none() {
+        check_participant_selection(loaded.source(), &request.selection.address.owners)?;
+        runtime = actor_content_runtime(loaded.source(), participant, runtime.binding, None)?;
+    }
+    let (source, mut selected, rank) = loaded.project_encounter(
+        request.selection,
+        include_section_rendering,
+        runtime.rank_context(),
+    )?;
     if request.condition_id.is_some() {
-        let (source, mut selected) =
-            crate::records::read_record_detail(r, request.selection, include_section_rendering)?;
         crate::prepared_content::resolve_runtime_content(
             r,
             &source.source,
             &mut selected,
             runtime,
+            rank,
         )?;
         return Ok(selected);
     }
-    let (source, mut selected) =
-        crate::records::read_record_detail(r, request.selection, include_section_rendering)?;
-    check_participant_selection(&source.source, &selected.selected.owners)?;
     let root_node = source
         .source
         .node_at(&[])
@@ -110,7 +116,7 @@ pub(crate) fn read_encounter_reference(
     let source = records
         .get(&source_key)
         .ok_or_else(|| AppServiceError::invalid_request("participant source is unavailable"))?;
-    let inline_dc = (selected.selected.owners.is_empty()
+    runtime.inline_dc = (selected.selected.owners.is_empty()
         || matches!(selected.selected.owners.as_slice(), [owner] if owner.collection == "/items"))
     .then(|| {
         super::rules::inline_dc::inline_dc_modifiers(
@@ -123,7 +129,8 @@ pub(crate) fn read_encounter_reference(
         r,
         &source.source,
         &mut selected,
-        actor_content_runtime(&source.source, participant, runtime.binding, inline_dc)?,
+        runtime,
+        rank,
     )?;
     Ok(selected)
 }
@@ -194,6 +201,20 @@ fn content_binding(
     }
 }
 
+pub(super) fn effective_content_level(
+    source: &atlas_record::source_record::SourceBackedRecord,
+    participant: &atlas_local_state::EncounterParticipant,
+) -> Option<i64> {
+    use atlas_record::source_record::ActorQueryView;
+    let root = source.node_at(&[])?;
+    super::rules::effective_participant_level(
+        participant,
+        (ActorQueryView { source: root }).level().value(),
+        super::hydration::adjustment_applicable(source),
+    )
+    .and_then(|value| value.as_i64())
+}
+
 fn actor_content_runtime(
     source: &atlas_record::source_record::SourceBackedRecord,
     participant: &atlas_local_state::EncounterParticipant,
@@ -201,14 +222,13 @@ fn actor_content_runtime(
     inline_dc: Option<super::InlineDcModifiers>,
 ) -> AppServiceResult<crate::prepared_content::RuntimeContentContext> {
     use atlas_local_state::ParticipantVariantOrigin;
-    use atlas_record::source_record::{ActorQueryView, SourceNodeView};
+    use atlas_record::source_record::SourceNodeView;
 
-    let root = source
-        .node_at(&[])
-        .filter(|root| matches!(root, SourceNodeView::Actor(_)))
-        .ok_or_else(|| {
-            AppServiceError::invalid_request("this participant has no actor runtime context")
-        })?;
+    if !matches!(source.node_at(&[]), Some(SourceNodeView::Actor(_))) {
+        return Err(AppServiceError::invalid_request(
+            "this participant has no actor runtime context",
+        ));
+    }
     let adjustment_applicable = super::hydration::adjustment_applicable(source);
     let npc_damage_delta = if !adjustment_applicable {
         Some(0)
@@ -220,12 +240,7 @@ fn actor_content_runtime(
         ))
     };
     Ok(crate::prepared_content::RuntimeContentContext {
-        actor_level: super::rules::effective_participant_level(
-            participant,
-            (ActorQueryView { source: root }).level().value(),
-            adjustment_applicable,
-        )
-        .and_then(|value| value.as_i64()),
+        actor_level: effective_content_level(source, participant),
         badge_value: None,
         binding,
         inline_dc,

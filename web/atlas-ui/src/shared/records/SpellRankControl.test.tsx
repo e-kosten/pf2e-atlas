@@ -191,3 +191,38 @@ it("keeps selecting rank zero idle and permits the inclusive rank-ten boundary",
   expect(onChange).toHaveBeenCalledExactlyOnceWith(10);
   expect(trigger).toHaveFocus();
 });
+
+it.each([true, false])(
+  "returns to the encounter default even when the opening rank is unavailable (%s)",
+  async (missing) => {
+    const onChange = vi.fn();
+    const spell = spellFixture();
+    const view = (rank: number | undefined, spell_rank?: number) => (
+      <SpellRankControl
+        spell={{
+          ...spell,
+          rank:
+            rank === undefined
+              ? { state: "missing", value: null, adjustment: null }
+              : numberFact(rank),
+        }}
+        classification="Cantrip"
+        embedded
+        encounterSelection={{ spell_rank }}
+        onChange={onChange}
+      />
+    );
+    const { rerender } = render(view(missing ? undefined : 4));
+    const trigger = screen.getByRole("button", { name: /Change rank/ });
+    fireEvent.click(trigger);
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Rank 4" }));
+    expect(onChange).toHaveBeenCalledExactlyOnceWith(4);
+    rerender(view(4, 4));
+    fireEvent.click(trigger);
+    fireEvent.click(
+      await screen.findByRole("menuitem", { name: "Return to default rank" }),
+    );
+    expect(onChange).toHaveBeenLastCalledWith(undefined);
+    expect(trigger).toHaveFocus();
+  },
+);

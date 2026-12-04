@@ -917,12 +917,21 @@ pub(crate) fn compose_participant(
     }
     for (index, activity) in a.activities.value.iter_mut().flatten().enumerate() {
         overlay(&mut activity.lore_modifier, &format!("skill.lore.{index}"));
-        if let Some(v) = block
-            .activities
-            .iter()
-            .find(|v| v.navigation == activity.navigation)
-        {
+        if let Some(v) = block.activities.iter().find(|v| {
+            v.navigation.record_key == activity.navigation.record_key
+                && v.navigation.owners == activity.navigation.owners
+                && v.navigation.source_fingerprint == activity.navigation.source_fingerprint
+        }) {
+            if let Some(basis @ spell_context::RankBasis::Automatic { .. }) = &v.spell_rank_basis {
+                let level = block
+                    .adjusted_level
+                    .as_ref()
+                    .and_then(serde_json::Number::as_i64);
+                activity.casting_ranks = basis.ranks(level.map(|level| level as f64));
+                activity.navigation.spell_rank = None;
+            }
             if let Some(roll) = v.rolls.first() {
+                activity.attack.state = QueryFieldState::Value;
                 activity.attack.value = Some(roll.adjusted_value.clone());
                 if !roll.modifiers.is_empty()
                     || !roll.suppressed_modifiers.is_empty()
@@ -937,6 +946,7 @@ pub(crate) fn compose_participant(
                 }
             }
             if let Some(dc) = &v.difficulty_class {
+                activity.difficulty_class.state = QueryFieldState::Value;
                 activity.difficulty_class.value = Some(dc.adjusted_value.clone());
                 if !dc.modifiers.is_empty()
                     || !dc.suppressed_modifiers.is_empty()

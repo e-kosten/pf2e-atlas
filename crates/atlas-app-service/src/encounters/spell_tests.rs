@@ -6,6 +6,13 @@ use serde_json::json;
 fn casting_fixture(items: serde_json::Value) -> (crate::test_support::FixtureWorker, String) {
     let source = json!({"_id":"aaaaaaaaaaaaaaaa","type":"npc","name":"Caster",
         "system":{"details":{"level":{"value":5}},"resources":{"focus":{"max":2,"value":0}}},"items":items});
+    casting_source_fixture(source, 1)
+}
+
+fn casting_source_fixture(
+    source: serde_json::Value,
+    quantity: u32,
+) -> (crate::test_support::FixtureWorker, String) {
     let fixture = fixture_worker_with_executor(RetrievalExecutor::from_test_fixture_factory(
         1,
         16,
@@ -34,7 +41,7 @@ fn casting_fixture(items: serde_json::Value) -> (crate::test_support::FixtureWor
                 creature_scenario: None,
                 participant_variant: None,
                 record_ref: "actors:aaaaaaaaaaaaaaaa".into(),
-                quantity: 1,
+                quantity,
                 initiative: None,
             },
         )
@@ -133,6 +140,84 @@ fn focus_casts_share_the_participants_pool_across_entries() {
     cast_spell(&fixture, &encounter, "Second focus", 3).unwrap();
     let current = fixture.worker.encounter(&encounter).unwrap();
     assert_eq!(remaining_for(&current.participants[0], "First focus", 3), 0);
+}
+
+#[test]
+fn focus_pool_survives_an_unavailable_rank_and_overrides() {
+    let items = focus_items();
+    let (fixture, encounter) = casting_source_fixture(
+        json!({
+            "_id":"aaaaaaaaaaaaaaaa", "type":"npc", "name":"Caster",
+            "system":{"attributes":{"adjustment":null,"hp":{"max":50}},"resources":{"focus":{"max":2,"value":0}}},
+            "items":items
+        }),
+        1,
+    );
+    let worker = &fixture.worker;
+    let set_level = |level| {
+        let current = worker.encounter(&encounter).unwrap();
+        worker
+            .set_encounter_life_settings(
+                &encounter,
+                &current.participants[0].participant_key,
+                SetEncounterLifeSettingsRequest {
+                    request_id: crate::test_support::next_request_id(),
+                    expected_encounter_revision: current.revision,
+                    track_dying: false,
+                    level_override: Some(LevelOverrideInputView { value: level }),
+                    base_death_threshold: None,
+                    knockout_context: None,
+                    mortality: None,
+                },
+            )
+            .unwrap();
+    };
+    let focus_remaining = || {
+        let current = worker.encounter(&encounter).unwrap();
+        let resources = &current.participants[0]
+            .spellcasting
+            .as_ref()
+            .unwrap()
+            .resources;
+        assert_eq!(resources.len(), 1);
+        assert_eq!(resources[0].key, "focus");
+        resources[0].remaining
+    };
+    assert_eq!(focus_remaining(), 2);
+    assert!(cast_spell(&fixture, &encounter, "First focus", 5).is_err());
+    set_level(Some(9));
+    assert!(cast_spell(&fixture, &encounter, "First focus", 4).is_err());
+    cast_spell(&fixture, &encounter, "First focus", 5).unwrap();
+    set_level(Some(8));
+    assert_eq!(focus_remaining(), 1);
+    assert_eq!(
+        remaining_for(
+            &worker.encounter(&encounter).unwrap().participants[0],
+            "First focus",
+            4
+        ),
+        1
+    );
+    set_level(None);
+    assert_eq!(focus_remaining(), 1);
+    assert!(cast_spell(&fixture, &encounter, "First focus", 4).is_err());
+    let current = worker.encounter(&encounter).unwrap();
+    worker
+        .apply_encounter_recovery(
+            &encounter,
+            ApplyEncounterRecoveryRequest {
+                expected_encounter_revision: current.revision,
+                action: EncounterRecoveryAction::RestOvernight {
+                    healing_mode: OvernightHealingMode::Natural,
+                    participants: vec![OvernightParticipantInput {
+                        participant_key: current.participants[0].participant_key.clone(),
+                        healing: Some(0),
+                    }],
+                },
+            },
+        )
+        .unwrap();
+    assert_eq!(focus_remaining(), 2);
 }
 
 #[test]

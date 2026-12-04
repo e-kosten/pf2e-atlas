@@ -82,6 +82,44 @@ it("disables casting at JSON numeric zero and keeps the count visible", () => {
   );
 });
 
+it("requires the resolved rank to cast even if the authored rank has a resource", () => {
+  const detail = detailFixture("actors:caster");
+  detail.presentation.body = {
+    kind: "spell",
+    value: {
+      ...spellFixture(),
+      rank_note: "Prepared at multiple ranks. Choose a rank to preview its mechanics.",
+    },
+  };
+  const participant = resourceParticipant();
+  participant.spellcasting!.spells = [
+    {
+      navigation: detail.selected,
+      entry_id: "entry",
+      title: "Fireball",
+      expended: null,
+      ranks: [{ rank: 3, resource_key: "rank3", unavailable_reason: null }],
+    },
+  ];
+  const onAction = vi.fn();
+  render(
+    <App>
+      <EncounterSpellControls
+        encounterRevision={1}
+        participant={participant}
+        detail={detail}
+        disabled={false}
+        pending={false}
+        onAction={onAction}
+      />
+    </App>,
+  );
+  const cast = screen.getByRole("button", { name: "Cast" });
+  expect(cast).toBeDisabled();
+  fireEvent.click(cast);
+  expect(onAction).not.toHaveBeenCalled();
+});
+
 it("keeps edits and Restore all local until Done, and Cancel discards them", async () => {
   const participant = resourceParticipant();
   const onAction = vi.fn().mockResolvedValue(true);

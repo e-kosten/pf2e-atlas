@@ -137,6 +137,7 @@ pub(in crate::encounters) fn authored_stat_baseline(
     selection: Option<(&[atlas_domain::OwnedContentLocator], u8)>,
 ) -> Option<StatBlockView> {
     use super::super::stat_block::*;
+    use atlas_foundry_model::generated::ActorSourcePF2e;
     use atlas_record::source_record::{ActorSave, SourceNodeView};
     let query = SourceQueryView::new(record.source(), record.key().pack().as_str(), "");
     if !matches!(query.source, SourceNodeView::Actor(_)) {
@@ -145,6 +146,14 @@ pub(in crate::encounters) fn authored_stat_baseline(
     #[cfg(test)]
     super::super::mechanics::record_baseline();
     let actor = query.actor();
+    let is_npc = matches!(
+        query.source,
+        SourceNodeView::Actor(ActorSourcePF2e::NPCSource(_))
+    );
+    let is_hazard = matches!(
+        query.source,
+        SourceNodeView::Actor(ActorSourcePF2e::HazardSource(_))
+    );
     let mut block = StatBlockView {
         source_conditions: Default::default(),
         level: actor.level().value().cloned(),
@@ -289,68 +298,281 @@ pub(in crate::encounters) fn authored_stat_baseline(
     let mut activity_index = 0;
     record.visit_immediate_actor_items(|_, owner, item| {
         use atlas_record::source_record::{ItemSourceView, SourceNodeView};
-        let heightened = match (item, selection) {
-            (ItemSourceView::SpellSource(source), Some((owners, rank))) if owners == std::slice::from_ref(owner) => Some(crate::presentation::spell_rank::heighten(source, rank)),
+        let spell_rank_basis = match item {
+            ItemSourceView::SpellSource(source) if is_npc => Some(
+                crate::presentation::spell_context::rank_basis(record, source, true),
+            ),
             _ => None,
         };
-        let heightening_error = heightened.as_ref().and_then(|result|result.as_ref().err()).cloned();
-        let item = heightened.as_ref().and_then(|result|result.as_ref().ok()).map(ItemSourceView::SpellSource).unwrap_or(item);
+        let heightened = match (item, selection) {
+            (ItemSourceView::SpellSource(source), Some((owners, rank)))
+                if owners == std::slice::from_ref(owner) =>
+            {
+                Some(crate::presentation::spell_rank::heighten(source, rank))
+            }
+            _ => None,
+        };
+        let heightening_error = heightened
+            .as_ref()
+            .and_then(|result| result.as_ref().err())
+            .cloned();
+        let item = heightened
+            .as_ref()
+            .and_then(|result| result.as_ref().ok())
+            .map(ItemSourceView::SpellSource)
+            .unwrap_or(item);
         let node = SourceNodeView::Item(item);
         let index = activity_index;
         activity_index += 1;
         if let Some(number) = item.lore_modifier().value() {
-            block.values.push(StatValueView { notes: vec![],target: StatisticTarget::Skill(format!("lore.{index}")), label: node.name().value().cloned().unwrap_or_default(), ability: Some(Ability::Intelligence), base_value: number.clone(), adjusted_value: number.clone(), modifiers: vec![], suppressed_modifiers: vec![]});
+            block.values.push(StatValueView {
+                notes: vec![],
+                target: StatisticTarget::Skill(format!("lore.{index}")),
+                label: node.name().value().cloned().unwrap_or_default(),
+                ability: Some(Ability::Intelligence),
+                base_value: number.clone(),
+                adjusted_value: number.clone(),
+                modifiers: vec![],
+                suppressed_modifiers: vec![],
+            });
         }
-        let kind = match item { ItemSourceView::MeleeSource(_) => MechanicActivityKindView::Strike, ItemSourceView::SpellSource(_) => MechanicActivityKindView::Spell, ItemSourceView::SpellcastingEntrySource(_) => MechanicActivityKindView::CastingEntry, _ => MechanicActivityKindView::Other };
+        let kind = match item {
+            ItemSourceView::MeleeSource(_) => MechanicActivityKindView::Strike,
+            ItemSourceView::SpellSource(_) => MechanicActivityKindView::Spell,
+            ItemSourceView::SpellcastingEntrySource(_) => MechanicActivityKindView::CastingEntry,
+            _ => MechanicActivityKindView::Other,
+        };
         let owners = vec![owner.clone()];
-        let navigation = atlas_app_model::RecordNavigationView {spell_rank: None, record_key: record.key().to_string(), source_fingerprint: crate::projection::navigation_fingerprint(&owners, fingerprint), owners, field: None, passage: None};
-        let traits = SourceQueryView {source: node, pack_id: "", pack_label: ""}.traits().value().map(<[String]>::to_vec);
-        let ranged = match item {ItemSourceView::MeleeSource(source) => match SourceFieldView::from(&source.system).and_then(|s| (&s.range).into()) {SourceFieldView::Value(_) => Some(true), SourceFieldView::Null | SourceFieldView::Missing => Some(false), _ => None}, _ => None};
-        let (attack_ability, damage_ability) = strike_abilities(ranged, traits.as_deref());
-        let entry = match item {
-            ItemSourceView::SpellcastingEntrySource(_) => Some(item),
-            ItemSourceView::SpellSource(source) => SourceFieldView::from(&source.system).and_then(|s| (&s.location).into()).and_then(|l| (&l.value).into()).value().and_then(|id| entries.get(id.as_str())).and_then(|entry| *entry),
+        let navigation = atlas_app_model::RecordNavigationView {
+            spell_rank: None,
+            record_key: record.key().to_string(),
+            source_fingerprint: crate::projection::navigation_fingerprint(&owners, fingerprint),
+            owners,
+            field: None,
+            passage: None,
+        };
+        let traits = SourceQueryView {
+            source: node,
+            pack_id: "",
+            pack_label: "",
+        }
+        .traits()
+        .value()
+        .map(<[String]>::to_vec);
+        let ranged = match item {
+            ItemSourceView::MeleeSource(source) => {
+                match SourceFieldView::from(&source.system).and_then(|s| (&s.range).into()) {
+                    SourceFieldView::Value(_) => Some(true),
+                    SourceFieldView::Null | SourceFieldView::Missing => Some(false),
+                    _ => None,
+                }
+            }
             _ => None,
         };
-        let casting_ability = entry.and_then(casting_ability);
-        let attack = entry.and_then(|entry| match entry {ItemSourceView::SpellcastingEntrySource(source) => SourceFieldView::from(&source.system).and_then(|s| (&s.spelldc).into()).and_then(|s| (&s.value).into()).value(), _ => None}).or_else(|| item.melee_attack().value());
-        let dc = entry.and_then(|entry| match entry {ItemSourceView::SpellcastingEntrySource(source) => SourceFieldView::from(&source.system).and_then(|s| (&s.spelldc).into()).and_then(|s| (&s.dc).into()).value(), _ => None});
-        let mut activity = MechanicActivityView {attack_unavailable: vec![], dc_unavailable: vec![], traits_known: traits.is_some(), is_ranged: ranged, activity_id: node.id().value().cloned().unwrap_or_default(), label: node.name().value().cloned().unwrap_or_default(), kind, traits: traits.unwrap_or_default(), navigation, notes: vec![], rolls: vec![], damage: vec![], attack_ability: if kind == MechanicActivityKindView::Strike {attack_ability} else {casting_ability}, difficulty_class: dc.map(|n| StatValueView { notes: vec![],target: StatisticTarget::SpellDc, label: "Spell DC".into(), ability: casting_ability, base_value: n.clone(), adjusted_value: n.clone(), modifiers: vec![], suppressed_modifiers: vec![]}), spell_usage: spell_usage(item)};
-        if let Some(number) = attack { activity.rolls.push(ActivityRollView {roll_id: "attack".into(), label: "Attack".into(), base_value: number.clone(), adjusted_value: number.clone(), surface: ActivityRollSurfaceView::AttackRoll, modifiers: vec![], suppressed_modifiers: vec![]}); }
+        let (attack_ability, damage_ability) = if is_hazard {
+            (AbilityDomain::Absent, AbilityDomain::Absent)
+        } else {
+            strike_abilities(ranged, traits.as_deref())
+        };
+        let entry = match item {
+            ItemSourceView::SpellcastingEntrySource(_) => Some(item),
+            ItemSourceView::SpellSource(source) => SourceFieldView::from(&source.system)
+                .and_then(|s| (&s.location).into())
+                .and_then(|l| (&l.value).into())
+                .value()
+                .and_then(|id| entries.get(id.as_str()))
+                .and_then(|entry| *entry),
+            _ => None,
+        };
+        let casting_ability = entry.and_then(|entry| casting_ability(entry, is_npc));
+        let attack = entry
+            .and_then(|entry| match entry {
+                ItemSourceView::SpellcastingEntrySource(source) => {
+                    SourceFieldView::from(&source.system)
+                        .and_then(|s| (&s.spelldc).into())
+                        .and_then(|s| (&s.value).into())
+                        .value()
+                }
+                _ => None,
+            })
+            .or_else(|| item.melee_attack().value());
+        let dc = entry.and_then(|entry| match entry {
+            ItemSourceView::SpellcastingEntrySource(source) => {
+                SourceFieldView::from(&source.system)
+                    .and_then(|s| (&s.spelldc).into())
+                    .and_then(|s| (&s.dc).into())
+                    .value()
+            }
+            _ => None,
+        });
+        let mut activity = MechanicActivityView {
+            attack_unavailable: vec![],
+            dc_unavailable: vec![],
+            traits_known: traits.is_some(),
+            is_ranged: ranged,
+            activity_id: node.id().value().cloned().unwrap_or_default(),
+            label: node.name().value().cloned().unwrap_or_default(),
+            kind,
+            traits: traits.unwrap_or_default(),
+            navigation,
+            notes: vec![],
+            rolls: vec![],
+            damage: vec![],
+            attack_ability: if kind == MechanicActivityKindView::Strike {
+                attack_ability
+            } else {
+                casting_ability.into()
+            },
+            difficulty_class: dc.map(|n| StatValueView {
+                notes: vec![],
+                target: StatisticTarget::SpellDc,
+                label: "Spell DC".into(),
+                ability: casting_ability,
+                base_value: n.clone(),
+                adjusted_value: n.clone(),
+                modifiers: vec![],
+                suppressed_modifiers: vec![],
+            }),
+            spell_usage: spell_usage(item),
+            spell_rank_basis,
+        };
+        if let Some(number) = attack {
+            activity.rolls.push(ActivityRollView {
+                roll_id: "attack".into(),
+                label: "Attack".into(),
+                base_value: number.clone(),
+                adjusted_value: number.clone(),
+                surface: ActivityRollSurfaceView::AttackRoll,
+                modifiers: vec![],
+                suppressed_modifiers: vec![],
+            });
+        }
         if let Some(damage) = item.melee_damage().value() {
+            let mut primary_seen = false;
             for (source_ordinal, (id, damage)) in damage.entries.iter().enumerate() {
-                let Some(formula) = SourceFieldView::from(&damage.damage).value() else { continue; };
-                if formula.trim().is_empty() {continue;}
+                let category = strike_damage_category(damage);
+                let ability = if primary_seen || category.is_ok_and(|category| category.is_some()) {
+                    AbilityDomain::Absent
+                } else {
+                    primary_seen = true;
+                    if category.is_err() && damage_ability != AbilityDomain::Absent {
+                        AbilityDomain::Unknown
+                    } else {
+                        damage_ability
+                    }
+                };
+                let Some(formula) = SourceFieldView::from(&damage.damage).value() else {
+                    continue;
+                };
+                if formula.trim().is_empty() {
+                    continue;
+                }
                 let damage_type = SourceFieldView::from(&damage.damage_type).value().copied();
-                let category = if damage_type == Some(atlas_foundry_model::generated::ModularConfigDamageType::Bleed) {Some("persistent".into())} else {SourceFieldView::from(&damage.category).value().map(|category| match category {atlas_foundry_model::generated::RawModifierDamageCategory::Persistent => "persistent", atlas_foundry_model::generated::RawModifierDamageCategory::Precision => "precision", atlas_foundry_model::generated::RawModifierDamageCategory::Splash => "splash"}.into())};
-                activity.damage.push(DamageExpressionView {ability_known: source_ordinal != 0 || category.is_some() || (ranged.is_some() && activity.traits_known), ability: if source_ordinal == 0 && category.is_none() {damage_ability} else {None}, unavailable_reason: None, source_ordinal, damage_id: id.clone(), label: None, formula: formula.clone(), adjusted_formula: None, damage_type: damage_type.map(atlas_foundry_model::generated::ModularConfigDamageType::as_str).map(str::to_owned), category, effect_kind: DamageEffectKindView::Damage, modifiers: vec![], suppressed_modifiers: vec![]});
+                activity.damage.push(DamageExpressionView {
+                    ability,
+                    unavailable_reason: None,
+                    source_ordinal,
+                    damage_id: id.clone(),
+                    label: None,
+                    formula: formula.clone(),
+                    adjusted_formula: None,
+                    damage_type: damage_type
+                        .map(atlas_foundry_model::generated::ModularConfigDamageType::as_str)
+                        .map(str::to_owned),
+                    category: category.ok().flatten().map(str::to_owned),
+                    effect_kind: DamageEffectKindView::Damage,
+                    modifiers: vec![],
+                    suppressed_modifiers: vec![],
+                });
             }
         }
         if let Some(damage) = item.spell_damage().value() {
             for (source_ordinal, (id, damage)) in damage.entries.iter().enumerate() {
-                let Some(formula) = SourceFieldView::from(&damage.formula).value() else {continue;};
+                let Some(formula) = SourceFieldView::from(&damage.formula).value() else {
+                    continue;
+                };
                 let kinds = match SourceFieldView::from(&damage.kinds) {
-                    SourceFieldView::Missing => Some(&[atlas_foundry_model::generated::DamageKind::Damage][..]),
-                    SourceFieldView::Value(kinds) if kinds.is_empty() => Some(&[atlas_foundry_model::generated::DamageKind::Damage][..]),
+                    SourceFieldView::Missing => {
+                        Some(&[atlas_foundry_model::generated::DamageKind::Damage][..])
+                    }
+                    SourceFieldView::Value(kinds) if kinds.is_empty() => {
+                        Some(&[atlas_foundry_model::generated::DamageKind::Damage][..])
+                    }
                     SourceFieldView::Value(kinds) => Some(kinds.as_slice()),
                     _ => None,
                 };
-                let effect_kind = match kinds {Some([atlas_foundry_model::generated::DamageKind::Damage]) => DamageEffectKindView::Damage, Some([atlas_foundry_model::generated::DamageKind::Healing]) => DamageEffectKindView::Healing, Some(kinds) if kinds.len() > 1 => DamageEffectKindView::Mixed, _ => DamageEffectKindView::Unknown};
-                let category = SourceFieldView::from(&damage.category).value().and_then(|category| match category {atlas_foundry_model::generated::SpellDamageSourceCategory::Empty => None, atlas_foundry_model::generated::SpellDamageSourceCategory::Persistent => Some("persistent"), atlas_foundry_model::generated::SpellDamageSourceCategory::Precision => Some("precision"), atlas_foundry_model::generated::SpellDamageSourceCategory::Splash => Some("splash")}).map(str::to_owned);
+                let effect_kind = match kinds {
+                    Some([atlas_foundry_model::generated::DamageKind::Damage]) => {
+                        DamageEffectKindView::Damage
+                    }
+                    Some([atlas_foundry_model::generated::DamageKind::Healing]) => {
+                        DamageEffectKindView::Healing
+                    }
+                    Some(kinds) if kinds.len() > 1 => DamageEffectKindView::Mixed,
+                    _ => DamageEffectKindView::Unknown,
+                };
+                let category = SourceFieldView::from(&damage.category)
+                    .value()
+                    .and_then(|category| match category {
+                        atlas_foundry_model::generated::SpellDamageSourceCategory::Empty => None,
+                        atlas_foundry_model::generated::SpellDamageSourceCategory::Persistent => {
+                            Some("persistent")
+                        }
+                        atlas_foundry_model::generated::SpellDamageSourceCategory::Precision => {
+                            Some("precision")
+                        }
+                        atlas_foundry_model::generated::SpellDamageSourceCategory::Splash => {
+                            Some("splash")
+                        }
+                    })
+                    .map(str::to_owned);
                 let apply_ability = match SourceFieldView::from(&damage.apply_mod) {
                     SourceFieldView::Missing => Some(false),
                     SourceFieldView::Value(value) => Some(*value),
                     _ => None,
                 };
-                let ability = apply_ability.filter(|value|*value).and(casting_ability);
-                let ability_value = ability.and_then(|ability|block.values.iter().find(|value|value.target==StatisticTarget::Ability(ability)).and_then(|value|value.base_value.as_i64()));
-                let unavailable_reason = match (apply_ability,ability_value) {
-                    (None,_) => Some("Spell damage modifier is unavailable.".into()),
-                    (Some(true),None) => Some("Spellcasting ability modifier is unavailable.".into()),
+                let ability = apply_ability.filter(|value| *value).and(casting_ability);
+                let ability_value = ability.and_then(|ability| {
+                    block
+                        .values
+                        .iter()
+                        .find(|value| value.target == StatisticTarget::Ability(ability))
+                        .and_then(|value| value.base_value.as_i64())
+                });
+                let unavailable_reason = match (apply_ability, ability_value) {
+                    (None, _) => Some("Spell damage modifier is unavailable.".into()),
+                    (Some(true), None) => {
+                        Some("Spellcasting ability modifier is unavailable.".into())
+                    }
                     _ => None,
                 };
-                let ability_modifiers = ability_value.map(|value|super::modifiers::Modifier {source:"spellcasting-ability".into(),label:"Spellcasting ability".into(),modifier_type:super::modifiers::ModifierType::Adjustment,value}).into_iter().collect();
-                activity.damage.push(DamageExpressionView {ability_known: apply_ability == Some(false) || ability.is_some(), ability, unavailable_reason, source_ordinal, damage_id: id.clone(), label: None, formula: formula.clone(), adjusted_formula: None, damage_type: SourceFieldView::from(&damage.r#type).value().copied().map(atlas_foundry_model::generated::ModularConfigDamageType::as_str).map(str::to_owned), category, effect_kind, modifiers: ability_modifiers, suppressed_modifiers: vec![]});
+                let ability_modifiers = ability_value
+                    .map(|value| super::modifiers::Modifier {
+                        source: "spellcasting-ability".into(),
+                        label: "Spellcasting ability".into(),
+                        modifier_type: super::modifiers::ModifierType::Adjustment,
+                        value,
+                    })
+                    .into_iter()
+                    .collect();
+                activity.damage.push(DamageExpressionView {
+                    ability: AbilityDomain::Absent,
+                    unavailable_reason,
+                    source_ordinal,
+                    damage_id: id.clone(),
+                    label: None,
+                    formula: formula.clone(),
+                    adjusted_formula: None,
+                    damage_type: SourceFieldView::from(&damage.r#type)
+                        .value()
+                        .copied()
+                        .map(atlas_foundry_model::generated::ModularConfigDamageType::as_str)
+                        .map(str::to_owned),
+                    category,
+                    effect_kind,
+                    modifiers: ability_modifiers,
+                    suppressed_modifiers: vec![],
+                });
             }
         }
         if let Some(reason) = heightening_error {
@@ -398,56 +620,77 @@ fn skill_ability(key: &str) -> Option<super::super::stat_block::Ability> {
         _ => None,
     }
 }
+fn strike_damage_category(
+    damage: &atlas_foundry_model::generated::MeleeSystemSourceDamageRollsEntrySourceFromSchema,
+) -> Result<Option<&'static str>, ()> {
+    use atlas_foundry_model::generated::{ModularConfigDamageType, RawModifierDamageCategory};
+    let damage_type = SourceFieldView::from(&damage.damage_type);
+    if damage_type.value() == Some(&ModularConfigDamageType::Bleed) {
+        return Ok(Some("persistent"));
+    }
+    match SourceFieldView::from(&damage.category) {
+        SourceFieldView::Value(category) => Ok(Some(match category {
+            RawModifierDamageCategory::Persistent => "persistent",
+            RawModifierDamageCategory::Precision => "precision",
+            RawModifierDamageCategory::Splash => "splash",
+        })),
+        SourceFieldView::Missing | SourceFieldView::Null if damage_type.value().is_some() => {
+            Ok(None)
+        }
+        _ => Err(()),
+    }
+}
+
 fn strike_abilities(
     ranged: Option<bool>,
     traits: Option<&[String]>,
 ) -> (
-    Option<super::super::stat_block::Ability>,
-    Option<super::super::stat_block::Ability>,
+    super::super::stat_block::AbilityDomain,
+    super::super::stat_block::AbilityDomain,
 ) {
-    use super::super::stat_block::Ability;
-    let Some(traits) = traits else {
-        return (None, None);
+    use super::super::stat_block::{Ability, AbilityDomain};
+    let (Some(ranged), Some(traits)) = (ranged, traits) else {
+        return (AbilityDomain::Unknown, AbilityDomain::Unknown);
     };
     let has = |needle: &str| traits.iter().any(|trait_| trait_ == needle);
-    let attack = ranged.map(|ranged| {
-        if (ranged && !has("brutal")) || (!ranged && has("finesse")) {
-            Ability::Dexterity
-        } else {
-            Ability::Strength
-        }
-    });
-    let damage = if ranged == Some(false)
+    let attack = if (ranged && !has("brutal")) || (!ranged && has("finesse")) {
+        Ability::Dexterity
+    } else {
+        Ability::Strength
+    };
+    let damage = if !ranged
         || has("propulsive")
         || (traits.iter().any(|trait_| trait_.starts_with("thrown-")) && !has("splash"))
     {
-        Some(Ability::Strength)
+        AbilityDomain::Known(Ability::Strength)
     } else {
-        None
+        AbilityDomain::Absent
     };
-    (attack, damage)
+    (AbilityDomain::Known(attack), damage)
 }
+
 fn casting_ability(
     item: atlas_record::source_record::ItemSourceView<'_>,
+    is_npc: bool,
 ) -> Option<super::super::stat_block::Ability> {
     use super::super::stat_block::Ability;
     use atlas_foundry_model::generated::SpellcastingEntrySystemSourceAbilityValue as SourceAbility;
     let atlas_record::source_record::ItemSourceView::SpellcastingEntrySource(source) = item else {
         return None;
     };
-    SourceFieldView::from(&source.system)
-        .and_then(|s| (&s.ability).into())
-        .and_then(|s| (&s.value).into())
-        .value()
-        .map(|ability| match ability {
+    let system = SourceFieldView::from(&source.system).value()?;
+    match SourceFieldView::from(&system.ability).and_then(|ability| (&ability.value).into()) {
+        SourceFieldView::Missing if is_npc => Some(Ability::Charisma),
+        SourceFieldView::Value(ability) => Some(match ability {
             SourceAbility::Str => Ability::Strength,
             SourceAbility::Dex => Ability::Dexterity,
             SourceAbility::Con => Ability::Constitution,
             SourceAbility::Int => Ability::Intelligence,
             SourceAbility::Wis => Ability::Wisdom,
-            SourceAbility::Cha => Ability::Charisma,
-            SourceAbility::Empty => Ability::Charisma,
-        })
+            SourceAbility::Cha | SourceAbility::Empty => Ability::Charisma,
+        }),
+        _ => None,
+    }
 }
 pub(crate) fn inline_damage_limited(
     item: atlas_record::source_record::ItemSourceView<'_>,
@@ -667,11 +910,88 @@ mod strike_default_tests {
             assert_eq!(strike.is_ranged, expected);
             assert_eq!(
                 strike.attack_ability,
-                expected.map(|ranged| if ranged {
-                    super::super::super::stat_block::Ability::Dexterity
-                } else {
-                    super::super::super::stat_block::Ability::Strength
-                })
+                expected
+                    .map(|ranged| if ranged {
+                        super::super::super::stat_block::Ability::Dexterity
+                    } else {
+                        super::super::super::stat_block::Ability::Strength
+                    })
+                    .into()
+            );
+        }
+    }
+    #[test]
+    fn strength_damage_uses_the_first_classifiable_ordinary_component() {
+        use super::super::super::stat_block::{Ability, AbilityDomain};
+        for (actor_type, first_damage, expected, first_ordinal) in [
+            (
+                "npc",
+                json!({"damage":"1d6","damageType":"bleed"}),
+                AbilityDomain::Known(Ability::Strength),
+                0,
+            ),
+            (
+                "npc",
+                json!({"damage":"1d6","damageType":"cold","category":"precision"}),
+                AbilityDomain::Known(Ability::Strength),
+                0,
+            ),
+            (
+                "npc",
+                json!({"damage":"1d6","damageType":"cold","category":"invalid"}),
+                AbilityDomain::Absent,
+                0,
+            ),
+            (
+                "npc",
+                json!({"damageType":"cold"}),
+                AbilityDomain::Absent,
+                1,
+            ),
+            (
+                "hazard",
+                json!({"damage":"1d6","damageType":"bleed"}),
+                AbilityDomain::Absent,
+                0,
+            ),
+        ] {
+            let source = atlas_search::test_support::record(
+                "actors",
+                "Actor",
+                json!({
+                    "_id":"aaaaaaaaaaaaaaaa","type":actor_type,"name":"Attacker",
+                    "items":[{"_id":"bbbbbbbbbbbbbbbb","type":"melee","name":"Lash","system":{
+                        "bonus":{"value":18},"traits":{"value":["finesse"]},
+                        "damageRolls":{
+                            "first":first_damage,
+                            "second":{"damage":"2d4+9","damageType":"slashing","category":null},
+                            "third":{"damage":"1d4","damageType":"cold","category":"splash"}
+                        }
+                    }}]
+                }),
+            )
+            .record;
+            let baseline = authored_stat_baseline(&source, "fixture", None).unwrap();
+            let activity = &baseline.activities[0];
+            let attack = if actor_type == "hazard" {
+                AbilityDomain::Absent
+            } else {
+                AbilityDomain::Known(Ability::Dexterity)
+            };
+            assert_eq!(activity.attack_ability, attack);
+            assert_eq!(activity.damage[0].source_ordinal, first_ordinal);
+            assert_eq!(
+                activity
+                    .damage
+                    .iter()
+                    .find(|d| d.damage_id == "second")
+                    .unwrap()
+                    .ability,
+                expected
+            );
+            assert_eq!(
+                activity.damage.last().unwrap().ability,
+                AbilityDomain::Absent
             );
         }
     }

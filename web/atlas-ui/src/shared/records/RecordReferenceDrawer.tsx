@@ -206,6 +206,9 @@ export function RecordReferenceDrawer({
               selection={detail?.selected}
               relationships={detail?.relationships}
               onRankChange={onRankChange}
+              encounterRankSelection={
+                context === "encounter" ? requestedNavigation : undefined
+              }
               onOwnerReturn={returnToOwner}
               visibleOwnerRecordKey={visibleOwnerRecordKey}
               showOwnerReturn={context !== "encounter"}

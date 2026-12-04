@@ -188,10 +188,11 @@ mod tests {
     use super::*;
     #[test]
     fn strike_damage_rejects_the_complete_pool_if_any_formula_is_invalid() {
-        use crate::encounters::stat_block::{DamageEffectKindView, DamageExpressionView};
+        use crate::encounters::stat_block::{
+            AbilityDomain, DamageEffectKindView, DamageExpressionView,
+        };
         let valid = DamageExpressionView {
-            ability: None,
-            ability_known: true,
+            ability: AbilityDomain::Absent,
             unavailable_reason: None,
             source_ordinal: 0,
             damage_id: "valid".into(),

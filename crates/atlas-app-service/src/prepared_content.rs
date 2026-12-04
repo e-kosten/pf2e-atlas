@@ -1,4 +1,5 @@
 //! Selected source presentation, using the same authored DTO for roots and children.
+use crate::presentation::spell_context::{RankContext, ResolvedRank};
 use crate::projection::{content_location, field_state, navigation_fingerprint};
 use crate::{AppServiceError, AppServiceResult};
 use atlas_app_model::*;
@@ -20,6 +21,16 @@ pub(crate) struct RuntimeContentContext {
     pub npc_damage_delta: Option<i64>,
 }
 
+impl RuntimeContentContext {
+    pub(crate) fn rank_context(&self) -> RankContext {
+        if self.binding.condition_id.is_some() {
+            RankContext::Authored
+        } else {
+            RankContext::Encounter(self.actor_level)
+        }
+    }
+}
+
 /// One field namespace's values and the identities needed to recheck its dice.
 #[derive(Clone)]
 pub(crate) struct PreparedContentContext<'a> {
@@ -33,20 +44,21 @@ pub(crate) struct PreparedContentContext<'a> {
     runtime: Option<&'a RuntimeContentContext>,
     effective_formula: Option<atlas_record::source_content::FormulaContext>,
     limited_damage: Option<bool>,
+    rank_unavailable: bool,
 }
 impl<'a> PreparedContentContext<'a> {
     pub fn source(
         retrieval: &'a atlas_search::AtlasRetrievalService,
         record: &atlas_record::source_record::SourceBackedRecord,
         owners: &[OwnedContentLocator],
-        rank: Option<u8>,
+        rank: Option<ResolvedRank>,
     ) -> Self {
         use atlas_record::source_record::{ActorQueryView, ItemSourceView, SourceNodeView};
         let node = record.node_at(owners);
         let mut formula = node
             .map(atlas_record::source_record::source_formula_labels)
             .unwrap_or_default();
-        formula.item_rank = rank;
+        formula.item_rank = rank.and_then(ResolvedRank::value);
         if let Some(SourceNodeView::Item(item)) = node {
             formula.item_level = item.item_level().value().and_then(|n| n.as_i64())
         }
@@ -72,7 +84,7 @@ impl<'a> PreparedContentContext<'a> {
             };
         }
         if formula.item_is_spell
-            && formula.item_rank.is_none()
+            && rank.is_none()
             && let Some(SourceNodeView::Item(ItemSourceView::SpellSource(spell))) = node
         {
             let ranks = crate::presentation::spell_context::ranks(record, spell);
@@ -104,6 +116,7 @@ impl<'a> PreparedContentContext<'a> {
             actor_content_owner: actor_root.is_some(),
             runtime: None,
             effective_formula: None,
+            rank_unavailable: matches!(rank, Some(ResolvedRank::Unavailable)),
             limited_damage: match node {
                 Some(SourceNodeView::Item(item)) => crate::encounters::inline_damage_limited(item),
                 _ => Some(false),
@@ -151,7 +164,9 @@ impl<'a> PreparedContentContext<'a> {
     }
 
     fn roll_binding(&self) -> Option<ContentRollEncounterContext> {
-        if self.effective_formula.is_some() {
+        if self.effective_formula.is_some()
+            || self.formula.item_is_spell && self.spell_rank.is_some()
+        {
             self.runtime.map(|runtime| runtime.binding.clone())
         } else {
             None
@@ -398,6 +413,9 @@ pub(crate) fn content_controls(
                         inline_damage::project(i, formula, options, ctx, &mut parts)
                     });
                     let roll = source.and_then(|(locator, context)| {
+                        if context.rank_unavailable {
+                            return None;
+                        }
                         let parts = parts.as_ref()?;
                         (parts.iter().any(|p| p.has_dice)
                             && options.keys().all(|key| {
@@ -455,6 +473,9 @@ pub(crate) fn content_controls(
                             atlas_record::source_content::literal_content_roll(command, arguments)
                         });
                     let roll = source.and_then(|(locator, context)| {
+                        if context.rank_unavailable {
+                            return None;
+                        }
                         literal.as_ref().filter(|roll| roll.has_dice)?;
                         Some(ContentRollOffer {
                             content_interpretation_version:
@@ -563,6 +584,7 @@ pub(crate) fn resolve_runtime_content(
     source: &atlas_record::source_record::SourceBackedRecord,
     view: &mut RecordDetailView,
     runtime: RuntimeContentContext,
+    rank: ResolvedRank,
 ) -> AppServiceResult<()> {
     let needs_context = view
         .presentation
@@ -574,7 +596,10 @@ pub(crate) fn resolve_runtime_content(
                     ContentControlKindView::Damage { formula, .. } => {
                         formula.contains('@') || runtime.binding.condition_id.is_none()
                     }
-                    ContentControlKindView::Command { arguments, .. } => arguments.contains('@'),
+                    ContentControlKindView::Command { arguments, .. } => {
+                        arguments.contains('@')
+                            || (rank.value().is_some() && runtime.binding.condition_id.is_none())
+                    }
                     ContentControlKindView::Check { options, .. } => {
                         options.values().any(|v| v.contains('@'))
                             || (runtime.inline_dc.is_some() && options.contains_key("dc"))
@@ -599,15 +624,10 @@ pub(crate) fn resolve_runtime_content(
             field: field.locator.field.clone(),
         })
         .collect::<Vec<_>>();
-    let mut context =
-        PreparedContentContext::source(r, source, &view.selected.owners, view.selected.spell_rank)
-            .with_runtime(Some(&runtime));
+    let context = PreparedContentContext::source(r, source, &view.selected.owners, Some(rank))
+        .with_runtime(Some(&runtime));
     if context.runtime.is_none() {
         return Ok(());
-    }
-    if context.formula.item_is_spell {
-        context.formula.item_rank = view.selected.spell_rank;
-        context.spell_rank = view.selected.spell_rank;
     }
     let content = r.read_attributed_content(&locators)?;
     for field in &mut view.presentation.content {
