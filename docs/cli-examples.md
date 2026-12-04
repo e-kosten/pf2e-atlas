@@ -174,6 +174,7 @@ entry. See [collection expressions](#collection-expressions) for examples and
 
 ```bash
 atlas search --kind all_spells --where '"will" in spell.recorded_defenses && "occult" in spell.traditions && spell.rank <= 2'
+atlas search --kind all_spells --where '"one_action" in spell.cast_actions || "two_actions" in spell.cast_actions'
 atlas search --kind all_spells --where '"no_save" in spell.saving_throws'
 atlas search --kind all_spells --where 'spell.deals_damage == true && "fire" in spell.damage_types'
 atlas search --kind all_spells --where 'spell.duration.minutes >= 10 && spell.sustained == false'

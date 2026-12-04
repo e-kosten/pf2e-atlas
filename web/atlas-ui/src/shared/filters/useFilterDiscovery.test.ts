@@ -548,10 +548,86 @@ it("carries invalidated list membership with a retained vocabulary page during p
   expect(result.current.isPageCurrent).toBe(false);
 });
 
+it.each([
+  ["a spell search", { kind: "in", field: "kind", values: ["spell"] }],
+  ["the prerequisite picker", { kind: "named_prerequisite_anchor" }],
+] satisfies [string, QueryPredicate][])(
+  "keeps a quick picker's counts through an edit to its own condition in %s",
+  async (_scope, fixedCondition) => {
+    const quickField = fieldFixture("traits", "set");
+    const initialProps: { activeContext: FilterDiscoveryContext } = {
+      activeContext: { ...context, filter: fixedCondition },
+    };
+    const { result, rerender } = renderHook(
+      ({ activeContext }) =>
+        useFilterOptionCounts(
+          activeContext,
+          "traits",
+          "own",
+          ["fire", "zero"],
+          true,
+          128,
+          [],
+          false,
+          quickField,
+        ),
+      { wrapper: wrapper(), initialProps },
+    );
+    await waitFor(() => expect(result.current.counts.get("fire")).toBe(3));
+
+    let finish!: (value: unknown) => void;
+    api.discoverFilterCounts.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          finish = resolve;
+        }),
+    );
+    const filter: QueryPredicate = {
+      kind: "all_of",
+      children: [
+        fixedCondition,
+        {
+          kind: "set_match",
+          field: "traits",
+          clause_id: "own",
+          op: "includes_any",
+          values: ["fire"],
+        },
+      ],
+    };
+    rerender({ activeContext: { ...context, filter } });
+    await waitFor(() => expect(api.discoverFilterCounts).toHaveBeenCalledTimes(2));
+    expect(result.current.counts).toEqual(
+      new Map([
+        ["fire", 3],
+        ["zero", 0],
+      ]),
+    );
+    expect(api.discoverFilterCounts).toHaveBeenLastCalledWith(
+      expect.objectContaining({ context: { ...context, filter }, clause_id: "own" }),
+      expect.any(AbortSignal),
+    );
+
+    await act(async () => finish({ ...response(), counts: { status: "unavailable" } }));
+    await waitFor(() => expect(result.current.counts.size).toBe(0));
+  },
+);
+
 it("hides prior counts while a different filter refreshes", async () => {
+  const quickField = fieldFixture("traits", "set");
   const { result, rerender } = renderHook(
     ({ activeContext }) =>
-      useFilterOptionCounts(activeContext, "traits", null, ["fire"], true, 128),
+      useFilterOptionCounts(
+        activeContext,
+        "traits",
+        null,
+        ["fire"],
+        true,
+        128,
+        [],
+        false,
+        quickField,
+      ),
     { wrapper: wrapper(), initialProps: { activeContext: context } },
   );
   await waitFor(() => expect(result.current.counts.get("fire")).toBe(3));

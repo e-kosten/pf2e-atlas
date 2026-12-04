@@ -4,6 +4,9 @@ use atlas_foundry_model::{SourcePresence, generated::*};
 
 use crate::source_record::SourceFieldView;
 
+mod cast_actions;
+pub use cast_actions::{CastAction, CastActions, merge_casting_time};
+
 fn replace<T: Clone>(target: &mut SourcePresence<T>, patch: &SourcePresence<T>) {
     if !matches!(patch, SourcePresence::Missing) {
         *target = patch.clone();
@@ -239,6 +242,7 @@ fn cast_defense(
 }
 
 pub struct CastFacts {
+    pub actions: CastActions,
     pub defense: CastDefense,
     pub damage: SourcePresence<SpellSystemSourceDamage>,
 }
@@ -261,6 +265,7 @@ fn cast_facts(system: &SpellSystemSource, patch: Option<&SpellOverlaySystemPatch
         }
     }
     CastFacts {
+        actions: CastActions::from_time(&system.time, patch.map(|patch| &patch.time)),
         defense: cast_defense(&defense, traits),
         damage,
     }

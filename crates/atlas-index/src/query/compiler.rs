@@ -216,6 +216,14 @@ pub(crate) fn bound_field(d: &Descriptor, scope: Option<&str>) -> BoundField {
                 owner_id: "r.record_id".to_owned(),
             },
             Binding::SpellDuration { unit, maximum } => spell_duration(unit, *maximum),
+            Binding::SpellCastActions => BoundField {
+                value: "NULL".into(),
+                state: format!(
+                    "coalesce({},'missing')",
+                    family_field("spell_projection", "cast_actions_state", false, None)
+                ),
+                owner_id: spell_owner(),
+            },
             Binding::SpellDefenses { saves_only } => {
                 let owner_id = spell_owner();
                 let excluded = non_defense_members(*saves_only);
@@ -351,6 +359,12 @@ pub(crate) fn member_relation(
     }
     if let Binding::Prerequisites(kind) = d.binding {
         return Ok(super::prerequisites::member_relation(kind, alias));
+    }
+    if matches!(d.binding, Binding::SpellCastActions) {
+        return Ok(format!(
+            "spell_filter_cast_actions {alias} WHERE {alias}.spell_id={} AND {alias}.matches=1",
+            spell_owner()
+        ));
     }
     if let Binding::SpellDefenses { saves_only } = d.binding {
         let extra = if saves_only {
@@ -634,6 +648,10 @@ fn compile_tree(
                 .map(|value| {
                     let parameter = parameter(parameters, Value::Text(value.clone()));
                     Ok(match d.binding {
+                        Binding::SpellCastActions => format!(
+                            "(SELECT t.matches FROM spell_filter_cast_actions t WHERE t.spell_id={} AND t.value={parameter})",
+                            b.owner_id
+                        ),
                         Binding::SpellDefenses { .. } => format!(
                             "(SELECT t.matches FROM spell_filter_defenses t WHERE t.spell_id={} AND t.value={parameter})",
                             spell_owner()

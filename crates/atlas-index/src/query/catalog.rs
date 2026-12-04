@@ -10,7 +10,7 @@ use atlas_foundry_model::generated::*;
 use serde::de::{self, DeserializeOwned};
 use std::{fmt, sync::OnceLock};
 
-pub const QUERY_CAPABILITY_VERSION: u32 = 21;
+pub const QUERY_CAPABILITY_VERSION: u32 = 22;
 const ACTORS: &[&str] = &[
     "npc",
     "hazard",
@@ -285,6 +285,7 @@ pub(crate) enum Binding {
         unit: &'static str,
         maximum: bool,
     },
+    SpellCastActions,
     SpellDefenses {
         saves_only: bool,
     },
@@ -342,6 +343,7 @@ fn field(
                 "shield.broken_threshold" => "half positive authored maximum HP, rounded down; no rune preparation; zero maximum is not applicable",
                 "weapon.damage.die_faces" => "authored base damage die faces; an empty die is not applicable",
                 "spell.casting_form" => "upstream trim/lowercase glyph lookup; unmatched authored time is other",
+                "spell.cast_actions" => "listed base and override casting costs for non-ritual spells",
                 "spell.focus" => "authored focus OR cantrip with known-empty traditions",
                 "spell.ritual" => "typed ritual object true; explicit null false; omission unavailable",
                 "heritage.versatile" => "typed ancestry object false; explicit null true; omission unavailable",
@@ -1409,7 +1411,18 @@ fn build() -> Result<Vec<Descriptor>, String> {
         .collect();
     child_items.extend(item_fields.clone());
     fields.extend(item_fields);
-    use atlas_record::spell_filters::{CastDefense, DurationKind};
+    use atlas_record::spell_filters::{CastAction, CastDefense, DurationKind};
+    fields.push(field(
+        "spell.cast_actions",
+        Set,
+        &["spell"],
+        Binding::SpellCastActions,
+        CastAction::VALUES
+            .iter()
+            .map(|action| action.as_str().to_owned())
+            .collect(),
+        None,
+    ));
     for (path, binding, values) in [
         (
             "spell.recorded_defenses",

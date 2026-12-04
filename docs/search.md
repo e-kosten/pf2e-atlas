@@ -102,7 +102,17 @@ all kinds. The search box has its own clear action. Applied filters stay
 visible when their quick control moves out of the toolbar, and **Advanced**
 can edit the full expression.
 
-### Find spells by defense, effect, or duration
+### Find spells by cast actions, defense, effect, or duration
+
+Use **Cast actions** to find spells you can cast for the selected cost. Choose
+**1 action** and **2 actions** to include spells with either option. A variable
+spell such as Heal can match several choices and appears once. **Free action**
+and **Reaction** are separate choices. **Longer casts** covers explicit casting
+times of a round or more. The filter uses listed base casting options and
+alternate forms. Open a spell for the requirements and effects of its casts.
+
+For an exact match on the base spell's casting form, use **Exact casting form**
+in Advanced.
 
 In **Defense**, include Fortitude or Will to fill a gap in a repertoire, or
 exclude Reflex. The choices use Foundry’s recorded saves and passive defenses,
