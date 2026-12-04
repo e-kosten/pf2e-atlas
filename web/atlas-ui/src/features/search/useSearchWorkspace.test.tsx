@@ -172,13 +172,13 @@ describe("useSearchWorkspace", () => {
     { kind: "spelling", queries: ["Fireball"] },
     { kind: "clear_filters" },
   ] as const)(
-    "dismisses $kind for the current search and offers advice for a new search",
+    "dismisses $kind until the next search, even when it uses the same text",
     async (action) => {
       seedSearchUrl("firball");
-      apiMocks.searchRecovery.mockResolvedValue({
+      apiMocks.searchRecovery.mockImplementation(async ({ query }) => ({
         artifact_generation: "generation-a",
-        action,
-      });
+        action: query === "firball" ? action : null,
+      }));
       render(<SearchRecoveryWorkspace />, { wrapper: queryClientWrapper() });
       fireEvent.click(
         await screen.findByRole("button", { name: "Dismiss search suggestion" }),
@@ -187,11 +187,35 @@ describe("useSearchWorkspace", () => {
       const input = screen.getByRole("combobox", { name: "Search records" });
       expect(input).toHaveValue("firball");
       expect(input).toHaveFocus();
-      fireEvent.change(input, { target: { value: "firebal" } });
-      fireEvent.keyDown(input, { key: "Enter", code: "Enter" });
-      expect(
+      fireEvent.change(input, { target: { value: "an unsubmitted draft" } });
+      fireEvent.change(input, { target: { value: "firball" } });
+      expect(screen.queryByRole("group", { name: "Search suggestions" })).toBeNull();
+      await act(async () => {
+        fireEvent.keyDown(input, { key: "Enter", code: "Enter" });
+        fireEvent.keyUp(input, { key: "Enter", code: "Enter" });
+      });
+      fireEvent.click(
         await screen.findByRole("button", { name: "Dismiss search suggestion" }),
-      ).toBeVisible();
+      );
+      expect(screen.queryByRole("group", { name: "Search suggestions" })).toBeNull();
+      fireEvent.change(input, { target: { value: "Detect Magic" } });
+      await act(async () => {
+        fireEvent.keyDown(input, { key: "Enter", code: "Enter" });
+        fireEvent.keyUp(input, { key: "Enter", code: "Enter" });
+      });
+      await waitFor(() =>
+        expect(new URLSearchParams(location.search).get("q")).toBe("Detect Magic"),
+      );
+      expect(screen.queryByRole("group", { name: "Search suggestions" })).toBeNull();
+      fireEvent.change(input, { target: { value: "firball" } });
+      await act(async () => {
+        fireEvent.keyDown(input, { key: "Enter", code: "Enter" });
+        fireEvent.keyUp(input, { key: "Enter", code: "Enter" });
+      });
+      await waitFor(() => {
+        expect(new URLSearchParams(location.search).get("q")).toBe("firball");
+        expect(screen.getByRole("group", { name: "Search suggestions" })).toBeVisible();
+      });
     },
   );
 

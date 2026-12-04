@@ -19,8 +19,8 @@ Your filters apply to both suggestions and exact matches.
 After you run a search, **Did you mean?** can suggest a corrected name or
 description. **Possible spellings** offers a choice when several corrections
 are plausible. Select a suggestion to search again with the same filters.
-Use **Dismiss search suggestion** to hide a spelling or filter hint for the
-current search.
+Select **Dismiss** beside a spelling or filter hint to hide it for the current
+search. Submitting the query again can show the hint again.
 
 When an exact match exists only outside your current filters, **Clear filters**
 runs the same search with all filters removed. Use your browser's Back button

@@ -645,6 +645,7 @@ export function useSearchWorkspace({
   const recoveryIdentity = hashKey(recoveryKey);
   const [dismissedRecovery, setDismissedRecovery] = useState<string>();
   const recoveryDismissed = dismissedRecovery === recoveryIdentity;
+  if (dismissedRecovery && !recoveryDismissed) setDismissedRecovery(undefined);
   const recoveryQuery = useQuery({
     queryKey: recoveryKey,
     meta: referenceQueryMeta,
@@ -984,9 +985,10 @@ export function useSearchWorkspace({
         : undefined;
     const commit = async (selected: string | null) => {
       if (model && !resolveWorkspaceDefault) promoteKeyword?.(model);
-      if (intent === "submit")
+      if (intent === "submit") {
+        setDismissedRecovery(undefined);
         dispatch({ type: "search.submitted", search: next, submission });
-      else dispatch({ type: "search.changed", search: next });
+      } else dispatch({ type: "search.changed", search: next });
       await atlasRouter.navigate({
         ...searchDestination({
           ...currentSearchLocation(atlasRouter),
