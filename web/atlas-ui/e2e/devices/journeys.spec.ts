@@ -3980,7 +3980,7 @@ test("Kind rows keep selection and expansion adjoining and leave the scrollbar o
   await activate(page.getByRole("button", { name: "Edit Kind filter" }), info);
   const group = page.getByRole("button", { name: /^Kind: All spells,/ });
   const expand = page.getByRole("button", { name: "Expand All spells" });
-  const list = page.locator(".common-choice-options").filter({ has: expand });
+  const list = page.locator(".common-choice-options").filter({ has: group });
   const checkTargets = async () => {
     await expand.scrollIntoViewIfNeeded();
     await expect
@@ -4046,21 +4046,39 @@ test("Kind rows keep selection and expansion adjoining and leave the scrollbar o
   await expect(group).toHaveAccessibleName(/included; activate to exclude/);
   const leaf = page.getByRole("button", { name: /^Kind: Spell,/ });
   await expect(leaf).toHaveAccessibleName(/included by All spells/);
-  const radius = await leaf.evaluate(
-    (button) => getComputedStyle(button).borderStartEndRadius,
-  );
-  expect(parseFloat(radius)).toBeGreaterThan(0);
-  await expect(group).toHaveCSS("border-start-end-radius", radius);
-  await expect(group).toHaveCSS("border-end-end-radius", radius);
-  // WebKit can defer rendering a row's contents until it is in view.
-  await leaf.scrollIntoViewIfNeeded();
-  await expect
-    .poll(async () => {
-      const groupMarker = await group.locator(".common-choice-marker").boundingBox();
-      const leafMarker = await leaf.locator(".common-choice-marker").boundingBox();
-      return groupMarker && leafMarker
+  await expect(list).toHaveAttribute("aria-busy", "false");
+  const centerChoice = async (button: Locator) => {
+    await button
+      .locator("..")
+      .evaluate(
+        (row) => row.scrollIntoView({ block: "center", behavior: "instant" }),
+        undefined,
+        { timeout: 1000 },
+      );
+    await expect(button).toBeInViewport({ timeout: 1000 });
+  };
+  await expect(async () => {
+    // Measure each row in view because WebKit can defer offscreen layout.
+    await centerChoice(leaf);
+    const radius = await leaf.evaluate(
+      (button) => getComputedStyle(button).borderStartEndRadius,
+      undefined,
+      { timeout: 1000 },
+    );
+    expect(parseFloat(radius)).toBeGreaterThan(0);
+    const leafMarker = await leaf.locator(".common-choice-marker").boundingBox({
+      timeout: 1000,
+    });
+    await centerChoice(group);
+    await expect(group).toHaveCSS("border-start-end-radius", radius, { timeout: 1000 });
+    await expect(group).toHaveCSS("border-end-end-radius", radius, { timeout: 1000 });
+    const groupMarker = await group.locator(".common-choice-marker").boundingBox({
+      timeout: 1000,
+    });
+    expect(
+      groupMarker && leafMarker
         ? Math.abs(groupMarker.x - leafMarker.x)
-        : Number.POSITIVE_INFINITY;
-    })
-    .toBeLessThan(1);
+        : Number.POSITIVE_INFINITY,
+    ).toBeLessThan(1);
+  }).toPass({ timeout: 10000 });
 });
