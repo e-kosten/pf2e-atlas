@@ -106,6 +106,18 @@ impl Fixture {
             .iter()
             .map(|record| record.record.key().clone())
             .collect::<Vec<_>>();
+        for (id, name) in [
+            ("bbbbbbbbbbbbbbbb", "Treat Wounds"),
+            ("cccccccccccccccc", "Teleport"),
+            ("dddddddddddddddd", "Bramble"),
+            ("eeeeeeeeeeeeeeee", "Brimble"),
+        ] {
+            records.push(record(
+                "actions",
+                "Item",
+                json!({"_id":id,"type":"action","name":name}),
+            ));
+        }
         let mut data = input(records, false);
         for key in alternate_keys {
             atlas_search::test_support::add_remaster_alias(&mut data, &key, "Test Action 1")

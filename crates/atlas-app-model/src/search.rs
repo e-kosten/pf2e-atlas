@@ -27,6 +27,34 @@ pub struct ExactSearchView {
     pub total: usize,
 }
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SearchRecoveryRequest {
+    pub query: String,
+    pub filter: Option<QueryPredicate>,
+    pub mode: RetrievalModeView,
+    pub search_content: atlas_domain::SearchContentScope,
+    pub include_journal_pages: bool,
+    pub expected_artifact_generation: String,
+}
+
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum SearchRecoveryAction {
+    ClearFilters,
+    Spelling { queries: Vec<String> },
+}
+
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SearchRecoveryView {
+    pub artifact_generation: String,
+    #[cfg_attr(feature = "openapi", schema(required))]
+    pub action: Option<SearchRecoveryAction>,
+}
+
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SearchPageRequest {
     #[cfg_attr(feature = "openapi", schema(minimum = 1))]

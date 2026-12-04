@@ -21,7 +21,7 @@ import {
   useRef,
 } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { searchExact, searchPage } from "../../api/atlasApi";
+import { searchExact, searchPage, searchRecovery } from "../../api/atlasApi";
 import type { NameSuggestionContext } from "../../shared/search/useNameSuggestions";
 import type { WorkspaceSearchDefault } from "../../shared/search/SearchProfileContext";
 import { searchExecution } from "../../shared/search/searchExecution";
@@ -46,6 +46,7 @@ import {
 import { sameSimilaritySeed, searchSeed } from "../../shared/search/similaritySource";
 import type {
   ExactSearchView,
+  SearchRecoveryAction,
   FilterEditorView,
   SearchResultsPage,
   SearchResultsRequest,
@@ -181,6 +182,7 @@ export type SearchWorkspaceState = {
   resultPage: SearchResultsPage | undefined;
   resultTable?: SearchResultTableState;
   earlyExactMatches?: ExactSearchView;
+  recoveryAction?: SearchRecoveryAction | null;
   nameSuggestions?: NameSuggestionContext;
   resultFilter: QueryPredicate | null;
   filterEditor: FilterEditorView | undefined;
@@ -628,6 +630,38 @@ export function useSearchWorkspace({
     exactEnabled && exactQuery.data?.artifact_generation === requestGeneration
       ? exactQuery.data
       : undefined;
+  const recoveryKey = [
+    "search-recovery",
+    searchExecutionToken,
+    requestGeneration,
+    retrieval.epoch,
+  ];
+  const recoveryQuery = useQuery({
+    queryKey: recoveryKey,
+    meta: referenceQueryMeta,
+    enabled:
+      exactEnabled &&
+      !searchDebouncing &&
+      !!requestGeneration &&
+      (exactMatches?.total === 0 || exactQuery.isError),
+    retry: false,
+    queryFn: ({ signal }) => {
+      if (!requestGeneration)
+        throw new Error("Search recovery requires a reference generation");
+      return searchRecovery(
+        {
+          query: exactText,
+          filter: search.filter,
+          mode: textMode,
+          search_content: search.searchContent ?? "all",
+          include_journal_pages: true,
+          expected_artifact_generation: requestGeneration,
+        },
+        signal,
+      );
+    },
+  });
+  useReferenceQueryRetirement(recoveryKey);
   const [lastDisplayedPage, setLastDisplayedPage] = useState<ResultData>();
   const resultsQuery = useQuery<ResultData>({
     queryKey: resultsKey,
@@ -960,7 +994,9 @@ export function useSearchWorkspace({
           query: searchStateQueryString(next, selected),
           page: 1,
         }),
-        replace: sameSimilaritySeed(searchSeed(search), searchSeed(next)),
+        replace:
+          intent !== "recover" &&
+          sameSimilaritySeed(searchSeed(search), searchSeed(next)),
         resetScroll: false,
         state:
           enteringText || returningToBrowse
@@ -1264,6 +1300,19 @@ export function useSearchWorkspace({
     resultPage: result?.page,
     resultTable,
     earlyExactMatches,
+    recoveryAction:
+      exactEnabled &&
+      !exactMatches?.total &&
+      !pendingReplacement &&
+      !resultsError &&
+      currentPage &&
+      currentPage.page.artifact_generation ===
+        recoveryQuery.data?.artifact_generation &&
+      !currentPage.page.rows.some(
+        (row) => row.journal_page || row.exact_journal_pages?.pages.length,
+      )
+        ? recoveryQuery.data.action
+        : undefined,
     nameSuggestions: {
       enabled: allowNameLookup,
       filter: search.filter,

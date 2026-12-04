@@ -22,7 +22,8 @@ cli(import.meta.url, (args) => {
   const pf2eNotices = readFileSync(path.join(repoRoot, 'web/atlas-ui/public/third-party-notices.txt'), 'utf8');
   const content = notices(metadata, pf2eNotices, readJson(path.join(repoRoot, 'dev-tools/source-contracts/source-pin.json')));
   mkdirSync(path.dirname(file), { recursive: true });
-  writeFileSync(file, content);
+  const dictionaryNotice = readFileSync(path.join(repoRoot, 'crates/atlas-search/english-word-list/LICENSE.txt'), 'utf8');
+  writeFileSync(file, content + '\n## English Speller Database\n\n' + dictionaryNotice);
   console.log(file);
   return 0;
 });

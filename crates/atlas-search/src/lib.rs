@@ -27,6 +27,10 @@ mod progression;
 mod read_metrics;
 pub use atlas_index::{PrerequisiteBranches, PrerequisiteDependent, ProgressionPage};
 mod records;
+#[cfg(feature = "search-recovery")]
+mod search_recovery;
+#[cfg(feature = "search-recovery")]
+pub use search_recovery::{SearchRecovery, SearchRecoveryRequest, SearchRecoveryVocabulary};
 mod reference_resolution;
 mod references;
 pub use references::{

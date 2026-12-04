@@ -298,6 +298,7 @@ pub use search::{
     RelationshipEvidenceView, RelationshipOccurrencesPage, RelationshipOccurrencesRequest,
     RetrievalModeView, SearchConnectionScope, SearchCoverageView, SearchCriteria, SearchLaneView,
     SearchMatchSectionView, SearchModeSummary, SearchPageRequest, SearchPageView,
-    SearchResultDetail, SearchResultRow, SearchResultsPage, SearchResultsRequest,
-    SearchWitnessView, StaticSearchContext,
+    SearchRecoveryAction, SearchRecoveryRequest, SearchRecoveryView, SearchResultDetail,
+    SearchResultRow, SearchResultsPage, SearchResultsRequest, SearchWitnessView,
+    StaticSearchContext,
 };

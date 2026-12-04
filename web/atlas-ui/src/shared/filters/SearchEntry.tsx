@@ -48,6 +48,7 @@ export function SearchEntry({
   inputRef,
   errorId,
   nameSuggestions,
+  onDraftCurrentChange,
 }: {
   query: string;
   onSearch: (query: string, submission: SearchSubmission) => void;
@@ -59,6 +60,7 @@ export function SearchEntry({
   inputRef?: RefObject<InputRef | null>;
   errorId?: string;
   nameSuggestions?: NameSuggestionContext;
+  onDraftCurrentChange?: (current: boolean) => void;
 }) {
   const { token } = theme.useToken();
   const [field] = useState(() => ({}));
@@ -84,6 +86,10 @@ export function SearchEntry({
   const input = inputRef ?? localInput;
   const focusAfterClear = useRef(false);
   const value = entry.draft?.value ?? query;
+  const draftCurrent = value.trim() === query.trim();
+  useLayoutEffect(() => {
+    onDraftCurrentChange?.(draftCurrent);
+  }, [draftCurrent, onDraftCurrentChange]);
   useLayoutEffect(() => {
     if (!similar && focusAfterClear.current) {
       focusAfterClear.current = false;

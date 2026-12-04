@@ -16,6 +16,14 @@ to open it. With no suggestion highlighted, Enter runs a search. Exact names
 and aliases can appear as result cards while Atlas finishes ranking the page.
 Your filters apply to both suggestions and exact matches.
 
+After you run a search, **Did you mean?** can suggest a corrected name or
+description. **Possible spellings** offers a choice when several corrections
+are plausible. Select a suggestion to search again with the same filters.
+
+When an exact match exists only outside your current filters, **Clear filters**
+runs the same search with all filters removed. Use your browser's Back button
+to return to the original query and filters.
+
 Leave the text empty to browse entries using filters alone.
 
 ## Search selected text

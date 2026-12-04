@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useRef } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useAtlasRouter } from "../../app/router";
 import { ErrorNotice } from "../../shared/feedback/ErrorNotice";
 import { type HistoryState } from "@tanstack/react-router";
@@ -7,7 +7,7 @@ import {
   useFilterUrlRecovery,
 } from "../../shared/filters/useFilterUrlRecovery";
 import { usePageTitle } from "../../shared/browser/usePageTitle";
-import { Alert, Button, Spin } from "antd";
+import { Alert, Button, Spin, type InputRef } from "antd";
 import { AddToRecordButton } from "../record-actions/AddToRecordButton";
 import {
   FilterControls,
@@ -84,6 +84,15 @@ export function SearchView({
   );
   const settings = useRef<SearchSettingsHandle>(null);
   const filters = useRef<AdvancedFiltersHandle>(null);
+  const searchInput = useRef<InputRef>(null);
+  const [draftCurrent, setDraftCurrent] = useState(true);
+  const recovery = draftCurrent && !failed ? workspace.recoveryAction : undefined;
+  function applyRecovery(query?: string) {
+    if (!recovery) return;
+    if (query === undefined) filters.current?.clearAllForRecovery();
+    else workspace.setSearch({ ...workspace.search, query }, "recover");
+    searchInput.current?.focus({ preventScroll: true });
+  }
   function openControl(control: ComparisonControl, recordHistory = true) {
     if (control === "filters") filters.current?.open();
     else settings.current?.open(control, recordHistory);
@@ -302,6 +311,8 @@ export function SearchView({
           filterState={workspace}
           searchInputError={workspace.searchInputError}
           nameSuggestions={workspace.nameSuggestions}
+          searchInputRef={searchInput}
+          onSearchDraftCurrentChange={setDraftCurrent}
           layout="toolbar"
           collapseToolbar
           scopedToolbar
@@ -462,15 +473,50 @@ export function SearchView({
           reading={workspace.reading}
           positions={workspace.positions}
           resultsHeader={
-            <ResultPaneHeader
-              workspace={workspace}
-              onViewChange={changeResultView}
-              pendingLabel={
-                pending === "search" || pending === "evidence"
-                  ? undefined
-                  : pendingLabel
-              }
-            />
+            <>
+              <ResultPaneHeader
+                workspace={workspace}
+                onViewChange={changeResultView}
+                pendingLabel={
+                  pending === "search" || pending === "evidence"
+                    ? undefined
+                    : pendingLabel
+                }
+              />
+              {recovery && (
+                <div
+                  className="search-recovery"
+                  role="group"
+                  aria-label="Search suggestions"
+                >
+                  {recovery.kind === "clear_filters" ? (
+                    <>
+                      <span role="status">An exact match is outside your filters.</span>
+                      <Button type="link" onClick={() => applyRecovery()}>
+                        Clear filters
+                      </Button>
+                    </>
+                  ) : (
+                    <>
+                      <span role="status">
+                        {recovery.queries.length === 1
+                          ? "Did you mean?"
+                          : "Possible spellings"}
+                      </span>
+                      {recovery.queries.map((query) => (
+                        <Button
+                          key={query}
+                          type="link"
+                          onClick={() => applyRecovery(query)}
+                        >
+                          {query}
+                        </Button>
+                      ))}
+                    </>
+                  )}
+                </div>
+              )}
+            </>
           }
           recordActions={(record) => (
             <AddToRecordButton

@@ -172,6 +172,9 @@ test('notice CLI validates upstream notices and includes their source attributio
   writeFileSync(path.join(root, 'dev-tools/source-contracts/source-pin.json'), JSON.stringify(noticeFixturePin));
   const notice = path.join(root, 'web/atlas-ui/public/third-party-notices.txt');
   mkdirSync(path.dirname(notice), { recursive: true });
+  const dictionaryNotice = path.join(root, 'crates/atlas-search/english-word-list/LICENSE.txt');
+  mkdirSync(path.dirname(dictionaryNotice), { recursive: true });
+  writeFileSync(dictionaryNotice, 'Bundled English dictionary notice\n');
   const output = path.join(root, 'target/notices/THIRD-PARTY-NOTICES.md');
   for (const empty of [false, true]) {
     if (empty) writeFileSync(notice, ' \n\t');
@@ -185,7 +188,9 @@ test('notice CLI validates upstream notices and includes their source attributio
   const result = spawnSync(process.execPath, [path.join(modules, 'cli/generate-notices.js'), '--output', output],
     { cwd: root, encoding: 'utf8', env: { ...process.env, CARGO_NET_OFFLINE: 'true' } });
   assert.equal(result.status, 0, result.stderr);
-  assert.ok(readFileSync(output, 'utf8').includes(`Source commit: ${noticeFixturePin.commit} (PF2e ${noticeFixturePin.systemVersion})`));
+  const artifact = readFileSync(output, 'utf8');
+  assert.ok(artifact.includes(`Source commit: ${noticeFixturePin.commit} (PF2e ${noticeFixturePin.systemVersion})`));
+  assert.match(artifact, /## English Speller Database\n\nBundled English dictionary notice/);
 });
 
 test('commands preserve usage exit 2 and fatal-input exit 1', (t) => {

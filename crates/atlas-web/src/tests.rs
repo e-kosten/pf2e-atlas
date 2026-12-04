@@ -2195,6 +2195,97 @@ async fn exact_search_is_model_free_filtered_and_generation_bound() {
 }
 
 #[tokio::test]
+async fn search_recovery_clears_filters_only_for_an_excluded_exact_match() {
+    let fixture = Fixture::with_exact_names();
+    let generation = fixture.service.readiness().artifact_generation.unwrap();
+    let fire = json!({"kind":"set_match","field":"traits","op":"includes_any","values":["fire"]});
+    let spell = json!({"kind":"in","field":"kind","values":["spell"]});
+    for (query, filter, expected) in [
+        ("Test Action 1", json!(null), json!(null)),
+        ("Test Action 1", fire.clone(), json!(null)),
+        (
+            "Test Action 1",
+            spell.clone(),
+            json!({"kind":"clear_filters"}),
+        ),
+        ("Alternate 0", fire, json!({"kind":"clear_filters"})),
+        ("a missing record", spell, json!(null)),
+    ] {
+        let (status, response) = fixture
+            .json(
+                Method::POST,
+                "/api/search/recovery",
+                Some(json!({
+                    "query": query, "filter": filter, "mode": "hybrid", "search_content":"all",
+                    "include_journal_pages": true, "expected_artifact_generation": generation,
+                })),
+            )
+            .await;
+        assert_eq!(status, StatusCode::OK, "{response}");
+        assert_eq!(response["action"], expected, "{query} {filter}");
+    }
+    let (status, _) = fixture
+        .json(
+            Method::POST,
+            "/api/search/recovery",
+            Some(json!({
+                "query":"Test Action 1", "mode":"hybrid","search_content":"all",
+                "include_journal_pages":true,"expected_artifact_generation":"stale",
+            })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CONFLICT);
+}
+
+#[tokio::test]
+async fn search_recovery_offers_whole_queries_without_embeddings() {
+    let fixture = Fixture::with_exact_names();
+    let generation = fixture.service.readiness().artifact_generation.unwrap();
+    for (query, mode, expected) in [
+        (
+            "Treaet Woudns",
+            "hybrid",
+            json!({"kind":"spelling","queries":["Treat Wounds"]}),
+        ),
+        (
+            "spellls that let me tleeport",
+            "hybrid",
+            json!({"kind":"spelling","queries":["spells that let me teleport"]}),
+        ),
+        ("spellls that let me tleeport", "lexical", json!(null)),
+        (
+            "tleeport silently past Kyzvra",
+            "hybrid",
+            json!({"kind":"spelling","queries":["teleport silently past Kyzvra"]}),
+        ),
+        (
+            "Bremble",
+            "hybrid",
+            json!({"kind":"spelling","queries":["Bramble","Brimble"]}),
+        ),
+        ("\"Treaet Woudns\"", "hybrid", json!(null)),
+        ("actions:abcdefghijklmnop", "hybrid", json!(null)),
+        ("a\u{301}tleeport", "hybrid", json!(null)),
+        ("átleeport", "hybrid", json!(null)),
+        ("find achem", "hybrid", json!(null)),
+        ("tReAt Wounds", "hybrid", json!(null)),
+    ] {
+        let (status, response) = fixture
+            .json(
+                Method::POST,
+                "/api/search/recovery",
+                Some(json!({
+                    "query":query, "mode":mode,"search_content":"all",
+                    "include_journal_pages":true,"expected_artifact_generation":generation,
+                })),
+            )
+            .await;
+        assert_eq!(status, StatusCode::OK, "{response}");
+        assert_eq!(response["action"], expected, "{query}");
+    }
+}
+
+#[tokio::test]
 async fn search_page_bounds_and_lexical_defaults_match_the_request_contract() {
     let fixture = Fixture::new();
     let text = json!({"kind":"text_search", "query":"Record", "mode":"lexical"});

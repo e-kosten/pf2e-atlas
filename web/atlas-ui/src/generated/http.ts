@@ -6390,6 +6390,27 @@ export const SearchRanking = {
   score: 'score',
 } as const;
 
+export type SearchRecoveryAction = {
+  kind: 'clear_filters';
+} | {
+  kind: 'spelling';
+  queries: string[];
+};
+
+export interface SearchRecoveryRequest {
+  expected_artifact_generation: string;
+  filter?: QueryPredicateInputSchema | null;
+  include_journal_pages: boolean;
+  mode: RetrievalModeView;
+  query: string;
+  search_content: SearchContentScope;
+}
+
+export interface SearchRecoveryView {
+  action: SearchRecoveryAction | null;
+  artifact_generation: string;
+}
+
 /**
  * Amount of evidence to materialize after ranking a result page.
  */
@@ -10575,6 +10596,41 @@ return fetchGenerated<SearchResultsPage>(getSearchPageUrl(),
     method: 'POST',
     headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
     body: JSON.stringify(searchResultsRequest)
+  }
+);}
+
+
+
+export const getSearchRecoveryUrl = () => {
+
+
+
+
+  return `/api/search/recovery`
+}
+
+export const searchRecovery = async (searchRecoveryRequest: SearchRecoveryRequest, options?: Parameters<typeof fetchGenerated>[1]): Promise<SearchRecoveryView> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return fetchGenerated<SearchRecoveryView>(getSearchRecoveryUrl(),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(searchRecoveryRequest)
   }
 );}
 

@@ -597,3 +597,21 @@
 .search-results-table__failure {
   margin: var(--space-control) var(--space-group);
 }
+
+.search-recovery {
+  flex-basis: 100%;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  column-gap: 0.25rem;
+  padding-block: 0.25rem;
+}
+
+.search-recovery .ant-btn {
+  max-inline-size: 100%;
+  block-size: auto;
+  padding-inline: 0.4em;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  text-align: start;
+}

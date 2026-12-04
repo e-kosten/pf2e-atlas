@@ -20518,6 +20518,105 @@
         ],
         "type": "string"
       },
+      "SearchRecoveryAction": {
+        "oneOf": [
+          {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "clear_filters"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "spelling"
+                ],
+                "type": "string"
+              },
+              "queries": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              }
+            },
+            "required": [
+              "queries",
+              "kind"
+            ],
+            "type": "object"
+          }
+        ]
+      },
+      "SearchRecoveryRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "expected_artifact_generation": {
+            "type": "string"
+          },
+          "filter": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/QueryPredicateInputSchema"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "include_journal_pages": {
+            "type": "boolean"
+          },
+          "mode": {
+            "$ref": "#/components/schemas/RetrievalModeView"
+          },
+          "query": {
+            "type": "string"
+          },
+          "search_content": {
+            "$ref": "#/components/schemas/SearchContentScope"
+          }
+        },
+        "required": [
+          "query",
+          "mode",
+          "search_content",
+          "include_journal_pages",
+          "expected_artifact_generation"
+        ],
+        "type": "object"
+      },
+      "SearchRecoveryView": {
+        "properties": {
+          "action": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/SearchRecoveryAction"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "artifact_generation": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "artifact_generation",
+          "action"
+        ],
+        "type": "object"
+      },
       "SearchResultDetail": {
         "description": "Amount of evidence to materialize after ranking a result page.",
         "enum": [
@@ -30496,6 +30595,53 @@
               }
             },
             "description": "Search results"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConflictResponse"
+                }
+              }
+            },
+            "description": "Application or browser contract conflict"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AppError"
+                }
+              }
+            },
+            "description": "Atlas error"
+          }
+        }
+      }
+    },
+    "/api/search/recovery": {
+      "post": {
+        "operationId": "searchRecovery",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SearchRecoveryRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SearchRecoveryView"
+                }
+              }
+            },
+            "description": "Optional search spelling or filter recovery"
           },
           "409": {
             "content": {
