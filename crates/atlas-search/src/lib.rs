@@ -30,6 +30,10 @@ pub use atlas_index::{
     ProgressionPage, ProgressionPathNeighbor, ProgressionPathRoute,
 };
 mod records;
+#[cfg(feature = "search-recovery")]
+mod search_recovery;
+#[cfg(feature = "search-recovery")]
+pub use search_recovery::{SearchRecovery, SearchRecoveryRequest, SearchRecoveryVocabulary};
 mod reference_resolution;
 mod references;
 pub use references::{

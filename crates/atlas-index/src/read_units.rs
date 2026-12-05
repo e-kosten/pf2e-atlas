@@ -549,6 +549,51 @@ impl SqliteIndexReader {
             })
             .transpose()
     }
+    /// Authored labels only, for the bounded spelling vocabulary of this snapshot.
+    pub fn search_spelling_names(&self, limit: u32) -> Result<Vec<String>, IndexError> {
+        let c = self.native()?;
+        self.count_statement();
+        let mut statement = c.prepare(
+            "SELECT name FROM records WHERE name_state='value' AND document_kind<>'Macro'
+             UNION SELECT a.alias FROM verified_aliases a JOIN records r USING(record_id)
+             WHERE r.document_kind<>'Macro' ORDER BY 1 LIMIT ?",
+        )?;
+        Ok(statement
+            .query_map([limit], |row| row.get(0))?
+            .collect::<Result<_, _>>()?)
+    }
+
+    /// Check the ordinary literal lexical criteria without ranking or hydrating a page.
+    pub fn has_literal_search_match(
+        &self,
+        text: &str,
+        query: &ValidatedQuery,
+        content_scope: SearchContentScope,
+    ) -> Result<bool, IndexError> {
+        let expression = literal_fts_query(text)?;
+        if expression.is_empty() {
+            return Ok(false);
+        }
+        let (eligible, mut params) = eligible_sql(query, None, Some(self))?;
+        params.push(Value::Text(expression));
+        let placeholder = params.len();
+        let content = lexical_content_sql(content_scope);
+        let c = self.native()?;
+        self.count_statement();
+        Ok(c.query_row(
+            &format!(
+                "WITH eligible AS ({eligible}) SELECT EXISTS(
+                     SELECT 1 FROM lexical_fts
+                     JOIN lexical_units lu ON lu.unit_id=lexical_fts.rowid
+                     WHERE lexical_fts MATCH ?{placeholder}
+                     AND lu.record_id IN (SELECT record_id FROM eligible){content}
+                 )"
+            ),
+            params_from_iter(&params),
+            |row| row.get(0),
+        )?)
+    }
+
     pub fn lookup_name_or_alias(&self, text: &str) -> Result<Vec<SourceIdentityMatch>, IndexError> {
         let key = atlas_domain::normalize_record_name(text);
         let c = self.native()?;
