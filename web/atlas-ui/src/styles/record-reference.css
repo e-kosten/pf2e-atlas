@@ -935,6 +935,7 @@
   --progression-branch-inset: 12px;
   --progression-action-size: 36px;
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--space-section);
   min-inline-size: 0;
 }
@@ -1114,4 +1115,19 @@
 .record-progression .record-progression__context-link:is(:hover, :focus-visible) {
   color: var(--link);
   text-decoration-color: currentcolor;
+}
+
+.record-progression__schedule {
+  overflow-x: auto;
+}
+
+.record-progression__schedule table {
+  border-collapse: collapse;
+  text-align: center;
+}
+
+.record-progression__schedule :is(td, th) {
+  padding: 0.25rem 0.5rem;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
 }

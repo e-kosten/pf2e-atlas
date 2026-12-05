@@ -27,7 +27,10 @@ pub(crate) fn write(
     let mut snapshot_root_replacements = 0u64;
     let mut content_root_replacements = 0u64;
     let mut relationship_root_replacements = 0u64;
-    c.execute("DELETE FROM progression_edges WHERE kind='feat_access'", [])?;
+    c.execute(
+        "DELETE FROM progression_edges WHERE kind IN ('feat_access','spell_access')",
+        [],
+    )?;
     let old_context = crate::read_stored_reference_context(c)?;
     let identities = input.identities();
     let mut prior = BTreeMap::new();
@@ -168,6 +171,7 @@ pub(crate) fn write(
     }
     crate::publication_delta::remove_absent_roots(c, &live)?;
     crate::feat_access::publish(c, input, &products)?;
+    crate::spell_access::publish(c, input, &products)?;
     input.traits(&mut |definition| crate::traits::validate_definition_targets(c, definition))?;
     let kept_entries = crate::references::write_entries(c, input)?;
     crate::references::validate_inventory(

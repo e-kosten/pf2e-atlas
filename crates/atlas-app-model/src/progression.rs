@@ -1,4 +1,4 @@
-use crate::{ContentLocationView, RecordNavigationView};
+use crate::{ContentLocationView, RecordNavigationView, ReferenceFilterActionView};
 use atlas_domain::CompanionCapability;
 use serde::{Deserialize, Serialize};
 
@@ -116,6 +116,7 @@ pub struct ProgressionRequest {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ProgressionAccessPoolKind {
+    SpellAccess,
     ClassFeats,
     ClassFeatures,
     ClassChoices,
@@ -296,6 +297,8 @@ pub struct ProgressionPathAccessView {
     pub evidence_location: Option<ContentLocationView>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub notes: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub browse: Vec<ReferenceFilterActionView>,
 }
 
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
@@ -479,4 +482,68 @@ pub struct ProgressionPoolPageView {
 pub enum ProgressionPoolContentsView {
     Ancestry { page: ProgressionPageView },
     Access { page: ProgressionAccessPageView },
+    SpellAccess { page: SpellProgressionPageView },
+}
+
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct SpellProgressionPageView {
+    pub entries: Vec<SpellProgressionEntryView>,
+    pub next_offset: Option<usize>,
+}
+
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct SpellProgressionEntryView {
+    pub id: String,
+    pub label: String,
+    pub level: Option<u8>,
+    pub evidence: RecordNavigationView,
+    pub notes: Vec<String>,
+    pub browse: Vec<ReferenceFilterActionView>,
+    pub schedule: Option<SpellScheduleView>,
+    pub options: Vec<SpellProgressionOptionView>,
+}
+
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct SpellProgressionOptionView {
+    pub id: String,
+    pub record: ProgressionRecordView,
+    pub label: String,
+    pub level: Option<u8>,
+    pub rank: Option<u8>,
+    pub notes: Vec<String>,
+    pub supporting_rule: Option<RecordNavigationView>,
+}
+
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct SpellScheduleView {
+    pub witnesses: Vec<SpellScheduleWitnessView>,
+    pub notes: Vec<String>,
+    pub rows: Vec<SpellScheduleRowView>,
+}
+
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct SpellScheduleRowView {
+    pub level: u8,
+    pub cells: Vec<SpellScheduleCellView>,
+}
+
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct SpellScheduleCellView {
+    pub rank: u8,
+    pub slots: Option<u8>,
+    pub apparition: Option<u8>,
+    pub qualification: Option<String>,
+}
+
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct SpellScheduleWitnessView {
+    pub title: String,
+    pub navigation: RecordNavigationView,
 }

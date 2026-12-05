@@ -77,6 +77,7 @@ mod persistence;
 #[cfg(test)]
 mod profile_tests;
 mod progression;
+mod spell_access;
 pub use progression::{
     PROGRESSION_RECIPE, PrerequisiteBranches, PrerequisiteDependent, ProgressionPage,
 };

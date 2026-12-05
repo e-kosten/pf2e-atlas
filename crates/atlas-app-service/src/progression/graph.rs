@@ -36,10 +36,11 @@ pub(super) fn has_record_paths(
     if !retrieval.is_pf2e_record(key) {
         return Ok(false);
     }
-    if !retrieval
-        .read_skill_grant_paths(Some(key), None, 0, 1)?
-        .entries
-        .is_empty()
+    if retrieval.spell_access_exists(key)?
+        || !retrieval
+            .read_skill_grant_paths(Some(key), None, 0, 1)?
+            .entries
+            .is_empty()
         || !capabilities_for(key)?.is_empty()
     {
         return Ok(true);
@@ -194,6 +195,15 @@ fn record_paths(
         }
     }
     if direction == ProgressionPathDirection::Outgoing {
+        let spells = retrieval.spell_access_from(key, true, offset, PAGE_SIZE)?;
+        if spells.has_more {
+            response.next_offset = Some(offset + PAGE_SIZE);
+        }
+        for fact in spells.entries {
+            if let Some(link) = super::spell_access::graph_link(&fact, None, retrieval) {
+                response.links.push(link);
+            }
+        }
         let grants = retrieval.read_skill_grant_paths(Some(key), None, offset, PAGE_SIZE)?;
         if grants.has_more {
             response.next_offset = Some(offset + PAGE_SIZE);
@@ -239,6 +249,36 @@ fn subject_paths(
     offset: usize,
 ) -> AppServiceResult<ProgressionGraphPageView> {
     let mut response = ProgressionGraphPageView::default();
+    if key.starts_with("spell-") {
+        let outgoing = direction == ProgressionPathDirection::Outgoing;
+        let facts = retrieval.spell_access_subject(key, outgoing, offset, PAGE_SIZE)?;
+        let keys = facts
+            .entries
+            .iter()
+            .filter_map(|fact| {
+                if outgoing {
+                    fact.mechanism.target().0
+                } else {
+                    Some(&fact.provider)
+                }
+            })
+            .collect::<Vec<_>>();
+        let records = summaries(retrieval, keys.iter().copied())?;
+        response.next_offset = facts.has_more.then_some(offset + PAGE_SIZE);
+        for fact in facts.entries {
+            let key = if outgoing {
+                fact.mechanism.target().0
+            } else {
+                Some(&fact.provider)
+            };
+            if let Some(record) = key.and_then(|key| records.get(key))
+                && let Some(link) = super::spell_access::graph_link(&fact, Some(record), retrieval)
+            {
+                response.links.push(link);
+            }
+        }
+        return Ok(response);
+    }
     let rank = skill_rank(key);
     if direction == ProgressionPathDirection::Outgoing {
         let dependents = retrieval.read_subject_dependents(key, offset, PAGE_SIZE)?;
@@ -474,7 +514,7 @@ fn record_node(
         kind: ProgressionRequirementKind::Record,
         label: record_title(record),
         level: display_level(record),
-        navigation: Some(navigation(&record.key, retrieval)),
+        navigation: Some(super::spell_access::reference(record, retrieval).navigation),
     }
 }
 
@@ -513,6 +553,7 @@ fn link(
             evidence: evidence.map(|locator| navigation(&locator.record, retrieval)),
             evidence_location,
             notes,
+            browse: Vec::new(),
         },
     }
 }

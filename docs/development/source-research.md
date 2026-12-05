@@ -306,6 +306,31 @@ capability. Confirm the three acquisition lists on the full-corpus preview.
 The compiled catalog participates in reference freshness, so ordinary
 source-aware setup republishes the private preview when it changes.
 
+### Spell acquisition and advancement
+
+Generate a discovery report from the developed workspace using Node with
+`node:sqlite` support. Keep the JSON as review evidence for the current pin,
+then compare the report from a private workspace prepared with the proposed
+source.
+
+```bash
+node scripts/development/spell-access-audit.mjs snapshot "$current_workspace" > current-spell-audit.json
+node scripts/development/spell-access-audit.mjs snapshot "$proposed_workspace" > proposed-spell-audit.json
+node scripts/development/spell-access-audit.mjs compare current-spell-audit.json proposed-spell-audit.json
+```
+
+Review new or changed spell links, likely grant clauses, and checked
+structured declarations against the relevant authored record. Check whether
+the clause grants a spell, adds it to a list, offers a choice, or refers to
+casting in another context. The report supplies leads and the exact field
+fingerprint for each. Add a reviewed rule to the
+[spell access catalog](../../crates/atlas-record/src/progression/spell_access.toml)
+when structured evidence leaves required semantics in prose. Check the
+effect, target kind, and conditions before updating an existing fingerprint.
+Review Psychic mind spell roles separately from each feat's selector.
+When a class or archetype table changes, verify the counts and any qualified
+slots against the exact granted feature.
+
 ## Equipment family review during a source upgrade
 
 The [equipment family files](../../crates/atlas-search/families/equipment) are

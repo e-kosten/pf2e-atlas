@@ -8,6 +8,7 @@ pub mod class_sources;
 pub mod companions;
 mod mappings;
 mod parse;
+pub mod spell_access;
 mod subjects;
 pub use subjects::{
     DeclaredGrantCondition, FixedSkillGrant, ProgressionSubject, companion_subject_key,

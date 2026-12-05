@@ -1,6 +1,7 @@
 //! Typed, read-only profiles. Source presence and choices survive projection.
 use super::*;
 use atlas_foundry_model::generated::*;
+use atlas_record::progression::spell_access::{deity_spell_entries, spell_target};
 use serde::Serialize;
 
 fn label(value: &str) -> String {
@@ -316,7 +317,7 @@ pub(super) fn item(item: ItemSourceView<'_>) -> Option<RecordBodyView> {
                     domains.and_then(|d| (&d.alternate).into()),
                 ),
                 favored_weapons: labels(s.and_then(|s| (&s.weapons).into())),
-                spells: fact(s.and_then(|s| (&s.spells).into()).map(|spells| {
+                spells: fact(deity_spell_entries(source).map(|spells| {
                     spells
                         .indexed_fields
                         .entries
@@ -468,6 +469,7 @@ pub(super) fn resolve_links(
     body: &mut RecordBodyView,
     retrieval: &atlas_search::AtlasRetrievalService,
 ) -> crate::AppServiceResult<()> {
+    let deity = matches!(body, RecordBodyView::Deity(_));
     let grants: &mut dyn Iterator<Item = &mut ReferenceGrantView> = match body {
         RecordBodyView::Class(view) => &mut view
             .advancement
@@ -484,6 +486,9 @@ pub(super) fn resolve_links(
         let Some(resolved) = retrieval.resolve_source_root_reference(target)? else {
             continue;
         };
+        if deity && spell_target(&resolved).is_none() {
+            continue;
+        }
         if let atlas_record::source_content::ContentReferenceTarget::Record { key } =
             resolved.target
         {

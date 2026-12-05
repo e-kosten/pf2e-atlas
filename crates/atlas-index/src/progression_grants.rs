@@ -196,6 +196,13 @@ impl SqliteIndexReader {
              WHERE {position} o.kind='DeclaredGrant' AND o.origin='structured'
                AND o.resolution='resolved_record' AND o.authored_target IS NOT NULL
                AND o.owners_json='[]' AND r.record_id<>t.record_id
+               AND NOT EXISTS(
+                 SELECT 1 FROM progression_edges e
+                 WHERE e.kind='spell_access' AND e.source_record_id=r.record_id
+                   AND e.target_record_id=t.record_id
+                   AND json_extract(e.mechanism_json,'$.mechanism.supporting_rule.record')=r.key
+                   AND json_extract(e.mechanism_json,'$.mechanism.supporting_rule.field')=o.field_path
+               )
                AND ((r.pack_id='classes' AND r.document_kind='Item' AND r.source_type='class'
                     AND o.field_path GLOB '/system/items/*/uuid')
                  OR ({FIXED_FEAT_GRANT_CANDIDATE}))"

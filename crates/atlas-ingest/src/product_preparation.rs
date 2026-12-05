@@ -646,6 +646,7 @@ pub(crate) fn prepare(
         .collect::<BTreeSet<_>>();
     let mut companion_evidence = BTreeMap::new();
     let mut access = atlas_record::progression::access::AccessPreparation::default();
+    let mut spells = atlas_record::progression::spell_access::SpellAccessPreparation::default();
     let mut record_progress = PreparationProgress::start(
         "prepare_search_records",
         "Preparing records for search",
@@ -700,6 +701,9 @@ pub(crate) fn prepare(
                 ) {
                     access
                         .observe(&record, &content, &relationships)
+                        .map_err(atlas_index::IndexError::Invalid)?;
+                    spells
+                        .observe(&record, &frame.hash, &content, &resolver)
                         .map_err(atlas_index::IndexError::Invalid)?;
                     atlas_record::progression::prepare(
                         &record,
@@ -836,6 +840,13 @@ pub(crate) fn prepare(
     tracing::info!(target: "atlas_build_diagnostic", stage="feat_access", rows=routes.len(), missing_owners, unavailable, "Prepared exact access paths");
     for route in routes {
         spool.feat_access.push(&route).map_err(index)?;
+    }
+    for route in spells
+        .routes(verify_companions)
+        .map_err(atlas_index::IndexError::Invalid)
+        .map_err(index)?
+    {
+        spool.spell_access.push(&route).map_err(index)?;
     }
     if verify_companions {
         for (capability, catalog) in companions {

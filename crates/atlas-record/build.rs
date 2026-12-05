@@ -10,29 +10,34 @@ use mappings::{PrerequisiteMappings, ScopedPrerequisiteMapping};
 use serde::Deserialize;
 use std::{collections::BTreeMap, error::Error, fs, io, path::PathBuf};
 
+const SPELL_ACCESS: &str = "src/progression/spell_access.toml";
 const COMPANIONS: &str = "src/progression/companions.toml";
 const SOURCE: &str = "src/progression/mappings.toml";
 
 fn main() {
     println!("cargo:rerun-if-changed={SOURCE}");
     println!("cargo:rerun-if-changed={COMPANIONS}");
+    println!("cargo:rerun-if-changed={SPELL_ACCESS}");
     println!("cargo:rerun-if-changed=src/progression/title.rs");
     println!("cargo:rerun-if-changed=src/progression/mappings.rs");
     if let Err(error) = bundle_mappings() {
         eprintln!("{SOURCE}: {error}");
         std::process::exit(1);
     }
-    if let Err(error) = bundle_companions() {
+    if let Err(error) = bundle_catalog(COMPANIONS, "companion_acquisition.json") {
         eprintln!("{COMPANIONS}: {error}");
+        std::process::exit(1);
+    }
+    if let Err(error) = bundle_catalog(SPELL_ACCESS, "spell_access.json") {
+        eprintln!("{SPELL_ACCESS}: {error}");
         std::process::exit(1);
     }
 }
 
-fn bundle_companions() -> Result<(), Box<dyn Error>> {
-    let input = fs::read_to_string(COMPANIONS)?;
+fn bundle_catalog(source: &str, output: &str) -> Result<(), Box<dyn Error>> {
+    let input = fs::read_to_string(source)?;
     let catalog: serde_json::Value = toml_edit::de::from_str(&input)?;
-    let output = PathBuf::from(std::env::var_os("OUT_DIR").ok_or("missing OUT_DIR")?)
-        .join("companion_acquisition.json");
+    let output = PathBuf::from(std::env::var_os("OUT_DIR").ok_or("missing OUT_DIR")?).join(output);
     fs::write(output, serde_json::to_vec(&catalog)?)?;
     Ok(())
 }

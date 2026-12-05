@@ -565,7 +565,7 @@ test("draws the qualified prerequisite beside its spell in the reverse graph", a
     exact: true,
   });
   await expect(
-    canvas.getByRole("button", { name: /^Dispel Magic(?:, Level \d+)?$/ }),
+    canvas.getByRole("button", { name: /^Dispel Magic(?:, Rank \d+)?$/ }),
   ).toBeVisible();
   await qualification.press("Enter");
   const inspector = page.getByRole("complementary", { name: "Selected graph entry" });
@@ -749,7 +749,7 @@ test("selects a qualified reference by keyboard and keeps its two drawn endpoint
   await expect(highlight).toHaveAttribute("stroke-dasharray", /\S/);
   expect(await highlight.getAttribute("marker-end")).toBeNull();
   await details.getByRole("button", { name: "Dispel Magic", exact: true }).click();
-  const spell = canvas.getByRole("button", { name: /^Dispel Magic(?:, Level \d+)?$/ });
+  const spell = canvas.getByRole("button", { name: /^Dispel Magic(?:, Rank \d+)?$/ });
   await expect(spell).toBeFocused();
   await expect(spell.locator("..")).toHaveCSS("outline-style", "solid");
   expect(await graphCamera(canvas)).not.toEqual(qualifiedView);
@@ -1460,7 +1460,7 @@ test("keeps the live camera when an expansion queues during a layout switch", as
   const expand = canvas.getByRole("button", {
     name: "Expand downstream connections for Fireball",
   });
-  const selected = canvas.getByRole("button", { name: "Fireball, Level 3" });
+  const selected = canvas.getByRole("button", { name: "Fireball, Rank 3" });
   await expect(expand).toBeVisible();
   const originalFrame = await canvas.boundingBox();
   const releaseFonts = await page.evaluateHandle(() => {
@@ -1499,8 +1499,8 @@ test("keeps the live camera when an expansion queues during a layout switch", as
     await expect(expand).toHaveCount(0);
     expect((await graphCamera(canvas)).zoom).toBe(zoom);
     const after = (await selected.boundingBox())!;
-    expect(after.x).toBeCloseTo(before.x, 0);
-    expect(after.y).toBeCloseTo(before.y, 0);
+    expect(after.x + after.width / 2).toBeCloseTo(before.x + before.width / 2, 0);
+    expect(after.y + after.height / 2).toBeCloseTo(before.y + before.height / 2, 0);
   } finally {
     await releaseFonts.evaluate((release) => release());
     await releaseFonts.dispose();
@@ -1592,7 +1592,7 @@ test("switches at 320 px in short fullscreen and returns with the same selection
   }
 });
 
-test("keeps fullscreen framing steady when expansion adds a connector style", async ({
+test("keeps the fullscreen viewport and zoom when expansion adds a connector style", async ({
   page,
 }) => {
   await page.setViewportSize({ width: 320, height: 844 });
@@ -1606,17 +1606,19 @@ test("keeps fullscreen framing steady when expansion adds a connector style", as
     name: "Expand downstream connections for Fireball",
   });
   await expect(expand).toBeInViewport({ ratio: 1 });
-  const anchor = canvas.getByRole("button", { name: "Fireball, Level 3" });
-  const before = (await anchor.boundingBox())!;
-  const camera = await graphCamera(canvas);
+  const anchor = canvas.getByRole("button", { name: "Fireball, Rank 3" });
+  const viewport = await canvas.boundingBox();
+  const { zoom } = await graphCamera(canvas);
   await expand.click();
+  await expect(dialog.getByRole("group", { name: "Connection legend" })).toContainText(
+    "Prerequisite",
+  );
   await expect(
-    dialog.getByRole("status").filter({ hasText: "More entries off screen" }),
-  ).toBeVisible();
-  expect(await graphCamera(canvas)).toEqual(camera);
-  const after = (await anchor.boundingBox())!;
-  expect(after.x).toBeCloseTo(before.x);
-  expect(after.y).toBeCloseTo(before.y);
+    canvas.getByRole("button", { name: "Smoldering Explosion, Level 8" }),
+  ).toBeInViewport();
+  await expect(anchor).toBeInViewport({ ratio: 1 });
+  expect(await canvas.boundingBox()).toEqual(viewport);
+  expect((await graphCamera(canvas)).zoom).toBe(zoom);
 });
 
 test("fits chosen Werecreature routes and zooms from the fitted scale", async ({

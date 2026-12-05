@@ -65,6 +65,10 @@ pub enum ProgressionPathRoute {
     Prerequisite {
         occurrence_path: String,
     },
+    Spell {
+        id: String,
+        route: Box<atlas_record::progression::spell_access::SpellAccess>,
+    },
     Access {
         id: String,
         kind: ProgressionAccessKind,
@@ -302,6 +306,22 @@ fn connection_sql(
         ));
     }
 
+    if offers || grants {
+        let effect = "json_extract(e.mechanism_json,'$.mechanism.effect')";
+        let restriction = match (offers, grants) {
+            (true, false) => format!(" AND {effect}='cleric_list'"),
+            (false, true) => format!(" AND {effect}<>'cleric_list'"),
+            _ => String::new(),
+        };
+        branches.push(format!(
+            "SELECT e.source_record_id AS source,e.target_record_id AS target,
+                'spell_access' AS kind,'spell:' || e.edge_id AS witness,
+                NULL AS level,NULL AS feat_level,NULL AS selector_level,NULL AS evidence,
+                NULL AS occurrence_path,e.mechanism_json AS mechanism,NULL AS ancestry_trait
+             FROM progression_edges e WHERE e.kind='spell_access' AND e.target_record_id IS NOT NULL{restriction}"
+        ));
+    }
+
     let edges = branches.join(" UNION ALL ");
     if definitions.is_empty() {
         Ok(edges)
@@ -327,9 +347,13 @@ impl SqliteIndexReader {
             Some((key, direction)),
             &mut parameters,
         )?;
-        let (near, far) = match direction {
-            SourceRelationshipDirection::Incoming => ("target", "source"),
-            SourceRelationshipDirection::Outgoing => ("source", "target"),
+        let (near, far, grouped_choices) = match direction {
+            SourceRelationshipDirection::Incoming => ("target", "source", ""),
+            SourceRelationshipDirection::Outgoing => (
+                "source",
+                "target",
+                " AND NOT (kind='spell_access' AND json_extract(mechanism,'$.mechanism.choice') IS NOT NULL)",
+            ),
         };
         let limit = parameter(&mut parameters, (requested as i64).into());
         let offset = i64::try_from(offset)
@@ -337,7 +361,7 @@ impl SqliteIndexReader {
         let offset = parameter(&mut parameters, offset.into());
         let sql = format!(
             "WITH edges AS MATERIALIZED (
-                SELECT * FROM ({edges}) WHERE {near}=(SELECT record_id FROM records WHERE key={anchor})
+                SELECT * FROM ({edges}) WHERE {near}=(SELECT record_id FROM records WHERE key={anchor}){grouped_choices}
              ), neighbors AS (
                 SELECT DISTINCT r.record_id,r.key,r.level,r.name_lookup_key FROM edges
                 JOIN records r ON r.record_id=edges.{far}
@@ -377,6 +401,12 @@ fn path_route(row: &Row<'_>) -> Result<ProgressionPathRoute, IndexError> {
     if kind == "prerequisite" {
         return Ok(ProgressionPathRoute::Prerequisite {
             occurrence_path: row.get(7)?,
+        });
+    }
+    if kind == "spell_access" {
+        return Ok(ProgressionPathRoute::Spell {
+            id: row.get(2)?,
+            route: serde_json::from_str(&row.get::<_, String>(8)?)?,
         });
     }
     let evidence = row.get::<_, Option<String>>(6)?;

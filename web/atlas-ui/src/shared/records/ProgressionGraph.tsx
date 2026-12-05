@@ -1,3 +1,4 @@
+import { RecordBrowseLink } from "./RecordBrowseLink";
 import { useQuery } from "@tanstack/react-query";
 import { Button, Empty, Segmented, type TooltipProps } from "antd";
 import {
@@ -72,6 +73,7 @@ import {
   connectionTreatment,
   downstreamConnections,
   type ConnectionTreatment,
+  graphLevelLabel,
 } from "./progressionGraphPresentation";
 import { ProgressionError } from "./ProgressionError";
 import {
@@ -560,6 +562,7 @@ function GraphWorkspace({
         ({ source, target }) => source === selected || target === selected,
       );
   const item = contents.items.get(selected) ?? contents.items.get(frame.graph.anchor)!;
+  const level = graphLevelLabel(item);
   const navigation = item.navigation;
   const hiding = graph.operation("hide");
   const ordinaryConnections = connections.filter((edge) => !edge.accessOnly);
@@ -723,9 +726,7 @@ function GraphWorkspace({
             item.linkLabel &&
             item.label.slice(item.linkLabel.length)}
         </h4>
-        {!connector && item.level != null && (
-          <div className="progression-graph__meta">Level {item.level}</div>
-        )}
+        {!connector && level && <div className="progression-graph__meta">{level}</div>}
         {connector && selectedTreatment === "multiple" && (
           <div className="progression-graph__meta">
             {connectionRoles(connector)
@@ -816,6 +817,14 @@ function GraphWorkspace({
                         <div className="progression-graph__meta" key={index}>
                           {note}
                         </div>
+                      ))}
+                      {route.browse?.map((browse) => (
+                        <RecordBrowseLink
+                          key={browse.label}
+                          predicate={browse.predicate}
+                        >
+                          {browse.label}
+                        </RecordBrowseLink>
                       ))}
                       {route.evidence && (
                         <AtlasLink
@@ -1211,6 +1220,12 @@ function InspectionRows({
                 >
                   {note}
                 </div>
+              ))}
+            {choice.kind === "access" &&
+              choice.route.browse?.map((browse) => (
+                <RecordBrowseLink key={browse.label} predicate={browse.predicate}>
+                  {browse.label}
+                </RecordBrowseLink>
               ))}
             {operation?.status === "failed" && (
               <GraphActionError error={operation.error} />

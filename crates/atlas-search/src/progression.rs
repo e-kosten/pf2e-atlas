@@ -71,6 +71,43 @@ impl AtlasRetrievalService {
             .read_declared_grant_paths(record, direction, offset, limit)?)
     }
 
+    pub fn spell_access_exists(&self, key: &RecordKey) -> Result<bool, SearchError> {
+        self.index.spell_access_exists(key).map_err(Into::into)
+    }
+
+    pub fn spell_access_from(
+        &self,
+        key: &RecordKey,
+        subjects_only: bool,
+        offset: usize,
+        limit: usize,
+    ) -> Result<ProgressionPage<atlas_record::progression::spell_access::SpellAccess>, SearchError>
+    {
+        self.index
+            .spell_access_from(key, subjects_only, offset, limit)
+            .map_err(Into::into)
+    }
+
+    pub fn spell_access_to(
+        &self,
+        key: &RecordKey,
+    ) -> Result<Vec<atlas_record::progression::spell_access::SpellAccess>, SearchError> {
+        self.index.spell_access_to(key).map_err(Into::into)
+    }
+
+    pub fn spell_access_subject(
+        &self,
+        subject: &str,
+        outgoing: bool,
+        offset: usize,
+        limit: usize,
+    ) -> Result<ProgressionPage<atlas_record::progression::spell_access::SpellAccess>, SearchError>
+    {
+        self.index
+            .spell_access_subject(subject, outgoing, offset, limit)
+            .map_err(Into::into)
+    }
+
     pub fn feat_access_from(
         &self,
         key: &RecordKey,

@@ -146,6 +146,13 @@ impl SqliteIndexReader {
              WHERE {near}.key=?1 AND o.kind='DeclaredGrant' AND o.origin='structured'
                AND o.resolution='resolved_record' AND o.owners_json='[]' AND s.record_id<>t.record_id
                AND s.document_kind<>'Macro' AND t.document_kind<>'Macro'
+               AND NOT EXISTS(
+                   SELECT 1 FROM progression_edges e
+                   WHERE e.kind='spell_access' AND e.source_record_id=s.record_id
+                     AND e.target_record_id=t.record_id
+                     AND json_extract(e.mechanism_json,'$.mechanism.supporting_rule.record')=s.key
+                     AND json_extract(e.mechanism_json,'$.mechanism.supporting_rule.field')=o.field_path
+               )
                AND NOT EXISTS(SELECT 1 FROM json_each(?4) policy
                  WHERE policy.key IN (s.pack_id,t.pack_id) AND policy.value IS NOT 'pf2e')
              ORDER BY {far}.level IS NULL,{far}.level,{far}.name_lookup_key,{far}.key,o.ordinal

@@ -1,5 +1,11 @@
 import type { ProgressionPathAccessView } from "../../generated/atlas";
-import type { GraphRelation } from "./progressionGraphModel";
+import type { GraphItem, GraphRelation } from "./progressionGraphModel";
+
+export function graphLevelLabel(item: GraphItem): string | undefined {
+  const rank = item.navigation?.spell_rank;
+  if (rank != null) return `Rank ${rank}`;
+  if (item.level != null) return `Level ${item.level}`;
+}
 
 type ConnectionRole =
   ProgressionPathAccessView["kind"] | "prerequisite" | "alternative" | "reference";

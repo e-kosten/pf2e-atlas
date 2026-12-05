@@ -196,7 +196,7 @@ atlas filters values --field traits --text deadly
 atlas record definition trait:deadly-d8
 ```
 
-## Explore feat progression
+## Explore progression
 
 ```bash
 atlas record progression 'Medic Dedication'
@@ -218,6 +218,20 @@ array. The command keeps the resolved key, workspace, direction, pool or access
 section, and artifact generation. Start the read again if the generation changes.
 Use a returned JSON `navigation` object with `atlas record get --navigation` to
 open an exact referenced record.
+
+Use Available through to find who grants a specific spell or adds it to a spell
+list. Use the Spell Access pool on a class or feat to see its casting
+advancement, grants, and choices.
+
+```bash
+atlas record progression 'Lay on Hands' --direction available-through
+atlas record progression 'Psi Development' --direction pool --pool spell-access
+atlas record progression 'Animist' --direction pool --pool spell-access
+```
+
+Search's Grants connection follows exact spell grants and conditional named
+options. Offers follows exact additions to a spell list. A broad tradition or
+cantrip pool prints a filtered Search command for its members.
 
 Prerequisite filters find feats with matching leaves in their modeled requirements.
 
