@@ -36,6 +36,7 @@ export function choiceHasDetails(choice: GraphChoice, targetLevel?: number) {
   const { route } = choice;
   const printed = route.feat_level ?? targetLevel;
   return Boolean(
+    route.kind !== "reference" ||
     route.evidence ||
     route.notes?.length ||
     route.selector_level != null ||

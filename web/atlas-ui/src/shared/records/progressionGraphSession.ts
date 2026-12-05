@@ -13,11 +13,12 @@ import type {
   RecordDetailView,
 } from "../../generated/atlas";
 import { isArtifactGenerationChanged } from "../queries/referenceQueries";
-import type { GraphCamera } from "./progressionGraphCamera";
+import { revealGraphCard, type GraphCamera } from "./progressionGraphCamera";
 import { progressionConnectorsAreClear } from "./progressionGraphConnectors";
 import { measureProgressionCards } from "./progressionGraphCards";
 import {
   layoutProgression,
+  type CardSize,
   type GraphLayout,
   type LayoutChange,
   type ProgressionEdge,
@@ -80,6 +81,7 @@ export type GraphInspectorBookmark = {
 };
 export type GraphBookmark = GraphInspectorBookmark & {
   fullscreen?: boolean;
+  fullscreenTop?: number;
   returnConnector?: string;
   detailJump?: { fullscreen: boolean; top: number };
   entry?: GraphInspectorBookmark;
@@ -813,6 +815,39 @@ export function useProgressionGraph(
     });
   }
 
+  function prepareFollow(
+    id: string,
+    viewport: CardSize,
+    entry: GraphInspectorBookmark,
+    fullscreenTop?: number,
+  ) {
+    const current = client.getQueryData<SavedView>(key);
+    const frame = current?.frame;
+    const node = frame?.layout.nodes.find((candidate) => candidate.id === id);
+    if (!current || !frame || !node || current.staleError) return;
+    const camera = currentCamera.current;
+    rememberBookmark({ entry, fullscreenTop });
+    const next: SavedView = {
+      frame,
+      selected: id,
+      camera: camera && {
+        ...camera,
+        viewport: revealGraphCard(node, viewport, camera.viewport),
+      },
+      bookmark: {
+        fullscreen: current.bookmark?.fullscreen,
+        fullscreenTop,
+        entry: { inspectorTop: 0, focus: { control: node.data.label } },
+      },
+    };
+    return (nextVisit: string) => {
+      client.setQueryData<SavedView>(
+        progressionVisitKey(nextVisit, generation, detail.selected, "graph"),
+        next,
+      );
+    };
+  }
+
   function selectConnector(id?: string) {
     client.setQueryData<SavedView>(key, (old) => {
       if (
@@ -1053,6 +1088,7 @@ export function useProgressionGraph(
     frame,
     selected,
     select,
+    prepareFollow,
     connector,
     selectConnector,
     selectRelationship,

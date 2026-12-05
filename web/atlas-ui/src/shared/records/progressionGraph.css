@@ -27,7 +27,6 @@
   cursor: grab;
 }
 .progression-graph__selected-connector,
-.progression-graph__located-connector,
 .progression-graph__focused-connector {
   /* Use SVG paint so the model's marker offset and route stay fixed. */
   stroke-width: 2.5px;
@@ -287,7 +286,6 @@
   border-style: dashed;
 }
 .progression-graph__node[data-selected],
-.progression-graph__node[data-located],
 .progression-graph__node:has(> .progression-graph__card:focus-visible),
 .progression-graph__node[data-connector-endpoint]:has(
     > .progression-graph__card:focus
@@ -535,11 +533,10 @@
   block-size: var(--graph-row-action-size);
   min-inline-size: var(--graph-row-action-size);
 }
-.progression-graph__choice-inspect {
+.progression-graph__choice-navigation {
   grid-column: 1;
 }
-.progression-graph__choice-actions {
-  display: flex;
+.progression-graph__choice-info {
   grid-column: 3;
 }
 .progression-graph__choice-label {

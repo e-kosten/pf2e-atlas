@@ -212,6 +212,7 @@ function setupGraph(incoming: ProgressionPathEntryView[] = []) {
           surface={{ current: null }}
           getScroller={() => null}
           onList={() => {}}
+          onFollow={() => {}}
         />
       </RouterTestContext>
     </QueryClientProvider>,
@@ -254,13 +255,15 @@ it("opens an access-only graph and inspects the route level separately from the 
     },
   ]);
   expect(await screen.findByTestId("painted-graph")).toBeVisible();
-  expect(screen.getByRole("heading", { name: "Available through" })).toBeVisible();
+  const providers = screen.getByRole("region", { name: "Available through" });
+  expect(within(providers).queryByText("Offers at level 4")).not.toBeInTheDocument();
   fireEvent.click(
-    screen.getByRole("button", { name: /Budding Speaker offers at level 4/ }),
+    within(providers).getByRole("button", { name: "Details for Budding Speaker" }),
   );
   const inspector = await screen.findByRole("complementary", {
     name: "Selected graph connection",
   });
+  expect(within(inspector).getByText("Offers at level 4")).toBeVisible();
   expect(within(inspector).getByText("Printed level 2")).toBeVisible();
   expect(within(inspector).getByRole("link", { name: "Source" })).toHaveAttribute(
     "href",

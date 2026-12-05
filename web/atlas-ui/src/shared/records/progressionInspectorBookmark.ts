@@ -22,6 +22,19 @@ function focusIdentity(element: HTMLElement): InspectorFocus {
   };
 }
 
+function findInspectorControl(owner: Element, focus: InspectorFocus) {
+  return [...owner.querySelectorAll<HTMLElement>("a[href], button, h4")].find(
+    (element) => {
+      const identity = focusIdentity(element);
+      return (
+        inspectorOwner(element) === owner &&
+        identity.row === focus.row &&
+        identity.control === focus.control
+      );
+    },
+  );
+}
+
 function rowHeading(row: HTMLElement) {
   return (
     row.querySelector<HTMLElement>(":scope > .progression-graph__choice-heading") ?? row
@@ -96,16 +109,7 @@ export function useInspectorBookmark(
       const focus = saved.focus;
       const owner = inspectorOwner(panel);
       if (focus && owner) {
-        const target = [
-          ...owner.querySelectorAll<HTMLElement>("a[href], button, h4"),
-        ].find((element) => {
-          const identity = focusIdentity(element);
-          return (
-            inspectorOwner(element) === owner &&
-            identity.row === focus.row &&
-            identity.control === focus.control
-          );
-        });
+        const target = findInspectorControl(owner, focus);
         if (!target && pendingRows) return;
         const active = panel.ownerDocument.activeElement;
         if (active === panel.ownerDocument.body || active === initialFocus.current)
@@ -146,6 +150,26 @@ export function useInspectorBookmark(
     restoreOnReveal: (position: InspectorPosition) => {
       restore.current = position;
       initialFocus.current = scroller.current?.ownerDocument.activeElement ?? null;
+    },
+    restoreAfterModalOpen: (focus: InspectorFocus | undefined) => {
+      const panel = scroller.current;
+      if (!panel || !focus) return;
+      const owner = inspectorOwner(panel);
+      const active = panel.ownerDocument.activeElement;
+      // The modal can move focus to its Close button after the inspector restores it.
+      if (
+        !owner ||
+        !active?.matches(".ant-modal-close") ||
+        active.closest(".ant-modal") !== owner.closest(".ant-modal")
+      )
+        return;
+      initialFocus.current = active;
+      const target = findInspectorControl(owner, focus);
+      (target ?? (!pendingRows ? owner.querySelector<HTMLElement>("h4") : null))?.focus(
+        {
+          preventScroll: true,
+        },
+      );
     },
     onScroll: () => {
       if (!restore.current && scroller.current)

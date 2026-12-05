@@ -61,9 +61,7 @@ import {
 } from "./progressionGraphLayout";
 
 export type ProgressionCanvasActions = {
-  revealCard: (id: string) => void;
   focusCard: (id: string) => void;
-  frameConnector: (id: string) => void;
   focusConnectorControl: (id: string, options?: { reveal?: boolean }) => boolean;
 };
 
@@ -130,7 +128,6 @@ export function ProgressionGraphCanvas({
   ref,
   selected,
   connector,
-  locatedConnector,
   getCamera,
   initialCenter,
   branches,
@@ -153,7 +150,6 @@ export function ProgressionGraphCanvas({
   ref?: Ref<ProgressionCanvasActions>;
   selected: string;
   connector?: ProgressionEdge;
-  locatedConnector?: ProgressionEdge;
   getCamera: () => GraphCamera | undefined;
   initialCenter?: GraphViewport;
   branches: ReadonlyMap<string, ReadonlyMap<GraphDirection, BranchStatus>>;
@@ -204,7 +200,7 @@ export function ProgressionGraphCanvas({
         onVisible([]);
         return;
       }
-      const active = rovingId ?? connector?.id ?? locatedConnector?.id;
+      const active = rovingId ?? connector?.id;
       if (!layout.edges.some(({ id }) => id === active)) {
         const instance = graph.current;
         const first =
@@ -234,17 +230,9 @@ export function ProgressionGraphCanvas({
   useImperativeHandle(
     ref,
     () => ({
-      revealCard(id) {
-        const node = layout.nodes.find((entry) => entry.id === id);
-        if (node) camera.current?.reveal(node);
-      },
       focusCard(id) {
         const node = layout.nodes.find((entry) => entry.id === id);
         if (node) camera.current?.focus(node);
-      },
-      frameConnector(id) {
-        const edge = renderedEdges.current.get(id);
-        if (edge) camera.current?.focusConnector(edge, layout, true);
       },
       focusConnectorControl(id, options) {
         return focusConnectionButton(
@@ -857,7 +845,6 @@ export function ProgressionGraphCanvas({
   const rovingConnection =
     layout.edges.find(({ id }) => id === rovingId) ??
     connector ??
-    locatedConnector ??
     layout.edges.find(({ id }) => id === firstVisibleEdgeId) ??
     layout.edges[0];
 
@@ -876,8 +863,6 @@ export function ProgressionGraphCanvas({
     const instance = graph.current!;
     const styles = new Map<string, string>();
     if (connector) styles.set(connector.id, "progression-graph__selected-connector");
-    else if (locatedConnector)
-      styles.set(locatedConnector.id, "progression-graph__located-connector");
     if (focusedConnection)
       styles.set(
         focusedConnection.id,
@@ -896,7 +881,7 @@ export function ProgressionGraphCanvas({
       edge.attr("line/class", classes ?? "");
     }
     styledConnectors.current = new Set(styles.keys());
-  }, [connector, locatedConnector, focusedConnection, layout]);
+  }, [connector, focusedConnection, layout]);
 
   function focusConnection(edge: ProgressionEdge, button: HTMLButtonElement) {
     focusedControl.current = button;
@@ -1065,10 +1050,6 @@ export function ProgressionGraphCanvas({
                 node.id === focusedConnection?.source ||
                 node.id === focusedConnection?.target
               }
-              located={
-                node.id === locatedConnector?.source ||
-                node.id === locatedConnector?.target
-              }
               onSelect={() => onSelect(node.id)}
               onExpand={(direction, trigger, inspect) =>
                 onExpand(node.id, direction, trigger, inspect)
@@ -1182,7 +1163,6 @@ function ProgressionCard({
   selected,
   endpoint,
   connectionFocus,
-  located,
   directions,
   showTooltips,
   onSelect,
@@ -1194,7 +1174,6 @@ function ProgressionCard({
   selected: boolean;
   endpoint: boolean;
   connectionFocus: boolean;
-  located: boolean;
   directions?: ReadonlyMap<GraphDirection, BranchStatus>;
   showTooltips: boolean;
   onSelect: () => void;
@@ -1212,7 +1191,6 @@ function ProgressionCard({
       data-selected={selected ? "" : undefined}
       data-connector-endpoint={endpoint ? "" : undefined}
       data-connection-focus={connectionFocus ? "" : undefined}
-      data-located={located ? "" : undefined}
       data-directions={hasDirections ? "" : undefined}
     >
       <button

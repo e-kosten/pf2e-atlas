@@ -53,6 +53,7 @@ import {
   scopeProgressionVisit,
 } from "./progressionVisit";
 import {
+  recordReadingVisit,
   useRecordExploreLocation,
   useRecordReadingVisit,
 } from "./recordExploreLocation";
@@ -107,7 +108,8 @@ export function RecordProgression({
 }) {
   const generation = detail.artifact_generation;
   const router = useAtlasRouter();
-  const visit = scopeProgressionVisit(router, useRecordReadingVisit());
+  const readingVisit = useRecordReadingVisit();
+  const visit = scopeProgressionVisit(router, readingVisit);
   const { progressionGraph } = useRecordExploreLocation();
   const client = useQueryClient();
   const selection = detail.selected;
@@ -236,11 +238,15 @@ export function RecordProgression({
     // The destination can change the shell's scroll range before the reader unmounts.
     const stopWatchingRoute = router.subscribe("onBeforeLoad", (event) => {
       if (
-        event.pathChanged &&
-        event.fromLocation?.pathname === location.pathname &&
-        !stillPending()
+        !event.fromLocation ||
+        recordReadingVisit(router, event.fromLocation) !== readingVisit ||
+        stillPending()
       )
-        departureOffset = scroller.scrollTop;
+        return;
+      departureOffset =
+        recordReadingVisit(router, event.toLocation) === readingVisit
+          ? undefined
+          : scroller.scrollTop;
     });
     restoreScroll();
     if (stillPending()) {
@@ -265,10 +271,7 @@ export function RecordProgression({
       const stored = stillCurrent()
         ? client.getQueryData<ProgressionViewState>(viewKey)
         : undefined;
-      const scrollTop =
-        router.latestLocation.pathname === location.pathname
-          ? scroller.scrollTop
-          : (departureOffset ?? scroller.scrollTop);
+      const scrollTop = departureOffset ?? scroller.scrollTop;
       if (
         restored &&
         stored?.mode === view.mode &&
@@ -280,7 +283,7 @@ export function RecordProgression({
         });
       }
     };
-  }, [canceledOffset, client, router, view.mode, viewKey]);
+  }, [canceledOffset, client, readingVisit, router, view.mode, viewKey]);
   const rememberHandoff = useCallback(
     (key: string) => {
       client.setQueryData<ProgressionViewState>(
@@ -339,6 +342,45 @@ export function RecordProgression({
       if (!current || current.includes(key) === open) return current;
       return open ? [...current, key] : current.filter((item) => item !== key);
     });
+  }
+
+  function followGraph(seed: (destinationVisit: string) => void) {
+    router.history.flush();
+    const from = router.latestLocation;
+    if (recordReadingVisit(router, from) !== readingVisit) return;
+    const token = crypto.randomUUID();
+    const offset = progressionScroller(surface.current)?.scrollTop;
+    const stop = router.subscribe("onBeforeLoad", ({ toLocation }) => {
+      stop();
+      const { state, href } = toLocation;
+      if (
+        state.atlasProgressionFollow !== token ||
+        href !== from.href ||
+        state.__TSR_index !== from.state.__TSR_index + 1 ||
+        !state.__TSR_key
+      )
+        return;
+      // The new history key is allocated by Router before the incoming view reads its cache.
+      const destination = scopeProgressionVisit(router, state.__TSR_key);
+      client.setQueryData<ProgressionViewState>(
+        progressionVisitKey(destination, generation, selection, "view"),
+        { mode: "graph", scroll: { ...view.scroll, graph: offset } },
+      );
+      if (expandedBranches.length)
+        client.setQueryData(
+          progressionVisitKey(destination, generation, selection, "expanded"),
+          expandedBranches,
+        );
+      seed(destination);
+    });
+    void router
+      .navigate({
+        href: from.href,
+        state: { ...from.state, atlasProgressionFollow: token },
+        resetScroll: false,
+        hashScrollIntoView: false,
+      })
+      .finally(stop);
   }
 
   function changeMode(mode: ProgressionMode) {
@@ -410,6 +452,7 @@ export function RecordProgression({
             onReload={onReload}
             reloadLabel={reloadLabel}
             onList={() => changeMode("list")}
+            onFollow={followGraph}
             onPrepared={preparingGraph ? showPreparedGraph : undefined}
           />
         </Suspense>
