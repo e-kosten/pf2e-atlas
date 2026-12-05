@@ -82,6 +82,7 @@ export function ProgressionPage({ location }: { location: ProgressionLocation })
     mode?: ProgressionMode;
   }>();
   const bookmarkRef = useRef<FinderBookmark>({ scroll: 0 });
+  const finderScrollRef = useRef<HTMLDivElement>(null);
   const subject = location.invalid ? undefined : location.subject;
   const root = useQuery<WorkspaceRoot>({
     queryKey: ["progression-workspace", generation, subject, entry],
@@ -162,6 +163,7 @@ export function ProgressionPage({ location }: { location: ProgressionLocation })
       generation={generation}
       draft={draft}
       bookmarkRef={bookmarkRef}
+      pageScrollRef={inDialog ? undefined : finderScrollRef}
       onDraft={setDraft}
       onChoose={() => setFinderOpen(false)}
       onReload={onReload}
@@ -190,7 +192,17 @@ export function ProgressionPage({ location }: { location: ProgressionLocation })
       {location.invalid && (
         <p role="status">This progression link is invalid. Choose a subject below.</p>
       )}
-      {!active && (!subject || root.isError || location.invalid) && finder(false)}
+      {!active && (!subject || root.isError || location.invalid) && (
+        <div
+          className="progression-page__main"
+          ref={finderScrollRef}
+          onScroll={(event) => {
+            bookmarkRef.current.scroll = event.currentTarget.scrollTop;
+          }}
+        >
+          {finder(false)}
+        </div>
+      )}
       {(root.isError || root.isRefetchError) && (
         <ProgressionError
           error={root.error}

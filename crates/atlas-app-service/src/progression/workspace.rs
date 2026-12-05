@@ -18,8 +18,8 @@ use atlas_record::progression::{
     skill_rank_subject_key,
 };
 use atlas_search::{
-    AtlasRetrievalService, GetRecordsRequest, ListRecordsRequest, RetrievalMode, SearchPage,
-    TextSearchRequest,
+    AtlasRetrievalService, GetRecordsRequest, ListRecordsRequest, MAX_SEARCH_PAGE_SIZE,
+    RetrievalMode, SearchPage, TextSearchRequest,
 };
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -137,12 +137,18 @@ fn browse(
     offset: usize,
 ) -> AppServiceResult<(Vec<ProgressionMatchView>, Option<usize>)> {
     let condition = match category {
-        Category::Skills => return Ok(paginate(standard_skills()?, offset)),
+        Category::Skills => {
+            return Ok((standard_skills()?.into_iter().skip(offset).collect(), None));
+        }
         Category::Companions => {
             let results = companion_candidates()?
                 .into_iter()
-                .map(RequirementCandidate::into_match);
-            return Ok(paginate(results.collect(), offset));
+                .skip(offset)
+                .map(|candidate| ProgressionMatchView::Subject {
+                    node: Box::new(candidate.node),
+                    description: None,
+                });
+            return Ok((results.collect(), None));
         }
         Category::Classes => QueryExpression::Compare {
             field: "kind".into(),
@@ -165,15 +171,25 @@ fn browse(
     let filter = QueryPredicate::new(QueryExpression::AllOf {
         children: vec![has_progression(), QueryPredicate::new(condition)],
     });
-    let page = SearchPage::new((offset / PAGE_SIZE + 1) as u32, PAGE_SIZE as u32)?;
+    let include_kind = category != Category::Classes;
+    let page_size = if include_kind {
+        PAGE_SIZE
+    } else {
+        // The class directory fits in one read. Keep its offsets aligned
+        // with the finder contract if a larger corpus needs another page.
+        MAX_SEARCH_PAGE_SIZE as usize / PAGE_SIZE * PAGE_SIZE
+    };
+    let page_start = offset / page_size * page_size;
+    let page = SearchPage::new((page_start / page_size + 1) as u32, page_size as u32)?;
     let result = retrieval.list_records(ListRecordsRequest::new(Some(&filter), page))?;
     Ok((
         result
             .records
             .iter()
-            .map(|record| record_match(retrieval, record))
+            .skip(offset - page_start)
+            .map(|record| record_match(retrieval, record, include_kind))
             .collect(),
-        result.page.has_more.then_some(offset + PAGE_SIZE),
+        result.page.has_more.then_some(page_start + page_size),
     ))
 }
 
@@ -246,7 +262,7 @@ fn find(
         record_matches.extend(result.records.iter().map(|hit| {
             (
                 hit.name_match_tier.unwrap_or(3),
-                record_match(retrieval, &hit.record),
+                record_match(retrieval, &hit.record, true),
             )
         }));
         if !result.page.has_more || record_matches.len() >= needs {
@@ -296,19 +312,24 @@ fn paginate(
 fn record_match(
     retrieval: &AtlasRetrievalService,
     record: &SourceRecordSummary,
+    include_kind: bool,
 ) -> ProgressionMatchView {
-    let kind = crate::projection::kind_label(
-        record
-            .root_kind
-            .as_deref()
-            .or_else(|| record.source_type.as_value().map(String::as_str))
-            .unwrap_or("record"),
-    );
     let source = record
         .publication_title
         .as_value()
         .unwrap_or(&record.pack_label);
-    let description = format!("{kind} · {source}");
+    let description = if include_kind {
+        let kind = crate::projection::kind_label(
+            record
+                .root_kind
+                .as_deref()
+                .or_else(|| record.source_type.as_value().map(String::as_str))
+                .unwrap_or("record"),
+        );
+        format!("{kind} · {source}")
+    } else {
+        source.clone()
+    };
     ProgressionMatchView::Subject {
         node: Box::new(graph::record_node(retrieval, record)),
         description: Some(description),

@@ -1,7 +1,13 @@
 import { useInfiniteQuery } from "@tanstack/react-query";
 import { Button, Input, type InputRef } from "antd";
 import { Search } from "lucide-react";
-import { useEffect, useRef, useState, type MutableRefObject } from "react";
+import {
+  useEffect,
+  useRef,
+  useState,
+  type MutableRefObject,
+  type RefObject,
+} from "react";
 import { findProgressionSubjects } from "../../api/atlasApi";
 import { AtlasLink } from "../../app/AtlasLink";
 import { progressionDestination } from "../../app/destinations";
@@ -34,6 +40,7 @@ export function ProgressionFinder({
   generation,
   draft,
   bookmarkRef,
+  pageScrollRef,
   onDraft,
   onChoose,
   onReload,
@@ -43,6 +50,7 @@ export function ProgressionFinder({
   generation?: string;
   draft: FinderDraft;
   bookmarkRef: MutableRefObject<FinderBookmark>;
+  pageScrollRef?: RefObject<HTMLDivElement | null>;
   onDraft: (draft: FinderDraft) => void;
   onChoose: () => void;
   onReload: () => void;
@@ -51,6 +59,7 @@ export function ProgressionFinder({
 }) {
   const field = useRef<InputRef>(null);
   const results = useRef<HTMLDivElement>(null);
+  const scrollRef = pageScrollRef ?? results;
   const [settledText, setSettledText] = useState(draft.text.trim());
   const text = draft.text.trim();
   useEffect(() => {
@@ -101,17 +110,18 @@ export function ProgressionFinder({
   useEffect(() => {
     const list = results.current;
     if (!active || !hasMatches || !list) return;
-    list.scrollTop = bookmarkRef.current.scroll;
+    if (scrollRef.current) scrollRef.current.scrollTop = bookmarkRef.current.scroll;
     if (focusSearch && bookmarkRef.current.subject) {
       const target = Array.from(list.querySelectorAll<HTMLAnchorElement>("a")).find(
         (link) => link.dataset.progressionSubject === bookmarkRef.current.subject,
       );
       target?.focus({ preventScroll: true });
     }
-  }, [active, bookmarkRef, focusSearch, hasMatches]);
+  }, [active, bookmarkRef, focusSearch, hasMatches, scrollRef]);
 
   function update(next: FinderDraft) {
     bookmarkRef.current = { scroll: 0 };
+    if (scrollRef.current) scrollRef.current.scrollTop = 0;
     onDraft(next);
   }
 
@@ -124,7 +134,7 @@ export function ProgressionFinder({
         data-progression-subject={subject}
         onClick={(event) => {
           if (!isPrimaryActivation(event)) return;
-          bookmarkRef.current = { scroll: results.current?.scrollTop ?? 0, subject };
+          bookmarkRef.current = { scroll: scrollRef.current?.scrollTop ?? 0, subject };
           onChoose();
         }}
       >
@@ -134,7 +144,13 @@ export function ProgressionFinder({
   }
 
   return (
-    <div className="progression-finder">
+    <div
+      className={
+        pageScrollRef
+          ? "progression-finder"
+          : "progression-finder progression-finder--dialog"
+      }
+    >
       <Input
         ref={field}
         value={draft.text}
@@ -173,9 +189,13 @@ export function ProgressionFinder({
         <div
           className="progression-finder__results"
           ref={results}
-          onScroll={(event) => {
-            bookmarkRef.current.scroll = event.currentTarget.scrollTop;
-          }}
+          onScroll={
+            pageScrollRef
+              ? undefined
+              : (event) => {
+                  bookmarkRef.current.scroll = event.currentTarget.scrollTop;
+                }
+          }
         >
           {(pendingText || query.isPending) && (
             <LoadingStatus label="Finding progression subjects…" />
@@ -228,10 +248,16 @@ export function ProgressionFinder({
                     className="progression-finder__match"
                   >
                     <strong>{subjectLink(match.node)}</strong>
-                    <span className="progression-finder__meta">
-                      {match.description}
-                      {match.node.level != null && ` · Level ${match.node.level}`}
-                    </span>
+                    {(match.description || match.node.level != null) && (
+                      <span className="progression-finder__meta">
+                        {[
+                          match.description,
+                          match.node.level != null && `Level ${match.node.level}`,
+                        ]
+                          .filter(Boolean)
+                          .join(" · ")}
+                      </span>
+                    )}
                   </li>
                 ),
               )}

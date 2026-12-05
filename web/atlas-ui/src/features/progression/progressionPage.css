@@ -64,10 +64,13 @@
 }
 
 .progression-finder__results {
-  max-block-size: min(62dvh, 60rem);
-  overflow: auto;
   padding: 0 var(--space-micro) var(--space-control);
   margin-inline: calc(-1 * var(--space-micro));
+}
+
+.progression-finder--dialog .progression-finder__results {
+  max-block-size: min(62dvh, 60rem);
+  overflow: auto;
 }
 
 .progression-finder__matches {

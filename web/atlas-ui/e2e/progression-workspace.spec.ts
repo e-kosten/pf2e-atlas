@@ -1,5 +1,33 @@
 import { expect, test } from "@playwright/test";
 
+test("opens short browse directories in one step", async ({ page }) => {
+  await page.goto("/characters/progression");
+  const results = page.getByRole("list", { name: "Progression subjects" });
+  const more = page.getByRole("button", { name: "More results" });
+
+  await page.getByRole("button", { name: "Skills", exact: true }).click();
+  await expect(
+    results.getByRole("link", { name: "Legendary in Thievery" }),
+  ).toBeVisible();
+  await expect(more).toHaveCount(0);
+
+  await page.getByRole("button", { name: "Classes", exact: true }).click();
+  await expect(
+    results.getByRole("link", { name: "Fighter", exact: true }),
+  ).toBeVisible();
+  await expect(more).toHaveCount(0);
+  await expect(results.getByText(/^Class ·/)).toHaveCount(0);
+
+  await page.getByRole("button", { name: "Companions", exact: true }).click();
+  await expect(
+    results.getByRole("link", { name: "A familiar", exact: true }),
+  ).toBeVisible();
+  await expect(results.getByText("Companion requirement", { exact: true })).toHaveCount(
+    0,
+  );
+  await expect(more).toHaveCount(0);
+});
+
 test("finds a skill rank directly and preserves the finder and the subject link", async ({
   page,
 }) => {
