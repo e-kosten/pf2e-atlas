@@ -24,7 +24,13 @@ export type SheetPresentation = {
   links: Map<string, string | undefined>;
   generation?: string;
   anchorPrefix?: string;
-  onRuleTarget?: (abilityKey: string) => void;
+  onRuleTarget?: (target: RuleLinkTarget) => void;
+};
+
+export type RuleLinkTarget = {
+  abilityKey: string;
+  opener: HTMLElement;
+  anchorId?: string;
 };
 
 export function SheetLabel({
@@ -35,6 +41,10 @@ export function SheetLabel({
   anchorPrefix,
   onRuleTarget,
 }: SheetPresentation & { row: SheetRowView; recordKey?: string }) {
+  const anchorId =
+    anchorPrefix && row.occurrence_id
+      ? `${anchorPrefix}-${row.occurrence_id}`
+      : undefined;
   const label = (
     <ReferenceHelpLink
       help={
@@ -57,8 +67,8 @@ export function SheetLabel({
   );
   return (
     <>
-      {anchorPrefix && row.occurrence_id ? (
-        <span id={`${anchorPrefix}-${row.occurrence_id}`} tabIndex={-1}>
+      {anchorId ? (
+        <span id={anchorId} tabIndex={-1}>
           {label}
         </span>
       ) : (
@@ -74,7 +84,13 @@ export function SheetLabel({
           size="small"
           type="text"
           icon={<Link2 size={14} />}
-          onClick={() => onRuleTarget(row.ability_key!)}
+          onClick={(event) =>
+            onRuleTarget({
+              abilityKey: row.ability_key!,
+              opener: event.currentTarget,
+              anchorId,
+            })
+          }
         />
       )}
     </>

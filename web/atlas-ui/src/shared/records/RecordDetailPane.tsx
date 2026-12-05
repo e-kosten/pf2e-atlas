@@ -281,7 +281,6 @@ export function RecordDetailPane({
                   detail.character_sheet && (
                     <CharacterSheet
                       key={detail.record.record_key}
-                      defaultTab="stats"
                       headingLevel={detail.character_sheet.level}
                       sheet={detail.character_sheet}
                       documentFlow

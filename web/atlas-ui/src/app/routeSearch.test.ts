@@ -365,9 +365,17 @@ it("preserves an explicitly cleared character lookup across URL serialization", 
     ...find,
     query: "",
   });
-  expect(
-    characterAbilityView(characterDestination("pc", find).search)?.query,
-  ).toBeUndefined();
+  expect(characterAbilityView(characterDestination("pc", find).search)).toEqual(find);
+});
+
+it("keeps the rule links review URL independent of any target", () => {
+  const search = canonicalRouteSearch("character", {
+    view: "links",
+    ability: "feat",
+    q: "custom",
+  });
+  expect(search).toEqual({ view: "links" });
+  expect(characterAbilityView(search)).toEqual({ kind: "links" });
 });
 
 it("retains exact Graph landing intent only for a Progression record link", () => {

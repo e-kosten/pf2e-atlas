@@ -33,8 +33,24 @@ function exportedCharacter(name: string, level = 7) {
   });
 }
 
-async function openRuleLinks(scope: Page | Locator, info: TestInfo) {
-  await activate(scope.getByRole("tab", { name: "Rule links", exact: true }), info);
+async function openRuleLinks(
+  scope: Page | Locator,
+  info: TestInfo,
+  importReview = false,
+) {
+  if (!importReview)
+    await activate(scope.getByRole("button", { name: "Character actions" }), info);
+  await activate(
+    (importReview ? scope : "page" in scope ? scope.page() : scope).getByRole(
+      importReview ? "button" : "menuitem",
+      { name: "Review imported rule links", exact: true },
+    ),
+    info,
+  );
+  const page = "page" in scope ? scope.page() : scope;
+  const modal = page.getByRole("dialog", { name: "Rule links", exact: true });
+  await expect(modal).toBeVisible();
+  return modal;
 }
 
 async function createParty(
@@ -94,6 +110,7 @@ test("rule pagination restarts after a reference library change and links the re
   });
   expect(saved.ok()).toBeTruthy();
   const { character_key } = await saved.json();
+  const pendingLink = Promise.withResolvers<void>();
   try {
     const requests: Array<[number, string | null]> = [];
     await page.route("**/api/search/page", async (route) => {
@@ -147,8 +164,15 @@ test("rule pagination restarts after a reference library change and links the re
       });
     });
     await page.goto(`/characters/${character_key}`);
-    await openRuleLinks(page, info);
-    await activate(page.getByRole("button", { name: "Search for Night sight" }), info);
+    const progression = page.getByRole("tab", { name: "Progression", exact: true });
+    await activate(progression, info);
+    const pane = page.getByRole("tabpanel", { name: "Progression", exact: true });
+    const shortcut = pane.getByRole("button", { name: "Find rule for Night sight" });
+    await activate(shortcut, info);
+    const modal = page.getByRole("dialog", { name: "Rule links", exact: true });
+    await expect(
+      modal.getByRole("heading", { name: "Find rule for Night sight" }),
+    ).toBeVisible();
     const search = page.getByRole("searchbox", { name: "Search Atlas rules" });
     await search.fill("Darkvision");
     await search.press("Enter");
@@ -164,8 +188,36 @@ test("rule pagination restarts after a reference library change and links the re
       path: info.outputPath("character-rule-search-recovered.png"),
       animations: "disabled",
     });
+    const linkStarted = Promise.withResolvers<void>();
+    await page.route(
+      `**/api/characters/${character_key}/reference/*`,
+      async (route) => {
+        linkStarted.resolve();
+        await pendingLink.promise;
+        await route.continue();
+      },
+    );
     await activate(page.getByRole("link", { name: /^Darkvision\b/ }), info);
+    const pickerUrl = page.url();
     await activate(page.getByRole("button", { name: "Link this rule" }), info);
+    await linkStarted.promise;
+    await expect(modal.getByRole("button", { name: "Cancel" })).toBeDisabled();
+    await page.evaluate(
+      () =>
+        new Promise<void>((resolve) => {
+          window.addEventListener("popstate", () => resolve(), { once: true });
+          history.back();
+        }),
+    );
+    await expect(page).toHaveURL(pickerUrl);
+    await expect(modal).toBeVisible();
+    pendingLink.resolve();
+    await expect(modal).toBeHidden();
+    await expect(progression).toHaveAttribute("aria-selected", "true");
+    await expect(shortcut).toHaveCount(0);
+    await expect(
+      pane.getByRole("link", { name: "Night sight", exact: true }),
+    ).toBeFocused();
     await expect
       .poll(async () => {
         const character = (await (
@@ -177,6 +229,7 @@ test("rule pagination restarts after a reference library change and links the re
       })
       .toBe(true);
   } finally {
+    pendingLink.resolve();
     await deleteCharacters(page.request, [character_key]);
   }
 });
@@ -298,22 +351,29 @@ test("Pathbuilder character rules stay shared between parties and encounters", a
     await expect(
       importer.getByRole("heading", { name: /Aster.*Level 7/ }),
     ).toBeVisible();
-    await openRuleLinks(importer, info);
-    await expect(importer.getByRole("heading", { name: /^Features/ })).toBeVisible();
-    await expect(importer.getByText("Darkvision", { exact: true })).toHaveCount(1);
     await expect(importer.getByText("1 linked · 1 unlinked")).toBeVisible();
+    const importRules = await openRuleLinks(importer, info, true);
+    await expect(importRules.getByRole("heading", { name: /^Features/ })).toBeVisible();
+    await expect(importRules.getByText("Darkvision", { exact: true })).toHaveCount(1);
     await activate(
-      importer.getByRole("button", { name: "Change link for Darkvision" }),
+      importRules.getByRole("button", { name: "Change link for Darkvision" }),
       info,
     );
-    const importResult = importer.getByRole("link", { name: /^Darkvision\b/ });
+    const importResult = importRules.getByRole("link", { name: /^Darkvision\b/ });
     if (info.project.use.hasTouch) await activate(importResult, info);
     else await importResult.press("Enter");
     await expect(
-      importer.getByText("Fixture darkvision reference content."),
+      importRules.getByText("Fixture darkvision reference content."),
     ).toBeVisible();
-    await activate(importer.getByRole("button", { name: "Link this rule" }), info);
-    await expect(importer.getByRole("region", { name: "PC abilities" })).toBeVisible();
+    await activate(importRules.getByRole("button", { name: "Link this rule" }), info);
+    await expect(
+      importRules.getByRole("region", { name: "PC abilities" }),
+    ).toBeVisible();
+    await activate(
+      importRules.getByRole("button", { name: "Close", exact: true }),
+      info,
+    );
+    await expect(importRules).toBeHidden();
     await activate(importer.getByRole("button", { name: "Add to party" }), info);
     await expect(page).toHaveURL(new RegExp(`/parties/${party.party_key}`));
     const importedRow = page.getByRole("row").filter({ hasText: "Aster" });
@@ -327,7 +387,7 @@ test("Pathbuilder character rules stay shared between parties and encounters", a
     await expect(page.getByText("Maximum HP", { exact: true })).toBeVisible();
     await expect(
       page.getByRole("tab", { name: "Rule links", exact: true }),
-    ).toBeVisible();
+    ).toHaveCount(0);
     const checks = page.getByRole("tabpanel", { name: "Checks", exact: true });
     const attributes = checks.getByRole("region", { name: "Attributes", exact: true });
     await expect(attributes.getByText("Intelligence", { exact: true })).toBeVisible();
@@ -406,7 +466,7 @@ test("Pathbuilder character rules stay shared between parties and encounters", a
         .getByRole("tabpanel", { name: "Inventory" })
         .getByText("Rope", { exact: true }),
     ).toHaveCount(2);
-    await openRuleLinks(page, info);
+    const reference = await openRuleLinks(page, info);
     const imported = (await (
       await page.request.get(`/api/characters/${characterKey}`)
     ).json()) as PcReferenceView;
@@ -416,7 +476,6 @@ test("Pathbuilder character rules stay shared between parties and encounters", a
         .flatMap((section) => section.abilities)
         .find((ability) => ability.label === "Darkvision")?.manual,
     ).toBe(true);
-    const reference = page.locator(".pc-ability-browser");
     const darkvision = reference.getByRole("button", {
       name: "Darkvision",
       exact: true,
@@ -619,6 +678,8 @@ test("Pathbuilder character rules stay shared between parties and encounters", a
       reference.getByRole("button", { name: "Night sight", exact: true }),
     ).toBeVisible();
     await page.goBack();
+    await expect(reference).toBeHidden();
+    await page.goBack();
     await expect(currentView).toHaveText(["Characters"]);
     await expect(currentPage).toHaveText(["Parties"]);
     await expect(
@@ -670,14 +731,17 @@ test("Pathbuilder character rules stay shared between parties and encounters", a
         ),
       )
       .toBeLessThan(0.5);
-    await openRuleLinks(drawer, info);
+    const encounterRules = await openRuleLinks(drawer, info);
     await activate(
-      drawer.getByRole("button", { name: "Night sight", exact: true }),
+      encounterRules.getByRole("button", { name: "Night sight", exact: true }),
       info,
     );
     await expect(
-      drawer.getByText("Fixture darkvision reference content."),
+      encounterRules.getByText("Fixture darkvision reference content."),
     ).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(encounterRules).toBeHidden();
+    await expect(drawer).toBeVisible();
     await expect(page).toHaveURL(new RegExp(`/encounters/${encounter.slug}`));
     await noPageOverflow(page);
   } finally {
@@ -848,8 +912,14 @@ test("Characters imports and manual PCs can be used in encounters", async ({
       drawer.getByRole("tab", { name: "Checks", exact: true }),
     ).toHaveAttribute("aria-selected", "true");
     await expect(drawer.getByText("Maximum HP", { exact: true })).toHaveCount(0);
-    await openRuleLinks(drawer, info);
-    await expect(drawer.getByRole("heading", { name: /^Features/ })).toBeVisible();
+    const encounterRules = await openRuleLinks(drawer, info);
+    await expect(
+      encounterRules.getByRole("heading", { name: /^Features/ }),
+    ).toBeVisible();
+    await activate(
+      encounterRules.getByRole("button", { name: "Close", exact: true }),
+      info,
+    );
     await expect(page.locator("[data-participant-key]")).toHaveCount(2);
     await activate(drawer.getByRole("button", { name: "Close", exact: true }), info);
     const live = await (
@@ -1361,10 +1431,10 @@ test("Pathbuilder rule progression stays with the draft and follows Back and For
     const json = exportedCharacter("Progression draft");
     await importer.getByLabel("Pathbuilder JSON").fill(json);
     await activate(importer.getByRole("button", { name: "Continue" }), info);
-    await openRuleLinks(importer, info);
-    const ability = importer.getByRole("button", { name: "Darkvision", exact: true });
+    const draftRules = await openRuleLinks(importer, info, true);
+    const ability = draftRules.getByRole("button", { name: "Darkvision", exact: true });
     await activate(ability, info);
-    const reader = importer.getByRole("region", { name: "Record preview" });
+    const reader = draftRules.getByRole("region", { name: "Record preview" });
     const action = reader.getByRole("button", { name: "Progression", exact: true });
     if (info.project.use.hasTouch) await activate(action, info);
     else await action.press("Enter");
@@ -1405,12 +1475,12 @@ test("Pathbuilder rule progression stays with the draft and follows Back and For
     await page.goForward();
     await expect(similar).toHaveAttribute("aria-selected", "true");
 
-    const linkRule = importer.getByRole("button", {
+    const linkRule = draftRules.getByRole("button", {
       name: "Link rule for Night sight",
     });
     if (info.project.name === "desktop-chromium") {
       await activate(linkRule, info);
-      const picker = importer.getByRole("region", { name: "Ability search" });
+      const picker = draftRules.getByRole("region", { name: "Ability search" });
       await expect(
         picker.getByRole("heading", { name: "Find rule for Night sight" }),
       ).toBeVisible();
@@ -1419,7 +1489,7 @@ test("Pathbuilder rule progression stays with the draft and follows Back and For
     }
 
     await activate(
-      importer.getByRole("button", { name: /^(Back to abilities|Clear selection)$/ }),
+      draftRules.getByRole("button", { name: /^(Back to abilities|Clear selection)$/ }),
       info,
     );
     await expect(ability).toBeVisible();
@@ -1428,11 +1498,16 @@ test("Pathbuilder rule progression stays with the draft and follows Back and For
     await expect(action).toBeVisible();
     await page.goForward();
     await expect(similar).toHaveAttribute("aria-selected", "true");
+    await activate(
+      draftRules.getByRole("button", { name: "Close", exact: true }),
+      info,
+    );
+    await expect(draftRules).toBeHidden();
     await activate(importer.getByRole("button", { name: "Edit import" }), info);
     await expect(importer.getByLabel("Pathbuilder JSON")).toHaveValue(json);
     await expect(page).toHaveURL(url);
     await activate(importer.getByRole("button", { name: "Continue" }), info);
-    await openRuleLinks(importer, info);
+    await openRuleLinks(importer, info, true);
     await expect(ability).toBeVisible();
     await expect(explore).toBeHidden();
   } finally {

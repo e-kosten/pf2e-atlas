@@ -1,16 +1,22 @@
 import { Button, ConfigProvider, Select, Space, Typography } from "antd";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useId, useState } from "react";
+import { Fragment, useId, useRef, useState } from "react";
 import { getEncounterPcReference, setEncounterPcReference } from "../../api/atlasApi";
 import type { EncounterPcAssociation } from "../../generated/atlas";
 import { ErrorNotice } from "../../shared/feedback/ErrorNotice";
 import { useSavedWritesPaused } from "../../shared/feedback/SavedWritesPaused";
 import { referenceQueryMeta } from "../../shared/queries/referenceQueries";
 import { LoadingStatus } from "../../shared/ui/LoadingStatus";
+import { EntityActionsMenu } from "../../shared/ui/actions/EntityActionsMenu";
 import { AtlasDrawer } from "../../shared/ui/overlays/AtlasDrawer";
 import { useCharacters, useSavedAbilityLink } from "./characterQueries";
 import { SavedCharacterSheet } from "../../shared/characters/CharacterSheet";
-import { PcAbilityBrowser } from "./PcAbilityBrowser";
+import {
+  CharacterRuleLinksModal,
+  hasImportedRuleLinks,
+  reviewRuleLinksLabel,
+  type RuleLinksModalHandle,
+} from "./CharacterRuleLinksModal";
 
 type EncounterLocation = {
   encounterKey: string;
@@ -34,6 +40,8 @@ export function PcCharacterDrawer({
 }) {
   const client = useQueryClient();
   const titleId = useId();
+  const actions = useRef<HTMLButtonElement>(null);
+  const ruleLinks = useRef<RuleLinksModalHandle>(null);
   const paused = useSavedWritesPaused();
   const [closing, setClosing] = useState(false);
   const [editingAssociation, setEditingAssociation] = useState(false);
@@ -74,6 +82,7 @@ export function PcCharacterDrawer({
         association,
       }),
     onSuccess: async (_receipt, { encounter }) => {
+      ruleLinks.current?.retire();
       await Promise.all([
         client.invalidateQueries({ queryKey: allPcReferences }),
         client.invalidateQueries({ queryKey: ["encounter", encounter.encounterKey] }),
@@ -102,7 +111,10 @@ export function PcCharacterDrawer({
     <AtlasDrawer
       open={!closing}
       aria-labelledby={titleId}
-      onClose={() => setClosing(true)}
+      onClose={() => {
+        ruleLinks.current?.retire();
+        setClosing(true);
+      }}
       closable={!busy}
       keyboard={!busy}
       mask={{ closable: !busy }}
@@ -173,6 +185,15 @@ export function PcCharacterDrawer({
                 Detach
               </Button>
             )}
+            {hasImportedRuleLinks(doc) && (
+              <EntityActionsMenu
+                label="Character actions"
+                trigger={actions}
+                items={[{ key: "rule-links", label: reviewRuleLinksLabel }]}
+                disabled={busy}
+                onAction={(_key, opener) => ruleLinks.current?.review(opener)}
+              />
+            )}
           </Space>
         )}
         {editingAssociation && (
@@ -208,27 +229,27 @@ export function PcCharacterDrawer({
         )}
       </div>
       {doc && (
-        <SavedCharacterSheet
-          key={doc.character_key}
-          character={doc}
-          encounter
-          defaultTab={doc.imported ? "stats" : "abilities"}
-          headingLevel={doc.level}
-          refreshCharacter={async () =>
-            (await reference.refetch()).data?.character_revision
-          }
-          active={!closing}
-          abilities={(active, target) => (
-            <PcAbilityBrowser
-              abilityTarget={target}
-              active={active}
-              revision={doc.character_revision}
-              doc={doc}
-              link={save}
-              blocked={paused || attach.isPending}
-            />
-          )}
-        />
+        <Fragment key={doc.character_key}>
+          <SavedCharacterSheet
+            character={doc}
+            encounter
+            headingLevel={doc.level}
+            refreshCharacter={async () =>
+              (await reference.refetch()).data?.character_revision
+            }
+            active={!closing}
+            onRuleTarget={(target) => ruleLinks.current?.find(target)}
+          />
+          <CharacterRuleLinksModal
+            ref={ruleLinks}
+            fallbackFocus={actions}
+            active={!closing}
+            revision={doc.character_revision}
+            doc={doc}
+            link={save}
+            blocked={paused || attach.isPending}
+          />
+        </Fragment>
       )}
     </AtlasDrawer>
   );

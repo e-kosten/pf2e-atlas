@@ -24,7 +24,7 @@ import { detailFixture, summaryFixture } from "../../test/fixtures";
 import { RouterTestContext } from "../../test/router";
 import { CharacterPage } from "./CharacterPage";
 import { characterQueryKey } from "./characterQueries";
-import type { AbilityView } from "./PcAbilityBrowser";
+import type { CharacterAbilityView } from "../../app/routeSearch";
 import { PcCharacterDrawer } from "./PcCharacterDrawer";
 import { PathbuilderImport } from "./PathbuilderImport";
 
@@ -110,7 +110,7 @@ function Harness({
   children?: ReactNode;
 }) {
   const context = useContext(SearchProfileContext);
-  const [view, setView] = useState<AbilityView | null>(null);
+  const [view, setView] = useState<CharacterAbilityView | null>(null);
   const [client] = useState(
     () =>
       suppliedClient ??
@@ -129,7 +129,12 @@ function Harness({
               {children ?? (
                 <CharacterPage
                   characterKey="pc"
-                  navigation={{ view, open: setView, close: () => setView(null) }}
+                  navigation={{
+                    view,
+                    open: setView,
+                    back: () => setView({ kind: "links" }),
+                    close: () => setView(null),
+                  }}
                 />
               )}
             </App>
@@ -255,7 +260,7 @@ it("keeps preparations open for the same caster across a revision refresh and re
     <Harness client={client}>
       <CharacterPage
         characterKey={key}
-        navigation={{ view: null, open: vi.fn(), close: vi.fn() }}
+        navigation={{ view: null, open: vi.fn(), back: vi.fn(), close: vi.fn() }}
       />
     </Harness>
   );
@@ -297,8 +302,11 @@ it("keeps preparations open for the same caster across a revision refresh and re
 });
 
 async function openAbilities() {
-  const entry = await screen.findByRole("tab", { name: "Rule links" });
-  fireEvent.click(entry);
+  fireEvent.click(await screen.findByRole("button", { name: "Character actions" }));
+  fireEvent.click(
+    await screen.findByRole("menuitem", { name: "Review imported rule links" }),
+  );
+  await screen.findByRole("dialog", { name: "Rule links" });
 }
 
 it("keeps the linking task visible through preparing, loading, populated and empty searches", async () => {
@@ -666,7 +674,10 @@ it.each(["cancel", "retry", "new generation"] as const)(
     });
     fireEvent.click(screen.getByRole("button", { name: "Continue" }));
 
-    await openAbilities();
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Review imported rule links" }),
+    );
+    const modal = await screen.findByRole("dialog", { name: "Rule links" });
     expect(await screen.findByText("Multiple matches")).toBeVisible();
     fireEvent.click(
       screen.getByRole("button", { name: "Link rule for Mature Animal Companion" }),
@@ -678,6 +689,11 @@ it.each(["cancel", "retry", "new generation"] as const)(
     expect(await screen.findByText("1 linked · 0 unlinked")).toBeVisible();
     expect(api.savePcAbilityLink).not.toHaveBeenCalled();
     expect(api.savePathbuilderPc).not.toHaveBeenCalled();
+    await within(modal).findByRole("button", {
+      name: "Change link for Mature Animal Companion",
+    });
+    fireEvent.click(within(modal).getByRole("button", { name: "Close" }));
+    await waitFor(() => expect(modal).not.toBeVisible());
 
     if (outcome === "cancel") {
       fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
@@ -717,10 +733,14 @@ it.each(["cancel", "retry", "new generation"] as const)(
     } else {
       fireEvent.click(screen.getByRole("button", { name: "Add character" }));
       const retry = await screen.findByRole("button", { name: "Retry to confirm" });
-      expect(
-        screen.getByRole("button", { name: /Change link for Mature/ }),
-      ).toBeDisabled();
       expect(screen.getByRole("button", { name: "Edit import" })).toBeDisabled();
+      fireEvent.click(
+        screen.getByRole("button", { name: "Review imported rule links" }),
+      );
+      expect(
+        await within(modal).findByRole("button", { name: /Change link for Mature/ }),
+      ).toBeDisabled();
+      fireEvent.click(within(modal).getByRole("button", { name: "Close" }));
       fireEvent.click(retry);
       await waitFor(() => expect(api.savePathbuilderPc).toHaveBeenCalledTimes(2));
       const firstRequest = api.savePathbuilderPc.mock.calls[0][0];
@@ -760,7 +780,10 @@ it("keeps rule review from replacing an unconfirmed import request", async () =>
     target: { value: "{}" },
   });
   fireEvent.click(screen.getByRole("button", { name: "Continue" }));
-  await openAbilities();
+  fireEvent.click(
+    await screen.findByRole("button", { name: "Review imported rule links" }),
+  );
+  const modal = await screen.findByRole("dialog", { name: "Rule links" });
   fireEvent.click(
     await screen.findByRole("button", {
       name: "Link rule for Mature Animal Companion",
@@ -772,9 +795,15 @@ it("keeps rule review from replacing an unconfirmed import request", async () =>
   fireEvent.click(link);
   const review = await screen.findByRole("button", { name: "Review latest changes" });
   expect(review).toBeEnabled();
+  fireEvent.click(within(modal).getByRole("button", { name: "Close" }));
+  await waitFor(() => expect(modal).not.toBeVisible());
   fireEvent.click(screen.getByRole("button", { name: "Add character" }));
   const retry = await screen.findByRole("button", { name: "Retry to confirm" });
-  expect(review).toBeDisabled();
+  fireEvent.click(screen.getByRole("button", { name: "Review imported rule links" }));
+  expect(
+    await within(modal).findByRole("button", { name: /Link rule for Mature/ }),
+  ).toBeDisabled();
+  fireEvent.click(within(modal).getByRole("button", { name: "Close" }));
   fireEvent.click(retry);
   await waitFor(() => expect(api.savePathbuilderPc).toHaveBeenCalledTimes(2));
   expect(api.savePathbuilderPc.mock.calls[1]).toEqual(

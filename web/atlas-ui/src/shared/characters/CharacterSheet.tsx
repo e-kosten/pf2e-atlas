@@ -32,36 +32,30 @@ import {
 import { CharacterStatus } from "./CharacterStatus";
 import { CharacterFind, sheetGroupKey } from "./CharacterFind";
 
-type SheetTab = SheetSectionKind | "abilities" | "details" | "review";
+type SheetTab = SheetSectionKind | "details" | "review";
 
 export function SavedCharacterSheet({
   character,
   headingLevel,
-  defaultTab,
   emptySheetAction,
   encounter = false,
-  abilityRoute,
-  abilities,
   active = true,
   refreshCharacter,
+  onRuleTarget,
 }: {
   character: PcReferenceView;
   headingLevel?: number;
   emptySheetAction?: ReactNode;
   encounter?: boolean;
   refreshCharacter: () => Promise<number | undefined>;
-  defaultTab: "stats" | "abilities";
-  abilityRoute?: { active: boolean; close: () => void };
-  abilities: (active: boolean, target?: string) => ReactNode;
   active?: boolean;
+  onRuleTarget?: SheetPresentation["onRuleTarget"];
 }) {
   return (
     <CharacterSheet
-      defaultTab={defaultTab}
       headingLevel={headingLevel}
-      abilityRoute={abilityRoute}
       abilitySections={character.sections}
-      abilities={(visible, target) => abilities(visible && active, target)}
+      onRuleTarget={onRuleTarget}
       saved={character}
       emptySheetAction={emptySheetAction}
       encounter={encounter}
@@ -72,13 +66,10 @@ export function SavedCharacterSheet({
 }
 
 export function CharacterSheet({
-  defaultTab,
   headingLevel,
   emptySheetAction,
   encounter = false,
-  abilityRoute,
   abilitySections = [],
-  abilities = () => null,
   sheet: draftSheet,
   documentFlow = false,
   draftDetails,
@@ -88,12 +79,10 @@ export function CharacterSheet({
   reviewSummary,
   generation,
   refreshCharacter,
+  onRuleTarget,
 }: {
-  defaultTab: "stats" | "abilities";
   headingLevel?: number;
-  abilityRoute?: { active: boolean; close: () => void };
   abilitySections?: PcAbilitySectionView[];
-  abilities?: (active: boolean, target?: string) => ReactNode;
   sheet?: CharacterSheetView;
   documentFlow?: boolean;
   draftDetails?: (signal: AbortSignal) => Promise<ImportDetailsView>;
@@ -103,22 +92,16 @@ export function CharacterSheet({
   encounter?: boolean;
   refreshCharacter?: () => Promise<number | undefined>;
   active?: boolean;
+  onRuleTarget?: SheetPresentation["onRuleTarget"];
   reviewSummary?: ReactNode;
   generation?: string;
 }) {
-  const [selected, setSelected] = useState<SheetTab>(() =>
-    abilityRoute?.active ? "abilities" : defaultTab,
-  );
+  const [selected, setSelected] = useState<SheetTab>("stats");
   // Revision-keyed sheet reads can briefly unmount the Magic pane during a refresh.
   const [openPreparations, setOpenPreparations] = useState<string[]>([]);
   const skillsHeadingId = useId();
   const anchorPrefix = useId();
   const [landing, setLanding] = useState<string>();
-  const [ruleTarget, setRuleTarget] = useState<string>();
-  function openRuleTarget(key: string) {
-    setRuleTarget(key);
-    setSelected("abilities");
-  }
   const draftId = useId();
   const characterKey = saved?.character_key;
   const revision = saved?.character_revision;
@@ -148,11 +131,9 @@ export function CharacterSheet({
     ?.groups.find((group) => group.label === "Defenses & movement")?.rows;
   const hpRow = defenseRows?.find((row) => row.label === "Max HP");
   const acRow = defenseRows?.find((row) => row.label === "AC");
-  const hasReference = abilitySections.some((section) => section.abilities.length);
   const hasSheetFacts = Boolean(
     sheet?.sections.some((section) => section.groups.length),
   );
-  const showAbilities = hasReference || Boolean(abilityRoute?.active);
   const showDetails = Boolean(sheet?.has_additional_details || priorDetailsChanged);
   const sections: SheetSectionKind[] = [
     "actions",
@@ -169,14 +150,9 @@ export function CharacterSheet({
     ),
   );
   const visible = new Set<SheetTab>(["stats", ...visibleSections]);
-  if (showAbilities) visible.add("abilities");
   if (showDetails) visible.add("details");
   if (reviewSummary) visible.add("review");
-  const selectedTab = abilityRoute?.active
-    ? "abilities"
-    : visible.has(selected)
-      ? selected
-      : "stats";
+  const selectedTab = visible.has(selected) ? selected : "stats";
   const detailsQuery = useQuery({
     queryKey: characterKey
       ? ["character-import-details", characterKey, revision]
@@ -227,7 +203,7 @@ export function CharacterSheet({
           links={links}
           generation={generation}
           anchorPrefix={anchorPrefix}
-          onRuleTarget={openRuleTarget}
+          onRuleTarget={onRuleTarget}
         />
       );
     if (kind === "progression")
@@ -237,7 +213,7 @@ export function CharacterSheet({
           links={links}
           generation={generation}
           anchorPrefix={anchorPrefix}
-          onRuleTarget={openRuleTarget}
+          onRuleTarget={onRuleTarget}
         />
       );
     return (
@@ -263,7 +239,7 @@ export function CharacterSheet({
                 links={links}
                 generation={generation}
                 anchorPrefix={anchorPrefix}
-                onRuleTarget={openRuleTarget}
+                onRuleTarget={onRuleTarget}
                 actionGroup={kind === "actions"}
                 headingId={group.kind === "skills" ? skillsHeadingId : undefined}
               >
@@ -395,11 +371,6 @@ export function CharacterSheet({
   ) {
     return <div className="character-sheet">{stats.children}</div>;
   }
-  const lookup = {
-    key: "abilities",
-    label: "Rule links",
-    children: abilities(selectedTab === "abilities", ruleTarget),
-  };
   return (
     <div
       className={`character-sheet character-sheet--shared${documentFlow ? " character-sheet--document" : ""}`}
@@ -425,9 +396,7 @@ export function CharacterSheet({
             }
             sectionLabels={characterSectionLabels}
             onMatch={(match) => {
-              if (abilityRoute?.active) abilityRoute.close();
               setSelected(match.section);
-              setRuleTarget(undefined);
               if (match.preparedGroup) {
                 const group = match.preparedGroup;
                 setOpenPreparations((current) =>
@@ -443,17 +412,9 @@ export function CharacterSheet({
         className="character-sheet__tabs"
         size="small"
         activeKey={selectedTab}
-        onChange={(tab) => {
-          setSelected(tab as SheetTab);
-          if (tab !== "abilities") setRuleTarget(undefined);
-          if (abilityRoute?.active && tab !== "abilities") abilityRoute.close();
-        }}
+        onChange={(tab) => setSelected(tab as SheetTab)}
         items={[
-          ...(showAbilities
-            ? defaultTab === "stats"
-              ? [stats, lookup]
-              : [lookup, stats]
-            : [stats]),
+          stats,
           ...visibleSections.map((kind) => ({
             key: kind,
             label: characterSectionLabels[kind],

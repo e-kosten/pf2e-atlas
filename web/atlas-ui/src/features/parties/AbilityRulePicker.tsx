@@ -28,6 +28,7 @@ export function AbilityRulePicker({
   onBack,
   onLink,
   disabled = false,
+  cancelDisabled = false,
 }: {
   label: string;
   query: string;
@@ -35,6 +36,7 @@ export function AbilityRulePicker({
   onBack: () => void;
   onLink: (record: RuleCandidate) => void;
   disabled?: boolean;
+  cancelDisabled?: boolean;
 }) {
   const profile = useSearchProfile();
   const execution = searchExecution(
@@ -107,7 +109,9 @@ export function AbilityRulePicker({
   return (
     <section className="ability-rule-picker" aria-label="Ability search">
       <header className="ability-rule-picker__header">
-        <Button onClick={onBack}>Cancel</Button>
+        <Button disabled={cancelDisabled} onClick={onBack}>
+          Cancel
+        </Button>
         <h2>Find rule for {label}</h2>
         <SearchEntry
           inputRef={input}

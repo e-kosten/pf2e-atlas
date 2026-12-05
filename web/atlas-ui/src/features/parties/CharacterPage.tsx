@@ -1,7 +1,13 @@
 import { Button } from "antd";
 import { useNavigate } from "@tanstack/react-router";
 import { useLayoutEffect, useRef, useState } from "react";
-import { PcAbilityBrowser, type AbilityNavigation } from "./PcAbilityBrowser";
+import {
+  CharacterRuleLinksModal,
+  hasImportedRuleLinks,
+  reviewRuleLinksLabel,
+  type AbilityNavigation,
+  type RuleLinksModalHandle,
+} from "./CharacterRuleLinksModal";
 import { charactersDestination } from "../../app/destinations";
 import { restoreOverlayFocus } from "../../shared/ui/overlays/restoreOverlayFocus";
 import { usePageTitle } from "../../shared/browser/usePageTitle";
@@ -45,9 +51,7 @@ function useCharacterWorkspaceScroll() {
 
     function currentPane() {
       const panes = Array.from(
-        workspaceRoot.querySelectorAll<HTMLElement>(
-          ".character-sheet__pane, .reference-results__scroll, .reference-reader__scroll",
-        ),
+        workspaceRoot.querySelectorAll<HTMLElement>(".character-sheet__pane"),
       ).filter((pane) => pane.getClientRects().length > 0);
       return (
         panes.find((candidate) => candidate.contains(document.activeElement)) ??
@@ -164,6 +168,9 @@ function CharacterDocument({
   navigation: AbilityNavigation;
 }) {
   const actions = useRef<HTMLButtonElement>(null);
+  const ruleLinks = useRef<RuleLinksModalHandle>(null);
+  const importContent = useRef<HTMLDivElement>(null);
+  const hasRules = hasImportedRuleLinks(character);
   const paused = useSavedWritesPaused();
   const link = useSavedAbilityLink(
     character,
@@ -181,10 +188,12 @@ function CharacterDocument({
     setEdit({ mode, baseline: character, opener });
   }
   function closeEditor() {
+    const closingDialog =
+      importContent.current?.closest<HTMLElement>('[role="dialog"]');
     setEdit(undefined);
     restoreOverlayFocus(
       () => (edit?.opener?.isConnected ? edit.opener : actions.current),
-      undefined,
+      closingDialog,
     );
   }
   return (
@@ -200,6 +209,7 @@ function CharacterDocument({
             items={[
               { key: "edit", label: "Edit name and level", disabled: paused },
               { key: "import", label: "New import from Pathbuilder", disabled: paused },
+              ...(hasRules ? [{ key: "rule-links", label: reviewRuleLinksLabel }] : []),
               {
                 key: "delete",
                 label: "Delete character",
@@ -210,6 +220,8 @@ function CharacterDocument({
             onAction={(key, opener) => {
               if (key === "edit" || key === "import") {
                 show(key, opener);
+              } else if (key === "rule-links") {
+                ruleLinks.current?.review(opener);
               } else {
                 deletion.confirmDelete(character, character.character_revision);
               }
@@ -226,7 +238,7 @@ function CharacterDocument({
       <SavedCharacterSheet
         character={character}
         headingLevel={character.level}
-        defaultTab="stats"
+        onRuleTarget={(target) => ruleLinks.current?.find(target)}
         emptySheetAction={
           <Button
             type="primary"
@@ -237,18 +249,15 @@ function CharacterDocument({
           </Button>
         }
         refreshCharacter={refreshCharacter}
-        abilityRoute={{ active: Boolean(navigation.view), close: navigation.close }}
-        abilities={(active, target) => (
-          <PcAbilityBrowser
-            abilityTarget={target}
-            navigation={navigation}
-            doc={character}
-            revision={character.character_revision}
-            link={link}
-            blocked={paused}
-            active={active}
-          />
-        )}
+      />
+      <CharacterRuleLinksModal
+        ref={ruleLinks}
+        fallbackFocus={actions}
+        navigation={navigation}
+        doc={character}
+        revision={character.character_revision}
+        link={link}
+        blocked={paused}
       />
       {deletion.dialog}
       {edit?.mode === "edit" && (
@@ -259,7 +268,11 @@ function CharacterDocument({
         />
       )}
       {edit?.mode === "import" && (
-        <PathbuilderImport character={edit.baseline} onClose={closeEditor} />
+        <PathbuilderImport
+          character={edit.baseline}
+          contentRef={importContent}
+          onClose={closeEditor}
+        />
       )}
     </>
   );

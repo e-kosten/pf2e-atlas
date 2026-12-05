@@ -120,24 +120,11 @@
     .character-sheet__pane,
     .character-sheet .ant-tabs-body-holder,
     .character-sheet .ant-tabs-body,
-    .character-sheet .ant-tabs-content-active,
-    .pc-ability-browser,
-    .pc-ability-browser__list,
-    .ability-rule-picker,
-    .reference-browser,
-    .reference-reader-column,
-    .reference-reader,
-    .reference-results,
-    .reference-reader__scroll,
-    .reference-results__scroll
+    .character-sheet .ant-tabs-content-active
   ) {
   flex: none;
   height: auto;
   overflow: visible;
-}
-
-.character-workspace[data-scroll-page] .reference-browser__pane {
-  position: static;
 }
 
 .character-sheet,
