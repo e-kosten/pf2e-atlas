@@ -9,10 +9,7 @@ import {
   type RefObject,
 } from "react";
 import type { RecordDetailView } from "../../generated/atlas";
-import {
-  isArtifactGenerationChanged,
-  referenceQueryMeta,
-} from "../queries/referenceQueries";
+import { isArtifactGenerationChanged } from "../queries/referenceQueries";
 import type { GraphCamera } from "./progressionGraphCamera";
 import { progressionConnectorsAreClear } from "./progressionGraphConnectors";
 import { measureProgressionCards } from "./progressionGraphCards";
@@ -50,6 +47,7 @@ import {
   type GraphOrientation,
 } from "./progressionGraphOrientation";
 import { progressionQuery, type ProgressionOverview } from "./recordExploreQueries";
+import { progressionVisitKey, progressionVisitQueryOptions } from "./progressionVisit";
 
 export type GraphAction = GraphDirection | "collapse-up" | "collapse-down" | "hide";
 export type Operation = { status: "pending" } | { status: "failed"; error: Error };
@@ -67,11 +65,18 @@ type Frame = {
   layout: GraphLayout;
   logicalLayout: GraphLayout;
 };
+export type GraphBookmark = {
+  fullscreen?: boolean;
+  inspectorTop?: number;
+  focus?: { row?: string; control: string };
+};
+
 type SavedView = {
   frame?: Frame;
   selected?: string;
   connectorId?: string;
   camera?: GraphCamera;
+  bookmark?: GraphBookmark;
   staleError?: Error;
 };
 type Attachment = {
@@ -99,6 +104,17 @@ function branchFamilies(item: GraphItem) {
   return item.kind === "record" ? recordBranchFamilies : subjectBranchFamilies;
 }
 const initialView: SavedView = {};
+
+export function canRestoreGraph(
+  client: QueryClient,
+  visit: string,
+  detail: RecordDetailView,
+) {
+  const saved = client.getQueryData<SavedView>(
+    progressionVisitKey(visit, detail.artifact_generation, detail.selected, "graph"),
+  );
+  return Boolean(saved?.frame && !saved.staleError);
+}
 const idle: ReadonlyMap<string, Operation> = new Map();
 const concurrentReads = 3;
 
@@ -309,8 +325,9 @@ async function arrange(
 /** The committed view survives the visit; requests and queued commits belong to the attachment. */
 export function useProgressionGraph(
   detail: RecordDetailView,
-  overview: ProgressionOverview,
+  overview: ProgressionOverview | undefined,
   incoming: Extract<GraphBranchPage, { kind: "paths" }> | undefined,
+  incomingSettled: boolean,
   visit: string,
   surface: RefObject<HTMLDivElement | null>,
 ) {
@@ -318,15 +335,15 @@ export function useProgressionGraph(
   const generation = detail.artifact_generation;
   const root = recordId(detail.selected);
   const key = useMemo(
-    () => ["progression-graph", "paths", generation, detail.selected, visit],
+    () => progressionVisitKey(visit, generation, detail.selected, "graph"),
     [detail.selected, generation, visit],
   );
   const { data: saved } = useQuery({
+    ...progressionVisitQueryOptions,
     queryKey: key,
     queryFn: (): SavedView => initialView,
     initialData: initialView,
     enabled: false,
-    meta: referenceQueryMeta,
   });
   const { frame, staleError } = saved;
   const selected = saved.selected ?? root;
@@ -342,6 +359,7 @@ export function useProgressionGraph(
   const [preferredOrientation] = useState(readGraphOrientation);
   const [layoutRequest, setLayoutRequest] = useState<LayoutRequest>();
   const initialGraph = useMemo(() => {
+    if (!overview || !incomingSettled) return;
     const graph = startGraph(
       overview.record.navigation,
       overview.result.prerequisites,
@@ -351,7 +369,7 @@ export function useProgressionGraph(
     return incoming
       ? (expandGraphBranch(graph, graph.nodes.get(graph.anchor)!, [incoming]) ?? graph)
       : graph;
-  }, [overview, incoming, detail.record.title, detail.record.level]);
+  }, [overview, incoming, incomingSettled, detail.record.title, detail.record.level]);
 
   useLayoutEffect(() => {
     const owner: Attachment = {
@@ -392,7 +410,13 @@ export function useProgressionGraph(
 
   useEffect(() => {
     const owner = attachment.current;
-    if (!owner || owner.stale || client.getQueryData<SavedView>(key)?.frame) return;
+    if (
+      !initialGraph ||
+      !owner ||
+      owner.stale ||
+      client.getQueryData<SavedView>(key)?.frame
+    )
+      return;
     let live = true;
     const host = surface.current ?? document.body;
     void Promise.all([
@@ -427,6 +451,12 @@ export function useProgressionGraph(
     for (const id of new Set([...priority, ...frame.canvas.items.keys()])) {
       const item = frame.canvas.items.get(id);
       if (!item || !graphSubject(item)) continue;
+      if (!overview) {
+        if (id === selected && !connector)
+          for (const direction of graphDirections)
+            inspection.set(direction, { rows: [], pending: true });
+        continue;
+      }
       const statuses = new Map<GraphDirection, BranchStatus>();
       branches.set(id, statuses);
       for (const direction of graphDirections) {
@@ -535,6 +565,17 @@ export function useProgressionGraph(
     if (settled) client.setQueryData<SavedView>(key, (old) => ({ ...old, camera }));
   }
 
+  const rememberBookmark = useCallback(
+    (bookmark: GraphBookmark) => {
+      client.setQueryData<SavedView>(key, (old) =>
+        old?.frame && !old.staleError
+          ? { ...old, bookmark: { ...old.bookmark, ...bookmark } }
+          : old,
+      );
+    },
+    [client, key],
+  );
+
   function requestLayout(orientation?: GraphOrientation) {
     const owner = attachment.current;
     if (!owner || owner.stale) return;
@@ -552,10 +593,15 @@ export function useProgressionGraph(
     const commit = owner.queue.then(async () => {
       if (!valid()) return;
       const before = client.getQueryData<SavedView>(key)?.frame;
+      const model = before?.graph ?? initialGraph;
+      if (!model) {
+        setLayoutRequest(undefined);
+        return;
+      }
       const host = surface.current ?? document.body;
       const [next] = await Promise.all([
         arrange(
-          before?.graph ?? initialGraph,
+          model,
           host,
           orientation ?? before?.orientation ?? preferredOrientation,
         ),
@@ -684,6 +730,8 @@ export function useProgressionGraph(
     selectConnector,
     branches,
     inspection,
+    bookmark: saved.bookmark,
+    rememberBookmark,
     retryInspection,
     choiceOperation: (choice: GraphChoice) =>
       operations.get(choiceOperationKey(selected, choice)),

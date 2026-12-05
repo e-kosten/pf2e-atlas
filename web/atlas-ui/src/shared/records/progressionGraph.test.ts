@@ -7,6 +7,7 @@ import type {
   RecordNavigationView,
 } from "../../generated/atlas";
 import { progressionConnectorsAreClear } from "./progressionGraphConnectors";
+import { inspectorGroups } from "./progressionGraphInspection";
 import {
   layoutProgression,
   type GraphLayout,
@@ -509,6 +510,48 @@ describe("Progression graph relationships", () => {
     expect(
       [...graph.relations.values()].filter(({ target }) => target === join),
     ).toHaveLength(2);
+  });
+
+  it("lists authored inputs even when the canvas simplifies one line into an All group", () => {
+    const model = startGraph(
+      navigation("root"),
+      [
+        group(
+          "all_of",
+          "/all",
+          requirement("base", "/base"),
+          requirement("near", "/near"),
+          requirement("separate", "/separate"),
+        ),
+      ],
+      "Root",
+    );
+    const graph = graphContents(openNear(model, [requirement("base", "/near/base")]));
+    const join = JSON.stringify(["record:root", "/all"]);
+    const canvas = canvasProgression(graph);
+    expect(canvas.items.has(join)).toBe(true);
+    const [inputs] = inspectorGroups(
+      join,
+      "up",
+      graph,
+      [...canvas.relations.values()],
+      [],
+    );
+    expect(inputs.title).toBe("All of");
+    expect(inputs.rows).toEqual([
+      expect.objectContaining({
+        item: expect.objectContaining({ label: "base" }),
+        connector: undefined,
+      }),
+      expect.objectContaining({
+        item: expect.objectContaining({ label: "near" }),
+        connector: expect.any(String),
+      }),
+      expect.objectContaining({
+        item: expect.objectContaining({ label: "separate" }),
+        connector: expect.any(String),
+      }),
+    ]);
   });
 
   it("keeps an explicit requirement when the other input reaches it through an alternative", () => {

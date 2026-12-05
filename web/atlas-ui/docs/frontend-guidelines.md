@@ -1437,6 +1437,19 @@ scrolling the host. Native full-page links, modified clicks and middle clicks pr
 browser behavior and exact destinations. Opening a reference does not alter an
 Add candidate, saved-list membership, selected participant or unfinished draft.
 
+A reference opened from the progression graph adds its first tab history step as
+soon as the reader accepts the link. Back can cancel a pending open and Forward
+can restore it. A live same-address drawer keeps the graph on its originating
+visit. Primary full-page links return to that exact graph entry before opening
+the typed destination, so Back returns to the graph with the drawer closed.
+
+Progression keeps a bounded bookmark for each recent tab visit. A return keeps
+the visit's mode, graph and inspector state while compatible branch reads reload.
+After Router restores the page scroll, the progression view restores the saved
+reader and inspector positions as their content becomes available. It restores
+focus when the saved control is present. Key bookmarks by router, history entry
+and reference generation so a separate visit to the same URL gets its own bookmark.
+
 A compact vocabulary field owns one border, hover state and opener focus ring.
 Keep its native opener and the inline Ant chip removal or clear actions as
 siblings. The label, unused field area and chevron open choices. Give each remove

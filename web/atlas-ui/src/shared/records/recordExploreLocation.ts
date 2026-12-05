@@ -6,6 +6,7 @@ import {
   type MouseEventHandler,
 } from "react";
 import { useRouter, useRouterState } from "@tanstack/react-router";
+import { contextualGraphVisit } from "../../app/contextualBack";
 import { atlasRouter } from "../../app/router";
 import { readingView, type RecordExploreTab } from "../../app/urlState";
 
@@ -29,10 +30,13 @@ export const ContextualRecordExploreLocation = createContext<
 
 /** The reader and Atlas browser history use the same short-lived visit identity. */
 export function useRecordReadingVisit() {
-  const contextRouter = useRouter({ warn: false });
+  const router = useRouter({ warn: false }) ?? atlasRouter;
   return useRouterState({
-    router: contextRouter ?? atlasRouter,
-    select: ({ location }) => location.state.__TSR_key ?? location.href,
+    router,
+    select: ({ location }) =>
+      contextualGraphVisit(router, location) ??
+      location.state.__TSR_key ??
+      location.href,
   });
 }
 

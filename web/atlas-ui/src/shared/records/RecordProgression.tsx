@@ -47,6 +47,12 @@ import type { RecordReferenceHandler } from "./PreparedContent";
 import { ProgressionError } from "./ProgressionError";
 import { walkProgressionRequirements } from "./progressionRequirements";
 import {
+  progressionVisitKey,
+  progressionVisitQueryOptions,
+  retainProgressionVisit,
+  scopeProgressionVisit,
+} from "./progressionVisit";
+import {
   useRecordExploreLocation,
   useRecordReadingVisit,
 } from "./recordExploreLocation";
@@ -100,21 +106,26 @@ export function RecordProgression({
   reloadLabel?: string;
 }) {
   const generation = detail.artifact_generation;
-  const visit = useRecordReadingVisit();
+  const router = useAtlasRouter();
+  const visit = scopeProgressionVisit(router, useRecordReadingVisit());
   const { progressionGraph } = useRecordExploreLocation();
   const client = useQueryClient();
-  const historyKey = ["progression-expanded", generation, detail.selected, visit];
+  const selection = detail.selected;
+  const historyKey = progressionVisitKey(visit, generation, selection, "expanded");
   const { data: expandedBranches } = useQuery({
+    ...progressionVisitQueryOptions,
     queryKey: historyKey,
-    // Keep disclosure state with this visit while the reference reads are cached.
-    meta: referenceQueryMeta,
     queryFn: () => NO_EXPANDED_BRANCHES,
     initialData: NO_EXPANDED_BRANCHES,
     enabled: false,
   });
   const viewKey = useMemo(
-    () => ["progression-view", generation, detail.selected, visit],
-    [detail.selected, generation, visit],
+    () => progressionVisitKey(visit, generation, selection, "view"),
+    [generation, selection, visit],
+  );
+  useLayoutEffect(
+    () => retainProgressionVisit(router, client, visit, generation, selection),
+    [router, client, visit, generation, selection],
   );
   const entry: ProgressionViewState = {
     mode:
@@ -122,8 +133,8 @@ export function RecordProgression({
     scroll: {},
   };
   const { data: view } = useQuery({
+    ...progressionVisitQueryOptions,
     queryKey: viewKey,
-    meta: referenceQueryMeta,
     queryFn: () => entry,
     initialData: entry,
     enabled: false,
@@ -141,6 +152,11 @@ export function RecordProgression({
       ? currentSwitch.listOffset
       : undefined;
   const surface = useRef<HTMLDivElement>(null);
+  const pendingReaderRestore = useRef<{
+    key: typeof viewKey;
+    mode: ProgressionMode;
+    offset: number;
+  }>(undefined);
   const restoredHandoff = useRef<{ visitKey: typeof viewKey; linkKey: string }>(
     undefined,
   );
@@ -151,38 +167,120 @@ export function RecordProgression({
     const offset =
       canceledOffset ??
       client.getQueryData<ProgressionViewState>(viewKey)?.scroll[view.mode];
-    let restored = offset == null;
-    const restoreScroll = () => {
-      if (offset == null || scroller.scrollHeight - scroller.clientHeight + 1 < offset)
-        return;
-      scroller.scrollTop = offset;
-      restored = true;
+    const cachedVisit = client.getQueryCache().find({ queryKey: viewKey, exact: true });
+    const stillCurrent = () =>
+      cachedVisit && client.getQueryCache().get(cachedVisit.queryHash) === cachedVisit;
+    let active = true;
+    const pending =
+      offset == null ? undefined : { key: viewKey, mode: view.mode, offset };
+    pendingReaderRestore.current = pending;
+    const stillPending = () =>
+      active && pending && pendingReaderRestore.current === pending;
+    const finish = () => {
+      pendingReaderRestore.current = undefined;
       observer?.disconnect();
     };
+    const restoreScroll = () => {
+      if (waitingForRoute || !stillPending() || !pending || !stillCurrent()) return;
+      if (client.getQueryData<ProgressionViewState>(viewKey)?.mode !== view.mode)
+        return;
+      if (scroller.scrollHeight - scroller.clientHeight + 1 < pending.offset) return;
+      scroller.scrollTop = pending.offset;
+      finish();
+    };
+    const cancelForScroll = (event: Event) => {
+      if (event.defaultPrevented || !stillPending()) return;
+      const target = event.target;
+      if (
+        target instanceof Element &&
+        target !== scroller &&
+        progressionScroller(target) !== scroller
+      )
+        return;
+      finish();
+    };
+    const cancelForScrollKey = (event: Event) => {
+      if (!(event instanceof KeyboardEvent)) return;
+      if (
+        !["ArrowUp", "ArrowDown", "PageUp", "PageDown", "Home", "End", " "].includes(
+          event.key,
+        )
+      )
+        return;
+      const target = event.target;
+      if (
+        target instanceof HTMLElement &&
+        (target.closest("input, textarea, select, [contenteditable]") ||
+          (event.key === " " && target.closest("button, [role=button]")))
+      )
+        return;
+      cancelForScroll(event);
+    };
+    const cancelForScrollbar = (event: Event) => {
+      if (event.target === scroller) cancelForScroll(event);
+    };
     const observer =
-      typeof ResizeObserver === "undefined"
-        ? undefined
-        : new ResizeObserver(restoreScroll);
-    if (!restored) {
+      pending && typeof ResizeObserver !== "undefined"
+        ? new ResizeObserver(restoreScroll)
+        : undefined;
+    const scrollEvents = scroller === document.scrollingElement ? document : scroller;
+    const location = router.state.location;
+    // Restore after the router has applied its own page scroll for this entry.
+    let waitingForRoute = router.state.status === "pending";
+    const stopWaitingForRoute = router.subscribe("onRendered", ({ toLocation }) => {
+      if (toLocation.state.__TSR_key !== location.state.__TSR_key) return;
+      waitingForRoute = false;
       restoreScroll();
-      if (!restored) observer?.observe(panel);
+    });
+    let departureOffset: number | undefined;
+    // The destination can change the shell's scroll range before the reader unmounts.
+    const stopWatchingRoute = router.subscribe("onBeforeLoad", (event) => {
+      if (
+        event.pathChanged &&
+        event.fromLocation?.pathname === location.pathname &&
+        !stillPending()
+      )
+        departureOffset = scroller.scrollTop;
+    });
+    restoreScroll();
+    if (stillPending()) {
+      observer?.observe(panel);
+      observer?.observe(scroller);
+      scrollEvents.addEventListener("wheel", cancelForScroll, { passive: true });
+      scrollEvents.addEventListener("touchmove", cancelForScroll, { passive: true });
+      scrollEvents.addEventListener("keydown", cancelForScrollKey);
+      scrollEvents.addEventListener("pointerdown", cancelForScrollbar);
     }
     return () => {
-      observer?.disconnect();
+      stopWatchingRoute();
+      stopWaitingForRoute();
+      const restored = !stillPending();
+      if (!restored) finish();
+      active = false;
+      scrollEvents.removeEventListener("wheel", cancelForScroll);
+      scrollEvents.removeEventListener("touchmove", cancelForScroll);
+      scrollEvents.removeEventListener("keydown", cancelForScrollKey);
+      scrollEvents.removeEventListener("pointerdown", cancelForScrollbar);
       // A toggle already captured the outgoing offset before changing mode.
-      const stored = client.getQueryData<ProgressionViewState>(viewKey);
+      const stored = stillCurrent()
+        ? client.getQueryData<ProgressionViewState>(viewKey)
+        : undefined;
+      const scrollTop =
+        router.latestLocation.pathname === location.pathname
+          ? scroller.scrollTop
+          : (departureOffset ?? scroller.scrollTop);
       if (
         restored &&
         stored?.mode === view.mode &&
-        stored.scroll[view.mode] !== scroller.scrollTop
+        stored.scroll[view.mode] !== scrollTop
       ) {
         client.setQueryData(viewKey, {
           ...stored,
-          scroll: { ...stored.scroll, [view.mode]: scroller.scrollTop },
+          scroll: { ...stored.scroll, [view.mode]: scrollTop },
         });
       }
     };
-  }, [canceledOffset, client, view.mode, viewKey]);
+  }, [canceledOffset, client, router, view.mode, viewKey]);
   const rememberHandoff = useCallback(
     (key: string) => {
       client.setQueryData<ProgressionViewState>(
@@ -208,17 +306,24 @@ export function RecordProgression({
   );
   const commitMode = useCallback(
     (mode: ProgressionMode, previousOffset?: number) => {
-      const scrollTop =
-        previousOffset ?? progressionScroller(surface.current)?.scrollTop ?? 0;
-      client.setQueryData<ProgressionViewState>(viewKey, (previous) =>
-        previous && previous.mode !== mode
-          ? {
-              ...previous,
-              mode,
-              scroll: { ...previous.scroll, [previous.mode]: scrollTop },
-            }
-          : previous,
-      );
+      client.setQueryData<ProgressionViewState>(viewKey, (previous) => {
+        if (!previous || previous.mode === mode) return previous;
+        const pending = pendingReaderRestore.current;
+        const pendingOffset =
+          pending?.key === viewKey && pending.mode === previous.mode
+            ? pending.offset
+            : undefined;
+        const scrollTop =
+          previousOffset ??
+          pendingOffset ??
+          progressionScroller(surface.current)?.scrollTop ??
+          0;
+        return {
+          ...previous,
+          mode,
+          scroll: { ...previous.scroll, [previous.mode]: scrollTop },
+        };
+      });
     },
     [client, viewKey],
   );
@@ -230,20 +335,23 @@ export function RecordProgression({
     return <p>No linked progression is available for this record.</p>;
   }
   function setBranchExpanded(key: string, open: boolean) {
-    client.setQueryData<readonly string[]>(
-      historyKey,
-      (current = NO_EXPANDED_BRANCHES) => {
-        if (current.includes(key) === open) return current;
-        return open ? [...current, key] : current.filter((item) => item !== key);
-      },
-    );
+    client.setQueryData<readonly string[]>(historyKey, (current) => {
+      if (!current || current.includes(key) === open) return current;
+      return open ? [...current, key] : current.filter((item) => item !== key);
+    });
   }
 
   function changeMode(mode: ProgressionMode) {
     if (mode === "graph") {
       if (view.mode !== "list" || preparingGraph) return;
       // The wider graph frame can shorten the visible List and clamp its scroll offset.
-      const listOffset = progressionScroller(surface.current)?.scrollTop ?? 0;
+      const pending = pendingReaderRestore.current;
+      const pendingOffset =
+        pending?.key === viewKey && pending.mode === "list"
+          ? pending.offset
+          : undefined;
+      const listOffset =
+        pendingOffset ?? progressionScroller(surface.current)?.scrollTop ?? 0;
       setGraphSwitch({ key: viewKey, status: "preparing", listOffset });
     } else if (preparingGraph && currentSwitch) {
       setGraphSwitch({ ...currentSwitch, status: "canceled" });
@@ -310,7 +418,7 @@ export function RecordProgression({
   );
 }
 
-function progressionScroller(node: HTMLElement | null) {
+function progressionScroller(node: Element | null) {
   for (let parent = node?.parentElement; parent; parent = parent.parentElement) {
     if (/^(auto|scroll)$/.test(getComputedStyle(parent).overflowY)) return parent;
   }

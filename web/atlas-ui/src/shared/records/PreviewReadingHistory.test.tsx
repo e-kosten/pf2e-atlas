@@ -1,3 +1,4 @@
+import { createMemoryHistory } from "@tanstack/react-router";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
   act,
@@ -19,6 +20,7 @@ import type {
   DefinitionDetailView,
   EmbeddedReadingBatchView,
 } from "../../generated/atlas";
+import { createAtlasRouter } from "../../app/router";
 import { RouterTestContext } from "../../test/router";
 import { SearchProfileProvider } from "../../test/SearchProfileProvider";
 import {
@@ -28,6 +30,7 @@ import {
   knownFact,
 } from "../../test/fixtures";
 import { RecordPreviewDrawer } from "./RecordPreviewDrawer";
+import { useRecordReadingVisit } from "./recordExploreLocation";
 import { useRecordPreview } from "./useRecordPreview";
 
 vi.mock("../../api/atlasApi", async (original) => ({
@@ -401,4 +404,207 @@ it("restores a header trait trigger and body scroll through mixed history withou
     within(drawer).getByRole("button", { name: "Close reference preview" }),
   );
   await waitFor(() => expect(opener).toHaveFocus());
+});
+
+const graphHref =
+  "/search/records/rules:graph?record_view=explore&record_tab=progression&record_progression_view=graph";
+
+function graphReferenceFlow(href = graphHref) {
+  const history = createMemoryHistory({ initialEntries: [href] });
+  const router = createAtlasRouter(history);
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const rememberHandoff = vi.fn();
+  function Flow() {
+    const preview = useRecordPreview();
+    const visit = useRecordReadingVisit();
+    return (
+      <>
+        <output data-testid="graph-visit">{visit}</output>
+        {["first", "second", "third"].map((id) => (
+          <button
+            key={id}
+            data-testid={id}
+            onClick={(event) =>
+              preview.open("rules:" + id, event.currentTarget, undefined, undefined, {
+                kind: "progression-graph",
+                linkKey: id,
+                rememberHandoff,
+              })
+            }
+          >
+            Open {id} from graph
+          </button>
+        ))}
+        <RecordPreviewDrawer preview={preview} />
+      </>
+    );
+  }
+  render(
+    <RouterTestContext router={router}>
+      <QueryClientProvider client={client}>
+        <ConfigProvider theme={{ token: { motion: false } }}>
+          <Flow />
+        </ConfigProvider>
+      </QueryClientProvider>
+    </RouterTestContext>,
+  );
+  return {
+    history,
+    rememberHandoff,
+    visit: () => screen.getByTestId("graph-visit").textContent,
+    open: (id: string) => fireEvent.click(screen.getByTestId(id)),
+  };
+}
+
+test("a pending graph reference has one history entry before and after its loading drawer appears", async () => {
+  const pending = new Map<string, (detail: ReturnType<typeof detailFixture>) => void>();
+  vi.mocked(getRecordDetail).mockImplementation(
+    (key) => new Promise((resolve) => pending.set(key, resolve)),
+  );
+  const flow = graphReferenceFlow();
+  const graphVisit = flow.visit();
+  const baseIndex = flow.history.location.state.__TSR_index;
+
+  act(() => {
+    flow.open("first");
+    flow.open("second");
+  });
+  expect(flow.history.location.state.__TSR_index).toBe(baseIndex + 1);
+  expect(flow.history.location.state.__TSR_key).not.toBe(graphVisit);
+  expect(flow.history.location.href).toBe(graphHref);
+  expect(flow.visit()).toBe(graphVisit);
+
+  await screen.findByText("Loading record…");
+  flow.open("third");
+  expect(flow.history.location.state.__TSR_index).toBe(baseIndex + 1);
+  expect(flow.visit()).toBe(graphVisit);
+  await waitFor(() => expect(pending.has("rules:third")).toBe(true));
+
+  await act(async () => {
+    pending.get("rules:first")?.(detailFixture("rules:first", "First record"));
+    pending.get("rules:second")?.(detailFixture("rules:second", "Second record"));
+  });
+  expect(screen.queryByRole("heading", { name: "Second record" })).toBeNull();
+
+  const opener = screen.getByTestId("third");
+  const dialogAtFocus = vi.fn(() => screen.queryByRole("dialog"));
+  opener.addEventListener("focus", dialogAtFocus);
+  await act(async () => flow.history.back());
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(opener).toHaveFocus();
+  expect(dialogAtFocus).toHaveReturnedWith(null);
+  expect(flow.visit()).toBe(graphVisit);
+
+  await act(async () => flow.history.forward());
+  await waitFor(() => expect(pending.has("rules:third")).toBe(true));
+  await act(async () =>
+    pending.get("rules:third")?.(detailFixture("rules:third", "Third record")),
+  );
+  expect(await screen.findByRole("dialog", { name: "Third record" })).toBeVisible();
+  expect(flow.visit()).toBe(graphVisit);
+  fireEvent.click(screen.getByRole("button", { name: "Close reference preview" }));
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  expect(flow.history.location.state.__TSR_index).toBe(baseIndex);
+  expect(flow.visit()).toBe(graphVisit);
+  await act(async () => flow.history.forward());
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(flow.visit()).not.toBe(graphVisit);
+});
+
+test("a nested graph preview opens its full page from the exact graph entry", async () => {
+  vi.mocked(getRecordDetail).mockImplementation(async (key) =>
+    key === "rules:first"
+      ? detailFixture(key, "First record", "rules:second")
+      : detailFixture(key, "Linked rule"),
+  );
+  const flow = graphReferenceFlow();
+  const base = flow.history.location;
+  const graphVisit = flow.visit();
+  flow.open("first");
+  const first = await screen.findByRole("dialog", { name: "First record" });
+  fireEvent.click(within(first).getByRole("link", { name: "Nested Rule" }));
+  const second = await screen.findByRole("dialog", { name: "Linked rule" });
+  expect(flow.history.location.state.__TSR_index).toBe(base.state.__TSR_index + 2);
+  expect(flow.visit()).toBe(graphVisit);
+
+  const fullPage = within(second).getByRole("link", {
+    name: "Open reference full page",
+  });
+  const fullHref = fullPage.getAttribute("href");
+  fireEvent.click(fullPage);
+  await waitFor(() => expect(flow.history.location.href).toBe(fullHref));
+  expect(flow.rememberHandoff).toHaveBeenCalledTimes(1);
+  expect(flow.history.location.state.__TSR_index).toBe(base.state.__TSR_index + 1);
+  expect(screen.queryByRole("dialog")).toBeNull();
+
+  await act(async () => flow.history.back());
+  expect(flow.history.location).toEqual(base);
+  expect(flow.visit()).toBe(graphVisit);
+  expect(screen.queryByRole("dialog")).toBeNull();
+  await act(async () => flow.history.forward());
+  expect(flow.history.location.href).toBe(fullHref);
+  expect(screen.queryByRole("dialog")).toBeNull();
+});
+
+test("a stale contextual entry keeps the graph drawer open if handoff cannot verify it", async () => {
+  vi.mocked(getRecordDetail).mockImplementation(async (key) =>
+    detailFixture(key, "First record"),
+  );
+  const flow = graphReferenceFlow();
+  flow.open("first");
+  const drawer = await screen.findByRole("dialog", { name: "First record" });
+  const { href, state } = flow.history.location;
+  await act(async () => flow.history.replace(href, state));
+  fireEvent.click(
+    within(drawer).getByRole("link", { name: "Open reference full page" }),
+  );
+  expect(screen.getByRole("alert")).toHaveTextContent("Try the link again");
+  expect(drawer).toBeVisible();
+  expect(flow.rememberHandoff).not.toHaveBeenCalled();
+  expect(flow.history.location.href).toBe(href);
+});
+
+test("a competing navigation cancels a graph full-page handoff", async () => {
+  vi.mocked(getRecordDetail).mockImplementation(async (key) =>
+    detailFixture(key, "First record"),
+  );
+  const flow = graphReferenceFlow();
+  const graphVisit = flow.visit();
+  flow.open("first");
+  const drawer = await screen.findByRole("dialog", { name: "First record" });
+  const back = vi.spyOn(flow.history, "back").mockImplementation(() => undefined);
+  fireEvent.click(
+    within(drawer).getByRole("link", { name: "Open reference full page" }),
+  );
+  expect(back).toHaveBeenCalledOnce();
+  expect(flow.rememberHandoff).toHaveBeenCalledOnce();
+  expect(flow.visit()).toBe(graphVisit);
+  back.mockRestore();
+
+  await act(async () => flow.history.push("/lists"));
+  expect(flow.history.location.href).toBe("/lists");
+  expect(screen.queryByRole("dialog")).toBeNull();
+  await act(async () => flow.history.back());
+  await waitFor(() => expect(flow.visit()).toBe(graphVisit));
+  expect(flow.history.location.href).toBe(graphHref);
+});
+
+test("a drawer family link returns to its standalone graph before opening the family", async () => {
+  const detail = detailFixture("rules:first", "First record");
+  detail.equipment_family = { id: "test-family", name: "Related family" };
+  vi.mocked(getRecordDetail).mockResolvedValue(detail);
+  const flow = graphReferenceFlow(
+    "/records/rules:graph?record_view=explore&record_tab=progression&record_progression_view=graph",
+  );
+  const base = flow.history.location;
+  flow.open("first");
+  const drawer = await screen.findByRole("dialog", { name: "First record" });
+  const family = within(drawer).getByRole("link", { name: "Related family" });
+  const href = family.getAttribute("href");
+  fireEvent.click(family);
+  await waitFor(() => expect(flow.history.location.href).toBe(href));
+  expect(screen.queryByRole("dialog")).toBeNull();
+  await act(async () => flow.history.back());
+  expect(flow.history.location).toEqual(base);
+  expect(screen.queryByRole("dialog")).toBeNull();
 });

@@ -14,6 +14,7 @@ import {
 import { createAtlasRouter } from "./router";
 import { createDesktopTabHistory } from "./desktopTabHistory";
 import { antDesignTheme, type ResolvedColorScheme } from "../shared/theme/atlasTheme";
+import { discardProgressionVisits } from "../shared/records/progressionVisit";
 import {
   isSettingsPath,
   readDesktopAttachment,
@@ -114,6 +115,13 @@ export function DesktopTabs({ initialHref }: { initialHref: string }) {
   const activeSelection = useRef<TabSelection | null>(null);
   const [first] = useState(() => createTab(initialHref));
   const [tabs, setTabs] = useState([first]);
+  const previousTabs = useRef(tabs);
+  useLayoutEffect(() => {
+    for (const tab of previousTabs.current) {
+      if (!tabs.includes(tab)) discardProgressionVisits(tab.router, client);
+    }
+    previousTabs.current = tabs;
+  }, [client, tabs]);
   const showStrip = tabs.length > 1;
   const [selection, setSelection] = useState<TabSelection>({
     id: first.id,
