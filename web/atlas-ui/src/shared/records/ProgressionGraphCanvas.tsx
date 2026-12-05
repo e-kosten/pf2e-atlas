@@ -9,6 +9,7 @@ import {
   LocateFixed,
   Maximize,
   Minus,
+  PanelRightOpen,
   Plus,
 } from "lucide-react";
 import {
@@ -39,7 +40,11 @@ import {
 } from "./progressionGraphCamera";
 import { cardLabel, cardMetadata } from "./progressionGraphCards";
 import { connectorGeometry, connectorMayCross } from "./progressionGraphConnectors";
-import { graphDirections, type GraphDirection } from "./progressionGraphModel";
+import {
+  graphDirections,
+  graphSubject,
+  type GraphDirection,
+} from "./progressionGraphModel";
 import {
   connectionStyles,
   connectionTreatment,
@@ -120,6 +125,7 @@ export function ProgressionGraphCanvas({
   ref,
   selected,
   connector,
+  locatedConnector,
   getCamera,
   initialCenter,
   branches,
@@ -142,11 +148,17 @@ export function ProgressionGraphCanvas({
   ref?: Ref<ProgressionCanvasActions>;
   selected: string;
   connector?: ProgressionEdge;
+  locatedConnector?: ProgressionEdge;
   getCamera: () => GraphCamera | undefined;
   initialCenter?: GraphViewport;
   branches: ReadonlyMap<string, ReadonlyMap<GraphDirection, BranchStatus>>;
   onVisible: (ids: string[]) => void;
-  onExpand: (id: string, direction: GraphDirection, trigger: HTMLElement) => void;
+  onExpand: (
+    id: string,
+    direction: GraphDirection,
+    trigger: HTMLElement,
+    inspect: boolean,
+  ) => void;
   onSelect: (id: string) => void;
   onSelectConnector: (id?: string) => void;
   onCamera: (camera: GraphCamera, settled: boolean) => void;
@@ -182,7 +194,7 @@ export function ProgressionGraphCanvas({
       }
       onVisible(
         layout.nodes.flatMap(({ id, data, position, size }) => {
-          if (data.kind !== "record" || !data.navigation) return [];
+          if (!graphSubject(data)) return [];
           return intersectsViewport(position, size, transform, width, height)
             ? [id]
             : [];
@@ -701,7 +713,7 @@ export function ProgressionGraphCanvas({
 
   useLayoutEffect(() => {
     const instance = graph.current!;
-    const id = connector?.id;
+    const id = connector?.id ?? locatedConnector?.id;
     const previous = styledConnector.current;
     if (previous && previous !== id) {
       const edge = instance.getCellById(previous);
@@ -716,11 +728,16 @@ export function ProgressionGraphCanvas({
       if (edge?.isEdge()) {
         edge.setZIndex(1);
         edge.attr("line/stroke", "var(--selection-border)");
-        edge.attr("line/class", "progression-graph__selected-connector");
+        edge.attr(
+          "line/class",
+          connector
+            ? "progression-graph__selected-connector"
+            : "progression-graph__located-connector",
+        );
       }
     }
     styledConnector.current = id;
-  }, [connector?.id, layout]);
+  }, [connector, locatedConnector?.id, layout]);
 
   function adjustCamera(action: (controls: CameraActions) => void) {
     const controls = camera.current;
@@ -797,10 +814,17 @@ export function ProgressionGraphCanvas({
               node={node}
               orientation={orientation}
               directions={branches.get(node.id)}
+              showTooltips={showTooltips}
               selected={!connector && selected === node.id}
               endpoint={node.id === connector?.source || node.id === connector?.target}
+              located={
+                node.id === locatedConnector?.source ||
+                node.id === locatedConnector?.target
+              }
               onSelect={() => onSelect(node.id)}
-              onExpand={(direction, trigger) => onExpand(node.id, direction, trigger)}
+              onExpand={(direction, trigger, inspect) =>
+                onExpand(node.id, direction, trigger, inspect)
+              }
               onFocus={(event) => {
                 if (
                   !restoringFocus.has(event.currentTarget) &&
@@ -875,7 +899,9 @@ function ProgressionCard({
   orientation,
   selected,
   endpoint,
+  located,
   directions,
+  showTooltips,
   onSelect,
   onExpand,
   onFocus,
@@ -884,13 +910,15 @@ function ProgressionCard({
   orientation: GraphOrientation;
   selected: boolean;
   endpoint: boolean;
+  located: boolean;
   directions?: ReadonlyMap<GraphDirection, BranchStatus>;
+  showTooltips: boolean;
   onSelect: () => void;
-  onExpand: (direction: GraphDirection, trigger: HTMLElement) => void;
+  onExpand: (direction: GraphDirection, trigger: HTMLElement, inspect: boolean) => void;
   onFocus: React.FocusEventHandler<HTMLButtonElement>;
 }) {
   const metadata = cardMetadata(data);
-  const hasDirections = data.kind === "record" && !!data.navigation;
+  const hasDirections = graphSubject(data) !== undefined;
   const Prerequisites = orientation === "left-to-right" ? ChevronLeft : ChevronUp;
   const Dependents = orientation === "left-to-right" ? ChevronRight : ChevronDown;
   return (
@@ -899,6 +927,7 @@ function ProgressionCard({
       data-kind={data.kind}
       data-selected={selected ? "" : undefined}
       data-connector-endpoint={endpoint ? "" : undefined}
+      data-located={located ? "" : undefined}
       data-directions={hasDirections ? "" : undefined}
     >
       <button
@@ -920,30 +949,40 @@ function ProgressionCard({
           {graphDirections.map((direction) => {
             const branch = directions?.get(direction);
             const retry = branch?.status === "failed" && branch.confirmed;
-            if (branch?.status !== "ready" && branch?.status !== "pending" && !retry)
+            const inspect = branch?.status === "inspect";
+            if (
+              branch?.status !== "ready" &&
+              branch?.status !== "pending" &&
+              !retry &&
+              !inspect
+            )
               return null;
-            const label =
-              direction === "up"
-                ? `${retry ? "Retry prerequisites for" : "Expand prerequisites for"} ${data.label}`
-                : `${retry ? "Retry" : "Expand"} ${downstreamConnections} for ${data.label}`;
+            const action = inspect ? "Inspect" : retry ? "Retry" : "Expand";
+            const directionLabel =
+              direction === "up" ? "prerequisites" : downstreamConnections;
+            const label = `${action} ${directionLabel} for ${data.label}`;
             return (
               <PaneIconButton
                 key={direction}
                 data-direction={direction}
                 label={label}
+                title={`${action} ${direction === "up" ? "incoming connections" : downstreamConnections}`}
                 loading={
                   branch.status === "pending" ? { delay: loadingFeedbackDelay } : false
                 }
                 icon={
-                  direction === "up" ? (
+                  inspect ? (
+                    <PanelRightOpen size={14} />
+                  ) : direction === "up" ? (
                     <Prerequisites size={15} />
                   ) : (
                     <Dependents size={15} />
                   )
                 }
                 onFocus={onFocus}
-                tooltip={false}
-                onClick={(event) => onExpand(direction, event.currentTarget)}
+                tooltip={inspect && showTooltips}
+                onFocusCapture={ignorePointerFocusForTooltip}
+                onClick={(event) => onExpand(direction, event.currentTarget, inspect)}
               />
             );
           })}

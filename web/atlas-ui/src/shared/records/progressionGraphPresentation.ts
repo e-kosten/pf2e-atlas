@@ -10,6 +10,9 @@ export const connectionStyles = {
   prerequisite: { label: "Prerequisite", dash: undefined },
   offer: { label: "Offer", dash: "10 4" },
   grant: { label: "Grant", dash: "3 3" },
+  declared_grant: { label: "Declared grant", dash: "2 3 5 3" },
+  rank_increase: { label: "Standard skill increase", dash: "8 3 2 3" },
+  companion_access: { label: "Companion access", dash: "4 3 1 3" },
   required_dedication: { label: "Required dedication", dash: "1 2 5 2" },
   alternative: { label: "Alternative", dash: "6 3" },
   reference: { label: "Referenced record", dash: "1 4" },
@@ -29,14 +32,20 @@ export function connectionTreatment(edge: GraphRelation): ConnectionTreatment {
   return roles.length > 1 ? "multiple" : roles[0];
 }
 
-export function accessLabel({ kind, level }: ProgressionPathAccessView) {
-  const phrase =
-    kind === "grant"
-      ? "Grants"
-      : kind === "required_dedication"
-        ? "Requires dedication"
-        : "Offers";
-  return level != null ? `${phrase} at level ${level}` : phrase;
+export function accessLabel({ kind, label, level }: ProgressionPathAccessView) {
+  const phrase = {
+    grant: "Grants",
+    declared_grant: "Declares a grant",
+    rank_increase: "Standard skill increase",
+    companion_access: label,
+    reference: "References",
+    required_dedication: "Requires dedication",
+    offer: "Offers",
+  }[kind];
+  if (level == null) return phrase;
+  return kind === "rank_increase"
+    ? `${phrase} from level ${level}`
+    : `${phrase} at level ${level}`;
 }
 
 export const downstreamConnections = "downstream connections";

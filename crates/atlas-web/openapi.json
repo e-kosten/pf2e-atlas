@@ -15239,6 +15239,126 @@
         ],
         "type": "object"
       },
+      "ProgressionGraphLinkView": {
+        "properties": {
+          "neighbor": {
+            "$ref": "#/components/schemas/ProgressionGraphNodeView"
+          },
+          "route": {
+            "$ref": "#/components/schemas/ProgressionPathAccessView"
+          }
+        },
+        "required": [
+          "neighbor",
+          "route"
+        ],
+        "type": "object"
+      },
+      "ProgressionGraphNodeView": {
+        "properties": {
+          "kind": {
+            "$ref": "#/components/schemas/ProgressionRequirementKind"
+          },
+          "label": {
+            "type": "string"
+          },
+          "level": {
+            "format": "int32",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "navigation": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/RecordNavigationView"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "subject": {
+            "$ref": "#/components/schemas/ProgressionGraphSubject"
+          }
+        },
+        "required": [
+          "subject",
+          "kind",
+          "label"
+        ],
+        "type": "object"
+      },
+      "ProgressionGraphPageView": {
+        "properties": {
+          "dependents": {
+            "items": {
+              "$ref": "#/components/schemas/ProgressionEntryView"
+            },
+            "type": "array"
+          },
+          "links": {
+            "items": {
+              "$ref": "#/components/schemas/ProgressionGraphLinkView"
+            },
+            "type": "array"
+          },
+          "next_offset": {
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "dependents",
+          "links"
+        ],
+        "type": "object"
+      },
+      "ProgressionGraphSubject": {
+        "oneOf": [
+          {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "record"
+                ],
+                "type": "string"
+              },
+              "record_key": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "record_key",
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "key": {
+                "type": "string"
+              },
+              "kind": {
+                "enum": [
+                  "requirement"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "key",
+              "kind"
+            ],
+            "type": "object"
+          }
+        ]
+      },
       "ProgressionInlineLinkView": {
         "properties": {
           "field": {
@@ -15335,7 +15455,11 @@
         "enum": [
           "offer",
           "grant",
-          "required_dedication"
+          "required_dedication",
+          "declared_grant",
+          "rank_increase",
+          "reference",
+          "companion_access"
         ],
         "type": "string"
       },
@@ -15683,6 +15807,33 @@
           },
           {
             "properties": {
+              "direction": {
+                "$ref": "#/components/schemas/ProgressionPathDirection"
+              },
+              "kind": {
+                "enum": [
+                  "graph"
+                ],
+                "type": "string"
+              },
+              "offset": {
+                "minimum": 0,
+                "type": "integer"
+              },
+              "subject": {
+                "$ref": "#/components/schemas/ProgressionGraphSubject"
+              }
+            },
+            "required": [
+              "subject",
+              "direction",
+              "offset",
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
               "kind": {
                 "enum": [
                   "pool"
@@ -15838,6 +15989,10 @@
           },
           "path": {
             "type": "string"
+          },
+          "subject_key": {
+            "description": "Stable typed identity for graph traversal, separate from the authored path.",
+            "type": "string"
           }
         },
         "required": [
@@ -15984,6 +16139,37 @@
             },
             "required": [
               "direction",
+              "page",
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "direction": {
+                "$ref": "#/components/schemas/ProgressionPathDirection"
+              },
+              "kind": {
+                "enum": [
+                  "graph"
+                ],
+                "type": "string"
+              },
+              "offset": {
+                "minimum": 0,
+                "type": "integer"
+              },
+              "page": {
+                "$ref": "#/components/schemas/ProgressionGraphPageView"
+              },
+              "subject": {
+                "$ref": "#/components/schemas/ProgressionGraphSubject"
+              }
+            },
+            "required": [
+              "subject",
+              "direction",
+              "offset",
               "page",
               "kind"
             ],
@@ -17955,6 +18141,9 @@
       "RecordProgressionHintView": {
         "properties": {
           "has_access": {
+            "type": "boolean"
+          },
+          "has_graph_only_paths": {
             "type": "boolean"
           },
           "has_prerequisite_dependents": {

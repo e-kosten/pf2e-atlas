@@ -15,18 +15,6 @@ use rusqlite::{
 };
 use std::collections::BTreeSet;
 
-// The projected occurrence path identifies a typed expression. For example,
-// /requirements/0/expression/children/1 becomes $[0].expression.children[1].
-// Named spells and linked build conditions also publish prerequisite occurrences.
-const NAMED_PREREQUISITE_JOINS: &str = "JOIN record_progression p ON p.record_id=o.record_id
-    WHERE o.kind='Prerequisite' AND o.origin='structured'
-    AND o.resolution='resolved_record' AND o.owners_json='[]'
-    AND o.target_owners_json IS NULL AND o.target_record_id<>o.record_id
-    AND json_extract(p.requirements_json,
-        '$[' || replace(replace(substr(o.occurrence_path,length('/requirements/')+1) || ']',
-         '/children/', '].children['), '/expression]', '].expression') || '.kind'
-    )='record'";
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ProgressionAccessKind {
@@ -151,20 +139,19 @@ fn connection_sql(
     endpoint: Option<(&RecordKey, SourceRelationshipDirection)>,
     parameters: &mut Vec<Value>,
 ) -> Result<String, IndexError> {
-    // Broad reads scan the smaller covering index before touching occurrence
-    // rows. One-hop reads leave the planner free to use either endpoint index.
-    let (occurrence_index, materialized) = if endpoint.is_none() {
-        ("INDEXED BY relationship_outgoing", "MATERIALIZED")
+    let materialized = if endpoint.is_none() {
+        "MATERIALIZED"
     } else {
-        ("", "NOT MATERIALIZED")
+        "NOT MATERIALIZED"
     };
-    let prerequisite = format!(
-        "SELECT o.target_record_id AS source,o.record_id AS target,'prerequisite' AS kind,
-                CAST(o.occurrence_id AS TEXT) AS witness,NULL AS level,NULL AS feat_level,
-                NULL AS selector_level,NULL AS evidence,o.occurrence_path AS occurrence_path,
-                NULL AS mechanism,NULL AS ancestry_trait
-         FROM relationship_occurrences o {occurrence_index} {NAMED_PREREQUISITE_JOINS}"
-    );
+    // Only named-record leaves have a record as their source. Qualified
+    // leaves retain their separate subject even when they reference a record.
+    let prerequisite = "SELECT e.source_record_id AS source,e.target_record_id AS target,
+                'prerequisite' AS kind,CAST(e.edge_id AS TEXT) AS witness,
+                NULL AS level,NULL AS feat_level,NULL AS selector_level,NULL AS evidence,
+                e.occurrence_path,NULL AS mechanism,NULL AS ancestry_trait
+         FROM progression_edges e WHERE e.kind='prerequisite' AND e.source_record_id IS NOT NULL"
+        .to_owned();
     use ProgressionLinkType::{Grants, Offers, Prerequisites, RequiredDedications};
     let offers = link_types.contains(&Offers);
     let grants = link_types.contains(&Grants);
@@ -207,27 +194,26 @@ fn connection_sql(
         ));
         let dedication_kind = ProgressionAccessKind::REQUIRED_DEDICATION_KIND;
         let dedication_filter = match (offers, dedications) {
-            (true, false) => format!(
-                " AND json_extract(o.details_json,'$.feat_access.kind')<>'{dedication_kind}'"
-            ),
-            (false, true) => format!(
-                " AND json_extract(o.details_json,'$.feat_access.kind')='{dedication_kind}'"
-            ),
+            (true, false) => {
+                format!(" AND json_extract(e.mechanism_json,'$.kind')<>'{dedication_kind}'")
+            }
+            (false, true) => {
+                format!(" AND json_extract(e.mechanism_json,'$.kind')='{dedication_kind}'")
+            }
             _ => String::new(),
         };
         definitions.push(format!(
             "explicit_access AS {materialized} (
-             SELECT o.record_id AS source,o.target_record_id AS target,o.occurrence_id,
-                    json_extract(o.details_json,'$.feat_access') mechanism,
-                    json_object('record',s.key,'owners',json(o.owners_json),'field',o.field_path) locator,
+             SELECT e.source_record_id AS source,e.target_record_id AS target,e.edge_id AS occurrence_id,
+                    e.mechanism_json AS mechanism,
+                    json_object('record',s.key,'owners',json_array(),'field',e.field_path) locator,
                     t.level AS printed_level
-             FROM relationship_occurrences o {occurrence_index}
-             JOIN records s ON s.record_id=o.record_id
+             FROM progression_edges e
+             JOIN records s ON s.record_id=e.source_record_id
              JOIN eligible_packs sp ON sp.pack_id=s.pack_id
-             JOIN records t ON t.record_id=o.target_record_id
+             JOIN records t ON t.record_id=e.target_record_id
              JOIN eligible_packs tp ON tp.pack_id=t.pack_id
-             WHERE o.kind='FeatAccess' AND o.origin='structured' AND o.resolution='resolved_record'
-               AND o.owners_json='[]' AND t.record_id<>s.record_id{dedication_filter}
+             WHERE e.kind='feat_access'{dedication_filter}
          )"
         ));
         branches.push(

@@ -1,5 +1,6 @@
 .progression-graph {
   --graph-panel-gap: 12px;
+  --graph-inline-height: clamp(360px, 56dvh, 690px);
   container: progression-graph / inline-size;
   min-width: 0;
 }
@@ -13,7 +14,7 @@
   display: grid;
   grid-template-rows: auto minmax(0, 1fr);
   container: progression-canvas / inline-size;
-  height: clamp(360px, 56dvh, 690px);
+  height: var(--graph-inline-height);
   border: 1px solid var(--line);
   border-radius: 9px;
   overflow: clip;
@@ -25,7 +26,8 @@
   touch-action: none;
   cursor: grab;
 }
-.progression-graph__selected-connector {
+.progression-graph__selected-connector,
+.progression-graph__located-connector {
   /* Use SVG paint so the model's marker offset and route stay fixed. */
   stroke-width: 2.5px;
 }
@@ -149,7 +151,7 @@
   --graph-canvas-min: 230px;
   --graph-inspector-min: 214px;
   display: grid;
-  grid-template-rows: auto minmax(min-content, 1fr);
+  grid-template-rows: auto minmax(0, 1fr);
   block-size: 100%;
 }
 .progression-graph--fullscreen .progression-graph__legend {
@@ -173,10 +175,6 @@
     var(--graph-canvas-min) + var(--graph-inspector-min) + var(--graph-panel-gap)
   );
   align-items: stretch;
-}
-.progression-graph--fullscreen .progression-graph__sections {
-  overflow: auto;
-  min-height: 0;
 }
 .progression-graph__relation-text {
   position: absolute;
@@ -273,6 +271,7 @@
   border-style: dashed;
 }
 .progression-graph__node[data-selected],
+.progression-graph__node[data-located],
 .progression-graph__node:has(> .progression-graph__card:focus-visible),
 .progression-graph__node[data-connector-endpoint]:has(
     > .progression-graph__card:focus
@@ -311,6 +310,14 @@
   border-radius: 9px;
   background: var(--panel);
 }
+.progression-graph:not(.progression-graph--fullscreen) .progression-graph__inspector {
+  max-block-size: var(--graph-inline-height);
+}
+.progression-graph__sections {
+  overflow: auto;
+  min-block-size: 0;
+  overscroll-behavior-y: contain;
+}
 .progression-graph__identity,
 .progression-graph__actions {
   flex-shrink: 0;
@@ -326,6 +333,14 @@
 }
 .progression-graph__identity .progression-graph__meta {
   margin-top: 3px;
+}
+.progression-graph__inspector-nav {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.progression-graph__inspector-nav .ant-btn {
+  padding-inline: 0;
 }
 .progression-graph__identity .progression-graph__inspector-jump {
   margin-block-start: 4px;
@@ -413,6 +428,34 @@
   min-width: 0;
   overflow-wrap: anywhere;
 }
+.progression-graph__choice {
+  padding-block: 4px;
+}
+.progression-graph__choice + .progression-graph__choice {
+  border-block-start: 1px solid var(--line);
+}
+.progression-graph__choice-heading {
+  display: flex;
+  align-items: flex-start;
+  gap: 4px;
+}
+.progression-graph__choice-heading > .progression-graph__choice-label,
+.progression-graph__choice-heading > .progression-graph__relationship {
+  flex: 1;
+  min-inline-size: 0;
+  padding-inline: 0;
+}
+.progression-graph__choice-heading > .progression-graph__choice-label {
+  padding-block: 2px;
+}
+.progression-graph__choice-action,
+.progression-graph__choice-view {
+  flex: none;
+}
+.progression-graph__choice-label {
+  padding-inline: 6px;
+  overflow-wrap: anywhere;
+}
 .progression-graph__route-description {
   display: block;
   color: var(--muted);
@@ -456,13 +499,6 @@
     grid-template-rows: minmax(var(--graph-canvas-min), 1fr);
     min-height: var(--graph-canvas-min);
   }
-  .progression-graph:not(.progression-graph--fullscreen) .progression-graph__inspector {
-    max-height: clamp(360px, 56dvh, 690px);
-  }
-  .progression-graph__sections {
-    overflow: auto;
-    min-height: 0;
-  }
 }
 @media (pointer: coarse) {
   .progression-graph__toolbar,
@@ -477,6 +513,12 @@
   }
   .progression-graph__inspector .ant-btn {
     min-height: 38px;
+  }
+  .progression-graph__choice-action.inline-icon-action.ant-btn.ant-btn-icon-only {
+    min-inline-size: 38px;
+  }
+  .progression-graph__choice-heading > .progression-graph__choice-label {
+    padding-block-start: 8px;
   }
   .progression-graph__node[data-directions] {
     grid-template-columns: minmax(0, 1fr) 34px;

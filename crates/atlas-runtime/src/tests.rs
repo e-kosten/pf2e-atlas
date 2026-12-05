@@ -813,6 +813,49 @@ fn failed_rebuild_preserves_prior_artifact_and_product_reads_need_no_source() {
     assert!(runtime.prepare_query(None, "test query").is_err());
 }
 #[test]
+fn stale_progression_recipe_blocks_reference_reads_until_setup_can_retry() {
+    let directory = tempfile::tempdir().unwrap();
+    let paths = paths(directory.path());
+    source(&paths);
+    assert!(crate::setup::ensure_setup(&paths, options(false)).ready);
+
+    let workspace = atlas_storage::Workspace::at(&paths.index_path).unwrap();
+    let write = workspace.write(WORKSPACE_SCHEMA_VERSION).unwrap();
+    let mut context = atlas_index::read_stored_reference_context(write.connection())
+        .unwrap()
+        .unwrap();
+    context.progression_recipe = "record-progression/v8".into();
+    let json = serde_json::to_string(&context).unwrap();
+    write
+        .connection()
+        .execute(
+            "UPDATE artifact_context SET context_hash=?1,context_json=?2",
+            [atlas_search::test_support::hash(json.as_bytes()), json],
+        )
+        .unwrap();
+    let before = write.reference_revision().unwrap();
+    write.commit().unwrap();
+
+    let manifest = paths.source_root.join("module.json");
+    fs::write(&manifest, "invalid JSON").unwrap();
+    let failed = crate::setup::ensure_setup(&paths, options(false));
+    assert!(!failed.ready);
+    assert!(crate::workspace::open_workspace_index(&paths.index_path).is_err());
+    let read = workspace.read(WORKSPACE_SCHEMA_VERSION).unwrap();
+    assert_eq!(read.reference_revision().unwrap(), before);
+    drop(read);
+
+    source(&paths);
+    let retried = crate::setup::ensure_setup(&paths, options(false));
+    assert!(retried.ready, "{retried:?}");
+    let reader = crate::workspace::open_workspace_index(&paths.index_path).unwrap();
+    assert_eq!(
+        reader.context().progression_recipe,
+        atlas_index::PROGRESSION_RECIPE
+    );
+}
+
+#[test]
 fn all_required_model_assets_are_verified_without_inference_or_download() {
     let dir = tempfile::tempdir().unwrap();
     let paths = paths(dir.path());

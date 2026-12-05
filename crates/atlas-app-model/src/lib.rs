@@ -102,13 +102,15 @@ pub use progression::{
     CompanionProviderView, CompanionRouteView, PROGRESSION_PAGE_SIZE, ProgressionAccessContextView,
     ProgressionAccessEntryView, ProgressionAccessOfferingView, ProgressionAccessPageView,
     ProgressionAccessPoolKind, ProgressionAccessPoolView, ProgressionAvailableThroughView,
-    ProgressionEntryView, ProgressionInlineLinkView, ProgressionOverviewView, ProgressionPageView,
-    ProgressionPathAccessKind, ProgressionPathAccessView, ProgressionPathDirection,
-    ProgressionPathEntryView, ProgressionPathPageView, ProgressionPoolContentsView,
-    ProgressionPoolId, ProgressionPoolPageView, ProgressionPoolView, ProgressionRead,
-    ProgressionRecordView, ProgressionRequest, ProgressionRequirementCoverage,
-    ProgressionRequirementKind, ProgressionRequirementView, ProgressionResult, ProgressionView,
-    ProgressionWitnessView, RecordProgressionHintView,
+    ProgressionEntryView, ProgressionGraphLinkView, ProgressionGraphNodeView,
+    ProgressionGraphPageView, ProgressionGraphSubject, ProgressionInlineLinkView,
+    ProgressionOverviewView, ProgressionPageView, ProgressionPathAccessKind,
+    ProgressionPathAccessView, ProgressionPathDirection, ProgressionPathEntryView,
+    ProgressionPathPageView, ProgressionPoolContentsView, ProgressionPoolId,
+    ProgressionPoolPageView, ProgressionPoolView, ProgressionRead, ProgressionRecordView,
+    ProgressionRequest, ProgressionRequirementCoverage, ProgressionRequirementKind,
+    ProgressionRequirementView, ProgressionResult, ProgressionView, ProgressionWitnessView,
+    RecordProgressionHintView,
 };
 mod definitions;
 mod traits;

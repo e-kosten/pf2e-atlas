@@ -1,5 +1,10 @@
 import type { CardSize } from "./progressionGraphLayout";
-import { isJoin, type GraphItem, type GraphContents } from "./progressionGraphModel";
+import {
+  graphSubject,
+  isJoin,
+  type GraphItem,
+  type GraphContents,
+} from "./progressionGraphModel";
 
 export function cardLabel(item: GraphItem) {
   if (item.kind === "all_of") return "ALL";
@@ -27,7 +32,7 @@ export async function measureProgressionCards(
     const node = document.createElement("div");
     node.className = "progression-graph__node";
     node.dataset.kind = item.kind;
-    if (item.kind === "record" && item.navigation) node.dataset.directions = "";
+    if (graphSubject(item)) node.dataset.directions = "";
     const card = document.createElement("button");
     card.className = "progression-graph__card";
     const label = document.createElement("span");

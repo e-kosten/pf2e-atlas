@@ -100,6 +100,12 @@ pub(crate) const RELEASE_HISTORY: MigrationHistory<'static> = MigrationHistory {
             sql: include_str!("../../atlas-index/src/spell_cast_actions.sql"),
             backfill: None,
         },
+        Migration {
+            version: 56,
+            name: "progression-edges",
+            sql: include_str!("../../atlas-index/src/progression_edges.sql"),
+            backfill: None,
+        },
     ],
     baseline_provenance: Some(PROVENANCE),
 };

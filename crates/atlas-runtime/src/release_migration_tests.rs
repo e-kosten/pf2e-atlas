@@ -29,6 +29,16 @@ fn schema_42(path: &Path) -> Workspace {
     workspace
 }
 
+fn release_history_through(version: u32) -> MigrationHistory<'static> {
+    let end = RELEASE_HISTORY
+        .migrations
+        .partition_point(|migration| migration.version <= version);
+    MigrationHistory {
+        migrations: &RELEASE_HISTORY.migrations[..end],
+        ..RELEASE_HISTORY
+    }
+}
+
 fn archive_path(workspace: &Workspace) -> std::path::PathBuf {
     workspace
         .path()
@@ -105,6 +115,7 @@ fn expect_new_reference_storage(
         "deity_favored_weapons",
         "deity_sanctification_options",
         "hazard_disable_skills",
+        "progression_edges",
         "record_progression",
         "spell_filter_cast_actions",
         "spell_filter_defenses",
@@ -391,15 +402,20 @@ fn publish_schema_42_reference_fixture(
                 .execute_batch(&format!("CREATE TABLE {table}(root_record_id INTEGER)"))
                 .unwrap();
         }
-        write
-            .connection()
-            .execute_batch(include_str!("../../atlas-index/src/record_progression.sql"))
-            .unwrap();
+        for schema in [
+            include_str!("../../atlas-index/src/record_progression.sql"),
+            include_str!("../../atlas-index/src/progression_edges.sql"),
+        ] {
+            write.connection().execute_batch(schema).unwrap();
+        }
         write.commit().unwrap();
     }
     atlas_index::test_support::publish_input_in(workspace, 42, input).unwrap();
     let write = workspace.write(42).unwrap();
-    for table in projection_tables.into_iter().chain(["record_progression"]) {
+    for table in projection_tables
+        .into_iter()
+        .chain(["record_progression", "progression_edges"])
+    {
         let count: usize = write
             .connection()
             .query_row(&format!("SELECT count(*) FROM {table}"), [], |row| {
@@ -445,27 +461,24 @@ fn schema_54_upgrade_rebuilds_cast_actions_from_stored_forms() {
     let directory = tempfile::tempdir().unwrap();
     let workspace = Workspace::at(directory.path().join("workspace.sqlite")).unwrap();
     register_extensions().unwrap();
-    let previous_history = || MigrationHistory {
-        migrations: &RELEASE_HISTORY.migrations[..RELEASE_HISTORY.migrations.len() - 1],
-        ..RELEASE_HISTORY
-    };
+    let previous_history = release_history_through(54);
     workspace
-        .migrate_history(previous_history(), |_| Ok(()))
+        .migrate_history(previous_history, |_| Ok(()))
         .unwrap();
     assert_eq!(
-        workspace
-            .check_migration_history(previous_history())
-            .unwrap(),
+        workspace.check_migration_history(previous_history).unwrap(),
         54
     );
 
     // Use the current fixture publisher, then restore the previous schema and
     // reference versions before entering the normal workspace upgrade path.
     let write = workspace.write(54).unwrap();
-    write
-        .connection()
-        .execute_batch(include_str!("../../atlas-index/src/spell_cast_actions.sql"))
-        .unwrap();
+    for schema in [
+        include_str!("../../atlas-index/src/spell_cast_actions.sql"),
+        include_str!("../../atlas-index/src/progression_edges.sql"),
+    ] {
+        write.connection().execute_batch(schema).unwrap();
+    }
     write.commit().unwrap();
     let input = atlas_search::test_support::input_with_both_profiles(vec![
         atlas_search::test_support::record(
@@ -485,6 +498,7 @@ fn schema_54_upgrade_rebuilds_cast_actions_from_stored_forms() {
         .connection()
         .execute_batch(
             "DROP TABLE spell_filter_cast_actions;
+         DROP TABLE progression_edges;
          ALTER TABLE spell_projection DROP COLUMN cast_actions_state;
          INSERT INTO saved_lists(owner_id,list_key,slug,name,created_at,updated_at)
              VALUES(1,'retained-list','retained','Retained list','before','before');",
@@ -508,11 +522,7 @@ fn schema_54_upgrade_rebuilds_cast_actions_from_stored_forms() {
     drop(read);
 
     initialize_workspace(workspace.path()).unwrap();
-    assert!(
-        workspace
-            .check_migration_history(previous_history())
-            .is_err()
-    );
+    assert!(workspace.check_migration_history(previous_history).is_err());
     WorkspaceArchive::read(std::fs::File::open(archive_path(&workspace)).unwrap()).unwrap();
     let read = workspace.read(WORKSPACE_SCHEMA_VERSION).unwrap();
     assert_eq!(
@@ -1297,4 +1307,74 @@ fn schema_50_rejects_corrupt_frozen_membership_before_replacing_backup_or_live_s
         assert_eq!(phase, "archived");
         assert_eq!(frozen, payload);
     }
+}
+
+#[test]
+fn schema_56_moves_only_generated_progression_relationships() {
+    let directory = tempfile::tempdir().unwrap();
+    let workspace = schema_42(&directory.path().join("workspace.sqlite"));
+    workspace
+        .migrate_history(release_history_through(55), |_| Ok(()))
+        .unwrap();
+    let write = workspace.write(55).unwrap();
+    write.connection().execute_batch(
+        "INSERT INTO saved_lists(owner_id,list_key,slug,name,revision,created_at,updated_at)
+           VALUES(1,'list_graph_upgrade','graph-upgrade','Graph upgrade',3,'created','updated');
+         INSERT INTO relationship_occurrences(record_id,owners_json,field_path,ordinal,origin,kind,resolution)
+         SELECT record_id,'[]','/system/prerequisites',91,'structured','Prerequisite','unresolved' FROM records LIMIT 1;
+         INSERT INTO relationship_occurrences(record_id,owners_json,field_path,ordinal,origin,kind,resolution)
+         SELECT record_id,'[]','/system/items',92,'structured','FeatAccess','unresolved' FROM records LIMIT 1;
+         INSERT INTO relationship_occurrences(record_id,owners_json,field_path,ordinal,origin,kind,resolution)
+         SELECT record_id,'[]','/system/items',93,'structured','DeclaredGrant','unresolved' FROM records LIMIT 1;",
+    ).unwrap();
+    let declared: usize = write
+        .connection()
+        .query_row(
+            "SELECT count(*) FROM relationship_occurrences WHERE kind='DeclaredGrant'",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap();
+    let legacy: usize = write.connection().query_row(
+        "SELECT count(*) FROM relationship_occurrences WHERE kind IN ('Prerequisite','FeatAccess')",
+        [], |row| row.get(0),
+    ).unwrap();
+    assert!(legacy >= 2 && declared >= 1);
+    write.commit().unwrap();
+
+    initialize_workspace(workspace.path()).unwrap();
+    let read = workspace.read(WORKSPACE_SCHEMA_VERSION).unwrap();
+    let connection = read.connection();
+    assert_eq!(connection.query_row(
+        "SELECT count(*) FROM relationship_occurrences WHERE kind IN ('Prerequisite','FeatAccess')",
+        [], |row| row.get::<_, usize>(0),
+    ).unwrap(), 0);
+    assert_eq!(
+        connection
+            .query_row(
+                "SELECT count(*) FROM relationship_occurrences WHERE kind='DeclaredGrant'",
+                [],
+                |row| row.get::<_, usize>(0),
+            )
+            .unwrap(),
+        declared
+    );
+    assert_eq!(
+        connection
+            .query_row(
+                "SELECT revision FROM saved_lists WHERE list_key='list_graph_upgrade'",
+                [],
+                |row| row.get::<_, u32>(0),
+            )
+            .unwrap(),
+        3
+    );
+    assert_eq!(
+        connection
+            .query_row("SELECT count(*) FROM progression_edges", [], |row| row
+                .get::<_, usize>(0))
+            .unwrap(),
+        0
+    );
+    assert!(archive_path(&workspace).is_file());
 }

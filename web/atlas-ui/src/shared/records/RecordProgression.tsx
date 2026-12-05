@@ -117,7 +117,8 @@ export function RecordProgression({
     [detail.selected, generation, visit],
   );
   const entry: ProgressionViewState = {
-    mode: progressionGraph ? "graph" : "list",
+    mode:
+      progressionGraph || detail.progression?.has_graph_only_paths ? "graph" : "list",
     scroll: {},
   };
   const { data: view } = useQuery({

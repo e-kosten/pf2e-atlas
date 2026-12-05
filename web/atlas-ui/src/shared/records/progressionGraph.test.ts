@@ -14,7 +14,10 @@ import {
   type GraphPoint,
 } from "./progressionGraphLayout";
 import {
-  branchAdditions,
+  addGraphChoices,
+  branchChoices,
+  choiceConnector,
+  choiceConnectors,
   canvasProgression,
   collapseGraphBranch,
   expandGraphBranch,
@@ -138,7 +141,7 @@ describe("Progression graph relationships", () => {
       ["Fighter", undefined, 102],
     ] as const;
     const graph = start(overview(), "Combat Grab");
-    const root = graph.records.get("record:root")!;
+    const root = graph.nodes.get("record:root")!;
     const expanded = expandGraphBranch(graph, root, [
       {
         kind: "paths",
@@ -171,7 +174,7 @@ describe("Progression graph relationships", () => {
 
   it("adds a late offer to the named prerequisite connector in place", () => {
     const graph = withDependents(overview([dependent("option")]));
-    const root = graph.records.get("record:root")!;
+    const root = graph.nodes.get("record:root")!;
     const [prerequisite] = graphContents(graph).relations.values();
     const expanded = expandGraphBranch(graph, root, [
       {
@@ -215,7 +218,7 @@ describe("Progression graph relationships", () => {
 
   it("keeps the offer connector ID when a later upstream expansion finds the prerequisite", () => {
     const graph = start(overview(), "Root");
-    const root = graph.records.get("record:root")!;
+    const root = graph.nodes.get("record:root")!;
     const record = dependent("option");
     const route: ProgressionPathAccessView = {
       id: "offer",
@@ -239,7 +242,7 @@ describe("Progression graph relationships", () => {
     ])!;
     const [offer] = graphContents(offered).relations.values();
     expect(connectionTreatment(offer)).toBe("offer");
-    const option = offered.records.get("record:option")!;
+    const option = offered.nodes.get("record:option")!;
     const combined = expandGraphBranch(offered, option, [
       {
         kind: "prerequisites",
@@ -371,13 +374,58 @@ describe("Progression graph relationships", () => {
     const root = graphContents(graph).items.get("record:root")!;
     const duplicates = overview(["a", "b", "a"].map(dependent).concat(malformed));
     const following = overview([dependent("elsewhere")]);
-    expect([...branchAdditions(graph, root, requiredBy(duplicates))]).toEqual([]);
+    expect(expandGraphBranch(graph, root, [requiredBy(duplicates)])).toBeUndefined();
     const expanded = expand(graph, "root", "down", duplicates, following);
     expect(graphContents(expanded).items.size).toBe(graphContents(graph).items.size);
     expect([...graphContents(expanded).relations.values()]).toContainEqual(
       expect.objectContaining({ source: "record:root", target: "record:elsewhere" }),
     );
     expect(expandGraphBranch(expanded, root, [requiredBy(following)])).toBeUndefined();
+  });
+
+  it("draws one witnessed authored clause and locates it after another clause joins it", () => {
+    const record = dependent("branch");
+    const alternatives = group(
+      "any_of",
+      "/first",
+      requirement("root", "/first/0"),
+      requirement("other", "/first/1"),
+    );
+    const separate = requirement("independent", "/second");
+    const third = requirement("last", "/third");
+    record.requirements = [
+      group("all_of", "/requirements", alternatives, separate, third),
+    ];
+    record.witnesses = [{ path: "/first/0", alternative: true }];
+    const graph = start(overview(), "Root");
+    const root = graphContents(graph).items.get("record:root")!;
+    const [choice] = branchChoices(root, requiredBy(overview([record])));
+    const first = addGraphChoices(graph, root, [choice])!;
+    const firstCanvas = canvasProgression(graphContents(first));
+    expect(firstCanvas.items.has("record:other")).toBe(true);
+    expect(firstCanvas.items.has("record:independent")).toBe(false);
+    const firstConnector = choiceConnector(choiceConnectors(firstCanvas), choice);
+    expect(firstConnector).toBeDefined();
+
+    const subject = firstCanvas.items.get("record:branch")!;
+    const incoming = [
+      ...branchChoices(subject, {
+        kind: "prerequisites",
+        prerequisites: record.requirements,
+      }),
+    ];
+    expect(incoming.map(({ label }) => label)).toEqual([
+      "Any of",
+      "independent",
+      "last",
+    ]);
+    const both = addGraphChoices(first, subject, [incoming[1]])!;
+    const bothCanvas = canvasProgression(graphContents(both));
+    expect(bothCanvas.items.has("record:independent")).toBe(true);
+    expect(bothCanvas.items.has("record:last")).toBe(false);
+    const all = addGraphChoices(both, subject, [incoming[2]])!;
+    expect(all.requirements.get("record:branch")).toEqual(record.requirements);
+    expect(choiceConnector(choiceConnectors(bothCanvas), choice)).toBe(firstConnector);
   });
 
   it("keeps the exact reverse witness inside ANY and shows the other requirement", () => {

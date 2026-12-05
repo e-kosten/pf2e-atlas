@@ -21,6 +21,8 @@ pub struct RecordProgressionHintView {
     pub has_prerequisite_dependents: bool,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub has_access: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub has_graph_only_paths: bool,
 }
 
 pub const PROGRESSION_PAGE_SIZE: usize = 12;
@@ -48,6 +50,11 @@ pub enum ProgressionRead {
         direction: ProgressionPathDirection,
         offset: usize,
     },
+    Graph {
+        subject: ProgressionGraphSubject,
+        direction: ProgressionPathDirection,
+        offset: usize,
+    },
     Pool {
         pool: ProgressionPoolId,
         offset: usize,
@@ -61,6 +68,7 @@ impl ProgressionRead {
             | Self::AccessProviders { offset }
             | Self::AncestryRoutes { offset }
             | Self::Paths { offset, .. }
+            | Self::Graph { offset, .. }
             | Self::Pool { offset, .. } => *offset,
             Self::Overview { .. } | Self::Prerequisites {} | Self::AvailableThrough {} => 0,
         }
@@ -73,6 +81,14 @@ impl ProgressionRead {
 pub enum ProgressionPathDirection {
     Incoming,
     Outgoing,
+}
+
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+pub enum ProgressionGraphSubject {
+    Record { record_key: String },
+    Requirement { key: String },
 }
 
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
@@ -201,6 +217,10 @@ pub struct ProgressionRequirementView {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "openapi", schema(nullable = false))]
     pub link_suffix: Option<String>,
+    /// Stable typed identity for graph traversal, separate from the authored path.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "openapi", schema(nullable = false))]
+    pub subject_key: Option<String>,
     pub path: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "openapi", schema(nullable = false))]
@@ -255,6 +275,10 @@ pub enum ProgressionPathAccessKind {
     Offer,
     Grant,
     RequiredDedication,
+    DeclaredGrant,
+    RankIncrease,
+    Reference,
+    CompanionAccess,
 }
 
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
@@ -287,6 +311,31 @@ pub struct ProgressionPathPageView {
     pub entries: Vec<ProgressionPathEntryView>,
     #[serde(skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "openapi", schema(nullable = false))]
+    pub next_offset: Option<usize>,
+}
+
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ProgressionGraphNodeView {
+    pub subject: ProgressionGraphSubject,
+    pub kind: ProgressionRequirementKind,
+    pub label: String,
+    pub level: Option<u8>,
+    pub navigation: Option<RecordNavigationView>,
+}
+
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ProgressionGraphLinkView {
+    pub neighbor: ProgressionGraphNodeView,
+    pub route: ProgressionPathAccessView,
+}
+
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct ProgressionGraphPageView {
+    pub dependents: Vec<ProgressionEntryView>,
+    pub links: Vec<ProgressionGraphLinkView>,
     pub next_offset: Option<usize>,
 }
 
@@ -385,6 +434,12 @@ pub enum ProgressionResult {
     Paths {
         direction: ProgressionPathDirection,
         page: ProgressionPathPageView,
+    },
+    Graph {
+        subject: ProgressionGraphSubject,
+        direction: ProgressionPathDirection,
+        offset: usize,
+        page: ProgressionGraphPageView,
     },
     Pool(ProgressionPoolPageView),
 }

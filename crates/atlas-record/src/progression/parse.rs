@@ -680,7 +680,7 @@ fn core_skill_subject(value: &str) -> Option<ProficiencySubject> {
     })
 }
 
-fn proficiency_subject(value: &str) -> Option<ProficiencySubject> {
+pub(super) fn proficiency_subject(value: &str) -> Option<ProficiencySubject> {
     if let Some(subject) = core_skill_subject(value) {
         return Some(subject);
     }

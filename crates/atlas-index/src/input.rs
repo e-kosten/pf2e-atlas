@@ -238,8 +238,6 @@ pub struct SourceStoredRelationship {
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SourceRelationshipDetails {
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub feat_access: Option<atlas_record::progression::access::AccessMechanism>,
     pub label: Option<atlas_record::source_content::ContentReferenceLabel>,
     pub availability: Option<atlas_record::source_record::FieldAvailability>,
     pub reference_kind: Option<atlas_record::source_content::ContentReferenceKind>,
