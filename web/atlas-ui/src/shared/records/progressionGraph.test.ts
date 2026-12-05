@@ -674,14 +674,13 @@ describe("Progression graph relationships", () => {
         })),
       );
       expect(group.title).toBe("Prerequisites");
-      expect(group.conjunctionConnector).toBeTruthy();
       expect(
         group.rows.map((row) => ("choice" in row ? row.choice.label : row.item.label)),
       ).toEqual(["base", "near"]);
     }
   });
 
-  it("keeps the pruned conjunction child available to show and locates the retained connection", () => {
+  it("keeps the pruned conjunction child available to show and follows the retained connection", () => {
     const prerequisites = [
       group(
         "all_of",
@@ -710,12 +709,15 @@ describe("Progression graph relationships", () => {
         connector: choiceConnector(connectors, choice),
       })),
     );
-    expect(prerequisiteGroup.conjunctionConnector).toBeTruthy();
+    const retained = [...painted.relations.values()].find(
+      ({ source, target }) => source === "record:near" && target === "record:root",
+    );
+    expect(retained).toBeDefined();
     expect(prerequisiteGroup.rows).toMatchObject([
       { choice: { kind: "prerequisite", label: "base" }, connector: undefined },
       {
         choice: { kind: "prerequisite", label: "near" },
-        connector: prerequisiteGroup.conjunctionConnector,
+        connector: retained?.id,
       },
     ]);
   });

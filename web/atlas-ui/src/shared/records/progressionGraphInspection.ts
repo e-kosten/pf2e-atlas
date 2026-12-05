@@ -221,7 +221,6 @@ export function inspectorGroups(
               ? "All of"
               : "Prerequisites",
       rows: relationships,
-      conjunctionConnector: conjunctionEdge?.id,
     },
     {
       title: direction === "up" ? "Available through" : "Access routes",
