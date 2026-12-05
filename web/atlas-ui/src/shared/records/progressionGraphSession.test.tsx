@@ -64,7 +64,12 @@ function runGraph(overview: ProgressionOverview) {
     return <QueryClientProvider client={client}>{children}</QueryClientProvider>;
   }
   const hook = renderHook(
-    () => useProgressionGraph(detail, overview, undefined, true, "visit", surface),
+    () =>
+      useProgressionGraph(
+        { kind: "record", detail, overview, incomingSettled: true },
+        "visit",
+        surface,
+      ),
     { wrapper: Wrapper },
   );
   return {

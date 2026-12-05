@@ -1,11 +1,13 @@
 //! Graph-only paths for typed subjects and general declared-grant evidence.
 use crate::{
     IndexError, PrerequisiteDependent, ProgressionPage, SourceRelationshipDirection,
-    SqliteIndexReader,
+    SourceRelationshipRequest, SqliteIndexReader,
     progression::{indexed_key, page, query_limit},
 };
-use atlas_domain::RecordKey;
+use atlas_domain::{CompanionCapability, RecordKey};
+use atlas_record::progression::companions::{CompanionEvidence, CompanionProvider, catalogs};
 use rusqlite::params;
+use std::collections::{BTreeMap, BTreeSet};
 
 pub struct SkillGrantPath {
     pub record: RecordKey,
@@ -20,6 +22,99 @@ pub struct DeclaredGrantPath {
 }
 
 impl SqliteIndexReader {
+    pub fn companion_providers(
+        &self,
+        capabilities: &BTreeSet<CompanionCapability>,
+    ) -> Result<BTreeMap<CompanionCapability, Vec<CompanionProvider>>, IndexError> {
+        if capabilities.is_empty() {
+            return Ok(BTreeMap::new());
+        }
+        let selected = catalogs()
+            .map_err(|error| IndexError::Invalid(error.into()))?
+            .iter()
+            .filter(|(capability, _)| capabilities.contains(capability))
+            .collect::<Vec<_>>();
+        let preparation = self.context().reference_preparation.as_ref();
+        let keys = selected
+            .iter()
+            .flat_map(|(_, catalog)| catalog.keys())
+            .filter(|key| crate::reference_pack_applies(preparation, "pf2e", key.pack().as_str()))
+            .cloned()
+            .collect::<BTreeSet<_>>()
+            .into_iter()
+            .collect::<Vec<_>>();
+        let declared_sources = selected
+            .iter()
+            .flat_map(|(_, catalog)| catalog.declared_sources())
+            .collect::<BTreeSet<_>>();
+        let readable = self
+            .read_summaries(&keys)?
+            .records
+            .into_iter()
+            .filter_map(|record| record.name.as_value().is_some().then_some(record.key))
+            .collect::<BTreeSet<_>>();
+        let mut evidence = BTreeMap::new();
+        for record in self.read_source_records(&keys)? {
+            if !readable.contains(record.key()) {
+                continue;
+            }
+            let relationships = if declared_sources.contains(record.key()) {
+                self.read_non_content_relationships(&SourceRelationshipRequest {
+                    record: record.key().clone(),
+                    owners: Some(vec![]),
+                    fields: vec![],
+                    direction: SourceRelationshipDirection::Outgoing,
+                    limit: 128,
+                })?
+                .occurrences
+            } else {
+                Vec::new()
+            };
+            if let Some(facts) = CompanionEvidence::from_record(
+                &record,
+                relationships
+                    .iter()
+                    .filter(|link| link.kind == "DeclaredGrant")
+                    .map(|link| (link.locator.field.as_str(), &link.resolution)),
+            ) {
+                evidence.insert(record.key().clone(), facts);
+            }
+        }
+        Ok(selected
+            .into_iter()
+            .map(|(capability, catalog)| (*capability, catalog.providers(&evidence)))
+            .collect())
+    }
+
+    pub fn progression_subject_evidence(
+        &self,
+        subject: Option<&str>,
+    ) -> Result<BTreeMap<String, BTreeSet<RecordKey>>, IndexError> {
+        let (subject_source, grant_target) = match subject {
+            Some(_) => ("AND source_subject=?1", "AND target_subject=?1"),
+            None => ("", ""),
+        };
+        let query = format!(
+            "SELECT e.source_subject,r.key
+             FROM progression_edges e JOIN records r ON r.record_id=e.owner_record_id
+             WHERE e.kind='prerequisite' AND e.source_subject IS NOT NULL {subject_source}
+             UNION
+             SELECT e.target_subject,NULL FROM progression_edges e
+             WHERE e.kind='skill_grant' AND e.target_subject IS NOT NULL {grant_target}"
+        );
+        self.count_statement();
+        let mut statement = self.native()?.prepare_cached(&query)?;
+        let mut rows = statement.query(rusqlite::params_from_iter(subject))?;
+        let mut subjects = BTreeMap::<_, BTreeSet<_>>::new();
+        while let Some(row) = rows.next()? {
+            let owners = subjects.entry(row.get::<_, String>(0)?).or_default();
+            if let Some(key) = row.get::<_, Option<String>>(1)? {
+                owners.insert(indexed_key(key)?);
+            }
+        }
+        Ok(subjects)
+    }
+
     pub fn has_progression_subject(&self, subject: &str) -> Result<bool, IndexError> {
         self.count_statement();
         Ok(self
@@ -137,17 +232,11 @@ impl SqliteIndexReader {
             SourceRelationshipDirection::Incoming => ("t", "s"),
             SourceRelationshipDirection::Outgoing => ("s", "t"),
         };
+        let grants = declared_grant_relation("?4");
         self.count_statement();
         let mut statement = self.native()?.prepare_cached(&format!(
             "SELECT {far}.key,s.key,o.field_path
-             FROM relationship_occurrences o
-             JOIN records s ON s.record_id=o.record_id
-             JOIN records t ON t.record_id=o.target_record_id
-             WHERE {near}.key=?1 AND o.kind='DeclaredGrant' AND o.origin='structured'
-               AND o.resolution='resolved_record' AND o.owners_json='[]' AND s.record_id<>t.record_id
-               AND s.document_kind<>'Macro' AND t.document_kind<>'Macro'
-               AND NOT EXISTS(SELECT 1 FROM json_each(?4) policy
-                 WHERE policy.key IN (s.pack_id,t.pack_id) AND policy.value IS NOT 'pf2e')
+             {grants} AND {near}.key=?1
              ORDER BY {far}.level IS NULL,{far}.level,{far}.name_lookup_key,{far}.key,o.ordinal
              LIMIT ?2 OFFSET ?3",
         ))?;
@@ -173,4 +262,17 @@ impl SqliteIndexReader {
             .collect::<Result<_, IndexError>>()?;
         Ok(page(entries, limit))
     }
+}
+
+pub(crate) fn declared_grant_relation(packs: &str) -> String {
+    format!(
+        "FROM relationship_occurrences o
+         JOIN records s ON s.record_id=o.record_id
+         JOIN records t ON t.record_id=o.target_record_id
+         WHERE o.kind='DeclaredGrant' AND o.origin='structured'
+           AND o.resolution='resolved_record' AND o.owners_json='[]' AND s.record_id<>t.record_id
+           AND s.document_kind<>'Macro' AND t.document_kind<>'Macro'
+           AND NOT EXISTS(SELECT 1 FROM json_each({packs}) policy
+             WHERE policy.key IN (s.pack_id,t.pack_id) AND policy.value IS NOT 'pf2e')"
+    )
 }

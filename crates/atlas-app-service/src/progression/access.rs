@@ -509,24 +509,6 @@ fn multiclass_routes(
     Ok(result)
 }
 
-pub(super) fn available(
-    retrieval: &AtlasRetrievalService,
-    record: &SourceRecordSummary,
-) -> AppServiceResult<bool> {
-    Ok(retrieval.is_pf2e_record(&record.key)
-        && (verified_class(record).is_some()
-            || retrieval.feat_access_exists(&record.key)?
-            || !native_class_membership(retrieval, std::slice::from_ref(record))?
-                .0
-                .is_empty()
-            || !retrieval
-                .checked_progression_grants(&record.key, SourceRelationshipDirection::Incoming)?
-                .is_empty()
-            || !retrieval
-                .checked_progression_grants(&record.key, SourceRelationshipDirection::Outgoing)?
-                .is_empty()))
-}
-
 type NativeClassMembership = (
     BTreeMap<RecordKey, Vec<RecordKey>>,
     BTreeMap<RecordKey, SourceRecordSummary>,

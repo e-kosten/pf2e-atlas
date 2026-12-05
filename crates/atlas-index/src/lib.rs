@@ -80,6 +80,8 @@ mod progression;
 pub use progression::{
     PROGRESSION_RECIPE, PrerequisiteBranches, PrerequisiteDependent, ProgressionPage,
 };
+mod progression_availability;
+pub use progression_availability::ProgressionAvailability;
 mod progression_grants;
 pub use progression_grants::CheckedProgressionGrant;
 mod progression_paths;

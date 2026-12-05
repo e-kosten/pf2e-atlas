@@ -197,8 +197,8 @@ type. Open the result’s Progression Graph to see the connections and how each
 route works. Qualified spell and build condition references appear on their
 requirement cards.
 
-In Search and Saved Lists, the **Common** group in **Advanced** offers two
-conditions across record kinds.
+In Search and Saved Lists, the **Common** group in **Advanced** offers these progression
+filters across record kinds.
 
 - **Has prerequisites** checks for any listed requirement, including wording
   Atlas has yet to fully interpret. Set it to **No** to find dedications
@@ -206,6 +206,9 @@ conditions across record kinds.
 - **Has dependents** checks for any resolved prerequisite link to a record.
   This includes qualified links such as Interweave Dispel’s requirement
   involving Dispel Magic.
+- **Has progression** finds records with requirements, access routes, grants, or
+  other connections you can explore in Progression. It includes content
+  presented in either List or Graph.
 
 Use **Add group** to combine whole prerequisite conditions with **All
 conditions match** or **At least one condition matches**. Within each
@@ -339,8 +342,19 @@ See [CLI reference searches](cli-examples.md#follow-references) for commands.
 
 ## Explore feat progression
 
-Open **Battle Medicine** and choose **Progression** to see which feats use it
-as a prerequisite. Open **Medic Dedication** to see Battle Medicine alongside
+Open **Characters → Progression** and search for **Medicine**. Choose a rank
+to see ways to get it and what requires it. Search results include records and
+requirements, such as the distinction between **Dispel Magic** and
+**Dispel Magic in your spell repertoire**. You can also browse skills, classes,
+archetypes, ancestries, and companions before choosing a subject.
+
+Use **Change subject** to return to your finder results. In Graph, select a card
+to inspect its connections and choose **Explore from here** to start a new view
+on that subject. The link control beside the subject copies the current
+Progression destination.
+
+From a rules entry, open **Battle Medicine** and choose **Progression** to see
+which feats use it as a prerequisite. Open **Medic Dedication** to see Battle Medicine alongside
 the Medicine proficiency it requires. Expand a branch to see its other
 requirements. For an alternative, Atlas shows the branch and the surrounding
 requirements together.

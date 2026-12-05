@@ -712,6 +712,23 @@ export async function getProgression(
   return http.recordProgression(checkRequest(request), { intent: "read", signal });
 }
 
+export async function findProgressionSubjects(
+  request: import("../generated/atlas").ProgressionFinderRequest,
+  signal?: AbortSignal,
+): Promise<import("../generated/atlas").ProgressionFinderView> {
+  return http.findProgressionSubjects(checkRequest(request), {
+    intent: "read",
+    signal,
+  });
+}
+
+export async function getProgressionSubject(
+  request: import("../generated/atlas").ProgressionSubjectRequest,
+  signal?: AbortSignal,
+): Promise<import("../generated/atlas").ProgressionSubjectView> {
+  return http.progressionSubject(checkRequest(request), { intent: "read", signal });
+}
+
 export async function getRelatedRecords(
   request: import("../generated/atlas").RelatedRecordsRequest,
   signal?: AbortSignal,

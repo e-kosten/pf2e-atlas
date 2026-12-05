@@ -29,36 +29,6 @@ fn directions(direction: ProgressionPathDirection) -> SourceRelationshipDirectio
     }
 }
 
-pub(super) fn has_record_paths(
-    retrieval: &AtlasRetrievalService,
-    key: &RecordKey,
-) -> AppServiceResult<bool> {
-    if !retrieval.is_pf2e_record(key) {
-        return Ok(false);
-    }
-    if !retrieval
-        .read_skill_grant_paths(Some(key), None, 0, 1)?
-        .entries
-        .is_empty()
-        || !capabilities_for(key)?.is_empty()
-    {
-        return Ok(true);
-    }
-    for direction in [
-        SourceRelationshipDirection::Incoming,
-        SourceRelationshipDirection::Outgoing,
-    ] {
-        if !retrieval
-            .read_declared_grant_paths(key, direction, 0, 1)?
-            .entries
-            .is_empty()
-        {
-            return Ok(true);
-        }
-    }
-    Ok(false)
-}
-
 pub(super) fn page(
     retrieval: &AtlasRetrievalService,
     subject: &ProgressionGraphSubject,
@@ -82,7 +52,10 @@ pub(super) fn page(
     }
 }
 
-fn known_subject(retrieval: &AtlasRetrievalService, key: &str) -> AppServiceResult<bool> {
+pub(super) fn known_subject(
+    retrieval: &AtlasRetrievalService,
+    key: &str,
+) -> AppServiceResult<bool> {
     if key.len() > 4096 {
         return Ok(false);
     }
@@ -115,7 +88,7 @@ fn known_subject(retrieval: &AtlasRetrievalService, key: &str) -> AppServiceResu
     Ok(false)
 }
 
-fn companion_capability(key: &str) -> Option<CompanionCapability> {
+pub(super) fn companion_capability(key: &str) -> Option<CompanionCapability> {
     let mut value: serde_json::Value = serde_json::from_str(key).ok()?;
     value.as_object_mut()?.insert("label".into(), "".into());
     let PrerequisiteExpression::Companion { capability, .. } =
@@ -331,7 +304,7 @@ fn subject_paths(
     Ok(response)
 }
 
-fn skill_rank(key: &str) -> Option<(ProficiencySubject, ProficiencyRank)> {
+pub(super) fn skill_rank(key: &str) -> Option<(ProficiencySubject, ProficiencyRank)> {
     match serde_json::from_str(key).ok()? {
         PrerequisiteExpression::Proficiency {
             subject: subject @ (ProficiencySubject::Skill { .. } | ProficiencySubject::Lore { .. }),
@@ -358,7 +331,7 @@ fn rank_step(
     }
 }
 
-fn rank_node(
+pub(super) fn rank_node(
     key: &str,
     subject: &ProficiencySubject,
     rank: ProficiencyRank,
@@ -389,7 +362,9 @@ fn capabilities_for(key: &RecordKey) -> AppServiceResult<BTreeSet<CompanionCapab
         .collect())
 }
 
-fn companion_node(capability: CompanionCapability) -> AppServiceResult<ProgressionGraphNodeView> {
+pub(super) fn companion_node(
+    capability: CompanionCapability,
+) -> AppServiceResult<ProgressionGraphNodeView> {
     let label = match capability {
         CompanionCapability::Familiar => "A familiar",
         CompanionCapability::AnimalCompanion => "An animal companion",
@@ -463,7 +438,7 @@ fn summaries<'a>(
         .collect())
 }
 
-fn record_node(
+pub(super) fn record_node(
     retrieval: &AtlasRetrievalService,
     record: &SourceRecordSummary,
 ) -> ProgressionGraphNodeView {
@@ -517,7 +492,7 @@ fn link(
     }
 }
 
-fn invalid_artifact(error: impl ToString) -> atlas_search::SearchError {
+pub(super) fn invalid_artifact(error: impl ToString) -> atlas_search::SearchError {
     atlas_search::SearchError::artifact_contract_violation(error.to_string())
 }
 

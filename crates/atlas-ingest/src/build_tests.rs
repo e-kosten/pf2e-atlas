@@ -2213,7 +2213,10 @@ fn class_choice_links_follow_source_admission_across_rebuilds() {
         let prepared = reader.read_progression(&owner).unwrap().unwrap();
         let reverse = reader.read_prerequisite_dependents(&choice, 0, 12).unwrap();
         assert_eq!(
-            reader.progression_availability(&choice).unwrap(),
+            reader
+                .progression_availability(&choice)
+                .unwrap()
+                .map(|availability| availability.has_dependents),
             expected_link.then_some(true)
         );
         if expected_link {

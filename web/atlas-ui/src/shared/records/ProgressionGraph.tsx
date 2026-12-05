@@ -13,6 +13,7 @@ import {
 import {
   useEffect,
   useLayoutEffect,
+  useMemo,
   useRef,
   useState,
   useSyncExternalStore,
@@ -21,7 +22,7 @@ import {
   type RefObject,
 } from "react";
 import { AtlasLink } from "../../app/AtlasLink";
-import { recordDestination } from "../../app/destinations";
+import { progressionDestination, recordDestination } from "../../app/destinations";
 import { isPrimaryActivation } from "../../app/navigation";
 import type { RecordDetailView, RecordNavigationView } from "../../generated/atlas";
 import {
@@ -39,6 +40,7 @@ import {
   graphRequirementWitness,
   isJoin,
   shownDependents,
+  graphSubject,
   type GraphBranchPage,
   type GraphChoice,
   type GraphContents,
@@ -60,6 +62,7 @@ import {
   type GraphAction,
   type GraphBookmark,
   type Operation,
+  type ProgressionGraphRoot,
 } from "./progressionGraphSession";
 import {
   choiceHasDetails,
@@ -90,7 +93,7 @@ import { ProgressionError } from "./ProgressionError";
 import {
   progressionNeedsReload,
   progressionQuery,
-  type ProgressionOverview,
+  type RequirementOverview,
 } from "./recordExploreQueries";
 import "./progressionGraph.css";
 
@@ -119,8 +122,8 @@ const layoutOptions = (
   tooltip: { title: name, trigger: layoutTooltipTrigger },
 }));
 
-type Props = {
-  detail: RecordDetailView;
+type GraphProps = {
+  workspace?: boolean;
   visit: string;
   surface: RefObject<HTMLDivElement | null>;
   getScroller: () => Element | null;
@@ -131,6 +134,8 @@ type Props = {
   onFollow: (seed: (destinationVisit: string) => void) => void;
   onPrepared?: () => void;
 };
+
+type Props = GraphProps & { detail: RecordDetailView };
 
 export default function ProgressionGraph(props: Props) {
   const { detail, onReload, reloadLabel, onList, onPrepared } = props;
@@ -153,6 +158,16 @@ export default function ProgressionGraph(props: Props) {
     enabled: !!graphAvailable,
     retryOnMount: false,
   });
+  const root = useMemo<ProgressionGraphRoot>(
+    () => ({
+      kind: "record",
+      detail,
+      overview: overview.data,
+      incoming: incoming.data?.result,
+      incomingSettled: incoming.isFetched,
+    }),
+    [detail, overview.data, incoming.data, incoming.isFetched],
+  );
   const error =
     overview.error ?? (progressionNeedsReload(incoming.error) ? incoming.error : null);
   const settledWithoutLayout = !!error || graphAvailable === false;
@@ -202,9 +217,7 @@ export default function ProgressionGraph(props: Props) {
     <GraphWorkspace
       {...props}
       onReference={onReference}
-      overview={overview.data}
-      incoming={incoming.data?.result}
-      incomingSettled={incomingSettled}
+      root={root}
       inspectionError={!overview.data ? error : null}
       retryInspectionData={() => void overview.refetch()}
     />
@@ -221,8 +234,21 @@ export default function ProgressionGraph(props: Props) {
   );
 }
 
+export function RequirementProgressionGraph({
+  generation,
+  overview,
+  ...props
+}: GraphProps & { generation: string; overview: RequirementOverview }) {
+  const root = useMemo<ProgressionGraphRoot>(
+    () => ({ kind: "requirement", generation, overview }),
+    [generation, overview],
+  );
+  return <GraphWorkspace {...props} root={root} />;
+}
+
 function GraphWorkspace({
-  detail,
+  root,
+  workspace,
   visit,
   surface,
   getScroller,
@@ -232,17 +258,12 @@ function GraphWorkspace({
   onList,
   onFollow,
   onPrepared,
-  overview,
-  incoming,
-  incomingSettled,
   inspectionError,
   retryInspectionData,
-}: Props & {
-  overview?: ProgressionOverview;
-  incoming: Extract<GraphBranchPage, { kind: "paths" }> | undefined;
-  incomingSettled: boolean;
-  inspectionError: Error | null;
-  retryInspectionData: () => void;
+}: GraphProps & {
+  root: ProgressionGraphRoot;
+  inspectionError?: Error | null;
+  retryInspectionData?: () => void;
 }) {
   // A touch tap or restored focus can leave a tooltip over neighboring controls.
   const showTooltips = useSyncExternalStore(
@@ -251,14 +272,7 @@ function GraphWorkspace({
   );
   const inheritedReference = useReferenceRecordNavigation();
   const onReference = readerReference ?? inheritedReference;
-  const graph = useProgressionGraph(
-    detail,
-    overview,
-    incoming,
-    incomingSettled,
-    visit,
-    surface,
-  );
+  const graph = useProgressionGraph(root, visit, surface);
   const { frame, selected, connector, relationship, layoutRequest } = graph;
   const relationshipKey = relationship?.id;
   const prepared = !!(frame || graph.initialError || graph.staleError);
@@ -288,7 +302,8 @@ function GraphWorkspace({
     (entry) => graph.rememberBookmark({ entry }),
     ready && !relationship,
     !inspectionError &&
-      (!overview || [...graph.inspection.values()].some(({ pending }) => pending)),
+      ((root.kind === "record" && !root.overview) ||
+        [...graph.inspection.values()].some(({ pending }) => pending)),
     placement.fullscreen,
   );
   const {
@@ -763,6 +778,8 @@ function GraphWorkspace({
   const { contents, layout } = frame;
   const item = contents.items.get(selected) ?? contents.items.get(frame.graph.anchor)!;
   const navigation = item.navigation;
+  const pivot =
+    workspace && !connector && selected !== graph.rootId && graphSubject(item);
   const hiding = graph.operation("hide");
   const upstream = graph.inspection.get("up");
   const downstream = graph.inspection.get("down");
@@ -1027,6 +1044,11 @@ function GraphWorkspace({
         {item.level != null && (
           <div className="progression-graph__meta">Level {item.level}</div>
         )}
+        {pivot && (
+          <AtlasLink {...progressionDestination(pivot, "graph")}>
+            Explore from here
+          </AtlasLink>
+        )}
         <Button
           type="text"
           className="progression-graph__inspector-jump"
@@ -1073,7 +1095,7 @@ function GraphWorkspace({
             ref={entryScroller}
             onScroll={onEntryScroll}
           >
-            {inspectionError && (
+            {inspectionError && retryInspectionData && (
               <section
                 className="progression-graph__requirements"
                 aria-label="Connection details"

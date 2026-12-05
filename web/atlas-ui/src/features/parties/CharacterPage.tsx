@@ -19,7 +19,6 @@ import {
   useCharacter,
   useSavedAbilityLink,
 } from "./characterQueries";
-import { CharacterSectionNav } from "./CharacterSectionNav";
 import { PathbuilderImport } from "./PathbuilderImport";
 import type { PcReferenceView } from "../../generated/atlas";
 
@@ -133,7 +132,6 @@ export function CharacterPage({
       className="directory-page character-workspace"
       data-scroll-page={scrollPage || undefined}
     >
-      <CharacterSectionNav current="All characters" />
       <div className="character-workspace__document">
         {query.error && (
           <ErrorNotice

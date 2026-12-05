@@ -1,0 +1,114 @@
+.progression-page {
+  --progression-column: 44rem;
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  block-size: 100%;
+}
+
+.progression-page > .directory-header {
+  flex: none;
+}
+
+.progression-page__main {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  min-block-size: 0;
+  overflow: auto;
+}
+
+.progression-page__pending {
+  position: absolute;
+  z-index: 2;
+  inset-block-start: calc(var(--space-section) + var(--control-height));
+  inset-inline-end: var(--space-section);
+  padding: var(--space-micro) var(--space-control);
+  border-radius: var(--radius-sm);
+  background: var(--panel);
+}
+
+.progression-page__subject {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--space-control);
+  margin-block-end: var(--space-group);
+}
+
+.progression-page__subject h2,
+.progression-page__subject p {
+  margin: 0;
+}
+
+.progression-page__read {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-micro);
+  min-block-size: var(--control-height);
+}
+
+.progression-finder {
+  display: grid;
+  align-content: start;
+  gap: var(--space-group);
+  inline-size: min(100%, var(--progression-column, 44rem));
+}
+
+.progression-finder__categories,
+.progression-finder__ranks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-control);
+}
+
+.progression-finder__results {
+  max-block-size: min(62dvh, 60rem);
+  overflow: auto;
+  padding: 0 var(--space-micro) var(--space-control);
+  margin-inline: calc(-1 * var(--space-micro));
+}
+
+.progression-finder__matches {
+  list-style: none;
+  margin: 0 0 var(--space-control);
+  padding: 0;
+  border-block-start: 1px solid var(--line);
+}
+
+.progression-finder__match {
+  display: grid;
+  gap: var(--space-micro);
+  padding-block: var(--space-control);
+  border-block-end: 1px solid var(--line);
+}
+
+.progression-finder__meta {
+  color: var(--muted);
+  font-size: var(--text-small, 0.875rem);
+}
+
+.progression-finder__match strong a,
+.progression-finder__ranks a {
+  display: inline-flex;
+  align-items: center;
+  min-block-size: var(--control-height);
+}
+
+.progression-subject-list {
+  display: grid;
+  gap: var(--space-group);
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  inline-size: min(100%, 72rem);
+}
+
+.progression-subject-list__group h3 {
+  margin-block: 0 var(--space-control);
+}
+
+@media (max-width: 760px) {
+  .progression-subject-list {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

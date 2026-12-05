@@ -14,6 +14,7 @@ import { Route as SplatRouteImport } from './routes/$'
 import { Route as PartiesRouteImport } from './routes/parties'
 import { Route as SettingsRouteImport } from './routes/settings'
 import { Route as CharactersIndexRouteImport } from './routes/characters.index'
+import { Route as CharactersProgressionRouteImport } from './routes/characters.progression'
 import { Route as DefinitionsDefinitionKeyRouteImport } from './routes/definitions.$definitionKey'
 import { Route as EncountersIndexRouteImport } from './routes/encounters.index'
 import { Route as ListsIndexRouteImport } from './routes/lists.index'
@@ -57,6 +58,11 @@ const SettingsRoute = SettingsRouteImport.update({
 const CharactersIndexRoute = CharactersIndexRouteImport.update({
   id: '/characters/',
   path: '/characters/',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const CharactersProgressionRoute = CharactersProgressionRouteImport.update({
+  id: '/characters/progression',
+  path: '/characters/progression',
   getParentRoute: () => rootRouteImport,
 } as any)
 const DefinitionsDefinitionKeyRoute =
@@ -165,6 +171,7 @@ export interface FileRoutesByFullPath {
   '/$': typeof SplatRoute
   '/parties': typeof PartiesRouteWithChildren
   '/settings': typeof SettingsRouteWithChildren
+  '/characters/progression': typeof CharactersProgressionRoute
   '/definitions/$definitionKey': typeof DefinitionsDefinitionKeyRoute
   '/lists/$slug': typeof ListsSlugRouteWithChildren
   '/records/$recordKey': typeof RecordsRecordKeyRoute
@@ -190,6 +197,7 @@ export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/$': typeof SplatRoute
   '/settings': typeof SettingsRouteWithChildren
+  '/characters/progression': typeof CharactersProgressionRoute
   '/definitions/$definitionKey': typeof DefinitionsDefinitionKeyRoute
   '/records/$recordKey': typeof RecordsRecordKeyRoute
   '/settings/$pane': typeof SettingsPaneRoute
@@ -216,6 +224,7 @@ export interface FileRoutesById {
   '/$': typeof SplatRoute
   '/parties': typeof PartiesRouteWithChildren
   '/settings': typeof SettingsRouteWithChildren
+  '/characters/progression': typeof CharactersProgressionRoute
   '/definitions/$definitionKey': typeof DefinitionsDefinitionKeyRoute
   '/lists/$slug': typeof ListsSlugRouteWithChildren
   '/records/$recordKey': typeof RecordsRecordKeyRoute
@@ -244,6 +253,7 @@ export interface FileRouteTypes {
     | '/$'
     | '/parties'
     | '/settings'
+    | '/characters/progression'
     | '/definitions/$definitionKey'
     | '/lists/$slug'
     | '/records/$recordKey'
@@ -269,6 +279,7 @@ export interface FileRouteTypes {
     | '/'
     | '/$'
     | '/settings'
+    | '/characters/progression'
     | '/definitions/$definitionKey'
     | '/records/$recordKey'
     | '/settings/$pane'
@@ -294,6 +305,7 @@ export interface FileRouteTypes {
     | '/$'
     | '/parties'
     | '/settings'
+    | '/characters/progression'
     | '/definitions/$definitionKey'
     | '/lists/$slug'
     | '/records/$recordKey'
@@ -321,6 +333,7 @@ export interface RootRouteChildren {
   SplatRoute: typeof SplatRoute
   PartiesRoute: typeof PartiesRouteWithChildren
   SettingsRoute: typeof SettingsRouteWithChildren
+  CharactersProgressionRoute: typeof CharactersProgressionRoute
   DefinitionsDefinitionKeyRoute: typeof DefinitionsDefinitionKeyRoute
   ListsSlugRoute: typeof ListsSlugRouteWithChildren
   RecordsRecordKeyRoute: typeof RecordsRecordKeyRoute
@@ -372,6 +385,13 @@ declare module '@tanstack/react-router' {
       path: '/characters'
       fullPath: '/characters/'
       preLoaderRoute: typeof CharactersIndexRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/characters/progression': {
+      id: '/characters/progression'
+      path: '/characters/progression'
+      fullPath: '/characters/progression'
+      preLoaderRoute: typeof CharactersProgressionRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/definitions/$definitionKey': {
@@ -556,6 +576,7 @@ const rootRouteChildren: RootRouteChildren = {
   SplatRoute: SplatRoute,
   PartiesRoute: PartiesRouteWithChildren,
   SettingsRoute: SettingsRouteWithChildren,
+  CharactersProgressionRoute: CharactersProgressionRoute,
   DefinitionsDefinitionKeyRoute: DefinitionsDefinitionKeyRoute,
   ListsSlugRoute: ListsSlugRouteWithChildren,
   RecordsRecordKeyRoute: RecordsRecordKeyRoute,

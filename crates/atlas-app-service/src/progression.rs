@@ -1,5 +1,6 @@
 mod access;
 mod graph;
+mod workspace;
 
 use crate::{AppServiceError, AppServiceResult, AtlasAppService, ReadExecutionContext};
 use atlas_app_model::{
@@ -210,11 +211,9 @@ fn overview(
     };
     let prerequisites = projection.tree(&record.key).0;
     let required_by = dependents(retrieval, &record.key, 0)?;
-    let has_graph_paths = if prerequisites.is_empty() && required_by.entries.is_empty() {
-        has_paths(retrieval, &record.key)?
-    } else {
-        true
-    };
+    let has_graph_paths = retrieval
+        .progression_availability(&record.key)?
+        .is_some_and(|availability| availability.has_graph);
     Ok(ProgressionOverviewView {
         prerequisites,
         required_by,
@@ -224,22 +223,6 @@ fn overview(
         access_pools,
         pool_preview,
     })
-}
-
-fn has_paths(retrieval: &AtlasRetrievalService, key: &RecordKey) -> AppServiceResult<bool> {
-    for direction in [
-        SourceRelationshipDirection::Incoming,
-        SourceRelationshipDirection::Outgoing,
-    ] {
-        if !retrieval
-            .read_progression_paths(key, direction, 0, 1)?
-            .entries
-            .is_empty()
-        {
-            return Ok(true);
-        }
-    }
-    graph::has_record_paths(retrieval, key)
 }
 
 fn path_page(
@@ -506,16 +489,10 @@ fn companion_capabilities(result: &ProgressionResult) -> BTreeSet<CompanionCapab
 pub(crate) fn record_hint(
     retrieval: &AtlasRetrievalService,
     source: &SourceBackedRecord,
-    summary: &SourceRecordSummary,
 ) -> AppServiceResult<Option<RecordProgressionHintView>> {
-    let prerequisite_availability = retrieval.progression_availability(source.key())?;
-    let has_access = access::available(retrieval, summary)?;
-    let has_graph_only_paths = prerequisite_availability.is_none()
-        && !has_access
-        && graph::has_record_paths(retrieval, source.key())?;
-    if prerequisite_availability.is_none() && !has_access && !has_graph_only_paths {
+    let Some(availability) = retrieval.progression_availability(source.key())? else {
         return Ok(None);
-    }
+    };
     let mut inline_links = Vec::new();
     if let Some(progression) = retrieval.read_progression(source.key())? {
         let titles = prerequisite_titles(
@@ -562,9 +539,9 @@ pub(crate) fn record_hint(
     }
     Ok(Some(RecordProgressionHintView {
         inline_links,
-        has_prerequisite_dependents: prerequisite_availability.unwrap_or(false),
-        has_access,
-        has_graph_only_paths,
+        has_prerequisite_dependents: availability.has_dependents,
+        has_access: availability.has_access,
+        has_graph_only_paths: availability.has_graph && !availability.has_list,
     }))
 }
 
@@ -1074,25 +1051,23 @@ fn companion_acquisition(
         return Ok(Vec::new());
     }
     let catalogs = catalogs().map_err(atlas_search::SearchError::artifact_contract_violation)?;
-    let catalogs = capabilities
-        .into_iter()
-        .filter_map(|capability| {
-            catalogs
-                .get(&capability)
-                .map(|catalog| (capability, catalog))
+    let providers = retrieval.companion_providers(&capabilities)?;
+    let keys = providers
+        .values()
+        .flatten()
+        .flat_map(|provider| {
+            std::iter::once(&provider.key).chain(
+                provider
+                    .paths
+                    .iter()
+                    .flatten()
+                    .flat_map(|step| [&step.source, &step.target]),
+            )
         })
-        .collect::<Vec<_>>();
-    let keys = catalogs
-        .iter()
-        .flat_map(|(_, catalog)| catalog.keys().cloned())
+        .cloned()
         .collect::<BTreeSet<_>>()
         .into_iter()
         .collect::<Vec<_>>();
-    let declared_sources = catalogs
-        .iter()
-        .flat_map(|(_, catalog)| catalog.declared_sources())
-        .collect();
-    let evidence = retrieval.companion_evidence(&keys, &declared_sources)?;
     let summaries = retrieval
         .get_records(GetRecordsRequest { record_keys: &keys })?
         .records
@@ -1127,11 +1102,11 @@ fn companion_acquisition(
             level: display_level(summary),
         })
     };
-    Ok(catalogs
+    Ok(providers
         .into_iter()
-        .filter_map(|(capability, catalog)| {
-            let mut providers = catalog
-                .providers(&evidence)
+        .filter_map(|(capability, providers)| {
+            let catalog = catalogs.get(&capability)?;
+            let mut providers = providers
                 .into_iter()
                 .filter_map(|provider| {
                     let summary = summaries.get(&provider.key)?;
@@ -1330,11 +1305,7 @@ mod tests {
             })
             .unwrap()
             .unwrap();
-        assert!(
-            record_hint(&retrieval, &detail.source, &detail.summary)
-                .unwrap()
-                .is_none()
-        );
+        assert!(record_hint(&retrieval, &detail.source).unwrap().is_none());
     }
 
     #[test]

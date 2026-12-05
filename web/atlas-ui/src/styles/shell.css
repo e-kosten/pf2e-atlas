@@ -79,6 +79,11 @@
   margin-inline-end: auto;
 }
 
+.topbar__sections {
+  display: flex;
+  align-items: stretch;
+}
+
 .topbar__nav {
   border-bottom: 0;
   background: transparent;
@@ -88,7 +93,7 @@
   padding-inline: var(--topbar-nav-padding);
 }
 
-.topbar .topbar__reference.ant-btn {
+.topbar .topbar__dropdown.ant-btn {
   height: auto;
   min-height: var(--control-height);
   padding: 0 var(--topbar-nav-padding);
@@ -96,12 +101,18 @@
   color: var(--shell-text);
 }
 
-.topbar .topbar__reference.ant-btn:is(:hover, :active, [aria-expanded="true"]) {
+.topbar .topbar__dropdown.ant-btn:is(:hover, :active, [aria-expanded="true"]) {
   background: transparent;
   color: var(--shell-nav-hover-text);
 }
 
-[data-theme="light"] .topbar__reference:is(:hover, [aria-expanded="true"])::after {
+.topbar .topbar__dropdown[data-active] {
+  color: var(--shell-nav-selected-text, var(--shell-nav-hover-text));
+}
+
+[data-theme="light"]
+  .topbar__dropdown:is(:hover, [aria-expanded="true"], [data-active])::after,
+.topbar__dropdown[data-active]::after {
   position: absolute;
   inset-inline: var(--topbar-nav-padding);
   /* Account for the button border and align with the desktop menu underline. */

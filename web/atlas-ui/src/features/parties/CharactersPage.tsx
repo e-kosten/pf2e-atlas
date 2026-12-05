@@ -13,7 +13,6 @@ import { IndexTable, stopIndexRowAction } from "../../shared/ui/tables/IndexTabl
 import type { TableProps } from "antd";
 import type { ColumnType } from "antd/es/table";
 import { useDeleteCharacter } from "./useDeleteCharacter";
-import { CharacterSectionNav } from "./CharacterSectionNav";
 import { AddCharacter } from "./AddCharacter";
 import { useCharacters } from "./characterQueries";
 
@@ -107,7 +106,6 @@ export function CharactersPage() {
     <EntityIndexPage
       className="characters-index-view"
       title="Characters"
-      navigation={<CharacterSectionNav current="All characters" />}
       actions={
         <AddCharacter onSaved={(key) => void navigate(characterDestination(key))} />
       }

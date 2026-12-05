@@ -1874,7 +1874,13 @@ test("named parties add everyone directly and archive views stay separate", asyn
   let partyKey: string | undefined;
   try {
     await page.goto("/characters");
-    await activate(page.getByRole("link", { name: "Parties", exact: true }), info);
+    await activate(page.getByRole("button", { name: "Characters", exact: true }), info);
+    await activate(
+      page
+        .getByRole("menu", { name: "Characters" })
+        .getByRole("link", { name: "Parties", exact: true }),
+      info,
+    );
     await activate(page.getByRole("button", { name: "New party", exact: true }), info);
     let editor = page.getByRole("dialog", { name: "New party", exact: true });
     await activate(editor.getByRole("button", { name: "Cancel", exact: true }), info);

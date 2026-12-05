@@ -1,4 +1,10 @@
-import { useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
+import {
+  useQuery,
+  useQueryClient,
+  type QueryClient,
+  type QueryKey,
+  type FetchQueryOptions,
+} from "@tanstack/react-query";
 import {
   useCallback,
   useEffect,
@@ -37,10 +43,13 @@ import {
   hideOtherBranches,
   recordId,
   directPrerequisitePeers,
+  graphNodeItem,
+  startGraphForItem,
   graphSubject,
   isDirectPrerequisite,
   isSupersededOffer,
   startGraph,
+  subjectId,
   type GraphBranchPage,
   type GraphContents,
   type GraphChoice,
@@ -55,8 +64,13 @@ import {
   sizeForGraphLayout,
   type GraphOrientation,
 } from "./progressionGraphOrientation";
-import { progressionQuery, type ProgressionOverview } from "./recordExploreQueries";
 import { progressionVisitKey, progressionVisitQueryOptions } from "./progressionVisit";
+import {
+  progressionQuery,
+  requirementConnectionsQuery,
+  type ProgressionOverview,
+  type RequirementOverview,
+} from "./recordExploreQueries";
 
 export type GraphAction = GraphDirection | "collapse-up" | "collapse-down" | "hide";
 export type Operation = { status: "pending" } | { status: "failed"; error: Error };
@@ -129,10 +143,32 @@ type LayoutRequest = {
   orientation?: GraphOrientation;
   status: "pending" | "failed";
 };
-type BranchRead = Extract<
-  ReturnType<typeof branchPageSource>,
-  { kind: "query" }
->["read"];
+type BranchResponse = { result: GraphBranchPage };
+type BranchRead = {
+  queryKey: QueryKey;
+  fetch: (client: QueryClient, refresh: boolean) => Promise<BranchResponse>;
+};
+
+export type ProgressionGraphRoot =
+  | {
+      kind: "record";
+      detail: RecordDetailView;
+      overview?: ProgressionOverview;
+      incomingSettled: boolean;
+      incoming?: Extract<GraphBranchPage, { kind: "paths" }>;
+    }
+  | { kind: "requirement"; generation: string; overview: RequirementOverview };
+
+function readBranch<T extends BranchResponse, Key extends QueryKey>(
+  options: FetchQueryOptions<T, Error, T, Key>,
+): BranchRead {
+  return {
+    queryKey: options.queryKey,
+    fetch: (client, refresh) =>
+      client.fetchQuery(refresh ? { ...options, staleTime: 0 } : options),
+  };
+}
+
 const recordBranchFamilies = ["requirements", "paths", "graph"] as const;
 const subjectBranchFamilies = ["graph"] as const;
 type BranchFamily = (typeof recordBranchFamilies)[number];
@@ -187,58 +223,64 @@ function continuation(result: GraphBranchPage, offset: number) {
 }
 
 function branchPageSource(
-  overview: ProgressionOverview,
+  root: ProgressionGraphRoot,
   item: GraphItem,
   direction: GraphDirection,
   offset: number,
   family: BranchFamily,
 ) {
   const subject = graphSubject(item)!;
-  const recordKey =
-    subject.kind === "record"
-      ? subject.record_key
-      : overview.record.navigation.record_key;
+  const pathDirection = direction === "up" ? "incoming" : "outgoing";
+  const generation =
+    root.kind === "record" ? root.detail.artifact_generation : root.generation;
+  if (subject.kind === "requirement") {
+    if (
+      root.kind === "requirement" &&
+      offset === 0 &&
+      root.overview.node.subject.kind === "requirement" &&
+      root.overview.node.subject.key === subject.key
+    ) {
+      const page: GraphBranchPage = {
+        kind: "graph",
+        subject,
+        direction: pathDirection,
+        offset,
+        page: root.overview[pathDirection],
+      };
+      return { kind: "overview", page } as const;
+    }
+    return {
+      kind: "query",
+      read: readBranch(
+        requirementConnectionsQuery(subject.key, generation, pathDirection, offset),
+      ),
+    } as const;
+  }
+  const recordKey = subject.record_key;
   if (
+    root.kind === "record" &&
     family === "requirements" &&
     offset === 0 &&
-    recordKey === overview.record.navigation.record_key
+    recordKey === root.overview?.record.navigation.record_key
   ) {
     const page: GraphBranchPage =
       direction === "up"
-        ? { kind: "prerequisites", prerequisites: overview.result.prerequisites }
-        : { kind: "required_by", page: overview.result.required_by };
+        ? { kind: "prerequisites", prerequisites: root.overview.result.prerequisites }
+        : { kind: "required_by", page: root.overview.result.required_by };
     return { kind: "overview", page } as const;
   }
   const read = progressionQuery(
     recordKey,
-    overview.artifact_generation,
+    generation,
     family === "graph"
-      ? {
-          kind: "graph",
-          subject,
-          direction: direction === "up" ? "incoming" : "outgoing",
-          offset,
-        }
+      ? { kind: "graph", subject, direction: pathDirection, offset }
       : family === "paths"
-        ? {
-            kind: "paths",
-            direction: direction === "up" ? "incoming" : "outgoing",
-            offset,
-          }
+        ? { kind: "paths", direction: pathDirection, offset }
         : direction === "up"
           ? { kind: "prerequisites" }
           : { kind: "required_by", offset },
   );
-  return { kind: "query", read } as const;
-}
-
-function branchReadDispatch(client: QueryClient, read: BranchRead) {
-  const state = client.getQueryState(read.queryKey);
-  const mismatch = isArtifactGenerationChanged(state?.error);
-  return {
-    options: mismatch ? { ...read, staleTime: 0 } : read,
-    canProbe: state?.status !== "error" || mismatch,
-  };
+  return { kind: "query", read: readBranch(read) } as const;
 }
 
 export type InspectedChoice = { choice: GraphChoice; connector?: string };
@@ -250,7 +292,7 @@ type BranchInspection = {
 
 function scanBranch(
   client: QueryClient,
-  overview: ProgressionOverview,
+  root: ProgressionGraphRoot,
   item: GraphItem,
   direction: GraphDirection,
   inspect: boolean,
@@ -265,13 +307,13 @@ function scanBranch(
   for (const family of families) {
     let offset = 0;
     for (;;) {
-      const source = branchPageSource(overview, item, direction, offset, family);
+      const source = branchPageSource(root, item, direction, offset, family);
       let page: GraphBranchPage;
       if (source.kind === "overview") {
         page = source.page;
       } else {
         const { read } = source;
-        const query = client.getQueryState(read.queryKey);
+        const query = client.getQueryState<BranchResponse, Error>(read.queryKey);
         if (isArtifactGenerationChanged(query?.error)) {
           pending = true;
           reads.push(read);
@@ -327,7 +369,7 @@ function storeRelationship(
 
 function readRelationship(
   client: QueryClient,
-  overview: ProgressionOverview | undefined,
+  root: ProgressionGraphRoot,
   frame: Frame | undefined,
   relationship: GraphRelationship | undefined,
   connector: ProgressionEdge | undefined,
@@ -386,8 +428,8 @@ function readRelationship(
     };
     for (const direction of graphDirections)
       matchingOffers(inspection.get(direction)?.rows.map(({ choice }) => choice) ?? []);
-    if (overview) {
-      const scan = scanBranch(client, overview, target, "up", true, ["paths"]);
+    if (root.kind === "requirement" || root.overview) {
+      const scan = scanBranch(client, root, target, "up", true, ["paths"]);
       addRead(scan);
       matchingOffers(scan.choices.values());
     } else result.pending = true;
@@ -403,8 +445,8 @@ function readRelationship(
     connector?.access?.some(({ kind }) => kind === "offer") ||
     result.offers.size > 0;
   if (!result.requirements && offer && target && targetSubject?.kind === "record") {
-    if (overview) {
-      const scan = scanBranch(client, overview, target, "up", true, ["requirements"]);
+    if (root.kind === "requirement" || root.overview) {
+      const scan = scanBranch(client, root, target, "up", true, ["requirements"]);
       addRead(scan);
       result.requirements = scan.prerequisites;
     } else result.pending = true;
@@ -499,20 +541,51 @@ async function arrange(
 
 /** The committed view survives the visit; requests and queued commits belong to the attachment. */
 export function useProgressionGraph(
-  detail: RecordDetailView,
-  overview: ProgressionOverview | undefined,
-  incoming: Extract<GraphBranchPage, { kind: "paths" }> | undefined,
-  incomingSettled: boolean,
+  root: ProgressionGraphRoot,
   visit: string,
   surface: RefObject<HTMLDivElement | null>,
 ) {
   const client = useQueryClient();
-  const generation = detail.artifact_generation;
-  const root = recordId(detail.selected);
+  const generation =
+    root.kind === "record" ? root.detail.artifact_generation : root.generation;
+  const identity =
+    root.kind === "record" ? root.detail.selected : root.overview.node.subject;
   const key = useMemo(
-    () => progressionVisitKey(visit, generation, detail.selected, "graph"),
-    [detail.selected, generation, visit],
+    () => progressionVisitKey(visit, generation, identity, "graph"),
+    [identity, generation, visit],
   );
+  const rootId =
+    root.kind === "record"
+      ? recordId(root.detail.selected)
+      : subjectId(root.overview.node.subject);
+  const initialGraph = useMemo(() => {
+    if (root.kind === "record") {
+      if (!root.overview || !root.incomingSettled) return;
+      const graph = startGraph(
+        root.overview.record.navigation,
+        root.overview.result.prerequisites,
+        root.detail.record.title,
+        root.detail.record.level ?? undefined,
+      );
+      return root.incoming
+        ? (expandGraphBranch(graph, graph.nodes.get(graph.anchor)!, [root.incoming]) ??
+            graph)
+        : graph;
+    }
+    const item = graphNodeItem(root.overview.node);
+    const graph = startGraphForItem(item);
+    const initial: GraphBranchPage = {
+      kind: "graph",
+      subject: root.overview.node.subject,
+      direction: "incoming",
+      offset: 0,
+      page: root.overview.incoming,
+    };
+    // Keep broad requirements readable in the inspector until a route is chosen.
+    return [...branchChoices(item, initial)].length <= 4
+      ? (expandGraphBranch(graph, item, [initial]) ?? graph)
+      : graph;
+  }, [root]);
   const { data: saved } = useQuery({
     ...progressionVisitQueryOptions,
     queryKey: key,
@@ -521,7 +594,7 @@ export function useProgressionGraph(
     enabled: false,
   });
   const { frame, staleError } = saved;
-  const selected = saved.selected ?? root;
+  const selected = saved.selected ?? rootId;
   const selection = saved.relationship;
   const connector =
     selection?.kind === "connector"
@@ -535,19 +608,6 @@ export function useProgressionGraph(
   const [initialError, setInitialError] = useState<Error>();
   const [preferredOrientation] = useState(readGraphOrientation);
   const [layoutRequest, setLayoutRequest] = useState<LayoutRequest>();
-  const initialGraph = useMemo(() => {
-    if (!overview || !incomingSettled) return;
-    const graph = startGraph(
-      overview.record.navigation,
-      overview.result.prerequisites,
-      detail.record.title,
-      detail.record.level ?? undefined,
-    );
-    return incoming
-      ? (expandGraphBranch(graph, graph.nodes.get(graph.anchor)!, [incoming]) ?? graph)
-      : graph;
-  }, [overview, incoming, incomingSettled, detail.record.title, detail.record.level]);
-
   useLayoutEffect(() => {
     const owner: Attachment = {
       queue: Promise.resolve(),
@@ -635,7 +695,7 @@ export function useProgressionGraph(
     for (const id of new Set([...priority, ...frame.canvas.items.keys()])) {
       const item = frame.canvas.items.get(id);
       if (!item || !graphSubject(item)) continue;
-      if (!overview) {
+      if (root.kind === "record" && !root.overview) {
         if (id === selected)
           for (const direction of graphDirections)
             inspection.set(direction, { rows: [], pending: true });
@@ -645,7 +705,7 @@ export function useProgressionGraph(
       branches.set(id, statuses);
       for (const direction of graphDirections) {
         const inspect = id === selected;
-        const scan = scanBranch(client, overview, item, direction, inspect);
+        const scan = scanBranch(client, root, item, direction, inspect);
         const operation = operations.get(actionKey(id, direction));
         const rows = [...scan.choices.values()].map((choice) => ({
           choice,
@@ -701,16 +761,7 @@ export function useProgressionGraph(
       }
     }
     return result;
-  }, [
-    cacheVersion,
-    client,
-    frame,
-    operations,
-    overview,
-    selected,
-    staleError,
-    visible,
-  ]);
+  }, [cacheVersion, client, frame, operations, root, selected, staleError, visible]);
 
   const { branches, reads, inspection, shortcuts, retries } = branchState;
   const selectedInspection =
@@ -738,9 +789,8 @@ export function useProgressionGraph(
   }, [client, frame, key, relationship, selection]);
 
   const relationshipState = useMemo(
-    () =>
-      readRelationship(client, overview, frame, relationship, connector, inspection),
-    [client, connector, frame, inspection, overview, relationship],
+    () => readRelationship(client, root, frame, relationship, connector, inspection),
+    [client, connector, frame, inspection, relationship, root],
   );
   const relationshipFacts = useMemo(() => {
     const { offers, requirements, pending, error } = relationshipState;
@@ -783,12 +833,13 @@ export function useProgressionGraph(
     for (const [id, read] of pending) {
       if (owner.probing.size >= concurrentReads) break;
       if (owner.probing.has(id)) continue;
-      const { options, canProbe } = branchReadDispatch(client, read);
+      const query = client.getQueryState(read.queryKey);
+      const mismatch = isArtifactGenerationChanged(query?.error);
       const retry = owner.retries.delete(id);
-      if (!canProbe && !retry) continue;
+      if (query?.status === "error" && !mismatch && !retry) continue;
       owner.probing.add(id);
-      void client
-        .fetchQuery(options)
+      void read
+        .fetch(client, mismatch || retry)
         .catch((error: unknown) => invalidate(owner, error))
         .finally(() => {
           owner.probing.delete(id);
@@ -842,7 +893,7 @@ export function useProgressionGraph(
     };
     return (nextVisit: string) => {
       client.setQueryData<SavedView>(
-        progressionVisitKey(nextVisit, generation, detail.selected, "graph"),
+        progressionVisitKey(nextVisit, generation, identity, "graph"),
         next,
       );
     };
@@ -871,7 +922,7 @@ export function useProgressionGraph(
       if (
         !old ||
         old.staleError ||
-        (old.selected ?? root) !== selected ||
+        (old.selected ?? rootId) !== selected ||
         !old.frame?.canvas.items.has(selected)
       )
         return old;
@@ -1048,7 +1099,7 @@ export function useProgressionGraph(
       beforeCommit(frame, next);
       client.setQueryData<SavedView>(key, (old) => {
         if (!old) return old;
-        const selected = old.selected ?? root;
+        const selected = old.selected ?? rootId;
         const nextSelected = next.canvas.items.has(selected)
           ? selected
           : next.canvas.items.has(id)
@@ -1086,6 +1137,7 @@ export function useProgressionGraph(
 
   return {
     frame,
+    rootId,
     selected,
     select,
     prepareFollow,

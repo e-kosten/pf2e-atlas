@@ -15,6 +15,7 @@ import { ChevronDown, ChevronRight, GitFork } from "lucide-react";
 import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
 import { AtlasLink } from "../../app/AtlasLink";
 import {
+  progressionDestination,
   recordDestination,
   recordProgressionDestination,
 } from "../../app/destinations";
@@ -47,6 +48,7 @@ import type { RecordReferenceHandler } from "./PreparedContent";
 import { ProgressionError } from "./ProgressionError";
 import { walkProgressionRequirements } from "./progressionRequirements";
 import {
+  followProgressionVisit,
   progressionVisitKey,
   progressionVisitQueryOptions,
   retainProgressionVisit,
@@ -72,6 +74,7 @@ type ProgressionViewState = {
 };
 
 interface ProgressionContext {
+  workspace?: boolean;
   generation: string;
   ancestors: readonly string[];
   path: readonly string[];
@@ -100,8 +103,14 @@ export function RecordProgression({
   onReference,
   onReload,
   reloadLabel,
+  workspace,
 }: {
   detail: RecordDetailView;
+  workspace?: {
+    visit: string;
+    mode?: ProgressionMode;
+    onModeChange: (mode: ProgressionMode) => void;
+  };
   onReference: RecordReferenceHandler;
   onReload?: () => void;
   reloadLabel?: string;
@@ -109,7 +118,8 @@ export function RecordProgression({
   const generation = detail.artifact_generation;
   const router = useAtlasRouter();
   const readingVisit = useRecordReadingVisit();
-  const visit = scopeProgressionVisit(router, readingVisit);
+  const visit = scopeProgressionVisit(router, workspace?.visit ?? readingVisit);
+  const onWorkspaceMode = workspace?.onModeChange;
   const { progressionGraph } = useRecordExploreLocation();
   const client = useQueryClient();
   const selection = detail.selected;
@@ -131,7 +141,8 @@ export function RecordProgression({
   );
   const entry: ProgressionViewState = {
     mode:
-      progressionGraph || detail.progression?.has_graph_only_paths ? "graph" : "list",
+      workspace?.mode ??
+      (progressionGraph || detail.progression?.has_graph_only_paths ? "graph" : "list"),
     scroll: {},
   };
   const { data: view } = useQuery({
@@ -327,8 +338,9 @@ export function RecordProgression({
           scroll: { ...previous.scroll, [previous.mode]: scrollTop },
         };
       });
+      onWorkspaceMode?.(mode);
     },
-    [client, viewKey],
+    [client, onWorkspaceMode, viewKey],
   );
   const showPreparedGraph = useCallback(
     () => commitMode("graph", currentSwitch?.listOffset),
@@ -345,23 +357,8 @@ export function RecordProgression({
   }
 
   function followGraph(seed: (destinationVisit: string) => void) {
-    router.history.flush();
-    const from = router.latestLocation;
-    if (recordReadingVisit(router, from) !== readingVisit) return;
-    const token = crypto.randomUUID();
     const offset = progressionScroller(surface.current)?.scrollTop;
-    const stop = router.subscribe("onBeforeLoad", ({ toLocation }) => {
-      stop();
-      const { state, href } = toLocation;
-      if (
-        state.atlasProgressionFollow !== token ||
-        href !== from.href ||
-        state.__TSR_index !== from.state.__TSR_index + 1 ||
-        !state.__TSR_key
-      )
-        return;
-      // The new history key is allocated by Router before the incoming view reads its cache.
-      const destination = scopeProgressionVisit(router, state.__TSR_key);
+    followProgressionVisit(router, readingVisit, workspace?.visit, (destination) => {
       client.setQueryData<ProgressionViewState>(
         progressionVisitKey(destination, generation, selection, "view"),
         { mode: "graph", scroll: { ...view.scroll, graph: offset } },
@@ -373,14 +370,6 @@ export function RecordProgression({
         );
       seed(destination);
     });
-    void router
-      .navigate({
-        href: from.href,
-        state: { ...from.state, atlasProgressionFollow: token },
-        resetScroll: false,
-        hashScrollIntoView: false,
-      })
-      .finally(stop);
   }
 
   function changeMode(mode: ProgressionMode) {
@@ -422,6 +411,7 @@ export function RecordProgression({
       {view.mode === "list" && (
         <ProgressionList
           selection={detail.selected}
+          workspace={Boolean(workspace)}
           generation={generation}
           ancestors={[]}
           path={[]}
@@ -445,6 +435,7 @@ export function RecordProgression({
           <ProgressionGraph
             key={JSON.stringify(viewKey)}
             detail={detail}
+            workspace={Boolean(workspace)}
             visit={visit}
             surface={surface}
             getScroller={() => progressionScroller(surface.current)}
@@ -1047,6 +1038,7 @@ function RequirementList({
                 label={item.label}
                 linkSuffix={item.link_suffix}
                 navigation={item.navigation}
+                subjectKey={item.subject_key}
                 direction={item.has_prerequisites ? "up" : undefined}
                 context={{
                   ...context,
@@ -1055,6 +1047,12 @@ function RequirementList({
               />
             ) : item.kind === "all_of" || item.kind === "any_of" ? (
               <strong>{item.label}</strong>
+            ) : context.workspace && item.subject_key ? (
+              <InlineContext
+                actions={<RequirementPivot item={item} context={context} />}
+              >
+                {item.label}
+              </InlineContext>
             ) : (
               <span>{item.label}</span>
             )}
@@ -1150,6 +1148,9 @@ function requirementPhrase(
               item.label
             )}
             {item.link_suffix}
+            {context.workspace && item.subject_key && (
+              <RequirementPivot item={item} context={context} />
+            )}
           </span>
         )}
       </Fragment>
@@ -1379,6 +1380,7 @@ function ProgressionReference({
   label,
   linkSuffix,
   navigation,
+  subjectKey,
   requirements,
   witnesses,
   condensableMatch,
@@ -1391,6 +1393,7 @@ function ProgressionReference({
   label: string;
   linkSuffix?: string;
   navigation: RecordNavigationView;
+  subjectKey?: string;
   requirements?: ProgressionRequirementView[];
   witnesses?: ProgressionWitness[];
   condensableMatch?: string;
@@ -1424,11 +1427,20 @@ function ProgressionReference({
           <div className="record-progression__name">
             <InlineContext
               actions={
-                expanded && (
+                (expanded || context.workspace) && (
                   <OpenProgressionGraph
+                    workspace={context.workspace}
                     branchKey={key}
-                    label={label}
-                    navigation={navigation}
+                    label={label + (linkSuffix ?? "")}
+                    destination={
+                      context.workspace
+                        ? progressionDestination(
+                            subjectKey
+                              ? { kind: "requirement", key: subjectKey }
+                              : { kind: "record", record_key: navigation.record_key },
+                          )
+                        : recordProgressionDestination(navigation, true)
+                    }
                     remember={context.rememberHandoff}
                     restore={context.restoreHandoff}
                   />
@@ -1487,28 +1499,54 @@ function ProgressionReference({
   );
 }
 
+function RequirementPivot({
+  item,
+  context,
+}: {
+  item: ProgressionRequirementView;
+  context: ProgressionContext;
+}) {
+  if (!item.subject_key) return null;
+  return (
+    <OpenProgressionGraph
+      workspace
+      branchKey={JSON.stringify([...context.path, "subject", item.path])}
+      label={item.label + (item.link_suffix ?? "")}
+      destination={progressionDestination({
+        kind: "requirement",
+        key: item.subject_key,
+      })}
+      remember={context.rememberHandoff}
+      restore={context.restoreHandoff}
+    />
+  );
+}
+
 function OpenProgressionGraph({
+  workspace,
   branchKey,
   label,
-  navigation,
+  destination,
   remember,
   restore,
 }: {
+  workspace?: boolean;
   branchKey: string;
   label: string;
-  navigation: RecordNavigationView;
+  destination:
+    | ReturnType<typeof progressionDestination>
+    | ReturnType<typeof recordProgressionDestination>;
   remember: ProgressionContext["rememberHandoff"];
   restore: ProgressionContext["restoreHandoff"];
 }) {
   const router = useAtlasRouter();
-  const destination = recordProgressionDestination(navigation, true);
   const focusOnReturn = useProgressionHandoffFocus(branchKey, restore);
   return (
     <InlineIconLink
       ref={focusOnReturn}
       href={destinationHref(destination)}
-      label={`View ${label} in graph`}
-      title="View in graph"
+      label={workspace ? `Explore from ${label}` : `View ${label} in graph`}
+      title={workspace ? "Explore from here" : "View in graph"}
       icon={<GitFork aria-hidden="true" />}
       onClick={(event) => {
         if (!isPrimaryActivation(event)) return;

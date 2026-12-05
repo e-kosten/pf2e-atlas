@@ -1,3 +1,5 @@
+import { progressionSearch, type ProgressionMode } from "./progressionLocation";
+import type { ProgressionGraphSubject } from "../generated/atlas";
 import { linkOptions } from "@tanstack/react-router";
 import type { RecordNavigationView } from "../generated/atlas";
 import {
@@ -200,5 +202,15 @@ export function characterDestination(
     to: "/characters/$characterKey",
     params: { characterKey },
     search: characterAbilitySearch(view),
+  });
+}
+
+export function progressionDestination(
+  subject?: ProgressionGraphSubject,
+  mode?: ProgressionMode,
+) {
+  return linkOptions({
+    to: "/characters/progression",
+    search: progressionSearch(subject, mode),
   });
 }

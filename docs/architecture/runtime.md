@@ -913,6 +913,14 @@ Final Search criteria and saved-list membership apply to the reachable roots.
 The picker finds exact starting records with outgoing connections of the
 selected types.
 
+Progression eligibility is an indexed query over admitted prerequisite, access
+and graph evidence. Both the record reader and the `has_progression` query field
+use it. The standalone finder adds lexical record lookup and typed requirement
+discovery over the same reference generation. Requirement roots use the
+canonical graph subject and a generation-checked read independent of record
+detail. Query catalog 23 adds `has_progression` through the normal query
+projection refresh.
+
 Casting prerequisites reuse the stored progression expression at query time.
 A casting collection member corresponds to one casting expression leaf,
 including alternatives. Named spell identity and authored access stay on

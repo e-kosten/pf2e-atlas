@@ -4,9 +4,16 @@ import {
   queryOptions,
   type QueryClient,
 } from "@tanstack/react-query";
-import { AtlasApiError, getProgression, getRelatedRecords } from "../../api/atlasApi";
+import {
+  AtlasApiError,
+  getProgression,
+  getProgressionSubject,
+  getRelatedRecords,
+} from "../../api/atlasApi";
 import type {
   ProgressionPoolId,
+  ProgressionPathDirection,
+  ProgressionSubjectResult,
   ProgressionRead,
   ProgressionView,
   RecordNavigationView,
@@ -102,6 +109,77 @@ export function progressionQuery<Read extends ProgressionRead>(
     queryFn: ({ signal }) => loadProgression(recordKey, generation, read, signal),
     staleTime: Infinity,
     retry: false,
+  });
+}
+
+export type RequirementOverview = Extract<
+  ProgressionSubjectResult,
+  { kind: "overview" }
+>;
+
+export function requirementOverviewQuery(key: string, generation: string) {
+  return queryOptions({
+    queryKey: ["progression-subject", generation, key],
+    meta: referenceQueryMeta,
+    staleTime: Infinity,
+    retry: false,
+    queryFn: async ({ signal }) => {
+      const view = await getProgressionSubject(
+        { key, artifact_generation: generation, read: { kind: "overview" } },
+        signal,
+      );
+      if (view.artifact_generation !== generation) throw changedGeneration();
+      if (
+        view.key !== key ||
+        view.result.kind !== "overview" ||
+        view.result.node.subject.kind !== "requirement" ||
+        view.result.node.subject.key !== key
+      )
+        throw invalidProgressionResponse();
+      return view.result;
+    },
+  });
+}
+
+export function requirementConnectionsQuery(
+  key: string,
+  generation: string,
+  direction: ProgressionPathDirection,
+  offset: number,
+) {
+  return queryOptions({
+    queryKey: ["progression-subject", generation, key, direction, offset],
+    meta: referenceQueryMeta,
+    staleTime: Infinity,
+    retry: false,
+    queryFn: async ({ signal }) => {
+      const view = await getProgressionSubject(
+        {
+          key,
+          artifact_generation: generation,
+          read: { kind: "connections", direction, offset },
+        },
+        signal,
+      );
+      if (view.artifact_generation !== generation) throw changedGeneration();
+      if (
+        view.key !== key ||
+        view.result.kind !== "connections" ||
+        view.result.direction !== direction ||
+        view.result.offset !== offset ||
+        (view.result.page.next_offset != null && view.result.page.next_offset <= offset)
+      )
+        throw invalidProgressionResponse();
+      return {
+        result: {
+          kind: "graph",
+          subject: { kind: "requirement", key },
+          direction,
+          offset,
+          page: view.result.page,
+        } satisfies Extract<ProgressionView["result"], { kind: "graph" }>,
+      };
+    },
   });
 }
 

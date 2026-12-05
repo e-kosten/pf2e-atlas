@@ -1745,16 +1745,16 @@ test("keeps the first grant page visible and retries a failed continuation", asy
   page,
 }) => {
   let fail = true;
-  await page.route("**/api/records/progression", async (route) => {
-    const { read }: ProgressionRequest = route.request().postDataJSON();
+  await page.route("**/api/progression/subject", async (route) => {
+    const { key, read }: import("../src/generated/atlas").ProgressionSubjectRequest =
+      route.request().postDataJSON();
     if (
       fail &&
-      read.kind === "graph" &&
+      read.kind === "connections" &&
       read.direction === "incoming" &&
       read.offset === 12 &&
-      read.subject.kind === "requirement" &&
-      read.subject.key.includes('"minimum":"trained"') &&
-      read.subject.key.includes('"name":"Medicine"')
+      key.includes('"minimum":"trained"') &&
+      key.includes('"name":"Medicine"')
     ) {
       await route.fulfill({
         status: 400,

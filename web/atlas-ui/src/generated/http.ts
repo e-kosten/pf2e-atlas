@@ -5727,6 +5727,32 @@ export interface ProgressionAvailableThroughView {
   ancestry_routes: ProgressionPageView;
 }
 
+export type ProgressionBrowseCategory = typeof ProgressionBrowseCategory[keyof typeof ProgressionBrowseCategory];
+
+
+export const ProgressionBrowseCategory = {
+  skills: 'skills',
+  classes: 'classes',
+  ancestries: 'ancestries',
+  archetypes: 'archetypes',
+  companions: 'companions',
+} as const;
+
+export type ProgressionFinderInput = {
+  kind: 'search';
+  text: string;
+} | {
+  category: ProgressionBrowseCategory;
+  kind: 'browse';
+};
+
+export interface ProgressionFinderRequest {
+  artifact_generation: string;
+  input: ProgressionFinderInput;
+  /** @minimum 0 */
+  offset: number;
+}
+
 export type ProgressionGraphSubject = {
   kind: 'record';
   record_key: string;
@@ -5745,6 +5771,27 @@ export interface ProgressionGraphNodeView {
   level?: number | null;
   navigation?: RecordNavigationView | null;
   subject: ProgressionGraphSubject;
+}
+
+export type ProgressionMatchView = {
+  /** @nullable */
+  description?: string | null;
+  kind: 'subject';
+  node: ProgressionGraphNodeView;
+} | {
+  kind: 'skill';
+  label: string;
+  ranks: ProgressionGraphNodeView[];
+};
+
+export interface ProgressionFinderView {
+  artifact_generation: string;
+  matches: ProgressionMatchView[];
+  /**
+     * @minimum 0
+     * @nullable
+     */
+  next_offset?: number | null;
 }
 
 export type ProgressionPathAccessKind = typeof ProgressionPathAccessKind[keyof typeof ProgressionPathAccessKind];
@@ -5942,6 +5989,42 @@ export type ProgressionResult = ProgressionOverviewView & {
 } | ProgressionPoolPageView & {
   kind: 'pool';
 };
+
+export type ProgressionSubjectRead = {
+  kind: 'overview';
+} | {
+  direction: ProgressionPathDirection;
+  kind: 'connections';
+  /** @minimum 0 */
+  offset: number;
+};
+
+export interface ProgressionSubjectRequest {
+  artifact_generation: string;
+  key: string;
+  read: ProgressionSubjectRead;
+}
+
+export type ProgressionSubjectResult = {
+  /** @nullable */
+  context?: string | null;
+  incoming: ProgressionGraphPageView;
+  kind: 'overview';
+  node: ProgressionGraphNodeView;
+  outgoing: ProgressionGraphPageView;
+} | {
+  direction: ProgressionPathDirection;
+  kind: 'connections';
+  /** @minimum 0 */
+  offset: number;
+  page: ProgressionGraphPageView;
+};
+
+export interface ProgressionSubjectView {
+  artifact_generation: string;
+  key: string;
+  result: ProgressionSubjectResult;
+}
 
 export interface ProgressionView {
   artifact_generation: string;
@@ -10353,6 +10436,76 @@ return fetchGenerated<PartyView>(getRenamePartyUrl(partyKey),
     method: 'PATCH',
     headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
     body: JSON.stringify(renamePartyRequest)
+  }
+);}
+
+
+
+export const getFindProgressionSubjectsUrl = () => {
+
+
+
+
+  return `/api/progression/find`
+}
+
+export const findProgressionSubjects = async (progressionFinderRequest: ProgressionFinderRequest, options?: Parameters<typeof fetchGenerated>[1]): Promise<ProgressionFinderView> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return fetchGenerated<ProgressionFinderView>(getFindProgressionSubjectsUrl(),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(progressionFinderRequest)
+  }
+);}
+
+
+
+export const getProgressionSubjectUrl = () => {
+
+
+
+
+  return `/api/progression/subject`
+}
+
+export const progressionSubject = async (progressionSubjectRequest: ProgressionSubjectRequest, options?: Parameters<typeof fetchGenerated>[1]): Promise<ProgressionSubjectView> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return fetchGenerated<ProgressionSubjectView>(getProgressionSubjectUrl(),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(progressionSubjectRequest)
   }
 );}
 

@@ -340,6 +340,101 @@ pub struct ProgressionGraphPageView {
 }
 
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ProgressionBrowseCategory {
+    Skills,
+    Classes,
+    Ancestries,
+    Archetypes,
+    Companions,
+}
+
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+pub enum ProgressionFinderInput {
+    Search { text: String },
+    Browse { category: ProgressionBrowseCategory },
+}
+
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ProgressionFinderRequest {
+    pub artifact_generation: String,
+    pub input: ProgressionFinderInput,
+    pub offset: usize,
+}
+
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum ProgressionMatchView {
+    Subject {
+        node: Box<ProgressionGraphNodeView>,
+        description: Option<String>,
+    },
+    Skill {
+        label: String,
+        ranks: Vec<ProgressionGraphNodeView>,
+    },
+}
+
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ProgressionFinderView {
+    pub artifact_generation: String,
+    pub matches: Vec<ProgressionMatchView>,
+    pub next_offset: Option<usize>,
+}
+
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+pub enum ProgressionSubjectRead {
+    Overview {},
+    Connections {
+        direction: ProgressionPathDirection,
+        offset: usize,
+    },
+}
+
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ProgressionSubjectRequest {
+    pub artifact_generation: String,
+    pub key: String,
+    pub read: ProgressionSubjectRead,
+}
+
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum ProgressionSubjectResult {
+    Overview {
+        node: Box<ProgressionGraphNodeView>,
+        context: Option<String>,
+        incoming: ProgressionGraphPageView,
+        outgoing: ProgressionGraphPageView,
+    },
+    Connections {
+        direction: ProgressionPathDirection,
+        offset: usize,
+        page: ProgressionGraphPageView,
+    },
+}
+
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ProgressionSubjectView {
+    pub artifact_generation: String,
+    pub key: String,
+    pub result: ProgressionSubjectResult,
+}
+
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ProgressionPoolView {
     pub trait_key: String,

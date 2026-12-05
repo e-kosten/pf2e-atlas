@@ -80,6 +80,8 @@ pub struct SearchWitness {
 #[derive(Debug, Clone)]
 pub struct TextSearchRecord {
     pub record: SourceRecordSummary,
+    /// Relative root-name match order already established by the lexical lane.
+    pub name_match_tier: Option<u8>,
     pub exact_journal_pages: Option<atlas_index::ExactJournalPages>,
     pub journal_page: Option<crate::JournalSearchHit>,
     pub matches: Vec<SearchWitness>,
@@ -163,6 +165,7 @@ impl RankedTarget {
         match self {
             Self::Root(root) => TextSearchRecord {
                 record,
+                name_match_tier: Some(root.tier),
                 exact_journal_pages: None,
                 journal_page: None,
                 matches: root.witnesses,
@@ -172,6 +175,7 @@ impl RankedTarget {
             },
             Self::Page(hit) => TextSearchRecord {
                 record,
+                name_match_tier: None,
                 exact_journal_pages: None,
                 journal_page: Some(hit),
                 matches: vec![],

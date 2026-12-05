@@ -88,16 +88,6 @@ impl SqliteIndexReader {
             &[&serde_json::to_string(keys)?],
         )
     }
-
-    pub fn feat_access_exists(&self, key: &RecordKey) -> Result<bool, IndexError> {
-        self.count_statement();
-        Ok(self.native()?.prepare_cached(
-            "SELECT 1 FROM records r WHERE key=?1 AND (
-                EXISTS(SELECT 1 FROM progression_edges e WHERE e.source_record_id=r.record_id AND e.kind='feat_access')
-                OR EXISTS(SELECT 1 FROM progression_edges e WHERE e.target_record_id=r.record_id AND e.kind='feat_access')
-             )"
-        )?.exists(params![key.to_string()])?)
-    }
 }
 
 pub(crate) fn validate(

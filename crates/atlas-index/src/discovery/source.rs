@@ -177,9 +177,9 @@ pub(crate) fn field_counts(
     } else {
         (request.query.clone(), None)
     };
-    let b = bound_field(d, d.definition.scope.as_deref());
     let (from, _) = occurrences(d)?;
     let mut compiled = compile_eligibility(reader, &query, &request.context)?;
+    let b = bound_field(d, d.definition.scope.as_deref());
     let member = member
         .as_ref()
         .map(|p| {
@@ -1053,7 +1053,12 @@ fn enumerate_values(
     }
     let mut compiled = compile_eligibility(reader, base, context)?;
     let (from, _) = occurrences(d)?;
-    let b = bound_field(d, d.definition.scope.as_deref());
+    let b = crate::query::compiler::query_field(
+        d,
+        d.definition.scope.as_deref(),
+        reader,
+        &mut compiled.parameters,
+    )?;
     let member = member
         .map(|p| {
             compile_node(

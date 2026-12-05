@@ -9,7 +9,6 @@ import {
   searchDestination,
   listsDestination,
   encountersDestination,
-  charactersDestination,
 } from "./destinations";
 import { Monitor, Moon, Sun } from "lucide-react";
 import { useRef, useState, useSyncExternalStore } from "react";
@@ -42,6 +41,7 @@ import type {
   ColorSchemePreference,
   ResolvedColorScheme,
 } from "../shared/theme/atlasTheme";
+import { CharactersMenu } from "./CharactersMenu";
 import { ReferenceMenu } from "./ReferenceMenu";
 import { AtlasMark } from "../shared/branding/AtlasMark";
 
@@ -103,11 +103,6 @@ export function AppShell({
       key: "encounters",
       label: "Encounters",
       destination: encountersDestination(),
-    },
-    {
-      key: "characters",
-      label: "Characters",
-      destination: charactersDestination(),
     },
   ];
   const navItems: MenuProps["items"] = destinations.map((destination) => ({
@@ -187,16 +182,19 @@ export function AppShell({
           <span>PF2e Atlas</span>
         </AtlasLink>
         <div className="topbar__navigation">
-          <Menu
-            aria-label="Atlas views"
-            className="topbar__nav"
-            disabledOverflow
-            items={navItems}
-            mode="horizontal"
-            onClick={onNavClick}
-            selectedKeys={[selectedView]}
-            theme={resolvedColorScheme}
-          />
+          <div className="topbar__sections">
+            <Menu
+              aria-label="Atlas views"
+              className="topbar__nav"
+              disabledOverflow
+              items={navItems}
+              mode="horizontal"
+              onClick={onNavClick}
+              selectedKeys={[selectedView]}
+              theme={resolvedColorScheme}
+            />
+            <CharactersMenu active={selectedView === "characters"} />
+          </div>
           <ReferenceMenu />
         </div>
         <div className="action-group topbar__actions">

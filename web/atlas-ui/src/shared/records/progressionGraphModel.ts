@@ -1,6 +1,7 @@
 import type {
   ProgressionEntryView,
   ProgressionGraphSubject,
+  ProgressionGraphNodeView,
   ProgressionPathAccessView,
   ProgressionRequirementView,
   ProgressionView,
@@ -90,7 +91,7 @@ export function graphSubject(item: GraphItem): ProgressionGraphSubject | undefin
   if (item.subjectKey) return { kind: "requirement", key: item.subjectKey };
 }
 
-function subjectId(subject: ProgressionGraphSubject) {
+export function subjectId(subject: ProgressionGraphSubject) {
   return subject.kind === "record"
     ? "record:" + subject.record_key
     : "requirement:" + subject.key;
@@ -112,10 +113,27 @@ export function startGraph(
   label: string,
   level?: number,
 ): GraphModel {
-  const id = recordId(navigation);
+  return startGraphForItem({ kind: "record", label, navigation, level }, prerequisites);
+}
+
+export function graphNodeItem(node: ProgressionGraphNodeView): GraphItem {
+  return {
+    kind: node.kind,
+    label: node.label,
+    level: node.level ?? undefined,
+    navigation: node.navigation ?? undefined,
+    subjectKey: node.subject.kind === "requirement" ? node.subject.key : undefined,
+  };
+}
+
+export function startGraphForItem(
+  item: GraphItem,
+  prerequisites: Requirements = [],
+): GraphModel {
+  const id = graphItemId(item)!;
   return {
     anchor: id,
-    nodes: new Map([[id, { kind: "record", label, navigation, level }]]),
+    nodes: new Map([[id, item]]),
     requirements: new Map(prerequisites.length ? [[id, prerequisites]] : []),
     access: new Map(),
   };
@@ -354,20 +372,7 @@ export function* branchChoices(
     case "graph":
       for (const { neighbor, route } of view.page.links) {
         if (subjectId(neighbor.subject) === id) continue;
-        yield access(
-          {
-            kind: neighbor.kind,
-            label: neighbor.label,
-            level: neighbor.level ?? undefined,
-            navigation: neighbor.navigation ?? undefined,
-            subjectKey:
-              neighbor.subject.kind === "requirement"
-                ? neighbor.subject.key
-                : undefined,
-          },
-          route,
-          view.direction === "incoming",
-        );
+        yield access(graphNodeItem(neighbor), route, view.direction === "incoming");
       }
       for (const record of view.page.dependents) yield* dependentChoices(id, record);
       break;

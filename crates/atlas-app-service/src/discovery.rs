@@ -345,9 +345,8 @@ fn product_group(d: &QueryFieldDefinition) -> ProductGroup {
     }
     match path.split('.').next().unwrap_or("") {
         "body" | "abilities" | "skills" | "actions" => ProductGroup::Creatures,
-        "level" | "has_description" | "has_prerequisites" | "has_dependents" => {
-            ProductGroup::Common
-        }
+        "level" | "has_description" | "has_prerequisites" | "has_dependents"
+        | "has_progression" => ProductGroup::Common,
         "hazard" => ProductGroup::Hazards,
         "physical" | "ammo" | "weapon" | "armor" | "shield" | "consumable" | "equipment"
         | "backpack" | "treasure" => ProductGroup::Equipment,

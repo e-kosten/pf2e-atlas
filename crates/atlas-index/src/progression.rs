@@ -114,38 +114,6 @@ impl SqliteIndexReader {
         .collect()
     }
 
-    /// Returns whether the record has prerequisite dependents when any progression is available.
-    pub fn progression_availability(&self, key: &RecordKey) -> Result<Option<bool>, IndexError> {
-        if !crate::reference_pack_applies(
-            self.context().reference_preparation.as_ref(),
-            "pf2e",
-            key.pack().as_str(),
-        ) {
-            return Ok(None);
-        }
-        self.count_statement();
-        let availability = self
-            .native()?
-            .query_row(
-                &format!(
-                    "SELECT {HAS_PREREQUISITE_DEPENDENTS},
-                        EXISTS(SELECT 1 FROM record_progression p WHERE p.record_id=r.record_id)
-                        OR (({ANCESTRY_FEAT_MATCH}) AND EXISTS(
-                            SELECT 1 FROM record_progression pool
-                            WHERE pool.ancestry_access_json IS NOT NULL AND {HERITAGE_ACCESS_MATCH}
-                        ))
-                     FROM records r WHERE r.key=?1"
-                ),
-                [key.to_string()],
-                |row| Ok((row.get::<_, bool>(0)?, row.get::<_, bool>(1)?)),
-            )
-            .optional()?;
-        Ok(
-            availability
-                .and_then(|(dependents, other)| (dependents || other).then_some(dependents)),
-        )
-    }
-
     pub fn prerequisite_branches(
         &self,
         keys: &[RecordKey],
@@ -1328,10 +1296,19 @@ mod tests {
     }
 
     #[test]
-    fn checked_grants_reject_an_unsupported_pack_at_either_endpoint_before_decoding() {
-        for unsupported in ["feats-srd", "classfeatures"] {
-            let (mut input, preparation_hash) =
-                progression_fixture([(unsupported.into(), Some("sf2e".into()))].into());
+    fn checked_grants_reject_unsupported_endpoints_before_decoding() {
+        for unsupported in [Some("feats-srd"), Some("classfeatures"), None] {
+            let pack_systems = unsupported
+                .map(|pack| (pack.into(), Some("sf2e".into())))
+                .into_iter()
+                .collect();
+            let (mut input, preparation_hash) = progression_fixture(pack_systems);
+            let (pack, document_kind) = if unsupported.is_none() {
+                ("macros", "Macro")
+            } else {
+                ("classfeatures", "Item")
+            };
+            let uuid = format!("Compendium.pf2e.{pack}.{document_kind}.grantedfeat00001");
             let mut provider = record(
                 "feats-srd",
                 "Item",
@@ -1342,19 +1319,23 @@ mod tests {
                         "traits": {"value": ["archetype", "dedication"]},
                         "rules": [{
                             "key": "GrantItem",
-                            "uuid": "Compendium.pf2e.classfeatures.Item.grantedfeat00001"
+                            "uuid": uuid
                         }]
                     }
                 }),
             );
-            let mut target = record(
-                "classfeatures",
-                "Item",
+            let target_source = if document_kind == "Macro" {
+                json!({
+                    "_id": "grantedfeat00001", "name": "Macro",
+                    "type": "script", "command": ""
+                })
+            } else {
                 json!({
                     "_id": "grantedfeat00001", "name": "Granted Option", "type": "feat",
                     "system": {"category": "skill", "level": {"value": 4}}
-                }),
-            );
+                })
+            };
+            let mut target = record(pack, document_kind, target_source);
             provider
                 .preparation_context_hash
                 .clone_from(&preparation_hash);
@@ -1387,10 +1368,31 @@ mod tests {
                         .checked_progression_grants(key, direction)
                         .unwrap()
                         .is_empty(),
-                    "{unsupported}: {direction:?}",
+                    "{unsupported:?} {document_kind}: {direction:?}",
                 );
             }
             assert_eq!(reader.read_metrics().source_body_decodes, 0);
+            assert_eq!(
+                reader.progression_availability(&provider_key).unwrap(),
+                None
+            );
+            let filter = crate::query::parse_where("has_progression == true").unwrap();
+            assert!(
+                reader
+                    .eligible_keys(
+                        &filter,
+                        Some(&[provider_key, target_key]),
+                        atlas_domain::ResultSort::attribute(
+                            atlas_domain::SortField::Name,
+                            atlas_domain::SortDirection::Asc,
+                        ),
+                        0,
+                        2,
+                    )
+                    .unwrap()
+                    .keys
+                    .is_empty()
+            );
         }
     }
 
@@ -1487,11 +1489,17 @@ mod tests {
         let dependant: RecordKey = "items:dependentxxxxxxx".parse().unwrap();
         let reader = crate::test_support::open_reader(&path).unwrap();
         assert_eq!(
-            reader.progression_availability(&target).unwrap(),
+            reader
+                .progression_availability(&target)
+                .unwrap()
+                .map(|availability| availability.has_dependents),
             Some(true)
         );
         assert_eq!(
-            reader.progression_availability(&dependant).unwrap(),
+            reader
+                .progression_availability(&dependant)
+                .unwrap()
+                .map(|availability| availability.has_dependents),
             Some(false)
         );
         assert_eq!(
@@ -1500,6 +1508,28 @@ mod tests {
                 .unwrap(),
             None
         );
+        let unlinked: RecordKey = "classfeatures:eZNCckLzbH3GyncH".parse().unwrap();
+        let scope = [target.clone(), dependant.clone(), unlinked.clone()];
+        let matching = |value| {
+            let query = crate::query::parse_where(&format!("has_progression == {value}")).unwrap();
+            reader
+                .eligible_keys(
+                    &query,
+                    Some(&scope),
+                    atlas_domain::ResultSort::attribute(
+                        atlas_domain::SortField::Name,
+                        atlas_domain::SortDirection::Asc,
+                    ),
+                    0,
+                    12,
+                )
+                .unwrap()
+                .keys
+                .into_iter()
+                .collect::<std::collections::BTreeSet<_>>()
+        };
+        assert_eq!(matching(true), [target.clone(), dependant.clone()].into());
+        assert_eq!(matching(false), [unlinked].into());
         let progression = reader.read_progression(&dependant).unwrap().unwrap();
         assert_eq!(progression.requirements.len(), 2);
         assert!(matches!(

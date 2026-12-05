@@ -15168,6 +15168,16 @@
         ],
         "type": "object"
       },
+      "ProgressionBrowseCategory": {
+        "enum": [
+          "skills",
+          "classes",
+          "ancestries",
+          "archetypes",
+          "companions"
+        ],
+        "type": "string"
+      },
       "ProgressionDepth": {
         "enum": [
           "direct",
@@ -15213,6 +15223,92 @@
           "title",
           "requirements",
           "witnesses"
+        ],
+        "type": "object"
+      },
+      "ProgressionFinderInput": {
+        "oneOf": [
+          {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "search"
+                ],
+                "type": "string"
+              },
+              "text": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "text",
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "category": {
+                "$ref": "#/components/schemas/ProgressionBrowseCategory"
+              },
+              "kind": {
+                "enum": [
+                  "browse"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "category",
+              "kind"
+            ],
+            "type": "object"
+          }
+        ]
+      },
+      "ProgressionFinderRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "artifact_generation": {
+            "type": "string"
+          },
+          "input": {
+            "$ref": "#/components/schemas/ProgressionFinderInput"
+          },
+          "offset": {
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "artifact_generation",
+          "input",
+          "offset"
+        ],
+        "type": "object"
+      },
+      "ProgressionFinderView": {
+        "properties": {
+          "artifact_generation": {
+            "type": "string"
+          },
+          "matches": {
+            "items": {
+              "$ref": "#/components/schemas/ProgressionMatchView"
+            },
+            "type": "array"
+          },
+          "next_offset": {
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "artifact_generation",
+          "matches"
         ],
         "type": "object"
       },
@@ -15390,6 +15486,59 @@
           "required_dedications"
         ],
         "type": "string"
+      },
+      "ProgressionMatchView": {
+        "oneOf": [
+          {
+            "properties": {
+              "description": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "kind": {
+                "enum": [
+                  "subject"
+                ],
+                "type": "string"
+              },
+              "node": {
+                "$ref": "#/components/schemas/ProgressionGraphNodeView"
+              }
+            },
+            "required": [
+              "node",
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "skill"
+                ],
+                "type": "string"
+              },
+              "label": {
+                "type": "string"
+              },
+              "ranks": {
+                "items": {
+                  "$ref": "#/components/schemas/ProgressionGraphNodeView"
+                },
+                "type": "array"
+              }
+            },
+            "required": [
+              "label",
+              "ranks",
+              "kind"
+            ],
+            "type": "object"
+          }
+        ]
       },
       "ProgressionOverviewView": {
         "properties": {
@@ -16197,6 +16346,149 @@
             ]
           }
         ]
+      },
+      "ProgressionSubjectRead": {
+        "oneOf": [
+          {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "overview"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "direction": {
+                "$ref": "#/components/schemas/ProgressionPathDirection"
+              },
+              "kind": {
+                "enum": [
+                  "connections"
+                ],
+                "type": "string"
+              },
+              "offset": {
+                "minimum": 0,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "direction",
+              "offset",
+              "kind"
+            ],
+            "type": "object"
+          }
+        ]
+      },
+      "ProgressionSubjectRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "artifact_generation": {
+            "type": "string"
+          },
+          "key": {
+            "type": "string"
+          },
+          "read": {
+            "$ref": "#/components/schemas/ProgressionSubjectRead"
+          }
+        },
+        "required": [
+          "artifact_generation",
+          "key",
+          "read"
+        ],
+        "type": "object"
+      },
+      "ProgressionSubjectResult": {
+        "oneOf": [
+          {
+            "properties": {
+              "context": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "incoming": {
+                "$ref": "#/components/schemas/ProgressionGraphPageView"
+              },
+              "kind": {
+                "enum": [
+                  "overview"
+                ],
+                "type": "string"
+              },
+              "node": {
+                "$ref": "#/components/schemas/ProgressionGraphNodeView"
+              },
+              "outgoing": {
+                "$ref": "#/components/schemas/ProgressionGraphPageView"
+              }
+            },
+            "required": [
+              "node",
+              "incoming",
+              "outgoing",
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "direction": {
+                "$ref": "#/components/schemas/ProgressionPathDirection"
+              },
+              "kind": {
+                "enum": [
+                  "connections"
+                ],
+                "type": "string"
+              },
+              "offset": {
+                "minimum": 0,
+                "type": "integer"
+              },
+              "page": {
+                "$ref": "#/components/schemas/ProgressionGraphPageView"
+              }
+            },
+            "required": [
+              "direction",
+              "offset",
+              "page",
+              "kind"
+            ],
+            "type": "object"
+          }
+        ]
+      },
+      "ProgressionSubjectView": {
+        "properties": {
+          "artifact_generation": {
+            "type": "string"
+          },
+          "key": {
+            "type": "string"
+          },
+          "result": {
+            "$ref": "#/components/schemas/ProgressionSubjectResult"
+          }
+        },
+        "required": [
+          "artifact_generation",
+          "key",
+          "result"
+        ],
+        "type": "object"
       },
       "ProgressionView": {
         "properties": {
@@ -30441,6 +30733,100 @@
               }
             },
             "description": "Application or browser contract conflict"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AppError"
+                }
+              }
+            },
+            "description": "Atlas error"
+          }
+        }
+      }
+    },
+    "/api/progression/find": {
+      "post": {
+        "operationId": "findProgressionSubjects",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProgressionFinderRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProgressionFinderView"
+                }
+              }
+            },
+            "description": "Progression finder entries"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConflictResponse"
+                }
+              }
+            },
+            "description": "Reference generation or browser contract conflict"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AppError"
+                }
+              }
+            },
+            "description": "Atlas error"
+          }
+        }
+      }
+    },
+    "/api/progression/subject": {
+      "post": {
+        "operationId": "progressionSubject",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProgressionSubjectRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProgressionSubjectView"
+                }
+              }
+            },
+            "description": "Progression requirement and its connections"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConflictResponse"
+                }
+              }
+            },
+            "description": "Reference generation or browser contract conflict"
           },
           "default": {
             "content": {

@@ -133,7 +133,7 @@ pub(crate) fn compile_progression_from_anchor(
     Ok(format!("r.record_id IN (SELECT source FROM ({edges}))"))
 }
 
-fn connection_sql(
+pub(crate) fn connection_sql(
     reader: Option<&SqliteIndexReader>,
     link_types: &BTreeSet<ProgressionLinkType>,
     endpoint: Option<(&RecordKey, SourceRelationshipDirection)>,
