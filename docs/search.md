@@ -16,9 +16,8 @@ to open it. With no suggestion highlighted, Enter runs a search. Exact names
 and aliases can appear as result cards while Atlas finishes ranking the page.
 Your filters apply to both suggestions and exact matches.
 
-After you run a search, **Did you mean?** can suggest a corrected name or
-description. **Possible spellings** offers a choice when several corrections
-are plausible. Select a suggestion to search again with the same filters.
+After you run a search, **Did you mean?** can offer one or more corrections for a
+name or description. Select a suggestion to search again with the same filters.
 Select **Dismiss** beside a spelling or filter hint to hide it for the current
 search. Submitting the query again can show the hint again.
 

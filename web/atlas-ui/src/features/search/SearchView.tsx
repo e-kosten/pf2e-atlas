@@ -491,9 +491,7 @@ export function SearchView({
                   <span role="status">
                     {recovery.kind === "clear_filters"
                       ? "An exact match is outside your filters."
-                      : recovery.queries.length === 1
-                        ? "Did you mean?"
-                        : "Possible spellings"}
+                      : "Did you mean?"}
                   </span>
                   <div className="search-recovery__actions">
                     {recovery.kind === "clear_filters" ? (
