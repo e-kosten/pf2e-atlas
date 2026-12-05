@@ -71,6 +71,15 @@ test("advancement retains split tracks, qualified slots and archetype thresholds
     .press("Enter");
   const table = page.getByRole("table", { name: "Spell slots by character level" });
   await expect(table.getByRole("row")).toHaveCount(21);
+  const scroller = page.getByRole("region", { name: "Spell slot schedule" });
+  await expect
+    .poll(() =>
+      scroller.evaluate((element) => element.scrollWidth > element.clientWidth),
+    )
+    .toBe(true);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(430);
+  await scroller.focus();
+  await expect(scroller).toBeFocused();
   await expect(table.getByText("0+1*").first()).toBeVisible();
   await expect(page.getByRole("link", { name: "Supreme Incarnation" })).toBeVisible();
 

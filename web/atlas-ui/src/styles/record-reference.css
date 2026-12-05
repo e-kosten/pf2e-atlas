@@ -935,6 +935,7 @@
   --progression-branch-inset: 12px;
   --progression-action-size: 36px;
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--space-section);
   min-inline-size: 0;
 }

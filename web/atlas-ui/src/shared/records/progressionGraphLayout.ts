@@ -8,6 +8,7 @@ import {
   accessLabel,
   connectionRoles,
   connectionStyles,
+  graphLevelLabel,
 } from "./progressionGraphPresentation";
 
 export type GraphPoint = { x: number; y: number };
@@ -587,12 +588,13 @@ function renderLayout(
 ): GraphLayout {
   const nodes = [...graph.items].map(([id, data]): ProgressionNode => {
     const { x, y, width, height } = boxes.get(id)!;
+    const level = graphLevelLabel(data);
     return {
       id,
       data,
       position: { x, y },
       size: { width, height },
-      ariaLabel: data.level != null ? `${data.label}, Level ${data.level}` : data.label,
+      ariaLabel: level ? `${data.label}, ${level}` : data.label,
     };
   });
   const edges = [...graph.relations.values()].map((relation): ProgressionEdge => {

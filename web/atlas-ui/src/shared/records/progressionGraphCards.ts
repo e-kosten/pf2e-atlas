@@ -5,6 +5,7 @@ import {
   type GraphItem,
   type GraphContents,
 } from "./progressionGraphModel";
+import { graphLevelLabel } from "./progressionGraphPresentation";
 
 export function cardLabel(item: GraphItem) {
   if (item.kind === "all_of") return "ALL";
@@ -13,9 +14,9 @@ export function cardLabel(item: GraphItem) {
 }
 
 export function cardMetadata(item: GraphItem) {
-  if (item.navigation?.spell_rank != null) return `Rank ${item.navigation.spell_rank}`;
-  if (item.level != null) return `Level ${item.level}`;
-  if (item.kind === "unresolved") return "Source text";
+  return (
+    graphLevelLabel(item) ?? (item.kind === "unresolved" ? "Source text" : undefined)
+  );
 }
 
 export async function measureProgressionCards(

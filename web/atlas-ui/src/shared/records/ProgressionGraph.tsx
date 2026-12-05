@@ -73,6 +73,7 @@ import {
   connectionTreatment,
   downstreamConnections,
   type ConnectionTreatment,
+  graphLevelLabel,
 } from "./progressionGraphPresentation";
 import { ProgressionError } from "./ProgressionError";
 import {
@@ -561,6 +562,7 @@ function GraphWorkspace({
         ({ source, target }) => source === selected || target === selected,
       );
   const item = contents.items.get(selected) ?? contents.items.get(frame.graph.anchor)!;
+  const level = graphLevelLabel(item);
   const navigation = item.navigation;
   const hiding = graph.operation("hide");
   const ordinaryConnections = connections.filter((edge) => !edge.accessOnly);
@@ -724,9 +726,7 @@ function GraphWorkspace({
             item.linkLabel &&
             item.label.slice(item.linkLabel.length)}
         </h4>
-        {!connector && item.level != null && (
-          <div className="progression-graph__meta">Level {item.level}</div>
-        )}
+        {!connector && level && <div className="progression-graph__meta">{level}</div>}
         {connector && selectedTreatment === "multiple" && (
           <div className="progression-graph__meta">
             {connectionRoles(connector)
