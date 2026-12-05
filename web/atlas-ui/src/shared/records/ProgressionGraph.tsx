@@ -613,6 +613,22 @@ function GraphWorkspace({
   const selectedTreatment = connector && connectionTreatment(connector);
   const upstream = graph.inspection.get("up");
   const downstream = graph.inspection.get("down");
+  const connectorAccess = new Map(connector?.access?.map((route) => [route.id, route]));
+  let optionRequirements = connector?.optionRequirements;
+  for (const {
+    route,
+    optionRequirements: requirements,
+  } of graph.connectorOffers.values()) {
+    connectorAccess.set(route.id, route);
+    if (!optionRequirements?.length) optionRequirements = requirements;
+  }
+  const targetLevel = connector && contents.items.get(connector.target)?.level;
+  const offerLevelOnTarget =
+    selectedTreatment === "prerequisite" &&
+    targetLevel != null &&
+    [...connectorAccess.values()].some(
+      ({ kind, level }) => kind === "offer" && level === targetLevel,
+    );
   const groups = {
     up: inspectorGroups(selected, "up", contents, layout.edges, upstream?.rows ?? []),
     down: inspectorGroups(
@@ -625,8 +641,8 @@ function GraphWorkspace({
   };
 
   const accessConnectors = new Set<string>();
-  for (const row of [...(upstream?.rows ?? []), ...(downstream?.rows ?? [])]) {
-    if (row.choice.kind === "access" && row.connector)
+  for (const row of [...groups.up, ...groups.down].flatMap(({ rows }) => rows)) {
+    if ("choice" in row && row.choice.kind === "access" && row.connector)
       accessConnectors.add(row.connector);
   }
 
@@ -844,7 +860,12 @@ function GraphWorkspace({
                   ] as const
                 ).map(([id, other, end]) => (
                   <li key={id}>
-                    <div className="progression-graph__endpoint-role">{end}</div>
+                    <div className="progression-graph__endpoint-role">
+                      {end}
+                      {offerLevelOnTarget &&
+                        id === connector.target &&
+                        ` · Level ${targetLevel}`}
+                    </div>
                     <RelationshipRow
                       label={endpointLabel(contents, id, other)}
                       icon={<LocateFixed aria-hidden="true" size={14} />}
@@ -854,60 +875,74 @@ function GraphWorkspace({
                 ))}
               </ul>
             </div>
-            {connector.access && (
+            {connectorAccess.size > 0 && (
               <section className="progression-graph__requirements">
                 <ul className="progression-graph__rows">
-                  {!connector.accessOnly && !connector.reference && (
-                    <li>
-                      <strong>
-                        {connector.alternative
-                          ? "Alternative prerequisite"
-                          : "Prerequisite"}
-                      </strong>
-                    </li>
-                  )}
-                  {connector.access.map((route) => (
-                    <li key={route.id}>
-                      <strong>{accessLabel(route)}</strong>
-                      {route.label !== accessLabel(route) && (
-                        <div className="progression-graph__meta">{route.label}</div>
-                      )}
-                      {route.feat_level != null && (
-                        <div className="progression-graph__meta">
-                          Printed level {route.feat_level}
-                        </div>
-                      )}
-                      {route.selector_level != null && (
-                        <div className="progression-graph__meta">
-                          Selector level {route.selector_level}
-                        </div>
-                      )}
-                      {route.notes?.map((note, index) => (
-                        <div className="progression-graph__meta" key={index}>
-                          {note}
-                        </div>
-                      ))}
-                      {route.evidence && (
-                        <AtlasLink
-                          {...recordDestination({
-                            recordKey: route.evidence.record_key,
-                            selection: route.evidence,
-                          })}
-                          onClick={(event) => showReference(event, route.evidence!)}
-                        >
-                          Source
-                        </AtlasLink>
-                      )}
-                    </li>
-                  ))}
+                  {!connector.accessOnly &&
+                    !connector.reference &&
+                    selectedTreatment !== "prerequisite" && (
+                      <li>
+                        <strong>
+                          {connector.alternative
+                            ? "Alternative prerequisite"
+                            : "Prerequisite"}
+                        </strong>
+                      </li>
+                    )}
+                  {[...connectorAccess.values()].map((route) => {
+                    const sharedOffer =
+                      selectedTreatment === "prerequisite" && route.kind === "offer";
+                    const label =
+                      sharedOffer &&
+                      (route.level == null || route.level === targetLevel)
+                        ? route.label
+                        : accessLabel(route);
+                    return (
+                      <li key={route.id}>
+                        <strong>{label}</strong>
+                        {route.label !== label && (
+                          <div className="progression-graph__meta">{route.label}</div>
+                        )}
+                        {route.feat_level != null &&
+                          (!sharedOffer ||
+                            !offerLevelOnTarget ||
+                            route.feat_level !== targetLevel) && (
+                            <div className="progression-graph__meta">
+                              Printed level {route.feat_level}
+                            </div>
+                          )}
+                        {route.selector_level != null && (
+                          <div className="progression-graph__meta">
+                            Selector level {route.selector_level}
+                          </div>
+                        )}
+                        {route.notes?.map((note, index) => (
+                          <div className="progression-graph__meta" key={index}>
+                            {note}
+                          </div>
+                        ))}
+                        {route.evidence && (
+                          <AtlasLink
+                            {...recordDestination({
+                              recordKey: route.evidence.record_key,
+                              selection: route.evidence,
+                            })}
+                            onClick={(event) => showReference(event, route.evidence!)}
+                          >
+                            Source
+                          </AtlasLink>
+                        )}
+                      </li>
+                    );
+                  })}
                 </ul>
-                {!!connector.optionRequirements?.length && (
+                {!!optionRequirements?.length && (
                   <details>
                     <summary>
                       Prerequisites for {contents.items.get(connector.target)?.label}
                     </summary>
                     <AccessRequirements
-                      requirements={connector.optionRequirements}
+                      requirements={optionRequirements}
                       onReference={showReference}
                     />
                   </details>
@@ -947,6 +982,11 @@ function GraphWorkspace({
                   ? upstream
                   : downstream;
               const sections = groups[direction];
+              const conjunction = layout.edges.find(({ id }) =>
+                sections.some(
+                  ({ conjunctionConnector }) => conjunctionConnector === id,
+                ),
+              );
               const count = sections.reduce(
                 (total, { rows }) => total + rows.length,
                 0,
@@ -970,6 +1010,15 @@ function GraphWorkspace({
                   title={title}
                   direction={direction}
                   controlLabel={providersOnly ? "access providers" : undefined}
+                  headingActions={
+                    conjunction && (
+                      <InspectConnection
+                        edge={conjunction}
+                        contents={contents}
+                        onInspect={rowHandlers.onInspect}
+                      />
+                    )
+                  }
                   branch={statuses?.get(direction)}
                   inspection={inspection}
                   count={count}
@@ -1410,6 +1459,7 @@ function GraphActionError({
 function DirectionSection({
   title,
   controlLabel,
+  headingActions,
   direction,
   branch,
   inspection,
@@ -1424,6 +1474,7 @@ function DirectionSection({
 }: {
   title: string;
   controlLabel?: string;
+  headingActions?: ReactNode;
   direction: GraphDirection;
   branch?: BranchStatus;
   inspection?: { rows: InspectedChoice[]; pending: boolean; error?: Error };
@@ -1472,6 +1523,7 @@ function DirectionSection({
           )}
         </h5>
         <div className="progression-graph__section-actions">
+          {headingActions}
           {canExpand && (
             <Button
               type="text"

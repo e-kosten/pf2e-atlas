@@ -1,6 +1,10 @@
 import {
+  directPrerequisitePeers,
   graphSubject,
+  independentPrerequisitePath,
   isJoin,
+  isSupersededOffer,
+  witnessId,
   type GraphContents,
   type GraphDirection,
   type GraphItem,
@@ -42,7 +46,7 @@ export function inspectorGroups(
   const referenceIds = new Set<string>();
   for (const row of inspected) {
     if (row.choice.kind !== "access") {
-      relationships.push(row);
+      relationships.push({ ...row });
       if (row.connector) relationIds.add(row.connector);
     } else if (row.choice.route.kind === "reference") {
       references.push(row);
@@ -51,19 +55,70 @@ export function inspectorGroups(
   }
 
   const selectedItem = contents.items.get(selected);
+  const independentWitness = witnessId(selected, independentPrerequisitePath);
+  const conjunction =
+    direction === "up"
+      ? [...contents.relations.values()].find(
+          ({ witness, source }) =>
+            witness === independentWitness &&
+            contents.items.get(source)?.kind === "all_of",
+        )
+      : undefined;
+  const conjunctionEdge = conjunction
+    ? painted.find(({ witness }) => witness === independentWitness)
+    : undefined;
+  const simplifiedInputs =
+    conjunctionEdge && conjunction && conjunctionEdge.source !== conjunction.source
+      ? [...contents.relations.values()].filter(
+          ({ source, target }) =>
+            source === conjunctionEdge.source && target === conjunction.source,
+        )
+      : [];
+  const simplifiedInput =
+    simplifiedInputs.length === 1 ? simplifiedInputs[0] : undefined;
+  if (simplifiedInput) {
+    const row = relationships.find(
+      (row) => inspectorRowKey(row) === simplifiedInput.witness,
+    );
+    if (row) row.connector = conjunctionEdge?.id;
+  }
+  const represented = new Set(relationships.map(inspectorRowKey));
   const paintedIds = new Set(painted.map(({ id }) => id));
   const known =
     selectedItem && !graphSubject(selectedItem) ? contents.relations.values() : painted;
-  for (const edge of known) {
+  const candidates = conjunction
+    ? [
+        ...known,
+        ...[...contents.relations.values()].filter(
+          ({ target }) => target === conjunction.source,
+        ),
+      ]
+    : known;
+  for (const edge of candidates) {
     if (
       edge.accessOnly ||
-      (direction === "up" ? edge.target : edge.source) !== selected
+      (conjunction && edge.witness === independentWitness) ||
+      ((direction === "up" ? edge.target : edge.source) !== selected &&
+        edge.target !== conjunction?.source)
     )
       continue;
     if ((edge.reference ? referenceIds : relationIds).has(edge.id)) continue;
     const row = knownRow(edge, direction);
-    if (row) (edge.reference ? references : relationships).push(row);
+    if (!row || represented.has(row.id)) continue;
+    represented.add(row.id);
+    (edge.reference ? references : relationships).push(row);
   }
+
+  const direct = directPrerequisitePeers(
+    selected,
+    direction,
+    contents,
+    painted,
+    inspected,
+  );
+  const distinctAccess = access.filter(
+    (row) => !("choice" in row) || !isSupersededOffer(row.choice, direction, direct),
+  );
 
   function knownRow(
     edge: GraphRelation,
@@ -92,7 +147,12 @@ export function inspectorGroups(
         : (edge.witness ?? edge.id),
       item,
       node,
-      connector: paintedIds.has(edge.id) ? edge.id : undefined,
+      connector:
+        edge.id === simplifiedInput?.id
+          ? conjunctionEdge?.id
+          : paintedIds.has(edge.id)
+            ? edge.id
+            : undefined,
       selectCard: direction === "up" && isJoin(contents.items.get(edge.target)!),
       alternative: edge.alternative,
       inputs,
@@ -110,8 +170,12 @@ export function inspectorGroups(
               ? "All of"
               : "Prerequisites",
       rows: relationships,
+      conjunctionConnector: conjunctionEdge?.id,
     },
-    { title: direction === "up" ? "Available through" : "Access routes", rows: access },
+    {
+      title: direction === "up" ? "Available through" : "Access routes",
+      rows: distinctAccess,
+    },
     {
       title: direction === "up" ? "Referenced record" : "Referenced by",
       rows: references,

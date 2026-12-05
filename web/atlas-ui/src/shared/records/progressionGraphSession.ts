@@ -30,7 +30,10 @@ import {
   graphDirections,
   hideOtherBranches,
   recordId,
+  directPrerequisitePeers,
   graphSubject,
+  isDirectPrerequisite,
+  isSupersededOffer,
   startGraph,
   type GraphBranchPage,
   type GraphContents,
@@ -438,16 +441,30 @@ export function useProgressionGraph(
     };
   }, [client, initialGraph, key, preferredOrientation, surface]);
 
-  const { branches, reads, inspection, shortcuts, retries } = useMemo(() => {
+  const branchState = useMemo(() => {
     const branches = new Map<string, Map<GraphDirection, BranchStatus>>();
     const reads = new Map<string, BranchRead>();
     const inspection = new Map<GraphDirection, BranchInspection>();
+    const connectorOffers = new Map<string, Extract<GraphChoice, { kind: "access" }>>();
     const shortcuts = new Map<string, GraphChoice[]>();
     const retries = new Map<GraphDirection, BranchRead[]>();
-    const result = { branches, reads, inspection, shortcuts, retries, cacheVersion };
+    const result = {
+      branches,
+      reads,
+      inspection,
+      connectorOffers,
+      shortcuts,
+      retries,
+      cacheVersion,
+    };
     if (!frame || staleError) return result;
     const painted = choiceConnectors(frame.canvas);
+    const prerequisite =
+      connector && isDirectPrerequisite(connector, frame.contents)
+        ? connector
+        : undefined;
     const priority = new Set([selected, ...visible]);
+    if (prerequisite) priority.add(prerequisite.target);
     for (const id of new Set([...priority, ...frame.canvas.items.keys()])) {
       const item = frame.canvas.items.get(id);
       if (!item || !graphSubject(item)) continue;
@@ -461,7 +478,31 @@ export function useProgressionGraph(
       branches.set(id, statuses);
       for (const direction of graphDirections) {
         const inspect = id === selected && !connector;
-        const scan = scanBranch(client, overview, item, direction, inspect);
+        const inspectOffer = id === prerequisite?.target && direction === "up";
+        const scan = scanBranch(
+          client,
+          overview,
+          item,
+          direction,
+          inspect || inspectOffer,
+        );
+        if (
+          prerequisite &&
+          (inspectOffer || (id === prerequisite.source && direction === "down"))
+        ) {
+          for (const choice of scan.choices.values()) {
+            if (
+              choice.kind === "access" &&
+              choice.route.kind === "offer" &&
+              choice.source === prerequisite.source &&
+              choice.target === prerequisite.target
+            ) {
+              const existing = connectorOffers.get(choice.route.id);
+              if (!existing?.optionRequirements.length)
+                connectorOffers.set(choice.route.id, choice);
+            }
+          }
+        }
         const operation = operations.get(actionKey(id, direction));
         const rows = [...scan.choices.values()].map((choice) => ({
           choice,
@@ -470,8 +511,28 @@ export function useProgressionGraph(
         const unseen = rows
           .filter(({ connector }) => !connector)
           .map(({ choice }) => choice);
+        const prerequisitePeers = unseen.some(
+          (choice) => choice.kind === "access" && choice.route.kind === "offer",
+        )
+          ? directPrerequisitePeers(
+              id,
+              direction,
+              frame.contents,
+              frame.canvas.relations.values(),
+              rows,
+            )
+          : undefined;
+        const expandable = prerequisitePeers
+          ? unseen.filter(
+              (choice) => !isSupersededOffer(choice, direction, prerequisitePeers),
+            )
+          : unseen;
         if (inspect) {
-          inspection.set(direction, { rows, pending: scan.pending, error: scan.error });
+          inspection.set(direction, {
+            rows,
+            pending: scan.pending,
+            error: scan.error,
+          });
           retries.set(direction, scan.retries);
         }
         if (priority.has(id))
@@ -479,19 +540,21 @@ export function useProgressionGraph(
 
         const key = actionKey(id, direction);
         const small =
-          unseen.length &&
+          expandable.length &&
           !scan.pending &&
           !scan.error &&
-          fitsShortcut(frame, item, unseen);
-        if (small) shortcuts.set(key, unseen);
+          fitsShortcut(frame, item, expandable);
+        if (small) shortcuts.set(key, expandable);
         if (operation?.status === "pending") statuses.set(direction, operation);
         else if (operation?.status === "failed")
           statuses.set(direction, { ...operation, confirmed: true });
         else if (small) statuses.set(direction, { status: "ready" });
-        else if (unseen.length || scan.error || (scan.pending && rows.length))
+        else if (expandable.length || scan.error || (scan.pending && rows.length))
           statuses.set(direction, { status: "inspect" });
         else
-          statuses.set(direction, { status: scan.pending ? "checking" : "exhausted" });
+          statuses.set(direction, {
+            status: scan.pending ? "checking" : "exhausted",
+          });
       }
     }
     return result;
@@ -506,6 +569,9 @@ export function useProgressionGraph(
     staleError,
     visible,
   ]);
+
+  const { branches, reads, inspection, connectorOffers, shortcuts, retries } =
+    branchState;
 
   useEffect(() => {
     const owner = attachment.current;
@@ -730,6 +796,7 @@ export function useProgressionGraph(
     selectConnector,
     branches,
     inspection,
+    connectorOffers,
     bookmark: saved.bookmark,
     rememberBookmark,
     retryInspection,
