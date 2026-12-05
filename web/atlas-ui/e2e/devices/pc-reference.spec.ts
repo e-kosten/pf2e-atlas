@@ -48,9 +48,10 @@ async function openRuleLinks(
     info,
   );
   const page = "page" in scope ? scope.page() : scope;
-  const modal = page.getByRole("dialog", { name: "Rule links", exact: true });
-  await expect(modal).toBeVisible();
-  return modal;
+  await expect(
+    page.getByRole("dialog", { name: "Rule links", exact: true }),
+  ).toBeVisible();
+  return page.getByRole("dialog", { name: /^(Rule links|Find a rule for .+)$/ });
 }
 
 async function createParty(
@@ -169,10 +170,26 @@ test("rule pagination restarts after a reference library change and links the re
     const pane = page.getByRole("tabpanel", { name: "Progression", exact: true });
     const shortcut = pane.getByRole("button", { name: "Find rule for Night sight" });
     await activate(shortcut, info);
-    const modal = page.getByRole("dialog", { name: "Rule links", exact: true });
+    const modal = page.getByRole("dialog", { name: "Find a rule for Night sight" });
     await expect(
-      modal.getByRole("heading", { name: "Find rule for Night sight" }),
+      modal.getByRole("heading", { name: "Find a rule for Night sight" }),
     ).toBeVisible();
+    await expect(modal.getByRole("button", { name: "Back to rule links" })).toHaveCount(
+      0,
+    );
+    await activate(modal.getByRole("button", { name: "Close", exact: true }), info);
+    await expect(modal).toBeHidden();
+    await expect(progression).toHaveAttribute("aria-selected", "true");
+    await expect(shortcut).toBeFocused();
+    await activate(shortcut, info);
+    await expect(modal).toBeVisible();
+    if (!info.project.use.hasTouch) {
+      await page.keyboard.press("Escape");
+      await expect(modal).toBeHidden();
+      await expect(progression).toHaveAttribute("aria-selected", "true");
+      await expect(shortcut).toBeFocused();
+      await activate(shortcut, info);
+    }
     const search = page.getByRole("searchbox", { name: "Search Atlas rules" });
     await search.fill("Darkvision");
     await search.press("Enter");
@@ -201,7 +218,9 @@ test("rule pagination restarts after a reference library change and links the re
     const pickerUrl = page.url();
     await activate(page.getByRole("button", { name: "Link this rule" }), info);
     await linkStarted.promise;
-    await expect(modal.getByRole("button", { name: "Cancel" })).toBeDisabled();
+    await expect(modal.getByRole("button", { name: "Close", exact: true })).toHaveCount(
+      0,
+    );
     await page.evaluate(
       () =>
         new Promise<void>((resolve) => {
@@ -558,8 +577,9 @@ test("Pathbuilder character rules stay shared between parties and encounters", a
     );
     await requestStarted;
     const task = reference.getByRole("region", { name: "Ability search" });
+    await expect(reference).toHaveAccessibleName("Find a rule for Night sight");
     await expect(
-      task.getByRole("heading", { name: "Find rule for Night sight" }),
+      task.getByRole("button", { name: "Back to rule links" }),
     ).toBeVisible();
     await expect(task.getByText("Searching Atlas…", { exact: true })).toBeVisible();
     await expect(task.getByText(/No rules found/)).toHaveCount(0);
@@ -790,7 +810,12 @@ test("an empty saved sheet imports into the same character and returns focus", a
       dialog.getByText("Could not review character", { exact: true }),
     ).toBeVisible();
     await expect(input).toHaveValue("{");
-    await input.fill(exportedCharacter(name));
+    const payload = JSON.parse(exportedCharacter(name));
+    payload.build.customPreviewPayload = {
+      unrecognizedChoice: "moon-signet",
+      nestedSettings: { tag: "nested marker" },
+    };
+    await input.fill(JSON.stringify(payload));
     await activate(dialog.getByRole("button", { name: "Continue", exact: true }), info);
     await activate(
       dialog.getByRole("button", { name: "Update character", exact: true }),
@@ -804,6 +829,15 @@ test("an empty saved sheet imports into the same character and returns focus", a
       page.getByRole("tabpanel", { name: "Checks" }).getByText(/^Imported\b/),
     ).toHaveCount(0);
     await expect(page.getByRole("button", { name: "Character actions" })).toBeFocused();
+    await activate(page.getByRole("tab", { name: "Additional import details" }), info);
+    const details = page.getByRole("tabpanel", { name: "Additional import details" });
+    await expect(
+      details.getByRole("heading", { name: "Custom preview payload" }),
+    ).toBeVisible();
+    await expect(details.getByText("moon-signet", { exact: true })).toBeVisible();
+    await expect(details.getByText("nested marker", { exact: true })).toBeHidden();
+    await activate(details.getByText("Nested settings", { exact: true }), info);
+    await expect(details.getByText("nested marker", { exact: true })).toBeVisible();
     await page.setViewportSize({ width: 390, height: 740 });
     await page.goto("/characters");
     const row = page.getByRole("row", { name: new RegExp(name) });
@@ -1481,10 +1515,8 @@ test("Pathbuilder rule progression stays with the draft and follows Back and For
     if (info.project.name === "desktop-chromium") {
       await activate(linkRule, info);
       const picker = draftRules.getByRole("region", { name: "Ability search" });
-      await expect(
-        picker.getByRole("heading", { name: "Find rule for Night sight" }),
-      ).toBeVisible();
-      await activate(picker.getByRole("button", { name: "Cancel" }), info);
+      await expect(draftRules).toHaveAccessibleName("Find a rule for Night sight");
+      await activate(picker.getByRole("button", { name: "Back to rule links" }), info);
       await expect(similar).toHaveAttribute("aria-selected", "true");
     }
 

@@ -89,11 +89,18 @@ function Page() {
     void router.navigate({ ...base, replace: true, resetScroll: false });
   }
 
+  const trail = view?.kind === "find" ? ownedTrail()?.trail : undefined;
+  const canReturnToReview = Boolean(
+    trail &&
+    router.history.canGoBack() &&
+    (trail.frames.length > 1 || trail.origin.href === listHref),
+  );
   return (
     <CharacterPage
       characterKey={characterKey}
       navigation={{
         view,
+        canReturnToReview,
         open(next: CharacterAbilityView) {
           const current = router.latestLocation;
           const previous = characterAbilityView(current.search);

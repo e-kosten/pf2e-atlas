@@ -131,6 +131,7 @@ function Harness({
                   characterKey="pc"
                   navigation={{
                     view,
+                    canReturnToReview: true,
                     open: setView,
                     back: () => setView({ kind: "links" }),
                     close: () => setView(null),
@@ -260,7 +261,13 @@ it("keeps preparations open for the same caster across a revision refresh and re
     <Harness client={client}>
       <CharacterPage
         characterKey={key}
-        navigation={{ view: null, open: vi.fn(), back: vi.fn(), close: vi.fn() }}
+        navigation={{
+          view: null,
+          canReturnToReview: false,
+          open: vi.fn(),
+          back: vi.fn(),
+          close: vi.fn(),
+        }}
       />
     </Harness>
   );
@@ -323,7 +330,7 @@ it("keeps the linking task visible through preparing, loading, populated and emp
   );
   const task = within(screen.getByRole("region", { name: "Ability search" }));
   expect(
-    task.getByRole("heading", { name: "Find rule for Mature Animal Companion" }),
+    screen.getByRole("dialog", { name: "Find a rule for Mature Animal Companion" }),
   ).toBeVisible();
   await waitFor(() => expect(task.getByText("Preparing rule search…")).toBeVisible());
   expect(task.queryByText(/No rules found/)).toBeNull();
@@ -492,7 +499,7 @@ it("retries a failed rule search in place and restores the ability filter and op
   fireEvent.click(screen.getByRole("button", { name: "Retry" }));
   expect(await screen.findByRole("link", { name: resultName })).toBeVisible();
   expect(search).toHaveValue(ability.label);
-  fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+  fireEvent.click(screen.getByRole("button", { name: "Back to rule links" }));
   expect(filter).toHaveValue("Companion");
   await waitFor(() => expect(opener).toHaveFocus());
 });
@@ -618,7 +625,7 @@ it("does not announce a cached empty result as final while its refresh is pendin
   expect(
     await screen.findByText("No rules found. Try a different name."),
   ).toBeVisible();
-  fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+  fireEvent.click(screen.getByRole("button", { name: "Back to rule links" }));
   let finish!: (value: SearchResultsPage) => void;
   api.searchPage.mockReturnValueOnce(
     new Promise<SearchResultsPage>((resolve) => {

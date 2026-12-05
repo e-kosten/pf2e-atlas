@@ -658,13 +658,13 @@ function SheetRow({
 function ImportDetails({ details }: { details: ImportDetailsView }) {
   const previous = details.previous_fields ?? [];
   if (!previous.length) {
-    return <ImportFields fields={details.fields} />;
+    return <ImportFields fields={details.fields} showSingleCollection />;
   }
   if (!details.fields.length) {
     return (
       <>
         <p>These details appear in the previous import only.</p>
-        <ImportFields fields={previous} />
+        <ImportFields fields={previous} showSingleCollection />
       </>
     );
   }
@@ -687,7 +687,22 @@ function ImportDetails({ details }: { details: ImportDetailsView }) {
   );
 }
 
-function ImportFields({ fields }: { fields: ImportFieldView[] }) {
+function ImportFields({
+  fields,
+  showSingleCollection = false,
+}: {
+  fields: ImportFieldView[];
+  showSingleCollection?: boolean;
+}) {
+  const [onlyField] = fields;
+  if (showSingleCollection && fields.length === 1 && onlyField?.collection) {
+    return (
+      <section className="character-sheet__import-collection">
+        <h3>{onlyField.display_label ?? onlyField.label}</h3>
+        <ImportFields fields={onlyField.children} />
+      </section>
+    );
+  }
   return (
     <ul className="character-sheet__details">
       {fields.map((field, index) => {

@@ -233,6 +233,7 @@
 }
 
 .character-sheet__groups h3,
+.character-sheet__import-collection h3,
 .character-import-summary h3 {
   margin: 0 0 var(--space-group);
   font-size: var(--sheet-section-size, 1.25rem);
@@ -279,6 +280,10 @@
 
 .character-sheet__details {
   padding-inline-start: var(--space-control);
+  overflow-wrap: anywhere;
+}
+
+.character-sheet__import-collection {
   overflow-wrap: anywhere;
 }
 

@@ -189,30 +189,27 @@
 .pc-ability-browser__rows .character-ability-section + .character-ability-section {
   margin-block-start: var(--space-group);
 }
+.rule-links-modal__title {
+  margin: 0;
+  font: inherit;
+  padding-inline-end: var(--space-section);
+  overflow-wrap: anywhere;
+}
 .ability-rule-picker__header {
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr);
-  align-items: center;
-  gap: var(--space-control) var(--space-group);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-control);
   flex-shrink: 0;
   padding-block-end: var(--space-group);
 }
-.ability-rule-picker__header .reference-search-entry {
-  grid-column: 1 / -1;
+.ability-rule-picker__header > .ant-btn {
+  align-self: flex-start;
 }
 .ability-rule-picker__actions {
   display: flex;
   justify-content: flex-end;
   border-block-start: 1px solid var(--line);
   padding: var(--space-control) var(--space-group);
-}
-.ability-rule-picker__header h2 {
-  margin: 0;
-  font-size: 1.125rem;
-  overflow-wrap: anywhere;
-}
-.ability-rule-picker__header .reference-search-entry {
-  width: 100%;
 }
 .ability-rule-picker .reference-browser__toolbar .result-pane-header {
   flex-wrap: nowrap;

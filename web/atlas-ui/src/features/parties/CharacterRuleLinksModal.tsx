@@ -44,6 +44,7 @@ import { AbilityRulePicker } from "./AbilityRulePicker";
 type AbilityView = Exclude<CharacterAbilityView, { kind: "links" }>;
 export type AbilityNavigation = {
   view: CharacterAbilityView | null;
+  canReturnToReview: boolean;
   open: (view: CharacterAbilityView) => void;
   back: () => void;
   close: () => void;
@@ -131,6 +132,8 @@ export function CharacterRuleLinksModal({
   );
   const view = selected ? task : null;
   const finding = view?.kind === "find";
+  const canReturnToReview =
+    navigation?.canReturnToReview ?? Boolean(localFrame?.fromReview);
   const recordKey =
     view?.kind === "read" && selected?.record_title ? selected.record_key : undefined;
   const reading = useReferenceReading(
@@ -692,10 +695,9 @@ export function CharacterRuleLinksModal({
       {finding && selected && (
         <AbilityRulePicker
           key={selected.ability_key}
-          label={abilityLabel(selected)}
           query={view.query ?? selected.label}
           onSearch={(query) => open({ ...view, query })}
-          onBack={closeTask}
+          onBack={canReturnToReview ? closeTask : undefined}
           onLink={({ key, title, generation }) =>
             submitLink(
               selected.ability_key,
@@ -708,7 +710,7 @@ export function CharacterRuleLinksModal({
             )
           }
           disabled={busy}
-          cancelDisabled={completingLink}
+          backDisabled={completingLink}
         />
       )}
     </div>
@@ -717,7 +719,13 @@ export function CharacterRuleLinksModal({
   return (
     <AtlasModal
       open={modalOpen}
-      title="Rule links"
+      title={
+        <h2 className="rule-links-modal__title">
+          {finding && selected
+            ? `Find a rule for ${abilityLabel(selected)}`
+            : "Rule links"}
+        </h2>
+      }
       layout="browse"
       width={1060}
       styles={{ body: { display: "flex", flexDirection: "column" } }}
