@@ -33,7 +33,7 @@ impl AtlasRetrievalService {
     pub fn progression_subject_evidence(
         &self,
         subject: Option<&str>,
-    ) -> Result<BTreeMap<String, std::collections::BTreeSet<RecordKey>>, SearchError> {
+    ) -> Result<atlas_index::ProgressionSubjectEvidence, SearchError> {
         Ok(self.index.progression_subject_evidence(subject)?)
     }
 

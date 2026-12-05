@@ -1,5 +1,5 @@
 //! Direct reads for the progression finder and requirement-rooted workspace.
-use super::{PAGE_SIZE, RequirementProjection, graph, record_title};
+use super::{PAGE_SIZE, finder_requirement_views, graph, record_title};
 use crate::{AppServiceError, AppServiceResult, AtlasAppService, ReadExecutionContext};
 use atlas_app_model::{
     AppErrorCode, AppRecoverableAction, ProgressionBrowseCategory as Category,
@@ -453,17 +453,9 @@ fn requirement_candidates(
     subject: Option<&str>,
 ) -> AppServiceResult<BTreeMap<String, RequirementCandidate>> {
     let evidence = retrieval.progression_subject_evidence(subject)?;
-    let owners = evidence
-        .values()
-        .flatten()
-        .cloned()
-        .collect::<BTreeSet<_>>()
-        .into_iter()
-        .collect::<Vec<_>>();
-    let projection = RequirementProjection::load(retrieval, &owners)?;
     let mut candidates = BTreeMap::new();
     let mut skills = BTreeMap::<_, ProficiencySubject>::new();
-    for key in evidence.keys() {
+    for key in &evidence.subjects {
         if let Some((skill, _)) = graph::skill_rank(key) {
             skills.insert(skill_name(&skill).to_owned(), skill);
         }
@@ -486,21 +478,18 @@ fn requirement_candidates(
         }
     }
     let mut contexts = BTreeMap::<_, RecordKey>::new();
-    for owner in owners {
-        let (nodes, _) = projection.tree(&owner);
-        let mut remaining = nodes.iter().collect::<Vec<_>>();
-        while let Some(node) = remaining.pop() {
-            remaining.extend(&node.children);
-            let Some(key) = node.subject_key.as_deref() else {
-                continue;
-            };
-            if !evidence.contains_key(key) || graph::companion_capability(key).is_some() {
-                continue;
-            }
-            accumulate_requirement(&mut candidates, key, node);
-            if owner_dependent(key) {
-                contexts.insert(key.to_owned(), owner.clone());
-            }
+    // Simple skill ranks have the same canonical label for every authored occurrence.
+    let mut occurrences = evidence.occurrences;
+    for paths in occurrences.values_mut() {
+        paths.retain(|_, key| {
+            graph::skill_rank(key).is_none() && graph::companion_capability(key).is_none()
+        });
+    }
+    occurrences.retain(|_, paths| !paths.is_empty());
+    for (owner, key, node) in finder_requirement_views(retrieval, &occurrences)? {
+        accumulate_requirement(&mut candidates, &key, &node);
+        if owner_dependent(&key) {
+            contexts.insert(key, owner);
         }
     }
     let context_keys = contexts

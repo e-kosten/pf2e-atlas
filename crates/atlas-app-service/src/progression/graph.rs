@@ -224,7 +224,7 @@ fn subject_paths(
                 .collect(),
             offset,
             dependents.has_more,
-            true,
+            Some(key),
         )?;
         response.dependents = projected.entries;
         response.next_offset = projected.next_offset;
@@ -585,6 +585,17 @@ mod tests {
                 }),
             ),
             record(
+                "feats",
+                "Item",
+                json!({
+                    "_id":"clinictraining01","type":"feat","name":"Clinic Training",
+                    "system":{
+                        "category":"skill","level":{"value":2},
+                        "prerequisites":{"value":[{"value":"trained in Medicine"},{"value":"expert in Nature"}]}
+                    }
+                }),
+            ),
+            record(
                 "feats-srd",
                 "Item",
                 json!({
@@ -627,11 +638,25 @@ mod tests {
         let expert = skill_rank_subject_key(skill, ProficiencyRank::Expert).unwrap();
         let forward =
             subject_paths(&retrieval, &trained, ProgressionPathDirection::Outgoing, 0).unwrap();
-        assert_eq!(forward.dependents.len(), 1);
-        let entry = &forward.dependents[0];
-        assert_eq!(entry.title, "Medic Dedication");
+        assert_eq!(forward.dependents.len(), 2);
+        let entry = forward
+            .dependents
+            .iter()
+            .find(|entry| entry.title == "Medic Dedication")
+            .unwrap();
         assert_eq!(entry.witnesses.len(), 1);
         assert!(entry.witnesses[0].alternative);
+        assert!(entry.condensable_match.is_none());
+        let clinic = forward
+            .dependents
+            .iter()
+            .find(|entry| entry.title == "Clinic Training")
+            .unwrap();
+        assert_eq!(
+            clinic.condensable_match.as_ref(),
+            Some(&clinic.witnesses[0].path)
+        );
+        assert_eq!(clinic.requirements[0].children[1].label, "Expert in Nature");
         assert!(forward.links.iter().any(|link| {
             link.neighbor.label == "Expert in Medicine"
                 && link.route.kind == ProgressionPathAccessKind::RankIncrease

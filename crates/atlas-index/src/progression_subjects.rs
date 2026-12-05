@@ -9,6 +9,12 @@ use atlas_record::progression::companions::{CompanionEvidence, CompanionProvider
 use rusqlite::params;
 use std::collections::{BTreeMap, BTreeSet};
 
+#[derive(Default)]
+pub struct ProgressionSubjectEvidence {
+    pub subjects: BTreeSet<String>,
+    pub occurrences: BTreeMap<RecordKey, BTreeMap<String, String>>,
+}
+
 pub struct SkillGrantPath {
     pub record: RecordKey,
     pub subject: String,
@@ -89,30 +95,36 @@ impl SqliteIndexReader {
     pub fn progression_subject_evidence(
         &self,
         subject: Option<&str>,
-    ) -> Result<BTreeMap<String, BTreeSet<RecordKey>>, IndexError> {
+    ) -> Result<ProgressionSubjectEvidence, IndexError> {
         let (subject_source, grant_target) = match subject {
             Some(_) => ("AND source_subject=?1", "AND target_subject=?1"),
             None => ("", ""),
         };
         let query = format!(
-            "SELECT e.source_subject,r.key
+            "SELECT e.source_subject,r.key,e.occurrence_path
              FROM progression_edges e JOIN records r ON r.record_id=e.owner_record_id
              WHERE e.kind='prerequisite' AND e.source_subject IS NOT NULL {subject_source}
              UNION
-             SELECT e.target_subject,NULL FROM progression_edges e
+             SELECT e.target_subject,NULL,NULL FROM progression_edges e
              WHERE e.kind='skill_grant' AND e.target_subject IS NOT NULL {grant_target}"
         );
         self.count_statement();
         let mut statement = self.native()?.prepare_cached(&query)?;
         let mut rows = statement.query(rusqlite::params_from_iter(subject))?;
-        let mut subjects = BTreeMap::<_, BTreeSet<_>>::new();
+        let mut evidence = ProgressionSubjectEvidence::default();
         while let Some(row) = rows.next()? {
-            let owners = subjects.entry(row.get::<_, String>(0)?).or_default();
-            if let Some(key) = row.get::<_, Option<String>>(1)? {
-                owners.insert(indexed_key(key)?);
+            let key = row.get::<_, String>(0)?;
+            if let Some(owner) = row.get::<_, Option<String>>(1)? {
+                let path = row.get::<_, String>(2)?;
+                evidence
+                    .occurrences
+                    .entry(indexed_key(owner)?)
+                    .or_default()
+                    .insert(path, key.clone());
             }
+            evidence.subjects.insert(key);
         }
-        Ok(subjects)
+        Ok(evidence)
     }
 
     pub fn has_progression_subject(&self, subject: &str) -> Result<bool, IndexError> {

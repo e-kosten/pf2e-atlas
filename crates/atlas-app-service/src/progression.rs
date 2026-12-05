@@ -597,7 +597,7 @@ fn project_page(
     offset: usize,
     has_more: bool,
 ) -> AppServiceResult<ProgressionPageView> {
-    project_matched_page(retrieval, members, offset, has_more, false)
+    project_matched_page(retrieval, members, offset, has_more, None)
 }
 
 fn project_matched_page(
@@ -605,7 +605,7 @@ fn project_matched_page(
     members: Vec<(RecordKey, Vec<String>)>,
     offset: usize,
     has_more: bool,
-    for_subject: bool,
+    subject: Option<&str>,
 ) -> AppServiceResult<ProgressionPageView> {
     if members.is_empty() {
         return Ok(ProgressionPageView::default());
@@ -631,13 +631,14 @@ fn project_matched_page(
             )
         })?;
         let matches = |path: &str| evidence.iter().any(|match_path| match_path == path);
-        let (requirements, witnesses, condensable_match) = if for_subject {
+        let (requirements, witnesses, condensable_match) = if let Some(subject) = subject {
             let (tree, witnesses) = projection
                 .records
                 .get(&key)
                 .map(|record| requirement_views(record, &projection, Some(&matches)))
                 .unwrap_or_default();
-            (tree, witnesses, None)
+            let summary = condensable_match(&tree, &witnesses, Some(subject));
+            (tree, witnesses, summary)
         } else {
             projection.matched_tree(&key, matches)
         };
@@ -708,14 +709,55 @@ impl<'a> RequirementProjection<'a> {
     ) {
         let (tree, mut witnesses) = self.tree(key);
         witnesses.retain(|witness| matches(&witness.path));
-        let summary = condensable_match(&tree, &witnesses);
+        let summary = condensable_match(&tree, &witnesses, None);
         (tree, witnesses, summary)
     }
+}
+
+fn finder_requirement_views(
+    retrieval: &AtlasRetrievalService,
+    occurrences: &BTreeMap<RecordKey, BTreeMap<String, String>>,
+) -> AppServiceResult<Vec<(RecordKey, String, ProgressionRequirementView)>> {
+    let owners = occurrences.keys().cloned().collect::<Vec<_>>();
+    let records = retrieval.read_progressions(&owners)?;
+    let mut leaves = Vec::new();
+    let mut linked = BTreeSet::new();
+    for (owner, record) in &records {
+        let paths = &occurrences[owner];
+        for (index, clause) in record.requirements.iter().enumerate() {
+            clause.visit_nodes(index, |expression, path, _, _| {
+                if let Some(key) = paths.get(path) {
+                    if let Some((target, _)) = expression.linked_record() {
+                        linked.insert(target.clone());
+                    }
+                    leaves.push((owner, key, expression, path.to_owned()));
+                }
+            });
+        }
+    }
+    let titles = prerequisite_titles(retrieval, &linked.into_iter().collect::<Vec<_>>())?;
+    let mut renderer = RequirementViews {
+        retrieval,
+        titles: &titles,
+        branches: &BTreeMap::new(),
+        witnesses: Vec::new(),
+    };
+    Ok(leaves
+        .into_iter()
+        .map(|(owner, key, expression, path)| {
+            (
+                owner.clone(),
+                key.clone(),
+                renderer.node(expression, &path, false, Some(&|_| false)),
+            )
+        })
+        .collect())
 }
 
 fn condensable_match(
     tree: &[ProgressionRequirementView],
     witnesses: &[ProgressionWitnessView],
+    subject: Option<&str>,
 ) -> Option<String> {
     let [witness] = witnesses else { return None };
     if witness.alternative || witness.retain_requirement {
@@ -728,9 +770,13 @@ fn condensable_match(
         _ => tree,
     };
     (leaves.iter().all(|leaf| leaf.children.is_empty())
-        && leaves
-            .iter()
-            .any(|leaf| leaf.path == witness.path && leaf.navigation.is_some()))
+        && leaves.iter().any(|leaf| {
+            leaf.path == witness.path
+                && match subject {
+                    Some(key) => leaf.subject_key.as_deref() == Some(key),
+                    None => leaf.navigation.is_some(),
+                }
+        }))
     .then(|| witness.path.clone())
 }
 
