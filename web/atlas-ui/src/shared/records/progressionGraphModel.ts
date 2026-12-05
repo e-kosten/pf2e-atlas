@@ -259,6 +259,14 @@ export function witnessId(owner: string, path: string) {
   return JSON.stringify(["requirement", owner, path]);
 }
 
+export function graphRequirementWitness(graph: GraphModel, witness: string) {
+  for (const [owner, requirements] of graph.requirements) {
+    for (const entry of walkProgressionRequirements(requirements)) {
+      if (witnessId(owner, entry.path) === witness) return entry;
+    }
+  }
+}
+
 // The service wraps independent authored clauses in this presentation-only group.
 export const independentPrerequisitePath = "/requirements";
 function independentClauses(requirements: Requirements) {

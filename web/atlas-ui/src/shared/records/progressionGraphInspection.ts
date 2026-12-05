@@ -5,6 +5,7 @@ import {
   isJoin,
   isSupersededOffer,
   witnessId,
+  type GraphChoice,
   type GraphContents,
   type GraphDirection,
   type GraphItem,
@@ -22,7 +23,25 @@ type KnownRelationship = {
   inputs: KnownRelationship[];
 };
 
-export type InspectorRow = InspectedChoice | KnownRelationship;
+type Offer = Extract<GraphChoice, { kind: "access" }>;
+
+export type InspectorRow = (InspectedChoice | KnownRelationship) & {
+  relatedOffers?: Offer[];
+};
+
+export function choiceHasDetails(choice: GraphChoice, targetLevel?: number) {
+  if (choice.kind !== "access")
+    return Boolean(choice.clause.link_suffix || choice.clause.children.length);
+  const { route } = choice;
+  const printed = route.feat_level ?? targetLevel;
+  return Boolean(
+    route.evidence ||
+    route.notes?.length ||
+    route.selector_level != null ||
+    (route.level != null && printed != null && route.level !== printed) ||
+    choice.optionRequirements.length,
+  );
+}
 
 export function inspectorRowKey(row: InspectorRow) {
   if (!("choice" in row)) return row.id;
@@ -116,9 +135,30 @@ export function inspectorGroups(
     painted,
     inspected,
   );
-  const distinctAccess = access.filter(
-    (row) => !("choice" in row) || !isSupersededOffer(row.choice, direction, direct),
-  );
+  const distinctAccess = access.filter((row) => {
+    if (
+      !("choice" in row) ||
+      row.choice.kind !== "access" ||
+      !isSupersededOffer(row.choice, direction, direct)
+    )
+      return true;
+    const offer = row.choice;
+    const peer = direction === "up" ? offer.source : offer.target;
+    const prerequisite = relationships.find((requirement) =>
+      directPrerequisitePeers(
+        selected,
+        direction,
+        contents,
+        requirement.connector
+          ? painted.filter(({ id }) => id === requirement.connector)
+          : [],
+        "choice" in requirement ? [requirement] : [],
+      ).has(peer),
+    );
+    if (!prerequisite) return true;
+    (prerequisite.relatedOffers ??= []).push(offer);
+    return false;
+  });
 
   function knownRow(
     edge: GraphRelation,

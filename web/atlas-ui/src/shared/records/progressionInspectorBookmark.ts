@@ -1,7 +1,17 @@
 import { useLayoutEffect, useRef } from "react";
-import type { GraphBookmark } from "./progressionGraphSession";
 
-function focusIdentity(element: HTMLElement): NonNullable<GraphBookmark["focus"]> {
+type InspectorFocus = { row?: string; control: string };
+export type InspectorPosition = {
+  inspectorTop?: number;
+  row?: { id: string; offset: number };
+  focus?: InspectorFocus;
+};
+
+function inspectorOwner(panel: HTMLElement) {
+  return panel.closest("[data-progression-inspector-layer], aside");
+}
+
+function focusIdentity(element: HTMLElement): InspectorFocus {
   return {
     row: element.closest<HTMLElement>("[data-inspector-row]")?.dataset.inspectorRow,
     control:
@@ -12,35 +22,89 @@ function focusIdentity(element: HTMLElement): NonNullable<GraphBookmark["focus"]
   };
 }
 
+function rowHeading(row: HTMLElement) {
+  return (
+    row.querySelector<HTMLElement>(":scope > .progression-graph__choice-heading") ?? row
+  );
+}
+
+function readingPosition(panel: HTMLElement | null): InspectorPosition {
+  if (!panel) return {};
+  const top = panel.getBoundingClientRect().top;
+  const first = [...panel.querySelectorAll<HTMLElement>("[data-inspector-row]")].find(
+    (row) => rowHeading(row).getBoundingClientRect().bottom > top + 1,
+  );
+  return {
+    inspectorTop: panel.scrollTop,
+    row: first?.dataset.inspectorRow
+      ? {
+          id: first.dataset.inspectorRow,
+          offset: rowHeading(first).getBoundingClientRect().top - top,
+        }
+      : undefined,
+  };
+}
+
 export function useInspectorBookmark(
-  bookmark: GraphBookmark | undefined,
-  remember: (bookmark: GraphBookmark) => void,
+  bookmark: InspectorPosition | undefined,
+  remember: (bookmark: InspectorPosition) => void,
   ready: boolean,
   pendingRows: boolean,
   fullscreen: boolean,
+  identity?: string,
 ) {
   const scroller = useRef<HTMLDivElement>(null);
-  const restore = useRef(bookmark);
+  const restoredPanel = useRef<
+    { panel: HTMLDivElement; identity?: string } | undefined
+  >(undefined);
+  const restore = useRef<InspectorPosition | undefined>(undefined);
   const initialFocus = useRef<Element | null>(null);
 
   useLayoutEffect(() => {
     const panel = scroller.current;
-    if (!panel || !ready || !restore.current) return;
-    initialFocus.current ??= panel.ownerDocument.activeElement;
+    if (!panel || !ready) return;
+    if (
+      restoredPanel.current?.panel !== panel ||
+      restoredPanel.current.identity !== identity
+    ) {
+      const previousIdentity = restoredPanel.current?.identity;
+      if (previousIdentity !== identity) restore.current = bookmark;
+      else restore.current ??= bookmark;
+      restoredPanel.current = { panel, identity };
+      initialFocus.current = panel.ownerDocument.activeElement;
+    }
+    if (!restore.current) return;
     function tryRestore() {
       const saved = restore.current;
       if (!panel || !saved || !panel.clientHeight) return;
+      const row =
+        saved.row &&
+        panel.querySelector<HTMLElement>(
+          `[data-inspector-row="${CSS.escape(saved.row.id)}"]`,
+        );
+      if (saved.row && !row && pendingRows) return;
+      const top =
+        row && saved.row
+          ? panel.scrollTop +
+            rowHeading(row).getBoundingClientRect().top -
+            panel.getBoundingClientRect().top -
+            saved.row.offset
+          : saved.inspectorTop;
       const maxScroll = panel.scrollHeight - panel.clientHeight;
-      if (pendingRows && (saved.inspectorTop ?? 0) > maxScroll + 1) return;
-      if (saved.inspectorTop != null) panel.scrollTop = saved.inspectorTop;
+      if (top != null && pendingRows && top > maxScroll + 1) return;
+      if (top != null && Math.abs(panel.scrollTop - top) > 0.5) panel.scrollTop = top;
       const focus = saved.focus;
-      const owner = panel.closest("aside");
+      const owner = inspectorOwner(panel);
       if (focus && owner) {
         const target = [
           ...owner.querySelectorAll<HTMLElement>("a[href], button, h4"),
         ].find((element) => {
           const identity = focusIdentity(element);
-          return identity.row === focus.row && identity.control === focus.control;
+          return (
+            inspectorOwner(element) === owner &&
+            identity.row === focus.row &&
+            identity.control === focus.control
+          );
         });
         if (!target && pendingRows) return;
         const active = panel.ownerDocument.activeElement;
@@ -57,7 +121,9 @@ export function useInspectorBookmark(
     observer.observe(panel);
     for (const section of panel.children) observer.observe(section);
     return () => observer.disconnect();
-  }, [ready, pendingRows, fullscreen]);
+    // Restoration is tied to the mounted surface or a requested return, not live saves.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [ready, pendingRows, fullscreen, identity]);
 
   function rememberFocus(element: HTMLElement) {
     if (!restore.current) remember({ focus: focusIdentity(element) });
@@ -65,7 +131,7 @@ export function useInspectorBookmark(
 
   function rememberLink(element: HTMLElement) {
     const focus = focusIdentity(element);
-    remember({ focus, inspectorTop: scroller.current?.scrollTop });
+    remember({ ...readingPosition(scroller.current), focus });
     return JSON.stringify(focus);
   }
 
@@ -73,9 +139,17 @@ export function useInspectorBookmark(
     scroller,
     rememberFocus,
     rememberLink,
+    snapshot: (element?: HTMLElement) => ({
+      ...readingPosition(scroller.current),
+      focus: element ? focusIdentity(element) : undefined,
+    }),
+    restoreOnReveal: (position: InspectorPosition) => {
+      restore.current = position;
+      initialFocus.current = scroller.current?.ownerDocument.activeElement ?? null;
+    },
     onScroll: () => {
       if (!restore.current && scroller.current)
-        remember({ inspectorTop: scroller.current.scrollTop });
+        remember(readingPosition(scroller.current));
     },
     acceptInput: () => {
       restore.current = undefined;

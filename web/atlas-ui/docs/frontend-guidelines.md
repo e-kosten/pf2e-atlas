@@ -1450,6 +1450,12 @@ reader and inspector positions as their content becomes available. It restores
 focus when the saved control is present. Key bookmarks by router, history entry
 and reference generation so a separate visit to the same URL gets its own bookmark.
 
+Opening a connection keeps the inspected entry mounted and preserves its first
+visible row and scroll offset. Closing returns to the opening row action or
+keyboard connector. Connection details have their own bookmark so full-page
+reference navigation can return to the same condition or source link. A jump
+on a narrow screen also records the outer scroll position for Close.
+
 A compact vocabulary field owns one border, hover state and opener focus ring.
 Keep its native opener and the inline Ant chip removal or clear actions as
 siblings. The label, unused field area and chevron open choices. Give each remove

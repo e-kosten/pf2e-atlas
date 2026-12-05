@@ -106,6 +106,12 @@ async function showGraphRoute(
   await expect(added).toBeVisible();
 }
 
+function graphConnection(scope: Page | Locator, name: RegExp) {
+  return scope
+    .getByRole("list", { name: "Graph connections" })
+    .getByRole("button", { name });
+}
+
 function graphCamera(canvas: Locator) {
   return canvas.locator(".x6-graph-svg-viewport").evaluate((drawing) => {
     const { a, e, f } = new DOMMatrix(drawing.getAttribute("transform") ?? undefined);
@@ -210,11 +216,12 @@ test("opens the two Combat Grab offers and selects the Wrestler route on a phone
       evidence_location: { field: "/text/content" },
     });
     const entry = page.getByRole("complementary", { name: "Selected graph entry" });
+    await expect(graphConnection(page, /^Fighter offers at level 2/)).toBeVisible();
     await expect(
-      entry.getByRole("button", { name: /^Fighter offers at level 2/ }),
-    ).toBeVisible();
-    await expect(
-      entry.getByRole("button", { name: /^Wrestler Dedication offers at level 4/ }),
+      entry.getByRole("button", {
+        name: "Details for Wrestler Dedication",
+        exact: true,
+      }),
     ).toBeVisible();
     await page.getByRole("button", { name: "Open fullscreen graph" }).tap();
     const dialog = page.getByRole("dialog", { name: "Progression graph" });
@@ -281,9 +288,8 @@ test("distinguishes all connection treatments present in the War Mage graph", as
   expect(strokes.size).toBe(4);
   await expect(legend.getByText("Multiple types", { exact: true })).toHaveCount(0);
   await expect(legend.getByText("Referenced record", { exact: true })).toHaveCount(0);
-  const access = entry.getByRole("region", { name: "Access routes" });
   await expect(
-    access.getByRole("button", { name: /grants at level 2.*Additional Lore/ }),
+    graphConnection(page, /grants at level 2.*Additional Lore/),
   ).toBeVisible();
 });
 
@@ -293,11 +299,8 @@ test("shows a qualified reference to a visible required-dedication provider", as
   await page.goto(
     "/records/feats-srd:HIu1miRRGvGvHevN?record_view=explore&record_tab=progression&record_progression_view=graph",
   );
-  const entry = page.getByRole("complementary", { name: "Selected graph entry" });
   await expect(
-    entry.getByRole("region", { name: "Available through" }).getByRole("button", {
-      name: /Seneschal requires dedication at level 2/,
-    }),
+    graphConnection(page, /Seneschal requires dedication at level 2/),
   ).toBeVisible();
   const legend = page.getByRole("group", { name: "Connection legend" });
   await expect(legend.getByText("Required dedication", { exact: true })).toBeVisible();
@@ -340,7 +343,7 @@ test("keeps initial prerequisites visible when incoming access fails", async ({
   await expect(retry).toBeVisible();
   const prerequisite = entry
     .getByRole("region", { name: "Prerequisites" })
-    .getByRole("button", {
+    .getByRole("link", {
       name: "Medic Dedication",
       exact: true,
     });
@@ -409,7 +412,7 @@ test("draws an inspected dependent when the access request fails and then retrie
   await expect(retry).toBeVisible();
   const dependent = entry
     .getByRole("region", { name: "Required by" })
-    .getByRole("button", {
+    .getByRole("link", {
       name: "Doctor's Visitation",
       exact: true,
     });
@@ -462,9 +465,16 @@ test("shows a source-text card's known dependent without empty inspector section
   ).toHaveCount(0);
   await dependents
     .getByRole("button", {
-      name: /Inspect connection:.*Pure Legion Enforcer Dedication/,
+      name: "Locate Pure Legion Enforcer Dedication in graph",
+      exact: true,
     })
     .press("Enter");
+  const pureLegionLine = graphConnection(
+    canvas,
+    /member of the Pure Legion.*Pure Legion Enforcer Dedication/i,
+  );
+  await expect(pureLegionLine).toBeFocused();
+  await page.keyboard.press("Enter");
   await expect(
     page.getByRole("complementary", { name: "Selected graph connection" }),
   ).toBeVisible();
@@ -611,16 +621,17 @@ test("shows the shared Medic connection as a prerequisite with offer details", a
     prerequisites.getByRole("link", { name: "Medic Dedication", exact: true }),
   ).toHaveCount(1);
   await expect(entry.getByRole("region", { name: "Available through" })).toHaveCount(0);
-  await prerequisites
-    .getByRole("button", {
-      name: /Inspect connection.*Medic Dedication is required by/,
-    })
-    .press("Enter");
+  await graphConnection(
+    page,
+    /Medic Dedication is required by Doctor.s Visitation/,
+  ).press("Enter");
   const details = page.getByRole("complementary", {
     name: "Selected graph connection",
   });
-  await expect(details.getByRole("heading")).toHaveText("Prerequisite");
-  await expect(details.getByText("To · Level 4", { exact: true })).toBeVisible();
+  await expect(details.getByText("Prerequisite", { exact: true })).toBeVisible();
+  await expect(
+    details.getByText("Doctor's Visitation · Level 4", { exact: true }),
+  ).toBeVisible();
   await expect(details.getByText("Offers at level 4", { exact: true })).toHaveCount(0);
   await expect(
     details.getByRole("link", { name: "Source", exact: true }),
@@ -655,9 +666,7 @@ test("shows the two Medic prerequisites without an extra conjunction row", async
     prerequisites.getByRole("link", { name: "Battle Medicine", exact: true }),
   ).toBeVisible();
   await expect(
-    prerequisites.getByRole("button", {
-      name: /Inspect connection.*All of is required by Medic Dedication/,
-    }),
+    graphConnection(page, /All of is required by Medic Dedication/),
   ).toBeVisible();
 });
 
@@ -674,25 +683,16 @@ test("keeps the prerequisite toggle in place after inspecting a connection", asy
     exact: true,
   });
   const heading = prerequisites.getByRole("heading", { name: "Prerequisites (2)" });
-  const inspect = prerequisites.getByRole("button", {
-    name: /Inspect connection.*All of is required by Medic Dedication/,
-  });
+  const inspect = graphConnection(page, /All of is required by Medic Dedication/);
   await inspect.press("Enter");
 
   const details = page.getByRole("complementary", {
     name: "Selected graph connection",
   });
-  const back = details.getByRole("button", {
-    name: "Back to Medic Dedication",
-    exact: true,
-  });
-  expect((await back.boundingBox())!.y).toBeLessThan(
-    (await details.getByRole("heading").boundingBox())!.y,
-  );
-  await back.press("Enter");
-  await expect(
-    entry.getByRole("heading", { name: "Medic Dedication", exact: true }),
-  ).toBeFocused();
+  await details
+    .getByRole("button", { name: "Close connection", exact: true })
+    .press("Enter");
+  await expect(inspect).toBeFocused();
 
   const collapse = prerequisites.getByRole("button", {
     name: "Collapse prerequisites",
@@ -719,6 +719,208 @@ test("keeps the prerequisite toggle in place after inspecting a connection", asy
   await expand.press("Enter");
   await expect(collapse).toBeVisible();
   expect(await position(collapse)).toEqual(expandedPosition);
+});
+
+test("closes an unrelated line without losing the card's reading position", async ({
+  page,
+}) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.goto(
+    `/records/${MEDIC}?record_view=explore&record_tab=progression&record_progression_view=graph`,
+  );
+  const canvas = page.locator(".progression-graph__viewport");
+  await canvas
+    .getByRole("button", { name: "Trained in Medicine", exact: true })
+    .press("Enter");
+  const entry = graphEntry(page);
+  const grants = entry.getByRole("region", { name: "Available through", exact: true });
+  await expect(grants.getByRole("listitem")).toHaveCount(31);
+  const scroller = entry.locator(
+    ".progression-graph__entry-layer .progression-graph__sections",
+  );
+  const offset = await scroller.evaluate((element) => {
+    element.scrollTop = 500;
+    return element.scrollTop;
+  });
+  expect(offset).toBeGreaterThan(300);
+  const list = await scroller.elementHandle();
+  const line = graphConnection(canvas, /All of is required by Medic Dedication/);
+  await line.focus();
+  const camera = await graphCamera(canvas);
+  await page.keyboard.press("Enter");
+  const details = page.getByRole("complementary", {
+    name: "Selected graph connection",
+    exact: true,
+  });
+  await expect(details.getByRole("heading", { level: 4 })).toHaveText(
+    /All of.*Medic Dedication/,
+  );
+  const conditions = details
+    .getByRole("heading", { name: "Prerequisites for Medic Dedication" })
+    .locator("..");
+  await expect(
+    conditions.getByText("Trained in Medicine", { exact: true }),
+  ).toBeVisible();
+  await expect(
+    conditions.getByRole("link", { name: "Battle Medicine", exact: true }),
+  ).toBeVisible();
+  await expect(
+    entry.getByRole("heading", { name: "Trained in Medicine", exact: true }),
+  ).toBeVisible();
+  await expect(grants).toBeHidden();
+  await details
+    .getByRole("button", { name: "Close connection", exact: true })
+    .press("Enter");
+  await expect(line).toBeFocused();
+  await expect(grants).toBeVisible();
+  expect(
+    await scroller.evaluate((element, original) => element === original, list),
+  ).toBe(true);
+  expect(await scroller.evaluate((element) => element.scrollTop)).toBe(offset);
+  expect(await graphCamera(canvas)).toEqual(camera);
+  await list?.dispose();
+});
+
+test("restores the exact prerequisite link after reading its full record", async ({
+  page,
+}) => {
+  await page.goto(
+    `/records/${DOCTORS_VISITATION}?record_view=explore&record_tab=progression&record_progression_view=graph`,
+  );
+  const line = graphConnection(
+    page,
+    /Medic Dedication is required by Doctor.s Visitation/,
+  );
+  await line.press("Enter");
+  const details = page.getByRole("complementary", {
+    name: "Selected graph connection",
+  });
+  const reference = details.getByRole("link", {
+    name: "Medic Dedication",
+    exact: true,
+  });
+  await reference.press("Enter");
+  await page
+    .getByRole("dialog")
+    .getByRole("link", { name: "Open reference full page" })
+    .press("Enter");
+  await expect(page).toHaveURL(new RegExp(MEDIC));
+  await page.goBack();
+  await expect(page).toHaveURL(new RegExp(DOCTORS_VISITATION));
+  await expect(reference).toBeFocused();
+  await reference.press("Escape");
+  await expect(details).toBeHidden();
+  await expect(line).toBeFocused();
+});
+
+test("closing a connection on a narrow screen returns above the inspector after Back", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 720 });
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.goto(
+    `/records/${DOCTORS_VISITATION}?record_view=explore&record_tab=progression&record_progression_view=graph`,
+  );
+  const line = graphConnection(
+    page,
+    /Medic Dedication is required by Doctor.s Visitation/,
+  );
+  await line.focus();
+  const outerScroll = () => page.evaluate(() => document.scrollingElement!.scrollTop);
+  const origin = await outerScroll();
+  await page.keyboard.press("Enter");
+  const details = page.getByRole("complementary", {
+    name: "Selected graph connection",
+  });
+  const source = details.getByRole("link", { name: "Source", exact: true });
+  await expect(source).toBeVisible();
+  await expect.poll(outerScroll).toBeGreaterThan(origin);
+  await source.press("Enter");
+  await page
+    .getByRole("dialog")
+    .getByRole("link", { name: "Open reference full page" })
+    .press("Enter");
+  await expect(page).toHaveURL(/journals:/);
+  await page.goBack();
+  await expect(source).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(details).toBeHidden();
+  await expect.poll(outerScroll).toBe(origin);
+});
+
+test("Escape dismisses a source, its connection, and then the fullscreen graph", async ({
+  page,
+}) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.goto(
+    `/records/${DOCTORS_VISITATION}?record_view=explore&record_tab=progression&record_progression_view=graph`,
+  );
+  const fullscreen = page.getByRole("button", { name: "Open fullscreen graph" });
+  await fullscreen.press("Enter");
+  const graph = page.getByRole("dialog", { name: "Progression graph", exact: true });
+  const line = graphConnection(
+    graph,
+    /Medic Dedication is required by Doctor.s Visitation/,
+  );
+  await line.press("Enter");
+  const details = graph.getByRole("complementary", {
+    name: "Selected graph connection",
+  });
+  const source = details.getByRole("link", { name: "Source", exact: true });
+  await source.press("Enter");
+  const reader = page
+    .getByRole("dialog")
+    .filter({ has: page.getByRole("button", { name: "Close reference preview" }) });
+  await expect(reader).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(reader).toBeHidden();
+  await expect(source).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(details).toBeHidden();
+  await expect(line).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(graph).toBeHidden();
+  await expect(fullscreen).toBeFocused();
+});
+
+test("can read a specific offer before drawing it and returns focus to that offer", async ({
+  page,
+}) => {
+  await page.goto(
+    `/records/${COMBAT_GRAB}?record_view=explore&record_tab=progression&record_progression_view=graph`,
+  );
+  const entry = graphEntry(page);
+  const providers = entry.getByRole("region", {
+    name: "Available through",
+    exact: true,
+  });
+  await expect(
+    providers.getByRole("button", {
+      name: "Details for Wrestler Dedication",
+      exact: true,
+    }),
+  ).toBeVisible();
+  await providers
+    .getByRole("button", { name: "Collapse access providers", exact: true })
+    .press("Enter");
+  const canvas = page.locator(".progression-graph__viewport");
+  await expect(canvas.locator(".x6-edge")).toHaveCount(0);
+  const offer = providers.getByRole("button", {
+    name: "Details for Wrestler Dedication",
+    exact: true,
+  });
+  await offer.press("Enter");
+  const details = page.getByRole("complementary", {
+    name: "Selected graph connection",
+    exact: true,
+  });
+  await expect(details.getByText("Offers at level 4", { exact: true })).toBeVisible();
+  await expect(details.getByText("Printed level 2", { exact: true })).toBeVisible();
+  await expect(canvas.locator(".x6-edge")).toHaveCount(0);
+  await details
+    .getByRole("button", { name: "Close connection", exact: true })
+    .press("Enter");
+  await expect(offer).toBeFocused();
 });
 
 test("keeps a selected Medic connector when its offer arrives later", async ({
@@ -770,14 +972,14 @@ test("keeps a selected Medic connector when its offer arrives later", async ({
     const details = page.getByRole("complementary", {
       name: "Selected graph connection",
     });
-    await expect(details.getByRole("heading")).toHaveText("Prerequisite");
+    await expect(details.getByText("Prerequisite", { exact: true })).toBeVisible();
     const before = await path.getAttribute("stroke-dasharray");
 
     release.resolve();
     await expect(
       details.getByRole("link", { name: "Source", exact: true }),
     ).toBeVisible();
-    await expect(details.getByRole("heading")).toHaveText("Prerequisite");
+    await expect(details.getByText("Prerequisite", { exact: true })).toBeVisible();
     await expect(path).toHaveClass(/progression-graph__selected-connector/);
     expect(await path.getAttribute("stroke-dasharray")).toBe(before);
     expect(await connector.evaluate((edge, original) => edge === original, cell)).toBe(
@@ -859,7 +1061,7 @@ test("loads a direct connector's offer from its target while a different card is
     const details = page.getByRole("complementary", {
       name: "Selected graph connection",
     });
-    await expect(details.getByRole("heading")).toHaveText("Prerequisite");
+    await expect(details.getByText("Prerequisite", { exact: true })).toBeVisible();
     release.resolve();
     await expect(details.getByText("Offers at level 6", { exact: true })).toBeVisible();
     await expect(details.getByText("Printed level 4", { exact: true })).toBeVisible();
@@ -867,7 +1069,7 @@ test("loads a direct connector's offer from its target while a different card is
       details.getByRole("link", { name: "Source", exact: true }),
     ).toBeVisible();
     await details
-      .getByRole("button", { name: "Back to Battle Medicine" })
+      .getByRole("button", { name: "Close connection", exact: true })
       .press("Enter");
     await expect(
       graphEntry(page).getByRole("heading", { name: "Battle Medicine" }),
@@ -920,7 +1122,7 @@ test("keeps focus on a painted prerequisite row while its inspected relationship
   }
 });
 
-test("keeps focus on a referenced record's inspect button while its details load", async ({
+test("keeps focus on a referenced record's Locate button while its details load", async ({
   page,
 }) => {
   const release = Promise.withResolvers<void>();
@@ -947,7 +1149,10 @@ test("keeps focus on a referenced record's inspect button while its details load
       name: "Referenced record",
       exact: true,
     });
-    const inspect = references.getByRole("button", { name: /Inspect connection/ });
+    const inspect = references.getByRole("button", {
+      name: "Locate Dispel Magic in graph",
+      exact: true,
+    });
     await inspect.focus();
     await expect(inspect).toBeFocused();
     release.resolve();
@@ -957,6 +1162,13 @@ test("keeps focus on a referenced record's inspect button while its details load
     );
     await expect(inspect).toBeFocused();
     await inspect.press("Enter");
+    await expect(
+      graphConnection(
+        canvas,
+        /Dispel Magic in your spell repertoire references Dispel Magic/,
+      ),
+    ).toBeFocused();
+    await page.keyboard.press("Enter");
     await expect(
       page.getByRole("complementary", { name: "Selected graph connection" }),
     ).toBeVisible();
@@ -997,7 +1209,7 @@ test("draws the qualified prerequisite beside its spell in the reverse graph", a
     inspector.getByRole("link", { name: "Dispel Magic in your spell repertoire" }),
   ).toHaveAttribute("href", recordHref(DISPEL_MAGIC));
   await expect(
-    inspector.getByRole("button", { name: "Interweave Dispel", exact: true }),
+    inspector.getByRole("link", { name: "Interweave Dispel", exact: true }),
   ).toBeVisible();
 });
 
@@ -1046,17 +1258,22 @@ test("traces one painted connector and preserves the graph view on selection", a
       return target && getComputedStyle(target).cursor;
     }, pointer),
   ).toBe("pointer");
-  await page.mouse.click(joinToRecord.x + 3, joinToRecord.y);
+  await page.mouse.down();
+  await page.mouse.move(pointer.x + 2, pointer.y);
+  await page.mouse.up();
   await expect(highlight).toHaveAttribute("d", joinToRecord.path);
   expect(await graphCamera(canvas)).toEqual(camera);
   const details = page.getByRole("complementary", {
     name: "Selected graph connection",
   });
   await expect(
-    details.getByRole("button", { name: "All of", exact: true }),
+    details.getByRole("button", { name: "Locate All of in graph", exact: true }),
   ).toBeVisible();
   await expect(
-    details.getByRole("button", { name: "Medic Dedication", exact: true }),
+    details.getByRole("button", {
+      name: "Locate Medic Dedication in graph",
+      exact: true,
+    }),
   ).toBeVisible();
   await expect(canvas.locator("[data-connector-endpoint]")).toHaveCount(2);
 
@@ -1143,21 +1360,20 @@ test("selects a qualified reference by keyboard and keeps its two drawn endpoint
       exact: true,
     }),
   ).toBeVisible();
-  const entry = page.getByRole("complementary", { name: "Selected graph entry" });
-  await entry
-    .getByRole("button", {
-      name: /Dispel Magic in your spell repertoire references Dispel Magic/,
-    })
-    .press("Enter");
+  const line = graphConnection(
+    canvas,
+    /Dispel Magic in your spell repertoire references Dispel Magic/,
+  );
+  await line.press("Enter");
   const details = page.getByRole("complementary", {
     name: "Selected graph connection",
   });
   await expect(details.getByRole("heading")).toBeFocused();
   await expect(
-    details.getByRole("button", { name: "Dispel Magic", exact: true }),
+    details.getByRole("button", { name: "Locate Dispel Magic in graph", exact: true }),
   ).toBeVisible();
   const qualified = details.getByRole("button", {
-    name: "Dispel Magic in your spell repertoire",
+    name: "Locate Dispel Magic in your spell repertoire in graph",
     exact: true,
   });
   await qualified.press("Enter");
@@ -1171,7 +1387,9 @@ test("selects a qualified reference by keyboard and keeps its two drawn endpoint
   const highlight = canvas.locator(".progression-graph__selected-connector");
   await expect(highlight).toHaveAttribute("stroke-dasharray", /\S/);
   expect(await highlight.getAttribute("marker-end")).toBeNull();
-  await details.getByRole("button", { name: "Dispel Magic", exact: true }).click();
+  await details
+    .getByRole("button", { name: "Locate Dispel Magic in graph", exact: true })
+    .click();
   const spell = canvas.getByRole("button", { name: /^Dispel Magic(?:, Level \d+)?$/ });
   await expect(spell).toBeFocused();
   await expect(spell.locator("..")).toHaveCSS("outline-style", "solid");
@@ -1201,11 +1419,11 @@ test("selects a qualified reference by keyboard and keeps its two drawn endpoint
       return x > bounds.left && x < bounds.right && y > bounds.top && y < bounds.bottom;
     }),
   ).toBe(true);
-  await details.getByRole("button", { name: "Back to Dispel Magic" }).press("Enter");
+  await details
+    .getByRole("button", { name: "Close connection", exact: true })
+    .press("Enter");
   await expect(highlight).toHaveCount(0);
-  await expect(
-    entry.getByRole("heading", { name: "Dispel Magic", exact: true }),
-  ).toBeFocused();
+  await expect(line).toBeFocused();
 });
 
 test("preserves a connector selected while a downstream branch is loading", async ({
@@ -1242,7 +1460,10 @@ test("preserves a connector selected while a downstream branch is loading", asyn
     await expect(highlight.locator("..")).toHaveAttribute("data-cell-id", point.edge);
     await page
       .getByRole("complementary", { name: "Selected graph connection" })
-      .getByRole("button", { name: "Pathfinder Agent Dedication", exact: true })
+      .getByRole("button", {
+        name: "Locate Pathfinder Agent Dedication in graph",
+        exact: true,
+      })
       .click();
     const endpointView = await graphCamera(canvas);
 
@@ -1474,10 +1695,13 @@ test("shares a skill-rank card and follows its rank and grant paths", async ({
   await canvas
     .getByRole("button", { name: "Battle Medicine", exact: true })
     .press("Enter");
-  await showGraphRoute(
-    graphEntry(page).getByRole("region", { name: "Prerequisites" }),
-    "Trained in Medicine",
-  );
+  const prerequisites = graphEntry(page).getByRole("region", { name: "Prerequisites" });
+  await prerequisites
+    .getByRole("button", { name: "Show Trained in Medicine in graph" })
+    .press("Enter");
+  await expect(
+    prerequisites.getByRole("button", { name: "Locate Trained in Medicine in graph" }),
+  ).toBeVisible();
   await expect(trained).toHaveCount(1);
   await trainedDownstream.press("Enter");
   await showGraphRoute(
@@ -1495,11 +1719,7 @@ test("shares a skill-rank card and follows its rank and grant paths", async ({
     "Medic Dedication",
   );
   await expect(
-    page
-      .getByRole("complementary", { name: "Selected graph entry" })
-      .getByRole("button", {
-        name: /Medic Dedication grants.*Expert in Medicine/,
-      }),
+    graphConnection(canvas, /Medic Dedication grants.*Expert in Medicine/),
   ).toBeVisible();
   await expect(trained).toHaveCount(1);
 });
@@ -1676,8 +1896,12 @@ test("inspects an oversized phone branch and returns to the graph after drawing 
     );
     expect((await graphCamera(canvas)).zoom).toBe(original.zoom);
     await inspector
-      .getByRole("button", { name: "Animal Fleetness", exact: true })
+      .getByRole("button", { name: "Locate Animal Fleetness in graph", exact: true })
       .tap();
+    await canvas
+      .getByRole("button", { name: "Animal Fleetness, Level 4", exact: true })
+      .tap();
+    await selectedEntry.tap();
     await expect(
       inspector.getByRole("heading", { name: "Animal Fleetness" }),
     ).toBeFocused();
@@ -2125,7 +2349,11 @@ test("retires the graph visit on a late generation mismatch from another card", 
     await page.getByText("Graph", { exact: true }).click();
     const inspector = page.getByRole("complementary", { name: "Selected graph entry" });
     await requested;
-    await inspector.locator(".progression-graph__relationship").first().click();
+    await page
+      .locator("[data-graph-node]")
+      .filter({ hasNotText: "Pathfinder Agent Dedication" })
+      .first()
+      .press("Enter");
     await expect(inspector.locator("h4")).not.toHaveText("Pathfinder Agent Dedication");
     const reload = page.getByRole("button", { name: "Reload record", exact: true });
     release();
@@ -3422,7 +3650,9 @@ test("keeps cards and their expansion arrows clickable after fitting an expanded
     "War Mage Dedication",
   );
 
-  await surface.getByRole("button", { name: /^War Mage Dedication/ }).press("Enter");
+  await surface
+    .getByRole("button", { name: /^War Mage Dedication(?:, Level \d+)?$/ })
+    .press("Enter");
   await dialog.getByRole("button", { name: "Fit View", exact: true }).click();
 
   const inspector = dialog.getByRole("complementary", { name: "Selected graph entry" });
@@ -3847,17 +4077,17 @@ test("releases a previous Hide focus when Medic's downstream side collapses", as
     canvas.getByRole("button", { name: "Treat Condition, Level 4" }),
   ).toHaveCount(0);
   await showGraphRoute(required, "Doctor's Visitation");
-  await inspector
-    .getByRole("button", { name: "Doctor's Visitation", exact: true })
-    .click();
+  await canvas
+    .getByRole("button", { name: "Doctor's Visitation, Level 4", exact: true })
+    .press("Enter");
   await inspector.getByRole("button", { name: "Hide other branches" }).click();
   await expect(canvas.locator("[data-graph-node]")).toHaveCount(2);
-  await inspector
-    .getByRole("button", { name: "Medic Dedication", exact: true })
-    .click();
+  await canvas
+    .getByRole("button", { name: "Medic Dedication, Level 2", exact: true })
+    .press("Enter");
   await showGraphRoute(required, "Resuscitate");
   await expect(
-    inspector.getByRole("button", { name: "Resuscitate", exact: true }),
+    canvas.getByRole("button", { name: /^Resuscitate(?:, Level \d+)?$/ }),
   ).toBeVisible();
   await inspector
     .getByRole("button", { name: "Collapse downstream connections" })
