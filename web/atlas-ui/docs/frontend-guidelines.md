@@ -1455,6 +1455,8 @@ visible row and scroll offset. Closing returns to the opening row action or
 keyboard connector. Connection details have their own bookmark so full-page
 reference navigation can return to the same condition or source link. A jump
 on a narrow screen also records the outer scroll position for Close.
+The leading Inspect node action selects a related card already on the canvas.
+Record links open their reference reader, and Show and Locate act on the canvas.
 
 A compact vocabulary field owns one border, hover state and opener focus ring.
 Keep its native opener and the inline Ant chip removal or clear actions as

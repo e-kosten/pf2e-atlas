@@ -633,9 +633,13 @@ test("shows the shared Medic connection as a prerequisite with offer details", a
     details.getByText("Doctor's Visitation · Level 4", { exact: true }),
   ).toBeVisible();
   await expect(details.getByText("Offers at level 4", { exact: true })).toHaveCount(0);
-  await expect(
-    details.getByRole("link", { name: "Source", exact: true }),
-  ).toBeVisible();
+  const source = details.getByRole("link", { name: "Source", exact: true });
+  const routeLabel = details.getByText("Archetype feat", { exact: true });
+  await expect(source).toBeVisible();
+  await expect(routeLabel).toBeVisible();
+  const labelBox = (await routeLabel.boundingBox())!;
+  const sourceBox = (await source.boundingBox())!;
+  expect(sourceBox.y).toBeGreaterThanOrEqual(labelBox.y + labelBox.height);
   const connection = page.locator(
     `.x6-edge[data-cell-id*='record:${MEDIC}'][data-cell-id$='"record:${DOCTORS_VISITATION}"]']`,
   );
@@ -668,6 +672,62 @@ test("shows the two Medic prerequisites without an extra conjunction row", async
   await expect(
     graphConnection(page, /All of is required by Medic Dedication/),
   ).toBeVisible();
+});
+
+test("switches inspector nodes from the leading action and keeps the record link", async ({
+  page,
+}) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.goto(
+    `/records/${MEDIC}?record_view=explore&record_tab=progression&record_progression_view=graph`,
+  );
+  const entry = graphEntry(page);
+  const prerequisites = entry.getByRole("region", {
+    name: "Prerequisites",
+    exact: true,
+  });
+  const battle = prerequisites.getByRole("link", {
+    name: "Battle Medicine",
+    exact: true,
+  });
+  const inspectBattle = prerequisites.getByRole("button", {
+    name: "Inspect Battle Medicine in graph",
+    exact: true,
+  });
+  await expect(inspectBattle).toBeVisible();
+  await expect(battle).toBeVisible();
+  await inspectBattle.hover();
+  await expect(page.getByRole("tooltip", { name: "Inspect node" })).toBeVisible();
+  await battle.click();
+  const preview = page.getByRole("dialog", { name: /^Battle Medicine/ });
+  await expect(preview).toBeVisible();
+  await preview.getByRole("button", { name: "Close reference preview" }).click();
+  await expect(preview).toBeHidden();
+  const canvas = page.locator(".progression-graph__viewport");
+  const edges = canvas.locator(".x6-edge");
+  await expect(edges).toHaveCount(3);
+  const origin = page.url();
+  await inspectBattle.press("Enter");
+  await expect(
+    entry.getByRole("heading", { name: "Battle Medicine", exact: true }),
+  ).toBeFocused();
+  await expect(
+    canvas.getByRole("button", { name: "Battle Medicine", exact: true }),
+  ).toHaveAttribute("aria-pressed", "true");
+  await expect(
+    entry.getByRole("button", {
+      name: "Inspect Trained in Medicine in graph",
+      exact: true,
+    }),
+  ).toBeVisible();
+  await entry
+    .getByRole("button", { name: "Inspect Trained in Medicine in graph", exact: true })
+    .click();
+  await expect(
+    entry.getByRole("heading", { name: "Trained in Medicine", exact: true }),
+  ).toBeFocused();
+  await expect(edges).toHaveCount(3);
+  await expect(page).toHaveURL(origin);
 });
 
 test("keeps the prerequisite toggle in place after inspecting a connection", async ({
@@ -909,6 +969,8 @@ test("can read a specific offer before drawing it and returns focus to that offe
     name: "Details for Wrestler Dedication",
     exact: true,
   });
+  await offer.hover();
+  await expect(page.getByRole("tooltip", { name: "Connection details" })).toBeVisible();
   await offer.press("Enter");
   const details = page.getByRole("complementary", {
     name: "Selected graph connection",
@@ -1584,7 +1646,7 @@ test("inspects all Medicine grants and draws a chosen route without growing the 
   });
   const actionBox = (await show.boundingBox())!;
   const nameBox = (await fieldMedic.boundingBox())!;
-  expect(actionBox.x + actionBox.width).toBeLessThanOrEqual(nameBox.x);
+  expect(nameBox.x + nameBox.width).toBeLessThanOrEqual(actionBox.x);
   await show.hover();
   await expect(
     page.getByRole("tooltip", { name: "Show in graph", exact: true }),

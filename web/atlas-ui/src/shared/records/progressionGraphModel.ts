@@ -251,7 +251,7 @@ function entryItem(entry: ProgressionEntryView): GraphItem {
   };
 }
 
-function requirementItemId(owner: string, entry: ProgressionRequirementView) {
+export function requirementItemId(owner: string, entry: ProgressionRequirementView) {
   return requirementSubject(entry) ?? JSON.stringify([owner, entry.path]);
 }
 

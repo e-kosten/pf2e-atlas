@@ -1,9 +1,11 @@
 import {
   directPrerequisitePeers,
+  graphItemId,
   graphSubject,
   independentPrerequisitePath,
   isJoin,
   isSupersededOffer,
+  requirementItemId,
   witnessId,
   type GraphChoice,
   type GraphContents,
@@ -18,7 +20,6 @@ type KnownRelationship = {
   item: GraphItem;
   node: string;
   connector?: string;
-  selectCard: boolean;
   alternative: boolean;
   inputs: KnownRelationship[];
 };
@@ -41,6 +42,16 @@ export function choiceHasDetails(choice: GraphChoice, targetLevel?: number) {
     (route.level != null && printed != null && route.level !== printed) ||
     choice.optionRequirements.length,
   );
+}
+
+export function inspectorRowNode(row: InspectorRow, direction: GraphDirection) {
+  if (!("choice" in row)) return row.node;
+  const { choice } = row;
+  if (choice.kind === "access")
+    return direction === "up" ? choice.source : choice.target;
+  const owner = graphItemId(choice.item);
+  if (choice.kind === "dependent" || !owner) return owner;
+  return requirementItemId(owner, choice.clause);
 }
 
 export function inspectorRowKey(row: InspectorRow) {
@@ -193,7 +204,6 @@ export function inspectorGroups(
           : paintedIds.has(edge.id)
             ? edge.id
             : undefined,
-      selectCard: direction === "up" && isJoin(contents.items.get(edge.target)!),
       alternative: edge.alternative,
       inputs,
     };

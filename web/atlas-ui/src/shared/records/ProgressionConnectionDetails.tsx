@@ -165,6 +165,7 @@ export function ProgressionConnectionDetails({
                       ))}
                       {route.evidence && (
                         <AtlasLink
+                          className="progression-graph__connection-source"
                           {...recordDestination({
                             recordKey: route.evidence.record_key,
                             selection: route.evidence,

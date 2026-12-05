@@ -3,7 +3,9 @@ import { Button, Empty, Segmented, type TooltipProps } from "antd";
 import {
   ArrowDown,
   ArrowRight,
+  ChevronRight,
   GitFork,
+  Info,
   LocateFixed,
   Maximize2,
   PanelBottom,
@@ -64,6 +66,7 @@ import {
   choiceHasDetails,
   inspectorGroups,
   inspectorRowKey,
+  inspectorRowNode,
   type InspectorRow,
 } from "./progressionGraphInspection";
 import {
@@ -482,6 +485,13 @@ function GraphWorkspace({
     returnToConnector.current = undefined;
     focusReturnedConnector.current = undefined;
     restoreConnectionJump.current = undefined;
+    if (fromInspector) {
+      acceptEntryInput();
+      entryScroller.current?.scrollTo({ top: 0 });
+      graph.rememberBookmark({
+        entry: { inspectorTop: 0, row: undefined, focus: undefined },
+      });
+    }
     focusInspector.current = fromInspector;
     graph.select(id);
   }
@@ -847,6 +857,12 @@ function GraphWorkspace({
     onShow: (choice: GraphChoice, direction: GraphDirection, trigger: HTMLElement) =>
       operate(selected, direction, trigger, choice),
     onLocate: locate,
+    inspectableNode: (row: InspectorRow, direction: GraphDirection) => {
+      const id = inspectorRowNode(row, direction);
+      const peer = id && frame.canvas.items.get(id);
+      return id && id !== selected && peer && !isJoin(peer) ? id : undefined;
+    },
+    onInspect: (id: string) => select(id, true),
     onDetails: openRowDetails,
     onReference: showReference,
     operationFor: graph.choiceOperation,
@@ -1230,6 +1246,8 @@ function InspectionRows({
   subjectLevel,
   onShow,
   onLocate,
+  inspectableNode,
+  onInspect,
   onDetails,
   onReference,
   operationFor,
@@ -1244,6 +1262,8 @@ function InspectionRows({
     trigger: HTMLElement,
   ) => void;
   onLocate: (id: string, keyboard: boolean) => void;
+  inspectableNode: (row: InspectorRow, direction: GraphDirection) => string | undefined;
+  onInspect: (id: string) => void;
   onDetails: (
     row: InspectorRow,
     direction: GraphDirection,
@@ -1261,6 +1281,7 @@ function InspectionRows({
         const id = inspectorRowKey(row);
         const label = choice?.label ?? item.label;
         const connection = row.connector;
+        const node = inspectableNode(row, direction);
         const operation = choice && operationFor(choice);
         const targetLevel = direction === "up" ? subjectLevel : item.level;
         const offerLevels = [
@@ -1292,27 +1313,13 @@ function InspectionRows({
         return (
           <li key={id} data-inspector-row={id} data-choice-kind={choice?.kind}>
             <div className="progression-graph__choice-heading">
-              {(choice || connection) && (
+              {node && (
                 <InlineIconButton
-                  className="progression-graph__choice-action"
-                  label={`${action} ${label} in graph`}
-                  title={`${action} in graph`}
-                  icon={
-                    connection ? (
-                      <LocateFixed aria-hidden="true" />
-                    ) : (
-                      <GitFork aria-hidden="true" />
-                    )
-                  }
-                  loading={
-                    operation?.status === "pending"
-                      ? { delay: loadingFeedbackDelay }
-                      : false
-                  }
-                  onClick={(event) => {
-                    if (connection) onLocate(connection, event.detail === 0);
-                    else if (choice) onShow(choice, direction, event.currentTarget);
-                  }}
+                  className="progression-graph__choice-inspect"
+                  label={`Inspect ${label} in graph`}
+                  title="Inspect node"
+                  icon={<ChevronRight aria-hidden="true" />}
+                  onClick={() => onInspect(node)}
                 />
               )}
               <div className="progression-graph__choice-label">
@@ -1341,17 +1348,38 @@ function InspectionRows({
                   </span>
                 )}
               </div>
-              {hasDetails && (
-                <Button
-                  type="link"
-                  size="small"
-                  className="progression-graph__choice-details"
-                  aria-label={`Details for ${label}`}
-                  onClick={(event) => onDetails(row, direction, event.currentTarget)}
-                >
-                  Details
-                </Button>
-              )}
+              <div className="progression-graph__choice-actions">
+                {hasDetails && (
+                  <InlineIconButton
+                    label={`Details for ${label}`}
+                    title="Connection details"
+                    icon={<Info aria-hidden="true" />}
+                    onClick={(event) => onDetails(row, direction, event.currentTarget)}
+                  />
+                )}
+                {(choice || connection) && (
+                  <InlineIconButton
+                    label={`${action} ${label} in graph`}
+                    title={`${action} in graph`}
+                    icon={
+                      connection ? (
+                        <LocateFixed aria-hidden="true" />
+                      ) : (
+                        <GitFork aria-hidden="true" />
+                      )
+                    }
+                    loading={
+                      operation?.status === "pending"
+                        ? { delay: loadingFeedbackDelay }
+                        : false
+                    }
+                    onClick={(event) => {
+                      if (connection) onLocate(connection, event.detail === 0);
+                      else if (choice) onShow(choice, direction, event.currentTarget);
+                    }}
+                  />
+                )}
+              </div>
             </div>
             {known && known.inputs.length > 0 && (
               <InspectionRows
@@ -1361,6 +1389,8 @@ function InspectionRows({
                 subjectLevel={subjectLevel}
                 onShow={onShow}
                 onLocate={onLocate}
+                inspectableNode={inspectableNode}
+                onInspect={onInspect}
                 onDetails={onDetails}
                 onReference={onReference}
                 operationFor={operationFor}

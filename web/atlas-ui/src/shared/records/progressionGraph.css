@@ -393,6 +393,11 @@
   margin: 0 0 4px;
   font-size: 0.8125rem;
 }
+.progression-graph__connection-source {
+  display: block;
+  inline-size: fit-content;
+  margin-block-start: 2px;
+}
 .progression-graph__connection-routes > li + li {
   margin-block-start: 8px;
 }
@@ -525,17 +530,17 @@
   min-inline-size: 0;
   padding: var(--graph-row-label-inset) 0;
 }
-.progression-graph__choice-heading > .inline-icon-action.ant-btn.ant-btn-icon-only {
+.progression-graph__choice-heading .inline-icon-action.ant-btn.ant-btn-icon-only {
   inline-size: var(--graph-row-action-size);
   block-size: var(--graph-row-action-size);
   min-inline-size: var(--graph-row-action-size);
 }
-.progression-graph__choice-action {
+.progression-graph__choice-inspect {
   grid-column: 1;
 }
-.progression-graph__choice-details.ant-btn {
+.progression-graph__choice-actions {
+  display: flex;
   grid-column: 3;
-  padding-inline: 4px;
 }
 .progression-graph__choice-label {
   padding-inline: 6px;
