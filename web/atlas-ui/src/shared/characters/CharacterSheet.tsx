@@ -573,6 +573,7 @@ function SheetRow({
   );
   if (skill) {
     const rank = row.facts.find((fact) => fact.label === "Rank")?.value;
+    const recorded = row.facts.find((fact) => fact.label === "Recorded rank")?.value;
     const modifier = row.facts.find((fact) => fact.label === "Base modifier")?.value;
     const hasDetails = row.facts.some((fact) => fact.label !== "Rank");
     const modifierValue = modifier ? (
@@ -583,7 +584,7 @@ function SheetRow({
     return (
       <div className="character-sheet__skill">
         <strong>{label}</strong>
-        <small>{rank ?? "Unknown"}</small>
+        <small>{rank ?? (recorded ? `${recorded} (recorded)` : "Unknown")}</small>
         {hasDetails ? (
           <ValueExplanation
             label={`Show details for ${row.label}`}

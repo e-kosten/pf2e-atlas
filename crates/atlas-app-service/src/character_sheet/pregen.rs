@@ -22,6 +22,7 @@ pub(super) struct ActorMechanics {
     pub(super) level: Option<i64>,
     pub(super) abilities: [Option<i64>; 6],
     pub(super) skill_ranks: [Option<i64>; SKILLS.len()],
+    recorded_skill_ranks: [Option<i64>; SKILLS.len()],
     pub(super) save_ranks: [Option<i64>; SAVES.len()],
     pub(super) status: SheetStatusView,
 }
@@ -117,6 +118,7 @@ pub(super) fn prepare_mechanics(actor: &CharacterSource, authored_pregen: bool) 
         [SkillRankRule::default(); SKILLS.len()]
     };
     let standard = standard_skill_ranks(system, rules, authored_pregen);
+    let recorded_skill_ranks = standard.map(|(recorded, _)| recorded);
     use SkillSlug as Skill;
     let slugs = [
         Skill::Acrobatics,
@@ -144,13 +146,16 @@ pub(super) fn prepare_mechanics(actor: &CharacterSource, authored_pregen: bool) 
                 .into_iter()
                 .flatten()
                 .any(|taken| taken.contains(&slugs[index]));
-        standard[index].map(|rank| if at_least_trained { rank.max(1) } else { rank })
+        standard[index]
+            .1
+            .map(|rank| if at_least_trained { rank.max(1) } else { rank })
     });
 
     ActorMechanics {
         level,
         abilities,
         skill_ranks,
+        recorded_skill_ranks,
         save_ranks,
         status,
     }
@@ -167,6 +172,7 @@ pub(super) fn project(
         level,
         abilities,
         skill_ranks,
+        recorded_skill_ranks,
         save_ranks,
         ..
     } = *mechanics;
@@ -211,7 +217,14 @@ pub(super) fn project(
         .collect();
     let skills = std::array::from_fn(|index| {
         let (_, label, ability) = SKILLS[index];
-        let skill = check(label, level, skill_ranks[index], abilities[ability]);
+        let mut skill = check(label, level, skill_ranks[index], abilities[ability]);
+        if let Some(recorded) = recorded_skill_ranks[index]
+            && Some(recorded) != skill_ranks[index]
+        {
+            skill
+                .facts
+                .push(fact_value("Recorded rank", super::rank(recorded * 2)));
+        }
         (!skill.facts.is_empty()).then_some(skill)
     });
 
@@ -343,15 +356,15 @@ fn standard_skill_ranks(
     system: Option<&CharacterSystemSource>,
     rules: [SkillRankRule; SKILLS.len()],
     authored_pregen: bool,
-) -> [Option<i64>; SKILLS.len()] {
+) -> [(Option<i64>, Option<i64>); SKILLS.len()] {
     let Some(system) = system else {
-        return [None; SKILLS.len()];
+        return [(None, None); SKILLS.len()];
     };
     let default = authored_pregen.then_some(0);
     let skills = match &system.skills {
-        SourcePresence::Missing => return rules.map(|rule| rule.apply(default)),
+        SourcePresence::Missing => return rules.map(|rule| (None, rule.apply(default))),
         SourcePresence::Value(skills) => skills,
-        _ => return [None; SKILLS.len()],
+        _ => return [(None, None); SKILLS.len()],
     };
     let source = [
         &skills.acrobatics,
@@ -372,16 +385,20 @@ fn standard_skill_ranks(
         &skills.thievery,
     ];
     std::array::from_fn(|index| {
-        let rank = match source[index] {
+        let recorded = source[index]
+            .as_value()
+            .and_then(|skill| number(&skill.rank))
+            .filter(|rank| (0..=4).contains(rank));
+        let initial = match source[index] {
             // Foundry initializes omitted standard skills at rank zero.
             SourcePresence::Missing => default,
             SourcePresence::Value(skill) => match &skill.rank {
                 SourcePresence::Missing => default,
-                rank => number(rank),
+                _ => recorded,
             },
             _ => None,
         };
-        rules[index].apply(rank)
+        (recorded, rules[index].apply(initial))
     })
 }
 
@@ -1294,6 +1311,42 @@ mod tests {
         assert_eq!(mechanics.skill_ranks.iter().flatten().count(), 1);
         assert_eq!(mechanics.save_ranks, [None; SAVES.len()]);
         assert_eq!(mechanics.status, SheetStatusView::default());
+    }
+
+    #[test]
+    fn unresolved_rank_rules_keep_the_recorded_rank_without_a_modifier() {
+        let fixture = br#"{"_id":"rankEvidence0001","name":"Scholar","type":"character",
+            "system":{"details":{"level":{"value":5}},"abilities":{"cha":{"mod":2}},
+                "skills":{"diplomacy":{"rank":2}}},
+            "items":[{"_id":"skillUpgrade0001","name":"Scholar","type":"background",
+                "system":{"rules":[{"key":"ActiveEffectLike","mode":"upgrade","value":1,
+                    "path":"system.skills.{item|flags.system.rulesSelections.scholar}.rank"}]}}]}"#;
+        let admitted = atlas_foundry_model::admit_document_source(
+            "Actor",
+            SourceContext::new("paizo-pregens:rankEvidence0001", "scholar.json", ""),
+            fixture,
+        )
+        .unwrap();
+        let record = SourceBackedRecord::new("paizo-pregens", admitted.model.unwrap()).unwrap();
+        let FoundryDocumentSource::Actor(outer) = record.source() else {
+            panic!("actor")
+        };
+        let ActorSourcePF2e::CharacterSource(actor) = outer.as_ref() else {
+            panic!("character")
+        };
+        let sheet = test_sheet(&record, actor);
+        let diplomacy = sheet
+            .sections
+            .iter()
+            .flat_map(|section| &section.groups)
+            .find(|group| group.kind == Some(SheetGroupKind::Skills))
+            .unwrap()
+            .rows
+            .iter()
+            .find(|row| row.label == "Diplomacy")
+            .unwrap();
+        assert_eq!(diplomacy.summary_value, None);
+        assert_eq!(diplomacy.facts, [fact_value("Recorded rank", "Expert")]);
     }
 
     #[test]
