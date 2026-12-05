@@ -161,6 +161,22 @@ The Graph can traverse typed prerequisites, providers and rank steps within a
 record visit. The Progression from filter follows the same defined record paths
 as before and uses exact named record prerequisite leaves.
 
+Spell access is prepared from checked deity spell declarations and an embedded
+catalog of reviewed prose grants and choice rules. Preparation checks exact
+source fields, current evidence fingerprints, and target identities. Fixed
+spells have exact record endpoints. Finite Psychic choices store a compact
+choice subject and conditional exact options with both the feat and mind
+witnesses. Graph pages the grouped choices, while reverse reads and Search
+can use the exact option endpoints. Tradition access and broad spell choices
+each use a compact subject that opens ordinary filtered Search. Record
+traversal carries no edges to individual spells from those subjects.
+
+Base slot schedules bind the checked class journal table to the class's exact
+spellcasting feature. Qualified cells retain supporting feature links.
+The common spellcasting archetype benefits supply the reviewed thresholds for
+the Wizard archetype feats. These schedules and acquisition facts publish and
+validate with the same reference generation.
+
 The CLI and browser use the app service's focused progression reads. An
 overview composes the first prerequisite, dependent and access results within
 one reference snapshot. Each paged read carries the same reference generation

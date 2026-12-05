@@ -1378,3 +1378,68 @@ fn schema_56_moves_only_generated_progression_relationships() {
     );
     assert!(archive_path(&workspace).is_file());
 }
+
+#[test]
+fn schema_57_preserves_progression_ids_and_saved_lists() {
+    let directory = tempfile::tempdir().unwrap();
+    let workspace = schema_42(&directory.path().join("workspace.sqlite"));
+    let previous = release_history_through(56);
+    workspace.migrate_history(previous, |_| Ok(())).unwrap();
+    let write = workspace.write(56).unwrap();
+    write
+        .connection()
+        .execute_batch(
+            "INSERT INTO saved_lists(owner_id,list_key,slug,name,revision,created_at,updated_at)
+             VALUES(1,'retained-spells','retained-spells','Retained spells',4,'before','before');
+             INSERT INTO progression_edges(edge_id,kind,owner_record_id,source_record_id,
+                  target_subject,field_path,ordinal)
+             SELECT 713,'skill_grant',record_id,record_id,'skill:arcana','/system/rules/0',0
+             FROM records ORDER BY record_id LIMIT 1;",
+        )
+        .unwrap();
+    write.commit().unwrap();
+
+    let read = workspace.read(56).unwrap();
+    let edges = "SELECT * FROM progression_edges ORDER BY edge_id";
+    let old_edges = sql_rows(read.connection(), edges);
+    assert_eq!(old_edges.len(), 1);
+    drop(read);
+
+    let failed = workspace.migrate_history_with_capture(
+        RELEASE_HISTORY,
+        |_| Ok(()),
+        |_| {
+            Err(atlas_storage::StorageError::Migration(
+                "injected validation failure".into(),
+            ))
+        },
+    );
+    assert!(
+        failed
+            .unwrap_err()
+            .to_string()
+            .contains("injected validation failure")
+    );
+    let read = workspace.read(56).unwrap();
+    assert_eq!(sql_rows(read.connection(), edges), old_edges);
+    drop(read);
+
+    initialize_workspace(workspace.path()).unwrap();
+    assert_eq!(
+        workspace.check_migration_history(RELEASE_HISTORY).unwrap(),
+        57
+    );
+    assert!(workspace.check_migration_history(previous).is_err());
+    let read = workspace.read(57).unwrap();
+    let connection = read.connection();
+    assert_eq!(sql_rows(connection, edges), old_edges);
+    assert!(sql_rows(connection, "PRAGMA foreign_key_check").is_empty());
+    assert_eq!(
+        sql_rows(
+            connection,
+            "SELECT revision FROM saved_lists WHERE list_key='retained-spells'"
+        ),
+        vec![vec![rusqlite::types::Value::Integer(4)]]
+    );
+    WorkspaceArchive::read(std::fs::File::open(archive_path(&workspace)).unwrap()).unwrap();
+}

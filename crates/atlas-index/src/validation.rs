@@ -160,6 +160,7 @@ pub fn validate_reference(c: &Connection) -> Result<ArtifactValidationReport, In
     }
     trait_evidence.validate(c)?;
     let mut access = atlas_record::progression::access::AccessPreparation::default();
+    let mut spells = atlas_record::progression::spell_access::SpellAccessPreparation::default();
     let mut cursor = root_query.query([])?;
     while let Some(row) = cursor.next()? {
         roots += 1;
@@ -256,6 +257,14 @@ pub fn validate_reference(c: &Connection) -> Result<ArtifactValidationReport, In
             access
                 .observe(&input.record, &input.content, &declared_grants)
                 .map_err(IndexError::Invalid)?;
+            spells
+                .observe(
+                    &input.record,
+                    &input.content_hash,
+                    &input.content,
+                    &reference_index,
+                )
+                .map_err(IndexError::Invalid)?;
             atlas_record::progression::prepare(
                 &input.record,
                 &input.source_path,
@@ -296,6 +305,7 @@ pub fn validate_reference(c: &Connection) -> Result<ArtifactValidationReport, In
         }
     }
     relationships += crate::feat_access::validate(c, access)?;
+    relationships += crate::spell_access::validate(c, spells)?;
     for table in PROJECTION_TABLES {
         if count(c, table)? != counts.get(table).copied().unwrap_or(0) {
             return Err(IndexError::Invalid(format!(

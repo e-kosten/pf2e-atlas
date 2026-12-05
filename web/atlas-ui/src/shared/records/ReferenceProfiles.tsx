@@ -1,18 +1,8 @@
+import { RecordBrowseLink } from "./RecordBrowseLink";
 import { Fragment } from "react";
 import { ReferenceValue, ReferenceValues } from "./ReferenceHelp";
-import {
-  destinationHref,
-  isPrimaryActivation,
-  navigateDestination,
-} from "../../app/navigation";
-import { useAtlasRouter } from "../../app/router";
-import { recordDestination, searchDestination } from "../../app/destinations";
-import {
-  DEFAULT_SEARCH_STATE,
-  searchStateQueryString,
-  type BrowseResultSort,
-} from "../filters/searchState";
-import { useSearchProfile } from "../search/SearchProfileContext";
+import { destinationHref, isPrimaryActivation } from "../../app/navigation";
+import { recordDestination } from "../../app/destinations";
 import { Typography } from "antd";
 import { Children, cloneElement, isValidElement, type ReactNode } from "react";
 import type {
@@ -24,7 +14,6 @@ import type {
   ClassSpellSearchView,
   ClassScheduleKind,
   RecordNavigationView,
-  QueryPredicate,
   FactView,
   NumberFactView,
   ReferenceGrantView,
@@ -317,54 +306,16 @@ function ClassFeature({
   );
 }
 
-const classBrowseSort: BrowseResultSort = {
-  kind: "attributes",
-  rules: [{ field: "level", direction: "asc" }],
-};
-
-function ClassBrowseLink({
-  predicate,
-  children,
-}: {
-  predicate: QueryPredicate;
-  children: ReactNode;
-}) {
-  const profile = useSearchProfile();
-  const router = useAtlasRouter();
-  const route = searchDestination({
-    query: searchStateQueryString(
-      { ...DEFAULT_SEARCH_STATE, filter: predicate, sort: classBrowseSort },
-      profile.id ?? profile.pendingUrlProfile,
-    ),
-  });
-  return (
-    <Typography.Link
-      href={destinationHref(route)}
-      onClick={(event) => {
-        if (!isPrimaryActivation(event)) return;
-        event.preventDefault();
-        void navigateDestination(
-          route,
-          { searchBrowseSort: classBrowseSort, dismissReadingOverlays: true },
-          router,
-        );
-      }}
-    >
-      {children}
-    </Typography.Link>
-  );
-}
-
 function ClassSpellSearchLinks({ search }: { search: ClassSpellSearchView }) {
   const traditions = search.traditions.map(({ label, predicate }) => (
-    <ClassBrowseLink key={label} predicate={predicate}>
+    <RecordBrowseLink key={label} predicate={predicate}>
       {label}
-    </ClassBrowseLink>
+    </RecordBrowseLink>
   ));
   const focus = search.focus && (
-    <ClassBrowseLink predicate={search.focus.predicate}>
+    <RecordBrowseLink predicate={search.focus.predicate}>
       {search.focus.label}
-    </ClassBrowseLink>
+    </RecordBrowseLink>
   );
   return search.tradition_choice ? (
     <>
@@ -417,9 +368,9 @@ function ClassAdvancement({
               </ClassRecordLink>
             )}
             {value.feat_search && (
-              <ClassBrowseLink predicate={value.feat_search.predicate}>
+              <RecordBrowseLink predicate={value.feat_search.predicate}>
                 {value.feat_search.label}
-              </ClassBrowseLink>
+              </RecordBrowseLink>
             )}
           </div>
         )}
@@ -454,9 +405,9 @@ function ClassAdvancement({
                     <Fragment key={kind}>
                       {(level.features.length > 0 || index > 0) && ", "}
                       {search ? (
-                        <ClassBrowseLink predicate={search}>
+                        <RecordBrowseLink predicate={search}>
                           {scheduleLabels[kind]}
-                        </ClassBrowseLink>
+                        </RecordBrowseLink>
                       ) : (
                         scheduleLabels[kind]
                       )}

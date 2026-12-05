@@ -110,7 +110,9 @@ pub use progression::{
     ProgressionPoolPageView, ProgressionPoolView, ProgressionRead, ProgressionRecordView,
     ProgressionRequest, ProgressionRequirementCoverage, ProgressionRequirementKind,
     ProgressionRequirementView, ProgressionResult, ProgressionView, ProgressionWitnessView,
-    RecordProgressionHintView,
+    RecordProgressionHintView, SpellProgressionEntryView, SpellProgressionOptionView,
+    SpellProgressionPageView, SpellScheduleCellView, SpellScheduleRowView, SpellScheduleView,
+    SpellScheduleWitnessView,
 };
 mod definitions;
 mod traits;

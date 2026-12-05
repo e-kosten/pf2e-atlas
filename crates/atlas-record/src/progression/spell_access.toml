@@ -1,0 +1,343 @@
+# Reviewed spell grants and choices in the pinned Foundry rules.
+# Fingerprints bind the authored description value and any rules used for the route.
+
+[[rule]]
+key = "feats-srd:eBdajOzs8kiJDic2"
+kind = "devotion"
+body = "dca4dc441434957854026304eca7df8979613eae7f63df7ec96fc3e8b8ed7e93"
+level = 2
+targets = ["spells-srd:zNN9212H2FGfM7VS"]
+
+[[rule]]
+key = "classfeatures:Q1VfQZp49hkhY0HY"
+kind = "champion_devotion"
+body = "0ef6724f586ac7dc615b8b110db8d433990ca6e3b68cefd7438973b824bac7fa"
+level = 1
+targets = ["spells-srd:ZL97DcoJ8us6EwAF", "spells-srd:zNN9212H2FGfM7VS", "spells-srd:jFmWSIpJGGebim6y"]
+
+[[rule]]
+key = "feats-srd:blMeVamjGz4ODWxq"
+kind = "innate"
+body = "91246e0d5be3aed1668f9f7ac1fb8f84bcdef101b34a57faacdfd93279cf3623"
+level = 1
+targets = ["spells-srd:gpzpAAAJ1Lza2JVl"]
+
+[[rule]]
+key = "feats-srd:0i4zOM1p0rFxnc5m"
+kind = "ritual"
+declaration = "/system/rules/1/uuid"
+body = "3fecfb0e82221e3a4461ed589cc4cf11352d4c41397780e28acedaf349a7449a"
+level = 2
+record = "047f2462ac9c235b8c985653c7cb67bc70dfd293a2843f8db67d95e415a03aa4"
+targets = ["spells-srd:ofAQyLtLEGnOIs3N"]
+
+[[rule]]
+key = "feats-srd:Pat4H0VbmApblZxc"
+kind = "arcane_cantrip"
+body = "8fb42e213e2c38cfe467a2d3b48f1a7671b910c410d5b999032bcb30bac44d36"
+level = 1
+
+[[rule]]
+key = "feats-srd:OW3W2vMARiojda7e"
+kind = "psychic_dedication"
+body = "d66523af3c42dff896a2b8eefd861647be85b3f24e9749a74a7ba8fa3c09e6e4"
+level = 2
+record = "11d28f3ad5c494ad769c1aa4285f97bf363479713814243f148142e1a01bf2c7"
+
+[[rule]]
+key = "feats-srd:HkbP5zbN2meRiP7w"
+kind = "psi_development"
+body = "a9931613dcc3439f05f9ef8b89680b3b392730eef0cd39b4659bed3560c6098d"
+level = 6
+record = "3f661ac5ea5850716ec16f4200311a7326fa6a1ee98c51d1c2a450747fb84337"
+
+[[rule]]
+key = "feats-srd:KgD26HpSrKyciB8f"
+kind = "parallel_breakthrough"
+body = "8dbfec0b6111be0767578f4897d4ccf2bb81e373df8f4291f16aa3c61ccdf26c"
+level = 6
+record = "80e25b6c74b48f258c4bac3748570c16bf23957d4e66c50d8b5247f9a0052293"
+
+[[rule]]
+key = "feats-srd:A7ofsoPva0UtjqrX"
+kind = "cantrip_expansion"
+body = "fef5eea76ff3c8e9018d0b4ca628daffe9cfeb1a73899640a6969093edf217a5"
+level = 2
+
+[[rule]]
+key = "feats-srd:oQ6EZRFXbHWCx08C"
+kind = "wizard_dedication"
+body = "3d3568b3dda817700d45f497e0dc92c1641ea45e3a8a77e3cb26ab48a47bcc35"
+level = 2
+
+[[rule]]
+key = "feats-srd:SHUfHzElHZPXJFiP"
+kind = "wizard_basic"
+body = "7a3826036566b5bc2a23ed52e6b8b376e09397fd3abd8dc5395a62652e875874"
+level = 4
+
+[[rule]]
+key = "feats-srd:hpCBELEKGA4ynYv4"
+kind = "wizard_expert"
+body = "ad122f072dcc59498fbcc468c02d492e1ab2a6e6eb9d5baac05d6224be4469c7"
+level = 12
+
+[[rule]]
+key = "feats-srd:PMckhnGYMyiwUNiL"
+kind = "wizard_master"
+body = "f3f8224d035f5ccd12a34d763fd599b6242e18a33fc543d53a36f50f5f2e549e"
+level = 18
+
+[[rule]]
+key = "classfeatures:mZwD2brwXlyR9RAR"
+kind = "infinite_mind"
+body = "febb0277256bf8fc6e3ebdb8839cd4000f044468cc63920ba9a5fe589b76064a"
+level = 19
+
+[[rule]]
+key = "feats-srd:Ux9cBtDRP92EM6rl"
+kind = "mind_over_matter"
+body = "bf69bad9bfd40cca0e5f6d6f4848e93d0f4150b360a811f4ff82434459dc7977"
+level = 20
+
+[[mind]]
+key = "classfeatures:1rlBo3LcwIuPDCvz"
+name = "The Distant Grasp"
+body = "5686d465f4e8c47d5d00b7e77563f653fc35f98a84bbba167b00ebde9834d16b"
+record = "c8b4ec7909cc95a1ea911805bd7ed76c7ec29efb84180b6706f629daa57b1b7d"
+standard = ["spells-srd:pwzdSlJgYqN7bs2w", "spells-srd:60sgbuMWN0268dB7"]
+surface = "spells-srd:yyz029C9eqfY38PT"
+deeper = "spells-srd:a0AMgATvQGwDR5dR"
+deepest = "spells-srd:ViqzVEprQVzCXZ9f"
+repertoire = [
+    "spells-srd:sPHcuLIKj9SDaDAD",
+    "spells-srd:mrDi3v933gsmnw25",
+    "spells-srd:06pzGkKTyPE3tHR8",
+    "spells-srd:A2JfEKe6BZcTG1S8",
+    "spells-srd:tpLTLbJUrYcMWGld",
+    "spells-srd:uhEjKSFdEhXzszh6",
+    "spells-srd:uc4I1diSSX6XYzb3",
+    "spells-srd:vm9O7ne48NM72yrJ",
+    "spells-srd:4WS7HrFjwNvTn8T2",
+]
+
+[[mind]]
+key = "classfeatures:rvpTsj9epRuNH3uB"
+name = "The Infinite Eye"
+body = "7a032c0c21aa9eda01bc7f5876cf004e431f24e5695cb6b71e1b9d07a000f1eb"
+record = "95c01b52fe2f3b987983a34b2546b782c6200dea773c21587e8c9abafbf50f81"
+standard = ["spells-srd:gpzpAAAJ1Lza2JVl", "spells-srd:izcxFQFwf3woCnFs"]
+surface = "spells-srd:cNnHV97gPqxJ3Rrr"
+deeper = "spells-srd:l4bHFR9UW2XiY3kH"
+deepest = "spells-srd:s4HTepjhQWV1yfBs"
+repertoire = [
+    "spells-srd:Gb7SeieEvd0pL2Eh",
+    "spells-srd:41TZEjhO6D1nWw2X",
+    "spells-srd:LQzlKbYjZSMFQawP",
+    "spells-srd:zvKWclOZ7A53DObE",
+    "spells-srd:Ek5XI0aEdZhBgm21",
+    "spells-srd:uqlxMQQeSGWEVjki",
+    "spells-srd:AlbpWWN87yGegoAF",
+    "spells-srd:y2cQYLr5mljDSu1G",
+    "spells-srd:qsNeG9KZpODSACMq",
+]
+
+[[mind]]
+key = "classfeatures:5tSR0WzMPFn5s3Xs"
+name = "The Oscillating Wave"
+body = "56bce745f21f5861c22ed7a5b0891e21668eceebe50ed0f919f113b76e673146"
+record = "dbe5cd8288f37b7de72f900b8d5acb1aa0b05cf406e68472b93f0809ed206d3c"
+standard = ["spells-srd:IxhGEKl63R4QBvkj", "spells-srd:6DfLZBl8wKIV03Iq"]
+surface = "spells-srd:dhpXpzt7TCm8TbHM"
+deeper = "spells-srd:X4T5RlQBrdpmA35n"
+deepest = "spells-srd:bZMwSGc9t5K7uxZV"
+repertoire = [
+    "spells-srd:y6rAdMK6EFlV6U0t",
+    "spells-srd:ZxHC7V7HtjUsB8zH",
+    "spells-srd:sxQZ6yqTn0czJxVd",
+    "spells-srd:kHyjQbibRGPNCixx",
+    "spells-srd:xxWhyl81w3ckslAU",
+    "spells-srd:nOVSmPZsCm1C1sI3",
+    "spells-srd:O7ZEqWjwdKyo2CUv",
+    "spells-srd:C2GYCH3TtUFqPfdX",
+    "spells-srd:jrBa9deU2ULFWvSl",
+]
+
+[[mind]]
+key = "classfeatures:rdWWlqvxXgfWDaSO"
+name = "The Silent Whisper"
+body = "0f1765d5d37c293c36deed1d9bb1b3a1e9d90c714c5ac0e000d0beecb79b2c86"
+record = "f61f220ae3b379ada52a06d0087dc78b55394c9ca5b4d1fe45478f992f8fcbeb"
+standard = ["spells-srd:4gBIw4IDrSfFHik4", "spells-srd:vLzFcIaSXs7YTIqJ"]
+surface = "spells-srd:lpoWfblSMLcJfxsZ"
+deeper = "spells-srd:BqJAOPimCq5uCcEJ"
+deepest = "spells-srd:Dby1eQ7y5dXBWlyc"
+repertoire = [
+    "spells-srd:D442XMADp01qJ7Cs",
+    "spells-srd:CQb8HtQ1BPeZmu9h",
+    "spells-srd:KqvqNAfGIE5a9wSv",
+    "spells-srd:HqTI6wRrck1YXp3F",
+    "spells-srd:BilnTGuXrof9Dt9D",
+    "spells-srd:R9xqCBblkS5KE4y7",
+    "spells-srd:jBGAYmR0BkkbpJvG",
+    "spells-srd:Jvyy6oVIQsD34MHB",
+    "spells-srd:ItZgGznUBhgWBwFG",
+]
+
+[[mind]]
+key = "classfeatures:8dAm3ULUqaK4N5a7"
+name = "The Tangible Dream"
+body = "83b4c1dffcdd2db8e01aa8f104b2ad7bfc987a120a35508989efd47de5d3975a"
+record = "356978e1dc266efbee1d4e333efe44b8d1ff586f63718b52dbbe0ce19520a42d"
+standard = ["spells-srd:0zU8CPejjQFnhZFI", "spells-srd:TVKNbcgTee19PXZR"]
+surface = "spells-srd:sUr5KCpeE6AXfvPp"
+deeper = "spells-srd:nUSi2B7RhIKjaiXQ"
+deepest = "spells-srd:wykbu2KW9tMBRySr"
+repertoire = [
+    "spells-srd:UKsIOWmMx4hSpafl",
+    "spells-srd:XXqE1eY3w3z6xJCB",
+    "spells-srd:tSosbMsftXcRaQgT",
+    "spells-srd:qJQADktwD0x8kLAy",
+    "spells-srd:gasOL6a0WhOhUsgL",
+    "spells-srd:9W2Qv0wXLg6tQg3y",
+    "spells-srd:0873MWM0qKDDv81O",
+    "spells-srd:uEyfLoFQsRKBRIcB",
+    "spells-srd:KPDHmmjJiw7PhTYF",
+]
+
+[[mind]]
+key = "classfeatures:FaSY47siV1x6CAQp"
+name = "The Unbound Step"
+body = "67a1a86ac8ba4a1a1444ba26d8917267538c833d70ba2633c6fa76b7cd5b3cd7"
+record = "ef7bb51c4c5c3a5d8c14f0e9aa9b7a7be48ab3a97bb1730c1d05fbabe7dd4f34"
+standard = ["spells-srd:5gophZ4AOKW4VW27", "spells-srd:sX2g6WFSQPNW9jzx"]
+surface = "spells-srd:WOM9alxiTdp0HEVD"
+deeper = "spells-srd:JqHAxsMUZ4Mr5bTr"
+deepest = "spells-srd:Z1MoMTcgFQiCI90t"
+repertoire = [
+    "spells-srd:qTr2oCgIXl703Whb",
+    "spells-srd:wzctak6BxOW8xvFV",
+    "spells-srd:98gJvb8Xtn8OLIY7",
+    "spells-srd:VlNcjmYyu95vOUe8",
+    "spells-srd:m4Mc5XbdML92BKOE",
+    "spells-srd:c3XygMbzrZMgV1y3",
+    "spells-srd:ggtZTxeyEnDYbt6f",
+    "spells-srd:Oj1PJBMQD9vuwCv7",
+    "spells-srd:HHCgEEkeeShVQf8d",
+]
+
+[[slot_rule]]
+class = "animist"
+marker = "*"
+rank = 10
+slots = 0
+apparition = 1
+feature = "classfeatures:1MHXjNczVZfVvDP6"
+label = "Supreme Incarnation"
+body = "0a5aa189cd80b5719fff8978303d9fea20539a40631370500ee6c20b8a33fdd8"
+
+[[slot_rule]]
+class = "bard"
+marker = "*"
+rank = 10
+slots = 1
+feature = "classfeatures:NjsOpWbbzUY2Hpk3"
+label = "Magnum Opus"
+body = "9b08536f31ffc05436d79efd5c86e88e811457d000efb91832ad0772e13dee12"
+
+[[slot_rule]]
+class = "cleric"
+marker = "*"
+feature = "classfeatures:gblTFUOgolqFS9v4"
+label = "Divine Font"
+body = "feac536e58ae1be84cb5b5b09e7bd7cfb25509299e598ec049e71b42874f5ccb"
+
+[[slot_rule]]
+class = "cleric"
+marker = "†"
+rank = 10
+slots = 1
+feature = "classfeatures:3uf31A91h3ywmlqm"
+label = "Miraculous Spell"
+body = "e601a05f5a9144345dcf07f5a18cd2f4f29ac9b396a43d511c68da5a211fc677"
+
+[[slot_rule]]
+class = "druid"
+marker = "*"
+rank = 10
+slots = 1
+feature = "classfeatures:nzgb43mQmLgaqDoQ"
+label = "Primal Hierophant"
+body = "ffae2ca2e7f3b2efcef6da558b4a9159ce0289b7280aa1dc155fb395121227a1"
+
+[[slot_rule]]
+class = "oracle"
+marker = "*"
+rank = 10
+slots = 1
+feature = "classfeatures:571c1aGnvNVwfF6b"
+label = "Oracular Clarity"
+body = "62ac0727616513d3cebdc20635888f7a0cc06bff6c4e5ba1f0b4a81e986f6273"
+
+[[slot_rule]]
+class = "psychic"
+marker = "*"
+rank = 0
+slots = 3
+feature = "classfeatures:0fv6NVMZZ0peGL9e"
+label = "Conscious Mind"
+body = "78322c30cbff9915cac243891ac09327f21a3946c9e1e96b0e440b633dcfbba9"
+
+[[slot_rule]]
+class = "psychic"
+marker = "†"
+rank = 10
+slots = 1
+reviewed_level_twenty_count = 2
+feature = "classfeatures:mZwD2brwXlyR9RAR"
+label = "Infinite Mind"
+body = "febb0277256bf8fc6e3ebdb8839cd4000f044468cc63920ba9a5fe589b76064a"
+
+[[slot_rule]]
+class = "sorcerer"
+marker = "*"
+rank = 10
+slots = 1
+feature = "classfeatures:feCnVrPPlKhl701x"
+label = "Bloodline Paragon"
+body = "dc978f2fe267c061477f12812f53ddcc0c2379101760e41f08c0767b2a075f3b"
+
+[[slot_rule]]
+class = "witch"
+marker = "*"
+rank = 10
+slots = 1
+feature = "classfeatures:cDnFXfl3i5Z2l7JP"
+label = "Patron's Gift"
+body = "594c55cdc4c9eed1cc9b1970689290af320c90d5a20b2893e6489c474ca13961"
+
+[[slot_rule]]
+class = "wizard"
+marker = "*"
+rank = 10
+slots = 1
+feature = "classfeatures:ZjwJHmjPrSs6VDez"
+label = "Archwizard's Spellcraft"
+body = "ed3a5cb4f9644058ba7d0233c0240249346c43e6df9ba3e3c9d531822908480a"
+
+[[slot_rule]]
+class = "necromancer"
+marker = "†"
+rank = 10
+slots = 1
+feature = "classfeatures:izD7eTUOgb1Fc0os"
+label = "Epitaph"
+body = "30ae18cb3bf3a44a5eae072be55322c80c685cb53c149e3f8238be081634ee5a"
+
+[archetype_tiers]
+journal = "journals:vx5FGEG34AxI2dow"
+page = "DOc3Pf8wmVxanTIv"
+body = "bd405d63b9bc6fe5d650f8a5c9e90270c86b371acbc2585119f93013598d1a31"
+basic = [[4, 1], [6, 2], [8, 3]]
+expert = [[12, 4], [14, 5], [16, 6]]
+master = [[18, 7], [20, 8]]

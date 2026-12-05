@@ -1,5 +1,6 @@
 mod access;
 mod graph;
+mod spell_access;
 
 use crate::{AppServiceError, AppServiceResult, AtlasAppService, ReadExecutionContext};
 use atlas_app_model::{
@@ -10,9 +11,9 @@ use atlas_app_model::{
     ProgressionPathAccessKind, ProgressionPathAccessView, ProgressionPathDirection,
     ProgressionPathEntryView, ProgressionPathPageView, ProgressionPoolContentsView,
     ProgressionPoolId, ProgressionPoolPageView, ProgressionPoolView, ProgressionRead,
-    ProgressionRecordView, ProgressionRequest, ProgressionRequirementCoverage,
-    ProgressionRequirementKind, ProgressionRequirementView, ProgressionResult, ProgressionView,
-    ProgressionWitnessView, RecordProgressionHintView, RecordRefResolutionView,
+    ProgressionRequest, ProgressionRequirementCoverage, ProgressionRequirementKind,
+    ProgressionRequirementView, ProgressionResult, ProgressionView, ProgressionWitnessView,
+    RecordProgressionHintView, RecordRefResolutionView,
 };
 use atlas_domain::{CompanionCapability, RecordKey, SourceRecordSummary, normalize_record_name};
 use atlas_record::progression::access::AccessMechanism;
@@ -133,11 +134,7 @@ impl AtlasAppService {
             let companion_acquisition =
                 companion_acquisition(retrieval, companion_capabilities(&result))?;
             Ok(ProgressionView {
-                record: ProgressionRecordView {
-                    navigation: navigation(&record.key, retrieval),
-                    title: record_title(&record),
-                    level: display_level(&record),
-                },
+                record: spell_access::reference(&record, retrieval),
                 artifact_generation: generation,
                 result,
                 companion_acquisition,
@@ -265,6 +262,9 @@ fn path_page(
                         witnesses.push(occurrence_path);
                     }
                 }
+                ProgressionPathRoute::Spell { id, route } => {
+                    access.push(spell_access::path_route(id, &route, retrieval));
+                }
                 ProgressionPathRoute::Access {
                     id,
                     kind,
@@ -318,6 +318,7 @@ fn path_page(
                         evidence,
                         evidence_location,
                         notes,
+                        browse: Vec::new(),
                     });
                 }
             }
@@ -432,6 +433,11 @@ fn pool_page(
                 )?,
             }
         }
+        ProgressionPoolId::Access {
+            access_pool: atlas_app_model::ProgressionAccessPoolKind::SpellAccess,
+        } => ProgressionPoolContentsView::SpellAccess {
+            page: spell_access::pool(retrieval, record, offset)?,
+        },
         ProgressionPoolId::Access { access_pool } => ProgressionPoolContentsView::Access {
             page: access::from_pool(retrieval, record, *access_pool, offset)?,
         },
@@ -454,6 +460,7 @@ fn companion_capabilities(result: &ProgressionResult) -> BTreeSet<CompanionCapab
     fn pool(pool: &ProgressionPoolPageView, capabilities: &mut BTreeSet<CompanionCapability>) {
         match &pool.contents {
             ProgressionPoolContentsView::Ancestry { page: entries } => page(entries, capabilities),
+            ProgressionPoolContentsView::SpellAccess { .. } => {}
             ProgressionPoolContentsView::Access { page } => {
                 for entry in &page.entries {
                     if let ProgressionRequirementCoverage::Included { tree, .. } =
@@ -665,7 +672,7 @@ fn project_matched_page(
             projection.matched_tree(&key, matches)
         };
         entries.push(ProgressionEntryView {
-            navigation: navigation(&key, retrieval),
+            navigation: spell_access::reference(summary, retrieval).navigation,
             title: record_title(summary),
             level: display_level(summary),
             has_prerequisite_dependents: projection

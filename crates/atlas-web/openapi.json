@@ -15120,6 +15120,7 @@
       },
       "ProgressionAccessPoolKind": {
         "enum": [
+          "spell_access",
           "class_feats",
           "class_features",
           "class_choices",
@@ -15465,6 +15466,12 @@
       },
       "ProgressionPathAccessView": {
         "properties": {
+          "browse": {
+            "items": {
+              "$ref": "#/components/schemas/ReferenceFilterActionView"
+            },
+            "type": "array"
+          },
           "evidence": {
             "oneOf": [
               {
@@ -15598,6 +15605,24 @@
               },
               "page": {
                 "$ref": "#/components/schemas/ProgressionAccessPageView"
+              }
+            },
+            "required": [
+              "page",
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "spell_access"
+                ],
+                "type": "string"
+              },
+              "page": {
+                "$ref": "#/components/schemas/SpellProgressionPageView"
               }
             },
             "required": [
@@ -23330,6 +23355,137 @@
         ],
         "type": "object"
       },
+      "SpellProgressionEntryView": {
+        "properties": {
+          "browse": {
+            "items": {
+              "$ref": "#/components/schemas/ReferenceFilterActionView"
+            },
+            "type": "array"
+          },
+          "evidence": {
+            "$ref": "#/components/schemas/RecordNavigationView"
+          },
+          "id": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          },
+          "level": {
+            "format": "int32",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "notes": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "options": {
+            "items": {
+              "$ref": "#/components/schemas/SpellProgressionOptionView"
+            },
+            "type": "array"
+          },
+          "schedule": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/SpellScheduleView"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "label",
+          "evidence",
+          "notes",
+          "browse",
+          "options"
+        ],
+        "type": "object"
+      },
+      "SpellProgressionOptionView": {
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          },
+          "level": {
+            "format": "int32",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "notes": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "rank": {
+            "format": "int32",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "record": {
+            "$ref": "#/components/schemas/ProgressionRecordView"
+          },
+          "supporting_rule": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/RecordNavigationView"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "record",
+          "label",
+          "notes"
+        ],
+        "type": "object"
+      },
+      "SpellProgressionPageView": {
+        "properties": {
+          "entries": {
+            "items": {
+              "$ref": "#/components/schemas/SpellProgressionEntryView"
+            },
+            "type": "array"
+          },
+          "next_offset": {
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "entries"
+        ],
+        "type": "object"
+      },
       "SpellRankChangeView": {
         "properties": {
           "base_rank": {
@@ -23561,6 +23717,104 @@
             "type": "object"
           }
         ]
+      },
+      "SpellScheduleCellView": {
+        "properties": {
+          "apparition": {
+            "format": "int32",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "qualification": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "rank": {
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "slots": {
+            "format": "int32",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "rank"
+        ],
+        "type": "object"
+      },
+      "SpellScheduleRowView": {
+        "properties": {
+          "cells": {
+            "items": {
+              "$ref": "#/components/schemas/SpellScheduleCellView"
+            },
+            "type": "array"
+          },
+          "level": {
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "level",
+          "cells"
+        ],
+        "type": "object"
+      },
+      "SpellScheduleView": {
+        "properties": {
+          "notes": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "rows": {
+            "items": {
+              "$ref": "#/components/schemas/SpellScheduleRowView"
+            },
+            "type": "array"
+          },
+          "witnesses": {
+            "items": {
+              "$ref": "#/components/schemas/SpellScheduleWitnessView"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "witnesses",
+          "notes",
+          "rows"
+        ],
+        "type": "object"
+      },
+      "SpellScheduleWitnessView": {
+        "properties": {
+          "navigation": {
+            "$ref": "#/components/schemas/RecordNavigationView"
+          },
+          "title": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "title",
+          "navigation"
+        ],
+        "type": "object"
       },
       "StatModifierTypeView": {
         "enum": [

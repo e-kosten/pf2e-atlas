@@ -45,6 +45,7 @@ import { InlineContext, InlineIconLink } from "../ui/actions/InlineAction";
 import { PaneIconButton } from "../ui/actions/PaneAction";
 import type { RecordReferenceHandler } from "./PreparedContent";
 import { ProgressionError } from "./ProgressionError";
+import { SpellProgressionResults } from "./SpellProgression";
 import { walkProgressionRequirements } from "./progressionRequirements";
 import {
   useRecordExploreLocation,
@@ -540,7 +541,29 @@ function AccessPool({
           {pool.notes.map((note) => (
             <p key={note}>{note}</p>
           ))}
-          <AccessResults selection={selection} context={poolContext} pool={pool.kind} />
+          {pool.kind === "spell_access" ? (
+            <SpellProgressionResults
+              selection={selection}
+              generation={context.generation}
+              onReload={context.onReload}
+              reloadLabel={context.reloadLabel}
+              renderReference={(navigation, label, occurrence) => (
+                <ProgressionRecordLink
+                  navigation={navigation}
+                  context={poolContext}
+                  occurrence={occurrence}
+                >
+                  {label}
+                </ProgressionRecordLink>
+              )}
+            />
+          ) : (
+            <AccessResults
+              selection={selection}
+              context={poolContext}
+              pool={pool.kind}
+            />
+          )}
         </>
       )}
     </details>
@@ -1302,9 +1325,13 @@ function ProgressionReference({
             <div className="record-progression__meta">Alternative prerequisite</div>
           )}
         </div>
-        {level != null && (
+        {navigation.spell_rank != null ? (
+          <span className="record-progression__level">
+            Rank {navigation.spell_rank}
+          </span>
+        ) : level != null ? (
           <span className="record-progression__level">Level {level}</span>
-        )}
+        ) : null}
         {canExpand && (
           <PaneIconButton
             label={expanded ? "Collapse " + label : "Expand " + label}

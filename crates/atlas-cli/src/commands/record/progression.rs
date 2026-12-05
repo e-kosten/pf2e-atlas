@@ -73,7 +73,8 @@ enum AccessSection {
 
 use ProgressionAccessPoolKind as PoolKind;
 
-const ACCESS_POOLS: [PoolKind; 8] = [
+const ACCESS_POOLS: [PoolKind; 9] = [
+    PoolKind::SpellAccess,
     PoolKind::ClassFeats,
     PoolKind::ClassFeatures,
     PoolKind::ClassChoices,
@@ -86,6 +87,7 @@ const ACCESS_POOLS: [PoolKind; 8] = [
 
 fn access_pool_name(kind: PoolKind) -> &'static str {
     match kind {
+        PoolKind::SpellAccess => "spell-access",
         PoolKind::ClassFeats => "class-feats",
         PoolKind::ClassFeatures => "class-features",
         PoolKind::ClassChoices => "class-choices",
@@ -405,6 +407,7 @@ fn pool_next_offset(contents: &ProgressionPoolContentsView) -> Option<usize> {
     match contents {
         ProgressionPoolContentsView::Ancestry { page } => page.next_offset,
         ProgressionPoolContentsView::Access { page } => page.next_offset,
+        ProgressionPoolContentsView::SpellAccess { page } => page.next_offset,
     }
 }
 
@@ -421,15 +424,26 @@ fn heading(label: &str) {
     line(0, label);
 }
 
-fn title_at_level(title: &str, level: Option<u8>) -> String {
+fn title_at_level(title: &str, level: Option<u8>, spell_rank: Option<u8>) -> String {
+    if let Some(rank) = spell_rank {
+        return format!("{title} · Spell Rank {rank}");
+    }
     level.map_or_else(
         || title.to_owned(),
         |level| format!("{title} · Level {level}"),
     )
 }
 
-fn record_label(title: &str, level: Option<u8>, key: &str) -> String {
-    format!("{} [{key}]", title_at_level(title, level))
+fn record_label(
+    title: &str,
+    level: Option<u8>,
+    navigation: &atlas_app_model::RecordNavigationView,
+) -> String {
+    format!(
+        "{} [{}]",
+        title_at_level(title, level, navigation.spell_rank),
+        navigation.record_key
+    )
 }
 
 fn requirement(node: &ProgressionRequirementView, indent: usize) {
@@ -487,10 +501,7 @@ fn record_page(
         line(2, "No records.");
     }
     for row in &page.entries {
-        line(
-            2,
-            &record_label(&row.title, row.level, &row.navigation.record_key),
-        );
+        line(2, &record_label(&row.title, row.level, &row.navigation));
         requirements(&row.requirements, row.condensable_match.as_deref(), 4);
     }
     followup.next_text(read, page.next_offset);
@@ -599,11 +610,150 @@ fn pool_page(view: &ProgressionPoolPageView, label: &str, followup: &Followup<'_
     match &view.contents {
         ProgressionPoolContentsView::Ancestry { page } => record_page(page, label, read, followup),
         ProgressionPoolContentsView::Access { page } => access_page(page, label, read, followup),
+        ProgressionPoolContentsView::SpellAccess { page } => {
+            spell_page(page, label, read, followup)
+        }
     }
 }
 
+fn spell_page(
+    page: &atlas_app_model::SpellProgressionPageView,
+    label: &str,
+    read: PageRead<'_>,
+    followup: &Followup<'_>,
+) {
+    heading(label);
+    for entry in &page.entries {
+        line(2, &title_at_level(&entry.label, entry.level, None));
+        for note in &entry.notes {
+            line(4, note);
+        }
+        for browse in &entry.browse {
+            if let Some(command) = spell_search_command(&browse.predicate, followup.workspace) {
+                line(4, &format!("{}: {}", browse.label, shell_command(&command)));
+            }
+        }
+        for option in &entry.options {
+            line(
+                4,
+                &record_label(
+                    &option.record.title,
+                    option.record.level,
+                    &option.record.navigation,
+                ),
+            );
+            if let Some(level) = option.level {
+                line(6, &format!("Acquired at level {level}"));
+            }
+            for note in &option.notes {
+                line(6, note);
+            }
+        }
+        if let Some(schedule) = &entry.schedule {
+            for row in &schedule.rows {
+                let counts = row
+                    .cells
+                    .iter()
+                    .filter(|cell| {
+                        cell.slots != Some(0) || cell.apparition.unwrap_or_default() != 0
+                    })
+                    .map(|cell| {
+                        let label = if cell.rank == 0 {
+                            "Cantrips".into()
+                        } else {
+                            format!("Rank {}", cell.rank)
+                        };
+                        let count = cell.apparition.map_or_else(
+                            || {
+                                cell.slots
+                                    .map_or_else(|| "Unknown".into(), |slots| slots.to_string())
+                            },
+                            |count| {
+                                cell.slots.map_or_else(
+                                    || format!("Unknown+{count}"),
+                                    |slots| format!("{slots}+{count}"),
+                                )
+                            },
+                        );
+                        format!(
+                            "{label} {count}{}",
+                            cell.qualification.as_deref().unwrap_or_default()
+                        )
+                    })
+                    .collect::<Vec<_>>();
+                line(4, &format!("Level {} · {}", row.level, counts.join(" · ")));
+            }
+            for note in &schedule.notes {
+                line(4, note);
+            }
+            for witness in &schedule.witnesses {
+                line(
+                    4,
+                    &format!("{} [{}]", witness.title, witness.navigation.record_key),
+                );
+            }
+        }
+        line(4, &format!("Source rule [{}]", entry.evidence.record_key));
+    }
+    followup.next_text(read, page.next_offset);
+}
+
+fn spell_search_command(
+    predicate: &atlas_domain::QueryPredicate,
+    workspace: Option<&[String]>,
+) -> Option<Vec<String>> {
+    use atlas_domain::{QueryExpression, QueryLiteral};
+    let QueryExpression::AllOf { children } = &predicate.expression else {
+        return None;
+    };
+    let mut args = vec!["atlas".into(), "search".into()];
+    args.extend_from_slice(workspace.unwrap_or_default());
+    let mut conditions = Vec::new();
+    for child in children {
+        match &child.expression {
+            QueryExpression::In { field, values } if field == "kind" => {
+                for value in values {
+                    let QueryLiteral::String(kind) = value else {
+                        return None;
+                    };
+                    args.push(format!("--kind={kind}"));
+                }
+            }
+            QueryExpression::SetMatch { field, values, .. } if field == "spell.traditions" => {
+                let [tradition] = values.as_slice() else {
+                    return None;
+                };
+                conditions.push(format!(
+                    "{} in spell.traditions",
+                    serde_json::to_string(tradition).ok()?
+                ));
+            }
+            QueryExpression::Compare {
+                field,
+                value: QueryLiteral::Boolean(false),
+                ..
+            } if field == "spell.focus" => conditions.push("spell.focus == false".into()),
+            QueryExpression::Compare {
+                field,
+                value: QueryLiteral::String(rarity),
+                ..
+            } if field == "rarity" => args.push(format!("--rarity={rarity}")),
+            _ => return None,
+        }
+    }
+    args.push(format!("--where={}", conditions.join(" && ")));
+    Some(args)
+}
+
 fn print_view(view: &ProgressionView, followup: &Followup<'_>) {
-    line(0, &title_at_level(&view.record.title, view.record.level));
+    line(
+        0,
+        &title_at_level(
+            &view.record.title,
+            view.record.level,
+            view.record.navigation.spell_rank,
+        ),
+    );
     println!("{}", view.record.navigation.record_key);
     match &view.result {
         ProgressionResult::Overview(overview) => {

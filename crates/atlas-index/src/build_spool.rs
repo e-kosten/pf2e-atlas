@@ -297,6 +297,7 @@ pub struct PublicationSpool {
     pub reference_notices: BuildFrameStream<crate::ReferenceNotice>,
     pub owned_ability_evidence: BuildFrameStream<crate::OwnedAbilityEvidence>,
     pub feat_access: BuildFrameStream<atlas_record::progression::access::FeatAccess>,
+    pub spell_access: BuildFrameStream<atlas_record::progression::spell_access::SpellAccess>,
     preparation_hash: String,
     root_keys: std::collections::BTreeSet<atlas_domain::RecordKey>,
     identities: Vec<crate::writer::CheckedRootIdentity>,
@@ -329,6 +330,7 @@ impl PublicationSpool {
             reference_notices: BuildFrameStream::new_in(scratch)?,
             owned_ability_evidence: BuildFrameStream::new_in(scratch)?,
             feat_access: BuildFrameStream::new_in(scratch)?,
+            spell_access: BuildFrameStream::new_in(scratch)?,
         })
     }
     pub fn context(&self) -> &SourceArtifactBuildContext {
@@ -393,6 +395,7 @@ impl PublicationSpool {
             self.reference_notices.file_usage()?,
             self.owned_ability_evidence.file_usage()?,
             self.feat_access.file_usage()?,
+            self.spell_access.file_usage()?,
         ] {
             usage = usage.combine(next)?;
         }

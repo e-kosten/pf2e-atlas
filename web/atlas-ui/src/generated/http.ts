@@ -5689,6 +5689,7 @@ export type ProgressionAccessPoolKind = typeof ProgressionAccessPoolKind[keyof t
 
 
 export const ProgressionAccessPoolKind = {
+  spell_access: 'spell_access',
   class_feats: 'class_feats',
   class_features: 'class_features',
   class_choices: 'class_choices',
@@ -5761,6 +5762,7 @@ export const ProgressionPathAccessKind = {
 } as const;
 
 export interface ProgressionPathAccessView {
+  browse?: ReferenceFilterActionView[];
   evidence?: RecordNavigationView | null;
   evidence_location?: ContentLocationView;
   /**
@@ -5812,12 +5814,98 @@ export interface ProgressionPoolView {
   trait_key: string;
 }
 
+export interface ProgressionRecordView {
+  /** @minimum 0 */
+  level?: number;
+  navigation: RecordNavigationView;
+  title: string;
+}
+
+export interface SpellProgressionOptionView {
+  id: string;
+  label: string;
+  /**
+     * @minimum 0
+     * @nullable
+     */
+  level?: number | null;
+  notes: string[];
+  /**
+     * @minimum 0
+     * @nullable
+     */
+  rank?: number | null;
+  record: ProgressionRecordView;
+  supporting_rule?: RecordNavigationView | null;
+}
+
+export interface SpellScheduleCellView {
+  /**
+     * @minimum 0
+     * @nullable
+     */
+  apparition?: number | null;
+  /** @nullable */
+  qualification?: string | null;
+  /** @minimum 0 */
+  rank: number;
+  /**
+     * @minimum 0
+     * @nullable
+     */
+  slots?: number | null;
+}
+
+export interface SpellScheduleRowView {
+  cells: SpellScheduleCellView[];
+  /** @minimum 0 */
+  level: number;
+}
+
+export interface SpellScheduleWitnessView {
+  navigation: RecordNavigationView;
+  title: string;
+}
+
+export interface SpellScheduleView {
+  notes: string[];
+  rows: SpellScheduleRowView[];
+  witnesses: SpellScheduleWitnessView[];
+}
+
+export interface SpellProgressionEntryView {
+  browse: ReferenceFilterActionView[];
+  evidence: RecordNavigationView;
+  id: string;
+  label: string;
+  /**
+     * @minimum 0
+     * @nullable
+     */
+  level?: number | null;
+  notes: string[];
+  options: SpellProgressionOptionView[];
+  schedule?: SpellScheduleView | null;
+}
+
+export interface SpellProgressionPageView {
+  entries: SpellProgressionEntryView[];
+  /**
+     * @minimum 0
+     * @nullable
+     */
+  next_offset?: number | null;
+}
+
 export type ProgressionPoolContentsView = {
   kind: 'ancestry';
   page: ProgressionPageView;
 } | {
   kind: 'access';
   page: ProgressionAccessPageView;
+} | {
+  kind: 'spell_access';
+  page: SpellProgressionPageView;
 };
 
 export type ProgressionPoolId = {
@@ -5898,13 +5986,6 @@ export type ProgressionRead = {
   offset: number;
   pool: ProgressionPoolId;
 };
-
-export interface ProgressionRecordView {
-  /** @minimum 0 */
-  level?: number;
-  navigation: RecordNavigationView;
-  title: string;
-}
 
 export interface ProgressionRequest {
   artifact_generation: string;

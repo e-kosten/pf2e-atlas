@@ -1,3 +1,4 @@
+import { RecordBrowseLink } from "./RecordBrowseLink";
 import { useQuery } from "@tanstack/react-query";
 import { Button, Empty, Segmented, type TooltipProps } from "antd";
 import {
@@ -817,6 +818,14 @@ function GraphWorkspace({
                           {note}
                         </div>
                       ))}
+                      {route.browse?.map((browse) => (
+                        <RecordBrowseLink
+                          key={browse.label}
+                          predicate={browse.predicate}
+                        >
+                          {browse.label}
+                        </RecordBrowseLink>
+                      ))}
                       {route.evidence && (
                         <AtlasLink
                           {...recordDestination({
@@ -1211,6 +1220,12 @@ function InspectionRows({
                 >
                   {note}
                 </div>
+              ))}
+            {choice.kind === "access" &&
+              choice.route.browse?.map((browse) => (
+                <RecordBrowseLink key={browse.label} predicate={browse.predicate}>
+                  {browse.label}
+                </RecordBrowseLink>
               ))}
             {operation?.status === "failed" && (
               <GraphActionError error={operation.error} />

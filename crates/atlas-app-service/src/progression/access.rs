@@ -7,7 +7,10 @@ use atlas_app_model::{
     ProgressionRequirementCoverage,
 };
 use atlas_domain::{RecordKey, ResultSort, SortDirection, SortField, SourceRecordSummary};
-use atlas_record::progression::access::{AccessMechanism, FeatAccess};
+use atlas_record::progression::{
+    access::{AccessMechanism, FeatAccess},
+    spell_access::{SpellAccessCondition, SpellAccessMechanism},
+};
 use atlas_search::{
     AtlasRetrievalService, CheckedProgressionGrant, GetRecordsRequest, ListRecordsRequest,
     ProgressionAccessKind, RecordScope, SearchPage, SourceRelationshipDirection,
@@ -24,6 +27,13 @@ pub(super) fn pools(
     }
     let grants =
         retrieval.checked_progression_grants(&record.key, SourceRelationshipDirection::Outgoing)?;
+    if !retrieval
+        .spell_access_from(&record.key, false, 0, 1)?
+        .entries
+        .is_empty()
+    {
+        result.push(pool(Pool::SpellAccess, "Spell access", Vec::new()));
+    }
     if let Some(class) = verified_class(record) {
         if has_class_feats(retrieval, class.slug)? {
             result.push(pool(
@@ -396,6 +406,53 @@ pub(super) fn reverse(
     if !native_classes.is_empty() {
         routes.extend(multiclass_routes(retrieval, record, native_classes)?);
     }
+    let spells = retrieval.spell_access_to(&record.key)?;
+    let keys = spells
+        .iter()
+        .map(|route| route.provider.clone())
+        .collect::<Vec<_>>();
+    let providers = retrieval
+        .get_records(GetRecordsRequest { record_keys: &keys })?
+        .records
+        .into_iter()
+        .map(|record| (record.key.clone(), record))
+        .collect::<BTreeMap<_, _>>();
+    for fact in spells {
+        let Some(provider) = providers.get(&fact.provider) else {
+            continue;
+        };
+        let path =
+            super::spell_access::path_route(super::spell_access::route_id(&fact), &fact, retrieval);
+        let mut row = entry(retrieval, provider, path.level, &path.label);
+        row.id = path.id;
+        row.notes = path.notes;
+        if let Some(evidence) = path.evidence {
+            row.context
+                .push(atlas_app_model::ProgressionAccessContextView {
+                    title: "Source rule".into(),
+                    navigation: evidence,
+                    role: None,
+                });
+        }
+        if let SpellAccessMechanism::Spell {
+            condition:
+                Some(
+                    SpellAccessCondition::SelectedMind { name, .. }
+                    | SpellAccessCondition::OtherMind { name, .. },
+                ),
+            supporting_rule: Some(locator),
+            ..
+        } = &fact.mechanism
+        {
+            row.context.push(ProgressionAccessContextView {
+                title: name.clone(),
+                navigation: super::spell_access::evidence_link(locator, retrieval),
+                role: Some("Source mind".into()),
+            });
+        }
+        routes.push(row);
+    }
+
     Ok(page(routes, offset))
 }
 
@@ -516,6 +573,7 @@ pub(super) fn available(
     Ok(retrieval.is_pf2e_record(&record.key)
         && (verified_class(record).is_some()
             || retrieval.feat_access_exists(&record.key)?
+            || retrieval.spell_access_exists(&record.key)?
             || !native_class_membership(retrieval, std::slice::from_ref(record))?
                 .0
                 .is_empty()

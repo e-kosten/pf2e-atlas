@@ -13,6 +13,7 @@ export function cardLabel(item: GraphItem) {
 }
 
 export function cardMetadata(item: GraphItem) {
+  if (item.navigation?.spell_rank != null) return `Rank ${item.navigation.spell_rank}`;
   if (item.level != null) return `Level ${item.level}`;
   if (item.kind === "unresolved") return "Source text";
 }
