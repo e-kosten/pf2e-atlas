@@ -630,7 +630,7 @@ fn spell_page(
         }
         for browse in &entry.browse {
             if let Some(command) = spell_search_command(&browse.predicate, followup.workspace) {
-                line(4, &format!("{}: {}", browse.label, shell_command(&command)));
+                println!("    {}: {}", browse.label, shell_command(&command));
             }
         }
         for option in &entry.options {
