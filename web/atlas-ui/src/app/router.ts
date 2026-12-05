@@ -58,6 +58,7 @@ declare module "@tanstack/react-router" {
       open: import("../shared/search/SimilarityFailure").ComparisonControl;
     };
     atlasReadingDismissal?: string;
+    atlasProgressionFollow?: string;
     atlasCharacterOrigin?: { href: string; index: number };
     atlasFilterResetNotice?: boolean;
     atlasContextualSteps?: import("./contextualBack").ContextualStep[];

@@ -49,6 +49,8 @@ export function RecordReferenceDrawer({
   retryLabel,
   onClose,
   onNavigateAway,
+  onGraphHandoff,
+  handoffFailed,
   origin,
   restoreAnchorFocus = true,
   fallbackFocus,
@@ -67,6 +69,8 @@ export function RecordReferenceDrawer({
   openingStatus?: boolean;
   navigationStatus?: boolean;
   onStartClose?: () => void;
+  onGraphHandoff?: (navigate: () => void) => boolean;
+  handoffFailed?: boolean;
   primaryCopy?: boolean;
   anchor: RecordPreviewAnchor | null;
 } & RecordPreviewContentProps) {
@@ -102,7 +106,9 @@ export function RecordReferenceDrawer({
   const href = unavailable ? undefined : destinationHref(typedRoute);
   const openFullPage = () => {
     if (unavailable) return;
-    navigateDestination(typedRoute, undefined, atlasRouter);
+    const navigate = () => void navigateDestination(typedRoute, undefined, atlasRouter);
+    if (onGraphHandoff?.(navigate)) return;
+    navigate();
     (onNavigateAway ?? onClose)();
   };
   const readingRef = usePreviewReadingPosition(
@@ -201,7 +207,17 @@ export function RecordReferenceDrawer({
               adaptedFrom={detail?.adapted_from}
               namedCreatureLinks={detail?.named_creature_links}
               onIdentityReference={onReference}
-              onEquipmentFamilyNavigate={close}
+              onFamilyNavigate={(event, destination) => {
+                if (
+                  onGraphHandoff?.(
+                    () => void navigateDestination(destination, undefined, atlasRouter),
+                  )
+                ) {
+                  event.preventDefault();
+                } else {
+                  close();
+                }
+              }}
               root={detail?.record}
               selection={detail?.selected}
               relationships={detail?.relationships}
@@ -272,6 +288,9 @@ export function RecordReferenceDrawer({
       onClose={close}
     >
       <section {...contentFocus} aria-label="Reference content">
+        {handoffFailed && (
+          <p role="alert">Unable to open the full page. Try the link again.</p>
+        )}
         {navigationStatus && (
           <div className="record-preview-drawer__navigation-status">
             <span role="status" aria-label="Loading linked reference…">

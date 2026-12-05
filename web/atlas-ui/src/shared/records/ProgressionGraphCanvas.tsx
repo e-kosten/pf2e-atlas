@@ -61,10 +61,11 @@ import {
 } from "./progressionGraphLayout";
 
 export type ProgressionCanvasActions = {
-  revealCard: (id: string) => void;
   focusCard: (id: string) => void;
-  frameConnector: (id: string) => void;
+  focusConnectorControl: (id: string, options?: { reveal?: boolean }) => boolean;
 };
+
+export type ConnectorSelectionOrigin = "pointer" | "keyboard";
 type CameraActions = {
   fit: () => void;
   by: (factor: number) => void;
@@ -110,6 +111,8 @@ Shape.HTML.register({
 
 const zoomBounds: [number, number] = [0.23, 1.5];
 const mouseConnectorRadius = 8;
+const touchConnectorRadius = 14;
+const gestureSlop = 5;
 const motionTime = 180;
 const viewportStyle = { "--progression-motion": `${motionTime}ms` } as CSSProperties;
 
@@ -125,7 +128,6 @@ export function ProgressionGraphCanvas({
   ref,
   selected,
   connector,
-  locatedConnector,
   getCamera,
   initialCenter,
   branches,
@@ -148,7 +150,6 @@ export function ProgressionGraphCanvas({
   ref?: Ref<ProgressionCanvasActions>;
   selected: string;
   connector?: ProgressionEdge;
-  locatedConnector?: ProgressionEdge;
   getCamera: () => GraphCamera | undefined;
   initialCenter?: GraphViewport;
   branches: ReadonlyMap<string, ReadonlyMap<GraphDirection, BranchStatus>>;
@@ -160,7 +161,7 @@ export function ProgressionGraphCanvas({
     inspect: boolean,
   ) => void;
   onSelect: (id: string) => void;
-  onSelectConnector: (id?: string) => void;
+  onSelectConnector: (id?: string, origin?: ConnectorSelectionOrigin) => void;
   onCamera: (camera: GraphCamera, settled: boolean) => void;
   onCameraInput: () => void;
   onExpansionOverflow: (offscreen: boolean) => void;
@@ -177,7 +178,14 @@ export function ProgressionGraphCanvas({
   const readCamera = useEffectEvent(getCamera);
   const transferCenter = useEffectEvent(() => initialCenter);
   const renderedEdges = useRef(new Map<string, ProgressionEdge>());
-  const styledConnector = useRef<string>(undefined);
+  const styledConnectors = useRef(new Set<string>());
+  const relationList = useRef<HTMLUListElement>(null);
+  const graphControls = useRef<HTMLDivElement>(null);
+  const focusedControl = useRef<HTMLButtonElement>(null);
+  const skipConnectionReveal = useRef(false);
+  const [rovingId, setRovingId] = useState<string>();
+  const [focusedEdgeId, setFocusedEdgeId] = useState<string>();
+  const [firstVisibleEdgeId, setFirstVisibleEdgeId] = useState<string>();
   const [portals, setPortals] = useState(new Map<string, HTMLElement>());
   const saveCamera = useEffectEvent(onCamera);
   const registerInput = useEffectEvent(onCameraInput);
@@ -191,6 +199,22 @@ export function ProgressionGraphCanvas({
       if (!width || !height) {
         onVisible([]);
         return;
+      }
+      const active = rovingId ?? connector?.id;
+      if (!layout.edges.some(({ id }) => id === active)) {
+        const instance = graph.current;
+        const first =
+          instance &&
+          layout.edges.find(({ id }) => {
+            const view = edgeView(instance, id);
+            const box = view?.getConnection()?.bbox();
+            return (
+              view?.cell.isVisible() &&
+              box &&
+              intersectsViewport(box, box, transform, width, height)
+            );
+          });
+        setFirstVisibleEdgeId(first?.id);
       }
       onVisible(
         layout.nodes.flatMap(({ id, data, position, size }) => {
@@ -206,17 +230,17 @@ export function ProgressionGraphCanvas({
   useImperativeHandle(
     ref,
     () => ({
-      revealCard(id) {
-        const node = layout.nodes.find((entry) => entry.id === id);
-        if (node) camera.current?.reveal(node);
-      },
       focusCard(id) {
         const node = layout.nodes.find((entry) => entry.id === id);
         if (node) camera.current?.focus(node);
       },
-      frameConnector(id) {
-        const edge = renderedEdges.current.get(id);
-        if (edge) camera.current?.focusConnector(edge, layout, true);
+      focusConnectorControl(id, options) {
+        return focusConnectionButton(
+          relationList.current,
+          id,
+          skipConnectionReveal,
+          options?.reveal,
+        );
       },
     }),
     [layout],
@@ -239,16 +263,12 @@ export function ProgressionGraphCanvas({
     });
     graph.current = instance;
     const surface = select(element);
-    let pan: { id: number; x: number; y: number } | undefined;
-    let connectorPress = false;
-    let panMoved = false;
-    let clickSequenceDragged = false;
-    let connectorClick = false;
+    let mousePress: CanvasPress | undefined;
+    let touchPress: CanvasPress | undefined;
     const touchPointers = new Set<number>();
-    let touchStart: { x: number; y: number } | undefined;
-    let touchGesture = false;
-    let touchInput = false;
-    let suppressTouchClick = false;
+    let blankRelease: CanvasRelease | undefined;
+    let doubleZoom: CanvasRelease | undefined;
+    let handledRelease: CanvasRelease | undefined;
     let frame = 0;
     let center = transferred.current ? undefined : transferCenter();
     transferred.current ||= !!center;
@@ -257,22 +277,35 @@ export function ProgressionGraphCanvas({
     fitOnMount.current = !center && !savedCamera;
     const gestures = zoom<HTMLDivElement, unknown>()
       .scaleExtent(zoomBounds)
-      .filter((event: MouseEvent) => {
-        if (pan || event.type === "mousedown") return false;
+      .filter((event: MouseEvent | TouchEvent) => {
+        if (mousePress || event.type === "mousedown") return false;
+        const buttonDown = "button" in event && event.button !== 0;
+        if (event.type === "dblclick" || event.type === "touchend") {
+          const release = doubleZoom;
+          doubleZoom = undefined;
+          const point = "changedTouches" in event ? event.changedTouches[0] : event;
+          return Boolean(
+            release &&
+            release.drawing === renderedGraph.current &&
+            (event.type === "touchend"
+              ? release.pointerType === "touch"
+              : release.pointerType !== "touch") &&
+            event.timeStamp - release.time < 750 &&
+            point &&
+            distance(release, point) <= gestureSlop &&
+            !buttonDown &&
+            !event.ctrlKey,
+          );
+        }
         const button = buttonAtEvent(event);
         if (
           button &&
           (event.type !== "touchstart" || !button.hasAttribute("data-graph-node"))
         )
           return false;
-        if (
-          (event.type === "dblclick" && (clickSequenceDragged || connectorClick)) ||
-          (event.type === "touchend" && connectorClick)
-        )
-          return false;
         return event.type === "wheel"
           ? event.ctrlKey || event.metaKey
-          : !event.button && !event.ctrlKey;
+          : !buttonDown && !event.ctrlKey;
       })
       .on("zoom.atlas", ({ sourceEvent, transform }) => {
         if (sourceEvent) registerInput();
@@ -282,143 +315,240 @@ export function ProgressionGraphCanvas({
         reportCamera(false, transform);
       })
       .on("end.atlas", ({ transform }) => {
-        if (!pan) reportCamera(true, transform);
+        if (!mousePress) reportCamera(true, transform);
       });
     surface.call(gestures);
 
-    // Keep mouse and pen drag lifetime on the canvas, even if mouseup is missed.
+    // D3 keeps its touchstart/end bookkeeping while capture owns the movement slop.
     const listeners = new AbortController();
     const options = { signal: listeners.signal };
-    element.addEventListener("pointerdown", startPan, options);
-    element.addEventListener("pointermove", movePan, options);
-    element.addEventListener("pointerup", finishPointerPan, options);
-    element.addEventListener("pointercancel", finishPointerPan, options);
-    element.addEventListener("lostpointercapture", finishPointerPan, options);
+    element.addEventListener("pointerdown", startPress, options);
+    element.addEventListener("pointermove", movePress, options);
+    element.addEventListener("pointerup", endPress, options);
+    element.addEventListener("pointercancel", endPress, options);
+    element.addEventListener("lostpointercapture", endPress, options);
+    element.addEventListener("touchmove", gateTouchMove, { ...options, capture: true });
     element.addEventListener("mousedown", preventTouchMouseDown, options);
-    element.addEventListener("click", trackDragClick, { ...options, capture: true });
+    element.addEventListener("click", suppressHandledClick, {
+      ...options,
+      capture: true,
+    });
     window.addEventListener("blur", cancelInput, options);
 
-    function startPan(event: PointerEvent) {
-      touchInput = event.pointerType === "touch";
-      suppressTouchClick = false;
-      if (touchInput) {
-        if (!touchPointers.size) {
-          touchStart = { x: event.clientX, y: event.clientY };
-          // Touch adjustment can retarget a connector press to a nearby card.
-          touchGesture = isCardTarget(
-            document.elementFromPoint(event.clientX, event.clientY),
-          );
-        } else {
-          touchGesture = true;
-        }
+    function resetDoubleZoom() {
+      blankRelease = undefined;
+      doubleZoom = undefined;
+    }
+
+    function startPress(event: PointerEvent) {
+      handledRelease = undefined;
+      doubleZoom = undefined;
+      const touch = event.pointerType === "touch";
+      if (touch) {
         touchPointers.add(event.pointerId);
+        if (touchPointers.size > 1) {
+          if (touchPress) touchPress.dragged = true;
+          resetDoubleZoom();
+          return;
+        }
+      } else if (mousePress) {
         return;
       }
-      if (pan) return;
-      connectorPress = !event.button && !modified(event) && !isCardTarget(event.target);
-      panMoved = false;
-      if (event.button || event.ctrlKey || buttonAtEvent(event)) return;
+
+      const drawing = renderedGraph.current;
+      const point = { clientX: event.clientX, clientY: event.clientY };
+      // WebKit can adjust the native target toward a card adjacent to a line.
+      const target = touch
+        ? document.elementFromPoint(point.clientX, point.clientY)
+        : event.target;
+      const card = isCardTarget(target);
+      const connector =
+        drawing && !card && !event.button
+          ? connectorAt(
+              instance,
+              drawing.layout.edges.map(({ id }) => id),
+              point.clientX,
+              point.clientY,
+              touch ? touchConnectorRadius : mouseConnectorRadius,
+            )
+          : undefined;
+      const blank =
+        !card &&
+        !connector &&
+        !event.button &&
+        !element.hasAttribute("data-layout-motion");
+      if (!blank) resetDoubleZoom();
+      const press: CanvasPress = {
+        ...point,
+        pointerType: event.pointerType,
+        time: event.timeStamp,
+        id: event.pointerId,
+        drawing,
+        connector,
+        blank,
+        origin: point,
+        dragged: false,
+      };
+      if (touch) {
+        touchPress = press;
+        return;
+      }
+      if (event.button || event.ctrlKey || card) return;
       event.preventDefault();
       element.setPointerCapture(event.pointerId);
-      pan = { id: event.pointerId, x: event.clientX, y: event.clientY };
-      element.dataset.panning = "";
+      mousePress = press;
     }
-    function movePan(event: PointerEvent) {
+
+    function crossSlop(press: CanvasPress, point: CanvasPoint) {
+      if (press.dragged) return true;
+      if (distance(press.origin, point) <= gestureSlop) return false;
+      press.dragged = true;
+      resetDoubleZoom();
+      return true;
+    }
+
+    function movePress(event: PointerEvent) {
       if (event.pointerType === "touch") {
-        if (
-          touchStart &&
-          Math.hypot(event.clientX - touchStart.x, event.clientY - touchStart.y) > 5
-        )
-          touchGesture = true;
+        if (touchPress?.id === event.pointerId) crossSlop(touchPress, event);
         return;
       }
-      if (event.pointerId !== pan?.id) return;
+      const press = mousePress;
+      if (press?.id !== event.pointerId) return;
       if (!(event.buttons & 1)) {
-        finishPan();
+        resetDoubleZoom();
+        finishMousePress(press);
         return;
+      }
+      const wasDragging = press.dragged;
+      if (!crossSlop(press, event)) return;
+      if (!wasDragging) {
+        registerInput();
+        element.dataset.panning = "";
       }
       const { k } = zoomTransform(element);
-      const dx = (event.clientX - pan.x) / k;
-      const dy = (event.clientY - pan.y) / k;
-      pan.x = event.clientX;
-      pan.y = event.clientY;
-      if (!dx && !dy) return;
-      if (!panMoved) registerInput();
-      panMoved = true;
-      surface.call(gestures.translateBy, dx, dy);
+      const dx = (event.clientX - press.clientX) / k;
+      const dy = (event.clientY - press.clientY) / k;
+      press.clientX = event.clientX;
+      press.clientY = event.clientY;
+      if (dx || dy) surface.call(gestures.translateBy, dx, dy);
     }
-    function preventTouchMouseDown(event: MouseEvent) {
-      if (suppressTouchClick) event.preventDefault();
-    }
-    function trackDragClick(event: MouseEvent) {
-      if (!event.detail) return;
-      if (suppressTouchClick) {
-        // WebKit can retarget a tap on the SVG to a nearby HTML card button.
-        suppressTouchClick = false;
-        event.preventDefault();
+
+    function gateTouchMove(event: TouchEvent) {
+      const point = event.touches[0];
+      if (
+        event.touches.length === 1 &&
+        point &&
+        touchPress &&
+        !crossSlop(touchPress, point)
+      )
         event.stopImmediatePropagation();
+    }
+
+    function preventTouchMouseDown(event: MouseEvent) {
+      if (
+        handledRelease?.pointerType === "touch" &&
+        event.timeStamp - handledRelease.time <= 750
+      )
+        event.preventDefault();
+    }
+
+    function suppressHandledClick(event: MouseEvent) {
+      // A touch compatibility click can have adjusted coordinates in WebKit.
+      // A new pointer press clears the receipt, and keyboard clicks have no detail.
+      if (
+        !event.detail ||
+        !handledRelease ||
+        event.timeStamp - handledRelease.time > 750 ||
+        (handledRelease.pointerType !== "touch" &&
+          distance(handledRelease, event) > mouseConnectorRadius)
+      )
         return;
-      }
-      // The first click can move a connector out from under a native double-click.
-      if (touchInput || (event.detail > 1 && connectorClick)) return;
-      // Pointer capture can make drag releases count toward a native double-click.
-      clickSequenceDragged = panMoved || (event.detail > 1 && clickSequenceDragged);
-      panMoved = false;
-      connectorClick =
-        connectorPress &&
-        !clickSequenceDragged &&
-        !event.button &&
+      handledRelease = undefined;
+      event.preventDefault();
+      event.stopImmediatePropagation();
+    }
+
+    function activateRelease(press: CanvasPress, event: PointerEvent) {
+      const release = {
+        clientX: event.clientX,
+        clientY: event.clientY,
+        pointerType: event.pointerType,
+        drawing: press.drawing,
+        time: event.timeStamp,
+      };
+      const touch = event.pointerType === "touch";
+      const target = document.elementFromPoint(release.clientX, release.clientY);
+      const valid =
+        event.type === "pointerup" &&
+        !crossSlop(press, release) &&
+        press.drawing &&
+        press.drawing === renderedGraph.current &&
+        target &&
+        element.contains(target);
+
+      if (
+        valid &&
         !modified(event) &&
-        activateConnector(event.clientX, event.clientY, mouseConnectorRadius);
+        press.connector &&
+        instance.getCellById(press.connector)?.isVisible()
+      ) {
+        handledRelease = release;
+        resetDoubleZoom();
+        selectConnector(press.connector, "pointer");
+      } else if (
+        valid &&
+        press.blank &&
+        !isCardTarget(target) &&
+        !element.hasAttribute("data-layout-motion")
+      ) {
+        if (
+          blankRelease?.drawing === release.drawing &&
+          blankRelease?.pointerType === release.pointerType
+        ) {
+          doubleZoom = release;
+        }
+        blankRelease = release;
+        if (!modified(event)) selectConnector(undefined, "pointer");
+      } else {
+        resetDoubleZoom();
+        if (event.type === "pointerup" && (press.dragged || (touch && press.connector)))
+          handledRelease = release;
+      }
     }
-    function activateConnector(clientX: number, clientY: number, radius: number) {
-      // Mouse capture retargets the click to the viewport after a canvas press.
-      const target = document.elementFromPoint(clientX, clientY);
-      if (!target || !element.contains(target) || isCardTarget(target)) return false;
-      const connector = connectorAt(
-        instance,
-        renderedEdges.current.keys(),
-        clientX,
-        clientY,
-        radius,
-      );
-      if (connector || !element.hasAttribute("data-layout-motion"))
-        selectConnector(connector);
-      return !!connector;
-    }
-    function finishPointerPan(event: PointerEvent) {
+
+    function endPress(event: PointerEvent) {
       if (event.pointerType === "touch") {
         if (!touchPointers.delete(event.pointerId)) return;
-        if (event.type !== "pointerup") touchGesture = true;
+        const press = touchPress;
+        if (event.type !== "pointerup") {
+          if (press) press.dragged = true;
+          resetDoubleZoom();
+        }
         if (!touchPointers.size) {
-          touchStart = undefined;
-          connectorClick =
-            !touchGesture &&
-            !modified(event) &&
-            activateConnector(event.clientX, event.clientY, 14);
-          suppressTouchClick = connectorClick;
+          touchPress = undefined;
+          if (press) activateRelease(press, event);
         }
         return;
       }
-      if (event.pointerId === pan?.id) {
-        if (event.type !== "pointerup") panMoved = true;
-        finishPan();
-      }
+      const press = mousePress;
+      if (press?.id !== event.pointerId) return;
+      finishMousePress(press);
+      activateRelease(press, event);
     }
+
     function cancelInput() {
       touchPointers.clear();
-      touchStart = undefined;
-      touchGesture = true;
-      if (pan) panMoved = true;
-      finishPan();
+      touchPress = undefined;
+      handledRelease = undefined;
+      resetDoubleZoom();
+      if (mousePress) finishMousePress(mousePress);
     }
-    function finishPan() {
-      if (!pan) return;
-      const { id } = pan;
-      pan = undefined;
+
+    function finishMousePress(press: CanvasPress) {
+      mousePress = undefined;
       delete element.dataset.panning;
-      if (element.hasPointerCapture(id)) element.releasePointerCapture(id);
-      reportCamera(true);
+      if (element.hasPointerCapture(press.id)) element.releasePointerCapture(press.id);
+      if (press.dragged) reportCamera(true);
     }
     function reportCamera(settled: boolean, transform = zoomTransform(element)) {
       const painted = renderedGraph.current;
@@ -711,33 +841,96 @@ export function ProgressionGraphCanvas({
     camera.current?.settle();
   }, [frameVersion, layout, layoutRevision, orientation]);
 
+  const focusedConnection = layout.edges.find(({ id }) => id === focusedEdgeId);
+  const rovingConnection =
+    layout.edges.find(({ id }) => id === rovingId) ??
+    connector ??
+    layout.edges.find(({ id }) => id === firstVisibleEdgeId) ??
+    layout.edges[0];
+
+  useLayoutEffect(() => {
+    const previous = focusedControl.current;
+    if (!previous || previous.isConnected) return;
+    focusedControl.current = null;
+    // Removing a focused native button does not always send a blur event.
+    setFocusedEdgeId(undefined);
+    if (previous.ownerDocument.activeElement === previous.ownerDocument.body) {
+      graphControls.current?.querySelector("button")?.focus({ preventScroll: true });
+    }
+  }, [layout]);
+
   useLayoutEffect(() => {
     const instance = graph.current!;
-    const id = connector?.id ?? locatedConnector?.id;
-    const previous = styledConnector.current;
-    if (previous && previous !== id) {
-      const edge = instance.getCellById(previous);
-      if (edge?.isEdge()) {
-        edge.setZIndex(0);
-        edge.attr("line/stroke", "var(--muted)");
-        edge.attr("line/class", "");
-      }
-    }
-    if (id) {
+    const styles = new Map<string, string>();
+    if (connector) styles.set(connector.id, "progression-graph__selected-connector");
+    if (focusedConnection)
+      styles.set(
+        focusedConnection.id,
+        [styles.get(focusedConnection.id), "progression-graph__focused-connector"]
+          .filter(Boolean)
+          .join(" "),
+      );
+
+    const prior = styledConnectors.current;
+    for (const id of new Set([...prior, ...styles.keys()])) {
       const edge = instance.getCellById(id);
-      if (edge?.isEdge()) {
-        edge.setZIndex(1);
-        edge.attr("line/stroke", "var(--selection-border)");
-        edge.attr(
-          "line/class",
-          connector
-            ? "progression-graph__selected-connector"
-            : "progression-graph__located-connector",
-        );
-      }
+      if (!edge?.isEdge()) continue;
+      const classes = styles.get(id);
+      edge.setZIndex(classes ? 1 : 0);
+      edge.attr("line/stroke", classes ? "var(--selection-border)" : "var(--muted)");
+      edge.attr("line/class", classes ?? "");
     }
-    styledConnector.current = id;
-  }, [connector, locatedConnector?.id, layout]);
+    styledConnectors.current = new Set(styles.keys());
+  }, [connector, focusedConnection, layout]);
+
+  function focusConnection(edge: ProgressionEdge, button: HTMLButtonElement) {
+    focusedControl.current = button;
+    setRovingId(edge.id);
+    setFocusedEdgeId(edge.id);
+    const instance = graph.current;
+    const element = host.current;
+    const view = instance && edgeView(instance, edge.id);
+    const box = view?.getConnection()?.bbox();
+    if (skipConnectionReveal.current || !box || !element) return;
+    const { x, y, k } = zoomTransform(element);
+    if (
+      !intersectsViewport(
+        box,
+        box,
+        { x, y, zoom: k },
+        element.clientWidth,
+        element.clientHeight,
+      )
+    ) {
+      onCameraInput();
+      camera.current?.focusConnector(edge, layout, true);
+    }
+  }
+
+  function moveConnectionFocus(
+    event: React.KeyboardEvent<HTMLButtonElement>,
+    id: string,
+  ) {
+    const key = event.key;
+    const backwards = key === "ArrowUp" || key === "ArrowLeft";
+    const forwards = key === "ArrowDown" || key === "ArrowRight";
+    if (!backwards && !forwards && key !== "Home" && key !== "End") return;
+    event.preventDefault();
+    const instance = graph.current;
+    const edges = layout.edges.filter((edge) =>
+      instance?.getCellById(edge.id)?.isVisible(),
+    );
+    const current = edges.findIndex((edge) => edge.id === id);
+    if (current < 0) return;
+    const next =
+      key === "Home"
+        ? edges[0]
+        : key === "End"
+          ? edges[edges.length - 1]
+          : edges[(current + (backwards ? edges.length - 1 : 1)) % edges.length];
+    if (next)
+      focusConnectionButton(relationList.current, next.id, skipConnectionReveal);
+  }
 
   function adjustCamera(action: (controls: CameraActions) => void) {
     const controls = camera.current;
@@ -752,6 +945,7 @@ export function ProgressionGraphCanvas({
         <div className="progression-graph__tools">
           <div
             className="progression-graph__controls"
+            ref={graphControls}
             role="group"
             aria-label="Graph controls"
           >
@@ -803,7 +997,42 @@ export function ProgressionGraphCanvas({
         ref={host}
         style={viewportStyle}
       >
+        <ul
+          className="progression-graph__relation-text"
+          aria-label="Graph connections"
+          ref={relationList}
+        >
+          {layout.edges.map((edge) => (
+            <li key={edge.id}>
+              <button
+                type="button"
+                data-graph-connection={edge.id}
+                tabIndex={edge.id === rovingConnection?.id ? 0 : -1}
+                aria-pressed={edge.id === connector?.id}
+                onFocus={(event) => focusConnection(edge, event.currentTarget)}
+                onBlur={(event) => {
+                  if (focusedControl.current === event.currentTarget) {
+                    focusedControl.current = null;
+                    setFocusedEdgeId(undefined);
+                  }
+                }}
+                onKeyDown={(event) => moveConnectionFocus(event, edge.id)}
+                onClick={() => {
+                  if (graph.current?.getCellById(edge.id)?.isVisible())
+                    onSelectConnector(edge.id, "keyboard");
+                }}
+              >
+                {edge.ariaLabel}
+              </button>
+            </li>
+          ))}
+        </ul>
         <div ref={drawing} />
+        {focusedConnection && (
+          <div className="progression-graph__connection-focus-label" aria-hidden="true">
+            {focusedConnection.ariaLabel}
+          </div>
+        )}
       </div>
       {layout.nodes.map((node) => {
         const portal = portals.get(node.id);
@@ -815,11 +1044,11 @@ export function ProgressionGraphCanvas({
               orientation={orientation}
               directions={branches.get(node.id)}
               showTooltips={showTooltips}
-              selected={!connector && selected === node.id}
+              selected={selected === node.id}
               endpoint={node.id === connector?.source || node.id === connector?.target}
-              located={
-                node.id === locatedConnector?.source ||
-                node.id === locatedConnector?.target
+              connectionFocus={
+                node.id === focusedConnection?.source ||
+                node.id === focusedConnection?.target
               }
               onSelect={() => onSelect(node.id)}
               onExpand={(direction, trigger, inspect) =>
@@ -840,13 +1069,47 @@ export function ProgressionGraphCanvas({
           )
         );
       })}
-      <ul className="progression-graph__relation-text" aria-label="Graph connections">
-        {layout.edges.map((edge) => (
-          <li key={edge.id}>{edge.ariaLabel}</li>
-        ))}
-      </ul>
     </>
   );
+}
+
+function focusConnectionButton(
+  list: HTMLUListElement | null,
+  id: string,
+  skipReveal: { current: boolean },
+  reveal = true,
+) {
+  const button = list?.querySelector<HTMLButtonElement>(
+    `[data-graph-connection="${CSS.escape(id)}"]`,
+  );
+  if (!button) return false;
+  skipReveal.current = !reveal;
+  try {
+    button.focus({ preventScroll: true });
+  } finally {
+    skipReveal.current = false;
+  }
+  return button.ownerDocument.activeElement === button;
+}
+
+type CanvasPoint = { clientX: number; clientY: number };
+
+type CanvasRelease = CanvasPoint & {
+  pointerType: string;
+  drawing: PaintedGraph | null;
+  time: number;
+};
+
+type CanvasPress = CanvasRelease & {
+  id: number;
+  connector?: string;
+  blank: boolean;
+  origin: CanvasPoint;
+  dragged: boolean;
+};
+
+function distance(origin: CanvasPoint, point: CanvasPoint) {
+  return Math.hypot(point.clientX - origin.clientX, point.clientY - origin.clientY);
 }
 
 function edgeView(graph: Graph, id: string) {
@@ -899,7 +1162,7 @@ function ProgressionCard({
   orientation,
   selected,
   endpoint,
-  located,
+  connectionFocus,
   directions,
   showTooltips,
   onSelect,
@@ -910,7 +1173,7 @@ function ProgressionCard({
   orientation: GraphOrientation;
   selected: boolean;
   endpoint: boolean;
-  located: boolean;
+  connectionFocus: boolean;
   directions?: ReadonlyMap<GraphDirection, BranchStatus>;
   showTooltips: boolean;
   onSelect: () => void;
@@ -927,7 +1190,7 @@ function ProgressionCard({
       data-kind={data.kind}
       data-selected={selected ? "" : undefined}
       data-connector-endpoint={endpoint ? "" : undefined}
-      data-located={located ? "" : undefined}
+      data-connection-focus={connectionFocus ? "" : undefined}
       data-directions={hasDirections ? "" : undefined}
     >
       <button

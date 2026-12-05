@@ -48,10 +48,18 @@ function previewBookmark(anchor?: HTMLElement) {
 }
 
 type ReadingBookmark = ReturnType<typeof previewBookmark> & { scroll: number };
+type GraphReferenceSession = {
+  origin: RecordReferenceOrigin;
+  opener: HTMLElement | null;
+  step?: string;
+  settled: boolean;
+};
+
 type PreviewVisit = {
   frame: ReadingFrame;
   bookmark: ReadingBookmark;
   owner: string;
+  graph?: GraphReferenceSession;
 };
 
 type PendingReference = {
@@ -124,8 +132,18 @@ export function useRecordPreview(
   const [restore, setRestore] = useState(startOfDocument);
   const [restoringHistory, setRestoringHistory] = useState(false);
   const opener = useRef<HTMLElement | null>(null);
+  const graphReturnFocus = useRef<HTMLElement | null>(null);
   const returnToOwner = useRef<ReferenceHelpReturn | undefined>(undefined);
   const session = useRef(0);
+  const graphSession = useRef<GraphReferenceSession | undefined>(undefined);
+  const handoff = useRef<symbol | undefined>(undefined);
+  const [handoffFailed, setHandoffFailed] = useState(false);
+  useLayoutEffect(
+    () => () => {
+      handoff.current = undefined;
+    },
+    [],
+  );
   const [reloadState, setReloadState] = useState<
     { kind: "loading" } | { kind: "finished" } | { kind: "failed"; error: Error } | null
   >(null);
@@ -200,13 +218,29 @@ export function useRecordPreview(
     };
   }, [expanded, anchor]);
 
+  useLayoutEffect(() => {
+    if (frame || !graphReturnFocus.current) return;
+    const target = graphReturnFocus.current;
+    graphReturnFocus.current = null;
+    const { activeElement, body } = target.ownerDocument;
+    // The modal's focus trap is gone after the null reading frame commits.
+    if (target.isConnected && (activeElement === body || activeElement === target))
+      target.focus({ preventScroll: true });
+  }, [frame]);
+
   const clearSession = useCallback(
     (reason: ReferenceHelpCloseReason, preserveHistory = false) => {
       const returnOwner = returnToOwner.current;
       returnToOwner.current = undefined;
-      if (!returnOwner && reason === "return" && opener.current?.isConnected)
-        opener.current.focus({ preventScroll: true });
+      graphReturnFocus.current = null;
+      if (!returnOwner && reason === "return" && opener.current?.isConnected) {
+        if (graphSession.current) graphReturnFocus.current = opener.current;
+        else opener.current.focus({ preventScroll: true });
+      }
       if (!preserveHistory) opener.current = null;
+      graphSession.current = undefined;
+      handoff.current = undefined;
+      setHandoffFailed(false);
       session.current += 1;
       setReloadState(null);
       setPending(null);
@@ -228,6 +262,10 @@ export function useRecordPreview(
         return;
       }
       if (visit.owner !== owner || generationChanged || closing) return;
+      graphReturnFocus.current = null;
+      graphSession.current = visit.graph;
+      if (visit.graph) opener.current = visit.graph.opener;
+      setHandoffFailed(false);
       session.current += 1;
       setPending(null);
       setReloadState(null);
@@ -238,7 +276,8 @@ export function useRecordPreview(
       setRestoringHistory(true);
     },
     () => {
-      if (!frame || activePending || generationChanged || closing) return;
+      if (!frame || initialLoading || activePending || generationChanged || closing)
+        return;
       const element = document.activeElement;
       const bookmark = previewBookmark(
         element instanceof HTMLElement ? element : undefined,
@@ -246,6 +285,7 @@ export function useRecordPreview(
       return {
         frame,
         owner,
+        graph: graphSession.current,
         bookmark: { ...bookmark, scroll: bookmark.scroll ?? restore.scroll },
       };
     },
@@ -259,8 +299,17 @@ export function useRecordPreview(
   } = contextual;
   const routerBack = contextual.available;
   useLayoutEffect(() => {
-    if (generationChanged) retireContext(false);
+    if (generationChanged) {
+      handoff.current = undefined;
+      retireContext(false);
+    }
   }, [generationChanged, retireContext]);
+
+  // The delayed drawer can be visible before the first document owns it.
+  useLayoutEffect(() => {
+    if (frame && (detail || definition || error) && graphSession.current)
+      graphSession.current.settled = true;
+  }, [definition, detail, error, frame]);
 
   const commitFrame = useCallback(
     (
@@ -280,6 +329,7 @@ export function useRecordPreview(
       session.current += 1;
       setPending(null);
       setReloadState(null);
+      setHandoffFailed(false);
       setFrame(next);
       setRestore(startOfDocument);
       setRestoringHistory(false);
@@ -309,6 +359,7 @@ export function useRecordPreview(
       updateOrigin({
         frame,
         owner,
+        graph: graphSession.current,
         bookmark: { ...previous.bookmark, scroll: previous.bookmark.scroll ?? 0 },
       });
     }
@@ -434,6 +485,35 @@ export function useRecordPreview(
     },
     [clearSession, retireContext],
   );
+  const openFullPage = useCallback(
+    (navigate: () => void) => {
+      const graph = graphSession.current;
+      if (!graph?.step) return false;
+      if (handoff.current) return true;
+      const action = Symbol();
+      handoff.current = action;
+      setHandoffFailed(false);
+      const traveling = retireContext(
+        true,
+        () => {
+          if (handoff.current !== action) return;
+          clearSession("navigate");
+          navigate();
+        },
+        () => {
+          if (handoff.current !== action) return;
+          clearSession("navigate");
+        },
+        { handle: graph.step, remember: graph.origin.rememberHandoff },
+      );
+      if (!traveling) {
+        handoff.current = undefined;
+        setHandoffFailed(true);
+      }
+      return true;
+    },
+    [clearSession, retireContext],
+  );
   const close = useCallback(() => finishSession("return"), [finishSession]);
   const closeForNavigation = useCallback(
     () => finishSession("navigate"),
@@ -469,15 +549,61 @@ export function useRecordPreview(
 
   const openFrame = useCallback(
     (next: ReadingFrame, trigger?: HTMLElement) => {
-      if (closing) return;
+      if (closing || handoff.current) return;
+      const graph = graphSession.current;
+      const origin = next.origin;
+      if (
+        surface === "drawer" &&
+        origin?.kind === "progression-graph" &&
+        (graph ? !graph.settled : !frame && routerBack)
+      ) {
+        const graphOpener =
+          trigger ??
+          (document.activeElement instanceof HTMLElement
+            ? document.activeElement
+            : null);
+        if (graph) {
+          graph.origin = origin;
+          graph.opener = graphOpener;
+          replaceFrame(
+            { frame: next, bookmark: startOfDocument, owner, graph },
+            graph.step,
+          );
+        } else {
+          const root: GraphReferenceSession = {
+            origin,
+            opener: graphOpener,
+            settled: false,
+          };
+          root.step = enterContext(
+            null,
+            { frame: next, bookmark: startOfDocument, owner, graph: root },
+            undefined,
+            true,
+          );
+          graphSession.current = root;
+        }
+        graphReturnFocus.current = null;
+        opener.current = graphOpener;
+        setAnchor(trigger ?? null);
+        setOpeningOwner(owner);
+        commitFrame(next);
+        return;
+      }
+
       const distinct = frame && !sameDocument(frame, next);
-      const visit = { frame: next, bookmark: startOfDocument, owner };
+      const visit = { frame: next, bookmark: startOfDocument, owner, graph };
       if (activePending) {
         replaceFrame(visit);
       } else if (distinct && frame && (surface === "inline" || presented)) {
         const bookmark = previewBookmark(trigger);
         enterContext(
-          { frame, bookmark: { ...bookmark, scroll: bookmark.scroll ?? 0 }, owner },
+          {
+            frame,
+            bookmark: { ...bookmark, scroll: bookmark.scroll ?? 0 },
+            owner,
+            graph,
+          },
           visit,
         );
       } else if (!frame && surface === "inline") {
@@ -523,6 +649,7 @@ export function useRecordPreview(
       presented,
       query.retirement,
       replaceFrame,
+      routerBack,
       surface,
     ],
   );
@@ -605,6 +732,8 @@ export function useRecordPreview(
       if (!contextual.back()) close();
     },
     closeForNavigation,
+    openFullPage,
+    handoffFailed,
     startClosing,
     showDrawer,
     openingStatus: initialLoading && showDrawer,
@@ -687,11 +816,17 @@ export function useRecordPreview(
         updateOrigin({
           frame: next,
           owner,
+          graph: graphSession.current,
           bookmark: { ...bookmark, scroll: bookmark.scroll ?? restore.scroll },
         });
         contextual.cancelLatest();
       } else {
-        contextual.replaceFrame({ frame: next, owner, bookmark: restore });
+        contextual.replaceFrame({
+          frame: next,
+          owner,
+          bookmark: restore,
+          graph: graphSession.current,
+        });
       }
       setPending(null);
       setFrame(next);

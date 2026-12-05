@@ -8,18 +8,20 @@ import {
   useState,
   type RefObject,
 } from "react";
-import type { RecordDetailView } from "../../generated/atlas";
-import {
-  isArtifactGenerationChanged,
-  referenceQueryMeta,
-} from "../queries/referenceQueries";
-import type { GraphCamera } from "./progressionGraphCamera";
+import type {
+  ProgressionRequirementView,
+  RecordDetailView,
+} from "../../generated/atlas";
+import { isArtifactGenerationChanged } from "../queries/referenceQueries";
+import { revealGraphCard, type GraphCamera } from "./progressionGraphCamera";
 import { progressionConnectorsAreClear } from "./progressionGraphConnectors";
 import { measureProgressionCards } from "./progressionGraphCards";
 import {
   layoutProgression,
+  type CardSize,
   type GraphLayout,
   type LayoutChange,
+  type ProgressionEdge,
 } from "./progressionGraphLayout";
 import {
   addGraphChoices,
@@ -31,9 +33,13 @@ import {
   expandGraphBranch,
   graphContents,
   graphDirections,
+  graphItemId,
   hideOtherBranches,
   recordId,
+  directPrerequisitePeers,
   graphSubject,
+  isDirectPrerequisite,
+  isSupersededOffer,
   startGraph,
   type GraphBranchPage,
   type GraphContents,
@@ -50,6 +56,7 @@ import {
   type GraphOrientation,
 } from "./progressionGraphOrientation";
 import { progressionQuery, type ProgressionOverview } from "./recordExploreQueries";
+import { progressionVisitKey, progressionVisitQueryOptions } from "./progressionVisit";
 
 export type GraphAction = GraphDirection | "collapse-up" | "collapse-down" | "hide";
 export type Operation = { status: "pending" } | { status: "failed"; error: Error };
@@ -67,18 +74,53 @@ type Frame = {
   layout: GraphLayout;
   logicalLayout: GraphLayout;
 };
+export type GraphInspectorBookmark = {
+  inspectorTop?: number;
+  row?: { id: string; offset: number };
+  focus?: { row?: string; control: string };
+};
+export type GraphBookmark = GraphInspectorBookmark & {
+  fullscreen?: boolean;
+  fullscreenTop?: number;
+  returnConnector?: string;
+  detailJump?: { fullscreen: boolean; top: number };
+  entry?: GraphInspectorBookmark;
+  details?: GraphInspectorBookmark;
+};
+
+export type GraphRelationship =
+  | { kind: "connector"; id: string }
+  | {
+      kind: "choice";
+      subject: string;
+      direction: GraphDirection;
+      id: string;
+      choice: GraphChoice;
+    };
+
+type AccessChoice = Extract<GraphChoice, { kind: "access" }>;
+type RelationshipFacts = {
+  offers: AccessChoice[];
+  requirements?: readonly ProgressionRequirementView[];
+};
+
 type SavedView = {
   frame?: Frame;
   selected?: string;
-  connectorId?: string;
+  relationship?: GraphRelationship;
+  relationshipFacts?: RelationshipFacts;
   camera?: GraphCamera;
+  bookmark?: GraphBookmark;
   staleError?: Error;
 };
 type Attachment = {
   queue: Promise<void>;
   requests: Map<string, { token: symbol; expanding: boolean }>;
   probing: Set<string>;
-  retries: Map<string, { subject: string; read: BranchRead }>;
+  retries: Map<
+    string,
+    { subject: string; relationship?: GraphRelationship; read: BranchRead }
+  >;
   layoutToken?: symbol;
   stale: boolean;
 };
@@ -99,6 +141,17 @@ function branchFamilies(item: GraphItem) {
   return item.kind === "record" ? recordBranchFamilies : subjectBranchFamilies;
 }
 const initialView: SavedView = {};
+
+export function canRestoreGraph(
+  client: QueryClient,
+  visit: string,
+  detail: RecordDetailView,
+) {
+  const saved = client.getQueryData<SavedView>(
+    progressionVisitKey(visit, detail.artifact_generation, detail.selected, "graph"),
+  );
+  return Boolean(saved?.frame && !saved.staleError);
+}
 const idle: ReadonlyMap<string, Operation> = new Map();
 const concurrentReads = 3;
 
@@ -108,6 +161,18 @@ function actionKey(id: string, action: GraphAction) {
 
 function choiceOperationKey(id: string, choice: GraphChoice) {
   return JSON.stringify([id, choice.id, "choice"]);
+}
+
+function sameRelationship(first?: GraphRelationship, second?: GraphRelationship) {
+  if (first === second) return true;
+  if (!first || !second || first.id !== second.id || first.kind !== second.kind)
+    return false;
+  return (
+    first.kind === "connector" ||
+    (second.kind === "choice" &&
+      first.subject === second.subject &&
+      first.direction === second.direction)
+  );
 }
 
 function asError(error: unknown) {
@@ -189,13 +254,15 @@ function scanBranch(
   item: GraphItem,
   direction: GraphDirection,
   inspect: boolean,
+  families: readonly BranchFamily[] = branchFamilies(item),
 ) {
+  let prerequisites: readonly ProgressionRequirementView[] | undefined;
   const choices = new Map<string, GraphChoice>();
   const reads: BranchRead[] = [];
   const retries: BranchRead[] = [];
   let error: Error | undefined;
   let pending = false;
-  for (const family of branchFamilies(item)) {
+  for (const family of families) {
     let offset = 0;
     for (;;) {
       const source = branchPageSource(overview, item, direction, offset, family);
@@ -222,6 +289,7 @@ function scanBranch(
         }
         page = query.data.result;
       }
+      if (page.kind === "prerequisites") prerequisites = page.prerequisites;
       for (const choice of branchChoices(item, page)) {
         const existing = choices.get(choice.id);
         if (existing?.kind === "access" && existing.optionRequirements.length) continue;
@@ -237,7 +305,130 @@ function scanBranch(
       }
     }
   }
-  return { choices, pending, error, reads, retries };
+  return { choices, pending, error, reads, retries, prerequisites };
+}
+
+function storeRelationship(
+  saved: SavedView,
+  relationship?: GraphRelationship,
+): SavedView {
+  if (sameRelationship(saved.relationship, relationship)) return saved;
+  return {
+    ...saved,
+    relationship,
+    relationshipFacts: undefined,
+    bookmark: saved.bookmark && {
+      ...saved.bookmark,
+      details: undefined,
+      detailJump: undefined,
+    },
+  };
+}
+
+function readRelationship(
+  client: QueryClient,
+  overview: ProgressionOverview | undefined,
+  frame: Frame | undefined,
+  relationship: GraphRelationship | undefined,
+  connector: ProgressionEdge | undefined,
+  inspection: Map<GraphDirection, BranchInspection>,
+) {
+  const result = {
+    offers: new Map<string, AccessChoice>(),
+    requirements: undefined as readonly ProgressionRequirementView[] | undefined,
+    reads: [] as BranchRead[],
+    retries: [] as BranchRead[],
+    pending: false,
+    error: undefined as Error | undefined,
+  };
+  if (!frame || !relationship) return result;
+
+  const choice = relationship.kind === "choice" ? relationship.choice : undefined;
+  const access = choice?.kind === "access" ? choice : undefined;
+  const direct =
+    connector && isDirectPrerequisite(connector, frame.contents)
+      ? connector
+      : choice && relationship.kind === "choice" && choice.kind !== "access"
+        ? directChoiceEndpoints(
+            frame,
+            relationship.subject,
+            relationship.direction,
+            choice,
+          )
+        : undefined;
+  const targetId = connector?.target ?? access?.target ?? direct?.target;
+  const target = targetId
+    ? (frame.contents.items.get(targetId) ??
+      (choice && graphItemId(choice.item) === targetId ? choice.item : undefined))
+    : undefined;
+  const targetSubject = target && graphSubject(target);
+
+  function addRead(scan: ReturnType<typeof scanBranch>) {
+    result.reads.push(...scan.reads);
+    result.retries.push(...scan.retries);
+    result.pending ||= scan.pending;
+    result.error ??= scan.error;
+  }
+
+  if (direct && target && targetSubject?.kind === "record") {
+    const matchingOffers = (choices: Iterable<GraphChoice>) => {
+      for (const choice of choices) {
+        if (
+          choice.kind !== "access" ||
+          choice.route.kind !== "offer" ||
+          choice.source !== direct.source ||
+          choice.target !== direct.target
+        )
+          continue;
+        if (!result.offers.get(choice.route.id)?.optionRequirements.length)
+          result.offers.set(choice.route.id, choice);
+      }
+    };
+    for (const direction of graphDirections)
+      matchingOffers(inspection.get(direction)?.rows.map(({ choice }) => choice) ?? []);
+    if (overview) {
+      const scan = scanBranch(client, overview, target, "up", true, ["paths"]);
+      addRead(scan);
+      matchingOffers(scan.choices.values());
+    } else result.pending = true;
+  }
+
+  result.requirements = [
+    access?.optionRequirements,
+    connector?.optionRequirements,
+    ...[...result.offers.values()].map(({ optionRequirements }) => optionRequirements),
+  ].find((requirements) => requirements?.length);
+  const offer =
+    access?.route.kind === "offer" ||
+    connector?.access?.some(({ kind }) => kind === "offer") ||
+    result.offers.size > 0;
+  if (!result.requirements && offer && target && targetSubject?.kind === "record") {
+    if (overview) {
+      const scan = scanBranch(client, overview, target, "up", true, ["requirements"]);
+      addRead(scan);
+      result.requirements = scan.prerequisites;
+    } else result.pending = true;
+  }
+  return result;
+}
+
+function directChoiceEndpoints(
+  frame: Frame,
+  subject: string,
+  direction: GraphDirection,
+  choice: GraphChoice,
+) {
+  const [peer] = directPrerequisitePeers(
+    subject,
+    direction,
+    frame.contents,
+    [],
+    [{ choice }],
+  );
+  if (peer)
+    return direction === "up"
+      ? { source: peer, target: subject }
+      : { source: subject, target: peer };
 }
 
 function fitsShortcut(frame: Frame, item: GraphItem, choices: GraphChoice[]) {
@@ -309,8 +500,9 @@ async function arrange(
 /** The committed view survives the visit; requests and queued commits belong to the attachment. */
 export function useProgressionGraph(
   detail: RecordDetailView,
-  overview: ProgressionOverview,
+  overview: ProgressionOverview | undefined,
   incoming: Extract<GraphBranchPage, { kind: "paths" }> | undefined,
+  incomingSettled: boolean,
   visit: string,
   surface: RefObject<HTMLDivElement | null>,
 ) {
@@ -318,21 +510,23 @@ export function useProgressionGraph(
   const generation = detail.artifact_generation;
   const root = recordId(detail.selected);
   const key = useMemo(
-    () => ["progression-graph", "paths", generation, detail.selected, visit],
+    () => progressionVisitKey(visit, generation, detail.selected, "graph"),
     [detail.selected, generation, visit],
   );
   const { data: saved } = useQuery({
+    ...progressionVisitQueryOptions,
     queryKey: key,
     queryFn: (): SavedView => initialView,
     initialData: initialView,
     enabled: false,
-    meta: referenceQueryMeta,
   });
   const { frame, staleError } = saved;
   const selected = saved.selected ?? root;
-  const connector = saved.connectorId
-    ? frame?.layout.edges.find(({ id }) => id === saved.connectorId)
-    : undefined;
+  const selection = saved.relationship;
+  const connector =
+    selection?.kind === "connector"
+      ? frame?.layout.edges.find(({ id }) => id === selection.id)
+      : undefined;
   const currentCamera = useRef(saved.camera);
   const attachment = useRef<Attachment | undefined>(undefined);
   const [cacheVersion, refreshCache] = useState(0);
@@ -342,6 +536,7 @@ export function useProgressionGraph(
   const [preferredOrientation] = useState(readGraphOrientation);
   const [layoutRequest, setLayoutRequest] = useState<LayoutRequest>();
   const initialGraph = useMemo(() => {
+    if (!overview || !incomingSettled) return;
     const graph = startGraph(
       overview.record.navigation,
       overview.result.prerequisites,
@@ -351,7 +546,7 @@ export function useProgressionGraph(
     return incoming
       ? (expandGraphBranch(graph, graph.nodes.get(graph.anchor)!, [incoming]) ?? graph)
       : graph;
-  }, [overview, incoming, detail.record.title, detail.record.level]);
+  }, [overview, incoming, incomingSettled, detail.record.title, detail.record.level]);
 
   useLayoutEffect(() => {
     const owner: Attachment = {
@@ -392,7 +587,13 @@ export function useProgressionGraph(
 
   useEffect(() => {
     const owner = attachment.current;
-    if (!owner || owner.stale || client.getQueryData<SavedView>(key)?.frame) return;
+    if (
+      !initialGraph ||
+      !owner ||
+      owner.stale ||
+      client.getQueryData<SavedView>(key)?.frame
+    )
+      return;
     let live = true;
     const host = surface.current ?? document.body;
     void Promise.all([
@@ -414,23 +615,36 @@ export function useProgressionGraph(
     };
   }, [client, initialGraph, key, preferredOrientation, surface]);
 
-  const { branches, reads, inspection, shortcuts, retries } = useMemo(() => {
+  const branchState = useMemo(() => {
     const branches = new Map<string, Map<GraphDirection, BranchStatus>>();
     const reads = new Map<string, BranchRead>();
     const inspection = new Map<GraphDirection, BranchInspection>();
     const shortcuts = new Map<string, GraphChoice[]>();
     const retries = new Map<GraphDirection, BranchRead[]>();
-    const result = { branches, reads, inspection, shortcuts, retries, cacheVersion };
+    const result = {
+      branches,
+      reads,
+      inspection,
+      shortcuts,
+      retries,
+      cacheVersion,
+    };
     if (!frame || staleError) return result;
     const painted = choiceConnectors(frame.canvas);
     const priority = new Set([selected, ...visible]);
     for (const id of new Set([...priority, ...frame.canvas.items.keys()])) {
       const item = frame.canvas.items.get(id);
       if (!item || !graphSubject(item)) continue;
+      if (!overview) {
+        if (id === selected)
+          for (const direction of graphDirections)
+            inspection.set(direction, { rows: [], pending: true });
+        continue;
+      }
       const statuses = new Map<GraphDirection, BranchStatus>();
       branches.set(id, statuses);
       for (const direction of graphDirections) {
-        const inspect = id === selected && !connector;
+        const inspect = id === selected;
         const scan = scanBranch(client, overview, item, direction, inspect);
         const operation = operations.get(actionKey(id, direction));
         const rows = [...scan.choices.values()].map((choice) => ({
@@ -440,8 +654,28 @@ export function useProgressionGraph(
         const unseen = rows
           .filter(({ connector }) => !connector)
           .map(({ choice }) => choice);
+        const prerequisitePeers = unseen.some(
+          (choice) => choice.kind === "access" && choice.route.kind === "offer",
+        )
+          ? directPrerequisitePeers(
+              id,
+              direction,
+              frame.contents,
+              frame.canvas.relations.values(),
+              rows,
+            )
+          : undefined;
+        const expandable = prerequisitePeers
+          ? unseen.filter(
+              (choice) => !isSupersededOffer(choice, direction, prerequisitePeers),
+            )
+          : unseen;
         if (inspect) {
-          inspection.set(direction, { rows, pending: scan.pending, error: scan.error });
+          inspection.set(direction, {
+            rows,
+            pending: scan.pending,
+            error: scan.error,
+          });
           retries.set(direction, scan.retries);
         }
         if (priority.has(id))
@@ -449,26 +683,27 @@ export function useProgressionGraph(
 
         const key = actionKey(id, direction);
         const small =
-          unseen.length &&
+          expandable.length &&
           !scan.pending &&
           !scan.error &&
-          fitsShortcut(frame, item, unseen);
-        if (small) shortcuts.set(key, unseen);
+          fitsShortcut(frame, item, expandable);
+        if (small) shortcuts.set(key, expandable);
         if (operation?.status === "pending") statuses.set(direction, operation);
         else if (operation?.status === "failed")
           statuses.set(direction, { ...operation, confirmed: true });
         else if (small) statuses.set(direction, { status: "ready" });
-        else if (unseen.length || scan.error || (scan.pending && rows.length))
+        else if (expandable.length || scan.error || (scan.pending && rows.length))
           statuses.set(direction, { status: "inspect" });
         else
-          statuses.set(direction, { status: scan.pending ? "checking" : "exhausted" });
+          statuses.set(direction, {
+            status: scan.pending ? "checking" : "exhausted",
+          });
       }
     }
     return result;
   }, [
     cacheVersion,
     client,
-    connector,
     frame,
     operations,
     overview,
@@ -477,14 +712,73 @@ export function useProgressionGraph(
     visible,
   ]);
 
+  const { branches, reads, inspection, shortcuts, retries } = branchState;
+  const selectedInspection =
+    selection?.kind === "choice" ? inspection.get(selection.direction) : undefined;
+  const currentChoice =
+    selection?.kind === "choice"
+      ? selectedInspection?.rows.find(({ choice }) => choice.id === selection.id)
+          ?.choice
+      : undefined;
+  const relationship = useMemo(() => {
+    if (selection?.kind === "connector") return connector ? selection : undefined;
+    if (!selection || selection.subject !== selected) return;
+    if (currentChoice) return { ...selection, choice: currentChoice };
+    if (!selectedInspection || selectedInspection.pending || selectedInspection.error)
+      return selection;
+  }, [connector, currentChoice, selected, selectedInspection, selection]);
+
+  useLayoutEffect(() => {
+    if (!selection || relationship || !frame) return;
+    client.setQueryData<SavedView>(key, (old) =>
+      old && sameRelationship(old.relationship, selection)
+        ? storeRelationship(old)
+        : old,
+    );
+  }, [client, frame, key, relationship, selection]);
+
+  const relationshipState = useMemo(
+    () =>
+      readRelationship(client, overview, frame, relationship, connector, inspection),
+    [client, connector, frame, inspection, overview, relationship],
+  );
+  const relationshipFacts = useMemo(() => {
+    const { offers, requirements, pending, error } = relationshipState;
+    const previous = saved.relationshipFacts;
+    if (!(pending || error) || !previous) return { offers, requirements };
+    return {
+      offers: new Map([
+        ...previous.offers.map((offer) => [offer.route.id, offer] as const),
+        ...offers,
+      ]),
+      requirements: requirements ?? previous.requirements,
+    };
+  }, [relationshipState, saved.relationshipFacts]);
+
+  useLayoutEffect(() => {
+    const { offers, requirements, pending, error } = relationshipState;
+    if (!relationship || pending || error || (!offers.size && !requirements)) return;
+    client.setQueryData<SavedView>(key, (old) =>
+      old && sameRelationship(old.relationship, relationship) && !old.staleError
+        ? { ...old, relationshipFacts: { offers: [...offers.values()], requirements } }
+        : old,
+    );
+  }, [client, key, relationship, relationshipState]);
+
   useEffect(() => {
     const owner = attachment.current;
     if (!owner || owner.stale) return;
     const pending = new Map<string, BranchRead>();
     for (const [id, retry] of owner.retries) {
-      if (retry.subject === selected && !connector) pending.set(id, retry.read);
+      if (
+        retry.subject === selected &&
+        (!retry.relationship || sameRelationship(retry.relationship, relationship))
+      )
+        pending.set(id, retry.read);
       else owner.retries.delete(id);
     }
+    for (const read of relationshipState.reads)
+      pending.set(JSON.stringify(read.queryKey), read);
     for (const [id, read] of reads) pending.set(id, read);
     for (const [id, read] of pending) {
       if (owner.probing.size >= concurrentReads) break;
@@ -502,7 +796,7 @@ export function useProgressionGraph(
             refreshCache((value) => value + 1);
         });
     }
-  }, [client, connector, invalidate, reads, selected]);
+  }, [client, invalidate, reads, relationship, relationshipState.reads, selected]);
 
   const pruning = useMemo(() => {
     const actions = new Set<GraphAction>();
@@ -515,18 +809,79 @@ export function useProgressionGraph(
   }, [frame, selected]);
 
   function select(id: string) {
-    client.setQueryData<SavedView>(key, (old) => ({
-      ...old,
+    client.setQueryData<SavedView>(key, (old) => {
+      if (!old || old.staleError || !old.frame?.canvas.items.has(id)) return old;
+      return { ...storeRelationship(old), selected: id };
+    });
+  }
+
+  function prepareFollow(
+    id: string,
+    viewport: CardSize,
+    entry: GraphInspectorBookmark,
+    fullscreenTop?: number,
+  ) {
+    const current = client.getQueryData<SavedView>(key);
+    const frame = current?.frame;
+    const node = frame?.layout.nodes.find((candidate) => candidate.id === id);
+    if (!current || !frame || !node || current.staleError) return;
+    const camera = currentCamera.current;
+    rememberBookmark({ entry, fullscreenTop });
+    const next: SavedView = {
+      frame,
       selected: id,
-      connectorId: undefined,
-    }));
+      camera: camera && {
+        ...camera,
+        viewport: revealGraphCard(node, viewport, camera.viewport),
+      },
+      bookmark: {
+        fullscreen: current.bookmark?.fullscreen,
+        fullscreenTop,
+        entry: { inspectorTop: 0, focus: { control: node.data.label } },
+      },
+    };
+    return (nextVisit: string) => {
+      client.setQueryData<SavedView>(
+        progressionVisitKey(nextVisit, generation, detail.selected, "graph"),
+        next,
+      );
+    };
   }
 
   function selectConnector(id?: string) {
     client.setQueryData<SavedView>(key, (old) => {
-      if (!old || (id && !old.frame?.layout.edges.some((edge) => edge.id === id)))
+      if (
+        !old ||
+        old.staleError ||
+        (id && !old.frame?.layout.edges.some((edge) => edge.id === id))
+      )
         return old;
-      return { ...old, connectorId: id };
+      return storeRelationship(old, id ? { kind: "connector", id } : undefined);
+    });
+  }
+
+  function selectRelationship({
+    direction,
+    row,
+  }: {
+    direction: GraphDirection;
+    row: InspectedChoice;
+  }) {
+    client.setQueryData<SavedView>(key, (old) => {
+      if (
+        !old ||
+        old.staleError ||
+        (old.selected ?? root) !== selected ||
+        !old.frame?.canvas.items.has(selected)
+      )
+        return old;
+      return storeRelationship(old, {
+        kind: "choice",
+        subject: selected,
+        direction,
+        id: row.choice.id,
+        choice: row.choice,
+      });
     });
   }
 
@@ -534,6 +889,30 @@ export function useProgressionGraph(
     currentCamera.current = camera;
     if (settled) client.setQueryData<SavedView>(key, (old) => ({ ...old, camera }));
   }
+
+  const rememberBookmark = useCallback(
+    (bookmark: GraphBookmark) => {
+      client.setQueryData<SavedView>(key, (old) =>
+        old?.frame && !old.staleError
+          ? {
+              ...old,
+              bookmark: {
+                ...old.bookmark,
+                ...bookmark,
+                entry: bookmark.entry
+                  ? { ...old.bookmark?.entry, ...bookmark.entry }
+                  : old.bookmark?.entry,
+                details:
+                  bookmark.details && old.relationship
+                    ? { ...old.bookmark?.details, ...bookmark.details }
+                    : old.bookmark?.details,
+              },
+            }
+          : old,
+      );
+    },
+    [client, key],
+  );
 
   function requestLayout(orientation?: GraphOrientation) {
     const owner = attachment.current;
@@ -552,10 +931,15 @@ export function useProgressionGraph(
     const commit = owner.queue.then(async () => {
       if (!valid()) return;
       const before = client.getQueryData<SavedView>(key)?.frame;
+      const model = before?.graph ?? initialGraph;
+      if (!model) {
+        setLayoutRequest(undefined);
+        return;
+      }
       const host = surface.current ?? document.body;
       const [next] = await Promise.all([
         arrange(
-          before?.graph ?? initialGraph,
+          model,
           host,
           orientation ?? before?.orientation ?? preferredOrientation,
         ),
@@ -581,6 +965,26 @@ export function useProgressionGraph(
     if (!owner || owner.stale) return;
     for (const read of retries.get(direction) ?? [])
       owner.retries.set(JSON.stringify(read.queryKey), { subject: selected, read });
+    refreshCache((version) => version + 1);
+  }
+
+  function retryRelationship() {
+    const owner = attachment.current;
+    if (!owner || owner.stale || !relationship) return;
+    for (const read of relationshipState.retries)
+      owner.retries.set(JSON.stringify(read.queryKey), {
+        subject: selected,
+        relationship,
+        read,
+      });
+    if (relationship.kind === "choice" && !currentChoice && selectedInspection?.error) {
+      for (const read of retries.get(relationship.direction) ?? [])
+        owner.retries.set(JSON.stringify(read.queryKey), {
+          subject: selected,
+          relationship,
+          read,
+        });
+    }
     refreshCache((version) => version + 1);
   }
 
@@ -643,18 +1047,22 @@ export function useProgressionGraph(
       if (!next) throw new GraphClearanceError();
       beforeCommit(frame, next);
       client.setQueryData<SavedView>(key, (old) => {
-        const selected = old?.selected ?? root;
+        if (!old) return old;
+        const selected = old.selected ?? root;
+        const nextSelected = next.canvas.items.has(selected)
+          ? selected
+          : next.canvas.items.has(id)
+            ? id
+            : graph.anchor;
+        const relationship = old.relationship;
+        const staysSelected =
+          nextSelected === selected &&
+          (relationship?.kind !== "connector" ||
+            next.layout.edges.some((edge) => edge.id === relationship.id));
         return {
-          ...old,
+          ...(staysSelected ? old : storeRelationship(old)),
           frame: next,
-          selected: next.canvas.items.has(selected)
-            ? selected
-            : next.canvas.items.has(id)
-              ? id
-              : graph.anchor,
-          connectorId: next.layout.edges.some((edge) => edge.id === old?.connectorId)
-            ? old?.connectorId
-            : undefined,
+          selected: nextSelected,
         };
       });
     });
@@ -680,10 +1088,30 @@ export function useProgressionGraph(
     frame,
     selected,
     select,
+    prepareFollow,
     connector,
     selectConnector,
+    selectRelationship,
+    relationship,
+    relationshipRequirements: relationshipFacts.requirements,
+    relationshipPending:
+      relationshipState.pending ||
+      Boolean(
+        relationship?.kind === "choice" &&
+        !currentChoice &&
+        selectedInspection?.pending,
+      ),
+    relationshipError:
+      relationshipState.error ??
+      (relationship?.kind === "choice" && !currentChoice
+        ? selectedInspection?.error
+        : undefined),
+    retryRelationship,
     branches,
     inspection,
+    connectorOffers: relationshipFacts.offers,
+    bookmark: saved.bookmark,
+    rememberBookmark,
     retryInspection,
     choiceOperation: (choice: GraphChoice) =>
       operations.get(choiceOperationKey(selected, choice)),

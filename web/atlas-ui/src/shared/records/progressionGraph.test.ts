@@ -7,6 +7,7 @@ import type {
   RecordNavigationView,
 } from "../../generated/atlas";
 import { progressionConnectorsAreClear } from "./progressionGraphConnectors";
+import { inspectorGroups } from "./progressionGraphInspection";
 import {
   layoutProgression,
   type GraphLayout,
@@ -211,7 +212,7 @@ describe("Progression graph relationships", () => {
     ]);
     const [combined] = contents.relations.values();
     expect(connectionRoles(combined)).toEqual(["prerequisite", "offer"]);
-    expect(connectionTreatment(combined)).toBe("multiple");
+    expect(connectionTreatment(combined)).toBe("prerequisite");
     expect(shownDependents(contents, "record:root")).toEqual(["record:option"]);
     expect(graphContents(collapse(expanded, "root", "down")!).items.size).toBe(1);
   });
@@ -254,6 +255,96 @@ describe("Progression graph relationships", () => {
     expect(edges[0].id).toBe(offer.id);
     expect(connectionRoles(edges[0])).toEqual(["prerequisite", "offer"]);
     expect(edges[0].access?.map(({ id }) => id)).toEqual(["offer", "other offering"]);
+  });
+
+  it("combines unpainted direct offers by exact relationship and leaves grouped offers separate", () => {
+    const root = start(overview(), "Root").nodes.get("record:root")!;
+    const direct = { ...dependent("direct"), title: "Option" };
+    const grouped = {
+      ...dependent("grouped"),
+      requirements: [
+        group(
+          "all_of",
+          "/requirements",
+          requirement("root", "/root"),
+          requirement("other", "/other"),
+        ),
+      ],
+    };
+    const optionWithSameName = {
+      ...dependent("different"),
+      title: "Option",
+      witnesses: [],
+    };
+    const page = {
+      kind: "paths" as const,
+      direction: "outgoing" as const,
+      page: {
+        entries: [direct, grouped, optionWithSameName].map((record, index) => ({
+          record,
+          access: [{ id: `offer-${index}`, kind: "offer" as const, label: "Feat" }],
+        })),
+      },
+    };
+    const contents = graphContents(start(overview(), "Root"));
+    const choices = [...branchChoices(root, page)];
+    const [requirements, offers] = inspectorGroups(
+      "record:root",
+      "down",
+      contents,
+      [],
+      choices.map((choice) => ({ choice })),
+    );
+    expect(requirements.rows).toHaveLength(2);
+    expect(requirements.rows[0]).toMatchObject({
+      choice: { kind: "dependent", item: { navigation: navigation("direct") } },
+    });
+    expect(offers.rows).toMatchObject([
+      { choice: { route: { id: "offer-1" } } },
+      { choice: { route: { id: "offer-2" } } },
+    ]);
+  });
+
+  it("keeps a qualified record prerequisite separate from an offer by that same record", () => {
+    const view = overview();
+    view.prerequisites = [
+      { ...requirement("maestro", "/muse"), label: "Maestro", link_suffix: " muse" },
+    ];
+    const model = start(view, "Harmonize");
+    const subject = model.nodes.get("record:root")!;
+    const page = {
+      kind: "paths" as const,
+      direction: "incoming" as const,
+      page: {
+        entries: [
+          {
+            record: { ...dependent("maestro"), requirements: [], witnesses: [] },
+            access: [{ id: "offer", kind: "offer" as const, label: "Feat" }],
+          },
+        ],
+      },
+    };
+    const graph = graphContents(expandGraphBranch(model, subject, [page])!);
+    const connectors = choiceConnectors(graph);
+    const choices = [...branchChoices(subject, page)];
+    const groups = inspectorGroups(
+      "record:root",
+      "up",
+      graph,
+      [...graph.relations.values()],
+      choices.map((choice) => ({
+        choice,
+        connector: choiceConnector(connectors, choice),
+      })),
+    );
+    expect([...graph.relations.values()].map(connectionTreatment)).toEqual([
+      "prerequisite",
+      "offer",
+    ]);
+    expect(groups.map(({ title, rows }) => [title, rows.length])).toEqual([
+      ["Prerequisites", 1],
+      ["Available through", 1],
+    ]);
   });
 
   it("keeps the authored muse qualifier next to the linked record title", () => {
@@ -509,6 +600,126 @@ describe("Progression graph relationships", () => {
     expect(
       [...graph.relations.values()].filter(({ target }) => target === join),
     ).toHaveLength(2);
+  });
+
+  it("lists authored inputs even when the canvas simplifies one line into an All group", () => {
+    const model = startGraph(
+      navigation("root"),
+      [
+        group(
+          "all_of",
+          "/all",
+          requirement("base", "/base"),
+          requirement("near", "/near"),
+          requirement("separate", "/separate"),
+        ),
+      ],
+      "Root",
+    );
+    const graph = graphContents(openNear(model, [requirement("base", "/near/base")]));
+    const join = JSON.stringify(["record:root", "/all"]);
+    const canvas = canvasProgression(graph);
+    expect(canvas.items.has(join)).toBe(true);
+    const [inputs] = inspectorGroups(
+      join,
+      "up",
+      graph,
+      [...canvas.relations.values()],
+      [],
+    );
+    expect(inputs.title).toBe("All of");
+    expect(inputs.rows).toEqual([
+      expect.objectContaining({
+        item: expect.objectContaining({ label: "base" }),
+        connector: undefined,
+      }),
+      expect.objectContaining({
+        item: expect.objectContaining({ label: "near" }),
+        connector: expect.any(String),
+      }),
+      expect.objectContaining({
+        item: expect.objectContaining({ label: "separate" }),
+        connector: expect.any(String),
+      }),
+    ]);
+  });
+
+  it("lists the independent prerequisite inputs without a separate conjunction row", () => {
+    const prerequisites = [
+      group(
+        "all_of",
+        "/requirements",
+        requirement("base", "/requirements/0/expression"),
+        requirement("near", "/requirements/1/expression"),
+      ),
+    ];
+    const model = startGraph(navigation("root"), prerequisites, "Root");
+    const graph = graphContents(model);
+    const subject = graph.items.get("record:root")!;
+    const inspected = [
+      ...branchChoices(subject, { kind: "prerequisites", prerequisites }),
+    ];
+    const painted = [...graph.relations.values()];
+    const connectors = choiceConnectors(graph);
+
+    for (const choices of [[], inspected]) {
+      const [group] = inspectorGroups(
+        "record:root",
+        "up",
+        graph,
+        painted,
+        choices.map((choice) => ({
+          choice,
+          connector: choiceConnector(connectors, choice),
+        })),
+      );
+      expect(group.title).toBe("Prerequisites");
+      expect(
+        group.rows.map((row) => ("choice" in row ? row.choice.label : row.item.label)),
+      ).toEqual(["base", "near"]);
+    }
+  });
+
+  it("keeps the pruned conjunction child available to show and follows the retained connection", () => {
+    const prerequisites = [
+      group(
+        "all_of",
+        "/requirements",
+        requirement("base", "/base"),
+        requirement("near", "/near"),
+      ),
+    ];
+    const model = startGraph(navigation("root"), prerequisites, "Root");
+    const contents = graphContents(
+      openNear(model, [requirement("base", "/near/base")]),
+    );
+    const painted = canvasProgression(contents);
+    const selected = painted.items.get("record:root")!;
+    const connectors = choiceConnectors(painted);
+    const inspected = [
+      ...branchChoices(selected, { kind: "prerequisites", prerequisites }),
+    ];
+    const [prerequisiteGroup] = inspectorGroups(
+      "record:root",
+      "up",
+      contents,
+      [...painted.relations.values()],
+      inspected.map((choice) => ({
+        choice,
+        connector: choiceConnector(connectors, choice),
+      })),
+    );
+    const retained = [...painted.relations.values()].find(
+      ({ source, target }) => source === "record:near" && target === "record:root",
+    );
+    expect(retained).toBeDefined();
+    expect(prerequisiteGroup.rows).toMatchObject([
+      { choice: { kind: "prerequisite", label: "base" }, connector: undefined },
+      {
+        choice: { kind: "prerequisite", label: "near" },
+        connector: retained?.id,
+      },
+    ]);
   });
 
   it("keeps an explicit requirement when the other input reaches it through an alternative", () => {

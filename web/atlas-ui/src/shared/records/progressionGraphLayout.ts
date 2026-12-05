@@ -7,6 +7,7 @@ import {
 import {
   accessLabel,
   connectionRoles,
+  connectionTreatment,
   connectionStyles,
 } from "./progressionGraphPresentation";
 
@@ -601,14 +602,17 @@ function renderLayout(
     const requirement = relation.alternative
       ? `${source.label} is an alternative for ${target.label}`
       : `${source.label} is required by ${target.label}`;
+    const treatment = connectionTreatment(relation);
     const routes =
-      relation.access?.map(
-        (route) =>
-          `${source.label} ${accessLabel(route).toLowerCase()} · ${target.label}`,
-      ) ?? [];
+      relation.access
+        ?.filter((route) => treatment !== "prerequisite" || route.kind !== "offer")
+        .map(
+          (route) =>
+            `${source.label} ${accessLabel(route).toLowerCase()} · ${target.label}`,
+        ) ?? [];
     const roles = connectionRoles(relation);
     const types =
-      roles.length > 1
+      treatment === "multiple"
         ? [roles.map((role) => connectionStyles[role].label).join(", ")]
         : [];
     return {

@@ -29,6 +29,8 @@ export function connectionRoles(edge: GraphRelation): ConnectionRole[] {
 
 export function connectionTreatment(edge: GraphRelation): ConnectionTreatment {
   const roles = connectionRoles(edge);
+  if (roles.length === 2 && roles.includes("prerequisite") && roles.includes("offer"))
+    return "prerequisite";
   return roles.length > 1 ? "multiple" : roles[0];
 }
 
