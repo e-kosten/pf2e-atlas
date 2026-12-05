@@ -342,6 +342,15 @@
 .progression-graph__inspector-nav .ant-btn {
   padding-inline: 0;
 }
+.progression-graph__identity .progression-graph__inspector-return {
+  block-size: auto;
+  margin-block-end: 4px;
+  padding-inline: 0;
+  color: var(--link, var(--text));
+  text-align: start;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
 .progression-graph__identity .progression-graph__inspector-jump {
   margin-block-start: 4px;
   padding-inline-start: 0;
@@ -377,12 +386,21 @@
   padding: 4px 6px 0;
 }
 .progression-graph__section-heading {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  flex-wrap: wrap;
-  gap: 4px 6px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  align-items: start;
+  column-gap: 4px;
   min-block-size: 29px;
+}
+.progression-graph__section-heading > * {
+  grid-row: 1;
+}
+.progression-graph__section-heading h5 {
+  grid-column: 1;
+  padding-block: 4px;
+}
+.progression-graph__section-inspect {
+  grid-column: 2;
 }
 .progression-graph__section-heading h5,
 .progression-graph__group,
@@ -390,12 +408,12 @@
   font-size: 0.8125rem;
 }
 .progression-graph__section-actions {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
+  grid-column: 3;
+  display: grid;
   gap: 2px;
 }
 .progression-graph__section-actions .ant-btn {
+  min-inline-size: 5em;
   padding-inline: 5px;
   color: var(--link, var(--text));
 }

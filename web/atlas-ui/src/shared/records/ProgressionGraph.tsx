@@ -2,6 +2,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Button, Empty, Segmented, type TooltipProps } from "antd";
 import {
   ArrowDown,
+  ArrowLeft,
   ArrowRight,
   ChevronRight,
   GitFork,
@@ -778,6 +779,17 @@ function GraphWorkspace({
       onWheelCapture={acceptInspectorInput}
     >
       <div className="progression-graph__identity">
+        {connector && (
+          <Button
+            className="progression-graph__inspector-return"
+            type="text"
+            size="small"
+            icon={<ArrowLeft aria-hidden="true" />}
+            onClick={() => selectConnector(undefined, true)}
+          >
+            Back to {item.label}
+          </Button>
+        )}
         <h4 ref={inspectorHeading} tabIndex={-1} aria-label={connector?.ariaLabel}>
           {connector && selectedTreatment ? (
             selectedTreatment === "multiple" ? (
@@ -949,15 +961,6 @@ function GraphWorkspace({
                 )}
               </section>
             )}
-          </div>
-          <div className="progression-graph__actions">
-            <Button
-              type="text"
-              size="small"
-              onClick={() => selectConnector(undefined, true)}
-            >
-              Clear selection
-            </Button>
           </div>
         </>
       ) : (
@@ -1522,8 +1525,10 @@ function DirectionSection({
             <span className="progression-graph__meta"> ({count})</span>
           )}
         </h5>
+        {headingActions && (
+          <div className="progression-graph__section-inspect">{headingActions}</div>
+        )}
         <div className="progression-graph__section-actions">
-          {headingActions}
           {canExpand && (
             <Button
               type="text"
@@ -1556,14 +1561,14 @@ function DirectionSection({
               Collapse
             </Button>
           )}
-          {inspection?.pending && (
-            <LoadingStatus
-              className="progression-graph__meta"
-              label={`Checking ${directionLabel}…`}
-            />
-          )}
         </div>
       </div>
+      {inspection?.pending && (
+        <LoadingStatus
+          className="progression-graph__meta"
+          label={`Checking ${directionLabel}…`}
+        />
+      )}
       {error && (
         <GraphActionError error={error} onReload={onReload} reloadLabel={reloadLabel} />
       )}

@@ -661,6 +661,66 @@ test("shows the two Medic prerequisites without an extra conjunction row", async
   ).toBeVisible();
 });
 
+test("keeps the prerequisite toggle in place after inspecting a connection", async ({
+  page,
+}) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.goto(
+    `/records/${MEDIC}?record_view=explore&record_tab=progression&record_progression_view=graph`,
+  );
+  const entry = graphEntry(page);
+  const prerequisites = entry.getByRole("region", {
+    name: "Prerequisites",
+    exact: true,
+  });
+  const heading = prerequisites.getByRole("heading", { name: "Prerequisites (2)" });
+  const inspect = prerequisites.getByRole("button", {
+    name: /Inspect connection.*All of is required by Medic Dedication/,
+  });
+  await inspect.press("Enter");
+
+  const details = page.getByRole("complementary", {
+    name: "Selected graph connection",
+  });
+  const back = details.getByRole("button", {
+    name: "Back to Medic Dedication",
+    exact: true,
+  });
+  expect((await back.boundingBox())!.y).toBeLessThan(
+    (await details.getByRole("heading").boundingBox())!.y,
+  );
+  await back.press("Enter");
+  await expect(
+    entry.getByRole("heading", { name: "Medic Dedication", exact: true }),
+  ).toBeFocused();
+
+  const collapse = prerequisites.getByRole("button", {
+    name: "Collapse prerequisites",
+    exact: true,
+  });
+  const expand = prerequisites.getByRole("button", {
+    name: "Expand prerequisites",
+    exact: true,
+  });
+  const position = async (control: Locator) => {
+    const box = (await control.boundingBox())!;
+    const title = (await heading.boundingBox())!;
+    return [
+      Math.round(box.x - title.x),
+      Math.round(box.y - title.y),
+      Math.round(box.width),
+    ];
+  };
+  await expect(heading).toBeVisible();
+  const expandedPosition = await position(collapse);
+  await collapse.press("Enter");
+  await expect(expand).toBeFocused();
+  expect(await position(expand)).toEqual(expandedPosition);
+  await expand.press("Enter");
+  await expect(collapse).toBeVisible();
+  expect(await position(collapse)).toEqual(expandedPosition);
+});
+
 test("keeps a selected Medic connector when its offer arrives later", async ({
   page,
 }) => {
@@ -806,7 +866,9 @@ test("loads a direct connector's offer from its target while a different card is
     await expect(
       details.getByRole("link", { name: "Source", exact: true }),
     ).toBeVisible();
-    await details.getByRole("button", { name: "Clear selection" }).press("Enter");
+    await details
+      .getByRole("button", { name: "Back to Battle Medicine" })
+      .press("Enter");
     await expect(
       graphEntry(page).getByRole("heading", { name: "Battle Medicine" }),
     ).toBeVisible();
@@ -1139,7 +1201,7 @@ test("selects a qualified reference by keyboard and keeps its two drawn endpoint
       return x > bounds.left && x < bounds.right && y > bounds.top && y < bounds.bottom;
     }),
   ).toBe(true);
-  await details.getByRole("button", { name: "Clear selection" }).press("Enter");
+  await details.getByRole("button", { name: "Back to Dispel Magic" }).press("Enter");
   await expect(highlight).toHaveCount(0);
   await expect(
     entry.getByRole("heading", { name: "Dispel Magic", exact: true }),
