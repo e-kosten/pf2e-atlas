@@ -1304,7 +1304,7 @@ function InspectConnection({
 }) {
   return (
     <InlineIconButton
-      className="progression-graph__choice-view"
+      className="progression-graph__choice-inspect"
       label={`Inspect connection: ${connectionLabel(edge, contents)}`}
       title="Inspect connection"
       icon={<Info size={14} aria-hidden="true" />}

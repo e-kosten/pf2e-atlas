@@ -435,22 +435,67 @@
   border-block-start: 1px solid var(--line);
 }
 .progression-graph__choice-heading {
-  display: flex;
-  align-items: flex-start;
+  --graph-row-action-size: max(24px, 1.5em);
+  --graph-row-label-inset: 2px;
+  display: grid;
+  grid-template-columns: var(--graph-row-action-size) minmax(0, 1fr) repeat(
+      2,
+      var(--graph-row-action-size)
+    );
+  align-items: start;
   gap: 4px;
 }
 .progression-graph__choice-heading > .progression-graph__choice-label,
 .progression-graph__choice-heading > .progression-graph__relationship {
-  flex: 1;
+  grid-column-start: 2;
   min-inline-size: 0;
   padding-inline: 0;
 }
 .progression-graph__choice-heading > .progression-graph__choice-label {
-  padding-block: 2px;
+  padding-block: var(--graph-row-label-inset);
 }
-.progression-graph__choice-action,
+.progression-graph__choice-heading:not(:has(> .progression-graph__choice-view))
+  > .progression-graph__choice-label {
+  grid-column-end: 4;
+}
+.progression-graph__choice-heading:not(
+    :has(> .progression-graph__choice-view, > .progression-graph__choice-inspect)
+  )
+  > .progression-graph__choice-label {
+  grid-column-end: -1;
+}
+.progression-graph__choice-heading > .progression-graph__relationship {
+  grid-column-end: 4;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) var(--graph-row-action-size);
+  gap: inherit;
+  align-items: start;
+  min-block-size: var(--graph-row-action-size);
+  padding-block: var(--graph-row-label-inset);
+}
+.progression-graph__choice-heading > .progression-graph__relationship > svg {
+  justify-self: center;
+  align-self: start;
+  margin-block-start: calc(
+    (var(--graph-row-action-size) - 14px) / 2 - var(--graph-row-label-inset)
+  );
+}
+.progression-graph__choice-heading > .inline-icon-action.ant-btn.ant-btn-icon-only {
+  inline-size: var(--graph-row-action-size);
+  block-size: var(--graph-row-action-size);
+  min-inline-size: var(--graph-row-action-size);
+}
+.progression-graph__choice-action {
+  grid-column: 1;
+}
 .progression-graph__choice-view {
-  flex: none;
+  grid-column: 3;
+}
+.progression-graph__choice-inspect {
+  grid-column: 4;
+}
+.progression-graph__choice-heading > * {
+  grid-row: 1;
 }
 .progression-graph__choice-label {
   padding-inline: 6px;
@@ -514,11 +559,9 @@
   .progression-graph__inspector .ant-btn {
     min-height: 38px;
   }
-  .progression-graph__choice-action.inline-icon-action.ant-btn.ant-btn-icon-only {
-    min-inline-size: 38px;
-  }
-  .progression-graph__choice-heading > .progression-graph__choice-label {
-    padding-block-start: 8px;
+  .progression-graph__choice-heading {
+    --graph-row-action-size: 38px;
+    --graph-row-label-inset: 8px;
   }
   .progression-graph__node[data-directions] {
     grid-template-columns: minmax(0, 1fr) 34px;
