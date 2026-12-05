@@ -342,16 +342,17 @@ See [CLI reference searches](cli-examples.md#follow-references) for commands.
 
 ## Explore feat progression
 
-Open **Characters → Progression** and search for **Medicine**. Choose a rank
-to see ways to get it and what requires it. Search results include records and
-requirements, such as the distinction between **Dispel Magic** and
-**Dispel Magic in your spell repertoire**. You can also browse skills, classes,
-archetypes, ancestries, and companions before choosing a subject.
+Open **Characters → Progression** to browse skills and choose a rank. You can
+also browse classes, archetypes, ancestries, and companions, or search for a name
+like **Medicine**. Search includes records and requirements, such as
+**Dispel Magic** and **Dispel Magic in your spell repertoire**.
 
-Use **Change subject** to return to your finder results. In Graph, select a card
-to inspect its connections and choose **Explore from here** to start a new view
-on that subject. The link control beside the subject copies the current
-Progression destination.
+Select a connected subject in List to explore it. **Read record** opens its rules
+in the reader, and closing the reader returns you to that connection. In Graph,
+select a card to inspect it and choose **Explore from here** to make it the
+starting point. Use **Back to results** to reopen the finder where you left it.
+Returning through the Characters menu resumes the last subject and view in the
+tab. The link control beside the subject copies the current Progression destination.
 
 From a rules entry, open **Battle Medicine** and choose **Progression** to see
 which feats use it as a prerequisite. Open **Medic Dedication** to see Battle Medicine alongside

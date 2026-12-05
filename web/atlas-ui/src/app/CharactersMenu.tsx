@@ -1,4 +1,8 @@
+import { useQuery } from "@tanstack/react-query";
 import { useRouter, useRouterState } from "@tanstack/react-router";
+import { useDesktopTab } from "./DesktopTabContext";
+import type { ProgressionGraphSubject } from "../generated/atlas";
+import type { ProgressionMode } from "./progressionLocation";
 import { AtlasLink } from "./AtlasLink";
 import {
   charactersDestination,
@@ -10,6 +14,27 @@ import { TopbarDropdown, useTopbarDropdown } from "./TopbarDropdown";
 
 export function CharactersMenu({ active }: { active: boolean }) {
   const router = useRouter();
+  const tab = useDesktopTab();
+  const { data: lastSubject } = useQuery<{
+    subject: ProgressionGraphSubject;
+    mode?: ProgressionMode;
+    visit: string;
+    finderOrigin?: string;
+  }>({
+    queryKey: ["progression-return", tab?.id ?? "browser"],
+    enabled: false,
+    staleTime: Infinity,
+  });
+  const progression = lastSubject
+    ? {
+        ...progressionDestination(lastSubject.subject, lastSubject.mode),
+        resetScroll: false,
+        state: {
+          atlasProgressionVisit: lastSubject.visit,
+          atlasProgressionFinderOrigin: lastSubject.finderOrigin,
+        },
+      }
+    : progressionDestination();
   const {
     trigger: triggerRef,
     closeToTrigger,
@@ -33,7 +58,7 @@ export function CharactersMenu({ active }: { active: boolean }) {
       destination: charactersDestination(),
     },
     { key: "parties", label: "Parties", destination: partiesDestination() },
-    { key: "progression", label: "Progression", destination: progressionDestination() },
+    { key: "progression", label: "Progression", destination: progression },
   ];
   return (
     <TopbarDropdown

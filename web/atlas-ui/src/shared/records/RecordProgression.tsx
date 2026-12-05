@@ -15,7 +15,6 @@ import { ChevronDown, ChevronRight, GitFork } from "lucide-react";
 import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
 import { AtlasLink } from "../../app/AtlasLink";
 import {
-  progressionDestination,
   recordDestination,
   recordProgressionDestination,
 } from "../../app/destinations";
@@ -46,6 +45,10 @@ import { InlineContext, InlineIconLink } from "../ui/actions/InlineAction";
 import { PaneIconButton } from "../ui/actions/PaneAction";
 import type { RecordReferenceHandler } from "./PreparedContent";
 import { ProgressionError } from "./ProgressionError";
+import {
+  ProgressionSectionJumps,
+  ProgressionSubjectLink,
+} from "./ProgressionSubjectLink";
 import { walkProgressionRequirements } from "./progressionRequirements";
 import {
   followProgressionVisit,
@@ -477,6 +480,9 @@ function ProgressionList({
   selection,
   ...context
 }: ProgressionContext & { selection: RecordNavigationView }) {
+  const prerequisitesId = useId();
+  const dependentsId = useId();
+  const accessId = useId();
   const query = useQuery(
     progressionQuery(selection.record_key, context.generation, { kind: "overview" }),
   );
@@ -526,15 +532,34 @@ function ProgressionList({
 
   return (
     <div className="record-progression">
+      {context.workspace && (
+        <ProgressionSectionJumps
+          sections={[
+            ...(prerequisites.length
+              ? [{ id: prerequisitesId, label: "Prerequisites" }]
+              : []),
+            ...(dependents.entries.length
+              ? [{ id: dependentsId, label: "Required by" }]
+              : []),
+            ...(hasRoutes || hasAccess
+              ? [{ id: accessId, label: "Available through" }]
+              : []),
+          ]}
+        />
+      )}
       {prerequisites.length > 0 && (
         <section>
-          <h3>Prerequisites</h3>
+          <h3 id={prerequisitesId} tabIndex={context.workspace ? -1 : undefined}>
+            Prerequisites
+          </h3>
           <RequirementList entries={prerequisites} context={root} />
         </section>
       )}
       {dependents.entries.length > 0 && (
         <section>
-          <h3>Required by</h3>
+          <h3 id={dependentsId} tabIndex={context.workspace ? -1 : undefined}>
+            Required by
+          </h3>
           <ProgressionResults
             selection={selection}
             context={withPrerequisites(root, selection, prerequisites)}
@@ -571,7 +596,9 @@ function ProgressionList({
       )}
       {(hasRoutes || hasAccess) && (
         <section>
-          <h3>Available through</h3>
+          <h3 id={accessId} tabIndex={context.workspace ? -1 : undefined}>
+            Available through
+          </h3>
           {hasRoutes && (
             <AccessResults selection={selection} context={root} initialPage={routes} />
           )}
@@ -969,7 +996,7 @@ function ProgressionResults({
   );
 }
 
-function flatPrerequisites(entries: ProgressionRequirementView[]) {
+export function flatPrerequisites(entries: ProgressionRequirementView[]) {
   const [first] = entries;
   if (entries.length !== 1) return;
   if (first.kind === "all_of") {
@@ -1048,11 +1075,12 @@ function RequirementList({
             ) : item.kind === "all_of" || item.kind === "any_of" ? (
               <strong>{item.label}</strong>
             ) : context.workspace && item.subject_key ? (
-              <InlineContext
-                actions={<RequirementPivot item={item} context={context} />}
+              <ProgressionSubjectLink
+                subject={{ kind: "requirement", key: item.subject_key }}
+                label={item.label}
               >
                 {item.label}
-              </InlineContext>
+              </ProgressionSubjectLink>
             ) : (
               <span>{item.label}</span>
             )}
@@ -1094,7 +1122,39 @@ function RequirementProse({
   return (
     <>
       <div className="record-progression__meta">
-        <strong>{label}</strong> {requirementPhrase(entries, context, "and")}
+        <strong>{label}</strong>{" "}
+        {requirementPhrase(entries, (item) => {
+          const text = item.label + (item.link_suffix ?? "");
+          if (context.workspace && (item.subject_key || item.navigation)) {
+            return (
+              <ProgressionSubjectLink
+                subject={
+                  item.subject_key
+                    ? { kind: "requirement", key: item.subject_key }
+                    : { kind: "record", record_key: item.navigation!.record_key }
+                }
+                label={text}
+              >
+                {text}
+              </ProgressionSubjectLink>
+            );
+          }
+          return item.navigation ? (
+            <span>
+              <ProgressionRecordLink
+                navigation={item.navigation}
+                context={context}
+                occurrence={item.path}
+                secondary
+              >
+                {item.label}
+              </ProgressionRecordLink>
+              {item.link_suffix}
+            </span>
+          ) : (
+            text
+          );
+        })}
       </div>
       {acquisitions.map(({ acquisition, path }) => (
         <CompanionAcquisition
@@ -1108,10 +1168,10 @@ function RequirementProse({
   );
 }
 
-function requirementPhrase(
+export function requirementPhrase(
   nodes: ProgressionRequirementView[],
-  context: ProgressionContext,
-  conjunction: "and" | "or",
+  renderLeaf: (item: ProgressionRequirementView) => ReactNode,
+  conjunction: "and" | "or" = "and",
 ): ReactNode {
   return nodes.map((item, index) => {
     const { children } = item;
@@ -1128,30 +1188,13 @@ function requirementPhrase(
             {grouped && "("}
             {requirementPhrase(
               children,
-              context,
+              renderLeaf,
               item.kind === "any_of" ? "or" : "and",
             )}
             {grouped && ")"}
           </>
         ) : (
-          <span>
-            {item.navigation ? (
-              <ProgressionRecordLink
-                navigation={item.navigation}
-                context={context}
-                occurrence={item.path}
-                secondary
-              >
-                {item.label}
-              </ProgressionRecordLink>
-            ) : (
-              item.label
-            )}
-            {item.link_suffix}
-            {context.workspace && item.subject_key && (
-              <RequirementPivot item={item} context={context} />
-            )}
-          </span>
+          renderLeaf(item)
         )}
       </Fragment>
     );
@@ -1425,33 +1468,50 @@ function ProgressionReference({
       <div className="record-progression__relation">
         <div className="record-progression__identity">
           <div className="record-progression__name">
-            <InlineContext
-              actions={
-                (expanded || context.workspace) && (
-                  <OpenProgressionGraph
-                    workspace={context.workspace}
-                    branchKey={key}
-                    label={label + (linkSuffix ?? "")}
-                    destination={
-                      context.workspace
-                        ? progressionDestination(
-                            subjectKey
-                              ? { kind: "requirement", key: subjectKey }
-                              : { kind: "record", record_key: navigation.record_key },
-                          )
-                        : recordProgressionDestination(navigation, true)
-                    }
-                    remember={context.rememberHandoff}
-                    restore={context.restoreHandoff}
-                  />
-                )
-              }
-            >
-              <ProgressionRecordLink navigation={navigation} context={context}>
-                {label}
-              </ProgressionRecordLink>
-              {linkSuffix}
-            </InlineContext>
+            {context.workspace ? (
+              <InlineContext
+                actions={
+                  <ProgressionRecordLink
+                    navigation={navigation}
+                    context={context}
+                    secondary
+                  >
+                    Read record
+                  </ProgressionRecordLink>
+                }
+              >
+                <ProgressionSubjectLink
+                  subject={
+                    subjectKey
+                      ? { kind: "requirement", key: subjectKey }
+                      : { kind: "record", record_key: navigation.record_key }
+                  }
+                  label={label + (linkSuffix ?? "")}
+                >
+                  {label}
+                  {linkSuffix}
+                </ProgressionSubjectLink>
+              </InlineContext>
+            ) : (
+              <InlineContext
+                actions={
+                  expanded && (
+                    <OpenProgressionGraph
+                      branchKey={key}
+                      label={label + (linkSuffix ?? "")}
+                      destination={recordProgressionDestination(navigation, true)}
+                      remember={context.rememberHandoff}
+                      restore={context.restoreHandoff}
+                    />
+                  )
+                }
+              >
+                <ProgressionRecordLink navigation={navigation} context={context}>
+                  {label}
+                </ProgressionRecordLink>
+                {linkSuffix}
+              </InlineContext>
+            )}
           </div>
           {metadata && <div className="record-progression__meta">{metadata}</div>}
           {visibleRequirements.length > 0 && (
@@ -1499,43 +1559,16 @@ function ProgressionReference({
   );
 }
 
-function RequirementPivot({
-  item,
-  context,
-}: {
-  item: ProgressionRequirementView;
-  context: ProgressionContext;
-}) {
-  if (!item.subject_key) return null;
-  return (
-    <OpenProgressionGraph
-      workspace
-      branchKey={JSON.stringify([...context.path, "subject", item.path])}
-      label={item.label + (item.link_suffix ?? "")}
-      destination={progressionDestination({
-        kind: "requirement",
-        key: item.subject_key,
-      })}
-      remember={context.rememberHandoff}
-      restore={context.restoreHandoff}
-    />
-  );
-}
-
 function OpenProgressionGraph({
-  workspace,
   branchKey,
   label,
   destination,
   remember,
   restore,
 }: {
-  workspace?: boolean;
   branchKey: string;
   label: string;
-  destination:
-    | ReturnType<typeof progressionDestination>
-    | ReturnType<typeof recordProgressionDestination>;
+  destination: ReturnType<typeof recordProgressionDestination>;
   remember: ProgressionContext["rememberHandoff"];
   restore: ProgressionContext["restoreHandoff"];
 }) {
@@ -1545,8 +1578,8 @@ function OpenProgressionGraph({
     <InlineIconLink
       ref={focusOnReturn}
       href={destinationHref(destination)}
-      label={workspace ? `Explore from ${label}` : `View ${label} in graph`}
-      title={workspace ? "Explore from here" : "View in graph"}
+      label={`View ${label} in graph`}
+      title="View in graph"
       icon={<GitFork aria-hidden="true" />}
       onClick={(event) => {
         if (!isPrimaryActivation(event)) return;

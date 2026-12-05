@@ -22,7 +22,7 @@ import {
   type RefObject,
 } from "react";
 import { AtlasLink } from "../../app/AtlasLink";
-import { progressionDestination, recordDestination } from "../../app/destinations";
+import { recordDestination } from "../../app/destinations";
 import { isPrimaryActivation } from "../../app/navigation";
 import type { RecordDetailView, RecordNavigationView } from "../../generated/atlas";
 import {
@@ -95,6 +95,7 @@ import {
   progressionQuery,
   type RequirementOverview,
 } from "./recordExploreQueries";
+import { ProgressionSubjectLink } from "./ProgressionSubjectLink";
 import "./progressionGraph.css";
 
 const graphTooltipMedia = "(hover: hover)";
@@ -341,6 +342,7 @@ function GraphWorkspace({
   useEffect(() => () => fullscreenScrollListener.current?.abort(), []);
   const canvasActions = useRef<ProgressionCanvasActions>(null);
   const fullscreenButton = useRef<HTMLButtonElement>(null);
+  const inspectorOrigin = useRef<HTMLElement>(null);
   const inspectorHeading = useRef<HTMLHeadingElement>(null);
   const connectionHeading = useRef<HTMLHeadingElement>(null);
   const enterConnection = useRef<"keyboard" | "entry">(undefined);
@@ -364,7 +366,11 @@ function GraphWorkspace({
     }
     if (
       inspectDirection.current &&
-      focusInspectorSection(heading, inspectDirection.current)
+      focusInspectorSection(
+        heading,
+        inspectDirection.current,
+        Boolean(inspectorOrigin.current),
+      )
     )
       inspectDirection.current = undefined;
   }, [selected, relationshipKey, graph.inspection]);
@@ -418,11 +424,14 @@ function GraphWorkspace({
       : getScroller();
   }
 
-  function showInspector(direction?: GraphDirection) {
+  function showInspector(direction?: GraphDirection, origin?: HTMLElement) {
     const heading =
       direction || !relationship ? inspectorHeading.current : connectionHeading.current;
     if (!heading) return;
     if (direction) inspectDirection.current = direction;
+    const stacked = Boolean(inspectorButton.current?.getClientRects().length);
+    if (stacked && (!relationship || direction))
+      inspectorOrigin.current = origin ?? inspectorButton.current;
     const scroller = inspectorOuterScroller();
     if (
       relationship &&
@@ -481,7 +490,10 @@ function GraphWorkspace({
   }, [relationship, relationshipKey]);
 
   function returnToGraph() {
-    const trigger = inspectorButton.current;
+    const trigger = inspectorOrigin.current?.isConnected
+      ? inspectorOrigin.current
+      : inspectorButton.current;
+    inspectorOrigin.current = null;
     if (!trigger) return;
     registerCameraIntent();
     const previous = readerReturn.current;
@@ -874,13 +886,17 @@ function GraphWorkspace({
     else if (row.connector) graph.selectConnector(row.connector);
   }
 
-  function inspectBranch(id: string, direction: GraphDirection) {
+  function inspectBranch(id: string, direction: GraphDirection, trigger: HTMLElement) {
     select(id);
-    showInspector(direction);
+    showInspector(direction, trigger);
     if (
       id === selected &&
       !relationship &&
-      focusInspectorSection(inspectorHeading.current, direction)
+      focusInspectorSection(
+        inspectorHeading.current,
+        direction,
+        Boolean(inspectorOrigin.current),
+      )
     )
       inspectDirection.current = undefined;
   }
@@ -972,7 +988,9 @@ function GraphWorkspace({
         if (fullscreenActive.current === placement.fullscreen) graph.setVisible(ids);
       }}
       onExpand={(id, direction, trigger, inspect) =>
-        inspect ? inspectBranch(id, direction) : operate(id, direction, trigger)
+        inspect
+          ? inspectBranch(id, direction, trigger)
+          : operate(id, direction, trigger)
       }
       onSelect={select}
       onSelectConnector={selectConnector}
@@ -1026,7 +1044,7 @@ function GraphWorkspace({
     >
       <div className="progression-graph__identity">
         <h4 ref={inspectorHeading} tabIndex={-1}>
-          {navigation ? (
+          {navigation && !workspace ? (
             <AtlasLink
               {...recordDestination({
                 recordKey: navigation.record_key,
@@ -1039,14 +1057,28 @@ function GraphWorkspace({
           ) : (
             item.label
           )}
-          {navigation && item.linkLabel && item.label.slice(item.linkLabel.length)}
+          {!workspace &&
+            navigation &&
+            item.linkLabel &&
+            item.label.slice(item.linkLabel.length)}
         </h4>
         {item.level != null && (
           <div className="progression-graph__meta">Level {item.level}</div>
         )}
         {pivot && (
-          <AtlasLink {...progressionDestination(pivot, "graph")}>
+          <ProgressionSubjectLink subject={pivot} mode="graph" label={item.label}>
             Explore from here
+          </ProgressionSubjectLink>
+        )}
+        {workspace && !connector && navigation && (
+          <AtlasLink
+            {...recordDestination({
+              recordKey: navigation.record_key,
+              selection: navigation,
+            })}
+            onClick={(event) => showReference(event, navigation)}
+          >
+            Read record
           </AtlasLink>
         )}
         <Button
@@ -1263,7 +1295,11 @@ function BranchRows({ title, children }: { title?: string; children: ReactNode }
   );
 }
 
-function focusInspectorSection(heading: HTMLElement | null, direction: GraphDirection) {
+function focusInspectorSection(
+  heading: HTMLElement | null,
+  direction: GraphDirection,
+  reveal = false,
+) {
   const scroller = heading
     ?.closest("aside")
     ?.querySelector<HTMLElement>(".progression-graph__sections");
@@ -1273,6 +1309,7 @@ function focusInspectorSection(heading: HTMLElement | null, direction: GraphDire
   if (!scroller || !section) return false;
   scroller.scrollTop +=
     section.getBoundingClientRect().top - scroller.getBoundingClientRect().top;
+  if (reveal) section.scrollIntoView({ block: "nearest" });
   section.focus({ preventScroll: true });
   return true;
 }

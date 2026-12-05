@@ -4,26 +4,37 @@ import {
   useQueryClient,
 } from "@tanstack/react-query";
 import { Button, Segmented } from "antd";
-import { BookOpen } from "lucide-react";
-import { lazy, Suspense, useCallback, useLayoutEffect, useRef, useState } from "react";
+import {
+  lazy,
+  Suspense,
+  useCallback,
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 import { AtlasLink } from "../../app/AtlasLink";
-import { progressionDestination, recordDestination } from "../../app/destinations";
-import { destinationHref, isPrimaryActivation } from "../../app/navigation";
+import { recordDestination } from "../../app/destinations";
+import { isPrimaryActivation } from "../../app/navigation";
 import type { ProgressionMode } from "../../app/progressionLocation";
 import { useAtlasRouter } from "../../app/router";
 import type {
   ProgressionGraphPageView,
   ProgressionPathDirection,
+  ProgressionGraphNodeView,
+  ProgressionEntryView,
   RecordNavigationView,
 } from "../../generated/atlas";
 import { ErrorNotice } from "../../shared/feedback/ErrorNotice";
 import { LoadingStatus } from "../../shared/ui/LoadingStatus";
-import { InlineIconLink } from "../../shared/ui/actions/InlineAction";
 import {
-  branchChoices,
-  graphNodeItem,
-  graphSubject,
-} from "../../shared/records/progressionGraphModel";
+  ProgressionSectionJumps,
+  ProgressionSubjectLink,
+} from "../../shared/records/ProgressionSubjectLink";
+import {
+  flatPrerequisites,
+  requirementPhrase,
+} from "../../shared/records/RecordProgression";
 import { accessLabel } from "../../shared/records/progressionGraphPresentation";
 import {
   followProgressionVisit,
@@ -69,6 +80,28 @@ export function RequirementProgression({
     [router, client, graphVisit, generation, subject],
   );
   const surface = useRef<HTMLDivElement>(null);
+  const incomingId = useId();
+  const outgoingId = useId();
+  const directions = [
+    {
+      id: incomingId,
+      label: "Available through",
+      available:
+        overview.incoming.next_offset != null ||
+        overview.incoming.links.some((link) => link.route.kind !== "reference"),
+    },
+    {
+      id: outgoingId,
+      label: "Leads to",
+      available:
+        overview.outgoing.next_offset != null ||
+        overview.outgoing.links.length > 0 ||
+        overview.outgoing.dependents.length > 0,
+    },
+  ].filter((direction) => direction.available);
+  const references = overview.incoming.links.filter(
+    (link) => link.route.kind === "reference",
+  );
   const getScroller = useCallback(
     () => surface.current?.closest(".progression-page__main") ?? null,
     [],
@@ -109,22 +142,40 @@ export function RequirementProgression({
         )}
       </div>
       {mode === "list" && (
-        <div className="progression-subject-list">
-          <Connections
-            direction="incoming"
-            first={overview.incoming}
-            overview={overview}
-            generation={generation}
-            onReload={onReload}
-          />
-          <Connections
-            direction="outgoing"
-            first={overview.outgoing}
-            overview={overview}
-            generation={generation}
-            onReload={onReload}
-          />
-        </div>
+        <>
+          <ProgressionSectionJumps sections={directions} />
+          {references.length > 0 && (
+            <section
+              className="progression-subject-list__references"
+              aria-label="Referenced records"
+            >
+              <h3>Referenced records</h3>
+              <ul className="progression-finder__matches">
+                {references.map(({ neighbor, route }) => (
+                  <ConnectionRecord key={route.id} node={neighbor} />
+                ))}
+              </ul>
+            </section>
+          )}
+          <div className="progression-subject-list">
+            <Connections
+              headingId={incomingId}
+              direction="incoming"
+              first={overview.incoming}
+              overview={overview}
+              generation={generation}
+              onReload={onReload}
+            />
+            <Connections
+              headingId={outgoingId}
+              direction="outgoing"
+              first={overview.outgoing}
+              overview={overview}
+              generation={generation}
+              onReload={onReload}
+            />
+          </div>
+        </>
       )}
       {(preparing || mode === "graph") && (
         <Suspense
@@ -154,12 +205,14 @@ export function RequirementProgression({
 }
 
 function Connections({
+  headingId,
   direction,
   first,
   overview,
   generation,
   onReload,
 }: {
+  headingId: string;
   direction: ProgressionPathDirection;
   first: ProgressionGraphPageView;
   overview: RequirementOverview;
@@ -167,7 +220,6 @@ function Connections({
   onReload: () => void;
 }) {
   const client = useQueryClient();
-  const onReference = useReferenceRecordNavigation();
   const subject = overview.node.subject;
   const key = subject.kind === "requirement" ? subject.key : "";
   const query = useInfiniteQuery({
@@ -187,60 +239,45 @@ function Connections({
           ).result.page,
     getNextPageParam: (page) => page.next_offset ?? undefined,
   });
-  const current = graphNodeItem(overview.node);
-  const groups = query.data.pages.flatMap((page, index) => [
-    ...branchChoices(current, {
-      kind: "graph",
-      subject,
-      direction,
-      offset: query.data.pageParams[index] as number,
-      page,
-    }),
-  ]);
+  const pages = query.data.pages;
+  const links = pages.flatMap((page) =>
+    page.links.filter(({ route }) => route.kind !== "reference"),
+  );
+  const dependents = pages.flatMap((page) => page.dependents);
+  const repeated =
+    links.length > 1 &&
+    links.every(({ route }) => accessLabel(route) === accessLabel(links[0].route));
   const heading = direction === "incoming" ? "Available through" : "Leads to";
+  const empty = links.length === 0 && dependents.length === 0;
+  if (empty && !query.hasNextPage && !query.error)
+    return (
+      <section aria-label={heading} className="progression-subject-list__group">
+        <h3 id={headingId} tabIndex={-1}>
+          {heading}
+        </h3>
+        <p>No known connections.</p>
+      </section>
+    );
   return (
     <section aria-label={heading} className="progression-subject-list__group">
-      <h3>{heading}</h3>
-      {groups.length === 0 && <p>No known connections.</p>}
+      <h3 id={headingId} tabIndex={-1}>
+        {heading}
+      </h3>
+      {repeated && (
+        <p className="progression-finder__meta">{accessLabel(links[0].route)}</p>
+      )}
       <ul className="progression-finder__matches">
-        {groups.map((choice) => {
-          const candidate = graphSubject(choice.item);
-          const navigation = choice.item.navigation;
-          return (
-            <li className="progression-finder__match" key={choice.id}>
-              <strong>
-                {candidate ? (
-                  <AtlasLink {...progressionDestination(candidate)}>
-                    {choice.label}
-                  </AtlasLink>
-                ) : (
-                  choice.label
-                )}
-                {navigation && (
-                  <InlineIconLink
-                    href={recordDestinationHref(navigation)}
-                    label={`Read ${choice.item.linkLabel ?? choice.item.label}`}
-                    icon={<BookOpen aria-hidden="true" />}
-                    onClick={(event) => {
-                      if (!onReference || !isPrimaryActivation(event)) return;
-                      event.preventDefault();
-                      onReference(
-                        navigation.record_key,
-                        event.currentTarget,
-                        navigation,
-                      );
-                    }}
-                  />
-                )}
-              </strong>
-              <span className="progression-finder__meta">
-                {choice.kind === "access"
-                  ? accessLabel(choice.route)
-                  : choice.requirementLabel}
-              </span>
-            </li>
-          );
-        })}
+        {links.map(({ neighbor, route }) => (
+          <ConnectionRecord
+            key={route.id}
+            node={neighbor}
+            detail={repeated ? undefined : accessLabel(route)}
+            notes={route.notes}
+          />
+        ))}
+        {dependents.map((entry) => (
+          <DependentRecord key={entry.navigation.record_key} entry={entry} />
+        ))}
       </ul>
       {query.error && (
         <ErrorNotice
@@ -264,15 +301,118 @@ function Connections({
           loading={query.isFetchingNextPage}
           onClick={() => void query.fetchNextPage()}
         >
-          Show more
+          {direction === "incoming"
+            ? "Show more ways to get it"
+            : "Show more connections"}
         </Button>
       )}
     </section>
   );
 }
 
-function recordDestinationHref(navigation: RecordNavigationView) {
-  return destinationHref(
-    recordDestination({ recordKey: navigation.record_key, selection: navigation }),
+function ReadRecord({ navigation }: { navigation: RecordNavigationView }) {
+  const onReference = useReferenceRecordNavigation();
+  return (
+    <AtlasLink
+      {...recordDestination({
+        recordKey: navigation.record_key,
+        selection: navigation,
+      })}
+      onClick={(event) => {
+        if (!onReference || !isPrimaryActivation(event)) return;
+        event.preventDefault();
+        onReference(navigation.record_key, event.currentTarget, navigation);
+      }}
+    >
+      Read record
+    </AtlasLink>
+  );
+}
+
+function ConnectionRecord({
+  node,
+  detail,
+  notes,
+}: {
+  node: ProgressionGraphNodeView;
+  detail?: string;
+  notes?: string[];
+}) {
+  const metadata = [
+    node.level != null ? `Level ${node.level}` : undefined,
+    detail,
+  ].filter(Boolean);
+  return (
+    <li className="progression-finder__match">
+      <div className="progression-connection-title">
+        <strong>
+          <ProgressionSubjectLink subject={node.subject} label={node.label}>
+            {node.label}
+          </ProgressionSubjectLink>
+        </strong>
+        {node.navigation && <ReadRecord navigation={node.navigation} />}
+      </div>
+      {metadata.length > 0 && (
+        <span className="progression-finder__meta">{metadata.join(" · ")}</span>
+      )}
+      {notes?.map((note) => (
+        <span className="progression-finder__meta" key={note}>
+          {note}
+        </span>
+      ))}
+    </li>
+  );
+}
+
+function DependentRecord({ entry }: { entry: ProgressionEntryView }) {
+  const others = entry.condensable_match
+    ? flatPrerequisites(entry.requirements)?.filter(
+        (item) => item.path !== entry.condensable_match,
+      )
+    : undefined;
+  const conditions = others ?? entry.requirements;
+  const alternative =
+    entry.witnesses.length > 0 &&
+    entry.witnesses.every((witness) => witness.alternative);
+  return (
+    <li className="progression-finder__match">
+      <div className="progression-connection-title">
+        <strong>
+          <ProgressionSubjectLink
+            subject={{ kind: "record", record_key: entry.navigation.record_key }}
+            label={entry.title}
+          >
+            {entry.title}
+          </ProgressionSubjectLink>
+        </strong>
+        <ReadRecord navigation={entry.navigation} />
+      </div>
+      {entry.level != null && (
+        <span className="progression-finder__meta">Level {entry.level}</span>
+      )}
+      {conditions.length > 0 && (
+        <span className="progression-finder__meta">
+          <strong>{others ? "Also requires" : "Prerequisites"}</strong>{" "}
+          {requirementPhrase(conditions, (item) => {
+            const label = item.label + (item.link_suffix ?? "");
+            const subject = item.subject_key
+              ? { kind: "requirement" as const, key: item.subject_key }
+              : item.navigation
+                ? { kind: "record" as const, record_key: item.navigation.record_key }
+                : undefined;
+            return subject ? (
+              <ProgressionSubjectLink subject={subject} label={label}>
+                {label}
+              </ProgressionSubjectLink>
+            ) : (
+              label
+            );
+          })}
+        </span>
+      )}
+      {alternative && (
+        <span className="progression-finder__meta">Alternative prerequisite</span>
+      )}
+    </li>
   );
 }
