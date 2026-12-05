@@ -3,9 +3,9 @@ import { Button, Empty, Segmented, type TooltipProps } from "antd";
 import {
   ArrowDown,
   ArrowRight,
-  ChevronRight,
   GitFork,
   Info,
+  LocateFixed,
   Maximize2,
   PanelBottom,
   RotateCw,
@@ -1326,7 +1326,7 @@ function InspectionRows({
                   title={`${action} in graph`}
                   icon={
                     node ? (
-                      <ChevronRight aria-hidden="true" />
+                      <LocateFixed aria-hidden="true" />
                     ) : (
                       <GitFork aria-hidden="true" />
                     )
