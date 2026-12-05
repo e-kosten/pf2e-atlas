@@ -26,10 +26,11 @@ import {
   fireEvent,
   waitFor,
 } from "@testing-library/react";
-import type { ReactNode } from "react";
+import { useLayoutEffect, type ReactNode } from "react";
 import type {
   FilterEditorView,
   SearchResultsRequest,
+  SearchRecoveryView,
   SearchResultsPage,
   SearchTablePage,
   SearchTableRequest,
@@ -61,7 +62,9 @@ const apiMocks = vi.hoisted(() => ({
   discoverFilterCounts: vi.fn(),
   getRecordDetail: vi.fn(),
   getReadiness: vi.fn(),
+  searchExact: vi.fn(),
   searchPage: vi.fn(),
+  searchRecovery: vi.fn(),
   searchTable: vi.fn(),
   getRelationshipOccurrences: vi.fn(),
   getSimilarityParts: vi.fn(),
@@ -81,7 +84,9 @@ vi.mock("../../api/atlasApi", async (original) => ({
   discoverFilterCounts: apiMocks.discoverFilterCounts,
   getReadiness: apiMocks.getReadiness,
   getRecordDetail: apiMocks.getRecordDetail,
+  searchExact: apiMocks.searchExact,
   searchPage: apiMocks.searchPage,
+  searchRecovery: apiMocks.searchRecovery,
   searchTable: apiMocks.searchTable,
   getRelationshipOccurrences: apiMocks.getRelationshipOccurrences,
   getSimilarityParts: apiMocks.getSimilarityParts,
@@ -107,8 +112,190 @@ describe("useSearchWorkspace", () => {
     apiMocks.discoverFilterCounts.mockResolvedValue({
       counts: { status: "unavailable", reason: "non_conjunctive_context" },
     });
+    apiMocks.searchExact.mockImplementation(
+      async ({ expected_artifact_generation }) => ({
+        total: 0,
+        matches: [],
+        artifact_generation: expected_artifact_generation ?? "generation-a",
+      }),
+    );
     apiMocks.searchPage.mockResolvedValue(searchResultsPage());
+    apiMocks.searchRecovery.mockResolvedValue({
+      artifact_generation: "generation-a",
+      action: null,
+    });
     history.replaceState(null, "", "/");
+  });
+
+  it("offers a correction beside populated results and restores the original query on Back", async () => {
+    seedSearchUrl("spellls that let me tleeport");
+    const ranked = deferred<SearchResultsPage>();
+    apiMocks.searchPage.mockReturnValueOnce(ranked.promise);
+    apiMocks.searchRecovery.mockImplementation(async ({ query }) => ({
+      artifact_generation: "generation-a",
+      action: query.includes("tleeport")
+        ? { kind: "spelling", queries: ["spells that let me teleport"] }
+        : null,
+    }));
+    render(<SearchRecoveryWorkspace />, { wrapper: queryClientWrapper() });
+    await waitFor(() => expect(apiMocks.searchRecovery).toHaveBeenCalled());
+    expect(screen.queryByText("Did you mean?")).toBeNull();
+    await act(async () => ranked.resolve(searchResultsPage(["spell:related"])));
+    const correction = await screen.findByRole("button", {
+      name: "spells that let me teleport",
+    });
+    const input = screen.getByRole("combobox", { name: "Search records" });
+    fireEvent.change(input, { target: { value: "a different draft" } });
+    expect(screen.queryByText("Did you mean?")).toBeNull();
+    fireEvent.change(input, { target: { value: "spellls that let me tleeport" } });
+    expect(
+      await screen.findByRole("button", { name: "spells that let me teleport" }),
+    ).toBeVisible();
+    fireEvent.click(
+      screen.getByRole("button", { name: "spells that let me teleport" }),
+    );
+    await waitFor(() =>
+      expect(new URLSearchParams(location.search).get("q")).toBe(
+        correction.textContent,
+      ),
+    );
+    expect(input).toHaveFocus();
+    act(() => atlasRouter.history.back());
+    await waitFor(() =>
+      expect(new URLSearchParams(location.search).get("q")).toBe(
+        "spellls that let me tleeport",
+      ),
+    );
+  });
+
+  it.each([
+    { kind: "spelling", queries: ["Fireball"] },
+    { kind: "clear_filters" },
+  ] as const)(
+    "dismisses $kind until the next search, even when it uses the same text",
+    async (action) => {
+      seedSearchUrl("firball");
+      apiMocks.searchRecovery.mockImplementation(async ({ query }) => ({
+        artifact_generation: "generation-a",
+        action: query === "firball" ? action : null,
+      }));
+      render(<SearchRecoveryWorkspace />, { wrapper: queryClientWrapper() });
+      fireEvent.click(
+        await screen.findByRole("button", { name: "Dismiss search suggestion" }),
+      );
+      expect(screen.queryByRole("group", { name: "Search suggestions" })).toBeNull();
+      const input = screen.getByRole("combobox", { name: "Search records" });
+      expect(input).toHaveValue("firball");
+      expect(input).toHaveFocus();
+      fireEvent.change(input, { target: { value: "an unsubmitted draft" } });
+      fireEvent.change(input, { target: { value: "firball" } });
+      expect(screen.queryByRole("group", { name: "Search suggestions" })).toBeNull();
+      await act(async () => {
+        fireEvent.keyDown(input, { key: "Enter", code: "Enter" });
+        fireEvent.keyUp(input, { key: "Enter", code: "Enter" });
+      });
+      fireEvent.click(
+        await screen.findByRole("button", { name: "Dismiss search suggestion" }),
+      );
+      expect(screen.queryByRole("group", { name: "Search suggestions" })).toBeNull();
+      fireEvent.change(input, { target: { value: "Detect Magic" } });
+      await act(async () => {
+        fireEvent.keyDown(input, { key: "Enter", code: "Enter" });
+        fireEvent.keyUp(input, { key: "Enter", code: "Enter" });
+      });
+      await waitFor(() =>
+        expect(new URLSearchParams(location.search).get("q")).toBe("Detect Magic"),
+      );
+      expect(screen.queryByRole("group", { name: "Search suggestions" })).toBeNull();
+      fireEvent.change(input, { target: { value: "firball" } });
+      await act(async () => {
+        fireEvent.keyDown(input, { key: "Enter", code: "Enter" });
+        fireEvent.keyUp(input, { key: "Enter", code: "Enter" });
+      });
+      await waitFor(() => {
+        expect(new URLSearchParams(location.search).get("q")).toBe("firball");
+        expect(screen.getByRole("group", { name: "Search suggestions" })).toBeVisible();
+      });
+    },
+  );
+
+  it("ignores a late spelling response after another query is submitted", async () => {
+    seedSearchUrl("firbeall");
+    const old = deferred<SearchRecoveryView>();
+    apiMocks.searchRecovery.mockReturnValueOnce(old.promise);
+    apiMocks.searchPage.mockImplementation(async ({ criteria }) =>
+      searchResultsPage(criteria.query === "magic shelter" ? ["spells:shelter"] : []),
+    );
+    render(<SearchRecoveryWorkspace />, { wrapper: queryClientWrapper() });
+    await waitFor(() => expect(apiMocks.searchRecovery).toHaveBeenCalled());
+    const input = screen.getByRole("combobox", { name: "Search records" });
+    fireEvent.change(input, { target: { value: "magic shelter" } });
+    fireEvent.keyDown(input, { key: "Enter", code: "Enter" });
+    await waitFor(() =>
+      expect(new URLSearchParams(location.search).get("q")).toBe("magic shelter"),
+    );
+    await act(async () =>
+      old.resolve({
+        artifact_generation: "generation-a",
+        action: { kind: "spelling", queries: ["Fireball"] },
+      }),
+    );
+    await waitFor(() =>
+      expect(
+        document.querySelector('[data-record-key="spells:shelter"]'),
+      ).toBeInTheDocument(),
+    );
+    expect(screen.queryByRole("group", { name: "Search suggestions" })).toBeNull();
+  });
+
+  it("clears the entire filter while retaining the query and explicit sort", async () => {
+    const filter: QueryPredicate = {
+      kind: "all_of",
+      children: [
+        { kind: "in", field: "kind", values: ["general_feat"] },
+        { kind: "in", field: "rarity", values: ["rare"] },
+      ],
+    };
+    const sort: ResultSort = { kind: "random", seed: 42 };
+    history.replaceState(
+      null,
+      "",
+      "/search" +
+        searchStateQueryString({
+          ...DEFAULT_SEARCH_STATE,
+          query: "fireball",
+          filter,
+          sort,
+        }),
+    );
+    apiMocks.searchPage.mockResolvedValue({
+      ...searchResultsPage(["feats:related"]),
+      sort,
+    });
+    apiMocks.searchRecovery.mockImplementation(async ({ filter }) => ({
+      artifact_generation: "generation-a",
+      action: filter ? { kind: "clear_filters" } : null,
+    }));
+    render(<SearchRecoveryWorkspace />, { wrapper: queryClientWrapper() });
+    const notice = await screen.findByRole("group", { name: "Search suggestions" });
+    const clear = notice.querySelector("button");
+    expect(clear).toHaveTextContent("Clear filters");
+    fireEvent.click(clear!);
+    await waitFor(() =>
+      expect(
+        decodeSearchStateFromParams(new URLSearchParams(location.search)),
+      ).toMatchObject({
+        query: "fireball",
+        filter: null,
+        sort,
+      }),
+    );
+    act(() => atlasRouter.history.back());
+    await waitFor(() =>
+      expect(
+        decodeSearchStateFromParams(new URLSearchParams(location.search)).filter,
+      ).not.toBeNull(),
+    );
   });
 
   it("loads table facts only for the accepted page and keeps ranking and selection", async () => {
@@ -929,8 +1116,11 @@ describe("useSearchWorkspace", () => {
       .mockRejectedValue(new Error("Ranking timed out"));
     let workspace!: ReturnType<typeof useSearchWorkspace>;
     function Workspace() {
-      workspace = useSearchWorkspace({ searchProfile: "bge-base" });
-      return <SearchView workspace={workspace} />;
+      const current = useSearchWorkspace({ searchProfile: "bge-base" });
+      useLayoutEffect(() => {
+        workspace = current;
+      }, [current]);
+      return <SearchView workspace={current} />;
     }
     render(
       <ConfigProvider theme={{ token: { motion: false } }}>
@@ -1502,17 +1692,20 @@ describe("useSearchWorkspace", () => {
       );
     let workspace!: ReturnType<typeof useSearchWorkspace>;
     function SettingsWorkspace() {
-      workspace = useSearchWorkspace({ searchProfile: "bge-base" });
+      const current = useSearchWorkspace({ searchProfile: "bge-base" });
+      useLayoutEffect(() => {
+        workspace = current;
+      }, [current]);
       return (
         <>
           <SearchSettings
-            search={workspace.search}
+            search={current.search}
             seed={{ kind: "record", record_key: "hazards:brown-mold" }}
-            generation={workspace.resultPage?.artifact_generation}
-            onApply={workspace.applySettings!}
+            generation={current.resultPage?.artifact_generation}
+            onApply={current.applySettings!}
           />
           <output aria-label="Result collection">
-            {workspace.resultPage?.artifact_generation}
+            {current.resultPage?.artifact_generation}
           </output>
         </>
       );
@@ -2362,8 +2555,11 @@ describe("useSearchWorkspace", () => {
     async (activation) => {
       let workspace!: SearchWorkspaceState;
       function Harness() {
-        workspace = useSearchWorkspace({ searchProfile: "bge-base" });
-        return <FilterControls filterState={workspace} />;
+        const current = useSearchWorkspace({ searchProfile: "bge-base" });
+        useLayoutEffect(() => {
+          workspace = current;
+        }, [current]);
+        return <FilterControls filterState={current} />;
       }
       render(<Harness />, { wrapper: queryClientWrapper() });
       await waitFor(() => expect(apiMocks.discoverFilterEditor).toHaveBeenCalled());
@@ -2422,12 +2618,15 @@ describe("useSearchWorkspace", () => {
     );
     let workspace!: SearchWorkspaceState;
     function Harness() {
-      workspace = useSearchWorkspace({ searchProfile: "bge-base" });
+      const current = useSearchWorkspace({ searchProfile: "bge-base" });
+      useLayoutEffect(() => {
+        workspace = current;
+      }, [current]);
       return (
         <>
-          <FilterControls filterState={workspace} />
+          <FilterControls filterState={current} />
           <output aria-label="Displayed result">
-            {workspace.resultPage?.rows[0]?.record.record_key}
+            {current.resultPage?.rows[0]?.record.record_key}
           </output>
         </>
       );
@@ -3071,6 +3270,23 @@ describe("useSearchWorkspace", () => {
   });
 });
 
+function SearchRecoveryWorkspace() {
+  const workspace = useSearchWorkspace({
+    searchProfile: "bge-base",
+    referenceReady: true,
+    initialReferenceGeneration: "generation-a",
+  });
+  return (
+    <ConfigProvider theme={{ token: { motion: false } }}>
+      <App>
+        <SearchProfileProvider>
+          <SearchView workspace={workspace} />
+        </SearchProfileProvider>
+      </App>
+    </ConfigProvider>
+  );
+}
+
 function queryClientWrapper(
   queryClient = new QueryClient({
     defaultOptions: {
@@ -3238,13 +3454,16 @@ it("retains the producing filter during paging and clears its evidence on change
   apiMocks.getRelationshipOccurrences.mockImplementation(() => new Promise(() => {}));
   let live!: ReturnType<typeof useSearchWorkspace>;
   function Harness() {
-    live = useSearchWorkspace({ searchProfile: "bge-base" });
-    const p = live.resultPage;
-    return p && live.resultFilter ? (
+    const current = useSearchWorkspace({ searchProfile: "bge-base" });
+    useLayoutEffect(() => {
+      live = current;
+    }, [current]);
+    const p = current.resultPage;
+    return p && current.resultFilter ? (
       <RelationshipEvidence
         evidence={p.rows[0].relationship_evidence[0]}
         summary={p.relationship_clauses[0]}
-        filter={live.resultFilter}
+        filter={current.resultFilter}
         generation={p.artifact_generation}
         resultKey="actors:goblin"
       />

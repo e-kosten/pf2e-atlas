@@ -415,9 +415,11 @@ dependencies = [
  "serde",
  "serde_json",
  "sha2",
+ "strsim",
  "tempfile",
  "thiserror",
  "toml_edit",
+ "unicode-normalization",
 ]
 
 [[package]]

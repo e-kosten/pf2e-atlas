@@ -2052,7 +2052,7 @@ fn journal_only_pages_require_explicit_positive_kind_scope_and_respect_search_co
         (Some(journal_pack), None, true),
         (Some(mixed), None, false),
         (
-            Some(journal),
+            Some(journal.clone()),
             Some(atlas_domain::SearchContentScope::Core),
             false,
         ),
@@ -2073,6 +2073,50 @@ fn journal_only_pages_require_explicit_positive_kind_scope_and_respect_search_co
             result.rows.iter().any(|row| row.journal_page.is_some()),
             expected
         );
+    }
+
+    #[cfg(feature = "search-recovery")]
+    for (scope, expected) in [
+        (
+            atlas_domain::SearchContentScope::All,
+            Some(atlas_app_model::SearchRecoveryAction::Spelling {
+                queries: vec!["fighter".into()],
+            }),
+        ),
+        (atlas_domain::SearchContentScope::Core, None),
+    ] {
+        let generation = fixture
+            .worker
+            .search_page(
+                request(
+                    SearchCriteria::TextSearch {
+                        lexical: None,
+                        query: "Fighter".into(),
+                        mode: RetrievalModeView::Lexical,
+                        filter: None,
+                        search_content: Some(scope),
+                    },
+                    1,
+                ),
+                &execution,
+            )
+            .unwrap()
+            .artifact_generation;
+        let result = fixture
+            .worker
+            .search_recovery(
+                atlas_app_model::SearchRecoveryRequest {
+                    query: "fighhter".into(),
+                    filter: Some(serde_json::from_value(journal.clone()).unwrap()),
+                    mode: RetrievalModeView::Lexical,
+                    search_content: scope,
+                    include_journal_pages: true,
+                    expected_artifact_generation: generation,
+                },
+                &execution,
+            )
+            .unwrap();
+        assert_eq!(result.action, expected, "{scope:?}");
     }
 }
 

@@ -12,7 +12,7 @@ embedded-ui = ["dep:rust-embed"]
 
 [dependencies]
 atlas-app-model = { workspace = true, features = ["openapi"] }
-atlas-app-service.workspace = true
+atlas-app-service = { workspace = true, features = ["search-recovery"] }
 atlas-domain.workspace = true
 axum.workspace = true
 rust-embed = { workspace = true, features = ["debug-embed"], optional = true }

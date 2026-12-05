@@ -52,6 +52,8 @@ mod saved_edit;
 mod saved_edit_tests;
 mod search_match_sections;
 mod search_pages;
+#[cfg(feature = "search-recovery")]
+mod search_recovery;
 mod search_table;
 mod search_toolbar;
 mod service;

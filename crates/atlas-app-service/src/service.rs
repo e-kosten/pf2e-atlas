@@ -13,6 +13,8 @@ use crate::executor::RetrievalExecutor;
 pub struct AtlasAppService {
     pub(super) retrieval: RetrievalBackend,
     pub(super) runtime: Arc<AtlasRuntime>,
+    #[cfg(feature = "search-recovery")]
+    pub(super) search_recovery_vocabulary: Arc<atlas_search::SearchRecoveryVocabulary>,
 }
 
 #[derive(Debug, Clone)]
@@ -50,7 +52,12 @@ impl AtlasAppService {
                 RetrievalBackend::command(CommandRetrievalMode::NoQueryInference)
             }
         };
-        Ok(Self { retrieval, runtime })
+        Ok(Self {
+            retrieval,
+            runtime,
+            #[cfg(feature = "search-recovery")]
+            search_recovery_vocabulary: Default::default(),
+        })
     }
 
     pub fn warm_default_search_profile(&self) -> Result<(), atlas_search::SearchError> {
@@ -173,6 +180,8 @@ impl AtlasAppService {
         Ok(Self {
             retrieval,
             runtime: Arc::new(AtlasRuntime::resolve(runtime_options)?),
+            #[cfg(feature = "search-recovery")]
+            search_recovery_vocabulary: Default::default(),
         })
     }
 

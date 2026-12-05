@@ -189,7 +189,10 @@ export function FilterPanel({
 }) {
   return <FilterControls filterState={workspace}>{children}</FilterControls>;
 }
-export type AdvancedFiltersHandle = { open: () => void };
+export type AdvancedFiltersHandle = {
+  open: () => void;
+  clearAllForRecovery: () => void;
+};
 
 export function FilterControls({
   ref,
@@ -204,6 +207,7 @@ export function FilterControls({
   searchInputRef,
   searchInputError,
   searchEntryKey,
+  onSearchDraftCurrentChange,
   nameSuggestions,
   similarSearch,
   additionalFilters,
@@ -223,6 +227,7 @@ export function FilterControls({
   searchInputRef?: RefObject<InputRef | null>;
   searchInputError?: string;
   searchEntryKey?: number;
+  onSearchDraftCurrentChange?: (current: boolean) => void;
   nameSuggestions?: NameSuggestionContext;
   similarSearch?: SimilarSearchCriterion;
   additionalFilters?: ReactNode;
@@ -242,12 +247,6 @@ export function FilterControls({
   const desktopExpanded = desktopToolbar && criteriaOpen;
   const { search, setSearch } = workspace;
   const [advanced, setAdvanced] = useState(false);
-  useImperativeHandle(ref, () => ({
-    open: () => {
-      setCriteriaOpen(true);
-      setAdvanced(true);
-    },
-  }));
   const [selectionContainer, setSelectionContainer] = useState<HTMLDivElement | null>(
     null,
   );
@@ -507,6 +506,7 @@ export function FilterControls({
       similar={similarSearch}
       acceptedSubmission={workspace.acceptedSearchSubmission}
       nameSuggestions={nameSuggestions}
+      onDraftCurrentChange={onSearchDraftCurrentChange}
       onSearch={(query, submission) =>
         setSearch(
           {
@@ -570,11 +570,21 @@ export function FilterControls({
     predicateMentionsField(search.filter, "kind");
   function clear() {
     if (clearPending) return;
-    prepared.clear();
-    setDraftRevision((revision) => revision + 1);
-    setSearch({ ...clearAllFilters(search), filter: keepKind ? scopedKind : null });
+    clearCriteria(keepKind ? scopedKind : null, "edit");
     if (!keepKind) advancedTrigger.current?.focus();
   }
+  function clearCriteria(filter: QueryPredicate | null, intent: "edit" | "recover") {
+    prepared.clear();
+    setDraftRevision((revision) => revision + 1);
+    setSearch({ ...clearAllFilters(search), filter }, intent);
+  }
+  useImperativeHandle(ref, () => ({
+    open: () => {
+      setCriteriaOpen(true);
+      setAdvanced(true);
+    },
+    clearAllForRecovery: () => clearCriteria(null, "recover"),
+  }));
   const feedback = (
     <>
       {!advanced && prepared.error && inlineError}

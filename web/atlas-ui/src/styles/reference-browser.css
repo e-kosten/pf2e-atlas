@@ -94,6 +94,9 @@
   .search-results-toolbar > .pager__navigation {
     margin-inline-start: auto;
   }
+  .search-results-toolbar > .search-recovery {
+    flex-basis: 100%;
+  }
 }
 .reference-browser__reader-actions {
   display: flex;
@@ -596,4 +599,30 @@
 
 .search-results-table__failure {
   margin: var(--space-control) var(--space-group);
+}
+
+.search-recovery {
+  order: 2;
+  color: var(--text);
+  font-size: 0.875rem;
+  font-weight: 400;
+}
+
+.search-recovery,
+.search-recovery__actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  column-gap: var(--space-micro);
+  min-inline-size: 0;
+  max-inline-size: 100%;
+}
+
+.search-recovery .ant-btn-link {
+  max-inline-size: 100%;
+  block-size: auto;
+  padding-inline: 0.4em;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  text-align: start;
 }
