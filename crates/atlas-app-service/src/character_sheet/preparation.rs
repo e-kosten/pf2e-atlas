@@ -1,22 +1,5 @@
 use super::value;
 use crate::pathbuilder_sheet::PathbuilderSheet;
-use atlas_app_model::{SheetStatusView, SheetTotalBasis, SheetTotalView};
-
-pub(super) fn imported_status(sheet: &PathbuilderSheet) -> SheetStatusView {
-    SheetStatusView {
-        max_hp: imported_max_hp(sheet).map(|value| SheetTotalView {
-            value,
-            basis: SheetTotalBasis::Imported,
-        }),
-        armor_class: value(&sheet.ac_total)
-            .and_then(|ac| value(&ac.ac_total))
-            .map(|&value| SheetTotalView {
-                value,
-                basis: SheetTotalBasis::Imported,
-            }),
-        ..SheetStatusView::default()
-    }
-}
 
 pub(super) fn imported_max_hp(sheet: &PathbuilderSheet) -> Option<i64> {
     let ability_score = *value(&value(&sheet.abilities)?.con)?;
@@ -59,4 +42,19 @@ pub(super) fn proficiency_bonus(level: i64, rank: i64, standard_untrained: bool)
         2 | 4 | 6 | 8 => level.checked_add(rank),
         _ => None,
     }
+}
+
+pub(super) fn check_components(
+    level: Option<i64>,
+    rank: Option<i64>,
+    ability: Option<i64>,
+    standard_untrained: bool,
+) -> (Option<i64>, Option<i64>) {
+    let proficiency = level
+        .zip(rank)
+        .and_then(|(level, rank)| proficiency_bonus(level, rank, standard_untrained));
+    let base = ability
+        .zip(proficiency)
+        .and_then(|(ability, proficiency)| ability.checked_add(proficiency));
+    (proficiency, base)
 }

@@ -271,17 +271,21 @@ Existing characters receive no synthesized export. The complete source describes
 the imported build and retains unfamiliar fields. App-service reads verified
 facts on demand, independently of the current character name and level.
 
-The shared character sheet is a read projection. A manual PC uses its stored
-identity and optional level. A saved import uses the original export and the
-compact rule references in the owner-bound read. Its prepared facts describe
-the export's level. An opt-in public pregen read derives available facts from
-the checked Foundry actor and its owned items in the same reference snapshot.
-Both readers supply available facts to the shared Checks and Profile projection.
-It owns membership and order and uses the same attribute modifier summaries.
-The separate CLI context and import comparison preserve source scores and their
-existing labels. Pregen reads do not open saved state. Character-sheet presentation adds no
-persistent current actor, advancement plan, or archive format. Combat HP and
-conditions remain encounter participant state.
+The shared character sheet prepares a read-time Foundry `CharacterSource` and
+its owned items into one sheet view. Manual characters supply their stored name
+and optional level. The Pathbuilder loader maps verified export fields and
+occurrences into those types within the owner-bound reference snapshot. Atlas
+retains original export bytes, occurrence identities, corrections, unresolved
+entries and export-level totals alongside the prepared read. Compendium
+definitions and owned item state have separate authority. The separate CLI
+context and comparison use source evidence and the original presentation labels.
+
+Published pregens use the checked Foundry actor from the same reference snapshot
+as the record read. Character preparation applies verified Foundry defaults only
+to suitable authored source. Unknown imported values remain unavailable.
+Admitted facts and owned items appear in the shared sheet or open at an exact
+address through the existing record reader. Sheet preparation stores no additional
+character data. Combat HP and conditions belong to the encounter participant.
 
 New Pathbuilder creation, refresh and encounter-addition receipts bind the exact accepted
 export text through a digest. A version marker selects the full import intent

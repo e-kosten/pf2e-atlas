@@ -170,6 +170,7 @@ function CharacterDocument({
   const actions = useRef<HTMLButtonElement>(null);
   const ruleLinks = useRef<RuleLinksModalHandle>(null);
   const importContent = useRef<HTMLDivElement>(null);
+  const importSaved = useRef(false);
   const hasRules = hasImportedRuleLinks(character);
   const paused = useSavedWritesPaused();
   const link = useSavedAbilityLink(
@@ -184,15 +185,18 @@ function CharacterDocument({
     opener: HTMLElement | null;
   }>();
   function show(mode: "edit" | "import", opener: HTMLElement | null = actions.current) {
+    importSaved.current = false;
     opener?.focus({ preventScroll: true });
     setEdit({ mode, baseline: character, opener });
   }
   function closeEditor() {
     const closingDialog =
       importContent.current?.closest<HTMLElement>('[role="dialog"]');
+    // The saved sheet can replace the import action after the dialog closes.
+    const opener = importSaved.current ? null : edit?.opener;
     setEdit(undefined);
     restoreOverlayFocus(
-      () => (edit?.opener?.isConnected ? edit.opener : actions.current),
+      () => (opener?.isConnected ? opener : actions.current),
       closingDialog,
     );
   }
@@ -272,6 +276,9 @@ function CharacterDocument({
           character={edit.baseline}
           contentRef={importContent}
           onClose={closeEditor}
+          onSaved={() => {
+            importSaved.current = true;
+          }}
         />
       )}
     </>

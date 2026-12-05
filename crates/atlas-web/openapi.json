@@ -21528,6 +21528,10 @@
             },
             "type": "array"
           },
+          "remaining_slots": {
+            "format": "int64",
+            "type": "integer"
+          },
           "slots": {
             "format": "int64",
             "type": "integer"
@@ -21549,8 +21553,14 @@
             "minimum": 0,
             "type": "integer"
           },
+          "expended": {
+            "type": "boolean"
+          },
           "label": {
             "type": "string"
+          },
+          "navigation": {
+            "$ref": "#/components/schemas/RecordNavigationView"
           }
         },
         "required": [

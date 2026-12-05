@@ -557,7 +557,7 @@ fn prepare_pathbuilder_preview(
             )
         })
         .transpose()?;
-    let sheet = incoming.into_sheet()?;
+    let sheet = incoming.into_sheet(Some(&character.reference), Some(session.retrieval()))?;
     Ok(PathbuilderPreviewView {
         character_revision: previous.as_ref().map(|p| p.character.revision),
         previous_level: previous.as_ref().and_then(|p| p.character.level),

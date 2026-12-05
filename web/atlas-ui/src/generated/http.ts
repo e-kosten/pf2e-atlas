@@ -1647,13 +1647,16 @@ export interface SheetSpellView {
   ability_key?: string;
   /** @minimum 0 */
   count: number;
+  expended?: boolean;
   label: string;
+  navigation?: RecordNavigationView;
 }
 
 export interface SheetSpellRankView {
   known: SheetSpellView[];
   label: string;
   prepared: SheetSpellView[];
+  remaining_slots?: number;
   slots?: number;
 }
 

@@ -33,6 +33,24 @@ function exportedCharacter(name: string, level = 7) {
   });
 }
 
+async function expectSharedChecks(scope: Page | Locator) {
+  const checks = scope.getByRole("tabpanel", { name: "Checks", exact: true });
+  const attributes = checks.getByRole("region", { name: "Attributes", exact: true });
+  await expect(attributes.getByText("Intelligence", { exact: true })).toBeVisible();
+  await expect(attributes.getByText("+4", { exact: true })).toBeVisible();
+  const skills = checks
+    .getByRole("heading", { name: "Skills", exact: true })
+    .locator("..");
+  const skillRows = skills.getByRole("listitem");
+  await expect(skillRows).toHaveCount(16);
+  const stealth = skillRows.filter({ hasText: /\bStealth\b/ });
+  await expect(stealth.getByText("Trained", { exact: true })).toBeVisible();
+  await expect(
+    stealth.getByRole("button", { name: "Show details for Stealth: +12" }),
+  ).toBeVisible();
+  return checks;
+}
+
 async function openRuleLinks(
   scope: Page | Locator,
   info: TestInfo,
@@ -797,6 +815,8 @@ test("an empty saved sheet imports into the same character and returns focus", a
     });
     const dialog = page.getByRole("dialog", { name: "New import from Pathbuilder" });
     await expect(opener).toBeVisible();
+    await expect(page.getByText("Level 7", { exact: true })).toBeVisible();
+    await expect(page.getByRole("region", { name: "Status" })).toHaveCount(0);
     await expect(page.getByRole("tab", { name: "Checks", exact: true })).toHaveCount(0);
     await activate(opener, info);
     await activate(dialog.getByRole("button", { name: "Cancel", exact: true }), info);
@@ -811,24 +831,33 @@ test("an empty saved sheet imports into the same character and returns focus", a
     ).toBeVisible();
     await expect(input).toHaveValue("{");
     const payload = JSON.parse(exportedCharacter(name));
+    payload.build.mods = { Athletics: { "Custom bonus": 2 } };
     payload.build.customPreviewPayload = {
       unrecognizedChoice: "moon-signet",
       nestedSettings: { tag: "nested marker" },
     };
     await input.fill(JSON.stringify(payload));
     await activate(dialog.getByRole("button", { name: "Continue", exact: true }), info);
+    await expectSharedChecks(dialog);
     await activate(
       dialog.getByRole("button", { name: "Update character", exact: true }),
       info,
     );
     await expect(dialog).toBeHidden();
     await expect(page).toHaveURL(new RegExp(`/characters/${character_key}/?$`));
+    const checks = await expectSharedChecks(page);
     await expect(page.getByText("Maximum HP", { exact: true })).toBeVisible();
     await expect(opener).toHaveCount(0);
-    await expect(
-      page.getByRole("tabpanel", { name: "Checks" }).getByText(/^Imported\b/),
-    ).toHaveCount(0);
+    await expect(checks.getByText(/^Imported\b/)).toHaveCount(0);
     await expect(page.getByRole("button", { name: "Character actions" })).toBeFocused();
+    await activate(
+      checks.getByRole("button", { name: /^Show details for Athletics:/ }),
+      info,
+    );
+    const athletics = page.getByRole("dialog", { name: "Show details for Athletics" });
+    await expect(athletics.getByText("Custom bonus", { exact: true })).toBeVisible();
+    await expect(athletics.getByText("+2", { exact: true })).toBeVisible();
+    await activate(athletics.getByRole("button", { name: "Close explanation" }), info);
     await activate(page.getByRole("tab", { name: "Additional import details" }), info);
     const details = page.getByRole("tabpanel", { name: "Additional import details" });
     await expect(
@@ -945,6 +974,7 @@ test("Characters imports and manual PCs can be used in encounters", async ({
     await expect(
       drawer.getByRole("tab", { name: "Checks", exact: true }),
     ).toHaveAttribute("aria-selected", "true");
+    await expectSharedChecks(drawer);
     await expect(drawer.getByText("Maximum HP", { exact: true })).toHaveCount(0);
     const encounterRules = await openRuleLinks(drawer, info);
     await expect(
@@ -985,6 +1015,125 @@ test("Characters imports and manual PCs can be used in encounters", async ({
     await page.request.delete(`/api/encounters/${encounter.encounter_key}`);
     await deleteCharacters(page.request, created);
   }
+});
+
+test("a published character uses the shared checks and finds each owned occurrence", async ({
+  page,
+}, info) => {
+  const recordKey = "paizo-pregens:larkAshbridge001";
+  if (info.project.name === "phone-webkit")
+    await page.setViewportSize({ width: 320, height: 500 });
+
+  const requestedSheet = page.waitForResponse((response) => {
+    const url = new URL(response.url());
+    return (
+      url.pathname === "/api/records/detail" &&
+      url.searchParams.get("include_character_sheet") === "true" &&
+      response.request().postDataJSON()?.record_key === recordKey
+    );
+  });
+  await page.goto(`/records/${recordKey}`);
+  const sheetResponse = await requestedSheet;
+  expect(sheetResponse.ok()).toBe(true);
+  const { character_sheet } = (await sheetResponse.json()) as RecordDetailView;
+  expect(character_sheet?.name).toBe("Lark Ashbridge");
+  expect(JSON.stringify(character_sheet)).not.toContain(
+    "The lost patrol used the north bridge.",
+  );
+  const checks = await expectSharedChecks(page);
+  await expect(checks.getByText(/cold\s+4/i)).toBeVisible();
+  const status = page.getByRole("region", { name: "Status" });
+  await expect(status).toContainText("Ashwood Shield");
+  await expect(status).toContainText("12 / 20 HP");
+  const find = page.getByRole("textbox", { name: "Find in character" });
+  const results = page.getByRole("list", { name: "Character search results" });
+  await find.fill("the evening lantern");
+  const deity = results.getByRole("button", { name: /Deity.*Profile/ });
+  await expect(deity).toHaveCount(1);
+  await activate(deity, info);
+  const profile = page.getByRole("tabpanel", { name: "Profile", exact: true });
+  await expect(profile.getByText("Deity", { exact: true })).toBeFocused();
+  await expect(
+    profile.getByRole("link", { name: "The Evening Lantern" }),
+  ).toBeVisible();
+  await expect(profile.getByText("Intelligence", { exact: true })).toBeVisible();
+
+  await find.fill("Copper Bolts");
+  const ammo = results.getByRole("button", { name: /Copper Bolts.*Inventory/ });
+  await expect(ammo).toHaveCount(2);
+  await activate(ammo.nth(1), info);
+  const inventory = page.getByRole("tabpanel", { name: "Inventory", exact: true });
+  await expect(inventory.getByRole("heading", { name: "Ammunition" })).toBeVisible();
+  const packs = inventory.getByRole("link", { name: "Copper Bolts", exact: true });
+  await expect(packs).toHaveCount(2);
+  expect(await packs.nth(0).getAttribute("href")).not.toBe(
+    await packs.nth(1).getAttribute("href"),
+  );
+  const secondPack = packs.nth(1);
+  await expect(secondPack.locator("..")).toBeFocused();
+  const secondItem = inventory
+    .getByRole("listitem")
+    .filter({ has: page.getByRole("link", { name: "Copper Bolts", exact: true }) })
+    .nth(1);
+  await expect(secondItem.getByText("3", { exact: true })).toBeVisible();
+  await activate(secondPack, info);
+  await expect(page.getByText("These bolts are bound with blue twine.")).toBeVisible();
+  await expect(page.getByText("These bolts are bound with green twine.")).toHaveCount(
+    0,
+  );
+
+  await page.goto(`/search/records/${recordKey}`);
+  await expectSharedChecks(page);
+  await find.fill("The lost patrol used the north bridge");
+  await expect(page.getByText("No matches", { exact: true })).toBeVisible();
+  await find.fill("Nightwatch Logbook");
+  const logbook = results.getByRole("button", {
+    name: /Nightwatch Logbook.*Inventory/,
+  });
+  await expect(logbook).toHaveCount(1);
+  await activate(logbook, info);
+  const logbookLink = inventory.getByRole("link", { name: "Nightwatch Logbook" });
+  await expect(logbookLink.locator("..")).toBeFocused();
+  await activate(logbookLink, info);
+  await expect(page.getByText("Sleet in the western ravine.")).toBeVisible();
+  await noPageOverflow(page);
+});
+
+test("a published character finds an expended preparation at its exact rank", async ({
+  page,
+}, info) => {
+  const recordKey = "paizo-pregens:larkAshbridge001";
+  await page.goto(`/records/${recordKey}`);
+  await page
+    .getByRole("textbox", { name: "Find in character" })
+    .fill("Snowbreak Ward expended");
+  const results = page.getByRole("list", { name: "Character search results" });
+  const preparation = results.getByRole("button", {
+    name: /Snowbreak Ward.*Rank 2.*Prepared.*Expended/,
+  });
+  await expect(results.getByRole("button")).toHaveCount(1);
+  await activate(preparation, info);
+  const magic = page.getByRole("tabpanel", { name: "Magic" });
+  await expect(magic.getByText(/0 available/)).toBeVisible();
+  const expended = magic
+    .locator(".actor-casting__row")
+    .filter({ hasText: "(expended)" });
+  await expect(expended.getByText("Rank 2", { exact: true })).toBeVisible();
+  const spell = expended.getByRole("link", { name: "Snowbreak Ward", exact: true });
+  await expect(spell.locator("..")).toBeFocused();
+  const exactReading = page.waitForResponse((response) => {
+    if (
+      new URL(response.url()).pathname !== "/api/records/detail" ||
+      response.request().method() !== "POST"
+    )
+      return false;
+    const selection = response.request().postDataJSON();
+    return selection?.record_key === recordKey && selection.spell_rank === 2;
+  });
+  await activate(spell, info);
+  expect((await exactReading).ok()).toBe(true);
+  await expect(page.getByText("A line of frost forms and melts.")).toBeVisible();
+  await noPageOverflow(page);
 });
 
 for (const route of ["slug", "encounter_key"] as const) {
@@ -1808,4 +1957,17 @@ test("Magic keeps the spell list readable and reveals preparations at their expo
   await activate(preparedSpells, info);
   await expect(magic.getByText(/\bHaste$/)).toBeHidden();
   await expect(magic.getByText("Force Barrage", { exact: true })).toBeVisible();
+
+  const find = importer.getByRole("textbox", { name: "Find in character" });
+  const preparedMatches = importer
+    .getByRole("list", { name: "Character search results" })
+    .getByRole("button", { name: /Force Barrage.*Rank 3.*Prepared/ });
+  for (const occurrence of [1, 2]) {
+    await find.fill("Force Barrage");
+    await expect(preparedMatches).toHaveText([/1 of 2$/, /2 of 2$/]);
+    await activate(preparedMatches.nth(occurrence - 1), info);
+    await expect(preparedSpells).toHaveAttribute("aria-expanded", "true");
+    await expect(preparedRow.getByText(/^Force Barrage\s*×2$/)).toBeFocused();
+    await activate(preparedSpells, info);
+  }
 });

@@ -195,6 +195,7 @@ export function PathbuilderImport({
         onDiscard: closeImport,
       }}
       afterClose={onClose}
+      focusable={contentRef ? { focusTriggerAfterClose: false } : undefined}
       confirmLoading={busy}
       cancelButtonProps={{ disabled: busy }}
       closable={!busy}

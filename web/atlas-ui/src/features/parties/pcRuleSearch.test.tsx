@@ -220,9 +220,9 @@ it.each([
     } else {
       expect(screen.getByText(`Level ${savedLevel}`, { exact: true })).toBeVisible();
     }
-    const stats = within(await screen.findByRole("tabpanel", { name: "Checks" }));
-    await stats.findByText("No sheet details are available for this character.");
-    const attribution = stats.queryByText(/^Imported\b/);
+    await screen.findByText("No sheet details are available for this character.");
+    expect(screen.queryByRole("tab", { name: "Checks" })).not.toBeInTheDocument();
+    const attribution = screen.queryByText(/^Imported\b/);
     if (provenance === null) expect(attribution).not.toBeInTheDocument();
     else expect(attribution).toHaveTextContent(new RegExp(`^${provenance}$`));
   },

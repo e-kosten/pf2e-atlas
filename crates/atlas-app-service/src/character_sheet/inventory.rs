@@ -58,7 +58,6 @@ pub(super) struct ItemLinks<'a> {
     retrieval: Option<&'a AtlasRetrievalService>,
     matches: HashMap<(ItemFamily, String), Option<RecordKey>>,
     definitions: HashMap<RecordKey, EquipmentDefinition>,
-    active_shields: Vec<Option<String>>,
 }
 
 impl<'a> ItemLinks<'a> {
@@ -67,22 +66,7 @@ impl<'a> ItemLinks<'a> {
             retrieval,
             matches: HashMap::new(),
             definitions: HashMap::new(),
-            active_shields: Vec::new(),
         }
-    }
-
-    pub(super) fn active_shield(&self) -> Option<atlas_app_model::SheetShieldView> {
-        let [Some(name)] = self.active_shields.as_slice() else {
-            return None;
-        };
-        Some(atlas_app_model::SheetShieldView {
-            name: name.clone(),
-            current_hp: None,
-            max_hp: None,
-            hardness: None,
-            broken_threshold: None,
-            raised: None,
-        })
     }
 
     fn link(
@@ -165,7 +149,7 @@ pub(super) fn equipment(
     links: &mut ItemLinks<'_>,
 ) -> AppServiceResult<Vec<SheetGroupView>> {
     let mut weapons = Vec::new();
-    for weapon in values(&sheet.weapons) {
+    for (index, weapon) in normalize::indexed_values(&sheet.weapons) {
         let mut facts = Vec::new();
         add_role_facts(
             &mut facts,
@@ -211,11 +195,12 @@ pub(super) fn equipment(
             ),
             facts,
         );
+        item.occurrence_id = Some(format!("weapon-{index}"));
         links.link(&mut item, ItemFamily::Weapon, base)?;
         weapons.push(item);
     }
     let mut armor = Vec::new();
-    for worn in values(&sheet.armor) {
+    for (index, worn) in normalize::indexed_values(&sheet.armor) {
         let mut facts = Vec::new();
         add_role_facts(
             &mut facts,
@@ -252,18 +237,10 @@ pub(super) fn equipment(
             ),
             facts,
         );
+        item.occurrence_id = Some(format!("armor-{index}"));
         let shield = links.link(&mut item, ItemFamily::Armor, base)?;
         if shield {
             item.kind = Some(SheetRowKind::Shield);
-        }
-        let shield_candidate = shield
-            || value(&worn.proficiency)
-                .is_some_and(|proficiency| proficiency.eq_ignore_ascii_case("shield"));
-        if shield_candidate && value(&worn.worn) == Some(&true) {
-            let particular = shield && value(&worn.quantity) == Some(&1);
-            links
-                .active_shields
-                .push(particular.then(|| item.label.clone()));
         }
         armor.push(item);
     }
@@ -306,6 +283,7 @@ pub(super) fn equipment(
                 label.to_owned()
             };
             let mut metadata = row("Container", facts);
+            metadata.occurrence_id = Some(format!("container-{id}"));
             links.link(&mut metadata, ItemFamily::Any, label)?;
             metadata.kind = Some(SheetRowKind::ContainerMetadata);
             let mut container_group =
@@ -314,7 +292,7 @@ pub(super) fn equipment(
             groups.push(container_group);
         }
     }
-    for entry in values(&sheet.equipment) {
+    for (index, entry) in normalize::indexed_values(&sheet.equipment) {
         let (label, quantity, container, state) = match entry {
             ImportedEquipment::InContainer(label, quantity, id, state) => {
                 (label, quantity, Some(id.as_str()), state)
@@ -327,7 +305,7 @@ pub(super) fn equipment(
         if !state.is_empty() {
             facts.push(role_fact(SheetFactRole::State, "State", state));
         }
-        let index = if let Some(id) = container {
+        let group_index = if let Some(id) = container {
             *container_indices.entry(id).or_insert_with(|| {
                 let mut unresolved = typed_group(
                     SheetGroupKind::Container,
@@ -342,8 +320,9 @@ pub(super) fn equipment(
             loose
         };
         let mut item = row(label, facts);
+        item.occurrence_id = Some(format!("gear-{index}"));
         links.link(&mut item, ItemFamily::Any, label)?;
-        groups[index].rows.push(item);
+        groups[group_index].rows.push(item);
     }
 
     Ok(groups)

@@ -362,15 +362,6 @@ export function CharacterSheet({
     label: characterSectionLabels.stats,
     children: <div className="character-sheet__pane">{renderSection("stats")}</div>,
   };
-  if (
-    saved &&
-    !saved.imported &&
-    !hasSheetFacts &&
-    visible.size === 1 &&
-    emptySheetAction
-  ) {
-    return <div className="character-sheet">{stats.children}</div>;
-  }
   return (
     <div
       className={`character-sheet character-sheet--shared${documentFlow ? " character-sheet--document" : ""}`}
@@ -408,64 +399,68 @@ export function CharacterSheet({
           />
         </div>
       )}
-      <Tabs
-        className="character-sheet__tabs"
-        size="small"
-        activeKey={selectedTab}
-        onChange={(tab) => setSelected(tab as SheetTab)}
-        items={[
-          stats,
-          ...visibleSections.map((kind) => ({
-            key: kind,
-            label: characterSectionLabels[kind],
-            children: (
-              <div className="character-sheet__pane">{renderSection(kind)}</div>
-            ),
-          })),
-          ...(reviewSummary
-            ? [
-                {
-                  key: "review",
-                  label: "Import summary",
-                  children: (
-                    <div className="character-sheet__pane">{reviewSummary}</div>
-                  ),
-                },
-              ]
-            : []),
-          ...(showDetails
-            ? [
-                {
-                  key: "details",
-                  label: "Additional import details",
-                  children: (
-                    <div className="character-sheet__pane">
-                      {detailsQuery.error && (
-                        <ErrorNotice
-                          error={detailsQuery.error}
-                          title="Could not load import details"
-                          action={
-                            <Button
-                              onClick={() => void retryRead(detailsQuery.refetch)}
-                            >
-                              Retry
-                            </Button>
-                          }
-                        />
-                      )}
-                      {detailsQuery.isFetching && !detailsQuery.data && (
-                        <LoadingStatus label="Loading import details…" />
-                      )}
-                      {detailsQuery.data && (
-                        <ImportDetails details={detailsQuery.data} />
-                      )}
-                    </div>
-                  ),
-                },
-              ]
-            : []),
-        ]}
-      />
+      {hasSheetFacts || visible.size > 1 ? (
+        <Tabs
+          className="character-sheet__tabs"
+          size="small"
+          activeKey={selectedTab}
+          onChange={(tab) => setSelected(tab as SheetTab)}
+          items={[
+            stats,
+            ...visibleSections.map((kind) => ({
+              key: kind,
+              label: characterSectionLabels[kind],
+              children: (
+                <div className="character-sheet__pane">{renderSection(kind)}</div>
+              ),
+            })),
+            ...(reviewSummary
+              ? [
+                  {
+                    key: "review",
+                    label: "Import summary",
+                    children: (
+                      <div className="character-sheet__pane">{reviewSummary}</div>
+                    ),
+                  },
+                ]
+              : []),
+            ...(showDetails
+              ? [
+                  {
+                    key: "details",
+                    label: "Additional import details",
+                    children: (
+                      <div className="character-sheet__pane">
+                        {detailsQuery.error && (
+                          <ErrorNotice
+                            error={detailsQuery.error}
+                            title="Could not load import details"
+                            action={
+                              <Button
+                                onClick={() => void retryRead(detailsQuery.refetch)}
+                              >
+                                Retry
+                              </Button>
+                            }
+                          />
+                        )}
+                        {detailsQuery.isFetching && !detailsQuery.data && (
+                          <LoadingStatus label="Loading import details…" />
+                        )}
+                        {detailsQuery.data && (
+                          <ImportDetails details={detailsQuery.data} />
+                        )}
+                      </div>
+                    ),
+                  },
+                ]
+              : []),
+          ]}
+        />
+      ) : (
+        stats.children
+      )}
     </div>
   );
 }
@@ -579,20 +574,26 @@ function SheetRow({
   if (skill) {
     const rank = row.facts.find((fact) => fact.label === "Rank")?.value;
     const modifier = row.facts.find((fact) => fact.label === "Base modifier")?.value;
+    const hasDetails = row.facts.some((fact) => fact.label !== "Rank");
+    const modifierValue = modifier ? (
+      <span className="character-sheet__skill-number">{modifier}</span>
+    ) : (
+      <span aria-label="Modifier unavailable">—</span>
+    );
     return (
       <div className="character-sheet__skill">
         <strong>{label}</strong>
         <small>{rank ?? "Unknown"}</small>
-        {modifier ? (
+        {hasDetails ? (
           <ValueExplanation
             label={`Show details for ${row.label}`}
             title={row.label}
             content={<SheetFacts facts={row.facts} />}
           >
-            <span className="character-sheet__skill-number">{modifier}</span>
+            {modifierValue}
           </ValueExplanation>
         ) : (
-          <span aria-label="Modifier unavailable">—</span>
+          modifierValue
         )}
       </div>
     );
@@ -603,18 +604,20 @@ function SheetRow({
       (row.facts.length === 1 && row.facts[0].value !== row.summary_value);
     return (
       <FactRow label={label}>
-        {hasDetails ? (
+        {(!hasDetails || row.summary_help) && (
+          <ReferenceHelpLink help={row.summary_help} generation={generation}>
+            {row.summary_value}
+          </ReferenceHelpLink>
+        )}
+        {hasDetails && (
           <ValueExplanation
             label={`Show details for ${row.label}`}
             title={row.label}
             content={<SheetFacts facts={row.facts} />}
+            iconOnly={Boolean(row.summary_help)}
           >
             {row.summary_value}
           </ValueExplanation>
-        ) : (
-          <ReferenceHelpLink help={row.summary_help} generation={generation}>
-            {row.summary_value}
-          </ReferenceHelpLink>
         )}
       </FactRow>
     );

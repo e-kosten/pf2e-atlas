@@ -217,7 +217,7 @@ impl AtlasAppService {
             let (detail, mut view) =
                 read_record_detail(r, request.into_selection(), include_section_rendering)?;
             if include_character_sheet {
-                view.character_sheet = crate::character_sheet::published_pregen(&detail, r, &view);
+                view.character_sheet = crate::character_sheet::published_pregen(&detail, r, &view)?;
             }
             Ok(view)
         })

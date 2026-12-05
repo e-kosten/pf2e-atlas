@@ -1,9 +1,62 @@
 use super::*;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
+
+pub(super) fn place_imported_actions(
+    sections: &mut [SheetSectionView],
+    definitions: Vec<SheetRowView>,
+) -> Vec<SheetRowView> {
+    if definitions.is_empty() {
+        return definitions;
+    }
+    let by_ability: HashMap<_, _> = definitions
+        .iter()
+        .enumerate()
+        .filter_map(|(index, row)| Some((row.ability_key.as_deref()?, index)))
+        .collect();
+    let mut used = HashSet::new();
+    let mut actions = Vec::new();
+    for section in sections
+        .iter_mut()
+        .filter(|section| section.kind == SheetSectionKind::Progression)
+    {
+        for group in section
+            .groups
+            .iter_mut()
+            .filter(|group| group.kind == Some(SheetGroupKind::SpecialAbilities))
+        {
+            group.rows.retain(|entry| {
+                let definition = entry
+                    .ability_key
+                    .as_deref()
+                    .and_then(|key| by_ability.get(key));
+                let Some(&index) = definition else {
+                    return true;
+                };
+                let mut action = definitions[index].clone();
+                action.label.clone_from(&entry.label);
+                action.ability_key.clone_from(&entry.ability_key);
+                action.occurrence_id.clone_from(&entry.occurrence_id);
+                used.insert(index);
+                actions.push(action);
+                false
+            });
+        }
+        section
+            .groups
+            .retain(|group| !group.rows.is_empty() || !group.spell_ranks.is_empty());
+    }
+    actions.extend(
+        definitions
+            .into_iter()
+            .enumerate()
+            .filter_map(|(index, row)| (!used.contains(&index)).then_some(row)),
+    );
+    actions
+}
 
 pub(super) fn groups(sheet: &PathbuilderSheet, keys: &AbilityKeys<'_>) -> Vec<SheetGroupView> {
     let mut levels = BTreeMap::<i64, Vec<SheetRowView>>::new();
-    for feat in values(&sheet.feats) {
+    for (index, feat) in normalize::indexed_values(&sheet.feats) {
         let mut facts = vec![
             role_fact(SheetFactRole::Category, "Type", &feat.category),
             role_fact(
@@ -40,16 +93,15 @@ pub(super) fn groups(sheet: &PathbuilderSheet, keys: &AbilityKeys<'_>) -> Vec<Sh
         } else {
             PcAbilityKind::Feat
         };
-        levels.entry(feat.level).or_default().push(ability_row(
-            keys,
-            kind,
-            &feat.name,
-            feat.choice.as_deref(),
-            facts,
-        ));
+        let mut row = ability_row(keys, kind, &feat.name, feat.choice.as_deref(), facts);
+        row.occurrence_id = Some(format!("feat-{index}"));
+        levels.entry(feat.level).or_default().push(row);
     }
-    let specials = values(&sheet.specials)
-        .map(|name| ability_row(keys, PcAbilityKind::Special, name, None, Vec::new()));
+    let specials = normalize::indexed_values(&sheet.specials).map(|(index, name)| {
+        let mut row = ability_row(keys, PcAbilityKind::Special, name, None, Vec::new());
+        row.occurrence_id = Some(format!("special-{index}"));
+        row
+    });
     let mut groups: Vec<_> = levels
         .into_iter()
         .map(|(level, rows)| {

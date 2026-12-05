@@ -8,6 +8,7 @@ type Match = {
   label: string;
   context: string;
   rowId: string;
+  resultId: string;
   searchable: string;
   preparedGroup?: string;
 };
@@ -51,6 +52,7 @@ function entries(sheet: CharacterSheetView): Match[] {
             .map((value, index) => (index ? `Rank ${value}` : value))
             .join(" · "),
           rowId: row.occurrence_id,
+          resultId: row.occurrence_id,
           searchable: [
             label,
             row.summary_value,
@@ -65,14 +67,28 @@ function entries(sheet: CharacterSheetView): Match[] {
       for (const [rankIndex, rank] of (group.spell_ranks ?? []).entries()) {
         for (const list of ["known", "prepared"] as const) {
           for (const [index, spell] of rank[list].entries()) {
-            matches.push({
-              section: section.kind,
-              label: spell.label,
-              context: `${group.label} · ${rank.label}${list === "prepared" ? " · Prepared" : ""}`,
-              rowId: spellRowId(groupKey, rankIndex, list, index),
-              searchable: spell.label,
-              preparedGroup: list === "prepared" ? groupKey : undefined,
-            });
+            const rowId = spellRowId(groupKey, rankIndex, list, index);
+            const context = [
+              group.label,
+              rank.label,
+              list === "prepared" && "Prepared",
+              spell.expended && "Expended",
+            ].filter(Boolean);
+            for (let occurrence = 1; occurrence <= spell.count; occurrence++) {
+              const details =
+                spell.count > 1
+                  ? [...context, `${occurrence} of ${spell.count}`]
+                  : context;
+              matches.push({
+                section: section.kind,
+                label: spell.label,
+                context: details.join(" · "),
+                rowId,
+                resultId: `${rowId}-${occurrence}`,
+                searchable: spell.expended ? `${spell.label} Expended` : spell.label,
+                preparedGroup: list === "prepared" ? groupKey : undefined,
+              });
+            }
           }
         }
       }
@@ -142,7 +158,7 @@ export function CharacterFind({
           {matches.length > 0 && (
             <ul aria-label="Character search results">
               {matches.map((match) => (
-                <li key={match.rowId}>
+                <li key={match.resultId}>
                   <Button type="text" onClick={() => choose(match)}>
                     <strong>{match.label}</strong>
                     <small>
