@@ -25,8 +25,15 @@ mod page;
 mod progression;
 #[cfg(any(test, feature = "read-metrics"))]
 mod read_metrics;
-pub use atlas_index::{PrerequisiteBranches, PrerequisiteDependent, ProgressionPage};
+pub use atlas_index::{
+    CheckedProgressionGrant, PrerequisiteBranches, PrerequisiteDependent, ProgressionAccessKind,
+    ProgressionPage, ProgressionPathNeighbor, ProgressionPathRoute,
+};
 mod records;
+#[cfg(feature = "search-recovery")]
+mod search_recovery;
+#[cfg(feature = "search-recovery")]
+pub use search_recovery::{SearchRecovery, SearchRecoveryRequest, SearchRecoveryVocabulary};
 mod reference_resolution;
 mod references;
 pub use references::{

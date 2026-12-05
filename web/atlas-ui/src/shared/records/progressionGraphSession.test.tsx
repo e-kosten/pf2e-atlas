@@ -1,0 +1,292 @@
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { act, renderHook, waitFor } from "@testing-library/react";
+import type { ReactNode } from "react";
+import type {
+  ProgressionPathEntryView,
+  ProgressionRequest,
+  ProgressionRequirementView,
+  ProgressionView,
+} from "../../generated/atlas";
+import { detailFixture } from "../../test/fixtures";
+import type { GraphContents } from "./progressionGraphModel";
+import { useProgressionGraph } from "./progressionGraphSession";
+import type { ProgressionOverview } from "./recordExploreQueries";
+import { rootNavigation } from "./useReferenceReading";
+
+const getProgression = vi.hoisted(() => vi.fn());
+vi.mock("../../api/atlasApi", async (original) => ({
+  ...(await original<typeof import("../../api/atlasApi")>()),
+  getProgression,
+}));
+vi.mock("./progressionGraphCards", () => ({
+  measureProgressionCards: async ({ items }: GraphContents) =>
+    new Map([...items.keys()].map((id) => [id, { width: 160, height: 50 }])),
+}));
+
+const subject = rootNavigation("feats:SubjectRecord001");
+const prerequisite = rootNavigation("feats:TrainedRecord001");
+const target = rootNavigation("feats:OptionRecord0001");
+const detail = detailFixture(subject.record_key, "Subject record");
+const authoredPath = "/requirements/0/expression";
+const surface = { current: null };
+
+function response(request: ProgressionRequest, result: ProgressionView["result"]) {
+  return {
+    record: { navigation: rootNavigation(request.record_key), title: "Record" },
+    artifact_generation: request.artifact_generation,
+    result,
+  } satisfies ProgressionView;
+}
+
+function graphOverview(result: Partial<ProgressionOverview["result"]> = {}) {
+  return {
+    record: { navigation: subject, title: "Subject record" },
+    artifact_generation: detail.artifact_generation,
+    result: {
+      kind: "overview",
+      prerequisites: [],
+      required_by: { entries: [] },
+      ancestry_feat_pools: [],
+      access_pools: [],
+      available_through: {
+        access_providers: { entries: [], next_offset: null },
+        ancestry_routes: { entries: [] },
+      },
+      has_graph_paths: true,
+      ...result,
+    },
+  } satisfies ProgressionOverview;
+}
+
+function runGraph(overview: ProgressionOverview) {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  function Wrapper({ children }: { children: ReactNode }) {
+    return <QueryClientProvider client={client}>{children}</QueryClientProvider>;
+  }
+  const hook = renderHook(
+    () => useProgressionGraph(detail, overview, undefined, true, "visit", surface),
+    { wrapper: Wrapper },
+  );
+  return {
+    ...hook,
+    close: () => {
+      hook.unmount();
+      client.clear();
+    },
+  };
+}
+
+function emptyBranch(request: ProgressionRequest) {
+  const { read } = request;
+  switch (read.kind) {
+    case "paths":
+      return response(request, {
+        kind: "paths",
+        direction: read.direction,
+        page: { entries: [] },
+      });
+    case "graph":
+      return response(request, { ...read, page: { links: [], dependents: [] } });
+    case "prerequisites":
+      return response(request, { kind: "prerequisites", prerequisites: [] });
+    case "required_by":
+      return response(request, { kind: "required_by", page: { entries: [] } });
+    default:
+      throw new Error(`Unexpected progression read: ${read.kind}`);
+  }
+}
+
+beforeEach(() => {
+  getProgression.mockReset();
+});
+
+it("continues reading the same entry's rows while its drawn connection is open", async () => {
+  const subjectRequirement = {
+    kind: "record",
+    path: authoredPath,
+    label: "Subject record",
+    navigation: subject,
+    children: [],
+  } satisfies ProgressionRequirementView;
+  const overview = graphOverview({
+    prerequisites: [
+      { ...subjectRequirement, label: "Prerequisite record", navigation: prerequisite },
+    ],
+    required_by: { entries: [], next_offset: 12 },
+  });
+  let releasePage!: () => void;
+  const pageGate = new Promise<void>((resolve) => {
+    releasePage = resolve;
+  });
+  getProgression.mockImplementation(async (request: ProgressionRequest) => {
+    if (
+      request.read.kind !== "required_by" ||
+      request.record_key !== subject.record_key
+    )
+      return emptyBranch(request);
+    await pageGate;
+    return response(request, {
+      kind: "required_by",
+      page: {
+        entries: [
+          {
+            title: "Later dependent",
+            navigation: target,
+            requirements: [subjectRequirement],
+            witnesses: [
+              { path: authoredPath, alternative: false, retain_requirement: false },
+            ],
+          },
+        ],
+      },
+    });
+  });
+  const graph = runGraph(overview);
+  try {
+    await waitFor(() =>
+      expect(graph.result.current.frame?.layout.edges).toHaveLength(1),
+    );
+    const id = graph.result.current.frame!.layout.edges[0].id;
+    const selected = graph.result.current.selected;
+    act(() => graph.result.current.selectConnector(id));
+    await waitFor(() =>
+      expect(graph.result.current.relationship).toEqual({ kind: "connector", id }),
+    );
+    expect(graph.result.current.selected).toBe(selected);
+    act(() => {
+      graph.result.current.rememberBookmark({ entry: { inspectorTop: 320 } });
+      graph.result.current.rememberBookmark({
+        details: { focus: { control: "source" } },
+      });
+      graph.result.current.rememberBookmark({ details: { inspectorTop: 120 } });
+    });
+    await waitFor(() =>
+      expect(graph.result.current.bookmark).toMatchObject({
+        entry: { inspectorTop: 320 },
+        details: { inspectorTop: 120, focus: { control: "source" } },
+      }),
+    );
+    releasePage();
+    await waitFor(() =>
+      expect(graph.result.current.inspection.get("down")?.rows).toEqual([
+        expect.objectContaining({
+          choice: expect.objectContaining({ label: "Later dependent" }),
+        }),
+      ]),
+    );
+    act(() => graph.result.current.selectConnector());
+    await waitFor(() => expect(graph.result.current.relationship).toBeUndefined());
+    expect(graph.result.current.bookmark?.entry?.inspectorTop).toBe(320);
+    expect(graph.result.current.bookmark?.details).toBeUndefined();
+    expect(graph.result.current.selected).toBe(selected);
+  } finally {
+    releasePage();
+    graph.close();
+  }
+});
+
+it("keeps the exact undrawn offer and retries its target requirements locally", async () => {
+  const option = {
+    record: {
+      title: "Offered record",
+      navigation: target,
+      requirements: [],
+      witnesses: [],
+    },
+    access: [2, 4].map((level) => ({
+      id: `offer-${level}`,
+      kind: "offer" as const,
+      label: "Archetype feat",
+      level,
+      feat_level: 2,
+      selector_level: null,
+    })),
+  } satisfies ProgressionPathEntryView;
+  const targetRequirement = {
+    kind: "unresolved",
+    label: "An authored condition",
+    path: authoredPath,
+    children: [],
+  } satisfies ProgressionRequirementView;
+  let attempts = 0;
+  getProgression.mockImplementation(async (request: ProgressionRequest) => {
+    if (request.read.kind === "paths" && request.read.direction === "outgoing")
+      return response(request, {
+        kind: "paths",
+        direction: "outgoing",
+        page: { entries: [option] },
+      });
+    if (
+      request.read.kind === "prerequisites" &&
+      request.record_key === target.record_key
+    ) {
+      if (++attempts === 1) throw new Error("Target requirements unavailable");
+      return response(request, {
+        kind: "prerequisites",
+        prerequisites: [targetRequirement],
+      });
+    }
+    return emptyBranch(request);
+  });
+  const graph = runGraph(graphOverview());
+  try {
+    await waitFor(() =>
+      expect(graph.result.current.inspection.get("down")?.rows).toHaveLength(2),
+    );
+    const [, row] = graph.result.current.inspection.get("down")!.rows;
+    expect(row.connector).toBeUndefined();
+    act(() => graph.result.current.selectRelationship({ direction: "down", row }));
+    await waitFor(() =>
+      expect(graph.result.current.relationship).toMatchObject({
+        kind: "choice",
+        choice: { route: { id: "offer-4", level: 4 } },
+      }),
+    );
+    expect(graph.result.current.connector).toBeUndefined();
+    expect(graph.result.current.frame?.layout.edges).toHaveLength(0);
+    await waitFor(() =>
+      expect(graph.result.current.relationshipError?.message).toBe(
+        "Target requirements unavailable",
+      ),
+    );
+    expect(graph.result.current.inspection.get("down")?.rows).toHaveLength(2);
+    act(() => graph.result.current.retryRelationship());
+    await waitFor(() =>
+      expect(graph.result.current.relationshipRequirements).toEqual([
+        targetRequirement,
+      ]),
+    );
+    expect(graph.result.current.relationshipError).toBeUndefined();
+    expect(attempts).toBe(2);
+    expect(graph.result.current.frame?.layout.edges).toHaveLength(0);
+    act(() =>
+      graph.result.current.operate(
+        graph.result.current.selected,
+        "down",
+        () => {},
+        row.choice,
+      ),
+    );
+    await waitFor(() =>
+      expect(graph.result.current.frame?.layout.edges).toHaveLength(1),
+    );
+    const drawnRow = graph.result.current.inspection
+      .get("down")
+      ?.rows.find(({ choice }) => choice.id === row.choice.id);
+    expect(drawnRow?.connector).toBeDefined();
+    act(() => graph.result.current.selectConnector());
+    await waitFor(() => expect(graph.result.current.relationship).toBeUndefined());
+    act(() =>
+      graph.result.current.selectRelationship({ direction: "down", row: drawnRow! }),
+    );
+    await waitFor(() =>
+      expect(graph.result.current.relationship).toMatchObject({
+        kind: "choice",
+        choice: { route: { id: "offer-4" } },
+      }),
+    );
+    expect(graph.result.current.connector).toBeUndefined();
+  } finally {
+    graph.close();
+  }
+});

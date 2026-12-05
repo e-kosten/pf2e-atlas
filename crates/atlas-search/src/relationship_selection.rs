@@ -39,7 +39,7 @@ impl AtlasRetrievalService {
     /// for clause titles, retrieval, and evidence in the same snapshot.
     pub fn prepare_page_filter(&mut self, predicate: &QueryPredicate) -> Result<(), SearchError> {
         let query = atlas_index::validate_query(predicate)?;
-        self.validate_named_prerequisites(predicate)?;
+        self.validate_progression_anchors(predicate)?;
         let mut selections = Vec::new();
         visit_selections(predicate, &mut |selection| {
             if !selections.iter().any(|(key, _)| key == selection) {
@@ -53,7 +53,7 @@ impl AtlasRetrievalService {
         self.prepared_filter = Some(PreparedFilter { query, selections });
         Ok(())
     }
-    pub fn named_prerequisite_records(
+    pub fn progression_from_records(
         &self,
         predicate: &QueryPredicate,
     ) -> Result<atlas_index::SourceSummaryBatch, SearchError> {
@@ -62,7 +62,7 @@ impl AtlasRetrievalService {
                 return;
             }
             match &predicate.expression {
-                QueryExpression::NamedPrerequisite { record_key, .. } => {
+                QueryExpression::ProgressionFrom { record_key, .. } => {
                     if !keys.contains(record_key) {
                         keys.push(record_key.clone());
                     }
@@ -83,15 +83,15 @@ impl AtlasRetrievalService {
         Ok(self.index.read_summaries(&keys)?)
     }
 
-    pub(crate) fn validate_named_prerequisites(
+    pub(crate) fn validate_progression_anchors(
         &self,
         predicate: &QueryPredicate,
     ) -> Result<(), SearchError> {
-        if let Some(key) = self.named_prerequisite_records(predicate)?.missing.first() {
+        if let Some(key) = self.progression_from_records(predicate)?.missing.first() {
             return Err(SearchError::new(
-                crate::SearchErrorKind::NamedPrerequisiteUnavailable,
+                crate::SearchErrorKind::ProgressionFromUnavailable,
                 format!(
-                    "The named prerequisite {key} is unavailable. Choose another record or remove the condition."
+                    "The progression start {key} is unavailable. Choose another record or remove the condition."
                 ),
             ));
         }

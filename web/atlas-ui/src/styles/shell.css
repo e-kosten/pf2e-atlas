@@ -44,6 +44,8 @@
 }
 
 .topbar {
+  --topbar-nav-padding: var(--space-group);
+  --topbar-reference-underline-offset: -2px;
   flex-shrink: 0;
   display: flex;
   flex-wrap: wrap;
@@ -74,7 +76,6 @@
 .topbar__navigation {
   display: flex;
   flex-shrink: 0;
-  align-items: center;
   margin-inline-end: auto;
 }
 
@@ -83,8 +84,31 @@
   background: transparent;
 }
 
-.topbar__reference {
-  padding-inline: var(--space-group);
+.topbar .topbar__nav.ant-menu-horizontal > .ant-menu-item {
+  padding-inline: var(--topbar-nav-padding);
+}
+
+.topbar .topbar__reference.ant-btn {
+  height: auto;
+  min-height: var(--control-height);
+  padding: 0 var(--topbar-nav-padding);
+  border-radius: 0;
+  color: var(--shell-text);
+}
+
+.topbar .topbar__reference.ant-btn:is(:hover, :active, [aria-expanded="true"]) {
+  background: transparent;
+  color: var(--shell-nav-hover-text);
+}
+
+[data-theme="light"] .topbar__reference:is(:hover, [aria-expanded="true"])::after {
+  position: absolute;
+  inset-inline: var(--topbar-nav-padding);
+  /* Account for the button border and align with the desktop menu underline. */
+  inset-block-end: var(--topbar-reference-underline-offset);
+  border-block-end: 2px solid var(--primary);
+  pointer-events: none;
+  content: "";
 }
 
 .topbar__actions {

@@ -7,7 +7,7 @@ import type {
   QueryPredicate,
 } from "../../generated/atlas";
 import type { SearchFormState } from "./searchState";
-export type SearchUpdateIntent = "edit" | "submit";
+export type SearchUpdateIntent = "edit" | "submit" | "recover";
 
 // Each object identifies one submission. The field identity also lets an older
 // acknowledgement rebase newer typing when both updates are rendered together.

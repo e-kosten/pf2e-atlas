@@ -6,6 +6,9 @@ license.workspace = true
 publish.workspace = true
 rust-version.workspace = true
 
+[features]
+search-recovery = ["atlas-search/search-recovery"]
+
 [dependencies]
 atlas-dice.workspace = true
 atlas-foundry-model.workspace = true

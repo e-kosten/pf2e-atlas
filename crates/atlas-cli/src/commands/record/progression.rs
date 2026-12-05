@@ -218,6 +218,7 @@ pub(crate) fn run(options: ProgressionOptions) -> Result<ExitCode, String> {
     };
     if options.json {
         let mut output = serde_json::to_value(&view).map_err(|error| error.to_string())?;
+        remove_graph_metadata(&mut output);
         super::navigation::bind_nested(&mut output, &view.artifact_generation);
         followup.bind_json(&view.result, &mut output["result"]);
         if let Err(reason) = workspace {
@@ -242,6 +243,23 @@ pub(super) fn open_args(
     let mut args = progression_args(generation, workspace, json);
     args.extend(["--".into(), key.into()]);
     args
+}
+
+fn remove_graph_metadata(value: &mut Value) {
+    match value {
+        Value::Object(fields) => {
+            fields.remove("subject_key");
+            for child in fields.values_mut() {
+                remove_graph_metadata(child);
+            }
+        }
+        Value::Array(items) => {
+            for item in items {
+                remove_graph_metadata(item);
+            }
+        }
+        _ => {}
+    }
 }
 
 fn progression_args(generation: &str, workspace: &[String], json: bool) -> Vec<String> {
@@ -364,7 +382,7 @@ impl Followup<'_> {
                     }
                 }
             }
-            ProgressionResult::Prerequisites { .. } => {}
+            ProgressionResult::Prerequisites { .. } | ProgressionResult::Paths { .. } => {}
             ProgressionResult::RequiredBy { page } => {
                 self.next_json(&mut node["page"], PageRead::RequiredBy, page.next_offset);
             }
@@ -377,6 +395,7 @@ impl Followup<'_> {
             ProgressionResult::AncestryRoutes { page } => {
                 self.next_json(&mut node["page"], PageRead::Ancestry, page.next_offset);
             }
+            ProgressionResult::Graph { .. } => {}
             ProgressionResult::Pool(pool) => self.bind_pool_json(pool, node),
         }
     }
@@ -681,6 +700,16 @@ fn print_view(view: &ProgressionView, followup: &Followup<'_>) {
                 followup,
             );
         }
+        ProgressionResult::Paths { page, .. } => {
+            heading("Progression paths");
+            for entry in &page.entries {
+                line(2, &entry.record.title);
+                for route in &entry.access {
+                    line(4, &route.label);
+                }
+            }
+        }
+        ProgressionResult::Graph { .. } => {}
         ProgressionResult::Pool(pool) => {
             pool_page(pool, &format!("Pool · {}", pool_arg(&pool.pool)), followup)
         }

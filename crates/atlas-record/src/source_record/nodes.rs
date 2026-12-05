@@ -217,6 +217,21 @@ impl<'a> SourceNodeView<'a> {
     }
 }
 impl<'a> ItemSourceView<'a> {
+    pub(crate) fn is_physical(self) -> bool {
+        matches!(
+            self,
+            Self::AmmoSource(_)
+                | Self::ArmorSource(_)
+                | Self::BookSource(_)
+                | Self::ConsumableSource(_)
+                | Self::ContainerSource(_)
+                | Self::EquipmentSource(_)
+                | Self::ShieldSource(_)
+                | Self::TreasureSource(_)
+                | Self::WeaponSource(_)
+        )
+    }
+
     pub fn family(self) -> &'static str {
         match self {
             Self::AbilitySource(..) => "action",

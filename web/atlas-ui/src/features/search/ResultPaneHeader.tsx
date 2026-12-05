@@ -1,7 +1,7 @@
 import { literalInputProps } from "../../shared/ui/forms/literalInputProps";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import { Button, Segmented, Select } from "antd";
-import { useRef, useState } from "react";
+import { useRef, useState, type ReactNode } from "react";
 import { totalPages } from "./pageMetrics";
 import type { SearchWorkspaceState } from "./useSearchWorkspace";
 import { ResultSortControl } from "../../shared/search/ResultSortControl";
@@ -22,10 +22,12 @@ export function ResultPaneHeader({
   workspace,
   pendingLabel,
   onViewChange,
+  children,
 }: {
   workspace: SearchWorkspaceState;
   pendingLabel?: string;
   onViewChange?: (table: boolean) => void;
+  children?: ReactNode;
 }) {
   const page = workspace.resultPage?.page;
   const pageCount = page ? totalPages(page) : 0n;
@@ -133,6 +135,7 @@ export function ResultPaneHeader({
           />
         )}
       </div>
+      {children}
     </div>
   );
 }

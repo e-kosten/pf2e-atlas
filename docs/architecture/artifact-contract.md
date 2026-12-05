@@ -181,7 +181,7 @@ The [runtime migration ledger](../../crates/atlas-runtime/src/release_history.rs
 orders subsequent scope-specific SQL.
 The [local-state release schema](../../crates/atlas-local-state/src/release/schema.sql)
 and its three saved-owner table definitions own saved-domain DDL. The production
-paths are direct creation at schema 55 and authenticated upgrades from schema 42 through 54
+paths are direct creation at schema 56 and authenticated upgrades from schema 42 through 55
 described in [ADR0051](./decisions/0051-persistent-workspace.md#release-schema-and-migration-admission).
 Migrations 1–41 are retained in Git history. Their descriptions here record
 the provenance of retained formats. FTS5, sqlite-vec, dynamic eligibility relations and validation
@@ -212,7 +212,7 @@ and non-null ownership, with owner-scoped slug uniqueness.
 | Trait membership and owned abilities | `trait_members` retains exact membership, lookup eligibility and source labels. Prepared trait definitions retain inline links. `owned_ability_evidence` records the reading target, declaration presence and matching general ability keys for an exact owner. |
 | Developer reports | `developer_diagnostics`: attributed admission/preparation/resolution/projection evidence. Product record responses do not expose these reports. |
 | Relationships | `relationship_occurrences`: attributed structured and visible content occurrences, preserving repeated links and resolved/unverified/unresolved/blocked status. |
-| Progression | `record_progression`: sparse typed root prerequisite expressions and literal ancestry feat-pool access. Resolved record leaves use the existing `relationship_occurrences` table with kind `Prerequisite`. Exact access uses kind `FeatAccess` with typed route and evidence details. Both kinds are scoped to Progression. Native class and multiclass pool membership is derived from indexed records. |
+| Progression | `record_progression` stores typed root prerequisite expressions and literal ancestry feat-pool access. `progression_edges` indexes record and non-record subjects, exact prerequisite paths, explicit access routes, and checked fixed skill grants. Native class and multiclass pool membership is derived from indexed records. Declared grant evidence remains in `relationship_occurrences`. |
 | Remaster context | `verified_aliases`, `remaster_pairs`, `record_remaster_context`: lookup aliases, explicit counterparts and compact per-record relationship/journal context. |
 | Selected sections | `selected_sections`: one canonical record/owner/field/ordinal, whole typed address and extent, body hash, role, labels, recipe and public selector. Address components are stored once in named columns. |
 | Precision lexical search | `lexical_units`, `lexical_fts`: root names, verified aliases, typed vocabulary, owned names, headings and structural definition labels. |
@@ -351,6 +351,13 @@ The same membership drives result eligibility and facet counts. Exact authored
 casting-form predicates keep their existing comparisons. The standard offline
 refresh builds the new query facts from retained snapshots and preserves saved
 work and vectors.
+
+Workspace migration 56 creates the progression edge table and retires the old
+generated prerequisite and feat-access rows in the general relationship table.
+The progression preparation refresh populates the new table before the upgraded
+reference can serve reads. It preserves saved work and reuses compatible text
+and embeddings. Ordinary relationships retain their authored references and
+declared grant evidence.
 
 Background skill training covers authored named skills and finite choices with
 a verified skill-rank binding. Hazard Disable skills use the artifact audience

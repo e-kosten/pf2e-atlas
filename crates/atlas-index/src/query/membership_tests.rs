@@ -7,7 +7,7 @@ use atlas_domain::{QueryCompare, QueryExpression, QueryLiteral, QueryPredicate, 
 use rusqlite::{Connection, params_from_iter, types::Value};
 
 fn general_result(db: &Connection, query: &ValidatedQuery) -> Vec<i64> {
-    let compiled = compile_predicate(query).unwrap();
+    let compiled = compile_predicate(query, None).unwrap();
     let mut statement = db
         .prepare(&format!(
             "SELECT r.record_id FROM records r WHERE ({}) IS TRUE ORDER BY r.record_id",
@@ -26,7 +26,7 @@ fn eligible_result(
     query: &ValidatedQuery,
     keys: Option<&[atlas_domain::RecordKey]>,
 ) -> Vec<i64> {
-    let (sql, parameters) = crate::read_units::eligible_sql(query, keys).unwrap();
+    let (sql, parameters) = crate::read_units::eligible_sql(query, keys, None).unwrap();
     db.prepare(&format!("{sql} ORDER BY r.record_id"))
         .unwrap()
         .query_map(params_from_iter(parameters), |row| row.get(0))
@@ -259,7 +259,7 @@ fn indexed_membership_keeps_fractional_prices_and_extreme_numeric_affinity() {
 
 fn plan(db: &Connection, expression: &str) -> Vec<String> {
     let (sql, parameters) =
-        crate::read_units::eligible_sql(&parse_where(expression).unwrap(), None).unwrap();
+        crate::read_units::eligible_sql(&parse_where(expression).unwrap(), None, None).unwrap();
     db.prepare(&format!("EXPLAIN QUERY PLAN {sql}"))
         .unwrap()
         .query_map(params_from_iter(parameters), |row| row.get(3))

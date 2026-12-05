@@ -40,7 +40,7 @@ import {
   type SourceContentLocation,
 } from "./SourceSectionSelectionContext";
 export type RecordReferenceOrigin = {
-  kind: "progression-list";
+  kind: "progression-list" | "progression-graph";
   linkKey: string;
   rememberHandoff: () => void;
 };

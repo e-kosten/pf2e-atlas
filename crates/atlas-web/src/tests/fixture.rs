@@ -106,6 +106,27 @@ impl Fixture {
             .iter()
             .map(|record| record.record.key().clone())
             .collect::<Vec<_>>();
+        for (id, name, traits) in [
+            ("bbbbbbbbbbbbbbbb", "Treat Wounds", vec![]),
+            ("cccccccccccccccc", "Teleport", vec![]),
+            ("dddddddddddddddd", "Bramble", vec!["fire"]),
+            ("eeeeeeeeeeeeeeee", "Brimble", vec![]),
+            ("ffffffffffffffff", "Lightning Bolt", vec![]),
+            ("gggggggggggggggg", "Summon Fey", vec![]),
+            ("hhhhhhhhhhhhhhhh", "Hunt Prey", vec!["fire"]),
+            ("iiiiiiiiiiiiiiii", "Hnut Prey", vec![]),
+            ("jjjjjjjjjjjjjjjj", "Fear", vec![]),
+            ("kkkkkkkkkkkkkkkk", "Zorba", vec![]),
+            ("llllllllllllllll", "Zorbe", vec![]),
+            ("mmmmmmmmmmmmmmmm", "Zorbi", vec![]),
+            ("nnnnnnnnnnnnnnnn", "Zorbo", vec![]),
+        ] {
+            records.push(record(
+                "actions",
+                "Item",
+                json!({"_id":id,"type":"action","name":name,"system":{"traits":{"value":traits}}}),
+            ));
+        }
         let mut data = input(records, false);
         for key in alternate_keys {
             atlas_search::test_support::add_remaster_alias(&mut data, &key, "Test Action 1")

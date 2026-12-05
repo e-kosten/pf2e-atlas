@@ -54,6 +54,8 @@ export function RecordPreviewDrawer({
           reloadLabel={preview.reloadLabel}
           onClose={preview.close}
           onNavigateAway={preview.closeForNavigation}
+          onGraphHandoff={preview.openFullPage}
+          handoffFailed={preview.handoffFailed}
           onReference={preview.open}
           onRankChange={preview.changeRank}
           readingHistory={preview.readingHistory}

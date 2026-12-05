@@ -23,6 +23,38 @@ fn record(pack: &str, source: Value) -> SourceBackedRecord {
     SourceBackedRecord::new(pack, admission.model.unwrap()).unwrap()
 }
 
+#[test]
+fn fixed_skill_grants_exclude_equipment_and_spinoff_rules() {
+    for (pack, kind, rule_fields) in [
+        ("equipment-srd", "equipment", json!({})),
+        (
+            "equipment-srd",
+            "equipment",
+            json!({"requiresEquipped": false, "requiresInvestment": false}),
+        ),
+        ("feats-srd", "feat", json!({"spinoff": "example-grant"})),
+    ] {
+        let mut rule = json!({
+            "key": "ActiveEffectLike",
+            "mode": "upgrade",
+            "path": "system.skills.medicine.rank",
+            "value": 2
+        });
+        rule.as_object_mut()
+            .unwrap()
+            .extend(rule_fields.as_object().unwrap().clone());
+        let source = record(
+            pack,
+            json!({"_id": "RankGrantTest001", "type": kind, "name": "Rank Grant",
+                   "system": {"rules": [rule]}}),
+        );
+        assert!(
+            fixed_skill_grants(&source).is_empty(),
+            "{kind}: {rule_fields}"
+        );
+    }
+}
+
 fn feat(pack: &str, id: &str, name: &str, clauses: &[&str]) -> SourceBackedRecord {
     let clauses: Vec<_> = clauses.iter().map(|text| json!({"value": text})).collect();
     record(

@@ -57,6 +57,8 @@
 
 @media (max-width: 760px) {
   .topbar {
+    --topbar-nav-padding: var(--space-control);
+    --topbar-reference-underline-offset: -1px;
     gap: 4px;
     padding: 6px 12px 0;
   }
@@ -67,7 +69,6 @@
 
   .topbar__reference {
     margin-inline-start: auto;
-    padding-inline: var(--space-control);
   }
 
   .topbar__actions {
@@ -79,10 +80,6 @@
     flex-wrap: wrap;
     min-width: 0;
     width: 100%;
-  }
-
-  .topbar .topbar__nav > .ant-menu-item {
-    padding-inline: var(--space-control);
   }
 
   .workspace-grid {

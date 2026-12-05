@@ -6,7 +6,7 @@ use atlas_app_model::{
     ApplyEncounterSpellActionRequest, CreateEncounterRequest, CreateSavedListRequest,
     DiscoverFilterEditorRequest, DiscoverFilterValuesRequest, FilterSavedListRequest,
     RemoveSavedListItemRequest, ReorderEncounterParticipantRequest, ReorderSavedListItemRequest,
-    SavedEditPayload, SearchResultsRequest, SetEncounterTurnRequest,
+    SavedEditPayload, SearchRecoveryRequest, SearchResultsRequest, SetEncounterTurnRequest,
     UpdateEncounterParticipantConditionRequest, UpdateEncounterParticipantEdit,
     UpdateEncounterRequest, UpdateSavedListItemNoteRequest, UpdateSavedListRequest,
 };
@@ -582,6 +582,20 @@ pub(crate) async fn search_exact(
     Ok(Json(
         call_read_service(state, move |service, execution| {
             service.search_exact(request, &execution)
+        })
+        .await?,
+    ))
+}
+
+#[utoipa::path(post, path = "/api/search/recovery", operation_id = "searchRecovery", request_body = SearchRecoveryRequest, responses((status = 200, description = "Optional search spelling or filter recovery", body = atlas_app_model::SearchRecoveryView), (status = 409, description = "Application or browser contract conflict", body = crate::error::ConflictResponse), (status = "default", description = "Atlas error", body = atlas_app_model::AppError)))]
+pub(crate) async fn search_recovery(
+    State(state): State<AtlasWebState>,
+    payload: Result<Json<SearchRecoveryRequest>, JsonRejection>,
+) -> Result<impl IntoResponse, WebError> {
+    let Json(request) = payload.map_err(WebError::invalid_request)?;
+    Ok(Json(
+        call_read_service(state, move |service, execution| {
+            service.search_recovery(request, &execution)
         })
         .await?,
     ))

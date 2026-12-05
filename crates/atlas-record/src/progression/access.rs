@@ -590,6 +590,23 @@ pub fn grants_fixed_feat(source: &SourceBackedRecord, field: &str, authored_targ
 }
 
 pub fn class_grant_level(source: &SourceBackedRecord, field: &str) -> Option<u8> {
+    class_schedule_slot(source, field)?.1
+}
+
+/// A missing level does not invalidate an otherwise verified scheduled grant.
+pub fn checked_class_grant_level(
+    source: &SourceBackedRecord,
+    field: &str,
+    authored_target: &str,
+) -> Option<Option<u8>> {
+    let (uuid, level) = class_schedule_slot(source, field)?;
+    (uuid == Some(authored_target)).then_some(level)
+}
+
+fn class_schedule_slot<'a>(
+    source: &'a SourceBackedRecord,
+    field: &str,
+) -> Option<(Option<&'a str>, Option<u8>)> {
     let SourceNodeView::Item(ItemSourceView::ClassSource(class)) =
         SourceNodeView::from(source.source())
     else {
@@ -601,5 +618,10 @@ pub fn class_grant_level(source: &SourceBackedRecord, field: &str) -> Option<u8>
     let name = name.replace("~1", "/").replace("~0", "~");
     let items = class.system.as_value()?.items.as_value()?;
     let (_, grant) = items.entries.iter().find(|(key, _)| key.as_str() == name)?;
-    u8::try_from(grant.level.as_value()?.as_u64()?).ok()
+    let level = grant
+        .level
+        .as_value()
+        .and_then(|level| level.as_u64())
+        .and_then(|level| u8::try_from(level).ok());
+    Some((grant.uuid.as_value().map(String::as_str), level))
 }

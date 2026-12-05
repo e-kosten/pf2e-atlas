@@ -102,11 +102,15 @@ pub use progression::{
     CompanionProviderView, CompanionRouteView, PROGRESSION_PAGE_SIZE, ProgressionAccessContextView,
     ProgressionAccessEntryView, ProgressionAccessOfferingView, ProgressionAccessPageView,
     ProgressionAccessPoolKind, ProgressionAccessPoolView, ProgressionAvailableThroughView,
-    ProgressionEntryView, ProgressionInlineLinkView, ProgressionOverviewView, ProgressionPageView,
-    ProgressionPoolContentsView, ProgressionPoolId, ProgressionPoolPageView, ProgressionPoolView,
-    ProgressionRead, ProgressionRecordView, ProgressionRequest, ProgressionRequirementCoverage,
-    ProgressionRequirementKind, ProgressionRequirementView, ProgressionResult, ProgressionView,
-    ProgressionWitnessView, RecordProgressionHintView,
+    ProgressionEntryView, ProgressionGraphLinkView, ProgressionGraphNodeView,
+    ProgressionGraphPageView, ProgressionGraphSubject, ProgressionInlineLinkView,
+    ProgressionOverviewView, ProgressionPageView, ProgressionPathAccessKind,
+    ProgressionPathAccessView, ProgressionPathDirection, ProgressionPathEntryView,
+    ProgressionPathPageView, ProgressionPoolContentsView, ProgressionPoolId,
+    ProgressionPoolPageView, ProgressionPoolView, ProgressionRead, ProgressionRecordView,
+    ProgressionRequest, ProgressionRequirementCoverage, ProgressionRequirementKind,
+    ProgressionRequirementView, ProgressionResult, ProgressionView, ProgressionWitnessView,
+    RecordProgressionHintView,
 };
 mod definitions;
 mod traits;
@@ -230,7 +234,7 @@ pub use filter::{
     FilterDiscoveryContext, FilterEditorFieldView, FilterEditorGroupView, FilterEditorView,
     FilterFieldPlacement, FilterOperandView, FilterOperatorView, FilterUnitFieldView,
     FilterValidationResult, FilterValueListView, FilterValueOptionView, FilterValueOptionsView,
-    FilterVocabularyScope, FilterVocabularyView, NamedPrerequisiteRecordView,
+    FilterVocabularyScope, FilterVocabularyView, ProgressionFromRecordView,
     SearchFilterToolbarView, SearchQuickFieldView, SenseQualifierView,
 };
 pub use graph::{
@@ -298,6 +302,7 @@ pub use search::{
     RelationshipEvidenceView, RelationshipOccurrencesPage, RelationshipOccurrencesRequest,
     RetrievalModeView, SearchConnectionScope, SearchCoverageView, SearchCriteria, SearchLaneView,
     SearchMatchSectionView, SearchModeSummary, SearchPageRequest, SearchPageView,
-    SearchResultDetail, SearchResultRow, SearchResultsPage, SearchResultsRequest,
-    SearchWitnessView, StaticSearchContext,
+    SearchRecoveryAction, SearchRecoveryRequest, SearchRecoveryView, SearchResultDetail,
+    SearchResultRow, SearchResultsPage, SearchResultsRequest, SearchWitnessView,
+    StaticSearchContext,
 };

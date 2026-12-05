@@ -27,10 +27,7 @@ pub(crate) fn write(
     let mut snapshot_root_replacements = 0u64;
     let mut content_root_replacements = 0u64;
     let mut relationship_root_replacements = 0u64;
-    c.execute(
-        "DELETE FROM relationship_occurrences WHERE kind='FeatAccess'",
-        [],
-    )?;
+    c.execute("DELETE FROM progression_edges WHERE kind='feat_access'", [])?;
     let old_context = crate::read_stored_reference_context(c)?;
     let identities = input.identities();
     let mut prior = BTreeMap::new();
@@ -122,14 +119,21 @@ pub(crate) fn write(
         }else if query_changed{c.execute("DELETE FROM developer_diagnostics WHERE record_id=? AND stage='projection'",[id])?;}
         if snapshot_changed || query_changed{for diagnostic in crate::projections::projection_diagnostics(&source.record){crate::writer::write_diagnostic(c,id,&diagnostic)?;}}
         if content_changed {content_root_replacements+=1;c.execute("DELETE FROM prepared_content WHERE record_id=?",[id])?;c.execute("DELETE FROM developer_diagnostics WHERE record_id=? AND stage='preparation'",[id])?;}
-        if relationships_changed {relationship_root_replacements+=1;c.execute("DELETE FROM relationship_occurrences WHERE record_id=? AND kind<>'Prerequisite'",[id])?;}
+        if relationships_changed {relationship_root_replacements+=1;c.execute("DELETE FROM relationship_occurrences WHERE record_id=?",[id])?;}
         if content_changed || relationships_changed{crate::writer::write_content(c,source,id,&ids,input.context.audience,content_changed,relationships_changed)?;}
         if relationships_changed {for (ordinal,relationship) in source.relationships.iter().enumerate(){
             if relationship.locator.record!=*source.record.key() || source.record.node_at(&relationship.locator.owners).is_none(){return Err(IndexError::Invalid("structured relationship owner differs".into()));}
-            crate::writer::write_relationship(c,id,&SourceStoredRelationship{locator:relationship.locator.clone(),ordinal,origin:"structured".into(),kind:serde_json::from_str(&serde_json::to_string(&relationship.kind)?)?,authored_target:relationship.authored_target.clone(),occurrence_path:None,resolution:relationship.resolution.clone(),details:SourceRelationshipDetails{feat_access:None,availability:Some(relationship.availability.clone()),reference_kind:None,label:None,audiences:Vec::new()}},&ids)?;
+            crate::writer::write_relationship(c,id,&SourceStoredRelationship{locator:relationship.locator.clone(),ordinal,origin:"structured".into(),kind:serde_json::from_str(&serde_json::to_string(&relationship.kind)?)?,authored_target:relationship.authored_target.clone(),occurrence_path:None,resolution:relationship.resolution.clone(),details:SourceRelationshipDetails{availability:Some(relationship.availability.clone()),reference_kind:None,label:None,audiences:Vec::new()}},&ids)?;
         }}
+        let skill_grants = if products.contains_key(source.record.key()) && crate::reference_pack_applies(
+            input.context.reference_preparation.as_ref(), "pf2e", source.record.key().pack().as_str(),
+        ) {
+            atlas_record::progression::fixed_skill_grants(&source.record)
+        } else {
+            Vec::new()
+        };
         crate::progression::replace(c, &products, id, source.record.key(),
-            prior_progression.contains(&id), source.progression.as_ref())?;
+            prior_progression.contains(&id), source.progression.as_ref(), &skill_grants)?;
         if sections_changed {
             let kept=sections_to_prune.entry(id).or_default();
             for section in derived.sections {kept.insert(crate::selected_sections::upsert(c,id,&section)?);}

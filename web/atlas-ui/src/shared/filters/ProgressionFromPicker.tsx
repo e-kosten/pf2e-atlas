@@ -5,25 +5,26 @@ import {
   type PickerSelection,
 } from "../ui/pickers/SearchPickerModal";
 import {
-  NamedPrerequisitePickerContext,
-  type NamedPrerequisitePickerProps,
-} from "./NamedPrerequisitePickerContext";
+  ProgressionFromPickerContext,
+  type ProgressionFromPickerProps,
+} from "./ProgressionFromPickerContext";
 import { LinkPickerContext } from "./LinkPickerContext";
 import { LinkConditionPicker } from "./LinkConditionPicker";
 
-function NamedPrerequisitePicker({
+function ProgressionFromPicker({
   open,
+  linkTypes,
   onCancel,
   afterClose,
   onSelect,
-}: NamedPrerequisitePickerProps) {
+}: ProgressionFromPickerProps) {
   const [form] = Form.useForm();
   const [selection, setSelection] = useState<PickerSelection | null>(null);
   const [error, setError] = useState<string | null>(null);
   return (
     <SearchPickerModal
-      title="Choose a prerequisite record"
-      fixedFilter={{ kind: "named_prerequisite_anchor" }}
+      title="Choose a starting record"
+      fixedFilter={{ kind: "progression_from_anchor", link_types: linkTypes }}
       open={open}
       form={form}
       onCancel={onCancel}
@@ -38,7 +39,7 @@ function NamedPrerequisitePicker({
       selectedRecordKey={selection?.record.record_key ?? null}
       confirmLabel="Choose record"
       emptyPrompt="Search for a record."
-      emptyResults="No matching records with named dependents."
+      emptyResults="No matching records for the selected connection types."
       focusSearchOnOpen
       footerLayout="actions"
       status={error && <span role="alert">{error}</span>}
@@ -50,9 +51,9 @@ function NamedPrerequisitePicker({
 export function ReferenceFilterPickers({ children }: { children: ReactNode }) {
   return (
     <LinkPickerContext value={LinkConditionPicker}>
-      <NamedPrerequisitePickerContext value={NamedPrerequisitePicker}>
+      <ProgressionFromPickerContext value={ProgressionFromPicker}>
         {children}
-      </NamedPrerequisitePickerContext>
+      </ProgressionFromPickerContext>
     </LinkPickerContext>
   );
 }

@@ -20,8 +20,8 @@ import {
   useState,
   useRef,
 } from "react";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { searchExact, searchPage } from "../../api/atlasApi";
+import { hashKey, useQuery, useQueryClient } from "@tanstack/react-query";
+import { searchExact, searchPage, searchRecovery } from "../../api/atlasApi";
 import type { NameSuggestionContext } from "../../shared/search/useNameSuggestions";
 import type { WorkspaceSearchDefault } from "../../shared/search/SearchProfileContext";
 import { searchExecution } from "../../shared/search/searchExecution";
@@ -46,6 +46,7 @@ import {
 import { sameSimilaritySeed, searchSeed } from "../../shared/search/similaritySource";
 import type {
   ExactSearchView,
+  SearchRecoveryAction,
   FilterEditorView,
   SearchResultsPage,
   SearchResultsRequest,
@@ -181,6 +182,8 @@ export type SearchWorkspaceState = {
   resultPage: SearchResultsPage | undefined;
   resultTable?: SearchResultTableState;
   earlyExactMatches?: ExactSearchView;
+  recoveryAction?: SearchRecoveryAction | null;
+  dismissRecovery?: () => void;
   nameSuggestions?: NameSuggestionContext;
   resultFilter: QueryPredicate | null;
   filterEditor: FilterEditorView | undefined;
@@ -631,6 +634,38 @@ export function useSearchWorkspace({
     exactEnabled && exactQuery.data?.artifact_generation === requestGeneration
       ? exactQuery.data
       : undefined;
+  const recoveryRequest = requestGeneration
+    ? {
+        query: exactText,
+        filter: search.filter,
+        mode: textMode,
+        search_content: search.searchContent ?? ("all" as const),
+        include_journal_pages: true,
+        expected_artifact_generation: requestGeneration,
+      }
+    : null;
+  const recoveryKey = ["search-recovery", recoveryRequest, retrieval.epoch];
+  const recoveryIdentity = hashKey(recoveryKey);
+  const [dismissedRecovery, setDismissedRecovery] = useState<string>();
+  const recoveryDismissed = dismissedRecovery === recoveryIdentity;
+  if (dismissedRecovery && !recoveryDismissed) setDismissedRecovery(undefined);
+  const recoveryQuery = useQuery({
+    queryKey: recoveryKey,
+    meta: referenceQueryMeta,
+    enabled:
+      exactEnabled &&
+      !searchDebouncing &&
+      !!recoveryRequest &&
+      !recoveryDismissed &&
+      (exactMatches?.total === 0 || exactQuery.isError),
+    retry: false,
+    queryFn: ({ signal }) => {
+      if (!recoveryRequest)
+        throw new Error("Search recovery requires a reference generation");
+      return searchRecovery(recoveryRequest, signal);
+    },
+  });
+  useReferenceQueryRetirement(recoveryKey);
   const [lastDisplayedPage, setLastDisplayedPage] = useState<ResultData>();
   const resultsQuery = useQuery<ResultData>({
     queryKey: resultsKey,
@@ -953,9 +988,10 @@ export function useSearchWorkspace({
         : undefined;
     const commit = async (selected: string | null) => {
       if (model && !resolveWorkspaceDefault) promoteKeyword?.(model);
-      if (intent === "submit")
+      if (intent === "submit") {
+        setDismissedRecovery(undefined);
         dispatch({ type: "search.submitted", search: next, submission });
-      else dispatch({ type: "search.changed", search: next });
+      } else dispatch({ type: "search.changed", search: next });
       await atlasRouter.navigate({
         ...searchDestination({
           ...currentSearchLocation(atlasRouter),
@@ -963,7 +999,9 @@ export function useSearchWorkspace({
           query: searchStateQueryString(next, selected),
           page: 1,
         }),
-        replace: sameSimilaritySeed(searchSeed(search), searchSeed(next)),
+        replace:
+          intent !== "recover" &&
+          sameSimilaritySeed(searchSeed(search), searchSeed(next)),
         resetScroll: false,
         state:
           enteringText || returningToBrowse
@@ -1267,6 +1305,21 @@ export function useSearchWorkspace({
     resultPage: result?.page,
     resultTable,
     earlyExactMatches,
+    dismissRecovery: () => setDismissedRecovery(recoveryIdentity),
+    recoveryAction:
+      !recoveryDismissed &&
+      exactEnabled &&
+      !exactMatches?.total &&
+      !pendingReplacement &&
+      !resultsError &&
+      currentPage &&
+      currentPage.page.artifact_generation ===
+        recoveryQuery.data?.artifact_generation &&
+      !currentPage.page.rows.some(
+        (row) => row.journal_page || row.exact_journal_pages?.pages.length,
+      )
+        ? recoveryQuery.data.action
+        : undefined,
     nameSuggestions: {
       enabled: allowNameLookup,
       filter: search.filter,

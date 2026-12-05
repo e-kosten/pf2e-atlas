@@ -4,6 +4,12 @@ import {
   type GraphContents,
   type GraphRelation,
 } from "./progressionGraphModel";
+import {
+  accessLabel,
+  connectionRoles,
+  connectionTreatment,
+  connectionStyles,
+} from "./progressionGraphPresentation";
 
 export type GraphPoint = { x: number; y: number };
 export type ProgressionNode = {
@@ -32,11 +38,6 @@ export const edgeStyle = {
   arrowHalfWidth: 4,
   arrowGap: 3,
 };
-export const edgePatterns = {
-  prerequisite: undefined,
-  alternative: "6 3",
-  reference: "1 4",
-} as const;
 const arrowApproach = Math.ceil(
   edgeStyle.cornerRadius +
     edgeStyle.strokeWidth +
@@ -45,6 +46,35 @@ const arrowApproach = Math.ceil(
     2,
 );
 const edgeClearance = 6;
+const accessPortSpacing = 13;
+
+function accessFans<T extends GraphRelation>(relations: T[]) {
+  const targets = new Set(
+    relations.filter((edge) => edge.access).map(({ target }) => target),
+  );
+  const fans = new Map<string, T[]>();
+  for (const edge of relations) {
+    if (edge.reference || !targets.has(edge.target)) continue;
+    const entries = fans.get(edge.target) ?? [];
+    entries.push(edge);
+    fans.set(edge.target, entries);
+  }
+  return fans;
+}
+
+function roomForAccessPorts(
+  graph: GraphContents,
+  sizes: ReadonlyMap<string, CardSize>,
+) {
+  const adjusted = new Map(sizes);
+  for (const [target, edges] of accessFans([...graph.relations.values()])) {
+    const size = sizes.get(target)!;
+    if (edges.length < 2) continue;
+    const width = accessPortSpacing * (edges.length - 1) + 18;
+    if (width > size.width) adjusted.set(target, { ...size, width });
+  }
+  return adjusted;
+}
 
 export type LayoutChange = "up" | "down" | "collapse" | "hide" | "reflow";
 
@@ -66,6 +96,7 @@ export async function layoutProgression(
   anchor?: string,
   change: LayoutChange = "down",
 ): Promise<GraphLayout> {
+  sizes = roomForAccessPorts(graph, sizes);
   const previousBoxes = new Map(
     previous?.nodes.map((node) => [node.id, { ...node.position, ...node.size }]),
   );
@@ -568,14 +599,30 @@ function renderLayout(
   const edges = [...graph.relations.values()].map((relation): ProgressionEdge => {
     const source = graph.items.get(relation.source)!;
     const target = graph.items.get(relation.target)!;
+    const requirement = relation.alternative
+      ? `${source.label} is an alternative for ${target.label}`
+      : `${source.label} is required by ${target.label}`;
+    const treatment = connectionTreatment(relation);
+    const routes =
+      relation.access
+        ?.filter((route) => treatment !== "prerequisite" || route.kind !== "offer")
+        .map(
+          (route) =>
+            `${source.label} ${accessLabel(route).toLowerCase()} · ${target.label}`,
+        ) ?? [];
+    const roles = connectionRoles(relation);
+    const types =
+      treatment === "multiple"
+        ? [roles.map((role) => connectionStyles[role].label).join(", ")]
+        : [];
     return {
       ...relation,
       data: {},
       ariaLabel: relation.reference
         ? `${target.label} references ${source.label}`
-        : relation.alternative
-          ? `${source.label} is an alternative for ${target.label}`
-          : `${source.label} is required by ${target.label}`,
+        : [...types, ...(relation.accessOnly ? [] : [requirement]), ...routes].join(
+            ". ",
+          ),
       arrow: !relation.reference && !isJoin(target),
     };
   });
@@ -733,11 +780,25 @@ function routeEdges(
   previous: Map<string, ProgressionEdge>,
   groups: Set<string>,
 ) {
+  const accessOffsets = new Map<string, number>();
+  for (const inputs of accessFans(edges.filter(({ arrow }) => arrow)).values()) {
+    const center = (id: string) => {
+      const box = boxes.get(id)!;
+      return box.x + box.width / 2;
+    };
+    inputs.sort((a, b) => center(a.source) - center(b.source));
+    for (const [index, input] of inputs.entries())
+      accessOffsets.set(
+        input.id,
+        (index - (inputs.length - 1) / 2) * accessPortSpacing,
+      );
+  }
   const routes = new Map<string, ProgressionEdge>();
   const painted: PaintedRoute[] = [];
   const paintedRoute = (edge: ProgressionEdge, route: GraphPoint[]): PaintedRoute => ({
     source: edge.source,
     alternative: edge.alternative,
+    access: edge.access,
     segments: segments(route),
   });
   const accept = (
@@ -768,9 +829,19 @@ function routeEdges(
   for (const edge of edges) {
     const old = previous.get(edge.id);
     const route = old?.data?.route;
+    const approach =
+      route && route.length >= 2
+        ? Math.hypot(
+            route[route.length - 1].x - route[route.length - 2].x,
+            route[route.length - 1].y - route[route.length - 2].y,
+          )
+        : 0;
     if (
       old &&
       route &&
+      (!accessOffsets.has(edge.id) ||
+        (accessOffsets.get(edge.id) === old.data?.targetOffset &&
+          approach >= arrowApproach)) &&
       ![...obstaclesFor(edge), ...arrowheadsFor(edge)].some((box) =>
         hitsBox(route, box),
       )
@@ -801,6 +872,7 @@ function routeEdges(
       arrowheadsFor(edge),
       pending ? [...painted, pending] : painted,
       offset,
+      accessOffsets.has(edge.id),
     );
   const finish = (edge: ProgressionEdge, route?: RoutedEdge) => {
     if (route) {
@@ -823,10 +895,12 @@ function routeEdges(
     if (routes.has(edge.id)) continue;
     const inputs = incoming.get(edge.target);
     const peer = inputs?.length === 2 && inputs.find(({ id }) => id !== edge.id);
-    const offset = offsets.get(edge.id) ?? 0;
+    const accessOffset = accessOffsets.get(edge.id);
+    const offset = accessOffset ?? offsets.get(edge.id) ?? 0;
     if (!peer || routes.has(peer.id)) {
       // A retained peer may have swapped ports during its original layout.
-      const oldOffset = previous.get(edge.id)?.data?.targetOffset;
+      const oldOffset =
+        accessOffset == null ? previous.get(edge.id)?.data?.targetOffset : undefined;
       finish(edge, path(edge, oldOffset ?? offset));
       continue;
     }
@@ -897,6 +971,7 @@ function chooseRoute(
   arrowheads: Box[],
   painted: PaintedRoute[],
   offset: number,
+  accessPort: boolean,
 ) {
   const { down, vertical, horizontal, primary } = edgeSides(source, target);
   const pairs: [Side, Side][] = [
@@ -909,7 +984,12 @@ function chooseRoute(
   let fallback: RoutedEdge | undefined;
   for (const [sourceHandle, targetHandle] of pairs) {
     const [start, from] = port(source, sourceHandle);
-    const [end, to] = port(target, targetHandle, offset);
+    const [end, to] = port(
+      target,
+      targetHandle,
+      offset,
+      accessPort ? arrowApproach : undefined,
+    );
     // Text measurement can put otherwise aligned card centers half a pixel apart.
     if (
       edge.arrow &&
@@ -1021,7 +1101,7 @@ function cleanTurns(points: GraphPoint[]) {
 }
 
 type Segment = { vertical: boolean; lane: number; start: number; end: number };
-type PaintedRoute = Pick<ProgressionEdge, "source" | "alternative"> & {
+type PaintedRoute = Pick<ProgressionEdge, "source" | "alternative" | "access"> & {
   segments: Segment[];
 };
 
@@ -1050,9 +1130,20 @@ function routeInterference(
     for (const [i, a] of candidate.entries()) {
       for (const [j, b] of other.segments.entries()) {
         if (a.vertical === b.vertical) {
-          if (Math.abs(a.lane - b.lane) >= 7) continue;
+          const separation = Math.abs(a.lane - b.lane);
+          if (separation >= 7) continue;
           const overlap = Math.min(a.end, b.end) - Math.max(a.start, b.start);
           if (overlap <= 0) continue;
+          // A long access connection can otherwise score well by painting
+          // over an unrelated requirement. Preserve the independent tracks.
+          if (
+            (edge.access || other.access) &&
+            edge.source !== other.source &&
+            separation < edgeStyle.strokeWidth &&
+            overlap > edgeStyle.strokeWidth
+          ) {
+            cost += 10_000;
+          }
           const sharedTrunk =
             edge.source === other.source &&
             edge.alternative === other.alternative &&

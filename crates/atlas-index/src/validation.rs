@@ -247,11 +247,12 @@ pub fn validate_reference(c: &Connection) -> Result<ArtifactValidationReport, In
         let (relationship_count, declared_grants) =
             validate_relationships(c, id, &input.record, &reference_index)?;
         relationships += relationship_count;
-        let expected_progression = if crate::reference_pack_applies(
+        let applies = crate::reference_pack_applies(
             context.reference_preparation.as_ref(),
             "pf2e",
             input.record.key().pack().as_str(),
-        ) {
+        );
+        let expected_progression = if applies {
             access
                 .observe(&input.record, &input.content, &declared_grants)
                 .map_err(IndexError::Invalid)?;
@@ -264,12 +265,21 @@ pub fn validate_reference(c: &Connection) -> Result<ArtifactValidationReport, In
         } else {
             None
         };
-        if expected_progression.is_some() || stored_progression.contains(&id) {
+        let skill_grants = if applies {
+            atlas_record::progression::fixed_skill_grants(&input.record)
+        } else {
+            Vec::new()
+        };
+        if expected_progression.is_some()
+            || !skill_grants.is_empty()
+            || stored_progression.contains(&id)
+        {
             relationships += crate::progression::validate(
                 c,
                 id,
                 &input.record,
                 expected_progression.as_ref(),
+                &skill_grants,
                 &input.content,
             )?;
         }
@@ -623,9 +633,8 @@ fn validate_relationships(
         atlas_record::source_record::resolve_source_relationships(record, Some(reference_index));
     let mut seen = vec![false; expected.len()];
     let mut statement = c.prepare(&format!(
-        "{} WHERE o.record_id=? AND {}",
-        crate::read_content::RELATIONSHIP_SELECT,
-        crate::progression::ORDINARY_RELATIONSHIP
+        "{} WHERE o.record_id=?",
+        crate::read_content::RELATIONSHIP_SELECT
     ))?;
     let mut n = 0;
     let collect_grants = matches!(record.key().pack().as_str(), "classes" | "classfeatures");
@@ -635,9 +644,6 @@ fn validate_relationships(
         n += 1;
         if record.node_at(&stored.locator.owners).is_none() {
             return Err(bad("relationship owner is absent"));
-        }
-        if stored.details.feat_access.is_some() {
-            return Err(bad("access mechanism on an ordinary relationship"));
         }
         if stored.origin == "content" {
             // Field-local complete coverage and digest binding were already

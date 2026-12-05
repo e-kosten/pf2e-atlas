@@ -1747,10 +1747,20 @@ export const ClassScheduleKind = {
   skill_increase: 'skill_increase',
 } as const;
 
-export type NamedPrerequisiteMode = typeof NamedPrerequisiteMode[keyof typeof NamedPrerequisiteMode];
+export type ProgressionLinkType = typeof ProgressionLinkType[keyof typeof ProgressionLinkType];
 
 
-export const NamedPrerequisiteMode = {
+export const ProgressionLinkType = {
+  prerequisites: 'prerequisites',
+  offers: 'offers',
+  grants: 'grants',
+  required_dedications: 'required_dedications',
+} as const;
+
+export type ProgressionDepth = typeof ProgressionDepth[keyof typeof ProgressionDepth];
+
+
+export const ProgressionDepth = {
   direct: 'direct',
   any_depth: 'any_depth',
   indirect: 'indirect',
@@ -1807,10 +1817,14 @@ export const QuerySetMatch = {
 } as const;
 
 export type QueryExpression = {
-  kind: 'named_prerequisite_anchor';
+  kind: 'progression_from_anchor';
+  /** @minItems 1 */
+  link_types: ProgressionLinkType[];
 } | {
-  kind: 'named_prerequisite';
-  mode: NamedPrerequisiteMode;
+  kind: 'progression_from';
+  /** @minItems 1 */
+  link_types: ProgressionLinkType[];
+  mode: ProgressionDepth;
   record_key: RecordKey;
 } | {
   kind: 'relationship';
@@ -2963,10 +2977,14 @@ export interface QueryRelationshipInputSchema {
 }
 
 export type QueryExpressionInputSchema = {
-  kind: 'named_prerequisite_anchor';
+  kind: 'progression_from_anchor';
+  /** @minItems 1 */
+  link_types: ProgressionLinkType[];
 } | {
-  kind: 'named_prerequisite';
-  mode: NamedPrerequisiteMode;
+  kind: 'progression_from';
+  /** @minItems 1 */
+  link_types: ProgressionLinkType[];
+  mode: ProgressionDepth;
   record_key: RecordKey;
 } | {
   kind: 'relationship';
@@ -5012,7 +5030,7 @@ export interface QueryLimits {
   source_bytes: number;
 }
 
-export interface NamedPrerequisiteRecordView {
+export interface ProgressionFromRecordView {
   record_key: RecordKey;
   /** @nullable */
   source?: string | null;
@@ -5076,7 +5094,7 @@ export interface FilterEditorView {
   common_field_ids: string[];
   groups: FilterEditorGroupView[];
   limits: QueryLimits;
-  named_prerequisite_records?: NamedPrerequisiteRecordView[];
+  progression_from_records?: ProgressionFromRecordView[];
   relationship_clauses: RelationshipClausePresentationView[];
   search_toolbar?: SearchFilterToolbarView;
   sense_qualifiers?: SenseQualifierView[];
@@ -5660,6 +5678,8 @@ export interface ProgressionRequirementView {
   link_suffix?: string;
   navigation?: RecordNavigationView;
   path: string;
+  /** Stable typed identity for graph traversal, separate from the authored path. */
+  subject_key?: string;
 }
 
 export interface ProgressionWitnessView {
@@ -5756,6 +5776,78 @@ export interface ProgressionAvailableThroughView {
   ancestry_routes: ProgressionPageView;
 }
 
+export type ProgressionGraphSubject = {
+  kind: 'record';
+  record_key: string;
+} | {
+  key: string;
+  kind: 'requirement';
+};
+
+export interface ProgressionGraphNodeView {
+  kind: ProgressionRequirementKind;
+  label: string;
+  /**
+     * @minimum 0
+     * @nullable
+     */
+  level?: number | null;
+  navigation?: RecordNavigationView | null;
+  subject: ProgressionGraphSubject;
+}
+
+export type ProgressionPathAccessKind = typeof ProgressionPathAccessKind[keyof typeof ProgressionPathAccessKind];
+
+
+export const ProgressionPathAccessKind = {
+  offer: 'offer',
+  grant: 'grant',
+  required_dedication: 'required_dedication',
+  declared_grant: 'declared_grant',
+  rank_increase: 'rank_increase',
+  reference: 'reference',
+  companion_access: 'companion_access',
+} as const;
+
+export interface ProgressionPathAccessView {
+  evidence?: RecordNavigationView | null;
+  evidence_location?: ContentLocationView;
+  /**
+     * @minimum 0
+     * @nullable
+     */
+  feat_level?: number | null;
+  id: string;
+  kind: ProgressionPathAccessKind;
+  label: string;
+  /**
+     * @minimum 0
+     * @nullable
+     */
+  level?: number | null;
+  notes?: string[];
+  /**
+     * @minimum 0
+     * @nullable
+     */
+  selector_level?: number | null;
+}
+
+export interface ProgressionGraphLinkView {
+  neighbor: ProgressionGraphNodeView;
+  route: ProgressionPathAccessView;
+}
+
+export interface ProgressionGraphPageView {
+  dependents: ProgressionEntryView[];
+  links: ProgressionGraphLinkView[];
+  /**
+     * @minimum 0
+     * @nullable
+     */
+  next_offset?: number | null;
+}
+
 export interface ProgressionInlineLinkView {
   field: string;
   /** Display casing when it differs from the written text used to locate the link. */
@@ -5794,9 +5886,29 @@ export interface ProgressionOverviewView {
   access_pools: ProgressionAccessPoolView[];
   ancestry_feat_pools: ProgressionPoolView[];
   available_through: ProgressionAvailableThroughView;
+  has_graph_paths?: boolean;
   pool_preview?: ProgressionPoolPageView;
   prerequisites: ProgressionRequirementView[];
   required_by: ProgressionPageView;
+}
+
+export type ProgressionPathDirection = typeof ProgressionPathDirection[keyof typeof ProgressionPathDirection];
+
+
+export const ProgressionPathDirection = {
+  incoming: 'incoming',
+  outgoing: 'outgoing',
+} as const;
+
+export interface ProgressionPathEntryView {
+  access: ProgressionPathAccessView[];
+  record: ProgressionEntryView;
+}
+
+export interface ProgressionPathPageView {
+  entries: ProgressionPathEntryView[];
+  /** @minimum 0 */
+  next_offset?: number;
 }
 
 export type ProgressionRead = {
@@ -5818,6 +5930,17 @@ export type ProgressionRead = {
   kind: 'ancestry_routes';
   /** @minimum 0 */
   offset: number;
+} | {
+  direction: ProgressionPathDirection;
+  kind: 'paths';
+  /** @minimum 0 */
+  offset: number;
+} | {
+  direction: ProgressionPathDirection;
+  kind: 'graph';
+  /** @minimum 0 */
+  offset: number;
+  subject: ProgressionGraphSubject;
 } | {
   kind: 'pool';
   /** @minimum 0 */
@@ -5854,6 +5977,17 @@ export type ProgressionResult = ProgressionOverviewView & {
 } | {
   kind: 'ancestry_routes';
   page: ProgressionPageView;
+} | {
+  direction: ProgressionPathDirection;
+  kind: 'paths';
+  page: ProgressionPathPageView;
+} | {
+  direction: ProgressionPathDirection;
+  kind: 'graph';
+  /** @minimum 0 */
+  offset: number;
+  page: ProgressionGraphPageView;
+  subject: ProgressionGraphSubject;
 } | ProgressionPoolPageView & {
   kind: 'pool';
 };
@@ -5886,6 +6020,7 @@ export interface RecordDetailRequest {
 
 export interface RecordProgressionHintView {
   has_access?: boolean;
+  has_graph_only_paths?: boolean;
   has_prerequisite_dependents: boolean;
   inline_links: ProgressionInlineLinkView[];
 }
@@ -6439,6 +6574,27 @@ export const SearchRanking = {
   rrf: 'rrf',
   score: 'score',
 } as const;
+
+export type SearchRecoveryAction = {
+  kind: 'clear_filters';
+} | {
+  kind: 'spelling';
+  queries: string[];
+};
+
+export interface SearchRecoveryRequest {
+  expected_artifact_generation: string;
+  filter?: QueryPredicateInputSchema | null;
+  include_journal_pages: boolean;
+  mode: RetrievalModeView;
+  query: string;
+  search_content: SearchContentScope;
+}
+
+export interface SearchRecoveryView {
+  action: SearchRecoveryAction | null;
+  artifact_generation: string;
+}
 
 /**
  * Amount of evidence to materialize after ranking a result page.
@@ -10638,6 +10794,41 @@ return fetchGenerated<SearchResultsPage>(getSearchPageUrl(),
     method: 'POST',
     headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
     body: JSON.stringify(searchResultsRequest)
+  }
+);}
+
+
+
+export const getSearchRecoveryUrl = () => {
+
+
+
+
+  return `/api/search/recovery`
+}
+
+export const searchRecovery = async (searchRecoveryRequest: SearchRecoveryRequest, options?: Parameters<typeof fetchGenerated>[1]): Promise<SearchRecoveryView> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return fetchGenerated<SearchRecoveryView>(getSearchRecoveryUrl(),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(searchRecoveryRequest)
   }
 );}
 

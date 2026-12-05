@@ -174,7 +174,9 @@ export function RecordReadingWorkspace({
   }
   const accessLabel = detail?.progression?.has_prerequisite_dependents
     ? "Dependent feats"
-    : "Feat access";
+    : detail?.progression?.has_graph_only_paths
+      ? "Progression graph"
+      : "Feat access";
   const accessLink =
     scope &&
     detail &&

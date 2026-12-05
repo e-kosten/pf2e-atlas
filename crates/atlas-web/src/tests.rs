@@ -2195,6 +2195,149 @@ async fn exact_search_is_model_free_filtered_and_generation_bound() {
 }
 
 #[tokio::test]
+async fn search_recovery_clears_filters_only_for_an_excluded_exact_match() {
+    let fixture = Fixture::with_exact_names();
+    let generation = fixture.service.readiness().artifact_generation.unwrap();
+    let fire = json!({"kind":"set_match","field":"traits","op":"includes_any","values":["fire"]});
+    let spell = json!({"kind":"in","field":"kind","values":["spell"]});
+    for (query, filter, expected) in [
+        ("Test Action 1", json!(null), json!(null)),
+        ("Test Action 1", fire.clone(), json!(null)),
+        (
+            "Test Action 1",
+            spell.clone(),
+            json!({"kind":"clear_filters"}),
+        ),
+        ("Alternate 0", fire.clone(), json!({"kind":"clear_filters"})),
+        (
+            "Bremble",
+            fire.clone(),
+            json!({"kind":"spelling","queries":["Bramble"]}),
+        ),
+        ("Hnut Pery", fire, json!(null)),
+        ("a missing record", spell, json!(null)),
+    ] {
+        let (status, response) = fixture
+            .json(
+                Method::POST,
+                "/api/search/recovery",
+                Some(json!({
+                    "query": query, "filter": filter, "mode": "hybrid", "search_content":"all",
+                    "include_journal_pages": true, "expected_artifact_generation": generation,
+                })),
+            )
+            .await;
+        assert_eq!(status, StatusCode::OK, "{response}");
+        assert_eq!(response["action"], expected, "{query} {filter}");
+    }
+    let (status, _) = fixture
+        .json(
+            Method::POST,
+            "/api/search/recovery",
+            Some(json!({
+                "query":"Test Action 1", "mode":"hybrid","search_content":"all",
+                "include_journal_pages":true,"expected_artifact_generation":"stale",
+            })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CONFLICT);
+}
+
+#[tokio::test]
+async fn search_recovery_offers_whole_queries_without_embeddings() {
+    let fixture = Fixture::with_exact_names();
+    let generation = fixture.service.readiness().artifact_generation.unwrap();
+    for (query, mode, expected) in [
+        (
+            "Treaet Woudns",
+            "hybrid",
+            json!({"kind":"spelling","queries":["Treat Wounds"]}),
+        ),
+        (
+            "spellls that let me tleeport",
+            "hybrid",
+            json!({"kind":"spelling","queries":["spells that let me teleport"]}),
+        ),
+        ("spellls that let me tleeport", "lexical", json!(null)),
+        (
+            "tleeport silently past Kyzvra",
+            "hybrid",
+            json!({"kind":"spelling","queries":["teleport silently past Kyzvra"]}),
+        ),
+        (
+            "Bremble",
+            "hybrid",
+            json!({"kind":"spelling","queries":["Bramble","Brimble"]}),
+        ),
+        (
+            "Lightning Blot",
+            "hybrid",
+            json!({"kind":"spelling","queries":["Lightning Bolt"]}),
+        ),
+        (
+            "Ligthning Blot",
+            "hybrid",
+            json!({"kind":"spelling","queries":["Lightning Bolt"]}),
+        ),
+        (
+            "Summon Fye",
+            "hybrid",
+            json!({"kind":"spelling","queries":["Summon Fey"]}),
+        ),
+        (
+            "Faer",
+            "hybrid",
+            json!({"kind":"spelling","queries":["Fear"]}),
+        ),
+        ("Zorbt", "hybrid", json!(null)),
+        ("Summon Fly", "hybrid", json!(null)),
+        ("lightning ball", "hybrid", json!(null)),
+        ("fye", "hybrid", json!(null)),
+        ("an unfamiliar respec", "hybrid", json!(null)),
+        (
+            "Some prety long thing with a tpyo",
+            "hybrid",
+            json!({"kind":"spelling","queries":["Some pretty long thing with a typo","Some prey long thing with a typo","Some piety long thing with a typo"]}),
+        ),
+        (
+            "build a new house with enough spce for our supplies",
+            "hybrid",
+            json!({"kind":"spelling","queries":[
+                "build a new house with enough space for our supplies",
+                "build a new house with enough spec for our supplies",
+                "build a new house with enough spice for our supplies"
+            ]}),
+        ),
+        (
+            "\"enough\" spce \"for\"",
+            "hybrid",
+            json!({"kind":"spelling","queries":[
+                "\"enough\" spec \"for\"", "\"enough\" space \"for\"", "\"enough\" spice \"for\""
+            ]}),
+        ),
+        ("\"Treaet Woudns\"", "hybrid", json!(null)),
+        ("actions:abcdefghijklmnop", "hybrid", json!(null)),
+        ("a\u{301}tleeport", "hybrid", json!(null)),
+        ("átleeport", "hybrid", json!(null)),
+        ("find achem", "hybrid", json!(null)),
+        ("tReAt Wounds", "hybrid", json!(null)),
+    ] {
+        let (status, response) = fixture
+            .json(
+                Method::POST,
+                "/api/search/recovery",
+                Some(json!({
+                    "query":query, "mode":mode,"search_content":"all",
+                    "include_journal_pages":true,"expected_artifact_generation":generation,
+                })),
+            )
+            .await;
+        assert_eq!(status, StatusCode::OK, "{response}");
+        assert_eq!(response["action"], expected, "{query}");
+    }
+}
+
+#[tokio::test]
 async fn search_page_bounds_and_lexical_defaults_match_the_request_contract() {
     let fixture = Fixture::new();
     let text = json!({"kind":"text_search", "query":"Record", "mode":"lexical"});
@@ -3016,12 +3159,48 @@ async fn progression_transport_checks_root_and_generation() {
     assert_eq!(view["result"]["prerequisites"], json!([]));
     assert_eq!(view["record"]["navigation"]["record_key"], ACTION);
 
+    let graph = |key, offset| {
+        json!({"kind":"graph", "subject":{"kind":"requirement", "key":key},
+               "direction":"outgoing", "offset":offset})
+    };
+    let trained_medicine = r#"{"kind":"proficiency","minimum":"trained","subject":{"kind":"skill","name":"Medicine"}}"#;
+    let (status, view) = fixture
+        .json(
+            Method::POST,
+            "/api/records/progression",
+            Some(request(ACTION, generation, graph(trained_medicine, 0))),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{view}");
+    assert_eq!(
+        view["result"]["page"]["links"][0]["neighbor"]["label"],
+        "Expert in Medicine"
+    );
+
     for (key, generation, read, expected) in [
         (
             ACTION,
             &json!("stale-generation"),
             json!({"kind":"overview"}),
             StatusCode::CONFLICT,
+        ),
+        (
+            ACTION,
+            &json!("stale-generation"),
+            graph(trained_medicine, 0),
+            StatusCode::CONFLICT,
+        ),
+        (
+            ACTION,
+            generation,
+            graph("unknown", 0),
+            StatusCode::BAD_REQUEST,
+        ),
+        (
+            ACTION,
+            generation,
+            graph(trained_medicine, 1),
+            StatusCode::BAD_REQUEST,
         ),
         (
             ACTION,

@@ -23,6 +23,8 @@ import type {
   EncounterMutationView,
   ExactSearchRequest,
   ExactSearchView,
+  SearchRecoveryRequest,
+  SearchRecoveryView,
   FilterEditorView,
   FilterSavedListRequest,
   FilterValueListView,
@@ -124,6 +126,13 @@ export function searchExact(
   signal?: AbortSignal,
 ): Promise<ExactSearchView> {
   return http.searchExact(checkRequest(request), { signal, intent: "read" });
+}
+
+export function searchRecovery(
+  request: SearchRecoveryRequest,
+  signal?: AbortSignal,
+): Promise<SearchRecoveryView> {
+  return http.searchRecovery(checkRequest(request), { signal, intent: "read" });
 }
 
 export function getSimilaritySource(

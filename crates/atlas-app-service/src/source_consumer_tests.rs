@@ -758,7 +758,7 @@ fn list_results_are_body_free_and_only_product_summaries_are_serialized() {
 }
 
 #[test]
-fn missing_named_prerequisite_retains_the_saved_list_and_allows_filter_recovery() {
+fn missing_progression_from_retains_the_saved_list_and_allows_filter_recovery() {
     let f =
         fixture_worker_with_executor(RetrievalExecutor::from_test_fixture_factory(1, 16, || {
             Ok(open_source_fixture(
@@ -792,7 +792,7 @@ fn missing_named_prerequisite_retains_the_saved_list_and_allows_filter_recovery(
             sort: None,
             query: None,
             filter: Some(serde_json::from_value(json!({"kind": "all_of", "children": [
-              {"kind": "named_prerequisite", "record_key": "feats-srd:missing000000000", "mode": "indirect"},
+              {"kind": "progression_from", "record_key": "feats-srd:missing000000000", "link_types": ["prerequisites"], "mode": "indirect"},
               sibling.clone()
             ]})).unwrap()),
         },
@@ -802,7 +802,7 @@ fn missing_named_prerequisite_retains_the_saved_list_and_allows_filter_recovery(
     assert!(filtered.items.is_empty());
     let error = filtered.reference_error.unwrap();
     assert_eq!(error.code, AppErrorCode::InvalidRequest);
-    assert!(error.message.contains("named prerequisite"));
+    assert!(error.message.contains("progression start"));
     let recovered = f
         .worker
         .filter_saved_list(

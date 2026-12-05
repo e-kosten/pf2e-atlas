@@ -7,6 +7,7 @@ import {
   isPrimaryActivation,
   navigatePath,
   destinationHref,
+  type Destination,
 } from "../../app/navigation";
 import { AtlasLink } from "../../app/AtlasLink";
 import {
@@ -24,7 +25,7 @@ import { SpellRankControl } from "./SpellRankControl";
 import { SpellRankValue } from "./SpellRankValue";
 import { recordReadingIdentity } from "./useRetainedRecord";
 import { RecordProvenanceAction } from "./RecordProvenanceAction";
-import type { ReactNode, Ref } from "react";
+import type { MouseEvent, ReactNode, Ref } from "react";
 import { Button, Collapse, ConfigProvider } from "antd";
 import type {
   NamedCreatureLinksView,
@@ -280,7 +281,7 @@ export function RecordIdentity({
   namedCreatureLinks,
   dependentFeatsLink,
   onIdentityReference,
-  onEquipmentFamilyNavigate,
+  onFamilyNavigate,
   classification,
   rankControl,
   actionCost,
@@ -306,7 +307,7 @@ export function RecordIdentity({
   namedCreatureLinks?: NamedCreatureLinksView;
   dependentFeatsLink?: ReactNode;
   onIdentityReference?: RecordReferenceHandler;
-  onEquipmentFamilyNavigate?: () => void;
+  onFamilyNavigate?: (event: MouseEvent<HTMLElement>, destination: Destination) => void;
   stacked?: boolean;
   headingRef?: Ref<HTMLHeadingElement>;
   headingId?: string;
@@ -332,7 +333,12 @@ export function RecordIdentity({
   const source = identity?.publication?.trim();
   const scenario = identity?.creature_display;
   const scenarioContext = scenario?.scenario_context;
-  const showFamily = equipmentFamily || creatureFamily?.show_reader_link;
+  const familyDestination =
+    creatureFamily && (equipmentFamily || creatureFamily.show_reader_link)
+      ? creatureFamilyDestination(creatureFamily.id)
+      : equipmentFamily
+        ? equipmentFamilyDestination(equipmentFamily.id)
+        : undefined;
   const showSource =
     source &&
     !(
@@ -368,24 +374,23 @@ export function RecordIdentity({
       }
       attribution={
         <div className="record-reference__attribution">
-          {(showFamily || scenarioContext) && (
+          {(familyDestination || scenarioContext) && (
             <div className="record-reference__context">
-              {showFamily && (
+              {familyDestination && (
                 <p className="record-reference__family">
                   Family:{" "}
                   <AtlasLink
-                    {...(creatureFamily
-                      ? creatureFamilyDestination(creatureFamily.id)
-                      : equipmentFamilyDestination(equipmentFamily!.id))}
+                    {...familyDestination}
                     onClick={(event) => {
-                      if (isPrimaryActivation(event)) onEquipmentFamilyNavigate?.();
+                      if (isPrimaryActivation(event))
+                        onFamilyNavigate?.(event, familyDestination);
                     }}
                   >
                     {creatureFamily?.name ?? equipmentFamily?.name}
                   </AtlasLink>
                 </p>
               )}
-              {showFamily && scenarioContext && (
+              {familyDestination && scenarioContext && (
                 <span
                   className="record-reference__context-separator"
                   aria-hidden="true"
@@ -518,7 +523,7 @@ export function RecordPresentationIdentity({
   namedCreatureLinks,
   dependentFeatsLink,
   onIdentityReference,
-  onEquipmentFamilyNavigate,
+  onFamilyNavigate,
   root,
   selection,
   relationships = [],
@@ -540,7 +545,7 @@ export function RecordPresentationIdentity({
   namedCreatureLinks?: NamedCreatureLinksView;
   dependentFeatsLink?: ReactNode;
   onIdentityReference?: RecordReferenceHandler;
-  onEquipmentFamilyNavigate?: () => void;
+  onFamilyNavigate?: (event: MouseEvent<HTMLElement>, destination: Destination) => void;
   root?: RecordSummaryView;
   selection?: RecordNavigationView;
   relationships?: RecordRelationshipView[];
@@ -605,7 +610,7 @@ export function RecordPresentationIdentity({
       namedCreatureLinks={namedCreatureLinks}
       dependentFeatsLink={dependentFeatsLink}
       onIdentityReference={onIdentityReference}
-      onEquipmentFamilyNavigate={onEquipmentFamilyNavigate}
+      onFamilyNavigate={onFamilyNavigate}
       badgeExplanations={
         identityChanges?.length
           ? identityChanges.map((change) => (

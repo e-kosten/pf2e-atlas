@@ -8,7 +8,11 @@ import type {
 import type { GraphOrientation } from "./progressionGraphOrientation";
 
 export type GraphViewport = { x: number; y: number; zoom: number };
-export type PaintedGraph = { orientation: GraphOrientation; layout: GraphLayout };
+export type PaintedGraph = {
+  orientation: GraphOrientation;
+  layout: GraphLayout;
+  layoutRevision?: symbol;
+};
 export type GraphCamera = { viewport: GraphViewport; painted: PaintedGraph };
 export type ExpansionFraming = { anchor: string; before: GraphLayout };
 
