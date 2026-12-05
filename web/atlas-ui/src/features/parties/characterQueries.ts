@@ -7,7 +7,7 @@ import {
 } from "@tanstack/react-query";
 import { getCharacter, getCharacters, savePcAbilityLink } from "../../api/atlasApi";
 import type { PcReferenceView } from "../../generated/atlas";
-import type { AbilityLinkChange } from "./PcAbilityBrowser";
+import type { AbilityLinkChange } from "./CharacterRuleLinksModal";
 import { referenceQueryMeta } from "../../shared/queries/referenceQueries";
 
 export function useCharacters(enabled = true) {

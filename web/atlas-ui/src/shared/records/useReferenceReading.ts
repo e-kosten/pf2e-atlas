@@ -74,6 +74,7 @@ export function useReferenceReading(
   epoch = 0,
   ownerGeneration?: string | null,
   sectionRenderingRecord?: string,
+  includeCharacterSheet = false,
 ) {
   const [session, dispatch] = useReducer(
     (
@@ -173,6 +174,7 @@ export function useReferenceReading(
     generation,
     request?.fields,
     renderSections,
+    includeCharacterSheet,
   );
   const client = useQueryClient();
   // A cold link may already have opened this exact document. Preserve its
@@ -185,6 +187,7 @@ export function useReferenceReading(
           undefined,
           request.fields,
           renderSections,
+          includeCharacterSheet,
         )
       : undefined;
   const latest = currentOptions

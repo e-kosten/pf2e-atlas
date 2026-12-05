@@ -1,7 +1,13 @@
 import { Button } from "antd";
 import { useNavigate } from "@tanstack/react-router";
 import { useLayoutEffect, useRef, useState } from "react";
-import { PcAbilityBrowser, type AbilityNavigation } from "./PcAbilityBrowser";
+import {
+  CharacterRuleLinksModal,
+  hasImportedRuleLinks,
+  reviewRuleLinksLabel,
+  type AbilityNavigation,
+  type RuleLinksModalHandle,
+} from "./CharacterRuleLinksModal";
 import { charactersDestination } from "../../app/destinations";
 import { restoreOverlayFocus } from "../../shared/ui/overlays/restoreOverlayFocus";
 import { usePageTitle } from "../../shared/browser/usePageTitle";
@@ -11,7 +17,7 @@ import { LoadingStatus } from "../../shared/ui/LoadingStatus";
 import { useSavedWritesPaused } from "../../shared/feedback/SavedWritesPaused";
 import { EntityActionsMenu } from "../../shared/ui/actions/EntityActionsMenu";
 import { useDeleteCharacter } from "./useDeleteCharacter";
-import { SavedCharacterSheet } from "./CharacterSheet";
+import { SavedCharacterSheet } from "../../shared/characters/CharacterSheet";
 import { CharacterEditor } from "./CharacterEditor";
 import { CharacterMemberships } from "./CharactersPage";
 import {
@@ -23,15 +29,14 @@ import { CharacterSectionNav } from "./CharacterSectionNav";
 import { PathbuilderImport } from "./PathbuilderImport";
 import type { PcReferenceView } from "../../generated/atlas";
 
-const shortCharacterHeight = 520;
-const shortCharacterWorkspace = `(max-height: ${shortCharacterHeight}px)`;
+const scrollableCharacterWorkspace = "(max-height: 520px), (max-width: 600px)";
 
 type CharacterScrollPosition = { pane: HTMLElement; offset: number };
 
 function useCharacterWorkspaceScroll() {
   const workspace = useRef<HTMLDivElement>(null);
   const [scrollPage, setScrollPage] = useState(
-    () => window.matchMedia(shortCharacterWorkspace).matches,
+    () => window.matchMedia(scrollableCharacterWorkspace).matches,
   );
   const handoff = useRef<CharacterScrollPosition | undefined>(undefined);
   const pagePosition = useRef<CharacterScrollPosition | undefined>(undefined);
@@ -42,13 +47,11 @@ function useCharacterWorkspaceScroll() {
     if (!root || !page) return;
     const workspaceRoot = root;
     const pageScroller = page;
-    const media = window.matchMedia(shortCharacterWorkspace);
+    const media = window.matchMedia(scrollableCharacterWorkspace);
 
     function currentPane() {
       const panes = Array.from(
-        workspaceRoot.querySelectorAll<HTMLElement>(
-          ".character-sheet__pane, .reference-results__scroll, .reference-reader__scroll",
-        ),
+        workspaceRoot.querySelectorAll<HTMLElement>(".character-sheet__pane"),
       ).filter((pane) => pane.getClientRects().length > 0);
       return (
         panes.find((candidate) => candidate.contains(document.activeElement)) ??
@@ -59,11 +62,7 @@ function useCharacterWorkspaceScroll() {
 
     function rememberPagePosition() {
       // The browser may clamp the outer scroll position before the resize event.
-      if (
-        window.innerHeight > shortCharacterHeight ||
-        !workspaceRoot.hasAttribute("data-scroll-page")
-      )
-        return;
+      if (!media.matches || !workspaceRoot.hasAttribute("data-scroll-page")) return;
       const previousPane = pagePosition.current?.pane;
       const pane = previousPane?.getClientRects().length ? previousPane : currentPane();
       if (pane) {
@@ -169,6 +168,10 @@ function CharacterDocument({
   navigation: AbilityNavigation;
 }) {
   const actions = useRef<HTMLButtonElement>(null);
+  const ruleLinks = useRef<RuleLinksModalHandle>(null);
+  const importContent = useRef<HTMLDivElement>(null);
+  const importSaved = useRef(false);
+  const hasRules = hasImportedRuleLinks(character);
   const paused = useSavedWritesPaused();
   const link = useSavedAbilityLink(
     character,
@@ -182,14 +185,19 @@ function CharacterDocument({
     opener: HTMLElement | null;
   }>();
   function show(mode: "edit" | "import", opener: HTMLElement | null = actions.current) {
+    importSaved.current = false;
     opener?.focus({ preventScroll: true });
     setEdit({ mode, baseline: character, opener });
   }
   function closeEditor() {
+    const closingDialog =
+      importContent.current?.closest<HTMLElement>('[role="dialog"]');
+    // The saved sheet can replace the import action after the dialog closes.
+    const opener = importSaved.current ? null : edit?.opener;
     setEdit(undefined);
     restoreOverlayFocus(
-      () => (edit?.opener?.isConnected ? edit.opener : actions.current),
-      undefined,
+      () => (opener?.isConnected ? opener : actions.current),
+      closingDialog,
     );
   }
   return (
@@ -205,6 +213,7 @@ function CharacterDocument({
             items={[
               { key: "edit", label: "Edit name and level", disabled: paused },
               { key: "import", label: "New import from Pathbuilder", disabled: paused },
+              ...(hasRules ? [{ key: "rule-links", label: reviewRuleLinksLabel }] : []),
               {
                 key: "delete",
                 label: "Delete character",
@@ -215,6 +224,8 @@ function CharacterDocument({
             onAction={(key, opener) => {
               if (key === "edit" || key === "import") {
                 show(key, opener);
+              } else if (key === "rule-links") {
+                ruleLinks.current?.review(opener);
               } else {
                 deletion.confirmDelete(character, character.character_revision);
               }
@@ -231,7 +242,7 @@ function CharacterDocument({
       <SavedCharacterSheet
         character={character}
         headingLevel={character.level}
-        defaultTab="stats"
+        onRuleTarget={(target) => ruleLinks.current?.find(target)}
         emptySheetAction={
           <Button
             type="primary"
@@ -242,17 +253,15 @@ function CharacterDocument({
           </Button>
         }
         refreshCharacter={refreshCharacter}
-        abilityRoute={{ active: Boolean(navigation.view), close: navigation.close }}
-        abilities={(active) => (
-          <PcAbilityBrowser
-            navigation={navigation}
-            doc={character}
-            revision={character.character_revision}
-            link={link}
-            blocked={paused}
-            active={active}
-          />
-        )}
+      />
+      <CharacterRuleLinksModal
+        ref={ruleLinks}
+        fallbackFocus={actions}
+        navigation={navigation}
+        doc={character}
+        revision={character.character_revision}
+        link={link}
+        blocked={paused}
       />
       {deletion.dialog}
       {edit?.mode === "edit" && (
@@ -263,7 +272,14 @@ function CharacterDocument({
         />
       )}
       {edit?.mode === "import" && (
-        <PathbuilderImport character={edit.baseline} onClose={closeEditor} />
+        <PathbuilderImport
+          character={edit.baseline}
+          contentRef={importContent}
+          onClose={closeEditor}
+          onSaved={() => {
+            importSaved.current = true;
+          }}
+        />
       )}
     </>
   );

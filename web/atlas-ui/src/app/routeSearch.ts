@@ -93,17 +93,15 @@ export function encounterIndexSearch(
   return { view: value === "archived" ? "archived" : "active" };
 }
 
-export type CharacterAbilityView = {
-  kind: "read" | "find";
-  abilityKey: string;
-  query?: string;
-};
+export type CharacterAbilityView =
+  { kind: "links" } | { kind: "read" | "find"; abilityKey: string; query?: string };
 
 export function characterAbilityView(
   search: AtlasSearchParams,
 ): CharacterAbilityView | null {
   const abilityKey = singleton(search, "ability")?.trim();
   const kind = singleton(search, "view");
+  if (kind === "links") return { kind };
   if (kind !== undefined && kind !== "read" && kind !== "find")
     throw new RouteSearchError("view");
   if (!abilityKey || !kind) return null;
@@ -115,6 +113,7 @@ export function characterAbilitySearch(
   view?: CharacterAbilityView | null,
 ): AtlasSearchParams {
   if (!view) return {};
+  if (view.kind === "links") return { view: view.kind };
   const search: AtlasSearchParams = { ability: view.abilityKey, view: view.kind };
   if (view.kind === "find" && view.query !== undefined) search.q = view.query.trim();
   return search;

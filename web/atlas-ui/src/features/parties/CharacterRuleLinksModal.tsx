@@ -1,10 +1,13 @@
 import { literalInputProps } from "../../shared/ui/forms/literalInputProps";
 import { useContextualBack } from "../../app/contextualBack";
-import type { CharacterAbilityView as AbilityView } from "../../app/routeSearch";
+import type { CharacterAbilityView } from "../../app/routeSearch";
 import { readingView, type RecordExploreTab } from "../../app/urlState";
 import { Button, Dropdown, Input, List, Space, Typography } from "antd";
+import { useRouter } from "@tanstack/react-router";
 import { Ellipsis } from "lucide-react";
 import {
+  useEffect,
+  useEffectEvent,
   useId,
   useImperativeHandle,
   useLayoutEffect,
@@ -13,6 +16,7 @@ import {
   useState,
   type ReactNode,
   type Ref,
+  type RefObject,
 } from "react";
 import type {
   PcAbilitySelection,
@@ -20,6 +24,9 @@ import type {
   PcReferenceView,
 } from "../../generated/atlas";
 import { ErrorNotice } from "../../shared/feedback/ErrorNotice";
+import type { RuleLinkTarget } from "../../shared/characters/CharacterSheetParts";
+import { AtlasModal } from "../../shared/ui/overlays/AtlasModal";
+import { restoreOverlayFocus } from "../../shared/ui/overlays/restoreOverlayFocus";
 import { isArtifactGenerationChanged } from "../../shared/queries/referenceQueries";
 import { BrowseReader } from "../../shared/records/BrowseReader";
 import { BrowsePaneHeader } from "../../shared/records/BrowsePaneHeader";
@@ -34,18 +41,33 @@ import {
 } from "../../shared/records/useReferenceReading";
 import { AbilityRulePicker } from "./AbilityRulePicker";
 
-export type { CharacterAbilityView as AbilityView } from "../../app/routeSearch";
+type AbilityView = Exclude<CharacterAbilityView, { kind: "links" }>;
 export type AbilityNavigation = {
-  view: AbilityView | null;
-  open: (view: AbilityView) => void;
+  view: CharacterAbilityView | null;
+  canReturnToReview: boolean;
+  open: (view: CharacterAbilityView) => void;
+  back: () => void;
   close: () => void;
 };
 
 type AbilityDocument = Pick<PcReferenceView, "sections" | "imported">;
 type AbilityFrame = {
-  view: AbilityView;
+  view: CharacterAbilityView;
+  fromReview?: boolean;
   explore?: { identity: string; tab?: RecordExploreTab };
 };
+export type RuleLinksModalHandle = {
+  review: (opener: HTMLElement) => void;
+  find: (target: RuleLinkTarget) => void;
+  retire: () => void;
+};
+
+export function hasImportedRuleLinks(doc?: AbilityDocument | null) {
+  return Boolean(doc?.sections.some((section) => section.abilities.length));
+}
+
+export const reviewRuleLinksLabel = "Review imported rule links";
+
 export type AbilityLinkChange = {
   abilityKey: string;
   selection: PcAbilitySelection;
@@ -61,9 +83,8 @@ type AbilityLinkMutation = {
 const abilityLabel = (ability: PcAbilityView) =>
   ability.choice ? `${ability.label} (${ability.choice})` : ability.label;
 
-export function PcAbilityBrowser({
+export function CharacterRuleLinksModal({
   doc,
-  toolbar,
   link,
   linkErrorAction,
   blocked = false,
@@ -73,10 +94,10 @@ export function PcAbilityBrowser({
   generation,
   revision,
   onReviewImport,
-  retireHistoryRef,
+  ref,
+  fallbackFocus,
 }: {
   doc?: AbilityDocument | null;
-  toolbar?: ReactNode;
   link: AbilityLinkMutation;
   linkErrorAction?: ReactNode;
   blocked?: boolean;
@@ -86,7 +107,8 @@ export function PcAbilityBrowser({
   generation?: string;
   revision?: number;
   onReviewImport?: () => void;
-  retireHistoryRef?: Ref<() => void>;
+  ref?: Ref<RuleLinksModalHandle>;
+  fallbackFocus: RefObject<HTMLElement | null>;
 }) {
   const titleId = useId();
   const [filter, setFilter] = useState("");
@@ -97,27 +119,32 @@ export function PcAbilityBrowser({
     setLocalFrame(frame);
   }
   const requestedView = navigation ? navigation.view : (localFrame?.view ?? null);
+  const modalOpen = active && requestedView !== null;
+  const history = useRouter({ warn: false })?.history;
+  const task = requestedView?.kind === "links" ? null : requestedView;
   const sections = doc?.sections;
   const abilities = useMemo(
     () => sections?.flatMap((section) => section.abilities) ?? [],
     [sections],
   );
   const selected = abilities.find(
-    (ability) => ability.ability_key === requestedView?.abilityKey,
+    (ability) => ability.ability_key === task?.abilityKey,
   );
-  const view = selected ? requestedView : null;
+  const view = selected ? task : null;
   const finding = view?.kind === "find";
+  const canReturnToReview =
+    navigation?.canReturnToReview ?? Boolean(localFrame?.fromReview);
   const recordKey =
     view?.kind === "read" && selected?.record_title ? selected.record_key : undefined;
   const reading = useReferenceReading(
     null,
-    active && Boolean(recordKey),
+    modalOpen && Boolean(recordKey),
     0,
     generation,
   );
   const selection = usePreparedReferenceSelection(
     reading,
-    active && !finding,
+    modalOpen && !finding,
     JSON.stringify([requestedView, revision]),
     generation ?? null,
   );
@@ -130,11 +157,12 @@ export function PcAbilityBrowser({
     () => currentFrame.current,
   );
   const retireHistory = abilityHistory.retire;
-  useImperativeHandle(retireHistoryRef, () => () => {
-    selection.cancel();
-    showFrame(null);
-    retireHistory(false);
-  });
+  useLayoutEffect(
+    () => () => {
+      retireHistory(false);
+    },
+    [retireHistory],
+  );
   const detail = reading.detail;
   const exploreIdentity =
     review && view?.kind === "read" && recordKey === detail?.record.record_key && detail
@@ -146,11 +174,22 @@ export function PcAbilityBrowser({
   const abilityRows = useRef(new Map<string, HTMLElement>());
   const abilityFilter = useRef<React.ComponentRef<typeof Input>>(null);
   const root = useRef<HTMLDivElement>(null);
+  const sheetOpener = useRef<{ opener: HTMLElement; anchorId?: string }>(null);
   const opener = useRef<HTMLElement | null>(null);
   const linkedAbility = useRef<string | null>(null);
-  const currentView = useRef(view);
   const previousView = useRef<AbilityView | null>(null);
-  const busy = blocked || link.isPending;
+  const [completedLink, setCompletedLink] = useState<string>();
+  const completingLink = link.isPending || completedLink !== undefined;
+  const busy = blocked || completingLink;
+  const returningAfterLink = useRef(false);
+  useLayoutEffect(() => {
+    returningAfterLink.current = false;
+    if (!modalOpen || !completingLink) return;
+    return history?.block({
+      blockerFn: () => !returningAfterLink.current,
+      enableBeforeUnload: false,
+    });
+  }, [history, completingLink, modalOpen]);
   const reviewChangedGeneration =
     onReviewImport && isArtifactGenerationChanged(selection.current?.error);
 
@@ -159,13 +198,12 @@ export function PcAbilityBrowser({
   }, [recordKey, selectRecord, view?.abilityKey]);
 
   useLayoutEffect(() => {
-    currentView.current = view;
     if (view) {
       previousView.current = view;
       return;
     }
     const previous = previousView.current;
-    if (!previous) return;
+    if (!previous || !modalOpen) return;
     const frame = requestAnimationFrame(() => {
       const linkedKey = linkedAbility.current;
       const previousRow = abilityRows.current.get(previous.abilityKey);
@@ -193,33 +231,66 @@ export function PcAbilityBrowser({
       opener.current = null;
     });
     return () => cancelAnimationFrame(frame);
-  }, [abilities, view]);
+  }, [abilities, view, modalOpen]);
 
-  function open(next: AbilityView, anchor?: HTMLElement | null) {
+  function open(next: CharacterAbilityView, anchor?: HTMLElement | null) {
     if (!view && anchor) opener.current = anchor;
     if (navigation) navigation.open(next);
     else {
       // A prepared selection can settle after the reader entered Explore.
       const previous = currentFrame.current;
-      const frame = { view: next };
-      if (!previous || previous.explore) abilityHistory.enter(previous, frame);
+      const frame = {
+        view: next,
+        fromReview: previous?.view.kind === "links" || previous?.fromReview,
+      };
+      if (!previous || previous.view.kind === "links" || previous.explore)
+        abilityHistory.enter(previous, frame);
       else abilityHistory.replaceFrame(frame);
       showFrame(frame);
     }
   }
 
-  function close() {
+  function closeTask() {
+    selection.cancel();
+    link.reset();
+    if (navigation) navigation.back();
+    else if (!abilityHistory.returnToPrevious())
+      showFrame(localFrame?.fromReview ? { view: { kind: "links" } } : null);
+  }
+
+  function returnFromReader() {
+    if (!navigation && localFrame?.fromReview && abilityHistory.returnToDepth(1))
+      return;
+    closeTask();
+  }
+
+  function closeModal() {
     selection.cancel();
     link.reset();
     if (navigation) navigation.close();
-    else if (!(review ? abilityHistory.returnToBase() : abilityHistory.back()))
-      showFrame(null);
+    else if (!abilityHistory.returnToBase()) showFrame(null);
   }
+
+  useImperativeHandle(ref, () => ({
+    review(opener) {
+      sheetOpener.current = { opener };
+      open({ kind: "links" });
+    },
+    find(target) {
+      sheetOpener.current = target;
+      open({ kind: "find", abilityKey: target.abilityKey });
+    },
+    retire() {
+      selection.cancel();
+      showFrame(null);
+      abilityHistory.retire(false);
+    },
+  }));
 
   function readDocument() {
     if (!exploring || !localFrame) return;
     if (abilityHistory.back()) return;
-    const frame = { view: localFrame.view };
+    const frame = { ...localFrame, explore: undefined };
     abilityHistory.replaceFrame(frame);
     showFrame(frame);
   }
@@ -228,7 +299,7 @@ export function PcAbilityBrowser({
     if (currentFrame.current !== localFrame) return;
     if (mode === "read") {
       readDocument();
-    } else if (active && localFrame && exploreIdentity && !exploring) {
+    } else if (modalOpen && localFrame && exploreIdentity && !exploring) {
       const frame = { ...localFrame, explore: { identity: exploreIdentity, tab } };
       abilityHistory.enter(localFrame, frame);
       showFrame(frame);
@@ -259,21 +330,23 @@ export function PcAbilityBrowser({
     link.mutate(
       { abilityKey, selection: candidate, recordTitle },
       {
-        onSuccess: () => {
-          const active = currentView.current;
-          if (active?.kind !== "find" || active.abilityKey !== abilityKey) return;
-          linkedAbility.current = abilityKey;
-          if (navigation) close();
-          else {
-            selection.cancel();
-            link.reset();
-            abilityHistory.retire();
-            showFrame(null);
-          }
-        },
+        onSuccess: () => setCompletedLink(abilityKey),
       },
     );
   }
+
+  const finishLink = useEffectEvent((abilityKey: string) => {
+    setCompletedLink(undefined);
+    if (view?.kind !== "find" || view.abilityKey !== abilityKey) return;
+    linkedAbility.current = abilityKey;
+    returningAfterLink.current = true;
+    returnFromReader();
+  });
+  useEffect(() => {
+    if (link.isPending || !completedLink) return;
+    const frame = requestAnimationFrame(() => finishLink(completedLink));
+    return () => cancelAnimationFrame(frame);
+  }, [completedLink, link.isPending]);
 
   const term = filter.trim().toLocaleLowerCase();
   const visible = (sections ?? []).flatMap((section) => {
@@ -285,7 +358,7 @@ export function PcAbilityBrowser({
     return matches.length ? [{ ...section, abilities: matches }] : [];
   });
 
-  return (
+  const content = (
     <div ref={root} className="pc-ability-browser">
       {link.error && (
         <ErrorNotice
@@ -298,11 +371,11 @@ export function PcAbilityBrowser({
           action={linkErrorAction}
         />
       )}
-      {requestedView && (!view || (view.kind === "read" && !recordKey)) && doc && (
+      {task && (!view || (view.kind === "read" && !recordKey)) && doc && (
         <ErrorNotice
           title="Ability reference unavailable"
           error={new Error("Ability reference unavailable")}
-          action={<Button onClick={close}>Dismiss</Button>}
+          action={<Button onClick={closeTask}>Dismiss</Button>}
         />
       )}
       <div className="pc-ability-browser__list" hidden={finding}>
@@ -311,7 +384,7 @@ export function PcAbilityBrowser({
             review
               ? {
                   contextual: {
-                    active: active && view?.kind === "read",
+                    active: modalOpen && view?.kind === "read",
                     abilityKey: view?.abilityKey,
                   },
                   mode: exploring ? "explore" : "read",
@@ -332,12 +405,11 @@ export function PcAbilityBrowser({
           observeWidth
           returnLabel="Back to abilities"
           manageReaderHistory={false}
-          onReaderClose={close}
-          onClearSelection={close}
+          onReaderClose={returnFromReader}
+          onClearSelection={returnFromReader}
           renderResultsPaneHeader={() => (
             <BrowsePaneHeader className="reference-browser__toolbar">
               <Space orientation="vertical" size="small" style={{ width: "100%" }}>
-                {toolbar}
                 {doc?.imported && (
                   <>
                     <Input
@@ -623,13 +695,9 @@ export function PcAbilityBrowser({
       {finding && selected && (
         <AbilityRulePicker
           key={selected.ability_key}
-          label={abilityLabel(selected)}
           query={view.query ?? selected.label}
           onSearch={(query) => open({ ...view, query })}
-          onBack={() => {
-            if (review && abilityHistory.depth > 1 && abilityHistory.back()) return;
-            close();
-          }}
+          onBack={canReturnToReview ? closeTask : undefined}
           onLink={({ key, title, generation }) =>
             submitLink(
               selected.ability_key,
@@ -642,8 +710,55 @@ export function PcAbilityBrowser({
             )
           }
           disabled={busy}
+          backDisabled={completingLink}
         />
       )}
     </div>
+  );
+
+  return (
+    <AtlasModal
+      open={modalOpen}
+      title={
+        <h2 className="rule-links-modal__title">
+          {finding && selected
+            ? `Find a rule for ${abilityLabel(selected)}`
+            : "Rule links"}
+        </h2>
+      }
+      layout="browse"
+      width={1060}
+      styles={{ body: { display: "flex", flexDirection: "column" } }}
+      footer={null}
+      confirmLoading={link.isPending}
+      closable={!completingLink}
+      keyboard={!completingLink}
+      mask={{ closable: !completingLink }}
+      onCancel={closeModal}
+      focusable={{ focusTriggerAfterClose: false }}
+      afterOpenChange={(opened) => {
+        if (!opened) return;
+        if (finding)
+          root.current?.querySelector<HTMLInputElement>('input[type="search"]')?.focus({
+            preventScroll: true,
+          });
+        else if (!task) abilityFilter.current?.focus({ preventScroll: true });
+      }}
+      afterClose={() => {
+        const source = sheetOpener.current;
+        restoreOverlayFocus(() => {
+          if (source?.opener.isConnected) return source.opener;
+          const anchor = source?.anchorId
+            ? source.opener.ownerDocument.getElementById(source.anchorId)
+            : null;
+          return anchor?.querySelector("a") ?? anchor ?? fallbackFocus.current;
+        }, root.current?.closest<HTMLElement>('[role="dialog"]'));
+        previousView.current = null;
+        linkedAbility.current = null;
+        opener.current = null;
+      }}
+    >
+      {content}
+    </AtlasModal>
   );
 }

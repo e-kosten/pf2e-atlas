@@ -327,12 +327,14 @@ export function useContextualBack<Frame>(
       return { suffix, base, index, target };
   }, [currentSteps, owner, router]);
 
-  const returnToBase = useCallback(
-    (onReturned?: () => void, onInterrupted?: () => void) => {
+  const returnToDepth = useCallback(
+    (depth: number, onReturned?: () => void, onInterrupted?: () => void) => {
       if (!router?.history.canGoBack()) return false;
       const destination = ownedSuffix();
       if (!destination) return false;
-      const { suffix, base, index, target } = destination;
+      const { suffix, base, index } = destination;
+      const target = destination.target + depth;
+      if (target >= index) return false;
       if (onReturned) {
         const history = router.history;
         const unsubscribe = history.subscribe(({ action, location }) => {
@@ -358,7 +360,7 @@ export function useContextualBack<Frame>(
         });
       }
       traverseContextualBack(router.history, target, (entry) =>
-        entry.state.__TSR_index === target
+        entry.state.__TSR_index === destination.target
           ? entry.href === base.baseHref
           : suffix.some(
               (step) =>
@@ -370,6 +372,18 @@ export function useContextualBack<Frame>(
     },
     [ownedSuffix, router],
   );
+  const returnToBase = useCallback(
+    (onReturned?: () => void, onInterrupted?: () => void) =>
+      returnToDepth(0, onReturned, onInterrupted),
+    [returnToDepth],
+  );
+  const returnToPrevious = useCallback(() => {
+    const destination = ownedSuffix();
+    const last = destination && lastStep(destination.suffix, owner);
+    return Boolean(
+      destination && last && returnToDepth(last.index - destination.target - 1),
+    );
+  }, [ownedSuffix, owner, returnToDepth]);
 
   const retire = useCallback(
     (returnToOrigin = true, onReturned?: () => void, onInterrupted?: () => void) => {
@@ -411,6 +425,8 @@ export function useContextualBack<Frame>(
     back,
     retire,
     returnToBase,
+    returnToDepth,
+    returnToPrevious,
     replaceFrame,
     containsTraversal,
     cancelLatest,

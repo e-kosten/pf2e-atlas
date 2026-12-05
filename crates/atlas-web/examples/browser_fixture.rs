@@ -53,6 +53,7 @@ async fn main() -> Result<(), Box<dyn Error>> {
     let index_path = run_directory.join("artifact.sqlite");
     let mut records = corpus::records();
     records.push(reference_data::darkvision_record());
+    records.push(corpus::pregen_record());
     let keyword_only = std::env::var_os("ATLAS_BROWSER_FIXTURE_KEYWORD").as_deref()
         == Some(std::ffi::OsStr::new("1"));
     let mut fixture = input(records, !keyword_only);

@@ -153,20 +153,30 @@ several parties, and **Characters → All characters** includes PCs without a pa
 
 For a Pathbuilder character, copy the text from Pathbuilder’s **Export JSON**.
 Choose **Add PC → From Pathbuilder** in **Characters** or in a party roster.
-Paste the JSON and choose **Continue**. Select an ability to read its matched
-rule. Use **Link rule…** or **Change link** to choose a link. Read a search
-result and select **Link this rule**. You can leave abilities unlinked and
-resolve them later. Choose **Add character** or **Add to party** to save the
-character and your chosen links. In an encounter, use **Add → Existing
-character** to add the imported PC. PCs entered manually in an encounter are
-also saved in Characters for reuse.
+Paste the JSON and choose **Continue**. Choose **Review imported rule links**
+beside the link count to inspect the suggested matches. Use **Link rule…**
+or **Change link**, read a search result, and choose **Link this rule**. You
+can leave entries unlinked and resolve them later. Close the rule links dialog
+and choose **Add character** or **Add to party** to save the character and
+your chosen links. In an encounter, use **Add → Existing character** to add
+the imported PC. PCs entered manually in an encounter are also saved in
+Characters for reuse.
 
-Open a character by name to see its party memberships and grouped abilities.
-Filter abilities and select one to read its rules. **Find rule** opens a search
-for an unresolved ability. Review a match and choose **Link this rule** to save
-it. Use **Change link** to correct a match. When the original automatic match
-is available, **Use automatic match** restores it. **Character actions → Refresh
-from Pathbuilder** updates the saved import and its live rules in linked encounters.
+Open a character by name to see its party memberships and sheet. **Checks**
+starts with attribute modifiers, followed by other check and defense details.
+Open **Profile** for available details such as ancestry, class, and languages.
+Use **Find in character** to jump to an action, check, feat, spell, piece of
+equipment, or profile detail.
+An imported sheet describes the exported build. Unavailable values stay empty,
+and a manually entered character can be filled in later with **Import from
+Pathbuilder**. Published pregens open the same read-only sheet from Explore.
+Use the link icon beside an unlinked entry, such as a feat in **Progression**,
+to search for its rule. Review the match and choose **Link this rule** to save
+it and return to the entry. To review the whole import, choose **Character
+actions → Review imported rule links** on the sheet or in the encounter character
+drawer. Use **Change link** to correct a match. **Use automatic match** restores
+the original match when available. **Character actions → New import from
+Pathbuilder** updates the saved import and its live rules in linked encounters.
 
 Use the roster’s row actions to reorder or remove a character. Open **Party
 actions → Rename party** to change its name. **Set character levels…** shows

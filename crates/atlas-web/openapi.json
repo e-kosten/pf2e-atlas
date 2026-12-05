@@ -1614,11 +1614,14 @@
               "$ref": "#/components/schemas/SheetSectionView"
             },
             "type": "array"
+          },
+          "status": {
+            "$ref": "#/components/schemas/SheetStatusView"
           }
         },
         "required": [
           "name",
-          "level",
+          "status",
           "has_additional_details",
           "sections"
         ],
@@ -17863,6 +17866,9 @@
           "canonical_record": {
             "$ref": "#/components/schemas/RecordTitleLinkView"
           },
+          "character_sheet": {
+            "$ref": "#/components/schemas/CharacterSheetView"
+          },
           "creature_family": {
             "$ref": "#/components/schemas/CreatureFamilyView"
           },
@@ -21793,6 +21799,7 @@
           "category",
           "choice",
           "acquired_level",
+          "item_definition",
           "primary"
         ],
         "type": "string"
@@ -21818,8 +21825,24 @@
         ],
         "type": "object"
       },
+      "SheetGrantView": {
+        "properties": {
+          "label": {
+            "type": "string"
+          },
+          "navigation": {
+            "$ref": "#/components/schemas/RecordNavigationView"
+          }
+        },
+        "required": [
+          "label",
+          "navigation"
+        ],
+        "type": "object"
+      },
       "SheetGroupKind": {
         "enum": [
+          "attributes",
           "skills",
           "proficiencies",
           "weapons",
@@ -21867,7 +21890,8 @@
       },
       "SheetRowKind": {
         "enum": [
-          "container_metadata"
+          "container_metadata",
+          "shield"
         ],
         "type": "string"
       },
@@ -21876,16 +21900,28 @@
           "ability_key": {
             "type": "string"
           },
+          "action_cost": {
+            "$ref": "#/components/schemas/ActionCostView"
+          },
           "facts": {
             "items": {
               "$ref": "#/components/schemas/SheetFactView"
             },
             "type": "array"
           },
+          "granted_by": {
+            "$ref": "#/components/schemas/SheetGrantView"
+          },
           "kind": {
             "$ref": "#/components/schemas/SheetRowKind"
           },
           "label": {
+            "type": "string"
+          },
+          "navigation": {
+            "$ref": "#/components/schemas/RecordNavigationView"
+          },
+          "occurrence_id": {
             "type": "string"
           },
           "record_key": {
@@ -21906,7 +21942,9 @@
       },
       "SheetSectionKind": {
         "enum": [
+          "actions",
           "stats",
+          "profile",
           "progression",
           "magic",
           "inventory",
@@ -21933,6 +21971,36 @@
         ],
         "type": "object"
       },
+      "SheetShieldView": {
+        "properties": {
+          "broken_threshold": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "current_hp": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "hardness": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "max_hp": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "name": {
+            "type": "string"
+          },
+          "raised": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "type": "object"
+      },
       "SheetSpellRankView": {
         "properties": {
           "known": {
@@ -21949,6 +22017,10 @@
               "$ref": "#/components/schemas/SheetSpellView"
             },
             "type": "array"
+          },
+          "remaining_slots": {
+            "format": "int64",
+            "type": "integer"
           },
           "slots": {
             "format": "int64",
@@ -21971,13 +22043,65 @@
             "minimum": 0,
             "type": "integer"
           },
+          "expended": {
+            "type": "boolean"
+          },
           "label": {
             "type": "string"
+          },
+          "navigation": {
+            "$ref": "#/components/schemas/RecordNavigationView"
           }
         },
         "required": [
           "label",
           "count"
+        ],
+        "type": "object"
+      },
+      "SheetStatusView": {
+        "properties": {
+          "armor_class": {
+            "$ref": "#/components/schemas/SheetTotalView"
+          },
+          "current_hp": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "max_hp": {
+            "$ref": "#/components/schemas/SheetTotalView"
+          },
+          "shield": {
+            "$ref": "#/components/schemas/SheetShieldView"
+          },
+          "temporary_hp": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "type": "object"
+      },
+      "SheetTotalBasis": {
+        "enum": [
+          "prepared",
+          "base",
+          "imported"
+        ],
+        "type": "string"
+      },
+      "SheetTotalView": {
+        "properties": {
+          "basis": {
+            "$ref": "#/components/schemas/SheetTotalBasis"
+          },
+          "value": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "value",
+          "basis"
         ],
         "type": "object"
       },
@@ -30495,6 +30619,17 @@
     "/api/records/detail": {
       "post": {
         "operationId": "recordDetailAt",
+        "parameters": [
+          {
+            "description": "Include the read-only character sheet for a full built-in pregen read.",
+            "in": "query",
+            "name": "include_character_sheet",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          }
+        ],
         "requestBody": {
           "content": {
             "application/json": {

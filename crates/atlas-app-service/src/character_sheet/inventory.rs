@@ -1,6 +1,51 @@
 use super::*;
 use crate::pathbuilder_sheet::ImportedEquipment;
 use atlas_domain::RecordKind;
+use atlas_foundry_model::{FoundryDocumentSource, generated::ItemSourcePF2e};
+use atlas_record::source_record::ItemSourceView;
+
+#[derive(Default)]
+struct EquipmentDefinition {
+    bulk: Option<String>,
+    capacity: Option<String>,
+    shield_hardness: Option<String>,
+    shield_max_hp: Option<String>,
+    shield: bool,
+}
+
+impl EquipmentDefinition {
+    fn from_item(item: &ItemSourcePF2e) -> Self {
+        let mut facts = Self {
+            bulk: ItemSourceView::from(item)
+                .physical_bulk()
+                .value()
+                .map(ToString::to_string),
+            ..Self::default()
+        };
+        match item {
+            ItemSourcePF2e::ContainerSource(container) => {
+                facts.capacity = container
+                    .system
+                    .as_value()
+                    .and_then(|s| s.bulk.as_value()?.capacity.as_value())
+                    .map(ToString::to_string);
+            }
+            ItemSourcePF2e::ShieldSource(shield) => {
+                facts.shield = true;
+                if let Some(system) = shield.system.as_value() {
+                    facts.shield_hardness = system.hardness.as_value().map(ToString::to_string);
+                    facts.shield_max_hp = system
+                        .hp
+                        .as_value()
+                        .and_then(|hp| hp.max.as_value())
+                        .map(ToString::to_string);
+                }
+            }
+            _ => {}
+        }
+        facts
+    }
+}
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
 enum ItemFamily {
@@ -12,6 +57,7 @@ enum ItemFamily {
 pub(super) struct ItemLinks<'a> {
     retrieval: Option<&'a AtlasRetrievalService>,
     matches: HashMap<(ItemFamily, String), Option<RecordKey>>,
+    definitions: HashMap<RecordKey, EquipmentDefinition>,
 }
 
 impl<'a> ItemLinks<'a> {
@@ -19,6 +65,7 @@ impl<'a> ItemLinks<'a> {
         Self {
             retrieval,
             matches: HashMap::new(),
+            definitions: HashMap::new(),
         }
     }
 
@@ -27,12 +74,12 @@ impl<'a> ItemLinks<'a> {
         row: &mut SheetRowView,
         family: ItemFamily,
         base: &str,
-    ) -> AppServiceResult<()> {
+    ) -> AppServiceResult<bool> {
         let Some(retrieval) = self.retrieval else {
-            return Ok(());
+            return Ok(false);
         };
         if base.trim().is_empty() {
-            return Ok(());
+            return Ok(false);
         }
         let key = (family, normalize_record_name(base));
         if !self.matches.contains_key(&key) {
@@ -53,7 +100,47 @@ impl<'a> ItemLinks<'a> {
             self.matches.insert(key.clone(), target);
         }
         row.record_key.clone_from(&self.matches[&key]);
-        Ok(())
+        let Some(record_key) = &row.record_key else {
+            return Ok(false);
+        };
+        if !self.definitions.contains_key(record_key) {
+            let facts = retrieval
+                .read_source_records(std::slice::from_ref(record_key))?
+                .first()
+                .and_then(|source| match source.source() {
+                    FoundryDocumentSource::Item(item) => Some(EquipmentDefinition::from_item(item)),
+                    _ => None,
+                })
+                .unwrap_or_default();
+            self.definitions.insert(record_key.clone(), facts);
+        }
+        let facts = &self.definitions[record_key];
+        add_role_facts(
+            &mut row.facts,
+            [
+                (
+                    SheetFactRole::ItemDefinition,
+                    "Base item Bulk",
+                    facts.bulk.clone(),
+                ),
+                (
+                    SheetFactRole::ItemDefinition,
+                    "Base container capacity",
+                    facts.capacity.clone(),
+                ),
+                (
+                    SheetFactRole::ItemDefinition,
+                    "Base shield Hardness",
+                    facts.shield_hardness.clone(),
+                ),
+                (
+                    SheetFactRole::ItemDefinition,
+                    "Base shield maximum HP",
+                    facts.shield_max_hp.clone(),
+                ),
+            ],
+        );
+        Ok(facts.shield)
     }
 }
 
@@ -62,7 +149,7 @@ pub(super) fn equipment(
     links: &mut ItemLinks<'_>,
 ) -> AppServiceResult<Vec<SheetGroupView>> {
     let mut weapons = Vec::new();
-    for weapon in values(&sheet.weapons) {
+    for (index, weapon) in normalize::indexed_values(&sheet.weapons) {
         let mut facts = Vec::new();
         add_role_facts(
             &mut facts,
@@ -108,11 +195,12 @@ pub(super) fn equipment(
             ),
             facts,
         );
+        item.occurrence_id = Some(format!("weapon-{index}"));
         links.link(&mut item, ItemFamily::Weapon, base)?;
         weapons.push(item);
     }
     let mut armor = Vec::new();
-    for worn in values(&sheet.armor) {
+    for (index, worn) in normalize::indexed_values(&sheet.armor) {
         let mut facts = Vec::new();
         add_role_facts(
             &mut facts,
@@ -149,7 +237,11 @@ pub(super) fn equipment(
             ),
             facts,
         );
-        links.link(&mut item, ItemFamily::Armor, base)?;
+        item.occurrence_id = Some(format!("armor-{index}"));
+        let shield = links.link(&mut item, ItemFamily::Armor, base)?;
+        if shield {
+            item.kind = Some(SheetRowKind::Shield);
+        }
         armor.push(item);
     }
 
@@ -191,6 +283,8 @@ pub(super) fn equipment(
                 label.to_owned()
             };
             let mut metadata = row("Container", facts);
+            metadata.occurrence_id = Some(format!("container-{id}"));
+            links.link(&mut metadata, ItemFamily::Any, label)?;
             metadata.kind = Some(SheetRowKind::ContainerMetadata);
             let mut container_group =
                 typed_group(SheetGroupKind::Container, display, vec![metadata]);
@@ -198,7 +292,7 @@ pub(super) fn equipment(
             groups.push(container_group);
         }
     }
-    for entry in values(&sheet.equipment) {
+    for (index, entry) in normalize::indexed_values(&sheet.equipment) {
         let (label, quantity, container, state) = match entry {
             ImportedEquipment::InContainer(label, quantity, id, state) => {
                 (label, quantity, Some(id.as_str()), state)
@@ -211,7 +305,7 @@ pub(super) fn equipment(
         if !state.is_empty() {
             facts.push(role_fact(SheetFactRole::State, "State", state));
         }
-        let index = if let Some(id) = container {
+        let group_index = if let Some(id) = container {
             *container_indices.entry(id).or_insert_with(|| {
                 let mut unresolved = typed_group(
                     SheetGroupKind::Container,
@@ -226,8 +320,9 @@ pub(super) fn equipment(
             loose
         };
         let mut item = row(label, facts);
+        item.occurrence_id = Some(format!("gear-{index}"));
         links.link(&mut item, ItemFamily::Any, label)?;
-        groups[index].rows.push(item);
+        groups[group_index].rows.push(item);
     }
 
     Ok(groups)
@@ -281,4 +376,33 @@ fn damage_type(value: &str) -> &str {
         "B, P or S" => "Bludgeoning, piercing, or slashing",
         label => label,
     }
+}
+
+pub(super) fn weapon_actions(sections: &mut [SheetSectionView]) -> SheetGroupView {
+    let rows = sections
+        .iter_mut()
+        .find(|section| section.kind == SheetSectionKind::Inventory)
+        .and_then(|section| {
+            section
+                .groups
+                .iter_mut()
+                .find(|group| group.kind == Some(SheetGroupKind::Weapons))
+        })
+        .into_iter()
+        .flat_map(|group| &mut group.rows)
+        .filter_map(|weapon| {
+            let facts = weapon
+                .facts
+                .extract_if(.., |fact| fact.role == Some(SheetFactRole::Primary))
+                .collect::<Vec<_>>();
+            if facts.is_empty() {
+                return None;
+            }
+            let mut strike = row(&weapon.label, facts);
+            strike.action_cost = Some(crate::presentation::casting_cost("1"));
+            strike.record_key.clone_from(&weapon.record_key);
+            Some(strike)
+        })
+        .collect();
+    group("Strikes", rows)
 }

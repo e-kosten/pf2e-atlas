@@ -312,10 +312,16 @@ Pathbuilder import projects feats, specials and spells into stable ability
 labels and authored choices. App-service resolves names and aliases in the
 reference snapshot and projects display sections. Local-state persists the
 selected record keys, the GM’s override per ability, and the character’s
-complete latest Pathbuilder export. App-service reads verified sheet fields
-from the saved export on demand. The browser composes the
-same rule reader in character pages and contextual encounter reading. See
-[saved-state ownership](decisions/0051-persistent-workspace.md#saved-state-ownership).
+complete latest Pathbuilder export. App-service prepares saved manual
+characters, mapped Pathbuilder occurrences, and checked Foundry pregen actors
+through the generated Foundry character and owned-item types. Import evidence
+travels alongside that read-time model. Rust owns source-derived bases and
+availability and returns one shared sheet view.
+The browser renders the same sheet in character pages, import review, public
+pregen reading, and the encounter PC rule drawer. Public pregen reads opt in
+on the full root record and use the same checked reference snapshot as the
+record detail. Encounter HP editing uses the encounter's existing combat
+state. See [saved-state ownership](decisions/0051-persistent-workspace.md#saved-state-ownership).
 
 CLI character detail and party-context reads compose canonical metadata, imported
 identity, selected source facts and rule links in one owner-bound snapshot.

@@ -435,6 +435,9 @@ export function useSearchWorkspace({
       !search.filterWasReset &&
       !retrieval.recovering,
     retrieval.epoch,
+    undefined,
+    undefined,
+    true,
   );
   const inspectReading = reading.select;
   const positions = useBrowsePositions();
