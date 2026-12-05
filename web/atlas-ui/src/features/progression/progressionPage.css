@@ -162,7 +162,7 @@
 
 .progression-finder__meta {
   color: var(--muted);
-  font-size: var(--text-small, 0.875rem);
+  font-size: var(--font-size-small);
 }
 
 .progression-finder__match strong a,

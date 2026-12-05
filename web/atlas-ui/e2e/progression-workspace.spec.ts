@@ -210,3 +210,48 @@ test("keeps a typed graph visible until a new starting subject is ready", async 
     graph.getByRole("button", { name: "Expert in Medicine", exact: true }),
   ).toBeVisible();
 });
+
+for (const { query, root, target } of [
+  { query: "Medic Dedication", root: "Medic Dedication", target: "Battle Medicine" },
+  { query: "Trained Medicine", root: "Trained in Medicine", target: "Battle Medicine" },
+]) {
+  test(`restores the standalone graph and finder after following from ${root}`, async ({
+    page,
+  }) => {
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await page.goto("/characters/progression");
+    const finder = page.getByRole("textbox", { name: "Find a progression subject" });
+    await finder.fill(query);
+    await page
+      .getByRole("list", { name: "Progression subjects" })
+      .getByRole("link", { name: root, exact: true })
+      .click();
+    await page.getByText("Graph", { exact: true }).click();
+    const entry = page.getByRole("complementary", { name: "Selected graph entry" });
+    await expect(entry.getByRole("heading", { name: root, exact: true })).toBeVisible();
+    const follow = entry.getByRole("button", {
+      name: `Follow ${target} in graph`,
+      exact: true,
+    });
+    const show = entry.getByRole("button", {
+      name: `Show ${target} in graph`,
+      exact: true,
+    });
+    await expect(follow.or(show)).toBeVisible();
+    if (await show.isVisible()) await show.press("Enter");
+
+    const address = page.url();
+    await follow.press("Enter");
+    const destination = entry.getByRole("heading", { name: target, exact: true });
+    await expect(destination).toBeFocused();
+    await expect(page).toHaveURL(address);
+    await page.goBack();
+    await expect(follow).toBeFocused();
+    await page.goForward();
+    await expect(destination).toBeVisible();
+    await page.getByRole("button", { name: "Back to results", exact: true }).click();
+    await expect(finder).toHaveValue(query);
+    await page.keyboard.press("Escape");
+    await expect(destination).toBeVisible();
+  });
+}

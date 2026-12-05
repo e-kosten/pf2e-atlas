@@ -41,7 +41,6 @@ import {
   isJoin,
   shownDependents,
   graphSubject,
-  type GraphBranchPage,
   type GraphChoice,
   type GraphContents,
   type GraphDirection,
@@ -1065,29 +1064,31 @@ function GraphWorkspace({
         {item.level != null && (
           <div className="progression-graph__meta">Level {item.level}</div>
         )}
-        {pivot && (
-          <ProgressionSubjectLink subject={pivot} mode="graph" label={item.label}>
-            Explore from here
-          </ProgressionSubjectLink>
-        )}
-        {workspace && !connector && navigation && (
-          <AtlasLink
-            {...recordDestination({
-              recordKey: navigation.record_key,
-              selection: navigation,
-            })}
-            onClick={(event) => showReference(event, navigation)}
+        <div className="progression-graph__identity-actions">
+          {pivot && (
+            <ProgressionSubjectLink subject={pivot} mode="graph" label={item.label}>
+              Explore from here
+            </ProgressionSubjectLink>
+          )}
+          {workspace && !connector && navigation && (
+            <AtlasLink
+              {...recordDestination({
+                recordKey: navigation.record_key,
+                selection: navigation,
+              })}
+              onClick={(event) => showReference(event, navigation)}
+            >
+              Read record
+            </AtlasLink>
+          )}
+          <Button
+            type="text"
+            className="progression-graph__inspector-jump"
+            onClick={returnToGraph}
           >
-            Read record
-          </AtlasLink>
-        )}
-        <Button
-          type="text"
-          className="progression-graph__inspector-jump"
-          onClick={returnToGraph}
-        >
-          Back to graph
-        </Button>
+            Back to graph
+          </Button>
+        </div>
       </div>
       <div className="progression-graph__inspector-body">
         <div

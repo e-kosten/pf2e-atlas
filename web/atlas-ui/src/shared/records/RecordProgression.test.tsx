@@ -528,7 +528,11 @@ it("reads a grouped reverse alternative in prose and preserves the progression h
   expect(screen.getByRole("button", { name: "Progression" })).toBeVisible();
   await act(async () => router.history.forward());
   expect(await screen.findByText("Required by")).toBeVisible();
-  expect(await screen.findByText("Trained in Medicine", { exact: true })).toBeVisible();
+  expect(
+    screen.getByText("Prerequisites", { exact: true }).parentElement,
+  ).toHaveTextContent(
+    "Prerequisites (Budding Speaker or Speaker in Training) and Trained in Medicine",
+  );
 });
 
 it("shows a terminal match’s additional conditions without loading the branch", async () => {

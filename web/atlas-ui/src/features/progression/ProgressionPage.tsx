@@ -213,18 +213,12 @@ export function ProgressionPage({ location }: { location: ProgressionLocation })
     }
     if (tab?.active === false || !active) return;
     const target = requestedFocus.current;
-    if (focusedEntry.current === entry && target !== identity(active.subject)) return;
-    focusedEntry.current = entry;
     const followed = Boolean(route.state.atlasProgressionFollow);
     const lastGraph = lastGraphEntry.current;
     lastGraphEntry.current =
       currentMode === "graph" ? { href: route.href, followed } : undefined;
-    if (
-      currentMode === "graph" &&
-      lastGraph?.href === route.href &&
-      (followed || lastGraph.followed)
-    )
-      return;
+    if (focusedEntry.current === entry && target !== identity(active.subject)) return;
+    focusedEntry.current = entry;
     const origin = origins.current.get(visit);
     if (target === identity(active.subject)) {
       requestedFocus.current = undefined;
@@ -232,6 +226,12 @@ export function ProgressionPage({ location }: { location: ProgressionLocation })
     } else if (finderOpener.current === visit) {
       finderOpener.current = undefined;
       finderTrigger.current?.focus({ preventScroll: true });
+    } else if (
+      currentMode === "graph" &&
+      (followed || (lastGraph?.href === route.href && lastGraph.followed))
+    ) {
+      // The graph restores its inspector focus on a same-address history step.
+      return;
     } else if (origin) {
       const links = [
         ...(content.current?.querySelectorAll<HTMLAnchorElement>("a[href]") ?? []),
