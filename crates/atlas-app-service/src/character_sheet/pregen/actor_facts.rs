@@ -1,6 +1,6 @@
 use atlas_app_model::{
-    ActorPresentationView, FactView, IwrEntryView, NumberFactView, SheetGroupKind, SheetGroupView,
-    SheetSectionKind,
+    ActorPresentationView, FactView, IwrEntryView, NumberFactView, PreparedContentFieldView,
+    PreparedFieldBodyView, SheetGroupKind, SheetGroupView, SheetSectionKind,
 };
 use atlas_foundry_model::generated::{
     CharacterSource, CharacterSystemSource, PhysicalEquipmentFieldsUsage,
@@ -203,9 +203,8 @@ fn formula_rows(
     Ok(rows)
 }
 
-pub(super) fn profile(
+pub(in crate::character_sheet) fn profile(
     system: Option<&CharacterSystemSource>,
-    publication: Option<&ActorPresentationView>,
 ) -> Vec<SheetRowView> {
     let mut rows = Vec::new();
     if let Some(details) = system.and_then(|system| system.details.as_value()) {
@@ -264,37 +263,87 @@ pub(super) fn profile(
             }
         }
     }
-    if let Some(actor) = publication {
-        if let Some(size) = &actor.size.value {
-            rows.push(compact_row("Size", Some(size.label.clone()), Vec::new()));
-        }
-        if let Some(languages) = actor
-            .languages
-            .value
-            .as_ref()
-            .filter(|list| !list.is_empty())
-        {
-            rows.push(compact_row(
-                "Languages",
-                Some(
-                    languages
-                        .iter()
-                        .map(|language| language.label.as_str())
-                        .collect::<Vec<_>>()
-                        .join(", "),
-                ),
-                Vec::new(),
-            ));
-        }
-        append_text(&mut rows, "Language details", &actor.language_details);
-    }
     rows
 }
 
-pub(super) fn defenses(publication: Option<&ActorPresentationView>) -> Vec<SheetRowView> {
-    let Some(actor) = publication else {
-        return Vec::new();
-    };
+pub(super) fn published_profile(actor: &ActorPresentationView) -> Vec<SheetRowView> {
+    let mut rows = Vec::new();
+    if let Some(size) = &actor.size.value {
+        rows.push(compact_row("Size", Some(size.label.clone()), Vec::new()));
+    }
+    if let Some(languages) = actor
+        .languages
+        .value
+        .as_ref()
+        .filter(|list| !list.is_empty())
+    {
+        rows.push(compact_row(
+            "Languages",
+            Some(
+                languages
+                    .iter()
+                    .map(|language| language.label.as_str())
+                    .collect::<Vec<_>>()
+                    .join(", "),
+            ),
+            Vec::new(),
+        ));
+    }
+    append_text(&mut rows, "Language details", &actor.language_details);
+    rows
+}
+
+pub(super) fn biography(
+    record: &atlas_domain::RecordKey,
+    content: &[PreparedContentFieldView],
+    fingerprint: &str,
+) -> Vec<SheetRowView> {
+    content
+        .iter()
+        .filter_map(|field| {
+            if &field.locator.record != record || !field.locator.owners.is_empty() {
+                return None;
+            }
+            let label = match field
+                .locator
+                .field
+                .strip_prefix("/system/details/biography/")?
+            {
+                "appearance" => "Appearance",
+                "backstory" => "Backstory",
+                "campaignNotes" => "Campaign notes",
+                "allies" => "Allies",
+                "enemies" => "Enemies",
+                "organizations" => "Organizations",
+                "birthPlace" => "Birthplace",
+                "attitude" => "Attitude",
+                "beliefs" => "Beliefs",
+                "likes" => "Likes",
+                "dislikes" => "Dislikes",
+                "catchphrases" => "Catchphrases",
+                _ => return None,
+            };
+            let readable = match &field.body {
+                PreparedFieldBodyView::Html { html, controls, .. } => {
+                    !html.trim().is_empty() || !controls.is_empty()
+                }
+                PreparedFieldBodyView::Plain { text } => !text.trim().is_empty(),
+                _ => false,
+            };
+            if !readable {
+                return None;
+            }
+            let mut entry = row(label, Vec::new());
+            let mut navigation =
+                crate::definitions::record_navigation(record.clone(), Vec::new(), fingerprint);
+            navigation.field = Some(field.locator.field.clone());
+            entry.navigation = Some(navigation);
+            Some(entry)
+        })
+        .collect()
+}
+
+pub(super) fn defenses(actor: &ActorPresentationView) -> Vec<SheetRowView> {
     let mut rows = Vec::new();
     for (label, entries) in [
         ("Immunities", &actor.immunities),

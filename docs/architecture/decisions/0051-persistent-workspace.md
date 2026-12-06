@@ -287,6 +287,14 @@ Admitted facts and owned items appear in the shared sheet or open at an exact
 address through the existing record reader. Sheet preparation stores no additional
 character data. Combat HP and conditions belong to the encounter participant.
 
+The shared preparer assembles sections once from the typed actor, admitted item
+occurrences, and source evidence. The Pathbuilder loader uses one checked item
+definition for base facts and the reference link. The CLI and import comparison
+retain their source reports, including comparison against a saved character with
+only a compact rule reference. Ordinary prepared spells carry spent state per
+occurrence. Ranked slot pools carry a remaining counter when the mode and source
+establish it. Pathbuilder's exported capacity and preparations omit runtime state.
+
 New Pathbuilder creation, refresh and encounter-addition receipts bind the exact accepted
 export text through a digest. A version marker selects the full import intent
 for new receipts and the original intent for legacy receipts. Both recover the

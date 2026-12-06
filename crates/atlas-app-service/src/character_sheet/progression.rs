@@ -1,93 +1,10 @@
 use super::*;
-use std::collections::{BTreeMap, HashSet};
-
-pub(super) fn place_imported_actions(
-    sections: &mut [SheetSectionView],
-    definitions: Vec<SheetRowView>,
-) -> Vec<SheetRowView> {
-    if definitions.is_empty() {
-        return definitions;
-    }
-    let by_ability: HashMap<_, _> = definitions
-        .iter()
-        .enumerate()
-        .filter_map(|(index, row)| Some((row.ability_key.as_deref()?, index)))
-        .collect();
-    let mut used = HashSet::new();
-    let mut actions = Vec::new();
-    for section in sections
-        .iter_mut()
-        .filter(|section| section.kind == SheetSectionKind::Progression)
-    {
-        for group in section
-            .groups
-            .iter_mut()
-            .filter(|group| group.kind == Some(SheetGroupKind::SpecialAbilities))
-        {
-            group.rows.retain(|entry| {
-                let definition = entry
-                    .ability_key
-                    .as_deref()
-                    .and_then(|key| by_ability.get(key));
-                let Some(&index) = definition else {
-                    return true;
-                };
-                let mut action = definitions[index].clone();
-                action.label.clone_from(&entry.label);
-                action.ability_key.clone_from(&entry.ability_key);
-                action.occurrence_id.clone_from(&entry.occurrence_id);
-                used.insert(index);
-                actions.push(action);
-                false
-            });
-        }
-        section
-            .groups
-            .retain(|group| !group.rows.is_empty() || !group.spell_ranks.is_empty());
-    }
-    actions.extend(
-        definitions
-            .into_iter()
-            .enumerate()
-            .filter_map(|(index, row)| (!used.contains(&index)).then_some(row)),
-    );
-    actions
-}
+use std::collections::BTreeMap;
 
 pub(super) fn groups(sheet: &PathbuilderSheet, keys: &AbilityKeys<'_>) -> Vec<SheetGroupView> {
     let mut levels = BTreeMap::<i64, Vec<SheetRowView>>::new();
     for (index, feat) in normalize::indexed_values(&sheet.feats) {
-        let mut facts = vec![
-            role_fact(SheetFactRole::Category, "Type", &feat.category),
-            role_fact(
-                SheetFactRole::AcquiredLevel,
-                "Acquired at level",
-                feat.level,
-            ),
-        ];
-        add_role_facts(
-            &mut facts,
-            [(SheetFactRole::Choice, "Choice", feat.choice.clone())],
-        );
-        if let Some(slot) = value(&feat.slot).filter(|slot| !slot.is_empty()) {
-            let mut fact = fact_value("Slot", slot);
-            if value(&feat.selection_kind).is_some_and(|kind| kind == "childChoice")
-                && let Some(detail) = value(&feat.selection_detail)
-            {
-                fact.display_value = separated_slot(slot, detail);
-            }
-            facts.push(fact);
-        }
-        add_facts(
-            &mut facts,
-            [
-                (
-                    "Selection",
-                    source_label(&feat.selection_kind, feat_selection),
-                ),
-                ("Selection detail", shown(&feat.selection_detail)),
-            ],
-        );
+        let facts = feat_facts(feat);
         let kind = if feat.category == "Heritage" {
             PcAbilityKind::Heritage
         } else {
@@ -113,29 +30,120 @@ pub(super) fn groups(sheet: &PathbuilderSheet, keys: &AbilityKeys<'_>) -> Vec<Sh
         "Special abilities",
         specials.collect(),
     ));
-    if let Some(boosts) = value(&sheet.abilities).and_then(|abilities| value(&abilities.breakdown))
+    let mut boosts = summary("Ability boosts", boost_facts(sheet, |_| false));
+    boosts.kind = Some(SheetGroupKind::AbilityBoosts);
+    if value(&sheet.abilities)
+        .and_then(|abilities| value(&abilities.breakdown))
+        .is_some()
     {
-        let mut facts = Vec::new();
-        add_facts(
-            &mut facts,
-            [
-                ("Free ancestry boosts", text_list(&boosts.ancestry_free)),
-                ("Ancestry boosts", text_list(&boosts.ancestry_boosts)),
-                ("Ancestry flaws", text_list(&boosts.ancestry_flaws)),
-                ("Background boosts", text_list(&boosts.background_boosts)),
-                ("Class boosts", text_list(&boosts.class_boosts)),
-            ],
-        );
-        for (level, boosts) in value(&boosts.map_levelled_boosts).into_iter().flatten() {
-            if let Some(boosts) = text_list(boosts) {
-                facts.push(fact_value(format!("Level {level} boosts"), boosts));
-            }
-        }
-        let mut boosts = summary("Ability boosts", facts);
-        boosts.kind = Some(SheetGroupKind::AbilityBoosts);
         groups.push(boosts);
     }
     groups
+}
+
+pub(super) fn feat_facts(feat: &crate::pathbuilder_sheet::ImportedFeat) -> Vec<SheetFactView> {
+    let mut facts = vec![
+        role_fact(SheetFactRole::Category, "Type", &feat.category),
+        role_fact(
+            SheetFactRole::AcquiredLevel,
+            "Acquired at level",
+            feat.level,
+        ),
+    ];
+    add_role_facts(
+        &mut facts,
+        [(SheetFactRole::Choice, "Choice", feat.choice.clone())],
+    );
+    if let Some(slot) = value(&feat.slot).filter(|slot| !slot.is_empty()) {
+        let mut fact = fact_value("Slot", slot);
+        if value(&feat.selection_kind).is_some_and(|kind| kind == "childChoice")
+            && let Some(detail) = value(&feat.selection_detail)
+        {
+            fact.display_value = separated_slot(slot, detail);
+        }
+        facts.push(fact);
+    }
+    add_facts(
+        &mut facts,
+        [
+            (
+                "Selection",
+                source_label(&feat.selection_kind, feat_selection),
+            ),
+            ("Selection detail", shown(&feat.selection_detail)),
+        ],
+    );
+    facts
+}
+
+pub(super) fn boost_rows(
+    sheet: &PathbuilderSheet,
+    actor: &atlas_foundry_model::generated::CharacterSource,
+) -> Vec<SheetRowView> {
+    let typed_boosts = actor.system.as_value().and_then(|system| {
+        system
+            .build
+            .as_value()?
+            .attributes
+            .as_value()?
+            .boosts
+            .as_value()
+    });
+    summary(
+        "Ability boosts",
+        boost_facts(sheet, |level| {
+            let Some(typed) = typed_boosts else {
+                return false;
+            };
+            match level {
+                "1" => typed._1.as_value().is_some_and(|values| !values.is_empty()),
+                "5" => typed._5.as_value().is_some_and(|values| !values.is_empty()),
+                "10" => typed
+                    ._10
+                    .as_value()
+                    .is_some_and(|values| !values.is_empty()),
+                "15" => typed
+                    ._15
+                    .as_value()
+                    .is_some_and(|values| !values.is_empty()),
+                "20" => typed
+                    ._20
+                    .as_value()
+                    .is_some_and(|values| !values.is_empty()),
+                _ => false,
+            }
+        }),
+    )
+    .rows
+}
+
+fn boost_facts(
+    sheet: &PathbuilderSheet,
+    has_typed_level: impl Fn(&str) -> bool,
+) -> Vec<SheetFactView> {
+    let Some(boosts) = value(&sheet.abilities).and_then(|abilities| value(&abilities.breakdown))
+    else {
+        return Vec::new();
+    };
+    let mut facts = Vec::new();
+    add_facts(
+        &mut facts,
+        [
+            ("Free ancestry boosts", text_list(&boosts.ancestry_free)),
+            ("Ancestry boosts", text_list(&boosts.ancestry_boosts)),
+            ("Ancestry flaws", text_list(&boosts.ancestry_flaws)),
+            ("Background boosts", text_list(&boosts.background_boosts)),
+            ("Class boosts", text_list(&boosts.class_boosts)),
+        ],
+    );
+    for (level, boosts) in value(&boosts.map_levelled_boosts).into_iter().flatten() {
+        if !has_typed_level(level)
+            && let Some(boosts) = text_list(boosts)
+        {
+            facts.push(fact_value(format!("Level {level} boosts"), boosts));
+        }
+    }
+    facts
 }
 
 // Some child choices append their separately supplied selection detail to the slot.
@@ -148,8 +156,8 @@ fn separated_slot(slot: &str, detail: &str) -> Option<String> {
 pub(super) fn imported_actions(
     reference: &PcReference,
     retrieval: &AtlasRetrievalService,
+    normalized: &normalize::NormalizedImport,
 ) -> AppServiceResult<Vec<SheetRowView>> {
-    use atlas_foundry_model::FoundryDocumentSource;
     use atlas_record::source_content::{ContentReferenceResolution, ContentReferenceTarget};
     use atlas_record::source_record::ItemSourceView;
     use atlas_search::{SourceRelationshipDirection, SourceRelationshipRequest};
@@ -162,34 +170,17 @@ pub(super) fn imported_actions(
         .filter(|(_, key)| retrieval.is_pf2e_record(key))
         .collect();
     mapped.sort_by_key(|(ability, _)| ability.kind != PcAbilityKind::Special);
-    let keys: Vec<_> = mapped
+    let actions: HashMap<_, _> = mapped
         .iter()
-        .map(|(_, key)| (*key).clone())
-        .collect::<std::collections::BTreeSet<_>>()
-        .into_iter()
+        .filter_map(|(_, key)| {
+            let item = ItemSourceView::from(normalized.checked_item(key)?);
+            let cost = crate::presentation::item_action_cost(item).value;
+            (item.family() == "action"
+                || item.family() == "feat"
+                    && cost.as_ref().is_some_and(|cost| cost.label != "passive"))
+            .then(|| ((*key).clone(), cost))
+        })
         .collect();
-    if keys.is_empty() {
-        return Ok(Vec::new());
-    }
-    let mut actions = HashMap::new();
-    for batch in keys.chunks(256) {
-        actions.extend(
-            retrieval
-                .read_source_records(batch)?
-                .into_iter()
-                .filter_map(|record| {
-                    let FoundryDocumentSource::Item(item) = record.source() else {
-                        return None;
-                    };
-                    let item = ItemSourceView::from(item.as_ref());
-                    let cost = crate::presentation::item_action_cost(item).value;
-                    (item.family() == "action"
-                        || item.family() == "feat"
-                            && cost.as_ref().is_some_and(|cost| cost.label != "passive"))
-                    .then(|| (record.key().clone(), cost))
-                }),
-        );
-    }
     if actions.is_empty() {
         return Ok(Vec::new());
     }

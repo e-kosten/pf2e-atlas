@@ -5,7 +5,6 @@ use crate::{
 };
 use atlas_app_model::{ReferenceDestinationView, ReferenceHelpView};
 use atlas_domain::{DefinitionKey, DefinitionNamespace};
-use atlas_foundry_model::generated::ItemSourcePF2e;
 use checks::{AttributeValue, Checks, SAVES, SKILLS};
 
 fn identity(
@@ -59,7 +58,7 @@ fn profile_item(
     row
 }
 
-fn key_ability(
+pub(super) fn key_ability(
     ability: Option<&str>,
     retrieval: Option<&AtlasRetrievalService>,
 ) -> AppServiceResult<Option<SheetRowView>> {
@@ -134,132 +133,118 @@ impl Identity {
     }
 }
 
-pub(super) fn project(
+pub(super) fn identity_context(
     sheet: &PathbuilderSheet,
     retrieval: Option<&AtlasRetrievalService>,
-    layout: SheetLayout<'_>,
-    output: &mut SheetGroups,
-) -> AppServiceResult<()> {
-    use atlas_app_model::CharacterSection::{
-        Identity as IdentitySection, Statistics as StatsSection,
+) -> AppServiceResult<Vec<SheetGroupView>> {
+    Ok(Identity::read(sheet, retrieval)?.into_context())
+}
+
+pub(super) fn statistics_context(sheet: &PathbuilderSheet) -> Vec<SheetGroupView> {
+    statistics(sheet).into_context()
+}
+
+pub(super) fn comparison_sections(
+    sheet: &PathbuilderSheet,
+) -> AppServiceResult<Vec<SheetSectionView>> {
+    let identity = Identity::read(sheet, None)?;
+    let mut stats = statistics(sheet);
+    stats.defenses.extend(identity.resistances);
+    let mut details = identity.details.rows;
+    details.extend(identity.key_ability);
+    details.extend(identity.languages);
+    details.extend(identity.biography);
+    Ok(stats.sheet(details).into())
+}
+
+#[derive(Default)]
+pub(super) struct ImportChecks {
+    pub(super) scores: [Option<i64>; 6],
+    pub(super) hp: Option<normalize::ImportHitPointInputs>,
+    pub(super) armor_class: Option<i64>,
+    pub(super) save_ranks: [Option<i64>; SAVES.len()],
+    pub(super) nonstandard_skills: [Option<i64>; SKILLS.len()],
+    pub(super) nonstandard_saves: [Option<i64>; SAVES.len()],
+    pub(super) nonstandard_lore: HashMap<String, i64>,
+    pub(super) bonuses: BTreeMap<String, Vec<SheetFactView>>,
+}
+
+pub(super) fn import_checks(
+    sheet: &PathbuilderSheet,
+    normalized: &normalize::NormalizedImport,
+) -> ImportChecks {
+    let ranks = value(&sheet.proficiencies);
+    let nonstandard_rank = |key| {
+        ranks
+            .and_then(|ranks| value(ranks.get(key)?))
+            .copied()
+            .filter(|rank| !matches!(rank, 0 | 2 | 4 | 6 | 8))
     };
-    if layout.includes_sheet() {
-        let identity = Identity::read(sheet, retrieval)?;
-        let stats = statistics(sheet);
-        if layout.selected(IdentitySection) {
-            output
-                .context
-                .insert(IdentitySection, identity.clone().into_context());
-        }
-        if layout.selected(StatsSection) {
-            output
-                .context
-                .insert(StatsSection, stats.clone().into_context());
-        }
-        let mut stats = stats;
-        stats.defenses.extend(identity.resistances);
-        let mut details = identity.details.rows;
-        details.extend(identity.key_ability);
-        details.extend(identity.languages);
-        details.extend(identity.biography);
-        output.sections.extend(stats.sheet(details));
-    } else {
-        if layout.selected(IdentitySection) {
-            output.context.insert(
-                IdentitySection,
-                Identity::read(sheet, retrieval)?.into_context(),
-            );
-        }
-        if layout.selected(StatsSection) {
-            output
-                .context
-                .insert(StatsSection, statistics(sheet).into_context());
-        }
+    ImportChecks {
+        scores: ability_scores(sheet),
+        hp: value(&sheet.attributes).map(|_| normalized.hp),
+        armor_class: normalized.armor_class,
+        save_ranks: normalized.save_ranks,
+        nonstandard_skills: SKILLS.map(|(key, _, _)| nonstandard_rank(key)),
+        nonstandard_saves: SAVES.map(|(key, _, _)| nonstandard_rank(key)),
+        nonstandard_lore: normalize::indexed_values(&sheet.lores)
+            .filter(|(_, (_, rank))| !matches!(rank, 0 | 2 | 4 | 6 | 8))
+            .map(|(index, (_, rank))| (format!("lore-{index}"), *rank))
+            .collect(),
+        bonuses: value(&sheet.mods)
+            .into_iter()
+            .flatten()
+            .map(|(label, bonuses)| (label.clone(), bonus_facts(value(bonuses))))
+            .collect(),
     }
-    Ok(())
 }
 
-pub(super) fn prepared_import(
+pub(super) fn import_profile_extras(
     sheet: &PathbuilderSheet,
-    retrieval: Option<&AtlasRetrievalService>,
-    mechanics: &pregen::ActorMechanics,
-    normalized: &normalize::NormalizedImport,
-) -> AppServiceResult<[SheetSectionView; 2]> {
-    let mut stats = import_statistics(sheet, Some((mechanics, normalized)));
-    if let Some(resistances) = text_list(&sheet.resistances) {
-        stats
-            .defenses
-            .push(compact_row("Resistances", Some(resistances), Vec::new()));
-    }
-    let profile = prepared_identity(sheet, normalized, retrieval)?;
-    Ok(stats.sheet(profile))
-}
-
-fn prepared_identity(
-    sheet: &PathbuilderSheet,
-    normalized: &normalize::NormalizedImport,
+    actor: &atlas_foundry_model::generated::CharacterSource,
     retrieval: Option<&AtlasRetrievalService>,
 ) -> AppServiceResult<Vec<SheetRowView>> {
     let mut profile = Vec::new();
-    for (label, id, raw) in [
-        ("Ancestry", "ancestry", &sheet.ancestry),
-        ("Heritage", "heritage", &sheet.heritage),
-        ("Class", "class", &sheet.class),
-        ("Background", "background", &sheet.background),
-        ("Deity", "deity", &sheet.deity),
-    ] {
-        if let Some(occurrence) = normalized.occurrences.iter().find(|entry| entry.id == id) {
-            profile.push(profile_item(
-                label,
-                imported_label(normalized, occurrence),
-                occurrence.record_key.clone(),
-                retrieval,
-            ));
-        } else if let Some(raw) = biography(raw).filter(|raw| !raw.trim().is_empty()) {
-            profile.push(profile_item(label, &raw, None, retrieval));
-        }
-    }
-    let details = normalized
-        .actor
+    let details = actor
         .system
         .as_value()
         .and_then(|system| system.details.as_value());
-    let ability = details
+    if details
         .and_then(|details| details.keyability.as_value()?.value.as_value())
-        .and_then(source_token);
-    profile.extend(key_ability(
-        ability
-            .as_deref()
-            .or_else(|| value(&sheet.key_ability).map(String::as_str)),
-        retrieval,
-    )?);
-    let known_languages = details
-        .and_then(|details| details.languages.as_value()?.value.as_value())
-        .map(Vec::as_slice)
-        .unwrap_or_default();
-    let languages = prepared_languages(known_languages, values(&sheet.languages));
-    let typed_age = details.and_then(|details| details.age.as_value()?.value.as_value());
-    let typed_gender = details.and_then(|details| details.gender.as_value()?.value.as_value());
-    for (label, text) in [
-        (
+        .is_none()
+    {
+        profile.extend(key_ability(
+            value(&sheet.key_ability).map(String::as_str),
+            retrieval,
+        )?);
+    }
+    let languages = prepared_languages(
+        details
+            .and_then(|details| details.languages.as_value()?.value.as_value())
+            .map(Vec::as_slice)
+            .unwrap_or_default(),
+        values(&sheet.languages),
+    );
+    if !languages.is_empty() {
+        profile.push(compact_row(
             "Languages",
-            (!languages.is_empty()).then(|| languages.join(", ")),
-        ),
-        (
-            "Size",
-            shown(&sheet.size_name).or_else(|| shown(&sheet.size)),
-        ),
-        ("Age", typed_age.cloned().or_else(|| biography(&sheet.age))),
-        (
-            "Gender",
-            typed_gender.cloned().or_else(|| biography(&sheet.gender)),
-        ),
-    ] {
-        if let Some(text) = text.filter(|text| !text.is_empty()) {
-            profile.push(compact_row(label, Some(text), Vec::new()));
-        }
+            Some(languages.join(", ")),
+            Vec::new(),
+        ));
+    }
+    if let Some(size) = shown(&sheet.size_name)
+        .or_else(|| shown(&sheet.size))
+        .filter(|size| !size.is_empty())
+    {
+        profile.push(compact_row("Size", Some(size), Vec::new()));
     }
     Ok(profile)
+}
+
+fn ability_scores(sheet: &PathbuilderSheet) -> [Option<i64>; 6] {
+    value(&sheet.abilities).map_or([None; 6], |a| {
+        [&a.str, &a.dex, &a.con, &a.int, &a.wis, &a.cha].map(|score| value(score).copied())
+    })
 }
 
 fn prepared_languages<'a>(
@@ -289,36 +274,15 @@ fn prepared_languages<'a>(
     labels
 }
 
-fn statistics(sheet: &PathbuilderSheet) -> Checks {
-    import_statistics(sheet, None)
+pub(super) fn import_defenses(sheet: &PathbuilderSheet) -> Vec<SheetRowView> {
+    let mut rows = defenses(sheet, None);
+    if let Some(resistances) = text_list(&sheet.resistances) {
+        rows.push(compact_row("Resistances", Some(resistances), Vec::new()));
+    }
+    rows
 }
 
-fn import_statistics(
-    sheet: &PathbuilderSheet,
-    prepared: Option<(&pregen::ActorMechanics, &normalize::NormalizedImport)>,
-) -> Checks {
-    let mechanics = prepared.map(|(mechanics, _)| mechanics);
-    let ability_values =
-        value(&sheet.abilities).map_or([AttributeValue::default(); 6], |abilities| {
-            let scores = [
-                &abilities.str,
-                &abilities.dex,
-                &abilities.con,
-                &abilities.int,
-                &abilities.wis,
-                &abilities.cha,
-            ];
-            std::array::from_fn(|index| {
-                let score = value(scores[index]).copied();
-                AttributeValue {
-                    score,
-                    modifier: mechanics.map_or_else(
-                        || score.and_then(super::preparation::score_modifier),
-                        |mechanics| mechanics.abilities[index],
-                    ),
-                }
-            })
-        });
+fn defenses(sheet: &PathbuilderSheet, hp: Option<SheetRowView>) -> Vec<SheetRowView> {
     let mut vitals = Vec::new();
     if let Some(ac) = value(&sheet.ac_total) {
         let mut facts = Vec::new();
@@ -335,35 +299,7 @@ fn import_statistics(
         vitals.push(compact_row("AC", shown(&ac.ac_total), facts));
     }
     if let Some(attributes) = value(&sheet.attributes) {
-        let mut hp_facts = vec![fact_value(
-            "Max HP",
-            mechanics
-                .map_or_else(
-                    || super::preparation::imported_max_hp(sheet),
-                    |mechanics| mechanics.status.max_hp.map(|hp| hp.value),
-                )
-                .map_or_else(|| "Unavailable".into(), |hp| hp.to_string()),
-        )];
-        add_facts(
-            &mut hp_facts,
-            [
-                ("Ancestry", shown(&attributes.ancestry_hp)),
-                ("Class per level", shown(&attributes.class_hp)),
-                (
-                    "Constitution per level",
-                    ability_values[2]
-                        .modifier
-                        .map(|modifier| format!("{modifier:+}")),
-                ),
-                ("Bonus", signed(&attributes.bonus_hp)),
-                ("Bonus per level", signed(&attributes.bonus_hp_per_level)),
-            ],
-        );
-        vitals.push(compact_row(
-            "Max HP",
-            Some(hp_facts[0].value.clone()),
-            hp_facts,
-        ));
+        vitals.extend(hp);
         let total_speed = value(&attributes.speed)
             .zip(value(&attributes.speed_bonus))
             .and_then(|(base, bonus)| base.checked_add(*bonus));
@@ -390,17 +326,59 @@ fn import_statistics(
             ));
         }
     }
+    vitals
+}
+
+pub(super) fn hp_row(
+    parts: normalize::ImportHitPointInputs,
+    max_hp: Option<i64>,
+    constitution: Option<i64>,
+) -> SheetRowView {
+    let total = max_hp.map_or_else(|| "Unavailable".into(), |hp| hp.to_string());
+    let mut facts = vec![fact_value("Max HP", &total)];
+    add_facts(
+        &mut facts,
+        [
+            ("Ancestry", parts.ancestry.map(|value| value.to_string())),
+            (
+                "Class per level",
+                parts.class_per_level.map(|value| value.to_string()),
+            ),
+            (
+                "Constitution per level",
+                constitution.map(|value| format!("{value:+}")),
+            ),
+            ("Bonus", parts.bonus.map(|value| format!("{value:+}"))),
+            (
+                "Bonus per level",
+                parts.bonus_per_level.map(|value| format!("{value:+}")),
+            ),
+        ],
+    );
+    compact_row("Max HP", Some(total), facts)
+}
+
+fn statistics(sheet: &PathbuilderSheet) -> Checks {
+    let ability_values = ability_scores(sheet).map(|score| AttributeValue {
+        score,
+        modifier: score.and_then(super::preparation::score_modifier),
+    });
+    let hp = normalize::hit_point_inputs(sheet).map(|parts| {
+        hp_row(
+            parts,
+            super::preparation::imported_max_hp(sheet),
+            ability_values[2].modifier,
+        )
+    });
+    let vitals = defenses(sheet, hp);
     let mut labels = std::collections::HashSet::new();
     let ranks = value(&sheet.proficiencies);
-    let level = mechanics.map_or(Some(sheet.level), |mechanics| mechanics.level);
-    let mut prepare = |(key, label, ability): (&'static str, &'static str, usize),
-                       prepared_rank| {
+    let level = Some(sheet.level);
+    let mut prepare = |(key, label, ability): (&str, &str, usize)| {
         let rank_value = ranks
             .and_then(|ranks| ranks.get(key))
             .and_then(value)
-            .copied()
-            .filter(|rank| mechanics.is_none() || !matches!(rank, 0 | 2 | 4 | 6 | 8));
-        let rank_value = rank_value.or(prepared_rank);
+            .copied();
         let entry = proficiency_row(
             sheet,
             label,
@@ -414,46 +392,24 @@ fn import_statistics(
         labels.insert(label.to_owned());
         Some(entry)
     };
-    let skills = std::array::from_fn(|index| {
-        prepare(
-            SKILLS[index],
-            mechanics
-                .and_then(|m| m.skill_ranks[index])
-                .and_then(|rank| rank.checked_mul(2)),
-        )
-    });
-    let saves = SAVES
-        .into_iter()
-        .enumerate()
-        .filter_map(|(index, def)| {
-            prepare(
-                def,
-                mechanics
-                    .and_then(|m| m.save_ranks[index])
-                    .and_then(|rank| rank.checked_mul(2)),
+    let skills = std::array::from_fn(|index| prepare(SKILLS[index]));
+    let saves = SAVES.into_iter().filter_map(prepare).collect();
+    let lores: Vec<_> = values(&sheet.lores)
+        .map(|(name, rank)| {
+            let label = if name.trim().is_empty() {
+                "Unnamed Lore".into()
+            } else {
+                format!("{name} Lore")
+            };
+            proficiency_row(
+                sheet,
+                &label,
+                level,
+                Some(*rank),
+                ability_values[3].modifier,
             )
         })
         .collect();
-    let lores: Vec<_> = if let Some((_, normalized)) = prepared {
-        prepared_lores(sheet, normalized, level, ability_values[3].modifier)
-    } else {
-        values(&sheet.lores)
-            .map(|(name, rank)| {
-                let label = if name.trim().is_empty() {
-                    "Unnamed Lore".into()
-                } else {
-                    format!("{name} Lore")
-                };
-                proficiency_row(
-                    sheet,
-                    &label,
-                    level,
-                    Some(*rank),
-                    ability_values[3].modifier,
-                )
-            })
-            .collect()
-    };
     labels.extend(lores.iter().map(|row| row.label.clone()));
     let mut other_bonuses = Vec::new();
     for (label, bonuses) in value(&sheet.mods).into_iter().flatten() {
@@ -471,48 +427,26 @@ fn import_statistics(
     }
 }
 
-fn prepared_lores(
-    sheet: &PathbuilderSheet,
-    normalized: &normalize::NormalizedImport,
-    level: Option<i64>,
-    intelligence: Option<i64>,
-) -> Vec<SheetRowView> {
-    let unsupported_ranks: HashMap<_, _> = normalize::indexed_values(&sheet.lores)
-        .filter_map(|(index, (_, rank))| {
-            (!matches!(*rank, 0 | 2 | 4 | 6 | 8)).then_some((index, *rank))
-        })
-        .collect();
-    normalized
-        .occurrences
-        .iter()
-        .filter_map(|occurrence| {
-            let ItemSourcePF2e::LoreSource(lore) = imported_item(normalized, occurrence)? else {
-                return None;
-            };
-            let rank = lore
-                .system
-                .as_value()
-                .and_then(|system| system.proficient.as_value()?.value.as_value()?.as_i64())
-                .and_then(|rank| rank.checked_mul(2));
-            let rank = rank.or_else(|| {
-                // The original export keeps nonstandard values the typed source cannot express.
-                let index = occurrence.id.strip_prefix("lore-")?.parse().ok()?;
-                unsupported_ranks.get(&index).copied()
-            });
-            let mut row = proficiency_row(
-                sheet,
-                imported_label(normalized, occurrence),
-                level,
-                rank,
-                intelligence,
-            );
-            row.occurrence_id = Some(occurrence.id.clone());
-            Some(row)
-        })
-        .collect()
+pub(super) fn proficiencies(sheet: &PathbuilderSheet) -> Vec<SheetGroupView> {
+    let rows = proficiency_rows(sheet, |_| false);
+    vec![typed_group(
+        SheetGroupKind::Proficiencies,
+        "Other proficiencies",
+        rows,
+    )]
 }
 
-pub(super) fn proficiencies(sheet: &PathbuilderSheet) -> Vec<SheetGroupView> {
+pub(super) fn import_proficiencies(sheet: &PathbuilderSheet) -> Vec<SheetRowView> {
+    proficiency_rows(sheet, |(key, rank)| {
+        matches!(key, "advanced" | "martial" | "simple" | "unarmed")
+            && matches!(rank, 0 | 2 | 4 | 6 | 8)
+    })
+}
+
+fn proficiency_rows(
+    sheet: &PathbuilderSheet,
+    modeled: impl Fn((&str, i64)) -> bool,
+) -> Vec<SheetRowView> {
     let mut rows = Vec::new();
     for (key, score) in value(&sheet.proficiencies).into_iter().flatten() {
         if !SKILLS
@@ -520,6 +454,7 @@ pub(super) fn proficiencies(sheet: &PathbuilderSheet) -> Vec<SheetGroupView> {
             .chain(&SAVES)
             .any(|(known, _, _)| known == key)
             && let Some(score) = value(score)
+            && !modeled((key, *score))
         {
             rows.push(compact_row(
                 proficiency_label(key),
@@ -537,9 +472,7 @@ pub(super) fn proficiencies(sheet: &PathbuilderSheet) -> Vec<SheetGroupView> {
         }
     }
     rows.sort_by_cached_key(|row| normalize_record_name(&row.label));
-    let mut proficiencies = group("Other proficiencies", rows);
-    proficiencies.kind = Some(SheetGroupKind::Proficiencies);
-    vec![proficiencies]
+    rows
 }
 
 fn proficiency_row(
@@ -636,7 +569,8 @@ mod tests {
                 "languages": ["Common", "Clockwork Gloss"],
             },
         });
-        let sheet = read_sheet(&json.to_string()).unwrap();
+        let source = json.to_string();
+        let sheet = read_sheet(&source).unwrap();
         let mut adapted = normalize::pathbuilder(&sheet, None, None).unwrap();
         let SourcePresence::Value(owned) = &mut adapted.actor.items else {
             panic!("normalized owned items");
@@ -659,10 +593,15 @@ mod tests {
             panic!("normalized languages");
         };
         languages.value = SourcePresence::Value(vec![Language::Dwarven]);
-        let prepared = prepared_identity(&sheet, &adapted, None).unwrap();
+        let prepared =
+            super::super::prepare_normalized_import(&sheet, &adapted, &source, None, None).unwrap();
         let summary = |label| {
             prepared
+                .sections
                 .iter()
+                .filter(|section| section.kind == SheetSectionKind::Profile)
+                .flat_map(|section| &section.groups)
+                .flat_map(|group| &group.rows)
                 .find(|row| row.label == label)
                 .and_then(|row| row.summary_value.as_deref())
         };
@@ -685,7 +624,8 @@ mod tests {
                 "lores": [["Archives", 2], null, ["Workshop", 3]],
             },
         });
-        let sheet = read_sheet(&json.to_string()).unwrap();
+        let source = json.to_string();
+        let sheet = read_sheet(&source).unwrap();
         let mut adapted = normalize::pathbuilder(&sheet, None, None).unwrap();
         let SourcePresence::Value(owned) = &mut adapted.actor.items else {
             panic!("normalized owned items");
@@ -701,8 +641,15 @@ mod tests {
         };
         proficient.value = SourcePresence::Value(3.into());
 
-        let mechanics = pregen::prepare_mechanics(&adapted.actor, false);
-        let prepared = import_statistics(&sheet, Some((&mechanics, &adapted))).lores;
+        let sheet_view =
+            super::super::prepare_normalized_import(&sheet, &adapted, &source, None, None).unwrap();
+        let prepared = &sheet_view
+            .sections
+            .iter()
+            .flat_map(|section| &section.groups)
+            .find(|group| group.label == "Lore")
+            .unwrap()
+            .rows;
         assert_eq!(prepared[0].label, "Archives Lore");
         assert_eq!(prepared[0].occurrence_id.as_deref(), Some("lore-0"));
         assert_eq!(prepared[0].summary_value.as_deref(), Some("+12"));
@@ -721,5 +668,35 @@ mod tests {
         );
         let cli = statistics(&sheet).lores;
         assert_eq!(cli[0].summary_value.as_deref(), Some("+8"));
+    }
+}
+
+#[cfg(test)]
+mod duplicate_lore_tests {
+    use super::*;
+
+    #[test]
+    fn both_lore_occurrences_keep_the_named_export_bonus() {
+        let source = serde_json::json!({
+            "build": {"name":"Atlas","level":4,"abilities":{"int":14},
+                "lores":[["Archives",2],["Archives",4]],
+                "mods":{"Archives Lore":{"Item bonus":1}}}
+        })
+        .to_string();
+        let sheet = read_sheet(&source).unwrap();
+        let prepared = super::super::prepare_import(&sheet, &source, None, None).unwrap();
+        let lore = prepared
+            .sections
+            .iter()
+            .flat_map(|section| &section.groups)
+            .find(|group| group.label == "Lore")
+            .unwrap();
+        assert_eq!(lore.rows.len(), 2);
+        assert_ne!(lore.rows[0].occurrence_id, lore.rows[1].occurrence_id);
+        assert!(lore.rows.iter().all(|row| {
+            row.facts
+                .iter()
+                .any(|fact| fact.label == "Item bonus" && fact.value == "+1")
+        }));
     }
 }

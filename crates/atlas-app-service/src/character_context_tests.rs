@@ -130,14 +130,14 @@ fn money_and_crafting_read_only_their_selected_facts_and_links() {
     let sections = |source: &serde_json::Value, section| {
         let json = source.to_string();
         retrieval.reset_read_metrics();
-        let projected = crate::character_sheet::ProjectedImport::read(
-            &json,
+        let source = crate::character_sheet::import_report::ImportExport::read(&json).unwrap();
+        let view = crate::character_context::source_sections(
+            Some(&source),
             None,
             Some(&retrieval),
-            crate::character_sheet::SheetLayout::Context(&[section]),
+            &[section],
         )
         .unwrap();
-        let view = crate::character_context::source_sections(Some(projected), &[section]);
         (
             serde_json::to_value(view).unwrap(),
             retrieval.read_metrics().sql_statements,
@@ -888,4 +888,124 @@ fn import_comparison_tracks_container_names_by_id_and_item_edits_separately() {
     assert!(inventory.changed.is_empty());
     assert!(inventory.added.contains(&"Satchel · Container".into()));
     assert_eq!(inventory.removed, ["Spare bag · Container"]);
+}
+
+#[test]
+fn refresh_reports_rule_link_changes_when_the_previous_export_is_unavailable() {
+    let (_directory, service) = pathbuilder_service();
+    let source = pathbuilder_export(7);
+    let manual = character(&service, "Manual", Some(1));
+    let manual_changes = service
+        .preview_pathbuilder_pc(&source, Some(&manual.character_key))
+        .unwrap()
+        .changes
+        .unwrap();
+    assert!(!manual_changes.had_sheet);
+    assert!(manual_changes.sections.is_empty());
+    assert!(manual_changes.additional_fields_changed.is_empty());
+
+    let key = import_source(&service, source.clone());
+    let previous = service.preview_pathbuilder_pc(&source, Some(&key)).unwrap();
+    let counterspell = previous
+        .sections
+        .iter()
+        .flat_map(|section| &section.abilities)
+        .find(|entry| entry.label == "Counterspell")
+        .unwrap();
+    service
+        .save_pc_ability_link(
+            &key,
+            &counterspell.ability_key,
+            SavePcAbilityLinkRequest {
+                expected_character_revision: previous.character_revision.unwrap(),
+                selection: PcAbilitySelection::Manual {
+                    record_key: "feats:testfeat00000001".parse().unwrap(),
+                    expected_artifact_generation: previous.artifact_generation,
+                },
+            },
+        )
+        .unwrap();
+    let workspace = atlas_runtime::initialize_workspace(service.workspace_path()).unwrap();
+    let write = workspace
+        .write(atlas_runtime::WORKSPACE_SCHEMA_VERSION)
+        .unwrap();
+    write
+        .connection()
+        .execute(
+            "UPDATE characters SET pathbuilder_source=NULL WHERE character_key=?1",
+            [&key],
+        )
+        .unwrap();
+    write.commit().unwrap();
+
+    let retained = service
+        .preview_pathbuilder_pc(&source, Some(&key))
+        .unwrap()
+        .changes
+        .unwrap();
+    assert!(!retained.had_sheet);
+    assert_eq!(retained.retained_corrections, 1);
+    assert!(retained.removed_corrections.is_empty());
+    assert!(retained.sections.is_empty());
+
+    let mut replacement: serde_json::Value = serde_json::from_str(&source).unwrap();
+    replacement["build"]["feats"]
+        .as_array_mut()
+        .unwrap()
+        .remove(0);
+    let replacement = replacement.to_string();
+    let removed = service
+        .preview_pathbuilder_pc(&replacement, Some(&key))
+        .unwrap()
+        .changes
+        .unwrap();
+    assert!(!removed.had_sheet);
+    assert_eq!(removed.removed_corrections, ["Counterspell"]);
+    assert_eq!(removed.retained_corrections, 0);
+    assert_eq!(removed.sections.len(), 1);
+    assert_eq!(removed.sections[0].label, "Rules reference");
+    assert_eq!(removed.sections[0].removed, ["Counterspell"]);
+    assert!(removed.additional_fields_changed.is_empty());
+
+    let cli = service
+        .preview_character_import(
+            &replacement,
+            Some(&key),
+            CharacterContextRequest {
+                sections: vec![S::Money],
+                ..Default::default()
+            },
+        )
+        .unwrap();
+    assert_eq!(
+        cli.current.unwrap().source_state,
+        CharacterSourceState::ReferenceOnly
+    );
+    assert_eq!(
+        serde_json::to_value(cli.changes).unwrap(),
+        serde_json::to_value(removed).unwrap()
+    );
+}
+
+#[test]
+fn import_comparison_counts_a_single_removed_duplicate() {
+    let (_directory, service) = pathbuilder_service();
+    let before = json!({"success": true, "build": {
+        "name": "Packed", "level": 2, "feats": [], "specials": [], "spellCasters": [],
+        "equipment": [["Rope", 1, "Not Invested"], ["Rope", 1, "Not Invested"]],
+    }});
+    let key = import_source(&service, before.to_string());
+    let mut after = before;
+    after["build"]["equipment"].as_array_mut().unwrap().pop();
+    let changes = service
+        .preview_pathbuilder_pc(&after.to_string(), Some(&key))
+        .unwrap()
+        .changes
+        .unwrap();
+    assert!(changes.had_sheet);
+    assert_eq!(changes.sections.len(), 1);
+    let inventory = &changes.sections[0];
+    assert_eq!(inventory.label, "Inventory");
+    assert_eq!(inventory.removed, ["Loose gear · Rope"]);
+    assert!(inventory.added.is_empty() && inventory.changed.is_empty());
 }

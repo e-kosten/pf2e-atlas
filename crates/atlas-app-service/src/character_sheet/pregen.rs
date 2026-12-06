@@ -1,16 +1,15 @@
 pub(super) mod actor_facts;
-mod spells;
 
 use super::*;
 use atlas_app_model::{
-    ActorActivityKindView, ActorActivityView, ActorPresentationView, EmbeddedRecordLinkView,
-    SheetShieldView, SheetStatusView, SheetTotalBasis, SheetTotalView,
+    ActorActivityKindView, ActorActivityView, ActorPresentationView, PreparedContentFieldView,
+    SheetStatusView, SheetTotalBasis, SheetTotalView,
 };
 use atlas_domain::OwnedContentLocator;
 use atlas_foundry_model::{SourcePresence, SourceValue, generated::*};
 use atlas_record::source_record::{ItemSourceView, SourceBackedRecord, SourceNodeView};
-use checks::{ATTRIBUTE_LABELS, AttributeValue, Checks, SAVES, SKILLS};
-use std::collections::BTreeSet;
+use checks::{SAVES, SKILLS};
+use std::collections::{BTreeSet, VecDeque};
 
 type Attribute = PhysicalSystemSourceApexAttribute;
 
@@ -22,7 +21,7 @@ pub(super) struct ActorMechanics {
     pub(super) level: Option<i64>,
     pub(super) abilities: [Option<i64>; 6],
     pub(super) skill_ranks: [Option<i64>; SKILLS.len()],
-    recorded_skill_ranks: [Option<i64>; SKILLS.len()],
+    pub(super) recorded_skill_ranks: [Option<i64>; SKILLS.len()],
     pub(super) save_ranks: [Option<i64>; SAVES.len()],
     pub(super) status: SheetStatusView,
 }
@@ -97,7 +96,7 @@ pub(super) fn prepare_mechanics(actor: &CharacterSource, authored_pregen: bool) 
             },
         }),
         armor_class: armor_class.map(base_total),
-        shield: active_shield(items),
+        shield: None,
     };
 
     let save_ranks = class
@@ -161,171 +160,118 @@ pub(super) fn prepare_mechanics(actor: &CharacterSource, authored_pregen: bool) 
     }
 }
 
-pub(super) fn project(
-    record: &SourceBackedRecord,
-    actor: &CharacterSource,
+pub(super) fn load<'a>(
+    record: &'a SourceBackedRecord,
+    presentation: &ActorPresentationView,
+    content: &[PreparedContentFieldView],
     source_fingerprint: &str,
-    mechanics: &ActorMechanics,
-    publication: Option<(&ActorPresentationView, &[EmbeddedRecordLinkView])>,
-) -> Vec<SheetSectionView> {
-    let ActorMechanics {
-        level,
-        abilities,
-        skill_ranks,
-        recorded_skill_ranks,
-        save_ranks,
-        ..
-    } = *mechanics;
-    let system = actor.system.as_value();
-    let activities = publication
-        .and_then(|(actor, _)| actor.activities.value.as_deref())
-        .unwrap_or_default();
-    let mut private = BTreeSet::new();
-    record.visit_immediate_actor_items(|_, locator, item| {
+) -> SheetEvidence<'a> {
+    let mut items = Vec::new();
+    let mut admitted = BTreeSet::new();
+    let mut nested = VecDeque::new();
+    record.visit_immediate_actor_items(|index, locator, item| {
         if !public_item(item) {
-            private.insert(locator.clone());
+            return;
         }
+        admitted.insert(locator.clone());
+        let owners = vec![locator.clone()];
+        let id = match &locator.identity {
+            atlas_domain::OwnedContentIdentity::Stable(id) => id.clone(),
+            _ => format!("item-{index}"),
+        };
+        let occurrence = owned_occurrence(record, item, owners, id, source_fingerprint);
+        if has_owned_children(item) {
+            nested.push_back((vec![locator.clone()], occurrence.label.clone()));
+        }
+        items.push(occurrence);
     });
-    let activities: Vec<_> = activities
+    let activities: Vec<_> = presentation
+        .activities
+        .value
         .iter()
-        .filter(|entry| {
-            entry
+        .flatten()
+        .filter(|activity| {
+            activity
                 .navigation
                 .owners
                 .first()
-                .is_none_or(|owner| !private.contains(owner))
+                .is_some_and(|owner| admitted.contains(owner))
         })
         .collect();
-    let rendered_activities: BTreeSet<_> = activities
+    let rendered: BTreeSet<_> = activities
         .iter()
-        .filter(|entry| {
+        .filter(|activity| {
             matches!(
-                entry.kind,
+                activity.kind,
                 ActorActivityKindView::Strike
                     | ActorActivityKindView::Spell
                     | ActorActivityKindView::CastingEntry
-            ) || (entry.kind == ActorActivityKindView::Ability && entry.family == "action")
+            ) || (activity.kind == ActorActivityKindView::Ability && activity.family == "action")
         })
-        .filter_map(|entry| entry.navigation.owners.first())
+        .filter_map(|activity| activity.navigation.owners.first())
         .collect();
-    let publication_actor = publication.map(|(actor, _)| actor);
-    let saves = SAVES
+    let containers: BTreeSet<_> = items
         .iter()
-        .zip(save_ranks)
-        .map(|(&(_, label, ability), rank)| check(label, level, rank, abilities[ability]))
-        .filter(|row| !row.facts.is_empty())
+        .filter_map(|occurrence| {
+            let ItemSourceView::ContainerSource(_) = occurrence.item? else {
+                return None;
+            };
+            let owner = occurrence.navigation.as_ref()?.owners.first()?;
+            let atlas_domain::OwnedContentIdentity::Stable(id) = &owner.identity else {
+                return None;
+            };
+            Some(id.clone())
+        })
         .collect();
-    let skills = std::array::from_fn(|index| {
-        let (_, label, ability) = SKILLS[index];
-        let mut skill = check(label, level, skill_ranks[index], abilities[ability]);
-        if let Some(recorded) = recorded_skill_ranks[index]
-            && Some(recorded) != skill_ranks[index]
+    for occurrence in &mut items {
+        if occurrence
+            .parent
+            .as_ref()
+            .is_some_and(|parent| !containers.contains(parent))
         {
-            skill
-                .facts
-                .push(fact_value("Recorded rank", super::rank(recorded * 2)));
+            occurrence.parent = None;
         }
-        (!skill.facts.is_empty()).then_some(skill)
-    });
+        occurrence.rendered_as_activity = occurrence
+            .navigation
+            .as_ref()
+            .and_then(|destination| destination.owners.first())
+            .is_some_and(|owner| rendered.contains(owner));
+    }
+    add_nested_items(&mut items, record, source_fingerprint, nested);
 
-    let mut sections = PregenSections::default();
-    let mut nested = Vec::new();
-    record.visit_immediate_actor_items(|index, locator, item| {
-        if private.contains(locator) {
-            return;
-        }
-        let owners = vec![locator.clone()];
-        let navigation = crate::definitions::record_navigation(
+    let (strikes, actions) = activity_rows(record, &activities, source_fingerprint);
+    SheetEvidence {
+        authored: true,
+        items,
+        defenses: actor_facts::defenses(presentation),
+        profile: actor_facts::published_profile(presentation),
+        biography: actor_facts::biography(record.key(), content, source_fingerprint),
+        actions,
+        strikes,
+        casting: magic::published(record, &activities),
+        ..SheetEvidence::default()
+    }
+}
+
+fn owned_occurrence<'a>(
+    record: &SourceBackedRecord,
+    item: ItemSourceView<'a>,
+    owners: Vec<OwnedContentLocator>,
+    id: String,
+    source_fingerprint: &str,
+) -> owned::Occurrence<'a> {
+    owned::Occurrence {
+        item: Some(item),
+        id,
+        label: crate::presentation::node_title(SourceNodeView::Item(item)),
+        navigation: Some(crate::definitions::record_navigation(
             record.key().clone(),
-            owners.clone(),
+            owners,
             source_fingerprint,
-        );
-        if has_owned_children(item) {
-            nested.push((
-                owners,
-                crate::presentation::node_title(SourceNodeView::Item(item)),
-            ));
-        }
-        sections.add(
-            index,
-            locator,
-            item,
-            mechanics,
-            navigation,
-            rendered_activities.contains(locator),
-        );
-    });
-    add_nested_items(&mut sections, record, source_fingerprint, nested);
-    if let Some((_, owned)) = publication {
-        // Character roots can carry externally admitted child links beyond the Items array.
-        for link in owned.iter().filter(|link| {
-            !(link.navigation.record_key == record.key().to_string()
-                && link
-                    .navigation
-                    .owners
-                    .first()
-                    .is_some_and(|owner| owner.collection == "/items"))
-        }) {
-            let mut row = row(&link.title, Vec::new());
-            row.navigation = Some(link.navigation.clone());
-            row.action_cost.clone_from(&link.action_cost.value);
-            if let Some(usage) = &link.usage {
-                row.facts.push(fact_value("Usage", usage));
-            }
-            sections.other.push(row);
-        }
+        )),
+        parent: physical(item).parent.map(str::to_owned),
+        ..owned::Occurrence::default()
     }
-    let gear = sections.inventory_groups();
-    let checks = Checks {
-        attributes: abilities.map(|modifier| AttributeValue {
-            modifier,
-            score: None,
-        }),
-        defenses: actor_facts::defenses(publication_actor),
-        saves,
-        skills,
-        lores: sections.lores,
-        bonuses: Vec::new(),
-    };
-    let mut profile_rows = sections.identity;
-    if let Some(key) = system.and_then(|s| {
-        s.details
-            .as_value()?
-            .keyability
-            .as_value()?
-            .value
-            .as_value()
-    }) {
-        profile_rows.push(compact_row(
-            "Key ability",
-            Some(ATTRIBUTE_LABELS[attribute_index(*key)].into()),
-            Vec::new(),
-        ));
-    }
-    profile_rows.extend(actor_facts::profile(system, publication_actor));
-    let [stats, profile] = checks.sheet(profile_rows);
-    let actions = project_actions(
-        record,
-        &activities,
-        source_fingerprint,
-        sections.weapon_attacks,
-    );
-    let spellcasting = spells::project(record, &activities);
-    vec![
-        stats,
-        profile,
-        section(SheetSectionKind::Actions, actions),
-        section(
-            SheetSectionKind::Progression,
-            vec![
-                group("Feats & features", sections.feats),
-                group("Effects & conditions", sections.effects),
-                group("Other entries", sections.other),
-            ],
-        ),
-        section(SheetSectionKind::Inventory, gear),
-        section(SheetSectionKind::Magic, spellcasting),
-    ]
 }
 
 fn unique<T>(mut items: impl Iterator<Item = T>) -> Option<T> {
@@ -337,19 +283,6 @@ fn base_total(value: i64) -> SheetTotalView {
         value,
         basis: SheetTotalBasis::Base,
     }
-}
-
-fn check(label: &str, level: Option<i64>, rank: Option<i64>, ability: Option<i64>) -> SheetRowView {
-    let rank = rank.and_then(|rank| rank.checked_mul(2));
-    let (_, base) = super::preparation::check_components(level, rank, ability, true);
-    let facts = [
-        rank.map(|value| fact_value("Rank", super::rank(value))),
-        base.map(|value| fact_value("Base modifier", format!("{value:+}"))),
-    ]
-    .into_iter()
-    .flatten()
-    .collect();
-    compact_row(label, base.map(|value| format!("{value:+}")), facts)
 }
 
 fn standard_skill_ranks(
@@ -749,34 +682,6 @@ fn hp_disjoint_rule(rule: &RuleElementSource) -> bool {
     }
 }
 
-fn active_shield(items: &[ItemSourcePF2e]) -> Option<SheetShieldView> {
-    let (name, system) = unique(items.iter().filter_map(|item| {
-        let ItemSourcePF2e::ShieldSource(shield) = item else {
-            return None;
-        };
-        let system = shield.system.as_value()?;
-        let equipped = system.equipped.as_value()?;
-        (equipped.carry_type.as_value()? == &EquippedDataCarryType::Held
-            && number(&equipped.hands_held).is_some_and(|hands| hands > 0)
-            && matches!(
-                system.container_id,
-                SourcePresence::Missing | SourcePresence::Null
-            )
-            && publicly_identified(&system.identification))
-        .then_some((shield.name.as_value()?, system))
-    }))?;
-    let hp = system.hp.as_value();
-    let max_hp = hp.and_then(|hp| number(&hp.max)).filter(|max| *max > 0);
-    Some(SheetShieldView {
-        name: name.clone(),
-        current_hp: hp.and_then(|hp| number(&hp.value)),
-        max_hp,
-        hardness: number(&system.hardness),
-        broken_threshold: max_hp.map(|hp| hp.div_euclid(2)),
-        raised: None,
-    })
-}
-
 fn publicly_identified(identification: &SourcePresence<IdentificationSource>) -> bool {
     match identification {
         SourcePresence::Missing | SourcePresence::Null => true,
@@ -849,15 +754,66 @@ fn has_owned_children(item: ItemSourceView<'_>) -> bool {
     }
 }
 
-fn add_nested_items(
-    sections: &mut PregenSections,
-    record: &SourceBackedRecord,
+#[derive(Default)]
+pub(super) struct PhysicalFacts<'a> {
+    pub(super) parent: Option<&'a str>,
+    pub(super) carry: Option<EquippedDataCarryType>,
+    pub(super) capacity: Option<&'a serde_json::Number>,
+}
+
+pub(super) fn physical(item: ItemSourceView<'_>) -> PhysicalFacts<'_> {
+    macro_rules! physical {
+        ($source:expr) => {
+            $source
+                .system
+                .as_value()
+                .map_or_else(PhysicalFacts::default, |system| PhysicalFacts {
+                    parent: system.container_id.as_value().map(String::as_str),
+                    carry: system
+                        .equipped
+                        .as_value()
+                        .and_then(|equipped| equipped.carry_type.as_value())
+                        .copied(),
+                    capacity: None,
+                })
+        };
+    }
+    use ItemSourceView as Item;
+    match item {
+        Item::AmmoSource(source) => physical!(source),
+        Item::ArmorSource(source) => physical!(source),
+        Item::BookSource(source) => physical!(source),
+        Item::ConsumableSource(source) => physical!(source),
+        Item::ContainerSource(source) => {
+            let mut facts = physical!(source);
+            facts.capacity = source
+                .system
+                .as_value()
+                .and_then(|system| system.bulk.as_value()?.capacity.as_value());
+            facts
+        }
+        Item::EquipmentSource(source) => physical!(source),
+        Item::ShieldSource(source) => physical!(source),
+        Item::WeaponSource(source) => physical!(source),
+        Item::TreasureSource(source) => PhysicalFacts {
+            parent: source
+                .system
+                .as_value()
+                .and_then(|system| system.container_id.as_value())
+                .map(String::as_str),
+            ..PhysicalFacts::default()
+        },
+        _ => PhysicalFacts::default(),
+    }
+}
+
+fn add_nested_items<'a>(
+    items: &mut Vec<owned::Occurrence<'a>>,
+    record: &'a SourceBackedRecord,
     source_fingerprint: &str,
-    mut pending: Vec<(Vec<OwnedContentLocator>, String)>,
+    mut pending: VecDeque<(Vec<OwnedContentLocator>, String)>,
 ) {
-    let mut next = 0;
-    while let Some((owners, title)) = pending.get(next).cloned() {
-        next += 1;
+    while let Some((owners, title)) = pending.pop_front() {
         record.visit_immediate_children(&owners, |child, node| {
             let SourceNodeView::Item(item) = node else {
                 return;
@@ -865,273 +821,35 @@ fn add_nested_items(
             if !public_item(item) {
                 return;
             }
-            let name = crate::presentation::node_title(node);
-            let mut row = row(&name, vec![fact_value("Contained in", &title)]);
-            row.action_cost = crate::presentation::item_action_cost(item).value;
-            row.navigation = Some(crate::definitions::record_navigation(
-                record.key().clone(),
+            let mut occurrence = owned_occurrence(
+                record,
+                item,
                 child.to_vec(),
+                format!("nested-{}", items.len()),
                 source_fingerprint,
-            ));
-            if has_owned_children(item) {
-                pending.push((child.to_vec(), name));
-            }
-            sections.nested.push(row);
-        });
-    }
-}
-
-#[derive(Default)]
-struct PregenSections {
-    identity: Vec<SheetRowView>,
-    feats: Vec<SheetRowView>,
-    weapons: Vec<SheetRowView>,
-    weapon_attacks: Vec<SheetRowView>,
-    armor: Vec<SheetRowView>,
-    ammunition: Vec<SheetRowView>,
-    effects: Vec<SheetRowView>,
-    other: Vec<SheetRowView>,
-    nested: Vec<SheetRowView>,
-    gear: Vec<(Option<String>, SheetRowView)>,
-    containers: Vec<(Option<String>, SheetRowView)>,
-    lores: Vec<SheetRowView>,
-}
-
-impl PregenSections {
-    fn add(
-        &mut self,
-        index: usize,
-        locator: &atlas_domain::OwnedContentLocator,
-        item: ItemSourceView<'_>,
-        mechanics: &ActorMechanics,
-        navigation: atlas_app_model::RecordNavigationView,
-        has_activity: bool,
-    ) {
-        use ItemSourceView as Item;
-        let name = crate::presentation::node_title(SourceNodeView::Item(item));
-        let occurrence_id = Some(match &locator.identity {
-            atlas_domain::OwnedContentIdentity::Stable(id) => id.to_string(),
-            _ => format!("item-{index}"),
-        });
-        let profile_label = match item {
-            Item::AncestrySource(_) => Some("Ancestry"),
-            Item::HeritageSource(_) => Some("Heritage"),
-            Item::ClassSource(_) => Some("Class"),
-            Item::BackgroundSource(_) => Some("Background"),
-            Item::DeitySource(_) => Some("Deity"),
-            _ => None,
-        };
-        if let Some(label) = profile_label {
-            let mut row = compact_row(label, Some(name), Vec::new());
-            row.occurrence_id = occurrence_id;
-            row.summary_help = Some(atlas_app_model::ReferenceHelpView {
-                definition_key: None,
-                destination: atlas_app_model::ReferenceDestinationView::Record {
-                    navigation: navigation.into(),
-                },
-            });
-            self.identity.push(row);
-            return;
-        }
-        let mut row = owned::row_for_item(item, &name);
-        row.navigation = Some(navigation);
-        row.occurrence_id = occurrence_id;
-        if let Some(bulk) = item.physical_bulk().value() {
-            row.facts.push(fact_value("Bulk", bulk));
-        }
-        let mut parent = None;
-        let mut carry = None;
-        macro_rules! physical {
-            ($source:expr) => {{
-                let system = $source.system.as_value();
-                if let Some(system) = system {
-                    parent = system.container_id.as_value().cloned();
-                    carry = system
-                        .equipped
-                        .as_value()
-                        .and_then(|eq| eq.carry_type.as_value())
-                        .copied();
-                }
-                system
-            }};
-        }
-        let target = match item {
-            Item::FeatSource(feat) => {
-                if let Some(taken) = feat
-                    .system
-                    .as_value()
-                    .and_then(|system| system.level.as_value())
-                    .and_then(|level| number(&level.taken))
-                {
-                    row.facts.push(role_fact(
-                        SheetFactRole::AcquiredLevel,
-                        "Acquired at level",
-                        taken,
-                    ));
-                }
-                Some(&mut self.feats)
-            }
-            Item::LoreSource(lore) => {
-                let rank = lore
-                    .system
-                    .as_value()
-                    .and_then(|s| number(&s.proficient.as_value()?.value));
-                let mut lore = check(&name, mechanics.level, rank, mechanics.abilities[3]);
-                lore.navigation = row.navigation;
-                lore.occurrence_id = row.occurrence_id;
-                self.lores.push(lore);
-                return;
-            }
-            Item::WeaponSource(source) => {
-                physical!(source);
-                if matches!(
-                    carry,
-                    Some(EquippedDataCarryType::Held | EquippedDataCarryType::Worn)
-                ) && let (Some(dice), Some(faces)) = (
-                    item.weapon_damage_dice().value(),
-                    item.weapon_damage_die_faces().value(),
-                ) && dice.as_u64().is_some_and(|value| value > 0)
-                {
-                    let kind = item
-                        .weapon_damage_type()
-                        .value()
-                        .and_then(|kind| serde_json::to_value(kind).ok())
-                        .and_then(|value| value.as_str().map(str::to_owned))
-                        .unwrap_or_default();
-                    let damage = format!("{dice}d{faces} {kind}");
-                    let mut attack =
-                        super::row(&name, vec![fact_value("Base damage", damage.trim())]);
-                    attack.navigation = row.navigation.clone();
-                    attack.action_cost = Some(crate::presentation::casting_cost("1"));
-                    self.weapon_attacks.push(attack);
-                }
-                Some(&mut self.weapons)
-            }
-            Item::ArmorSource(source) => {
-                physical!(source);
-                Some(&mut self.armor)
-            }
-            Item::ShieldSource(source) => {
-                physical!(source);
-                Some(&mut self.armor)
-            }
-            Item::AmmoSource(source) => {
-                physical!(source);
-                Some(&mut self.ammunition)
-            }
-            Item::BookSource(source) => {
-                physical!(source);
-                None
-            }
-            Item::EquipmentSource(source) => {
-                physical!(source);
-                None
-            }
-            Item::ConsumableSource(source) => {
-                physical!(source);
-                None
-            }
-            Item::ContainerSource(source) => {
-                let system = physical!(source);
-                if let Some(capacity) =
-                    system.and_then(|system| system.bulk.as_value()?.capacity.as_value())
-                {
-                    row.facts.push(fact_value("Capacity", capacity));
-                }
-                let id = source._id.as_value().cloned();
-                row.kind = Some(SheetRowKind::ContainerMetadata);
-                if let Some(parent) = parent.take() {
-                    row.facts.push(fact_value("Parent container", parent));
-                }
-                append_carry(&mut row, carry);
-                self.containers.push((id, row));
-                return;
-            }
-            Item::TreasureSource(source) => {
-                if let Some(system) = source.system.as_value() {
-                    parent = system.container_id.as_value().cloned();
-                }
-                None
-            }
-            Item::ConditionSource(_) | Item::EffectSource(_) | Item::AfflictionSource(_) => {
-                if let Some(value) = item.authored_condition_value() {
-                    row.facts.push(fact_value("Value", value));
-                }
-                Some(&mut self.effects)
-            }
-            Item::KitSource(_) => None,
-            _ if has_activity => return,
-            _ => Some(&mut self.other),
-        };
-        append_carry(&mut row, carry);
-        if let Some(target) = target.filter(|_| parent.is_none()) {
-            target.push(row);
-        } else {
-            self.gear.push((parent, row));
-        }
-    }
-
-    fn inventory_groups(&mut self) -> Vec<SheetGroupView> {
-        let mut groups = vec![
-            typed_group(
-                SheetGroupKind::Weapons,
-                "Weapons",
-                std::mem::take(&mut self.weapons),
-            ),
-            typed_group(
-                SheetGroupKind::Armor,
-                "Armor & shields",
-                std::mem::take(&mut self.armor),
-            ),
-            typed_group(
-                SheetGroupKind::Gear,
-                "Ammunition",
-                std::mem::take(&mut self.ammunition),
-            ),
-        ];
-        for (id, metadata) in std::mem::take(&mut self.containers) {
-            let mut container = typed_group(
-                SheetGroupKind::Container,
-                metadata.label.clone(),
-                vec![metadata],
             );
-            if let Some(id) = id {
-                container.rows.extend(
-                    self.gear
-                        .extract_if(.., |(parent, _)| parent.as_ref() == Some(&id))
-                        .map(|(_, row)| row),
-                );
-                container.container_id = Some(id);
+            if has_owned_children(item) {
+                pending.push_back((child.to_vec(), occurrence.label.clone()));
             }
-            groups.push(container);
-        }
-        groups.push(typed_group(
-            SheetGroupKind::Gear,
-            "Gear",
-            self.gear.drain(..).map(|(_, row)| row).collect(),
-        ));
-        groups.push(typed_group(
-            SheetGroupKind::Gear,
-            "Contained items",
-            std::mem::take(&mut self.nested),
-        ));
-        groups
+            occurrence.placement = owned::Placement::StructuralChild;
+            occurrence.parent = None;
+            occurrence.facts.push(fact_value("Contained in", &title));
+            items.push(occurrence);
+        });
     }
 }
 
-fn project_actions(
+fn activity_rows(
     record: &SourceBackedRecord,
     activities: &[&ActorActivityView],
     source_fingerprint: &str,
-    weapons: Vec<SheetRowView>,
-) -> Vec<SheetGroupView> {
+) -> (Vec<SheetRowView>, Vec<SheetRowView>) {
     use atlas_app_model::ActorActivityKindView as Kind;
     let strikes = activities
         .iter()
         .copied()
         .filter(|activity| activity.kind == Kind::Strike)
         .map(activity_row)
-        .chain(weapons)
         .collect();
     let actions = activities
         .iter()
@@ -1152,9 +870,7 @@ fn project_actions(
             row
         })
         .collect();
-    let mut groups = vec![group("Strikes", strikes)];
-    groups.extend(action_groups(actions));
-    groups
+    (strikes, actions)
 }
 
 fn grant_origin(
@@ -1194,7 +910,7 @@ fn grant_origin(
     })
 }
 
-fn activity_row(activity: &atlas_app_model::ActorActivityView) -> SheetRowView {
+pub(super) fn activity_row(activity: &atlas_app_model::ActorActivityView) -> SheetRowView {
     let mut row = row(&activity.title, Vec::new());
     row.navigation = Some(activity.navigation.clone());
     row.action_cost = activity.action_cost.value.clone().or_else(|| {
@@ -1257,38 +973,26 @@ fn activity_row(activity: &atlas_app_model::ActorActivityView) -> SheetRowView {
     row
 }
 
-fn append_carry(row: &mut SheetRowView, carry: Option<EquippedDataCarryType>) {
-    if let Some(carry) = carry {
-        let label = match carry {
-            EquippedDataCarryType::Held => "Held",
-            EquippedDataCarryType::Worn => "Worn",
-            EquippedDataCarryType::Stowed => "Stowed",
-            EquippedDataCarryType::Dropped => "Dropped",
-            EquippedDataCarryType::Attached => "Attached",
-            EquippedDataCarryType::Implanted => "Implanted",
-            EquippedDataCarryType::Installed => "Installed",
-        };
-        row.facts
-            .push(role_fact(SheetFactRole::State, "Carry", label));
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
     use atlas_foundry_model::{FoundryDocumentSource, SourceContext, parse_actor_source_pf2e};
 
-    fn test_sheet(record: &SourceBackedRecord, actor: &CharacterSource) -> CharacterSheetView {
-        let mechanics = prepare_mechanics(actor, true);
-        let mut sections = project(record, actor, "test-source", &mechanics, None);
-        assign_occurrence_ids(&mut sections);
-        CharacterSheetView {
-            name: actor.name.as_value().cloned().unwrap_or_default(),
-            level: mechanics.level,
-            status: mechanics.status,
-            has_additional_details: false,
-            sections,
-        }
+    fn test_sheet(record: &SourceBackedRecord) -> CharacterSheetView {
+        let FoundryDocumentSource::Actor(outer) = record.source() else {
+            panic!("actor")
+        };
+        let ActorSourcePF2e::CharacterSource(actor) = outer.as_ref() else {
+            panic!("character")
+        };
+        let presentation = crate::presentation::actor::authored_actor(
+            record,
+            SourceNodeView::from(record.source()),
+            "test-source",
+            None,
+        );
+        let evidence = load(record, &presentation, &[], "test-source");
+        prepare_sheet(actor, evidence, None).expect("published sheet")
     }
 
     #[test]
@@ -1328,13 +1032,7 @@ mod tests {
         )
         .unwrap();
         let record = SourceBackedRecord::new("paizo-pregens", admitted.model.unwrap()).unwrap();
-        let FoundryDocumentSource::Actor(outer) = record.source() else {
-            panic!("actor")
-        };
-        let ActorSourcePF2e::CharacterSource(actor) = outer.as_ref() else {
-            panic!("character")
-        };
-        let sheet = test_sheet(&record, actor);
+        let sheet = test_sheet(&record);
         let diplomacy = sheet
             .sections
             .iter()
@@ -1480,13 +1178,8 @@ mod tests {
             let mechanics = prepare_mechanics(actor, true);
             checked_actors += 1;
             checked_higher_level += usize::from(mechanics.level.is_some_and(|level| level > 1));
-            let sections = project(
-                &record,
-                actor,
-                "test-source",
-                &mechanics,
-                Some((&checked, &[])),
-            );
+            let evidence = load(&record, &checked, &[], "test-source");
+            let sections = prepare_sheet(actor, evidence, None).unwrap().sections;
             let reached: BTreeSet<_> = sheet_destinations(&sections)
                 .map(|destination| destination.owners.as_slice())
                 .collect();
@@ -1549,6 +1242,19 @@ mod tests {
                 "subitems":[
                     {"_id":"nestedSecret0001","type":"equipment","name":"Hidden descendant","system":{}}
                 ]
+            }},
+            {"_id":"hiddenPack000001","name":"Unidentified backpack","type":"backpack","system":{
+                "identification":{"status":"unidentified"}
+            }},
+            {"_id":"outsideRope00001","name":"Rope","type":"equipment","system":{
+                "containerId":"hiddenPack000001"
+            }},
+            {"_id":"sharedPack000001","name":"Visible backpack","type":"backpack","system":{}},
+            {"_id":"sharedPack000001","name":"Unidentified duplicate","type":"backpack","system":{
+                "identification":{"status":"unidentified"}
+            }},
+            {"_id":"duplicateRope001","name":"Second rope","type":"equipment","system":{
+                "containerId":"sharedPack000001"
             }}
         ]}"#;
         let record = SourceBackedRecord::new(
@@ -1563,25 +1269,7 @@ mod tests {
             .unwrap(),
         )
         .unwrap();
-        let FoundryDocumentSource::Actor(actor) = record.source() else {
-            panic!("actor")
-        };
-        let ActorSourcePF2e::CharacterSource(actor) = actor.as_ref() else {
-            panic!("character")
-        };
-        let authored = crate::presentation::actor::authored_actor(
-            &record,
-            SourceNodeView::from(record.source()),
-            "test-source",
-            None,
-        );
-        let sections = project(
-            &record,
-            actor,
-            "test-source",
-            &prepare_mechanics(actor, true),
-            Some((&authored, &[])),
-        );
+        let sections = test_sheet(&record).sections;
         let readable: Vec<_> = sheet_destinations(&sections)
             .map(|destination| {
                 let exact = record
@@ -1595,8 +1283,19 @@ mod tests {
             .collect();
         assert_eq!(
             readable,
-            [("Public pack".into(), 1), ("Readable charm".into(), 2)]
+            [
+                ("Public pack".into(), 1),
+                ("Rope".into(), 1),
+                ("Second rope".into(), 1),
+                ("Visible backpack".into(), 1),
+                ("Readable charm".into(), 2)
+            ]
         );
+        let encoded = serde_json::to_string(&sections).unwrap();
+        assert!(!encoded.contains("hiddenPack000001"));
+        assert!(!encoded.contains("Unidentified backpack"));
+        assert!(!encoded.contains("sharedPack000001"));
+        assert!(!encoded.contains("Unidentified duplicate"));
     }
 
     #[test]
@@ -1655,25 +1354,7 @@ mod tests {
             FoundryDocumentSource::Actor(Box::new(actor)),
         )
         .unwrap();
-        let FoundryDocumentSource::Actor(actor) = record.source() else {
-            panic!("actor")
-        };
-        let ActorSourcePF2e::CharacterSource(actor) = actor.as_ref() else {
-            panic!("character")
-        };
-        let generic = crate::presentation::actor::authored_actor(
-            &record,
-            SourceNodeView::from(record.source()),
-            "test-source",
-            None,
-        );
-        let sections = project(
-            &record,
-            actor,
-            "test-source",
-            &prepare_mechanics(actor, true),
-            Some((&generic, &[])),
-        );
+        let sections = test_sheet(&record).sections;
         let rows = sections
             .iter()
             .flat_map(|section| &section.groups)
@@ -1750,13 +1431,7 @@ mod tests {
             FoundryDocumentSource::Actor(Box::new(actor)),
         )
         .unwrap();
-        let FoundryDocumentSource::Actor(actor) = record.source() else {
-            panic!("actor")
-        };
-        let ActorSourcePF2e::CharacterSource(actor) = actor.as_ref() else {
-            panic!("character")
-        };
-        let sheet = test_sheet(&record, actor);
+        let sheet = test_sheet(&record);
         assert_eq!(
             (sheet.status.current_hp, sheet.status.max_hp),
             (
@@ -1827,14 +1502,17 @@ mod tests {
                 ]}
             }));
         let altered = serde_json::to_vec(&altered).unwrap();
-        let ActorSourcePF2e::CharacterSource(altered) = parse_actor_source_pf2e(
+        let altered = parse_actor_source_pf2e(
             SourceContext::new("paizo-pregens:mNi2TMNlXcaduR2A", "amiri.json", ""),
             &altered,
         )
-        .unwrap() else {
-            panic!("character")
-        };
-        let sheet = test_sheet(&record, &altered);
+        .unwrap();
+        let record = SourceBackedRecord::new(
+            "paizo-pregens",
+            FoundryDocumentSource::Actor(Box::new(altered)),
+        )
+        .unwrap();
+        let sheet = test_sheet(&record);
         assert_eq!(sheet.status.max_hp, Some(base_total(22)));
         let skills = &sheet.sections[0].groups[2].rows;
         let arcana = skills.iter().find(|row| row.label == "Arcana").unwrap();

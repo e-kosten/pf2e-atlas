@@ -1,199 +1,458 @@
 use super::*;
-use atlas_foundry_model::generated::ItemSourcePF2e;
+use atlas_app_model::{
+    RecordNavigationView, ReferenceDestinationView, ReferenceHelpView, SheetShieldView,
+};
+use atlas_foundry_model::generated::EquippedDataCarryType;
 use atlas_record::source_record::{ItemSourceView, SourceNodeView};
-use normalize::{ImportOccurrence, ImportPlacement, NormalizedImport};
 
-pub(super) fn row_for_item(item: ItemSourceView<'_>, fallback: &str) -> SheetRowView {
-    let label = SourceNodeView::Item(item)
-        .name()
-        .value()
-        .map_or(fallback, String::as_str);
-    let quantity = item.item_quantity().value();
-    let facts = quantity
-        .map(|value| role_fact(SheetFactRole::Quantity, "Quantity", value))
-        .into_iter()
-        .collect();
-    row(label, facts)
+#[derive(Default)]
+pub(super) struct Occurrence<'a> {
+    pub(super) item: Option<ItemSourceView<'a>>,
+    pub(super) id: String,
+    pub(super) label: String,
+    pub(super) navigation: Option<RecordNavigationView>,
+    pub(super) record_key: Option<RecordKey>,
+    pub(super) ability_key: Option<String>,
+    pub(super) parent: Option<String>,
+    pub(super) placement: Placement,
+    pub(super) facts: Vec<SheetFactView>,
+    pub(super) rendered_as_activity: bool,
+    pub(super) active_shield: Option<bool>,
 }
 
-/// Import-only facts decorate the normalized occurrences. The evidence may
-/// describe an item, but only the model places that item in the current sheet.
-pub(super) fn project_import(sections: &mut [SheetSectionView], model: &NormalizedImport) {
-    let mut evidence = HashMap::new();
-    for section in sections.iter_mut().filter(|section| {
-        matches!(
-            section.kind,
-            SheetSectionKind::Inventory | SheetSectionKind::Progression
-        )
-    }) {
-        for group in &mut section.groups {
-            for row in group.rows.extract_if(.., |row| row.occurrence_id.is_some()) {
-                if let Some(id) = &row.occurrence_id {
-                    evidence.insert(id.clone(), row);
-                }
-            }
-        }
-    }
+#[derive(Default)]
+pub(super) enum Placement {
+    #[default]
+    Typed,
+    StructuralChild,
+    Weapon,
+    Armor,
+    Container,
+    Gear,
+    Feat(i64),
+    Special,
+}
 
-    let mut weapons = Vec::new();
-    let mut armor = Vec::new();
-    let mut containers = Vec::new();
-    let mut gear = Vec::new();
-    let mut advancement = BTreeMap::<i64, Vec<_>>::new();
-    let mut specials = Vec::new();
-    for entry in &model.occurrences {
-        let mut source = || evidence.remove(&entry.id);
-        match &entry.placement {
-            ImportPlacement::Weapon => weapons.push(import_row(model, entry, source())),
-            ImportPlacement::Armor => armor.push(import_row(model, entry, source())),
-            ImportPlacement::Container(key) => {
-                let mut metadata = import_row(model, entry, source());
-                metadata.kind = Some(SheetRowKind::ContainerMetadata);
-                metadata.label = "Container".into();
-                containers.push((entry, key.as_str(), metadata));
-            }
-            ImportPlacement::Gear => gear.push((entry, import_row(model, entry, source()))),
-            ImportPlacement::Feat(declared_level) => {
-                let mut row = import_row(model, entry, source());
-                let level = feat_taken_level(model, entry).unwrap_or(*declared_level);
-                set_fact(
-                    &mut row,
-                    role_fact(SheetFactRole::AcquiredLevel, "Acquired at level", level),
-                );
-                advancement.entry(level).or_default().push(row);
-            }
-            ImportPlacement::Special => specials.push(import_row(model, entry, source())),
-            ImportPlacement::Other => {}
-        }
-    }
-    for section in sections {
-        match section.kind {
-            SheetSectionKind::Inventory => {
-                let mut groups = vec![
-                    typed_group(
-                        SheetGroupKind::Weapons,
-                        "Weapons",
-                        std::mem::take(&mut weapons),
-                    ),
-                    typed_group(
-                        SheetGroupKind::Armor,
-                        "Armor & shields",
-                        std::mem::take(&mut armor),
-                    ),
-                ];
-                groups.extend(contained_items(
-                    model,
-                    std::mem::take(&mut containers),
-                    std::mem::take(&mut gear),
-                ));
-                section.groups.retain(|group| {
-                    matches!(
-                        group.kind,
-                        Some(SheetGroupKind::Coins | SheetGroupKind::Formulas)
-                    )
+#[derive(Default)]
+pub(super) struct Rows {
+    pub(super) profile: Vec<SheetRowView>,
+    pub(super) lore: Vec<(SheetRowView, Option<i64>)>,
+    pub(super) strikes: Vec<SheetRowView>,
+    feats: Vec<SheetRowView>,
+    advancement: BTreeMap<i64, Vec<SheetRowView>>,
+    specials: Vec<SheetRowView>,
+    effects: Vec<SheetRowView>,
+    other: Vec<SheetRowView>,
+    weapons: Vec<SheetRowView>,
+    armor: Vec<SheetRowView>,
+    ammunition: Vec<SheetRowView>,
+    nested: Vec<SheetRowView>,
+    gear: Vec<(Option<String>, SheetRowView)>,
+    containers: Vec<(String, String, SheetRowView)>,
+}
+
+pub(super) fn assemble(items: Vec<Occurrence<'_>>, fingerprint: Option<&str>) -> Rows {
+    use ItemSourceView as Item;
+    let mut output = Rows::default();
+    for entry in items {
+        let item = entry.item;
+        let mut display = entry.to_row();
+        let label = display.label.clone();
+        if matches!(entry.placement, Placement::Typed)
+            && let Some(role) = item.and_then(identity_label)
+        {
+            display.label = role.into();
+            display.summary_value = Some(label);
+            display.summary_help = display
+                .navigation
+                .take()
+                .or_else(|| {
+                    Some(crate::definitions::record_navigation(
+                        display.record_key.clone()?,
+                        Vec::new(),
+                        fingerprint?,
+                    ))
+                })
+                .map(|navigation| ReferenceHelpView {
+                    definition_key: None,
+                    destination: ReferenceDestinationView::Record {
+                        navigation: navigation.into(),
+                    },
                 });
-                groups.append(&mut section.groups);
-                *section = super::section(SheetSectionKind::Inventory, groups);
+            display.record_key = None;
+            output.profile.push(display);
+            continue;
+        }
+        if let Some(Item::LoreSource(lore)) = item {
+            let rank = lore
+                .system
+                .as_value()
+                .and_then(|system| system.proficient.as_value()?.value.as_value()?.as_i64());
+            output.lore.push((display, rank));
+            continue;
+        }
+        if matches!(entry.placement, Placement::StructuralChild) {
+            output.nested.push(display);
+            continue;
+        }
+        if matches!(
+            item,
+            Some(Item::SpellSource(_) | Item::SpellcastingEntrySource(_))
+        ) {
+            if !entry.rendered_as_activity {
+                output.other.push(display);
             }
-            SheetSectionKind::Progression => {
-                let mut groups = std::mem::take(&mut advancement)
-                    .into_iter()
-                    .map(|(level, rows)| {
-                        typed_group(SheetGroupKind::Advancement, format!("Level {level}"), rows)
-                    })
-                    .collect::<Vec<_>>();
-                groups.push(typed_group(
-                    SheetGroupKind::SpecialAbilities,
-                    "Special abilities",
-                    std::mem::take(&mut specials),
-                ));
-                section
-                    .groups
-                    .retain(|group| group.kind == Some(SheetGroupKind::AbilityBoosts));
-                groups.append(&mut section.groups);
-                *section = super::section(SheetSectionKind::Progression, groups);
+            continue;
+        }
+        if entry.rendered_as_activity {
+            continue;
+        }
+        if matches!(entry.placement, Placement::Special) {
+            output.specials.push(display);
+            continue;
+        }
+        let acquisition = match item {
+            Some(Item::FeatSource(feat)) => feat
+                .system
+                .as_value()
+                .and_then(|system| system.level.as_value()?.taken.as_value()?.as_i64()),
+            _ => None,
+        };
+        if let Some(level) = acquisition {
+            set_fact(
+                &mut display,
+                role_fact(SheetFactRole::AcquiredLevel, "Acquired at level", level),
+            );
+        }
+        if let Placement::Feat(level) = entry.placement {
+            output
+                .advancement
+                .entry(acquisition.unwrap_or(level))
+                .or_default()
+                .push(display);
+            continue;
+        }
+        let physical = item.map(pregen::physical).unwrap_or_default();
+        let parent = entry.parent;
+        if matches!(entry.placement, Placement::Gear) {
+            output.gear.push((parent, display));
+            continue;
+        }
+        match (item, entry.placement) {
+            (Some(Item::FeatSource(_)), _) => output.feats.push(display),
+            (
+                Some(Item::ConditionSource(_) | Item::EffectSource(_) | Item::AfflictionSource(_)),
+                _,
+            ) => {
+                if let Some(value) = item.and_then(Item::authored_condition_value) {
+                    display.facts.push(fact_value("Value", value));
+                }
+                output.effects.push(display);
             }
-            _ => {}
+            (Some(Item::ContainerSource(_)), _) | (_, Placement::Container) => {
+                if let Some(parent) = parent {
+                    display.facts.push(fact_value("Parent container", parent));
+                }
+                display.kind = Some(SheetRowKind::ContainerMetadata);
+                let id = entry
+                    .id
+                    .strip_prefix("container-")
+                    .unwrap_or(&entry.id)
+                    .to_owned();
+                output.containers.push((entry.id, id, display));
+            }
+            _ if parent.is_some() => output.gear.push((parent, display)),
+            (Some(Item::WeaponSource(_)), _) | (_, Placement::Weapon) => {
+                let mut strike_facts: Vec<_> = display
+                    .facts
+                    .extract_if(.., |fact| fact.role == Some(SheetFactRole::Primary))
+                    .collect();
+                if strike_facts.is_empty()
+                    && matches!(
+                        physical.carry,
+                        Some(EquippedDataCarryType::Held | EquippedDataCarryType::Worn)
+                    )
+                    && let Some(item) = item
+                    && let (Some(dice), Some(faces)) = (
+                        item.weapon_damage_dice().value(),
+                        item.weapon_damage_die_faces().value(),
+                    )
+                    && dice.as_u64().is_some_and(|dice| dice > 0)
+                {
+                    let kind = item
+                        .weapon_damage_type()
+                        .value()
+                        .and_then(crate::presentation::source_token)
+                        .unwrap_or_default();
+                    strike_facts.push(fact_value(
+                        "Base damage",
+                        format!("{dice}d{faces} {kind}").trim(),
+                    ));
+                }
+                if !strike_facts.is_empty() {
+                    let mut strike = row(&display.label, strike_facts);
+                    strike.navigation.clone_from(&display.navigation);
+                    strike.record_key.clone_from(&display.record_key);
+                    strike.action_cost = Some(crate::presentation::casting_cost("1"));
+                    output.strikes.push(strike);
+                }
+                output.weapons.push(display);
+            }
+            (Some(Item::ArmorSource(_) | Item::ShieldSource(_)), _) | (_, Placement::Armor) => {
+                output.armor.push(display)
+            }
+            (Some(Item::AmmoSource(_)), _) => output.ammunition.push(display),
+            (
+                Some(
+                    Item::BookSource(_)
+                    | Item::EquipmentSource(_)
+                    | Item::ConsumableSource(_)
+                    | Item::KitSource(_)
+                    | Item::TreasureSource(_),
+                ),
+                _,
+            ) => {
+                output.gear.push((None, display));
+            }
+            _ => output.other.push(display),
         }
     }
+    output
 }
 
-fn contained_items(
-    model: &NormalizedImport,
-    containers: Vec<(&ImportOccurrence, &str, SheetRowView)>,
-    gear: Vec<(&ImportOccurrence, SheetRowView)>,
-) -> Vec<SheetGroupView> {
-    let mut counts = HashMap::new();
-    for (entry, _, _) in &containers {
-        *counts.entry(imported_label(model, entry)).or_insert(0usize) += 1;
-    }
-    let mut ordinals = HashMap::new();
-    let mut groups = vec![typed_group(SheetGroupKind::Gear, "Loose gear", Vec::new())];
-    let mut positions = HashMap::new();
-    for (entry, key, metadata) in containers {
-        let name = imported_label(model, entry);
-        let label = if counts[name] > 1 {
-            let ordinal = ordinals.entry(name).or_insert(0usize);
-            *ordinal += 1;
-            format!("{name} ({ordinal})")
-        } else {
-            name.into()
-        };
-        let mut group = typed_group(SheetGroupKind::Container, label, vec![metadata]);
-        group.container_id = Some(key.to_owned());
-        positions.insert(entry.id.as_str(), groups.len());
-        groups.push(group);
-    }
-    for (entry, row) in gear {
-        let index = match &entry.parent {
-            None => 0,
-            Some(id) => *positions.entry(id).or_insert_with(|| {
-                let key = id.strip_prefix("container-").unwrap_or(id);
-                let mut group = typed_group(
-                    SheetGroupKind::Container,
-                    format!("Unresolved container ({key})"),
-                    Vec::new(),
+impl Occurrence<'_> {
+    fn to_row(&self) -> SheetRowView {
+        let mut display = row(&self.label, self.facts.clone());
+        display.occurrence_id = Some(self.id.clone());
+        display.navigation.clone_from(&self.navigation);
+        display.record_key.clone_from(&self.record_key);
+        display.ability_key.clone_from(&self.ability_key);
+        if let Some(item) = self.item {
+            for fact in inventory::typed_item_facts(item) {
+                set_fact(&mut display, fact);
+            }
+            if let Some(name) = SourceNodeView::Item(item).name().value() {
+                display.label.clone_from(name);
+            }
+            if let Some(quantity) = item.item_quantity().value() {
+                set_fact(
+                    &mut display,
+                    role_fact(SheetFactRole::Quantity, "Quantity", quantity),
                 );
-                group.container_id = Some(key.to_owned());
-                groups.push(group);
-                groups.len() - 1
-            }),
-        };
-        groups[index].rows.push(row);
+            }
+            if let Some(bulk) = item.physical_bulk().value() {
+                set_fact(&mut display, fact_value("Bulk", bulk));
+            }
+            let physical = pregen::physical(item);
+            if let Some(capacity) = physical.capacity {
+                set_fact(&mut display, fact_value("Capacity", capacity));
+            }
+            if let Some(carry) = physical.carry {
+                let label = match carry {
+                    EquippedDataCarryType::Held => "Held",
+                    EquippedDataCarryType::Worn => "Worn",
+                    EquippedDataCarryType::Stowed => "Stowed",
+                    EquippedDataCarryType::Dropped => "Dropped",
+                    EquippedDataCarryType::Attached => "Attached",
+                    EquippedDataCarryType::Implanted => "Implanted",
+                    EquippedDataCarryType::Installed => "Installed",
+                };
+                set_fact(
+                    &mut display,
+                    role_fact(SheetFactRole::State, "Carry", label),
+                );
+            }
+            if matches!(item, ItemSourceView::ShieldSource(_)) {
+                display.kind = Some(SheetRowKind::Shield);
+            }
+        }
+        display
     }
-    groups
 }
 
-fn import_row(
-    model: &NormalizedImport,
-    entry: &ImportOccurrence,
-    source: Option<SheetRowView>,
-) -> SheetRowView {
-    let mut row = imported_item(model, entry).map_or_else(
-        || row(&entry.label, Vec::new()),
-        |item| row_for_item(ItemSourceView::from(item), &entry.label),
-    );
-    let typed_facts = std::mem::take(&mut row.facts);
-    if let Some(source) = source {
-        row.facts = source.facts;
-        row.kind = source.kind;
+fn identity_label(item: ItemSourceView<'_>) -> Option<&'static str> {
+    use ItemSourceView as Item;
+    match item {
+        Item::AncestrySource(_) => Some("Ancestry"),
+        Item::HeritageSource(_) => Some("Heritage"),
+        Item::ClassSource(_) => Some("Class"),
+        Item::BackgroundSource(_) => Some("Background"),
+        Item::DeitySource(_) => Some("Deity"),
+        _ => None,
     }
-    for fact in typed_facts {
-        set_fact(&mut row, fact);
+}
+
+impl Rows {
+    pub(super) fn inventory(&mut self) -> Vec<SheetGroupView> {
+        let mut groups = vec![
+            typed_group(
+                SheetGroupKind::Weapons,
+                "Weapons",
+                std::mem::take(&mut self.weapons),
+            ),
+            typed_group(
+                SheetGroupKind::Armor,
+                "Armor & shields",
+                std::mem::take(&mut self.armor),
+            ),
+            typed_group(
+                SheetGroupKind::Gear,
+                "Ammunition",
+                std::mem::take(&mut self.ammunition),
+            ),
+        ];
+        let containers = std::mem::take(&mut self.containers);
+        let mut counts = HashMap::new();
+        for (_, _, metadata) in &containers {
+            *counts.entry(metadata.label.clone()).or_insert(0usize) += 1;
+        }
+        let mut ordinals = HashMap::new();
+        let mut by_parent = HashMap::<_, Vec<_>>::new();
+        let mut loose = Vec::new();
+        let known: std::collections::HashSet<_> =
+            containers.iter().map(|(key, _, _)| key.as_str()).collect();
+        let mut unresolved = BTreeMap::<_, Vec<_>>::new();
+        for (parent, row) in std::mem::take(&mut self.gear) {
+            match parent {
+                Some(parent) if known.contains(parent.as_str()) => {
+                    by_parent.entry(parent).or_default().push(row)
+                }
+                Some(parent) => unresolved.entry(parent).or_default().push(row),
+                None => loose.push(row),
+            }
+        }
+        groups.push(typed_group(SheetGroupKind::Gear, "Gear", loose));
+        for (parent, id, mut metadata) in containers {
+            let name = std::mem::replace(&mut metadata.label, "Container".into());
+            let label = if counts[&name] > 1 {
+                let ordinal = ordinals.entry(name.clone()).or_insert(0usize);
+                *ordinal += 1;
+                format!("{name} ({ordinal})")
+            } else {
+                name
+            };
+            let mut rows = vec![metadata];
+            rows.extend(by_parent.remove(&parent).into_iter().flatten());
+            let mut group = typed_group(SheetGroupKind::Container, label, rows);
+            group.container_id = Some(id);
+            groups.push(group);
+        }
+        for (parent, rows) in unresolved {
+            let id = parent.strip_prefix("container-").unwrap_or(&parent);
+            let mut group = typed_group(
+                SheetGroupKind::Container,
+                format!("Unresolved container ({id})"),
+                rows,
+            );
+            group.container_id = Some(id.to_owned());
+            groups.push(group);
+        }
+        groups.push(typed_group(
+            SheetGroupKind::Gear,
+            "Contained items",
+            std::mem::take(&mut self.nested),
+        ));
+        groups
     }
-    if let Some(choice) = &entry.choice {
-        set_fact(&mut row, role_fact(SheetFactRole::Choice, "Choice", choice));
+
+    pub(super) fn actions(&mut self, definitions: Vec<SheetRowView>) -> Vec<SheetRowView> {
+        let by_ability: HashMap<_, _> = definitions
+            .iter()
+            .enumerate()
+            .filter_map(|(index, row)| Some((row.ability_key.as_deref()?, index)))
+            .collect();
+        let mut used = std::collections::HashSet::new();
+        let mut actions = Vec::new();
+        self.specials.retain(|entry| {
+            let Some(&index) = entry
+                .ability_key
+                .as_deref()
+                .and_then(|key| by_ability.get(key))
+            else {
+                return true;
+            };
+            let mut action = definitions[index].clone();
+            action.label.clone_from(&entry.label);
+            action.occurrence_id.clone_from(&entry.occurrence_id);
+            used.insert(index);
+            actions.push(action);
+            false
+        });
+        actions.extend(
+            definitions
+                .into_iter()
+                .enumerate()
+                .filter_map(|(index, row)| (!used.contains(&index)).then_some(row)),
+        );
+        actions
     }
-    if matches!(
-        imported_item(model, entry),
-        Some(ItemSourcePF2e::ShieldSource(_))
-    ) {
-        row.kind = Some(SheetRowKind::Shield);
+
+    pub(super) fn progression(&mut self) -> Vec<SheetGroupView> {
+        let mut groups: Vec<_> = std::mem::take(&mut self.advancement)
+            .into_iter()
+            .map(|(level, rows)| {
+                typed_group(SheetGroupKind::Advancement, format!("Level {level}"), rows)
+            })
+            .collect();
+        groups.extend([
+            group("Feats & features", std::mem::take(&mut self.feats)),
+            typed_group(
+                SheetGroupKind::SpecialAbilities,
+                "Special abilities",
+                std::mem::take(&mut self.specials),
+            ),
+            group("Effects & conditions", std::mem::take(&mut self.effects)),
+            group("Other entries", std::mem::take(&mut self.other)),
+        ]);
+        groups
     }
-    row.occurrence_id = Some(entry.id.clone());
-    row.record_key.clone_from(&entry.record_key);
-    row.ability_key.clone_from(&entry.ability_key);
-    row
+}
+
+pub(super) fn active_shield(items: &[Occurrence<'_>]) -> Option<SheetShieldView> {
+    let mut held = items
+        .iter()
+        .filter(|entry| !matches!(entry.placement, Placement::StructuralChild))
+        .filter_map(|entry| {
+            let ItemSourceView::ShieldSource(shield) = entry.item? else {
+                return None;
+            };
+            let system = shield.system.as_value()?;
+            let equipped = system.equipped.as_value();
+            let checked_held = equipped.is_some_and(|equipped| {
+                equipped.carry_type.as_value() == Some(&EquippedDataCarryType::Held)
+                    && equipped
+                        .hands_held
+                        .as_value()
+                        .and_then(serde_json::Number::as_i64)
+                        .is_some_and(|hands| hands > 0)
+                    && matches!(
+                        system.container_id,
+                        atlas_foundry_model::SourcePresence::Missing
+                            | atlas_foundry_model::SourcePresence::Null
+                    )
+            });
+            let confirmed = entry.active_shield.or(checked_held.then_some(true))?;
+            Some((entry, system, confirmed))
+        });
+    let (entry, system, confirmed) = held.next()?;
+    if held.next().is_some() || !confirmed {
+        return None;
+    }
+    let hp = system.hp.as_value();
+    let max_hp = hp
+        .and_then(|hp| hp.max.as_value()?.as_i64())
+        .filter(|max| *max > 0);
+    Some(SheetShieldView {
+        name: entry.label.clone(),
+        current_hp: hp.and_then(|hp| hp.value.as_value()?.as_i64()),
+        max_hp,
+        hardness: system
+            .hardness
+            .as_value()
+            .and_then(serde_json::Number::as_i64),
+        broken_threshold: max_hp.map(|hp| hp.div_euclid(2)),
+        raised: None,
+    })
 }
 
 fn set_fact(row: &mut SheetRowView, fact: SheetFactView) {
@@ -205,99 +464,5 @@ fn set_fact(row: &mut SheetRowView, fact: SheetFactView) {
         *existing = fact;
     } else {
         row.facts.push(fact);
-    }
-}
-
-fn feat_taken_level(model: &NormalizedImport, entry: &ImportOccurrence) -> Option<i64> {
-    let ItemSourcePF2e::FeatSource(feat) = imported_item(model, entry)? else {
-        return None;
-    };
-    feat.system
-        .as_value()?
-        .level
-        .as_value()?
-        .taken
-        .as_value()?
-        .as_i64()
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use atlas_foundry_model::SourcePresence;
-    use serde_json::json;
-
-    #[test]
-    fn typed_items_and_occurrences_own_sheet_membership_and_placement() {
-        let export = read_sheet(
-            &json!({
-                "success": true,
-                "build": {
-                    "name": "Scout",
-                    "level": 3,
-                    "weapons": [{"name":"Dagger","qty":1}],
-                    "equipment": [["Rope",1,"Not Invested"]],
-                    "equipmentContainers": {"0": {"containerName":"Backpack","backpack":true}},
-                    "feats": [["Fleet",null,"General Feat",3]]
-                }
-            })
-            .to_string(),
-        )
-        .unwrap();
-        let mut evidence = project_groups(&export, None, None, SheetLayout::Browser)
-            .unwrap()
-            .sections;
-        let mut model = normalize::pathbuilder(&export, None, None).unwrap();
-        let weapon_index = model
-            .occurrences
-            .iter()
-            .find(|entry| entry.id == "weapon-0")
-            .unwrap()
-            .item_index
-            .unwrap();
-        let SourcePresence::Value(items) = &mut model.actor.items else {
-            panic!("missing owned items");
-        };
-        let ItemSourcePF2e::WeaponSource(weapon) = &mut items[weapon_index] else {
-            panic!("missing typed weapon");
-        };
-        let SourcePresence::Value(system) = &mut weapon.system else {
-            panic!("missing weapon data");
-        };
-        system.quantity = SourcePresence::Value(9.into());
-        model
-            .occurrences
-            .iter_mut()
-            .find(|entry| entry.id == "gear-0")
-            .unwrap()
-            .parent = Some("container-0".into());
-        model.occurrences.retain(|entry| entry.id != "feat-0");
-
-        project_import(&mut evidence, &model);
-        let groups = |kind| {
-            &evidence
-                .iter()
-                .find(|section| section.kind == kind)
-                .unwrap()
-                .groups
-        };
-        let inventory = groups(SheetSectionKind::Inventory);
-        let weapon = &inventory
-            .iter()
-            .find(|group| group.kind == Some(SheetGroupKind::Weapons))
-            .unwrap()
-            .rows[0];
-        assert!(
-            weapon
-                .facts
-                .iter()
-                .any(|fact| fact.role == Some(SheetFactRole::Quantity) && fact.value == "9")
-        );
-        let backpack = inventory
-            .iter()
-            .find(|group| group.container_id.as_deref() == Some("0"))
-            .unwrap();
-        assert_eq!(backpack.rows[1].label, "Rope");
-        assert!(groups(SheetSectionKind::Progression).is_empty());
     }
 }

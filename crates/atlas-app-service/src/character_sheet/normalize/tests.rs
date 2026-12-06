@@ -279,14 +279,17 @@ fn checked_prepared_only_spells_share_owned_items_by_caster_and_rank() {
 
 #[test]
 fn weapon_normalization_preserves_owned_runes_and_leaves_out_computed_attack() {
-    let imported = import(json!({
+    let source = json!({"success": true, "build": {
         "name": "Martial", "level": 4,
         "weapons": [{
             "name": "Longsword", "qty": 1, "attack": 13, "die": "2d8", "damageType": "S",
             "damageBonus": 4, "pot": 1, "str": "Striking", "mat": "Cold Iron",
             "grade": "Low", "runes": ["flaming", "custom Rune"]
         }],
-    }));
+    }})
+    .to_string();
+    let parsed = read_sheet(&source).unwrap();
+    let mut imported = pathbuilder(&parsed, None, None).unwrap();
     let owned = imported.actor.items.as_value().unwrap();
     let ItemSourcePF2e::WeaponSource(weapon) = &owned[0] else {
         panic!("expected owned weapon");
@@ -312,6 +315,137 @@ fn weapon_normalization_preserves_owned_runes_and_leaves_out_computed_attack() {
     assert_eq!(
         material.r#type,
         SourcePresence::Value(atlas_foundry_model::generated::WeaponMaterialSourceType::ColdIron)
+    );
+    let SourcePresence::Value(owned) = &mut imported.actor.items else {
+        panic!("expected owned items");
+    };
+    let ItemSourcePF2e::WeaponSource(weapon) = &mut owned[0] else {
+        panic!("expected owned weapon");
+    };
+    let SourcePresence::Value(system) = &mut weapon.system else {
+        panic!("expected owned weapon system");
+    };
+    let SourcePresence::Value(runes) = &mut system.runes else {
+        panic!("expected owned runes");
+    };
+    runes.potency = SourcePresence::Value(2.into());
+    let sheet =
+        super::super::prepare_normalized_import(&parsed, &imported, &source, None, None).unwrap();
+    let row = |group| {
+        &sheet
+            .sections
+            .iter()
+            .flat_map(|section| &section.groups)
+            .find(|item| item.label == group)
+            .unwrap()
+            .rows[0]
+    };
+    let weapon = row("Weapons");
+    assert!(
+        weapon
+            .facts
+            .iter()
+            .any(|fact| fact.label == "Runes" && fact.value == "flaming")
+    );
+    assert!(
+        weapon
+            .facts
+            .iter()
+            .any(|fact| fact.label == "Other runes" && fact.value == "custom Rune")
+    );
+    assert!(
+        weapon
+            .facts
+            .iter()
+            .any(|fact| fact.label == "Potency" && fact.value == "+2")
+    );
+    assert!(
+        row("Strikes")
+            .facts
+            .iter()
+            .any(|fact| fact.label == "Damage die" && fact.value == "2d8")
+    );
+}
+
+#[test]
+fn an_equipment_name_cannot_supply_a_definition_for_an_imported_container() {
+    use atlas_app_model::{SheetFactRole, SheetGroupKind};
+    use atlas_search::test_support::{
+        ReferencePreparation, hash, input, open_input_fixture, record, reference_inventory_identity,
+    };
+
+    let mut index = input(
+        vec![
+            record(
+                "equipment",
+                "Item",
+                json!({
+                    "_id": "testCloth0000000", "type": "equipment", "name": "Field Pack",
+                    "system": {"bulk": {"value": 97}},
+                }),
+            ),
+            record(
+                "equipment",
+                "Item",
+                json!({
+                    "_id": "testPack00000000", "type": "backpack", "name": "Scout Pack",
+                    "system": {"bulk": {"value": 1, "capacity": 4}},
+                }),
+            ),
+        ],
+        false,
+    );
+    let (expected_entry_count, entry_keys_sha256) =
+        reference_inventory_identity(std::iter::empty()).unwrap();
+    index.context.reference_preparation = Some(ReferencePreparation {
+        source_package: Some("pf2e".into()),
+        pack_systems: [("equipment".into(), Some("pf2e".into()))].into(),
+        recipe: "test/v1".into(),
+        input_hash: hash(b"normalization-container-test"),
+        coverage: atlas_search::ReferenceCoverage::Complete,
+        expected_entry_count,
+        entry_keys_sha256,
+    });
+    let (retrieval, _artifact) = open_input_fixture(index).unwrap();
+    let source = json!({"success": true, "build": {
+        "name": "Scout", "level": 1, "feats": [], "specials": [], "spellCasters": [],
+        "equipmentContainers": {
+            "field": {"containerName": "Field Pack", "backpack": true},
+            "scout": {"containerName": "Scout Pack", "backpack": true},
+        },
+    }})
+    .to_string();
+    let parsed = read_sheet(&source).unwrap();
+    let sheet = super::super::prepare_import(&parsed, &source, None, Some(&retrieval)).unwrap();
+    let metadata = |name: &str| {
+        &sheet
+            .sections
+            .iter()
+            .flat_map(|section| &section.groups)
+            .find(|group| group.kind == Some(SheetGroupKind::Container) && group.label == name)
+            .unwrap()
+            .rows[0]
+    };
+    let field = metadata("Field Pack");
+    assert!(field.record_key.is_none());
+    assert!(
+        !field
+            .facts
+            .iter()
+            .any(|fact| fact.role == Some(SheetFactRole::ItemDefinition))
+    );
+    let scout = metadata("Scout Pack");
+    assert_eq!(
+        scout.record_key.as_ref().unwrap().to_string(),
+        "equipment:testPack00000000"
+    );
+    assert!(
+        scout
+            .facts
+            .iter()
+            .any(|fact| fact.role == Some(SheetFactRole::ItemDefinition)
+                && fact.label == "Base container capacity"
+                && fact.value == "4")
     );
 }
 
@@ -384,4 +518,54 @@ fn checked_shield_definition_does_not_supply_owned_durability_or_carry_state() {
     assert_eq!(system.hp, SourcePresence::Missing);
     assert_eq!(system.hardness, SourcePresence::Missing);
     assert_eq!(system.equipped, SourcePresence::Missing);
+    let shield = super::super::owned::active_shield(&super::occurrences(&imported)).unwrap();
+    assert_eq!(shield.name, "Shared Shield");
+    assert_eq!(shield.current_hp, None);
+    let ambiguous = json!({
+        "build": {"name":"Defender","level":2,"armor":[
+            {"name":"Shared Shield","qty":1,"worn":true},
+            {"name":"Unlinked Shield","prof":"shield","qty":1,"worn":true}
+        ]}
+    })
+    .to_string();
+    let ambiguous = pathbuilder(&read_sheet(&ambiguous).unwrap(), None, Some(&retrieval)).unwrap();
+    assert!(super::super::owned::active_shield(&super::occurrences(&ambiguous)).is_none());
+}
+
+#[test]
+fn typed_level_drives_sheet_hp_while_the_original_export_stays_at_its_level() {
+    let source = json!({
+        "build": {"name":"Defender","level":2,"abilities":{"con":14},
+            "attributes":{"ancestryhp":8,"classhp":10,"bonushp":0,"bonushpPerLevel":0}}
+    })
+    .to_string();
+    let sheet = read_sheet(&source).unwrap();
+    let mut model = pathbuilder(&sheet, None, None).unwrap();
+    let update = |model: &NormalizedImport| {
+        super::super::prepare_normalized_import(&sheet, model, &source, None, None).unwrap()
+    };
+    let baseline = update(&model);
+    assert_eq!(baseline.status.max_hp.unwrap().value, 32);
+    let SourcePresence::Value(system) = &mut model.actor.system else {
+        panic!("system")
+    };
+    let SourcePresence::Value(details) = &mut system.details else {
+        panic!("details")
+    };
+    let SourcePresence::Value(level) = &mut details.level else {
+        panic!("level")
+    };
+    level.value = SourcePresence::Value(3.into());
+    let updated = update(&model);
+    assert_eq!(sheet.level, 2);
+    assert_eq!(updated.level, Some(3));
+    assert_eq!(updated.status.max_hp.unwrap().value, 44);
+    assert!(
+        updated
+            .sections
+            .iter()
+            .flat_map(|section| &section.groups)
+            .flat_map(|group| &group.rows)
+            .any(|row| row.label == "Max HP" && row.summary_value.as_deref() == Some("44"))
+    );
 }

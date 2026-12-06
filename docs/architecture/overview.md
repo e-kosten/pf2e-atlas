@@ -312,11 +312,11 @@ Pathbuilder import projects feats, specials and spells into stable ability
 labels and authored choices. App-service resolves names and aliases in the
 reference snapshot and projects display sections. Local-state persists the
 selected record keys, the GM’s override per ability, and the character’s
-complete latest Pathbuilder export. App-service prepares saved manual
-characters, mapped Pathbuilder occurrences, and checked Foundry pregen actors
-through the generated Foundry character and owned-item types. Import evidence
-travels alongside that read-time model. Rust owns source-derived bases and
-availability and returns one shared sheet view.
+complete latest Pathbuilder export. The three character loaders provide the
+generated Foundry character and owned items to one Rust sheet preparer. They
+supply source completeness, exact occurrence links, and export-only values
+alongside those types. The preparer owns section membership, base calculations,
+and the available values in the shared sheet view.
 The browser renders the same sheet in character pages, import review, public
 pregen reading, and the encounter PC rule drawer. Public pregen reads opt in
 on the full root record and use the same checked reference snapshot as the
@@ -326,10 +326,10 @@ state. See [saved-state ownership](decisions/0051-persistent-workspace.md#saved-
 CLI character detail and party-context reads compose canonical metadata, imported
 identity, selected source facts and rule links in one owner-bound snapshot.
 `characters show --section` and import previews share the source decoder and
-semantic section selection. Machine facts retain typed values and field availability;
-the existing sheet presenter owns readable/derived values and automatic equipment
-matching. Source JSON remains explicit opt-in. Reviewed imports bind exact source
-bytes alongside existing generation/revision guards; saved edits and encounter
+semantic section selection. Machine facts retain typed values and field availability.
+The import report owns selected source presentation and before/after comparison.
+Source JSON remains explicit opt-in. Reviewed imports bind exact source bytes
+alongside existing generation and revision guards. Saved edits and encounter
 additions retain their existing transactional and replay owners.
 
 Encounter difficulty is an app-service projection of planned opposition, effective

@@ -1,5 +1,7 @@
 use super::*;
-use crate::pathbuilder_sheet::ImportedEquipment;
+use crate::pathbuilder_sheet::{
+    ImportedArmor, ImportedContainer, ImportedEquipment, ImportedWeapon,
+};
 use atlas_domain::RecordKind;
 use atlas_foundry_model::{FoundryDocumentSource, generated::ItemSourcePF2e};
 use atlas_record::source_record::ItemSourceView;
@@ -45,6 +47,171 @@ impl EquipmentDefinition {
         }
         facts
     }
+    fn append(&self, output: &mut Vec<SheetFactView>) {
+        add_role_facts(
+            output,
+            [
+                (
+                    SheetFactRole::ItemDefinition,
+                    "Base item Bulk",
+                    self.bulk.clone(),
+                ),
+                (
+                    SheetFactRole::ItemDefinition,
+                    "Base container capacity",
+                    self.capacity.clone(),
+                ),
+                (
+                    SheetFactRole::ItemDefinition,
+                    "Base shield Hardness",
+                    self.shield_hardness.clone(),
+                ),
+                (
+                    SheetFactRole::ItemDefinition,
+                    "Base shield maximum HP",
+                    self.shield_max_hp.clone(),
+                ),
+            ],
+        );
+    }
+}
+
+pub(super) fn definition_facts(item: &ItemSourcePF2e) -> Vec<SheetFactView> {
+    let mut facts = Vec::new();
+    EquipmentDefinition::from_item(item).append(&mut facts);
+    facts
+}
+
+pub(super) fn typed_item_facts(item: ItemSourceView<'_>) -> Vec<SheetFactView> {
+    let mut facts = Vec::new();
+    match item {
+        ItemSourceView::WeaponSource(weapon) => {
+            if let Some(system) = weapon.system.as_value() {
+                if let Some(material) = system.material.as_value() {
+                    material_facts(
+                        &mut facts,
+                        material.r#type.as_value(),
+                        material.grade.as_value(),
+                    );
+                }
+                if let Some(runes) = system.runes.as_value() {
+                    rune_facts(
+                        &mut facts,
+                        runes.potency.as_value(),
+                        "Striking",
+                        runes.striking.as_value(),
+                        runes.property.as_value(),
+                    );
+                }
+                investment_fact(&mut facts, system.equipped.as_value());
+            }
+        }
+        ItemSourceView::ArmorSource(armor) => {
+            if let Some(system) = armor.system.as_value() {
+                if let Some(material) = system.material.as_value() {
+                    material_facts(
+                        &mut facts,
+                        material.r#type.as_value(),
+                        material.grade.as_value(),
+                    );
+                }
+                if let Some(runes) = system.runes.as_value() {
+                    rune_facts(
+                        &mut facts,
+                        runes.potency.as_value(),
+                        "Resilient",
+                        runes.resilient.as_value(),
+                        runes.property.as_value(),
+                    );
+                }
+                investment_fact(&mut facts, system.equipped.as_value());
+            }
+        }
+        ItemSourceView::EquipmentSource(equipment) => {
+            investment_fact(
+                &mut facts,
+                equipment
+                    .system
+                    .as_value()
+                    .and_then(|system| system.equipped.as_value()),
+            );
+        }
+        _ => {}
+    }
+    facts
+}
+
+fn investment_fact(
+    facts: &mut Vec<SheetFactView>,
+    equipped: Option<&atlas_foundry_model::generated::EquippedData>,
+) {
+    if let Some(invested) = equipped.and_then(|equipped| equipped.invested.as_value()) {
+        facts.push(role_fact(
+            SheetFactRole::State,
+            "State",
+            if *invested {
+                "Invested"
+            } else {
+                "Not Invested"
+            },
+        ));
+    }
+}
+
+fn material_facts(
+    facts: &mut Vec<SheetFactView>,
+    material: Option<&impl serde::Serialize>,
+    grade: Option<&impl serde::Serialize>,
+) {
+    let token = |value: Option<String>| value.map(|value| sentence_case(&value));
+    add_facts(
+        facts,
+        [
+            (
+                "Material",
+                token(material.and_then(crate::presentation::source_token)),
+            ),
+            (
+                "Grade",
+                token(grade.and_then(crate::presentation::source_token)),
+            ),
+        ],
+    );
+}
+
+fn rune_facts(
+    facts: &mut Vec<SheetFactView>,
+    potency: Option<&serde_json::Number>,
+    tier_name: &str,
+    tier: Option<&serde_json::Number>,
+    property: Option<&Vec<impl serde::Serialize>>,
+) {
+    let tier = tier
+        .and_then(serde_json::Number::as_u64)
+        .and_then(|tier| match tier {
+            1 => Some(tier_name.to_owned()),
+            2 => Some(format!("Greater {}", tier_name.to_ascii_lowercase())),
+            3 => Some(format!("Major {}", tier_name.to_ascii_lowercase())),
+            _ => None,
+        });
+    let property = property
+        .into_iter()
+        .flatten()
+        .filter_map(crate::presentation::source_token)
+        .collect::<Vec<_>>();
+    add_facts(
+        facts,
+        [
+            (
+                "Potency",
+                potency
+                    .and_then(serde_json::Number::as_i64)
+                    .map(|value| format!("{value:+}")),
+            ),
+            (tier_name, tier),
+            ("Runes", (!property.is_empty()).then(|| property.join(", "))),
+        ],
+    );
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
@@ -115,33 +282,95 @@ impl<'a> ItemLinks<'a> {
             self.definitions.insert(record_key.clone(), facts);
         }
         let facts = &self.definitions[record_key];
-        add_role_facts(
-            &mut row.facts,
-            [
-                (
-                    SheetFactRole::ItemDefinition,
-                    "Base item Bulk",
-                    facts.bulk.clone(),
-                ),
-                (
-                    SheetFactRole::ItemDefinition,
-                    "Base container capacity",
-                    facts.capacity.clone(),
-                ),
-                (
-                    SheetFactRole::ItemDefinition,
-                    "Base shield Hardness",
-                    facts.shield_hardness.clone(),
-                ),
-                (
-                    SheetFactRole::ItemDefinition,
-                    "Base shield maximum HP",
-                    facts.shield_max_hp.clone(),
-                ),
-            ],
-        );
+        facts.append(&mut row.facts);
         Ok(facts.shield)
     }
+}
+
+pub(super) fn weapon_facts(weapon: &ImportedWeapon) -> Vec<SheetFactView> {
+    let mut facts = Vec::new();
+    add_role_facts(
+        &mut facts,
+        [
+            (SheetFactRole::Quantity, "Quantity", shown(&weapon.quantity)),
+            (SheetFactRole::Primary, "Attack", signed(&weapon.attack)),
+            (SheetFactRole::Primary, "Damage die", shown(&weapon.die)),
+            (
+                SheetFactRole::Primary,
+                "Damage type",
+                source_label(&weapon.damage_type, damage_type),
+            ),
+            (
+                SheetFactRole::Primary,
+                "Damage bonus",
+                signed(&weapon.damage_bonus),
+            ),
+        ],
+    );
+    add_facts(
+        &mut facts,
+        [
+            ("Base weapon", shown(&weapon.name)),
+            ("Proficiency", title_case(&weapon.proficiency)),
+            ("Potency", signed(&weapon.potency)),
+            ("Striking", title_case(&weapon.striking)),
+            ("Material", title_case(&weapon.material)),
+            ("Grade", title_case(&weapon.grade)),
+            ("Runes", text_list(&weapon.runes)),
+            ("Increased dice", yes_no(&weapon.increased_dice)),
+            ("Inventor weapon", yes_no(&weapon.is_inventor)),
+        ],
+    );
+    facts
+}
+
+pub(super) fn armor_facts(worn: &ImportedArmor) -> Vec<SheetFactView> {
+    let mut facts = Vec::new();
+    add_role_facts(
+        &mut facts,
+        [
+            (SheetFactRole::Quantity, "Quantity", shown(&worn.quantity)),
+            (SheetFactRole::Primary, "Worn", yes_no(&worn.worn)),
+            (
+                SheetFactRole::Primary,
+                "Proficiency",
+                title_case(&worn.proficiency),
+            ),
+        ],
+    );
+    add_facts(
+        &mut facts,
+        [
+            ("Base armor", shown(&worn.name)),
+            ("Potency", signed(&worn.potency)),
+            ("Resilient", title_case(&worn.resilient)),
+            ("Material", title_case(&worn.material)),
+            ("Grade", title_case(&worn.grade)),
+            ("Runes", text_list(&worn.runes)),
+        ],
+    );
+    facts
+}
+
+pub(super) fn container_facts(container: &ImportedContainer) -> Vec<SheetFactView> {
+    let mut facts = Vec::new();
+    add_facts(
+        &mut facts,
+        [
+            ("Bag of holding", yes_no(&container.bag_of_holding)),
+            ("Backpack", yes_no(&container.backpack)),
+            ("Augmentations", yes_no(&container.augmentations)),
+        ],
+    );
+    facts
+}
+
+pub(super) fn gear_facts(quantity: i64, state: &str) -> Vec<SheetFactView> {
+    let mut facts = vec![role_fact(SheetFactRole::Quantity, "Quantity", quantity)];
+    if !state.is_empty() {
+        facts.push(role_fact(SheetFactRole::State, "State", state));
+    }
+    facts
 }
 
 pub(super) fn equipment(
@@ -150,39 +379,7 @@ pub(super) fn equipment(
 ) -> AppServiceResult<Vec<SheetGroupView>> {
     let mut weapons = Vec::new();
     for (index, weapon) in normalize::indexed_values(&sheet.weapons) {
-        let mut facts = Vec::new();
-        add_role_facts(
-            &mut facts,
-            [
-                (SheetFactRole::Quantity, "Quantity", shown(&weapon.quantity)),
-                (SheetFactRole::Primary, "Attack", signed(&weapon.attack)),
-                (SheetFactRole::Primary, "Damage die", shown(&weapon.die)),
-                (
-                    SheetFactRole::Primary,
-                    "Damage type",
-                    source_label(&weapon.damage_type, damage_type),
-                ),
-                (
-                    SheetFactRole::Primary,
-                    "Damage bonus",
-                    signed(&weapon.damage_bonus),
-                ),
-            ],
-        );
-        add_facts(
-            &mut facts,
-            [
-                ("Base weapon", shown(&weapon.name)),
-                ("Proficiency", title_case(&weapon.proficiency)),
-                ("Potency", signed(&weapon.potency)),
-                ("Striking", title_case(&weapon.striking)),
-                ("Material", title_case(&weapon.material)),
-                ("Grade", title_case(&weapon.grade)),
-                ("Runes", text_list(&weapon.runes)),
-                ("Increased dice", yes_no(&weapon.increased_dice)),
-                ("Inventor weapon", yes_no(&weapon.is_inventor)),
-            ],
-        );
+        let facts = weapon_facts(weapon);
         let base = name(&weapon.name, "");
         let mut item = row(
             name(
@@ -201,30 +398,7 @@ pub(super) fn equipment(
     }
     let mut armor = Vec::new();
     for (index, worn) in normalize::indexed_values(&sheet.armor) {
-        let mut facts = Vec::new();
-        add_role_facts(
-            &mut facts,
-            [
-                (SheetFactRole::Quantity, "Quantity", shown(&worn.quantity)),
-                (SheetFactRole::Primary, "Worn", yes_no(&worn.worn)),
-                (
-                    SheetFactRole::Primary,
-                    "Proficiency",
-                    title_case(&worn.proficiency),
-                ),
-            ],
-        );
-        add_facts(
-            &mut facts,
-            [
-                ("Base armor", shown(&worn.name)),
-                ("Potency", signed(&worn.potency)),
-                ("Resilient", title_case(&worn.resilient)),
-                ("Material", title_case(&worn.material)),
-                ("Grade", title_case(&worn.grade)),
-                ("Runes", text_list(&worn.runes)),
-            ],
-        );
+        let facts = armor_facts(worn);
         let base = name(&worn.name, "");
         let mut item = row(
             name(
@@ -265,15 +439,7 @@ pub(super) fn equipment(
     for (id, container) in containers {
         if let Some(container) = value(container) {
             let label = name(&container.container_name, "Unnamed container");
-            let mut facts = Vec::new();
-            add_facts(
-                &mut facts,
-                [
-                    ("Bag of holding", yes_no(&container.bag_of_holding)),
-                    ("Backpack", yes_no(&container.backpack)),
-                    ("Augmentations", yes_no(&container.augmentations)),
-                ],
-            );
+            let facts = container_facts(container);
             container_indices.insert(id.as_str(), groups.len());
             let display = if counts[label] > 1 {
                 let ordinal = ordinals.entry(label).or_insert(0);
@@ -301,10 +467,7 @@ pub(super) fn equipment(
                 (label, quantity, None, state)
             }
         };
-        let mut facts = vec![role_fact(SheetFactRole::Quantity, "Quantity", quantity)];
-        if !state.is_empty() {
-            facts.push(role_fact(SheetFactRole::State, "State", state));
-        }
+        let facts = gear_facts(*quantity, state);
         let group_index = if let Some(id) = container {
             *container_indices.entry(id).or_insert_with(|| {
                 let mut unresolved = typed_group(
@@ -328,7 +491,7 @@ pub(super) fn equipment(
     Ok(groups)
 }
 
-pub(super) fn coins(sheet: &PathbuilderSheet) -> Option<SheetGroupView> {
+fn coin_facts(sheet: &PathbuilderSheet) -> Option<Vec<SheetFactView>> {
     let money = value(&sheet.money)?;
     let mut facts = Vec::new();
     add_facts(
@@ -340,9 +503,38 @@ pub(super) fn coins(sheet: &PathbuilderSheet) -> Option<SheetGroupView> {
             ("cp", shown(&money.cp)),
         ],
     );
-    let mut coins = summary("Coins", facts);
-    coins.kind = Some(SheetGroupKind::Coins);
-    Some(coins)
+    Some(facts)
+}
+
+pub(super) fn coin_rows(sheet: &PathbuilderSheet) -> Vec<SheetRowView> {
+    coin_facts(sheet)
+        .into_iter()
+        .flatten()
+        .map(|fact| compact_row(fact.label, Some(fact.value), Vec::new()))
+        .collect()
+}
+
+pub(super) fn coins(sheet: &PathbuilderSheet) -> Option<SheetGroupView> {
+    value(&sheet.money)?;
+    Some(typed_group(
+        SheetGroupKind::Coins,
+        "Coins",
+        coin_rows(sheet),
+    ))
+}
+
+pub(super) fn formula_entries(
+    sheet: &PathbuilderSheet,
+) -> impl Iterator<Item = (String, impl Iterator<Item = &String>)> {
+    values(&sheet.formula).map(|formulas| {
+        let label = value(&formulas.kind)
+            .filter(|kind| !kind.is_empty())
+            .map_or_else(
+                || "Known formulas".into(),
+                |kind| format!("Known formulas · {}", sentence_case(kind)),
+            );
+        (label, values(&formulas.known))
+    })
 }
 
 pub(super) fn formulas(
@@ -350,19 +542,13 @@ pub(super) fn formulas(
     links: &mut ItemLinks<'_>,
 ) -> AppServiceResult<Vec<SheetGroupView>> {
     let mut groups = Vec::new();
-    for formulas in values(&sheet.formula) {
+    for (label, entries) in formula_entries(sheet) {
         let mut known = Vec::new();
-        for label in values(&formulas.known) {
+        for label in entries {
             let mut formula = row(label, Vec::new());
             links.link(&mut formula, ItemFamily::Any, label)?;
             known.push(formula);
         }
-        let label = value(&formulas.kind)
-            .filter(|kind| !kind.is_empty())
-            .map_or_else(
-                || "Known formulas".into(),
-                |kind| format!("Known formulas · {}", sentence_case(kind)),
-            );
         groups.push(typed_group(SheetGroupKind::Formulas, label, known));
     }
     Ok(groups)
@@ -376,33 +562,4 @@ fn damage_type(value: &str) -> &str {
         "B, P or S" => "Bludgeoning, piercing, or slashing",
         label => label,
     }
-}
-
-pub(super) fn weapon_actions(sections: &mut [SheetSectionView]) -> SheetGroupView {
-    let rows = sections
-        .iter_mut()
-        .find(|section| section.kind == SheetSectionKind::Inventory)
-        .and_then(|section| {
-            section
-                .groups
-                .iter_mut()
-                .find(|group| group.kind == Some(SheetGroupKind::Weapons))
-        })
-        .into_iter()
-        .flat_map(|group| &mut group.rows)
-        .filter_map(|weapon| {
-            let facts = weapon
-                .facts
-                .extract_if(.., |fact| fact.role == Some(SheetFactRole::Primary))
-                .collect::<Vec<_>>();
-            if facts.is_empty() {
-                return None;
-            }
-            let mut strike = row(&weapon.label, facts);
-            strike.action_cost = Some(crate::presentation::casting_cost("1"));
-            strike.record_key.clone_from(&weapon.record_key);
-            Some(strike)
-        })
-        .collect();
-    group("Strikes", rows)
 }

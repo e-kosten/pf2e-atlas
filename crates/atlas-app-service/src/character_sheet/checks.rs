@@ -153,3 +153,119 @@ fn attribute_rows(values: [AttributeValue; 6], display: AttributeDisplay) -> Vec
         })
         .collect()
 }
+
+pub(super) fn prepare(
+    mechanics: &pregen::ActorMechanics,
+    imported: stats::ImportChecks,
+    lore: Vec<(SheetRowView, Option<i64>)>,
+    known_untrained_base: bool,
+) -> Checks {
+    let mut visible_bonuses = std::collections::HashSet::new();
+    let mut prepare_row = |mut row: SheetRowView,
+                           rank: Option<i64>,
+                           raw_rank: Option<i64>,
+                           ability: usize,
+                           recorded: Option<i64>| {
+        let equipped_rank = raw_rank.or(rank.and_then(|rank| rank.checked_mul(2)));
+        let modifier = mechanics.abilities[ability];
+        let (proficiency, base) = preparation::check_components(
+            mechanics.level,
+            equipped_rank,
+            modifier,
+            known_untrained_base,
+        );
+        if let Some(rank) = equipped_rank {
+            row.facts.push(fact_value("Rank", super::rank(rank)));
+        } else if !known_untrained_base && modifier.is_some() {
+            row.facts.push(fact_value("Rank", "Unavailable"));
+        }
+        if let Some(recorded) = recorded
+            && Some(recorded) != rank
+        {
+            row.facts
+                .push(fact_value("Recorded rank", super::rank(recorded * 2)));
+        }
+        if let Some(base) = base {
+            row.facts
+                .push(fact_value("Base modifier", format!("{base:+}")));
+        }
+        if let Some(proficiency) = proficiency {
+            row.facts
+                .push(fact_value("Proficiency", format!("{proficiency:+}")));
+        }
+        if let Some(modifier) = modifier
+            && (equipped_rank.is_some() || !known_untrained_base)
+        {
+            row.facts
+                .push(fact_value("Ability modifier", format!("{modifier:+}")));
+        }
+        if let Some(bonuses) = imported.bonuses.get(&row.label) {
+            visible_bonuses.insert(row.label.clone());
+            row.facts.extend(bonuses.iter().cloned());
+        }
+        row.summary_value = if known_untrained_base {
+            base.map(|base| format!("{base:+}"))
+        } else {
+            Some(
+                base.or(modifier)
+                    .map_or_else(|| "—".into(), |value| format!("{value:+}")),
+            )
+        };
+        row
+    };
+
+    let attributes = std::array::from_fn(|index| AttributeValue {
+        modifier: mechanics.abilities[index],
+        score: imported.scores[index],
+    });
+    let saves = SAVES
+        .into_iter()
+        .enumerate()
+        .filter_map(|(index, (_, label, ability))| {
+            let row = prepare_row(
+                row(label, Vec::new()),
+                imported.save_ranks[index].or(mechanics.save_ranks[index]),
+                imported.nonstandard_saves[index],
+                ability,
+                None,
+            );
+            (!row.facts.is_empty()).then_some(row)
+        })
+        .collect();
+    let skills = std::array::from_fn(|index| {
+        let (_, label, ability) = SKILLS[index];
+        let row = prepare_row(
+            row(label, Vec::new()),
+            mechanics.skill_ranks[index],
+            imported.nonstandard_skills[index],
+            ability,
+            mechanics.recorded_skill_ranks[index],
+        );
+        (!row.facts.is_empty()).then_some(row)
+    });
+    let lores = lore
+        .into_iter()
+        .map(|(row, rank)| {
+            let nonstandard = row
+                .occurrence_id
+                .as_ref()
+                .and_then(|id| imported.nonstandard_lore.get(id))
+                .copied();
+            prepare_row(row, rank, nonstandard, 3, None)
+        })
+        .collect();
+    let bonuses = imported
+        .bonuses
+        .into_iter()
+        .filter(|(label, _)| !visible_bonuses.contains(label))
+        .map(|(label, facts)| row(label, facts))
+        .collect();
+    Checks {
+        attributes,
+        defenses: Vec::new(),
+        saves,
+        skills,
+        lores,
+        bonuses,
+    }
+}

@@ -1,13 +1,16 @@
 use super::{
-    ImportOccurrence, ImportPlacement, ability, ability_key, indexed_values, normalization_error,
-    rank_for, source_context, str_value, text,
+    ImportOccurrence, ImportPlacement, ability, ability_key, checked_item, indexed_values,
+    normalization_error, rank_for, source_context, str_value, text,
 };
 use crate::{
     AppServiceResult,
-    character_sheet::{ability_identity, unique_pf2e_record, value},
+    character_sheet::{
+        ability_identity, fact_value, inventory, progression, row, unique_pf2e_record, value,
+    },
     pathbuilder_sheet::{ImportedCaster, ImportedEquipment, ImportedSpellRank, PathbuilderSheet},
 };
-use atlas_domain::{RecordKey, normalize_record_name};
+use atlas_app_model::{SheetFactView, SheetRowView};
+use atlas_domain::{RecordKey, RecordKind, normalize_record_name};
 use atlas_foundry_model::{
     FoundryDocumentSource,
     generated::{
@@ -18,7 +21,7 @@ use atlas_foundry_model::{
     parse_item_source_pf2e,
 };
 use atlas_local_state::{PcAbility, PcAbilityKind, PcReference};
-use atlas_record::source_record::ItemSourceView;
+use atlas_record::source_record::{ItemSourceView, SourceBackedRecord};
 use atlas_search::AtlasRetrievalService;
 use serde::de::DeserializeOwned;
 use serde_json::{Map, Value, json};
@@ -37,11 +40,18 @@ const GEAR: &[&str] = &[
     "weapon",
 ];
 
+pub(super) struct OwnedImport {
+    pub(super) items: Vec<ItemSourcePF2e>,
+    pub(super) occurrences: Vec<ImportOccurrence>,
+    pub(super) checked: HashMap<RecordKey, SourceBackedRecord>,
+    pub(super) formulas: Vec<(String, Vec<SheetRowView>)>,
+}
+
 pub(super) fn normalize(
     sheet: &PathbuilderSheet,
     reference: Option<&PcReference>,
     retrieval: Option<&AtlasRetrievalService>,
-) -> AppServiceResult<(Vec<ItemSourcePF2e>, Vec<ImportOccurrence>)> {
+) -> AppServiceResult<OwnedImport> {
     let mut importer = Items::new(reference, retrieval)?;
     for (family, field) in [
         ("ancestry", &sheet.ancestry),
@@ -80,6 +90,7 @@ pub(super) fn normalize(
         );
         entry.choice = feat.choice.clone();
         entry.placement = ImportPlacement::Feat(feat.level);
+        entry.facts = progression::feat_facts(feat);
         let mut system = Map::new();
         if family == "feat" {
             // The export provides the acquisition level. Item level and Foundry
@@ -110,7 +121,13 @@ pub(super) fn normalize(
     }
     importer.equipment(sheet)?;
     importer.spellcasting(sheet)?;
-    Ok((importer.owned, importer.occurrences))
+    let formulas = importer.formulas(sheet)?;
+    Ok(OwnedImport {
+        items: importer.owned,
+        occurrences: importer.occurrences,
+        checked: importer.checked,
+        formulas,
+    })
 }
 
 type AbilityIdentity = (PcAbilityKind, String, String);
@@ -120,7 +137,7 @@ struct Items<'a> {
     owned: Vec<ItemSourcePF2e>,
     occurrences: Vec<ImportOccurrence>,
     abilities: HashMap<AbilityIdentity, &'a PcAbility>,
-    checked: HashMap<RecordKey, &'static str>,
+    checked: HashMap<RecordKey, SourceBackedRecord>,
     matches: HashMap<(String, Vec<&'static str>), Option<RecordKey>>,
 }
 
@@ -154,15 +171,8 @@ impl<'a> Items<'a> {
                     retrieval
                         .read_source_records(batch)?
                         .into_iter()
-                        .filter_map(|record| {
-                            let FoundryDocumentSource::Item(item) = record.source() else {
-                                return None;
-                            };
-                            Some((
-                                record.key().clone(),
-                                ItemSourceView::from(item.as_ref()).family(),
-                            ))
-                        }),
+                        .filter(|record| matches!(record.source(), FoundryDocumentSource::Item(_)))
+                        .map(|record| (record.key().clone(), record)),
                 );
             }
         }
@@ -188,7 +198,7 @@ impl<'a> Items<'a> {
         if let Some(ability) = self.abilities.get(&ability_identity(kind, label, choice)) {
             entry.ability_key = Some(ability.key.clone());
             if let Some(key) = ability.record_key() {
-                checked = self.checked.get(key).copied();
+                checked = self.checked_family(key);
                 if checked.is_some() {
                     entry.record_key = Some(key.clone());
                 }
@@ -210,26 +220,27 @@ impl<'a> Items<'a> {
             return Ok(target.clone());
         }
         let candidate = unique_pf2e_record(retrieval, label, |summary| {
-            summary
-                .source_type
-                .as_value()
-                .is_some_and(|family| families.contains(&family.as_str()))
+            if families.is_empty() {
+                summary.record_kind.as_value() == Some(&RecordKind::Equipment)
+            } else {
+                summary
+                    .source_type
+                    .as_value()
+                    .is_some_and(|family| families.contains(&family.as_str()))
+            }
         })?;
         let target = if let Some(candidate) = candidate {
             if !self.checked.contains_key(&candidate)
                 && let Some(record) = retrieval
                     .read_source_records(std::slice::from_ref(&candidate))?
-                    .first()
-                && let FoundryDocumentSource::Item(item) = record.source()
+                    .into_iter()
+                    .next()
+                && matches!(record.source(), FoundryDocumentSource::Item(_))
             {
-                self.checked.insert(
-                    candidate.clone(),
-                    ItemSourceView::from(item.as_ref()).family(),
-                );
+                self.checked.insert(candidate.clone(), record);
             }
-            self.checked
-                .get(&candidate)
-                .is_some_and(|family| families.contains(family))
+            self.checked_family(&candidate)
+                .is_some_and(|family| families.is_empty() || families.contains(&family))
                 .then_some(candidate)
         } else {
             None
@@ -239,7 +250,34 @@ impl<'a> Items<'a> {
     }
 
     fn family(&self, entry: &ImportOccurrence) -> Option<&'static str> {
-        self.checked.get(entry.record_key.as_ref()?).copied()
+        self.checked_family(entry.record_key.as_ref()?)
+    }
+
+    fn checked_family(&self, key: &RecordKey) -> Option<&'static str> {
+        Some(ItemSourceView::from(checked_item(&self.checked, key)?).family())
+    }
+
+    fn formulas(
+        &mut self,
+        sheet: &PathbuilderSheet,
+    ) -> AppServiceResult<Vec<(String, Vec<SheetRowView>)>> {
+        inventory::formula_entries(sheet)
+            .map(|(title, labels)| {
+                let rows = labels
+                    .map(|label| {
+                        let key = self.find(label, &[])?;
+                        let facts = key
+                            .as_ref()
+                            .and_then(|key| checked_item(&self.checked, key))
+                            .map_or_else(Vec::new, inventory::definition_facts);
+                        let mut row = row(label, facts);
+                        row.record_key = key;
+                        Ok(row)
+                    })
+                    .collect::<AppServiceResult<_>>()?;
+                Ok((title, rows))
+            })
+            .collect()
     }
 
     fn push(
@@ -249,6 +287,26 @@ impl<'a> Items<'a> {
         system: Map<String, Value>,
     ) -> AppServiceResult<()> {
         if let Some(family) = family {
+            entry.facts.retain(|fact| {
+                let modeled = match fact.label.as_str() {
+                    "Quantity" => system.get("quantity"),
+                    "Material" => system
+                        .get("material")
+                        .and_then(|material| material.get("type")),
+                    "Grade" => system
+                        .get("material")
+                        .and_then(|material| material.get("grade")),
+                    "Potency" => system.get("runes").and_then(|runes| runes.get("potency")),
+                    "Striking" => system.get("runes").and_then(|runes| runes.get("striking")),
+                    "Resilient" => system.get("runes").and_then(|runes| runes.get("resilient")),
+                    "Runes" => system.get("runes").and_then(|runes| runes.get("property")),
+                    "State" => system
+                        .get("equipped")
+                        .and_then(|state| state.get("invested")),
+                    _ => None,
+                };
+                modeled.is_none()
+            });
             let mut item = json!({"type": family, "name": entry.label});
             if !system.is_empty() {
                 item["system"] = Value::Object(system);
@@ -268,6 +326,7 @@ impl<'a> Items<'a> {
             let name = text(&weapon.display).or(base).unwrap_or("Unnamed weapon");
             let mut entry = ImportOccurrence::new(format!("weapon-{index}"), name);
             entry.placement = ImportPlacement::Weapon;
+            entry.facts = inventory::weapon_facts(weapon);
             if let Some(base) = base {
                 entry.record_key = self.find(base, &["weapon"])?;
             }
@@ -290,6 +349,7 @@ impl<'a> Items<'a> {
                 text(&weapon.grade),
             );
             let runes = runes::<SpecificShieldDataIntegratedRunesOmitPropertyEntry>(
+                &mut entry.facts,
                 value(&weapon.potency).copied(),
                 "striking",
                 text(&weapon.striking).and_then(striking),
@@ -305,12 +365,19 @@ impl<'a> Items<'a> {
             let name = text(&armor.display).or(base).unwrap_or("Unnamed armor");
             let mut entry = ImportOccurrence::new(format!("armor-{index}"), name);
             entry.placement = ImportPlacement::Armor;
+            entry.facts = inventory::armor_facts(armor);
+            let exported_shield =
+                text(&armor.proficiency).is_some_and(|name| name.eq_ignore_ascii_case("shield"));
             if let Some(base) = base {
-                entry.record_key = self.find(base, &["armor", "shield"])?;
+                let families: &[_] = if exported_shield {
+                    &["shield"]
+                } else {
+                    &["armor", "shield"]
+                };
+                entry.record_key = self.find(base, families)?;
             }
             entry.worn = value(&armor.worn).copied();
-            let shield = self.family(&entry) == Some("shield")
-                || text(&armor.proficiency).is_some_and(|name| name.eq_ignore_ascii_case("shield"));
+            let shield = self.family(&entry) == Some("shield") || exported_shield;
             let mut system = quantity(value(&armor.quantity).copied());
             let family = if shield {
                 "shield"
@@ -332,6 +399,7 @@ impl<'a> Items<'a> {
                     text(&armor.grade),
                 );
                 let runes = runes::<ArmorRuneSourcePropertyEntry>(
+                    &mut entry.facts,
                     value(&armor.potency).copied(),
                     "resilient",
                     text(&armor.resilient).and_then(resilient),
@@ -351,7 +419,8 @@ impl<'a> Items<'a> {
                 };
                 let label = text(&container.container_name).unwrap_or("Unnamed container");
                 let mut entry = ImportOccurrence::new(container_id(key), label);
-                entry.placement = ImportPlacement::Container(key.clone());
+                entry.placement = ImportPlacement::Container;
+                entry.facts = inventory::container_facts(container);
                 entry.record_key = self.find(label, &["backpack"])?;
                 let physical = self.family(&entry).is_some()
                     || value(&container.backpack) == Some(&true)
@@ -370,6 +439,7 @@ impl<'a> Items<'a> {
             };
             let mut entry = ImportOccurrence::new(format!("gear-{index}"), label);
             entry.placement = ImportPlacement::Gear;
+            entry.facts = inventory::gear_facts(amount, invested);
             entry.record_key = self.find(label, GEAR)?;
             entry.parent = container;
             let mut system = quantity(Some(amount));
@@ -573,6 +643,7 @@ fn add_material<T: DeserializeOwned>(
 }
 
 fn runes<'a, T: DeserializeOwned>(
+    facts: &mut Vec<SheetFactView>,
     potency: Option<i64>,
     bonus_kind: &str,
     bonus: Option<u8>,
@@ -585,9 +656,20 @@ fn runes<'a, T: DeserializeOwned>(
     if let Some(bonus) = bonus {
         runes.insert(bonus_kind.into(), json!(bonus));
     }
-    let property: Vec<_> = property.filter_map(known::<T>).collect();
-    if !property.is_empty() {
-        runes.insert("property".into(), Value::Array(property));
+    let mut typed = Vec::new();
+    let mut unrecognized = Vec::new();
+    for rune in property {
+        if let Some(value) = known::<T>(rune) {
+            typed.push(value);
+        } else {
+            unrecognized.push(rune);
+        }
+    }
+    if !typed.is_empty() {
+        runes.insert("property".into(), Value::Array(typed));
+        if !unrecognized.is_empty() {
+            facts.push(fact_value("Other runes", unrecognized.join(", ")));
+        }
     }
     runes
 }

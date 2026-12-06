@@ -490,21 +490,12 @@ impl PreviousImport {
         })
     }
 
-    pub fn project_source(
+    pub(crate) fn export(
         &self,
-        retrieval: Option<&AtlasRetrievalService>,
-        layout: crate::character_sheet::SheetLayout<'_>,
-    ) -> AppServiceResult<Option<crate::character_sheet::ProjectedImport<'_>>> {
+    ) -> AppServiceResult<Option<crate::character_sheet::import_report::ImportExport<'_>>> {
         self.source
             .as_ref()
-            .map(|source| {
-                crate::character_sheet::ProjectedImport::read(
-                    source.json(),
-                    self.character.reference.as_ref(),
-                    retrieval,
-                    layout,
-                )
-            })
+            .map(|source| crate::character_sheet::import_report::ImportExport::read(source.json()))
             .transpose()
     }
 }
@@ -538,17 +529,12 @@ fn prepare_pathbuilder_preview(
         previous.as_ref(),
         &mut character.reference,
     )?;
-    use crate::character_sheet::{ProjectedImport, SheetLayout, compare_imports};
-    let incoming = ProjectedImport::read(
-        json,
-        Some(&character.reference),
-        Some(session.retrieval()),
-        SheetLayout::Browser,
-    )?;
+    use crate::character_sheet::{compare_imports, import_report::ImportExport, prepare_import};
+    let incoming = ImportExport::read(json)?;
     let changes = previous
         .as_ref()
         .map(|prior| {
-            let before = prior.project_source(None, SheetLayout::Browser)?;
+            let before = prior.export()?;
             compare_imports(
                 &incoming,
                 &character.reference,
@@ -557,7 +543,12 @@ fn prepare_pathbuilder_preview(
             )
         })
         .transpose()?;
-    let sheet = incoming.into_sheet(Some(&character.reference), Some(session.retrieval()))?;
+    let sheet = prepare_import(
+        &incoming.parsed,
+        json,
+        Some(&character.reference),
+        Some(session.retrieval()),
+    )?;
     Ok(PathbuilderPreviewView {
         character_revision: previous.as_ref().map(|p| p.character.revision),
         previous_level: previous.as_ref().and_then(|p| p.character.level),

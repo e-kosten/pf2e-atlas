@@ -61,21 +61,21 @@ impl AtlasAppService {
 }
 
 pub(crate) fn compare_imports(
-    incoming: &ProjectedImport<'_>,
+    incoming: &import_report::ImportExport<'_>,
     reference: &PcReference,
-    previous: Option<&ProjectedImport<'_>>,
+    previous: Option<&import_report::ImportExport<'_>>,
     previous_reference: Option<&PcReference>,
 ) -> AppServiceResult<ImportChangesView> {
     let mut sections = Vec::new();
     if let Some(before) = previous {
-        for incoming_section in &incoming.groups.sections {
+        let before_sections = import_report::comparison_sections(&before.parsed)?;
+        let incoming_sections = import_report::comparison_sections(&incoming.parsed)?;
+        for incoming_section in &incoming_sections {
             let empty = SheetSectionView {
                 kind: incoming_section.kind,
                 groups: Vec::new(),
             };
-            let previous = before
-                .groups
-                .sections
+            let previous = before_sections
                 .iter()
                 .find(|previous| previous.kind == incoming_section.kind)
                 .unwrap_or(&empty);
@@ -110,11 +110,11 @@ pub(crate) fn compare_imports(
                     previous
                         .groups
                         .iter()
-                        .chain(profile_groups(&before.groups.sections)),
+                        .chain(profile_groups(&before_sections)),
                     incoming_section
                         .groups
                         .iter()
-                        .chain(profile_groups(&incoming.groups.sections)),
+                        .chain(profile_groups(&incoming_sections)),
                 )
             } else {
                 compare_groups(&previous.groups, &incoming_section.groups)

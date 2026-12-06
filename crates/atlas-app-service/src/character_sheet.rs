@@ -1,5 +1,7 @@
 mod checks;
 mod details;
+pub(crate) use details::compare_imports;
+pub(crate) mod import_report;
 mod inventory;
 mod magic;
 mod normalize;
@@ -24,295 +26,217 @@ use atlas_local_state::{PcAbilityKind, PcReference};
 use atlas_search::{AtlasRetrievalService, ResolveRecordRequest};
 use std::{collections::HashMap, fmt::Display};
 
-pub(super) use details::compare_imports;
-
-use atlas_app_model::CharacterSection;
 use std::collections::BTreeMap;
 
-#[derive(Clone, Copy)]
-pub(super) enum SheetLayout<'a> {
-    Browser,
-    Context(&'a [CharacterSection]),
-    Refresh(&'a [CharacterSection]),
-}
-
-impl SheetLayout<'_> {
-    fn includes_sheet(self) -> bool {
-        !matches!(self, Self::Context(_))
-    }
-    fn selected(self, section: CharacterSection) -> bool {
-        match self {
-            Self::Browser => false,
-            Self::Context(selected) | Self::Refresh(selected) => selected.contains(&section),
-        }
-    }
-    fn links(self, section: CharacterSection) -> bool {
-        matches!(self, Self::Browser) || self.selected(section)
-    }
-}
-
 #[derive(Default)]
-pub(super) struct SheetGroups {
-    pub(super) context: BTreeMap<CharacterSection, Vec<SheetGroupView>>,
-    pub(super) sections: Vec<SheetSectionView>,
+struct SheetEvidence<'a> {
+    authored: bool,
+    include_standard_skills: bool,
+    items: Vec<owned::Occurrence<'a>>,
+    defenses: Vec<SheetRowView>,
+    profile: Vec<SheetRowView>,
+    biography: Vec<SheetRowView>,
+    actions: Vec<SheetRowView>,
+    strikes: Vec<SheetRowView>,
+    casting: Vec<magic::Caster<'a>>,
+    focus_points: Option<i64>,
+    coins: Vec<SheetRowView>,
+    formulas: Vec<(String, Vec<SheetRowView>)>,
+    boosts: Vec<SheetRowView>,
+    companions: Vec<SheetRowView>,
+    proficiencies: Vec<SheetRowView>,
+    import_checks: stats::ImportChecks,
+    has_additional_details: bool,
 }
 
-pub(super) fn project_groups(
-    sheet: &PathbuilderSheet,
+pub(crate) fn prepare_import(
+    parsed: &PathbuilderSheet,
+    json: &str,
     reference: Option<&PcReference>,
     retrieval: Option<&AtlasRetrievalService>,
-    layout: SheetLayout<'_>,
-) -> AppServiceResult<SheetGroups> {
-    use CharacterSection as C;
-    use SheetSectionKind as S;
-    let mut output = SheetGroups::default();
-    stats::project(
-        sheet,
-        retrieval.filter(|_| layout.links(C::Identity)),
-        layout,
-        &mut output,
-    )?;
-    let keys = std::cell::LazyCell::new(|| ability_keys(reference));
-    let mut linked_items = inventory::ItemLinks::new(retrieval);
-    let mut plain_items = inventory::ItemLinks::new(None);
-    for (kind, parts) in [
-        (S::Progression, &[C::CharacterOptions][..]),
-        (S::Magic, &[C::Spellcasting]),
-        (S::Inventory, &[C::Equipment, C::Money, C::Crafting]),
-        (S::Companions, &[C::Companions]),
-        (S::Proficiencies, &[C::Proficiencies]),
-    ] {
-        let mut combined = Vec::new();
-        for &part in parts {
-            let selected = layout.selected(part);
-            if !layout.includes_sheet() && !selected {
-                continue;
-            }
-            let items = if layout.links(part) {
-                &mut linked_items
-            } else {
-                &mut plain_items
-            };
-            let groups = match part {
-                C::Equipment => inventory::equipment(sheet, items)?,
-                C::Money => inventory::coins(sheet).into_iter().collect(),
-                C::Crafting => inventory::formulas(sheet, items)?,
-                C::Proficiencies => stats::proficiencies(sheet),
-                C::CharacterOptions => progression::groups(sheet, &keys),
-                C::Spellcasting => magic::groups(sheet, &keys, None),
-                C::Companions => companions(sheet),
-                C::Identity | C::Statistics | C::Abilities | C::Source => continue,
-            };
-            if layout.includes_sheet() {
-                if selected {
-                    output.context.insert(part, groups.clone());
-                }
-                combined.extend(groups);
-            } else {
-                output.context.insert(part, groups);
-            }
+) -> AppServiceResult<CharacterSheetView> {
+    let model = normalize::pathbuilder(parsed, reference, retrieval)?;
+    prepare_normalized_import(parsed, &model, json, reference, retrieval)
+}
+
+fn prepare_normalized_import(
+    parsed: &PathbuilderSheet,
+    model: &normalize::NormalizedImport,
+    json: &str,
+    reference: Option<&PcReference>,
+    retrieval: Option<&AtlasRetrievalService>,
+) -> AppServiceResult<CharacterSheetView> {
+    let import_checks = stats::import_checks(parsed, model);
+    let actions = match (reference, retrieval) {
+        (Some(reference), Some(retrieval)) => {
+            progression::imported_actions(reference, retrieval, model)?
         }
-        if layout.includes_sheet() {
-            output.sections.push(section(kind, combined));
-        }
-    }
-    Ok(output)
-}
-
-pub(super) struct ProjectedImport<'a> {
-    pub(super) json: &'a str,
-    pub(super) parsed: PathbuilderSheet,
-    pub(super) groups: SheetGroups,
-}
-
-impl<'a> ProjectedImport<'a> {
-    pub(super) fn read(
-        json: &'a str,
-        reference: Option<&PcReference>,
-        retrieval: Option<&AtlasRetrievalService>,
-        layout: SheetLayout<'_>,
-    ) -> AppServiceResult<Self> {
-        let parsed = read_sheet(json)?;
-        let groups = project_groups(&parsed, reference, retrieval, layout)?;
-        Ok(Self {
-            json,
-            parsed,
-            groups,
-        })
-    }
-
-    pub(super) fn into_sheet(
-        self,
-        reference: Option<&PcReference>,
-        retrieval: Option<&AtlasRetrievalService>,
-    ) -> AppServiceResult<CharacterSheetView> {
-        let normalized = normalize::pathbuilder(&self.parsed, reference, retrieval)?;
-        prepare_sheet(
-            &normalized.actor,
-            SheetEvidence::Import {
-                normalized: &normalized,
-                groups: self.groups,
-                export: &self.parsed,
-                json: self.json,
-                reference,
-                retrieval,
-            },
-        )
-    }
-}
-
-enum SheetEvidence<'a> {
-    Manual,
-    Import {
-        normalized: &'a normalize::NormalizedImport,
-        groups: SheetGroups,
-        export: &'a PathbuilderSheet,
-        json: &'a str,
-        reference: Option<&'a PcReference>,
-        retrieval: Option<&'a AtlasRetrievalService>,
-    },
-    Published {
-        record: &'a atlas_record::source_record::SourceBackedRecord,
-        retrieval: &'a AtlasRetrievalService,
-        fingerprint: &'a str,
-        presentation: &'a atlas_app_model::ActorPresentationView,
-        owned: &'a [atlas_app_model::EmbeddedRecordLinkView],
-        content: &'a [atlas_app_model::PreparedContentFieldView],
-    },
+        _ => Vec::new(),
+    };
+    prepare_sheet(
+        &model.actor,
+        SheetEvidence {
+            include_standard_skills: true,
+            items: normalize::occurrences(model),
+            defenses: stats::import_defenses(parsed),
+            profile: stats::import_profile_extras(parsed, &model.actor, retrieval)?,
+            actions,
+            casting: magic::imported(parsed, model),
+            focus_points: magic::focus_points(parsed),
+            coins: inventory::coin_rows(parsed),
+            formulas: model.formulas.clone(),
+            boosts: progression::boost_rows(parsed, &model.actor),
+            companions: import_report::companion_rows(parsed),
+            proficiencies: stats::import_proficiencies(parsed),
+            import_checks,
+            has_additional_details: source_details::has_source_details(json)?,
+            ..Default::default()
+        },
+        retrieval,
+    )
 }
 
 fn prepare_sheet(
     actor: &CharacterSource,
     evidence: SheetEvidence<'_>,
+    retrieval: Option<&AtlasRetrievalService>,
 ) -> AppServiceResult<CharacterSheetView> {
-    let mut mechanics =
-        pregen::prepare_mechanics(actor, matches!(&evidence, SheetEvidence::Published { .. }));
-    let retrieval = match &evidence {
-        SheetEvidence::Manual => None,
-        SheetEvidence::Import { retrieval, .. } => *retrieval,
-        SheetEvidence::Published { retrieval, .. } => Some(*retrieval),
-    };
-    let (mut sections, has_additional_details) = match evidence {
-        SheetEvidence::Manual => (Vec::new(), false),
-        SheetEvidence::Import {
-            normalized,
-            groups,
-            export,
-            json,
-            reference,
+    let mut mechanics = pregen::prepare_mechanics(actor, evidence.authored);
+    let imported_max_hp = (|| {
+        let hp = evidence.import_checks.hp?;
+        preparation::maximum_hp(
+            mechanics.level?,
+            hp.ancestry?,
+            hp.class_per_level?,
+            mechanics.abilities[2]?,
+            hp.bonus_per_level?,
+            hp.bonus?,
+        )
+    })();
+    if let Some(hp) = imported_max_hp {
+        mechanics.status.max_hp = Some(imported_total(hp));
+    }
+    if let Some(ac) = evidence.import_checks.armor_class {
+        mechanics.status.armor_class = Some(imported_total(ac));
+    }
+    mechanics.status.shield = owned::active_shield(&evidence.items);
+    let mut owned = owned::assemble(
+        evidence.items,
+        retrieval.map(AtlasRetrievalService::source_fingerprint),
+    );
+
+    let system = actor.system.as_value();
+    let mut profile = std::mem::take(&mut owned.profile);
+    if let Some(key) = system.and_then(|system| {
+        system
+            .details
+            .as_value()?
+            .keyability
+            .as_value()?
+            .value
+            .as_value()
+    }) {
+        profile.extend(stats::key_ability(
+            crate::presentation::source_token(key).as_deref(),
             retrieval,
-        } => {
-            mechanics.save_ranks = normalized.save_ranks;
-            let max_hp = (|| {
-                preparation::maximum_hp(
-                    mechanics.level?,
-                    normalized.hp.ancestry?,
-                    normalized.hp.class_per_level?,
-                    mechanics.abilities[2]?,
-                    normalized.hp.bonus_per_level?,
-                    normalized.hp.bonus?,
-                )
-            })();
-            mechanics.status.max_hp = max_hp.map(imported_total);
-            mechanics.status.armor_class = normalized.armor_class.map(imported_total);
-            mechanics.status.shield = imported_active_shield(normalized);
-            let details = source_details::has_source_details(json)?;
-            (
-                imported_sections(
-                    groups.sections,
-                    export,
-                    normalized,
-                    &mechanics,
-                    reference,
-                    retrieval,
-                )?,
-                details,
-            )
-        }
-        SheetEvidence::Published {
-            record,
-            fingerprint,
-            presentation,
-            owned,
-            content,
-            ..
-        } => {
-            let mut sections = pregen::project(
-                record,
-                actor,
-                fingerprint,
-                &mechanics,
-                Some((presentation, owned)),
-            );
-            if let Some(biography) = biography_links(content, fingerprint) {
-                merge_authored_group(&mut sections, SheetSectionKind::Profile, biography);
-            }
-            (sections, false)
-        }
-    };
+        )?);
+    }
+    profile.extend(pregen::actor_facts::profile(system));
+    profile.extend(evidence.profile);
+    let mut defenses = evidence.defenses;
+    if let Some(hp) = evidence.import_checks.hp {
+        let index = defenses.iter().take_while(|row| row.label == "AC").count();
+        defenses.insert(
+            index,
+            stats::hp_row(hp, imported_max_hp, mechanics.abilities[2]),
+        );
+    }
+    let mut prepared_checks = checks::prepare(
+        &mechanics,
+        evidence.import_checks,
+        std::mem::take(&mut owned.lore),
+        evidence.authored,
+    );
+    prepared_checks.defenses = defenses;
+    let has_checks = evidence.include_standard_skills
+        || evidence.authored
+        || prepared_checks
+            .attributes
+            .iter()
+            .any(|ability| ability.modifier.is_some() || ability.score.is_some())
+        || !prepared_checks.defenses.is_empty()
+        || !prepared_checks.saves.is_empty()
+        || prepared_checks.skills.iter().any(Option::is_some)
+        || !prepared_checks.lores.is_empty()
+        || !prepared_checks.bonuses.is_empty();
+    let [stats, mut profile] = prepared_checks.sheet(profile);
+    if !evidence.biography.is_empty() {
+        profile.groups.push(group("Biography", evidence.biography));
+    }
+
+    let actions = owned.actions(evidence.actions);
+    let mut inventory = owned.inventory();
+    inventory.push(typed_group(SheetGroupKind::Coins, "Coins", evidence.coins));
+    inventory.extend(
+        evidence
+            .formulas
+            .into_iter()
+            .map(|(label, rows)| typed_group(SheetGroupKind::Formulas, label, rows)),
+    );
+    let mut progression = owned.progression();
+    progression.push(typed_group(
+        SheetGroupKind::AbilityBoosts,
+        "Ability boosts",
+        evidence.boosts,
+    ));
+    let mut sections = vec![
+        profile,
+        section(SheetSectionKind::Inventory, inventory),
+        section(SheetSectionKind::Progression, progression),
+        section(
+            SheetSectionKind::Companions,
+            vec![group("Companions", evidence.companions)],
+        ),
+        section(
+            SheetSectionKind::Proficiencies,
+            vec![typed_group(
+                SheetGroupKind::Proficiencies,
+                "Other proficiencies",
+                evidence.proficiencies,
+            )],
+        ),
+    ];
+    if has_checks {
+        sections.insert(0, stats);
+    }
+    let mut strikes = evidence.strikes;
+    strikes.append(&mut owned.strikes);
+    let mut action = vec![group("Strikes", strikes)];
+    action.extend(action_groups(actions));
+    sections.push(section(SheetSectionKind::Actions, action));
+
+    let mut casting = Vec::new();
+    if let Some(points) = evidence.focus_points {
+        casting.push(typed_group(
+            SheetGroupKind::FocusPool,
+            "Focus pool",
+            vec![compact_row("Points", Some(points.to_string()), Vec::new())],
+        ));
+    }
+    casting.extend(magic::assemble(evidence.casting));
+    sections.push(section(SheetSectionKind::Magic, casting));
     for (kind, group) in pregen::actor_facts::authored_groups(actor, retrieval)? {
         merge_authored_group(&mut sections, kind, group);
     }
+    sections.retain(|section| !section.groups.is_empty());
     assign_occurrence_ids(&mut sections);
     Ok(CharacterSheetView {
         name: actor.name.as_value().cloned().unwrap_or_default(),
         level: mechanics.level,
         status: mechanics.status,
-        has_additional_details,
+        has_additional_details: evidence.has_additional_details,
         sections,
     })
-}
-
-fn biography_links(
-    content: &[atlas_app_model::PreparedContentFieldView],
-    fingerprint: &str,
-) -> Option<SheetGroupView> {
-    use atlas_app_model::PreparedFieldBodyView;
-
-    let rows: Vec<_> = content
-        .iter()
-        .filter_map(|field| {
-            let label = match field
-                .locator
-                .field
-                .strip_prefix("/system/details/biography/")?
-            {
-                "appearance" => "Appearance",
-                "backstory" => "Backstory",
-                "campaignNotes" => "Campaign notes",
-                "allies" => "Allies",
-                "enemies" => "Enemies",
-                "organizations" => "Organizations",
-                "birthPlace" => "Birthplace",
-                "attitude" => "Attitude",
-                "beliefs" => "Beliefs",
-                "likes" => "Likes",
-                "dislikes" => "Dislikes",
-                "catchphrases" => "Catchphrases",
-                _ => return None,
-            };
-            let readable = match &field.body {
-                PreparedFieldBodyView::Html { html, controls, .. } => {
-                    !html.trim().is_empty() || !controls.is_empty()
-                }
-                PreparedFieldBodyView::Plain { text } => !text.trim().is_empty(),
-                _ => false,
-            };
-            if !readable || !field.locator.owners.is_empty() {
-                return None;
-            }
-            let mut entry = row(label, Vec::new());
-            let mut destination = crate::definitions::record_navigation(
-                field.locator.record.clone(),
-                field.locator.owners.clone(),
-                fingerprint,
-            );
-            destination.field = Some(field.locator.field.clone());
-            entry.navigation = Some(destination);
-            Some(entry)
-        })
-        .collect();
-    (!rows.is_empty()).then(|| group("Biography", rows))
 }
 
 fn merge_authored_group(
@@ -332,22 +256,7 @@ fn merge_authored_group(
         section.groups.push(authored);
         return;
     };
-    // Source-only rows in this group retain their visible details. A typed
-    // value with the same role and label is the shared sheet's value.
-    let before = group.rows.len();
-    let mut replaced = std::collections::HashSet::new();
-    for row in authored.rows.drain(..) {
-        if let Some((index, existing)) = group.rows[..before]
-            .iter_mut()
-            .enumerate()
-            .find(|(index, existing)| existing.label == row.label && !replaced.contains(index))
-        {
-            replaced.insert(index);
-            *existing = row;
-        } else {
-            group.rows.push(row);
-        }
-    }
+    group.rows.append(&mut authored.rows);
 }
 
 fn imported_total(value: i64) -> atlas_app_model::SheetTotalView {
@@ -355,78 +264,6 @@ fn imported_total(value: i64) -> atlas_app_model::SheetTotalView {
         value,
         basis: atlas_app_model::SheetTotalBasis::Imported,
     }
-}
-
-fn imported_active_shield(
-    model: &normalize::NormalizedImport,
-) -> Option<atlas_app_model::SheetShieldView> {
-    use atlas_foundry_model::generated::ItemSourcePF2e;
-
-    let mut equipped = model.occurrences.iter().filter_map(|occurrence| {
-        if occurrence.worn != Some(true) {
-            return None;
-        }
-        let ItemSourcePF2e::ShieldSource(shield) = imported_item(model, occurrence)? else {
-            return None;
-        };
-        Some((occurrence, shield))
-    });
-    let (occurrence, shield) = equipped.next()?;
-    if equipped.next().is_some()
-        || occurrence.record_key.is_none()
-        || shield.system.as_value()?.quantity.as_value()?.as_i64() != Some(1)
-    {
-        return None;
-    }
-    Some(atlas_app_model::SheetShieldView {
-        name: imported_label(model, occurrence).to_owned(),
-        current_hp: None,
-        max_hp: None,
-        hardness: None,
-        broken_threshold: None,
-        raised: None,
-    })
-}
-
-fn imported_sections(
-    mut sections: Vec<SheetSectionView>,
-    export: &PathbuilderSheet,
-    normalized: &normalize::NormalizedImport,
-    mechanics: &pregen::ActorMechanics,
-    reference: Option<&PcReference>,
-    retrieval: Option<&AtlasRetrievalService>,
-) -> AppServiceResult<Vec<SheetSectionView>> {
-    let [stats, profile] = stats::prepared_import(export, retrieval, mechanics, normalized)?;
-    let abilities = std::cell::LazyCell::new(|| ability_keys(reference));
-    for existing in &mut sections {
-        match existing.kind {
-            SheetSectionKind::Stats => existing.groups.clone_from(&stats.groups),
-            SheetSectionKind::Profile => existing.groups.clone_from(&profile.groups),
-            SheetSectionKind::Magic => {
-                *existing = section(
-                    SheetSectionKind::Magic,
-                    magic::groups(export, &abilities, Some(normalized)),
-                );
-            }
-            _ => {}
-        }
-    }
-    owned::project_import(&mut sections, normalized);
-    let imported_actions = match (reference, retrieval) {
-        (Some(reference), Some(retrieval)) => progression::imported_actions(reference, retrieval)?,
-        _ => Vec::new(),
-    };
-    let attacks = inventory::weapon_actions(&mut sections);
-    let mut groups = vec![attacks];
-    groups.extend(action_groups(progression::place_imported_actions(
-        &mut sections,
-        imported_actions,
-    )));
-    let actions = section(SheetSectionKind::Actions, groups);
-    if !actions.groups.is_empty() {
-        sections.push(actions);
-    }
-    Ok(sections)
 }
 
 fn imported_item<'a>(
@@ -466,20 +303,21 @@ impl AtlasAppService {
                 let retrieval = crate::character_context::optional_retrieval(reference)?;
                 let sheet = source
                     .map(|source| {
-                        ProjectedImport::read(
+                        let parsed = read_sheet(source.json())?;
+                        prepare_import(
+                            &parsed,
                             source.json(),
                             character.reference.as_ref(),
                             retrieval,
-                            SheetLayout::Browser,
-                        )?
-                        .into_sheet(character.reference.as_ref(), retrieval)
+                        )
                     })
                     .transpose()?;
                 let sheet = match sheet {
                     Some(sheet) => sheet,
                     None => prepare_sheet(
                         &normalize::manual(&character.name, character.level)?,
-                        SheetEvidence::Manual,
+                        SheetEvidence::default(),
+                        None,
                     )?,
                 };
                 Ok(CharacterSheetResponse {
@@ -718,34 +556,6 @@ fn rank(rank: i64) -> String {
     }
 }
 
-fn companions(sheet: &PathbuilderSheet) -> Vec<SheetGroupView> {
-    let rows = values(&sheet.pets).filter_map(|companion| {
-        let mut facts = Vec::new();
-        add_facts(
-            &mut facts,
-            [
-                ("Type", shown(&companion.kind)),
-                ("Animal", shown(&companion.animal)),
-                ("Mature", yes_no(&companion.mature)),
-                ("Incredible", yes_no(&companion.incredible)),
-                ("Incredible type", shown(&companion.incredible_type)),
-                ("Specializations", text_list(&companion.specializations)),
-                ("Armor", shown(&companion.armor)),
-            ],
-        );
-        facts.retain(|fact| !fact.value.trim().is_empty());
-        let name = value(&companion.name).filter(|name| !name.trim().is_empty());
-        if name.is_none() && facts.is_empty() {
-            return None;
-        }
-        Some(row(
-            name.map(String::as_str).unwrap_or("Unnamed companion"),
-            facts,
-        ))
-    });
-    vec![group("Companions", rows.collect())]
-}
-
 pub(super) fn published_pregen(
     detail: &atlas_search::SourceRecordDetail,
     retrieval: &AtlasRetrievalService,
@@ -769,14 +579,13 @@ pub(super) fn published_pregen(
     };
     prepare_sheet(
         character,
-        SheetEvidence::Published {
-            record: source,
-            retrieval,
-            fingerprint: retrieval.source_fingerprint(),
-            presentation: actor,
-            owned: &view.presentation.owned,
-            content: &view.presentation.content,
-        },
+        pregen::load(
+            source,
+            actor,
+            &view.presentation.content,
+            retrieval.source_fingerprint(),
+        ),
+        Some(retrieval),
     )
     .map(Some)
 }

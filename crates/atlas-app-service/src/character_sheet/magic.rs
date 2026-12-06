@@ -1,194 +1,289 @@
 use super::*;
-use crate::{
-    pathbuilder_sheet::ImportedSpellRank,
-    presentation::{attribute_label, source_token},
+use crate::presentation::{attribute_label, source_token};
+use atlas_app_model::{
+    ActorActivityKindView, ActorActivityView, RecordNavigationView, SheetSpellRankView,
+    SheetSpellView,
 };
-use atlas_app_model::{SheetSpellRankView, SheetSpellView};
 use atlas_foundry_model::generated::{
     ItemSourcePF2e, SpellSlotData, SpellcastingEntrySource, SpellcastingEntrySystemSource,
 };
+use atlas_record::source_record::{ItemSourceView, SourceBackedRecord, SourceNodeView};
 use std::collections::BTreeMap;
 
-pub(super) fn groups(
-    sheet: &PathbuilderSheet,
-    abilities: &AbilityKeys<'_>,
-    normalized: Option<&normalize::NormalizedImport>,
-) -> Vec<SheetGroupView> {
+#[derive(Default)]
+pub(super) struct Caster<'a> {
+    label: String,
+    entry: Option<&'a SpellcastingEntrySource>,
+    header: Option<SheetRowView>,
+    facts: Vec<SheetFactView>,
+    extra_capacity: Vec<(i64, i64)>,
+    spells: Vec<SpellOccurrence>,
+    focus: bool,
+    show_without_spells: bool,
+}
+
+struct SpellOccurrence {
+    rank: Option<i64>,
+    prepared: bool,
+    spell: SheetSpellView,
+}
+
+pub(super) fn assemble(casters: Vec<Caster<'_>>) -> Vec<SheetGroupView> {
     let mut groups = Vec::new();
-    if let Some(points) = value(&sheet.focus_points).filter(|points| **points != 0) {
-        groups.push(typed_group(
-            SheetGroupKind::FocusPool,
-            "Focus pool",
-            vec![compact_row("Points", Some(points.to_string()), Vec::new())],
-        ));
-    }
-    for (index, caster) in normalize::indexed_values(&sheet.spell_casters) {
-        let caster_id = format!("caster-{index}");
-        let typed_entry = caster_entry(normalized, &caster_id);
-        let imported = CastingFacts::from_entry(typed_entry);
-        let mut ranks = BTreeMap::<Option<i64>, SheetSpellRankView>::new();
-        let mut mapped_ranks = [false; 11];
-        if let Some(entry) = typed_entry {
-            for (index, slot) in casting_slots(entry) {
-                if let Some(max) = slot.max.as_value().and_then(serde_json::Number::as_i64) {
-                    mapped_ranks[usize::from(index)] = true;
-                    if max != 0 {
-                        let rank = Some(i64::from(index));
-                        ranks.entry(rank).or_insert_with(|| empty_rank(rank)).slots = Some(max);
-                    }
+    for caster in casters {
+        let mut ranks = BTreeMap::new();
+        for occurrence in caster.spells {
+            let rank = bucket(&mut ranks, occurrence.rank, caster.focus);
+            let list = if occurrence.prepared {
+                &mut rank.prepared
+            } else {
+                &mut rank.known
+            };
+            list.push(occurrence.spell);
+        }
+        if let Some(entry) = caster.entry {
+            let pooled = uses_rank_pool(entry);
+            for (rank, slot) in casting_slots(entry) {
+                let max = slot.max.as_value().and_then(serde_json::Number::as_i64);
+                let remaining = (pooled && rank > 0)
+                    .then(|| slot.value.as_value().and_then(serde_json::Number::as_i64))
+                    .flatten();
+                let key = Some(i64::from(rank));
+                if ranks.contains_key(&key)
+                    || max.is_some_and(|max| max != 0)
+                    || remaining.is_some()
+                {
+                    let rank = bucket(&mut ranks, key, caster.focus);
+                    rank.slots = max;
+                    rank.remaining_slots = remaining;
                 }
             }
         }
-        // Keep unusual ranks and quantities in their source evidence.
-        for (index, slots) in normalize::indexed_values(&caster.per_day) {
-            if *slots != 0 && !mapped_ranks.get(index).copied().unwrap_or(false) {
-                let rank = Some(index as i64);
-                ranks
-                    .entry(rank)
-                    .or_insert_with(|| empty_rank(rank))
+        for (rank, capacity) in caster.extra_capacity {
+            if capacity != 0 {
+                bucket(&mut ranks, Some(rank), caster.focus)
                     .slots
-                    .get_or_insert(*slots);
+                    .get_or_insert(capacity);
             }
         }
-        if let Some(normalized) = normalized {
-            for spell in caster_spells(normalized, &caster_id) {
-                let group = ranks
-                    .entry(spell.rank)
-                    .or_insert_with(|| empty_rank(spell.rank));
-                let label = if spell.prepared {
-                    &spell.label
-                } else {
-                    imported_label(normalized, spell)
-                };
-                let mut view = occurrence(label);
-                view.ability_key.clone_from(&spell.ability_key);
-                if spell.prepared {
-                    group.prepared.push(view);
-                } else {
-                    group.known.push(view);
-                }
-            }
-        } else {
-            for (source, prepared) in [(&caster.spells, false), (&caster.prepared, true)] {
-                for entry in values(source) {
-                    let Some(spells) = nonempty_list(entry) else {
-                        continue;
-                    };
-                    let rank = value(&entry.spell_level).copied();
-                    let group = ranks.entry(rank).or_insert_with(|| empty_rank(rank));
-                    let list = if prepared {
-                        &mut group.prepared
-                    } else {
-                        &mut group.known
-                    };
-                    list.extend(spells);
-                }
-            }
-        }
-        let mut ranks = ranks.into_iter().collect::<Vec<_>>();
-        ranks.sort_by_key(|(rank, _)| rank.unwrap_or(i64::MAX));
-        let has_magic = !ranks.is_empty()
-            || imported.preparation.as_deref() == Some("innate")
-            || value(&caster.innate) == Some(&true)
-            || value(&caster.focus_points).is_some_and(|points| *points != 0);
-        if !has_magic {
+        if ranks.is_empty() && !caster.show_without_spells {
             continue;
         }
+
+        let typed = CastingFacts::from_entry(caster.entry);
+        let mut facts = Vec::new();
+        if !caster.focus {
+            add_facts(
+                &mut facts,
+                [
+                    ("Tradition", typed.tradition.as_deref().map(sentence_case)),
+                    (
+                        "Casting type",
+                        typed.preparation.as_deref().map(sentence_case),
+                    ),
+                    (
+                        "Key ability",
+                        typed
+                            .key_ability
+                            .as_deref()
+                            .map(attribute_label)
+                            .map(str::to_owned),
+                    ),
+                ],
+            );
+        }
+        add_facts(&mut facts, [("Proficiency", typed.proficiency.map(rank))]);
+        for fact in caster.facts {
+            if !facts.iter().any(|typed| typed.label == fact.label) {
+                facts.push(fact);
+            }
+        }
+        let mut group = summary(&caster.label, facts);
+        if let Some(mut header) = caster.header {
+            if typed.tradition.is_some() || typed.preparation.is_some() {
+                header.facts.retain(|fact| {
+                    !(fact.label == "Tradition" && typed.tradition.is_some()
+                        || fact.label == "Preparation" && typed.preparation.is_some())
+                });
+            }
+            group.rows.insert(0, header);
+        }
+        let mut ranks: Vec<_> = ranks.into_iter().collect();
+        ranks.sort_by_key(|(rank, _)| rank.unwrap_or(i64::MAX));
+        group.spell_ranks = ranks
+            .into_iter()
+            .map(|(_, mut rank)| {
+                rank.known = compact_occurrences(rank.known);
+                rank.prepared = compact_occurrences(rank.prepared);
+                rank
+            })
+            .collect();
+        groups.push(group);
+    }
+    groups
+}
+
+fn bucket(
+    ranks: &mut BTreeMap<Option<i64>, SheetSpellRankView>,
+    rank: Option<i64>,
+    focus: bool,
+) -> &mut SheetSpellRankView {
+    ranks.entry(rank).or_insert_with(|| {
+        let mut view = empty_rank(rank);
+        if focus {
+            view.label = if rank == Some(0) {
+                "Focus cantrips"
+            } else {
+                "Focus spells"
+            }
+            .into();
+        }
+        view
+    })
+}
+
+fn uses_rank_pool(entry: &SpellcastingEntrySource) -> bool {
+    let Some(preparation) = entry
+        .system
+        .as_value()
+        .and_then(|system| system.prepared.as_value())
+    else {
+        return false;
+    };
+    match preparation
+        .value
+        .as_value()
+        .and_then(source_token)
+        .as_deref()
+    {
+        Some("spontaneous") => true,
+        Some("prepared") => preparation.flexible.as_value() == Some(&true),
+        _ => false,
+    }
+}
+
+// The CLI and comparison still present the original export's labels. Both
+// browser loaders and this raw report supply occurrences to the rank assembler.
+pub(super) fn groups(sheet: &PathbuilderSheet, abilities: &AbilityKeys<'_>) -> Vec<SheetGroupView> {
+    let mut groups = focus_pool(sheet).into_iter().collect::<Vec<_>>();
+    groups.extend(assemble(import_casters(sheet, None, Some(abilities))));
+    groups
+}
+
+pub(super) fn focus_points(sheet: &PathbuilderSheet) -> Option<i64> {
+    value(&sheet.focus_points)
+        .copied()
+        .filter(|points| *points != 0)
+}
+
+fn focus_pool(sheet: &PathbuilderSheet) -> Option<SheetGroupView> {
+    Some(typed_group(
+        SheetGroupKind::FocusPool,
+        "Focus pool",
+        vec![compact_row(
+            "Points",
+            Some(focus_points(sheet)?.to_string()),
+            Vec::new(),
+        )],
+    ))
+}
+
+pub(super) fn imported<'a>(
+    sheet: &PathbuilderSheet,
+    model: &'a normalize::NormalizedImport,
+) -> Vec<Caster<'a>> {
+    import_casters(sheet, Some(model), None)
+}
+
+fn import_casters<'a>(
+    sheet: &PathbuilderSheet,
+    model: Option<&'a normalize::NormalizedImport>,
+    abilities: Option<&AbilityKeys<'_>>,
+) -> Vec<Caster<'a>> {
+    let mut casters = Vec::new();
+    for (index, caster) in normalize::indexed_values(&sheet.spell_casters) {
+        let id = format!("caster-{index}");
+        let entry = caster_entry(model, &id);
+        let casts = match model {
+            Some(model) => import_spells(model, &id, None).collect(),
+            None => [(&caster.spells, false), (&caster.prepared, true)]
+                .into_iter()
+                .flat_map(|(ranks, prepared)| {
+                    values(ranks).flat_map(move |rank| {
+                        values(&rank.list)
+                            .filter(|name| !name.trim().is_empty())
+                            .map(move |name| {
+                                source_spell(
+                                    name,
+                                    value(&rank.spell_level).copied(),
+                                    prepared,
+                                    abilities,
+                                    PcAbilityKind::Spell,
+                                )
+                            })
+                    })
+                })
+                .collect(),
+        };
         let mut facts = Vec::new();
         add_facts(
             &mut facts,
             [
-                (
-                    "Tradition",
-                    imported
-                        .tradition
-                        .as_deref()
-                        .map(sentence_case)
-                        .or_else(|| title_case(&caster.magic_tradition)),
-                ),
-                (
-                    "Casting type",
-                    imported
-                        .preparation
-                        .as_deref()
-                        .map(sentence_case)
-                        .or_else(|| title_case(&caster.spellcasting_type)),
-                ),
+                ("Tradition", title_case(&caster.magic_tradition)),
+                ("Casting type", title_case(&caster.spellcasting_type)),
                 (
                     "Key ability",
-                    imported
-                        .key_ability
-                        .as_deref()
-                        .map(attribute_label)
-                        .map(str::to_owned)
-                        .or_else(|| source_label(&caster.ability, attribute_label)),
+                    source_label(&caster.ability, attribute_label),
                 ),
                 (
                     "Proficiency",
-                    imported
-                        .proficiency
-                        .map(rank)
-                        .or_else(|| value(&caster.proficiency).map(|value| rank(*value))),
+                    value(&caster.proficiency).map(|value| rank(*value)),
                 ),
                 ("Focus points", shown(&caster.focus_points)),
                 ("Innate", yes_no(&caster.innate)),
             ],
         );
-        let title = typed_entry
-            .and_then(|entry| entry.name.as_value())
-            .map(String::as_str)
-            .unwrap_or_else(|| name(&caster.name, "Unnamed caster"));
-        let mut caster = summary(title, facts);
-        caster.spell_ranks = ranks
-            .into_iter()
-            .map(|(_, mut rank)| {
-                rank.known = count_spells(rank.known, abilities, PcAbilityKind::Spell);
-                rank.prepared = count_spells(rank.prepared, abilities, PcAbilityKind::Spell);
-                rank
-            })
-            .collect();
-        groups.push(caster);
+        casters.push(Caster {
+            label: entry
+                .and_then(|entry| entry.name.as_value())
+                .map(String::as_str)
+                .unwrap_or_else(|| name(&caster.name, "Unnamed caster"))
+                .into(),
+            entry,
+            facts,
+            extra_capacity: normalize::indexed_values(&caster.per_day)
+                .map(|(rank, slots)| (rank as i64, *slots))
+                .collect(),
+            spells: casts,
+            show_without_spells: value(&caster.innate) == Some(&true)
+                || value(&caster.focus_points).is_some_and(|points| *points != 0),
+            ..Default::default()
+        });
     }
-
     for (tradition_index, (tradition, casting)) in
         value(&sheet.focus).into_iter().flatten().enumerate()
     {
-        for (caster_index, (ability, focus)) in value(casting).into_iter().flatten().enumerate() {
-            let Some(focus) = value(focus) else { continue };
-            let caster_id = format!("focus-caster-{tradition_index}-{caster_index}");
-            let imported = CastingFacts::from_entry(caster_entry(normalized, &caster_id));
-            let ranks = [
-                ("Focus cantrips", Some(0), &focus.focus_cantrips),
-                ("Focus spells", None, &focus.focus_spells),
-            ]
-            .into_iter()
-            .filter_map(|(label, rank, field)| {
-                let spells = match normalized {
-                    Some(model) => caster_spells(model, &caster_id)
-                        .filter(|spell| spell.rank == rank)
-                        .map(|spell| {
-                            let mut view = occurrence(imported_label(model, spell));
-                            view.ability_key.clone_from(&spell.ability_key);
-                            view
-                        })
-                        .collect(),
-                    None => values(field)
-                        .map(|spell| occurrence(spell))
-                        .collect::<Vec<_>>(),
-                };
-                let known = count_spells(spells, abilities, PcAbilityKind::FocusSpell);
-                (!known.is_empty()).then(|| SheetSpellRankView {
-                    label: label.into(),
-                    slots: None,
-                    remaining_slots: None,
-                    known,
-                    prepared: Vec::new(),
-                })
-            })
-            .collect::<Vec<_>>();
-            if ranks.is_empty() {
+        for (caster_index, (attribute, focus)) in value(casting).into_iter().flatten().enumerate() {
+            let Some(focus) = value(focus) else {
                 continue;
-            }
+            };
+            let id = format!("focus-caster-{tradition_index}-{caster_index}");
+            let entry = caster_entry(model, &id);
+            let typed = CastingFacts::from_entry(entry);
+            let casts = match model {
+                Some(model) => import_spells(model, &id, Some([Some(0), None])).collect(),
+                None => [
+                    (Some(0), &focus.focus_cantrips),
+                    (None, &focus.focus_spells),
+                ]
+                .into_iter()
+                .flat_map(|(rank, field)| {
+                    values(field).map(move |name| {
+                        source_spell(name, rank, false, abilities, PcAbilityKind::FocusSpell)
+                    })
+                })
+                .collect(),
+            };
             let mut facts = Vec::new();
             add_facts(
                 &mut facts,
@@ -196,7 +291,7 @@ pub(super) fn groups(
                     ("Ability bonus", signed(&focus.ability_bonus)),
                     (
                         "Proficiency",
-                        imported
+                        typed
                             .proficiency
                             .map(rank)
                             .or_else(|| value(&focus.proficiency).map(|value| rank(*value))),
@@ -204,17 +299,243 @@ pub(super) fn groups(
                     ("Item bonus", signed(&focus.item_bonus)),
                 ],
             );
-            let title = format!(
-                "{} focus · {}",
-                sentence_case(imported.tradition.as_deref().unwrap_or(tradition)),
-                attribute_label(imported.key_ability.as_deref().unwrap_or(ability))
-            );
-            let mut group = summary(&title, facts);
-            group.spell_ranks = ranks;
-            groups.push(group);
+            casters.push(Caster {
+                label: format!(
+                    "{} focus · {}",
+                    sentence_case(typed.tradition.as_deref().unwrap_or(tradition)),
+                    attribute_label(typed.key_ability.as_deref().unwrap_or(attribute))
+                ),
+                facts,
+                spells: casts,
+                focus: true,
+                ..Default::default()
+            });
         }
     }
-    groups
+    casters
+}
+
+fn import_spells<'a>(
+    model: &'a normalize::NormalizedImport,
+    caster: &'a str,
+    ranks: Option<[Option<i64>; 2]>,
+) -> impl Iterator<Item = SpellOccurrence> + 'a {
+    model
+        .occurrences
+        .iter()
+        .filter(move |spell| {
+            spell.parent.as_deref() == Some(caster)
+                && ranks.is_none_or(|ranks| ranks.contains(&spell.rank))
+        })
+        .map(|spell| {
+            let label = if spell.prepared {
+                &spell.label
+            } else {
+                imported_label(model, spell)
+            };
+            SpellOccurrence {
+                rank: spell.rank,
+                prepared: spell.prepared,
+                spell: SheetSpellView {
+                    label: label.into(),
+                    count: 1,
+                    ability_key: spell.ability_key.clone(),
+                    navigation: None,
+                    expended: None,
+                },
+            }
+        })
+}
+
+fn source_spell(
+    label: &str,
+    rank: Option<i64>,
+    prepared: bool,
+    abilities: Option<&AbilityKeys<'_>>,
+    kind: PcAbilityKind,
+) -> SpellOccurrence {
+    SpellOccurrence {
+        rank,
+        prepared,
+        spell: SheetSpellView {
+            label: label.into(),
+            count: 1,
+            ability_key: abilities
+                .and_then(|keys| keys.get(&ability_identity(kind, label, None)))
+                .map(|key| (*key).into()),
+            navigation: None,
+            expended: None,
+        },
+    }
+}
+
+pub(super) fn published<'a>(
+    record: &'a SourceBackedRecord,
+    activities: &[&ActorActivityView],
+) -> Vec<Caster<'a>> {
+    let mut spells: Vec<_> = activities
+        .iter()
+        .copied()
+        .filter(|activity| activity.kind == ActorActivityKindView::Spell)
+        .collect();
+    let mut casters = Vec::new();
+    for activity in activities
+        .iter()
+        .copied()
+        .filter(|activity| activity.kind == ActorActivityKindView::CastingEntry)
+    {
+        let entry = match record.node_at(&activity.navigation.owners) {
+            Some(SourceNodeView::Item(ItemSourceView::SpellcastingEntrySource(entry))) => {
+                Some(entry)
+            }
+            _ => None,
+        };
+        let known = spells.extract_if(.., |spell| {
+            spell.casting_entry.as_ref() == Some(&activity.navigation)
+        });
+        casters.push(Caster {
+            label: activity.title.clone(),
+            entry,
+            header: Some(pregen::activity_row(activity)),
+            spells: published_occurrences(record, known, entry),
+            show_without_spells: true,
+            ..Default::default()
+        });
+    }
+    casters.push(Caster {
+        label: "Other spells".into(),
+        spells: published_occurrences(record, spells, None),
+        ..Default::default()
+    });
+    casters
+}
+
+fn published_occurrences<'a>(
+    record: &SourceBackedRecord,
+    spells: impl IntoIterator<Item = &'a ActorActivityView>,
+    entry: Option<&SpellcastingEntrySource>,
+) -> Vec<SpellOccurrence> {
+    let mut occurrences = Vec::new();
+    let innate = CastingFacts::from_entry(entry).preparation.as_deref() == Some("innate");
+    for spell in spells {
+        let cantrip = spell.traits.iter().any(|badge| badge.value == "cantrip");
+        let base = spell
+            .base_rank
+            .value
+            .as_ref()
+            .and_then(serde_json::Number::as_u64)
+            .and_then(|rank| u8::try_from(rank).ok());
+        let known_rank = spell
+            .authored_cast_rank
+            .value
+            .as_ref()
+            .and_then(serde_json::Number::as_u64)
+            .and_then(|rank| u8::try_from(rank).ok())
+            .or(base)
+            .filter(|rank| *rank <= 10)
+            .or(spell.navigation.spell_rank);
+        let owned = spell
+            .navigation
+            .owners
+            .last()
+            .and_then(|owner| match &owner.identity {
+                atlas_domain::OwnedContentIdentity::Stable(id) => Some(id),
+                _ => None,
+            });
+        let before = occurrences.len();
+        if let Some(owned) = owned {
+            for (rank, slot) in entry.into_iter().flat_map(casting_slots) {
+                for prepared in slot
+                    .prepared
+                    .as_value()
+                    .into_iter()
+                    .flatten()
+                    .filter(|prepared| prepared.id.as_value() == Some(owned))
+                {
+                    let reading_rank = if cantrip && rank == 0 {
+                        spell
+                            .navigation
+                            .spell_rank
+                            .or_else(|| spell.casting_ranks.first().copied())
+                            .or(known_rank)
+                    } else {
+                        base.map(|base| rank.max(base))
+                            .filter(|rank| (1..=10).contains(rank))
+                    };
+                    occurrences.push(published_spell(
+                        spell,
+                        Some(rank),
+                        reading_rank,
+                        true,
+                        prepared.expended.as_value().copied(),
+                    ));
+                }
+            }
+        }
+        // The authored slot ranks are independent occurrences. They do not
+        // add a second known spell at each preparation rank.
+        let ranks: Vec<_> = if occurrences.len() != before || spell.casting_ranks.is_empty() {
+            vec![known_rank]
+        } else {
+            spell.casting_ranks.iter().copied().map(Some).collect()
+        };
+        let expended = if innate && !cantrip {
+            innate_expended(record.node_at(&spell.navigation.owners))
+        } else {
+            None
+        };
+        for rank in ranks {
+            occurrences.push(published_spell(
+                spell,
+                if cantrip { Some(0) } else { rank },
+                rank,
+                false,
+                expended,
+            ));
+        }
+    }
+    occurrences
+}
+
+fn innate_expended(spell: Option<SourceNodeView<'_>>) -> Option<bool> {
+    let SourceNodeView::Item(ItemSourceView::SpellSource(spell)) = spell? else {
+        return None;
+    };
+    let uses = spell
+        .system
+        .as_value()?
+        .location
+        .as_value()?
+        .uses
+        .as_value()?;
+    uses.value
+        .as_value()?
+        .as_u64()
+        .map(|remaining| remaining == 0)
+}
+
+fn published_spell(
+    spell: &ActorActivityView,
+    rank: Option<u8>,
+    reading_rank: Option<u8>,
+    prepared: bool,
+    expended: Option<bool>,
+) -> SpellOccurrence {
+    let navigation = RecordNavigationView {
+        spell_rank: reading_rank,
+        ..spell.navigation.clone()
+    };
+    SpellOccurrence {
+        rank: rank.map(i64::from),
+        prepared,
+        spell: SheetSpellView {
+            label: spell.title.clone(),
+            count: 1,
+            ability_key: None,
+            navigation: Some(navigation),
+            expended,
+        },
+    }
 }
 
 fn caster_entry<'a>(
@@ -275,16 +596,6 @@ impl CastingFacts {
     }
 }
 
-fn caster_spells<'a>(
-    model: &'a normalize::NormalizedImport,
-    caster: &'a str,
-) -> impl Iterator<Item = &'a normalize::ImportOccurrence> {
-    model
-        .occurrences
-        .iter()
-        .filter(move |item| item.parent.as_deref() == Some(caster))
-}
-
 pub(super) fn casting_slots(
     entry: &SpellcastingEntrySource,
 ) -> impl Iterator<Item = (u8, &SpellSlotData)> {
@@ -313,37 +624,10 @@ pub(super) fn casting_slots(
         })
 }
 
-fn nonempty_list(entry: &ImportedSpellRank) -> Option<Vec<SheetSpellView>> {
-    let spells: Vec<_> = values(&entry.list)
-        .filter(|spell| !spell.trim().is_empty())
-        .map(|spell| occurrence(spell))
-        .collect();
-    (!spells.is_empty()).then_some(spells)
-}
-
-fn occurrence(spell: &str) -> SheetSpellView {
-    SheetSpellView {
-        label: spell.to_owned(),
-        count: 1,
-        ability_key: None,
-        navigation: None,
-        expended: None,
-    }
-}
-
-fn count_spells(
-    spells: impl IntoIterator<Item = SheetSpellView>,
-    abilities: &AbilityKeys<'_>,
-    kind: PcAbilityKind,
-) -> Vec<SheetSpellView> {
+fn compact_occurrences(spells: Vec<SheetSpellView>) -> Vec<SheetSpellView> {
     let mut positions = HashMap::<(String, Option<String>), usize>::new();
     let mut unique = Vec::<SheetSpellView>::new();
-    for mut spell in spells {
-        if spell.ability_key.is_none() {
-            spell.ability_key = abilities
-                .get(&ability_identity(kind, &spell.label, None))
-                .map(|key| (*key).to_owned());
-        }
+    for spell in spells {
         if spell.navigation.is_some() || spell.expended.is_some() {
             unique.push(spell);
             continue;
@@ -459,7 +743,7 @@ mod tests {
         typed_proficiency.value = SourcePresence::Value(3.into());
 
         let abilities = AbilityKeys::new();
-        let read = groups(&sheet, &abilities, Some(&adapted));
+        let read = assemble(imported(&sheet, &adapted));
         let summary = |label| {
             read[0]
                 .rows
@@ -481,7 +765,7 @@ mod tests {
                 .count(),
             2
         );
-        let cli = groups(&sheet, &abilities, None);
+        let cli = groups(&sheet, &abilities);
         assert_eq!(
             cli[0]
                 .rows
