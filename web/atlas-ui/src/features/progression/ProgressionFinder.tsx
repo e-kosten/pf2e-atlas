@@ -129,22 +129,27 @@ export function ProgressionFinder({
   const grid = shown?.kind === "browse" && shown.category === "skills";
   const compactCompanions = shown?.kind === "browse" && shown.category === "companions";
 
-  const settledCriteria: ProgressionResults = {
-    text: text ? settledText : "",
-    category: draft.category,
-  };
+  const settledQuery = text ? settledText : "";
+  const category = draft.category;
   const shownCriteria: ProgressionResults =
     shown?.kind === "browse"
       ? { text: "", category: shown.category }
       : { text: shown?.text ?? "", category: draft.category };
   useEffect(() => {
     if (!active || pendingText || query.isPlaceholderData || query.isPending) return;
-    if (
-      settledCriteria.text !== criteria.text ||
-      settledCriteria.category !== criteria.category
-    )
-      onCriteria(settledCriteria);
-  });
+    if (settledQuery !== criteria.text || category !== criteria.category)
+      onCriteria({ text: settledQuery, category });
+  }, [
+    active,
+    category,
+    criteria.category,
+    criteria.text,
+    onCriteria,
+    pendingText,
+    query.isPending,
+    query.isPlaceholderData,
+    settledQuery,
+  ]);
   const waitingForResults =
     pendingText || Boolean(input && (query.isPending || query.isPlaceholderData));
   useLayoutEffect(() => {

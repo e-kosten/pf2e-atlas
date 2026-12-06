@@ -174,13 +174,16 @@ export function ProgressionPage({ location }: { location: ProgressionLocation })
   const storeBookmark = (bookmark: FinderBookmark, criteria: ProgressionResults) => {
     client.setQueryData(bookmarkKey(tabId, resultsVisit, criteria), bookmark);
   };
-  const replaceResults = (criteria: ProgressionResults) =>
-    router.navigate({
-      ...progressionResultsDestination(criteria),
-      replace: true,
-      resetScroll: false,
-      state: (state) => ({ ...state, atlasProgressionResultsVisit: resultsVisit }),
-    });
+  const replaceResults = useCallback(
+    (criteria: ProgressionResults) =>
+      router.navigate({
+        ...progressionResultsDestination(criteria),
+        replace: true,
+        resetScroll: false,
+        state: (state) => ({ ...state, atlasProgressionResultsVisit: resultsVisit }),
+      }),
+    [resultsVisit, router],
+  );
   const origins = useRef(
     new Map<string, { href: string; occurrence: number; scroll?: number }>(),
   );
@@ -210,6 +213,13 @@ export function ProgressionPage({ location }: { location: ProgressionLocation })
   }
   const livePending =
     pending?.entry === surfaceEntry && tab?.active !== false ? pending : undefined;
+  const openingSubject = Boolean(livePending && !livePending.failed);
+  const commitResults = useCallback(
+    (criteria: ProgressionResults) => {
+      if (!openingSubject) void replaceResults(criteria);
+    },
+    [openingSubject, replaceResults],
+  );
   useLayoutEffect(() => {
     const guard = serial.current;
     return () => {
@@ -478,9 +488,7 @@ export function ProgressionPage({ location }: { location: ProgressionLocation })
                 criteria={results}
                 getBookmark={getBookmark}
                 setBookmark={storeBookmark}
-                onCriteria={(criteria) => {
-                  if (!livePending || livePending.failed) void replaceResults(criteria);
-                }}
+                onCriteria={commitResults}
                 onActivateResult={(bookmark, criteria) => {
                   selectedResults.current = criteria;
                   storeBookmark(bookmark, criteria);
