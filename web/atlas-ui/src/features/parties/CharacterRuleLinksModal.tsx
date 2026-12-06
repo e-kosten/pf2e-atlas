@@ -484,6 +484,11 @@ export function CharacterRuleLinksModal({
                       dataSource={section.abilities}
                       renderItem={(ability) => {
                         const label = abilityLabel(ability);
+                        const reviewAction = review
+                          ? ability.record_title
+                            ? "Change link"
+                            : "Link rule"
+                          : undefined;
                         const canUseAutomatic =
                           ability.manual && ability.automatic_match_available;
                         const preparing =
@@ -586,20 +591,9 @@ export function CharacterRuleLinksModal({
                                 />
                               ) : (
                                 <Space wrap>
-                                  {review ? (
-                                    <Button
-                                      size="small"
-                                      disabled={busy}
-                                      aria-label={`${ability.record_title ? "Change link" : "Link rule"} for ${label}`}
-                                      onClick={(event) =>
-                                        startSearch(ability, event.currentTarget)
-                                      }
-                                    >
-                                      {ability.record_title
-                                        ? "Change link"
-                                        : "Link rule…"}
-                                    </Button>
-                                  ) : ability.record_key && ability.record_title ? (
+                                  {!review &&
+                                  ability.record_key &&
+                                  ability.record_title ? (
                                     <Dropdown
                                       trigger={["click"]}
                                       menu={{
@@ -644,17 +638,19 @@ export function CharacterRuleLinksModal({
                                     <>
                                       <Button
                                         size="small"
-                                        disabled={link.isPending}
-                                        aria-label={`Search for ${label}`}
+                                        disabled={review ? busy : link.isPending}
+                                        aria-label={`${reviewAction ?? "Search"} for ${label}`}
                                         onClick={(event) =>
                                           startSearch(ability, event.currentTarget)
                                         }
                                       >
-                                        {ability.record_key
-                                          ? "Find replacement"
-                                          : "Find rule"}
+                                        {reviewAction ??
+                                          (ability.record_key
+                                            ? "Find replacement"
+                                            : "Find rule")}
+                                        {reviewAction === "Link rule" && "…"}
                                       </Button>
-                                      {canUseAutomatic && (
+                                      {!review && canUseAutomatic && (
                                         <Button
                                           size="small"
                                           disabled={busy}

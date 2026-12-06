@@ -4,81 +4,45 @@ use crate::pathbuilder_sheet::{
 };
 use atlas_domain::RecordKind;
 use atlas_foundry_model::{FoundryDocumentSource, generated::ItemSourcePF2e};
-use atlas_record::source_record::ItemSourceView;
-
-#[derive(Default)]
-struct EquipmentDefinition {
-    bulk: Option<String>,
-    capacity: Option<String>,
-    shield_hardness: Option<String>,
-    shield_max_hp: Option<String>,
-    shield: bool,
-}
-
-impl EquipmentDefinition {
-    fn from_item(item: &ItemSourcePF2e) -> Self {
-        let mut facts = Self {
-            bulk: ItemSourceView::from(item)
-                .physical_bulk()
-                .value()
-                .map(ToString::to_string),
-            ..Self::default()
-        };
-        match item {
-            ItemSourcePF2e::ContainerSource(container) => {
-                facts.capacity = container
-                    .system
-                    .as_value()
-                    .and_then(|s| s.bulk.as_value()?.capacity.as_value())
-                    .map(ToString::to_string);
-            }
-            ItemSourcePF2e::ShieldSource(shield) => {
-                facts.shield = true;
-                if let Some(system) = shield.system.as_value() {
-                    facts.shield_hardness = system.hardness.as_value().map(ToString::to_string);
-                    facts.shield_max_hp = system
-                        .hp
-                        .as_value()
-                        .and_then(|hp| hp.max.as_value())
-                        .map(ToString::to_string);
-                }
-            }
-            _ => {}
-        }
-        facts
-    }
-    fn append(&self, output: &mut Vec<SheetFactView>) {
-        add_role_facts(
-            output,
-            [
-                (
-                    SheetFactRole::ItemDefinition,
-                    "Base item Bulk",
-                    self.bulk.clone(),
-                ),
-                (
-                    SheetFactRole::ItemDefinition,
-                    "Base container capacity",
-                    self.capacity.clone(),
-                ),
-                (
-                    SheetFactRole::ItemDefinition,
-                    "Base shield Hardness",
-                    self.shield_hardness.clone(),
-                ),
-                (
-                    SheetFactRole::ItemDefinition,
-                    "Base shield maximum HP",
-                    self.shield_max_hp.clone(),
-                ),
-            ],
-        );
-    }
-}
+use atlas_record::source_record::{ItemSourceView, SourceBackedRecord};
+use std::collections::BTreeSet;
 
 pub(super) fn definition_facts(item: &ItemSourcePF2e) -> Vec<SheetFactView> {
+    let view = ItemSourceView::from(item);
+    let shield = match item {
+        ItemSourcePF2e::ShieldSource(shield) => shield.system.as_value(),
+        _ => None,
+    };
     let mut facts = Vec::new();
-    EquipmentDefinition::from_item(item).append(&mut facts);
+    add_role_facts(
+        &mut facts,
+        [
+            (
+                SheetFactRole::ItemDefinition,
+                "Base item Bulk",
+                view.physical_bulk().value().map(ToString::to_string),
+            ),
+            (
+                SheetFactRole::ItemDefinition,
+                "Base container capacity",
+                pregen::physical(view).capacity.map(ToString::to_string),
+            ),
+            (
+                SheetFactRole::ItemDefinition,
+                "Base shield Hardness",
+                shield
+                    .and_then(|system| system.hardness.as_value())
+                    .map(ToString::to_string),
+            ),
+            (
+                SheetFactRole::ItemDefinition,
+                "Base shield maximum HP",
+                shield
+                    .and_then(|system| system.hp.as_value()?.max.as_value())
+                    .map(ToString::to_string),
+            ),
+        ],
+    );
     facts
 }
 
@@ -215,75 +179,130 @@ fn rune_facts(
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
-enum ItemFamily {
-    Any,
-    Weapon,
-    Armor,
+pub(super) enum ItemAdmission {
+    Report,
+    Checked,
 }
 
-pub(super) struct ItemLinks<'a> {
+pub(super) type CheckedItems = HashMap<RecordKey, Option<Box<ItemSourcePF2e>>>;
+
+pub(super) struct ItemResolver<'a> {
     retrieval: Option<&'a AtlasRetrievalService>,
-    matches: HashMap<(ItemFamily, String), Option<RecordKey>>,
-    definitions: HashMap<RecordKey, EquipmentDefinition>,
+    matches: HashMap<(ItemAdmission, String, Vec<&'static str>), Option<RecordKey>>,
+    checked: CheckedItems,
 }
 
-impl<'a> ItemLinks<'a> {
+impl<'a> ItemResolver<'a> {
     pub(super) fn new(retrieval: Option<&'a AtlasRetrievalService>) -> Self {
         Self {
             retrieval,
             matches: HashMap::new(),
-            definitions: HashMap::new(),
+            checked: HashMap::new(),
         }
+    }
+
+    pub(super) fn prefetch<'b>(
+        &mut self,
+        keys: impl Iterator<Item = &'b RecordKey>,
+    ) -> AppServiceResult<()> {
+        if let Some(retrieval) = self.retrieval {
+            let keys: Vec<_> = keys
+                .filter(|key| retrieval.is_pf2e_record(key))
+                .cloned()
+                .collect::<BTreeSet<_>>()
+                .into_iter()
+                .collect();
+            for batch in keys.chunks(256) {
+                for record in retrieval.read_source_records(batch)? {
+                    let key = record.key().clone();
+                    if let Some(item) = into_item(record) {
+                        self.checked.insert(key, Some(item));
+                    }
+                }
+            }
+        }
+        Ok(())
+    }
+
+    pub(super) fn into_checked(self) -> CheckedItems {
+        self.checked
+    }
+
+    fn item(&self, key: &RecordKey) -> Option<&ItemSourcePF2e> {
+        self.checked.get(key)?.as_deref()
+    }
+
+    pub(super) fn family(&self, key: &RecordKey) -> Option<&'static str> {
+        Some(ItemSourceView::from(self.item(key)?).family())
+    }
+
+    pub(super) fn find(
+        &mut self,
+        label: &str,
+        families: &[&'static str],
+        admission: ItemAdmission,
+    ) -> AppServiceResult<Option<RecordKey>> {
+        let Some(retrieval) = self.retrieval else {
+            return Ok(None);
+        };
+        let report = admission == ItemAdmission::Report;
+        if report && label.trim().is_empty() {
+            return Ok(None);
+        }
+        let lookup = (admission, normalize_record_name(label), families.to_vec());
+        if let Some(result) = self.matches.get(&lookup) {
+            return Ok(result.clone());
+        }
+        let requires_equipment = report || families.is_empty();
+        let candidate = unique_pf2e_record(retrieval, label, |summary| {
+            (!requires_equipment || summary.record_kind.as_value() == Some(&RecordKind::Equipment))
+                && (families.is_empty()
+                    || summary
+                        .source_type
+                        .as_value()
+                        .is_some_and(|family| families.contains(&family.as_str())))
+        })?;
+        let target = if let Some(candidate) = candidate {
+            if !self.checked.contains_key(&candidate) {
+                let item = retrieval
+                    .read_source_records(std::slice::from_ref(&candidate))?
+                    .into_iter()
+                    .next()
+                    .and_then(into_item);
+                self.checked.insert(candidate.clone(), item);
+            }
+            (report
+                || self
+                    .family(&candidate)
+                    .is_some_and(|family| families.is_empty() || families.contains(&family)))
+            .then_some(candidate)
+        } else {
+            None
+        };
+        self.matches.insert(lookup, target.clone());
+        Ok(target)
     }
 
     fn link(
         &mut self,
         row: &mut SheetRowView,
-        family: ItemFamily,
-        base: &str,
+        label: &str,
+        families: &[&'static str],
+        admission: ItemAdmission,
     ) -> AppServiceResult<bool> {
-        let Some(retrieval) = self.retrieval else {
+        row.record_key = self.find(label, families, admission)?;
+        let Some(item) = row.record_key.as_ref().and_then(|key| self.item(key)) else {
             return Ok(false);
         };
-        if base.trim().is_empty() {
-            return Ok(false);
-        }
-        let key = (family, normalize_record_name(base));
-        if !self.matches.contains_key(&key) {
-            let target = unique_pf2e_record(retrieval, base, |record| {
-                record.record_kind.as_value() == Some(&RecordKind::Equipment)
-                    && match family {
-                        ItemFamily::Any => true,
-                        ItemFamily::Weapon => record
-                            .source_type
-                            .as_value()
-                            .is_some_and(|kind| kind == "weapon"),
-                        ItemFamily::Armor => record
-                            .source_type
-                            .as_value()
-                            .is_some_and(|kind| matches!(kind.as_str(), "armor" | "shield")),
-                    }
-            })?;
-            self.matches.insert(key.clone(), target);
-        }
-        row.record_key.clone_from(&self.matches[&key]);
-        let Some(record_key) = &row.record_key else {
-            return Ok(false);
-        };
-        if !self.definitions.contains_key(record_key) {
-            let facts = retrieval
-                .read_source_records(std::slice::from_ref(record_key))?
-                .first()
-                .and_then(|source| match source.source() {
-                    FoundryDocumentSource::Item(item) => Some(EquipmentDefinition::from_item(item)),
-                    _ => None,
-                })
-                .unwrap_or_default();
-            self.definitions.insert(record_key.clone(), facts);
-        }
-        let facts = &self.definitions[record_key];
-        facts.append(&mut row.facts);
-        Ok(facts.shield)
+        row.facts.extend(definition_facts(item));
+        Ok(matches!(item, ItemSourcePF2e::ShieldSource(_)))
+    }
+}
+
+fn into_item(record: SourceBackedRecord) -> Option<Box<ItemSourcePF2e>> {
+    match record.into_source() {
+        FoundryDocumentSource::Item(item) => Some(item),
+        _ => None,
     }
 }
 
@@ -375,7 +394,7 @@ pub(super) fn gear_facts(quantity: i64, state: &str) -> Vec<SheetFactView> {
 
 pub(super) fn equipment(
     sheet: &PathbuilderSheet,
-    links: &mut ItemLinks<'_>,
+    links: &mut ItemResolver<'_>,
 ) -> AppServiceResult<Vec<SheetGroupView>> {
     let mut weapons = Vec::new();
     for (index, weapon) in normalize::indexed_values(&sheet.weapons) {
@@ -393,7 +412,7 @@ pub(super) fn equipment(
             facts,
         );
         item.occurrence_id = Some(format!("weapon-{index}"));
-        links.link(&mut item, ItemFamily::Weapon, base)?;
+        links.link(&mut item, base, &["weapon"], ItemAdmission::Report)?;
         weapons.push(item);
     }
     let mut armor = Vec::new();
@@ -412,83 +431,108 @@ pub(super) fn equipment(
             facts,
         );
         item.occurrence_id = Some(format!("armor-{index}"));
-        let shield = links.link(&mut item, ItemFamily::Armor, base)?;
+        let shield = links.link(&mut item, base, &["armor", "shield"], ItemAdmission::Report)?;
         if shield {
             item.kind = Some(SheetRowKind::Shield);
         }
         armor.push(item);
     }
 
-    let mut groups = vec![
-        typed_group(SheetGroupKind::Weapons, "Weapons", weapons),
-        typed_group(SheetGroupKind::Armor, "Armor & shields", armor),
-        typed_group(SheetGroupKind::Gear, "Loose gear", Vec::new()),
-    ];
-    let loose = groups.len() - 1;
-    let mut container_indices = HashMap::new();
-    let mut counts = HashMap::new();
-    let mut ordinals = HashMap::new();
-    let containers = value(&sheet.equipment_containers).into_iter().flatten();
-    for (_, container) in containers.clone() {
-        if let Some(container) = value(container) {
-            *counts
-                .entry(name(&container.container_name, "Unnamed container"))
-                .or_insert(0) += 1;
-        }
-    }
-    for (id, container) in containers {
+    let mut containers = Vec::new();
+    for (id, container) in value(&sheet.equipment_containers).into_iter().flatten() {
         if let Some(container) = value(container) {
             let label = name(&container.container_name, "Unnamed container");
-            let facts = container_facts(container);
-            container_indices.insert(id.as_str(), groups.len());
-            let display = if counts[label] > 1 {
-                let ordinal = ordinals.entry(label).or_insert(0);
-                *ordinal += 1;
-                format!("{label} ({ordinal})")
-            } else {
-                label.to_owned()
-            };
-            let mut metadata = row("Container", facts);
+            let mut metadata = row(label, container_facts(container));
             metadata.occurrence_id = Some(format!("container-{id}"));
-            links.link(&mut metadata, ItemFamily::Any, label)?;
-            metadata.kind = Some(SheetRowKind::ContainerMetadata);
-            let mut container_group =
-                typed_group(SheetGroupKind::Container, display, vec![metadata]);
-            container_group.container_id = Some(id.clone());
-            groups.push(container_group);
+            links.link(&mut metadata, label, &[], ItemAdmission::Report)?;
+            containers.push((id.clone(), id.clone(), metadata));
         }
     }
+    let mut gear = Vec::new();
     for (index, entry) in normalize::indexed_values(&sheet.equipment) {
         let (label, quantity, container, state) = match entry {
             ImportedEquipment::InContainer(label, quantity, id, state) => {
-                (label, quantity, Some(id.as_str()), state)
+                (label, quantity, Some(id.clone()), state)
             }
             ImportedEquipment::Uncontained(label, quantity, state) => {
                 (label, quantity, None, state)
             }
         };
-        let facts = gear_facts(*quantity, state);
-        let group_index = if let Some(id) = container {
-            *container_indices.entry(id).or_insert_with(|| {
-                let mut unresolved = typed_group(
+        let mut item = row(label, gear_facts(*quantity, state));
+        item.occurrence_id = Some(format!("gear-{index}"));
+        links.link(&mut item, label, &[], ItemAdmission::Report)?;
+        gear.push((container, item));
+    }
+
+    let mut groups = vec![
+        typed_group(SheetGroupKind::Weapons, "Weapons", weapons),
+        typed_group(SheetGroupKind::Armor, "Armor & shields", armor),
+    ];
+    groups.extend(container_groups(containers, gear, ContainerLayout::Report));
+    Ok(groups)
+}
+
+pub(super) enum ContainerLayout {
+    Report,
+    Sheet,
+}
+
+pub(super) fn container_groups(
+    containers: Vec<(String, String, SheetRowView)>,
+    mut gear: Vec<(Option<String>, SheetRowView)>,
+    layout: ContainerLayout,
+) -> Vec<SheetGroupView> {
+    let mut counts = HashMap::new();
+    for (_, _, metadata) in &containers {
+        *counts.entry(metadata.label.clone()).or_insert(0usize) += 1;
+    }
+    let mut ordinals = HashMap::new();
+    let mut indices = HashMap::new();
+    let sheet = matches!(layout, ContainerLayout::Sheet);
+    let loose_label = if sheet { "Gear" } else { "Loose gear" };
+    let mut groups = vec![typed_group(SheetGroupKind::Gear, loose_label, Vec::new())];
+    for (parent, id, mut metadata) in containers {
+        let name = std::mem::replace(&mut metadata.label, "Container".into());
+        metadata.kind = Some(SheetRowKind::ContainerMetadata);
+        let label = if counts[&name] > 1 {
+            let ordinal = ordinals.entry(name.clone()).or_insert(0usize);
+            *ordinal += 1;
+            format!("{name} ({ordinal})")
+        } else {
+            name
+        };
+        indices.entry(parent).or_insert(groups.len());
+        let mut group = typed_group(SheetGroupKind::Container, label, vec![metadata]);
+        group.container_id = Some(id);
+        groups.push(group);
+    }
+
+    // The sheet sorts unresolved containers by parent ID. The source report
+    // lists them in first-use order. The sort preserves item order within each.
+    if sheet {
+        gear.sort_by(|(left, _), (right, _)| left.cmp(right));
+    }
+    for (parent, row) in gear {
+        let index = parent.map_or(0, |parent| {
+            *indices.entry(parent).or_insert_with_key(|parent| {
+                let id = if sheet {
+                    parent.strip_prefix("container-").unwrap_or(parent)
+                } else {
+                    parent
+                };
+                let mut group = typed_group(
                     SheetGroupKind::Container,
                     format!("Unresolved container ({id})"),
                     Vec::new(),
                 );
-                unresolved.container_id = Some(id.to_owned());
-                groups.push(unresolved);
+                group.container_id = Some(id.to_owned());
+                groups.push(group);
                 groups.len() - 1
             })
-        } else {
-            loose
-        };
-        let mut item = row(label, facts);
-        item.occurrence_id = Some(format!("gear-{index}"));
-        links.link(&mut item, ItemFamily::Any, label)?;
-        groups[group_index].rows.push(item);
+        });
+        groups[index].rows.push(row);
     }
-
-    Ok(groups)
+    groups
 }
 
 fn coin_facts(sheet: &PathbuilderSheet) -> Option<Vec<SheetFactView>> {
@@ -523,7 +567,7 @@ pub(super) fn coins(sheet: &PathbuilderSheet) -> Option<SheetGroupView> {
     ))
 }
 
-pub(super) fn formula_entries(
+fn formula_entries(
     sheet: &PathbuilderSheet,
 ) -> impl Iterator<Item = (String, impl Iterator<Item = &String>)> {
     values(&sheet.formula).map(|formulas| {
@@ -539,19 +583,21 @@ pub(super) fn formula_entries(
 
 pub(super) fn formulas(
     sheet: &PathbuilderSheet,
-    links: &mut ItemLinks<'_>,
-) -> AppServiceResult<Vec<SheetGroupView>> {
-    let mut groups = Vec::new();
-    for (label, entries) in formula_entries(sheet) {
-        let mut known = Vec::new();
-        for label in entries {
-            let mut formula = row(label, Vec::new());
-            links.link(&mut formula, ItemFamily::Any, label)?;
-            known.push(formula);
-        }
-        groups.push(typed_group(SheetGroupKind::Formulas, label, known));
-    }
-    Ok(groups)
+    links: &mut ItemResolver<'_>,
+    admission: ItemAdmission,
+) -> AppServiceResult<Vec<(String, Vec<SheetRowView>)>> {
+    formula_entries(sheet)
+        .map(|(title, labels)| {
+            let rows = labels
+                .map(|label| {
+                    let mut formula = row(label, Vec::new());
+                    links.link(&mut formula, label, &[], admission)?;
+                    Ok(formula)
+                })
+                .collect::<AppServiceResult<_>>()?;
+            Ok((title, rows))
+        })
+        .collect()
 }
 
 fn damage_type(value: &str) -> &str {

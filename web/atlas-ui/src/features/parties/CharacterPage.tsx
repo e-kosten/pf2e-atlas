@@ -17,7 +17,7 @@ import { LoadingStatus } from "../../shared/ui/LoadingStatus";
 import { useSavedWritesPaused } from "../../shared/feedback/SavedWritesPaused";
 import { EntityActionsMenu } from "../../shared/ui/actions/EntityActionsMenu";
 import { useDeleteCharacter } from "./useDeleteCharacter";
-import { SavedCharacterSheet } from "../../shared/characters/CharacterSheet";
+import { CharacterSheet } from "../../shared/characters/CharacterSheet";
 import { CharacterEditor } from "./CharacterEditor";
 import { CharacterMemberships } from "./CharactersPage";
 import {
@@ -239,9 +239,8 @@ function CharacterDocument({
           </div>
         )}
       </DocumentIdentityHeader>
-      <SavedCharacterSheet
-        character={character}
-        headingLevel={character.level}
+      <CharacterSheet
+        saved={character}
         onRuleTarget={(target) => ruleLinks.current?.find(target)}
         emptySheetAction={
           <Button

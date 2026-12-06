@@ -23,7 +23,7 @@ impl<'a> ImportExport<'a> {
         selected: &[CharacterSection],
     ) -> AppServiceResult<BTreeMap<CharacterSection, Vec<SheetGroupView>>> {
         let keys = std::cell::LazyCell::new(|| ability_keys(reference));
-        let mut items = inventory::ItemLinks::new(retrieval);
+        let mut items = inventory::ItemResolver::new(retrieval);
         let mut context = BTreeMap::new();
         for &part in selected {
             let groups = match part {
@@ -46,7 +46,7 @@ pub(super) fn comparison_sections(
 
     let mut sections = stats::comparison_sections(sheet)?;
     let keys = AbilityKeys::default();
-    let mut items = inventory::ItemLinks::new(None);
+    let mut items = inventory::ItemResolver::new(None);
     for (kind, parts) in [
         (S::Progression, &[C::CharacterOptions][..]),
         (S::Magic, &[C::Spellcasting]),
@@ -67,14 +67,17 @@ fn source_groups(
     sheet: &PathbuilderSheet,
     part: CharacterSection,
     keys: &AbilityKeys<'_>,
-    items: &mut inventory::ItemLinks<'_>,
+    items: &mut inventory::ItemResolver<'_>,
 ) -> AppServiceResult<Vec<SheetGroupView>> {
     use CharacterSection as C;
 
     Ok(match part {
         C::Equipment => inventory::equipment(sheet, items)?,
         C::Money => inventory::coins(sheet).into_iter().collect(),
-        C::Crafting => inventory::formulas(sheet, items)?,
+        C::Crafting => inventory::formulas(sheet, items, inventory::ItemAdmission::Report)?
+            .into_iter()
+            .map(|(label, rows)| typed_group(SheetGroupKind::Formulas, label, rows))
+            .collect(),
         C::Proficiencies => stats::proficiencies(sheet),
         C::CharacterOptions => progression::groups(sheet, keys),
         C::Spellcasting => magic::groups(sheet, keys),

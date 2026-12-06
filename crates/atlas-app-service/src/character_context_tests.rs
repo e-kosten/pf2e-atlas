@@ -840,6 +840,52 @@ fn party_lookup_prefers_exact_keys_then_owner_scoped_case_sensitive_names() {
 }
 
 #[test]
+fn source_and_sheet_keep_existing_unresolved_container_order() {
+    let (_directory, service) = pathbuilder_service();
+    let mut source: serde_json::Value = serde_json::from_str(&pathbuilder_export(7)).unwrap();
+    source["build"]["equipment"] = json!([
+        ["Rope", 1, "9", "Invested"],
+        ["Bedroll", 1, "2", "Not Invested"],
+        ["Torch", 2, "9", "Not Invested"],
+    ]);
+    let json = source.to_string();
+    let source = crate::character_sheet::import_report::ImportExport::read(&json).unwrap();
+    let report =
+        crate::character_context::source_sections(Some(&source), None, None, &[S::Equipment])
+            .unwrap();
+    let preview = service.preview_pathbuilder_pc(&json, None).unwrap();
+    let sheet = preview
+        .sheet
+        .sections
+        .iter()
+        .find(|section| section.kind == atlas_app_model::SheetSectionKind::Inventory)
+        .unwrap();
+    let unresolved = |groups: &[atlas_app_model::SheetGroupView]| {
+        groups
+            .iter()
+            .filter(|group| group.label.starts_with("Unresolved container"))
+            .map(|group| {
+                (
+                    group.container_id.clone().unwrap(),
+                    group
+                        .rows
+                        .iter()
+                        .map(|row| row.label.clone())
+                        .collect::<Vec<_>>(),
+                )
+            })
+            .collect::<Vec<_>>()
+    };
+    let nine = ("9".to_owned(), vec!["Rope".to_owned(), "Torch".to_owned()]);
+    let two = ("2".to_owned(), vec!["Bedroll".to_owned()]);
+    assert_eq!(
+        unresolved(&report[&S::Equipment].presentation),
+        [nine.clone(), two.clone()]
+    );
+    assert_eq!(unresolved(&sheet.groups), [two, nine]);
+}
+
+#[test]
 fn import_comparison_tracks_container_names_by_id_and_item_edits_separately() {
     let (_directory, service) = pathbuilder_service();
     let mut previous: serde_json::Value = serde_json::from_str(&pathbuilder_export(7)).unwrap();

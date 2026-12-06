@@ -344,17 +344,6 @@
   flex: none;
 }
 
-.character-sheet .character-ability-section h3 {
-  font-size: var(--sheet-section-size);
-  line-height: 1.3;
-}
-
-.character-sheet .character-ability-link {
-  font-size: var(--sheet-body-size);
-  font-weight: 600;
-  line-height: 1.5;
-}
-
 .character-sheet .character-secondary {
   font-size: var(--sheet-detail-size);
 }

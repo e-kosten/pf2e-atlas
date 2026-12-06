@@ -96,7 +96,6 @@ fn duplicate_typed_feats_and_unresolved_gear_have_independent_source_occurrences
     let second = occurrence("feat-2");
     assert_ne!(first.item_index, second.item_index);
     for entry in [first, second] {
-        assert_eq!(entry.choice.as_deref(), Some("Arcana"));
         let ItemSourcePF2e::FeatSource(feat) = &owned[entry.item_index.unwrap()] else {
             panic!("expected an owned feat")
         };
@@ -104,6 +103,18 @@ fn duplicate_typed_feats_and_unresolved_gear_have_independent_source_occurrences
         assert_eq!(level.taken.as_value().unwrap().as_i64(), Some(3));
         assert_eq!(level.value, SourcePresence::Missing);
         assert_eq!(feat.flags, SourcePresence::Missing);
+    }
+    let progression =
+        super::super::owned::assemble(super::occurrences(&imported), None).progression();
+    let feats = &progression[0].rows;
+    assert_eq!(feats.len(), 2);
+    for (feat, id) in feats.iter().zip(["feat-1", "feat-2"]) {
+        assert_eq!(feat.occurrence_id.as_deref(), Some(id));
+        assert!(
+            feat.facts
+                .iter()
+                .any(|fact| fact.label == "Choice" && fact.value == "Arcana")
+        );
     }
     for id in ["gear-1", "gear-2"] {
         let entry = occurrence(id);

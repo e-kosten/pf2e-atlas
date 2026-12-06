@@ -372,7 +372,6 @@ export function PathbuilderImport({
               key={`${draft.artifact_generation}-${draft.character_revision ?? "new"}`}
               generation={draft.artifact_generation}
               onRuleTarget={(target) => ruleLinksDialog.current?.find(target)}
-              headingLevel={draft.level}
               sheet={draft.sheet}
               active={!closing}
               abilitySections={sections}

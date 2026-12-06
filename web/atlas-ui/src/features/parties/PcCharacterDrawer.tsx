@@ -10,7 +10,7 @@ import { LoadingStatus } from "../../shared/ui/LoadingStatus";
 import { EntityActionsMenu } from "../../shared/ui/actions/EntityActionsMenu";
 import { AtlasDrawer } from "../../shared/ui/overlays/AtlasDrawer";
 import { useCharacters, useSavedAbilityLink } from "./characterQueries";
-import { SavedCharacterSheet } from "../../shared/characters/CharacterSheet";
+import { CharacterSheet } from "../../shared/characters/CharacterSheet";
 import {
   CharacterRuleLinksModal,
   hasImportedRuleLinks,
@@ -230,10 +230,9 @@ export function PcCharacterDrawer({
       </div>
       {doc && (
         <Fragment key={doc.character_key}>
-          <SavedCharacterSheet
-            character={doc}
+          <CharacterSheet
+            saved={doc}
             encounter
-            headingLevel={doc.level}
             refreshCharacter={async () =>
               (await reference.refetch()).data?.character_revision
             }

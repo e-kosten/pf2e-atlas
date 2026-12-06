@@ -34,42 +34,10 @@ import { CharacterFind, sheetGroupKey } from "./CharacterFind";
 
 type SheetTab = SheetSectionKind | "details" | "review";
 
-export function SavedCharacterSheet({
-  character,
-  headingLevel,
-  emptySheetAction,
-  encounter = false,
-  active = true,
-  refreshCharacter,
-  onRuleTarget,
-}: {
-  character: PcReferenceView;
-  headingLevel?: number;
-  emptySheetAction?: ReactNode;
-  encounter?: boolean;
-  refreshCharacter: () => Promise<number | undefined>;
-  active?: boolean;
-  onRuleTarget?: SheetPresentation["onRuleTarget"];
-}) {
-  return (
-    <CharacterSheet
-      headingLevel={headingLevel}
-      abilitySections={character.sections}
-      onRuleTarget={onRuleTarget}
-      saved={character}
-      emptySheetAction={emptySheetAction}
-      encounter={encounter}
-      refreshCharacter={refreshCharacter}
-      active={active}
-    />
-  );
-}
-
 export function CharacterSheet({
-  headingLevel,
   emptySheetAction,
   encounter = false,
-  abilitySections = [],
+  abilitySections,
   sheet: draftSheet,
   documentFlow = false,
   draftDetails,
@@ -81,21 +49,28 @@ export function CharacterSheet({
   refreshCharacter,
   onRuleTarget,
 }: {
-  headingLevel?: number;
-  abilitySections?: PcAbilitySectionView[];
   sheet?: CharacterSheetView;
   documentFlow?: boolean;
   draftDetails?: (signal: AbortSignal) => Promise<ImportDetailsView>;
   priorDetailsChanged?: boolean;
-  saved?: PcReferenceView;
   emptySheetAction?: ReactNode;
   encounter?: boolean;
-  refreshCharacter?: () => Promise<number | undefined>;
   active?: boolean;
   onRuleTarget?: SheetPresentation["onRuleTarget"];
   reviewSummary?: ReactNode;
   generation?: string;
-}) {
+} & (
+  | {
+      saved: PcReferenceView;
+      refreshCharacter: () => Promise<number | undefined>;
+      abilitySections?: never;
+    }
+  | {
+      saved?: never;
+      refreshCharacter?: never;
+      abilitySections?: PcAbilitySectionView[];
+    }
+)) {
   const [selected, setSelected] = useState<SheetTab>("stats");
   // Revision-keyed sheet reads can briefly unmount the Magic pane during a refresh.
   const [openPreparations, setOpenPreparations] = useState<string[]>([]);
@@ -164,14 +139,15 @@ export function CharacterSheet({
     retry: false,
     gcTime: draftDetails ? 0 : undefined,
   });
+  const linkSections = saved?.sections ?? abilitySections;
   const links = useMemo(
     () =>
       new Map(
-        abilitySections.flatMap((section) =>
+        linkSections?.flatMap((section) =>
           section.abilities.map((ability) => [ability.ability_key, ability.record_key]),
         ),
       ),
-    [abilitySections],
+    [linkSections],
   );
 
   useLayoutEffect(() => {
@@ -302,7 +278,7 @@ export function CharacterSheet({
     const groups = sheet.sections.find((section) => section.kind === kind)?.groups;
     const importedName = saved && saved.name !== sheet.name ? sheet.name : undefined;
     const showImportedLevel =
-      saved?.imported && sheet.level !== undefined && sheet.level !== headingLevel;
+      saved?.imported && sheet.level !== undefined && sheet.level !== saved.level;
     return (
       <>
         {kind === "stats" && (importedName || showImportedLevel) && (

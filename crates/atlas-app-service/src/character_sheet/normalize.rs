@@ -6,7 +6,8 @@ mod tests;
 
 use super::{
     checks::{SAVES, SKILLS},
-    inventory, owned,
+    inventory::{self, CheckedItems},
+    owned,
     preparation::score_modifier,
     value, values,
 };
@@ -22,10 +23,9 @@ use atlas_foundry_model::{
     parse_actor_source_pf2e,
 };
 use atlas_local_state::PcReference;
-use atlas_record::source_record::{ItemSourceView, SourceBackedRecord};
+use atlas_record::source_record::ItemSourceView;
 use atlas_search::AtlasRetrievalService;
 use serde_json::{Map, Value, json};
-use std::collections::HashMap;
 
 #[derive(Clone, Copy, Default)]
 pub(super) struct ImportHitPointInputs {
@@ -43,23 +43,12 @@ pub(super) struct ImportOccurrence {
     pub(super) label: String,
     pub(super) record_key: Option<RecordKey>,
     pub(super) ability_key: Option<String>,
-    pub(super) choice: Option<String>,
     pub(super) parent: Option<String>,
     pub(super) rank: Option<i64>,
     pub(super) prepared: bool,
     pub(super) worn: Option<bool>,
-    pub(super) placement: ImportPlacement,
+    pub(super) placement: owned::Placement,
     pub(super) facts: Vec<SheetFactView>,
-}
-
-pub(super) enum ImportPlacement {
-    Weapon,
-    Armor,
-    Container,
-    Gear,
-    Feat(i64),
-    Special,
-    Other,
 }
 
 impl ImportOccurrence {
@@ -70,12 +59,11 @@ impl ImportOccurrence {
             label: label.to_owned(),
             record_key: None,
             ability_key: None,
-            choice: None,
             parent: None,
             rank: None,
             prepared: false,
             worn: None,
-            placement: ImportPlacement::Other,
+            placement: owned::Placement::Typed,
             facts: Vec::new(),
         }
     }
@@ -84,7 +72,7 @@ impl ImportOccurrence {
 pub(super) struct NormalizedImport {
     pub(super) actor: CharacterSource,
     pub(super) occurrences: Vec<ImportOccurrence>,
-    checked: HashMap<RecordKey, SourceBackedRecord>,
+    checked: CheckedItems,
     pub(super) formulas: Vec<(String, Vec<SheetRowView>)>,
     // The authored character shape has no slot for source-specific HP parts,
     // final AC, or the exported save and Perception ranks.
@@ -95,7 +83,7 @@ pub(super) struct NormalizedImport {
 
 impl NormalizedImport {
     pub(super) fn checked_item(&self, key: &RecordKey) -> Option<&ItemSourcePF2e> {
-        checked_item(&self.checked, key)
+        self.checked.get(key)?.as_deref()
     }
 }
 
@@ -106,12 +94,7 @@ pub(super) fn occurrences(model: &NormalizedImport) -> Vec<owned::Occurrence<'_>
         .occurrences
         .iter()
         .filter_map(|source| {
-            let item = model
-                .actor
-                .items
-                .as_value()
-                .and_then(|items| items.get(source.item_index?))
-                .map(ItemSourceView::from);
+            let item = super::imported_item(model, source).map(ItemSourceView::from);
             // Magic owns both known and prepared export occurrences, including
             // ambiguous prepared entries with no owned item of their own.
             if matches!(
@@ -122,21 +105,12 @@ pub(super) fn occurrences(model: &NormalizedImport) -> Vec<owned::Occurrence<'_>
                 return None;
             }
             let mut facts = source.facts.clone();
-            let placement = match source.placement {
-                ImportPlacement::Weapon => Placement::Weapon,
-                ImportPlacement::Armor => Placement::Armor,
-                ImportPlacement::Container => Placement::Container,
-                ImportPlacement::Gear => Placement::Gear,
-                ImportPlacement::Feat(level) => Placement::Feat(level),
-                ImportPlacement::Special => Placement::Special,
-                ImportPlacement::Other => Placement::Typed,
-            };
             let definition = source
                 .record_key
                 .as_ref()
                 .and_then(|key| model.checked_item(key));
             if matches!(
-                placement,
+                source.placement,
                 Placement::Weapon | Placement::Armor | Placement::Container | Placement::Gear
             ) && let Some(definition) = definition
             {
@@ -160,23 +134,13 @@ pub(super) fn occurrences(model: &NormalizedImport) -> Vec<owned::Occurrence<'_>
                 record_key: source.record_key.clone(),
                 ability_key: source.ability_key.clone(),
                 parent: source.parent.clone(),
-                placement,
+                placement: source.placement,
                 facts,
                 rendered_as_activity: false,
                 active_shield,
             })
         })
         .collect()
-}
-
-fn checked_item<'a>(
-    checked: &'a HashMap<RecordKey, SourceBackedRecord>,
-    key: &RecordKey,
-) -> Option<&'a ItemSourcePF2e> {
-    match checked.get(key)?.source() {
-        atlas_foundry_model::FoundryDocumentSource::Item(item) => Some(item),
-        _ => None,
-    }
 }
 
 pub(super) fn manual(name: &str, level: Option<i64>) -> AppServiceResult<CharacterSource> {

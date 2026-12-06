@@ -282,7 +282,6 @@ export function RecordDetailPane({
                   detail.character_sheet && (
                     <CharacterSheet
                       key={detail.record.record_key}
-                      headingLevel={detail.character_sheet.level}
                       sheet={detail.character_sheet}
                       documentFlow
                       generation={detail.artifact_generation}

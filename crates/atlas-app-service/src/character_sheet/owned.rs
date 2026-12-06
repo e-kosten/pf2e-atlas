@@ -20,7 +20,7 @@ pub(super) struct Occurrence<'a> {
     pub(super) active_shield: Option<bool>,
 }
 
-#[derive(Default)]
+#[derive(Clone, Copy, Default)]
 pub(super) enum Placement {
     #[default]
     Typed,
@@ -157,7 +157,6 @@ pub(super) fn assemble(items: Vec<Occurrence<'_>>, fingerprint: Option<&str>) ->
                 if let Some(parent) = parent {
                     display.facts.push(fact_value("Parent container", parent));
                 }
-                display.kind = Some(SheetRowKind::ContainerMetadata);
                 let id = entry
                     .id
                     .strip_prefix("container-")
@@ -232,24 +231,19 @@ impl Occurrence<'_> {
         display.record_key.clone_from(&self.record_key);
         display.ability_key.clone_from(&self.ability_key);
         if let Some(item) = self.item {
-            for fact in inventory::typed_item_facts(item) {
-                set_fact(&mut display, fact);
-            }
+            let mut typed = inventory::typed_item_facts(item);
             if let Some(name) = SourceNodeView::Item(item).name().value() {
                 display.label.clone_from(name);
             }
             if let Some(quantity) = item.item_quantity().value() {
-                set_fact(
-                    &mut display,
-                    role_fact(SheetFactRole::Quantity, "Quantity", quantity),
-                );
+                typed.push(role_fact(SheetFactRole::Quantity, "Quantity", quantity));
             }
             if let Some(bulk) = item.physical_bulk().value() {
-                set_fact(&mut display, fact_value("Bulk", bulk));
+                typed.push(fact_value("Bulk", bulk));
             }
             let physical = pregen::physical(item);
             if let Some(capacity) = physical.capacity {
-                set_fact(&mut display, fact_value("Capacity", capacity));
+                typed.push(fact_value("Capacity", capacity));
             }
             if let Some(carry) = physical.carry {
                 let label = match carry {
@@ -261,11 +255,14 @@ impl Occurrence<'_> {
                     EquippedDataCarryType::Implanted => "Implanted",
                     EquippedDataCarryType::Installed => "Installed",
                 };
-                set_fact(
-                    &mut display,
-                    role_fact(SheetFactRole::State, "Carry", label),
-                );
+                typed.push(role_fact(SheetFactRole::State, "Carry", label));
             }
+            display.facts.retain(|source| {
+                !typed
+                    .iter()
+                    .any(|fact| source.role == fact.role && source.label == fact.label)
+            });
+            display.facts.extend(typed);
             if matches!(item, ItemSourceView::ShieldSource(_)) {
                 display.kind = Some(SheetRowKind::Shield);
             }
@@ -305,52 +302,11 @@ impl Rows {
                 std::mem::take(&mut self.ammunition),
             ),
         ];
-        let containers = std::mem::take(&mut self.containers);
-        let mut counts = HashMap::new();
-        for (_, _, metadata) in &containers {
-            *counts.entry(metadata.label.clone()).or_insert(0usize) += 1;
-        }
-        let mut ordinals = HashMap::new();
-        let mut by_parent = HashMap::<_, Vec<_>>::new();
-        let mut loose = Vec::new();
-        let known: std::collections::HashSet<_> =
-            containers.iter().map(|(key, _, _)| key.as_str()).collect();
-        let mut unresolved = BTreeMap::<_, Vec<_>>::new();
-        for (parent, row) in std::mem::take(&mut self.gear) {
-            match parent {
-                Some(parent) if known.contains(parent.as_str()) => {
-                    by_parent.entry(parent).or_default().push(row)
-                }
-                Some(parent) => unresolved.entry(parent).or_default().push(row),
-                None => loose.push(row),
-            }
-        }
-        groups.push(typed_group(SheetGroupKind::Gear, "Gear", loose));
-        for (parent, id, mut metadata) in containers {
-            let name = std::mem::replace(&mut metadata.label, "Container".into());
-            let label = if counts[&name] > 1 {
-                let ordinal = ordinals.entry(name.clone()).or_insert(0usize);
-                *ordinal += 1;
-                format!("{name} ({ordinal})")
-            } else {
-                name
-            };
-            let mut rows = vec![metadata];
-            rows.extend(by_parent.remove(&parent).into_iter().flatten());
-            let mut group = typed_group(SheetGroupKind::Container, label, rows);
-            group.container_id = Some(id);
-            groups.push(group);
-        }
-        for (parent, rows) in unresolved {
-            let id = parent.strip_prefix("container-").unwrap_or(&parent);
-            let mut group = typed_group(
-                SheetGroupKind::Container,
-                format!("Unresolved container ({id})"),
-                rows,
-            );
-            group.container_id = Some(id.to_owned());
-            groups.push(group);
-        }
+        groups.extend(inventory::container_groups(
+            std::mem::take(&mut self.containers),
+            std::mem::take(&mut self.gear),
+            inventory::ContainerLayout::Sheet,
+        ));
         groups.push(typed_group(
             SheetGroupKind::Gear,
             "Contained items",
