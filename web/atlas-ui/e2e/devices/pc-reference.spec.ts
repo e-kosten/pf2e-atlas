@@ -1114,7 +1114,11 @@ test("a published character finds an expended preparation at its exact rank", as
   await expect(results.getByRole("button")).toHaveCount(1);
   await activate(preparation, info);
   const magic = page.getByRole("tabpanel", { name: "Magic" });
-  await expect(magic.getByText(/0 available/)).toBeVisible();
+  const capacity = magic
+    .locator(".actor-casting__row")
+    .filter({ hasText: /Rank 2.*1 slot/ });
+  await expect(capacity).toBeVisible();
+  await expect(capacity).not.toContainText("available");
   const expended = magic
     .locator(".actor-casting__row")
     .filter({ hasText: "(expended)" });
