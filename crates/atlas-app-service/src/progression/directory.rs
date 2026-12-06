@@ -115,13 +115,10 @@ pub(super) fn build(
         ));
     }
 
-    let mut choices = BTreeMap::<RecordKey, Vec<_>>::new();
-    for record in &records {
-        if let Some((Some(parent), false)) = heritage.get(&record.key) {
-            choices
-                .entry(parent.clone())
-                .or_default()
-                .push(graph::record_node(retrieval, record));
+    let mut heritage_counts = BTreeMap::<&RecordKey, usize>::new();
+    for (parent, versatile) in heritage.values() {
+        if let Some(parent) = parent.as_ref().filter(|_| !versatile) {
+            *heritage_counts.entry(parent).or_default() += 1;
         }
     }
     let mut groups = BTreeMap::<&str, Vec<ProgressionDirectoryEntryView>>::new();
@@ -178,7 +175,10 @@ pub(super) fn build(
                 source: record.publication_title.as_value().cloned(),
                 detail,
                 journal,
-                heritage_choices: choices.remove(&record.key).unwrap_or_default(),
+                heritage_count: heritage_counts
+                    .get(&record.key)
+                    .copied()
+                    .unwrap_or_default(),
             });
     }
     let mut groups = layout
@@ -354,8 +354,28 @@ fn class_family(
                 retrieval.source_fingerprint(),
             )
         });
+    let feat_groups = access::class_feats_by_level(retrieval, record)?;
+    let feat_levels = feat_groups
+        .keys()
+        .copied()
+        .filter(Option::is_some)
+        .chain(feat_groups.contains_key(&None).then_some(None))
+        .collect();
+    let feature_keys = profile
+        .advancement
+        .features()
+        .filter_map(|feature| feature.grant.navigation.as_ref())
+        .filter_map(|destination| RecordKey::parse(&destination.record_key).ok())
+        .collect::<Vec<_>>();
+    let explorable_features = retrieval
+        .progression_record_keys(&feature_keys)?
+        .into_iter()
+        .map(|key| key.to_string())
+        .collect();
     Ok(ProgressionFamilyView::Class {
         advancement: Box::new(profile.advancement),
         journal,
+        feat_levels,
+        explorable_features,
     })
 }

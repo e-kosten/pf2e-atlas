@@ -60,6 +60,7 @@
 }
 
 .progression-page__main {
+  container: progression-detail / inline-size;
   display: flex;
   flex-direction: column;
   flex: 1 1 auto;
@@ -76,9 +77,20 @@
   margin-block-end: var(--space-group);
 }
 
+.progression-page__subject h1,
 .progression-page__subject h2,
 .progression-page__subject p {
   margin: 0;
+}
+
+.progression-page__subject--class {
+  margin-block-end: 0;
+}
+
+.progression-page__subject--class h1 {
+  font-size: 1.5rem;
+  color: var(--heading-color);
+  line-height: 1.2;
 }
 
 .progression-page__read {
@@ -246,12 +258,32 @@
   display: grid;
   align-content: start;
   min-width: 0;
-  padding-block: 8px;
+  padding-block: var(--space-micro);
   border-block-start: 1px solid var(--line);
 }
 
-.progression-directory__entry > a:first-child {
+.progression-directory__name {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-control);
+}
+
+.progression-directory__name > a:first-child {
+  min-inline-size: 0;
+  overflow-wrap: anywhere;
   font-weight: 600;
+}
+
+.progression-directory__name > .inline-icon-action {
+  flex: none;
+}
+
+@media (pointer: coarse) {
+  .progression-directory__name > .inline-icon-action.ant-btn {
+    min-inline-size: 44px;
+    min-block-size: 44px;
+  }
 }
 
 .progression-directory__source {

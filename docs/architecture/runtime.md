@@ -180,6 +180,14 @@ summaries declare omitted coverage. Heritage routes retain their projected
 requirements. Browser layout, disclosure state and navigation remain in the
 frontend. The CLI owns its terminal presentation and continuation arguments.
 
+Standalone class progression uses the class family read for advancement and
+available printed feat levels. The browser can read one level group through the
+pool operation. Membership uses the verified class feat filter, with a separate
+group for feats without a displayable printed level. Each response hydrates only
+its own feat prerequisites. Advancement choices use the class slot's maximum
+level for Search. The ancestry directory reports exact heritage counts, and the
+selected ancestry's family read carries the heritage record identities.
+
 `BuildArtifactOptions` composes source paths, locale, selected profile configurations, batching/reuse and output paths.
 `CapturedBuildInputs` owns those options, the source capture and verified supplement
 bytes. Its source fingerprint remains Foundry-only provenance. Setup additionally

@@ -263,7 +263,12 @@ test("browses exact heritage choices and opens the same relationship in both dir
   await page.goto("/characters/progression");
   await page.getByRole("button", { name: "Ancestries", exact: true }).click();
   const common = page.getByRole("list", { name: "Common", exact: true });
-  await common.getByRole("link", { name: "Dwarf", exact: true }).click();
+  const dwarf = common.getByRole("listitem").filter({
+    has: page.getByRole("link", { name: "Dwarf", exact: true }),
+  });
+  await expect(dwarf.getByText(/9 heritages/)).toBeVisible();
+  await expect(dwarf.locator("details")).toHaveCount(0);
+  await dwarf.getByRole("link", { name: "Dwarf", exact: true }).click();
   const heritage = page.getByRole("link", {
     name: "Ancient-Blooded Dwarf",
     exact: true,
@@ -317,4 +322,100 @@ test("links class advancement choices to the matching feat search", async ({
       expect.objectContaining({ kind: "compare", field: "level", op: "lte", value: 2 }),
     ]),
   });
+});
+
+test("browses a complete printed class feat level and preserves it after reading", async ({
+  page,
+}) => {
+  await page.goto("/characters/progression");
+  await page.getByRole("button", { name: "Classes", exact: true }).click();
+  const results = page.getByRole("list", { name: "Progression subjects" });
+  const rulesLink = results.getByRole("link", { name: "Read Summoner class rules" });
+  await rulesLink.click();
+  await expect(page).toHaveURL(/\/records\//);
+  await page.goBack();
+  await expect(
+    page.getByRole("button", { name: "Classes", exact: true }),
+  ).toHaveAttribute("aria-pressed", "true");
+  await results.getByRole("link", { name: "Summoner", exact: true }).click();
+
+  const title = page.getByRole("heading", { name: "Summoner", level: 1 });
+  await expect(title).toBeVisible();
+  await expect(
+    page.getByRole("link", { name: "Class rules", exact: true }),
+  ).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Outgoing connections" })).toHaveCount(
+    0,
+  );
+  await expect(page.getByText("Scheduled grant", { exact: true })).toHaveCount(0);
+  await expect(page.getByText("Class features", { exact: true })).toHaveCount(0);
+
+  const feats = page.getByRole("region", { name: "Class feats" });
+  await expect(
+    feats.getByRole("list", { name: "Level 1", exact: true }).locator(":scope > li"),
+  ).toHaveCount(8);
+  const level = feats.getByRole("combobox", { name: "Class feat level" });
+  const pending = Promise.withResolvers<void>();
+  const resume = Promise.withResolvers<void>();
+  await page.route("**/api/records/progression", async (route) => {
+    const read = route.request().postDataJSON().read;
+    if (
+      read.kind === "pool" &&
+      read.pool.kind === "class_feat_level" &&
+      read.pool.level === 20
+    ) {
+      pending.resolve();
+      await resume.promise;
+    }
+    await route.continue();
+  });
+  try {
+    await level.click();
+    await page.getByRole("option", { name: "Level 20", exact: true }).click();
+    await pending.promise;
+    await expect(
+      feats.getByRole("list", { name: "Level 1", exact: true }),
+    ).toBeVisible();
+  } finally {
+    resume.resolve();
+  }
+  const level20 = feats.getByRole("list", { name: "Level 20", exact: true });
+  await expect(level20.locator(":scope > li")).toHaveCount(3);
+  const readFeat = level20.getByRole("link", { name: /^Read / }).first();
+  await readFeat.click();
+  const reader = page.getByRole("dialog");
+  await expect(reader).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(reader).toHaveCount(0);
+  await expect(readFeat).toBeFocused();
+  await expect(level20.locator(":scope > li")).toHaveCount(3);
+
+  await page.getByText("Graph", { exact: true }).click();
+  await expect(page.locator(".progression-graph__viewport")).toBeVisible();
+  await page.getByText("List", { exact: true }).click();
+  await expect(level20.locator(":scope > li")).toHaveCount(3);
+});
+
+test("shows real class grants and keeps a long exact level together", async ({
+  page,
+}) => {
+  await page.goto("/characters/progression");
+  await page.getByRole("button", { name: "Classes", exact: true }).click();
+  await page.getByRole("link", { name: "Fighter", exact: true }).click();
+  const level = page.getByRole("combobox", { name: "Class feat level" });
+  await level.click();
+  await page.getByRole("option", { name: "Level 4", exact: true }).click();
+  const fourth = page.getByRole("list", { name: "Level 4", exact: true });
+  await expect(fourth.locator(":scope > li")).toHaveCount(16);
+  await expect(
+    page.getByRole("button", { name: "More feats at this level" }),
+  ).toHaveCount(0);
+
+  await page.getByRole("button", { name: "Back to results", exact: true }).click();
+  await page.getByRole("link", { name: "Wizard", exact: true }).click();
+  const training = page.getByRole("region", { name: "Skill training" });
+  await expect(
+    training.getByRole("link", { name: "Trained in Arcana", exact: true }),
+  ).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Class archetypes" })).toBeVisible();
 });

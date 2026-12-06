@@ -1,9 +1,10 @@
 import { useInfiniteQuery, type InfiniteData } from "@tanstack/react-query";
-import { Button, Input, type InputRef } from "antd";
-import { Search } from "lucide-react";
+import { Button, Input, Tooltip, type InputRef } from "antd";
+import { BookOpen, Search } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { AtlasLink } from "../../app/AtlasLink";
+import { AtlasButtonLink, AtlasLink } from "../../app/AtlasLink";
 import { recordDestination } from "../../app/destinations";
+import { isPrimaryActivation } from "../../app/navigation";
 import { findProgressionSubjects } from "../../api/atlasApi";
 import { ProgressionSubjectLink } from "../../shared/records/ProgressionSubjectLink";
 import type {
@@ -30,7 +31,7 @@ const categories: { id: ProgressionBrowseCategory; label: string }[] = [
 ];
 
 export type FinderDraft = { text: string; category?: ProgressionBrowseCategory };
-export type FinderBookmark = { scroll: number; subject?: string };
+export type FinderBookmark = { scroll: number; subject?: string; rules?: boolean };
 type FinderPage = ProgressionFinderView & { finderInput: ProgressionFinderInput };
 
 export function ProgressionFinder({
@@ -130,7 +131,9 @@ export function ProgressionFinder({
     initialBookmark.current = null;
     list.scrollTop = bookmark.scroll;
     const target = [...list.querySelectorAll<HTMLAnchorElement>("a")].find(
-      (link) => link.dataset.progressionSubject === bookmark.subject,
+      (link) =>
+        link.dataset.progressionSubject === bookmark.subject &&
+        link.hasAttribute("data-class-rules") === Boolean(bookmark.rules),
     );
     if (target) {
       target.scrollIntoView({ block: "nearest" });
@@ -151,6 +154,14 @@ export function ProgressionFinder({
     onDraft(next);
   }
 
+  function rememberResult(node: ProgressionGraphNodeView, rules = false) {
+    setBookmark({
+      scroll: results.current?.scrollTop ?? 0,
+      subject: JSON.stringify(node.subject),
+      rules,
+    });
+  }
+
   function subjectLink(
     node: ProgressionGraphNodeView,
     label = node.label,
@@ -162,12 +173,7 @@ export function ProgressionFinder({
         finderResult={finderResult}
         label={node.label}
         accessibleLabel={label !== node.label ? node.label : undefined}
-        onActivate={() =>
-          setBookmark({
-            scroll: results.current?.scrollTop ?? 0,
-            subject: JSON.stringify(node.subject),
-          })
-        }
+        onActivate={() => rememberResult(node)}
       >
         {label}
       </ProgressionSubjectLink>
@@ -269,7 +275,7 @@ export function ProgressionFinder({
                   initial={group}
                   generation={generation!}
                   subjectLink={(node) => subjectLink(node, node.label, true)}
-                  bookmarkedSubject={getBookmark().subject}
+                  onReadRules={(node) => rememberResult(node, true)}
                 />
               ))}
             </div>
@@ -343,13 +349,13 @@ function DirectoryGroup({
   initial,
   generation,
   subjectLink,
-  bookmarkedSubject,
+  onReadRules,
 }: {
   category: ProgressionBrowseCategory;
   initial: ProgressionDirectoryGroupView;
   generation: string;
   subjectLink: (node: ProgressionGraphNodeView) => ReactNode;
-  bookmarkedSubject?: string;
+  onReadRules: (node: ProgressionGraphNodeView) => void;
 }) {
   const list = useRef<HTMLUListElement>(null);
   const query = useInfiniteQuery({
@@ -400,66 +406,73 @@ function DirectoryGroup({
         className="progression-finder__matches progression-directory__entries"
         aria-label={category === "classes" ? "Progression subjects" : initial.label}
       >
-        {rows.map(({ node, explorable, source, detail, journal, heritage_choices }) => (
-          <li
-            key={JSON.stringify(node.subject)}
-            className="progression-directory__entry"
-          >
-            {explorable
-              ? subjectLink(node)
-              : node.navigation && (
-                  <AtlasLink
-                    {...recordDestination({
-                      recordKey: node.navigation.record_key,
-                      selection: node.navigation,
-                    })}
-                    data-finder-result
-                    data-progression-subject={JSON.stringify(node.subject)}
-                    aria-label={`Read ${node.label}`}
-                  >
-                    {node.label}
-                  </AtlasLink>
+        {rows.map(({ node, explorable, source, detail, journal, heritage_count }) => {
+          const journalDestination =
+            journal &&
+            recordDestination({
+              recordKey: journal.record_key,
+              selection: journal,
+            });
+          const metadata = [
+            detail,
+            node.level != null && `Level ${node.level}`,
+            source,
+            heritage_count > 0 &&
+              `${heritage_count} ${heritage_count === 1 ? "heritage" : "heritages"}`,
+          ]
+            .filter(Boolean)
+            .join(" · ");
+          return (
+            <li
+              key={JSON.stringify(node.subject)}
+              className="progression-directory__entry"
+            >
+              <div className="progression-directory__name">
+                {explorable
+                  ? subjectLink(node)
+                  : node.navigation && (
+                      <AtlasLink
+                        {...recordDestination({
+                          recordKey: node.navigation.record_key,
+                          selection: node.navigation,
+                        })}
+                        data-finder-result
+                        data-progression-subject={JSON.stringify(node.subject)}
+                        aria-label={`Read ${node.label}`}
+                      >
+                        {node.label}
+                      </AtlasLink>
+                    )}
+                {category === "classes" && journalDestination && (
+                  <Tooltip title="Class rules" trigger={["hover", "focus"]}>
+                    <AtlasButtonLink
+                      {...journalDestination}
+                      className="inline-icon-action"
+                      type="text"
+                      icon={<BookOpen size={14} aria-hidden="true" />}
+                      aria-label={`Read ${node.label} class rules`}
+                      data-class-rules
+                      data-progression-subject={JSON.stringify(node.subject)}
+                      onClick={(event) => {
+                        if (isPrimaryActivation(event)) onReadRules(node);
+                      }}
+                    />
+                  </Tooltip>
                 )}
-            {(detail || source || node.level != null) && (
-              <span className="progression-finder__meta">
-                {[detail, node.level != null && `Level ${node.level}`, source]
-                  .filter(Boolean)
-                  .join(" · ")}
-              </span>
-            )}
-            {journal && (
-              <AtlasLink
-                {...recordDestination({
-                  recordKey: journal.record_key,
-                  selection: journal,
-                })}
-                className="progression-directory__source"
-                aria-label={`Read the journal for ${node.label}`}
-              >
-                Journal
-              </AtlasLink>
-            )}
-            {!!heritage_choices?.length && (
-              <details
-                open={
-                  heritage_choices.some(
-                    ({ subject }) => JSON.stringify(subject) === bookmarkedSubject,
-                  ) || undefined
-                }
-              >
-                <summary>
-                  {heritage_choices.length}{" "}
-                  {heritage_choices.length === 1 ? "heritage" : "heritages"}
-                </summary>
-                <ul>
-                  {heritage_choices.map((choice) => (
-                    <li key={JSON.stringify(choice.subject)}>{subjectLink(choice)}</li>
-                  ))}
-                </ul>
-              </details>
-            )}
-          </li>
-        ))}
+              </div>
+              {metadata && <span className="progression-finder__meta">{metadata}</span>}
+              {category !== "classes" && journalDestination && (
+                <AtlasLink
+                  {...journalDestination}
+                  className="progression-directory__source"
+                  aria-label={`Read the journal for ${node.label}`}
+                >
+                  Journal
+                </AtlasLink>
+              )}
+            </li>
+          );
+        })}
       </ul>
       {query.error && (
         <ErrorNotice title="More subjects could not load" error={query.error} />

@@ -15210,11 +15210,9 @@
           "explorable": {
             "type": "boolean"
           },
-          "heritage_choices": {
-            "items": {
-              "$ref": "#/components/schemas/ProgressionGraphNodeView"
-            },
-            "type": "array"
+          "heritage_count": {
+            "minimum": 0,
+            "type": "integer"
           },
           "journal": {
             "oneOf": [
@@ -15238,7 +15236,8 @@
         },
         "required": [
           "node",
-          "explorable"
+          "explorable",
+          "heritage_count"
         ],
         "type": "object"
       },
@@ -15318,6 +15317,23 @@
               "advancement": {
                 "$ref": "#/components/schemas/ClassAdvancementView"
               },
+              "explorable_features": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "feat_levels": {
+                "items": {
+                  "format": "int32",
+                  "minimum": 0,
+                  "type": [
+                    "integer",
+                    "null"
+                  ]
+                },
+                "type": "array"
+              },
               "journal": {
                 "oneOf": [
                   {
@@ -15337,6 +15353,8 @@
             },
             "required": [
               "advancement",
+              "feat_levels",
+              "explorable_features",
               "kind"
             ],
             "type": "object"
@@ -16031,6 +16049,28 @@
             },
             "required": [
               "access_pool",
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "class_feat_level"
+                ],
+                "type": "string"
+              },
+              "level": {
+                "format": "int32",
+                "minimum": 0,
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              }
+            },
+            "required": [
               "kind"
             ],
             "type": "object"

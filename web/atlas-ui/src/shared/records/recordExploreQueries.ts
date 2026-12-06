@@ -74,9 +74,17 @@ export function invalidProgressionResponse() {
 }
 
 function samePool(request: ProgressionPoolId, response: ProgressionPoolId) {
-  return request.kind === "ancestry"
-    ? response.kind === "ancestry" && response.trait_key === request.trait_key
-    : response.kind === "access" && response.access_pool === request.access_pool;
+  switch (request.kind) {
+    case "ancestry":
+      return response.kind === "ancestry" && response.trait_key === request.trait_key;
+    case "access":
+      return response.kind === "access" && response.access_pool === request.access_pool;
+    case "class_feat_level":
+      return (
+        response.kind === "class_feat_level" &&
+        (response.level ?? null) === (request.level ?? null)
+      );
+  }
 }
 
 export async function loadProgression<Read extends ProgressionRead>(

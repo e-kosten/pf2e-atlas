@@ -5776,7 +5776,8 @@ export interface ProgressionDirectoryEntryView {
   /** @nullable */
   detail?: string | null;
   explorable: boolean;
-  heritage_choices?: ProgressionGraphNodeView[];
+  /** @minimum 0 */
+  heritage_count: number;
   journal?: RecordNavigationView | null;
   node: ProgressionGraphNodeView;
   /** @nullable */
@@ -5796,6 +5797,9 @@ export interface ProgressionDirectoryGroupView {
 
 export type ProgressionFamilyView = {
   advancement: ClassAdvancementView;
+  explorable_features: string[];
+  /** @items.minimum 0 */
+  feat_levels: (number | null)[];
   journal?: RecordNavigationView | null;
   kind: 'class';
 } | {
@@ -5938,6 +5942,13 @@ export type ProgressionPoolId = {
 } | {
   access_pool: ProgressionAccessPoolKind;
   kind: 'access';
+} | {
+  kind: 'class_feat_level';
+  /**
+     * @minimum 0
+     * @nullable
+     */
+  level?: number | null;
 };
 
 export interface ProgressionPoolPageView {

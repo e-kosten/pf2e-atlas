@@ -446,6 +446,9 @@ fn pool_page(
         ProgressionPoolId::Access { access_pool } => ProgressionPoolContentsView::Access {
             page: access::from_pool(retrieval, record, *access_pool, offset)?,
         },
+        ProgressionPoolId::ClassFeatLevel { level } => ProgressionPoolContentsView::Access {
+            page: access::class_feat_level_page(retrieval, record, *level, offset)?,
+        },
     };
     Ok(ProgressionPoolPageView { pool, contents })
 }

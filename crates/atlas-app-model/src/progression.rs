@@ -117,6 +117,9 @@ pub enum ProgressionPoolId {
     Access {
         access_pool: ProgressionAccessPoolKind,
     },
+    ClassFeatLevel {
+        level: Option<u8>,
+    },
 }
 
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
@@ -416,8 +419,7 @@ pub struct ProgressionDirectoryEntryView {
     pub source: Option<String>,
     pub detail: Option<String>,
     pub journal: Option<RecordNavigationView>,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub heritage_choices: Vec<ProgressionGraphNodeView>,
+    pub heritage_count: usize,
 }
 
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
@@ -436,6 +438,8 @@ pub enum ProgressionFamilyView {
     Class {
         advancement: Box<ClassAdvancementView>,
         journal: Option<RecordNavigationView>,
+        feat_levels: Vec<Option<u8>>,
+        explorable_features: Vec<String>,
     },
     Ancestry {
         choices: Vec<ProgressionGraphNodeView>,

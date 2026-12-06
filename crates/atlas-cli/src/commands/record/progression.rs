@@ -123,10 +123,11 @@ fn complete_pool(prefix: &OsStr) -> Vec<clap_complete::CompletionCandidate> {
         .collect()
 }
 
-fn pool_arg(pool: &ProgressionPoolId) -> String {
+fn pool_arg(pool: &ProgressionPoolId) -> Option<String> {
     match pool {
-        ProgressionPoolId::Ancestry { trait_key } => format!("ancestry:{trait_key}"),
-        ProgressionPoolId::Access { access_pool } => access_pool_name(*access_pool).into(),
+        ProgressionPoolId::Ancestry { trait_key } => Some(format!("ancestry:{trait_key}")),
+        ProgressionPoolId::Access { access_pool } => Some(access_pool_name(*access_pool).into()),
+        ProgressionPoolId::ClassFeatLevel { .. } => None,
     }
 }
 
@@ -306,7 +307,7 @@ impl Followup<'_> {
             PageRead::Pool(pool) => {
                 args.extend([
                     "--direction=pool".into(),
-                    format!("--pool={}", pool_arg(pool)),
+                    format!("--pool={}", pool_arg(pool)?),
                 ]);
             }
         }
@@ -736,7 +737,9 @@ fn print_view(view: &ProgressionView, followup: &Followup<'_>) {
         }
         ProgressionResult::Graph { .. } => {}
         ProgressionResult::Pool(pool) => {
-            pool_page(pool, &format!("Pool · {}", pool_arg(&pool.pool)), followup)
+            if let Some(name) = pool_arg(&pool.pool) {
+                pool_page(pool, &format!("Pool · {name}"), followup);
+            }
         }
     }
 }
