@@ -5597,6 +5597,14 @@ export interface ProgressionAccessContextView {
   title: string;
 }
 
+export interface ProgressionAccessEvidenceView {
+  location: ContentLocationView;
+  navigation: RecordNavigationView;
+  /** @nullable */
+  occurrence?: string | null;
+  role: string;
+}
+
 export interface ProgressionAccessOfferingView {
   /** @minimum 0 */
   level: number;
@@ -5651,6 +5659,7 @@ export type ProgressionRequirementCoverage = {
 
 export interface ProgressionAccessEntryView {
   context: ProgressionAccessContextView[];
+  evidence?: ProgressionAccessEvidenceView[];
   /**
      * @minimum 0
      * @nullable
@@ -5790,6 +5799,11 @@ export interface ProgressionDirectoryGroupView {
   label: string;
 }
 
+export interface ProgressionHeritageAccessView {
+  source: ProgressionAccessEvidenceView;
+  trait_key: string;
+}
+
 export type ProgressionFamilyView = {
   advancement: ClassAdvancementView;
   explorable_features: string[];
@@ -5799,14 +5813,18 @@ export type ProgressionFamilyView = {
   kind: 'class';
 } | {
   choices: ProgressionGraphNodeView[];
+  /** @items.minimum 0 */
+  feat_levels: (number | null)[];
   kind: 'ancestry';
 } | {
+  access_evidence: ProgressionHeritageAccessView[];
   kind: 'heritage';
   parent?: ProgressionGraphNodeView | null;
   versatile: boolean;
 } | {
   kind: 'archetype';
-  offers: ProgressionAccessPageView;
+  /** @items.minimum 0 */
+  offered_levels: number[];
 } | {
   kind: 'other';
 };
@@ -5942,6 +5960,17 @@ export type ProgressionPoolId = {
      * @nullable
      */
   level?: number | null;
+} | {
+  kind: 'native_ancestry_feat_level';
+  /**
+     * @minimum 0
+     * @nullable
+     */
+  level?: number | null;
+} | {
+  kind: 'archetype_feat_level';
+  /** @minimum 0 */
+  level: number;
 };
 
 export interface ProgressionPoolPageView {
@@ -5982,6 +6011,7 @@ export type ProgressionRead = {
 } | {
   kind: 'prerequisites';
 } | {
+  exclude_archetype_offers?: boolean;
   kind: 'required_by';
   /** @minimum 0 */
   offset: number;
@@ -6127,6 +6157,7 @@ export interface RecordDetailRequest {
 }
 
 export interface RecordProgressionHintView {
+  archetype_rules?: RecordNavigationView;
   has_prerequisite_dependents: boolean;
   inline_links: ProgressionInlineLinkView[];
 }

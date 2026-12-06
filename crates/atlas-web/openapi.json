@@ -15009,6 +15009,12 @@
             },
             "type": "array"
           },
+          "evidence": {
+            "items": {
+              "$ref": "#/components/schemas/ProgressionAccessEvidenceView"
+            },
+            "type": "array"
+          },
           "feat_level": {
             "format": "int32",
             "minimum": 0,
@@ -15070,6 +15076,31 @@
           "notes",
           "context",
           "requirements"
+        ],
+        "type": "object"
+      },
+      "ProgressionAccessEvidenceView": {
+        "properties": {
+          "location": {
+            "$ref": "#/components/schemas/ContentLocationView"
+          },
+          "navigation": {
+            "$ref": "#/components/schemas/RecordNavigationView"
+          },
+          "occurrence": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "role": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "role",
+          "location",
+          "navigation"
         ],
         "type": "object"
       },
@@ -15360,6 +15391,17 @@
                 },
                 "type": "array"
               },
+              "feat_levels": {
+                "items": {
+                  "format": "int32",
+                  "minimum": 0,
+                  "type": [
+                    "integer",
+                    "null"
+                  ]
+                },
+                "type": "array"
+              },
               "kind": {
                 "enum": [
                   "ancestry"
@@ -15369,12 +15411,19 @@
             },
             "required": [
               "choices",
+              "feat_levels",
               "kind"
             ],
             "type": "object"
           },
           {
             "properties": {
+              "access_evidence": {
+                "items": {
+                  "$ref": "#/components/schemas/ProgressionHeritageAccessView"
+                },
+                "type": "array"
+              },
               "kind": {
                 "enum": [
                   "heritage"
@@ -15397,6 +15446,7 @@
             },
             "required": [
               "versatile",
+              "access_evidence",
               "kind"
             ],
             "type": "object"
@@ -15409,12 +15459,17 @@
                 ],
                 "type": "string"
               },
-              "offers": {
-                "$ref": "#/components/schemas/ProgressionAccessPageView"
+              "offered_levels": {
+                "items": {
+                  "format": "int32",
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "type": "array"
               }
             },
             "required": [
-              "offers",
+              "offered_levels",
               "kind"
             ],
             "type": "object"
@@ -15675,6 +15730,21 @@
             "type": "object"
           }
         ]
+      },
+      "ProgressionHeritageAccessView": {
+        "properties": {
+          "source": {
+            "$ref": "#/components/schemas/ProgressionAccessEvidenceView"
+          },
+          "trait_key": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "trait_key",
+          "source"
+        ],
+        "type": "object"
       },
       "ProgressionInlineLinkView": {
         "properties": {
@@ -16061,6 +16131,48 @@
               "kind"
             ],
             "type": "object"
+          },
+          {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "native_ancestry_feat_level"
+                ],
+                "type": "string"
+              },
+              "level": {
+                "format": "int32",
+                "minimum": 0,
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "archetype_feat_level"
+                ],
+                "type": "string"
+              },
+              "level": {
+                "format": "int32",
+                "minimum": 0,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "level",
+              "kind"
+            ],
+            "type": "object"
           }
         ]
       },
@@ -16143,6 +16255,9 @@
           },
           {
             "properties": {
+              "exclude_archetype_offers": {
+                "type": "boolean"
+              },
               "kind": {
                 "enum": [
                   "required_by"
@@ -18771,6 +18886,9 @@
       },
       "RecordProgressionHintView": {
         "properties": {
+          "archetype_rules": {
+            "$ref": "#/components/schemas/RecordNavigationView"
+          },
           "has_prerequisite_dependents": {
             "type": "boolean"
           },

@@ -46,6 +46,37 @@ impl AtlasRetrievalService {
             .native_ancestry_connections(key, direction, offset, limit)?)
     }
 
+    pub fn native_ancestry_feat_levels(
+        &self,
+        key: &RecordKey,
+    ) -> Result<Vec<Option<u8>>, SearchError> {
+        Ok(self.index.native_ancestry_feat_levels(key)?)
+    }
+
+    pub fn native_ancestry_feat_page(
+        &self,
+        key: &RecordKey,
+        level: Option<u8>,
+        offset: usize,
+        limit: usize,
+    ) -> Result<ProgressionPage<atlas_index::NativeAncestryConnection>, SearchError> {
+        Ok(self
+            .index
+            .native_ancestry_feat_page(key, level, offset, limit)?)
+    }
+
+    pub fn read_prerequisite_dependents_excluding(
+        &self,
+        key: &RecordKey,
+        offset: usize,
+        limit: usize,
+        excluded: &[RecordKey],
+    ) -> Result<ProgressionPage<PrerequisiteDependent>, SearchError> {
+        Ok(self
+            .index
+            .read_prerequisite_dependents_excluding(key, offset, limit, excluded)?)
+    }
+
     pub fn checked_progression_grants(
         &self,
         key: &RecordKey,

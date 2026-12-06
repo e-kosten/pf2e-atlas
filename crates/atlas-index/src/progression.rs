@@ -151,6 +151,16 @@ impl SqliteIndexReader {
         offset: usize,
         limit: usize,
     ) -> Result<ProgressionPage<PrerequisiteDependent>, IndexError> {
+        self.read_prerequisite_dependents_excluding(key, offset, limit, &[])
+    }
+
+    pub fn read_prerequisite_dependents_excluding(
+        &self,
+        key: &RecordKey,
+        offset: usize,
+        limit: usize,
+        excluded: &[RecordKey],
+    ) -> Result<ProgressionPage<PrerequisiteDependent>, IndexError> {
         let requested = query_limit(limit)?;
         self.count_statement();
         let mut statement = self.native()?.prepare_cached(
@@ -159,13 +169,20 @@ impl SqliteIndexReader {
             JOIN progression_edges e ON e.source_record_id=target.record_id OR e.referenced_record_id=target.record_id
             JOIN records r ON r.record_id=e.target_record_id
             WHERE target.key=?1 AND e.kind='prerequisite'
+              AND r.key NOT IN (SELECT value FROM json_each(?4))
             GROUP BY r.record_id
             ORDER BY r.level IS NULL, r.level, r.name_lookup_key, r.key
             LIMIT ?2 OFFSET ?3",
         )?;
-        let rows = statement.query_map(params![key.to_string(), requested, offset], |row| {
-            Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
-        })?;
+        let rows = statement.query_map(
+            params![
+                key.to_string(),
+                requested,
+                offset,
+                serde_json::to_string(excluded)?
+            ],
+            |row| Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?)),
+        )?;
         let entries = rows
             .map(|row| {
                 let (key, paths) = row?;
@@ -1175,6 +1192,24 @@ mod tests {
                 |edge| edge.neighbor == feat && edge.ancestry_trait.as_deref() == Some("dwarf")
             )
         );
+        assert_eq!(
+            reader.native_ancestry_feat_levels(&ancestry).unwrap(),
+            vec![None]
+        );
+        let unlisted = reader
+            .native_ancestry_feat_page(&ancestry, None, 0, 1)
+            .unwrap();
+        assert!(!unlisted.has_more);
+        assert_eq!(unlisted.entries[0].neighbor, feat);
+        assert_eq!(unlisted.entries[0].evidence, heritage);
+        assert_eq!(unlisted.entries[0].ancestry_trait.as_deref(), Some("dwarf"));
+        assert!(
+            reader
+                .native_ancestry_feat_page(&ancestry, Some(1), 0, 1)
+                .unwrap()
+                .entries
+                .is_empty()
+        );
         for endpoint in [heritage, feat] {
             assert!(reader.record_has_progression(&endpoint).unwrap());
             let inward = reader
@@ -1634,6 +1669,11 @@ mod tests {
             page.entries[0].leaf_paths,
             vec![progression.record_targets()[0].leaf_path.clone()]
         );
+        let excluded = reader
+            .read_prerequisite_dependents_excluding(&target, 0, 1, std::slice::from_ref(&dependant))
+            .unwrap();
+        assert!(excluded.entries.is_empty());
+        assert!(!excluded.has_more);
         let query = QueryRelationship {
             direction: QueryRelationshipDirection::Incoming,
             selection: QueryRecordSelection {

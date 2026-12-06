@@ -102,6 +102,9 @@ pub(crate) fn native_ancestry_definitions(packs: &str) -> String {
     )
 }
 
+const NATIVE_FEAT_LEVEL: &str =
+    "CASE WHEN typeof(r.level)='integer' AND r.level BETWEEN 0 AND 255 THEN r.level END";
+
 impl SqliteIndexReader {
     fn family_pack_policy(&self) -> Result<Option<String>, IndexError> {
         self.context()
@@ -233,6 +236,58 @@ impl SqliteIndexReader {
             .collect()
     }
 
+    pub fn native_ancestry_feat_levels(
+        &self,
+        key: &RecordKey,
+    ) -> Result<Vec<Option<u8>>, IndexError> {
+        let Some(packs) = self.family_pack_policy()? else {
+            return Ok(Vec::new());
+        };
+        let definitions = native_ancestry_definitions("?1");
+        let sql = format!(
+            "WITH {definitions}
+             SELECT DISTINCT {NATIVE_FEAT_LEVEL} AS level
+             FROM native_ancestry_feats feats
+             JOIN records r ON r.record_id=feats.target
+             WHERE feats.source=(SELECT record_id FROM records WHERE key=?2)
+             ORDER BY level NULLS LAST"
+        );
+        self.count_statement();
+        let mut statement = self.native()?.prepare_cached(&sql)?;
+        let levels = statement.query_map(params![packs, key.to_string()], |row| row.get(0))?;
+        Ok(levels.collect::<Result<_, _>>()?)
+    }
+
+    pub fn native_ancestry_feat_page(
+        &self,
+        key: &RecordKey,
+        level: Option<u8>,
+        offset: usize,
+        limit: usize,
+    ) -> Result<ProgressionPage<NativeAncestryConnection>, IndexError> {
+        let requested = query_limit(limit)?;
+        let Some(packs) = self.family_pack_policy()? else {
+            return Ok(page(vec![], limit));
+        };
+        let definitions = native_ancestry_definitions("?1");
+        let sql = format!(
+            "WITH {definitions}
+             SELECT r.key,witness.key,feats.trait,r.key,{NATIVE_FEAT_LEVEL}
+             FROM native_ancestry_feats feats
+             JOIN records r ON r.record_id=feats.target
+             JOIN records witness ON witness.record_id=feats.witness
+             WHERE feats.source=(SELECT record_id FROM records WHERE key=?2)
+               AND ({NATIVE_FEAT_LEVEL}) IS ?3
+             ORDER BY r.name_lookup_key,r.key
+             LIMIT ?4 OFFSET ?5"
+        );
+        self.read_native_ancestry_connections(
+            &sql,
+            params![packs, key.to_string(), level, requested, offset],
+            limit,
+        )
+    }
+
     pub fn native_ancestry_connections(
         &self,
         key: &RecordKey,
@@ -283,11 +338,24 @@ impl SqliteIndexReader {
              ORDER BY pairs.trait IS NOT NULL,r.level IS NULL,r.level,r.name_lookup_key,r.key
              LIMIT ?3 OFFSET ?4"
         );
+        self.read_native_ancestry_connections(
+            &sql,
+            params![packs, key.to_string(), requested, offset],
+            limit,
+        )
+    }
+
+    fn read_native_ancestry_connections(
+        &self,
+        sql: &str,
+        params: impl rusqlite::Params,
+        limit: usize,
+    ) -> Result<ProgressionPage<NativeAncestryConnection>, IndexError> {
         self.count_statement();
         let entries = self
             .native()?
-            .prepare_cached(&sql)?
-            .query_map(params![packs, key.to_string(), requested, offset], |row| {
+            .prepare_cached(sql)?
+            .query_map(params, |row| {
                 Ok((
                     row.get::<_, String>(0)?,
                     row.get::<_, String>(1)?,

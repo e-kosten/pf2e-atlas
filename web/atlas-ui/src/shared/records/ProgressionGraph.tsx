@@ -278,14 +278,14 @@ function GraphWorkspace({
   const graph = useProgressionGraph(root, visit, surface);
   const { frame, selected, connector, relationship, layoutRequest } = graph;
   const relationshipKey = relationship?.id;
+  const layoutPending = layoutRequest?.status === "pending";
   const preparationError =
-    graph.staleError ?? (!frame ? graph.initialError : undefined);
+    graph.staleError ?? (!frame && !layoutPending ? graph.initialError : undefined);
   const prepared = !!frame;
   useLayoutEffect(() => {
     if (preparationError) onPrepared?.(preparationError, graph.requestLayout);
     else if (prepared) onPrepared?.();
   }, [graph.requestLayout, onPrepared, preparationError, prepared]);
-  const layoutPending = layoutRequest?.status === "pending";
   const arrangingLayout = useDelayedLoading(layoutPending, layoutRequest);
   const [placement, setPlacement] = useState<{
     fullscreen: boolean;

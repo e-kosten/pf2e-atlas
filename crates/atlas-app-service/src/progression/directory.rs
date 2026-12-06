@@ -2,8 +2,8 @@ use super::{access, graph};
 use crate::AppServiceResult;
 use crate::presentation::{class_reader, reference_profiles};
 use atlas_app_model::{
-    ProgressionAccessPoolKind, ProgressionBrowseCategory, ProgressionDirectoryEntryView,
-    ProgressionDirectoryGroupView, ProgressionFamilyView, RecordBodyView, RecordNavigationView,
+    ProgressionBrowseCategory, ProgressionDirectoryEntryView, ProgressionDirectoryGroupView,
+    ProgressionFamilyView, ProgressionHeritageAccessView, RecordBodyView, RecordNavigationView,
 };
 use atlas_domain::{
     QueryExpression, QueryLiteral, QueryPredicate, QuerySetMatch, RecordKey, SourceRecordSummary,
@@ -258,6 +258,7 @@ pub(super) fn family(
                 .collect::<Vec<_>>();
             Ok(ProgressionFamilyView::Ancestry {
                 choices: nodes(retrieval, &choices)?,
+                feat_levels: retrieval.native_ancestry_feat_levels(key)?,
             })
         }
         Some("heritage") => {
@@ -271,24 +272,38 @@ pub(super) fn family(
             } else {
                 None
             };
-            Ok(ProgressionFamilyView::Heritage { parent, versatile })
+            let access_evidence = if versatile {
+                retrieval
+                    .read_progression(key)?
+                    .iter()
+                    .flat_map(|record| &record.ancestry_access)
+                    .map(|access| ProgressionHeritageAccessView {
+                        trait_key: access.trait_key.clone(),
+                        source: access::source_evidence(
+                            retrieval,
+                            &access.locator,
+                            "Access source",
+                            None,
+                        ),
+                    })
+                    .collect()
+            } else {
+                Vec::new()
+            };
+            Ok(ProgressionFamilyView::Heritage {
+                parent,
+                versatile,
+                access_evidence,
+            })
         }
         _ if has_trait(record, "dedication") || has_trait(record, "class-archetype") => {
-            let offers = if retrieval
-                .feat_access_from(key)?
+            let offered_levels = access::archetype_offers(retrieval, key)?
                 .iter()
-                .any(|item| matches!(item.mechanism, AccessMechanism::ArchetypeFeat { .. }))
-            {
-                access::from_pool(
-                    retrieval,
-                    record,
-                    ProgressionAccessPoolKind::ArchetypeFeats,
-                    0,
-                )?
-            } else {
-                Default::default()
-            };
-            Ok(ProgressionFamilyView::Archetype { offers })
+                .map(|route| route.mechanism.level())
+                .collect::<BTreeSet<_>>()
+                .into_iter()
+                .collect();
+            Ok(ProgressionFamilyView::Archetype { offered_levels })
         }
         _ => Ok(ProgressionFamilyView::Other),
     }

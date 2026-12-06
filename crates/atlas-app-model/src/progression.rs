@@ -19,6 +19,9 @@ pub struct ProgressionInlineLinkView {
 pub struct RecordProgressionHintView {
     pub inline_links: Vec<ProgressionInlineLinkView>,
     pub has_prerequisite_dependents: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "openapi", schema(nullable = false))]
+    pub archetype_rules: Option<RecordNavigationView>,
 }
 
 pub const PROGRESSION_PAGE_SIZE: usize = 12;
@@ -35,6 +38,8 @@ pub enum ProgressionRead {
     Prerequisites {},
     RequiredBy {
         offset: usize,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        exclude_archetype_offers: bool,
     },
     AvailableThrough {},
     AccessProviders {
@@ -63,7 +68,7 @@ pub enum ProgressionRead {
 impl ProgressionRead {
     pub fn offset(&self) -> usize {
         match self {
-            Self::RequiredBy { offset }
+            Self::RequiredBy { offset, .. }
             | Self::AccessProviders { offset }
             | Self::AncestryRoutes { offset }
             | Self::Paths { offset, .. }
@@ -120,6 +125,12 @@ pub enum ProgressionPoolId {
     ClassFeatLevel {
         level: Option<u8>,
     },
+    NativeAncestryFeatLevel {
+        level: Option<u8>,
+    },
+    ArchetypeFeatLevel {
+        level: u8,
+    },
 }
 
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
@@ -168,6 +179,8 @@ pub struct ProgressionAccessEntryView {
     pub context: Vec<ProgressionAccessContextView>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub offerings: Vec<ProgressionAccessOfferingView>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub evidence: Vec<ProgressionAccessEvidenceView>,
     pub requirements: ProgressionRequirementCoverage,
 }
 
@@ -191,6 +204,16 @@ pub struct ProgressionAccessOfferingView {
     pub level: u8,
     pub slot: String,
     pub notes: Vec<String>,
+}
+
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ProgressionAccessEvidenceView {
+    pub role: String,
+    pub location: ContentLocationView,
+    pub navigation: RecordNavigationView,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub occurrence: Option<String>,
 }
 
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
@@ -436,15 +459,24 @@ pub enum ProgressionFamilyView {
     },
     Ancestry {
         choices: Vec<ProgressionGraphNodeView>,
+        feat_levels: Vec<Option<u8>>,
     },
     Heritage {
         parent: Option<ProgressionGraphNodeView>,
         versatile: bool,
+        access_evidence: Vec<ProgressionHeritageAccessView>,
     },
     Archetype {
-        offers: ProgressionAccessPageView,
+        offered_levels: Vec<u8>,
     },
     Other,
+}
+
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ProgressionHeritageAccessView {
+    pub trait_key: String,
+    pub source: ProgressionAccessEvidenceView,
 }
 
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]

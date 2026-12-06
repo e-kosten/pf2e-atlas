@@ -127,7 +127,9 @@ fn pool_arg(pool: &ProgressionPoolId) -> Option<String> {
     match pool {
         ProgressionPoolId::Ancestry { trait_key } => Some(format!("ancestry:{trait_key}")),
         ProgressionPoolId::Access { access_pool } => Some(access_pool_name(*access_pool).into()),
-        ProgressionPoolId::ClassFeatLevel { .. } => None,
+        ProgressionPoolId::ClassFeatLevel { .. }
+        | ProgressionPoolId::NativeAncestryFeatLevel { .. }
+        | ProgressionPoolId::ArchetypeFeatLevel { .. } => None,
     }
 }
 
@@ -145,7 +147,10 @@ impl ProgressionOptions {
                 include_first_pool: true,
             },
             Direction::Prerequisites if self.offset.is_none() => ProgressionRead::Prerequisites {},
-            Direction::RequiredBy => ProgressionRead::RequiredBy { offset },
+            Direction::RequiredBy => ProgressionRead::RequiredBy {
+                offset,
+                exclude_archetype_offers: false,
+            },
             Direction::AvailableThrough => match self.access_section {
                 Some(AccessSection::Providers) => ProgressionRead::AccessProviders { offset },
                 Some(AccessSection::Ancestry) => ProgressionRead::AncestryRoutes { offset },

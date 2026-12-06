@@ -37,6 +37,7 @@ import {
   retireReferenceQueries,
 } from "../../shared/queries/referenceQueries";
 import { scopeProgressionVisit } from "../../shared/records/progressionVisit";
+import { ProgressionModeControl } from "../../shared/records/ProgressionModeControl";
 import { ProgressionError } from "../../shared/records/ProgressionError";
 import { RecordProgression } from "../../shared/records/RecordProgression";
 import { useReferenceRecordNavigation } from "../../shared/records/ReferenceHelp";
@@ -50,7 +51,6 @@ import {
   type RequirementOverview,
 } from "../../shared/records/recordExploreQueries";
 import { PaneIconButton } from "../../shared/ui/actions/PaneAction";
-import { LoadingStatus } from "../../shared/ui/LoadingStatus";
 import {
   ProgressionActivation,
   ProgressionPreparationStatus,
@@ -75,7 +75,11 @@ type WorkspaceRoot = {
   subject: ProgressionGraphSubject;
   generation: string;
 } & (
-  | { kind: "record"; detail: RecordDetailView }
+  | {
+      kind: "record";
+      detail: RecordDetailView;
+      rules?: { title: string; navigation: RecordNavigationView };
+    }
   | { kind: "requirement"; overview: RequirementOverview }
 );
 
@@ -110,7 +114,17 @@ function workspaceRoot(
       signal.throwIfAborted();
       if (!detail.progression)
         throw new AtlasApiError(404, "This record has no progression to explore.");
-      return { kind: "record", detail, subject, generation };
+      let rules: Extract<WorkspaceRoot, { kind: "record" }>["rules"];
+      if (detail.presentation.body.kind === "class") {
+        const navigation = detail.presentation.body.value.journal?.navigation;
+        if (navigation) rules = { title: "Class rules", navigation };
+      } else if (detail.progression.archetype_rules) {
+        rules = {
+          title: "Archetype rules",
+          navigation: detail.progression.archetype_rules,
+        };
+      }
+      return { kind: "record", detail, subject, generation, rules };
     },
   });
 }
@@ -455,11 +469,7 @@ export function ProgressionPage({ location }: { location: ProgressionLocation })
         mode={currentMode}
         viewControl={viewControl}
         primaryHeading={!finderOpen}
-        rules={
-          active.kind === "record" && active.detail.presentation.body.kind === "class"
-            ? active.detail.presentation.body.value.journal?.navigation
-            : undefined
-        }
+        rules={active.kind === "record" ? active.rules : undefined}
       />
     );
   }
@@ -478,7 +488,7 @@ export function ProgressionPage({ location }: { location: ProgressionLocation })
       }}
     >
       <main className="directory-page progression-page">
-        {(!active || finderOpen) && <DirectoryHeader title="Progression" />}
+        {finderOpen && <DirectoryHeader title="Progression" />}
         {location.invalid && (
           <p role="status">This progression link is invalid. Choose a subject below.</p>
         )}
@@ -489,9 +499,6 @@ export function ProgressionPage({ location }: { location: ProgressionLocation })
             onReload={onReload}
             reloadLabel="Refresh reference data"
           />
-        )}
-        {subject && root.isFetching && !active && (
-          <LoadingStatus label="Loading progression…" />
         )}
         <div
           className="progression-page__panes"
@@ -530,6 +537,25 @@ export function ProgressionPage({ location }: { location: ProgressionLocation })
                 active={tab?.active !== false}
               />
             </section>
+          )}
+          {subject && !active && !root.isError && (
+            <div className="progression-page__main progression-page__detail">
+              <ProgressionSubjectHeader
+                heading={heading}
+                finderTrigger={finderTrigger}
+                finderOpen={false}
+                onFinder={openFinder}
+                backToResults={Boolean(route.state.atlasProgressionFinderOrigin)}
+                name="Progression"
+                subject={subject}
+                mode={currentMode}
+                primaryHeading
+                preparing
+                viewControl={
+                  <ProgressionModeControl mode={currentMode ?? "list"} disabled />
+                }
+              />
+            </div>
           )}
           {active && (
             <ReferenceHelpHost generation={active.generation}>
@@ -608,6 +634,7 @@ function ProgressionSubjectHeader({
   mode,
   viewControl,
   primaryHeading,
+  preparing,
   rules,
 }: {
   heading: React.RefObject<HTMLHeadingElement | null>;
@@ -622,7 +649,8 @@ function ProgressionSubjectHeader({
   mode?: ProgressionMode;
   viewControl?: ReactNode;
   primaryHeading: boolean;
-  rules?: RecordNavigationView;
+  preparing?: boolean;
+  rules?: { title: string; navigation: RecordNavigationView };
 }) {
   const onReference = useReferenceRecordNavigation();
   const { message } = App.useApp();
@@ -661,6 +689,7 @@ function ProgressionSubjectHeader({
           ref={finderTrigger}
           type="text"
           aria-expanded={finderOpen}
+          disabled={preparing}
           onClick={onFinder}
           icon={
             backToResults || finderOpen ? (
@@ -685,6 +714,7 @@ function ProgressionSubjectHeader({
                 : "Copy progression link"
             }
             icon={<Link size={16} aria-hidden="true" />}
+            disabled={preparing}
             onClick={() => void copyLink()}
           />
         </div>
@@ -693,14 +723,14 @@ function ProgressionSubjectHeader({
             {rules && (
               <AtlasButtonLink
                 {...recordDestination({
-                  recordKey: rules.record_key,
-                  selection: rules,
+                  recordKey: rules.navigation.record_key,
+                  selection: rules.navigation,
                 })}
-                onClick={(event) => read(event, rules)}
+                onClick={(event) => read(event, rules.navigation)}
                 type="text"
                 icon={<BookOpen size={16} aria-hidden="true" />}
               >
-                Class rules
+                {rules.title}
               </AtlasButtonLink>
             )}
             {record && (
@@ -716,7 +746,11 @@ function ProgressionSubjectHeader({
           </div>
         )}
       </div>
-      {!finderOpen && <ProgressionPreparationStatus />}
+      {!finderOpen && (
+        <ProgressionPreparationStatus
+          message={preparing ? "Loading progression…" : undefined}
+        />
+      )}
     </header>
   );
 }

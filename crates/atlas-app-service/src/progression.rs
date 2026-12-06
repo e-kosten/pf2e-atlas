@@ -17,13 +17,15 @@ use atlas_app_model::{
     ProgressionWitnessView, RecordProgressionHintView, RecordRefResolutionView,
 };
 use atlas_domain::{CompanionCapability, RecordKey, SourceRecordSummary, normalize_record_name};
-use atlas_record::progression::access::AccessMechanism;
+use atlas_record::progression::access::{ARCHETYPES_JOURNAL, AccessMechanism};
 use atlas_record::progression::companions::{RouteKind, catalogs};
 use atlas_record::progression::{
     Attribute, CastingRequirement, DistinctSkillSet, PrerequisiteExpression, ProficiencyRank,
     ProficiencySubject, ProgressionRecord, SkillGroup, SpellQualification, TraditionSkillSource,
 };
-use atlas_record::source_record::{ActorSave, ClassProficiency, SourceBackedRecord};
+use atlas_record::source_record::{
+    ActorSave, ClassProficiency, SourceBackedRecord, SourceNodeView,
+};
 use atlas_search::{
     AtlasRetrievalService, GetRecordsRequest, PrerequisiteBranches, ProgressionAccessKind,
     ProgressionPage, ProgressionPathRoute, SourceRelationshipDirection,
@@ -105,9 +107,24 @@ impl AtlasAppService {
                     .tree(&key)
                     .0,
                 },
-                ProgressionRead::RequiredBy { offset } => ProgressionResult::RequiredBy {
-                    page: dependents(retrieval, &key, offset)?,
-                },
+                ProgressionRead::RequiredBy {
+                    offset,
+                    exclude_archetype_offers,
+                } => {
+                    let exclusions = if exclude_archetype_offers {
+                        access::archetype_offers(retrieval, &key)?
+                            .into_iter()
+                            .map(|offer| offer.target)
+                            .collect::<BTreeSet<_>>()
+                            .into_iter()
+                            .collect()
+                    } else {
+                        Vec::new()
+                    };
+                    ProgressionResult::RequiredBy {
+                        page: dependents_excluding(retrieval, &key, offset, &exclusions)?,
+                    }
+                }
                 ProgressionRead::AvailableThrough {} => {
                     ProgressionResult::AvailableThrough(available_through(retrieval, &record)?)
                 }
@@ -402,7 +419,17 @@ fn dependents(
     key: &RecordKey,
     offset: usize,
 ) -> AppServiceResult<ProgressionPageView> {
-    let page = retrieval.read_prerequisite_dependents(key, offset, PAGE_SIZE)?;
+    dependents_excluding(retrieval, key, offset, &[])
+}
+
+fn dependents_excluding(
+    retrieval: &AtlasRetrievalService,
+    key: &RecordKey,
+    offset: usize,
+    excluded: &[RecordKey],
+) -> AppServiceResult<ProgressionPageView> {
+    let page =
+        retrieval.read_prerequisite_dependents_excluding(key, offset, PAGE_SIZE, excluded)?;
     project_page(
         retrieval,
         page.entries
@@ -449,6 +476,14 @@ fn pool_page(
         ProgressionPoolId::ClassFeatLevel { level } => ProgressionPoolContentsView::Access {
             page: access::class_feat_level_page(retrieval, record, *level, offset)?,
         },
+        ProgressionPoolId::NativeAncestryFeatLevel { level } => {
+            ProgressionPoolContentsView::Access {
+                page: access::native_ancestry_feat_level_page(retrieval, record, *level, offset)?,
+            }
+        }
+        ProgressionPoolId::ArchetypeFeatLevel { level } => ProgressionPoolContentsView::Access {
+            page: access::archetype_feat_level_page(retrieval, record, *level, offset)?,
+        },
     };
     Ok(ProgressionPoolPageView { pool, contents })
 }
@@ -491,15 +526,6 @@ fn companion_capabilities(result: &ProgressionResult) -> BTreeSet<CompanionCapab
             );
             if let Some(preview) = &overview.pool_preview {
                 pool(preview, &mut capabilities);
-            }
-        }
-        ProgressionResult::Family {
-            contents: atlas_app_model::ProgressionFamilyView::Archetype { offers },
-        } => {
-            for entry in &offers.entries {
-                if let ProgressionRequirementCoverage::Included { tree, .. } = &entry.requirements {
-                    add(tree, &mut capabilities);
-                }
             }
         }
         ProgressionResult::Family { .. } => {}
@@ -581,8 +607,32 @@ pub(crate) fn record_hint(
             }
         }
     }
+    let archetype_rules = if retrieval.is_pf2e_record(source.key())
+        && let Some(SourceNodeView::Item(item)) = source.node_at(&[])
+        && item.traits().value().is_some_and(|traits| {
+            traits
+                .iter()
+                .any(|value| matches!(value.as_str(), "dedication" | "class-archetype"))
+        }) {
+        retrieval
+            .progression_journal_links(
+                std::slice::from_ref(source.key()),
+                Some(ARCHETYPES_JOURNAL),
+            )?
+            .remove(source.key())
+            .map(|linked| {
+                crate::definitions::record_navigation(
+                    linked.journal,
+                    vec![linked.page],
+                    retrieval.source_fingerprint(),
+                )
+            })
+    } else {
+        None
+    };
     Ok(Some(RecordProgressionHintView {
         inline_links,
+        archetype_rules,
         has_prerequisite_dependents: retrieval.progression_prerequisite_dependents(source.key())?,
     }))
 }
@@ -1502,7 +1552,10 @@ mod tests {
         );
 
         let second = read(
-            ProgressionRead::RequiredBy { offset: PAGE_SIZE },
+            ProgressionRead::RequiredBy {
+                offset: PAGE_SIZE,
+                exclude_archetype_offers: false,
+            },
             Some(focused.artifact_generation),
         );
         let ProgressionResult::RequiredBy { page } = second.result else {

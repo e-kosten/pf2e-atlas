@@ -262,6 +262,28 @@ test("keeps a typed graph visible until a new starting subject is ready", async 
     graph.getByRole("button", { name: "Trained in Medicine", exact: true }),
   ).toBeVisible();
 
+  await page.evaluate(() => {
+    const fontReady = document.fonts.ready;
+    const held = Promise.withResolvers<FontFaceSet>();
+    Object.defineProperty(document.fonts, "ready", {
+      configurable: true,
+      get: () => {
+        document.documentElement.dataset.awaitingGraphFonts = "true";
+        return held.promise;
+      },
+    });
+    document.addEventListener(
+      "release-graph-fonts",
+      () => {
+        Object.defineProperty(document.fonts, "ready", {
+          configurable: true,
+          value: fontReady,
+        });
+        void fontReady.then(held.resolve);
+      },
+      { once: true },
+    );
+  });
   const request = Promise.withResolvers<void>();
   const release = Promise.withResolvers<void>();
   await page.route("**/api/progression/subject", async (route) => {
@@ -281,8 +303,19 @@ test("keeps a typed graph visible until a new starting subject is ready", async 
     await expect(
       graph.getByRole("button", { name: "Trained in Medicine", exact: true }),
     ).toBeVisible();
+    release.resolve();
+    await page.waitForFunction(
+      () => document.documentElement.dataset.awaitingGraphFonts === "true",
+    );
+    await expect(
+      graph.getByRole("button", { name: "Trained in Medicine", exact: true }),
+    ).toBeVisible();
+    await expect(
+      page.getByRole("heading", { name: "Expert in Medicine", exact: true, level: 1 }),
+    ).toHaveCount(0);
   } finally {
     release.resolve();
+    await page.evaluate(() => document.dispatchEvent(new Event("release-graph-fonts")));
   }
   await expect(
     page.getByRole("heading", { name: "Expert in Medicine", exact: true, level: 1 }),
@@ -613,4 +646,91 @@ test("holds a Graph when preparing its List fails and retries in place", async (
   await expect(page.getByRole("heading", { name: "Heritage choices" })).toHaveCount(0);
   await page.getByRole("button", { name: "Retry", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Heritage choices" })).toBeVisible();
+});
+
+test("paginates only the selected ancestry feat level and opens exact evidence", async ({
+  page,
+}) => {
+  await page.goto("/characters/progression?record=ancestries%3ABYj5ZvlXZdpaEgA6");
+  const choices = page.getByRole("region", { name: "Heritage choices" });
+  const feats = page.getByRole("region", { name: "Ancestry feats" });
+  await expect(
+    choices.getByRole("link", { name: "Ancient-Blooded Dwarf" }),
+  ).toBeVisible();
+  const firstLevel = feats.getByRole("list", { name: "Level 1", exact: true });
+  const rows = firstLevel.locator(":scope > li");
+  await expect(rows).toHaveCount(12);
+  const evidence = rows.filter({ hasText: "Adaptive Vision" }).getByRole("link", {
+    name: "Ancestry trait binding",
+  });
+  await evidence.click();
+  const drawer = page.getByRole("dialog");
+  await expect(
+    drawer.getByText("Ancient-Blooded Dwarf", { exact: true }).first(),
+  ).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(evidence).toBeFocused();
+  await feats.getByRole("button", { name: "More feats at this level" }).click();
+  await expect(rows).toHaveCount(19);
+  await expect(
+    feats.getByRole("button", { name: "More feats at this level" }),
+  ).toHaveCount(0);
+  await feats.getByRole("combobox", { name: "Ancestry feat level" }).click();
+  await page.getByRole("option", { name: "Level 5", exact: true }).click();
+  await expect(
+    feats.getByRole("list", { name: "Level 5", exact: true }).locator(":scope > li"),
+  ).toHaveCount(9);
+  await expect(firstLevel).toHaveCount(0);
+  await expect(page.getByRole("heading", { name: "Outgoing connections" })).toHaveCount(
+    0,
+  );
+});
+
+test("groups archetype offers by offered level and keeps their requirement and source", async ({
+  page,
+}) => {
+  const root = "/characters/progression?record=";
+  await page.goto(`${root}feats-srd%3A5npovgLMUlvtot2J`);
+  const feats = page.getByRole("region", { name: "Archetype feats" });
+  const combatGrab = feats
+    .getByRole("list", { name: "Level 4", exact: true })
+    .locator(":scope > li")
+    .filter({ hasText: "Combat Grab" });
+  await expect(combatGrab).toHaveCount(1);
+  await expect(combatGrab.getByText("Feat level 2", { exact: true })).toBeVisible();
+  const offer = combatGrab.getByRole("link", { name: "Offer source", exact: true });
+  await offer.click();
+  const drawer = page.getByRole("dialog");
+  await expect(drawer.getByText("Wrestler", { exact: true }).first()).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(offer).toBeFocused();
+  await expect(page.getByRole("heading", { name: "Outgoing connections" })).toHaveCount(
+    0,
+  );
+
+  await page.goto(`${root}feats-srd%3AMJg24e9fJd7OASvF`);
+  await expect(
+    feats.getByRole("link", { name: "Treat Condition", exact: true }),
+  ).toHaveCount(1);
+  await expect(
+    page.getByRole("heading", { name: "Required by", exact: true }),
+  ).toHaveCount(0);
+  const picker = feats.getByRole("combobox", { name: "Offered feat level" });
+  await picker.click();
+  await page.getByRole("option", { name: "Level 6", exact: true }).click();
+  await expect(
+    feats.getByRole("link", { name: "Holistic Care", exact: true }),
+  ).toHaveCount(1);
+  await picker.click();
+  await page.getByRole("option", { name: "Level 16", exact: true }).click();
+  const resuscitate = feats
+    .locator("ul[aria-label] > li")
+    .filter({ hasText: "Resuscitate" });
+  await expect(resuscitate).toHaveCount(1);
+  await expect(
+    resuscitate.getByText("Requires Medic Dedication", { exact: true }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("heading", { name: "Required by", exact: true }),
+  ).toHaveCount(0);
 });

@@ -133,14 +133,7 @@ export function ProgressionFinder({
     resetScroll.current = false;
     if (results.current) results.current.scrollTop = 0;
     setBookmark({ scroll: 0 });
-  }, [
-    active,
-    input,
-    pendingText,
-    query.isPending,
-    query.isPlaceholderData,
-    setBookmark,
-  ]);
+  }, [active, waitingForResults, setBookmark]);
 
   useEffect(() => {
     if (!active || !focusSearch || returningFromRules) return;

@@ -1036,7 +1036,7 @@
   color: var(--muted);
   font-size: 0.875em;
 }
-.record-progression__class-layout {
+.record-progression__family-layout {
   display: grid;
   align-items: start;
   gap: var(--space-section);
@@ -1045,30 +1045,37 @@
 .record-progression__class-advancement {
   min-inline-size: 0;
 }
-.record-progression__class-layout:has(> section) {
+.record-progression__family-layout[data-paired="true"] {
   grid-template-columns: minmax(0, 1fr);
 }
 .record-progression__jump-to-feats.ant-btn {
   padding-inline: 0;
   margin-block-end: var(--space-micro);
 }
-.record-progression__class-feat-level {
+.record-progression__feat-level {
   min-inline-size: min(100%, 9rem);
 }
-.record-progression__class-feat-heading {
+.record-progression__feat-heading {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  justify-content: space-between;
   gap: var(--space-control);
 }
 @container progression-detail (min-width: 54rem) {
-  .record-progression__class-layout:has(> section) {
+  .record-progression__family-layout[data-paired="true"] {
     grid-template-columns: minmax(0, 3fr) minmax(17rem, 2fr);
   }
   .record-progression__jump-to-feats.ant-btn {
     display: none;
   }
+}
+.record-progression__access-evidence {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-micro) var(--space-control);
+  padding: 0;
+  margin: 0;
+  list-style: none;
 }
 .record-progression__name .inline-context-tail--rich {
   column-gap: var(--space-control);

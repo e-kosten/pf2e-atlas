@@ -89,16 +89,14 @@ export function ProgressionPreparationStatus({ message }: { message?: string }) 
 
 export function ProgressionSectionJumps({
   sections,
+  label = "Connection directions",
 }: {
   sections: { id: string; label: string }[];
+  label?: string;
 }) {
   if (sections.length < 2) return null;
   return (
-    <div
-      className="progression-subject-list__jumps"
-      role="group"
-      aria-label="Connection directions"
-    >
+    <div className="progression-subject-list__jumps" role="group" aria-label={label}>
       {sections.map(({ id, label }) => (
         <Button
           key={id}
