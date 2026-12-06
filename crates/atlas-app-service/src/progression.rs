@@ -1444,6 +1444,23 @@ fn casting_label(requirement: &CastingRequirement) -> String {
 }
 
 #[cfg(test)]
+fn graph_preparation() -> atlas_search::test_support::ReferencePreparation {
+    use atlas_search::ReferenceCoverage;
+    use atlas_search::test_support::{ReferencePreparation, hash, reference_inventory_identity};
+    let (expected_entry_count, entry_keys_sha256) =
+        reference_inventory_identity(std::iter::empty()).unwrap();
+    ReferencePreparation {
+        source_package: Some("pf2e".into()),
+        pack_systems: BTreeMap::new(),
+        recipe: "graph-test/v1".into(),
+        input_hash: hash(b"progression graph"),
+        coverage: ReferenceCoverage::TraitsOnly,
+        expected_entry_count,
+        entry_keys_sha256,
+    }
+}
+
+#[cfg(test)]
 mod tests {
     use super::*;
     use atlas_record::progression::TextRange;
@@ -1492,7 +1509,7 @@ mod tests {
         use crate::executor::RetrievalExecutor;
         use crate::test_support::fixture_worker_with_executor;
         use atlas_record::progression::{ProgressionIndex, prepare};
-        use atlas_search::test_support::{open_source_fixture, record};
+        use atlas_search::test_support::{input, open_input_fixture, record};
         use serde_json::json;
 
         let fixture = fixture_worker_with_executor(RetrievalExecutor::from_test_fixture_factory(
@@ -1533,7 +1550,13 @@ mod tests {
                         &entry.content,
                     );
                 }
-                Ok(open_source_fixture(records, false)?)
+                let mut input = input(records, false);
+                input.context.reference_preparation = Some(graph_preparation());
+                let preparation = input.context.preparation_sha256().unwrap();
+                for entry in &mut input.records {
+                    entry.preparation_context_hash.clone_from(&preparation);
+                }
+                Ok(open_input_fixture(input)?)
             },
         ));
         let service = &fixture.worker;

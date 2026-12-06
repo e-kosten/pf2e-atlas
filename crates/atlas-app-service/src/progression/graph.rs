@@ -593,26 +593,10 @@ pub(super) fn invalid_artifact(error: impl ToString) -> atlas_search::SearchErro
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::progression::graph_preparation;
     use atlas_record::progression::{ProgressionIndex, prepare};
-    use atlas_search::ReferenceCoverage;
-    use atlas_search::test_support::{
-        ReferencePreparation, hash, input, open_input_fixture, record, reference_inventory_identity,
-    };
+    use atlas_search::test_support::{input, open_input_fixture, record};
     use serde_json::json;
-
-    fn graph_preparation() -> ReferencePreparation {
-        let (expected_entry_count, entry_keys_sha256) =
-            reference_inventory_identity(std::iter::empty()).unwrap();
-        ReferencePreparation {
-            source_package: Some("pf2e".into()),
-            pack_systems: BTreeMap::new(),
-            recipe: "graph-test/v1".into(),
-            input_hash: hash(b"progression graph"),
-            coverage: ReferenceCoverage::TraitsOnly,
-            expected_entry_count,
-            entry_keys_sha256,
-        }
-    }
 
     #[test]
     fn special_companion_access_preserves_the_provider_restriction_in_both_directions() {

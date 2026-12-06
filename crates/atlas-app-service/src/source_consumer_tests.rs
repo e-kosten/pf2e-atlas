@@ -1235,6 +1235,7 @@ fn editor_metadata_preserves_catalog_authority_and_orders_common_product_fields(
             "Has a description",
             "Has dependents",
             "Has prerequisites",
+            "Has progression",
             "Level"
         ]
     );
