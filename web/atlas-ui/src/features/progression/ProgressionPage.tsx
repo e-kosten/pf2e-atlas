@@ -36,6 +36,7 @@ import {
   referenceQueryMeta,
   retireReferenceQueries,
 } from "../../shared/queries/referenceQueries";
+import { scopeProgressionVisit } from "../../shared/records/progressionVisit";
 import { ProgressionError } from "../../shared/records/ProgressionError";
 import { RecordProgression } from "../../shared/records/RecordProgression";
 import { useReferenceRecordNavigation } from "../../shared/records/ReferenceHelp";
@@ -326,20 +327,47 @@ export function ProgressionPage({ location }: { location: ProgressionLocation })
         workspaceRoot(client, generation, intent.destination),
       );
       const mode = intent.mode ?? currentMode ?? route.state.atlasProgressionFinderMode;
-      if (next.kind === "record") {
-        const key = next.detail.selected.record_key;
-        if (mode === "graph") {
-          await client.fetchQuery(
-            progressionQuery(key, generation, {
-              kind: "graph",
-              subject: { kind: "record", record_key: key },
-              direction: "incoming",
-              offset: 0,
-            }),
+      let seedGraph: ((client: QueryClient, visit: string) => void) | undefined;
+      if (mode === "graph") {
+        const host = canFocusTabElement(content.current)
+          ? content.current
+          : finderRegion.current;
+        if (!host || !current()) return;
+        const session = import("../../shared/records/ProgressionGraph");
+        if (next.kind === "record") {
+          const key = next.detail.selected.record_key;
+          const [{ prepareProgressionGraph }, overview, incoming] = await Promise.all([
+            session,
+            client.fetchQuery(progressionQuery(key, generation, { kind: "overview" })),
+            client.fetchQuery(
+              progressionQuery(key, generation, {
+                kind: "graph",
+                subject: { kind: "record", record_key: key },
+                direction: "incoming",
+                offset: 0,
+              }),
+            ),
+          ]);
+          if (!current()) return;
+          seedGraph = await prepareProgressionGraph(
+            {
+              kind: "record",
+              detail: next.detail,
+              overview,
+              incoming: incoming.result.page,
+              incomingSettled: true,
+            },
+            host,
           );
         } else {
-          await client.fetchQuery(progressionListQuery(client, key, generation));
+          const { prepareProgressionGraph } = await session;
+          if (!current()) return;
+          seedGraph = await prepareProgressionGraph(next, host);
         }
+      } else if (next.kind === "record") {
+        await client.fetchQuery(
+          progressionListQuery(client, next.detail.selected.record_key, generation),
+        );
       }
       if (!current()) return;
       if (subject && intent.trigger instanceof HTMLAnchorElement) {
@@ -376,13 +404,15 @@ export function ProgressionPage({ location }: { location: ProgressionLocation })
         )
           return;
       }
+      const nextVisit = crypto.randomUUID();
+      seedGraph?.(client, scopeProgressionVisit(router, nextVisit));
       requestedFocus.current = identity(next.subject);
       setPending(undefined);
       await router.navigate({
         ...progressionDestination(next.subject, mode),
         resetScroll: false,
         state: {
-          atlasProgressionVisit: crypto.randomUUID(),
+          atlasProgressionVisit: nextVisit,
           atlasProgressionFinderOrigin: finderVisit,
         },
       });

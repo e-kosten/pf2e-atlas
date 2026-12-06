@@ -97,6 +97,8 @@ import {
 import { ProgressionSubjectLink } from "./ProgressionSubjectLink";
 import "./progressionGraph.css";
 
+export { prepareProgressionGraph } from "./progressionGraphSession";
+
 const graphTooltipMedia = "(hover: hover)";
 
 function subscribeToGraphTooltipMedia(notify: () => void) {

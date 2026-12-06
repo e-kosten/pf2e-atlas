@@ -550,6 +550,59 @@ async function arrange(
   return candidate("reflow");
 }
 
+function initialProgressionGraph(root: ProgressionGraphRoot) {
+  if (root.kind === "record") {
+    if (!root.overview || !root.incomingSettled) return;
+    const graph = startGraph(
+      root.overview.record.navigation,
+      root.overview.result.prerequisites,
+      root.detail.record.title,
+      root.detail.record.level ?? undefined,
+    );
+    const incoming = root.incoming;
+    if (!incoming?.record_routes?.length) return graph;
+    const paths: GraphBranchPage = {
+      kind: "paths",
+      direction: "incoming",
+      page: { entries: incoming.record_routes },
+    };
+    return expandGraphBranch(graph, graph.nodes.get(graph.anchor)!, [paths]) ?? graph;
+  }
+  const item = graphNodeItem(root.overview.node);
+  const graph = startGraphForItem(item);
+  const initial: GraphBranchPage = {
+    kind: "graph",
+    subject: root.overview.node.subject,
+    direction: "incoming",
+    offset: 0,
+    page: root.overview.incoming,
+  };
+  // Keep broad requirements readable in the inspector until a route is chosen.
+  return [...branchChoices(item, initial)].length <= 4
+    ? (expandGraphBranch(graph, item, [initial]) ?? graph)
+    : graph;
+}
+
+export async function prepareProgressionGraph(
+  root: ProgressionGraphRoot,
+  host: HTMLElement,
+) {
+  const graph = initialProgressionGraph(root);
+  if (!graph) throw new Error("Progression graph data is incomplete.");
+  const frame = await arrange(graph, host, readGraphOrientation());
+  if (!frame) throw new GraphClearanceError();
+  const generation =
+    root.kind === "record" ? root.detail.artifact_generation : root.generation;
+  const selection =
+    root.kind === "record" ? root.detail.selected : root.overview.node.subject;
+  return (client: QueryClient, visit: string) => {
+    client.setQueryData<SavedView>(
+      progressionVisitKey(visit, generation, selection, "graph"),
+      { frame },
+    );
+  };
+}
+
 /** The committed view survives the visit; requests and queued commits belong to the attachment. */
 export function useProgressionGraph(
   root: ProgressionGraphRoot,
@@ -569,38 +622,7 @@ export function useProgressionGraph(
     root.kind === "record"
       ? recordId(root.detail.selected)
       : subjectId(root.overview.node.subject);
-  const initialGraph = useMemo(() => {
-    if (root.kind === "record") {
-      if (!root.overview || !root.incomingSettled) return;
-      const graph = startGraph(
-        root.overview.record.navigation,
-        root.overview.result.prerequisites,
-        root.detail.record.title,
-        root.detail.record.level ?? undefined,
-      );
-      const incoming = root.incoming;
-      if (!incoming?.record_routes?.length) return graph;
-      const paths: GraphBranchPage = {
-        kind: "paths",
-        direction: "incoming",
-        page: { entries: incoming.record_routes },
-      };
-      return expandGraphBranch(graph, graph.nodes.get(graph.anchor)!, [paths]) ?? graph;
-    }
-    const item = graphNodeItem(root.overview.node);
-    const graph = startGraphForItem(item);
-    const initial: GraphBranchPage = {
-      kind: "graph",
-      subject: root.overview.node.subject,
-      direction: "incoming",
-      offset: 0,
-      page: root.overview.incoming,
-    };
-    // Keep broad requirements readable in the inspector until a route is chosen.
-    return [...branchChoices(item, initial)].length <= 4
-      ? (expandGraphBranch(graph, item, [initial]) ?? graph)
-      : graph;
-  }, [root]);
+  const initialGraph = useMemo(() => initialProgressionGraph(root), [root]);
   const { data: saved } = useQuery({
     ...progressionVisitQueryOptions,
     queryKey: key,
