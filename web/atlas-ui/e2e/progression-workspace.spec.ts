@@ -162,7 +162,7 @@ test("Back from a companion restores the finder instead of Commander", async ({
   const familiar = finder.getByRole("link", { name: "Familiar", exact: true });
   await familiar.click();
   await expect(
-    page.getByRole("heading", { name: "A familiar", level: 2 }),
+    page.getByRole("heading", { name: "A familiar", level: 1 }),
   ).toBeVisible();
   await page.goBack();
   await expect(page).toHaveURL(/\/characters\/progression$/);
@@ -171,7 +171,7 @@ test("Back from a companion restores the finder instead of Commander", async ({
   await expect(page.getByRole("heading", { name: "Commander" })).toHaveCount(0);
   await page.goForward();
   await expect(
-    page.getByRole("heading", { name: "A familiar", level: 2 }),
+    page.getByRole("heading", { name: "A familiar", level: 1 }),
   ).toBeVisible();
 });
 
@@ -285,7 +285,7 @@ test("keeps a typed graph visible until a new starting subject is ready", async 
     release.resolve();
   }
   await expect(
-    page.getByRole("heading", { name: "Expert in Medicine", exact: true, level: 2 }),
+    page.getByRole("heading", { name: "Expert in Medicine", exact: true, level: 1 }),
   ).toBeVisible();
   await expect(
     graph.getByRole("button", { name: "Expert in Medicine", exact: true }),
@@ -525,4 +525,92 @@ test("shows real class grants and keeps a long exact level together", async ({
     training.getByRole("link", { name: "Trained in Arcana", exact: true }),
   ).toBeVisible();
   await expect(page.getByRole("heading", { name: "Class archetypes" })).toBeVisible();
+});
+
+test("holds a cold ancestry List until its heritage sections are ready", async ({
+  page,
+}) => {
+  const requested = Promise.withResolvers<void>();
+  const release = Promise.withResolvers<void>();
+  await page.route("**/api/records/progression", async (route) => {
+    if (route.request().postDataJSON().read.kind === "family") {
+      requested.resolve();
+      await release.promise;
+    }
+    await route.continue();
+  });
+  try {
+    await page.goto("/characters/progression?record=ancestries%3ABYj5ZvlXZdpaEgA6");
+    await requested.promise;
+    await expect(page.getByRole("heading", { name: "Dwarf", level: 1 })).toBeVisible();
+    await expect(
+      page.getByRole("heading", { name: "Outgoing connections" }),
+    ).toHaveCount(0);
+    await expect(
+      page.getByRole("link", { name: "Ancient-Blooded Dwarf", exact: true }),
+    ).toHaveCount(0);
+  } finally {
+    release.resolve();
+  }
+  await expect(page.getByRole("heading", { name: "Heritage choices" })).toBeVisible();
+  await expect(
+    page.getByRole("link", { name: "Ancient-Blooded Dwarf", exact: true }),
+  ).toHaveCount(1);
+});
+
+test("keeps a delayed directory switch from shifting its old rows", async ({
+  page,
+}) => {
+  await page.goto("/characters/progression");
+  await page.getByRole("button", { name: "Classes", exact: true }).click();
+  const wizard = page.getByRole("link", { name: "Wizard", exact: true });
+  await wizard.waitFor();
+  const before = await wizard.evaluate((link) => link.getBoundingClientRect().top);
+  const requested = Promise.withResolvers<void>();
+  const release = Promise.withResolvers<void>();
+  await page.route("**/api/progression/find", async (route) => {
+    if (route.request().postDataJSON().input.category === "ancestries") {
+      requested.resolve();
+      await release.promise;
+    }
+    await route.continue();
+  });
+  try {
+    await page.getByRole("button", { name: "Ancestries", exact: true }).click();
+    await requested.promise;
+    await expect(page.getByText("Updating results for Ancestries…")).toBeVisible();
+    expect(
+      await wizard.evaluate((link) => link.getBoundingClientRect().top),
+    ).toBeCloseTo(before, 0);
+  } finally {
+    release.resolve();
+  }
+  await expect(page.getByRole("link", { name: "Dwarf", exact: true })).toBeVisible();
+});
+
+test("holds a Graph when preparing its List fails and retries in place", async ({
+  page,
+}) => {
+  await page.goto(
+    "/characters/progression?record=ancestries%3ABYj5ZvlXZdpaEgA6&view=graph",
+  );
+  const graph = page.locator(".progression-graph__viewport");
+  await expect(graph).toBeVisible();
+  let failures = 0;
+  await page.route("**/api/records/progression", async (route) => {
+    if (route.request().postDataJSON().read.kind === "family" && failures++ === 0) {
+      await route.fulfill({
+        status: 400,
+        json: { code: "invalid_request", message: "Ancestry sections could not load." },
+      });
+    } else {
+      await route.continue();
+    }
+  });
+  await page.getByText("List", { exact: true }).click();
+  await expect(page.getByRole("alert")).toContainText("Unable to load progression");
+  await expect(graph).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Heritage choices" })).toHaveCount(0);
+  await page.getByRole("button", { name: "Retry", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "Heritage choices" })).toBeVisible();
 });

@@ -1,6 +1,7 @@
 import {
   CancelledError,
   isCancelledError,
+  infiniteQueryOptions,
   queryOptions,
   type QueryClient,
 } from "@tanstack/react-query";
@@ -118,6 +119,90 @@ export function progressionQuery<Read extends ProgressionRead>(
     queryFn: ({ signal }) => loadProgression(recordKey, generation, read, signal),
     staleTime: Infinity,
     retry: false,
+  });
+}
+
+export function progressionAccessQuery(
+  recordKey: string,
+  generation: string,
+  pool?: ProgressionPoolId,
+) {
+  const read = pool
+    ? ({ kind: "pool", pool } as const)
+    : ({ kind: "access_providers" } as const);
+  return infiniteQueryOptions({
+    meta: referenceQueryMeta,
+    queryKey: ["progression", generation, recordKey, "pages", read],
+    initialPageParam: 0,
+    staleTime: Infinity,
+    retry: false,
+    queryFn: async ({ signal, pageParam }) => {
+      const { result, companion_acquisition } = await loadProgression(
+        recordKey,
+        generation,
+        { ...read, offset: pageParam },
+        signal,
+      );
+      const page =
+        result.kind === "pool"
+          ? result.contents.kind === "access"
+            ? result.contents.page
+            : undefined
+          : result.page;
+      if (!page) throw invalidProgressionResponse();
+      return {
+        page,
+        companionAcquisition: companion_acquisition ?? [],
+        featLevel: pool?.kind === "class_feat_level" ? pool.level : undefined,
+      };
+    },
+    getNextPageParam: ({ page }) => page.next_offset ?? undefined,
+  });
+}
+
+export function progressionListQuery(
+  client: QueryClient,
+  recordKey: string,
+  generation: string,
+  rememberedLevel?: number | null,
+) {
+  return queryOptions({
+    queryKey: [
+      "progression",
+      generation,
+      recordKey,
+      "list-ready",
+      rememberedLevel === undefined ? "default" : rememberedLevel,
+    ],
+    meta: referenceQueryMeta,
+    staleTime: Infinity,
+    retry: false,
+    queryFn: async ({ signal }) => {
+      const [overview, familyView] = await Promise.all([
+        client.fetchQuery(
+          progressionQuery(recordKey, generation, { kind: "overview" }),
+        ),
+        client.fetchQuery(progressionQuery(recordKey, generation, { kind: "family" })),
+      ]);
+      signal.throwIfAborted();
+      const family = familyView.result.contents;
+      if (family.kind === "class") {
+        const level =
+          rememberedLevel !== undefined && family.feat_levels.includes(rememberedLevel)
+            ? rememberedLevel
+            : family.feat_levels[0];
+        if (level !== undefined) {
+          await client.fetchInfiniteQuery(
+            progressionAccessQuery(recordKey, generation, {
+              kind: "class_feat_level",
+              level,
+            }),
+          );
+          signal.throwIfAborted();
+        }
+      }
+      return { overview, family };
+    },
   });
 }
 

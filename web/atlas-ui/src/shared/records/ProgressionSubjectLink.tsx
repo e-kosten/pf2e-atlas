@@ -5,7 +5,7 @@ import { progressionDestination } from "../../app/destinations";
 import { isPrimaryActivation } from "../../app/navigation";
 import type { ProgressionMode } from "../../app/progressionLocation";
 import type { ProgressionGraphSubject } from "../../generated/atlas";
-import { LoadingStatus } from "../ui/LoadingStatus";
+import { useDelayedLoading } from "../ui/LoadingStatus";
 
 export type SubjectActivation = {
   destination: ProgressionGraphSubject;
@@ -64,19 +64,27 @@ export function ProgressionSubjectLink({
       >
         {children}
       </AtlasLink>
-      {local &&
-        (pending.failed ? (
-          <span className="progression-subject-feedback" role="alert">
-            Could not open {pending.label}.{" "}
-            <Button size="small" onClick={context.retry}>
-              {pending.refresh ? "Refresh reference data" : "Retry"}
-            </Button>
-          </span>
-        ) : (
-          <LoadingStatus label={`Opening ${pending.label}…`} />
-        ))}
+      {local && pending.failed && (
+        <span className="progression-subject-feedback" role="alert">
+          Could not open {pending.label}.{" "}
+          <Button size="small" onClick={context.retry}>
+            {pending.refresh ? "Refresh reference data" : "Retry"}
+          </Button>
+        </span>
+      )}
     </>
   );
+}
+
+export function ProgressionPreparationStatus({ message }: { message?: string }) {
+  const pending = useContext(ProgressionActivation)?.pending;
+  const text = pending && !pending.failed ? `Opening ${pending.label}…` : message;
+  const visible = useDelayedLoading(Boolean(text), pending);
+  return visible && text ? (
+    <div className="progression-preparation-status" role="status" title={text}>
+      {text}
+    </div>
+  ) : null;
 }
 
 export function ProgressionSectionJumps({

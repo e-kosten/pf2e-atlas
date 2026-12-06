@@ -1,4 +1,4 @@
-import { Button, Segmented, Select } from "antd";
+import { Button, Select } from "antd";
 import {
   Fragment,
   lazy,
@@ -30,6 +30,7 @@ import {
   navigateDestination,
 } from "../../app/navigation";
 import { useAtlasRouter } from "../../app/router";
+import { canFocusTabElement, useDesktopTab } from "../../app/DesktopTabContext";
 import type {
   CompanionAcquisitionView,
   CompanionOptionView,
@@ -56,6 +57,7 @@ import { InlineContext, InlineIconLink } from "../ui/actions/InlineAction";
 import { PaneIconButton } from "../ui/actions/PaneAction";
 import type { RecordReferenceHandler } from "./PreparedContent";
 import { ProgressionError } from "./ProgressionError";
+import { ProgressionModeControl } from "./ProgressionModeControl";
 import { ClassAdvancement } from "./ReferenceProfiles";
 import {
   ProgressionSectionJumps,
@@ -77,6 +79,8 @@ import {
 import {
   invalidProgressionResponse,
   loadProgression,
+  progressionAccessQuery,
+  progressionListQuery,
   progressionQuery,
 } from "./recordExploreQueries";
 
@@ -167,14 +171,44 @@ export function RecordProgression({
     initialData: entry,
     enabled: false,
   });
+  const tab = useDesktopTab();
+  const activeStage = tab?.active === false ? undefined : (tab?.activation ?? 0);
   const [graphSwitch, setGraphSwitch] = useState<{
     key: typeof viewKey;
+    activation?: number;
     listOffset: number;
-    status: "preparing" | "canceled";
+    status: "preparing" | "canceled" | "failed";
+    error?: unknown;
+    retry?: () => void;
   }>();
-  const currentSwitch = graphSwitch?.key === viewKey ? graphSwitch : undefined;
+  const [listSwitch, setListSwitch] = useState<{
+    key: typeof viewKey;
+    activation?: number;
+    error?: unknown;
+  }>();
+  const listRequest = useRef(0);
+  useLayoutEffect(
+    () => () => {
+      listRequest.current++;
+    },
+    [activeStage, viewKey],
+  );
+  const currentList =
+    activeStage !== undefined &&
+    listSwitch?.key === viewKey &&
+    listSwitch.activation === activeStage
+      ? listSwitch
+      : undefined;
+  const currentSwitch =
+    activeStage !== undefined &&
+    graphSwitch?.key === viewKey &&
+    graphSwitch.activation === activeStage
+      ? graphSwitch
+      : undefined;
   const preparingGraph = view.mode === "list" && currentSwitch?.status === "preparing";
-  const requestedMode = preparingGraph ? "graph" : view.mode;
+  const stagingGraph =
+    view.mode === "list" && (preparingGraph || currentSwitch?.status === "failed");
+  const requestedMode = !workspace && preparingGraph ? "graph" : view.mode;
   const canceledOffset =
     view.mode === "list" && currentSwitch?.status === "canceled"
       ? currentSwitch.listOffset
@@ -357,9 +391,29 @@ export function RecordProgression({
     },
     [client, onWorkspaceMode, viewKey],
   );
+  const standalone = Boolean(workspace);
   const showPreparedGraph = useCallback(
-    () => commitMode("graph", currentSwitch?.listOffset),
-    [commitMode, currentSwitch?.listOffset],
+    (error?: unknown, retry?: () => void) => {
+      if (
+        standalone &&
+        (!canFocusTabElement(surface.current) ||
+          client.getQueryData<{ artifact_generation?: string }>(["readiness"])
+            ?.artifact_generation !== generation)
+      ) {
+        setGraphSwitch(undefined);
+        return;
+      }
+      if (error && standalone) {
+        setGraphSwitch((active) =>
+          active && active.error !== error
+            ? { ...active, status: "failed", error, retry }
+            : active,
+        );
+        return;
+      }
+      commitMode("graph", currentSwitch?.listOffset);
+    },
+    [client, commitMode, currentSwitch?.listOffset, generation, standalone],
   );
   if (!detail.progression) {
     return <p>No linked progression is available for this record.</p>;
@@ -391,10 +445,48 @@ export function RecordProgression({
     });
   }
 
+  function cancelMode() {
+    listRequest.current++;
+    setListSwitch(undefined);
+    if (currentSwitch && stagingGraph)
+      setGraphSwitch({ ...currentSwitch, status: "canceled" });
+  }
+
+  function prepareList() {
+    const request = ++listRequest.current;
+    setListSwitch({ key: viewKey, activation: activeStage });
+    const current = () =>
+      request === listRequest.current &&
+      canFocusTabElement(surface.current) &&
+      client.getQueryData<{ artifact_generation?: string }>(["readiness"])
+        ?.artifact_generation === generation;
+    void client
+      .fetchQuery(
+        progressionListQuery(
+          client,
+          selection.record_key,
+          generation,
+          view.classFeatLevel,
+        ),
+      )
+      .then(() => {
+        if (!current()) return;
+        setListSwitch(undefined);
+        setGraphSwitch(undefined);
+        commitMode("list");
+      })
+      .catch((error: unknown) => {
+        if (current()) setListSwitch({ key: viewKey, activation: activeStage, error });
+      });
+  }
+
   function changeMode(mode: ProgressionMode) {
+    if (mode === view.mode) {
+      cancelMode();
+      return;
+    }
     if (mode === "graph") {
-      if (view.mode !== "list" || preparingGraph) return;
-      // The wider graph frame can shorten the visible List and clamp its scroll offset.
+      if (preparingGraph) return;
       const pending = pendingReaderRestore.current;
       const pendingOffset =
         pending?.key === viewKey && pending.mode === "list"
@@ -402,9 +494,14 @@ export function RecordProgression({
           : undefined;
       const listOffset =
         pendingOffset ?? progressionScroller(surface.current)?.scrollTop ?? 0;
-      setGraphSwitch({ key: viewKey, status: "preparing", listOffset });
-    } else if (preparingGraph && currentSwitch) {
-      setGraphSwitch({ ...currentSwitch, status: "canceled" });
+      setGraphSwitch({
+        key: viewKey,
+        activation: activeStage,
+        status: "preparing",
+        listOffset,
+      });
+    } else if (workspace) {
+      if (!currentList || currentList.error) prepareList();
     } else {
       setGraphSwitch(undefined);
       commitMode("list");
@@ -412,24 +509,46 @@ export function RecordProgression({
   }
 
   const viewControl = (
-    <div className="record-progression__mode">
-      <Segmented<ProgressionMode>
-        aria-label="Progression view"
-        value={requestedMode}
-        options={[
-          { label: "List", value: "list" },
-          { label: "Graph", value: "graph" },
-        ]}
-        onChange={changeMode}
-      />
-      {preparingGraph && (
-        <LoadingStatus label="Loading progression graph…" showLabel={false} />
-      )}
-    </div>
+    <ProgressionModeControl
+      mode={requestedMode}
+      pending={
+        preparingGraph
+          ? "graph"
+          : currentList && !currentList.error
+            ? "list"
+            : undefined
+      }
+      onChange={changeMode}
+      onCancel={cancelMode}
+    />
   );
+  const modeError =
+    view.mode === "graph"
+      ? currentList?.error
+      : currentSwitch?.status === "failed"
+        ? currentSwitch.error
+        : undefined;
   return (
     <div className="record-progression__view" data-mode={requestedMode} ref={surface}>
       {workspace?.header ? workspace.header(viewControl) : viewControl}
+      {modeError != null && (
+        <ProgressionError
+          error={modeError}
+          retry={() => {
+            if (view.mode === "graph") prepareList();
+            else if (currentSwitch?.retry) {
+              setGraphSwitch({
+                ...currentSwitch,
+                status: "preparing",
+                error: undefined,
+              });
+              currentSwitch.retry();
+            } else changeMode("graph");
+          }}
+          onReload={onReload}
+          reloadLabel={reloadLabel}
+        />
+      )}
       {view.mode === "list" && (
         <ProgressionList
           selection={detail.selected}
@@ -458,7 +577,7 @@ export function RecordProgression({
           reloadLabel={reloadLabel}
         />
       )}
-      {requestedMode === "graph" && (
+      {(view.mode === "graph" || stagingGraph) && (
         <Suspense
           fallback={
             preparingGraph ? null : <LoadingStatus label="Loading progression graph…" />
@@ -476,7 +595,7 @@ export function RecordProgression({
             reloadLabel={reloadLabel}
             onList={() => changeMode("list")}
             onFollow={followGraph}
-            onPrepared={preparingGraph ? showPreparedGraph : undefined}
+            onPrepared={stagingGraph ? showPreparedGraph : undefined}
           />
         </Suspense>
       )}
@@ -527,23 +646,24 @@ function ProgressionList({
   const prerequisitesId = useId();
   const dependentsId = useId();
   const accessId = useId();
-  const query = useQuery(
-    progressionQuery(selection.record_key, context.generation, { kind: "overview" }),
-  );
-  const family = useQuery({
-    ...progressionQuery(selection.record_key, context.generation, { kind: "family" }),
+  const client = useQueryClient();
+  const [initialLevel] = useState(classFeatLevel);
+  const overview = useQuery({
+    ...progressionQuery(selection.record_key, context.generation, { kind: "overview" }),
+    enabled: !context.workspace,
+  });
+  const prepared = useQuery({
+    ...progressionListQuery(
+      client,
+      selection.record_key,
+      context.generation,
+      initialLevel,
+    ),
     enabled: Boolean(context.workspace),
   });
-  if (isArtifactGenerationChanged(query.error))
-    return (
-      <ProgressionError
-        error={query.error}
-        onReload={context.onReload}
-        reloadLabel={context.reloadLabel}
-      />
-    );
-  const data = query.data;
-  if (!data) {
+  const query = context.workspace ? prepared : overview;
+  const data = context.workspace ? prepared.data?.overview : overview.data;
+  if (!data || isArtifactGenerationChanged(query.error)) {
     return query.error ? (
       <ProgressionError
         error={query.error}
@@ -570,7 +690,7 @@ function ProgressionList({
     incoming,
     outgoing,
   } = data.result;
-  const familyValue: ProgressionFamilyView | undefined = family.data?.result.contents;
+  const familyValue = prepared.data?.family;
   const hasRoutes = routes.entries.length > 0 || routes.next_offset != null;
   const hasAccess = access.entries.length > 0;
 
@@ -588,17 +708,6 @@ function ProgressionList({
         familyValue && (
           <FamilySections value={familyValue} selection={selection} context={root} />
         )
-      )}
-      {structuredClass && family.isPending && (
-        <LoadingStatus label="Loading class progression…" />
-      )}
-      {context.workspace && family.error && (
-        <ProgressionError
-          error={family.error}
-          retry={() => void family.refetch()}
-          onReload={context.onReload}
-          reloadLabel={context.reloadLabel}
-        />
       )}
       {context.workspace && (
         <ProgressionSectionJumps
@@ -810,11 +919,11 @@ function ClassProgression({
   );
   const isLoadingLevel =
     useIsFetching({
-      queryKey: accessResultsKey(
-        context.generation,
+      queryKey: progressionAccessQuery(
         selection.record_key,
-        accessResultsRead(levelPool),
-      ),
+        context.generation,
+        levelPool,
+      ).queryKey,
       exact: true,
     }) > 0;
   const showLevelLoading = useDelayedLoading(isLoadingLevel, levelPool);
@@ -1073,25 +1182,34 @@ function RecordConnections({
             {(route.evidence || route.additional_evidence?.length) && (
               <div className="record-progression__sources">
                 {route.evidence && (
-                  <AtlasLink
-                    {...recordDestination({
-                      recordKey: route.evidence.record_key,
-                      selection: route.evidence,
-                    })}
+                  <ConnectionEvidence
+                    navigation={route.evidence}
+                    context={context}
+                    occurrence={JSON.stringify([
+                      "evidence",
+                      direction,
+                      neighbor.subject,
+                      route.id,
+                    ])}
                   >
                     Source
-                  </AtlasLink>
+                  </ConnectionEvidence>
                 )}
                 {route.additional_evidence?.map((evidence) => (
-                  <AtlasLink
+                  <ConnectionEvidence
                     key={JSON.stringify(evidence)}
-                    {...recordDestination({
-                      recordKey: evidence.record_key,
-                      selection: { ...evidence, field: null },
-                    })}
+                    navigation={{ ...evidence, field: null }}
+                    context={context}
+                    occurrence={JSON.stringify([
+                      "witness",
+                      direction,
+                      neighbor.subject,
+                      route.id,
+                      evidence,
+                    ])}
                   >
                     Feat trait
-                  </AtlasLink>
+                  </ConnectionEvidence>
                 ))}
               </div>
             )}
@@ -1115,6 +1233,38 @@ function RecordConnections({
         </Button>
       )}
     </section>
+  );
+}
+
+function ConnectionEvidence({
+  navigation,
+  context,
+  occurrence,
+  children,
+}: {
+  navigation: RecordNavigationView;
+  context: ProgressionContext;
+  occurrence: string;
+  children: ReactNode;
+}) {
+  return context.workspace ? (
+    <ProgressionRecordLink
+      navigation={navigation}
+      context={context}
+      occurrence={occurrence}
+      secondary
+    >
+      {children}
+    </ProgressionRecordLink>
+  ) : (
+    <AtlasLink
+      {...recordDestination({
+        recordKey: navigation.record_key,
+        selection: navigation,
+      })}
+    >
+      {children}
+    </AtlasLink>
   );
 }
 
@@ -1217,20 +1367,6 @@ function AccessPool({
   );
 }
 
-function accessResultsRead(pool?: ProgressionPoolId) {
-  return pool
-    ? ({ kind: "pool", pool } as const)
-    : ({ kind: "access_providers" } as const);
-}
-
-function accessResultsKey(
-  generation: string,
-  recordKey: string,
-  read: ReturnType<typeof accessResultsRead>,
-) {
-  return ["progression", generation, recordKey, "pages", read] as const;
-}
-
 function AccessResults({
   selection,
   context,
@@ -1249,44 +1385,17 @@ function AccessResults({
   const { generation } = context;
   const direction = pool ? "access_pool" : "access_providers";
   const levelPool = pool?.kind === "class_feat_level" ? pool : undefined;
-  const read = accessResultsRead(pool);
   const query = useInfiniteQuery({
+    ...progressionAccessQuery(selection.record_key, generation, pool),
     placeholderData: levelPool ? keepPreviousData : undefined,
-    meta: referenceQueryMeta,
-    queryKey: accessResultsKey(generation, selection.record_key, read),
-    queryFn: async ({
-      signal,
-      pageParam,
-    }): Promise<
-      ProgressionPageWithCompanions<ProgressionAccessPageView> & {
-        featLevel?: number | null;
-      }
-    > => {
-      const { result, companion_acquisition } = await loadProgression(
-        selection.record_key,
-        generation,
-        { ...read, offset: pageParam },
-        signal,
-      );
-      let page: ProgressionAccessPageView;
-      if (result.kind === "pool") {
-        if (result.contents.kind !== "access") throw invalidProgressionResponse();
-        page = result.contents.page;
-      } else {
-        page = result.page;
-      }
-      return {
-        page,
-        companionAcquisition: companion_acquisition ?? [],
-        featLevel: levelPool?.level,
-      };
-    },
-    initialPageParam: 0,
-    getNextPageParam: ({ page }) => page.next_offset ?? undefined,
     initialData: initialPage
       ? {
           pages: [
-            { page: initialPage, companionAcquisition: context.companionAcquisition },
+            {
+              page: initialPage,
+              companionAcquisition: [...context.companionAcquisition],
+              featLevel: levelPool?.level,
+            },
           ],
           pageParams: [0],
         }

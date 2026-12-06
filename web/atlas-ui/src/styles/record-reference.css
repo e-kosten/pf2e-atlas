@@ -931,6 +931,26 @@
   align-items: center;
   gap: var(--space-micro);
 }
+.record-progression__mode-status {
+  inline-size: var(--control-height);
+  block-size: var(--control-height);
+}
+.record-progression__cancel-icon {
+  display: grid;
+  place-items: center;
+}
+.record-progression__cancel-icon > * {
+  grid-area: 1 / 1;
+}
+.record-progression__cancel-icon > svg {
+  visibility: hidden;
+}
+.pane-toggle:is(:hover, :focus-visible) .record-progression__cancel-icon > .ant-spin {
+  visibility: hidden;
+}
+.pane-toggle:is(:hover, :focus-visible) .record-progression__cancel-icon > svg {
+  visibility: visible;
+}
 .record-progression {
   --progression-branch-inset: 12px;
   --progression-action-size: 36px;

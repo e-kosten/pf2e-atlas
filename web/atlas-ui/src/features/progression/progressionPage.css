@@ -69,12 +69,12 @@
 }
 
 .progression-page__subject {
+  position: relative;
   display: flex;
   align-items: center;
   justify-content: space-between;
   flex-wrap: wrap;
   gap: var(--space-control);
-  margin-block-end: var(--space-group);
 }
 
 .progression-page__subject h1,
@@ -83,21 +83,34 @@
   margin: 0;
 }
 
-.progression-page__subject--class {
-  margin-block-end: 0;
-}
-
-.progression-page__subject--class h1 {
+.progression-page__subject h1 {
   font-size: 1.5rem;
   color: var(--heading-color);
   line-height: 1.2;
 }
 
-.progression-page__read {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-micro);
-  min-block-size: var(--control-height);
+.action-group.progression-page__view-actions {
+  flex-wrap: nowrap;
+}
+
+@container progression-detail (max-width: 44rem) {
+  .progression-page__subject-actions {
+    inline-size: 100%;
+  }
+}
+
+.progression-preparation-status {
+  position: absolute;
+  inset-inline-end: 0;
+  inset-block-start: 100%;
+  max-inline-size: 100%;
+  overflow: hidden;
+  color: var(--muted);
+  font-size: var(--font-size-small);
+  line-height: var(--space-group);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  pointer-events: none;
 }
 
 .progression-finder {
@@ -110,6 +123,7 @@
 }
 
 .progression-finder__controls {
+  position: relative;
   display: grid;
   gap: var(--space-control);
   max-inline-size: 44rem;

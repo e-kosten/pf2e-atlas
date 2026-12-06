@@ -132,7 +132,7 @@ type GraphProps = {
   reloadLabel?: string;
   onList: () => void;
   onFollow: (seed: (destinationVisit: string) => void) => void;
-  onPrepared?: () => void;
+  onPrepared?: (error?: unknown, retry?: () => void) => void;
 };
 
 type Props = GraphProps & { detail: RecordDetailView };
@@ -170,11 +170,25 @@ export default function ProgressionGraph(props: Props) {
     [detail, overview.data, incoming.data, incoming.isFetched],
   );
   const error =
-    overview.error ?? (progressionNeedsReload(incoming.error) ? incoming.error : null);
+    overview.error ??
+    (onPrepared || progressionNeedsReload(incoming.error) ? incoming.error : null);
   const settledWithoutLayout = !!error || (!!overview.data && !graphAvailable);
+  const { error: overviewError, refetch: retryOverview } = overview;
+  const { refetch: retryIncoming } = incoming;
   useLayoutEffect(() => {
-    if (settledWithoutLayout) onPrepared?.();
-  }, [onPrepared, settledWithoutLayout]);
+    if (settledWithoutLayout && onPrepared) {
+      onPrepared(error ?? undefined, () => {
+        void (overviewError ? retryOverview() : retryIncoming());
+      });
+    }
+  }, [
+    error,
+    onPrepared,
+    overviewError,
+    retryIncoming,
+    retryOverview,
+    settledWithoutLayout,
+  ]);
   if (onPrepared && (settledWithoutLayout || (!restoring && !incoming.isFetched)))
     return null;
   if (error && (!restoring || progressionNeedsReload(error))) {
@@ -262,10 +276,13 @@ function GraphWorkspace({
   const graph = useProgressionGraph(root, visit, surface);
   const { frame, selected, connector, relationship, layoutRequest } = graph;
   const relationshipKey = relationship?.id;
-  const prepared = !!(frame || graph.initialError || graph.staleError);
+  const preparationError =
+    graph.staleError ?? (!frame ? graph.initialError : undefined);
+  const prepared = !!frame;
   useLayoutEffect(() => {
-    if (prepared) onPrepared?.();
-  }, [onPrepared, prepared]);
+    if (preparationError) onPrepared?.(preparationError, graph.requestLayout);
+    else if (prepared) onPrepared?.();
+  }, [graph.requestLayout, onPrepared, preparationError, prepared]);
   const layoutPending = layoutRequest?.status === "pending";
   const arrangingLayout = useDelayedLoading(layoutPending, layoutRequest);
   const [placement, setPlacement] = useState<{

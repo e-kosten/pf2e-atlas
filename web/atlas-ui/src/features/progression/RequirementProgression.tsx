@@ -3,7 +3,7 @@ import {
   useInfiniteQuery,
   useQueryClient,
 } from "@tanstack/react-query";
-import { Button, Segmented } from "antd";
+import { Button } from "antd";
 import {
   lazy,
   Suspense,
@@ -27,6 +27,9 @@ import type {
 } from "../../generated/atlas";
 import { ErrorNotice } from "../../shared/feedback/ErrorNotice";
 import { LoadingStatus } from "../../shared/ui/LoadingStatus";
+import { ProgressionModeControl } from "../../shared/records/ProgressionModeControl";
+import { ProgressionError } from "../../shared/records/ProgressionError";
+import { canFocusTabElement, useDesktopTab } from "../../app/DesktopTabContext";
 import {
   ProgressionSectionJumps,
   ProgressionSubjectLink,
@@ -40,6 +43,7 @@ import {
   followProgressionVisit,
   retainProgressionVisit,
   scopeProgressionVisit,
+  progressionVisitKey,
 } from "../../shared/records/progressionVisit";
 import { useRecordReadingVisit } from "../../shared/records/recordExploreLocation";
 import { useReferenceRecordNavigation } from "../../shared/records/ReferenceHelp";
@@ -62,6 +66,7 @@ export function RequirementProgression({
   mode,
   onModeChange,
   onReload,
+  header,
 }: {
   generation: string;
   overview: RequirementOverview;
@@ -69,6 +74,7 @@ export function RequirementProgression({
   mode: ProgressionMode;
   onModeChange: (next: ProgressionMode) => void;
   onReload: () => void;
+  header: (viewControl: React.ReactNode) => React.ReactNode;
 }) {
   const router = useAtlasRouter();
   const client = useQueryClient();
@@ -106,41 +112,87 @@ export function RequirementProgression({
     () => surface.current?.closest(".progression-page__main") ?? null,
     [],
   );
-  const [preparing, setPreparing] = useState(false);
-  const prepared = useCallback(() => {
-    if (!preparing) return;
-    setPreparing(false);
-    onModeChange("graph");
-  }, [onModeChange, preparing]);
+  const tab = useDesktopTab();
+  const activeStage = tab?.active === false ? undefined : (tab?.activation ?? 0);
+  const [requestedTransition, setTransition] = useState<{
+    activation?: number;
+    error?: unknown;
+    retry?: () => void;
+  }>();
+  const transition =
+    activeStage !== undefined && requestedTransition?.activation === activeStage
+      ? requestedTransition
+      : undefined;
+  const staging = mode === "list" && Boolean(transition);
+  useLayoutEffect(() => {
+    const scroll = getScroller();
+    const offset = client.getQueryData<Partial<Record<ProgressionMode, number>>>(
+      progressionVisitKey(graphVisit, generation, subject, "view"),
+    )?.[mode];
+    if (scroll && offset !== undefined) scroll.scrollTop = offset;
+  }, [client, getScroller, mode, graphVisit, generation, subject]);
+  const commitMode = useCallback(
+    (next: ProgressionMode) => {
+      const scrollTop = getScroller()?.scrollTop;
+      client.setQueryData<Partial<Record<ProgressionMode, number>>>(
+        progressionVisitKey(graphVisit, generation, subject, "view"),
+        (previous) => ({ ...previous, [mode]: scrollTop }),
+      );
+      setTransition(undefined);
+      onModeChange(next);
+    },
+    [client, generation, getScroller, graphVisit, mode, onModeChange, subject],
+  );
+  const prepared = useCallback(
+    (error?: unknown, retry?: () => void) => {
+      if (
+        !canFocusTabElement(surface.current) ||
+        client.getQueryData<{ artifact_generation?: string }>(["readiness"])
+          ?.artifact_generation !== generation
+      ) {
+        setTransition(undefined);
+        return;
+      }
+      if (error) {
+        setTransition((current) =>
+          current && current.error !== error ? { ...current, error, retry } : current,
+        );
+      } else {
+        commitMode("graph");
+      }
+    },
+    [client, commitMode, generation],
+  );
   const showList = useCallback(() => {
-    setPreparing(false);
-    onModeChange("list");
-  }, [onModeChange]);
+    if (mode === "graph") commitMode("list");
+    else setTransition(undefined);
+  }, [commitMode, mode]);
   function changeView(next: ProgressionMode) {
     if (next === "list") showList();
-    else if (mode !== "graph") setPreparing(true);
+    else if (mode !== "graph" && !staging) setTransition({ activation: activeStage });
   }
 
   return (
-    <div
-      className="record-progression__view"
-      data-mode={preparing ? "graph" : mode}
-      ref={surface}
-    >
-      <div className="record-progression__mode">
-        <Segmented<ProgressionMode>
-          aria-label="Progression view"
-          value={preparing ? "graph" : mode}
-          options={[
-            { label: "List", value: "list" },
-            { label: "Graph", value: "graph" },
-          ]}
+    <div className="record-progression__view" data-mode={mode} ref={surface}>
+      {header(
+        <ProgressionModeControl
+          mode={mode}
+          pending={staging && !transition?.error ? "graph" : undefined}
           onChange={changeView}
+          onCancel={showList}
+        />,
+      )}
+      {staging && transition?.error != null && (
+        <ProgressionError
+          error={transition.error}
+          retry={() => {
+            setTransition({ activation: activeStage });
+            transition.retry?.();
+          }}
+          onReload={onReload}
+          reloadLabel="Refresh reference data"
         />
-        {preparing && (
-          <LoadingStatus label="Loading progression graph…" showLabel={false} />
-        )}
-      </div>
+      )}
       {mode === "list" && (
         <>
           <ProgressionSectionJumps sections={directions} />
@@ -177,10 +229,10 @@ export function RequirementProgression({
           </div>
         </>
       )}
-      {(preparing || mode === "graph") && (
+      {(staging || mode === "graph") && (
         <Suspense
           fallback={
-            preparing ? null : <LoadingStatus label="Loading progression graph…" />
+            staging ? null : <LoadingStatus label="Loading progression graph…" />
           }
         >
           <RequirementGraph
@@ -196,7 +248,7 @@ export function RequirementProgression({
             onReload={onReload}
             reloadLabel="Refresh reference data"
             onList={showList}
-            onPrepared={preparing ? prepared : undefined}
+            onPrepared={staging ? prepared : undefined}
           />
         </Suspense>
       )}

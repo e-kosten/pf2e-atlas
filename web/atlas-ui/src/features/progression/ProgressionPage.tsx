@@ -6,7 +6,7 @@ import {
   type QueryClient,
 } from "@tanstack/react-query";
 import { App, Button } from "antd";
-import { BookOpen, FileText, Link, Search } from "lucide-react";
+import { ArrowLeft, BookOpen, FileText, Link, Search } from "lucide-react";
 import {
   useCallback,
   useEffect,
@@ -17,7 +17,7 @@ import {
   type ReactNode,
 } from "react";
 import { AtlasApiError, getReadiness } from "../../api/atlasApi";
-import { AtlasLink } from "../../app/AtlasLink";
+import { AtlasButtonLink } from "../../app/AtlasLink";
 import { canFocusTabElement, useDesktopTab } from "../../app/DesktopTabContext";
 import { progressionDestination, recordDestination } from "../../app/destinations";
 import { destinationHref, isPrimaryActivation } from "../../app/navigation";
@@ -43,6 +43,7 @@ import { ReferenceHelpHost } from "../../shared/records/ReferenceHelpHost";
 import { recordDetailQueryOptions } from "../../shared/records/recordDetailQuery";
 import {
   progressionNeedsReload,
+  progressionListQuery,
   progressionQuery,
   requirementOverviewQuery,
   type RequirementOverview,
@@ -51,6 +52,7 @@ import { PaneIconButton } from "../../shared/ui/actions/PaneAction";
 import { LoadingStatus } from "../../shared/ui/LoadingStatus";
 import {
   ProgressionActivation,
+  ProgressionPreparationStatus,
   type SubjectActivation,
 } from "../../shared/records/ProgressionSubjectLink";
 import { DirectoryHeader } from "../../shared/ui/pages/EntityIndexPage";
@@ -136,8 +138,6 @@ export function ProgressionPage({ location }: { location: ProgressionLocation })
   const subject = location.invalid ? undefined : location.subject;
   const root = useQuery(workspaceRoot(client, generation, subject));
   const active = root.data;
-  const classRoot =
-    active?.kind === "record" && active.detail.presentation.body.kind === "class";
   const currentMode = location.invalid ? undefined : location.mode;
   const finderOpen = !subject || Boolean(chooser) || root.isError;
   const finderKey = ["progression-finder-visit", tabId, finderVisit];
@@ -328,19 +328,18 @@ export function ProgressionPage({ location }: { location: ProgressionLocation })
       const mode = intent.mode ?? currentMode ?? route.state.atlasProgressionFinderMode;
       if (next.kind === "record") {
         const key = next.detail.selected.record_key;
-        await Promise.all([
-          client.fetchQuery(progressionQuery(key, generation, { kind: "overview" })),
-          mode === "graph"
-            ? client.fetchQuery(
-                progressionQuery(key, generation, {
-                  kind: "graph",
-                  subject: { kind: "record", record_key: key },
-                  direction: "incoming",
-                  offset: 0,
-                }),
-              )
-            : client.fetchQuery(progressionQuery(key, generation, { kind: "family" })),
-        ]);
+        if (mode === "graph") {
+          await client.fetchQuery(
+            progressionQuery(key, generation, {
+              kind: "graph",
+              subject: { kind: "record", record_key: key },
+              direction: "incoming",
+              offset: 0,
+            }),
+          );
+        } else {
+          await client.fetchQuery(progressionListQuery(client, key, generation));
+        }
       }
       if (!current()) return;
       if (subject && intent.trigger instanceof HTMLAnchorElement) {
@@ -425,9 +424,12 @@ export function ProgressionPage({ location }: { location: ProgressionLocation })
         subject={active.subject}
         mode={currentMode}
         viewControl={viewControl}
-        classRoot={classRoot}
-        primaryHeading={classRoot && !finderOpen}
-        generation={active.generation}
+        primaryHeading={!finderOpen}
+        rules={
+          active.kind === "record" && active.detail.presentation.body.kind === "class"
+            ? active.detail.presentation.body.value.journal?.navigation
+            : undefined
+        }
       />
     );
   }
@@ -446,7 +448,7 @@ export function ProgressionPage({ location }: { location: ProgressionLocation })
       }}
     >
       <main className="directory-page progression-page">
-        {(!classRoot || finderOpen) && <DirectoryHeader title="Progression" />}
+        {(!active || finderOpen) && <DirectoryHeader title="Progression" />}
         {location.invalid && (
           <p role="status">This progression link is invalid. Choose a subject below.</p>
         )}
@@ -506,7 +508,6 @@ export function ProgressionPage({ location }: { location: ProgressionLocation })
                 ref={content}
                 key={visit}
               >
-                {!classRoot && subjectHeader()}
                 {active.kind === "record" ? (
                   <RecordProgressionWorkspace
                     detail={active.detail}
@@ -514,7 +515,7 @@ export function ProgressionPage({ location }: { location: ProgressionLocation })
                     mode={currentMode}
                     onModeChange={onModeChange}
                     onReload={onReload}
-                    header={classRoot ? subjectHeader : undefined}
+                    header={subjectHeader}
                   />
                 ) : (
                   <RequirementProgression
@@ -524,6 +525,7 @@ export function ProgressionPage({ location }: { location: ProgressionLocation })
                     mode={currentMode ?? "list"}
                     onModeChange={onModeChange}
                     onReload={onReload}
+                    header={subjectHeader}
                   />
                 )}
               </div>
@@ -575,9 +577,8 @@ function ProgressionSubjectHeader({
   subject,
   mode,
   viewControl,
-  classRoot,
   primaryHeading,
-  generation,
+  rules,
 }: {
   heading: React.RefObject<HTMLHeadingElement | null>;
   finderTrigger: React.RefObject<HTMLButtonElement | null>;
@@ -590,21 +591,14 @@ function ProgressionSubjectHeader({
   subject: ProgressionGraphSubject;
   mode?: ProgressionMode;
   viewControl?: ReactNode;
-  classRoot: boolean;
   primaryHeading: boolean;
-  generation: string;
+  rules?: RecordNavigationView;
 }) {
   const onReference = useReferenceRecordNavigation();
   const { message } = App.useApp();
   const record =
     navigation &&
     recordDestination({ recordKey: navigation.record_key, selection: navigation });
-  const family = useQuery({
-    ...progressionQuery(navigation?.record_key ?? "", generation, { kind: "family" }),
-    enabled: classRoot && Boolean(navigation),
-  });
-  const classGuide = family.data?.result.contents;
-  const rules = classGuide?.kind === "class" ? classGuide.journal : null;
   const SubjectHeading = primaryHeading ? "h1" : "h2";
 
   function read(
@@ -625,25 +619,26 @@ function ProgressionSubjectHeader({
     }
   }
   return (
-    <header
-      className={
-        classRoot
-          ? "progression-page__subject progression-page__subject--class"
-          : "progression-page__subject"
-      }
-    >
+    <header className="progression-page__subject">
       <div>
         <SubjectHeading ref={heading} tabIndex={-1}>
           {name}
         </SubjectHeading>
         {context && <p>{context}</p>}
       </div>
-      <div className="action-group">
+      <div className="action-group progression-page__subject-actions">
         <Button
           ref={finderTrigger}
+          type="text"
           aria-expanded={finderOpen}
           onClick={onFinder}
-          icon={<Search size={16} aria-hidden="true" />}
+          icon={
+            backToResults || finderOpen ? (
+              <ArrowLeft size={16} aria-hidden="true" />
+            ) : (
+              <Search size={16} aria-hidden="true" />
+            )
+          }
         >
           {finderOpen
             ? "Close finder"
@@ -651,40 +646,47 @@ function ProgressionSubjectHeader({
               ? "Back to results"
               : "Find subject"}
         </Button>
-        {viewControl}
-        {rules && (
-          <AtlasLink
-            {...recordDestination({ recordKey: rules.record_key, selection: rules })}
-            onClick={(event) => read(event, rules)}
-            className="progression-page__read"
-          >
-            <BookOpen size={16} aria-hidden="true" /> Class rules
-          </AtlasLink>
-        )}
-        {record && (
-          <AtlasLink
-            {...record}
-            onClick={(event) => read(event, navigation)}
-            className="progression-page__read"
-          >
-            {classRoot ? (
-              <FileText size={16} aria-hidden="true" />
-            ) : (
-              <BookOpen size={16} aria-hidden="true" />
+        <div className="action-group progression-page__view-actions">
+          {viewControl}
+          <PaneIconButton
+            label={
+              "__TAURI__" in window
+                ? "Copy local progression URL"
+                : "Copy progression link"
+            }
+            icon={<Link size={16} aria-hidden="true" />}
+            onClick={() => void copyLink()}
+          />
+        </div>
+        {(rules || record) && (
+          <div className="action-group">
+            {rules && (
+              <AtlasButtonLink
+                {...recordDestination({
+                  recordKey: rules.record_key,
+                  selection: rules,
+                })}
+                onClick={(event) => read(event, rules)}
+                type="text"
+                icon={<BookOpen size={16} aria-hidden="true" />}
+              >
+                Class rules
+              </AtlasButtonLink>
             )}
-            Read record
-          </AtlasLink>
+            {record && (
+              <AtlasButtonLink
+                {...record}
+                onClick={(event) => read(event, navigation)}
+                type="text"
+                icon={<FileText size={16} aria-hidden="true" />}
+              >
+                Read record
+              </AtlasButtonLink>
+            )}
+          </div>
         )}
-        <PaneIconButton
-          label={
-            "__TAURI__" in window
-              ? "Copy local progression URL"
-              : "Copy progression link"
-          }
-          icon={<Link size={16} aria-hidden="true" />}
-          onClick={() => void copyLink()}
-        />
       </div>
+      {!finderOpen && <ProgressionPreparationStatus />}
     </header>
   );
 }

@@ -1,12 +1,22 @@
 import { useInfiniteQuery, type InfiniteData } from "@tanstack/react-query";
 import { Button, Input, Tooltip, type InputRef } from "antd";
 import { BookOpen, Search } from "lucide-react";
-import { useEffect, useId, useRef, useState, type ReactNode } from "react";
+import {
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
 import { AtlasButtonLink, AtlasLink } from "../../app/AtlasLink";
 import { recordDestination } from "../../app/destinations";
 import { isPrimaryActivation } from "../../app/navigation";
 import { findProgressionSubjects } from "../../api/atlasApi";
-import { ProgressionSubjectLink } from "../../shared/records/ProgressionSubjectLink";
+import {
+  ProgressionPreparationStatus,
+  ProgressionSubjectLink,
+} from "../../shared/records/ProgressionSubjectLink";
 import type {
   ProgressionBrowseCategory,
   ProgressionDirectoryEntryView,
@@ -57,6 +67,7 @@ export function ProgressionFinder({
   const field = useRef<InputRef>(null);
   const results = useRef<HTMLDivElement>(null);
   const nextFocus = useRef<number>(null);
+  const resetScroll = useRef(false);
   const initialBookmark = useRef<FinderBookmark | null>(getBookmark());
   const [returningFromRules] = useState(() => Boolean(getBookmark().rules));
   const [settledText, setSettledText] = useState(draft.text.trim());
@@ -109,14 +120,27 @@ export function ProgressionFinder({
   const groups = query.data?.pages[0]?.directory ?? [];
   const hasMatches = matches.length > 0 || groups.length > 0;
   const previous = query.data?.pages[0]?.finderInput;
-  const previousLabel =
-    previous?.kind === "search"
-      ? previous.text
-      : categories.find((category) => category.id === previous?.category)?.label;
   const retaining = hasMatches && (pendingText || query.isPlaceholderData);
   const shown = retaining ? previous : input;
   const grid = shown?.kind === "browse" && shown.category === "skills";
   const compactCompanions = shown?.kind === "browse" && shown.category === "companions";
+
+  const waitingForResults =
+    pendingText || Boolean(input && (query.isPending || query.isPlaceholderData));
+  useLayoutEffect(() => {
+    if (!active || waitingForResults) return;
+    if (!resetScroll.current) return;
+    resetScroll.current = false;
+    if (results.current) results.current.scrollTop = 0;
+    setBookmark({ scroll: 0 });
+  }, [
+    active,
+    input,
+    pendingText,
+    query.isPending,
+    query.isPlaceholderData,
+    setBookmark,
+  ]);
 
   useEffect(() => {
     if (!active || !focusSearch || returningFromRules) return;
@@ -152,8 +176,9 @@ export function ProgressionFinder({
   }, [matches.length, query.isFetchingNextPage]);
 
   function update(next: FinderDraft) {
-    setBookmark({ scroll: 0 });
-    if (results.current) results.current.scrollTop = 0;
+    if (next.text.trim() !== text || (!text && next.category !== draft.category)) {
+      resetScroll.current = true;
+    }
     onDraft(next);
   }
 
@@ -223,6 +248,9 @@ export function ProgressionFinder({
             </Button>
           ))}
         </div>
+        <ProgressionPreparationStatus
+          message={retaining ? `Updating results for ${text || label}…` : undefined}
+        />
       </div>
       {input && (
         <div
@@ -232,11 +260,6 @@ export function ProgressionFinder({
             setBookmark({ ...getBookmark(), scroll: event.currentTarget.scrollTop });
           }}
         >
-          {retaining && (
-            <p className="progression-finder__status" role="status">
-              Showing results for {previousLabel}. Updating for {text || label}…
-            </p>
-          )}
           {!retaining && (pendingText || query.isPending) && (
             <LoadingStatus label="Finding progression subjects…" />
           )}
