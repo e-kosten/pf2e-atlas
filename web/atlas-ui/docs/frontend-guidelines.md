@@ -2170,9 +2170,13 @@ sticky only on a roomy saved page so the identity and status can scroll away.
 Show known HP, AC and Speed as compact peers and let shield durability wrap as
 its own group. Show available Base and Bonus values inline as Movement when
 the export has no total Speed. Find reveals and highlights the exact occurrence
-independently of keyboard focus. A result in Status leaves the active tab
-selected. Keep matches usable while the displayed sheet refreshes and clear
-the selected match when the replacement arrives.
+independently of keyboard focus. Land within the host's scroller, using the
+document viewport on a standalone published sheet. A result in Status leaves the active tab
+selected. Use the same HP and AC search terms for the corresponding Checks
+fallbacks. Index the visible Focus pool label and equipment summary text.
+Keep matches usable while the displayed sheet refreshes. Clear the selected
+match when the replacement arrives and restore focus only if the match still
+owned it.
 
 Lead Checks with attributes. Place Perception and saves above the alphabetical
 skill ledger and separate Lore with a divider and a semantic group name. Show

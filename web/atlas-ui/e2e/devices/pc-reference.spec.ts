@@ -2,6 +2,7 @@ import type { APIRequestContext, Locator, Page, TestInfo } from "@playwright/tes
 import { expect, test } from "./fixtures";
 import { activate, noPageOverflow } from "./reading";
 import type {
+  CharacterSheetResponse,
   EncounterCreateView,
   EncounterDetailView,
   PartyDirectoryView,
@@ -1092,6 +1093,9 @@ test("a published character uses the shared checks and finds each owned occurren
     .filter({ has: page.getByRole("link", { name: "Copper Bolts", exact: true }) })
     .nth(1);
   await expect(secondItem.getByText("3", { exact: true })).toBeVisible();
+  await expect(page.locator("[data-character-find-hit]")).toHaveCount(1);
+  await expect(secondItem).toHaveAttribute("data-character-find-hit", "");
+  await expect(secondPack).toBeInViewport();
   await activate(secondPack, info);
   await expect(page.getByText("These bolts are bound with blue twine.")).toBeVisible();
   await expect(page.getByText("These bolts are bound with green twine.")).toHaveCount(
@@ -1141,6 +1145,9 @@ test("a published character finds an expended preparation at its exact rank", as
   await expect(expended.getByText("Rank 2", { exact: true })).toBeVisible();
   const spell = expended.getByRole("link", { name: "Snowbreak Ward", exact: true });
   await expect(spell.locator("..")).toBeFocused();
+  await expect(page.locator("[data-character-find-hit]")).toHaveCount(1);
+  await expect(spell.locator("..")).toHaveAttribute("data-character-find-hit", "");
+  await expect(spell).toBeInViewport();
   const exactReading = page.waitForResponse((response) => {
     if (
       new URL(response.url()).pathname !== "/api/records/detail" ||
@@ -1985,9 +1992,18 @@ test("Magic keeps the spell list readable and reveals preparations at their expo
   await expect(magic.getByText("Force Barrage", { exact: true })).toBeVisible();
 
   const find = importer.getByRole("textbox", { name: "Find in character" });
-  const preparedMatches = importer
-    .getByRole("list", { name: "Character search results" })
-    .getByRole("button", { name: /Force Barrage.*Rank 3.*Prepared/ });
+  const results = importer.getByRole("list", { name: "Character search results" });
+  for (const query of ["Focus pool", "Points"]) {
+    await find.fill(query);
+    await activate(results.getByRole("button", { name: "Focus pool Magic" }), info);
+    const pool = magic.locator("[data-character-find-hit]");
+    await expect(pool).toHaveText("Focus pool 1 point");
+    await expect(pool).toBeFocused();
+    await expect(pool).toBeInViewport();
+  }
+  const preparedMatches = results.getByRole("button", {
+    name: /Force Barrage.*Rank 3.*Prepared/,
+  });
   for (const occurrence of [1, 2]) {
     await find.fill("Force Barrage");
     await expect(preparedMatches).toHaveText([/1 of 2$/, /2 of 2$/]);
@@ -2090,11 +2106,13 @@ test("character Find marks Speed, AC and Max HP in Status and respects encounter
   }
 });
 
-test("character Find lands on the inline Base of a Pathbuilder draft with partial movement", async ({
+test("character Find lands on partial movement and defense values in a Pathbuilder draft", async ({
   page,
 }, info) => {
   const source = JSON.parse(exportedCharacter("Partial movement draft"));
   source.build.attributes.speed = 25;
+  delete source.build.attributes.ancestryhp;
+  source.build.acTotal = { acProfBonus: 10 };
   await page.goto("/characters");
   await activate(page.getByRole("button", { name: "Add PC", exact: true }), info);
   await activate(page.getByRole("menuitem", { name: "From Pathbuilder" }), info);
@@ -2113,4 +2131,123 @@ test("character Find lands on the inline Base of a Pathbuilder draft with partia
   await expect(movement.getByRole("button")).toHaveCount(0);
   await expect(movement).toBeFocused();
   await expect(movement).toBeInViewport();
+
+  const find = importer.getByRole("textbox", { name: "Find in character" });
+  for (const [query, label] of [
+    ["AC", "AC"],
+    ["Armor Class", "AC"],
+    ["Max HP", "Max HP"],
+    ["Maximum HP", "Max HP"],
+    ["Hit Points", "Max HP"],
+  ]) {
+    await activate(importer.getByRole("tab", { name: "Inventory", exact: true }), info);
+    await find.fill(query);
+    const results = importer.getByRole("list", { name: "Character search results" });
+    await activate(
+      results.getByRole("button", { name: `${label} Checks · Defenses`, exact: true }),
+      info,
+    );
+    const checks = importer.getByRole("tabpanel", { name: "Checks", exact: true });
+    const row = checks.locator("[data-character-find-hit]");
+    const anchor = row.locator("[id][tabindex='-1']").filter({ hasText: label });
+    await expect(anchor).toBeFocused();
+    await expect(anchor).toBeInViewport();
+  }
+});
+
+test("character Find restores focus after removal only if the removed row still had focus", async ({
+  page,
+}, info) => {
+  const build = JSON.parse(
+    exportedCharacter(`Find refresh ${info.project.name} ${Date.now()}`),
+  );
+  build.build.weapons = [{ name: "Dagger", display: "Old weapon" }];
+  const json = JSON.stringify(build);
+  const preview = await page.request.post("/api/characters/pathbuilder/preview", {
+    data: { json },
+  });
+  expect(preview.ok()).toBe(true);
+  const saved = await page.request.post("/api/characters/pathbuilder", {
+    data: {
+      json,
+      request_id: crypto.randomUUID(),
+      expected_artifact_generation: (await preview.json()).artifact_generation,
+    },
+  });
+  expect(saved.ok()).toBe(true);
+  const { character_key } = await saved.json();
+  const characterPath = `/api/characters/${character_key}`;
+  const sheetPath = `${characterPath}/sheet`;
+
+  try {
+    for (const clickAway of [true, false]) {
+      await page.goto(`/characters/${character_key}`);
+      const find = page.getByRole("textbox", { name: "Find in character" });
+      await find.fill("Old weapon");
+      const results = page.getByRole("list", { name: "Character search results" });
+      await activate(
+        results.getByRole("button", { name: /Old weapon.*Inventory/ }),
+        info,
+      );
+      const oldWeapon = page.getByText("Old weapon", { exact: true });
+      await expect(oldWeapon).toBeFocused();
+      const marked = page.locator("[data-character-find-hit]");
+      await expect(marked).toContainText("Old weapon");
+
+      const arrived = Promise.withResolvers<void>();
+      const release = Promise.withResolvers<void>();
+      await page.route(
+        `**${characterPath}`,
+        async (route) => {
+          const response = await route.fetch();
+          const reference = (await response.json()) as PcReferenceView;
+          reference.character_revision++;
+          await route.fulfill({ response, json: reference });
+        },
+        { times: 1 },
+      );
+      await page.route(
+        `**${sheetPath}`,
+        async (route) => {
+          const response = await route.fetch();
+          const replacement = (await response.json()) as CharacterSheetResponse;
+          replacement.character_revision++;
+          const weapons = replacement
+            .sheet!.sections.find((section) => section.kind === "inventory")!
+            .groups.find((group) => group.kind === "weapons")!;
+          weapons.rows = [
+            {
+              ...weapons.rows[0],
+              label: "Replacement weapon",
+              occurrence_id: "replacement-weapon",
+            },
+          ];
+          arrived.resolve();
+          await release.promise;
+          await route.fulfill({ response, json: replacement });
+        },
+        { times: 1 },
+      );
+
+      try {
+        await page.evaluate(() => window.dispatchEvent(new Event("visibilitychange")));
+        await arrived.promise;
+        await expect(oldWeapon).toBeFocused();
+        if (clickAway) {
+          // The padding is outside any focusable control in either header layout.
+          await page.locator(".topbar").click({ position: { x: 4, y: 4 } });
+          await expect(page.locator("body")).toBeFocused();
+          await expect(marked).toContainText("Old weapon");
+        }
+      } finally {
+        release.resolve();
+      }
+
+      await expect(page.getByText("Replacement weapon", { exact: true })).toBeVisible();
+      await expect(marked).toHaveCount(0);
+      await expect(clickAway ? page.locator("body") : find).toBeFocused();
+    }
+  } finally {
+    await deleteCharacters(page.request, [character_key]);
+  }
 });

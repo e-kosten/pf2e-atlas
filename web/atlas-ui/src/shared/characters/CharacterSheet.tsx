@@ -84,7 +84,7 @@ export function CharacterSheet({
     }
 )) {
   const [selected, setSelected] = useState<SheetTab>("stats");
-  // Revision-keyed sheet reads can briefly unmount the Magic pane during a refresh.
+  // Keep each caster’s preparation disclosure open across a sheet refresh.
   const [openPreparations, setOpenPreparations] = useState<string[]>([]);
   const anchorPrefix = useId();
   const findInputId = useId();
@@ -207,7 +207,7 @@ export function CharacterSheet({
       if (owner.activeElement === target)
         findFocus.current = { target, snapshot, generation };
       const boundary = target.closest<HTMLElement>(
-        '[role="dialog"], .reference-reader__scroll, .atlas-app__content',
+        '[role="dialog"], .reference-reader__scroll, .atlas-app:not(.atlas-app--document) > .atlas-app__content',
       );
       if (boundary) landReadingTarget(target, boundary);
       else target.scrollIntoView({ block: "nearest" });
@@ -215,10 +215,26 @@ export function CharacterSheet({
     const recordFocus = (event: FocusEvent) => {
       if (event.target !== findFocus.current?.target) findFocus.current = null;
     };
+    const recordBlur = (event: FocusEvent) => {
+      const focused = findFocus.current;
+      if (!focused || event.target !== focused.target) return;
+      // Chromium can dispatch focusout before React detaches a removed row.
+      queueMicrotask(() => {
+        if (
+          findFocus.current === focused &&
+          focused.target.isConnected &&
+          owner.activeElement !== focused.target
+        ) {
+          findFocus.current = null;
+        }
+      });
+    };
     owner.addEventListener("focusin", recordFocus);
+    owner.addEventListener("focusout", recordBlur);
     return () => {
       cancelAnimationFrame(frame);
       owner.removeEventListener("focusin", recordFocus);
+      owner.removeEventListener("focusout", recordBlur);
     };
   }, [active, anchorPrefix, findInputId, findMatch, generation, snapshot]);
 
@@ -244,12 +260,15 @@ export function CharacterSheet({
         <div className="character-sheet__group-stack">
           {groups.map((group, index) => {
             const key = sheetGroupKey(group.label, index);
-            const rows = group.rows.filter((row) => !status.displacedRows.has(row));
+            const rows =
+              kind === "stats" && status.displacedRows.size > 0
+                ? group.rows.filter((row) => !status.displacedRows.has(row))
+                : group.rows;
             if (!rows.length && !group.spell_ranks?.length) return null;
             return (
               <SheetGroup
                 key={key}
-                group={rows === group.rows ? group : { ...group, rows }}
+                group={rows.length === group.rows.length ? group : { ...group, rows }}
                 links={links}
                 generation={generation}
                 anchorPrefix={anchorPrefix}
@@ -536,7 +555,7 @@ function SheetGroup({
     const key = row.occurrence_id ?? index;
     const hit = findHit(highlightedRowId, row.occurrence_id);
     return compact ? (
-      <div key={key} data-character-row data-character-find-hit={hit}>
+      <div key={key} data-character-find-hit={hit}>
         {content}
       </div>
     ) : (

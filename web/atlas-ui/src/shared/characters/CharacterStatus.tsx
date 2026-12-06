@@ -14,13 +14,18 @@ type StatusEntry = {
   row?: SheetRowView;
 };
 
+const hpTerms = "HP Hit Points";
+const maximumHpTerms = "Max Maximum";
+const acTerms = "AC Armor Class";
+
 export function visibleCharacterStatus(
   sheet: CharacterSheetView | undefined,
   includeHp: boolean,
 ) {
   const entries: StatusEntry[] = [];
   const displacedRows = new Set<SheetRowView>();
-  if (!sheet) return { entries, displacedRows };
+  const checksAliases = new Map<SheetRowView, string>();
+  if (!sheet) return { entries, displacedRows, checksAliases };
 
   const { current_hp, max_hp, temporary_hp, armor_class, movement } = sheet.status;
   const defenses = sheet.sections
@@ -28,8 +33,14 @@ export function visibleCharacterStatus(
     ?.groups.find((group) => group.label === "Defenses")?.rows;
   const hpRow = defenses?.find((row) => row.label === "Max HP");
   const acRow = defenses?.find((row) => row.label === "AC");
-  if (hpRow && max_hp !== undefined) displacedRows.add(hpRow);
-  if (acRow && armor_class) displacedRows.add(acRow);
+  if (hpRow) {
+    if (max_hp !== undefined) displacedRows.add(hpRow);
+    else checksAliases.set(hpRow, `${hpTerms} ${maximumHpTerms}`);
+  }
+  if (acRow) {
+    if (armor_class) displacedRows.add(acRow);
+    else checksAliases.set(acRow, acTerms);
+  }
 
   if (
     includeHp &&
@@ -40,9 +51,9 @@ export function visibleCharacterStatus(
       id: "status-hp",
       label,
       searchable: [
-        "HP Hit Points",
+        hpTerms,
         current_hp,
-        max_hp && `Max Maximum ${max_hp.value}`,
+        max_hp && `${maximumHpTerms} ${max_hp.value}`,
         temporary_hp && `Temporary ${temporary_hp}`,
       ].join(" "),
       row: max_hp ? hpRow : undefined,
@@ -52,7 +63,7 @@ export function visibleCharacterStatus(
     entries.push({
       id: "status-ac",
       label: "AC",
-      searchable: `AC Armor Class ${armor_class.value}`,
+      searchable: `${acTerms} ${armor_class.value}`,
       row: acRow,
     });
   }
@@ -71,7 +82,7 @@ export function visibleCharacterStatus(
       row: speed,
     });
   }
-  return { entries, displacedRows };
+  return { entries, displacedRows, checksAliases };
 }
 
 export function CharacterStatus({
@@ -115,7 +126,6 @@ export function CharacterStatus({
           {hp && (
             <div
               className="character-status__metric character-status__hp"
-              data-character-row
               id={`${anchorPrefix}-${hp.id}`}
               data-character-find-hit={findHit(highlightedRowId, hp.id)}
               tabIndex={-1}
@@ -157,7 +167,6 @@ export function CharacterStatus({
           {ac && armor_class && (
             <div
               className="character-status__metric character-status__line"
-              data-character-row
               id={`${anchorPrefix}-${ac.id}`}
               data-character-find-hit={findHit(highlightedRowId, ac.id)}
               tabIndex={-1}
@@ -186,7 +195,6 @@ export function CharacterStatus({
           {speed?.row && (
             <div
               className="character-status__metric character-status__line"
-              data-character-row
               id={`${anchorPrefix}-${speed.id}`}
               data-character-find-hit={findHit(highlightedRowId, speed.id)}
               tabIndex={-1}

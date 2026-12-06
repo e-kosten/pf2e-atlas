@@ -3,6 +3,7 @@ import { Search } from "lucide-react";
 import { useState } from "react";
 import type {
   CharacterSheetView,
+  SheetGroupView,
   SheetRowView,
   SheetSectionKind,
 } from "../../generated/atlas";
@@ -33,7 +34,8 @@ export function spellRowId(
 function rowMatch(
   row: SheetRowView,
   section: CharacterFindMatch["section"],
-  group: string,
+  group: SheetGroupView,
+  aliases?: string,
 ): CharacterFindMatch | undefined {
   if (!row.occurrence_id) return undefined;
   const choices = row.facts
@@ -44,9 +46,10 @@ function rowMatch(
       ? row.facts.find((fact) => fact.role === "category")?.value
       : undefined;
   const contextValues = proficiencyCategory ? [proficiencyCategory] : choices;
+  const focusPool = group.kind === "focus_pool";
   const label =
-    row.kind === "container_metadata"
-      ? group
+    row.kind === "container_metadata" || focusPool
+      ? group.label
       : contextValues.length
         ? `${row.label} (${contextValues.join(", ")})`
         : row.label;
@@ -55,14 +58,21 @@ function rowMatch(
   return {
     section,
     label,
-    context: rank ? `${group} · Rank ${rank}` : group,
+    context: focusPool
+      ? undefined
+      : rank
+        ? `${group.label} · Rank ${rank}`
+        : group.label,
     rowId: row.occurrence_id,
     resultId: row.occurrence_id,
     searchable: [
       label,
+      aliases,
+      focusPool && row.label,
       row.summary_value,
       row.granted_by?.label,
       row.equipment_summary?.identity,
+      row.equipment_summary?.properties,
     ]
       .filter(Boolean)
       .join(" "),
@@ -85,7 +95,7 @@ function entries(
       const groupKey = sheetGroupKey(group.label, groupIndex);
       for (const row of group.rows) {
         if (status.displacedRows.has(row)) continue;
-        const match = rowMatch(row, section.kind, group.label);
+        const match = rowMatch(row, section.kind, group, status.checksAliases.get(row));
         if (match) matches.push(match);
       }
       for (const [rankIndex, rank] of (group.spell_ranks ?? []).entries()) {

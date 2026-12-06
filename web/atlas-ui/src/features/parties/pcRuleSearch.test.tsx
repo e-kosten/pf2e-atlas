@@ -232,12 +232,13 @@ it.each([
 );
 
 it.each([
-  { replacement: ["Signal Bow", "Gatekeeper"], leaveFocus: false },
-  { replacement: ["Signal Bow"], leaveFocus: false, removed: true },
-  { replacement: ["Signal Bow", "Gatekeeper"], leaveFocus: true },
+  { replacement: ["Signal Bow", "Gatekeeper"], focus: "found row" },
+  { replacement: ["Signal Bow"], focus: "found row", removed: true },
+  { replacement: ["Signal Bow", "Gatekeeper"], focus: "outside control" },
+  { replacement: ["Signal Bow"], focus: "document body", removed: true },
 ])(
-  "clears a stale Find landing after a replacement (removed $removed, moved focus $leaveFocus)",
-  async ({ replacement, leaveFocus, removed }) => {
+  "clears a stale Find landing after a replacement (removed $removed, prior focus $focus)",
+  async ({ replacement, focus, removed }) => {
     const client = new QueryClient();
     const sheetResponse = (
       revision: number,
@@ -273,11 +274,13 @@ it.each([
     const show = (revision: number) => (
       <Harness client={client}>
         <button type="button">Outside sheet</button>
-        <div className="atlas-app__content">
-          <CharacterSheet
-            saved={{ ...character, character_revision: revision }}
-            refreshCharacter={vi.fn()}
-          />
+        <div className="atlas-app">
+          <div className="atlas-app__content">
+            <CharacterSheet
+              saved={{ ...character, character_revision: revision }}
+              refreshCharacter={vi.fn()}
+            />
+          </div>
         </div>
       </Harness>
     );
@@ -304,12 +307,23 @@ it.each([
     expect(marked()).toContainElement(target);
     expect(target).toHaveFocus();
     const elsewhere = screen.getByRole("button", { name: "Outside sheet" });
-    if (leaveFocus) elsewhere.focus();
+    if (focus === "outside control") elsewhere.focus();
+    if (focus === "document body") {
+      await act(async () => target.blur());
+      expect(document.body).toHaveFocus();
+      expect(marked()).toContainElement(target);
+    }
 
     await act(async () => finish(sheetResponse(revision, replacement)));
     await waitFor(() => expect(marked()).toBeNull());
     expect(find).toHaveValue("Signal");
-    expect(leaveFocus ? elsewhere : find).toHaveFocus();
+    const expectedFocus =
+      focus === "document body"
+        ? document.body
+        : focus === "outside control"
+          ? elsewhere
+          : find;
+    expect(expectedFocus).toHaveFocus();
     expect(screen.getByRole("tab", { name: "Inventory" })).toHaveAttribute(
       "aria-selected",
       "true",
