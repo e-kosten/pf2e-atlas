@@ -721,16 +721,20 @@ test("Pathbuilder character rules stay shared between parties and encounters", a
     });
     expect(joined.ok()).toBe(true);
     await page.goto(`/parties/${second.party_key}`);
+    const secondPartyUrl = page.url();
     await activate(page.getByRole("link", { name: "Aster", exact: true }), info);
     await expect(page).toHaveURL(new RegExp(`/characters/${characterKey}`));
+    const baseCharacterUrl = page.url();
     await openRuleLinks(page, info);
     await expect(
       reference.getByRole("button", { name: "Night sight", exact: true }),
     ).toBeVisible();
     await page.goBack();
     await expect(reference).toBeHidden();
+    await expect(page).toHaveURL(baseCharacterUrl);
     await expect(characters).toHaveAttribute("data-active", "true");
     await page.goBack();
+    await expect(page).toHaveURL(secondPartyUrl);
     await expect(characters).toHaveAttribute("data-active", "true");
     await expect(
       page.getByRole("heading", { name: second.name, exact: true }),
