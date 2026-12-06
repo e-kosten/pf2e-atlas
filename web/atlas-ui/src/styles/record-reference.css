@@ -1088,9 +1088,7 @@
     grid-area: 1 / 2 / span 2;
   }
 }
-.record-progression__ancestry-layout
-  :is(.record-progression__heritage-choices, .record-progression__ancestry-feats)
-  .record-progression__relation {
+.record-progression__compact-rows .record-progression__relation {
   min-block-size: 0;
 }
 .record-progression__feat-heading > .record-progression__jump-to-feats.ant-btn {

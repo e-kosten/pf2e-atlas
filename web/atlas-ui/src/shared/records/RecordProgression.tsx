@@ -1129,7 +1129,7 @@ function AncestryProgression({
     >
       {value.choices.length > 0 && (
         <section
-          className="record-progression__heritage-choices"
+          className="record-progression__compact-rows"
           aria-labelledby={choicesId}
         >
           <div className="record-progression__feat-heading">
@@ -1181,7 +1181,7 @@ function AncestryProgression({
         level={level}
         onLevelChange={onLevelChange}
         headingId={featsId}
-        className="record-progression__ancestry-feats"
+        className="record-progression__ancestry-feats record-progression__compact-rows"
       />
       <div className="record-progression__ancestry-support">{children}</div>
     </div>
@@ -1281,79 +1281,107 @@ function RecordConnections({
       }
       return [...page.links, ...supplemental];
     }) ?? [];
+  const compactGrants = context.workspace && scope === "declared_grants";
   if (query.isPending)
     return context.workspace ? null : <LoadingStatus label="Loading connections…" />;
   if (!links.length && !query.hasNextPage && !query.error) return null;
   return (
-    <section aria-labelledby={heading ? headingId : undefined}>
+    <section
+      aria-labelledby={heading ? headingId : undefined}
+      className={compactGrants ? "record-progression__compact-rows" : undefined}
+    >
       <h3 id={heading ? headingId : undefined}>
         {heading ??
           (direction === "incoming" ? "Incoming connections" : "Outgoing connections")}
       </h3>
       <ul className="record-progression__relations">
-        {links.map(({ neighbor, route }) => (
-          <li key={`${JSON.stringify(neighbor.subject)}:${route.id}`}>
-            {context.workspace ? (
-              <ProgressionSubjectLink subject={neighbor.subject} label={neighbor.label}>
-                {neighbor.label}
-              </ProgressionSubjectLink>
-            ) : neighbor.navigation ? (
-              <ProgressionReference
-                context={context}
-                navigation={neighbor.navigation}
-                label={neighbor.label}
-              />
-            ) : (
-              neighbor.label
-            )}
-            <div className="record-progression__meta">
-              {[
-                route.label,
-                route.level != null && `Level ${route.level}`,
-                route.feat_level != null && `Printed level ${route.feat_level}`,
-                route.selector_level != null &&
-                  `Selector level ${route.selector_level}`,
-                ...(route.notes ?? []),
-              ]
-                .filter(Boolean)
-                .join(" · ")}
-            </div>
-            {(route.evidence || route.additional_evidence?.length) && (
-              <div className="record-progression__sources">
-                {route.evidence && (
-                  <ConnectionEvidence
-                    navigation={route.evidence}
-                    context={context}
-                    occurrence={JSON.stringify([
-                      "evidence",
-                      direction,
-                      neighbor.subject,
-                      route.id,
-                    ])}
-                  >
-                    Source
-                  </ConnectionEvidence>
-                )}
-                {route.additional_evidence?.map((evidence) => (
-                  <ConnectionEvidence
-                    key={JSON.stringify(evidence)}
-                    navigation={{ ...evidence, field: null }}
-                    context={context}
-                    occurrence={JSON.stringify([
-                      "witness",
-                      direction,
-                      neighbor.subject,
-                      route.id,
-                      evidence,
-                    ])}
-                  >
-                    Feat trait
-                  </ConnectionEvidence>
-                ))}
+        {links.map(({ neighbor, route }) => {
+          const rowKey = `${JSON.stringify(neighbor.subject)}:${route.id}`;
+          const qualifiers = [
+            route.level != null && `Level ${route.level}`,
+            route.feat_level != null && `Printed level ${route.feat_level}`,
+            route.selector_level != null && `Selector level ${route.selector_level}`,
+            ...(route.notes ?? []),
+          ].filter(Boolean);
+          if (compactGrants && neighbor.navigation) {
+            return (
+              <li key={rowKey}>
+                <ProgressionReference
+                  context={{ ...context, path: [...context.path, direction, rowKey] }}
+                  navigation={neighbor.navigation}
+                  label={neighbor.label}
+                  compactReading
+                  source={
+                    route.evidence
+                      ? {
+                          navigation: route.evidence,
+                          label: `Read source for ${neighbor.label}`,
+                        }
+                      : undefined
+                  }
+                  metadata={qualifiers.join(" · ")}
+                />
+              </li>
+            );
+          }
+          return (
+            <li key={rowKey}>
+              {context.workspace ? (
+                <ProgressionSubjectLink
+                  subject={neighbor.subject}
+                  label={neighbor.label}
+                >
+                  {neighbor.label}
+                </ProgressionSubjectLink>
+              ) : neighbor.navigation ? (
+                <ProgressionReference
+                  context={context}
+                  navigation={neighbor.navigation}
+                  label={neighbor.label}
+                />
+              ) : (
+                neighbor.label
+              )}
+              <div className="record-progression__meta">
+                {[route.label, ...qualifiers].filter(Boolean).join(" · ")}
               </div>
-            )}
-          </li>
-        ))}
+              {(route.evidence || route.additional_evidence?.length) && (
+                <div className="record-progression__sources">
+                  {route.evidence && (
+                    <ConnectionEvidence
+                      navigation={route.evidence}
+                      context={context}
+                      occurrence={JSON.stringify([
+                        "evidence",
+                        direction,
+                        neighbor.subject,
+                        route.id,
+                      ])}
+                    >
+                      Source
+                    </ConnectionEvidence>
+                  )}
+                  {route.additional_evidence?.map((evidence) => (
+                    <ConnectionEvidence
+                      key={JSON.stringify(evidence)}
+                      navigation={{ ...evidence, field: null }}
+                      context={context}
+                      occurrence={JSON.stringify([
+                        "witness",
+                        direction,
+                        neighbor.subject,
+                        route.id,
+                        evidence,
+                      ])}
+                    >
+                      Feat trait
+                    </ConnectionEvidence>
+                  ))}
+                </div>
+              )}
+            </li>
+          );
+        })}
       </ul>
       {query.error && (
         <ProgressionError
@@ -2317,6 +2345,7 @@ function ProgressionReference({
   details,
   direction,
   compactReading,
+  source,
 }: {
   context: ProgressionContext;
   label: string;
@@ -2331,6 +2360,7 @@ function ProgressionReference({
   details?: ReactNode;
   direction?: "up" | "down";
   compactReading?: boolean;
+  source?: { navigation: RecordNavigationView; label: string };
 }) {
   const branchId = useId();
   const key = JSON.stringify([...context.path, direction]);
@@ -2359,10 +2389,12 @@ function ProgressionReference({
               <InlineContext
                 actions={
                   <ProgressionRecordLink
-                    navigation={navigation}
+                    navigation={source?.navigation ?? navigation}
                     context={context}
                     secondary
-                    iconLabel={compactReading ? `Read ${label}` : undefined}
+                    iconLabel={
+                      source?.label ?? (compactReading ? `Read ${label}` : undefined)
+                    }
                   >
                     Read record
                   </ProgressionRecordLink>

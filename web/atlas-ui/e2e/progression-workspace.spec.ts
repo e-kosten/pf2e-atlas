@@ -690,15 +690,29 @@ test("paginates only the selected ancestry feat level and opens exact evidence",
   });
   await expect(readHeritage).toBeVisible();
   await expect(readFeat).toBeVisible();
-  const [heritageRow, featRow, heritageAction, featAction] = await Promise.all([
-    choices.getByRole("listitem").first().boundingBox(),
-    rows.first().boundingBox(),
-    readHeritage.boundingBox(),
-    readFeat.boundingBox(),
-  ]);
+  const grantSource = grants.getByRole("link", {
+    name: "Read source for Clan Dagger",
+    exact: true,
+  });
+  await expect(
+    grants.getByRole("link", { name: "Clan Dagger", exact: true }),
+  ).toBeVisible();
+  await expect(grantSource).toBeVisible();
+  const [heritageRow, featRow, grantRow, heritageAction, featAction, grantAction] =
+    await Promise.all([
+      choices.getByRole("listitem").first().boundingBox(),
+      rows.first().boundingBox(),
+      grants.getByRole("listitem").first().boundingBox(),
+      readHeritage.boundingBox(),
+      readFeat.boundingBox(),
+      grantSource.boundingBox(),
+    ]);
   expect(heritageRow!.height).toBeCloseTo(featRow!.height, 0);
+  expect(heritageRow!.height).toBeCloseTo(grantRow!.height, 0);
   expect(heritageAction!.height).toBeCloseTo(featAction!.height, 0);
+  expect(heritageAction!.height).toBeCloseTo(grantAction!.height, 0);
   expect(heritageAction!.width).toBeCloseTo(featAction!.width, 0);
+  expect(heritageAction!.width).toBeCloseTo(grantAction!.width, 0);
 
   await readHeritage.press("Enter");
   const drawer = page.getByRole("dialog");
@@ -708,6 +722,10 @@ test("paginates only the selected ancestry feat level and opens exact evidence",
   await expect(heritageTitle).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(readHeritage).toBeFocused();
+  await grantSource.press("Enter");
+  await expect(drawer.getByText("Dwarf", { exact: true }).first()).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(grantSource).toBeFocused();
   await evidence.click();
   await expect(heritageTitle).toBeVisible();
   await page.keyboard.press("Escape");
