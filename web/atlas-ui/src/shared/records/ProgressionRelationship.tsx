@@ -43,6 +43,7 @@ export function ProgressionReadLink({
         }),
       )}
       label={label}
+      title={evidence ? "Source" : undefined}
       icon={<Icon aria-hidden="true" />}
       className="record-progression__read-icon"
       onClick={onClick}

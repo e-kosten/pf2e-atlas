@@ -828,6 +828,10 @@ test("groups archetype offers by offered level and keeps their requirement and s
   const root = "/characters/progression?record=";
   await page.goto(`${root}feats-srd%3A5npovgLMUlvtot2J`);
   const feats = page.getByRole("region", { name: "Archetype feats" });
+  await expect(feats.getByText("Any level", { exact: true })).toBeVisible();
+  await expect(
+    feats.getByRole("heading", { name: "Level 4", exact: true }),
+  ).toBeVisible();
   const combatGrab = feats
     .getByRole("list", { name: "Level 4", exact: true })
     .locator(":scope > li")
@@ -838,6 +842,8 @@ test("groups archetype offers by offered level and keeps their requirement and s
     name: "Read archetype feat source for Combat Grab",
     exact: true,
   });
+  await offer.hover();
+  await expect(page.getByRole("tooltip").filter({ hasText: /^Source$/ })).toBeVisible();
   await offer.click();
   const drawer = page.getByRole("dialog");
   await expect(drawer.getByText("Wrestler", { exact: true }).first()).toBeVisible();
@@ -849,8 +855,21 @@ test("groups archetype offers by offered level and keeps their requirement and s
 
   await page.goto(`${root}feats-srd%3AMJg24e9fJd7OASvF`);
   await expect(
-    feats.getByRole("link", { name: "Treat Condition", exact: true }),
+    feats
+      .getByRole("list", { name: "Level 4", exact: true })
+      .getByRole("link", { name: "Treat Condition", exact: true }),
   ).toHaveCount(1);
+  await expect(
+    feats
+      .getByRole("list", { name: "Level 6", exact: true })
+      .getByRole("link", { name: "Holistic Care", exact: true }),
+  ).toBeVisible();
+  const picker = feats.getByRole("combobox", { name: "Offered feat level" });
+  await picker.click();
+  await page.getByRole("option", { name: "Level 4", exact: true }).click();
+  await expect(feats.getByRole("list", { name: "Level 6", exact: true })).toHaveCount(
+    0,
+  );
   await expect(
     feats.getByText("Requires Medic Dedication", { exact: true }),
   ).toHaveCount(1);
@@ -877,7 +896,6 @@ test("groups archetype offers by offered level and keeps their requirement and s
   await expect(
     page.getByRole("heading", { name: "Required by", exact: true }),
   ).toHaveCount(0);
-  const picker = feats.getByRole("combobox", { name: "Offered feat level" });
   await picker.click();
   await page.getByRole("option", { name: "Level 6", exact: true }).click();
   await expect(
@@ -895,4 +913,12 @@ test("groups archetype offers by offered level and keeps their requirement and s
   await expect(
     page.getByRole("heading", { name: "Required by", exact: true }),
   ).toHaveCount(0);
+  await picker.click();
+  await page.getByRole("option", { name: "Any level", exact: true }).click();
+  await expect(
+    feats.getByRole("heading", { name: "Level 4", exact: true }),
+  ).toBeVisible();
+  await expect(
+    feats.getByRole("heading", { name: "Level 16", exact: true }),
+  ).toBeVisible();
 });

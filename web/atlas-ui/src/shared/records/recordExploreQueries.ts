@@ -192,8 +192,6 @@ export function familyFeatLevels(family: FeatLevelFamily): (number | null)[] {
     case "ancestry":
     case "heritage_pool":
       return family.feat_levels;
-    case "archetype":
-      return family.offered_levels;
     default:
       return [];
   }
@@ -214,12 +212,46 @@ export function familyFeatPool(
       return { kind: "class_feat_level", level };
     case "ancestry":
       return { kind: "native_ancestry_feat_level", level };
-    case "archetype":
-      if (level != null) return { kind: "archetype_feat_level", level };
-      break;
     case "heritage_pool":
       return { kind: "heritage_feat_level", trait_key: family.trait_key, level };
   }
+}
+
+export function archetypeFeatGroupsQuery(
+  client: QueryClient,
+  recordKey: string,
+  generation: string,
+  offeredLevels: readonly number[],
+  selectedLevel?: number | null,
+) {
+  const allLevels = selectedLevel == null || !offeredLevels.includes(selectedLevel);
+  const levels = allLevels ? offeredLevels : [selectedLevel];
+  return queryOptions({
+    queryKey: [
+      "progression",
+      generation,
+      recordKey,
+      "archetype-feat-groups",
+      allLevels,
+      levels,
+    ],
+    meta: referenceQueryMeta,
+    staleTime: Infinity,
+    retry: false,
+    queryFn: async ({ signal }) => {
+      const groups = await Promise.all(
+        levels.map(async (level) => {
+          const pool = { kind: "archetype_feat_level", level } as const;
+          const result = await client.fetchInfiniteQuery(
+            progressionAccessQuery(recordKey, generation, pool),
+          );
+          return { pool, first: result.pages[0] };
+        }),
+      );
+      signal.throwIfAborted();
+      return { groups, allLevels };
+    },
+  });
 }
 
 type ProgressionResultsRead =
@@ -298,11 +330,21 @@ export function progressionListQuery(
               }),
             )
           : undefined,
-        levelPool
-          ? client.fetchInfiniteQuery(
-              progressionAccessQuery(recordKey, generation, levelPool),
+        additionalDependents
+          ? client.fetchQuery(
+              archetypeFeatGroupsQuery(
+                client,
+                recordKey,
+                generation,
+                family.offered_levels,
+                rememberedLevel,
+              ),
             )
-          : undefined,
+          : levelPool
+            ? client.fetchInfiniteQuery(
+                progressionAccessQuery(recordKey, generation, levelPool),
+              )
+            : undefined,
         ...(family.kind === "heritage" && family.versatile
           ? family.access_evidence.flatMap(({ trait_key, feat_levels }) => {
               const pool = familyFeatPool(

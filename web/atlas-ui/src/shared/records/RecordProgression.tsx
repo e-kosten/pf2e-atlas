@@ -83,6 +83,7 @@ import {
   useRecordReadingVisit,
 } from "./recordExploreLocation";
 import {
+  archetypeFeatGroupsQuery,
   familyFeatLevels,
   familyFeatPool,
   progressionLevel,
@@ -808,10 +809,9 @@ function ProgressionList({
         <>
           {available}
           {entryPools.map(showAccessPool)}
-          <FeatLevelSection
-            title="Archetype feats"
-            pickerLabel="Offered feat level"
-            family={archetype}
+          <ArchetypeFeatSection
+            key={`${root.generation}:${selection.record_key}`}
+            offeredLevels={archetype.offered_levels}
             selection={selection}
             context={root}
             level={featLevel}
@@ -1036,6 +1036,92 @@ function ClassProgression({
         headingRef={featsHeading}
       />
     </div>
+  );
+}
+
+function ArchetypeFeatSection({
+  offeredLevels,
+  selection,
+  context,
+  level,
+  onLevelChange,
+}: {
+  offeredLevels: number[];
+  selection: RecordNavigationView;
+  context: ProgressionContext;
+  level?: number | null;
+  onLevelChange: (level: number | null) => void;
+}) {
+  const heading = useId();
+  const client = useQueryClient();
+  const current = level != null && offeredLevels.includes(level) ? level : null;
+  const query = useQuery({
+    ...archetypeFeatGroupsQuery(
+      client,
+      selection.record_key,
+      context.generation,
+      offeredLevels,
+      current,
+    ),
+    enabled: offeredLevels.length > 0,
+    placeholderData: keepPreviousData,
+  });
+  const settled = query.isSuccess && !query.isPlaceholderData ? query.data : undefined;
+  const [lastView, setLastView] = useState(settled);
+  if (settled && lastView !== settled) setLastView(settled);
+  const visible = isArtifactGenerationChanged(query.error)
+    ? undefined
+    : (query.data ?? lastView);
+  const loading = useDelayedLoading(query.isFetching);
+  if (!offeredLevels.length) return null;
+
+  return (
+    <section className="record-progression__compact-rows" aria-labelledby={heading}>
+      <div className="record-progression__feat-heading">
+        <h2 id={heading}>Archetype feats</h2>
+        <Select<number | "any">
+          aria-label="Offered feat level"
+          className="record-progression__feat-level"
+          loading={loading}
+          listHeight={396}
+          virtual={false}
+          value={current ?? "any"}
+          options={[
+            { value: "any" as const, label: "Any level" },
+            ...offeredLevels.map((item) => ({
+              value: item,
+              label: featLevelLabel(item),
+            })),
+          ]}
+          onChange={(next) => onLevelChange(next === "any" ? null : next)}
+        />
+        {loading && (
+          <span className="sr-only" role="status">
+            Loading archetype feats…
+          </span>
+        )}
+      </div>
+      {query.error && (
+        <ProgressionError
+          error={query.error}
+          retry={() => void query.refetch()}
+          onReload={context.onReload}
+          reloadLabel={context.reloadLabel}
+        />
+      )}
+      {visible?.groups.map(({ pool, first }) => (
+        <div className="record-progression__archetype-level" key={pool.level}>
+          {visible.allLevels && <h3>{featLevelLabel(pool.level)}</h3>}
+          <AccessResults
+            selection={selection}
+            context={{ ...context, companionAcquisition: first.companionAcquisition }}
+            pool={pool}
+            initialPage={first.page}
+            showOfferSource={!visible.allLevels}
+          />
+        </div>
+      ))}
+    </section>
   );
 }
 
@@ -1638,12 +1724,14 @@ function AccessResults({
   pool,
   initialPage,
   onLevelReady,
+  showOfferSource = true,
 }: {
   selection: RecordNavigationView;
   context: ProgressionContext;
   pool?: ProgressionPoolId;
   initialPage?: ProgressionAccessPageView;
   onLevelReady?: () => void;
+  showOfferSource?: boolean;
 }) {
   const { generation } = context;
   const direction = pool ? "access_pool" : "access_providers";
@@ -1731,7 +1819,7 @@ function AccessResults({
       {sharedPrerequisite && (
         <p className="record-progression__meta">{sharedPrerequisite}</p>
       )}
-      {sharedOfferSource && (
+      {showOfferSource && sharedOfferSource && (
         <div className="record-progression__sources record-progression__ancestry-source">
           <ProgressionRecordLink
             navigation={sharedOfferSource.navigation}
@@ -1829,7 +1917,6 @@ function AccessResults({
                         iconLabel={`Read ${source.role.toLowerCase()} source for ${entry.title}`}
                       />
                     ))}
-
                     details={
                       <>
                         {!!entry.offerings?.length && (

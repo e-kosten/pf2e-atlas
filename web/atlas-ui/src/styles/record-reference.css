@@ -1091,6 +1091,16 @@
 .record-progression__compact-rows .record-progression__relation {
   min-block-size: 0;
 }
+.record-progression__archetype-level {
+  display: grid;
+  gap: var(--space-control);
+  min-inline-size: 0;
+}
+
+.record-progression__archetype-level h3 {
+  color: var(--muted);
+  font-size: 1em;
+}
 .record-progression__feat-heading > .record-progression__jump-to-feats.ant-btn {
   margin-block-end: 0;
 }
