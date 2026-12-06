@@ -269,6 +269,38 @@ impl AtlasRetrievalService {
         self.search_text_with_journal_pages(request, crate::JournalPageSearch::Disabled)
     }
 
+    /// Rank eligible record names and aliases without hydrating search results.
+    pub fn ranked_record_names(
+        &self,
+        text: &str,
+        filter: &QueryPredicate,
+    ) -> Result<Vec<(u8, RecordKey)>, SearchError> {
+        let search_profile = self.resolve_search_profile(None, false)?;
+        let predicate = self.predicate(Some(filter))?;
+        let (roots, _) = self.rank_candidates(CandidateRequest {
+            result_detail: atlas_domain::SearchResultDetail::Records,
+            lexical: atlas_domain::LexicalOptions {
+                fields: atlas_domain::LexicalFields::RecordNames,
+                matching: atlas_domain::LexicalMatch::LastTokenPrefix,
+            },
+            content_scope: Default::default(),
+            ranking: Default::default(),
+            search_profile: &search_profile,
+            text,
+            mode: RetrievalMode::Fts,
+            query: &predicate,
+            scope: RecordScope::All,
+            vector: None,
+            exclude: None,
+            excluded_title_units: &[],
+        })?;
+        Ok(self
+            .order_ranked_roots(roots, atlas_domain::ResultSort::Relevance {})?
+            .into_iter()
+            .map(|root| (root.tier, root.key))
+            .collect())
+    }
+
     pub fn search_text_with_journal_pages(
         &mut self,
         request: TextSearchRequest<'_>,

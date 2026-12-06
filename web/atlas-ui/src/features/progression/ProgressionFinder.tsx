@@ -10,7 +10,10 @@ import {
   type ReactNode,
 } from "react";
 import { AtlasButtonLink, AtlasLink } from "../../app/AtlasLink";
-import type { ProgressionResults } from "../../app/progressionLocation";
+import {
+  limitProgressionText,
+  type ProgressionResults,
+} from "../../app/progressionLocation";
 import { recordDestination } from "../../app/destinations";
 import { isPrimaryActivation } from "../../app/navigation";
 import { findProgressionSubjects } from "../../api/atlasApi";
@@ -253,13 +256,14 @@ export function ProgressionFinder({
           value={draft.text}
           aria-label="Find a progression subject"
           allowClear
-          maxLength={180}
           autoComplete="off"
           autoCorrect="off"
           spellCheck={false}
           placeholder="Find a progression subject"
           prefix={<Search size={16} aria-hidden="true" />}
-          onChange={(event) => update({ ...draft, text: event.target.value })}
+          onChange={(event) =>
+            update({ ...draft, text: limitProgressionText(event.target.value) })
+          }
           onKeyDown={(event) => {
             if (event.key !== "ArrowDown" || retaining) return;
             const target =

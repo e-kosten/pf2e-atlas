@@ -1,24 +1,25 @@
 //! Direct reads for the progression finder and requirement-rooted workspace.
-use super::{PAGE_SIZE, directory, finder_requirement_views, graph, record_title};
+use super::{
+    PAGE_SIZE, RequirementLabel, directory, finder_requirement_labels, graph, navigation,
+    record_title,
+};
 use crate::{AppServiceError, AppServiceResult, AtlasAppService, ReadExecutionContext};
 use atlas_app_model::{
     AppErrorCode, AppRecoverableAction, ProgressionBrowseCategory as Category,
     ProgressionFinderInput, ProgressionFinderRequest, ProgressionFinderView,
     ProgressionGraphNodeView, ProgressionGraphSubject, ProgressionMatchView,
-    ProgressionPathDirection, ProgressionRequirementView, ProgressionSubjectRead,
-    ProgressionSubjectRequest, ProgressionSubjectResult, ProgressionSubjectView,
+    ProgressionPathDirection, ProgressionSubjectRead, ProgressionSubjectRequest,
+    ProgressionSubjectResult, ProgressionSubjectView,
 };
 use atlas_domain::{
-    LexicalFields, LexicalMatch, LexicalOptions, QueryCompare, QueryExpression, QueryLiteral,
-    QueryPredicate, RecordKey, SearchResultDetail, SourceRecordSummary, normalize_record_name,
+    QueryCompare, QueryExpression, QueryLiteral, QueryPredicate, RecordKey, SourceRecordSummary,
+    normalize_record_name,
 };
 use atlas_record::progression::{
     ProficiencyRank, ProficiencySubject, STANDARD_SKILLS, companions::catalogs,
     skill_rank_subject_key,
 };
-use atlas_search::{
-    AtlasRetrievalService, GetRecordsRequest, RetrievalMode, SearchPage, TextSearchRequest,
-};
+use atlas_search::{AtlasRetrievalService, GetRecordsRequest};
 use std::collections::{BTreeMap, BTreeSet};
 
 impl AtlasAppService {
@@ -80,9 +81,12 @@ impl AtlasAppService {
             let result = match request.read {
                 ProgressionSubjectRead::Overview {} => {
                     let candidate = resolve_requirement(retrieval, &key)?;
+                    let titles =
+                        finder_summaries(retrieval, candidate.context_owner.iter().cloned())?;
+                    let context = candidate.context(&titles);
                     ProgressionSubjectResult::Overview {
-                        node: Box::new(candidate.node),
-                        context: candidate.context,
+                        node: Box::new(candidate.into_node(retrieval)),
+                        context,
                         incoming: graph::page(
                             retrieval,
                             &subject,
@@ -160,12 +164,13 @@ fn find(
     text: &str,
     offset: usize,
 ) -> AppServiceResult<(Vec<ProgressionMatchView>, Option<usize>)> {
-    let normalized = normalize_record_name(text);
-    if normalized.is_empty() || normalized.len() > 256 {
+    let text = text.trim();
+    if text.is_empty() || text.chars().count() > 180 {
         return Err(AppServiceError::invalid_request(
-            "Enter a progression subject name of up to 256 bytes.",
+            "Enter a progression subject name of up to 180 characters.",
         ));
     }
+    let normalized = normalize_record_name(text);
     let mut matches = Vec::new();
     let candidates = requirement_candidates(retrieval, None)?;
     let mut skill_groups = BTreeMap::<_, Vec<_>>::new();
@@ -191,7 +196,11 @@ fn find(
             .min()
         {
             let node_label = candidate.node.label.clone();
-            matches.push((tier, node_label, candidate.into_match()));
+            matches.push((
+                tier,
+                node_label,
+                FinderMatch::Requirement(Box::new(candidate)),
+            ));
         }
     }
     for ((tier, label), mut ranks) in skill_groups {
@@ -204,48 +213,71 @@ fn find(
         matches.push((
             tier,
             label.clone(),
-            ProgressionMatchView::Skill { label, ranks },
+            FinderMatch::Skill(ProgressionMatchView::Skill { label, ranks }),
         ));
     }
     matches.sort_by(|left, right| (left.0, &left.1).cmp(&(right.0, &right.1)));
 
-    let filter = has_progression();
-    let mut record_matches = Vec::new();
-    let mut number = 1;
-    let needs = offset + PAGE_SIZE + 1;
-    let more_records = loop {
-        let page = SearchPage::new(number, 100)?;
-        let mut request = TextSearchRequest::new(text, page);
-        request.mode = RetrievalMode::Fts;
-        request.filter = Some(&filter);
-        request.result_detail = SearchResultDetail::Records;
-        request.lexical = LexicalOptions {
-            fields: LexicalFields::RecordNames,
-            matching: LexicalMatch::LastTokenPrefix,
-        };
-        let result = retrieval.search_text(request)?;
-        record_matches.extend(result.records.iter().map(|hit| {
-            (
-                hit.name_match_tier.unwrap_or(3),
-                record_match(retrieval, &hit.record, true),
-            )
-        }));
-        if !result.page.has_more || record_matches.len() >= needs {
-            break result.page.has_more;
-        }
-        number += 1;
-    };
-    // Stable within each tier so paging the record lane does not reorder its matches.
-    record_matches.extend(matches.into_iter().map(|(tier, _, view)| (tier, view)));
-    record_matches.sort_by_key(|(tier, _)| *tier);
-    let (page, next) = paginate(
-        record_matches.into_iter().map(|(_, view)| view).collect(),
-        offset,
-    );
-    Ok((
-        page,
-        next.or_else(|| more_records.then_some(offset + PAGE_SIZE)),
-    ))
+    let mut ranked = retrieval
+        .ranked_record_names(text, &has_progression())?
+        .into_iter()
+        .map(|(tier, key)| (tier, FinderMatch::Record(key)))
+        .collect::<Vec<_>>();
+    // Preserve the lane and stable within-tier order before applying the mixed offset.
+    ranked.extend(matches.into_iter().map(|(tier, _, view)| (tier, view)));
+    ranked.sort_by_key(|(tier, _)| *tier);
+    let next = (ranked.len() > offset + PAGE_SIZE).then_some(offset + PAGE_SIZE);
+    let selected = ranked
+        .into_iter()
+        .skip(offset)
+        .take(PAGE_SIZE)
+        .collect::<Vec<_>>();
+    let summaries = finder_summaries(
+        retrieval,
+        selected.iter().filter_map(|(_, matched)| match matched {
+            FinderMatch::Record(key) => Some(key.clone()),
+            FinderMatch::Requirement(candidate) => candidate.context_owner.clone(),
+            FinderMatch::Skill(_) => None,
+        }),
+    )?;
+    let page = selected
+        .into_iter()
+        .map(|(_, matched)| match matched {
+            FinderMatch::Record(key) => summaries
+                .get(&key)
+                .map(|summary| record_match(retrieval, summary))
+                .ok_or_else(|| {
+                    atlas_search::SearchError::artifact_contract_violation(format!(
+                        "missing progression search summary for {key}"
+                    ))
+                }),
+            FinderMatch::Requirement(candidate) => Ok(candidate.into_match(retrieval, &summaries)),
+            FinderMatch::Skill(view) => Ok(view),
+        })
+        .collect::<Result<Vec<_>, _>>()?;
+    Ok((page, next))
+}
+
+enum FinderMatch {
+    Record(RecordKey),
+    Requirement(Box<RequirementCandidate>),
+    Skill(ProgressionMatchView),
+}
+
+fn finder_summaries(
+    retrieval: &AtlasRetrievalService,
+    keys: impl Iterator<Item = RecordKey>,
+) -> AppServiceResult<BTreeMap<RecordKey, SourceRecordSummary>> {
+    let keys = keys
+        .collect::<BTreeSet<_>>()
+        .into_iter()
+        .collect::<Vec<_>>();
+    Ok(retrieval
+        .get_records(GetRecordsRequest { record_keys: &keys })?
+        .records
+        .into_iter()
+        .map(|record| (record.key.clone(), record))
+        .collect())
 }
 
 fn name_match(query: &str, name: &str) -> Option<u8> {
@@ -263,38 +295,22 @@ fn name_match(query: &str, name: &str) -> Option<u8> {
     }
 }
 
-fn paginate(
-    matches: Vec<ProgressionMatchView>,
-    offset: usize,
-) -> (Vec<ProgressionMatchView>, Option<usize>) {
-    let next = (matches.len() > offset + PAGE_SIZE).then_some(offset + PAGE_SIZE);
-    (
-        matches.into_iter().skip(offset).take(PAGE_SIZE).collect(),
-        next,
-    )
-}
-
 fn record_match(
     retrieval: &AtlasRetrievalService,
     record: &SourceRecordSummary,
-    include_kind: bool,
 ) -> ProgressionMatchView {
     let source = record
         .publication_title
         .as_value()
         .unwrap_or(&record.pack_label);
-    let description = if include_kind {
-        let kind = crate::projection::kind_label(
-            record
-                .root_kind
-                .as_deref()
-                .or_else(|| record.source_type.as_value().map(String::as_str))
-                .unwrap_or("record"),
-        );
-        format!("{kind} · {source}")
-    } else {
-        source.clone()
-    };
+    let kind = crate::projection::kind_label(
+        record
+            .root_kind
+            .as_deref()
+            .or_else(|| record.source_type.as_value().map(String::as_str))
+            .unwrap_or("record"),
+    );
+    let description = format!("{kind} · {source}");
     ProgressionMatchView::Subject {
         node: Box::new(graph::record_node(retrieval, record)),
         description: Some(description),
@@ -349,7 +365,8 @@ fn standard_skills() -> AppServiceResult<Vec<ProgressionMatchView>> {
 
 struct RequirementCandidate {
     node: ProgressionGraphNodeView,
-    context: Option<String>,
+    context_owner: Option<RecordKey>,
+    linked_record: Option<RecordKey>,
     names: BTreeSet<String>,
 }
 
@@ -358,22 +375,42 @@ impl RequirementCandidate {
         let names = BTreeSet::from([node.label.clone()]);
         Self {
             node,
-            context: None,
+            context_owner: None,
+            linked_record: None,
             names,
         }
     }
 
-    fn into_match(self) -> ProgressionMatchView {
+    fn context(&self, summaries: &BTreeMap<RecordKey, SourceRecordSummary>) -> Option<String> {
+        self.context_owner
+            .as_ref()
+            .and_then(|key| summaries.get(key))
+            .map(record_title)
+    }
+
+    fn into_node(mut self, retrieval: &AtlasRetrievalService) -> ProgressionGraphNodeView {
+        self.node.navigation = self
+            .linked_record
+            .as_ref()
+            .map(|key| navigation(key, retrieval));
+        self.node
+    }
+
+    fn into_match(
+        self,
+        retrieval: &AtlasRetrievalService,
+        summaries: &BTreeMap<RecordKey, SourceRecordSummary>,
+    ) -> ProgressionMatchView {
         let kind = match self.node.kind {
             atlas_app_model::ProgressionRequirementKind::Proficiency => "Proficiency requirement",
             atlas_app_model::ProgressionRequirementKind::Companion => "Companion requirement",
             _ => "Requirement",
         };
         let description = self
-            .context
+            .context(summaries)
             .map_or_else(|| kind.to_owned(), |context| format!("{kind} · {context}"));
         ProgressionMatchView::Subject {
-            node: Box::new(self.node),
+            node: Box::new(self.into_node(retrieval)),
             description: Some(description),
         }
     }
@@ -450,7 +487,6 @@ fn requirement_candidates(
             }
         }
     }
-    let mut contexts = BTreeMap::<_, RecordKey>::new();
     // Simple skill ranks have the same canonical label for every authored occurrence.
     let mut occurrences = evidence.occurrences;
     for paths in occurrences.values_mut() {
@@ -459,29 +495,10 @@ fn requirement_candidates(
         });
     }
     occurrences.retain(|_, paths| !paths.is_empty());
-    for (owner, key, node) in finder_requirement_views(retrieval, &occurrences)? {
-        accumulate_requirement(&mut candidates, &key, &node);
+    for (owner, key, label) in finder_requirement_labels(retrieval, &occurrences)? {
+        let candidate = accumulate_requirement(&mut candidates, &key, label);
         if owner_dependent(&key) {
-            contexts.insert(key, owner);
-        }
-    }
-    let context_keys = contexts
-        .values()
-        .cloned()
-        .collect::<BTreeSet<_>>()
-        .into_iter()
-        .collect::<Vec<_>>();
-    let titles = retrieval
-        .get_records(GetRecordsRequest {
-            record_keys: &context_keys,
-        })?
-        .records
-        .into_iter()
-        .map(|record| (record.key.clone(), record_title(&record)))
-        .collect::<BTreeMap<_, _>>();
-    for (key, owner) in contexts {
-        if let Some(candidate) = candidates.get_mut(&key) {
-            candidate.context = titles.get(&owner).cloned();
+            candidate.context_owner = Some(owner);
         }
     }
     Ok(candidates)
@@ -492,29 +509,32 @@ fn owner_dependent(key: &str) -> bool {
         .is_ok_and(|value| value.get("context_owner").is_some())
 }
 
-fn accumulate_requirement(
-    candidates: &mut BTreeMap<String, RequirementCandidate>,
+fn accumulate_requirement<'a>(
+    candidates: &'a mut BTreeMap<String, RequirementCandidate>,
     key: &str,
-    node: &ProgressionRequirementView,
-) {
+    node: RequirementLabel,
+) -> &'a mut RequirementCandidate {
     let label = format!(
         "{}{}",
         node.label,
         node.link_suffix.as_deref().unwrap_or_default()
     );
     let candidate = candidates.entry(key.to_owned()).or_insert_with(|| {
-        RequirementCandidate::new(ProgressionGraphNodeView {
+        let mut candidate = RequirementCandidate::new(ProgressionGraphNodeView {
             subject: ProgressionGraphSubject::Requirement {
                 key: key.to_owned(),
             },
             kind: node.kind,
             label: label.clone(),
             level: None,
-            navigation: node.navigation.clone(),
-        })
+            navigation: None,
+        });
+        candidate.linked_record = node.target.clone();
+        candidate
     });
     candidate.names.insert(label);
-    if node.navigation.is_some() {
-        candidate.names.insert(node.label.clone());
+    if node.target.is_some() {
+        candidate.names.insert(node.label);
     }
+    candidate
 }

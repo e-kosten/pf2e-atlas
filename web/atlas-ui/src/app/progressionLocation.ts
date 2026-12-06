@@ -17,9 +17,16 @@ const browseCategories = [
   "companions",
 ] as const;
 
+export function limitProgressionText(value: string): string {
+  return Array.from(value).slice(0, 180).join("");
+}
+
 export function progressionResults(search: AtlasSearchParams): ProgressionResults {
   return {
-    text: typeof search.q === "string" ? search.q.trim().slice(0, 180).trimEnd() : "",
+    text:
+      typeof search.q === "string"
+        ? limitProgressionText(search.q.trim()).trimEnd()
+        : "",
     category:
       browseCategories.find((category) => category === search.browse) ?? "skills",
   };

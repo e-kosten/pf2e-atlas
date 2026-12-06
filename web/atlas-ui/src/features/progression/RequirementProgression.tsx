@@ -45,7 +45,7 @@ import {
 import {
   flatPrerequisites,
   requirementPhrase,
-} from "../../shared/records/RecordProgression";
+} from "../../shared/records/progressionRequirementPresentation";
 import { accessLabel } from "../../shared/records/progressionGraphPresentation";
 import {
   followProgressionVisit,
@@ -476,7 +476,7 @@ function DependentRecord({ entry }: { entry: ProgressionEntryView }) {
           <div className="record-progression__meta">Level {entry.level}</div>
         )}
         {conditions.length > 0 && (
-          <span className="record-progression__meta">
+          <div className="record-progression__meta">
             <strong>{others ? "Also requires" : "Prerequisites"}</strong>{" "}
             {requirementPhrase(conditions, (item) => {
               const label = item.label + (item.link_suffix ?? "");
@@ -493,10 +493,10 @@ function DependentRecord({ entry }: { entry: ProgressionEntryView }) {
                 label
               );
             })}
-          </span>
+          </div>
         )}
         {alternative && (
-          <span className="record-progression__meta">Alternative prerequisite</span>
+          <div className="record-progression__meta">Alternative prerequisite</div>
         )}
       </div>
     </li>

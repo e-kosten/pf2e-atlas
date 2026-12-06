@@ -54,7 +54,6 @@
 }
 
 .progression-page__subject h1,
-.progression-page__subject h2,
 .progression-page__subject p {
   margin: 0;
 }
@@ -117,11 +116,6 @@
   overflow: auto;
   padding: 0 var(--space-micro) var(--space-control);
   margin-inline: calc(-1 * var(--space-micro));
-}
-
-.progression-finder__status {
-  color: var(--muted);
-  margin-block: 0 var(--space-control);
 }
 
 .progression-finder__matches {

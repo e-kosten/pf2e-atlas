@@ -108,14 +108,26 @@ pub(super) fn from_pool(
     offset: usize,
 ) -> AppServiceResult<ProgressionAccessPageView> {
     let page = read_pool(retrieval, record, kind, offset)?;
-    with_requirements(retrieval, record, page, kind == Pool::ArchetypeFeats)
+    let owner_requirement = if kind == Pool::ArchetypeFeats {
+        OwnerRequirement::Annotate
+    } else {
+        OwnerRequirement::Ignore
+    };
+    with_requirements(retrieval, record, page, owner_requirement)
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum OwnerRequirement {
+    Ignore,
+    Annotate,
+    Context,
 }
 
 fn with_requirements(
     retrieval: &AtlasRetrievalService,
     owner: &SourceRecordSummary,
     mut page: ProgressionAccessPageView,
-    match_owner: bool,
+    owner_requirement: OwnerRequirement,
 ) -> AppServiceResult<ProgressionAccessPageView> {
     let keys = page
         .entries
@@ -129,7 +141,9 @@ fn with_requirements(
     let projection = RequirementProjection::load(retrieval, &keys)?;
     for (entry, key) in page.entries.iter_mut().zip(keys) {
         let mut matching_paths = BTreeSet::new();
-        if match_owner && let Some(progression) = projection.records.get(&key) {
+        if owner_requirement != OwnerRequirement::Ignore
+            && let Some(progression) = projection.records.get(&key)
+        {
             matching_paths.extend(
                 progression
                     .record_targets()
@@ -140,7 +154,7 @@ fn with_requirements(
         }
         let (tree, witnesses, condensable_match) =
             projection.matched_tree(&key, |path| matching_paths.contains(path));
-        if !witnesses.is_empty() {
+        if owner_requirement == OwnerRequirement::Annotate && !witnesses.is_empty() {
             let name = owner
                 .name
                 .as_value()
@@ -259,34 +273,8 @@ pub(super) fn archetype_feat_level_page(
         .into_iter()
         .filter(|route| route.mechanism.level() == level)
         .collect::<Vec<_>>();
-    let keys = routes
-        .iter()
-        .map(|route| route.target.clone())
-        .collect::<BTreeSet<_>>();
-    let keys = keys.into_iter().collect::<Vec<_>>();
-    let projection = RequirementProjection::load(retrieval, &keys)?;
-    let shared = keys.len() > 1
-        && keys.iter().all(|key| {
-            projection.records.get(key).is_some_and(|record| {
-                let (_, _, match_path) = projection.matched_tree(key, |path| {
-                    record
-                        .record_targets()
-                        .iter()
-                        .any(|target| target.target_key == &owner.key && target.leaf_path == path)
-                });
-                match_path.is_some()
-            })
-        });
     let page = forward(retrieval, owner, routes, Pool::ArchetypeFeats, offset, true)?;
-    let mut page = with_requirements(retrieval, owner, page, true)?;
-    if shared && let Some(name) = owner.name.as_value() {
-        let condition = format!("Requires {name}");
-        for row in &mut page.entries {
-            row.notes.retain(|note| note != &condition);
-        }
-        page.shared_prerequisite = Some(condition);
-    }
-    Ok(page)
+    with_requirements(retrieval, owner, page, OwnerRequirement::Context)
 }
 
 pub(super) fn native_ancestry_feat_level_page(
@@ -343,7 +331,7 @@ pub(super) fn native_ancestry_feat_level_page(
             next_offset: page.has_more.then_some(offset + PAGE_SIZE),
             shared_prerequisite: None,
         },
-        false,
+        OwnerRequirement::Ignore,
     )
 }
 
@@ -379,7 +367,7 @@ pub(super) fn heritage_feat_level_page(
             next_offset: page.has_more.then_some(offset + PAGE_SIZE),
             shared_prerequisite: None,
         },
-        false,
+        OwnerRequirement::Ignore,
     )
 }
 
@@ -842,7 +830,7 @@ pub(super) fn class_feat_level_page(
         offset,
         8 * PAGE_SIZE,
     )?;
-    with_requirements(retrieval, record, page, false)
+    with_requirements(retrieval, record, page, OwnerRequirement::Ignore)
 }
 
 fn class_feat_page(

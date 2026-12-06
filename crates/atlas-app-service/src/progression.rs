@@ -826,10 +826,10 @@ impl<'a> RequirementProjection<'a> {
     }
 }
 
-fn finder_requirement_views(
+fn finder_requirement_labels(
     retrieval: &AtlasRetrievalService,
     occurrences: &BTreeMap<RecordKey, BTreeMap<String, String>>,
-) -> AppServiceResult<Vec<(RecordKey, String, ProgressionRequirementView)>> {
+) -> AppServiceResult<Vec<(RecordKey, String, RequirementLabel)>> {
     let owners = occurrences.keys().cloned().collect::<Vec<_>>();
     let records = retrieval.read_progressions(&owners)?;
     let mut leaves = Vec::new();
@@ -842,25 +842,19 @@ fn finder_requirement_views(
                     if let Some((target, _)) = expression.linked_record() {
                         linked.insert(target.clone());
                     }
-                    leaves.push((owner, key, expression, path.to_owned()));
+                    leaves.push((owner, key, expression));
                 }
             });
         }
     }
     let titles = prerequisite_titles(retrieval, &linked.into_iter().collect::<Vec<_>>())?;
-    let mut renderer = RequirementViews {
-        retrieval,
-        titles: &titles,
-        branches: &BTreeMap::new(),
-        witnesses: Vec::new(),
-    };
     Ok(leaves
         .into_iter()
-        .map(|(owner, key, expression, path)| {
+        .map(|(owner, key, expression)| {
             (
                 owner.clone(),
                 key.clone(),
-                renderer.node(expression, &path, false, Some(&|_| false)),
+                requirement_label(expression, &titles),
             )
         })
         .collect())
@@ -965,103 +959,13 @@ impl RequirementViews<'_> {
         graph_match: Option<&dyn Fn(&str) -> bool>,
     ) -> ProgressionRequirementView {
         use PrerequisiteExpression as Expr;
-        use ProgressionRequirementKind as Kind;
-        let (kind, mut label) = match expression {
-            Expr::AllOf { .. } => (Kind::AllOf, "All of".to_owned()),
-            Expr::AnyOf { .. } => (Kind::AnyOf, "Any of".to_owned()),
-            Expr::Record { label, .. } => (Kind::Record, label.clone()),
-            Expr::Casting { requirement } => (Kind::Casting, casting_label(requirement)),
-            Expr::Proficiency { subject, minimum } => {
-                let subject = match subject {
-                    ProficiencySubject::Skill { name } | ProficiencySubject::Lore { name } => name,
-                    ProficiencySubject::SkillGroup { group } => match group {
-                        SkillGroup::AnySkill => "at least one skill",
-                        SkillGroup::AnyLore => "a Lore skill",
-                        SkillGroup::TerrainLore => "Lore about a specific terrain",
-                        SkillGroup::RecallKnowledge => "a skill used to Recall Knowledge",
-                        SkillGroup::DecipherWriting => "a skill used for Decipher Writing",
-                    },
-                    ProficiencySubject::TraditionSkill { source } => match source {
-                        TraditionSkillSource::BloodragerTradition => {
-                            "Arcana or Religion, depending on your chosen tradition"
-                        }
-                        TraditionSkillSource::SorcererBloodline => {
-                            "Arcana, Nature, Occultism, or Religion, depending on bloodline"
-                        }
-                        TraditionSkillSource::SummonerEidolon => {
-                            "the skill associated with your eidolon’s tradition"
-                        }
-                        TraditionSkillSource::WitchPatron => {
-                            "the skill associated with your patron’s tradition"
-                        }
-                    },
-                    ProficiencySubject::Perception => "Perception",
-                    ProficiencySubject::SavingThrow { save } => match save {
-                        ActorSave::Fortitude => "Fortitude saves",
-                        ActorSave::Reflex => "Reflex saves",
-                        ActorSave::Will => "Will saves",
-                    },
-                    ProficiencySubject::ClassCategory { category } => match category {
-                        ClassProficiency::Simple => "simple weapons",
-                        ClassProficiency::Martial => "all martial weapons",
-                        ClassProficiency::Advanced => "advanced weapons",
-                        ClassProficiency::Unarmed => "unarmed attacks",
-                        ClassProficiency::Unarmored => "unarmored defense",
-                        ClassProficiency::Light => "light armor",
-                        ClassProficiency::Medium => "medium armor",
-                        ClassProficiency::Heavy => "heavy armor",
-                    },
-                    ProficiencySubject::MartialFirearms => "martial firearms",
-                };
-                let rank = proficiency_rank_label(*minimum);
-                (Kind::Proficiency, format!("{rank} in {subject}"))
-            }
-            Expr::DistinctSkillProficiencies {
-                skills,
-                minimums: [first, second],
-            } => {
-                let first = proficiency_rank_label(*first);
-                let second = proficiency_rank_label(*second).to_ascii_lowercase();
-                let label = match skills {
-                    DistinctSkillSet::ArcanaOrNature => {
-                        format!("{first} in either Arcana or Nature and {second} in the other")
-                    }
-                    DistinctSkillSet::MagicalTraditions => format!(
-                        "{first} in at least one of Arcana, Nature, Occultism, or Religion and {second} in at least one other"
-                    ),
-                };
-                (Kind::Proficiency, label)
-            }
-            Expr::AttributeMinimum { attribute, minimum } => {
-                let attribute = match attribute {
-                    Attribute::Strength => "Strength",
-                    Attribute::Dexterity => "Dexterity",
-                    Attribute::Constitution => "Constitution",
-                    Attribute::Intelligence => "Intelligence",
-                    Attribute::Wisdom => "Wisdom",
-                    Attribute::Charisma => "Charisma",
-                };
-                (
-                    Kind::AttributeMinimum,
-                    format!("{attribute} {minimum:+} or higher"),
-                )
-            }
-            Expr::Companion { label, .. } => (Kind::Companion, label.clone()),
-            Expr::BuildCondition { label, .. } => (Kind::Condition, label.clone()),
-            Expr::Unresolved { text } => (Kind::Unresolved, text.clone()),
-        };
-        let mut link_suffix = None;
-        let destination = expression.linked_record().map(|(record_key, _)| {
-            if let Some(title) = self.titles.get(record_key) {
-                if let Some(suffix) = qualified_requirement_suffix(expression, &label, title) {
-                    link_suffix = Some(suffix.to_owned());
-                    label.clone_from(title);
-                } else if let Some(range) = linked_name_range(expression, &label, title) {
-                    label.replace_range(range, title);
-                }
-            }
-            navigation(record_key, self.retrieval)
-        });
+        let RequirementLabel {
+            kind,
+            label,
+            link_suffix,
+            target,
+        } = requirement_label(expression, self.titles);
+        let destination = target.as_ref().map(|key| navigation(key, self.retrieval));
         if graph_match.map_or(destination.is_some(), |matches| matches(path)) {
             self.witnesses.push(ProgressionWitnessView {
                 path: path.to_owned(),
@@ -1098,6 +1002,123 @@ impl RequirementViews<'_> {
                 _ => None,
             },
         }
+    }
+}
+
+struct RequirementLabel {
+    kind: ProgressionRequirementKind,
+    label: String,
+    link_suffix: Option<String>,
+    target: Option<RecordKey>,
+}
+
+fn requirement_label(
+    expression: &PrerequisiteExpression,
+    titles: &BTreeMap<RecordKey, String>,
+) -> RequirementLabel {
+    use PrerequisiteExpression as Expr;
+    use ProgressionRequirementKind as Kind;
+    let (kind, mut label) = match expression {
+        Expr::AllOf { .. } => (Kind::AllOf, "All of".to_owned()),
+        Expr::AnyOf { .. } => (Kind::AnyOf, "Any of".to_owned()),
+        Expr::Record { label, .. } => (Kind::Record, label.clone()),
+        Expr::Casting { requirement } => (Kind::Casting, casting_label(requirement)),
+        Expr::Proficiency { subject, minimum } => {
+            let subject = match subject {
+                ProficiencySubject::Skill { name } | ProficiencySubject::Lore { name } => name,
+                ProficiencySubject::SkillGroup { group } => match group {
+                    SkillGroup::AnySkill => "at least one skill",
+                    SkillGroup::AnyLore => "a Lore skill",
+                    SkillGroup::TerrainLore => "Lore about a specific terrain",
+                    SkillGroup::RecallKnowledge => "a skill used to Recall Knowledge",
+                    SkillGroup::DecipherWriting => "a skill used for Decipher Writing",
+                },
+                ProficiencySubject::TraditionSkill { source } => match source {
+                    TraditionSkillSource::BloodragerTradition => {
+                        "Arcana or Religion, depending on your chosen tradition"
+                    }
+                    TraditionSkillSource::SorcererBloodline => {
+                        "Arcana, Nature, Occultism, or Religion, depending on bloodline"
+                    }
+                    TraditionSkillSource::SummonerEidolon => {
+                        "the skill associated with your eidolon’s tradition"
+                    }
+                    TraditionSkillSource::WitchPatron => {
+                        "the skill associated with your patron’s tradition"
+                    }
+                },
+                ProficiencySubject::Perception => "Perception",
+                ProficiencySubject::SavingThrow { save } => match save {
+                    ActorSave::Fortitude => "Fortitude saves",
+                    ActorSave::Reflex => "Reflex saves",
+                    ActorSave::Will => "Will saves",
+                },
+                ProficiencySubject::ClassCategory { category } => match category {
+                    ClassProficiency::Simple => "simple weapons",
+                    ClassProficiency::Martial => "all martial weapons",
+                    ClassProficiency::Advanced => "advanced weapons",
+                    ClassProficiency::Unarmed => "unarmed attacks",
+                    ClassProficiency::Unarmored => "unarmored defense",
+                    ClassProficiency::Light => "light armor",
+                    ClassProficiency::Medium => "medium armor",
+                    ClassProficiency::Heavy => "heavy armor",
+                },
+                ProficiencySubject::MartialFirearms => "martial firearms",
+            };
+            let rank = proficiency_rank_label(*minimum);
+            (Kind::Proficiency, format!("{rank} in {subject}"))
+        }
+        Expr::DistinctSkillProficiencies {
+            skills,
+            minimums: [first, second],
+        } => {
+            let first = proficiency_rank_label(*first);
+            let second = proficiency_rank_label(*second).to_ascii_lowercase();
+            let label = match skills {
+                DistinctSkillSet::ArcanaOrNature => {
+                    format!("{first} in either Arcana or Nature and {second} in the other")
+                }
+                DistinctSkillSet::MagicalTraditions => format!(
+                    "{first} in at least one of Arcana, Nature, Occultism, or Religion and {second} in at least one other"
+                ),
+            };
+            (Kind::Proficiency, label)
+        }
+        Expr::AttributeMinimum { attribute, minimum } => {
+            let attribute = match attribute {
+                Attribute::Strength => "Strength",
+                Attribute::Dexterity => "Dexterity",
+                Attribute::Constitution => "Constitution",
+                Attribute::Intelligence => "Intelligence",
+                Attribute::Wisdom => "Wisdom",
+                Attribute::Charisma => "Charisma",
+            };
+            (
+                Kind::AttributeMinimum,
+                format!("{attribute} {minimum:+} or higher"),
+            )
+        }
+        Expr::Companion { label, .. } => (Kind::Companion, label.clone()),
+        Expr::BuildCondition { label, .. } => (Kind::Condition, label.clone()),
+        Expr::Unresolved { text } => (Kind::Unresolved, text.clone()),
+    };
+    let mut link_suffix = None;
+    let target = expression.linked_record().map(|(record_key, _)| {
+        if let Some(title) = titles.get(record_key) {
+            if let Some(suffix) = qualified_requirement_suffix(expression, &label, title) {
+                link_suffix = Some(suffix.to_owned());
+                label.clone_from(title);
+            } else if let Some(range) = linked_name_range(expression, &label, title) {
+                label.replace_range(range, title);
+            }
+        }
+        record_key.clone()
+    });
+    RequirementLabel {
+        kind,
+        label,
+        link_suffix,
+        target,
     }
 }
 

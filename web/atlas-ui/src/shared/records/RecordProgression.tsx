@@ -98,6 +98,11 @@ import {
   type HeritageFeatPool,
 } from "./recordExploreQueries";
 
+import {
+  flatPrerequisites,
+  requirementPhrase,
+} from "./progressionRequirementPresentation";
+
 const ProgressionGraph = lazy(() => import("./ProgressionGraph"));
 type ProgressionMode = "list" | "graph";
 type ProgressionViewState = {
@@ -564,7 +569,6 @@ export function RecordProgression({
       {view.mode === "list" && (
         <ProgressionList
           selection={detail.selected}
-          recordTitle={detail.record.title}
           workspace={Boolean(workspace)}
           featLevel={view.featLevel}
           onFeatLevel={(level) =>
@@ -654,7 +658,6 @@ const connectionSections = [
 
 function ProgressionList({
   selection,
-  recordTitle,
   featLevel,
   onFeatLevel,
   heritageLevels,
@@ -662,7 +665,6 @@ function ProgressionList({
   ...context
 }: ProgressionContext & {
   selection: RecordNavigationView;
-  recordTitle: string;
   featLevel?: number | null;
   heritageLevels?: Record<string, number | null>;
   onFeatLevel: (level: number | null) => void;
@@ -817,7 +819,6 @@ function ProgressionList({
           {entryPools.map(showAccessPool)}
           <ArchetypeFeatSection
             key={`${root.generation}:${selection.record_key}`}
-            archetypeName={recordTitle}
             offeredLevels={archetype.offered_levels}
             selection={selection}
             context={root}
@@ -1047,14 +1048,12 @@ function ClassProgression({
 }
 
 function ArchetypeFeatSection({
-  archetypeName,
   offeredLevels,
   selection,
   context,
   level,
   onLevelChange,
 }: {
-  archetypeName: string;
   offeredLevels: number[];
   selection: RecordNavigationView;
   context: ProgressionContext;
@@ -1127,7 +1126,6 @@ function ArchetypeFeatSection({
             pool={pool}
             initialPage={first.page}
             showOfferSource={!visible.allLevels}
-            archetypeName={archetypeName}
           />
         </div>
       ))}
@@ -1773,7 +1771,6 @@ function AccessResults({
   initialPage,
   onLevelReady,
   showOfferSource = true,
-  archetypeName,
 }: {
   selection: RecordNavigationView;
   context: ProgressionContext;
@@ -1781,7 +1778,6 @@ function AccessResults({
   initialPage?: ProgressionAccessPageView;
   onLevelReady?: () => void;
   showOfferSource?: boolean;
-  archetypeName?: string;
 }) {
   const { generation } = context;
   const direction = pool ? "access_pool" : "access_providers";
@@ -1829,9 +1825,6 @@ function AccessResults({
     query.isPlaceholderData,
   ]);
   const archetypeLevel = pool?.kind === "archetype_feat_level";
-  const sharedPrerequisite = archetypeLevel
-    ? undefined
-    : pages?.[0]?.page.shared_prerequisite;
   const offerSources = new Map<string, ProgressionAccessEvidenceView>();
   if (archetypeLevel) {
     for (const { page } of pages ?? []) {
@@ -1868,9 +1861,6 @@ function AccessResults({
   }
   return (
     <>
-      {sharedPrerequisite && (
-        <p className="record-progression__meta">{sharedPrerequisite}</p>
-      )}
       {showOfferSource && sharedOfferSource && (
         <div className="record-progression__sources record-progression__ancestry-source">
           <ProgressionRecordLink
@@ -1917,10 +1907,6 @@ function AccessResults({
                       selection.record_key,
                     )
                   : requirements?.tree;
-              const notes =
-                archetypeLevel && visibleRequirements !== requirements?.tree
-                  ? entry.notes.filter((note) => note !== `Requires ${archetypeName}`)
-                  : entry.notes;
               const evidence = isAncestryFeatPool
                 ? entry.evidence?.filter(
                     (source) =>
@@ -2038,7 +2024,7 @@ function AccessResults({
                         {((!archetypeLevel && entry.feat_level != null) ||
                           entry.selector_level != null ||
                           entry.context.length > 0 ||
-                          notes.length > 0) && (
+                          entry.notes.length > 0) && (
                           <ul className="record-progression__access-details">
                             {!archetypeLevel && entry.feat_level != null && (
                               <li className="record-progression__access-level">
@@ -2067,7 +2053,7 @@ function AccessResults({
                                 </ProgressionRecordLink>
                               </li>
                             ))}
-                            {notes.map((note) => (
+                            {entry.notes.map((note) => (
                               <li key={note}>{note}</li>
                             ))}
                           </ul>
@@ -2209,17 +2195,6 @@ function ProgressionResults({
       )}
     </>
   );
-}
-
-export function flatPrerequisites(entries: ProgressionRequirementView[]) {
-  const [first] = entries;
-  if (entries.length !== 1) return;
-  if (first.kind === "all_of") {
-    if (first.children.every(({ children }) => children.length === 0))
-      return first.children;
-  } else if (first.children.length === 0) {
-    return entries;
-  }
 }
 
 function prerequisiteKey({
@@ -2381,39 +2356,6 @@ function RequirementProse({
       ))}
     </>
   );
-}
-
-export function requirementPhrase(
-  nodes: ProgressionRequirementView[],
-  renderLeaf: (item: ProgressionRequirementView) => ReactNode,
-  conjunction: "and" | "or" = "and",
-): ReactNode {
-  return nodes.map((item, index) => {
-    const { children } = item;
-    // Keep nested alternatives and conjunctions readable as units inside another group.
-    const grouped = nodes.length > 1 && children.length > 1;
-    const last = index === nodes.length - 1;
-    const comma = nodes.length > 2 || (grouped && conjunction === "and");
-    const separator = last ? `${comma ? "," : ""} ${conjunction} ` : ", ";
-    return (
-      <Fragment key={item.path}>
-        {index > 0 && separator}
-        {children.length > 0 ? (
-          <>
-            {grouped && "("}
-            {requirementPhrase(
-              children,
-              renderLeaf,
-              item.kind === "any_of" ? "or" : "and",
-            )}
-            {grouped && ")"}
-          </>
-        ) : (
-          renderLeaf(item)
-        )}
-      </Fragment>
-    );
-  });
 }
 
 function CompanionAcquisition({
