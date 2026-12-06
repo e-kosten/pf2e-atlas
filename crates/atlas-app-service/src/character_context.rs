@@ -1,7 +1,7 @@
-//! Coherent saved character reads, sharing source decoding and sheet presentation.
+//! Coherent saved character reads and source-based CLI presentation.
 pub(crate) mod facts;
 
-use crate::character_sheet::{ProjectedImport, SheetLayout, compare_imports};
+use crate::character_sheet::{compare_imports, import_report::ImportExport};
 use crate::{AppServiceError, AppServiceResult, AtlasAppService};
 use atlas_app_model::*;
 use atlas_local_state::{Character, PathbuilderSource};
@@ -42,25 +42,12 @@ impl AtlasAppService {
                         &mut candidate.reference,
                     )?;
                 }
-                let layout = if previous
-                    .as_ref()
-                    .is_some_and(|prior| prior.source.is_some())
-                {
-                    SheetLayout::Refresh(&selected)
-                } else {
-                    SheetLayout::Context(&selected)
-                };
                 let before = previous
                     .as_ref()
-                    .map(|prior| prior.project_source(Some(retrieval), layout))
+                    .map(crate::pc_reference::PreviousImport::export)
                     .transpose()?
                     .flatten();
-                let incoming = ProjectedImport::read(
-                    &json,
-                    Some(&candidate.reference),
-                    Some(retrieval),
-                    layout,
-                )?;
+                let incoming = ImportExport::read(&json)?;
                 let changes = previous
                     .as_ref()
                     .map(|prior| {
@@ -72,7 +59,12 @@ impl AtlasAppService {
                         )
                     })
                     .transpose()?;
-                let mut proposed = source_sections(Some(incoming), &selected);
+                let mut proposed = source_sections(
+                    Some(&incoming),
+                    Some(&candidate.reference),
+                    Some(retrieval),
+                    &selected,
+                )?;
                 if let Some(section) = proposed.get_mut(&CharacterSection::Abilities) {
                     let sections =
                         crate::pc_reference::preview_abilities(retrieval, candidate.reference)?;
@@ -98,11 +90,12 @@ impl AtlasAppService {
                     };
                     Some(project_context(
                         &prior.character,
-                        before,
+                        before.as_ref(),
                         titles,
                         &selected,
                         &request.abilities,
-                    ))
+                        Some(retrieval),
+                    )?)
                 } else {
                     None
                 };
@@ -322,27 +315,26 @@ fn project(
     } = saved;
     let projected = source
         .as_ref()
-        .map(|s| {
-            ProjectedImport::read(
-                s.json(),
-                character.reference.as_ref(),
-                retrieval,
-                SheetLayout::Context(selected),
-            )
-        })
+        .map(|source| ImportExport::read(source.json()))
         .transpose()?;
-    Ok(project_context(
-        &character, projected, titles, selected, filter,
-    ))
+    project_context(
+        &character,
+        projected.as_ref(),
+        titles,
+        selected,
+        filter,
+        retrieval,
+    )
 }
 
 fn project_context(
     character: &Character,
-    source: Option<ProjectedImport<'_>>,
+    source: Option<&ImportExport<'_>>,
     titles: Vec<atlas_domain::SourceRecordSummary>,
     selected: &[CharacterSection],
     filter: &CharacterAbilityFilter,
-) -> CharacterContextView {
+    retrieval: Option<&AtlasRetrievalService>,
+) -> AppServiceResult<CharacterContextView> {
     let source_state = if source.is_some() {
         CharacterSourceState::Available
     } else if character.reference.is_some() {
@@ -354,7 +346,7 @@ fn project_context(
         name: s.parsed.name.clone(),
         level: s.parsed.level,
     });
-    let mut sections = source_sections(source, selected);
+    let mut sections = source_sections(source, character.reference.as_ref(), retrieval, selected)?;
     if let Some(section) = sections.get_mut(&CharacterSection::Abilities) {
         let entries = character
             .reference
@@ -381,31 +373,33 @@ fn project_context(
             })
             .collect(),
     };
-    CharacterContextView {
+    Ok(CharacterContextView {
         character: metadata,
         source_state,
         imported_identity,
         selected_sections: selected.to_vec(),
         sections,
-    }
+    })
 }
 
 pub(super) fn source_sections(
-    source: Option<ProjectedImport<'_>>,
+    source: Option<&ImportExport<'_>>,
+    reference: Option<&atlas_local_state::PcReference>,
+    retrieval: Option<&AtlasRetrievalService>,
     selected: &[CharacterSection],
-) -> BTreeMap<CharacterSection, CharacterSectionView> {
-    let (parsed, json, mut presentation) = source
-        .map(|s| (Some(s.parsed), Some(s.json), s.groups.context))
+) -> AppServiceResult<BTreeMap<CharacterSection, CharacterSectionView>> {
+    let mut presentation = source
+        .map(|source| source.selected_groups(reference, retrieval, selected))
+        .transpose()?
         .unwrap_or_default();
-    selected
+    Ok(selected
         .iter()
         .map(|kind| {
             let fields = section_fields(*kind)
                 .iter()
                 .map(|name| {
-                    let value = parsed
-                        .as_ref()
-                        .and_then(|sheet| sheet.fact(name))
+                    let value = source
+                        .and_then(|source| source.parsed.fact(name))
                         .unwrap_or(ImportedFactView::Missing);
                     ((*name).to_owned(), value)
                 })
@@ -427,7 +421,7 @@ pub(super) fn source_sections(
                     fields,
                     abilities: None,
                     source_json: if *kind == CharacterSection::Source {
-                        json.map(str::to_owned)
+                        source.map(|source| source.json.to_owned())
                     } else {
                         None
                     },
@@ -436,7 +430,7 @@ pub(super) fn source_sections(
                 },
             )
         })
-        .collect()
+        .collect())
 }
 
 fn section_fields(section: CharacterSection) -> &'static [&'static str] {

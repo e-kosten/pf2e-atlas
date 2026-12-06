@@ -1,3 +1,4 @@
+import { HitPointMeter } from "../../shared/ui/HitPointMeter";
 import { ErrorNotice } from "../../shared/feedback/ErrorNotice";
 import { EncounterHpValue } from "./EncounterHpValue";
 import { NumberFact } from "../../shared/records/presentationFacts";
@@ -9,7 +10,6 @@ import type {
   EncounterParticipantView,
   EncounterHpAction,
 } from "../../generated/atlas";
-import { asNumber, displayNumber } from "./participantEdits";
 import { EncounterHpAmount } from "./EncounterHpAmount";
 import { EncounterHpEditor } from "./EncounterHpEditor";
 
@@ -54,27 +54,6 @@ export function EncounterHpControls({
   }, [current.participant_key, current.revision, disabled, temporaryFocusRequest]);
   const hpKnown = current.current_hp !== undefined;
   const maxKnown = current.effective_max_hp.state === "value";
-  const currentHp = asNumber(current.current_hp);
-  const maxHp = current.effective_max_hp.value ?? 0;
-  const temporaryHp = asNumber(current.temporary_hp);
-  const missingHp = Math.max(0, maxHp - currentHp);
-  const hpMeterTotal = Math.max(maxHp, currentHp + missingHp + temporaryHp);
-  const hpPercent =
-    hpMeterTotal > 0 ? Math.min(100, Math.max(0, (currentHp / hpMeterTotal) * 100)) : 0;
-  const missingHpPercent =
-    hpMeterTotal > 0 ? Math.min(100, Math.max(0, (missingHp / hpMeterTotal) * 100)) : 0;
-  const tempHpPercent =
-    hpMeterTotal > 0
-      ? Math.min(100, Math.max(0, (temporaryHp / hpMeterTotal) * 100))
-      : 0;
-  const hpRatio = maxHp > 0 ? currentHp / maxHp : 1;
-  const hpSummary = hpLabel(current);
-  const hpMeterTone =
-    hpRatio <= 0.25
-      ? "encounter-hp-meter__current--critical"
-      : hpRatio <= 0.5
-        ? "encounter-hp-meter__current--bloodied"
-        : "";
 
   return (
     <div className="encounter-hp-panel">
@@ -141,34 +120,11 @@ export function EncounterHpControls({
           </Tooltip>
         </div>
       </div>
-      {hpKnown && maxKnown && (
-        <div className="encounter-hp-meter" aria-label={`HP remaining: ${hpSummary}`}>
-          <span
-            className={["encounter-hp-meter__current", hpMeterTone]
-              .filter(Boolean)
-              .join(" ")}
-            style={{ width: `${hpPercent}%` }}
-          />
-          {temporaryHp > 0 && (
-            <span
-              className="encounter-hp-meter__temporary"
-              style={{
-                left: `${hpPercent}%`,
-                width: `${tempHpPercent}%`,
-              }}
-            />
-          )}
-          {missingHp > 0 && (
-            <span
-              className="encounter-hp-meter__missing"
-              style={{
-                left: `${hpPercent + tempHpPercent}%`,
-                width: `${missingHpPercent}%`,
-              }}
-            />
-          )}
-        </div>
-      )}
+      <HitPointMeter
+        current={current.current_hp}
+        maximum={maxKnown ? (current.effective_max_hp.value ?? undefined) : undefined}
+        temporary={current.temporary_hp}
+      />
       {error && !editorOpen && (
         <ErrorNotice
           error={error}
@@ -219,11 +175,4 @@ export function EncounterHpControls({
       </EncounterModal>
     </div>
   );
-}
-
-function hpLabel(participant: EncounterParticipantView): string {
-  const current = displayNumber(participant.current_hp);
-  const max = participant.effective_max_hp.value?.toString() ?? "—";
-  const temporaryHp = asNumber(participant.temporary_hp);
-  return `${current}/${max}${temporaryHp > 0 ? ` +${temporaryHp}` : ""}`;
 }

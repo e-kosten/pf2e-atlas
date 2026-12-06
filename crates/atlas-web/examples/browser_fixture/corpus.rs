@@ -146,6 +146,62 @@ fn armory_table() -> Value {
     json!({"_id":"table00000000002", "name":"Armory Lockers", "formula":"33", "results":results})
 }
 
+pub(super) fn pregen_record() -> SourceArtifactRecordInput {
+    record(
+        "paizo-pregens",
+        "Actor",
+        json!({
+            "_id": "larkAshbridge001",
+            "name": "Lark Ashbridge",
+            "type": "character",
+            "system": {
+                "details": {
+                    "level": {"value": 7},
+                    "keyability": {"value": "int"}
+                },
+                "abilities": {
+                    "str": {"mod": 0},
+                    "dex": {"mod": 3},
+                    "con": {"mod": 2},
+                    "int": {"mod": 4},
+                    "wis": {"mod": 1},
+                    "cha": {"mod": -1}
+                },
+                "skills": {"stealth": {"rank": 1}},
+                "attributes": {
+                    "hp": {"value": 51, "temp": 0},
+                    "resistances": [{"type": "cold", "value": 4}]
+                }
+            },
+            "items": [
+                {"_id": "copperBolts00001", "type": "ammo", "name": "Copper Bolts",
+                    "system": {"quantity": 10, "description": {"value": "<p>These bolts are bound with green twine.</p>"}}},
+                {"_id": "copperBolts00002", "type": "ammo", "name": "Copper Bolts",
+                    "system": {"quantity": 3, "description": {"value": "<p>These bolts are bound with blue twine.</p>"}}},
+                {"_id": "ashbridgeDeity01", "type": "deity", "name": "The Evening Lantern",
+                    "system": {"description": {"value": "<p>Leave a light for the last traveler.</p>"}}},
+                {"_id": "ashbridgeShield1", "type": "shield", "name": "Ashwood Shield",
+                    "system": {"equipped": {"carryType": "held", "handsHeld": 1},
+                        "hp": {"value": 12, "max": 20}, "hardness": 5}},
+                {"_id": "ashbridgeBook001", "type": "book", "name": "Nightwatch Logbook",
+                    "system": {"description": {"value": "<p>Sleet in the western ravine.</p>",
+                    "gm": "<p>The lost patrol used the north bridge.</p>"}}},
+            {"_id": "ashbridgeCaster1", "type": "spellcastingEntry", "name": "Arcane Magic",
+                "system": {"prepared": {"value": "prepared"}, "tradition": {"value": "arcane"},
+                    "slots": {
+                        "slot2": {"max": 1, "value": 0, "prepared": [{"id": "ashbridgeSpell01", "expended": true}]},
+                        "slot3": {"max": 1, "value": 1, "prepared": [{"id": "ashbridgeSpell01", "expended": false}]}
+                    }
+                }},
+            {"_id": "ashbridgeSpell01", "type": "spell", "name": "Snowbreak Ward",
+                "system": {"level": {"value": 1}, "location": {"value": "ashbridgeCaster1"},
+                    "traits": {"traditions": ["arcane"]},
+                    "description": {"value": "<p>A line of frost forms and melts.</p>"}}}
+            ]
+        }),
+    )
+}
+
 fn sentinel() -> Value {
     let mut items = vec![json!({
         "_id":"claw000000000001", "type":"melee", "name":"Claw",

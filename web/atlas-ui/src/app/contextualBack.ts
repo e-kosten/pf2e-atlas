@@ -446,24 +446,31 @@ export function useContextualBack<Frame>(
       return { suffix, base, index, target };
   }, [currentSteps, owner, router]);
 
-  const returnToBase = useCallback(
-    (onReturned?: () => void, onInterrupted?: () => void, graph?: GraphOrigin) => {
+  const returnToDepth = useCallback(
+    (
+      depth: number,
+      onReturned?: () => void,
+      onInterrupted?: () => void,
+      graph?: GraphOrigin,
+    ) => {
       if (!router?.history.canGoBack()) return false;
       const destination = ownedSuffix();
       if (!destination) return false;
-      const { suffix, base, index, target } = destination;
-      const matchesBase = (location: Entry) =>
-        graph ? matchesGraphBase(location, graph) : location.href === base.baseHref;
-      const matchesStep = (location: Entry) =>
-        graph
-          ? liveGraphEntry(router, location)?.step.graph === graph
-          : suffix.some(
-              (step) =>
-                step.index === location.state.__TSR_index &&
-                location.state.atlasContextualSteps?.some(
-                  (known) => known.id === step.id,
-                ),
-            );
+      const { suffix, base, index, target: baseIndex } = destination;
+      const target = baseIndex + depth;
+      if (target >= index) return false;
+      const matchesEntry = (location: Entry) => {
+        if (location.state.__TSR_index === baseIndex)
+          return graph
+            ? matchesGraphBase(location, graph)
+            : location.href === base.baseHref;
+        if (graph) return liveGraphEntry(router, location)?.step.graph === graph;
+        return suffix.some(
+          (step) =>
+            step.index === location.state.__TSR_index &&
+            location.state.atlasContextualSteps?.some((known) => known.id === step.id),
+        );
+      };
       if (onReturned) {
         const history = router.history;
         const unsubscribe = history.subscribe(({ action, location }) => {
@@ -472,13 +479,13 @@ export function useContextualBack<Frame>(
             action.type === "REPLACE" ||
             location.state.__TSR_index >= index ||
             location.state.__TSR_index < target ||
-            (graph && location.state.__TSR_index > target && !matchesStep(location))
+            (graph && location.state.__TSR_index > target && !matchesEntry(location))
           ) {
             unsubscribe();
             onInterrupted?.();
           } else if (location.state.__TSR_index === target) {
             unsubscribe();
-            if (!matchesBase(location)) {
+            if (!matchesEntry(location)) {
               onInterrupted?.();
               return;
             }
@@ -489,13 +496,23 @@ export function useContextualBack<Frame>(
           }
         });
       }
-      traverseContextualBack(router.history, target, (entry) =>
-        entry.state.__TSR_index === target ? matchesBase(entry) : matchesStep(entry),
-      );
+      traverseContextualBack(router.history, target, matchesEntry);
       return true;
     },
     [ownedSuffix, router],
   );
+  const returnToBase = useCallback(
+    (onReturned?: () => void, onInterrupted?: () => void) =>
+      returnToDepth(0, onReturned, onInterrupted),
+    [returnToDepth],
+  );
+  const returnToPrevious = useCallback(() => {
+    const destination = ownedSuffix();
+    const last = destination && lastStep(destination.suffix, owner);
+    return Boolean(
+      destination && last && returnToDepth(last.index - destination.target - 1),
+    );
+  }, [ownedSuffix, owner, returnToDepth]);
 
   const retire = useCallback(
     (
@@ -552,7 +569,8 @@ export function useContextualBack<Frame>(
       }
       const traveling =
         returnToOrigin &&
-        returnToBase(
+        returnToDepth(
+          0,
           graphFrames.length
             ? () => {
                 release();
@@ -572,7 +590,7 @@ export function useContextualBack<Frame>(
       setDepth(0);
       return traveling;
     },
-    [ownedSuffix, owner, returnToBase, router],
+    [ownedSuffix, owner, returnToDepth, router],
   );
 
   const cancelLatest = useCallback(() => {
@@ -603,6 +621,8 @@ export function useContextualBack<Frame>(
     back,
     retire,
     returnToBase,
+    returnToDepth,
+    returnToPrevious,
     replaceFrame,
     containsTraversal,
     cancelLatest,

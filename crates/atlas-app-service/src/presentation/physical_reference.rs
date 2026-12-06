@@ -204,22 +204,3 @@ pub(super) fn material(item: ItemSourceView<'_>) -> FactView<PhysicalMaterialRef
         _ => unavailable(),
     }
 }
-
-pub(super) fn quantity(item: ItemSourceView<'_>) -> NumberFactView {
-    macro_rules! project {
-        ($source:expr) => {
-            number(SourceFieldView::from(&$source.system).and_then(|s| (&s.quantity).into()))
-        };
-    }
-    match item {
-        ItemSourceView::WeaponSource(s) => project!(s),
-        ItemSourceView::ArmorSource(s) => project!(s),
-        ItemSourceView::ShieldSource(s) => project!(s),
-        ItemSourceView::ContainerSource(s) => project!(s),
-        ItemSourceView::ConsumableSource(s) => project!(s),
-        ItemSourceView::EquipmentSource(s) => project!(s),
-        ItemSourceView::AmmoSource(s) => project!(s),
-        ItemSourceView::TreasureSource(s) => project!(s),
-        _ => number(SourceFieldView::NotApplicable),
-    }
-}

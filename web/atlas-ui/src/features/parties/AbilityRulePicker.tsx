@@ -22,19 +22,19 @@ const pageSize = 10;
 const emptyRows: SearchResultRow[] = [];
 
 export function AbilityRulePicker({
-  label,
   query,
   onSearch,
   onBack,
   onLink,
   disabled = false,
+  backDisabled = false,
 }: {
-  label: string;
   query: string;
   onSearch: (query: string) => void;
-  onBack: () => void;
+  onBack?: () => void;
   onLink: (record: RuleCandidate) => void;
   disabled?: boolean;
+  backDisabled?: boolean;
 }) {
   const profile = useSearchProfile();
   const execution = searchExecution(
@@ -107,8 +107,11 @@ export function AbilityRulePicker({
   return (
     <section className="ability-rule-picker" aria-label="Ability search">
       <header className="ability-rule-picker__header">
-        <Button onClick={onBack}>Cancel</Button>
-        <h2>Find rule for {label}</h2>
+        {onBack && (
+          <Button disabled={backDisabled} onClick={onBack}>
+            Back to rule links
+          </Button>
+        )}
         <SearchEntry
           inputRef={input}
           label="Search Atlas rules"

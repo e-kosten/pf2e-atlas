@@ -1,3 +1,4 @@
+import { CharacterSheet } from "../characters/CharacterSheet";
 import { useAtlasRouter } from "../../app/router";
 import { RecordEditionNotice } from "./RecordEditionNotice";
 import { RecordContextError } from "./recordContextError";
@@ -277,6 +278,16 @@ export function RecordDetailPane({
                 showOwnerReturn={showOwnerReturn}
                 visibleOwnerRecordKey={visibleOwnerRecordKey}
                 presentation={detail.presentation}
+                actorSheet={
+                  detail.character_sheet && (
+                    <CharacterSheet
+                      key={detail.record.record_key}
+                      sheet={detail.character_sheet}
+                      documentFlow
+                      generation={detail.artifact_generation}
+                    />
+                  )
+                }
                 root={detail.record}
                 selection={detail.selected}
                 compact={compact}

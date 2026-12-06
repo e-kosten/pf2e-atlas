@@ -254,6 +254,9 @@ pub struct NamedCreatureLinksView {
 pub struct RecordDetailView {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "openapi", schema(nullable = false))]
+    pub character_sheet: Option<crate::CharacterSheetView>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "openapi", schema(nullable = false))]
     pub progression: Option<crate::RecordProgressionHintView>,
     /// Explicit multi-field projection in declared order. Reapply it when reopening the anchor.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
