@@ -329,7 +329,6 @@ pub(super) fn native_ancestry_feat_level_page(
         ProgressionAccessPageView {
             entries: rows,
             next_offset: page.has_more.then_some(offset + PAGE_SIZE),
-            shared_prerequisite: None,
         },
         OwnerRequirement::Ignore,
     )
@@ -365,7 +364,6 @@ pub(super) fn heritage_feat_level_page(
         ProgressionAccessPageView {
             entries,
             next_offset: page.has_more.then_some(offset + PAGE_SIZE),
-            shared_prerequisite: None,
         },
         OwnerRequirement::Ignore,
     )
@@ -553,7 +551,6 @@ fn forward(
     Ok(ProgressionAccessPageView {
         entries,
         next_offset,
-        shared_prerequisite: None,
     })
 }
 
@@ -854,7 +851,6 @@ fn class_feat_page(
             .map(|record| entry(retrieval, record, display_level(record), "Class feat"))
             .collect(),
         next_offset: page.has_more.then_some(offset + limit),
-        shared_prerequisite: None,
     })
 }
 
@@ -884,7 +880,6 @@ fn page(mut entries: Vec<ProgressionAccessEntryView>, offset: usize) -> Progress
     ProgressionAccessPageView {
         entries: entries.into_iter().skip(offset).take(PAGE_SIZE).collect(),
         next_offset,
-        shared_prerequisite: None,
     }
 }
 

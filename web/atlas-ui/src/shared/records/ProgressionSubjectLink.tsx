@@ -22,7 +22,9 @@ export const ProgressionActivation = createContext<{
   pending?: SubjectActivation & { failed?: true; refresh?: boolean };
   activate: (intent: SubjectActivation) => void;
   retry: () => void;
-  cancel: () => void;
+  cancel: () => number;
+  revision: number;
+  isCurrent: (revision: number) => boolean;
 } | null>(null);
 
 export function ProgressionSubjectLink({

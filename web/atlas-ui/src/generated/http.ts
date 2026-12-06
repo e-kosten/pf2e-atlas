@@ -5692,8 +5692,6 @@ export interface ProgressionAccessPageView {
      * @nullable
      */
   next_offset?: number | null;
-  /** The dedication is an unconditional prerequisite across the complete pool. */
-  shared_prerequisite?: string;
 }
 
 export type ProgressionAccessPoolKind = typeof ProgressionAccessPoolKind[keyof typeof ProgressionAccessPoolKind];
@@ -6009,12 +6007,6 @@ export const ProgressionPathDirection = {
   outgoing: 'outgoing',
 } as const;
 
-export interface ProgressionPathPageView {
-  entries: ProgressionPathEntryView[];
-  /** @minimum 0 */
-  next_offset?: number;
-}
-
 export type ProgressionRead = {
   include_first_pool?: boolean;
   kind: 'overview';
@@ -6039,16 +6031,10 @@ export type ProgressionRead = {
   offset: number;
 } | {
   direction: ProgressionPathDirection;
-  kind: 'paths';
-  /** @minimum 0 */
-  offset: number;
-} | {
-  direction: ProgressionPathDirection;
   kind: 'graph';
   /** @minimum 0 */
   offset: number;
   scope?: ProgressionConnectionScope | null;
-  subject: ProgressionGraphSubject;
 } | {
   kind: 'pool';
   /** @minimum 0 */
@@ -6088,10 +6074,6 @@ export type ProgressionResult = ProgressionOverviewView & {
 } | {
   kind: 'ancestry_routes';
   page: ProgressionPageView;
-} | {
-  direction: ProgressionPathDirection;
-  kind: 'paths';
-  page: ProgressionPathPageView;
 } | {
   direction: ProgressionPathDirection;
   kind: 'graph';

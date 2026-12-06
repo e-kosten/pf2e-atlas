@@ -439,7 +439,7 @@ impl SqliteIndexReader {
         let sql = format!(
             "SELECT r.key FROM ({members}) f JOIN records r ON r.record_id=f.feat_id
              WHERE f.class_id=(SELECT record_id FROM records WHERE key=?2)
-             {filter} ORDER BY {order} r.name_lookup_key,r.key LIMIT {requested} OFFSET {offset}"
+             {filter} ORDER BY {order} r.name_lookup_key IS NULL,r.name_lookup_key,r.key LIMIT {requested} OFFSET {offset}"
         );
         self.count_statement();
         let mut statement = self.native()?.prepare_cached(&sql)?;

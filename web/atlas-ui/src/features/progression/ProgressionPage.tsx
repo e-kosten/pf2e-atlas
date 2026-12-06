@@ -180,11 +180,6 @@ export function ProgressionPage({ location }: { location: ProgressionLocation })
       "finder",
     );
   const resultsBookmarkKey = bookmarkKey(resultsVisit);
-  useQuery<ResultsBookmark>({
-    ...progressionVisitQueryOptions,
-    queryKey: resultsBookmarkKey,
-    enabled: false,
-  });
   useLayoutEffect(() => {
     if (!generation || !finderOpen) return;
     return retainProgressionVisit(
@@ -207,8 +202,14 @@ export function ProgressionPage({ location }: { location: ProgressionLocation })
     return defaultBookmark;
   };
   const storeBookmark = (bookmark: FinderBookmark, criteria: ProgressionResults) => {
-    if (generation)
-      client.setQueryData<ResultsBookmark>(resultsBookmarkKey, { criteria, bookmark });
+    if (!generation) return;
+    client
+      .getQueryCache()
+      .build<ResultsBookmark>(client, {
+        ...progressionVisitQueryOptions,
+        queryKey: resultsBookmarkKey,
+      })
+      .setData({ criteria, bookmark });
   };
   const replaceResults = useCallback(
     (criteria: ProgressionResults) =>
@@ -229,6 +230,16 @@ export function ProgressionPage({ location }: { location: ProgressionLocation })
   const content = useRef<HTMLDivElement>(null);
   const finderRegion = useRef<HTMLElement>(null);
   const serial = useRef({ request: 0 });
+  const [intentRevision, setIntentRevision] = useState(0);
+  const beginIntent = useCallback(() => {
+    const next = ++serial.current.request;
+    setIntentRevision(next);
+    return next;
+  }, []);
+  const isCurrentIntent = useCallback(
+    (revision: number) => serial.current.request === revision,
+    [],
+  );
   const requestedFocus = useRef<string>(undefined);
   const initialEntry = useRef(entry);
   const focusedEntry = useRef<string>(undefined);
@@ -328,9 +339,9 @@ export function ProgressionPage({ location }: { location: ProgressionLocation })
     if (fresh.data?.artifact_generation === generation && subject) await root.refetch();
   }, [client, generation, readiness, root, subject]);
   function cancelActivation() {
-    serial.current.request++;
     selectedResults.current = undefined;
     setPending(undefined);
+    return beginIntent();
   }
 
   const onReference = useReferenceRecordNavigation();
@@ -351,7 +362,7 @@ export function ProgressionPage({ location }: { location: ProgressionLocation })
   };
   async function prepare(intent: SubjectActivation) {
     if (!generation || tab?.active === false) return;
-    const request = ++serial.current.request;
+    const request = beginIntent();
     const activatedResults = selectedResults.current ?? results;
     setPending({ ...intent, entry: surfaceEntry });
     const currentReference = () =>
@@ -382,7 +393,6 @@ export function ProgressionPage({ location }: { location: ProgressionLocation })
             client.fetchQuery(
               progressionQuery(key, generation, {
                 kind: "graph",
-                subject: { kind: "record", record_key: key },
                 direction: "incoming",
                 offset: 0,
               }),
@@ -502,6 +512,8 @@ export function ProgressionPage({ location }: { location: ProgressionLocation })
         pending: livePending,
         activate: (intent) => void prepare(intent),
         cancel: cancelActivation,
+        revision: intentRevision,
+        isCurrent: isCurrentIntent,
         retry: () => {
           if (livePending?.refresh) {
             setPending(undefined);

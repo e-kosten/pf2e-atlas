@@ -286,7 +286,7 @@ function branchPageSource(
     recordKey,
     generation,
     family === "graph"
-      ? { kind: "graph", subject, direction: pathDirection, offset }
+      ? { kind: "graph", direction: pathDirection, offset }
       : direction === "up"
         ? { kind: "prerequisites" }
         : { kind: "required_by", offset },
@@ -561,12 +561,19 @@ function initialProgressionGraph(root: ProgressionGraphRoot) {
     );
     const incoming = root.incoming;
     if (!incoming?.record_routes?.length) return graph;
-    const paths: GraphBranchPage = {
-      kind: "paths",
+    const providers: GraphBranchPage = {
+      kind: "graph",
+      subject: {
+        kind: "record",
+        record_key: root.overview.record.navigation.record_key,
+      },
       direction: "incoming",
-      page: { entries: incoming.record_routes },
+      offset: 0,
+      page: { record_routes: incoming.record_routes, links: [], dependents: [] },
     };
-    return expandGraphBranch(graph, graph.nodes.get(graph.anchor)!, [paths]) ?? graph;
+    return (
+      expandGraphBranch(graph, graph.nodes.get(graph.anchor)!, [providers]) ?? graph
+    );
   }
   const item = graphNodeItem(root.overview.node);
   const graph = startGraphForItem(item);

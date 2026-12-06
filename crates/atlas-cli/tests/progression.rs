@@ -277,3 +277,81 @@ fn progression_reports_resolution_and_flag_errors() {
         assert_eq!(failure["error"]["code"], "invalid_request");
     }
 }
+
+#[test]
+fn focused_connections_continue_their_own_witness_pages() {
+    let fixture = Fixture::new();
+    let overview =
+        successful_data(&fixture.run(&["record", "progression", "Battle Medicine", "--json"]));
+    let opens = overview["result"]["outgoing"]["open_args"]
+        .as_array()
+        .unwrap();
+    let args = opens
+        .iter()
+        .skip(1)
+        .map(|arg| arg.as_str().unwrap())
+        .collect::<Vec<_>>();
+    assert!(args.contains(&"--direction=outgoing-connections"));
+    assert!(!args.iter().any(|arg| arg.starts_with("--offset")));
+    let first = successful_data(&command().args(&args).output().unwrap());
+    let first_page = &first["result"]["page"];
+    let moves = first_page["next_args"].as_array().unwrap();
+    let args = moves
+        .iter()
+        .skip(1)
+        .map(|arg| arg.as_str().unwrap())
+        .collect::<Vec<_>>();
+    let second = successful_data(&command().args(&args).output().unwrap());
+    let keys = |result: &Value| {
+        result["result"]["page"]["record_routes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|row| {
+                row["record"]["navigation"]["record_key"]
+                    .as_str()
+                    .unwrap()
+                    .to_owned()
+            })
+            .collect::<Vec<_>>()
+    };
+    let mut all = keys(&first);
+    assert_eq!(all.len(), 12);
+    let remaining = keys(&second);
+    assert_eq!(remaining.len(), 2);
+    all.extend(remaining);
+    assert_eq!(
+        all.into_iter()
+            .collect::<std::collections::BTreeSet<_>>()
+            .len(),
+        14
+    );
+    assert!(second["result"]["page"]["next_args"].is_null());
+    assert_eq!(first["artifact_generation"], second["artifact_generation"]);
+
+    let incoming = successful_data(&fixture.run(&[
+        "record",
+        "progression",
+        "Emergency Medic",
+        "--direction",
+        "incoming-connections",
+        "--json",
+    ]));
+    assert_eq!(incoming["result"]["direction"], "incoming");
+    assert!(incoming["result"]["page"]["record_routes"].is_array());
+    assert!(
+        !fixture
+            .run(&[
+                "record",
+                "progression",
+                BATTLE_MEDICINE,
+                "--direction",
+                "outgoing-connections",
+                "--offset=12",
+                "--artifact-generation=old",
+                "--json",
+            ])
+            .status
+            .success()
+    );
+}

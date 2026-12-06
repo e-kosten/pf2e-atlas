@@ -122,13 +122,18 @@ export function RequirementProgression({
   );
   const tab = useDesktopTab();
   const activeStage = tab?.active === false ? undefined : (tab?.activation ?? 0);
+  const activation = useContext(ProgressionActivation);
+  const isCurrentIntent = activation?.isCurrent;
   const [requestedTransition, setTransition] = useState<{
     activation?: number;
+    intent?: number;
     error?: unknown;
     retry?: () => void;
   }>();
   const transition =
-    activeStage !== undefined && requestedTransition?.activation === activeStage
+    activeStage !== undefined &&
+    requestedTransition?.activation === activeStage &&
+    requestedTransition.intent === activation?.revision
       ? requestedTransition
       : undefined;
   const staging = mode === "list" && Boolean(transition);
@@ -154,6 +159,11 @@ export function RequirementProgression({
   const prepared = useCallback(
     (error?: unknown, retry?: () => void) => {
       if (
+        !transition ||
+        (transition.intent !== undefined && !isCurrentIntent?.(transition.intent))
+      )
+        return;
+      if (
         !canFocusTabElement(surface.current) ||
         client.getQueryData<{ artifact_generation?: string }>(["readiness"])
           ?.artifact_generation !== generation
@@ -169,17 +179,19 @@ export function RequirementProgression({
         commitMode("graph");
       }
     },
-    [client, commitMode, generation],
+    [client, commitMode, generation, isCurrentIntent, transition],
   );
   const showList = useCallback(() => {
     if (mode === "graph") commitMode("list");
     else setTransition(undefined);
   }, [commitMode, mode]);
-  const activation = useContext(ProgressionActivation);
   function changeView(next: ProgressionMode) {
-    activation?.cancel();
-    if (next === "list") showList();
-    else if (mode !== "graph" && !staging) setTransition({ activation: activeStage });
+    if (next === "list") {
+      activation?.cancel();
+      showList();
+    } else if (mode !== "graph" && !staging) {
+      setTransition({ activation: activeStage, intent: activation?.cancel() });
+    }
   }
 
   return (
@@ -189,14 +201,14 @@ export function RequirementProgression({
           mode={mode}
           pending={staging && !transition?.error ? "graph" : undefined}
           onChange={changeView}
-          onCancel={showList}
+          onCancel={() => changeView("list")}
         />,
       )}
       {staging && transition?.error != null && (
         <ProgressionError
           error={transition.error}
           retry={() => {
-            setTransition({ activation: activeStage });
+            setTransition({ activation: activeStage, intent: transition.intent });
             transition.retry?.();
           }}
           onReload={onReload}

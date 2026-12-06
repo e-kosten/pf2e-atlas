@@ -346,7 +346,7 @@ See [CLI reference searches](cli-examples.md#follow-references) for commands.
 
 Open **Characters → Progression** to browse skills and choose a rank. You can
 also browse classes, archetypes, ancestries, and companions, or search for a name
-like **Medicine**. Search includes records and requirements, such as
+like **Medicine**. Enter up to 180 characters. Search includes records and requirements, such as
 **Dispel Magic** and **Dispel Magic in your spell repertoire**.
 
 Select a connected subject in List to explore it. **Read record** opens its rules

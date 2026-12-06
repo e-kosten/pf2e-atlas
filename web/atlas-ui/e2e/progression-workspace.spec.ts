@@ -1128,3 +1128,87 @@ test("typed continuations retain rows on retryable errors and clear a stale gene
   ).toBeVisible();
   await expect(record).toHaveCount(0);
 });
+
+test("reading a record cancels a staged Graph switch", async ({ page }) => {
+  await page.goto("/characters/progression?browse=companions");
+  await page.getByRole("link", { name: "Familiar", exact: true }).click();
+  const read = page.getByRole("link", { name: "Read Animal Accomplice", exact: true });
+  await expect(read).toBeVisible();
+  const list = page.url();
+  await page.evaluate(() => {
+    const fontReady = document.fonts.ready;
+    const held = Promise.withResolvers<FontFaceSet>();
+    Object.defineProperty(document.fonts, "ready", {
+      configurable: true,
+      get: () => {
+        document.documentElement.dataset.awaitingGraphFonts = "true";
+        return held.promise;
+      },
+    });
+    document.addEventListener(
+      "atlas-test-release-fonts",
+      () => {
+        Object.defineProperty(document.fonts, "ready", {
+          configurable: true,
+          value: fontReady,
+        });
+        void fontReady.then(held.resolve);
+      },
+      { once: true },
+    );
+  });
+  try {
+    await page.getByText("Graph", { exact: true }).click();
+    await page.waitForFunction(
+      () => document.documentElement.dataset.awaitingGraphFonts === "true",
+    );
+    await read.click();
+    await expect(page.getByRole("dialog")).toBeVisible();
+  } finally {
+    await page.evaluate(() =>
+      document.dispatchEvent(new Event("atlas-test-release-fonts")),
+    );
+  }
+  await page.keyboard.press("Escape");
+  await expect(read).toBeFocused();
+  await expect(page).toHaveURL(list);
+});
+
+for (const failedOffset of [0, 12]) {
+  test(`a transient error on the ${failedOffset === 0 ? "first" : "next"} page can resume restoring a later Results opener`, async ({
+    page,
+  }) => {
+    await page.clock.install();
+    await page.goto("/characters/progression?q=a");
+    const results = page.getByRole("list", { name: "Progression subjects" });
+    await page.getByRole("button", { name: "More results" }).click();
+    const opener = results.locator(":scope > li").nth(12).getByRole("link").first();
+    await expect(opener).toBeFocused();
+    const href = (await opener.getAttribute("href"))!;
+    await opener.click();
+    await expect(page.getByRole("link", { name: "Back to results" })).toBeVisible();
+    await page.clock.fastForward(301_000);
+    let failed = false;
+    await page.route("**/api/progression/find", async (route) => {
+      if (!failed && route.request().postDataJSON().offset === failedOffset) {
+        failed = true;
+        await route.fulfill({
+          status: 503,
+          headers: {
+            "x-atlas-api-contract": route.request().headers()["x-atlas-api-contract"],
+          },
+          json: {
+            code: "invalid_request",
+            message: "Could not restore this page of results.",
+          },
+        });
+      } else {
+        await route.continue();
+      }
+    });
+    await page.getByRole("link", { name: "Back to results" }).click();
+    await page.getByRole("button", { name: "Retry", exact: true }).click();
+    await expect(opener).toHaveAttribute("href", href);
+    await expect(opener).toBeFocused();
+  });
+}

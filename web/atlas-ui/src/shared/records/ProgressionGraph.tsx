@@ -154,7 +154,6 @@ export default function ProgressionGraph(props: Props) {
   const incoming = useQuery({
     ...progressionQuery(detail.selected.record_key, detail.artifact_generation, {
       kind: "graph",
-      subject: { kind: "record", record_key: detail.selected.record_key },
       direction: "incoming",
       offset: 0,
     }),

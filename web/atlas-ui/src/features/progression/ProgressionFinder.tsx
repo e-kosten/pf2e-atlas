@@ -169,14 +169,19 @@ export function ProgressionFinder({
   });
 
   useLayoutEffect(() => {
-    if (!active || waitingForResults || !initialBookmark.current) return;
+    if (!active || waitingForResults) return;
     const bookmark = initialBookmark.current;
-    if (
-      !query.error &&
-      query.hasNextPage &&
-      (query.data?.pages.length ?? 0) < (bookmark.pages ?? 0)
-    ) {
-      if (!query.isFetching) void query.fetchNextPage();
+    const pages = query.data?.pages.length ?? 0;
+    if (!bookmark) {
+      if (query.isSuccess && pages > 1) {
+        const saved = getBookmark(shownCriteria);
+        if (saved.pages !== pages) setBookmark({ ...saved, pages }, shownCriteria);
+      }
+      return;
+    }
+    if (query.error && !query.data) return;
+    if (query.hasNextPage && pages < (bookmark.pages ?? 0)) {
+      if (!query.error && !query.isFetching) void query.fetchNextPage();
       return;
     }
     initialBookmark.current = null;
@@ -298,8 +303,13 @@ export function ProgressionFinder({
           className="progression-finder__results"
           ref={results}
           onScroll={(event) => {
+            const bookmark = getBookmark(shownCriteria);
             setBookmark(
-              { ...getBookmark(shownCriteria), scroll: event.currentTarget.scrollTop },
+              {
+                ...bookmark,
+                scroll: event.currentTarget.scrollTop,
+                pages: Math.max(bookmark.pages ?? 0, query.data?.pages.length ?? 0),
+              },
               shownCriteria,
             );
           }}
@@ -323,7 +333,9 @@ export function ProgressionFinder({
                   onClick={() =>
                     progressionNeedsReload(query.error)
                       ? onReload()
-                      : void query.refetch()
+                      : void (query.isFetchNextPageError
+                          ? query.fetchNextPage()
+                          : query.refetch())
                   }
                 >
                   {progressionNeedsReload(query.error)

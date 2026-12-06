@@ -84,14 +84,12 @@ function runGraph(overview: ProgressionOverview) {
 function emptyBranch(request: ProgressionRequest) {
   const { read } = request;
   switch (read.kind) {
-    case "paths":
-      return response(request, {
-        kind: "paths",
-        direction: read.direction,
-        page: { entries: [] },
-      });
     case "graph":
-      return response(request, { ...read, page: { links: [], dependents: [] } });
+      return response(request, {
+        ...read,
+        subject: { kind: "record", record_key: request.record_key },
+        page: { links: [], dependents: [] },
+      });
     case "prerequisites":
       return response(request, { kind: "prerequisites", prerequisites: [] });
     case "required_by":
@@ -218,6 +216,7 @@ it("keeps the exact undrawn offer and retries its target requirements locally", 
     if (request.read.kind === "graph" && request.read.direction === "outgoing")
       return response(request, {
         ...request.read,
+        subject: { kind: "record", record_key: request.record_key },
         page: { links: [], dependents: [], record_routes: [option] },
       });
     if (

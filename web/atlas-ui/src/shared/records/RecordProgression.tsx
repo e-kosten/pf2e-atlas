@@ -189,9 +189,12 @@ export function RecordProgression({
   });
   const tab = useDesktopTab();
   const activeStage = tab?.active === false ? undefined : (tab?.activation ?? 0);
+  const activation = useContext(ProgressionActivation);
+  const isCurrentIntent = activation?.isCurrent;
   const [graphSwitch, setGraphSwitch] = useState<{
     key: typeof viewKey;
     activation?: number;
+    intent?: number;
     listOffset: number;
     status: "preparing" | "canceled" | "failed";
     error?: unknown;
@@ -200,6 +203,7 @@ export function RecordProgression({
   const [listSwitch, setListSwitch] = useState<{
     key: typeof viewKey;
     activation?: number;
+    intent?: number;
     error?: unknown;
   }>();
   const listRequest = useRef(0);
@@ -212,13 +216,15 @@ export function RecordProgression({
   const currentList =
     activeStage !== undefined &&
     listSwitch?.key === viewKey &&
-    listSwitch.activation === activeStage
+    listSwitch.activation === activeStage &&
+    listSwitch.intent === activation?.revision
       ? listSwitch
       : undefined;
   const currentSwitch =
     activeStage !== undefined &&
     graphSwitch?.key === viewKey &&
-    graphSwitch.activation === activeStage
+    graphSwitch.activation === activeStage &&
+    graphSwitch.intent === activation?.revision
       ? graphSwitch
       : undefined;
   const preparingGraph = view.mode === "list" && currentSwitch?.status === "preparing";
@@ -408,8 +414,15 @@ export function RecordProgression({
     [client, onWorkspaceMode, viewKey],
   );
   const standalone = Boolean(workspace);
+  const stagedIntent = currentSwitch?.intent;
+  const stagedOffset = currentSwitch?.listOffset;
   const showPreparedGraph = useCallback(
     (error?: unknown, retry?: () => void) => {
+      if (
+        stagedOffset === undefined ||
+        (stagedIntent !== undefined && !isCurrentIntent?.(stagedIntent))
+      )
+        return;
       if (
         standalone &&
         (!canFocusTabElement(surface.current) ||
@@ -427,11 +440,18 @@ export function RecordProgression({
         );
         return;
       }
-      commitMode("graph", currentSwitch?.listOffset);
+      commitMode("graph", stagedOffset);
     },
-    [client, commitMode, currentSwitch?.listOffset, generation, standalone],
+    [
+      client,
+      commitMode,
+      stagedIntent,
+      stagedOffset,
+      generation,
+      isCurrentIntent,
+      standalone,
+    ],
   );
-  const activation = useContext(ProgressionActivation);
   if (!detail.progression) {
     return <p>No linked progression is available for this record.</p>;
   }
@@ -464,17 +484,20 @@ export function RecordProgression({
   }
 
   function cancelMode() {
+    const intent = activation?.cancel();
     listRequest.current++;
     setListSwitch(undefined);
     if (currentSwitch && stagingGraph)
-      setGraphSwitch({ ...currentSwitch, status: "canceled" });
+      setGraphSwitch({ ...currentSwitch, status: "canceled", intent });
   }
 
   function prepareList() {
     const request = ++listRequest.current;
-    setListSwitch({ key: viewKey, activation: activeStage });
+    const intent = activation?.cancel();
+    setListSwitch({ key: viewKey, activation: activeStage, intent });
     const current = () =>
       request === listRequest.current &&
+      (intent === undefined || isCurrentIntent?.(intent)) &&
       canFocusTabElement(surface.current) &&
       client.getQueryData<{ artifact_generation?: string }>(["readiness"])
         ?.artifact_generation === generation;
@@ -492,12 +515,12 @@ export function RecordProgression({
         commitMode("list");
       })
       .catch((error: unknown) => {
-        if (current()) setListSwitch({ key: viewKey, activation: activeStage, error });
+        if (current())
+          setListSwitch({ key: viewKey, activation: activeStage, intent, error });
       });
   }
 
   function changeMode(mode: ProgressionMode) {
-    activation?.cancel();
     if (mode === view.mode) {
       cancelMode();
       return;
@@ -515,6 +538,7 @@ export function RecordProgression({
         key: viewKey,
         activation: activeStage,
         status: "preparing",
+        intent: activation?.cancel(),
         listOffset,
       });
     } else if (workspace) {
@@ -682,7 +706,7 @@ function ProgressionList({
     ...progressionFamilyQuery(selection.record_key, context.generation),
     enabled: Boolean(context.workspace),
   });
-  const familyValue = family.data?.result.contents;
+  const familyValue = context.workspace ? family.data?.result.contents : undefined;
   const archetype = familyValue?.kind === "archetype" ? familyValue : undefined;
   const additionalDependents = Boolean(archetype?.offered_levels.length);
   const extra = useInfiniteQuery({
@@ -1389,7 +1413,6 @@ function RecordConnections({
       const { result } = await client.fetchQuery(
         progressionQuery(key, context.generation, {
           kind: "graph",
-          subject: { kind: "record", record_key: key },
           direction,
           scope,
           offset: pageParam,

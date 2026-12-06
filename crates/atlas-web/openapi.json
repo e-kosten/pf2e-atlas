@@ -15142,10 +15142,6 @@
               "integer",
               "null"
             ]
-          },
-          "shared_prerequisite": {
-            "description": "The dedication is an unconditional prerequisite across the complete pool.",
-            "type": "string"
           }
         },
         "required": [
@@ -16030,24 +16026,6 @@
         ],
         "type": "object"
       },
-      "ProgressionPathPageView": {
-        "properties": {
-          "entries": {
-            "items": {
-              "$ref": "#/components/schemas/ProgressionPathEntryView"
-            },
-            "type": "array"
-          },
-          "next_offset": {
-            "minimum": 0,
-            "type": "integer"
-          }
-        },
-        "required": [
-          "entries"
-        ],
-        "type": "object"
-      },
       "ProgressionPoolContentsView": {
         "oneOf": [
           {
@@ -16376,29 +16354,6 @@
               },
               "kind": {
                 "enum": [
-                  "paths"
-                ],
-                "type": "string"
-              },
-              "offset": {
-                "minimum": 0,
-                "type": "integer"
-              }
-            },
-            "required": [
-              "direction",
-              "offset",
-              "kind"
-            ],
-            "type": "object"
-          },
-          {
-            "properties": {
-              "direction": {
-                "$ref": "#/components/schemas/ProgressionPathDirection"
-              },
-              "kind": {
-                "enum": [
                   "graph"
                 ],
                 "type": "string"
@@ -16416,13 +16371,9 @@
                     "type": "null"
                   }
                 ]
-              },
-              "subject": {
-                "$ref": "#/components/schemas/ProgressionGraphSubject"
               }
             },
             "required": [
-              "subject",
               "direction",
               "offset",
               "kind"
@@ -16732,28 +16683,6 @@
               }
             },
             "required": [
-              "page",
-              "kind"
-            ],
-            "type": "object"
-          },
-          {
-            "properties": {
-              "direction": {
-                "$ref": "#/components/schemas/ProgressionPathDirection"
-              },
-              "kind": {
-                "enum": [
-                  "paths"
-                ],
-                "type": "string"
-              },
-              "page": {
-                "$ref": "#/components/schemas/ProgressionPathPageView"
-              }
-            },
-            "required": [
-              "direction",
               "page",
               "kind"
             ],

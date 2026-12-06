@@ -10,9 +10,9 @@ use atlas_app_model::{
     PROGRESSION_PAGE_SIZE as PAGE_SIZE, ProgressionAvailableThroughView, ProgressionEntryView,
     ProgressionGraphSubject, ProgressionInlineLinkView, ProgressionOverviewView,
     ProgressionPageView, ProgressionPathAccessKind, ProgressionPathAccessView,
-    ProgressionPathDirection, ProgressionPathEntryView, ProgressionPathPageView,
-    ProgressionPoolContentsView, ProgressionPoolId, ProgressionPoolPageView, ProgressionPoolView,
-    ProgressionRead, ProgressionRecordView, ProgressionRequest, ProgressionRequirementCoverage,
+    ProgressionPathDirection, ProgressionPathEntryView, ProgressionPoolContentsView,
+    ProgressionPoolId, ProgressionPoolPageView, ProgressionPoolView, ProgressionRead,
+    ProgressionRecordView, ProgressionRequest, ProgressionRequirementCoverage,
     ProgressionRequirementKind, ProgressionRequirementView, ProgressionResult, ProgressionView,
     ProgressionWitnessView, RecordProgressionHintView, RecordRefResolutionView,
 };
@@ -134,22 +134,22 @@ impl AtlasAppService {
                 ProgressionRead::AncestryRoutes { offset } => ProgressionResult::AncestryRoutes {
                     page: ancestry_routes(retrieval, &key, offset)?,
                 },
-                ProgressionRead::Paths { direction, offset } => ProgressionResult::Paths {
-                    direction,
-                    page: path_page(retrieval, &key, direction, offset)?,
-                },
                 ProgressionRead::Graph {
-                    subject,
                     direction,
                     offset,
                     scope,
-                } => ProgressionResult::Graph {
-                    page: graph::page(retrieval, &subject, direction, offset, scope)?,
-                    subject,
-                    direction,
-                    offset,
-                    scope,
-                },
+                } => {
+                    let subject = ProgressionGraphSubject::Record {
+                        record_key: key.to_string(),
+                    };
+                    ProgressionResult::Graph {
+                        page: graph::page(retrieval, &subject, direction, offset, scope)?,
+                        subject,
+                        direction,
+                        offset,
+                        scope,
+                    }
+                }
                 ProgressionRead::Pool { pool, offset } => {
                     ProgressionResult::Pool(pool_page(retrieval, &record, pool, offset)?)
                 }
@@ -269,12 +269,17 @@ fn overview(
     })
 }
 
+struct RecordPathPage {
+    entries: Vec<ProgressionPathEntryView>,
+    next_offset: Option<usize>,
+}
+
 fn path_page(
     retrieval: &AtlasRetrievalService,
     key: &RecordKey,
     direction: ProgressionPathDirection,
     offset: usize,
-) -> AppServiceResult<ProgressionPathPageView> {
+) -> AppServiceResult<RecordPathPage> {
     let source_direction = match direction {
         ProgressionPathDirection::Incoming => SourceRelationshipDirection::Incoming,
         ProgressionPathDirection::Outgoing => SourceRelationshipDirection::Outgoing,
@@ -357,7 +362,7 @@ fn path_page(
         routes.push(access);
     }
     let projected = project_page(retrieval, members, offset, page.has_more)?;
-    Ok(ProgressionPathPageView {
+    Ok(RecordPathPage {
         entries: projected
             .entries
             .into_iter()
@@ -558,11 +563,6 @@ fn companion_capabilities(result: &ProgressionResult) -> BTreeSet<CompanionCapab
             page(&entries.ancestry_routes, &mut capabilities)
         }
         ProgressionResult::AccessProviders { .. } => {}
-        ProgressionResult::Paths { page, .. } => {
-            for entry in &page.entries {
-                add(&entry.record.requirements, &mut capabilities);
-            }
-        }
         ProgressionResult::Graph { page: graph, .. } => {
             for entry in &graph.dependents {
                 add(&entry.requirements, &mut capabilities);
@@ -1572,20 +1572,28 @@ mod tests {
         assert_eq!(overview.required_by.entries.len(), PAGE_SIZE);
 
         let paths = read(
-            ProgressionRead::Paths {
+            ProgressionRead::Graph {
                 direction: ProgressionPathDirection::Outgoing,
                 offset: 0,
+                scope: Some(atlas_app_model::ProgressionConnectionScope::Records),
             },
             Some(focused.artifact_generation.clone()),
         );
-        let ProgressionResult::Paths { direction, page } = paths.result else {
+        let ProgressionResult::Graph {
+            direction, page, ..
+        } = paths.result
+        else {
             panic!("expected progression paths");
         };
         assert_eq!(direction, ProgressionPathDirection::Outgoing);
         assert_eq!(page.next_offset, Some(PAGE_SIZE));
-        assert!(page.entries.iter().all(|entry| entry.access.is_empty()));
+        assert!(
+            page.record_routes
+                .iter()
+                .all(|entry| entry.access.is_empty())
+        );
         assert_eq!(
-            page.entries
+            page.record_routes
                 .iter()
                 .map(|entry| &entry.record)
                 .collect::<Vec<_>>(),

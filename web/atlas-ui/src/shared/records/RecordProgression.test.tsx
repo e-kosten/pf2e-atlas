@@ -180,6 +180,7 @@ function setupGraph(incoming: ProgressionPathEntryView[] = []) {
       case "graph":
         return response(request, {
           ...request.read,
+          subject: { kind: "record", record_key: request.record_key },
           page: {
             links: [],
             dependents: [],
@@ -385,6 +386,7 @@ it("keeps the mounted List while a cold Graph layout is prepared", async () => {
         : request.read.kind === "graph"
           ? response(request, {
               ...request.read,
+              subject: { kind: "record", record_key: request.record_key },
               page: { links: [], dependents: [] },
             })
           : response(request, { kind: "required_by", page: { entries: [] } }),

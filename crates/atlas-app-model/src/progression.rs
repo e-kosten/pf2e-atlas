@@ -48,12 +48,7 @@ pub enum ProgressionRead {
     AncestryRoutes {
         offset: usize,
     },
-    Paths {
-        direction: ProgressionPathDirection,
-        offset: usize,
-    },
     Graph {
-        subject: ProgressionGraphSubject,
         direction: ProgressionPathDirection,
         offset: usize,
         #[serde(default)]
@@ -71,7 +66,6 @@ impl ProgressionRead {
             Self::RequiredBy { offset, .. }
             | Self::AccessProviders { offset }
             | Self::AncestryRoutes { offset }
-            | Self::Paths { offset, .. }
             | Self::Graph { offset, .. }
             | Self::Pool { offset, .. } => *offset,
             Self::Overview { .. }
@@ -235,10 +229,6 @@ pub struct ProgressionAccessContextView {
 pub struct ProgressionAccessPageView {
     pub entries: Vec<ProgressionAccessEntryView>,
     pub next_offset: Option<usize>,
-    /// The dedication is an unconditional prerequisite across the complete pool.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[cfg_attr(feature = "openapi", schema(nullable = false))]
-    pub shared_prerequisite: Option<String>,
 }
 
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
@@ -356,15 +346,6 @@ pub struct ProgressionPathAccessView {
 pub struct ProgressionPathEntryView {
     pub record: ProgressionEntryView,
     pub access: Vec<ProgressionPathAccessView>,
-}
-
-#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-pub struct ProgressionPathPageView {
-    pub entries: Vec<ProgressionPathEntryView>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    #[cfg_attr(feature = "openapi", schema(nullable = false))]
-    pub next_offset: Option<usize>,
 }
 
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
@@ -641,10 +622,6 @@ pub enum ProgressionResult {
     },
     AncestryRoutes {
         page: ProgressionPageView,
-    },
-    Paths {
-        direction: ProgressionPathDirection,
-        page: ProgressionPathPageView,
     },
     Graph {
         subject: ProgressionGraphSubject,

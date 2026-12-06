@@ -67,7 +67,7 @@ export type GraphChoice = {
 );
 export type GraphBranchPage = Extract<
   ProgressionView["result"],
-  { kind: "prerequisites" | "required_by" | "paths" | "graph" }
+  { kind: "prerequisites" | "required_by" | "graph" }
 >;
 
 export type GraphDirection = "up" | "down";
@@ -394,9 +394,6 @@ export function* branchChoices(
       }
       for (const record of view.page.dependents) yield* dependentChoices(id, record);
       yield* routes(view.page.record_routes ?? [], view.direction === "incoming");
-      break;
-    case "paths":
-      yield* routes(view.page.entries, view.direction === "incoming");
       break;
     case "required_by":
       for (const record of view.page.entries) yield* dependentChoices(id, record);

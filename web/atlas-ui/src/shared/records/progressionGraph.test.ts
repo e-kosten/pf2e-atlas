@@ -145,10 +145,14 @@ describe("Progression graph relationships", () => {
     const root = graph.nodes.get("record:root")!;
     const expanded = expandGraphBranch(graph, root, [
       {
-        kind: "paths",
+        kind: "graph",
         direction: "incoming",
+        subject: { kind: "record" as const, record_key: "root" },
+        offset: 0,
         page: {
-          entries: providers.map(([title, level]) => ({
+          links: [],
+          dependents: [],
+          record_routes: providers.map(([title, level]) => ({
             record: {
               navigation: navigation(title),
               title,
@@ -179,10 +183,14 @@ describe("Progression graph relationships", () => {
     const [prerequisite] = graphContents(graph).relations.values();
     const expanded = expandGraphBranch(graph, root, [
       {
-        kind: "paths",
+        kind: "graph",
         direction: "outgoing",
+        subject: { kind: "record" as const, record_key: "root" },
+        offset: 0,
         page: {
-          entries: [
+          links: [],
+          dependents: [],
+          record_routes: [
             {
               record: dependent("option"),
               access: [
@@ -229,10 +237,14 @@ describe("Progression graph relationships", () => {
     };
     const offered = expandGraphBranch(graph, root, [
       {
-        kind: "paths",
+        kind: "graph",
         direction: "outgoing",
+        subject: { kind: "record" as const, record_key: "root" },
+        offset: 0,
         page: {
-          entries: [
+          links: [],
+          dependents: [],
+          record_routes: [
             {
               record: { ...record, witnesses: [] },
               access: [route, { ...route, id: "other offering" }],
@@ -277,10 +289,14 @@ describe("Progression graph relationships", () => {
       witnesses: [],
     };
     const page = {
-      kind: "paths" as const,
+      kind: "graph" as const,
       direction: "outgoing" as const,
+      subject: { kind: "record" as const, record_key: "root" },
+      offset: 0,
       page: {
-        entries: [direct, grouped, optionWithSameName].map((record, index) => ({
+        links: [],
+        dependents: [],
+        record_routes: [direct, grouped, optionWithSameName].map((record, index) => ({
           record,
           access: [{ id: `offer-${index}`, kind: "offer" as const, label: "Feat" }],
         })),
@@ -313,10 +329,14 @@ describe("Progression graph relationships", () => {
     const model = start(view, "Harmonize");
     const subject = model.nodes.get("record:root")!;
     const page = {
-      kind: "paths" as const,
+      kind: "graph" as const,
       direction: "incoming" as const,
+      subject: { kind: "record" as const, record_key: "root" },
+      offset: 0,
       page: {
-        entries: [
+        links: [],
+        dependents: [],
+        record_routes: [
           {
             record: { ...dependent("maestro"), requirements: [], witnesses: [] },
             access: [{ id: "offer", kind: "offer" as const, label: "Feat" }],
