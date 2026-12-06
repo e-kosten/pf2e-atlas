@@ -46,6 +46,47 @@ import { CharacterFind, sheetGroupKey, type CharacterFindMatch } from "./Charact
 type SheetTab = SheetSectionKind | "details" | "review";
 type SheetSnapshot = CharacterSheetResponse | CharacterSheetView;
 
+function casterEvidence(snapshot: SheetSnapshot | undefined) {
+  const sheet = snapshot && ("character_key" in snapshot ? snapshot.sheet : snapshot);
+  const groups =
+    sheet?.sections.find((section) => section.kind === "magic")?.groups ?? [];
+  return groups.flatMap((group, index) => {
+    if (!group.spell_ranks?.some((rank) => rank.prepared.length)) return [];
+    return [
+      {
+        key: sheetGroupKey(group.label, index),
+        signature: JSON.stringify({
+          ...group,
+          rows: group.rows.map((row) => ({ ...row, occurrence_id: undefined })),
+        }),
+      },
+    ];
+  });
+}
+
+function retainPreparations(
+  open: string[],
+  previous: SheetSnapshot,
+  next: SheetSnapshot,
+): string[] {
+  if (
+    !("character_key" in previous && "character_key" in next) ||
+    previous.character_key !== next.character_key
+  )
+    return [];
+  const before = casterEvidence(previous);
+  const after = casterEvidence(next);
+  return open.filter((key) => {
+    const signature = before.find((group) => group.key === key)?.signature;
+    return (
+      signature !== undefined &&
+      after.some((group) => group.key === key && group.signature === signature) &&
+      before.filter((group) => group.signature === signature).length === 1 &&
+      after.filter((group) => group.signature === signature).length === 1
+    );
+  });
+}
+
 export function CharacterSheet({
   emptySheetAction,
   encounter = false,
@@ -84,8 +125,11 @@ export function CharacterSheet({
     }
 )) {
   const [selected, setSelected] = useState<SheetTab>("stats");
-  // Keep each caster’s preparation disclosure open across a sheet refresh.
-  const [openPreparations, setOpenPreparations] = useState<string[]>([]);
+  const [preparations, setPreparations] = useState<{
+    snapshot: SheetSnapshot;
+    generation?: string;
+    open: string[];
+  }>();
   const anchorPrefix = useId();
   const findInputId = useId();
   const [landing, setLanding] = useState<{
@@ -124,6 +168,27 @@ export function CharacterSheet({
   });
   const sheet = draftSheet ?? sheetQuery.data?.sheet;
   const snapshot = draftSheet ?? sheetQuery.data;
+  const samePreparationScope =
+    preparations?.snapshot === snapshot && preparations?.generation === generation;
+  const openPreparations = samePreparationScope ? preparations?.open : undefined;
+  if (preparations && !samePreparationScope) {
+    const open =
+      snapshot && preparations.generation === generation
+        ? retainPreparations(preparations.open, preparations.snapshot, snapshot)
+        : [];
+    setPreparations(
+      snapshot && open.length ? { snapshot, generation, open } : undefined,
+    );
+  }
+
+  function setPreparationOpen(key: string, open: boolean) {
+    if (!snapshot) return;
+    const current = openPreparations ?? [];
+    if (current.includes(key) === open) return;
+    const keys = open ? [...current, key] : current.filter((group) => group !== key);
+    setPreparations(keys.length ? { snapshot, generation, open: keys } : undefined);
+  }
+
   const findMatch =
     landing?.snapshot === snapshot && landing?.generation === generation
       ? landing?.match
@@ -285,14 +350,8 @@ export function CharacterSheet({
                     ranks={group.spell_ranks}
                     links={links}
                     generation={generation}
-                    open={openPreparations.includes(key)}
-                    onOpenChange={(open) =>
-                      setOpenPreparations((current) =>
-                        open
-                          ? [...current, key]
-                          : current.filter((entry) => entry !== key),
-                      )
-                    }
+                    open={openPreparations?.includes(key) ?? false}
+                    onOpenChange={(open) => setPreparationOpen(key, open)}
                   />
                 ) : null}
               </SheetGroup>
@@ -397,12 +456,7 @@ export function CharacterSheet({
             sectionLabels={characterSectionLabels}
             onMatch={(match) => {
               if (match.section !== "status") setSelected(match.section);
-              if (match.preparedGroup) {
-                const group = match.preparedGroup;
-                setOpenPreparations((current) =>
-                  current.includes(group) ? current : [...current, group],
-                );
-              }
+              if (match.preparedGroup) setPreparationOpen(match.preparedGroup, true);
               if (snapshot) setLanding({ match, snapshot, generation });
             }}
           />
@@ -525,7 +579,7 @@ function SheetGroup({
           group.rows[0]?.occurrence_id,
         )}
         id={
-          anchorPrefix && group.rows[0]?.occurrence_id
+          group.rows[0]?.occurrence_id
             ? `${anchorPrefix}-${group.rows[0].occurrence_id}`
             : undefined
         }

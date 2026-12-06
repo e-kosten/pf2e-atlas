@@ -185,11 +185,9 @@ pub(super) fn assemble(items: Vec<Occurrence<'_>>, fingerprint: Option<&str>) ->
                     strike.action_cost = Some(crate::presentation::casting_cost("1"));
                     output.strikes.push(strike);
                 }
-                inventory::summarize_equipment(&mut display);
                 output.weapons.push(display);
             }
             (Some(Item::ArmorSource(_) | Item::ShieldSource(_)), _) | (_, Placement::Armor) => {
-                inventory::summarize_equipment(&mut display);
                 output.armor.push(display);
             }
             (Some(Item::AmmoSource(_)), _) => output.ammunition.push(display),
@@ -218,8 +216,10 @@ impl Occurrence<'_> {
         display.navigation.clone_from(&self.navigation);
         display.record_key.clone_from(&self.record_key);
         display.ability_key.clone_from(&self.ability_key);
+        let mut material = inventory::EquipmentMaterial::default();
         if let Some(item) = self.item {
-            let mut typed = inventory::typed_item_facts(item);
+            let (mut typed, typed_material) = inventory::typed_item_facts(item);
+            material = typed_material;
             if let Some(name) = SourceNodeView::Item(item).name().value() {
                 display.label.clone_from(name);
             }
@@ -255,6 +255,18 @@ impl Occurrence<'_> {
             if matches!(item, ItemSourceView::ShieldSource(_)) {
                 display.kind = Some(SheetRowKind::Shield);
             }
+        }
+        if matches!(self.placement, Placement::Weapon | Placement::Armor)
+            || matches!(
+                self.item,
+                Some(
+                    ItemSourceView::WeaponSource(_)
+                        | ItemSourceView::ArmorSource(_)
+                        | ItemSourceView::ShieldSource(_)
+                )
+            )
+        {
+            inventory::summarize_equipment(&mut display, material);
         }
         display
     }

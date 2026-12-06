@@ -331,86 +331,97 @@ it.each([
   },
 );
 
-it("keeps preparations open for the same caster across a revision refresh and resets them for a different character", async () => {
-  const client = new QueryClient();
-  const next = { ...character, character_key: "next", name: "New character" };
-  const magicSheet = (pc: PcReferenceView): CharacterSheetResponse => ({
-    character_key: pc.character_key,
-    character_revision: pc.character_revision,
-    sheet: {
-      name: pc.name,
-      level: 7,
-      has_additional_details: false,
-      status: {},
-      sections: [
-        {
-          kind: "magic",
-          groups: ["Alarm", "Fear"].map((label) => ({
-            label: "Wizard",
-            rows: [],
-            spell_ranks: [
-              {
-                label: "Rank 1",
-                known: [{ label, count: 1 }],
-                prepared: [{ label, count: 2 }],
-              },
-            ],
-          })),
-        },
-      ],
-    },
-  });
-  api.getCharacterSheet.mockResolvedValueOnce(magicSheet(character));
-  const pageFor = (key: string) => (
-    <Harness client={client}>
-      <CharacterPage
-        characterKey={key}
-        navigation={{
-          view: null,
-          canReturnToReview: false,
-          open: vi.fn(),
-          back: vi.fn(),
-          close: vi.fn(),
-        }}
-      />
-    </Harness>
-  );
-  const view = render(pageFor(character.character_key));
-  const panels = () => screen.getAllByRole("button", { name: "Prepared spells" });
-  fireEvent.click(await screen.findByRole("tab", { name: "Magic" }));
-  fireEvent.keyDown(panels()[1], { key: " " });
-  expect(panels()[0]).toHaveAttribute("aria-expanded", "false");
-  expect(panels()[1]).toHaveAttribute("aria-expanded", "true");
-
-  const revised = { ...character, character_revision: 5 };
-  let finish!: (value: ReturnType<typeof magicSheet>) => void;
-  api.getCharacter.mockResolvedValueOnce(revised);
-  api.getCharacterSheet.mockReturnValueOnce(
-    new Promise((resolve) => {
-      finish = resolve;
-    }),
-  );
-  await act(async () => {
-    await client.invalidateQueries({
-      queryKey: characterQueryKey(character.character_key),
+it.each([
+  { before: ["Alarm", "Fear"], after: ["Alarm", "Fear"], expanded: "true" },
+  { before: ["Alarm", "Fear"], after: ["Fear", "Alarm"], expanded: "false" },
+  { before: ["Alarm", "Alarm"], after: ["Alarm", "Alarm"], expanded: "false" },
+])(
+  "keeps only identifiable preparations open when $before refreshes to $after",
+  async ({ before, after, expanded }) => {
+    const client = new QueryClient();
+    const next = { ...character, character_key: "next", name: "New character" };
+    const magicSheet = (
+      pc: PcReferenceView,
+      spells: string[],
+    ): CharacterSheetResponse => ({
+      character_key: pc.character_key,
+      character_revision: pc.character_revision,
+      sheet: {
+        name: pc.name,
+        level: 7,
+        has_additional_details: false,
+        status: {},
+        sections: [
+          {
+            kind: "magic",
+            groups: spells.map((label) => ({
+              label: "Wizard",
+              rows: [],
+              spell_ranks: [
+                {
+                  label: "Rank 1",
+                  known: [{ label, count: 1 }],
+                  prepared: [{ label, count: 2 }],
+                },
+              ],
+            })),
+          },
+        ],
+      },
     });
-  });
-  expect(screen.getByRole("tab", { name: "Magic" })).toHaveAttribute(
-    "aria-selected",
-    "true",
-  );
-  expect(panels()[1]).toHaveAttribute("aria-expanded", "true");
-  await act(async () => finish(magicSheet(revised)));
-  await screen.findByRole("tabpanel", { name: "Magic" });
-  expect(panels()[0]).toHaveAttribute("aria-expanded", "false");
-  expect(panels()[1]).toHaveAttribute("aria-expanded", "true");
+    api.getCharacterSheet.mockResolvedValueOnce(magicSheet(character, before));
+    const pageFor = (key: string) => (
+      <Harness client={client}>
+        <CharacterPage
+          characterKey={key}
+          navigation={{
+            view: null,
+            canReturnToReview: false,
+            open: vi.fn(),
+            back: vi.fn(),
+            close: vi.fn(),
+          }}
+        />
+      </Harness>
+    );
+    const view = render(pageFor(character.character_key));
+    const panels = () => screen.getAllByRole("button", { name: "Prepared spells" });
+    fireEvent.click(await screen.findByRole("tab", { name: "Magic" }));
+    fireEvent.keyDown(panels()[1], { key: " " });
+    expect(panels()[0]).toHaveAttribute("aria-expanded", "false");
+    expect(panels()[1]).toHaveAttribute("aria-expanded", "true");
 
-  api.getCharacter.mockResolvedValueOnce(next);
-  api.getCharacterSheet.mockResolvedValueOnce(magicSheet(next));
-  view.rerender(pageFor(next.character_key));
-  fireEvent.click(await screen.findByRole("tab", { name: "Magic" }));
-  for (const panel of panels()) expect(panel).toHaveAttribute("aria-expanded", "false");
-});
+    const revised = { ...character, character_revision: 5 };
+    let finish!: (value: ReturnType<typeof magicSheet>) => void;
+    api.getCharacter.mockResolvedValueOnce(revised);
+    api.getCharacterSheet.mockReturnValueOnce(
+      new Promise((resolve) => {
+        finish = resolve;
+      }),
+    );
+    await act(async () => {
+      await client.invalidateQueries({
+        queryKey: characterQueryKey(character.character_key),
+      });
+    });
+    expect(screen.getByRole("tab", { name: "Magic" })).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
+    expect(panels()[1]).toHaveAttribute("aria-expanded", "true");
+    await act(async () => finish(magicSheet(revised, after)));
+    await screen.findByRole("tabpanel", { name: "Magic" });
+    expect(panels()[0]).toHaveAttribute("aria-expanded", "false");
+    expect(panels()[1]).toHaveAttribute("aria-expanded", expanded);
+
+    api.getCharacter.mockResolvedValueOnce(next);
+    api.getCharacterSheet.mockResolvedValueOnce(magicSheet(next, after));
+    view.rerender(pageFor(next.character_key));
+    fireEvent.click(await screen.findByRole("tab", { name: "Magic" }));
+    for (const panel of panels())
+      expect(panel).toHaveAttribute("aria-expanded", "false");
+  },
+);
 
 async function openAbilities() {
   fireEvent.click(await screen.findByRole("button", { name: "Character actions" }));

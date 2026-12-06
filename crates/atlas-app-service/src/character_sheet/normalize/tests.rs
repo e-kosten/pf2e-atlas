@@ -367,6 +367,65 @@ fn weapon_normalization_preserves_owned_runes_and_leaves_out_computed_attack() {
 }
 
 #[test]
+fn imported_equipment_material_formats_only_admitted_values() {
+    let source = json!({"success": true, "build": {
+        "name": "Smith", "level": 4,
+        "weapons": [
+            {"name": "Sword", "mat": "mYth-Alloy", "grade": "custom/GrAde"},
+            {"name": "Hammer", "mat": "Cold Iron", "grade": "forged/Grade"}
+        ],
+        "armor": [
+            {"name": "Mail", "mat": "Adamantine", "grade": "High"},
+            {"name": "Shield", "prof": "shield", "mat": "cold-Iron", "grade": "mY/Grade"}
+        ]
+    }})
+    .to_string();
+    let parsed = read_sheet(&source).unwrap();
+    let sheet = super::super::prepare_import(&parsed, &source, None, None).unwrap();
+    let row = |label| {
+        sheet
+            .sections
+            .iter()
+            .flat_map(|section| &section.groups)
+            .flat_map(|group| &group.rows)
+            .find(|row| row.label == label)
+            .unwrap()
+    };
+    let fact = |row: &atlas_app_model::SheetRowView, label| {
+        row.facts
+            .iter()
+            .find(|fact| fact.label == label)
+            .map(|fact| fact.value.clone())
+    };
+    let properties = |label| {
+        row(label)
+            .equipment_summary
+            .as_ref()
+            .and_then(|summary| summary.properties.as_deref())
+    };
+
+    assert_eq!(properties("Sword"), None);
+    assert_eq!(
+        fact(row("Sword"), "Material").as_deref(),
+        Some("mYth-Alloy")
+    );
+    assert_eq!(fact(row("Sword"), "Grade").as_deref(), Some("custom/GrAde"));
+    assert_eq!(properties("Hammer"), Some("Cold iron"));
+    assert_eq!(fact(row("Hammer"), "Material"), None);
+    assert_eq!(
+        fact(row("Hammer"), "Grade").as_deref(),
+        Some("forged/Grade")
+    );
+    assert_eq!(properties("Mail"), Some("High-grade adamantine"));
+    assert_eq!(properties("Shield"), None);
+    assert_eq!(
+        fact(row("Shield"), "Material").as_deref(),
+        Some("cold-Iron")
+    );
+    assert_eq!(fact(row("Shield"), "Grade").as_deref(), Some("mY/Grade"));
+}
+
+#[test]
 fn imported_strikes_and_owned_items_agree_on_valid_dice() {
     use atlas_search::test_support::{
         ReferencePreparation, hash, input, open_input_fixture, record, reference_inventory_identity,

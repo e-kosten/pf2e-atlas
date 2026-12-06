@@ -502,7 +502,7 @@ test("Pathbuilder character rules stay shared between parties and encounters", a
       checks.getByRole("region", { name: "Skills", exact: true }),
     ).toBeVisible();
     await expect(checks.getByRole("link", { name: "Jump to Skills" })).toHaveCount(0);
-    await page.getByLabel("Find in character", { exact: true }).fill("Rope");
+    await page.getByLabel("Find in character", { exact: true }).fill("Rope Backpack");
     await activate(
       page.getByRole("button", { name: /Rope.*Inventory.*Backpack/ }),
       info,
@@ -1126,7 +1126,7 @@ test("a published character finds an expended preparation at its exact rank", as
   await page.goto(`/records/${recordKey}`);
   await page
     .getByRole("textbox", { name: "Find in character" })
-    .fill("Snowbreak Ward expended");
+    .fill("Snowbreak Ward Rank 2 Prepared Expended");
   const results = page.getByRole("list", { name: "Character search results" });
   const preparation = results.getByRole("button", {
     name: /Snowbreak Ward.*Rank 2.*Prepared.*Expended/,

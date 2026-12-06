@@ -2160,7 +2160,8 @@ Use the available pane width for reflow. A single equipment or storage group
 fills its track; reserve a second column only when there is content for it.
 Align Bulk below quantity at the right edge. Keep carry state beside the item
 identity on narrow panes. Put fundamental runes on the weapon or armor identity line.
-Keep property runes and material visible as a secondary line. In Actions,
+Keep property runes and material visible as a secondary line, including for
+equipment in containers. In Actions,
 align attack and damage on wide sheets and keep them with the strike name on
 narrow sheets. The sheet distinguishes a complete weapon damage expression
 from available partial facts and an authored item's base damage.
@@ -2173,7 +2174,10 @@ the export has no total Speed. Find reveals and highlights the exact occurrence
 independently of keyboard focus. Land within the host's scroller, using the
 document viewport on a standalone published sheet. A result in Status leaves the active tab
 selected. Use the same HP and AC search terms for the corresponding Checks
-fallbacks. Index the visible Focus pool label and equipment summary text.
+fallbacks. Index the visible result name, section and context alongside aliases
+such as equipment summary text. Keep an open Prepared spells panel on a same-character
+refresh when the original caster slot still has matching content that is unique
+among the prepared casters in both responses.
 Keep matches usable while the displayed sheet refreshes. Clear the selected
 match when the replacement arrives and restore focus only if the match still
 owned it.

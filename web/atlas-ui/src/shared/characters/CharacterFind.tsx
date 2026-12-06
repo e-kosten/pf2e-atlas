@@ -16,7 +16,7 @@ export type CharacterFindMatch = {
   context?: string;
   rowId: string;
   resultId: string;
-  searchable: string;
+  searchable?: string;
   preparedGroup?: string;
 };
 
@@ -53,20 +53,13 @@ function rowMatch(
       : contextValues.length
         ? `${row.label} (${contextValues.join(", ")})`
         : row.label;
-  const rank =
-    section === "magic" && row.facts.find((fact) => fact.label === "Rank")?.value;
   return {
     section,
     label,
-    context: focusPool
-      ? undefined
-      : rank
-        ? `${group.label} · Rank ${rank}`
-        : group.label,
+    context: focusPool ? undefined : group.label,
     rowId: row.occurrence_id,
     resultId: row.occurrence_id,
     searchable: [
-      label,
       aliases,
       focusPool && row.label,
       row.summary_value,
@@ -119,7 +112,6 @@ function entries(
                 context: details.join(" · "),
                 rowId,
                 resultId: `${rowId}-${occurrence}`,
-                searchable: spell.expended ? `${spell.label} Expended` : spell.label,
                 preparedGroup: list === "prepared" ? groupKey : undefined,
               });
             }
@@ -152,10 +144,20 @@ export function CharacterFind({
   const query = search.draft === draft ? search.query : "";
   const setQuery = (next: string) => setSearch({ draft, query: next });
   const words = query.trim().toLocaleLowerCase().split(/\s+/).filter(Boolean);
+  const sectionName = (section: CharacterFindMatch["section"]) =>
+    section === "status" ? "Status" : sectionLabels[section];
   const matches = words.length
-    ? entries(sheet, status).filter((entry) =>
-        words.every((word) => entry.searchable.toLocaleLowerCase().includes(word)),
-      )
+    ? entries(sheet, status).filter((entry) => {
+        const searchable = [
+          entry.label,
+          sectionName(entry.section),
+          entry.context,
+          entry.searchable,
+        ]
+          .join(" ")
+          .toLocaleLowerCase();
+        return words.every((word) => searchable.includes(word));
+      })
     : [];
   const choose = (match: CharacterFindMatch) => {
     onMatch(match);
@@ -201,9 +203,7 @@ export function CharacterFind({
                   <Button type="text" onClick={() => choose(match)}>
                     <strong>{match.label}</strong>
                     <small>
-                      {match.section === "status"
-                        ? "Status"
-                        : sectionLabels[match.section]}
+                      {sectionName(match.section)}
                       {match.context && ` · ${match.context}`}
                     </small>
                   </Button>

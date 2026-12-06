@@ -62,7 +62,7 @@ export function CharacterSpellRanks({
                   <Fragment key={rowId}>
                     {i > 0 && ", "}
                     <span
-                      id={anchorPrefix ? `${anchorPrefix}-${rowId}` : undefined}
+                      id={`${anchorPrefix}-${rowId}`}
                       data-character-find-hit={findHit(highlightedRowId, rowId)}
                       tabIndex={-1}
                     >

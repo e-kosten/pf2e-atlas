@@ -133,7 +133,7 @@ pub(super) fn bulk_fact(label: &str, bulk: &serde_json::Number) -> SheetFactView
     fact
 }
 
-pub(super) fn summarize_equipment(row: &mut SheetRowView) {
+pub(super) fn summarize_equipment(row: &mut SheetRowView, material: EquipmentMaterial) {
     let take = |facts: &mut Vec<SheetFactView>, label: &str| {
         facts
             .iter()
@@ -165,11 +165,16 @@ pub(super) fn summarize_equipment(row: &mut SheetRowView) {
         .filter(|base| !base.eq_ignore_ascii_case(&row.label));
     let potency = take(facts, "Potency").filter(|value| value != "+0");
     let fundamental = take(facts, "Striking").or_else(|| take(facts, "Resilient"));
-    let material = take(facts, "Material").map(|material| material.replace('-', " "));
-    let grade = take(facts, "Grade");
-    let material = match (material, grade) {
-        (Some(material), Some(grade)) => Some(format!("{grade}-grade {}", material.to_lowercase())),
-        (material, grade) => material.or(grade),
+    if material.kind.is_some() {
+        take(facts, "Material");
+    }
+    if material.grade.is_some() {
+        take(facts, "Grade");
+    }
+    let kind = material.kind.map(|kind| kind.replace('-', " "));
+    let material = match (kind, material.grade) {
+        (Some(kind), Some(grade)) => Some(format!("{grade}-grade {}", kind.to_lowercase())),
+        (kind, grade) => kind.or(grade),
     };
     let identity = [potency, fundamental.map(|value| value.to_lowercase()), base]
         .into_iter()
@@ -191,14 +196,35 @@ pub(super) fn summarize_equipment(row: &mut SheetRowView) {
     }
 }
 
-pub(super) fn typed_item_facts(item: ItemSourceView<'_>) -> Vec<SheetFactView> {
+#[derive(Default)]
+pub(super) struct EquipmentMaterial {
+    kind: Option<String>,
+    grade: Option<String>,
+}
+
+impl EquipmentMaterial {
+    fn from_source(
+        kind: Option<&impl serde::Serialize>,
+        grade: Option<&impl serde::Serialize>,
+    ) -> Self {
+        let label = |value: Option<String>| value.map(|value| sentence_case(&value));
+        Self {
+            kind: label(kind.and_then(crate::presentation::source_token)),
+            grade: label(grade.and_then(crate::presentation::source_token)),
+        }
+    }
+}
+
+pub(super) fn typed_item_facts(
+    item: ItemSourceView<'_>,
+) -> (Vec<SheetFactView>, EquipmentMaterial) {
     let mut facts = Vec::new();
+    let mut equipment_material = EquipmentMaterial::default();
     match item {
         ItemSourceView::WeaponSource(weapon) => {
             if let Some(system) = weapon.system.as_value() {
                 if let Some(material) = system.material.as_value() {
-                    material_facts(
-                        &mut facts,
+                    equipment_material = EquipmentMaterial::from_source(
                         material.r#type.as_value(),
                         material.grade.as_value(),
                     );
@@ -218,8 +244,7 @@ pub(super) fn typed_item_facts(item: ItemSourceView<'_>) -> Vec<SheetFactView> {
         ItemSourceView::ArmorSource(armor) => {
             if let Some(system) = armor.system.as_value() {
                 if let Some(material) = system.material.as_value() {
-                    material_facts(
-                        &mut facts,
+                    equipment_material = EquipmentMaterial::from_source(
                         material.r#type.as_value(),
                         material.grade.as_value(),
                     );
@@ -247,7 +272,7 @@ pub(super) fn typed_item_facts(item: ItemSourceView<'_>) -> Vec<SheetFactView> {
         }
         _ => {}
     }
-    facts
+    (facts, equipment_material)
 }
 
 fn investment_fact(
@@ -265,27 +290,6 @@ fn investment_fact(
             },
         ));
     }
-}
-
-fn material_facts(
-    facts: &mut Vec<SheetFactView>,
-    material: Option<&impl serde::Serialize>,
-    grade: Option<&impl serde::Serialize>,
-) {
-    let token = |value: Option<String>| value.map(|value| sentence_case(&value));
-    add_facts(
-        facts,
-        [
-            (
-                "Material",
-                token(material.and_then(crate::presentation::source_token)),
-            ),
-            (
-                "Grade",
-                token(grade.and_then(crate::presentation::source_token)),
-            ),
-        ],
-    );
 }
 
 fn rune_facts(
@@ -453,7 +457,7 @@ fn into_item(record: SourceBackedRecord) -> Option<Box<ItemSourcePF2e>> {
 
 pub(super) fn sheet_weapon_facts(weapon: &ImportedWeapon) -> Vec<SheetFactView> {
     let mut facts = weapon_quantity(weapon);
-    add_weapon_metadata(&mut facts, weapon);
+    add_weapon_metadata(&mut facts, weapon, literal_material);
     facts
 }
 
@@ -483,11 +487,19 @@ fn report_weapon_facts(weapon: &ImportedWeapon) -> Vec<SheetFactView> {
             ),
         ],
     );
-    add_weapon_metadata(&mut facts, weapon);
+    add_weapon_metadata(&mut facts, weapon, title_case);
     facts
 }
 
-fn add_weapon_metadata(facts: &mut Vec<SheetFactView>, weapon: &ImportedWeapon) {
+fn literal_material(field: &ImportedField<String>) -> Option<String> {
+    value(field).filter(|text| !text.trim().is_empty()).cloned()
+}
+
+fn add_weapon_metadata(
+    facts: &mut Vec<SheetFactView>,
+    weapon: &ImportedWeapon,
+    material_label: fn(&ImportedField<String>) -> Option<String>,
+) {
     add_facts(
         facts,
         [
@@ -495,8 +507,8 @@ fn add_weapon_metadata(facts: &mut Vec<SheetFactView>, weapon: &ImportedWeapon) 
             ("Proficiency", title_case(&weapon.proficiency)),
             ("Potency", signed(&weapon.potency)),
             ("Striking", title_case(&weapon.striking)),
-            ("Material", title_case(&weapon.material)),
-            ("Grade", title_case(&weapon.grade)),
+            ("Material", material_label(&weapon.material)),
+            ("Grade", material_label(&weapon.grade)),
             ("Runes", text_list(&weapon.runes)),
             ("Increased dice", yes_no(&weapon.increased_dice)),
             ("Inventor weapon", yes_no(&weapon.is_inventor)),
@@ -504,7 +516,14 @@ fn add_weapon_metadata(facts: &mut Vec<SheetFactView>, weapon: &ImportedWeapon) 
     );
 }
 
-pub(super) fn armor_facts(worn: &ImportedArmor) -> Vec<SheetFactView> {
+pub(super) fn sheet_armor_facts(worn: &ImportedArmor) -> Vec<SheetFactView> {
+    armor_facts(worn, literal_material)
+}
+
+fn armor_facts(
+    worn: &ImportedArmor,
+    material_label: fn(&ImportedField<String>) -> Option<String>,
+) -> Vec<SheetFactView> {
     let mut facts = Vec::new();
     add_role_facts(
         &mut facts,
@@ -524,8 +543,8 @@ pub(super) fn armor_facts(worn: &ImportedArmor) -> Vec<SheetFactView> {
             ("Base armor", shown(&worn.name)),
             ("Potency", signed(&worn.potency)),
             ("Resilient", title_case(&worn.resilient)),
-            ("Material", title_case(&worn.material)),
-            ("Grade", title_case(&worn.grade)),
+            ("Material", material_label(&worn.material)),
+            ("Grade", material_label(&worn.grade)),
             ("Runes", text_list(&worn.runes)),
         ],
     );
@@ -611,7 +630,7 @@ pub(super) fn equipment(
     }
     let mut armor = Vec::new();
     for (index, worn) in normalize::indexed_values(&sheet.armor) {
-        let facts = armor_facts(worn);
+        let facts = armor_facts(worn, title_case);
         let base = name(&worn.name, "");
         let mut item = row(
             name(

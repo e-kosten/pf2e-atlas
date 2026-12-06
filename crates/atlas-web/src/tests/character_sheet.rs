@@ -544,6 +544,18 @@ async fn public_pregen_sheet_is_opt_in_and_bound_to_the_root_and_generation() {
             {"_id":"atlasBook0000001","name":"Fern Field Guide","type":"book","system":{
                 "quantity":3,"price":{"value":{"gp":1}}
             }},
+            {"_id":"atlasPack0000001","name":"Fern Backpack","type":"backpack","system":{
+                "bulk":{"capacity":4,"value":0.1}
+            }},
+            {"_id":"atlasBow00000001","name":"Fern Hand Crossbow","type":"weapon","system":{
+                "containerId":"atlasPack0000001","equipped":{"carryType":"stowed"},
+                "runes":{"potency":2,"striking":1,"property":["fearsome"]},
+                "damage":{"dice":1,"die":"d6","damageType":"piercing"}
+            }},
+            {"_id":"atlasSword000001","name":"Fern Worn Sword","type":"weapon","system":{
+                "equipped":{"carryType":"worn"},"runes":{"potency":1},
+                "damage":{"dice":1,"die":"d8","damageType":"slashing"}
+            }},
             {"_id":"atlasDeity000001","name":"Fern Deity","type":"deity","system":{}},
             {"_id":"atlasHidden00001","name":"Undisclosed Fern Gear","type":"equipment","system":{
                 "quantity":1,"identification":{"status":"unidentified"}
@@ -627,6 +639,46 @@ async fn public_pregen_sheet_is_opt_in_and_bound_to_the_root_and_generation() {
                     .flat_map(|group| group["rows"].as_array().unwrap().iter())
             });
             let rows = rows.collect::<Vec<_>>();
+            let inventory = sections
+                .iter()
+                .find(|section| section["kind"] == "inventory")
+                .unwrap()["groups"]
+                .as_array()
+                .unwrap();
+            let group_row = |group, label| {
+                inventory
+                    .iter()
+                    .find(|entry| entry["label"] == group)
+                    .unwrap()["rows"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .find(|row| row["label"] == label)
+                    .unwrap()
+            };
+            let crossbow = group_row("Fern Backpack", "Fern Hand Crossbow");
+            assert_eq!(
+                crossbow["equipment_summary"],
+                json!({"identity":"+2 striking","properties":"fearsome"})
+            );
+            let worn = group_row("Weapons", "Fern Worn Sword");
+            assert_eq!(worn["equipment_summary"]["identity"], "+1");
+            assert!(
+                worn["facts"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .any(|fact| { fact["role"] == "state" && fact["value"] == "Worn" })
+            );
+            let strike = rows
+                .iter()
+                .find(|row| row["label"] == "Fern Worn Sword" && row.get("strike").is_some())
+                .unwrap();
+            assert_eq!(strike["strike"]["damage"][0]["label"], "Base damage");
+            assert_eq!(strike["strike"]["damage"][0]["value"], "1d8 slashing");
+            assert!(rows.iter().all(|row| {
+                row["label"] != "Fern Hand Crossbow" || row.get("strike").is_none()
+            }));
             for (name, source_id) in [
                 ("Fern Bolts", "atlasAmmo0000001"),
                 ("Fern Deity", "atlasDeity000001"),
@@ -688,15 +740,14 @@ async fn public_pregen_sheet_is_opt_in_and_bound_to_the_root_and_generation() {
                 .iter()
                 .find(|entry| entry["kind"] == "actions")
                 .unwrap();
-            assert_eq!(actions["groups"][0]["label"], "Reactions");
-            assert_eq!(
-                actions["groups"][0]["rows"][0]["action_cost"]["glyph"],
-                "reaction"
-            );
-            assert_eq!(
-                actions["groups"][0]["rows"][0]["granted_by"]["label"],
-                "Fern Feat"
-            );
+            let reactions = actions["groups"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|group| group["label"] == "Reactions")
+                .unwrap();
+            assert_eq!(reactions["rows"][0]["action_cost"]["glyph"], "reaction");
+            assert_eq!(reactions["rows"][0]["granted_by"]["label"], "Fern Feat");
             let feats = sections
                 .iter()
                 .find(|entry| entry["kind"] == "progression")

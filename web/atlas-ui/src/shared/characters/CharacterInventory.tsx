@@ -52,7 +52,7 @@ export function CharacterInventory({
               {index > 0 && ", "}
               <span
                 id={
-                  presentation.anchorPrefix && row.occurrence_id
+                  row.occurrence_id
                     ? `${presentation.anchorPrefix}-${row.occurrence_id}`
                     : undefined
                 }
@@ -121,21 +121,29 @@ function EquipmentRow({
           </h4>
           <SheetFacts facts={state} className="character-inventory__item-state" />
         </div>
-        {row.equipment_summary?.identity && (
-          <p className="character-inventory__identity">
-            {row.equipment_summary.identity}
-          </p>
-        )}
-        {row.equipment_summary?.properties && (
-          <p className="character-inventory__properties">
-            {row.equipment_summary.properties}
-          </p>
-        )}
+        <EquipmentSummary summary={row.equipment_summary} />
         <SheetFacts facts={primary} className="character-inventory__readouts" />
         <SheetFacts facts={supporting} className="character-inventory__supporting" />
       </div>
       <InventoryMeasurements facts={row.facts} />
     </li>
+  );
+}
+
+function EquipmentSummary({
+  summary,
+}: {
+  summary?: SheetRowView["equipment_summary"];
+}) {
+  return (
+    <>
+      {summary?.identity && (
+        <p className="character-inventory__identity">{summary.identity}</p>
+      )}
+      {summary?.properties && (
+        <p className="character-inventory__properties">{summary.properties}</p>
+      )}
+    </>
   );
 }
 
@@ -165,7 +173,7 @@ function GearGroup({
     <section className="character-inventory__section">
       <h3
         id={
-          presentation.anchorPrefix && metadata[0]?.occurrence_id
+          metadata[0]?.occurrence_id
             ? `${presentation.anchorPrefix}-${metadata[0].occurrence_id}`
             : undefined
         }
@@ -216,6 +224,7 @@ function GearGroup({
                 <strong>
                   <SheetLabel row={row} {...presentation} />
                 </strong>
+                <EquipmentSummary summary={row.equipment_summary} />
                 <SheetFacts facts={row.facts.filter((fact) => !isMeasurement(fact))} />
               </div>
               <InventoryMeasurements facts={row.facts} />

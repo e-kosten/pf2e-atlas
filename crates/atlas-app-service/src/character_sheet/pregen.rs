@@ -897,15 +897,6 @@ pub(super) fn activity_row(activity: &atlas_app_model::ActorActivityView) -> She
             ),
             ("Preparation", activity.preparation.value.clone()),
             (
-                "Rank",
-                activity
-                    .authored_cast_rank
-                    .value
-                    .as_ref()
-                    .or(activity.base_rank.value.as_ref())
-                    .map(ToString::to_string),
-            ),
-            (
                 "Focus pool",
                 activity
                     .focus_capacity

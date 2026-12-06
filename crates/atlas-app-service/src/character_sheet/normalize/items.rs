@@ -281,7 +281,7 @@ impl<'a> Items<'a> {
             let name = text(&armor.display).or(base).unwrap_or("Unnamed armor");
             let mut entry = ImportOccurrence::new(format!("armor-{index}"), name);
             entry.placement = Placement::Armor;
-            entry.facts = inventory::armor_facts(armor);
+            entry.facts = inventory::sheet_armor_facts(armor);
             let exported_shield =
                 text(&armor.proficiency).is_some_and(|name| name.eq_ignore_ascii_case("shield"));
             if let Some(base) = base {
