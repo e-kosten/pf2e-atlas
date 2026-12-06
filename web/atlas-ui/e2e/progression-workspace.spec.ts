@@ -1188,10 +1188,9 @@ for (const failedOffset of [0, 12]) {
     await opener.click();
     await expect(page.getByRole("link", { name: "Back to results" })).toBeVisible();
     await page.clock.fastForward(301_000);
-    let failed = false;
+    let allowRetry = false;
     await page.route("**/api/progression/find", async (route) => {
-      if (!failed && route.request().postDataJSON().offset === failedOffset) {
-        failed = true;
+      if (!allowRetry && route.request().postDataJSON().offset === failedOffset) {
         await route.fulfill({
           status: 503,
           headers: {
@@ -1207,7 +1206,10 @@ for (const failedOffset of [0, 12]) {
       }
     });
     await page.getByRole("link", { name: "Back to results" }).click();
-    await page.getByRole("button", { name: "Retry", exact: true }).click();
+    const retry = page.getByRole("button", { name: "Retry", exact: true });
+    await expect(retry).toBeVisible();
+    allowRetry = true;
+    await retry.click();
     await expect(opener).toHaveAttribute("href", href);
     await expect(opener).toBeFocused();
   });
