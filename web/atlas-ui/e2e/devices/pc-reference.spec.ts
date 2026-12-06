@@ -3,6 +3,7 @@ import { expect, test } from "./fixtures";
 import { activate, noPageOverflow } from "./reading";
 import type {
   EncounterCreateView,
+  EncounterDetailView,
   PartyDirectoryView,
   PartyView,
   PcReferenceView,
@@ -1760,6 +1761,7 @@ test("character sheet keeps formulas together and level choices across import, p
       formula: [
         { type: "wandering chef", known: ["Iron Wine"] },
         { type: "other", known: ["Iron Wine", "Mender's Soup"] },
+        { type: "Other", known: ["Trail Rations"] },
       ],
     },
   });
@@ -1835,9 +1837,14 @@ test("character sheet keeps formulas together and level choices across import, p
     const chef = inventory
       .getByRole("heading", { name: "Known formulas · Wandering chef", exact: true })
       .locator("..");
-    const other = inventory
+    const otherGroups = inventory
       .getByRole("heading", { name: "Known formulas · Other", exact: true })
       .locator("..");
+    await expect(otherGroups).toHaveCount(2);
+    const other = otherGroups.first();
+    await expect(
+      otherGroups.last().getByText("Trail Rations", { exact: true }),
+    ).toBeVisible();
     const gearBox = (await gear.boundingBox())!;
     const chefBox = (await chef.boundingBox())!;
     const otherBox = (await other.boundingBox())!;
@@ -1991,12 +1998,13 @@ test("Magic keeps the spell list readable and reveals preparations at their expo
   }
 });
 
-test("character Find marks Speed in status without leaving the selected tab", async ({
+test("character Find marks Speed, AC and Max HP in Status and respects encounter HP ownership", async ({
   page,
 }, info) => {
   const json = exportedCharacter(`Movement ${info.project.name} ${Date.now()}`);
   const build = JSON.parse(json);
   Object.assign(build.build.attributes, { speed: 25, speedBonus: 5 });
+  build.build.acTotal = { acTotal: 24 };
   const source = JSON.stringify(build);
   const preview = await page.request.post("/api/characters/pathbuilder/preview", {
     data: { json: source },
@@ -2012,20 +2020,97 @@ test("character Find marks Speed in status without leaving the selected tab", as
   });
   expect(saved.ok()).toBeTruthy();
   const { character_key } = await saved.json();
+  const encounter = await createEncounter(page.request, "Status Find " + Date.now());
   try {
     await page.goto(`/characters/${character_key}`);
     await activate(page.getByRole("tab", { name: "Inventory", exact: true }), info);
     const inventory = page.getByRole("tabpanel", { name: "Inventory", exact: true });
     await expect(inventory).toBeVisible();
-    await page.getByRole("textbox", { name: "Find in character" }).fill("Speed");
+    const find = page.getByRole("textbox", { name: "Find in character" });
     const results = page.getByRole("list", { name: "Character search results" });
-    await activate(results.getByRole("button", { name: /Speed.*Status/ }), info);
-    await expect(inventory).toBeVisible();
-    const movement = page.getByRole("region", { name: "Status", exact: true });
-    await expect(movement.locator("[data-character-find-hit]")).toContainText("Speed");
-    await expect(movement.locator("[data-character-find-hit]")).toContainText("30 ft.");
-    await expect(movement.locator("[data-character-find-hit]")).toBeInViewport();
+    const status = page.getByRole("region", { name: "Status", exact: true });
+    for (const [query, result, value] of [
+      ["Speed", /Speed.*Status/, "30 ft."],
+      ["Armor Class", /AC.*Status/, "24"],
+      ["Max HP", /Max HP.*Status/, "64"],
+    ] as const) {
+      await find.fill(query);
+      await expect(results.getByRole("button")).toHaveCount(1);
+      await activate(results.getByRole("button", { name: result }), info);
+      await expect(inventory).toBeVisible();
+      const marked = status.locator("[data-character-find-hit]");
+      await expect(marked).toContainText(value);
+      await expect(marked).toBeFocused();
+      await expect(marked).toBeInViewport();
+    }
+
+    const character = await page.request.get(`/api/characters/${character_key}`);
+    expect(character.ok()).toBeTruthy();
+    const { character_revision } = (await character.json()) as PcReferenceView;
+    const currentEncounter = await page.request.get(
+      `/api/encounters/${encounter.encounter_key}`,
+    );
+    expect(currentEncounter.ok()).toBeTruthy();
+    const { revision } = (await currentEncounter.json()) as EncounterDetailView;
+    const added = await page.request.post(
+      `/api/encounters/${encounter.encounter_key}/participants/character`,
+      {
+        data: {
+          request_id: crypto.randomUUID(),
+          expected_encounter_revision: revision,
+          source: {
+            kind: "existing",
+            character_key,
+            expected_character_revision: character_revision,
+          },
+        },
+      },
+    );
+    expect(added.ok(), await added.text()).toBeTruthy();
+    await page.goto(`/encounters/${encounter.slug}`);
+    if (info.project.use.hasTouch)
+      await activate(page.locator("[data-participant-key]"), info);
+    await activate(page.getByRole("button", { name: "View PC reference" }), info);
+    const drawer = page.getByRole("dialog", { name: build.build.name, exact: true });
+    const drawerFind = drawer.getByRole("textbox", { name: "Find in character" });
+    await drawerFind.fill("Max HP");
+    await expect(
+      drawer.getByRole("status").filter({ hasText: /^No matches$/ }),
+    ).toBeVisible();
+    await drawerFind.fill("Speed");
+    await activate(drawer.getByRole("button", { name: /Speed.*Status/ }), info);
+    const speed = drawer
+      .getByRole("region", { name: "Status", exact: true })
+      .locator("[data-character-find-hit]");
+    await expect(speed).toContainText("30 ft.");
+    await expect(speed).toBeInViewport();
   } finally {
+    await page.request.delete(`/api/encounters/${encounter.encounter_key}`);
     await deleteCharacters(page.request, [character_key]);
   }
+});
+
+test("character Find lands on the inline Base of a Pathbuilder draft with partial movement", async ({
+  page,
+}, info) => {
+  const source = JSON.parse(exportedCharacter("Partial movement draft"));
+  source.build.attributes.speed = 25;
+  await page.goto("/characters");
+  await activate(page.getByRole("button", { name: "Add PC", exact: true }), info);
+  await activate(page.getByRole("menuitem", { name: "From Pathbuilder" }), info);
+  const importer = page.getByRole("dialog", { name: "Import from Pathbuilder" });
+  await importer.getByLabel("Pathbuilder JSON").fill(JSON.stringify(source));
+  await activate(importer.getByRole("button", { name: "Continue", exact: true }), info);
+  await activate(importer.getByRole("tab", { name: "Inventory", exact: true }), info);
+  await importer.getByRole("textbox", { name: "Find in character" }).fill("Speed");
+  await activate(importer.getByRole("button", { name: /Movement.*Status/ }), info);
+  await expect(importer.getByRole("tabpanel", { name: "Inventory" })).toBeVisible();
+  const movement = importer
+    .getByRole("region", { name: "Status", exact: true })
+    .locator("[data-character-find-hit]");
+  await expect(movement.getByText("Base", { exact: true })).toBeVisible();
+  await expect(movement.getByText("25 ft.", { exact: true })).toBeVisible();
+  await expect(movement.getByRole("button")).toHaveCount(0);
+  await expect(movement).toBeFocused();
+  await expect(movement).toBeInViewport();
 });

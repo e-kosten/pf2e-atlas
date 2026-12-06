@@ -12,12 +12,14 @@ import { App, ConfigProvider, Grid } from "antd";
 import { AtlasApiError } from "../../api/apiError";
 import { useContext, useState, type ReactNode } from "react";
 import type {
+  CharacterSheetResponse,
   PathbuilderPreviewView,
   PcAbilityView,
   PcReferenceView,
   RecordDetailView,
   SearchResultsPage,
 } from "../../generated/atlas";
+import { CharacterSheet } from "../../shared/characters/CharacterSheet";
 import { SavedWritesPaused } from "../../shared/feedback/SavedWritesPaused";
 import { SearchProfileContext } from "../../shared/search/SearchProfileContext";
 import { detailFixture, summaryFixture } from "../../test/fixtures";
@@ -156,6 +158,7 @@ beforeEach(() => {
       level: character.level,
       has_additional_details: false,
       sections: [],
+      status: {},
     },
   });
   api.getEncounterPcReference.mockResolvedValue({ reference: character });
@@ -228,16 +231,103 @@ it.each([
   },
 );
 
+it.each([
+  { replacement: ["Signal Bow", "Gatekeeper"], leaveFocus: false },
+  { replacement: ["Signal Bow"], leaveFocus: false, removed: true },
+  { replacement: ["Signal Bow", "Gatekeeper"], leaveFocus: true },
+])(
+  "clears a stale Find landing after a replacement (removed $removed, moved focus $leaveFocus)",
+  async ({ replacement, leaveFocus, removed }) => {
+    const client = new QueryClient();
+    const sheetResponse = (
+      revision: number,
+      weapons: string[],
+    ): CharacterSheetResponse => ({
+      character_key: character.character_key,
+      character_revision: revision,
+      sheet: {
+        name: character.name,
+        has_additional_details: false,
+        status: {},
+        sections: [
+          {
+            kind: "inventory",
+            groups: [
+              {
+                kind: "weapons",
+                label: "Weapons",
+                rows: weapons.map((label, i) => ({
+                  label,
+                  occurrence_id: `weapon-${i + (removed && revision > character.character_revision ? 1 : 0)}`,
+                  facts: [],
+                })),
+              },
+            ],
+          },
+        ],
+      },
+    });
+    api.getCharacterSheet.mockResolvedValueOnce(
+      sheetResponse(character.character_revision, ["Gatekeeper", "Signal Bow"]),
+    );
+    const show = (revision: number) => (
+      <Harness client={client}>
+        <button type="button">Outside sheet</button>
+        <div className="atlas-app__content">
+          <CharacterSheet
+            saved={{ ...character, character_revision: revision }}
+            refreshCharacter={vi.fn()}
+          />
+        </div>
+      </Harness>
+    );
+    const view = render(show(character.character_revision));
+    const find = await screen.findByRole("textbox", { name: "Find in character" });
+    fireEvent.change(find, { target: { value: "Gatekeeper" } });
+    fireEvent.click(screen.getByRole("button", { name: /Gatekeeper Inventory/ }));
+    const target = screen.getByText("Gatekeeper");
+    const marked = () => view.container.querySelector("[data-character-find-hit]");
+    await waitFor(() => expect(marked()).toContainElement(target));
+    await waitFor(() => expect(target).toHaveFocus());
+
+    let finish!: (value: CharacterSheetResponse) => void;
+    api.getCharacterSheet.mockReturnValueOnce(
+      new Promise((resolve) => {
+        finish = resolve;
+      }),
+    );
+    const revision = character.character_revision + 1;
+    view.rerender(show(revision));
+    await waitFor(() => expect(api.getCharacterSheet).toHaveBeenCalledTimes(2));
+    fireEvent.change(find, { target: { value: "Signal" } });
+    expect(screen.getByRole("textbox", { name: "Find in character" })).toBe(find);
+    expect(marked()).toContainElement(target);
+    expect(target).toHaveFocus();
+    const elsewhere = screen.getByRole("button", { name: "Outside sheet" });
+    if (leaveFocus) elsewhere.focus();
+
+    await act(async () => finish(sheetResponse(revision, replacement)));
+    await waitFor(() => expect(marked()).toBeNull());
+    expect(find).toHaveValue("Signal");
+    expect(leaveFocus ? elsewhere : find).toHaveFocus();
+    expect(screen.getByRole("tab", { name: "Inventory" })).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
+  },
+);
+
 it("keeps preparations open for the same caster across a revision refresh and resets them for a different character", async () => {
   const client = new QueryClient();
   const next = { ...character, character_key: "next", name: "New character" };
-  const magicSheet = (pc: PcReferenceView) => ({
+  const magicSheet = (pc: PcReferenceView): CharacterSheetResponse => ({
     character_key: pc.character_key,
     character_revision: pc.character_revision,
     sheet: {
       name: pc.name,
       level: 7,
       has_additional_details: false,
+      status: {},
       sections: [
         {
           kind: "magic",
@@ -770,6 +860,7 @@ it("keeps rule review from replacing an unconfirmed import request", async () =>
       level: 7,
       has_additional_details: false,
       sections: [],
+      status: {},
     },
     sections: character.sections,
     artifact_generation: "older-generation",

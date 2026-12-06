@@ -293,7 +293,7 @@ async fn sheet_wire_preserves_layout_roles_and_omits_absent_optional_fields() {
             "ancestryFree":["INT"],
             "ancestryFlaws":["str"],
             "backgroundBoosts":["wisdom","con"],
-            "mapLevelledBoosts":{"1":["dex","int"],"3":["wis","Campaign choice, optional"]}
+            "mapLevelledBoosts":{"1":["dex","int"],"3":["wis","Campaign choice, optional"],"5":["Strength"],"03":["con"],"10":["cha"],"special":["Custom"]}
         }},
         "acTotal":{"acTotal":19},"proficiencies":{"reflex":2},
         "attributes":{"speed":0,"speedBonus":0},
@@ -389,6 +389,28 @@ async fn sheet_wire_preserves_layout_roles_and_omits_absent_optional_fields() {
     assert_eq!(boost("Background boosts"), "Wisdom, Constitution");
     assert_eq!(boost("Level 1 boosts"), "Dexterity, Intelligence");
     assert_eq!(boost("Level 3 boosts"), "Wisdom, Campaign choice, optional");
+    assert_eq!(boost("Level 5 boosts"), "Strength");
+    assert_eq!(boost("Level 03 boosts"), "Constitution");
+    assert_eq!(boost("Level special boosts"), "Custom");
+    assert_eq!(
+        boosts["rows"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|row| row["label"].as_str().unwrap())
+            .collect::<Vec<_>>(),
+        [
+            "Free ancestry boosts",
+            "Ancestry flaws",
+            "Background boosts",
+            "Level 1 boosts",
+            "Level 03 boosts",
+            "Level 3 boosts",
+            "Level 5 boosts",
+            "Level 10 boosts",
+            "Level special boosts"
+        ],
+    );
     let inventory = section("inventory")["groups"].as_array().unwrap();
     let container = |id| {
         inventory
