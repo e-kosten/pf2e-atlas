@@ -32,33 +32,27 @@ impl AtlasAppService {
             let generation = check_generation(retrieval, &request.artifact_generation)?;
             let mut groups = Vec::new();
             let (matches, next_offset) = match request.input {
-                ProgressionFinderInput::Browse {
-                    category: Category::Skills,
-                    ..
-                } => (
-                    standard_skills()?
-                        .into_iter()
-                        .skip(request.offset)
-                        .collect(),
-                    None,
-                ),
-                ProgressionFinderInput::Browse {
-                    category: Category::Companions,
-                    ..
-                } => {
-                    let results = companion_candidates()?
-                        .into_iter()
-                        .skip(request.offset)
-                        .map(|candidate| ProgressionMatchView::Subject {
-                            node: Box::new(candidate.node),
-                            description: None,
-                        });
-                    (results.collect(), None)
-                }
-                ProgressionFinderInput::Browse { category, group } => {
-                    groups =
-                        directory::build(retrieval, category, group.as_deref(), request.offset)?;
-                    (Vec::new(), None)
+                ProgressionFinderInput::Browse { category } => {
+                    if request.offset != 0 {
+                        return Err(AppServiceError::invalid_request(
+                            "Browse directories are complete.",
+                        ));
+                    }
+                    let matches = match category {
+                        Category::Skills => standard_skills()?,
+                        Category::Companions => companion_nodes(true)?
+                            .into_iter()
+                            .map(|node| ProgressionMatchView::Subject {
+                                node: Box::new(node),
+                                description: None,
+                            })
+                            .collect(),
+                        _ => {
+                            groups = directory::build(retrieval, category)?;
+                            Vec::new()
+                        }
+                    };
+                    (matches, None)
                 }
                 ProgressionFinderInput::Search { text } => find(retrieval, &text, request.offset)?,
             };
@@ -175,7 +169,10 @@ fn find(
     let mut matches = Vec::new();
     let candidates = requirement_candidates(retrieval, None)?;
     let mut skill_groups = BTreeMap::<_, Vec<_>>::new();
-    for candidate in candidates.into_values().chain(companion_candidates()?) {
+    let companions = companion_nodes(false)?
+        .into_iter()
+        .map(RequirementCandidate::new);
+    for candidate in candidates.into_values().chain(companions) {
         let ProgressionGraphSubject::Requirement { key } = &candidate.node.subject else {
             continue;
         };
@@ -382,14 +379,22 @@ impl RequirementCandidate {
     }
 }
 
-fn companion_candidates() -> AppServiceResult<Vec<RequirementCandidate>> {
+fn companion_nodes(browse: bool) -> AppServiceResult<Vec<ProgressionGraphNodeView>> {
     catalogs()
         .map_err(graph::invalid_artifact)?
         .keys()
         .map(|capability| {
-            Ok(RequirementCandidate::new(graph::companion_node(
-                *capability,
-            )?))
+            let mut node = graph::companion_node(*capability)?;
+            if browse {
+                use atlas_domain::CompanionCapability::*;
+                node.label = match capability {
+                    Familiar => "Familiar",
+                    AnimalCompanion => "Animal companion",
+                    ConstructCompanion => "Construct companion",
+                }
+                .into();
+            }
+            Ok(node)
         })
         .collect()
 }

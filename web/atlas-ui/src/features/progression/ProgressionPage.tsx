@@ -168,7 +168,8 @@ export function ProgressionPage({ location }: { location: ProgressionLocation })
   const finderTrigger = useRef<HTMLButtonElement>(null);
   const finderOpener = useRef<string>(undefined);
   const content = useRef<HTMLDivElement>(null);
-  const serial = useRef({ request: 0 });
+  const finderRegion = useRef<HTMLElement>(null);
+  const serial = useRef({ request: 0, activation: 0 });
   const requestedFocus = useRef<string>(undefined);
   const initialEntry = useRef(entry);
   const focusedEntry = useRef<string>(undefined);
@@ -274,6 +275,7 @@ export function ProgressionPage({ location }: { location: ProgressionLocation })
   };
   const closeFinder = useCallback(() => {
     serial.current.request++;
+    serial.current.activation++;
     setPending(undefined);
     if (chooser) router.history.back();
   }, [chooser, router]);
@@ -310,6 +312,7 @@ export function ProgressionPage({ location }: { location: ProgressionLocation })
   async function prepare(intent: SubjectActivation) {
     if (!generation || tab?.active === false) return;
     const request = ++serial.current.request;
+    const activation = ++serial.current.activation;
     setPending({ ...intent, entry });
     const current = () =>
       request === serial.current.request &&
@@ -322,7 +325,7 @@ export function ProgressionPage({ location }: { location: ProgressionLocation })
       const next = await client.fetchQuery(
         workspaceRoot(client, generation, intent.destination),
       );
-      const mode = intent.mode ?? currentMode;
+      const mode = intent.mode ?? currentMode ?? route.state.atlasProgressionFinderMode;
       if (next.kind === "record") {
         const key = next.detail.selected.record_key;
         await Promise.all([
@@ -351,14 +354,35 @@ export function ProgressionPage({ location }: { location: ProgressionLocation })
           scroll: content.current?.scrollTop,
         });
       }
+      if (chooser) {
+        const finder = progressionDestination();
+        await router.navigate({
+          ...finder,
+          replace: true,
+          resetScroll: false,
+          state: {
+            atlasProgressionFinderOrigin: finderVisit,
+            atlasProgressionFinderMode: mode,
+          },
+        });
+        const normalized = router.state.location;
+        if (
+          normalized.pathname !== finder.to ||
+          normalized.searchStr ||
+          normalized.state.atlasProgressionFinderOrigin !== finderVisit ||
+          serial.current.activation !== activation ||
+          !canFocusTabElement(finderRegion.current) ||
+          client.getQueryData<Awaited<ReturnType<typeof getReadiness>>>(["readiness"])
+            ?.artifact_generation !== generation
+        )
+          return;
+      }
       requestedFocus.current = identity(next.subject);
       setPending(undefined);
       await router.navigate({
         ...progressionDestination(next.subject, mode),
-        replace: Boolean(chooser),
         resetScroll: false,
         state: {
-          atlasProgressionFinder: undefined,
           atlasProgressionVisit: crypto.randomUUID(),
           atlasProgressionFinderOrigin: finderVisit,
         },
@@ -445,6 +469,7 @@ export function ProgressionPage({ location }: { location: ProgressionLocation })
             <section
               className="progression-page__finder"
               aria-label="Find a progression subject"
+              ref={finderRegion}
             >
               {chooser && (
                 <Button className="progression-page__finder-back" onClick={closeFinder}>

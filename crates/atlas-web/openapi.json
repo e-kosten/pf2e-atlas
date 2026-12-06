@@ -15254,13 +15254,6 @@
           },
           "label": {
             "type": "string"
-          },
-          "next_offset": {
-            "minimum": 0,
-            "type": [
-              "integer",
-              "null"
-            ]
           }
         },
         "required": [
@@ -15466,12 +15459,6 @@
             "properties": {
               "category": {
                 "$ref": "#/components/schemas/ProgressionBrowseCategory"
-              },
-              "group": {
-                "type": [
-                  "string",
-                  "null"
-                ]
               },
               "kind": {
                 "enum": [

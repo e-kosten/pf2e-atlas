@@ -256,37 +256,84 @@
 
 .progression-directory__entry {
   display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
   align-content: start;
-  min-width: 0;
+  column-gap: var(--space-control);
+  row-gap: var(--space-micro);
+  min-inline-size: 0;
   padding-block: var(--space-micro);
   border-block-start: 1px solid var(--line);
 }
 
-.progression-directory__name {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-control);
+.progression-directory__name,
+.progression-directory__meta {
+  grid-column: 1;
+  min-inline-size: 0;
 }
 
-.progression-directory__name > a:first-child {
-  min-inline-size: 0;
+.progression-directory__name > a {
   overflow-wrap: anywhere;
   font-weight: 600;
 }
 
-.progression-directory__name > .inline-icon-action {
-  flex: none;
+.progression-directory__meta {
+  display: flex;
+  flex-wrap: wrap;
+  column-gap: var(--space-control);
+}
+
+.progression-directory__meta > span {
+  max-inline-size: 100%;
+  overflow-wrap: anywhere;
+}
+
+.progression-directory__rules.ant-btn {
+  grid-column: 2;
+  grid-row: 1 / span 2;
+  align-self: start;
+  margin-inline-end: var(--space-micro);
 }
 
 @media (pointer: coarse) {
-  .progression-directory__name > .inline-icon-action.ant-btn {
+  .progression-directory__rules.ant-btn.ant-btn-icon-only {
     min-inline-size: 44px;
     min-block-size: 44px;
   }
 }
 
-.progression-directory__source {
-  justify-self: start;
-  font-size: var(--font-size-small);
+.progression-directory__jumps {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-micro) var(--space-control);
+}
+
+.progression-directory__group > .progression-directory__jumps {
+  margin-block-end: var(--space-control);
+}
+
+.progression-directory__range > h4 {
+  margin-block: 0 var(--space-micro);
+}
+
+.progression-directory :is(h3, h4)[tabindex] {
+  scroll-margin-block-start: var(--space-control);
+}
+
+.progression-finder__matches--companions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-micro) var(--space-group);
+  border-block-start: 0;
+}
+
+.progression-finder__matches--companions .progression-finder__match {
+  padding-block: 0;
+  border-block-end: 0;
+}
+
+.progression-finder__matches--companions a {
+  display: inline-flex;
+  align-items: center;
+  min-block-size: var(--control-height);
 }

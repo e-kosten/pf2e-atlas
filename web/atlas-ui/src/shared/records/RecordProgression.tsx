@@ -15,6 +15,7 @@ import { BookOpen, ChevronDown, ChevronRight, GitFork } from "lucide-react";
 import {
   keepPreviousData,
   useInfiniteQuery,
+  useIsFetching,
   useQuery,
   useQueryClient,
 } from "@tanstack/react-query";
@@ -50,7 +51,7 @@ import {
   isArtifactGenerationChanged,
   referenceQueryMeta,
 } from "../queries/referenceQueries";
-import { LoadingStatus } from "../ui/LoadingStatus";
+import { LoadingStatus, useDelayedLoading } from "../ui/LoadingStatus";
 import { InlineContext, InlineIconLink } from "../ui/actions/InlineAction";
 import { PaneIconButton } from "../ui/actions/PaneAction";
 import type { RecordReferenceHandler } from "./PreparedContent";
@@ -800,6 +801,23 @@ function ClassProgression({
     level !== undefined && value.feat_levels.includes(level)
       ? level
       : value.feat_levels[0];
+  const levelPool = useMemo(
+    () =>
+      activeLevel === undefined
+        ? undefined
+        : { kind: "class_feat_level" as const, level: activeLevel },
+    [activeLevel],
+  );
+  const isLoadingLevel =
+    useIsFetching({
+      queryKey: accessResultsKey(
+        context.generation,
+        selection.record_key,
+        accessResultsRead(levelPool),
+      ),
+      exact: true,
+    }) > 0;
+  const showLevelLoading = useDelayedLoading(isLoadingLevel, levelPool);
   const explorable = new Set(value.explorable_features);
   return (
     <div className="record-progression__class-layout">
@@ -847,6 +865,9 @@ function ClassProgression({
             </h3>
             <Select
               aria-label="Class feat level"
+              className="record-progression__class-feat-level"
+              loading={showLevelLoading}
+              listHeight={396}
               virtual={false}
               value={activeLevel === null ? "unlisted" : String(activeLevel)}
               options={value.feat_levels.map((item) => ({
@@ -858,12 +879,17 @@ function ClassProgression({
                 onLevelChange(next === "unlisted" ? null : Number(next));
               }}
             />
+            {showLevelLoading && (
+              <span className="sr-only" role="status">
+                Loading {classFeatLevelLabel(activeLevel).toLowerCase()}…
+              </span>
+            )}
           </div>
           <AccessResults
             key={`${context.generation}:${selection.record_key}`}
             selection={selection}
             context={context}
-            pool={{ kind: "class_feat_level", level: activeLevel }}
+            pool={levelPool}
             compactReading
             onLevelReady={revealLevel}
           />
@@ -1191,6 +1217,20 @@ function AccessPool({
   );
 }
 
+function accessResultsRead(pool?: ProgressionPoolId) {
+  return pool
+    ? ({ kind: "pool", pool } as const)
+    : ({ kind: "access_providers" } as const);
+}
+
+function accessResultsKey(
+  generation: string,
+  recordKey: string,
+  read: ReturnType<typeof accessResultsRead>,
+) {
+  return ["progression", generation, recordKey, "pages", read] as const;
+}
+
 function AccessResults({
   selection,
   context,
@@ -1209,13 +1249,11 @@ function AccessResults({
   const { generation } = context;
   const direction = pool ? "access_pool" : "access_providers";
   const levelPool = pool?.kind === "class_feat_level" ? pool : undefined;
-  const read = pool
-    ? ({ kind: "pool", pool } as const)
-    : ({ kind: "access_providers" } as const);
+  const read = accessResultsRead(pool);
   const query = useInfiniteQuery({
     placeholderData: levelPool ? keepPreviousData : undefined,
     meta: referenceQueryMeta,
-    queryKey: ["progression", generation, selection.record_key, "pages", read],
+    queryKey: accessResultsKey(generation, selection.record_key, read),
     queryFn: async ({
       signal,
       pageParam,
@@ -1271,11 +1309,6 @@ function AccessResults({
   ]);
   return (
     <>
-      {query.isPlaceholderData && levelPool && (
-        <LoadingStatus
-          label={`Loading ${classFeatLevelLabel(levelPool.level ?? null).toLowerCase()}…`}
-        />
-      )}
       {hasEntries && (
         <ul
           className="record-progression__relations"
@@ -1361,7 +1394,7 @@ function AccessResults({
         </ul>
       )}
       {pool && pages && !hasEntries && <p>No linked options in this pool.</p>}
-      {query.isPending && <LoadingStatus label="Loading progression…" />}
+      {query.isPending && !levelPool && <LoadingStatus label="Loading progression…" />}
       {query.error && (
         <ProgressionError
           error={query.error}

@@ -1032,6 +1032,9 @@
   padding-inline: 0;
   margin-block-end: var(--space-micro);
 }
+.record-progression__class-feat-level {
+  min-inline-size: min(100%, 9rem);
+}
 .record-progression__class-feat-heading {
   display: flex;
   align-items: center;
@@ -1047,13 +1050,13 @@
     display: none;
   }
 }
-.record-progression__name .inline-context-tail--rich,
-.record-progression__feature-link {
+.record-progression__name .inline-context-tail--rich {
   column-gap: var(--space-control);
 }
 .record-progression__feature-link {
   display: inline-flex;
-  align-items: baseline;
+  align-items: center;
+  column-gap: var(--space-micro);
   max-inline-size: 100%;
   overflow-wrap: anywhere;
 }
@@ -1065,6 +1068,10 @@
   flex: none;
   min-inline-size: 24px;
   min-block-size: 24px;
+}
+.record-progression__feature-link .record-progression__read-icon {
+  justify-content: flex-start;
+  padding-inline-start: var(--space-micro);
 }
 @media (pointer: coarse) {
   .record-progression__read-icon {

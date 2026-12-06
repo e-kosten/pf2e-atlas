@@ -5788,11 +5788,6 @@ export interface ProgressionDirectoryGroupView {
   entries: ProgressionDirectoryEntryView[];
   key: string;
   label: string;
-  /**
-     * @minimum 0
-     * @nullable
-     */
-  next_offset?: number | null;
 }
 
 export type ProgressionFamilyView = {
@@ -5821,8 +5816,6 @@ export type ProgressionFinderInput = {
   text: string;
 } | {
   category: ProgressionBrowseCategory;
-  /** @nullable */
-  group?: string | null;
   kind: 'browse';
 };
 

@@ -185,8 +185,10 @@ available printed feat levels. The browser can read one level group through the
 pool operation. Membership uses the verified class feat filter, with a separate
 group for feats without a displayable printed level. Each response hydrates only
 its own feat prerequisites. Advancement choices use the class slot's maximum
-level for Search. The ancestry directory reports exact heritage counts, and the
-selected ancestry's family read carries the heritage record identities.
+level for Search. Structured browsing returns complete ordered directory groups per
+category. The ancestry directory reports exact heritage counts, and the selected
+ancestry's family read carries the heritage record identities. Mixed subject
+search retains its separate continuation.
 
 `BuildArtifactOptions` composes source paths, locale, selected profile configurations, batching/reuse and output paths.
 `CapturedBuildInputs` owns those options, the source capture and verified supplement

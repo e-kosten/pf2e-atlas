@@ -1,6 +1,6 @@
-use super::{PAGE_SIZE, access, graph};
+use super::{access, graph};
+use crate::AppServiceResult;
 use crate::presentation::{class_reader, reference_profiles};
-use crate::{AppServiceError, AppServiceResult};
 use atlas_app_model::{
     ProgressionAccessPoolKind, ProgressionBrowseCategory, ProgressionDirectoryEntryView,
     ProgressionDirectoryGroupView, ProgressionFamilyView, RecordBodyView, RecordNavigationView,
@@ -20,8 +20,6 @@ use ProgressionBrowseCategory::{Ancestries, Archetypes, Classes};
 pub(super) fn build(
     retrieval: &AtlasRetrievalService,
     category: ProgressionBrowseCategory,
-    selected_group: Option<&str>,
-    offset: usize,
 ) -> AppServiceResult<Vec<ProgressionDirectoryGroupView>> {
     let filter = QueryPredicate::new(match category {
         Classes => kinds(&["class"]),
@@ -107,14 +105,6 @@ pub(super) fn build(
         _ => &[],
     };
 
-    if selected_group.is_some_and(|group| !layout.iter().any(|(key, _)| *key == group))
-        || selected_group.is_none() && offset != 0
-    {
-        return Err(AppServiceError::invalid_request(
-            "Invalid progression directory page.",
-        ));
-    }
-
     let mut heritage_counts = BTreeMap::<&RecordKey, usize>::new();
     for (parent, versatile) in heritage.values() {
         if let Some(parent) = parent.as_ref().filter(|_| !versatile) {
@@ -148,9 +138,6 @@ pub(super) fn build(
             Archetypes => "other",
             _ => continue,
         };
-        if selected_group.is_some_and(|selected| selected != group) {
-            continue;
-        }
         let mut node = graph::record_node(retrieval, record);
         let journal = journals.remove(&record.key).map(|linked| {
             if category == Archetypes {
@@ -188,17 +175,10 @@ pub(super) fn build(
             if category == Archetypes {
                 entries.sort_by_key(|entry| atlas_domain::normalize_record_name(&entry.node.label));
             }
-            let limit = if category == Classes {
-                entries.len()
-            } else {
-                PAGE_SIZE
-            };
-            let next_offset = (entries.len() > offset + limit).then_some(offset + limit);
             Some(ProgressionDirectoryGroupView {
                 key: (*key).to_owned(),
                 label: (*label).to_owned(),
-                entries: entries.into_iter().skip(offset).take(limit).collect(),
-                next_offset,
+                entries,
             })
         })
         .collect::<Vec<_>>();

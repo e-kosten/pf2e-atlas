@@ -378,14 +378,8 @@ pub enum ProgressionBrowseCategory {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum ProgressionFinderInput {
-    Search {
-        text: String,
-    },
-    Browse {
-        category: ProgressionBrowseCategory,
-        #[serde(default)]
-        group: Option<String>,
-    },
+    Search { text: String },
+    Browse { category: ProgressionBrowseCategory },
 }
 
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
@@ -428,7 +422,6 @@ pub struct ProgressionDirectoryGroupView {
     pub key: String,
     pub label: String,
     pub entries: Vec<ProgressionDirectoryEntryView>,
-    pub next_offset: Option<usize>,
 }
 
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]

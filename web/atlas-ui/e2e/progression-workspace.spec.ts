@@ -22,12 +22,12 @@ test("opens short browse directories in one step", async ({ page }) => {
   await expect(results.getByText(/^Class ·/)).toHaveCount(0);
 
   await page.getByRole("button", { name: "Companions", exact: true }).click();
-  await expect(
-    results.getByRole("link", { name: "A familiar", exact: true }),
-  ).toBeVisible();
-  await expect(results.getByText("Companion requirement", { exact: true })).toHaveCount(
-    0,
-  );
+  const companions = page.getByRole("list", { name: "Companion types" });
+  await expect(companions.getByRole("link")).toHaveText([
+    "Familiar",
+    "Animal companion",
+    "Construct companion",
+  ]);
   await expect(more).toHaveCount(0);
 });
 
@@ -129,12 +129,113 @@ test("Back restores the finder visit and the exact result that opened a subject"
   await results.getByRole("link", { name: "Expert in Medicine", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Expert in Medicine" })).toBeFocused();
   await page.goBack();
+  await expect(page).toHaveURL(/\/characters\/progression$/);
+  await expect(finder).toHaveValue("Expert Medicine");
+  await expect(
+    results.getByRole("link", { name: "Expert in Medicine", exact: true }),
+  ).toBeFocused();
+  await page.goForward();
+  await expect(page.getByRole("heading", { name: "Expert in Medicine" })).toBeVisible();
+  await page.goBack();
+  await page.goBack();
   await expect(
     page.getByRole("heading", { name: "Dispel Magic in your spell repertoire" }),
   ).toBeVisible();
   await page.goBack();
   await expect(finder).toHaveValue("Dispel Magic");
   await expect(requirement).toBeFocused();
+});
+
+test("Back from a companion restores the finder instead of Commander", async ({
+  page,
+}) => {
+  await page.goto("/characters/progression");
+  await page.getByRole("button", { name: "Classes", exact: true }).click();
+  await page.getByRole("link", { name: "Commander", exact: true }).click();
+  await expect(
+    page.getByRole("heading", { name: "Commander", level: 1 }),
+  ).toBeVisible();
+  await page.getByRole("button", { name: "Back to results", exact: true }).click();
+  const finder = page.getByRole("region", { name: "Find a progression subject" });
+  const companions = finder.getByRole("button", { name: "Companions", exact: true });
+  await companions.click();
+  const familiar = finder.getByRole("link", { name: "Familiar", exact: true });
+  await familiar.click();
+  await expect(
+    page.getByRole("heading", { name: "A familiar", level: 2 }),
+  ).toBeVisible();
+  await page.goBack();
+  await expect(page).toHaveURL(/\/characters\/progression$/);
+  await expect(companions).toHaveAttribute("aria-pressed", "true");
+  await expect(familiar).toBeFocused();
+  await expect(page.getByRole("heading", { name: "Commander" })).toHaveCount(0);
+  await page.goForward();
+  await expect(
+    page.getByRole("heading", { name: "A familiar", level: 2 }),
+  ).toBeVisible();
+});
+
+test("reads complete ancestry and archetype groups and jumps by heading", async ({
+  page,
+}) => {
+  await page.goto("/characters/progression");
+  await page.getByRole("button", { name: "Ancestries", exact: true }).click();
+  const groups = page.getByRole("navigation", { name: "Jump to directory section" });
+  await groups
+    .getByRole("button", { name: "Versatile heritages", exact: true })
+    .click();
+  await expect(
+    page.getByRole("heading", { name: "Versatile heritages", exact: true }),
+  ).toBeFocused();
+  const versatile = page.getByRole("list", {
+    name: "Versatile heritages",
+    exact: true,
+  });
+  expect(await versatile.getByRole("listitem").count()).toBeGreaterThan(12);
+  await expect(page.getByRole("button", { name: /^More / })).toHaveCount(0);
+
+  await page.getByRole("button", { name: "Archetypes", exact: true }).click();
+  await groups.getByRole("button", { name: "Other archetypes", exact: true }).click();
+  await expect(
+    page.getByRole("heading", { name: "Other archetypes", exact: true }),
+  ).toBeFocused();
+  const alphabet = page.getByRole("navigation", {
+    name: "Jump to other archetypes by name",
+  });
+  await alphabet.getByRole("button", { name: "S–Z", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "S–Z", exact: true })).toBeFocused();
+  const other = page.getByRole("list", { name: "Other archetypes S–Z", exact: true });
+  expect(await other.getByRole("listitem").count()).toBeGreaterThan(12);
+  await expect(
+    page.getByRole("link", {
+      name: "Read Avenger (Class Archetype) archetype rules",
+      exact: true,
+    }),
+  ).toHaveCount(1);
+  await expect(page.getByRole("button", { name: /^More / })).toHaveCount(0);
+});
+
+test("returning from archetype rules restores the opener in the docked finder", async ({
+  page,
+}) => {
+  await page.goto("/characters/progression");
+  await page.getByRole("button", { name: "Classes", exact: true }).click();
+  await page.getByRole("link", { name: "Commander", exact: true }).click();
+  await page.getByRole("button", { name: "Back to results", exact: true }).click();
+  const finder = page.getByRole("region", { name: "Find a progression subject" });
+  await finder.getByRole("button", { name: "Archetypes", exact: true }).click();
+  const rules = finder.getByRole("link", {
+    name: "Read Avenger (Class Archetype) archetype rules",
+    exact: true,
+  });
+  await rules.focus();
+  await page.keyboard.press("Enter");
+  await expect(page).toHaveURL(/\/records\//);
+  await page.goBack();
+  await expect(
+    page.getByRole("heading", { name: "Commander", level: 2 }),
+  ).toBeVisible();
+  await expect(rules).toBeFocused();
 });
 
 test("keeps a typed graph visible until a new starting subject is ready", async ({
@@ -355,6 +456,10 @@ test("browses a complete printed class feat level and preserves it after reading
     feats.getByRole("list", { name: "Level 1", exact: true }).locator(":scope > li"),
   ).toHaveCount(8);
   const level = feats.getByRole("combobox", { name: "Class feat level" });
+  const initialLevel = feats.getByRole("list", { name: "Level 1", exact: true });
+  const listTop = await initialLevel.evaluate(
+    (list) => list.getBoundingClientRect().top,
+  );
   const pending = Promise.withResolvers<void>();
   const resume = Promise.withResolvers<void>();
   await page.route("**/api/records/progression", async (route) => {
@@ -373,9 +478,11 @@ test("browses a complete printed class feat level and preserves it after reading
     await level.click();
     await page.getByRole("option", { name: "Level 20", exact: true }).click();
     await pending.promise;
-    await expect(
-      feats.getByRole("list", { name: "Level 1", exact: true }),
-    ).toBeVisible();
+    await expect(initialLevel).toBeVisible();
+    await expect(feats.getByRole("status")).toHaveText("Loading level 20…");
+    expect(
+      await initialLevel.evaluate((list) => list.getBoundingClientRect().top),
+    ).toBeCloseTo(listTop, 0);
   } finally {
     resume.resolve();
   }
