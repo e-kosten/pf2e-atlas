@@ -47,7 +47,11 @@ export function ProgressionModeControl({
       <span className="record-progression__mode-status">
         {pending && loading && (
           <>
-            <span className="sr-only" role="status">
+            <span
+              className="sr-only"
+              role="status"
+              aria-label={`Loading progression ${pending}…`}
+            >
               Loading progression {pending}…
             </span>
             <PaneIconButton
