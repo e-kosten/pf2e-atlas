@@ -432,6 +432,13 @@ test("Pathbuilder character rules stay shared between parties and encounters", a
     await expect(
       checks.getByRole("heading", { name: "Perception & saves" }),
     ).toHaveCount(0);
+    const athletics = checks
+      .getByRole("heading", { name: "Skills", exact: true })
+      .locator("..")
+      .getByRole("listitem")
+      .filter({ hasText: /\bAthletics\b/ });
+    await expect(athletics.getByText("Untrained", { exact: true })).toBeVisible();
+    await expect(athletics.getByLabel("Modifier unavailable")).toBeVisible();
     const stealth = checks.getByRole("button", {
       name: "Show details for Stealth: +12",
     });

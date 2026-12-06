@@ -1,5 +1,5 @@
 use super::{fact_value, source_label, value};
-use crate::pathbuilder_sheet::ImportedWeapon;
+use crate::pathbuilder_sheet::{ImportedField, ImportedWeapon};
 use atlas_app_model::{ActorActivityView, SheetStrikeView};
 use atlas_record::source_record::ItemSourceView;
 
@@ -19,7 +19,7 @@ pub(super) fn imported(
         let (count, faces) = dice(die?)?;
         let checked_type = checked_type?;
         let count = count.or_else(|| {
-            if unusual_weapon(weapon) {
+            if !can_derive_dice(weapon) {
                 return None;
             }
             let definition = definition?;
@@ -59,8 +59,10 @@ pub(super) fn imported(
     (attack.is_some() || !damage.is_empty()).then_some(SheetStrikeView { attack, damage })
 }
 
-fn unusual_weapon(weapon: &ImportedWeapon) -> bool {
-    value(&weapon.increased_dice) == Some(&true) || value(&weapon.is_inventor) == Some(&true)
+fn can_derive_dice(weapon: &ImportedWeapon) -> bool {
+    [&weapon.increased_dice, &weapon.is_inventor]
+        .into_iter()
+        .all(|flag| matches!(flag, ImportedField::Missing | ImportedField::Value(false)))
 }
 
 fn dice(expression: &str) -> Option<(Option<u16>, u8)> {
@@ -190,5 +192,35 @@ mod tests {
             strike.damage,
             [fact_value("Weapon damage", "1d8 bludgeoning")]
         );
+    }
+
+    #[test]
+    fn ambiguous_variant_flags_allow_only_an_explicit_damage_count() {
+        let item = definition();
+        let base = Some(ItemSourceView::from(&item));
+        for flag in ["increasedDice", "isInventor"] {
+            for supplied in [json!(true), json!(null), json!("true"), json!(false)] {
+                let mut source = json!({
+                    "name":"Warhammer","damageType":"B","die":"d8","damageBonus":13,
+                });
+                source[flag] = supplied.clone();
+                let weapon = serde_json::from_value(source.clone()).unwrap();
+                let dice = imported(&weapon, base, Some(2), Some("bludgeoning")).unwrap();
+                let expected = if supplied == false {
+                    fact_value("Weapon damage", "3d8+13 bludgeoning")
+                } else {
+                    fact_value("Damage die", "d8")
+                };
+                assert_eq!(dice.damage[0], expected);
+
+                source["die"] = json!("2d8");
+                let weapon = serde_json::from_value(source).unwrap();
+                let explicit = imported(&weapon, base, Some(2), Some("bludgeoning")).unwrap();
+                assert_eq!(
+                    explicit.damage,
+                    [fact_value("Weapon damage", "2d8+13 bludgeoning")]
+                );
+            }
+        }
     }
 }

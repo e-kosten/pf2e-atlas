@@ -2153,12 +2153,13 @@ belongs with its heading, distinct from actual items with the same name.
 Progression lists feats by level with the selected option beside the feat name
 and its category in secondary text. **Show feat sources** reveals the slot and
 selection details on their respective feats. Special abilities and ability
-boosts have separate supporting sections.
+boosts have separate supporting sections. Use full ability names for known
+boosts and flaws.
 
 Use the available pane width for reflow. A single equipment or storage group
 fills its track; reserve a second column only when there is content for it.
-Keep quantity, carry state and Bulk identifiable when gear rows stack on
-narrow panes. Put fundamental runes on the weapon or armor identity line.
+Align Bulk below quantity at the right edge. Keep carry state beside the item
+identity on narrow panes. Put fundamental runes on the weapon or armor identity line.
 Keep property runes and material visible as a secondary line. In Actions,
 align attack and damage on wide sheets and keep them with the strike name on
 narrow sheets. The sheet distinguishes a complete weapon damage expression
@@ -2176,6 +2177,12 @@ skill ledger and separate Lore with a divider and a semantic group name. Show
 known untrained modifiers and name the contributing ability in explanations.
 Place the key ability and biographical facts in Profile. Keep imported name or
 level differences visible when the saved character has been edited.
+
+Group Proficiencies by category and align the ranks. Indent specific
+proficiencies below their category when it has a rank row. A standalone entry
+keeps its category visible, and Find includes the category for either entry.
+Lead Companions with each name, species and role. Use the recorded advancement,
+specializations and armor to complete the entry.
 
 In Magic, read each caster’s ordinary spells by rank. When that caster also has
 preparations, put **Prepared at export** after the list in one bordered Ant
