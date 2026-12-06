@@ -1,0 +1,621 @@
+{
+  "success": true,
+  "build": {
+    "name": "Pip Underbough",
+    "level": 20,
+    "ancestry": "Gnome",
+    "heritage": "Fey-Touched Gnome",
+    "background": "Entertainer",
+    "class": "Sorcerer",
+    "keyability": "cha",
+    "age": "72",
+    "gender": "Nonbinary",
+    "deity": "Cayden Cailean",
+    "languages": [
+      "Common",
+      "Fey",
+      "Gnomish",
+      "Draconic",
+      "Jotun"
+    ],
+    "size": 1,
+    "sizeName": "Small",
+    "abilities": {
+      "str": 8,
+      "dex": 18,
+      "con": 20,
+      "int": 12,
+      "wis": 18,
+      "cha": 24,
+      "breakdown": {
+        "ancestryFree": [
+          "dex"
+        ],
+        "ancestryBoosts": [
+          "con",
+          "cha"
+        ],
+        "ancestryFlaws": [
+          "str"
+        ],
+        "backgroundBoosts": [
+          "cha",
+          "dex"
+        ],
+        "classBoosts": [
+          "cha"
+        ],
+        "mapLevelledBoosts": {
+          "1": [
+            "dex",
+            "con",
+            "wis",
+            "cha"
+          ],
+          "5": [
+            "dex",
+            "con",
+            "wis",
+            "cha"
+          ],
+          "10": [
+            "dex",
+            "con",
+            "wis",
+            "cha"
+          ],
+          "15": [
+            "con",
+            "int",
+            "wis",
+            "cha"
+          ],
+          "20": [
+            "con",
+            "int",
+            "wis",
+            "cha"
+          ]
+        }
+      }
+    },
+    "attributes": {
+      "ancestryhp": 8,
+      "classhp": 6,
+      "bonushp": 0,
+      "bonushpPerLevel": 1,
+      "speed": 25,
+      "speedBonus": 0
+    },
+    "proficiencies": {
+      "acrobatics": 4,
+      "arcana": 0,
+      "athletics": 0,
+      "crafting": 0,
+      "deception": 6,
+      "diplomacy": 8,
+      "intimidation": 0,
+      "medicine": 0,
+      "nature": 6,
+      "occultism": 0,
+      "performance": 8,
+      "religion": 0,
+      "society": 2,
+      "stealth": 4,
+      "survival": 2,
+      "thievery": 0,
+      "fortitude": 4,
+      "reflex": 4,
+      "will": 8,
+      "perception": 4,
+      "simple": 4,
+      "unarmed": 4,
+      "unarmored": 4,
+      "primal": 8
+    },
+    "acTotal": {
+      "acTotal": 41,
+      "acProfBonus": 24,
+      "acAbilityBonus": 4,
+      "acItemBonus": 3,
+      "shieldBonus": 0
+    },
+    "lores": [
+      [
+        "Theater",
+        8
+      ],
+      [
+        "First World",
+        6
+      ]
+    ],
+    "money": {
+      "pp": 4,
+      "gp": 944,
+      "sp": 12,
+      "cp": 27
+    },
+    "biography": {
+      "backstory": "Pip got their name on both sides of a contract with a fey opera house. Since then they've tried to pay the debt in encores.",
+      "appearance": "A green velvet suit repaired with golden thread, pockets full of dried petals, and a battered travel lute.",
+      "motto": "If the door won't open, give it a better cue."
+    },
+    "feats": [
+      [
+        "Fey-Touched Gnome",
+        null,
+        "Heritage",
+        1
+      ],
+      [
+        "First World Magic",
+        null,
+        "Ancestry Feat",
+        1
+      ],
+      [
+        "Reach Spell",
+        null,
+        "Class Feat",
+        1
+      ],
+      [
+        "Fascinating Performance",
+        null,
+        "Skill Feat",
+        1
+      ],
+      [
+        "Widen Spell",
+        null,
+        "Class Feat",
+        2
+      ],
+      [
+        "Bon Mot",
+        null,
+        "Skill Feat",
+        2
+      ],
+      [
+        "Toughness",
+        null,
+        "General Feat",
+        3
+      ],
+      [
+        "Primal Evolution",
+        null,
+        "Class Feat",
+        4
+      ],
+      [
+        "Charming Liar",
+        null,
+        "Skill Feat",
+        4
+      ],
+      [
+        "Energized Font",
+        null,
+        "Ancestry Feat",
+        5
+      ],
+      [
+        "Advanced Bloodline",
+        null,
+        "Class Feat",
+        6
+      ],
+      [
+        "Intimidating Glare",
+        null,
+        "Skill Feat",
+        6
+      ],
+      [
+        "Fleet",
+        null,
+        "General Feat",
+        7
+      ],
+      [
+        "Crossblooded Evolution",
+        null,
+        "Class Feat",
+        8
+      ],
+      [
+        "Glad-Hand",
+        null,
+        "Skill Feat",
+        8
+      ],
+      [
+        "First World Adept",
+        null,
+        "Ancestry Feat",
+        9
+      ],
+      [
+        "Greater Bloodline",
+        null,
+        "Class Feat",
+        10
+      ],
+      [
+        "Distracting Performance",
+        null,
+        "Skill Feat",
+        10
+      ],
+      [
+        "Incredible Initiative",
+        null,
+        "General Feat",
+        11
+      ],
+      [
+        "Bloodline Focus",
+        null,
+        "Class Feat",
+        12
+      ],
+      [
+        "Group Impression",
+        null,
+        "Skill Feat",
+        12
+      ],
+      [
+        "Vivacious Conduit",
+        null,
+        "Ancestry Feat",
+        13
+      ],
+      [
+        "Reflect Spell",
+        null,
+        "Class Feat",
+        14
+      ],
+      [
+        "Trick Magic Item",
+        null,
+        "Skill Feat",
+        14
+      ],
+      [
+        "Canny Acumen",
+        "Perception",
+        "General Feat",
+        15
+      ],
+      [
+        "Effortless Concentration",
+        null,
+        "Class Feat",
+        16
+      ],
+      [
+        "Legendary Performer",
+        null,
+        "Skill Feat",
+        16
+      ],
+      [
+        "Homeward Bound",
+        null,
+        "Ancestry Feat",
+        17
+      ],
+      [
+        "Greater Vital Evolution",
+        null,
+        "Class Feat",
+        18
+      ],
+      [
+        "Legendary Negotiation",
+        null,
+        "Skill Feat",
+        18
+      ],
+      [
+        "Diehard",
+        null,
+        "General Feat",
+        19
+      ],
+      [
+        "Bloodline Perfection",
+        null,
+        "Class Feat",
+        20
+      ],
+      [
+        "Legendary Professional",
+        null,
+        "Skill Feat",
+        20
+      ]
+    ],
+    "specials": [
+      "Fey Bloodline",
+      "Sorcerer Spellcasting",
+      "Sorcerous Potency",
+      "Signature Spells",
+      "Blood Magic",
+      "Legendary Spellcaster"
+    ],
+    "spellCasters": [
+      {
+        "name": "Sorcerer",
+        "magicTradition": "primal",
+        "spellcastingType": "spontaneous",
+        "ability": "cha",
+        "proficiency": 8,
+        "perDay": [
+          5,
+          4,
+          4,
+          4,
+          4,
+          4,
+          4,
+          4,
+          4,
+          4,
+          2
+        ],
+        "spells": [
+          {
+            "spellLevel": 0,
+            "list": [
+              "Detect Magic",
+              "Electric Arc",
+              "Light",
+              "Ignition",
+              "Tangle Vine"
+            ]
+          },
+          {
+            "spellLevel": 1,
+            "list": [
+              "Charm",
+              "Heal",
+              "Grease",
+              "Fleet Step"
+            ]
+          },
+          {
+            "spellLevel": 2,
+            "list": [
+              "Summon Fey",
+              "Dispel Magic",
+              "Enlarge",
+              "Entangling Flora"
+            ]
+          },
+          {
+            "spellLevel": 3,
+            "list": [
+              "Haste",
+              "Lightning Bolt",
+              "Slow",
+              "Wall of Thorns"
+            ]
+          },
+          {
+            "spellLevel": 4,
+            "list": [
+              "Fly",
+              "Unfettered Movement",
+              "Mountain Resilience",
+              "Shape Stone"
+            ]
+          },
+          {
+            "spellLevel": 5,
+            "list": [
+              "Cone of Cold",
+              "Control Water",
+              "Wall of Stone",
+              "Toxic Cloud"
+            ]
+          },
+          {
+            "spellLevel": 6,
+            "list": [
+              "Chain Lightning",
+              "Field of Life",
+              "Nature's Reprisal",
+              "Fire Seeds"
+            ]
+          },
+          {
+            "spellLevel": 7,
+            "list": [
+              "Fiery Body",
+              "Regenerate",
+              "Summon Elemental",
+              "Energy Aegis"
+            ]
+          },
+          {
+            "spellLevel": 8,
+            "list": [
+              "Earthquake",
+              "Monstrosity Form",
+              "Punishing Winds",
+              "Whirlwind"
+            ]
+          },
+          {
+            "spellLevel": 9,
+            "list": [
+              "Implosion",
+              "Nature's Enmity",
+              "Metamorphosis",
+              "Storm of Vengeance"
+            ]
+          },
+          {
+            "spellLevel": 10,
+            "list": [
+              "Cataclysm",
+              "Primal Phenomenon"
+            ]
+          }
+        ],
+        "prepared": []
+      },
+      {
+        "name": "Gnome innate magic",
+        "magicTradition": "primal",
+        "spellcastingType": "innate",
+        "ability": "cha",
+        "proficiency": 2,
+        "perDay": [
+          0,
+          0,
+          2
+        ],
+        "spells": [
+          {
+            "spellLevel": 0,
+            "list": [
+              "Know the Way"
+            ]
+          },
+          {
+            "spellLevel": 2,
+            "list": [
+              "Revealing Light",
+              "Speak with Animals"
+            ]
+          }
+        ],
+        "prepared": [],
+        "innate": true
+      }
+    ],
+    "focusPoints": 3,
+    "focus": {
+      "primal": {
+        "cha": {
+          "abilityBonus": 7,
+          "proficiency": 8,
+          "itemBonus": 0,
+          "focusCantrips": [],
+          "focusSpells": [
+            "Faerie Dust",
+            "Fey Disappearance",
+            "Fey Glamour"
+          ]
+        }
+      }
+    },
+    "weapons": [
+      {
+        "name": "Sling",
+        "display": "Stage Sling",
+        "qty": 1,
+        "prof": "simple",
+        "attack": 30,
+        "die": "d6",
+        "damageType": "B",
+        "damageBonus": 0,
+        "pot": 2,
+        "str": "striking",
+        "runes": [
+          "Fearsome"
+        ]
+      }
+    ],
+    "armor": [
+      {
+        "name": "Explorer's Clothing",
+        "display": "Explorer's Clothing",
+        "qty": 1,
+        "prof": "unarmored",
+        "pot": 3,
+        "res": "majorResilient",
+        "runes": [
+          "Glamered"
+        ],
+        "worn": true
+      }
+    ],
+    "equipment": [
+      [
+        "Sling Bullets",
+        30,
+        ""
+      ],
+      [
+        "Musical Instrument (Virtuoso handheld)",
+        1,
+        ""
+      ],
+      [
+        "Masquerade Scarf (Greater)",
+        1,
+        "Invested"
+      ],
+      [
+        "Boots of Elvenkind (Greater)",
+        1,
+        "Invested"
+      ],
+      [
+        "Healing Potion (Major)",
+        2,
+        "bag",
+        ""
+      ],
+      [
+        "Antiplague (Major)",
+        2,
+        "bag",
+        ""
+      ],
+      [
+        "Disguise Kit (Elite)",
+        1,
+        "bag",
+        ""
+      ],
+      [
+        "Rope",
+        1,
+        "bag",
+        ""
+      ],
+      [
+        "The Opera House Contract",
+        1,
+        "bag",
+        ""
+      ]
+    ],
+    "equipmentContainers": {
+      "bag": {
+        "containerName": "Backpack",
+        "backpack": true
+      }
+    },
+    "signatureSpells": [
+      "Heal",
+      "Dispel Magic",
+      "Lightning Bolt",
+      "Fly",
+      "Cone of Cold",
+      "Chain Lightning",
+      "Regenerate",
+      "Earthquake",
+      "Storm of Vengeance"
+    ]
+  }
+}

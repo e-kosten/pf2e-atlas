@@ -21,3 +21,6 @@ Thin shell launchers in `scripts/development` invoke the retained Rust `atlas-de
 baseline commands to publish builds/data and initialize private workspaces; see
 [development baselines](../docs/development/setup-and-preview.md#reusable-development-baseline).
 Rust diagnostics live in `crates/atlas-dev` and use the owning Rust libraries.
+
+Use the [level 20 character sheet fixtures](review-fixtures/level-20-character-sheets/README.md)
+to review character presentation in a full-corpus development preview.
