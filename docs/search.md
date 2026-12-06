@@ -180,6 +180,7 @@ of a starting record. Choose which connections to follow.
 - **Prerequisites** follows exact named-record requirements.
 - **Offers** follows options you can choose. Wrestler Dedication offers Combat
   Grab at level 4. Combat Grab has printed level 2 for the Search Level filter.
+  Ancestries and versatile heritages offer feats from their verified feat pools.
 - **Grants** follows records automatically granted by their providers.
 - **Required dedications** follows class archetypes to their required dedication.
 

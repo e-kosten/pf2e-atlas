@@ -271,18 +271,12 @@ fn journal_reference<'a>(
 
 pub(crate) use atlas_record::progression::class_sources::verified_class;
 
-pub(crate) fn class_candidates(
-    traits: &[String],
-) -> impl Iterator<Item = &'static sources::ClassSource> {
-    sources::CLASSES
-        .iter()
-        .filter(|class| traits.iter().any(|value| value == class.slug))
-}
-
 fn feat_search(slug: &str) -> ReferenceFilterActionView {
     ReferenceFilterActionView {
         label: "Browse class feats".into(),
-        predicate: class_feat_predicate(slug, None),
+        predicate: QueryPredicate::new(QueryExpression::AllOf {
+            children: class_feat_filters(slug).into(),
+        }),
     }
 }
 
@@ -324,18 +318,6 @@ fn feat_slot_search(
         value: QueryLiteral::Number(level.into()),
     }));
     Some(QueryPredicate::new(QueryExpression::AllOf { children }))
-}
-
-pub(crate) fn class_feat_predicate(slug: &str, maximum: Option<u8>) -> QueryPredicate {
-    let mut children = class_feat_filters(slug).to_vec();
-    if let Some(maximum) = maximum {
-        children.push(QueryPredicate::new(QueryExpression::Compare {
-            field: "level".into(),
-            op: QueryCompare::Lte,
-            value: QueryLiteral::Number(maximum.into()),
-        }));
-    }
-    QueryPredicate::new(QueryExpression::AllOf { children })
 }
 
 fn class_feat_filters(slug: &str) -> [QueryPredicate; 3] {

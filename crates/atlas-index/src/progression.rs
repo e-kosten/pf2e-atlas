@@ -1174,7 +1174,10 @@ mod tests {
 
     #[test]
     fn exact_heritage_choices_and_native_feats_share_both_eligible_endpoints() {
-        let (mut input, preparation_hash) = progression_fixture(BTreeMap::new());
+        let (mut input, preparation_hash) = progression_fixture(BTreeMap::from([(
+            "classfeatures".into(),
+            Some("sf2e".into()),
+        )]));
         let ancestry = "dwarfexample0001";
         let heritage = "heritageexact001";
         let versatile = "heritagevers0010";
@@ -1196,6 +1199,14 @@ mod tests {
             json!({
                 "_id": "elfexample000001", "name": "Elf", "type": "ancestry",
                 "system": { "traits": { "value": ["elf", "humanoid"] } }
+            }),
+        ));
+        sources.push(record(
+            "classfeatures",
+            "Item",
+            json!({
+                "_id": "foreigndwarf0001", "name": "Dwarf", "type": "ancestry",
+                "system": { "traits": { "value": ["dwarf"] } }
             }),
         ));
         for (id, slug, is_versatile) in [
@@ -1276,6 +1287,54 @@ mod tests {
                 .entries
                 .is_empty()
         );
+        let scope = [
+            ancestry.clone(),
+            heritage.clone(),
+            feat.clone(),
+            unrelated.clone(),
+        ];
+        let matches = |predicate| {
+            reader
+                .eligible_keys(
+                    &predicate,
+                    Some(&scope),
+                    atlas_domain::ResultSort::attribute(
+                        atlas_domain::SortField::Name,
+                        atlas_domain::SortDirection::Asc,
+                    ),
+                    0,
+                    scope.len(),
+                )
+                .unwrap()
+                .keys
+        };
+        for depth in ["direct", "any_depth", "indirect"] {
+            let offers = crate::query::parse_where(&format!(
+                "progression_from('{ancestry}', ['offers'], '{depth}')"
+            ))
+            .unwrap();
+            let expected = if depth == "indirect" {
+                vec![]
+            } else {
+                vec![feat.clone()]
+            };
+            assert_eq!(matches(offers), expected);
+        }
+        let anchors = crate::query::validate_query(
+            &serde_json::from_value(json!({
+                "kind": "progression_from_anchor", "link_types": ["offers"]
+            }))
+            .unwrap(),
+        )
+        .unwrap();
+        assert_eq!(matches(anchors), vec![ancestry.clone()]);
+        assert!(
+            reader
+                .read_progression_paths(&ancestry, SourceRelationshipDirection::Outgoing, 0, 12,)
+                .unwrap()
+                .entries
+                .is_empty()
+        );
         for endpoint in [heritage, feat] {
             assert!(reader.record_has_progression(&endpoint).unwrap());
             let inward = reader
@@ -1295,6 +1354,26 @@ mod tests {
             let key = format!("items:{key}").parse::<RecordKey>().unwrap();
             assert!(!reader.record_has_progression(&key).unwrap());
         }
+        let mut competitor = record(
+            "items",
+            "Item",
+            json!({
+                "_id": "dwarfcompetitor1", "name": "Another Dwarf", "type": "ancestry",
+                "system": { "traits": { "value": ["dwarf"] } }
+            }),
+        );
+        competitor.preparation_context_hash = preparation_hash;
+        input.records.push(competitor);
+        input.context.source_file_count = input.records.len();
+        synchronize_fixture_terms(&mut input);
+        let (_directory, artifact) = build(&input);
+        let reader = crate::test_support::open_reader(&artifact).unwrap();
+        assert!(
+            reader
+                .native_ancestry_feat_levels(&ancestry)
+                .unwrap()
+                .is_empty()
+        );
     }
 
     fn resolve_fixture_grants(input: &mut crate::IndexBuildInput) {

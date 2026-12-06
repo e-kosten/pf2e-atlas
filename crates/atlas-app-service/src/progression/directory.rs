@@ -352,13 +352,7 @@ fn class_family(
                 retrieval.source_fingerprint(),
             )
         });
-    let feat_groups = access::class_feats_by_level(retrieval, record)?;
-    let feat_levels = feat_groups
-        .keys()
-        .copied()
-        .filter(Option::is_some)
-        .chain(feat_groups.contains_key(&None).then_some(None))
-        .collect();
+    let feat_levels = retrieval.class_feat_pool_levels(key)?;
     let feature_keys = profile
         .advancement
         .features()

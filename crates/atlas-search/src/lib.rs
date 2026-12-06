@@ -26,8 +26,8 @@ mod progression;
 #[cfg(any(test, feature = "read-metrics"))]
 mod read_metrics;
 pub use atlas_index::{
-    CheckedProgressionGrant, PrerequisiteBranches, PrerequisiteDependent, ProgressionAccessKind,
-    ProgressionPage, ProgressionPathNeighbor, ProgressionPathRoute,
+    CheckedProgressionGrant, ClassFeatSelection, PrerequisiteBranches, PrerequisiteDependent,
+    ProgressionAccessKind, ProgressionPage, ProgressionPathNeighbor, ProgressionPathRoute,
 };
 mod records;
 #[cfg(feature = "search-recovery")]

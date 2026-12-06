@@ -2,9 +2,7 @@
 use crate::{
     IndexError, SqliteIndexReader,
     progression_families::native_ancestry_definitions,
-    progression_paths::{
-        ancestry_feat_sql, class_feat_sql, multiclass_selector_sql, verified_classes_sql,
-    },
+    progression_paths::{ancestry_feat_sql, class_feat_membership_sql, multiclass_selector_sql},
     progression_subjects::batched_declared_grant_relation,
     query::compiler::parameter,
 };
@@ -37,7 +35,7 @@ pub(crate) fn compile_has_progression(
         parameters,
         serde_json::to_string(&policy.pack_systems)?.into(),
     );
-    let classes = verified_classes_sql(parameters)?;
+    let classes = class_feat_membership_sql(&packs, parameters)?;
     let providers = parameter(
         parameters,
         reader.progression_provider_keys()?.to_owned().into(),
@@ -78,24 +76,14 @@ pub(crate) fn compile_has_progression(
                  SELECT source FROM granted UNION ALL SELECT target FROM granted)
            OR r.key IN (SELECT value FROM json_each({providers}))
            OR (r.pack_id='classes' AND EXISTS(
-                 SELECT 1 FROM ({classes}) cl
-                 CROSS JOIN trait_members t ON t.value=cl.slug AND t.owners_json='[]'
-                 CROSS JOIN records f ON f.key=t.record_key
-                 WHERE cl.record_id=r.record_id AND {feat_pack} AND {class_feat}))
-           OR r.record_id IN (
-                 SELECT f.record_id FROM ({classes}) cl
-                 CROSS JOIN trait_members t ON t.value=cl.slug AND t.owners_json='[]'
-                 CROSS JOIN records f ON f.key=t.record_key
-                 WHERE {class_pack} AND {feat_pack} AND {class_feat})
+                 SELECT 1 FROM ({classes}) f WHERE f.class_id=r.record_id))
+           OR r.record_id IN (SELECT f.feat_id FROM ({classes}) f)
            OR EXISTS(
                  SELECT 1 FROM progression_edges e
-                 CROSS JOIN ({classes}) cl ON cl.record_id=e.target_record_id
-                 CROSS JOIN trait_members t ON t.value=cl.slug AND t.owners_json='[]'
-                 CROSS JOIN records f ON f.key=t.record_key
+                 CROSS JOIN ({classes}) f ON f.class_id=e.target_record_id
                  WHERE e.source_record_id=r.record_id AND e.kind='feat_access'
                    AND json_extract(e.mechanism_json,'$.kind')='multiclass_pool'
-                   AND f.record_id<>r.record_id AND {class_pack} AND {feat_pack}
-                   AND {class_feat} AND {selector})
+                   AND f.feat_id<>r.record_id AND {selector})
            OR EXISTS(
                  SELECT 1 FROM record_progression h
                  CROSS JOIN json_each(h.ancestry_access_json) a
@@ -121,12 +109,10 @@ pub(crate) fn compile_has_progression(
                  SELECT source FROM pairs UNION ALL SELECT target FROM pairs)
         ))",
         record_pack = admitted("r"),
-        class_pack = admitted("cl"),
         feat_pack = admitted("f"),
         provider_pack = admitted("provider"),
         explicit_out = explicit("source", "target"),
         explicit_in = explicit("target", "source"),
-        class_feat = class_feat_sql("f"),
         ancestry_feat = ancestry_feat_sql("f"),
         selector = multiclass_selector_sql("e.mechanism_json", "f.level"),
     ))

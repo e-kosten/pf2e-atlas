@@ -1,6 +1,8 @@
 use crate::{AtlasRetrievalService, SearchError};
 use atlas_domain::RecordKey;
-use atlas_index::{CheckedProgressionGrant, PrerequisiteDependent, ProgressionPage};
+use atlas_index::{
+    CheckedProgressionGrant, ClassFeatSelection, PrerequisiteDependent, ProgressionPage,
+};
 use atlas_record::progression::ProgressionRecord;
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
@@ -83,6 +85,26 @@ impl AtlasRetrievalService {
         direction: atlas_index::SourceRelationshipDirection,
     ) -> Result<Arc<[CheckedProgressionGrant]>, SearchError> {
         Ok(self.index.checked_progression_grants(key, direction)?)
+    }
+
+    pub fn class_feat_pool_levels(&self, key: &RecordKey) -> Result<Vec<Option<u8>>, SearchError> {
+        Ok(self.index.class_feat_pool_levels(key)?)
+    }
+
+    pub fn class_feat_pool_page(
+        &self,
+        key: &RecordKey,
+        selection: ClassFeatSelection<'_>,
+        offset: usize,
+        limit: usize,
+    ) -> Result<ProgressionPage<RecordKey>, SearchError> {
+        Ok(self
+            .index
+            .class_feat_pool_page(key, selection, offset, limit)?)
+    }
+
+    pub fn class_feat_providers(&self, key: &RecordKey) -> Result<Vec<RecordKey>, SearchError> {
+        Ok(self.index.class_feat_providers(key)?)
     }
 
     pub fn progression_class_feat_levels(&self, key: &RecordKey) -> Result<Vec<u64>, SearchError> {

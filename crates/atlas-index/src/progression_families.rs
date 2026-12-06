@@ -28,7 +28,7 @@ pub struct NativeAncestryConnection {
     pub level: Option<u8>,
 }
 
-fn admitted_pack(alias: &str, packs: &str) -> String {
+pub(crate) fn admitted_pack(alias: &str, packs: &str) -> String {
     format!(
         "NOT EXISTS (SELECT 1 FROM json_each({packs}) rules
                      WHERE rules.key={alias}.pack_id AND rules.value IS NOT 'pf2e')"
@@ -83,7 +83,8 @@ pub(crate) fn native_ancestry_definitions(packs: &str) -> String {
              AND NOT EXISTS (
                  SELECT 1 FROM trait_members t JOIN records other ON other.key=t.record_key
                  WHERE t.value=bindings.trait AND t.owners_json='[]' AND t.lookup_member=1
-                   AND other.source_type='ancestry' AND other.record_id<>bindings.source
+                   AND other.source_type='ancestry' AND other.document_kind='Item'
+                   AND {other_pack} AND other.record_id<>bindings.source
              )
          ),
          native_ancestry_feats AS (
@@ -106,7 +107,7 @@ pub(crate) const ANCESTRY_FEAT_LEVEL: &str =
     "CASE WHEN typeof(r.level)='integer' AND r.level BETWEEN 0 AND 255 THEN r.level END";
 
 impl SqliteIndexReader {
-    fn family_pack_policy(&self) -> Result<Option<String>, IndexError> {
+    pub(crate) fn family_pack_policy(&self) -> Result<Option<String>, IndexError> {
         self.context()
             .reference_preparation
             .as_ref()
