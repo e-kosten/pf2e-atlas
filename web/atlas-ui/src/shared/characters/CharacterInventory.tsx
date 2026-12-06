@@ -1,6 +1,15 @@
 import { Fragment } from "react";
-import type { SheetGroupView, SheetRowView } from "../../generated/atlas";
-import { SheetFacts, SheetLabel, type SheetPresentation } from "./CharacterSheetParts";
+import type {
+  SheetFactView,
+  SheetGroupView,
+  SheetRowView,
+} from "../../generated/atlas";
+import {
+  findHit,
+  SheetFacts,
+  SheetLabel,
+  type SheetPresentation,
+} from "./CharacterSheetParts";
 
 export function CharacterInventory({
   groups,
@@ -24,25 +33,33 @@ export function CharacterInventory({
               <h3>{group.label}</h3>
               <ul className="character-inventory__equipment">
                 {group.rows.map((row, index) => (
-                  <EquipmentRow key={index} row={row} {...presentation} />
+                  <EquipmentRow
+                    key={row.occurrence_id ?? index}
+                    row={row}
+                    {...presentation}
+                  />
                 ))}
               </ul>
             </section>
           ))}
         </div>
       )}
-      {coins.map((group, index) => (
-        <p className="character-inventory__coins" key={index}>
+      {coins.map((group) => (
+        <p className="character-inventory__coins" key={group.label}>
           <strong>{group.label}</strong>{" "}
           {group.rows.map((row, index) => (
-            <Fragment key={row.label}>
+            <Fragment key={row.occurrence_id ?? row.label}>
               {index > 0 && ", "}
               <span
                 id={
-                  presentation.anchorPrefix && row.occurrence_id
+                  row.occurrence_id
                     ? `${presentation.anchorPrefix}-${row.occurrence_id}`
                     : undefined
                 }
+                data-character-find-hit={findHit(
+                  presentation.highlightedRowId,
+                  row.occurrence_id,
+                )}
                 tabIndex={-1}
               >
                 {row.summary_value} {row.label}
@@ -53,11 +70,11 @@ export function CharacterInventory({
       ))}
       {storage.length > 0 && (
         <div className="character-inventory__storage">
-          {storage.map((group, index) => (
+          {storage.map((group) => (
             <GearGroup
               key={
                 group.container_id === undefined
-                  ? `group-${index}`
+                  ? `group-${group.kind}-${group.label}`
                   : `container-${group.container_id}`
               }
               group={group}
@@ -68,8 +85,12 @@ export function CharacterInventory({
       )}
       {formulas.length > 0 && (
         <div className="character-inventory__formulas">
-          {formulas.map((group, index) => (
-            <GearGroup key={index} group={group} {...presentation} />
+          {formulas.map((group) => (
+            <GearGroup
+              key={group.rows[0]?.occurrence_id ?? group.label}
+              group={group}
+              {...presentation}
+            />
           ))}
         </div>
       )}
@@ -81,22 +102,64 @@ function EquipmentRow({
   row,
   ...presentation
 }: SheetPresentation & { row: SheetRowView }) {
-  const quantity = row.facts.filter((fact) => fact.role === "quantity");
   const primary = row.facts.filter((fact) => fact.role === "primary");
+  const state = row.facts.filter((fact) => fact.role === "state");
   const supporting = row.facts.filter(
-    (fact) => fact.role !== "quantity" && fact.role !== "primary",
+    (fact) => !isMeasurement(fact) && fact.role !== "primary" && fact.role !== "state",
   );
   return (
-    <li>
-      <div className="character-inventory__item-heading">
-        <h4>
-          <SheetLabel row={row} {...presentation} />
-        </h4>
-        <SheetFacts facts={quantity} />
+    <li
+      data-character-find-hit={findHit(
+        presentation.highlightedRowId,
+        row.occurrence_id,
+      )}
+    >
+      <div className="character-inventory__item-details">
+        <div className="character-inventory__item-heading">
+          <h4>
+            <SheetLabel row={row} {...presentation} />
+          </h4>
+          <SheetFacts facts={state} className="character-inventory__item-state" />
+        </div>
+        <EquipmentSummary summary={row.equipment_summary} />
+        <SheetFacts facts={primary} className="character-inventory__readouts" />
+        <SheetFacts facts={supporting} className="character-inventory__supporting" />
       </div>
-      <SheetFacts facts={primary} className="character-inventory__readouts" />
-      <SheetFacts facts={supporting} className="character-inventory__supporting" />
+      <InventoryMeasurements facts={row.facts} />
     </li>
+  );
+}
+
+function EquipmentSummary({
+  summary,
+}: {
+  summary?: SheetRowView["equipment_summary"];
+}) {
+  return (
+    <>
+      {summary?.identity && (
+        <p className="character-inventory__identity">{summary.identity}</p>
+      )}
+      {summary?.properties && (
+        <p className="character-inventory__properties">{summary.properties}</p>
+      )}
+    </>
+  );
+}
+
+function isMeasurement(fact: SheetFactView) {
+  return fact.role === "quantity" || fact.label === "Bulk";
+}
+
+function InventoryMeasurements({ facts }: { facts: SheetFactView[] }) {
+  return (
+    <SheetFacts
+      facts={[
+        ...facts.filter((fact) => fact.role === "quantity"),
+        ...facts.filter((fact) => fact.label === "Bulk"),
+      ]}
+      className="character-inventory__measurements"
+    />
   );
 }
 
@@ -106,55 +169,68 @@ function GearGroup({
 }: SheetPresentation & { group: SheetGroupView }) {
   const metadata = group.rows.filter((row) => row.kind === "container_metadata");
   const items = group.rows.filter((row) => row.kind !== "container_metadata");
-  const formulas = group.kind === "formulas";
   return (
     <section className="character-inventory__section">
       <h3
         id={
-          presentation.anchorPrefix && metadata[0]?.occurrence_id
+          metadata[0]?.occurrence_id
             ? `${presentation.anchorPrefix}-${metadata[0].occurrence_id}`
             : undefined
         }
+        data-character-find-hit={findHit(
+          presentation.highlightedRowId,
+          metadata[0]?.occurrence_id,
+        )}
         tabIndex={-1}
       >
         {group.label}
       </h3>
-      {metadata.map((row, index) => (
-        <SheetFacts
-          key={index}
-          facts={row.facts}
-          className="character-inventory__container-facts"
-        />
-      ))}
-      {items.length > 0 && (
-        <>
-          {!formulas && (
-            <div className="character-inventory__gear-labels" aria-hidden="true">
-              <span>Item</span>
-              <span>Quantity</span>
-              <span>State</span>
+      {metadata
+        .filter((row) => row.facts.length > 0)
+        .map((row, index) => {
+          const types = row.facts.filter((fact) => fact.role === "category");
+          return (
+            <div
+              className="character-inventory__container-summary"
+              key={row.occurrence_id ?? index}
+            >
+              <div className="character-inventory__item-details">
+                {types.length > 0 && (
+                  <p className="character-inventory__container-types">
+                    {types.map((fact) => fact.value).join(" · ")}
+                  </p>
+                )}
+                <SheetFacts
+                  facts={row.facts.filter(
+                    (fact) => fact.role !== "category" && !isMeasurement(fact),
+                  )}
+                />
+              </div>
+              <InventoryMeasurements facts={row.facts} />
             </div>
-          )}
-          <ul
-            className={`character-inventory__gear${formulas ? " character-inventory__gear--formulas" : ""}`}
-          >
-            {items.map((row, index) => (
-              <li key={index}>
+          );
+        })}
+      {items.length > 0 && (
+        <ul className="character-inventory__gear">
+          {items.map((row, index) => (
+            <li
+              key={row.occurrence_id ?? index}
+              data-character-find-hit={findHit(
+                presentation.highlightedRowId,
+                row.occurrence_id,
+              )}
+            >
+              <div className="character-inventory__item-details">
                 <strong>
                   <SheetLabel row={row} {...presentation} />
                 </strong>
-                <SheetFacts
-                  facts={row.facts.filter((fact) => fact.role === "quantity")}
-                  className="character-inventory__quantity"
-                />
-                <SheetFacts
-                  facts={row.facts.filter((fact) => fact.role !== "quantity")}
-                  className="character-inventory__state"
-                />
-              </li>
-            ))}
-          </ul>
-        </>
+                <EquipmentSummary summary={row.equipment_summary} />
+                <SheetFacts facts={row.facts.filter((fact) => !isMeasurement(fact))} />
+              </div>
+              <InventoryMeasurements facts={row.facts} />
+            </li>
+          ))}
+        </ul>
       )}
     </section>
   );

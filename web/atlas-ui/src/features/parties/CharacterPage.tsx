@@ -1,6 +1,6 @@
 import { Button } from "antd";
 import { useNavigate } from "@tanstack/react-router";
-import { useLayoutEffect, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import {
   CharacterRuleLinksModal,
   hasImportedRuleLinks,
@@ -28,93 +28,6 @@ import {
 import { PathbuilderImport } from "./PathbuilderImport";
 import type { PcReferenceView } from "../../generated/atlas";
 
-const scrollableCharacterWorkspace = "(max-height: 520px), (max-width: 600px)";
-
-type CharacterScrollPosition = { pane: HTMLElement; offset: number };
-
-function useCharacterWorkspaceScroll() {
-  const workspace = useRef<HTMLDivElement>(null);
-  const [scrollPage, setScrollPage] = useState(
-    () => window.matchMedia(scrollableCharacterWorkspace).matches,
-  );
-  const handoff = useRef<CharacterScrollPosition | undefined>(undefined);
-  const pagePosition = useRef<CharacterScrollPosition | undefined>(undefined);
-
-  useLayoutEffect(() => {
-    const root = workspace.current;
-    const page = root?.closest<HTMLElement>(".atlas-app__content");
-    if (!root || !page) return;
-    const workspaceRoot = root;
-    const pageScroller = page;
-    const media = window.matchMedia(scrollableCharacterWorkspace);
-
-    function currentPane() {
-      const panes = Array.from(
-        workspaceRoot.querySelectorAll<HTMLElement>(".character-sheet__pane"),
-      ).filter((pane) => pane.getClientRects().length > 0);
-      return (
-        panes.find((candidate) => candidate.contains(document.activeElement)) ??
-        panes.find((candidate) => candidate.scrollTop > 0) ??
-        panes[panes.length - 1]
-      );
-    }
-
-    function rememberPagePosition() {
-      // The browser may clamp the outer scroll position before the resize event.
-      if (!media.matches || !workspaceRoot.hasAttribute("data-scroll-page")) return;
-      const previousPane = pagePosition.current?.pane;
-      const pane = previousPane?.getClientRects().length ? previousPane : currentPane();
-      if (pane) {
-        pagePosition.current = {
-          pane,
-          offset: Math.max(
-            0,
-            pageScroller.getBoundingClientRect().top - pane.getBoundingClientRect().top,
-          ),
-        };
-      }
-    }
-
-    function resize(event: MediaQueryListEvent) {
-      const pane = currentPane();
-      handoff.current = event.matches
-        ? pane && { pane, offset: pane.scrollTop }
-        : pagePosition.current;
-      setScrollPage(event.matches);
-    }
-
-    media.addEventListener("change", resize);
-    pageScroller.addEventListener("scroll", rememberPagePosition, { passive: true });
-    setScrollPage(media.matches);
-    return () => {
-      media.removeEventListener("change", resize);
-      pageScroller.removeEventListener("scroll", rememberPagePosition);
-    };
-  }, []);
-
-  useLayoutEffect(() => {
-    const position = handoff.current;
-    handoff.current = undefined;
-    const page = workspace.current?.closest<HTMLElement>(".atlas-app__content");
-    if (!position?.pane.isConnected || !page) return;
-    if (scrollPage) {
-      pagePosition.current = position;
-      if (position.offset > 0) {
-        page.scrollTop +=
-          position.pane.getBoundingClientRect().top -
-          page.getBoundingClientRect().top +
-          position.offset;
-      }
-    } else {
-      pagePosition.current = undefined;
-      if (position.pane.getClientRects().length)
-        position.pane.scrollTop = position.offset;
-    }
-  }, [scrollPage]);
-
-  return { workspace, scrollPage };
-}
-
 export function CharacterPage({
   characterKey,
   navigation,
@@ -123,14 +36,9 @@ export function CharacterPage({
   navigation: AbilityNavigation;
 }) {
   const query = useCharacter(characterKey);
-  const { workspace, scrollPage } = useCharacterWorkspaceScroll();
   usePageTitle(query.data?.name ?? "Character");
   return (
-    <div
-      ref={workspace}
-      className="directory-page character-workspace"
-      data-scroll-page={scrollPage || undefined}
-    >
+    <div className="directory-page character-workspace">
       <div className="character-workspace__document">
         {query.error && (
           <ErrorNotice

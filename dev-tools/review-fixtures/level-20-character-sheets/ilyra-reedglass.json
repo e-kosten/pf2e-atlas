@@ -1,0 +1,736 @@
+{
+  "success": true,
+  "build": {
+    "name": "Ilyra Reedglass",
+    "level": 20,
+    "ancestry": "Elf",
+    "heritage": "Cavern Elf",
+    "background": "Scholar",
+    "class": "Witch",
+    "keyability": "int",
+    "age": "147",
+    "gender": "Woman",
+    "deity": "Desna",
+    "languages": [
+      "Common",
+      "Elven",
+      "Aklo",
+      "Draconic",
+      "Fey",
+      "Necril",
+      "Undercommon"
+    ],
+    "size": 2,
+    "sizeName": "Medium",
+    "abilities": {
+      "str": 10,
+      "dex": 18,
+      "con": 18,
+      "int": 24,
+      "wis": 20,
+      "cha": 12,
+      "breakdown": {
+        "ancestryFree": [
+          "con"
+        ],
+        "ancestryBoosts": [
+          "dex",
+          "int"
+        ],
+        "ancestryFlaws": [
+          "con"
+        ],
+        "backgroundBoosts": [
+          "int",
+          "wis"
+        ],
+        "classBoosts": [
+          "int"
+        ],
+        "mapLevelledBoosts": {
+          "1": [
+            "dex",
+            "con",
+            "int",
+            "wis"
+          ],
+          "5": [
+            "dex",
+            "con",
+            "int",
+            "wis"
+          ],
+          "10": [
+            "dex",
+            "con",
+            "int",
+            "wis"
+          ],
+          "15": [
+            "con",
+            "int",
+            "wis",
+            "cha"
+          ],
+          "20": [
+            "con",
+            "int",
+            "wis",
+            "cha"
+          ]
+        }
+      }
+    },
+    "attributes": {
+      "ancestryhp": 6,
+      "classhp": 6,
+      "bonushp": 0,
+      "bonushpPerLevel": 1,
+      "speed": 30,
+      "speedBonus": 0
+    },
+    "proficiencies": {
+      "acrobatics": 0,
+      "arcana": 6,
+      "athletics": 0,
+      "crafting": 4,
+      "deception": 0,
+      "diplomacy": 2,
+      "intimidation": 0,
+      "medicine": 8,
+      "nature": 0,
+      "occultism": 8,
+      "performance": 0,
+      "religion": 4,
+      "society": 8,
+      "stealth": 4,
+      "survival": 0,
+      "thievery": 0,
+      "fortitude": 4,
+      "reflex": 4,
+      "will": 8,
+      "perception": 4,
+      "simple": 4,
+      "unarmed": 4,
+      "unarmored": 4,
+      "occult": 8
+    },
+    "acTotal": {
+      "acTotal": 41,
+      "acProfBonus": 24,
+      "acAbilityBonus": 4,
+      "acItemBonus": 3,
+      "shieldBonus": 0
+    },
+    "lores": [
+      [
+        "Academia",
+        2
+      ],
+      [
+        "Dreams",
+        8
+      ]
+    ],
+    "money": {
+      "pp": 12,
+      "gp": 721,
+      "sp": 53,
+      "cp": 28
+    },
+    "biography": {
+      "backstory": "Ilyra records dreams for people who can no longer afford to sleep. The best ones go into a tiny black notebook that her familiar carries.",
+      "appearance": "Ink-stained hands, a silver measuring chain and a coat lined with embroidered maps.",
+      "motto": "Tell me what happened before you woke."
+    },
+    "feats": [
+      [
+        "Cavern Elf",
+        null,
+        "Heritage",
+        1
+      ],
+      [
+        "Elven Lore",
+        null,
+        "Ancestry Feat",
+        1
+      ],
+      [
+        "Cauldron",
+        null,
+        "Class Feat",
+        1
+      ],
+      [
+        "Assurance",
+        "Occultism",
+        "Skill Feat",
+        1
+      ],
+      [
+        "Basic Lesson",
+        "Lesson of Life",
+        "Class Feat",
+        2
+      ],
+      [
+        "Recognize Spell",
+        null,
+        "Skill Feat",
+        2
+      ],
+      [
+        "Toughness",
+        null,
+        "General Feat",
+        3
+      ],
+      [
+        "Enhanced Familiar",
+        null,
+        "Class Feat",
+        4
+      ],
+      [
+        "Battle Medicine",
+        null,
+        "Skill Feat",
+        4
+      ],
+      [
+        "Ageless Patience",
+        null,
+        "Ancestry Feat",
+        5
+      ],
+      [
+        "Greater Lesson",
+        "Lesson of Dreams",
+        "Class Feat",
+        6
+      ],
+      [
+        "Continual Recovery",
+        null,
+        "Skill Feat",
+        6
+      ],
+      [
+        "Incredible Initiative",
+        null,
+        "General Feat",
+        7
+      ],
+      [
+        "Incredible Familiar",
+        null,
+        "Class Feat",
+        8
+      ],
+      [
+        "Automatic Knowledge",
+        "Occultism",
+        "Skill Feat",
+        8
+      ],
+      [
+        "Elf Step",
+        null,
+        "Ancestry Feat",
+        9
+      ],
+      [
+        "Major Lesson",
+        "Lesson of Renewal",
+        "Class Feat",
+        10
+      ],
+      [
+        "Ward Medic",
+        null,
+        "Skill Feat",
+        10
+      ],
+      [
+        "Fleet",
+        null,
+        "General Feat",
+        11
+      ],
+      [
+        "Hex Focus",
+        null,
+        "Class Feat",
+        12
+      ],
+      [
+        "Quick Recognition",
+        null,
+        "Skill Feat",
+        12
+      ],
+      [
+        "Universal Longevity",
+        null,
+        "Ancestry Feat",
+        13
+      ],
+      [
+        "Patron's Presence",
+        null,
+        "Class Feat",
+        14
+      ],
+      [
+        "Consult the Spirits",
+        "Occultism",
+        "Skill Feat",
+        14
+      ],
+      [
+        "Diehard",
+        null,
+        "General Feat",
+        15
+      ],
+      [
+        "Effortless Concentration",
+        null,
+        "Class Feat",
+        16
+      ],
+      [
+        "Legendary Medic",
+        null,
+        "Skill Feat",
+        16
+      ],
+      [
+        "Magic Rider",
+        null,
+        "Ancestry Feat",
+        17
+      ],
+      [
+        "Split Hex",
+        null,
+        "Class Feat",
+        18
+      ],
+      [
+        "Legendary Professional",
+        null,
+        "Skill Feat",
+        18
+      ],
+      [
+        "Canny Acumen",
+        "Fortitude",
+        "General Feat",
+        19
+      ],
+      [
+        "Patron's Truth",
+        null,
+        "Class Feat",
+        20
+      ],
+      [
+        "Legendary Linguist",
+        null,
+        "Skill Feat",
+        20
+      ]
+    ],
+    "specials": [
+      "Spinner of Threads",
+      "Familiar",
+      "Witch Spellcasting",
+      "Patron's Gift",
+      "Hex Spells",
+      "Master Spellcaster",
+      "Legendary Spellcaster"
+    ],
+    "spellCasters": [
+      {
+        "name": "Witch",
+        "magicTradition": "occult",
+        "spellcastingType": "prepared",
+        "ability": "int",
+        "proficiency": 8,
+        "perDay": [
+          5,
+          3,
+          3,
+          3,
+          3,
+          3,
+          3,
+          3,
+          3,
+          3,
+          2
+        ],
+        "spells": [
+          {
+            "spellLevel": 0,
+            "list": [
+              "Detect Magic",
+              "Guidance",
+              "Message",
+              "Shield",
+              "Telekinetic Projectile",
+              "Figment",
+              "Read Aura"
+            ]
+          },
+          {
+            "spellLevel": 1,
+            "list": [
+              "Command",
+              "Fear",
+              "Force Barrage",
+              "Illusory Disguise",
+              "Phantom Pain",
+              "Soothe",
+              "Sure Strike",
+              "Illusory Object"
+            ]
+          },
+          {
+            "spellLevel": 2,
+            "list": [
+              "Blur",
+              "Dispel Magic",
+              "Invisibility",
+              "Mirror Image",
+              "See the Unseen",
+              "Silence",
+              "Laughing Fit"
+            ]
+          },
+          {
+            "spellLevel": 3,
+            "list": [
+              "Clairaudience",
+              "Haste",
+              "Hypnotize",
+              "Mind Reading",
+              "Slow",
+              "Time Jump",
+              "Veil of Privacy"
+            ]
+          },
+          {
+            "spellLevel": 4,
+            "list": [
+              "Clairvoyance",
+              "Confusion",
+              "Fly",
+              "Rewrite Memory",
+              "Suggestion",
+              "Translocate",
+              "Vision of Death"
+            ]
+          },
+          {
+            "spellLevel": 5,
+            "list": [
+              "Dreaming Potential",
+              "Hallucination",
+              "Mind Probe",
+              "Sending",
+              "Shadow Siphon",
+              "Synesthesia",
+              "Wave of Despair"
+            ]
+          },
+          {
+            "spellLevel": 6,
+            "list": [
+              "Dominate",
+              "Never Mind",
+              "Mislead",
+              "Phantasmal Calamity",
+              "Truesight",
+              "Heroism"
+            ]
+          },
+          {
+            "spellLevel": 7,
+            "list": [
+              "Project Image",
+              "Duplicate Foe",
+              "Ethereal Jaunt",
+              "Retrocognition",
+              "Warp Mind",
+              "True Target"
+            ]
+          },
+          {
+            "spellLevel": 8,
+            "list": [
+              "Prismatic Wall",
+              "Dream Council",
+              "Quandary",
+              "Uncontrollable Dance",
+              "Hidden Mind",
+              "Disappearance"
+            ]
+          },
+          {
+            "spellLevel": 9,
+            "list": [
+              "Foresight",
+              "Unspeakable Shadow",
+              "Weird",
+              "Telepathic Demand",
+              "Phantasmagoria"
+            ]
+          },
+          {
+            "spellLevel": 10,
+            "list": [
+              "Alter Reality",
+              "Fabricated Truth",
+              "Remake"
+            ]
+          }
+        ],
+        "prepared": [
+          {
+            "spellLevel": 0,
+            "list": [
+              "Detect Magic",
+              "Guidance",
+              "Shield",
+              "Telekinetic Projectile",
+              "Figment"
+            ]
+          },
+          {
+            "spellLevel": 1,
+            "list": [
+              "Fear",
+              "Soothe",
+              "Soothe"
+            ]
+          },
+          {
+            "spellLevel": 2,
+            "list": [
+              "Dispel Magic",
+              "Invisibility",
+              "Mirror Image"
+            ]
+          },
+          {
+            "spellLevel": 3,
+            "list": [
+              "Haste",
+              "Slow",
+              "Slow"
+            ]
+          },
+          {
+            "spellLevel": 4,
+            "list": [
+              "Fly",
+              "Translocate",
+              "Vision of Death"
+            ]
+          },
+          {
+            "spellLevel": 5,
+            "list": [
+              "Sending",
+              "Synesthesia",
+              "Synesthesia"
+            ]
+          },
+          {
+            "spellLevel": 6,
+            "list": [
+              "Dominate",
+              "Truesight",
+              "Heroism"
+            ]
+          },
+          {
+            "spellLevel": 7,
+            "list": [
+              "Project Image",
+              "Ethereal Jaunt",
+              "Warp Mind"
+            ]
+          },
+          {
+            "spellLevel": 8,
+            "list": [
+              "Prismatic Wall",
+              "Quandary",
+              "Hidden Mind"
+            ]
+          },
+          {
+            "spellLevel": 9,
+            "list": [
+              "Foresight",
+              "Unspeakable Shadow",
+              "Weird"
+            ]
+          },
+          {
+            "spellLevel": 10,
+            "list": [
+              "Fabricated Truth",
+              "Alter Reality"
+            ]
+          }
+        ]
+      }
+    ],
+    "focusPoints": 3,
+    "focus": {
+      "occult": {
+        "int": {
+          "abilityBonus": 7,
+          "proficiency": 8,
+          "itemBonus": 0,
+          "focusCantrips": [
+            "Nudge Fate"
+          ],
+          "focusSpells": [
+            "Phase Familiar",
+            "Life Boost",
+            "Veil of Dreams"
+          ]
+        }
+      }
+    },
+    "weapons": [
+      {
+        "name": "Dagger",
+        "display": "Silver Letter Opener",
+        "qty": 1,
+        "prof": "simple",
+        "attack": 29,
+        "die": "d4",
+        "damageType": "P",
+        "damageBonus": 0,
+        "pot": 1,
+        "str": "striking",
+        "runes": [],
+        "mat": "Silver",
+        "grade": "High"
+      }
+    ],
+    "armor": [
+      {
+        "name": "Explorer's Clothing",
+        "display": "Explorer's Clothing",
+        "qty": 1,
+        "prof": "unarmored",
+        "pot": 3,
+        "res": "majorResilient",
+        "runes": [
+          "Invisibility"
+        ],
+        "worn": true
+      }
+    ],
+    "equipment": [
+      [
+        "Crown of Intellect",
+        1,
+        "Invested"
+      ],
+      [
+        "Wand of Shardstorm (5th-Rank Spell)",
+        1,
+        ""
+      ],
+      [
+        "Scroll of 8th-rank Spell",
+        2,
+        "folio",
+        ""
+      ],
+      [
+        "Writing Set",
+        1,
+        "folio",
+        ""
+      ],
+      [
+        "Formula Book (Blank)",
+        3,
+        "folio",
+        ""
+      ],
+      [
+        "Hexing Jar",
+        1,
+        "Invested"
+      ],
+      [
+        "Mirror",
+        2,
+        "folio",
+        ""
+      ],
+      [
+        "Chalk",
+        8,
+        "pack",
+        ""
+      ],
+      [
+        "Bedroll",
+        1,
+        "pack",
+        ""
+      ],
+      [
+        "Healing Potion (Major)",
+        2,
+        "pack",
+        ""
+      ],
+      [
+        "Reedglass Dream Index",
+        1,
+        "folio",
+        ""
+      ]
+    ],
+    "equipmentContainers": {
+      "pack": {
+        "containerName": "Backpack",
+        "backpack": true
+      },
+      "folio": {
+        "containerName": "Spacious Pouch (Type II)",
+        "bagOfHolding": true
+      }
+    },
+    "pets": [
+      {
+        "type": "Familiar",
+        "name": "Purl",
+        "animal": "Silvery spider"
+      }
+    ],
+    "familiarAbilities": {
+      "Purl": [
+        "Independent",
+        "Speech",
+        "Climber",
+        "Darkvision",
+        "Manual Dexterity",
+        "Familiar Focus"
+      ]
+    }
+  }
+}

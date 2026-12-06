@@ -73,8 +73,9 @@ export function ValueExplanation({
       afterOpenChange={(next) => {
         // WebKit may leave focus on the previous control after a pointer click.
         // Respect any deliberate focus move made while the opening motion runs.
-        if (next && open && document.activeElement === focusAtOpen.current)
+        if (next && open && document.activeElement === focusAtOpen.current) {
           popup.current?.focus({ preventScroll: true });
+        }
       }}
       content={
         // eslint-disable-next-line jsx-a11y/no-noninteractive-element-interactions -- The focusable nonmodal dialog consumes Escape before its surrounding Drawer.

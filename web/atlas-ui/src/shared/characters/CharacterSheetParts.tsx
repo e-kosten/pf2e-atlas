@@ -23,7 +23,8 @@ export const characterSectionLabels: Record<SheetSectionKind, string> = {
 export type SheetPresentation = {
   links: Map<string, string | undefined>;
   generation?: string;
-  anchorPrefix?: string;
+  anchorPrefix: string;
+  highlightedRowId?: string;
   onRuleTarget?: (target: RuleLinkTarget) => void;
 };
 
@@ -33,18 +34,21 @@ export type RuleLinkTarget = {
   anchorId?: string;
 };
 
+export function findHit(selected: string | undefined, rowId: string | undefined) {
+  return rowId && selected === rowId ? "" : undefined;
+}
+
 export function SheetLabel({
   row,
   links,
-  recordKey = row.ability_key ? links.get(row.ability_key) : row.record_key,
   generation,
   anchorPrefix,
   onRuleTarget,
-}: SheetPresentation & { row: SheetRowView; recordKey?: string }) {
-  const anchorId =
-    anchorPrefix && row.occurrence_id
-      ? `${anchorPrefix}-${row.occurrence_id}`
-      : undefined;
+}: SheetPresentation & { row: SheetRowView }) {
+  const recordKey = row.ability_key ? links.get(row.ability_key) : row.record_key;
+  const anchorId = row.occurrence_id
+    ? `${anchorPrefix}-${row.occurrence_id}`
+    : undefined;
   const label = (
     <ReferenceHelpLink
       help={

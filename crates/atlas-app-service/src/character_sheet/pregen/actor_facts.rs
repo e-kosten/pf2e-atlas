@@ -11,10 +11,10 @@ use atlas_record::source_record::SourceReferenceIndex;
 use atlas_search::AtlasRetrievalService;
 
 use super::{
-    AppServiceResult, SheetRowView, add_facts, attribute_index, compact_row, fact_value, group,
-    number, rank, row, sentence_case, typed_group,
+    AppServiceResult, SheetRowView, add_facts, compact_row, fact_value, group, row, sentence_case,
+    typed_group,
 };
-use crate::character_sheet::checks::{ATTRIBUTE_LABELS, SKILLS};
+use crate::character_sheet::checks::SKILLS;
 
 pub(in crate::character_sheet) fn authored_groups(
     actor: &CharacterSource,
@@ -41,65 +41,6 @@ pub(in crate::character_sheet) fn authored_groups(
         ));
     }
 
-    if let Some(attacks) = system
-        .proficiencies
-        .as_value()
-        .and_then(|proficiencies| proficiencies.attacks.as_value())
-        .filter(|attacks| !attacks.entries.is_empty())
-    {
-        let rows = attacks
-            .entries
-            .iter()
-            .map(|(key, proficiency)| {
-                let value = number(&proficiency.rank)
-                    .filter(|rank| (0..=4).contains(rank))
-                    .map_or_else(|| "Unavailable".into(), |value| rank(value * 2));
-                compact_row(attack_label(key), Some(value), Vec::new())
-            })
-            .collect();
-        groups.push((
-            SheetSectionKind::Proficiencies,
-            typed_group(SheetGroupKind::Proficiencies, "Other proficiencies", rows),
-        ));
-    }
-
-    if let Some(boosts) = system
-        .build
-        .as_value()
-        .and_then(|build| build.attributes.as_value())
-        .and_then(|attributes| attributes.boosts.as_value())
-    {
-        let rows: Vec<_> = [
-            (1, &boosts._1),
-            (5, &boosts._5),
-            (10, &boosts._10),
-            (15, &boosts._15),
-            (20, &boosts._20),
-        ]
-        .into_iter()
-        .filter_map(|(level, choices)| {
-            let values = choices
-                .as_value()?
-                .iter()
-                .map(|attribute| ATTRIBUTE_LABELS[attribute_index(*attribute)])
-                .collect::<Vec<_>>();
-            (!values.is_empty()).then(|| {
-                compact_row(
-                    format!("Level {level} boosts"),
-                    Some(values.join(", ")),
-                    Vec::new(),
-                )
-            })
-        })
-        .collect();
-        if !rows.is_empty() {
-            groups.push((
-                SheetSectionKind::Progression,
-                typed_group(SheetGroupKind::AbilityBoosts, "Ability boosts", rows),
-            ));
-        }
-    }
-
     if let Some(statistic) = system
         .initiative
         .as_value()
@@ -123,16 +64,6 @@ pub(in crate::character_sheet) fn authored_groups(
         ));
     }
     Ok(groups)
-}
-
-fn attack_label(key: &str) -> String {
-    if let Some(group) = key.strip_prefix("weapon-group-") {
-        format!("{} group", crate::physical_labels::base_type(group))
-    } else if let Some(base) = key.strip_prefix("weapon-base-") {
-        crate::physical_labels::base_type(base)
-    } else {
-        crate::character_sheet::stats::proficiency_label(key)
-    }
 }
 
 fn formula_rows(
@@ -354,19 +285,6 @@ pub(super) fn defenses(actor: &ActorPresentationView) -> Vec<SheetRowView> {
             rows.push(defense);
         }
     }
-    let speeds = actor.movement.value.iter().flatten().filter_map(|speed| {
-        let label = speed.movement_type.value.as_deref()?;
-        let value = speed.feet.value.as_ref()?;
-        Some(fact_value(sentence_case(label), format!("{value} ft.")))
-    });
-    let mut movement = Vec::new();
-    if let Some(feet) = &actor.land_speed.value {
-        movement.push(fact_value("Land", format!("{feet} ft.")));
-    }
-    movement.extend(speeds);
-    if !movement.is_empty() {
-        rows.push(row("Speed", movement));
-    }
     for (label, value) in [
         ("Hardness", &actor.hardness),
         ("Ritual DC", &actor.ritual_difficulty_class),
@@ -376,7 +294,6 @@ pub(super) fn defenses(actor: &ActorPresentationView) -> Vec<SheetRowView> {
         }
     }
     for (label, value) in [
-        ("Movement details", &actor.movement_details),
         ("Perception details", &actor.perception_details),
         ("Armor Class notes", &actor.defense_notes.armor_class),
         ("Hit Point notes", &actor.defense_notes.hit_points),
@@ -613,11 +530,9 @@ mod tests {
             }
         }));
         let groups = authored_groups(&actor, None).unwrap();
-        let proficiencies = row_values(group_rows(
-            &groups,
-            SheetSectionKind::Proficiencies,
-            "Other proficiencies",
-        ));
+        let proficiency_groups = crate::character_sheet::proficiencies::groups(&actor, None);
+        assert_eq!(proficiency_groups[0].label, "Weapons & unarmed");
+        let proficiencies = row_values(&proficiency_groups[0].rows);
         assert!(proficiencies.contains(&("Firearm group", Some("Expert"))));
         assert!(proficiencies.contains(&("Simple weapons", Some("Trained"))));
         assert_eq!(
@@ -625,10 +540,8 @@ mod tests {
             [("Statistic", Some("Stealth"))]
         );
         assert_eq!(
-            row_values(group_rows(
-                &groups,
-                SheetSectionKind::Progression,
-                "Ability boosts"
+            row_values(&crate::character_sheet::progression::boost_rows(
+                &actor, None
             )),
             [
                 (
@@ -681,13 +594,10 @@ mod tests {
 
         let booker_kaar = character(&read("paizo-pregens/head-shot-the-rot/booker-kaar.json"));
         let groups = authored_groups(&booker_kaar, None).unwrap();
+        let proficiency_groups = crate::character_sheet::proficiencies::groups(&booker_kaar, None);
+        assert_eq!(proficiency_groups[0].label, "Weapons & unarmed");
         assert!(
-            row_values(group_rows(
-                &groups,
-                SheetSectionKind::Proficiencies,
-                "Other proficiencies",
-            ))
-            .contains(&("Firearm group", Some("Expert")))
+            row_values(&proficiency_groups[0].rows).contains(&("Firearm group", Some("Expert")))
         );
         assert_eq!(
             row_values(group_rows(&groups, SheetSectionKind::Stats, "Initiative")),
@@ -716,8 +626,7 @@ mod tests {
                     continue;
                 }
                 let actor = character(&raw);
-                let groups = authored_groups(&actor, None).unwrap();
-                let actual = group_rows(&groups, SheetSectionKind::Progression, "Ability boosts");
+                let actual = crate::character_sheet::progression::boost_rows(&actor, None);
                 let mut expected = Vec::new();
                 for level in ["1", "5", "10", "15", "20"] {
                     let Some(choices) = raw["system"]["build"]["attributes"]["boosts"][level]
@@ -741,7 +650,7 @@ mod tests {
                     expected.push((format!("Level {level} boosts"), Some(choices.join(", "))));
                 }
                 assert_eq!(
-                    row_values(actual),
+                    row_values(&actual),
                     expected
                         .iter()
                         .map(|(label, value)| (label.as_str(), value.as_deref()))

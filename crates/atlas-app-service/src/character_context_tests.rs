@@ -293,7 +293,7 @@ fn sheet_places_imported_stats_by_use_and_keeps_cli_section_membership() {
         .unwrap()
         .groups;
     assert_eq!(
-        rows(groups, "Defenses & movement"),
+        rows(groups, "Defenses"),
         [("AC", "14"), ("Resistances", "Fire 5")]
     );
     assert_eq!(
@@ -301,12 +301,7 @@ fn sheet_places_imported_stats_by_use_and_keeps_cli_section_membership() {
             .iter()
             .map(|group| group.label.as_str())
             .collect::<Vec<_>>(),
-        [
-            "Attributes",
-            "Defenses & movement",
-            "Perception & saves",
-            "Skills"
-        ]
+        ["Attributes", "Defenses", "Perception & saves", "Skills"]
     );
     let profile = &sheet
         .sections

@@ -16,6 +16,7 @@ pub(super) struct Occurrence<'a> {
     pub(super) parent: Option<String>,
     pub(super) placement: Placement,
     pub(super) facts: Vec<SheetFactView>,
+    pub(super) strike: Option<atlas_app_model::SheetStrikeView>,
     pub(super) rendered_as_activity: bool,
     pub(super) active_shield: Option<bool>,
 }
@@ -56,7 +57,8 @@ pub(super) fn assemble(items: Vec<Occurrence<'_>>, fingerprint: Option<&str>) ->
     let mut output = Rows::default();
     for entry in items {
         let item = entry.item;
-        let mut display = entry.to_row();
+        let physical = item.map(inventory::physical).unwrap_or_default();
+        let mut display = entry.to_row(&physical);
         let label = display.label.clone();
         if matches!(entry.placement, Placement::Typed)
             && let Some(role) = item.and_then(identity_label)
@@ -136,7 +138,6 @@ pub(super) fn assemble(items: Vec<Occurrence<'_>>, fingerprint: Option<&str>) ->
                 .push(display);
             continue;
         }
-        let physical = item.map(pregen::physical).unwrap_or_default();
         let parent = entry.parent;
         if matches!(entry.placement, Placement::Gear) {
             output.gear.push((parent, display));
@@ -166,34 +167,19 @@ pub(super) fn assemble(items: Vec<Occurrence<'_>>, fingerprint: Option<&str>) ->
             }
             _ if parent.is_some() => output.gear.push((parent, display)),
             (Some(Item::WeaponSource(_)), _) | (_, Placement::Weapon) => {
-                let mut strike_facts: Vec<_> = display
-                    .facts
-                    .extract_if(.., |fact| fact.role == Some(SheetFactRole::Primary))
-                    .collect();
-                if strike_facts.is_empty()
-                    && matches!(
+                let presentation = entry.strike.or_else(|| {
+                    if matches!(
                         physical.carry,
                         Some(EquippedDataCarryType::Held | EquippedDataCarryType::Worn)
-                    )
-                    && let Some(item) = item
-                    && let (Some(dice), Some(faces)) = (
-                        item.weapon_damage_dice().value(),
-                        item.weapon_damage_die_faces().value(),
-                    )
-                    && dice.as_u64().is_some_and(|dice| dice > 0)
-                {
-                    let kind = item
-                        .weapon_damage_type()
-                        .value()
-                        .and_then(crate::presentation::source_token)
-                        .unwrap_or_default();
-                    strike_facts.push(fact_value(
-                        "Base damage",
-                        format!("{dice}d{faces} {kind}").trim(),
-                    ));
-                }
-                if !strike_facts.is_empty() {
-                    let mut strike = row(&display.label, strike_facts);
+                    ) {
+                        super::strikes::base(item?)
+                    } else {
+                        None
+                    }
+                });
+                if let Some(presentation) = presentation {
+                    let mut strike = row(&display.label, Vec::new());
+                    strike.strike = Some(presentation);
                     strike.navigation.clone_from(&display.navigation);
                     strike.record_key.clone_from(&display.record_key);
                     strike.action_cost = Some(crate::presentation::casting_cost("1"));
@@ -202,7 +188,7 @@ pub(super) fn assemble(items: Vec<Occurrence<'_>>, fingerprint: Option<&str>) ->
                 output.weapons.push(display);
             }
             (Some(Item::ArmorSource(_) | Item::ShieldSource(_)), _) | (_, Placement::Armor) => {
-                output.armor.push(display)
+                output.armor.push(display);
             }
             (Some(Item::AmmoSource(_)), _) => output.ammunition.push(display),
             (
@@ -224,14 +210,16 @@ pub(super) fn assemble(items: Vec<Occurrence<'_>>, fingerprint: Option<&str>) ->
 }
 
 impl Occurrence<'_> {
-    fn to_row(&self) -> SheetRowView {
+    fn to_row(&self, physical: &inventory::PhysicalFacts<'_>) -> SheetRowView {
         let mut display = row(&self.label, self.facts.clone());
         display.occurrence_id = Some(self.id.clone());
         display.navigation.clone_from(&self.navigation);
         display.record_key.clone_from(&self.record_key);
         display.ability_key.clone_from(&self.ability_key);
+        let mut material = inventory::EquipmentMaterial::default();
         if let Some(item) = self.item {
-            let mut typed = inventory::typed_item_facts(item);
+            let (mut typed, typed_material) = inventory::typed_item_facts(item);
+            material = typed_material;
             if let Some(name) = SourceNodeView::Item(item).name().value() {
                 display.label.clone_from(name);
             }
@@ -239,9 +227,8 @@ impl Occurrence<'_> {
                 typed.push(role_fact(SheetFactRole::Quantity, "Quantity", quantity));
             }
             if let Some(bulk) = item.physical_bulk().value() {
-                typed.push(fact_value("Bulk", bulk));
+                typed.push(inventory::bulk_fact("Bulk", bulk));
             }
-            let physical = pregen::physical(item);
             if let Some(capacity) = physical.capacity {
                 typed.push(fact_value("Capacity", capacity));
             }
@@ -258,14 +245,28 @@ impl Occurrence<'_> {
                 typed.push(role_fact(SheetFactRole::State, "Carry", label));
             }
             display.facts.retain(|source| {
-                !typed
-                    .iter()
-                    .any(|fact| source.role == fact.role && source.label == fact.label)
+                !typed.iter().any(|fact| {
+                    source.label == fact.label
+                        && (source.role == fact.role
+                            || source.role == Some(SheetFactRole::ItemDefinition))
+                })
             });
             display.facts.extend(typed);
             if matches!(item, ItemSourceView::ShieldSource(_)) {
                 display.kind = Some(SheetRowKind::Shield);
             }
+        }
+        if matches!(self.placement, Placement::Weapon | Placement::Armor)
+            || matches!(
+                self.item,
+                Some(
+                    ItemSourceView::WeaponSource(_)
+                        | ItemSourceView::ArmorSource(_)
+                        | ItemSourceView::ShieldSource(_)
+                )
+            )
+        {
+            inventory::summarize_equipment(&mut display, material);
         }
         display
     }

@@ -2,7 +2,9 @@ import type { APIRequestContext, Locator, Page, TestInfo } from "@playwright/tes
 import { expect, test } from "./fixtures";
 import { activate, noPageOverflow } from "./reading";
 import type {
+  CharacterSheetResponse,
   EncounterCreateView,
+  EncounterDetailView,
   PartyDirectoryView,
   PartyView,
   PcReferenceView,
@@ -307,7 +309,7 @@ test("a failed character sheet read can be retried on the same character", async
       page.getByText("Could not load character sheet", { exact: true }),
     ).toBeVisible();
     await activate(page.getByRole("button", { name: "Retry", exact: true }), info);
-    await expect(page.getByText("Maximum HP", { exact: true })).toBeVisible();
+    await expect(page.getByText("Max HP", { exact: true })).toBeVisible();
     await expect(page).toHaveURL(new RegExp(character_key));
   } finally {
     await page.request.delete(`/api/characters/${character_key}`, {
@@ -431,7 +433,7 @@ test("Pathbuilder character rules stay shared between parties and encounters", a
     await expect(
       page.getByRole("tab", { name: "Checks", exact: true }),
     ).toHaveAttribute("aria-selected", "true");
-    await expect(page.getByText("Maximum HP", { exact: true })).toBeVisible();
+    await expect(page.getByText("Max HP", { exact: true })).toBeVisible();
     await expect(
       page.getByRole("tab", { name: "Rule links", exact: true }),
     ).toHaveCount(0);
@@ -442,6 +444,13 @@ test("Pathbuilder character rules stay shared between parties and encounters", a
     await expect(
       checks.getByRole("heading", { name: "Perception & saves" }),
     ).toHaveCount(0);
+    const athletics = checks
+      .getByRole("heading", { name: "Skills", exact: true })
+      .locator("..")
+      .getByRole("listitem")
+      .filter({ hasText: /\bAthletics\b/ });
+    await expect(athletics.getByText("Untrained", { exact: true })).toBeVisible();
+    await expect(athletics.getByLabel("Modifier unavailable")).toBeVisible();
     const stealth = checks.getByRole("button", {
       name: "Show details for Stealth: +12",
     });
@@ -482,7 +491,11 @@ test("Pathbuilder character rules stay shared between parties and encounters", a
     const profile = page.getByRole("tabpanel", { name: "Profile", exact: true });
     await expect(profile.getByText("Intelligence", { exact: true })).toBeVisible();
     await expect(profile.getByText("Key ability", { exact: true })).toBeFocused();
+    await expect(profile.locator("[data-character-find-hit]")).toContainText(
+      "Key ability",
+    );
     await activate(page.getByRole("tab", { name: "Checks", exact: true }), info);
+    await expect(page.locator("[data-character-find-hit]")).toHaveCount(0);
     await activate(
       page.getByRole("button", { name: "Show maximum HP calculation" }),
       info,
@@ -496,10 +509,10 @@ test("Pathbuilder character rules stay shared between parties and encounters", a
     ).toBeVisible();
     await activate(breakdown.getByRole("button", { name: "Close explanation" }), info);
     await expect(
-      checks.getByRole("heading", { name: "Skills", exact: true }),
+      checks.getByRole("region", { name: "Skills", exact: true }),
     ).toBeVisible();
     await expect(checks.getByRole("link", { name: "Jump to Skills" })).toHaveCount(0);
-    await page.getByLabel("Find in character", { exact: true }).fill("Rope");
+    await page.getByLabel("Find in character", { exact: true }).fill("Rope Backpack");
     await activate(
       page.getByRole("button", { name: /Rope.*Inventory.*Backpack/ }),
       info,
@@ -858,7 +871,7 @@ test("an empty saved sheet imports into the same character and returns focus", a
     await expect(dialog).toBeHidden();
     await expect(page).toHaveURL(new RegExp(`/characters/${character_key}/?$`));
     const checks = await expectSharedChecks(page);
-    await expect(page.getByText("Maximum HP", { exact: true })).toBeVisible();
+    await expect(page.getByText("Max HP", { exact: true })).toBeVisible();
     await expect(opener).toHaveCount(0);
     await expect(checks.getByText(/^Imported\b/)).toHaveCount(0);
     await expect(page.getByRole("button", { name: "Character actions" })).toBeFocused();
@@ -987,7 +1000,7 @@ test("Characters imports and manual PCs can be used in encounters", async ({
       drawer.getByRole("tab", { name: "Checks", exact: true }),
     ).toHaveAttribute("aria-selected", "true");
     await expectSharedChecks(drawer);
-    await expect(drawer.getByText("Maximum HP", { exact: true })).toHaveCount(0);
+    await expect(drawer.getByText("Max HP", { exact: true })).toHaveCount(0);
     const encounterRules = await openRuleLinks(drawer, info);
     await expect(
       encounterRules.getByRole("heading", { name: /^Features/ }),
@@ -1088,6 +1101,9 @@ test("a published character uses the shared checks and finds each owned occurren
     .filter({ has: page.getByRole("link", { name: "Copper Bolts", exact: true }) })
     .nth(1);
   await expect(secondItem.getByText("3", { exact: true })).toBeVisible();
+  await expect(page.locator("[data-character-find-hit]")).toHaveCount(1);
+  await expect(secondItem).toHaveAttribute("data-character-find-hit", "");
+  await expect(secondPack).toBeInViewport();
   await activate(secondPack, info);
   await expect(page.getByText("These bolts are bound with blue twine.")).toBeVisible();
   await expect(page.getByText("These bolts are bound with green twine.")).toHaveCount(
@@ -1118,7 +1134,7 @@ test("a published character finds an expended preparation at its exact rank", as
   await page.goto(`/records/${recordKey}`);
   await page
     .getByRole("textbox", { name: "Find in character" })
-    .fill("Snowbreak Ward expended");
+    .fill("Snowbreak Ward Rank 2 Prepared Expended");
   const results = page.getByRole("list", { name: "Character search results" });
   const preparation = results.getByRole("button", {
     name: /Snowbreak Ward.*Rank 2.*Prepared.*Expended/,
@@ -1137,6 +1153,9 @@ test("a published character finds an expended preparation at its exact rank", as
   await expect(expended.getByText("Rank 2", { exact: true })).toBeVisible();
   const spell = expended.getByRole("link", { name: "Snowbreak Ward", exact: true });
   await expect(spell.locator("..")).toBeFocused();
+  await expect(page.locator("[data-character-find-hit]")).toHaveCount(1);
+  await expect(spell.locator("..")).toHaveAttribute("data-character-find-hit", "");
+  await expect(spell).toBeInViewport();
   const exactReading = page.waitForResponse((response) => {
     if (
       new URL(response.url()).pathname !== "/api/records/detail" ||
@@ -1757,6 +1776,7 @@ test("character sheet keeps formulas together and level choices across import, p
       formula: [
         { type: "wandering chef", known: ["Iron Wine"] },
         { type: "other", known: ["Iron Wine", "Mender's Soup"] },
+        { type: "Other", known: ["Trail Rations"] },
       ],
     },
   });
@@ -1832,9 +1852,14 @@ test("character sheet keeps formulas together and level choices across import, p
     const chef = inventory
       .getByRole("heading", { name: "Known formulas · Wandering chef", exact: true })
       .locator("..");
-    const other = inventory
+    const otherGroups = inventory
       .getByRole("heading", { name: "Known formulas · Other", exact: true })
       .locator("..");
+    await expect(otherGroups).toHaveCount(2);
+    const other = otherGroups.first();
+    await expect(
+      otherGroups.last().getByText("Trail Rations", { exact: true }),
+    ).toBeVisible();
     const gearBox = (await gear.boundingBox())!;
     const chefBox = (await chef.boundingBox())!;
     const otherBox = (await other.boundingBox())!;
@@ -1975,9 +2000,18 @@ test("Magic keeps the spell list readable and reveals preparations at their expo
   await expect(magic.getByText("Force Barrage", { exact: true })).toBeVisible();
 
   const find = importer.getByRole("textbox", { name: "Find in character" });
-  const preparedMatches = importer
-    .getByRole("list", { name: "Character search results" })
-    .getByRole("button", { name: /Force Barrage.*Rank 3.*Prepared/ });
+  const results = importer.getByRole("list", { name: "Character search results" });
+  for (const query of ["Focus pool", "Points"]) {
+    await find.fill(query);
+    await activate(results.getByRole("button", { name: "Focus pool Magic" }), info);
+    const pool = magic.locator("[data-character-find-hit]");
+    await expect(pool).toHaveText("Focus pool 1 point");
+    await expect(pool).toBeFocused();
+    await expect(pool).toBeInViewport();
+  }
+  const preparedMatches = results.getByRole("button", {
+    name: /Force Barrage.*Rank 3.*Prepared/,
+  });
   for (const occurrence of [1, 2]) {
     await find.fill("Force Barrage");
     await expect(preparedMatches).toHaveText([/1 of 2$/, /2 of 2$/]);
@@ -1985,5 +2019,243 @@ test("Magic keeps the spell list readable and reveals preparations at their expo
     await expect(preparedSpells).toHaveAttribute("aria-expanded", "true");
     await expect(preparedRow.getByText(/^Force Barrage\s*×2$/)).toBeFocused();
     await activate(preparedSpells, info);
+  }
+});
+
+test("character Find marks Speed, AC and Max HP in Status and respects encounter HP ownership", async ({
+  page,
+}, info) => {
+  const json = exportedCharacter(`Movement ${info.project.name} ${Date.now()}`);
+  const build = JSON.parse(json);
+  Object.assign(build.build.attributes, { speed: 25, speedBonus: 5 });
+  build.build.acTotal = { acTotal: 24 };
+  const source = JSON.stringify(build);
+  const preview = await page.request.post("/api/characters/pathbuilder/preview", {
+    data: { json: source },
+  });
+  expect(preview.ok()).toBeTruthy();
+  const { artifact_generation } = await preview.json();
+  const saved = await page.request.post("/api/characters/pathbuilder", {
+    data: {
+      json: source,
+      request_id: crypto.randomUUID(),
+      expected_artifact_generation: artifact_generation,
+    },
+  });
+  expect(saved.ok()).toBeTruthy();
+  const { character_key } = await saved.json();
+  const encounter = await createEncounter(page.request, "Status Find " + Date.now());
+  try {
+    await page.goto(`/characters/${character_key}`);
+    await activate(page.getByRole("tab", { name: "Inventory", exact: true }), info);
+    const inventory = page.getByRole("tabpanel", { name: "Inventory", exact: true });
+    await expect(inventory).toBeVisible();
+    const find = page.getByRole("textbox", { name: "Find in character" });
+    const results = page.getByRole("list", { name: "Character search results" });
+    const status = page.getByRole("region", { name: "Status", exact: true });
+    for (const [query, result, value] of [
+      ["Speed", /Speed.*Status/, "30 ft."],
+      ["Armor Class", /AC.*Status/, "24"],
+      ["Max HP", /Max HP.*Status/, "64"],
+    ] as const) {
+      await find.fill(query);
+      await expect(results.getByRole("button")).toHaveCount(1);
+      await activate(results.getByRole("button", { name: result }), info);
+      await expect(inventory).toBeVisible();
+      const marked = status.locator("[data-character-find-hit]");
+      await expect(marked).toContainText(value);
+      await expect(marked).toBeFocused();
+      await expect(marked).toBeInViewport();
+    }
+
+    const character = await page.request.get(`/api/characters/${character_key}`);
+    expect(character.ok()).toBeTruthy();
+    const { character_revision } = (await character.json()) as PcReferenceView;
+    const currentEncounter = await page.request.get(
+      `/api/encounters/${encounter.encounter_key}`,
+    );
+    expect(currentEncounter.ok()).toBeTruthy();
+    const { revision } = (await currentEncounter.json()) as EncounterDetailView;
+    const added = await page.request.post(
+      `/api/encounters/${encounter.encounter_key}/participants/character`,
+      {
+        data: {
+          request_id: crypto.randomUUID(),
+          expected_encounter_revision: revision,
+          source: {
+            kind: "existing",
+            character_key,
+            expected_character_revision: character_revision,
+          },
+        },
+      },
+    );
+    expect(added.ok(), await added.text()).toBeTruthy();
+    await page.goto(`/encounters/${encounter.slug}`);
+    if (info.project.use.hasTouch)
+      await activate(page.locator("[data-participant-key]"), info);
+    await activate(page.getByRole("button", { name: "View PC reference" }), info);
+    const drawer = page.getByRole("dialog", { name: build.build.name, exact: true });
+    const drawerFind = drawer.getByRole("textbox", { name: "Find in character" });
+    await drawerFind.fill("Max HP");
+    await expect(
+      drawer.getByRole("status").filter({ hasText: /^No matches$/ }),
+    ).toBeVisible();
+    await drawerFind.fill("Speed");
+    await activate(drawer.getByRole("button", { name: /Speed.*Status/ }), info);
+    const speed = drawer
+      .getByRole("region", { name: "Status", exact: true })
+      .locator("[data-character-find-hit]");
+    await expect(speed).toContainText("30 ft.");
+    await expect(speed).toBeInViewport();
+  } finally {
+    await page.request.delete(`/api/encounters/${encounter.encounter_key}`);
+    await deleteCharacters(page.request, [character_key]);
+  }
+});
+
+test("character Find lands on partial movement and defense values in a Pathbuilder draft", async ({
+  page,
+}, info) => {
+  const source = JSON.parse(exportedCharacter("Partial movement draft"));
+  source.build.attributes.speed = 25;
+  delete source.build.attributes.ancestryhp;
+  source.build.acTotal = { acProfBonus: 10 };
+  await page.goto("/characters");
+  await activate(page.getByRole("button", { name: "Add PC", exact: true }), info);
+  await activate(page.getByRole("menuitem", { name: "From Pathbuilder" }), info);
+  const importer = page.getByRole("dialog", { name: "Import from Pathbuilder" });
+  await importer.getByLabel("Pathbuilder JSON").fill(JSON.stringify(source));
+  await activate(importer.getByRole("button", { name: "Continue", exact: true }), info);
+  await activate(importer.getByRole("tab", { name: "Inventory", exact: true }), info);
+  await importer.getByRole("textbox", { name: "Find in character" }).fill("Speed");
+  await activate(importer.getByRole("button", { name: /Movement.*Status/ }), info);
+  await expect(importer.getByRole("tabpanel", { name: "Inventory" })).toBeVisible();
+  const movement = importer
+    .getByRole("region", { name: "Status", exact: true })
+    .locator("[data-character-find-hit]");
+  await expect(movement.getByText("Base", { exact: true })).toBeVisible();
+  await expect(movement.getByText("25 ft.", { exact: true })).toBeVisible();
+  await expect(movement.getByRole("button")).toHaveCount(0);
+  await expect(movement).toBeFocused();
+  await expect(movement).toBeInViewport();
+
+  const find = importer.getByRole("textbox", { name: "Find in character" });
+  for (const [query, label] of [
+    ["AC", "AC"],
+    ["Armor Class", "AC"],
+    ["Max HP", "Max HP"],
+    ["Maximum HP", "Max HP"],
+    ["Hit Points", "Max HP"],
+  ]) {
+    await activate(importer.getByRole("tab", { name: "Inventory", exact: true }), info);
+    await find.fill(query);
+    const results = importer.getByRole("list", { name: "Character search results" });
+    await activate(
+      results.getByRole("button", { name: `${label} Checks · Defenses`, exact: true }),
+      info,
+    );
+    const checks = importer.getByRole("tabpanel", { name: "Checks", exact: true });
+    const row = checks.locator("[data-character-find-hit]");
+    const anchor = row.locator("[id][tabindex='-1']").filter({ hasText: label });
+    await expect(anchor).toBeFocused();
+    await expect(anchor).toBeInViewport();
+  }
+});
+
+test("character Find restores focus after removal only if the removed row still had focus", async ({
+  page,
+}, info) => {
+  const build = JSON.parse(
+    exportedCharacter(`Find refresh ${info.project.name} ${Date.now()}`),
+  );
+  build.build.weapons = [{ name: "Dagger", display: "Old weapon" }];
+  const json = JSON.stringify(build);
+  const preview = await page.request.post("/api/characters/pathbuilder/preview", {
+    data: { json },
+  });
+  expect(preview.ok()).toBe(true);
+  const saved = await page.request.post("/api/characters/pathbuilder", {
+    data: {
+      json,
+      request_id: crypto.randomUUID(),
+      expected_artifact_generation: (await preview.json()).artifact_generation,
+    },
+  });
+  expect(saved.ok()).toBe(true);
+  const { character_key } = await saved.json();
+  const characterPath = `/api/characters/${character_key}`;
+  const sheetPath = `${characterPath}/sheet`;
+
+  try {
+    for (const clickAway of [true, false]) {
+      await page.goto(`/characters/${character_key}`);
+      const find = page.getByRole("textbox", { name: "Find in character" });
+      await find.fill("Old weapon");
+      const results = page.getByRole("list", { name: "Character search results" });
+      await activate(
+        results.getByRole("button", { name: /Old weapon.*Inventory/ }),
+        info,
+      );
+      const oldWeapon = page.getByText("Old weapon", { exact: true });
+      await expect(oldWeapon).toBeFocused();
+      const marked = page.locator("[data-character-find-hit]");
+      await expect(marked).toContainText("Old weapon");
+
+      const arrived = Promise.withResolvers<void>();
+      const release = Promise.withResolvers<void>();
+      await page.route(
+        `**${characterPath}`,
+        async (route) => {
+          const response = await route.fetch();
+          const reference = (await response.json()) as PcReferenceView;
+          reference.character_revision++;
+          await route.fulfill({ response, json: reference });
+        },
+        { times: 1 },
+      );
+      await page.route(
+        `**${sheetPath}`,
+        async (route) => {
+          const response = await route.fetch();
+          const replacement = (await response.json()) as CharacterSheetResponse;
+          replacement.character_revision++;
+          const weapons = replacement
+            .sheet!.sections.find((section) => section.kind === "inventory")!
+            .groups.find((group) => group.kind === "weapons")!;
+          weapons.rows = [
+            {
+              ...weapons.rows[0],
+              label: "Replacement weapon",
+              occurrence_id: "replacement-weapon",
+            },
+          ];
+          arrived.resolve();
+          await release.promise;
+          await route.fulfill({ response, json: replacement });
+        },
+        { times: 1 },
+      );
+
+      try {
+        await page.evaluate(() => window.dispatchEvent(new Event("visibilitychange")));
+        await arrived.promise;
+        await expect(oldWeapon).toBeFocused();
+        if (clickAway) {
+          // The padding is outside any focusable control in either header layout.
+          await page.locator(".topbar").click({ position: { x: 4, y: 4 } });
+          await expect(page.locator("body")).toBeFocused();
+          await expect(marked).toContainText("Old weapon");
+        }
+      } finally {
+        release.resolve();
+      }
+
+      await expect(page.getByText("Replacement weapon", { exact: true })).toBeVisible();
+      await expect(marked).toHaveCount(0);
+      await expect(clickAway ? page.locator("body") : find).toBeFocused();
+    }
+  } finally {
+    await deleteCharacters(page.request, [character_key]);
   }
 });

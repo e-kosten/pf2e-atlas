@@ -1596,6 +1596,11 @@ export const SheetGroupKind = {
   ability_boosts: 'ability_boosts',
 } as const;
 
+export interface SheetEquipmentSummaryView {
+  identity?: string;
+  properties?: string;
+}
+
 export type SheetFactRole = typeof SheetFactRole[keyof typeof SheetFactRole];
 
 
@@ -1629,9 +1634,15 @@ export const SheetRowKind = {
   shield: 'shield',
 } as const;
 
+export interface SheetStrikeView {
+  attack?: number;
+  damage: SheetFactView[];
+}
+
 export interface SheetRowView {
   ability_key?: string;
   action_cost?: ActionCostView;
+  equipment_summary?: SheetEquipmentSummaryView;
   facts: SheetFactView[];
   granted_by?: SheetGrantView;
   kind?: SheetRowKind;
@@ -1639,6 +1650,7 @@ export interface SheetRowView {
   navigation?: RecordNavigationView;
   occurrence_id?: string;
   record_key?: RecordKey;
+  strike?: SheetStrikeView;
   summary_help?: ReferenceHelpView;
   summary_value?: string;
 }
@@ -1714,6 +1726,7 @@ export interface SheetStatusView {
   armor_class?: SheetTotalView;
   current_hp?: number;
   max_hp?: SheetTotalView;
+  movement?: SheetRowView[];
   shield?: SheetShieldView;
   temporary_hp?: number;
 }

@@ -1,0 +1,533 @@
+{
+  "success": true,
+  "build": {
+    "name": "Dagna Flintward",
+    "level": 20,
+    "ancestry": "Dwarf",
+    "heritage": "Rock Dwarf",
+    "background": "Guard",
+    "class": "Fighter",
+    "keyability": "str",
+    "age": "116",
+    "gender": "Woman",
+    "deity": "Torag",
+    "languages": [
+      "Common",
+      "Dwarven",
+      "Goblin",
+      "Undercommon"
+    ],
+    "size": 2,
+    "sizeName": "Medium",
+    "abilities": {
+      "str": 24,
+      "dex": 14,
+      "con": 20,
+      "int": 12,
+      "wis": 18,
+      "cha": 12,
+      "breakdown": {
+        "ancestryFree": [
+          "str"
+        ],
+        "ancestryBoosts": [
+          "con",
+          "wis"
+        ],
+        "ancestryFlaws": [
+          "cha"
+        ],
+        "backgroundBoosts": [
+          "str",
+          "wis"
+        ],
+        "classBoosts": [
+          "str"
+        ],
+        "mapLevelledBoosts": {
+          "1": [
+            "str",
+            "dex",
+            "con",
+            "wis"
+          ],
+          "5": [
+            "str",
+            "dex",
+            "con",
+            "wis"
+          ],
+          "10": [
+            "str",
+            "con",
+            "wis",
+            "cha"
+          ],
+          "15": [
+            "str",
+            "con",
+            "int",
+            "cha"
+          ],
+          "20": [
+            "str",
+            "con",
+            "int",
+            "cha"
+          ]
+        }
+      }
+    },
+    "attributes": {
+      "ancestryhp": 10,
+      "classhp": 10,
+      "bonushp": 0,
+      "bonushpPerLevel": 2,
+      "speed": 25,
+      "speedBonus": 0
+    },
+    "proficiencies": {
+      "acrobatics": 0,
+      "arcana": 0,
+      "athletics": 8,
+      "crafting": 4,
+      "deception": 0,
+      "diplomacy": 0,
+      "intimidation": 8,
+      "medicine": 8,
+      "nature": 0,
+      "occultism": 0,
+      "performance": 0,
+      "religion": 0,
+      "society": 2,
+      "stealth": 0,
+      "survival": 2,
+      "thievery": 0,
+      "fortitude": 8,
+      "reflex": 6,
+      "will": 6,
+      "perception": 6,
+      "simple": 6,
+      "martial": 6,
+      "advanced": 4,
+      "unarmed": 6,
+      "unarmored": 6,
+      "light": 6,
+      "medium": 6,
+      "heavy": 6
+    },
+    "acTotal": {
+      "acTotal": 45,
+      "acProfBonus": 26,
+      "acAbilityBonus": 0,
+      "acItemBonus": 9,
+      "shieldBonus": 0
+    },
+    "lores": [
+      [
+        "Legal",
+        2
+      ],
+      [
+        "Warfare",
+        4
+      ]
+    ],
+    "money": {
+      "pp": 21,
+      "gp": 635,
+      "sp": 72,
+      "cp": 9
+    },
+    "biography": {
+      "backstory": "Dagna kept the eastern gate through the Three Winters and now escorts people out of places their rulers would rather seal.",
+      "appearance": "A charcoal traveling coat over fluted plate. She keeps an old gate key on the pommel of her warhammer.",
+      "motto": "Count the people coming through."
+    },
+    "feats": [
+      [
+        "Rock Dwarf",
+        null,
+        "Heritage",
+        1
+      ],
+      [
+        "Unburdened Iron",
+        null,
+        "Ancestry Feat",
+        1
+      ],
+      [
+        "Sudden Charge",
+        null,
+        "Class Feat",
+        1
+      ],
+      [
+        "Quick Coercion",
+        null,
+        "Skill Feat",
+        1
+      ],
+      [
+        "Aggressive Block",
+        null,
+        "Class Feat",
+        2
+      ],
+      [
+        "Intimidating Glare",
+        null,
+        "Skill Feat",
+        2
+      ],
+      [
+        "Toughness",
+        null,
+        "General Feat",
+        3
+      ],
+      [
+        "Slam Down",
+        null,
+        "Class Feat",
+        4
+      ],
+      [
+        "Assurance",
+        "Athletics",
+        "Skill Feat",
+        4
+      ],
+      [
+        "Defy the Darkness",
+        null,
+        "Ancestry Feat",
+        5
+      ],
+      [
+        "Reflexive Shield",
+        null,
+        "Class Feat",
+        6
+      ],
+      [
+        "Titan Wrestler",
+        null,
+        "Skill Feat",
+        6
+      ],
+      [
+        "Fleet",
+        null,
+        "General Feat",
+        7
+      ],
+      [
+        "Quick Shield Block",
+        null,
+        "Class Feat",
+        8
+      ],
+      [
+        "Battle Medicine",
+        null,
+        "Skill Feat",
+        8
+      ],
+      [
+        "Mountain's Stoutness",
+        null,
+        "Ancestry Feat",
+        9
+      ],
+      [
+        "Tactical Reflexes",
+        null,
+        "Class Feat",
+        10
+      ],
+      [
+        "Continual Recovery",
+        null,
+        "Skill Feat",
+        10
+      ],
+      [
+        "Incredible Initiative",
+        null,
+        "General Feat",
+        11
+      ],
+      [
+        "Crashing Slam",
+        null,
+        "Class Feat",
+        12
+      ],
+      [
+        "Ward Medic",
+        null,
+        "Skill Feat",
+        12
+      ],
+      [
+        "Telluric Power",
+        null,
+        "Ancestry Feat",
+        13
+      ],
+      [
+        "Paragon's Guard",
+        null,
+        "Class Feat",
+        14
+      ],
+      [
+        "Terrified Retreat",
+        null,
+        "Skill Feat",
+        14
+      ],
+      [
+        "Diehard",
+        null,
+        "General Feat",
+        15
+      ],
+      [
+        "Overwhelming Blow",
+        null,
+        "Class Feat",
+        16
+      ],
+      [
+        "Scare to Death",
+        null,
+        "Skill Feat",
+        16
+      ],
+      [
+        "Stonewall",
+        null,
+        "Ancestry Feat",
+        17
+      ],
+      [
+        "Savage Critical",
+        null,
+        "Class Feat",
+        18
+      ],
+      [
+        "Legendary Medic",
+        null,
+        "Skill Feat",
+        18
+      ],
+      [
+        "Canny Acumen",
+        "Will",
+        "General Feat",
+        19
+      ],
+      [
+        "Boundless Reprisals",
+        null,
+        "Class Feat",
+        20
+      ],
+      [
+        "Cloud Jump",
+        null,
+        "Skill Feat",
+        20
+      ]
+    ],
+    "specials": [
+      "Reactive Strike",
+      "Shield Block",
+      "Bravery",
+      "Fighter Weapon Mastery",
+      "Battlefield Surveyor",
+      "Combat Flexibility",
+      "Improved Flexibility",
+      "Weapon Legend",
+      "Armor Mastery",
+      "Versatile Legend"
+    ],
+    "spellCasters": [],
+    "focusPoints": 0,
+    "focus": {},
+    "weapons": [
+      {
+        "name": "Warhammer",
+        "display": "Gatekeeper",
+        "qty": 1,
+        "prof": "martial",
+        "attack": 38,
+        "die": "d8",
+        "damageType": "B",
+        "damageBonus": 13,
+        "pot": 3,
+        "str": "greaterStriking",
+        "runes": [
+          "Flaming",
+          "Shock",
+          "Greater Crushing"
+        ],
+        "mat": "Adamantine",
+        "grade": "High"
+      },
+      {
+        "name": "Light Hammer",
+        "display": "Gate Token",
+        "qty": 1,
+        "prof": "martial",
+        "attack": 33,
+        "die": "d6",
+        "damageType": "B",
+        "damageBonus": 11,
+        "pot": 2,
+        "str": "greaterStriking",
+        "runes": [
+          "Returning"
+        ]
+      },
+      {
+        "name": "Longbow",
+        "display": "Signal Bow",
+        "qty": 1,
+        "prof": "martial",
+        "attack": 32,
+        "die": "d8",
+        "damageType": "P",
+        "damageBonus": 6,
+        "pot": 2,
+        "str": "striking",
+        "runes": [
+          "Fearsome"
+        ]
+      }
+    ],
+    "armor": [
+      {
+        "name": "Full Plate",
+        "display": "Full Plate",
+        "qty": 1,
+        "prof": "heavy",
+        "pot": 3,
+        "res": "majorResilient",
+        "runes": [
+          "Fortification",
+          "Ready",
+          "Greater Energy-Resistant"
+        ],
+        "worn": true
+      },
+      {
+        "name": "Sturdy Shield (Supreme)",
+        "display": "Sturdy Shield (Supreme)",
+        "qty": 1,
+        "prof": "shield",
+        "pot": 0,
+        "res": "",
+        "runes": [],
+        "worn": true
+      },
+      {
+        "name": "Breastplate",
+        "display": "Breastplate",
+        "qty": 1,
+        "prof": "medium",
+        "pot": 1,
+        "res": "resilient",
+        "runes": [],
+        "worn": false
+      }
+    ],
+    "equipment": [
+      [
+        "Arrows",
+        40,
+        ""
+      ],
+      [
+        "Healing Potion (Major)",
+        3,
+        "satchel",
+        ""
+      ],
+      [
+        "Healer's Toolkit (Expanded)",
+        1,
+        ""
+      ],
+      [
+        "Boots of Bounding (Greater)",
+        1,
+        "Invested"
+      ],
+      [
+        "Antidote (Major)",
+        2,
+        "satchel",
+        ""
+      ],
+      [
+        "Rope",
+        1,
+        "pack",
+        ""
+      ],
+      [
+        "Chalk",
+        10,
+        "pack",
+        ""
+      ],
+      [
+        "Crowbar",
+        1,
+        "pack",
+        ""
+      ],
+      [
+        "Bedroll",
+        1,
+        "pack",
+        ""
+      ],
+      [
+        "Climbing Kit",
+        1,
+        "pack",
+        ""
+      ],
+      [
+        "Eastgate Watch Ledger",
+        1,
+        "satchel",
+        ""
+      ]
+    ],
+    "equipmentContainers": {
+      "pack": {
+        "containerName": "Backpack",
+        "backpack": true
+      },
+      "satchel": {
+        "containerName": "Spacious Pouch (Type III)",
+        "bagOfHolding": true
+      }
+    },
+    "specificProficiencies": {
+      "martial": [
+        "Hammer"
+      ],
+      "advanced": [
+        "Hammer"
+      ]
+    }
+  }
+}

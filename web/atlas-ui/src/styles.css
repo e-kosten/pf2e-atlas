@@ -24,8 +24,10 @@
 @import "./styles/encounters.css";
 @import "./styles/parties.css";
 @import "./styles/character-workspace.css";
+@import "./styles/character-companions.css";
 @import "./styles/character-inventory.css";
 @import "./styles/character-magic.css";
+@import "./styles/character-proficiencies.css";
 @import "./styles/character-progression.css";
 @import "./styles/party-edit.css";
 @import "./styles/detail.css";

@@ -139,7 +139,7 @@ export function PcCharacterDrawer({
           flexDirection: "column",
           gap: 12,
           minHeight: 0,
-          overflow: "hidden",
+          overflowY: "auto",
         },
       }}
       drawerRender={(content) => (
