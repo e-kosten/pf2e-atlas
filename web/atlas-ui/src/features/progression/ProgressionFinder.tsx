@@ -42,7 +42,12 @@ const categories: { id: ProgressionBrowseCategory; label: string }[] = [
   { id: "companions", label: "Companions" },
 ];
 
-export type FinderBookmark = { scroll: number; subject?: string; rules?: boolean };
+export type FinderBookmark = {
+  scroll: number;
+  subject?: string;
+  rules?: boolean;
+  pages?: number;
+};
 type FinderPage = ProgressionFinderView & { finderInput: ProgressionFinderInput };
 
 export function ProgressionFinder({
@@ -163,6 +168,14 @@ export function ProgressionFinder({
   useLayoutEffect(() => {
     if (!active || waitingForResults || !initialBookmark.current) return;
     const bookmark = initialBookmark.current;
+    if (
+      !query.error &&
+      query.hasNextPage &&
+      (query.data?.pages.length ?? 0) < (bookmark.pages ?? 0)
+    ) {
+      if (!query.isFetching) void query.fetchNextPage();
+      return;
+    }
     initialBookmark.current = null;
     setBookmark(bookmark, criteria);
     const list = results.current;
@@ -206,6 +219,7 @@ export function ProgressionFinder({
       {
         scroll: results.current?.scrollTop ?? 0,
         subject: JSON.stringify(node.subject),
+        pages: query.data?.pages.length,
         rules,
       },
       shownCriteria,
@@ -221,6 +235,7 @@ export function ProgressionFinder({
       <ProgressionSubjectLink
         subject={node.subject}
         finderResult={finderResult}
+        fromResults
         label={node.label}
         accessibleLabel={label !== node.label ? node.label : undefined}
         onActivate={() => rememberResult(node)}

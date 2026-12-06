@@ -290,81 +290,66 @@ export function progressionResultsQuery(
   });
 }
 
-export function progressionListQuery(
+export function progressionFamilyQuery(recordKey: string, generation: string) {
+  return progressionQuery(recordKey, generation, { kind: "family" });
+}
+
+export function archetypeAdditionalDependentsQuery(
+  recordKey: string,
+  generation: string,
+) {
+  return progressionResultsQuery(recordKey, generation, {
+    kind: "required_by",
+    exclude_archetype_offers: true,
+  });
+}
+
+export async function prepareProgressionList(
   client: QueryClient,
   recordKey: string,
   generation: string,
   rememberedLevel?: number | null,
   heritageLevels?: Readonly<Record<string, number | null>>,
 ) {
-  return queryOptions({
-    queryKey: [
-      "progression",
-      generation,
-      recordKey,
-      "list-ready",
-      rememberedLevel === undefined ? "default" : rememberedLevel,
-      heritageLevels,
-    ],
-    meta: referenceQueryMeta,
-    staleTime: Infinity,
-    retry: false,
-    queryFn: async ({ signal }) => {
-      const [overview, familyView] = await Promise.all([
-        client.fetchQuery(
-          progressionQuery(recordKey, generation, { kind: "overview" }),
+  const [familyView] = await Promise.all([
+    client.fetchQuery(progressionFamilyQuery(recordKey, generation)),
+    client.fetchQuery(progressionQuery(recordKey, generation, { kind: "overview" })),
+  ]);
+  const family = familyView.result.contents;
+  if (family.kind === "archetype" && family.offered_levels.length > 0) {
+    await Promise.all([
+      client.fetchInfiniteQuery(
+        archetypeAdditionalDependentsQuery(recordKey, generation),
+      ),
+      client.fetchQuery(
+        archetypeFeatGroupsQuery(
+          client,
+          recordKey,
+          generation,
+          family.offered_levels,
+          rememberedLevel ?? null,
         ),
-        client.fetchQuery(progressionQuery(recordKey, generation, { kind: "family" })),
-      ]);
-      signal.throwIfAborted();
-      const family = familyView.result.contents;
-      const levelPool = familyFeatPool(family, rememberedLevel);
-      const additionalDependents =
-        family.kind === "archetype" && family.offered_levels.length > 0;
-      const [dependents] = await Promise.all([
-        additionalDependents
-          ? client.fetchInfiniteQuery(
-              progressionResultsQuery(recordKey, generation, {
-                kind: "required_by",
-                exclude_archetype_offers: true,
-              }),
-            )
-          : undefined,
-        additionalDependents
-          ? client.fetchQuery(
-              archetypeFeatGroupsQuery(
-                client,
-                recordKey,
-                generation,
-                family.offered_levels,
-                rememberedLevel,
-              ),
-            )
-          : levelPool
-            ? client.fetchInfiniteQuery(
-                progressionAccessQuery(recordKey, generation, levelPool),
-              )
-            : undefined,
-        ...(family.kind === "heritage" && family.versatile
-          ? family.access_evidence.flatMap(({ trait_key, feat_levels }) => {
-              const pool = familyFeatPool(
-                { kind: "heritage_pool", trait_key, feat_levels },
-                heritageLevels?.[trait_key],
-              );
-              return pool
-                ? [
-                    client.fetchInfiniteQuery(
-                      progressionAccessQuery(recordKey, generation, pool),
-                    ),
-                  ]
-                : [];
-            })
-          : []),
-      ]);
-      signal.throwIfAborted();
-      return { overview, family, additionalDependents: dependents?.pages[0]?.page };
-    },
-  });
+      ),
+    ]);
+    return;
+  }
+
+  const levelPool = familyFeatPool(family, rememberedLevel);
+  const pools = levelPool ? [levelPool] : [];
+  if (family.kind === "heritage" && family.versatile) {
+    for (const { trait_key, feat_levels } of family.access_evidence) {
+      const pool = familyFeatPool(
+        { kind: "heritage_pool", trait_key, feat_levels },
+        heritageLevels?.[trait_key],
+      );
+      if (pool) pools.push(pool);
+    }
+  }
+  await Promise.all(
+    pools.map((pool) =>
+      client.fetchInfiniteQuery(progressionAccessQuery(recordKey, generation, pool)),
+    ),
+  );
 }
 
 export type RequirementOverview = Extract<

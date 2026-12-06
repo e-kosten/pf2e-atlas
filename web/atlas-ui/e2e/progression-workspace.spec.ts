@@ -965,3 +965,166 @@ test("aligns archetype feat actions and omits only its own dedication", async ({
     page.getByRole("dialog").getByText("Viking Dedication", { exact: true }).first(),
   ).toBeVisible();
 });
+
+test("a record reader supersedes an opening progression subject", async ({ page }) => {
+  await page.goto("/characters/progression?browse=companions");
+  await page.getByRole("link", { name: "Familiar", exact: true }).click();
+  await expect(
+    page.getByRole("heading", { name: /Familiar/i, level: 1 }),
+  ).toBeVisible();
+  const familiarUrl = page.url();
+  const alternate = page.getByRole("link", {
+    name: "Alchemical Familiar",
+    exact: true,
+  });
+  const read = page.getByRole("link", { name: "Read Animal Accomplice", exact: true });
+  const release = Promise.withResolvers<void>();
+  const incoming = Promise.withResolvers<void>();
+  const finished = Promise.withResolvers<void>();
+  await page.route("**/api/records/progression", async (route) => {
+    incoming.resolve();
+    await release.promise;
+    await route.continue();
+  });
+  try {
+    await alternate.click();
+    await incoming.promise;
+    await read.click();
+    const dialog = page.getByRole("dialog");
+    await expect(dialog).toBeVisible();
+    void page
+      .waitForResponse((response) =>
+        response.url().endsWith("/api/records/progression"),
+      )
+      .then(() => finished.resolve(), finished.reject);
+    release.resolve();
+    await finished.promise;
+    await expect(dialog).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(read).toBeFocused();
+    await expect(page).toHaveURL(familiarUrl);
+  } finally {
+    release.resolve();
+  }
+});
+
+test("a missing record recovers into a real Results visit", async ({ page }) => {
+  await page.goto("/characters/progression?record=feats-srd%3Anosuchrecord");
+  const rank = page.getByRole("link", { name: "Trained in Acrobatics", exact: true });
+  await rank.click();
+  await expect(page.getByRole("link", { name: "Back to results" })).toBeVisible();
+  await page.goBack();
+  await expect(page).toHaveURL(/\/characters\/progression$/);
+  await expect(rank).toBeFocused();
+});
+
+test("a native Results link retains the same mode as primary activation", async ({
+  page,
+  context,
+}) => {
+  await page.goto("/characters/progression?browse=companions");
+  await page.getByRole("link", { name: "Familiar", exact: true }).click();
+  await page.getByText("Graph", { exact: true }).click();
+  await expect(page).toHaveURL(/view=graph/);
+  await page.getByRole("link", { name: "Back to results" }).click();
+  const animal = page.getByRole("link", { name: "Animal companion", exact: true });
+  const href = await animal.getAttribute("href");
+  const native = await context.newPage();
+  try {
+    await native.goto(href!);
+    await expect(native.locator(".progression-graph__viewport")).toBeVisible();
+    await animal.click();
+    await expect(page.locator(".progression-graph__viewport")).toBeVisible();
+    await expect(page).toHaveURL(native.url());
+  } finally {
+    await native.close();
+  }
+});
+
+test("prepares an expired default class level before leaving Results", async ({
+  page,
+}) => {
+  await page.clock.install();
+  await page.goto("/characters/progression?browse=classes");
+  const summoner = page.getByRole("link", { name: "Summoner", exact: true });
+  await summoner.click();
+  const picker = page.getByRole("combobox", { name: "Class feat level" });
+  await picker.click();
+  await page.getByRole("option", { name: "Level 20", exact: true }).click();
+  const levelTwentyFeat = page.getByRole("link", {
+    name: "Eternal Boost",
+    exact: true,
+  });
+  await expect(levelTwentyFeat).toBeVisible();
+  await page.clock.fastForward(301_000);
+  await page.getByRole("link", { name: "Back to results" }).click();
+  await expect(summoner).toBeFocused();
+  const requested = Promise.withResolvers<void>();
+  const release = Promise.withResolvers<void>();
+  await page.route("**/api/records/progression", async (route) => {
+    const read = route.request().postDataJSON().read;
+    if (
+      read.kind === "pool" &&
+      read.pool.kind === "class_feat_level" &&
+      read.pool.level === 1
+    ) {
+      requested.resolve();
+      await release.promise;
+    }
+    await route.continue();
+  });
+  try {
+    await summoner.click();
+    await requested.promise;
+    await expect(summoner).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Summoner", level: 1 })).toHaveCount(
+      0,
+    );
+    release.resolve();
+    await expect(
+      page.getByRole("link", { name: "Advanced Weaponry", exact: true }),
+    ).toBeVisible();
+  } finally {
+    release.resolve();
+  }
+});
+
+test("typed continuations retain rows on retryable errors and clear a stale generation", async ({
+  page,
+}) => {
+  await page.goto("/characters/progression");
+  await page.getByRole("link", { name: "Trained in Medicine", exact: true }).click();
+  const leads = page.getByRole("region", { name: "Leads to" });
+  const more = leads.getByRole("button", { name: "Show more connections" });
+  const record = leads
+    .getByRole("link", { name: "Battle Medicine", exact: true })
+    .first();
+  await expect(record).toBeVisible();
+  let replaced = false;
+  await page.route("**/api/progression/subject", async (route) => {
+    const { read } = route.request().postDataJSON();
+    if (read.kind !== "connections" || read.offset === 0) {
+      await route.continue();
+      return;
+    }
+    const status = replaced ? 409 : 503;
+    replaced = true;
+    await route.fulfill({
+      status,
+      headers: {
+        "x-atlas-api-contract": route.request().headers()["x-atlas-api-contract"],
+      },
+      json: {
+        code: status === 409 ? "artifact_generation_changed" : "invalid_request",
+        message: "Could not load progression connections.",
+      },
+    });
+  });
+  await more.click();
+  await expect(record).toBeVisible();
+  await leads.getByRole("button", { name: "Retry", exact: true }).click();
+  await expect(
+    leads.getByRole("button", { name: "Refresh reference data" }),
+  ).toBeVisible();
+  await expect(record).toHaveCount(0);
+});

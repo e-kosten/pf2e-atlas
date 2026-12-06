@@ -211,7 +211,7 @@ export function characterDestination(
 }
 
 export function progressionDestination(
-  subject?: ProgressionGraphSubject,
+  subject: ProgressionGraphSubject,
   mode?: ProgressionMode,
 ) {
   return linkOptions({

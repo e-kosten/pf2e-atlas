@@ -8,6 +8,7 @@ import {
   lazy,
   Suspense,
   useCallback,
+  useContext,
   useId,
   useLayoutEffect,
   useRef,
@@ -24,6 +25,10 @@ import type {
   RecordNavigationView,
 } from "../../generated/atlas";
 import { ErrorNotice } from "../../shared/feedback/ErrorNotice";
+import {
+  isArtifactGenerationChanged,
+  referenceQueryMeta,
+} from "../../shared/queries/referenceQueries";
 import { LoadingStatus } from "../../shared/ui/LoadingStatus";
 import {
   ProgressionReadLink,
@@ -33,6 +38,7 @@ import { ProgressionModeControl } from "../../shared/records/ProgressionModeCont
 import { ProgressionError } from "../../shared/records/ProgressionError";
 import { canFocusTabElement, useDesktopTab } from "../../app/DesktopTabContext";
 import {
+  ProgressionActivation,
   ProgressionSectionJumps,
   ProgressionSubjectLink,
 } from "../../shared/records/ProgressionSubjectLink";
@@ -169,7 +175,9 @@ export function RequirementProgression({
     if (mode === "graph") commitMode("list");
     else setTransition(undefined);
   }, [commitMode, mode]);
+  const activation = useContext(ProgressionActivation);
   function changeView(next: ProgressionMode) {
+    activation?.cancel();
     if (next === "list") showList();
     else if (mode !== "graph" && !staging) setTransition({ activation: activeStage });
   }
@@ -278,6 +286,7 @@ function Connections({
   const key = subject.kind === "requirement" ? subject.key : "";
   const query = useInfiniteQuery({
     queryKey: ["progression-subject-list", generation, key, direction],
+    meta: referenceQueryMeta,
     initialPageParam: 0,
     initialData: { pages: [first], pageParams: [0] },
     placeholderData: keepPreviousData,
@@ -293,7 +302,7 @@ function Connections({
           ).result.page,
     getNextPageParam: (page) => page.next_offset ?? undefined,
   });
-  const pages = query.data.pages;
+  const pages = isArtifactGenerationChanged(query.error) ? [] : query.data.pages;
   const links = pages.flatMap((page) =>
     page.links.filter(({ route }) => route.kind !== "reference"),
   );

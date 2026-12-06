@@ -7,8 +7,9 @@ import type {
 import { referenceQueryMeta } from "../queries/referenceQueries";
 import { recordReadingVisit } from "./recordExploreLocation";
 
-type VisitSubject = RecordNavigationView | ProgressionGraphSubject;
-type VisitFamily = "view" | "expanded" | "graph";
+type VisitSubject =
+  RecordNavigationView | ProgressionGraphSubject | { kind: "results"; tab: string };
+type VisitFamily = "view" | "expanded" | "graph" | "finder";
 type VisitGroup = ReturnType<typeof visitGroup>;
 type VisitOwner = { group: VisitGroup; mounted: number };
 const inactiveVisitLimit = 16;

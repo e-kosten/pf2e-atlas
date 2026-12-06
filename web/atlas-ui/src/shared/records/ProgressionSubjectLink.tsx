@@ -11,14 +11,18 @@ export type SubjectActivation = {
   destination: ProgressionGraphSubject;
   label: string;
   mode?: ProgressionMode;
+  link: ReturnType<typeof progressionDestination>;
+  fromResults?: boolean;
   trigger: HTMLElement;
   sourceId: string;
 };
 
 export const ProgressionActivation = createContext<{
+  mode?: ProgressionMode;
   pending?: SubjectActivation & { failed?: true; refresh?: boolean };
   activate: (intent: SubjectActivation) => void;
   retry: () => void;
+  cancel: () => void;
 } | null>(null);
 
 export function ProgressionSubjectLink({
@@ -27,6 +31,7 @@ export function ProgressionSubjectLink({
   label,
   accessibleLabel,
   finderResult,
+  fromResults,
   mode,
   onActivate,
 }: {
@@ -35,17 +40,20 @@ export function ProgressionSubjectLink({
   label: string;
   accessibleLabel?: string;
   finderResult?: boolean;
+  fromResults?: boolean;
   mode?: ProgressionMode;
   onActivate?: () => void;
 }) {
   const context = useContext(ProgressionActivation);
+  const effectiveMode = mode ?? context?.mode;
+  const link = progressionDestination(subject, effectiveMode);
   const sourceId = useId();
   const pending = context?.pending;
   const local = pending && pending.sourceId === sourceId;
   return (
     <>
       <AtlasLink
-        {...progressionDestination(subject, mode)}
+        {...link}
         aria-label={accessibleLabel}
         data-progression-subject={JSON.stringify(subject)}
         data-finder-result={finderResult || undefined}
@@ -56,7 +64,9 @@ export function ProgressionSubjectLink({
           context.activate({
             destination: subject,
             label,
-            mode,
+            mode: effectiveMode,
+            link,
+            fromResults,
             trigger: event.currentTarget,
             sourceId,
           });

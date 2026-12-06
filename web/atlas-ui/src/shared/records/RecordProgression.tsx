@@ -4,6 +4,7 @@ import {
   lazy,
   Suspense,
   useCallback,
+  useContext,
   useLayoutEffect,
   useId,
   useMemo,
@@ -66,6 +67,7 @@ import {
 import { ClassAdvancement } from "./ReferenceProfiles";
 import {
   ProgressionSectionJumps,
+  ProgressionActivation,
   ProgressionSubjectLink,
 } from "./ProgressionSubjectLink";
 import { recordNavigationIdentity } from "./recordNavigationIdentity";
@@ -89,7 +91,9 @@ import {
   progressionLevel,
   progressionResultsQuery,
   progressionAccessQuery,
-  progressionListQuery,
+  prepareProgressionList,
+  progressionFamilyQuery,
+  archetypeAdditionalDependentsQuery,
   progressionQuery,
   type HeritageFeatPool,
 } from "./recordExploreQueries";
@@ -422,6 +426,7 @@ export function RecordProgression({
     },
     [client, commitMode, currentSwitch?.listOffset, generation, standalone],
   );
+  const activation = useContext(ProgressionActivation);
   if (!detail.progression) {
     return <p>No linked progression is available for this record.</p>;
   }
@@ -468,16 +473,13 @@ export function RecordProgression({
       canFocusTabElement(surface.current) &&
       client.getQueryData<{ artifact_generation?: string }>(["readiness"])
         ?.artifact_generation === generation;
-    void client
-      .fetchQuery(
-        progressionListQuery(
-          client,
-          selection.record_key,
-          generation,
-          view.featLevel,
-          view.heritageLevels,
-        ),
-      )
+    void prepareProgressionList(
+      client,
+      selection.record_key,
+      generation,
+      view.featLevel,
+      view.heritageLevels,
+    )
       .then(() => {
         if (!current()) return;
         setListSwitch(undefined);
@@ -490,6 +492,7 @@ export function RecordProgression({
   }
 
   function changeMode(mode: ProgressionMode) {
+    activation?.cancel();
     if (mode === view.mode) {
       cancelMode();
       return;
@@ -670,30 +673,30 @@ function ProgressionList({
   const dependentsId = useId();
   const accessId = useId();
   const heritageAccessId = useId();
-  const client = useQueryClient();
-  const [initialLevel] = useState(featLevel);
-  const [initialHeritageLevels] = useState(heritageLevels);
-  const overview = useQuery({
-    ...progressionQuery(selection.record_key, context.generation, { kind: "overview" }),
-    enabled: !context.workspace,
-  });
-  const prepared = useQuery({
-    ...progressionListQuery(
-      client,
-      selection.record_key,
-      context.generation,
-      initialLevel,
-      initialHeritageLevels,
-    ),
+  const overview = useQuery(
+    progressionQuery(selection.record_key, context.generation, { kind: "overview" }),
+  );
+  const family = useQuery({
+    ...progressionFamilyQuery(selection.record_key, context.generation),
     enabled: Boolean(context.workspace),
   });
-  const query = context.workspace ? prepared : overview;
-  const data = context.workspace ? prepared.data?.overview : overview.data;
-  if (!data || isArtifactGenerationChanged(query.error)) {
-    return query.error ? (
+  const familyValue = family.data?.result.contents;
+  const archetype = familyValue?.kind === "archetype" ? familyValue : undefined;
+  const additionalDependents = Boolean(archetype?.offered_levels.length);
+  const extra = useInfiniteQuery({
+    ...archetypeAdditionalDependentsQuery(selection.record_key, context.generation),
+    enabled: additionalDependents,
+  });
+  const queries = [overview, ...(context.workspace ? [family] : [])];
+  const unavailable = queries.find(
+    (query) => !query.data || isArtifactGenerationChanged(query.error),
+  );
+  const data = overview.data;
+  if (unavailable || !data) {
+    return unavailable?.error ? (
       <ProgressionError
-        error={query.error}
-        retry={() => void query.refetch()}
+        error={unavailable.error}
+        retry={() => void unavailable.refetch()}
         onReload={context.onReload}
         reloadLabel={context.reloadLabel}
       />
@@ -716,8 +719,6 @@ function ProgressionList({
     incoming,
     outgoing,
   } = data.result;
-  const familyValue = prepared.data?.family;
-  const archetype = familyValue?.kind === "archetype" ? familyValue : undefined;
   const versatile =
     familyValue?.kind === "heritage" && familyValue.versatile ? familyValue : undefined;
   const heritagePools =
@@ -725,8 +726,12 @@ function ProgressionList({
       const pool = ancestryPools.find((pool) => pool.trait_key === trait_key);
       return pool && feat_levels.length ? [{ ...pool, source, feat_levels }] : [];
     }) ?? [];
-  const additionalDependents = Boolean(archetype?.offered_levels.length);
-  const shownDependents = prepared.data?.additionalDependents ?? dependents;
+  const shownDependents = additionalDependents
+    ? extra.data?.pages[0]?.page
+    : dependents;
+  const showDependents =
+    Boolean(shownDependents?.entries.length) ||
+    (additionalDependents && !shownDependents);
   const hasRoutes = routes.entries.length > 0 || routes.next_offset != null;
   const hasAccess = access.entries.length > 0;
 
@@ -788,9 +793,7 @@ function ProgressionList({
             ...(prerequisites.length
               ? [{ id: prerequisitesId, label: "Prerequisites" }]
               : []),
-            ...(shownDependents.entries.length
-              ? [{ id: dependentsId, label: "Required by" }]
-              : []),
+            ...(showDependents ? [{ id: dependentsId, label: "Required by" }] : []),
             ...(hasRoutes || hasAccess
               ? [{ id: accessId, label: "Available through" }]
               : []),
@@ -823,7 +826,7 @@ function ProgressionList({
           />
         </>
       )}
-      {shownDependents.entries.length > 0 && (
+      {showDependents && (
         <section>
           <SectionHeading
             id={dependentsId}

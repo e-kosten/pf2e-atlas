@@ -8,6 +8,7 @@ import {
   charactersDestination,
   partiesDestination,
   progressionDestination,
+  progressionResultsDestination,
 } from "./destinations";
 import { isPrimaryActivation } from "./navigation";
 import { TopbarDropdown, useTopbarDropdown } from "./TopbarDropdown";
@@ -34,7 +35,7 @@ export function CharactersMenu({ active }: { active: boolean }) {
           atlasProgressionResultsOrigin: lastSubject.resultsOrigin,
         },
       }
-    : progressionDestination();
+    : progressionResultsDestination();
   const {
     trigger: triggerRef,
     closeToTrigger,
