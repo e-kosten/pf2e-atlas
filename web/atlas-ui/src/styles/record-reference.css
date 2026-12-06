@@ -1095,7 +1095,6 @@
   display: grid;
   gap: var(--space-control);
   min-inline-size: 0;
-  max-inline-size: 36rem;
 }
 
 .record-progression__archetype-level h3 {
