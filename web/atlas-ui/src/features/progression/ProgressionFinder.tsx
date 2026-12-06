@@ -89,16 +89,14 @@ export function ProgressionFinder({
     const timer = window.setTimeout(() => setSettledText(text), 200);
     return () => window.clearTimeout(timer);
   }, [settledText, text]);
-  const input: ProgressionFinderInput | null = text
+  const input: ProgressionFinderInput = text
     ? { kind: "search", text: settledText }
-    : draft.category
-      ? { kind: "browse", category: draft.category }
-      : null;
+    : { kind: "browse", category: draft.category };
   const pendingText = !!text && text !== settledText;
   const label =
-    input?.kind === "search"
+    input.kind === "search"
       ? input.text
-      : categories.find((category) => category.id === input?.category)?.label;
+      : categories.find((category) => category.id === input.category)?.label;
   const query = useInfiniteQuery<
     FinderPage,
     Error,
@@ -107,7 +105,7 @@ export function ProgressionFinder({
     number
   >({
     queryKey: ["progression-finder", generation, input],
-    enabled: active && Boolean(generation && input && !pendingText),
+    enabled: active && Boolean(generation && !pendingText),
     meta: boundReferenceMeta(generation),
     initialPageParam: 0,
     staleTime: Infinity,
@@ -116,7 +114,7 @@ export function ProgressionFinder({
     retry: false,
     queryFn: async ({ pageParam, signal }): Promise<FinderPage> => {
       const result = await findProgressionSubjects(
-        { artifact_generation: generation!, input: input!, offset: pageParam },
+        { artifact_generation: generation!, input, offset: pageParam },
         signal,
       );
       if (
@@ -124,7 +122,7 @@ export function ProgressionFinder({
         (result.next_offset != null && result.next_offset <= pageParam)
       )
         throw invalidProgressionResponse();
-      return { ...result, finderInput: input! };
+      return { ...result, finderInput: input };
     },
     getNextPageParam: (page) => page.next_offset ?? undefined,
   });
@@ -158,8 +156,7 @@ export function ProgressionFinder({
     query.isPlaceholderData,
     settledQuery,
   ]);
-  const waitingForResults =
-    pendingText || Boolean(input && (query.isPending || query.isPlaceholderData));
+  const waitingForResults = pendingText || query.isPending || query.isPlaceholderData;
   useLayoutEffect(() => {
     if (!active || waitingForResults) return;
     if (!resetScroll.current) return;
@@ -298,129 +295,122 @@ export function ProgressionFinder({
           message={retaining ? `Updating results for ${text || label}…` : undefined}
         />
       </div>
-      {input && (
-        <div
-          className="progression-finder__results"
-          ref={results}
-          onScroll={(event) => {
-            const bookmark = getBookmark(shownCriteria);
-            setBookmark(
-              {
-                ...bookmark,
-                scroll: event.currentTarget.scrollTop,
-                pages: Math.max(bookmark.pages ?? 0, query.data?.pages.length ?? 0),
-              },
-              shownCriteria,
-            );
-          }}
-        >
-          {!retaining && (pendingText || query.isPending) && (
-            <LoadingStatus label="Finding progression subjects…" />
-          )}
-          {!retaining && !pendingText && query.isSuccess && hasMatches && (
-            <span className="sr-only" role="status">
-              {matches.length +
-                groups.reduce((total, group) => total + group.entries.length, 0)}{" "}
-              subjects shown.
-            </span>
-          )}
-          {!pendingText && query.error && (
-            <ErrorNotice
-              title="Progression subjects could not load"
-              error={query.error}
-              action={
-                <Button
-                  onClick={() =>
-                    progressionNeedsReload(query.error)
-                      ? onReload()
-                      : void (query.isFetchNextPageError
-                          ? query.fetchNextPage()
-                          : query.refetch())
-                  }
-                >
-                  {progressionNeedsReload(query.error)
-                    ? "Refresh reference data"
-                    : "Retry"}
-                </Button>
-              }
-            />
-          )}
-          {!pendingText && query.isSuccess && !hasMatches && (
-            <p role="status">No matching progression subjects.</p>
-          )}
-          {shown?.kind === "browse" && groups.length > 0 && (
-            <ProgressionDirectory
-              category={shown.category}
-              groups={groups}
-              subjectLink={(node) => subjectLink(node, node.label, true)}
-              onReadRules={(node) => rememberResult(node, true)}
-              onReadRecord={rememberResult}
-            />
-          )}
-          {matches.length > 0 && (
-            <ul
-              className={
-                grid
-                  ? "progression-finder__matches progression-finder__matches--skills"
-                  : compactCompanions
-                    ? "progression-finder__matches progression-finder__matches--companions"
-                    : "progression-finder__matches"
-              }
-              aria-label={
-                compactCompanions ? "Companion types" : "Progression subjects"
-              }
-            >
-              {matches.map((match) =>
-                match.kind === "skill" ? (
-                  <li
-                    key={`skill:${match.label}`}
-                    className="progression-finder__match"
-                  >
-                    <strong tabIndex={-1} data-finder-result>
-                      {match.label}
-                    </strong>
-                    <div className="progression-finder__ranks">
-                      {match.ranks.map((node) => (
-                        <span key={JSON.stringify(node.subject)}>
-                          {subjectLink(node, node.label.split(" ", 1)[0])}
-                        </span>
-                      ))}
-                    </div>
-                  </li>
-                ) : (
-                  <li
-                    key={JSON.stringify(match.node.subject)}
-                    className="progression-finder__match"
-                  >
-                    <strong>{subjectLink(match.node, match.node.label, true)}</strong>
-                    {(match.description || match.node.level != null) && (
-                      <span className="progression-finder__meta">
-                        {[
-                          match.description,
-                          match.node.level != null && `Level ${match.node.level}`,
-                        ]
-                          .filter(Boolean)
-                          .join(" · ")}
+      <div
+        className="progression-finder__results"
+        ref={results}
+        onScroll={(event) => {
+          const bookmark = getBookmark(shownCriteria);
+          setBookmark(
+            {
+              ...bookmark,
+              scroll: event.currentTarget.scrollTop,
+              pages: Math.max(bookmark.pages ?? 0, query.data?.pages.length ?? 0),
+            },
+            shownCriteria,
+          );
+        }}
+      >
+        {!retaining && (pendingText || query.isPending) && (
+          <LoadingStatus label="Finding progression subjects…" />
+        )}
+        {!retaining && !pendingText && query.isSuccess && hasMatches && (
+          <span className="sr-only" role="status">
+            {matches.length +
+              groups.reduce((total, group) => total + group.entries.length, 0)}{" "}
+            subjects shown.
+          </span>
+        )}
+        {!pendingText && query.error && (
+          <ErrorNotice
+            title="Progression subjects could not load"
+            error={query.error}
+            action={
+              <Button
+                onClick={() =>
+                  progressionNeedsReload(query.error)
+                    ? onReload()
+                    : void (query.isFetchNextPageError
+                        ? query.fetchNextPage()
+                        : query.refetch())
+                }
+              >
+                {progressionNeedsReload(query.error)
+                  ? "Refresh reference data"
+                  : "Retry"}
+              </Button>
+            }
+          />
+        )}
+        {!pendingText && query.isSuccess && !hasMatches && (
+          <p role="status">No matching progression subjects.</p>
+        )}
+        {shown?.kind === "browse" && groups.length > 0 && (
+          <ProgressionDirectory
+            category={shown.category}
+            groups={groups}
+            subjectLink={(node) => subjectLink(node, node.label, true)}
+            onReadRules={(node) => rememberResult(node, true)}
+            onReadRecord={rememberResult}
+          />
+        )}
+        {matches.length > 0 && (
+          <ul
+            className={
+              grid
+                ? "progression-finder__matches progression-finder__matches--skills"
+                : compactCompanions
+                  ? "progression-finder__matches progression-finder__matches--companions"
+                  : "progression-finder__matches"
+            }
+            aria-label={compactCompanions ? "Companion types" : "Progression subjects"}
+          >
+            {matches.map((match) =>
+              match.kind === "skill" ? (
+                <li key={`skill:${match.label}`} className="progression-finder__match">
+                  <strong tabIndex={-1} data-finder-result>
+                    {match.label}
+                  </strong>
+                  <div className="progression-finder__ranks">
+                    {match.ranks.map((node) => (
+                      <span key={JSON.stringify(node.subject)}>
+                        {subjectLink(node, node.label.split(" ", 1)[0])}
                       </span>
-                    )}
-                  </li>
-                ),
-              )}
-            </ul>
-          )}
-          {query.hasNextPage && !retaining && !pendingText && (
-            <Button
-              loading={query.isFetchingNextPage}
-              onClick={() => {
-                nextFocus.current = matches.length;
-                void query.fetchNextPage();
-              }}
-            >
-              More results
-            </Button>
-          )}
-        </div>
-      )}
+                    ))}
+                  </div>
+                </li>
+              ) : (
+                <li
+                  key={JSON.stringify(match.node.subject)}
+                  className="progression-finder__match"
+                >
+                  <strong>{subjectLink(match.node, match.node.label, true)}</strong>
+                  {(match.description || match.node.level != null) && (
+                    <span className="progression-finder__meta">
+                      {[
+                        match.description,
+                        match.node.level != null && `Level ${match.node.level}`,
+                      ]
+                        .filter(Boolean)
+                        .join(" · ")}
+                    </span>
+                  )}
+                </li>
+              ),
+            )}
+          </ul>
+        )}
+        {query.hasNextPage && !retaining && !pendingText && (
+          <Button
+            loading={query.isFetchingNextPage}
+            onClick={() => {
+              nextFocus.current = matches.length;
+              void query.fetchNextPage();
+            }}
+          >
+            More results
+          </Button>
+        )}
+      </div>
     </div>
   );
 }

@@ -294,8 +294,7 @@ impl AtlasRetrievalService {
             exclude: None,
             excluded_title_units: &[],
         })?;
-        Ok(self
-            .order_ranked_roots(roots, atlas_domain::ResultSort::Relevance {})?
+        Ok(roots
             .into_iter()
             .map(|root| (root.tier, root.key))
             .collect())

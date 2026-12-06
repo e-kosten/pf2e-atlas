@@ -62,10 +62,9 @@ function encodeRequirement(key: string) {
 }
 
 export function progressionSearch(
-  subject?: ProgressionGraphSubject,
+  subject: ProgressionGraphSubject,
   mode?: ProgressionMode,
 ): AtlasSearchParams {
-  if (!subject) return {};
   return {
     ...(subject.kind === "record"
       ? { record: subject.record_key }
