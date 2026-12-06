@@ -270,7 +270,7 @@ fn owned_occurrence<'a>(
             owners,
             source_fingerprint,
         )),
-        parent: physical(item).parent.map(str::to_owned),
+        parent: inventory::physical(item).parent.map(str::to_owned),
         ..owned::Occurrence::default()
     }
 }
@@ -752,59 +752,6 @@ fn has_owned_children(item: ItemSourceView<'_>) -> bool {
             .and_then(|system| system.spell.as_value())
             .is_some(),
         _ => false,
-    }
-}
-
-#[derive(Default)]
-pub(super) struct PhysicalFacts<'a> {
-    pub(super) parent: Option<&'a str>,
-    pub(super) carry: Option<EquippedDataCarryType>,
-    pub(super) capacity: Option<&'a serde_json::Number>,
-}
-
-pub(super) fn physical(item: ItemSourceView<'_>) -> PhysicalFacts<'_> {
-    macro_rules! physical {
-        ($source:expr) => {
-            $source
-                .system
-                .as_value()
-                .map_or_else(PhysicalFacts::default, |system| PhysicalFacts {
-                    parent: system.container_id.as_value().map(String::as_str),
-                    carry: system
-                        .equipped
-                        .as_value()
-                        .and_then(|equipped| equipped.carry_type.as_value())
-                        .copied(),
-                    capacity: None,
-                })
-        };
-    }
-    use ItemSourceView as Item;
-    match item {
-        Item::AmmoSource(source) => physical!(source),
-        Item::ArmorSource(source) => physical!(source),
-        Item::BookSource(source) => physical!(source),
-        Item::ConsumableSource(source) => physical!(source),
-        Item::ContainerSource(source) => {
-            let mut facts = physical!(source);
-            facts.capacity = source
-                .system
-                .as_value()
-                .and_then(|system| system.bulk.as_value()?.capacity.as_value());
-            facts
-        }
-        Item::EquipmentSource(source) => physical!(source),
-        Item::ShieldSource(source) => physical!(source),
-        Item::WeaponSource(source) => physical!(source),
-        Item::TreasureSource(source) => PhysicalFacts {
-            parent: source
-                .system
-                .as_value()
-                .and_then(|system| system.container_id.as_value())
-                .map(String::as_str),
-            ..PhysicalFacts::default()
-        },
-        _ => PhysicalFacts::default(),
     }
 }
 

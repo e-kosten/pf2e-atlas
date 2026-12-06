@@ -57,7 +57,8 @@ pub(super) fn assemble(items: Vec<Occurrence<'_>>, fingerprint: Option<&str>) ->
     let mut output = Rows::default();
     for entry in items {
         let item = entry.item;
-        let mut display = entry.to_row();
+        let physical = item.map(inventory::physical).unwrap_or_default();
+        let mut display = entry.to_row(&physical);
         let label = display.label.clone();
         if matches!(entry.placement, Placement::Typed)
             && let Some(role) = item.and_then(identity_label)
@@ -137,7 +138,6 @@ pub(super) fn assemble(items: Vec<Occurrence<'_>>, fingerprint: Option<&str>) ->
                 .push(display);
             continue;
         }
-        let physical = item.map(pregen::physical).unwrap_or_default();
         let parent = entry.parent;
         if matches!(entry.placement, Placement::Gear) {
             output.gear.push((parent, display));
@@ -212,7 +212,7 @@ pub(super) fn assemble(items: Vec<Occurrence<'_>>, fingerprint: Option<&str>) ->
 }
 
 impl Occurrence<'_> {
-    fn to_row(&self) -> SheetRowView {
+    fn to_row(&self, physical: &inventory::PhysicalFacts<'_>) -> SheetRowView {
         let mut display = row(&self.label, self.facts.clone());
         display.occurrence_id = Some(self.id.clone());
         display.navigation.clone_from(&self.navigation);
@@ -229,7 +229,6 @@ impl Occurrence<'_> {
             if let Some(bulk) = item.physical_bulk().value() {
                 typed.push(inventory::bulk_fact("Bulk", bulk));
             }
-            let physical = pregen::physical(item);
             if let Some(capacity) = physical.capacity {
                 typed.push(fact_value("Capacity", capacity));
             }

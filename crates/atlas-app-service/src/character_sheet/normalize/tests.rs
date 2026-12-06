@@ -491,7 +491,7 @@ fn imported_strikes_and_owned_items_agree_on_valid_dice() {
 #[test]
 fn checked_recipe_links_skip_sheet_measurements_and_keep_report_facts() {
     use super::super::import_report::ImportExport;
-    use atlas_app_model::{CharacterSection, SheetGroupKind};
+    use atlas_app_model::{CharacterSection, SheetFactRole, SheetGroupKind};
     use atlas_search::test_support::{
         ReferencePreparation, hash, input, open_input_fixture, record, reference_inventory_identity,
     };
@@ -553,29 +553,52 @@ fn checked_recipe_links_skip_sheet_measurements_and_keep_report_facts() {
         .unwrap();
     let report = &report[&CharacterSection::Crafting][0];
     assert_eq!(recipe.label, report.label);
-    assert_eq!(recipe.rows.len(), 5);
-    for (index, (row, report)) in recipe.rows.iter().zip(&report.rows).enumerate() {
-        assert_eq!(row.label, report.label);
-        assert_eq!(row.record_key, report.record_key);
-        assert_eq!(row.record_key.is_some(), index < 4);
-        assert!(row.facts.is_empty());
-        let facts = report
+    let expected = [
+        ("Backpack", Some("equipment:testPack00000000")),
+        ("Sturdy Shield", Some("equipment:testedShield0000")),
+        ("Healing Potion", Some("equipment:testPotion000000")),
+        ("Backpack", Some("equipment:testPack00000000")),
+        ("Unknown recipe", None),
+    ];
+    for group in [recipe, report] {
+        let links = group
+            .rows
+            .iter()
+            .map(|row| {
+                (
+                    row.label.as_str(),
+                    row.record_key.as_ref().map(ToString::to_string),
+                )
+            })
+            .collect::<Vec<_>>();
+        let links = links
+            .iter()
+            .map(|(label, key)| (*label, key.as_deref()))
+            .collect::<Vec<_>>();
+        assert_eq!(links, expected);
+    }
+    assert!(recipe.rows.iter().all(|row| row.facts.is_empty()));
+    for (row, expected) in report.rows.iter().zip([
+        vec![("Base item Bulk", "0.1"), ("Base container capacity", "4")],
+        vec![
+            ("Base item Bulk", "2"),
+            ("Base shield Hardness", "8"),
+            ("Base shield maximum HP", "64"),
+        ],
+        vec![("Base item Bulk", "0.1")],
+        vec![("Base item Bulk", "0.1"), ("Base container capacity", "4")],
+        vec![],
+    ]) {
+        let facts = row
             .facts
             .iter()
-            .map(|fact| fact.label.as_str())
+            .map(|fact| (fact.label.as_str(), fact.value.as_str()))
             .collect::<Vec<_>>();
-        assert_eq!(
-            facts,
-            match index {
-                0 | 3 => vec!["Base item Bulk", "Base container capacity"],
-                1 => vec![
-                    "Base item Bulk",
-                    "Base shield Hardness",
-                    "Base shield maximum HP"
-                ],
-                2 => vec!["Base item Bulk"],
-                _ => vec![],
-            }
+        assert_eq!(facts, expected, "{}", row.label);
+        assert!(
+            row.facts
+                .iter()
+                .all(|fact| fact.role == Some(SheetFactRole::ItemDefinition))
         );
     }
     assert_ne!(recipe.rows[0].occurrence_id, recipe.rows[3].occurrence_id);
