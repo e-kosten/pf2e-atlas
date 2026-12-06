@@ -354,19 +354,6 @@ pub(super) fn defenses(actor: &ActorPresentationView) -> Vec<SheetRowView> {
             rows.push(defense);
         }
     }
-    let speeds = actor.movement.value.iter().flatten().filter_map(|speed| {
-        let label = speed.movement_type.value.as_deref()?;
-        let value = speed.feet.value.as_ref()?;
-        Some(fact_value(sentence_case(label), format!("{value} ft.")))
-    });
-    let mut movement = Vec::new();
-    if let Some(feet) = &actor.land_speed.value {
-        movement.push(fact_value("Land", format!("{feet} ft.")));
-    }
-    movement.extend(speeds);
-    if !movement.is_empty() {
-        rows.push(row("Speed", movement));
-    }
     for (label, value) in [
         ("Hardness", &actor.hardness),
         ("Ritual DC", &actor.ritual_difficulty_class),
@@ -376,7 +363,6 @@ pub(super) fn defenses(actor: &ActorPresentationView) -> Vec<SheetRowView> {
         }
     }
     for (label, value) in [
-        ("Movement details", &actor.movement_details),
         ("Perception details", &actor.perception_details),
         ("Armor Class notes", &actor.defense_notes.armor_class),
         ("Hit Point notes", &actor.defense_notes.hit_points),
@@ -409,6 +395,29 @@ pub(super) fn defenses(actor: &ActorPresentationView) -> Vec<SheetRowView> {
         })
         .collect();
     rows.extend(senses);
+    rows
+}
+
+pub(super) fn movement(actor: &ActorPresentationView) -> Vec<SheetRowView> {
+    let land = actor
+        .land_speed
+        .value
+        .as_ref()
+        .map(|feet| format!("{feet} ft."));
+    let mut facts = Vec::new();
+    if let Some(land) = &land {
+        facts.push(fact_value("Land", land));
+    }
+    facts.extend(actor.movement.value.iter().flatten().filter_map(|speed| {
+        let label = speed.movement_type.value.as_deref()?;
+        let value = speed.feet.value.as_ref()?;
+        Some(fact_value(sentence_case(label), format!("{value} ft.")))
+    }));
+    let mut rows = Vec::new();
+    if !facts.is_empty() {
+        rows.push(compact_row("Speed", land, facts));
+    }
+    append_text(&mut rows, "Movement details", &actor.movement_details);
     rows
 }
 

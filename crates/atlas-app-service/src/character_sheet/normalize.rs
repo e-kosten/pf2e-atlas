@@ -49,6 +49,7 @@ pub(super) struct ImportOccurrence {
     pub(super) worn: Option<bool>,
     pub(super) placement: owned::Placement,
     pub(super) facts: Vec<SheetFactView>,
+    pub(super) strike: Option<atlas_app_model::SheetStrikeView>,
 }
 
 impl ImportOccurrence {
@@ -65,6 +66,7 @@ impl ImportOccurrence {
             worn: None,
             placement: owned::Placement::Typed,
             facts: Vec::new(),
+            strike: None,
         }
     }
 }
@@ -136,6 +138,7 @@ pub(super) fn occurrences(model: &NormalizedImport) -> Vec<owned::Occurrence<'_>
                 parent: source.parent.clone(),
                 placement: source.placement,
                 facts,
+                strike: source.strike.clone(),
                 rendered_as_activity: false,
                 active_shield,
             })

@@ -97,6 +97,7 @@ pub(super) fn prepare_mechanics(actor: &CharacterSource, authored_pregen: bool) 
         }),
         armor_class: armor_class.map(base_total),
         shield: None,
+        movement: Vec::new(),
     };
 
     let save_ranks = class
@@ -244,6 +245,7 @@ pub(super) fn load<'a>(
         authored: true,
         items,
         defenses: actor_facts::defenses(presentation),
+        movement: actor_facts::movement(presentation),
         profile: actor_facts::published_profile(presentation),
         biography: actor_facts::biography(record.key(), content, source_fingerprint),
         actions,
@@ -849,7 +851,11 @@ fn activity_rows(
         .iter()
         .copied()
         .filter(|activity| activity.kind == Kind::Strike)
-        .map(activity_row)
+        .map(|activity| {
+            let mut row = activity_row(activity);
+            row.strike = Some(super::strikes::authored(activity));
+            row
+        })
         .collect();
     let actions = activities
         .iter()
@@ -923,7 +929,9 @@ pub(super) fn activity_row(activity: &atlas_app_model::ActorActivityView) -> She
             ("Usage", activity.usage.clone()),
             (
                 "Attack",
-                activity.attack.value.as_ref().map(ToString::to_string),
+                (activity.kind != atlas_app_model::ActorActivityKindView::Strike)
+                    .then(|| activity.attack.value.as_ref().map(ToString::to_string))
+                    .flatten(),
             ),
             (
                 "DC",
@@ -961,7 +969,13 @@ pub(super) fn activity_row(activity: &atlas_app_model::ActorActivityView) -> She
             ),
         ],
     );
-    for damage in activity.damage.value.iter().flatten() {
+    for damage in activity
+        .damage
+        .value
+        .iter()
+        .flatten()
+        .filter(|_| activity.kind != atlas_app_model::ActorActivityKindView::Strike)
+    {
         if let Some(formula) = &damage.formula.value {
             let display = damage.damage_type.value.as_ref().map_or_else(
                 || formula.clone(),

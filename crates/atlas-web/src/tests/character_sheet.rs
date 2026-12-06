@@ -148,6 +148,7 @@ async fn sheet_wire_preserves_layout_roles_and_omits_absent_optional_fields() {
     let raw = json!({"success":true,"build":{
         "name":"Layout wire example","level":4,"class":"Wizard","abilities":{"int":18},
         "acTotal":{"acTotal":19},"proficiencies":{"reflex":2},
+        "attributes":{"speed":0,"speedBonus":0},
         "feats":[["Assurance","Athletics","Skill Feat",2]],
         "specials":[],"spellCasters":[],
         "equipment":[["Container",0,"bag","Custom state"]],
@@ -194,12 +195,7 @@ async fn sheet_wire_preserves_layout_roles_and_omits_absent_optional_fields() {
         .collect();
     assert_eq!(
         stats,
-        [
-            "Attributes",
-            "Defenses & movement",
-            "Perception & saves",
-            "Skills"
-        ]
+        ["Attributes", "Defenses", "Perception & saves", "Skills"]
     );
     let attributes = &section("stats")["groups"][0];
     assert_eq!(attributes["kind"], "attributes");
@@ -234,13 +230,14 @@ async fn sheet_wire_preserves_layout_roles_and_omits_absent_optional_fields() {
         json!({"label":"Quantity","value":"0","role":"quantity"})
     );
     assert_eq!(bag["rows"][1]["facts"][1]["role"], "state");
+    let movement = &body["sheet"]["status"]["movement"][0];
+    assert_eq!(movement["label"], "Speed");
+    assert_eq!(movement["summary_value"], "0 ft.");
+    assert_eq!(movement["occurrence_id"], "movement-0");
     let attack = &section("actions")["groups"][0]["rows"][0];
     assert_eq!(attack["label"], "Dagger");
     assert_eq!(attack["action_cost"]["glyph"], "one_action");
-    assert_eq!(
-        attack["facts"][0],
-        json!({"label":"Attack","value":"+0","role":"primary"})
-    );
+    assert_eq!(attack["strike"], json!({"attack":0,"damage":[]}));
 }
 
 #[tokio::test]

@@ -275,7 +275,7 @@ fn prepared_languages<'a>(
 }
 
 pub(super) fn import_defenses(sheet: &PathbuilderSheet) -> Vec<SheetRowView> {
-    let mut rows = defenses(sheet, None);
+    let mut rows: Vec<_> = armor_class(sheet).into_iter().collect();
     if let Some(resistances) = text_list(&sheet.resistances) {
         rows.push(compact_row("Resistances", Some(resistances), Vec::new()));
     }
@@ -283,50 +283,51 @@ pub(super) fn import_defenses(sheet: &PathbuilderSheet) -> Vec<SheetRowView> {
 }
 
 fn defenses(sheet: &PathbuilderSheet, hp: Option<SheetRowView>) -> Vec<SheetRowView> {
-    let mut vitals = Vec::new();
-    if let Some(ac) = value(&sheet.ac_total) {
-        let mut facts = Vec::new();
-        add_facts(
-            &mut facts,
-            [
-                ("Total", shown(&ac.ac_total)),
-                ("Proficiency", signed(&ac.ac_prof_bonus)),
-                ("Ability", signed(&ac.ac_ability_bonus)),
-                ("Item", signed(&ac.ac_item_bonus)),
-                ("Shield bonus", signed(&ac.shield_bonus)),
-            ],
-        );
-        vitals.push(compact_row("AC", shown(&ac.ac_total), facts));
-    }
-    if let Some(attributes) = value(&sheet.attributes) {
-        vitals.extend(hp);
-        let total_speed = value(&attributes.speed)
-            .zip(value(&attributes.speed_bonus))
-            .and_then(|(base, bonus)| base.checked_add(*bonus));
-        let mut speed = Vec::new();
-        add_facts(
-            &mut speed,
-            [
-                ("Total", total_speed.map(|speed| format!("{speed} ft."))),
-                (
-                    "Base",
-                    value(&attributes.speed).map(|speed| format!("{speed} ft.")),
-                ),
-                (
-                    "Bonus",
-                    value(&attributes.speed_bonus).map(|bonus| format!("{bonus:+} ft.")),
-                ),
-            ],
-        );
-        if !speed.is_empty() {
-            vitals.push(compact_row(
-                "Speed",
-                total_speed.map(|speed| format!("{speed} ft.")),
-                speed,
-            ));
-        }
-    }
-    vitals
+    armor_class(sheet)
+        .into_iter()
+        .chain(hp.filter(|_| value(&sheet.attributes).is_some()))
+        .chain(import_movement(sheet))
+        .collect()
+}
+
+fn armor_class(sheet: &PathbuilderSheet) -> Option<SheetRowView> {
+    let ac = value(&sheet.ac_total)?;
+    let mut facts = Vec::new();
+    add_facts(
+        &mut facts,
+        [
+            ("Total", shown(&ac.ac_total)),
+            ("Proficiency", signed(&ac.ac_prof_bonus)),
+            ("Ability", signed(&ac.ac_ability_bonus)),
+            ("Item", signed(&ac.ac_item_bonus)),
+            ("Shield bonus", signed(&ac.shield_bonus)),
+        ],
+    );
+    Some(compact_row("AC", shown(&ac.ac_total), facts))
+}
+
+pub(super) fn import_movement(sheet: &PathbuilderSheet) -> Option<SheetRowView> {
+    let attributes = value(&sheet.attributes)?;
+    let total = value(&attributes.speed)
+        .zip(value(&attributes.speed_bonus))
+        .and_then(|(base, bonus)| base.checked_add(*bonus))
+        .map(|speed| format!("{speed} ft."));
+    let mut facts = Vec::new();
+    add_facts(
+        &mut facts,
+        [
+            ("Total", total.clone()),
+            (
+                "Base",
+                value(&attributes.speed).map(|speed| format!("{speed} ft.")),
+            ),
+            (
+                "Bonus",
+                value(&attributes.speed_bonus).map(|bonus| format!("{bonus:+} ft.")),
+            ),
+        ],
+    );
+    (!facts.is_empty()).then(|| compact_row("Speed", total, facts))
 }
 
 pub(super) fn hp_row(

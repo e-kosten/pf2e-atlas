@@ -1581,7 +1581,10 @@ fn character_sheet_review_preserves_occurrences_and_detects_same_count_changes()
             .iter()
             .find(|row| row.label == "Dagger")
             .unwrap()
-            .facts
+            .strike
+            .as_ref()
+            .unwrap()
+            .damage
             .iter()
             .find(|fact| fact.label == "Damage type")
             .unwrap()

@@ -1,3 +1,4 @@
+import { Fragment } from "react";
 import { Collapse } from "antd";
 import type { SheetSpellRankView } from "../../generated/atlas";
 import { ReferenceHelpLink } from "../records/ReferenceHelp";
@@ -56,37 +57,38 @@ export function CharacterSpellRanks({
                 const navigation =
                   spell.navigation ?? (key ? rootNavigation(key) : null);
                 return (
-                  <span
-                    key={i}
-                    id={
-                      anchorPrefix
-                        ? `${anchorPrefix}-${spellRowId(groupKey, index, list, i)}`
-                        : undefined
-                    }
-                    tabIndex={-1}
-                  >
+                  <Fragment key={i}>
                     {i > 0 && ", "}
-                    <ReferenceHelpLink
-                      help={
-                        navigation
-                          ? {
-                              definition_key: null,
-                              destination: {
-                                kind: "record",
-                                navigation,
-                              },
-                            }
-                          : null
+                    <span
+                      id={
+                        anchorPrefix
+                          ? `${anchorPrefix}-${spellRowId(groupKey, index, list, i)}`
+                          : undefined
                       }
-                      generation={generation}
+                      tabIndex={-1}
                     >
-                      {spell.label}
-                    </ReferenceHelpLink>
-                    {spell.count > 1 && ` ×${spell.count}`}
-                    {spell.expended && (
-                      <span className="character-secondary"> (expended)</span>
-                    )}
-                  </span>
+                      <ReferenceHelpLink
+                        help={
+                          navigation
+                            ? {
+                                definition_key: null,
+                                destination: {
+                                  kind: "record",
+                                  navigation,
+                                },
+                              }
+                            : null
+                        }
+                        generation={generation}
+                      >
+                        {spell.label}
+                      </ReferenceHelpLink>
+                      {spell.count > 1 && ` ×${spell.count}`}
+                      {spell.expended && (
+                        <span className="character-secondary"> (expended)</span>
+                      )}
+                    </span>
+                  </Fragment>
                 );
               })}
             </SpellListRow>

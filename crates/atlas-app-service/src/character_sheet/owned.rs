@@ -16,6 +16,7 @@ pub(super) struct Occurrence<'a> {
     pub(super) parent: Option<String>,
     pub(super) placement: Placement,
     pub(super) facts: Vec<SheetFactView>,
+    pub(super) strike: Option<atlas_app_model::SheetStrikeView>,
     pub(super) rendered_as_activity: bool,
     pub(super) active_shield: Option<bool>,
 }
@@ -166,43 +167,33 @@ pub(super) fn assemble(items: Vec<Occurrence<'_>>, fingerprint: Option<&str>) ->
             }
             _ if parent.is_some() => output.gear.push((parent, display)),
             (Some(Item::WeaponSource(_)), _) | (_, Placement::Weapon) => {
-                let mut strike_facts: Vec<_> = display
+                display
                     .facts
-                    .extract_if(.., |fact| fact.role == Some(SheetFactRole::Primary))
-                    .collect();
-                if strike_facts.is_empty()
-                    && matches!(
+                    .retain(|fact| fact.role != Some(SheetFactRole::Primary));
+                let presentation = entry.strike.or_else(|| {
+                    if matches!(
                         physical.carry,
                         Some(EquippedDataCarryType::Held | EquippedDataCarryType::Worn)
-                    )
-                    && let Some(item) = item
-                    && let (Some(dice), Some(faces)) = (
-                        item.weapon_damage_dice().value(),
-                        item.weapon_damage_die_faces().value(),
-                    )
-                    && dice.as_u64().is_some_and(|dice| dice > 0)
-                {
-                    let kind = item
-                        .weapon_damage_type()
-                        .value()
-                        .and_then(crate::presentation::source_token)
-                        .unwrap_or_default();
-                    strike_facts.push(fact_value(
-                        "Base damage",
-                        format!("{dice}d{faces} {kind}").trim(),
-                    ));
-                }
-                if !strike_facts.is_empty() {
-                    let mut strike = row(&display.label, strike_facts);
+                    ) {
+                        super::strikes::base(item?)
+                    } else {
+                        None
+                    }
+                });
+                if let Some(presentation) = presentation {
+                    let mut strike = row(&display.label, Vec::new());
+                    strike.strike = Some(presentation);
                     strike.navigation.clone_from(&display.navigation);
                     strike.record_key.clone_from(&display.record_key);
                     strike.action_cost = Some(crate::presentation::casting_cost("1"));
                     output.strikes.push(strike);
                 }
+                inventory::summarize_equipment(&mut display);
                 output.weapons.push(display);
             }
             (Some(Item::ArmorSource(_) | Item::ShieldSource(_)), _) | (_, Placement::Armor) => {
-                output.armor.push(display)
+                inventory::summarize_equipment(&mut display);
+                output.armor.push(display);
             }
             (Some(Item::AmmoSource(_)), _) => output.ammunition.push(display),
             (

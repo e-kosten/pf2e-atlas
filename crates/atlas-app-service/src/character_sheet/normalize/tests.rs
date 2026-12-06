@@ -351,30 +351,18 @@ fn weapon_normalization_preserves_owned_runes_and_leaves_out_computed_attack() {
             .unwrap()
             .rows[0]
     };
-    let weapon = row("Weapons");
-    assert!(
-        weapon
-            .facts
-            .iter()
-            .any(|fact| fact.label == "Runes" && fact.value == "flaming")
+    let weapon = row("Weapons").equipment_summary.as_ref().unwrap();
+    assert_eq!(weapon.identity.as_deref(), Some("+2 striking"));
+    assert_eq!(
+        weapon.properties.as_deref(),
+        Some("flaming · custom Rune · Low-grade cold iron")
     );
+    let strike = row("Strikes").strike.as_ref().unwrap();
     assert!(
-        weapon
-            .facts
+        strike
+            .damage
             .iter()
-            .any(|fact| fact.label == "Other runes" && fact.value == "custom Rune")
-    );
-    assert!(
-        weapon
-            .facts
-            .iter()
-            .any(|fact| fact.label == "Potency" && fact.value == "+2")
-    );
-    assert!(
-        row("Strikes")
-            .facts
-            .iter()
-            .any(|fact| fact.label == "Damage die" && fact.value == "2d8")
+            .any(|fact| fact.label == "Weapon damage" && fact.value == "2d8+4 slashing")
     );
 }
 

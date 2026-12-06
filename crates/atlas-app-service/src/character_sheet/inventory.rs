@@ -2,6 +2,7 @@ use super::*;
 use crate::pathbuilder_sheet::{
     ImportedArmor, ImportedContainer, ImportedEquipment, ImportedWeapon,
 };
+use atlas_app_model::SheetEquipmentSummaryView;
 use atlas_domain::RecordKind;
 use atlas_foundry_model::{FoundryDocumentSource, generated::ItemSourcePF2e};
 use atlas_record::source_record::{ItemSourceView, SourceBackedRecord};
@@ -14,14 +15,16 @@ pub(super) fn definition_facts(item: &ItemSourcePF2e) -> Vec<SheetFactView> {
         _ => None,
     };
     let mut facts = Vec::new();
+    if let Some(bulk) = view.physical_bulk().value() {
+        let mut fact = role_fact(SheetFactRole::ItemDefinition, "Base item Bulk", bulk);
+        if bulk.as_f64() == Some(0.1) {
+            fact.display_value = Some("L".into());
+        }
+        facts.push(fact);
+    }
     add_role_facts(
         &mut facts,
         [
-            (
-                SheetFactRole::ItemDefinition,
-                "Base item Bulk",
-                view.physical_bulk().value().map(ToString::to_string),
-            ),
             (
                 SheetFactRole::ItemDefinition,
                 "Base container capacity",
@@ -44,6 +47,64 @@ pub(super) fn definition_facts(item: &ItemSourcePF2e) -> Vec<SheetFactView> {
         ],
     );
     facts
+}
+
+pub(super) fn summarize_equipment(row: &mut SheetRowView) {
+    let take = |facts: &mut Vec<SheetFactView>, label: &str| {
+        facts
+            .iter()
+            .position(|fact| fact.label == label)
+            .map(|index| facts.remove(index).value)
+    };
+    let facts = &mut row.facts;
+    let carried_worn = facts
+        .iter()
+        .any(|fact| fact.label == "Carry" && fact.value == "Worn");
+    if let Some(index) = facts.iter().position(|fact| fact.label == "Worn") {
+        if carried_worn && facts[index].value == "Yes" {
+            facts.remove(index);
+        } else {
+            let worn = &mut facts[index];
+            worn.role = Some(SheetFactRole::State);
+            worn.display_value = Some(
+                if worn.value == "Yes" {
+                    "Worn"
+                } else {
+                    "Not worn"
+                }
+                .into(),
+            );
+        }
+    }
+    let base = take(facts, "Base weapon")
+        .or_else(|| take(facts, "Base armor"))
+        .filter(|base| !base.eq_ignore_ascii_case(&row.label));
+    let potency = take(facts, "Potency").filter(|value| value != "+0");
+    let fundamental = take(facts, "Striking").or_else(|| take(facts, "Resilient"));
+    let material = take(facts, "Material").map(|material| material.replace('-', " "));
+    let grade = take(facts, "Grade");
+    let material = match (material, grade) {
+        (Some(material), Some(grade)) => Some(format!("{grade}-grade {}", material.to_lowercase())),
+        (material, grade) => material.or(grade),
+    };
+    let identity = [potency, fundamental.map(|value| value.to_lowercase()), base]
+        .into_iter()
+        .flatten()
+        .collect::<Vec<_>>()
+        .join(" ");
+    let runes = take(facts, "Runes");
+    let other_runes = take(facts, "Other runes");
+    let properties = [runes, other_runes, material]
+        .into_iter()
+        .flatten()
+        .collect::<Vec<_>>()
+        .join(" · ");
+    if !identity.is_empty() || !properties.is_empty() {
+        row.equipment_summary = Some(SheetEquipmentSummaryView {
+            identity: (!identity.is_empty()).then_some(identity),
+            properties: (!properties.is_empty()).then_some(properties),
+        });
+    }
 }
 
 pub(super) fn typed_item_facts(item: ItemSourceView<'_>) -> Vec<SheetFactView> {
@@ -228,7 +289,7 @@ impl<'a> ItemResolver<'a> {
         self.checked
     }
 
-    fn item(&self, key: &RecordKey) -> Option<&ItemSourcePF2e> {
+    pub(super) fn item(&self, key: &RecordKey) -> Option<&ItemSourcePF2e> {
         self.checked.get(key)?.as_deref()
     }
 
@@ -600,7 +661,7 @@ pub(super) fn formulas(
         .collect()
 }
 
-fn damage_type(value: &str) -> &str {
+pub(super) fn damage_type(value: &str) -> &str {
     match value {
         "B" => "Bludgeoning",
         "P" => "Piercing",

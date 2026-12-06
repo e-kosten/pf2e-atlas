@@ -57,9 +57,19 @@
 
 .character-inventory__equipment > li {
   display: grid;
-  gap: var(--space-group);
-  padding-block: var(--space-group);
+  gap: var(--space-micro);
+  padding-block: var(--space-control);
   border-block-start: 1px solid var(--line);
+}
+
+.character-inventory__identity,
+.character-inventory__properties {
+  margin: 0;
+}
+
+.character-inventory__properties {
+  color: var(--muted);
+  font-size: var(--sheet-detail-size);
 }
 
 .character-inventory__item-heading {
@@ -70,25 +80,25 @@
   gap: var(--space-control) var(--space-group);
 }
 
-.character-inventory__readouts {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(7rem, 100%), 1fr));
-  gap: var(--space-control) var(--space-group);
+.character-inventory__item-meta {
+  display: flex;
+  flex-wrap: wrap;
+  column-gap: var(--space-control);
 }
 
-.character-inventory__readouts > div {
-  display: block;
+.character-inventory__item-state dt {
+  position: absolute;
+  inline-size: 1px;
+  block-size: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
 }
 
-.character-inventory__readouts dd {
-  margin-block-start: var(--space-micro);
-  font-size: var(--sheet-body-size);
-  font-weight: 600;
-}
-
+.character-inventory__readouts,
 .character-inventory__supporting {
-  padding-block-start: var(--space-control);
-  border-block-start: 1px solid var(--split);
+  column-gap: var(--space-control);
+  row-gap: 0;
 }
 
 .character-inventory__container-facts {
@@ -153,9 +163,7 @@
     grid-column: 3;
   }
 
-  .character-inventory__gear
-    :is(.character-inventory__quantity, .character-inventory__state)
-    dt {
+  .character-inventory__gear .character-inventory__quantity dt {
     position: absolute;
     inline-size: 1px;
     block-size: 1px;

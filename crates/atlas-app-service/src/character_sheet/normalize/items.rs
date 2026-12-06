@@ -231,12 +231,24 @@ impl<'a> Items<'a> {
             if let Some(base) = base {
                 entry.record_key = self.find(base, &["weapon"])?;
             }
+            let definition = entry
+                .record_key
+                .as_ref()
+                .and_then(|key| self.resolver.item(key))
+                .map(atlas_record::source_record::ItemSourceView::from);
+            let damage_type = text(&weapon.damage_type).and_then(weapon_damage_type);
+            entry.strike = crate::character_sheet::strikes::imported(
+                weapon,
+                definition,
+                text(&weapon.striking).and_then(striking),
+                damage_type.as_ref().and_then(Value::as_str),
+            );
             let mut system = quantity(value(&weapon.quantity).copied());
             let mut damage = Map::new();
             if let Some(die) = text(&weapon.die).and_then(weapon_die) {
                 damage.insert("die".into(), json!(die));
             }
-            if let Some(damage_type) = text(&weapon.damage_type).and_then(weapon_damage_type) {
+            if let Some(damage_type) = damage_type {
                 damage.insert("damageType".into(), damage_type);
             }
             // Signed damage modifiers and the total dice count are exported

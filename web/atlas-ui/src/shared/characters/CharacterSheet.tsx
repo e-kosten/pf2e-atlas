@@ -1,6 +1,13 @@
 import { Button, Collapse, Tabs, Typography } from "antd";
 import { useQuery } from "@tanstack/react-query";
-import { useId, useLayoutEffect, useMemo, useState, type ReactNode } from "react";
+import {
+  useId,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
 import { getCharacterImportDetails, getCharacterSheet } from "../../api/atlasApi";
 import type {
   CharacterSheetView,
@@ -17,7 +24,7 @@ import { referenceQueryMeta } from "../queries/referenceQueries";
 import { ReferenceHelpLink } from "../records/ReferenceHelp";
 import { landReadingTarget } from "../records/landReadingTarget";
 import { FactRow } from "../records/presentationFacts";
-import { ValueExplanation } from "../ui/ValueExplanation";
+import { ValueExplanation, type ValueExplanationHandle } from "../ui/ValueExplanation";
 import { LoadingStatus } from "../ui/LoadingStatus";
 
 import { CharacterSpellRanks } from "./CharacterSpellRanks";
@@ -30,7 +37,7 @@ import {
   type SheetPresentation,
 } from "./CharacterSheetParts";
 import { CharacterStatus } from "./CharacterStatus";
-import { CharacterFind, sheetGroupKey } from "./CharacterFind";
+import { CharacterFind, sheetGroupKey, type CharacterFindMatch } from "./CharacterFind";
 
 type SheetTab = SheetSectionKind | "details" | "review";
 
@@ -75,7 +82,12 @@ export function CharacterSheet({
   // Revision-keyed sheet reads can briefly unmount the Magic pane during a refresh.
   const [openPreparations, setOpenPreparations] = useState<string[]>([]);
   const anchorPrefix = useId();
-  const [landing, setLanding] = useState<string>();
+  const [landing, setLanding] = useState<{
+    match: CharacterFindMatch;
+    scope: string;
+  }>();
+  const movementDetails = useRef<ValueExplanationHandle>(null);
+  const sheetRoot = useRef<HTMLDivElement>(null);
   const draftId = useId();
   const characterKey = saved?.character_key;
   const revision = saved?.character_revision;
@@ -100,9 +112,11 @@ export function CharacterSheet({
     meta: referenceQueryMeta,
   });
   const sheet = draftSheet ?? sheetQuery.data?.sheet;
+  const scope = JSON.stringify([characterKey ?? sheet?.name, revision, generation]);
+  const findMatch = landing?.scope === scope ? landing.match : undefined;
   const defenseRows = sheet?.sections
     .find((section) => section.kind === "stats")
-    ?.groups.find((group) => group.label === "Defenses & movement")?.rows;
+    ?.groups.find((group) => group.label === "Defenses")?.rows;
   const hpRow = defenseRows?.find((row) => row.label === "Max HP");
   const acRow = defenseRows?.find((row) => row.label === "AC");
   const hasSheetFacts = Boolean(
@@ -151,20 +165,34 @@ export function CharacterSheet({
   );
 
   useLayoutEffect(() => {
-    if (!landing) return;
+    if (!findMatch) return;
+    let highlighted: HTMLElement | undefined;
     const frame = requestAnimationFrame(() => {
-      const target = document.getElementById(`${anchorPrefix}-${landing}`);
+      const targetId = `${anchorPrefix}-${findMatch.rowId}`;
+      const target = document.getElementById(
+        findMatch.movementNote ? `${anchorPrefix}-movement` : targetId,
+      );
       if (!target) return;
       target.focus({ preventScroll: true });
       const boundary = target.closest<HTMLElement>(
-        '[role="dialog"], .atlas-app__content',
+        '[role="dialog"], .reference-reader__scroll, .atlas-app__content',
       );
       if (boundary) landReadingTarget(target, boundary);
       else target.scrollIntoView({ block: "nearest" });
-      setLanding(undefined);
+      if (findMatch.movementNote) {
+        movementDetails.current?.openAt(targetId);
+        return;
+      }
+      highlighted = target.closest(".character-magic__ranks")
+        ? target
+        : (target.closest<HTMLElement>("li, [data-character-row]") ?? target);
+      highlighted.dataset.characterFindHit = "";
     });
-    return () => cancelAnimationFrame(frame);
-  }, [anchorPrefix, landing, openPreparations, selectedTab]);
+    return () => {
+      cancelAnimationFrame(frame);
+      if (highlighted) delete highlighted.dataset.characterFindHit;
+    };
+  }, [anchorPrefix, findMatch]);
 
   async function retryRead(refetch: () => Promise<unknown>) {
     if (!refreshCharacter || (await refreshCharacter()) === revision) await refetch();
@@ -197,7 +225,7 @@ export function CharacterSheet({
           {groups.map((group, index) => {
             const key = sheetGroupKey(group.label, index);
             const rows =
-              group.label === "Defenses & movement"
+              group.label === "Defenses"
                 ? group.rows.filter(
                     (row) =>
                       !(
@@ -216,6 +244,7 @@ export function CharacterSheet({
                 anchorPrefix={anchorPrefix}
                 onRuleTarget={onRuleTarget}
                 actionGroup={kind === "actions"}
+                checksGroup={kind === "stats"}
               >
                 {group.spell_ranks?.length ? (
                   <CharacterSpellRanks
@@ -314,6 +343,7 @@ export function CharacterSheet({
   };
   return (
     <div
+      ref={sheetRoot}
       className={`character-sheet character-sheet--shared${documentFlow ? " character-sheet--document" : ""}`}
     >
       {sheet?.status && (
@@ -323,12 +353,14 @@ export function CharacterSheet({
           acRow={acRow}
           anchorPrefix={anchorPrefix}
           includeHp={!encounter}
+          movementDetails={movementDetails}
+          highlightedNote={findMatch?.movementNote ? findMatch.rowId : undefined}
         />
       )}
       {sheet && hasSheetFacts && (
         <div className="character-sheet__toolbar">
           <CharacterFind
-            key={JSON.stringify([characterKey ?? sheet.name, revision, generation])}
+            key={scope}
             sheet={sheet}
             excludeRowId={
               encounter && sheet.status.max_hp !== undefined
@@ -337,14 +369,14 @@ export function CharacterSheet({
             }
             sectionLabels={characterSectionLabels}
             onMatch={(match) => {
-              setSelected(match.section);
+              if (match.section !== "status") setSelected(match.section);
               if (match.preparedGroup) {
                 const group = match.preparedGroup;
                 setOpenPreparations((current) =>
                   current.includes(group) ? current : [...current, group],
                 );
               }
-              setLanding(match.rowId);
+              setLanding({ match, scope });
             }}
           />
         </div>
@@ -354,7 +386,30 @@ export function CharacterSheet({
           className="character-sheet__tabs"
           size="small"
           activeKey={selectedTab}
-          onChange={(tab) => setSelected(tab as SheetTab)}
+          onChange={(tab) => {
+            setLanding(undefined);
+            setSelected(tab as SheetTab);
+            requestAnimationFrame(() => {
+              const root = sheetRoot.current;
+              const nav = root?.querySelector<HTMLElement>(".ant-tabs-nav");
+              const pane = root?.querySelector(
+                ".ant-tabs-content-active .character-sheet__pane",
+              );
+              const scroll = root
+                ?.closest(".character-workspace")
+                ?.closest(".atlas-app__content");
+              if (
+                !nav ||
+                !pane ||
+                !scroll ||
+                getComputedStyle(nav).position !== "sticky"
+              )
+                return;
+              const delta =
+                pane.getBoundingClientRect().top - nav.getBoundingClientRect().bottom;
+              if (delta < 0) scroll.scrollTop += delta;
+            });
+          }}
           items={[
             stats,
             ...visibleSections.map((kind) => ({
@@ -423,9 +478,11 @@ function SheetGroup({
   anchorPrefix,
   onRuleTarget,
   actionGroup,
+  checksGroup,
 }: SheetPresentation & {
   group: SheetGroupView;
   actionGroup: boolean;
+  checksGroup: boolean;
   children?: ReactNode;
 }) {
   if (group.kind === "focus_pool") {
@@ -445,7 +502,8 @@ function SheetGroup({
       </p>
     );
   }
-  const skills = group.kind === "skills";
+  const lore = checksGroup && group.label === "Lore";
+  const skills = group.kind === "skills" || lore;
   const quickChecks =
     group.kind === "attributes" || group.label === "Perception & saves";
   const aligned = skills || group.kind === "proficiencies";
@@ -464,20 +522,38 @@ function SheetGroup({
       />
     );
     const key = `${row.label}-${index}`;
-    return compact ? <div key={key}>{content}</div> : <li key={key}>{content}</li>;
+    return compact ? (
+      <div key={key} data-character-row>
+        {content}
+      </div>
+    ) : (
+      <li key={key}>{content}</li>
+    );
   });
+  const strikes = actionGroup && group.rows.some((row) => row.strike);
   return (
     <section
-      aria-label={quickChecks ? group.label : undefined}
+      aria-label={quickChecks || skills ? group.label : undefined}
       className={
-        skills
-          ? "character-sheet__skills"
-          : quickChecks
-            ? "character-sheet__quick-checks"
-            : undefined
+        lore
+          ? "character-sheet__skills character-sheet__lore"
+          : skills
+            ? "character-sheet__skills"
+            : quickChecks
+              ? "character-sheet__quick-checks"
+              : undefined
       }
     >
-      {!quickChecks && <h3>{group.label}</h3>}
+      {!quickChecks && (
+        <h3 className={skills ? "sr-only" : undefined}>{group.label}</h3>
+      )}
+      {strikes && (
+        <div className="character-sheet__strike-labels" aria-hidden="true">
+          <span>Strike</span>
+          <span>Attack</span>
+          <span>Damage</span>
+        </div>
+      )}
       {items.length > 0 &&
         (compact ? (
           <div className="record-fact-list">{items}</div>
@@ -518,7 +594,11 @@ function SheetRow({
   if (skill) {
     const rank = row.facts.find((fact) => fact.label === "Rank")?.value;
     const recorded = row.facts.find((fact) => fact.label === "Recorded rank")?.value;
-    const modifier = row.facts.find((fact) => fact.label === "Base modifier")?.value;
+    const modifier =
+      row.facts.find((fact) => fact.label === "Base modifier")?.value ??
+      (rank === "Untrained" && row.summary_value !== "—"
+        ? row.summary_value
+        : undefined);
     const hasDetails = row.facts.some((fact) => fact.label !== "Rank");
     const modifierValue = modifier ? (
       <span className="character-sheet__skill-number">{modifier}</span>
@@ -581,6 +661,45 @@ function SheetRow({
       </ReferenceHelpLink>
     </span>
   );
+  if (row.strike) {
+    const { attack, damage } = row.strike;
+    return (
+      <div className="character-sheet__strike">
+        <strong className="character-sheet__action-title">{label}</strong>
+        {attack !== undefined && (
+          <span
+            className="character-sheet__strike-attack"
+            aria-label={`Attack ${attack >= 0 ? "+" : ""}${attack}`}
+          >
+            <small>Attack</small>
+            <strong>
+              {attack >= 0 ? "+" : ""}
+              {attack}
+            </strong>
+          </span>
+        )}
+        {damage.length > 0 && (
+          <dl className="character-sheet__strike-damage">
+            {damage.map((part, index) => (
+              <div key={index}>
+                <dt
+                  className={
+                    part.label === "Damage" || part.label === "Weapon damage"
+                      ? "character-sheet__strike-ordinary-label"
+                      : undefined
+                  }
+                >
+                  {part.label}
+                </dt>
+                <dd>{part.display_value ?? part.value}</dd>
+              </div>
+            ))}
+          </dl>
+        )}
+        <SheetFacts facts={row.facts} className="character-sheet__strike-context" />
+      </div>
+    );
+  }
   if (action) {
     return (
       <div className="character-sheet__action">

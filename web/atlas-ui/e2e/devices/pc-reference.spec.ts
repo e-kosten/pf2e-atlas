@@ -307,7 +307,7 @@ test("a failed character sheet read can be retried on the same character", async
       page.getByText("Could not load character sheet", { exact: true }),
     ).toBeVisible();
     await activate(page.getByRole("button", { name: "Retry", exact: true }), info);
-    await expect(page.getByText("Maximum HP", { exact: true })).toBeVisible();
+    await expect(page.getByText("Max HP", { exact: true })).toBeVisible();
     await expect(page).toHaveURL(new RegExp(character_key));
   } finally {
     await page.request.delete(`/api/characters/${character_key}`, {
@@ -421,7 +421,7 @@ test("Pathbuilder character rules stay shared between parties and encounters", a
     await expect(
       page.getByRole("tab", { name: "Checks", exact: true }),
     ).toHaveAttribute("aria-selected", "true");
-    await expect(page.getByText("Maximum HP", { exact: true })).toBeVisible();
+    await expect(page.getByText("Max HP", { exact: true })).toBeVisible();
     await expect(
       page.getByRole("tab", { name: "Rule links", exact: true }),
     ).toHaveCount(0);
@@ -472,7 +472,11 @@ test("Pathbuilder character rules stay shared between parties and encounters", a
     const profile = page.getByRole("tabpanel", { name: "Profile", exact: true });
     await expect(profile.getByText("Intelligence", { exact: true })).toBeVisible();
     await expect(profile.getByText("Key ability", { exact: true })).toBeFocused();
+    await expect(profile.locator("[data-character-find-hit]")).toContainText(
+      "Key ability",
+    );
     await activate(page.getByRole("tab", { name: "Checks", exact: true }), info);
+    await expect(page.locator("[data-character-find-hit]")).toHaveCount(0);
     await activate(
       page.getByRole("button", { name: "Show maximum HP calculation" }),
       info,
@@ -486,7 +490,7 @@ test("Pathbuilder character rules stay shared between parties and encounters", a
     ).toBeVisible();
     await activate(breakdown.getByRole("button", { name: "Close explanation" }), info);
     await expect(
-      checks.getByRole("heading", { name: "Skills", exact: true }),
+      checks.getByRole("region", { name: "Skills", exact: true }),
     ).toBeVisible();
     await expect(checks.getByRole("link", { name: "Jump to Skills" })).toHaveCount(0);
     await page.getByLabel("Find in character", { exact: true }).fill("Rope");
@@ -850,7 +854,7 @@ test("an empty saved sheet imports into the same character and returns focus", a
     await expect(dialog).toBeHidden();
     await expect(page).toHaveURL(new RegExp(`/characters/${character_key}/?$`));
     const checks = await expectSharedChecks(page);
-    await expect(page.getByText("Maximum HP", { exact: true })).toBeVisible();
+    await expect(page.getByText("Max HP", { exact: true })).toBeVisible();
     await expect(opener).toHaveCount(0);
     await expect(checks.getByText(/^Imported\b/)).toHaveCount(0);
     await expect(page.getByRole("button", { name: "Character actions" })).toBeFocused();
@@ -979,7 +983,7 @@ test("Characters imports and manual PCs can be used in encounters", async ({
       drawer.getByRole("tab", { name: "Checks", exact: true }),
     ).toHaveAttribute("aria-selected", "true");
     await expectSharedChecks(drawer);
-    await expect(drawer.getByText("Maximum HP", { exact: true })).toHaveCount(0);
+    await expect(drawer.getByText("Max HP", { exact: true })).toHaveCount(0);
     const encounterRules = await openRuleLinks(drawer, info);
     await expect(
       encounterRules.getByRole("heading", { name: /^Features/ }),
@@ -1977,5 +1981,44 @@ test("Magic keeps the spell list readable and reveals preparations at their expo
     await expect(preparedSpells).toHaveAttribute("aria-expanded", "true");
     await expect(preparedRow.getByText(/^Force Barrage\s*×2$/)).toBeFocused();
     await activate(preparedSpells, info);
+  }
+});
+
+test("character Find marks Speed in status without leaving the selected tab", async ({
+  page,
+}, info) => {
+  const json = exportedCharacter(`Movement ${info.project.name} ${Date.now()}`);
+  const build = JSON.parse(json);
+  Object.assign(build.build.attributes, { speed: 25, speedBonus: 5 });
+  const source = JSON.stringify(build);
+  const preview = await page.request.post("/api/characters/pathbuilder/preview", {
+    data: { json: source },
+  });
+  expect(preview.ok()).toBeTruthy();
+  const { artifact_generation } = await preview.json();
+  const saved = await page.request.post("/api/characters/pathbuilder", {
+    data: {
+      json: source,
+      request_id: crypto.randomUUID(),
+      expected_artifact_generation: artifact_generation,
+    },
+  });
+  expect(saved.ok()).toBeTruthy();
+  const { character_key } = await saved.json();
+  try {
+    await page.goto(`/characters/${character_key}`);
+    await activate(page.getByRole("tab", { name: "Inventory", exact: true }), info);
+    const inventory = page.getByRole("tabpanel", { name: "Inventory", exact: true });
+    await expect(inventory).toBeVisible();
+    await page.getByRole("textbox", { name: "Find in character" }).fill("Speed");
+    const results = page.getByRole("list", { name: "Character search results" });
+    await activate(results.getByRole("button", { name: /Speed.*Status/ }), info);
+    await expect(inventory).toBeVisible();
+    const movement = page.getByRole("region", { name: "Status", exact: true });
+    await expect(movement.locator("[data-character-find-hit]")).toContainText("Speed");
+    await expect(movement.locator("[data-character-find-hit]")).toContainText("30 ft.");
+    await expect(movement.locator("[data-character-find-hit]")).toBeInViewport();
+  } finally {
+    await deleteCharacters(page.request, [character_key]);
   }
 });

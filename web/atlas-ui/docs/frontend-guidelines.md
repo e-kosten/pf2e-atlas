@@ -2157,13 +2157,23 @@ boosts have separate supporting sections.
 
 Use the available pane width for reflow. A single equipment or storage group
 fills its track; reserve a second column only when there is content for it.
-Keep quantity and state labels readable when ledger rows stack on narrow panes.
-Sheet reading text uses a relative 16px main/14px detail scale with stronger
-section headings; links inherit their local text size and Ant controls keep
-their standard sizing.
+Keep quantity, carry state and Bulk identifiable when gear rows stack on
+narrow panes. Put fundamental runes on the weapon or armor identity line.
+Keep property runes and material visible as a secondary line. In Actions,
+align attack and damage on wide sheets and keep them with the strike name on
+narrow sheets. The sheet distinguishes a complete weapon damage expression
+from available partial facts and an authored item's base damage.
+
+Let the sheet flow within its host's one scrolling reading area. Keep tabs
+sticky only on a roomy saved page so the identity and status can scroll away.
+Show known HP, AC and Speed as compact peers and let shield durability wrap as
+its own group. Find moves to the exact occurrence, reveals its containing view
+and highlights the occurrence independently of keyboard focus. A result in
+status leaves the active tab selected.
 
 Lead Checks with attributes. Place Perception and saves above the alphabetical
-Skills list. Show the contributing ability by name in modifier breakdowns.
+skill ledger and separate Lore with a divider and a semantic group name. Show
+known untrained modifiers and name the contributing ability in explanations.
 Place the key ability and biographical facts in Profile. Keep imported name or
 level differences visible when the saved character has been edited.
 

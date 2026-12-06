@@ -4,13 +4,19 @@ import {
   useEffect,
   useEffectEvent,
   useId,
+  useImperativeHandle,
   useRef,
   useState,
   type CSSProperties,
   type ReactNode,
+  type Ref,
 } from "react";
 import { InlineIconButton } from "./actions/InlineAction";
 import { restoreOverlayFocus } from "./overlays/restoreOverlayFocus";
+
+export type ValueExplanationHandle = {
+  openAt: (targetId: string) => void;
+};
 
 /** An explanation of readable content; children must not contain other controls. */
 export function ValueExplanation({
@@ -19,12 +25,14 @@ export function ValueExplanation({
   content,
   title,
   iconOnly = false,
+  ref,
 }: {
   children: ReactNode;
   label: string;
   content: ReactNode;
   title?: ReactNode;
   iconOnly?: boolean;
+  ref?: Ref<ValueExplanationHandle>;
 }) {
   const { token } = theme.useToken();
   const [open, setOpen] = useState(false);
@@ -32,7 +40,26 @@ export function ValueExplanation({
   const popup = useRef<HTMLDivElement>(null);
   const popupId = useId();
   const focusAtOpen = useRef<Element | null>(null);
+  const requestedTarget = useRef<string>(undefined);
+  const focusRequestedTarget = () => {
+    const id = requestedTarget.current;
+    const destination = id && popup.current?.ownerDocument.getElementById(id);
+    if (!destination || !popup.current?.contains(destination)) return false;
+    requestedTarget.current = undefined;
+    destination.focus();
+    return true;
+  };
+  useImperativeHandle(ref, () => ({
+    openAt(targetId) {
+      requestedTarget.current = targetId;
+      if (!open || !focusRequestedTarget()) {
+        focusAtOpen.current = trigger.current?.ownerDocument.activeElement ?? null;
+        setOpen(true);
+      }
+    },
+  }));
   const close = () => {
+    requestedTarget.current = undefined;
     restoreOverlayFocus(trigger.current, popup.current);
     setOpen(false);
   };
@@ -73,8 +100,9 @@ export function ValueExplanation({
       afterOpenChange={(next) => {
         // WebKit may leave focus on the previous control after a pointer click.
         // Respect any deliberate focus move made while the opening motion runs.
-        if (next && open && document.activeElement === focusAtOpen.current)
-          popup.current?.focus({ preventScroll: true });
+        if (next && open && document.activeElement === focusAtOpen.current) {
+          if (!focusRequestedTarget()) popup.current?.focus({ preventScroll: true });
+        }
       }}
       content={
         // eslint-disable-next-line jsx-a11y/no-noninteractive-element-interactions -- The focusable nonmodal dialog consumes Escape before its surrounding Drawer.

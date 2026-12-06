@@ -83,8 +83,10 @@ function EquipmentRow({
 }: SheetPresentation & { row: SheetRowView }) {
   const quantity = row.facts.filter((fact) => fact.role === "quantity");
   const primary = row.facts.filter((fact) => fact.role === "primary");
+  const state = row.facts.filter((fact) => fact.role === "state");
   const supporting = row.facts.filter(
-    (fact) => fact.role !== "quantity" && fact.role !== "primary",
+    (fact) =>
+      fact.role !== "quantity" && fact.role !== "primary" && fact.role !== "state",
   );
   return (
     <li>
@@ -92,8 +94,21 @@ function EquipmentRow({
         <h4>
           <SheetLabel row={row} {...presentation} />
         </h4>
-        <SheetFacts facts={quantity} />
+        <div className="character-inventory__item-meta">
+          <SheetFacts facts={state} className="character-inventory__item-state" />
+          <SheetFacts facts={quantity} />
+        </div>
       </div>
+      {row.equipment_summary?.identity && (
+        <p className="character-inventory__identity">
+          {row.equipment_summary.identity}
+        </p>
+      )}
+      {row.equipment_summary?.properties && (
+        <p className="character-inventory__properties">
+          {row.equipment_summary.properties}
+        </p>
+      )}
       <SheetFacts facts={primary} className="character-inventory__readouts" />
       <SheetFacts facts={supporting} className="character-inventory__supporting" />
     </li>
@@ -132,7 +147,7 @@ function GearGroup({
             <div className="character-inventory__gear-labels" aria-hidden="true">
               <span>Item</span>
               <span>Quantity</span>
-              <span>State</span>
+              <span>Details</span>
             </div>
           )}
           <ul
@@ -148,7 +163,11 @@ function GearGroup({
                   className="character-inventory__quantity"
                 />
                 <SheetFacts
-                  facts={row.facts.filter((fact) => fact.role !== "quantity")}
+                  facts={row.facts.filter(
+                    (fact) =>
+                      fact.role !== "quantity" &&
+                      !(formulas && row.record_key && fact.label === "Base item Bulk"),
+                  )}
                   className="character-inventory__state"
                 />
               </li>

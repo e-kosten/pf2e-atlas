@@ -93,7 +93,7 @@ impl Checks {
                         "Attributes",
                         attribute_rows(self.attributes, AttributeDisplay::Sheet),
                     ),
-                    group("Defenses & movement", self.defenses),
+                    group("Defenses", self.defenses),
                     group("Perception & saves", self.saves),
                     typed_group(SheetGroupKind::Skills, "Skills", skills),
                     group("Lore", lores),

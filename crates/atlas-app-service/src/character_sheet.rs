@@ -11,6 +11,7 @@ mod preparation;
 mod progression;
 mod source_details;
 mod stats;
+mod strikes;
 
 use crate::{
     AppServiceResult, AtlasAppService,
@@ -34,6 +35,7 @@ struct SheetEvidence<'a> {
     include_standard_skills: bool,
     items: Vec<owned::Occurrence<'a>>,
     defenses: Vec<SheetRowView>,
+    movement: Vec<SheetRowView>,
     profile: Vec<SheetRowView>,
     biography: Vec<SheetRowView>,
     actions: Vec<SheetRowView>,
@@ -79,6 +81,7 @@ fn prepare_normalized_import(
             include_standard_skills: true,
             items: normalize::occurrences(model),
             defenses: stats::import_defenses(parsed),
+            movement: stats::import_movement(parsed).into_iter().collect(),
             profile: stats::import_profile_extras(parsed, &model.actor, retrieval)?,
             actions,
             casting: magic::imported(parsed, model),
@@ -120,6 +123,10 @@ fn prepare_sheet(
         mechanics.status.armor_class = Some(imported_total(ac));
     }
     mechanics.status.shield = owned::active_shield(&evidence.items);
+    mechanics.status.movement = evidence.movement;
+    for (index, row) in mechanics.status.movement.iter_mut().enumerate() {
+        row.occurrence_id = Some(format!("movement-{index}"));
+    }
     let mut owned = owned::assemble(
         evidence.items,
         retrieval.map(AtlasRetrievalService::source_fingerprint),
@@ -441,6 +448,8 @@ fn row(label: impl Into<String>, facts: Vec<SheetFactView>) -> SheetRowView {
         action_cost: None,
         granted_by: None,
         occurrence_id: None,
+        strike: None,
+        equipment_summary: None,
         navigation: None,
         label: label.into(),
         kind: None,
