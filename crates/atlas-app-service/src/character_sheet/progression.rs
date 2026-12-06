@@ -30,7 +30,10 @@ pub(super) fn groups(sheet: &PathbuilderSheet, keys: &AbilityKeys<'_>) -> Vec<Sh
         "Special abilities",
         specials.collect(),
     ));
-    let mut boosts = summary("Ability boosts", boost_facts(sheet, |_| false));
+    let mut boosts = summary(
+        "Ability boosts",
+        boost_facts(sheet, |_| false, |choice| choice),
+    );
     boosts.kind = Some(SheetGroupKind::AbilityBoosts);
     if value(&sheet.abilities)
         .and_then(|abilities| value(&abilities.breakdown))
@@ -91,28 +94,24 @@ pub(super) fn boost_rows(
     });
     summary(
         "Ability boosts",
-        boost_facts(sheet, |level| {
-            let Some(typed) = typed_boosts else {
-                return false;
-            };
-            match level {
-                "1" => typed._1.as_value().is_some_and(|values| !values.is_empty()),
-                "5" => typed._5.as_value().is_some_and(|values| !values.is_empty()),
-                "10" => typed
-                    ._10
-                    .as_value()
-                    .is_some_and(|values| !values.is_empty()),
-                "15" => typed
-                    ._15
-                    .as_value()
-                    .is_some_and(|values| !values.is_empty()),
-                "20" => typed
-                    ._20
-                    .as_value()
-                    .is_some_and(|values| !values.is_empty()),
-                _ => false,
-            }
-        }),
+        boost_facts(
+            sheet,
+            |level| {
+                let Some(typed) = typed_boosts else {
+                    return false;
+                };
+                match level {
+                    "1" => typed._1.as_value(),
+                    "5" => typed._5.as_value(),
+                    "10" => typed._10.as_value(),
+                    "15" => typed._15.as_value(),
+                    "20" => typed._20.as_value(),
+                    _ => None,
+                }
+                .is_some_and(|values| !values.is_empty())
+            },
+            ability_label,
+        ),
     )
     .rows
 }
@@ -120,30 +119,46 @@ pub(super) fn boost_rows(
 fn boost_facts(
     sheet: &PathbuilderSheet,
     has_typed_level: impl Fn(&str) -> bool,
+    display_choice: impl Fn(&str) -> &str,
 ) -> Vec<SheetFactView> {
     let Some(boosts) = value(&sheet.abilities).and_then(|abilities| value(&abilities.breakdown))
     else {
         return Vec::new();
     };
+    let choices = |list: &ImportedField<Vec<ImportedField<String>>>| {
+        let labels: Vec<_> = values(list).map(|choice| display_choice(choice)).collect();
+        (!labels.is_empty()).then(|| labels.join(", "))
+    };
     let mut facts = Vec::new();
     add_facts(
         &mut facts,
         [
-            ("Free ancestry boosts", text_list(&boosts.ancestry_free)),
-            ("Ancestry boosts", text_list(&boosts.ancestry_boosts)),
-            ("Ancestry flaws", text_list(&boosts.ancestry_flaws)),
-            ("Background boosts", text_list(&boosts.background_boosts)),
-            ("Class boosts", text_list(&boosts.class_boosts)),
+            ("Free ancestry boosts", choices(&boosts.ancestry_free)),
+            ("Ancestry boosts", choices(&boosts.ancestry_boosts)),
+            ("Ancestry flaws", choices(&boosts.ancestry_flaws)),
+            ("Background boosts", choices(&boosts.background_boosts)),
+            ("Class boosts", choices(&boosts.class_boosts)),
         ],
     );
     for (level, boosts) in value(&boosts.map_levelled_boosts).into_iter().flatten() {
         if !has_typed_level(level)
-            && let Some(boosts) = text_list(boosts)
+            && let Some(boosts) = choices(boosts)
         {
             facts.push(fact_value(format!("Level {level} boosts"), boosts));
         }
     }
     facts
+}
+
+fn ability_label(choice: &str) -> &str {
+    ["str", "dex", "con", "int", "wis", "cha"]
+        .into_iter()
+        .zip(checks::ATTRIBUTE_LABELS)
+        .find(|(key, label)| {
+            let text = choice.trim();
+            text.eq_ignore_ascii_case(key) || text.eq_ignore_ascii_case(label)
+        })
+        .map_or(choice, |(_, label)| label)
 }
 
 // Some child choices append their separately supplied selection detail to the slot.

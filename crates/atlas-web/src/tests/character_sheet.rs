@@ -146,7 +146,13 @@ async fn bulk_party_levels_require_an_explicit_value_and_reject_partial_writes()
 async fn sheet_wire_preserves_layout_roles_and_omits_absent_optional_fields() {
     let fixture = Fixture::new();
     let raw = json!({"success":true,"build":{
-        "name":"Layout wire example","level":4,"class":"Wizard","abilities":{"int":18},
+        "name":"Layout wire example","level":4,"class":"Wizard",
+        "abilities":{"int":18,"breakdown":{
+            "ancestryFree":["INT"],
+            "ancestryFlaws":["str"],
+            "backgroundBoosts":["wisdom","con"],
+            "mapLevelledBoosts":{"1":["dex","int"],"3":["wis","Campaign choice, optional"]}
+        }},
         "acTotal":{"acTotal":19},"proficiencies":{"reflex":2},
         "attributes":{"speed":0,"speedBonus":0},
         "feats":[["Assurance","Athletics","Skill Feat",2]],
@@ -212,7 +218,8 @@ async fn sheet_wire_preserves_layout_roles_and_omits_absent_optional_fields() {
         section("profile")["groups"][0]["rows"][0]["summary_value"],
         "Wizard"
     );
-    let progression = &section("progression")["groups"][0];
+    let progression_groups = section("progression")["groups"].as_array().unwrap();
+    let progression = &progression_groups[0];
     assert_eq!(progression["kind"], "advancement");
     assert_eq!(progression["label"], "Level 2");
     let feat = &progression["rows"][0];
@@ -221,6 +228,25 @@ async fn sheet_wire_preserves_layout_roles_and_omits_absent_optional_fields() {
         feat["facts"][1],
         json!({"label":"Acquired at level","value":"2","role":"acquired_level"})
     );
+    let boosts = progression_groups
+        .iter()
+        .find(|group| group["kind"] == "ability_boosts")
+        .unwrap();
+    let boost = |label| {
+        boosts["rows"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|row| row["label"] == label)
+            .unwrap()["summary_value"]
+            .as_str()
+            .unwrap()
+    };
+    assert_eq!(boost("Free ancestry boosts"), "Intelligence");
+    assert_eq!(boost("Ancestry flaws"), "Strength");
+    assert_eq!(boost("Background boosts"), "Wisdom, Constitution");
+    assert_eq!(boost("Level 1 boosts"), "Dexterity, Intelligence");
+    assert_eq!(boost("Level 3 boosts"), "Wisdom, Campaign choice, optional");
     let inventory = section("inventory")["groups"].as_array().unwrap();
     let container = |id| {
         inventory

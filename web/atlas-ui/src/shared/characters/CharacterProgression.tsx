@@ -58,7 +58,9 @@ export function CharacterProgression({
           {supporting.map((group, index) => (
             <section key={index}>
               <h3>{group.label}</h3>
-              <ul className="character-progression__support-rows">
+              <ul
+                className={`character-progression__support-rows${group.kind === "ability_boosts" ? " character-progression__boost-rows" : ""}`}
+              >
                 {group.rows.map((row, index) => (
                   <li key={index}>
                     <span>
