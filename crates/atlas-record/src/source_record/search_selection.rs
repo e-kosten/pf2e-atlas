@@ -8,7 +8,7 @@ use crate::source_content::{ContentAudience, SourceContentLocator};
 use atlas_domain::OwnedContentLocator;
 use atlas_domain::{RecordKey, SourceByteRange, SourcePassageAddress};
 use ego_tree::NodeId;
-use scraper::{ElementRef, Html, Selector};
+use scraper::{ElementRef, Html};
 use sha2::{Digest, Sha256};
 use std::{collections::BTreeMap, fmt};
 
@@ -519,9 +519,9 @@ pub fn reference_section_addresses(
         prepared_html_sha256: Some(hash(html)),
         sections: partition.sections,
     };
-    let marker = Selector::parse("[data-atlas-reference]").expect("constant selector");
     Ok(document
-        .select(&marker)
+        .root_element()
+        .descendent_elements()
         .filter_map(|link| {
             let ordinal = link.attr("data-atlas-reference")?.parse().ok()?;
             let section = link
