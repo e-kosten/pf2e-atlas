@@ -52,7 +52,8 @@ import type {
 } from "../../generated/atlas";
 import {
   isArtifactGenerationChanged,
-  referenceQueryMeta,
+  boundReferenceMeta,
+  useRejectedReferenceGeneration,
 } from "../queries/referenceQueries";
 import { LoadingStatus, useDelayedLoading } from "../ui/LoadingStatus";
 import { InlineIconLink } from "../ui/actions/InlineAction";
@@ -134,7 +135,22 @@ type ProgressionWitness = ProgressionEntry["witnesses"][number];
 const NO_EXPANDED_BRANCHES: readonly string[] = [];
 const NO_SHOWN_PREREQUISITES: ReadonlySet<string> = new Set();
 
-export function RecordProgression({
+export function RecordProgression(
+  props: Parameters<typeof RecordProgressionContent>[0],
+) {
+  const rejected = useRejectedReferenceGeneration(props.detail.artifact_generation);
+  return rejected ? (
+    <ProgressionError
+      error={rejected}
+      onReload={props.onReload}
+      reloadLabel={props.reloadLabel}
+    />
+  ) : (
+    <RecordProgressionContent {...props} />
+  );
+}
+
+function RecordProgressionContent({
   detail,
   onReference,
   onReload,
@@ -1402,7 +1418,7 @@ function RecordConnections({
   const key = selection.record_key;
   const client = useQueryClient();
   const query = useInfiniteQuery({
-    meta: referenceQueryMeta,
+    meta: boundReferenceMeta(context.generation),
     queryKey: ["progression", context.generation, key, "connections", direction, scope],
     initialPageParam: 0,
     initialData: first ? { pages: [first], pageParams: [0] } : undefined,

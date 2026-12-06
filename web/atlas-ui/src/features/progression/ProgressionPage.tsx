@@ -3,7 +3,9 @@ import {
   queryOptions,
   useQuery,
   useQueryClient,
+  type InfiniteData,
   type QueryClient,
+  type QueryKey,
 } from "@tanstack/react-query";
 import { App } from "antd";
 import { ArrowLeft, BookOpen, FileText, Link } from "lucide-react";
@@ -24,12 +26,13 @@ import {
   recordDestination,
 } from "../../app/destinations";
 import { destinationHref, isPrimaryActivation } from "../../app/navigation";
-import type {
-  ProgressionLocation,
-  ProgressionMode,
-  ProgressionResults,
-  ProgressionResultsOrigin,
+import {
+  progressionLocation,
+  type ProgressionMode,
+  type ProgressionResults,
+  type ProgressionResultsOrigin,
 } from "../../app/progressionLocation";
+import { onReferenceOpening } from "../../app/referenceOpening";
 import { useAtlasRouter } from "../../app/router";
 import type {
   ProgressionGraphSubject,
@@ -38,10 +41,15 @@ import type {
 } from "../../generated/atlas";
 import { usePageTitle } from "../../shared/browser/usePageTitle";
 import {
-  referenceQueryMeta,
+  boundReferenceMeta,
   retireReferenceQueries,
+  rejectedReferenceGeneration,
+  retireReferenceGeneration,
+  useRejectedReferenceGeneration,
 } from "../../shared/queries/referenceQueries";
 import {
+  isProgressionBackEntry,
+  progressionOpener,
   progressionVisitKey,
   progressionVisitQueryOptions,
   retainProgressionVisit,
@@ -50,11 +58,7 @@ import {
 import { ProgressionModeControl } from "../../shared/records/ProgressionModeControl";
 import { ProgressionError } from "../../shared/records/ProgressionError";
 import { RecordProgression } from "../../shared/records/RecordProgression";
-import {
-  ReferenceHelpProvider,
-  useReferenceHelpHandler,
-  useReferenceRecordNavigation,
-} from "../../shared/records/ReferenceHelp";
+import { useReferenceRecordNavigation } from "../../shared/records/ReferenceHelp";
 import { ReferenceHelpHost } from "../../shared/records/ReferenceHelpHost";
 import { recordDetailQueryOptions } from "../../shared/records/recordDetailQuery";
 import {
@@ -100,7 +104,7 @@ function workspaceRoot(
 ) {
   return queryOptions({
     queryKey: ["progression-workspace", generation, subject],
-    meta: referenceQueryMeta,
+    meta: boundReferenceMeta(generation),
     enabled: Boolean(generation && subject),
     staleTime: Infinity,
     retry: false,
@@ -147,13 +151,14 @@ function sameResults(left: ProgressionResults, right: ProgressionResults) {
   return left.text === right.text && left.category === right.category;
 }
 
-export function ProgressionPage({ location }: { location: ProgressionLocation }) {
+export function ProgressionPage() {
   usePageTitle("Progression");
   const client = useQueryClient();
   const router = useAtlasRouter();
   const tab = useDesktopTab();
   const tabId = tab?.id ?? "browser";
   const route = useLocation();
+  const location = progressionLocation(route.search);
   const entry = route.state.__TSR_key ?? route.href;
   const visit = route.state.atlasProgressionVisit ?? entry;
   const resultsOrigin = route.state.atlasProgressionResultsOrigin;
@@ -165,9 +170,15 @@ export function ProgressionPage({ location }: { location: ProgressionLocation })
     enabled: false,
   });
   const generation = readiness.data?.artifact_generation ?? undefined;
+  const rejected = useRejectedReferenceGeneration(generation);
   const subject = location.invalid ? undefined : location.subject;
-  const root = useQuery(workspaceRoot(client, generation, subject));
-  const active = root.data;
+  const root = useQuery(
+    workspaceRoot(client, rejected ? undefined : generation, subject),
+  );
+  const active =
+    subject && root.data && identity(root.data.subject) === identity(subject)
+      ? root.data
+      : undefined;
   const currentMode = location.invalid ? undefined : location.mode;
   const finderOpen = !subject || root.isError;
   const surfaceEntry = finderOpen ? resultsVisit : entry;
@@ -221,9 +232,7 @@ export function ProgressionPage({ location }: { location: ProgressionLocation })
       }),
     [resultsVisit, router],
   );
-  const origins = useRef(
-    new Map<string, { href: string; occurrence: number; scroll?: number }>(),
-  );
+
   const heading = useRef<HTMLHeadingElement>(null);
   const breadcrumb = useRef<HTMLAnchorElement>(null);
   const breadcrumbOpener = useRef<string>(undefined);
@@ -250,6 +259,7 @@ export function ProgressionPage({ location }: { location: ProgressionLocation })
   const surfaceKey = JSON.stringify([
     surfaceEntry,
     generation,
+    Boolean(rejected),
     tab?.activation,
     tab?.active,
   ]);
@@ -272,7 +282,7 @@ export function ProgressionPage({ location }: { location: ProgressionLocation })
     return () => {
       guard.request++;
     };
-  }, [surfaceEntry, generation, tab?.activation, tab?.active]);
+  }, [surfaceEntry, generation, rejected, tab?.activation, tab?.active]);
 
   useLayoutEffect(() => {
     if (!active) return;
@@ -298,7 +308,17 @@ export function ProgressionPage({ location }: { location: ProgressionLocation })
       currentMode === "graph" ? { href: route.href, followed } : undefined;
     if (focusedEntry.current === entry && target !== identity(active.subject)) return;
     focusedEntry.current = entry;
-    const origin = origins.current.get(visit);
+    const origin = isProgressionBackEntry(router, entry)
+      ? progressionOpener(
+          router,
+          client,
+          visit,
+          active.generation,
+          active.kind === "record"
+            ? active.detail.selected
+            : active.overview.node.subject,
+        )
+      : undefined;
     if (target === identity(active.subject)) {
       requestedFocus.current = undefined;
       heading.current?.focus({ preventScroll: true });
@@ -311,41 +331,93 @@ export function ProgressionPage({ location }: { location: ProgressionLocation })
     ) {
       // The graph restores its inspector focus on a same-address history step.
       return;
-    } else if (origin) {
-      const links = [
-        ...(content.current?.querySelectorAll<HTMLAnchorElement>("a[href]") ?? []),
-      ].filter((item) => item.href === origin.href && canFocusTabElement(item));
-      const link = links[origin.occurrence] ?? links[0];
-      if (content.current && origin.scroll != null)
-        content.current.scrollTop = origin.scroll;
-      (link ?? heading.current)?.focus({ preventScroll: true });
+    } else if (origin?.entry === entry && content.current) {
+      const pane = content.current;
+      const section = origin.section;
+      if (section) {
+        const current = client.getQueryData<InfiniteData<unknown>>(section.key);
+        if (!current || current.pages.length < section.data.pages.length)
+          client.setQueryData(section.key, section.data);
+      }
+      const restore = () => {
+        const links = [...pane.querySelectorAll<HTMLAnchorElement>("a[href]")].filter(
+          (item) => item.href === origin.href && canFocusTabElement(item),
+        );
+        const link = links[origin.occurrence] ?? links[0];
+        if (!link) return false;
+        if (origin.scroll != null) pane.scrollTop = origin.scroll;
+        link.focus({ preventScroll: true });
+        return true;
+      };
+      if (restore()) return;
+      const fallback = heading.current;
+      fallback?.focus({ preventScroll: true });
+      const observer = new MutationObserver(() => {
+        const focused = pane.ownerDocument.activeElement;
+        if (focused !== fallback && focused !== pane.ownerDocument.body)
+          observer.disconnect();
+        else if (restore()) observer.disconnect();
+      });
+      observer.observe(pane, { childList: true, subtree: true });
+      return () => observer.disconnect();
     } else if (entry !== initialEntry.current) {
       (breadcrumb.current ?? heading.current)?.focus({ preventScroll: true });
     }
   }, [
     active,
+    client,
     currentMode,
     entry,
     finderOpen,
     route.href,
     route.state.atlasProgressionFollow,
+    router,
     tab?.active,
     visit,
   ]);
 
+  const [refreshError, setRefreshError] = useState<{
+    generation: string;
+    error: unknown;
+  }>();
+  const refreshPending = useRef(false);
   const reload = useCallback(async () => {
-    const fresh = await readiness.refetch();
-    await retireReferenceQueries(client);
-    if (fresh.data?.artifact_generation === generation && subject) await root.refetch();
-  }, [client, generation, readiness, root, subject]);
-  function cancelActivation() {
+    if (refreshPending.current) return;
+    refreshPending.current = true;
+    setRefreshError(undefined);
+    try {
+      const fresh = await readiness.refetch({
+        cancelRefetch: false,
+        throwOnError: true,
+      });
+      if (rejected && generation) {
+        if (
+          !fresh.data?.artifact_generation ||
+          fresh.data.artifact_generation === generation
+        )
+          throw new Error("Updated reference data is not available yet.");
+        await retireReferenceGeneration(client, generation);
+      } else {
+        await retireReferenceQueries(client);
+        if (fresh.data?.artifact_generation === generation && subject)
+          await root.refetch();
+      }
+    } catch (error) {
+      if (generation) setRefreshError({ generation, error });
+    } finally {
+      refreshPending.current = false;
+    }
+  }, [client, generation, readiness, rejected, root, subject]);
+  const cancelActivation = useCallback(() => {
     selectedResults.current = undefined;
     setPending(undefined);
     return beginIntent();
-  }
+  }, [beginIntent]);
 
-  const onReference = useReferenceRecordNavigation();
-  const onHelp = useReferenceHelpHandler();
+  useLayoutEffect(() => {
+    if (tab?.active === false) return;
+    return onReferenceOpening(router, cancelActivation);
+  }, [router, tab?.active, cancelActivation]);
   const onReload = () => {
     cancelActivation();
     void reload();
@@ -361,18 +433,45 @@ export function ProgressionPage({ location }: { location: ProgressionLocation })
     });
   };
   async function prepare(intent: SubjectActivation) {
-    if (!generation || tab?.active === false) return;
+    if (!generation || rejected || tab?.active === false) return;
     const request = beginIntent();
     const activatedResults = selectedResults.current ?? results;
     setPending({ ...intent, entry: surfaceEntry });
     const currentReference = () =>
       request === serial.current.request &&
+      !rejectedReferenceGeneration(client, generation) &&
       client.getQueryData<Awaited<ReturnType<typeof getReadiness>>>(["readiness"])
         ?.artifact_generation === generation;
     const current = () =>
       currentReference() &&
       canFocusTabElement(intent.fromResults ? finderRegion.current : intent.trigger) &&
       (router.state.location.state.__TSR_key ?? router.state.location.href) === entry;
+    const sectionKey = intent.trigger.closest<HTMLElement>("[data-progression-pages]")
+      ?.dataset.progressionPages;
+    const key = sectionKey ? (JSON.parse(sectionKey) as QueryKey) : undefined;
+    const section = key ? client.getQueryData<InfiniteData<unknown>>(key) : undefined;
+    const opener =
+      !intent.fromResults && intent.trigger instanceof HTMLAnchorElement && active
+        ? {
+            entry,
+            href: intent.trigger.href,
+            occurrence: [
+              ...(content.current?.querySelectorAll<HTMLAnchorElement>("a[href]") ??
+                []),
+            ]
+              .filter(
+                (item) =>
+                  item.href === (intent.trigger as HTMLAnchorElement).href &&
+                  canFocusTabElement(item),
+              )
+              .indexOf(intent.trigger),
+            scroll: content.current?.scrollTop,
+            section:
+              key && section && section.pages.length > 1
+                ? { key, data: section }
+                : undefined,
+          }
+        : undefined;
     try {
       const next = await client.fetchQuery(
         workspaceRoot(client, generation, intent.destination),
@@ -422,17 +521,6 @@ export function ProgressionPage({ location }: { location: ProgressionLocation })
         );
       }
       if (!current()) return;
-      if (!intent.fromResults && intent.trigger instanceof HTMLAnchorElement) {
-        const href = intent.trigger.href;
-        const same = [
-          ...(content.current?.querySelectorAll<HTMLAnchorElement>("a[href]") ?? []),
-        ].filter((link) => link.href === href && canFocusTabElement(link));
-        origins.current.set(visit, {
-          href,
-          occurrence: same.indexOf(intent.trigger),
-          scroll: content.current?.scrollTop,
-        });
-      }
       if (intent.fromResults && (subject || !sameResults(activatedResults, results))) {
         await replaceResults(activatedResults);
         const currentLocation = router.state.location;
@@ -450,16 +538,34 @@ export function ProgressionPage({ location }: { location: ProgressionLocation })
       seedGraph?.(client, scopeProgressionVisit(router, nextVisit));
       requestedFocus.current = identity(next.subject);
       setPending(undefined);
-      await router.navigate({
-        ...intent.link,
-        resetScroll: false,
-        state: {
-          atlasProgressionVisit: nextVisit,
-          atlasProgressionResultsOrigin: intent.fromResults
-            ? { visit: resultsVisit, results: activatedResults }
-            : resultsOrigin,
-        },
+      const stop = router.subscribe("onBeforeLoad", ({ toLocation }) => {
+        if (!opener || !active || toLocation.state.atlasProgressionVisit !== nextVisit)
+          return;
+        progressionOpener(
+          router,
+          client,
+          visit,
+          generation,
+          active.kind === "record"
+            ? active.detail.selected
+            : active.overview.node.subject,
+          opener,
+        );
       });
+      try {
+        await router.navigate({
+          ...intent.link,
+          resetScroll: false,
+          state: {
+            atlasProgressionVisit: nextVisit,
+            atlasProgressionResultsOrigin: intent.fromResults
+              ? { visit: resultsVisit, results: activatedResults }
+              : resultsOrigin,
+          },
+        });
+      } finally {
+        stop();
+      }
     } catch (error) {
       if (current())
         setPending({
@@ -522,114 +628,105 @@ export function ProgressionPage({ location }: { location: ProgressionLocation })
         },
       }}
     >
-      <ReferenceHelpProvider
-        onReference={
-          onReference &&
-          ((...args) => {
-            cancelActivation();
-            onReference(...args);
-          })
-        }
-        onHelp={
-          onHelp &&
-          ((...args) => {
-            cancelActivation();
-            onHelp(...args);
-          })
-        }
-      >
-        <main className="directory-page progression-page">
-          {finderOpen && <DirectoryHeader title="Progression" />}
-          {location.invalid && (
-            <p role="status">
-              This progression link is invalid. Choose a subject below.
-            </p>
+      <main className="directory-page progression-page">
+        {finderOpen && <DirectoryHeader title="Progression" />}
+        {location.invalid && (
+          <p role="status">This progression link is invalid. Choose a subject below.</p>
+        )}
+        {rejected && (
+          <ProgressionError
+            error={
+              refreshError?.generation === generation ? refreshError?.error : rejected
+            }
+            retry={onReload}
+            onReload={onReload}
+            reloadLabel="Refresh reference data"
+          />
+        )}
+        {!rejected && root.isError && (
+          <ProgressionError
+            error={root.error}
+            retry={() => void root.refetch()}
+            onReload={onReload}
+            reloadLabel="Refresh reference data"
+          />
+        )}
+        <div className="progression-page__panes">
+          {!rejected && finderOpen && (
+            <section
+              className="progression-page__finder"
+              aria-label="Find a progression subject"
+              ref={finderRegion}
+            >
+              <ProgressionFinder
+                key={JSON.stringify([generation, resultsVisit])}
+                generation={generation}
+                criteria={results}
+                getBookmark={getBookmark}
+                setBookmark={storeBookmark}
+                onCriteria={commitResults}
+                onActivateResult={(bookmark, criteria) => {
+                  selectedResults.current = criteria;
+                  storeBookmark(bookmark, criteria);
+                }}
+                onEdit={cancelActivation}
+                onReload={onReload}
+                focusSearch={Boolean(route.state.atlasProgressionResultsVisit)}
+                active={tab?.active !== false}
+              />
+            </section>
           )}
-          {root.isError && (
-            <ProgressionError
-              error={root.error}
-              retry={() => void root.refetch()}
-              onReload={onReload}
-              reloadLabel="Refresh reference data"
-            />
+          {!rejected && subject && !active && !root.isError && (
+            <div className="progression-page__main progression-page__detail">
+              <ProgressionSubjectHeader
+                heading={heading}
+                breadcrumb={breadcrumb}
+                onBreadcrumb={() => {
+                  breadcrumbOpener.current = visit;
+                }}
+                resultsOrigin={resultsOrigin}
+                name="Progression"
+                subject={subject}
+                mode={currentMode}
+                preparing
+                viewControl={
+                  <ProgressionModeControl mode={currentMode ?? "list"} disabled />
+                }
+              />
+            </div>
           )}
-          <div className="progression-page__panes">
-            {finderOpen && (
-              <section
-                className="progression-page__finder"
-                aria-label="Find a progression subject"
-                ref={finderRegion}
+          {!rejected && active && (
+            <ReferenceHelpHost generation={active.generation}>
+              <div
+                className="progression-page__main progression-page__detail"
+                ref={content}
+                key={visit}
               >
-                <ProgressionFinder
-                  key={JSON.stringify([generation, resultsVisit])}
-                  generation={generation}
-                  criteria={results}
-                  getBookmark={getBookmark}
-                  setBookmark={storeBookmark}
-                  onCriteria={commitResults}
-                  onActivateResult={(bookmark, criteria) => {
-                    selectedResults.current = criteria;
-                    storeBookmark(bookmark, criteria);
-                  }}
-                  onEdit={cancelActivation}
-                  onReload={onReload}
-                  focusSearch={Boolean(route.state.atlasProgressionResultsVisit)}
-                  active={tab?.active !== false}
-                />
-              </section>
-            )}
-            {subject && !active && !root.isError && (
-              <div className="progression-page__main progression-page__detail">
-                <ProgressionSubjectHeader
-                  heading={heading}
-                  breadcrumb={breadcrumb}
-                  onBreadcrumb={() => {
-                    breadcrumbOpener.current = visit;
-                  }}
-                  resultsOrigin={resultsOrigin}
-                  name="Progression"
-                  subject={subject}
-                  mode={currentMode}
-                  preparing
-                  viewControl={
-                    <ProgressionModeControl mode={currentMode ?? "list"} disabled />
-                  }
-                />
+                {active.kind === "record" ? (
+                  <RecordProgressionWorkspace
+                    detail={active.detail}
+                    visit={visit}
+                    mode={currentMode}
+                    onModeChange={onModeChange}
+                    onReload={onReload}
+                    header={subjectHeader}
+                  />
+                ) : (
+                  <RequirementProgression
+                    generation={active.generation}
+                    overview={active.overview}
+                    visit={visit}
+                    mode={currentMode ?? "list"}
+                    onModeChange={onModeChange}
+                    onReload={onReload}
+                    header={subjectHeader}
+                  />
+                )}
               </div>
-            )}
-            {active && (
-              <ReferenceHelpHost generation={active.generation}>
-                <div
-                  className="progression-page__main progression-page__detail"
-                  ref={content}
-                  key={visit}
-                >
-                  {active.kind === "record" ? (
-                    <RecordProgressionWorkspace
-                      detail={active.detail}
-                      visit={visit}
-                      mode={currentMode}
-                      onModeChange={onModeChange}
-                      onReload={onReload}
-                      header={subjectHeader}
-                    />
-                  ) : (
-                    <RequirementProgression
-                      generation={active.generation}
-                      overview={active.overview}
-                      visit={visit}
-                      mode={currentMode ?? "list"}
-                      onModeChange={onModeChange}
-                      onReload={onReload}
-                      header={subjectHeader}
-                    />
-                  )}
-                </div>
-              </ReferenceHelpHost>
-            )}
-          </div>
-        </main>
-      </ReferenceHelpProvider>
+            </ReferenceHelpHost>
+          )}
+        </div>
+      </main>
     </ProgressionActivation>
   );
 }

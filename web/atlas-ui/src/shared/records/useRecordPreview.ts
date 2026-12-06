@@ -1,5 +1,7 @@
 import { isEncounterReadingStale } from "./encounterReading";
 import type { RecordReferenceOrigin } from "./PreparedContent";
+import { referenceOpening } from "../../app/referenceOpening";
+import { useAtlasRouter } from "../../app/router";
 import { useContextualBack } from "../../app/contextualBack";
 import { useDismissOnReadingNavigation } from "../ui/overlays/useDismissOnReadingNavigation";
 import { RecordContextError } from "./recordContextError";
@@ -109,6 +111,7 @@ export function useRecordPreview(
   surface: "drawer" | "inline" = "drawer",
 ) {
   const queryClient = useQueryClient();
+  const router = useAtlasRouter();
   const [frame, setFrame] = useState<ReadingFrame | null>(null);
   const [pending, setPending] = useState<PendingReference | null>(null);
   const [openingOwner, setOpeningOwner] = useState<string | null>(null);
@@ -550,6 +553,7 @@ export function useRecordPreview(
   const openFrame = useCallback(
     (next: ReadingFrame, trigger?: HTMLElement) => {
       if (closing || handoff.current) return;
+      referenceOpening(router);
       const graph = graphSession.current;
       const origin = next.origin;
       if (
@@ -640,6 +644,7 @@ export function useRecordPreview(
     },
     [
       activePending,
+      router,
       closing,
       commitFrame,
       enterContext,

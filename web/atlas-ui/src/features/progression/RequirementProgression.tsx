@@ -27,7 +27,7 @@ import type {
 import { ErrorNotice } from "../../shared/feedback/ErrorNotice";
 import {
   isArtifactGenerationChanged,
-  referenceQueryMeta,
+  boundReferenceMeta,
 } from "../../shared/queries/referenceQueries";
 import { LoadingStatus } from "../../shared/ui/LoadingStatus";
 import {
@@ -296,9 +296,10 @@ function Connections({
   const client = useQueryClient();
   const subject = overview.node.subject;
   const key = subject.kind === "requirement" ? subject.key : "";
+  const queryKey = ["progression-subject-list", generation, key, direction];
   const query = useInfiniteQuery({
-    queryKey: ["progression-subject-list", generation, key, direction],
-    meta: referenceQueryMeta,
+    queryKey,
+    meta: boundReferenceMeta(generation),
     initialPageParam: 0,
     initialData: { pages: [first], pageParams: [0] },
     placeholderData: keepPreviousData,
@@ -334,7 +335,11 @@ function Connections({
       </section>
     );
   return (
-    <section aria-label={heading} className="progression-subject-list__group">
+    <section
+      aria-label={heading}
+      className="progression-subject-list__group"
+      data-progression-pages={JSON.stringify(queryKey)}
+    >
       <h2 id={headingId} tabIndex={-1}>
         {heading}
       </h2>

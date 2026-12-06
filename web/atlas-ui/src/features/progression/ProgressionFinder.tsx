@@ -29,7 +29,7 @@ import type {
   ProgressionFinderView,
   ProgressionGraphNodeView,
 } from "../../generated/atlas";
-import { referenceQueryMeta } from "../../shared/queries/referenceQueries";
+import { boundReferenceMeta } from "../../shared/queries/referenceQueries";
 import { ErrorNotice } from "../../shared/feedback/ErrorNotice";
 import { LoadingStatus } from "../../shared/ui/LoadingStatus";
 import {
@@ -108,7 +108,7 @@ export function ProgressionFinder({
   >({
     queryKey: ["progression-finder", generation, input],
     enabled: active && Boolean(generation && input && !pendingText),
-    meta: referenceQueryMeta,
+    meta: boundReferenceMeta(generation),
     initialPageParam: 0,
     staleTime: Infinity,
     placeholderData: (previous) =>

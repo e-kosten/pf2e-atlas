@@ -22,7 +22,7 @@ import type {
 } from "../../generated/atlas";
 import {
   isArtifactGenerationChanged,
-  referenceQueryMeta,
+  boundReferenceMeta,
 } from "../queries/referenceQueries";
 
 type ProgressionReadKind = ProgressionRead["kind"];
@@ -120,7 +120,7 @@ export function progressionQuery<Read extends ProgressionRead>(
   read: Read,
 ) {
   return queryOptions({
-    meta: referenceQueryMeta,
+    meta: boundReferenceMeta(generation),
     queryKey: ["progression", generation, recordKey, read],
     queryFn: ({ signal }) => loadProgression(recordKey, generation, read, signal),
     staleTime: Infinity,
@@ -137,7 +137,7 @@ export function progressionAccessQuery(
     ? ({ kind: "pool", pool } as const)
     : ({ kind: "access_providers" } as const);
   return infiniteQueryOptions({
-    meta: referenceQueryMeta,
+    meta: boundReferenceMeta(generation),
     queryKey: ["progression", generation, recordKey, "pages", read],
     initialPageParam: 0,
     staleTime: Infinity,
@@ -232,7 +232,7 @@ export function archetypeFeatGroupsQuery(
       allLevels,
       levels,
     ],
-    meta: referenceQueryMeta,
+    meta: boundReferenceMeta(generation),
     staleTime: Infinity,
     retry: false,
     queryFn: async ({ signal }) => {
@@ -262,7 +262,7 @@ export function progressionResultsQuery(
   read: ProgressionResultsRead,
 ) {
   return infiniteQueryOptions({
-    meta: referenceQueryMeta,
+    meta: boundReferenceMeta(generation),
     queryKey: ["progression", generation, recordKey, "pages", read],
     initialPageParam: 0,
     staleTime: Infinity,
@@ -357,7 +357,7 @@ export type RequirementOverview = Extract<
 export function requirementOverviewQuery(key: string, generation: string) {
   return queryOptions({
     queryKey: ["progression-subject", generation, key],
-    meta: referenceQueryMeta,
+    meta: boundReferenceMeta(generation),
     staleTime: Infinity,
     retry: false,
     queryFn: async ({ signal }) => {
@@ -386,7 +386,7 @@ export function requirementConnectionsQuery(
 ) {
   return queryOptions({
     queryKey: ["progression-subject", generation, key, direction, offset],
-    meta: referenceQueryMeta,
+    meta: boundReferenceMeta(generation),
     staleTime: Infinity,
     retry: false,
     queryFn: async ({ signal }) => {
@@ -425,7 +425,7 @@ export function relatedRecordQueryOptions(
   generation: string,
 ) {
   return queryOptions({
-    meta: referenceQueryMeta,
+    meta: boundReferenceMeta(generation),
     queryKey: ["related", selection, generation],
     staleTime: Infinity,
     retryOnMount: false,

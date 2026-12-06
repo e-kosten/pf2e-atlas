@@ -966,46 +966,76 @@ test("aligns archetype feat actions and omits only its own dedication", async ({
   ).toBeVisible();
 });
 
-test("a record reader supersedes an opening progression subject", async ({ page }) => {
+for (const opener of ["local", "toolbar"] as const) {
+  test(`the ${opener} reader supersedes an opening progression subject`, async ({
+    page,
+  }) => {
+    await page.goto("/characters/progression?browse=companions");
+    await page.getByRole("link", { name: "Familiar", exact: true }).click();
+    await expect(
+      page.getByRole("heading", { name: /Familiar/i, level: 1 }),
+    ).toBeVisible();
+    const familiarUrl = page.url();
+    const alternate = page.getByRole("link", {
+      name: "Alchemical Familiar",
+      exact: true,
+    });
+    const read = page.getByRole("link", {
+      name: "Read Animal Accomplice",
+      exact: true,
+    });
+    const release = Promise.withResolvers<void>();
+    const incoming = Promise.withResolvers<void>();
+    const finished = Promise.withResolvers<void>();
+    await page.route("**/api/records/progression", async (route) => {
+      incoming.resolve();
+      await release.promise;
+      await route.continue();
+    });
+    try {
+      await alternate.click();
+      await incoming.promise;
+      if (opener === "toolbar") {
+        await page.getByRole("button", { name: "Reference", exact: true }).click();
+        await page.getByRole("menuitem", { name: "GM Screen", exact: true }).click();
+      } else {
+        await read.click();
+      }
+      const dialog = page.getByRole("dialog");
+      await expect(dialog).toBeVisible();
+      void page
+        .waitForResponse((response) =>
+          response.url().endsWith("/api/records/progression"),
+        )
+        .then(() => finished.resolve(), finished.reject);
+      release.resolve();
+      await finished.promise;
+      await expect(dialog).toBeVisible();
+      await page.keyboard.press("Escape");
+      if (opener === "local") await expect(read).toBeFocused();
+      await expect(page).toHaveURL(familiarUrl);
+    } finally {
+      release.resolve();
+    }
+  });
+}
+
+test("Back restores a subject opener after leaving Progression", async ({ page }) => {
   await page.goto("/characters/progression?browse=companions");
   await page.getByRole("link", { name: "Familiar", exact: true }).click();
+  const opener = page.getByRole("link", { name: "Alchemical Familiar", exact: true });
+  await opener.click();
   await expect(
-    page.getByRole("heading", { name: /Familiar/i, level: 1 }),
+    page.getByRole("heading", { name: "Alchemical Familiar", level: 1 }),
   ).toBeVisible();
-  const familiarUrl = page.url();
-  const alternate = page.getByRole("link", {
-    name: "Alchemical Familiar",
-    exact: true,
-  });
-  const read = page.getByRole("link", { name: "Read Animal Accomplice", exact: true });
-  const release = Promise.withResolvers<void>();
-  const incoming = Promise.withResolvers<void>();
-  const finished = Promise.withResolvers<void>();
-  await page.route("**/api/records/progression", async (route) => {
-    incoming.resolve();
-    await release.promise;
-    await route.continue();
-  });
-  try {
-    await alternate.click();
-    await incoming.promise;
-    await read.click();
-    const dialog = page.getByRole("dialog");
-    await expect(dialog).toBeVisible();
-    void page
-      .waitForResponse((response) =>
-        response.url().endsWith("/api/records/progression"),
-      )
-      .then(() => finished.resolve(), finished.reject);
-    release.resolve();
-    await finished.promise;
-    await expect(dialog).toBeVisible();
-    await page.keyboard.press("Escape");
-    await expect(read).toBeFocused();
-    await expect(page).toHaveURL(familiarUrl);
-  } finally {
-    release.resolve();
-  }
+  await page.getByRole("link", { name: "Search", exact: true }).first().click();
+  await expect(page).not.toHaveURL(/characters\/progression/);
+  await page.goBack();
+  await expect(
+    page.getByRole("heading", { name: "Alchemical Familiar", level: 1 }),
+  ).toBeVisible();
+  await page.goBack();
+  await expect(opener).toBeFocused();
 });
 
 test("a missing record recovers into a real Results visit", async ({ page }) => {
@@ -1124,9 +1154,10 @@ test("typed continuations retain rows on retryable errors and clear a stale gene
   await expect(record).toBeVisible();
   await leads.getByRole("button", { name: "Retry", exact: true }).click();
   await expect(
-    leads.getByRole("button", { name: "Refresh reference data" }),
+    page.getByRole("button", { name: "Refresh reference data" }),
   ).toBeVisible();
   await expect(record).toHaveCount(0);
+  await expect(page.getByRole("region", { name: "Available through" })).toHaveCount(0);
 });
 
 test("reading a record cancels a staged Graph switch", async ({ page }) => {
