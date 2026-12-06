@@ -926,6 +926,7 @@ test("groups archetype offers by offered level and keeps their requirement and s
 test("aligns archetype feat actions and omits only its own dedication", async ({
   page,
 }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto("/characters/progression?record=feats-srd%3AJuEUNrvsxOYdXeYL");
   const feats = page.getByRole("region", { name: "Archetype feats" });
   const levelFour = feats.getByRole("list", { name: "Level 4", exact: true });
@@ -953,12 +954,18 @@ test("aligns archetype feat actions and omits only its own dedication", async ({
   const readActions = await Promise.all([
     hurlingCharge.boundingBox(),
     reactiveShield.boundingBox(),
+    quickShield
+      .getByRole("link", { name: "Read Quick Shield Block", exact: true })
+      .boundingBox(),
   ]);
   const sources = ["Hurling Charge", "Reactive Shield"].map((name) =>
     levelFour.getByRole("link", { name: new RegExp(`source for ${name}$`) }),
   );
   const sourceActions = await Promise.all(sources.map((link) => link.boundingBox()));
+  const featSection = (await feats.boundingBox())!;
+  expect(readActions[0]!.x).toBeLessThan(featSection.x + featSection.width / 2);
   expect(readActions[0]!.x).toBeCloseTo(readActions[1]!.x, 0);
+  expect(readActions[0]!.x).toBeCloseTo(readActions[2]!.x, 0);
   expect(sourceActions[0]!.x).toBeCloseTo(sourceActions[1]!.x, 0);
   await hurlingCharge.click();
   await expect(
