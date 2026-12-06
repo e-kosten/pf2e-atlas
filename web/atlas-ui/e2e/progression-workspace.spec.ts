@@ -837,7 +837,7 @@ test("groups archetype offers by offered level and keeps their requirement and s
     .locator(":scope > li")
     .filter({ hasText: "Combat Grab" });
   await expect(combatGrab).toHaveCount(1);
-  await expect(combatGrab.getByText("Feat level 2", { exact: true })).toBeVisible();
+  await expect(combatGrab.getByText("Level 2 feat", { exact: true })).toBeVisible();
   const offer = combatGrab.getByRole("link", {
     name: "Read archetype feat source for Combat Grab",
     exact: true,
@@ -872,7 +872,7 @@ test("groups archetype offers by offered level and keeps their requirement and s
   );
   await expect(
     feats.getByText("Requires Medic Dedication", { exact: true }),
-  ).toHaveCount(1);
+  ).toHaveCount(0);
   await expect(
     feats.getByRole("link", { name: "Feat sources", exact: true }),
   ).toHaveCount(1);
@@ -909,7 +909,7 @@ test("groups archetype offers by offered level and keeps their requirement and s
   await expect(resuscitate).toHaveCount(1);
   await expect(
     resuscitate.getByText("Requires Medic Dedication", { exact: true }),
-  ).toBeVisible();
+  ).toHaveCount(0);
   await expect(
     page.getByRole("heading", { name: "Required by", exact: true }),
   ).toHaveCount(0);
@@ -920,5 +920,48 @@ test("groups archetype offers by offered level and keeps their requirement and s
   ).toBeVisible();
   await expect(
     feats.getByRole("heading", { name: "Level 16", exact: true }),
+  ).toBeVisible();
+});
+
+test("aligns archetype feat actions and omits only its own dedication", async ({
+  page,
+}) => {
+  await page.goto("/characters/progression?record=feats-srd%3AJuEUNrvsxOYdXeYL");
+  const feats = page.getByRole("region", { name: "Archetype feats" });
+  const levelFour = feats.getByRole("list", { name: "Level 4", exact: true });
+  const levelTen = feats.getByRole("list", { name: "Level 10", exact: true });
+  await expect(levelFour.getByText("Level 1 feat", { exact: true })).toBeVisible();
+  const quickShield = levelTen
+    .getByRole("listitem")
+    .filter({ hasText: "Quick Shield Block" });
+  await expect(quickShield.getByText("Level 8 feat", { exact: true })).toBeVisible();
+  await expect(
+    quickShield.getByRole("link", { name: "Shield Block", exact: true }),
+  ).toBeVisible();
+  await expect(
+    feats.getByText("Requires Viking Dedication", { exact: true }),
+  ).toHaveCount(0);
+
+  const hurlingCharge = levelFour.getByRole("link", {
+    name: "Read Hurling Charge",
+    exact: true,
+  });
+  const reactiveShield = levelFour.getByRole("link", {
+    name: "Read Reactive Shield",
+    exact: true,
+  });
+  const readActions = await Promise.all([
+    hurlingCharge.boundingBox(),
+    reactiveShield.boundingBox(),
+  ]);
+  const sources = ["Hurling Charge", "Reactive Shield"].map((name) =>
+    levelFour.getByRole("link", { name: new RegExp(`source for ${name}$`) }),
+  );
+  const sourceActions = await Promise.all(sources.map((link) => link.boundingBox()));
+  expect(readActions[0]!.x).toBeCloseTo(readActions[1]!.x, 0);
+  expect(sourceActions[0]!.x).toBeCloseTo(sourceActions[1]!.x, 0);
+  await hurlingCharge.click();
+  await expect(
+    page.getByRole("dialog").getByText("Viking Dedication", { exact: true }).first(),
   ).toBeVisible();
 });

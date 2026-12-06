@@ -8,10 +8,20 @@ import { InlineContext, InlineIconLink } from "../ui/actions/InlineAction";
 export function ProgressionRelationshipTitle({
   children,
   actions,
+  alignActions = false,
 }: {
   children: ReactNode;
   actions?: ReactNode;
+  alignActions?: boolean;
 }) {
+  if (alignActions) {
+    return (
+      <div className="record-progression__name record-progression__name--aligned">
+        <div className="record-progression__name-content">{children}</div>
+        <div className="record-progression__name-actions">{actions}</div>
+      </div>
+    );
+  }
   return (
     <div className="record-progression__name">
       <InlineContext actions={actions}>{children}</InlineContext>

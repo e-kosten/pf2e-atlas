@@ -561,6 +561,7 @@ export function RecordProgression({
       {view.mode === "list" && (
         <ProgressionList
           selection={detail.selected}
+          recordTitle={detail.record.title}
           workspace={Boolean(workspace)}
           featLevel={view.featLevel}
           onFeatLevel={(level) =>
@@ -650,6 +651,7 @@ const connectionSections = [
 
 function ProgressionList({
   selection,
+  recordTitle,
   featLevel,
   onFeatLevel,
   heritageLevels,
@@ -657,6 +659,7 @@ function ProgressionList({
   ...context
 }: ProgressionContext & {
   selection: RecordNavigationView;
+  recordTitle: string;
   featLevel?: number | null;
   heritageLevels?: Record<string, number | null>;
   onFeatLevel: (level: number | null) => void;
@@ -811,6 +814,7 @@ function ProgressionList({
           {entryPools.map(showAccessPool)}
           <ArchetypeFeatSection
             key={`${root.generation}:${selection.record_key}`}
+            archetypeName={recordTitle}
             offeredLevels={archetype.offered_levels}
             selection={selection}
             context={root}
@@ -1040,12 +1044,14 @@ function ClassProgression({
 }
 
 function ArchetypeFeatSection({
+  archetypeName,
   offeredLevels,
   selection,
   context,
   level,
   onLevelChange,
 }: {
+  archetypeName: string;
   offeredLevels: number[];
   selection: RecordNavigationView;
   context: ProgressionContext;
@@ -1118,6 +1124,7 @@ function ArchetypeFeatSection({
             pool={pool}
             initialPage={first.page}
             showOfferSource={!visible.allLevels}
+            archetypeName={archetypeName}
           />
         </div>
       ))}
@@ -1718,6 +1725,44 @@ function AccessPool({
 
 const ancestryBindingRole = "Ancestry trait binding";
 
+function withoutOwnDedication(
+  tree: ProgressionRequirementView[],
+  witnesses: ProgressionWitness[],
+  recordKey: string,
+): ProgressionRequirementView[] {
+  const satisfied = new Set(
+    witnesses
+      .filter((witness) => !witness.alternative && !witness.retain_requirement)
+      .map((witness) => witness.path),
+  );
+  if (!satisfied.size) return tree;
+
+  // The archetype context satisfies its own plain prerequisite. Keep
+  // alternatives and qualified requirements intact.
+  function omit(nodes: ProgressionRequirementView[]): ProgressionRequirementView[] {
+    const result = nodes.flatMap((node): ProgressionRequirementView[] => {
+      if (node.kind === "all_of") {
+        const children = omit(node.children);
+        if (children === node.children) return [node];
+        return children.length > 1 ? [{ ...node, children }] : children;
+      }
+      if (
+        node.kind === "record" &&
+        node.navigation?.record_key === recordKey &&
+        satisfied.has(node.path)
+      ) {
+        return [];
+      }
+      return [node];
+    });
+    return result.length === nodes.length &&
+      result.every((node, index) => node === nodes[index])
+      ? nodes
+      : result;
+  }
+  return omit(tree);
+}
+
 function AccessResults({
   selection,
   context,
@@ -1725,6 +1770,7 @@ function AccessResults({
   initialPage,
   onLevelReady,
   showOfferSource = true,
+  archetypeName,
 }: {
   selection: RecordNavigationView;
   context: ProgressionContext;
@@ -1732,6 +1778,7 @@ function AccessResults({
   initialPage?: ProgressionAccessPageView;
   onLevelReady?: () => void;
   showOfferSource?: boolean;
+  archetypeName?: string;
 }) {
   const { generation } = context;
   const direction = pool ? "access_pool" : "access_providers";
@@ -1779,7 +1826,9 @@ function AccessResults({
     query.isPlaceholderData,
   ]);
   const archetypeLevel = pool?.kind === "archetype_feat_level";
-  const sharedPrerequisite = pages?.[0]?.page.shared_prerequisite;
+  const sharedPrerequisite = archetypeLevel
+    ? undefined
+    : pages?.[0]?.page.shared_prerequisite;
   const offerSources = new Map<string, ProgressionAccessEvidenceView>();
   if (archetypeLevel) {
     for (const { page } of pages ?? []) {
@@ -1857,6 +1906,18 @@ function AccessResults({
             page.entries.map((entry) => {
               const requirements =
                 entry.requirements.kind === "included" ? entry.requirements : undefined;
+              const visibleRequirements =
+                archetypeLevel && requirements
+                  ? withoutOwnDedication(
+                      requirements.tree,
+                      requirements.witnesses,
+                      selection.record_key,
+                    )
+                  : requirements?.tree;
+              const notes =
+                archetypeLevel && visibleRequirements !== requirements?.tree
+                  ? entry.notes.filter((note) => note !== `Requires ${archetypeName}`)
+                  : entry.notes;
               const evidence = isAncestryFeatPool
                 ? entry.evidence?.filter(
                     (source) =>
@@ -1872,7 +1933,7 @@ function AccessResults({
                           )),
                   )
                 : entry.evidence;
-              const rowSources = sharedOfferSource
+              const rowSources = archetypeLevel
                 ? evidence?.filter(
                     (source) =>
                       source.role === "Archetype feat" || source.role === "Skill feat",
@@ -1884,6 +1945,7 @@ function AccessResults({
               return (
                 <li key={entry.id} className="record-progression__access">
                   <ProgressionReference
+                    alignActions={archetypeLevel}
                     context={{
                       ...context,
                       companionAcquisition,
@@ -1892,10 +1954,19 @@ function AccessResults({
                     label={entry.title}
                     navigation={entry.navigation}
                     level={isLevelPool ? undefined : entry.level}
-                    requirements={requirements?.tree}
+                    requirements={visibleRequirements}
                     witnesses={requirements?.witnesses}
-                    condensableMatch={requirements?.condensable_match}
-                    metadata={isLevelPool ? undefined : entry.slot}
+                    condensableMatch={
+                      archetypeLevel ? undefined : requirements?.condensable_match
+                    }
+                    metadata={
+                      archetypeLevel && entry.feat_level != null
+                        ? `Level ${entry.feat_level} feat`
+                        : isLevelPool
+                          ? undefined
+                          : entry.slot
+                    }
+
                     actions={rowSources?.map((source) => (
                       <ProgressionRecordLink
                         key={JSON.stringify([
@@ -1961,12 +2032,12 @@ function AccessResults({
                             ))}
                           </ul>
                         )}
-                        {(entry.feat_level != null ||
+                        {((!archetypeLevel && entry.feat_level != null) ||
                           entry.selector_level != null ||
                           entry.context.length > 0 ||
-                          entry.notes.length > 0) && (
+                          notes.length > 0) && (
                           <ul className="record-progression__access-details">
-                            {entry.feat_level != null && (
+                            {!archetypeLevel && entry.feat_level != null && (
                               <li className="record-progression__access-level">
                                 Feat level {entry.feat_level}
                               </li>
@@ -1993,7 +2064,7 @@ function AccessResults({
                                 </ProgressionRecordLink>
                               </li>
                             ))}
-                            {entry.notes.map((note) => (
+                            {notes.map((note) => (
                               <li key={note}>{note}</li>
                             ))}
                           </ul>
@@ -2578,6 +2649,7 @@ function ProgressionRecordLink({
 
 function ProgressionReference({
   context,
+  alignActions = false,
   label,
   linkSuffix,
   navigation,
@@ -2592,6 +2664,7 @@ function ProgressionReference({
   actions,
 }: {
   context: ProgressionContext;
+  alignActions?: boolean;
   label: string;
   linkSuffix?: string;
   navigation: RecordNavigationView;
@@ -2629,6 +2702,7 @@ function ProgressionReference({
         <div className="record-progression__identity">
           {context.workspace ? (
             <ProgressionRelationshipTitle
+              alignActions={alignActions}
               actions={
                 <>
                   <ProgressionRecordLink
@@ -2654,6 +2728,9 @@ function ProgressionReference({
                 {label}
                 {linkSuffix}
               </ProgressionSubjectLink>
+              {alignActions && metadata && (
+                <span className="record-progression__meta">{metadata}</span>
+              )}
             </ProgressionRelationshipTitle>
           ) : (
             <ProgressionRelationshipTitle
@@ -2675,11 +2752,19 @@ function ProgressionReference({
               {linkSuffix}
             </ProgressionRelationshipTitle>
           )}
-          {metadata && <div className="record-progression__meta">{metadata}</div>}
+          {!alignActions && metadata && (
+            <div className="record-progression__meta">{metadata}</div>
+          )}
           {visibleRequirements.length > 0 && (
             <RequirementProse
               entries={visibleRequirements}
-              label={additional ? "Also requires" : "Prerequisites"}
+              label={
+                alignActions
+                  ? "Requires"
+                  : additional
+                    ? "Also requires"
+                    : "Prerequisites"
+              }
               context={{ ...context, path: [...context.path, "details"] }}
             />
           )}
