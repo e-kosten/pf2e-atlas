@@ -236,7 +236,7 @@ async fn sheet_keeps_specific_proficiencies_and_companion_occurrences_distinct()
         assert!(weapons[index].get("summary_value").is_none());
         assert_eq!(
             weapons[index]["facts"],
-            json!([{"label":"Specific to","value":category,"role":"category"}]),
+            json!([{"label":"Specific to","value":category,"display_value":"","role":"category"}]),
         );
     }
     let anchors = |rows: &[Value]| {
@@ -252,6 +252,7 @@ async fn sheet_keeps_specific_proficiencies_and_companion_occurrences_distinct()
     let exception = &proficiencies[1]["rows"][1];
     assert_eq!(exception["label"], "Recorded exception");
     assert_eq!(exception["facts"][0]["value"], "Medium armor");
+    assert!(exception["facts"][0].get("display_value").is_none());
     assert!(exception.get("summary_value").is_none());
     assert_eq!(proficiencies[2]["rows"][0]["label"], "Arcane casting");
     assert_eq!(

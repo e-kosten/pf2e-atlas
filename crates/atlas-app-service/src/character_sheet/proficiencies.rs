@@ -60,14 +60,15 @@ pub(super) fn groups(
     let mut rows: [Vec<SheetRowView>; GROUP_LABELS.len()] = Default::default();
     for (key, label, category) in entries {
         let group = &mut rows[group_index(key)];
+        let has_rank = category.rank.is_some();
         if let Some(rank) = category.rank {
             group.push(compact_row(&label, Some(rank), Vec::new()));
         }
         group.extend(category.specific.into_iter().map(|entry| {
-            row(
-                entry,
-                vec![role_fact(SheetFactRole::Category, "Specific to", &label)],
-            )
+            let mut context = role_fact(SheetFactRole::Category, "Specific to", &label);
+            // The preceding rank row supplies the visible category. Keep it for Find.
+            context.display_value = has_rank.then(String::new);
+            row(entry, vec![context])
         }));
     }
     GROUP_LABELS

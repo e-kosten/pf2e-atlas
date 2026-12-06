@@ -24,8 +24,14 @@ export function CharacterProficiencies({
                 >
                   <SheetLabel row={row} {...presentation} />
                   {category ? (
-                    <span className="character-proficiencies__category">
-                      {category.label} {category.value}
+                    <span
+                      className={
+                        category.display_value === ""
+                          ? "sr-only"
+                          : "character-proficiencies__category"
+                      }
+                    >
+                      {category.display_value || `${category.label} ${category.value}`}
                     </span>
                   ) : (
                     <strong>{row.summary_value}</strong>
