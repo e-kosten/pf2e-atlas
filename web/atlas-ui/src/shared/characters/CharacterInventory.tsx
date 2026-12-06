@@ -37,7 +37,14 @@ export function CharacterInventory({
           {group.rows.map((row, index) => (
             <Fragment key={row.label}>
               {index > 0 && ", "}
-              <span>
+              <span
+                id={
+                  presentation.anchorPrefix && row.occurrence_id
+                    ? `${presentation.anchorPrefix}-${row.occurrence_id}`
+                    : undefined
+                }
+                tabIndex={-1}
+              >
                 {row.summary_value} {row.label}
               </span>
             </Fragment>
@@ -102,7 +109,16 @@ function GearGroup({
   const formulas = group.kind === "formulas";
   return (
     <section className="character-inventory__section">
-      <h3>{group.label}</h3>
+      <h3
+        id={
+          presentation.anchorPrefix && metadata[0]?.occurrence_id
+            ? `${presentation.anchorPrefix}-${metadata[0].occurrence_id}`
+            : undefined
+        }
+        tabIndex={-1}
+      >
+        {group.label}
+      </h3>
       {metadata.map((row, index) => (
         <SheetFacts
           key={index}

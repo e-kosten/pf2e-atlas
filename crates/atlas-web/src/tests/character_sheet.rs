@@ -146,7 +146,7 @@ async fn bulk_party_levels_require_an_explicit_value_and_reject_partial_writes()
 async fn sheet_wire_preserves_layout_roles_and_omits_absent_optional_fields() {
     let fixture = Fixture::new();
     let raw = json!({"success":true,"build":{
-        "name":"Layout wire example","level":4,"class":"Wizard",
+        "name":"Layout wire example","level":4,"class":"Wizard","abilities":{"int":18},
         "acTotal":{"acTotal":19},"proficiencies":{"reflex":2},
         "feats":[["Assurance","Athletics","Skill Feat",2]],
         "specials":[],"spellCasters":[],
@@ -195,10 +195,19 @@ async fn sheet_wire_preserves_layout_roles_and_omits_absent_optional_fields() {
     assert_eq!(
         stats,
         [
+            "Attributes",
             "Defenses & movement",
             "Perception & saves",
-            "Character details"
+            "Skills"
         ]
+    );
+    let attributes = &section("stats")["groups"][0];
+    assert_eq!(attributes["kind"], "attributes");
+    assert_eq!(attributes["rows"][0]["summary_value"], "+4");
+    assert_eq!(attributes["rows"][0]["facts"][0]["value"], "18");
+    assert_eq!(
+        section("profile")["groups"][0]["rows"][0]["summary_value"],
+        "Wizard"
     );
     let progression = &section("progression")["groups"][0];
     assert_eq!(progression["kind"], "advancement");
@@ -225,12 +234,676 @@ async fn sheet_wire_preserves_layout_roles_and_omits_absent_optional_fields() {
         json!({"label":"Quantity","value":"0","role":"quantity"})
     );
     assert_eq!(bag["rows"][1]["facts"][1]["role"], "state");
-    let weapon = &inventory
-        .iter()
-        .find(|group| group["kind"] == "weapons")
-        .unwrap()["rows"][0];
+    let attack = &section("actions")["groups"][0]["rows"][0];
+    assert_eq!(attack["label"], "Dagger");
+    assert_eq!(attack["action_cost"]["glyph"], "one_action");
     assert_eq!(
-        weapon["facts"][0],
+        attack["facts"][0],
         json!({"label":"Attack","value":"+0","role":"primary"})
     );
+}
+
+#[tokio::test]
+async fn manual_characters_use_the_sheet_without_inventing_level_or_vitals() {
+    let fixture = Fixture::without_reference();
+    atlas_runtime::initialize_workspace(fixture.service.workspace_path()).unwrap();
+    for (input, level) in [
+        (json!({"request_id":"name-only","name":"Fern"}), None),
+        (
+            json!({"request_id":"with-level","name":"Fern","level":7}),
+            Some(7),
+        ),
+    ] {
+        let (status, created) = fixture
+            .json(Method::POST, "/api/characters", Some(input))
+            .await;
+        assert_eq!(status, StatusCode::OK, "{created}");
+        let key = created["character_key"].as_str().unwrap();
+        let (status, response) = fixture
+            .json(Method::GET, &format!("/api/characters/{key}/sheet"), None)
+            .await;
+        assert_eq!(status, StatusCode::OK);
+        let sheet = &response["sheet"];
+        assert_eq!(sheet["name"], "Fern");
+        assert_eq!(
+            sheet.get("level").and_then(serde_json::Value::as_i64),
+            level
+        );
+        assert_eq!(sheet.get("level").is_some(), level.is_some());
+        assert_eq!(sheet["status"], json!({}));
+        assert_eq!(sheet["sections"], json!([]));
+    }
+}
+
+#[tokio::test]
+async fn public_pregen_sheet_is_opt_in_and_bound_to_the_root_and_generation() {
+    let actor = json!({
+        "_id":"atlasPregen00001","name":"Fern the Pregen","type":"character",
+        "system":{
+            "details":{"level":{"value":5},"languages":{"value":["mwangi"]},
+                "biography":{
+                    "appearance":"<p>A green cloak embroidered with fern leaves.</p>",
+                    "visibility":{"appearance":true}
+                }
+            },
+            "attributes":{"hp":{"value":12,"temp":0},"resistances":[{"type":"physical","value":4}]}
+        },
+        "items":[
+            {"_id":"atlasAction00001","name":"Fern Action","type":"action",
+                "flags":{"pf2e":{"grantedBy":{"id":"atlasFeat0000001","onDelete":"cascade"}}},
+                "system":{"actionType":{"value":"reaction"},"description":{"value":"<p>Public action.</p>","gm":"<p>Hidden advice.</p>"}}},
+            {"_id":"atlasFeat0000001","name":"Fern Feat","type":"feat","system":{"level":{"value":1,"taken":2},"location":"internalFeatLocation01"}},
+            {"_id":"atlasCaster00001","name":"Fern Divine Magic","type":"spellcastingEntry","system":{
+                "prepared":{"value":"prepared"},"tradition":{"value":"divine"},"spelldc":{"dc":19},
+                "slots":{
+                    "slot1":{"max":2,"value":0,"prepared":[{"id":"atlasSpell000002","expended":false},{"id":"atlasSpell000002","expended":true}]},
+                    "slot2":{"max":1,"prepared":[{"id":"atlasSpell000001"}]},
+                    "slot3":{"max":1,"prepared":[{"id":"atlasSpell000001"}]}
+                }
+            }},
+            {"_id":"atlasSpell000001","name":"Fern Spell","type":"spell","system":{
+                "level":{"value":1},"location":{"value":"atlasCaster00001"},"traditions":{"value":["divine"]}
+            }},
+            {"_id":"atlasSpell000002","name":"Fern Higher Spell","type":"spell","system":{
+                "level":{"value":2},"location":{"value":"atlasCaster00001"},"traditions":{"value":["divine"]},
+                "description":{"value":"<p>Exact contents of the higher spell.</p>"}
+            }},
+            {"_id":"atlasCaster00002","name":"Fern Spontaneous Magic","type":"spellcastingEntry","system":{
+                "prepared":{"value":"spontaneous"},"tradition":{"value":"occult"},
+                "slots":{"slot1":{"max":3,"value":0},"slot2":{"max":2}}
+            }},
+            {"_id":"atlasCaster00003","name":"Fern Flexible Magic","type":"spellcastingEntry","system":{
+                "prepared":{"value":"prepared","flexible":true},"tradition":{"value":"arcane"},
+                "slots":{"slot1":{"max":2,"value":1}}
+            }},
+            {"_id":"atlasCaster00004","name":"Fern Innate Magic","type":"spellcastingEntry","system":{
+                "prepared":{"value":"innate"},"tradition":{"value":"primal"},
+                "slots":{"slot1":{"max":3,"value":0}}
+            }},
+            {"_id":"innateUsed000001","name":"Fern Spent Innate","type":"spell","system":{
+                "level":{"value":1},"location":{"value":"atlasCaster00004","uses":{"max":1,"value":0}}
+            }},
+            {"_id":"innateOpen000001","name":"Fern Ready Innate","type":"spell","system":{
+                "level":{"value":1},"location":{"value":"atlasCaster00004","uses":{"max":2,"value":1}}
+            }},
+            {"_id":"innateUnknown001","name":"Fern Unknown Innate","type":"spell","system":{
+                "level":{"value":1},"location":{"value":"atlasCaster00004","uses":{"max":1}}
+            }},
+            {"_id":"atlasShield00001","name":"Fern Shield","type":"shield","system":{
+                "equipped":{"carryType":"held","handsHeld":1},"hp":{"value":8,"max":20},"hardness":5
+            }},
+            {"_id":"atlasAmmo0000001","name":"Fern Bolts","type":"ammo","system":{
+                "quantity":10,"bulk":{"value":0},"identification":{"status":"identified"}
+            }},
+            {"_id":"atlasBook0000001","name":"Fern Field Guide","type":"book","system":{
+                "quantity":3,"price":{"value":{"gp":1}}
+            }},
+            {"_id":"atlasDeity000001","name":"Fern Deity","type":"deity","system":{}},
+            {"_id":"atlasHidden00001","name":"Undisclosed Fern Gear","type":"equipment","system":{
+                "quantity":1,"identification":{"status":"unidentified"}
+            }}
+        ]
+    });
+    let fixture = Fixture::with_reference_data(
+        false,
+        None,
+        Some(true),
+        16,
+        vec![
+            atlas_search::test_support::record("paizo-pregens", "Actor", actor.clone()),
+            atlas_search::test_support::record("actors", "Actor", actor),
+        ],
+    );
+    let path = "/api/records/detail";
+    let opted_in = "/api/records/detail?include_character_sheet=true";
+    let body = json!({"record_key":"paizo-pregens:atlasPregen00001"});
+    for target in [path, opted_in, path] {
+        let (status, record) = fixture.json(Method::POST, target, Some(body.clone())).await;
+        assert_eq!(status, StatusCode::OK);
+        if target == opted_in {
+            let sheet = &record["character_sheet"];
+            assert_eq!(sheet["name"], "Fern the Pregen", "{record}");
+            assert_eq!(sheet["status"]["current_hp"], 12);
+            assert!(sheet["status"].get("max_hp").is_none());
+            assert!(!sheet.to_string().contains("Hidden advice"));
+            assert_eq!(sheet["status"]["shield"]["current_hp"], 8);
+            assert_eq!(sheet["status"]["shield"]["broken_threshold"], 10);
+            let sections = sheet["sections"].as_array().unwrap();
+            let profile = sections
+                .iter()
+                .find(|entry| entry["kind"] == "profile")
+                .unwrap();
+            let languages = profile["groups"][0]["rows"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|row| row["label"] == "Languages")
+                .unwrap();
+            assert_eq!(languages["label"], "Languages");
+            let admitted =
+                &record["presentation"]["body"]["value"]["languages"]["value"][0]["label"];
+            assert!(admitted.is_string());
+            assert_eq!(&languages["summary_value"], admitted);
+            let biography = profile["groups"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|group| group["label"] == "Biography")
+                .unwrap();
+            let entry = &biography["rows"][0];
+            assert_eq!(entry["label"], "Appearance");
+            let path_to_fact = &entry["navigation"];
+            let (status, field) = fixture
+                .json(
+                    Method::POST,
+                    path,
+                    Some(json!({
+                        "record_key": path_to_fact["record_key"],
+                        "embedded_path": path_to_fact["embedded_path"],
+                        "fields": [path_to_fact["field"]],
+                        "source_fingerprint": path_to_fact["source_fingerprint"],
+                    })),
+                )
+                .await;
+            assert_eq!(status, StatusCode::OK, "{field}");
+            assert!(
+                field
+                    .to_string()
+                    .contains("A green cloak embroidered with fern leaves.")
+            );
+            let serialized = sheet.to_string();
+            assert!(!serialized.contains("Undisclosed Fern Gear"));
+            let rows = sections.iter().flat_map(|section| {
+                section["groups"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .flat_map(|group| group["rows"].as_array().unwrap().iter())
+            });
+            let rows = rows.collect::<Vec<_>>();
+            for (name, source_id) in [
+                ("Fern Bolts", "atlasAmmo0000001"),
+                ("Fern Deity", "atlasDeity000001"),
+            ] {
+                let destinations = rows
+                    .iter()
+                    .filter(|row| {
+                        let encoded = row.to_string();
+                        encoded.contains(name) && encoded.contains(source_id)
+                    })
+                    .count();
+                assert_eq!(destinations, 1, "{name} needs one exact sheet destination");
+            }
+            for (label, quantity) in [("Fern Bolts", "10"), ("Fern Field Guide", "3")] {
+                let owned = rows.iter().find(|row| row["label"] == label).unwrap();
+                assert!(
+                    owned["facts"]
+                        .as_array()
+                        .unwrap()
+                        .iter()
+                        .any(|fact| { fact["role"] == "quantity" && fact["value"] == quantity }),
+                    "{label} should show quantity {quantity}: {owned}"
+                );
+            }
+            let book = rows
+                .iter()
+                .find(|row| row["label"] == "Fern Field Guide")
+                .unwrap();
+            let navigation = &book["navigation"];
+            let (status, exact_book) = fixture
+                .json(
+                    Method::POST,
+                    path,
+                    Some(json!({
+                        "record_key": navigation["record_key"],
+                        "embedded_path": navigation["embedded_path"],
+                        "source_fingerprint": navigation["source_fingerprint"],
+                    })),
+                )
+                .await;
+            assert_eq!(status, StatusCode::OK, "{exact_book}");
+            assert_eq!(
+                exact_book["presentation"]["body"]["value"]["quantity"]["value"],
+                3
+            );
+            let defenses = sections
+                .iter()
+                .find(|section| section["kind"] == "stats")
+                .unwrap();
+            let resistance = defenses["groups"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .flat_map(|group| group["rows"].as_array().unwrap())
+                .find(|row| row["label"] == "Resistances")
+                .unwrap();
+            assert_eq!(resistance["summary_value"], "Physical 4");
+            let actions = sections
+                .iter()
+                .find(|entry| entry["kind"] == "actions")
+                .unwrap();
+            assert_eq!(actions["groups"][0]["label"], "Reactions");
+            assert_eq!(
+                actions["groups"][0]["rows"][0]["action_cost"]["glyph"],
+                "reaction"
+            );
+            assert_eq!(
+                actions["groups"][0]["rows"][0]["granted_by"]["label"],
+                "Fern Feat"
+            );
+            let feats = sections
+                .iter()
+                .find(|entry| entry["kind"] == "progression")
+                .unwrap();
+            assert_eq!(
+                feats["groups"][0]["rows"][0]["facts"],
+                json!([{"label":"Acquired at level","value":"2","role":"acquired_level"}])
+            );
+            let magic = sections
+                .iter()
+                .find(|entry| entry["kind"] == "magic")
+                .unwrap();
+            let ranks_for = |label: &str| {
+                magic["groups"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .find(|group| group["label"] == label)
+                    .unwrap()["spell_ranks"]
+                    .as_array()
+                    .unwrap()
+            };
+            let spell_ranks = ranks_for("Fern Divine Magic");
+            let ranks: Vec<_> = spell_ranks
+                .iter()
+                .flat_map(|rank| rank["prepared"].as_array().unwrap())
+                .filter(|row| row["label"] == "Fern Spell")
+                .map(|row| row["navigation"]["spell_rank"].as_u64().unwrap())
+                .collect();
+            assert_eq!(ranks, vec![2, 3]);
+            let authored_slot = spell_ranks
+                .iter()
+                .find(|rank| rank["label"] == "Rank 1")
+                .unwrap();
+            assert_eq!(authored_slot["slots"], 2);
+            assert!(authored_slot.get("remaining_slots").is_none());
+            let spontaneous = ranks_for("Fern Spontaneous Magic");
+            assert_eq!(spontaneous[0]["slots"], 3);
+            assert_eq!(spontaneous[0]["remaining_slots"], 0);
+            assert_eq!(spontaneous[1]["slots"], 2);
+            assert!(spontaneous[1].get("remaining_slots").is_none());
+            let flexible = ranks_for("Fern Flexible Magic");
+            assert_eq!(flexible[0]["slots"], 2);
+            assert_eq!(flexible[0]["remaining_slots"], 1);
+            let innate = ranks_for("Fern Innate Magic");
+            assert!(innate[0].get("remaining_slots").is_none());
+            let known = innate[0]["known"].as_array().unwrap();
+            for (label, expended) in [
+                ("Fern Spent Innate", Some(true)),
+                ("Fern Ready Innate", Some(false)),
+                ("Fern Unknown Innate", None),
+            ] {
+                let spell = known.iter().find(|spell| spell["label"] == label).unwrap();
+                assert_eq!(
+                    spell.get("expended").and_then(serde_json::Value::as_bool),
+                    expended
+                );
+            }
+            let preparations = authored_slot["prepared"].as_array().unwrap();
+            assert_eq!(preparations.len(), 2);
+            for (preparation, expended) in preparations.iter().zip([false, true]) {
+                assert_eq!(preparation["label"], "Fern Higher Spell");
+                assert_eq!(preparation["expended"], expended);
+                assert_eq!(preparation["navigation"]["spell_rank"], 2);
+                let navigation = &preparation["navigation"];
+                let destination = json!({
+                    "record_key": navigation["record_key"],
+                    "embedded_path": navigation["embedded_path"],
+                    "source_fingerprint": navigation["source_fingerprint"],
+                    "spell_rank": navigation["spell_rank"],
+                });
+                let (status, exact) = fixture.json(Method::POST, path, Some(destination)).await;
+                assert_eq!(status, StatusCode::OK, "{exact}");
+                assert!(
+                    exact
+                        .to_string()
+                        .contains("Exact contents of the higher spell.")
+                );
+            }
+        } else {
+            assert!(record.get("character_sheet").is_none());
+        }
+        assert!(record.get("presentation").is_some());
+    }
+    let embedded = json!({
+        "record_key":"paizo-pregens:atlasPregen00001",
+        "embedded_path":[{"collection":"/items","identity":{"Stable":"atlasAction00001"}}]
+    });
+    let (status, record) = fixture.json(Method::POST, opted_in, Some(embedded)).await;
+    assert_eq!(status, StatusCode::OK, "{record}");
+    assert!(record.get("character_sheet").is_none());
+    let other = json!({"record_key":"actors:atlasPregen00001"});
+    let (status, record) = fixture.json(Method::POST, opted_in, Some(other)).await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(record.get("character_sheet").is_none());
+    let stale = json!({
+        "record_key":"paizo-pregens:atlasPregen00001",
+        "expected_artifact_generation":"old-generation"
+    });
+    let (status, _) = fixture.json(Method::POST, opted_in, Some(stale)).await;
+    assert_eq!(status, StatusCode::CONFLICT);
+}
+
+#[tokio::test]
+async fn equivalent_foundry_and_pathbuilder_inputs_prepare_the_same_sheet_facts() {
+    use atlas_search::test_support::record;
+
+    let actor = json!({
+        "_id":"atlasParity00001","name":"Parity","type":"character",
+        "system":{
+            "details":{"level":{"value":1}},
+            "abilities":{"str":{"mod":4},"dex":{"mod":2},"con":{"mod":2},
+                        "int":{"mod":0},"wis":{"mod":1},"cha":{"mod":0}},
+            "skills":{"athletics":{"rank":1}}
+        },
+        "items":[
+            {"_id":"atlasAncestry001","name":"Human","type":"ancestry","system":{"hp":8}},
+            {"_id":"atlasClass000001","name":"Barbarian","type":"class",
+                "system":{"hp":12,"savingThrows":{"fortitude":2,"reflex":1,"will":1},"perception":2}},
+            {"_id":"parityBackpack01","name":"Parity Backpack","type":"backpack","system":{}},
+            {"_id":"parityRope000001","name":"Parity Rope","type":"equipment",
+                "system":{"quantity":2,"containerId":"parityBackpack01"}},
+            {"_id":"parityLore000001","name":"Scouting Lore","type":"lore",
+                "system":{"proficient":{"value":1}}},
+            {"_id":"parityCaster0001","name":"Parity Magic","type":"spellcastingEntry","system":{
+                "prepared":{"value":"prepared"},"ability":{"value":"wis"},
+                "tradition":{"value":"divine"},"proficiency":{"value":1},
+                "slots":{"slot1":{"max":2,"prepared":[
+                    {"id":"paritySpell00001"},{"id":"paritySpell00001"}
+                ]}}
+            }},
+            {"_id":"paritySpell00001","name":"Parity Barrage","type":"spell","system":{
+                "location":{"value":"parityCaster0001"},"level":{"value":1},
+                "traditions":{"value":["divine"]}
+            }}
+        ]
+    });
+    let mut altered_actor = actor.clone();
+    altered_actor["_id"] = json!("atlasParity00002");
+    altered_actor["items"]
+        .as_array_mut()
+        .unwrap()
+        .iter_mut()
+        .find(|item| item["_id"] == "parityRope000001")
+        .unwrap()["system"]["quantity"] = json!(6);
+    let fixture = Fixture::with_reference_data(
+        false,
+        None,
+        Some(true),
+        16,
+        vec![
+            record("paizo-pregens", "Actor", actor),
+            record("paizo-pregens", "Actor", altered_actor),
+            record(
+                "equipment",
+                "Item",
+                json!({"_id":"parityPackDef001","name":"Parity Backpack","type":"backpack"}),
+            ),
+            record(
+                "equipment",
+                "Item",
+                json!({"_id":"parityGearDef001","name":"Parity Rope","type":"equipment"}),
+            ),
+            record(
+                "spells",
+                "Item",
+                json!({"_id":"paritySpellDef01","name":"Parity Barrage","type":"spell","system":{"level":{"value":1},"traditions":{"value":["divine"]}}}),
+            ),
+        ],
+    );
+    let (status, pregen) = fixture
+        .json(
+            Method::POST,
+            "/api/records/detail?include_character_sheet=true",
+            Some(json!({"record_key":"paizo-pregens:atlasParity00001"})),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{pregen}");
+    let mut export = json!({"success":true,"build":{
+        "name":"Parity","level":1,
+        "ancestry":"Human","class":"Barbarian",
+        "abilities":{"str":18,"dex":14,"con":14,"int":10,"wis":12,"cha":10},
+        "attributes":{"ancestryhp":8,"classhp":12,"bonushp":0,"bonushpPerLevel":0},
+        "proficiencies":{"athletics":2,"fortitude":4,"reflex":2,"will":2,"perception":4},
+        "feats":[],"specials":[],"lores":[["Scouting",2]],
+        "equipmentContainers":{"pack":{"containerName":"Parity Backpack","backpack":true}},
+        "equipment":[["Parity Rope",2,"pack",""]],
+        "spellCasters":[{"name":"Parity Magic","magicTradition":"divine",
+            "spellcastingType":"prepared","ability":"wis","proficiency":2,
+            "perDay":[0,2],"spells":[{"spellLevel":1,"list":["Parity Barrage"]}],
+            "prepared":[{"spellLevel":1,"list":["Parity Barrage","Parity Barrage"]}]
+        }]
+    }});
+    let preview_path = "/api/characters/pathbuilder/preview";
+    let (status, preview) = fixture
+        .json(
+            Method::POST,
+            preview_path,
+            Some(json!({"json":export.to_string()})),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{preview}");
+    let matching = &preview["sheet"];
+    let pregen = &pregen["character_sheet"];
+
+    fn group<'a>(sheet: &'a Value, kind: &str, label: &str) -> &'a Value {
+        sheet["sections"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|section| section["kind"] == kind)
+            .unwrap()["groups"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|group| group["label"] == label)
+            .unwrap()
+    }
+
+    fn rope(sheet: &Value) -> &Value {
+        let backpack = group(sheet, "inventory", "Parity Backpack");
+        assert_eq!(backpack["kind"], "container");
+        assert_eq!(backpack["rows"][0]["kind"], "container_metadata");
+        backpack["rows"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|row| row["label"] == "Parity Rope")
+            .unwrap()
+    }
+
+    fn quantity(row: &Value) -> &Value {
+        &row["facts"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|fact| fact["role"] == "quantity")
+            .unwrap()["value"]
+    }
+
+    fn rank_one(sheet: &Value) -> &Value {
+        group(sheet, "magic", "Parity Magic")["spell_ranks"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|rank| rank["label"] == "Rank 1")
+            .unwrap()
+    }
+
+    fn spell_count(rank: &Value, list: &str) -> u64 {
+        rank[list]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|spell| {
+                assert_eq!(spell["label"], "Parity Barrage");
+                spell["count"].as_u64().unwrap()
+            })
+            .sum()
+    }
+
+    let statistic = |sheet: &Value, label: &str| -> Value {
+        sheet["sections"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|section| section["kind"] == "stats")
+            .unwrap()["groups"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .flat_map(|group| group["rows"].as_array().unwrap().iter())
+            .find(|row| row["label"] == label)
+            .unwrap()["summary_value"]
+            .clone()
+    };
+    for (label, expected) in [
+        ("Strength", "+4"),
+        ("Athletics", "+7"),
+        ("Fortitude", "+7"),
+        ("Perception", "+6"),
+    ] {
+        assert_eq!(statistic(pregen, label), expected);
+        assert_eq!(statistic(matching, label), expected);
+    }
+    assert_eq!(pregen["status"]["max_hp"]["value"], 22);
+    assert_eq!(matching["status"]["max_hp"]["value"], 22);
+    assert!(matching["status"].get("current_hp").is_none());
+    for sheet in [pregen, matching] {
+        assert_eq!(quantity(rope(sheet)), "2");
+        let lore = &group(sheet, "stats", "Lore")["rows"][0];
+        assert_eq!(lore["label"], "Scouting Lore");
+        assert_eq!(lore["summary_value"], "+3");
+        assert!(lore["occurrence_id"].as_str().is_some());
+        for destination in ["navigation", "record_key", "ability_key"] {
+            assert!(
+                lore.get(destination).is_none(),
+                "unexpected Lore {destination}"
+            );
+        }
+        assert!(
+            lore["facts"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|fact| fact["label"] == "Rank" && fact["value"] == "Trained")
+        );
+        assert!(
+            lore["facts"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|fact| fact["label"] == "Intelligence modifier" && fact["value"] == "+0")
+        );
+        let magic = rank_one(sheet);
+        assert_eq!(magic["slots"], 2);
+        assert_eq!(spell_count(magic, "known"), 1);
+        assert_eq!(spell_count(magic, "prepared"), 2);
+    }
+    assert_eq!(
+        rope(pregen)["navigation"]["embedded_path"][0]["identity"]["Stable"],
+        "parityRope000001"
+    );
+    assert_eq!(rope(matching)["record_key"], "equipment:parityGearDef001");
+    let published_spell = &rank_one(pregen)["known"][0]["navigation"];
+    assert_eq!(
+        published_spell["embedded_path"][0]["identity"]["Stable"],
+        "paritySpell00001"
+    );
+    assert_eq!(published_spell["spell_rank"], 1);
+    let imported_spell = &rank_one(matching)["known"][0];
+    assert!(
+        preview["sections"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .flat_map(|section| section["abilities"].as_array().unwrap())
+            .any(
+                |ability| ability["ability_key"] == imported_spell["ability_key"]
+                    && ability["record_key"] == "spells:paritySpellDef01"
+            )
+    );
+
+    export["build"]["abilities"]["con"] = json!(16);
+    export["build"]["equipment"][0][1] = json!(4);
+    export["build"]["spellCasters"][0]["prepared"][0]["list"] = json!(["Parity Barrage"]);
+    let (status, changed) = fixture
+        .json(
+            Method::POST,
+            preview_path,
+            Some(json!({"json":export.to_string()})),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{changed}");
+    assert_eq!(changed["sheet"]["status"]["max_hp"]["value"], 23);
+    assert_eq!(quantity(rope(&changed["sheet"])), "4");
+    assert_eq!(spell_count(rank_one(&changed["sheet"]), "prepared"), 1);
+
+    let (status, changed) = fixture
+        .json(
+            Method::POST,
+            "/api/records/detail?include_character_sheet=true",
+            Some(json!({"record_key":"paizo-pregens:atlasParity00002"})),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{changed}");
+    assert_eq!(quantity(rope(&changed["character_sheet"])), "6");
+}
+
+#[test]
+fn imported_sheet_reads_more_than_one_batch_of_mapped_action_costs() {
+    let names = (0..257)
+        .map(|index| format!("Sheet action {index:03}"))
+        .collect::<Vec<_>>();
+    let records = names
+        .iter()
+        .enumerate()
+        .map(|(index, name)| {
+            atlas_search::test_support::record(
+                "actions",
+                "Item",
+                json!({
+                    "_id": format!("sheetAction{index:05}"),
+                    "name": name,
+                    "type": "action",
+                    "system": {"actionType":{"value":"action"},"actions":{"value":1}}
+                }),
+            )
+        })
+        .collect();
+    let fixture = Fixture::with_reference_data(false, None, Some(true), 16, records);
+    let source = json!({"success":true,"build":{
+        "name":"Many actions",
+        "level":1,
+        "feats":[],
+        "specials":names,
+        "spellCasters":[]
+    }})
+    .to_string();
+    let preview = fixture
+        .service
+        .preview_pathbuilder_pc(&source, None)
+        .unwrap();
+    let section = preview
+        .sheet
+        .sections
+        .iter()
+        .find(|section| section.kind == atlas_app_model::SheetSectionKind::Actions)
+        .unwrap();
+    let rows = &section.groups[0].rows;
+    assert_eq!(rows.len(), 257);
+    assert!(rows.iter().all(|row| {
+        row.action_cost.as_ref().and_then(|cost| cost.glyph)
+            == Some(atlas_app_model::ActionGlyphView::OneAction)
+    }));
 }

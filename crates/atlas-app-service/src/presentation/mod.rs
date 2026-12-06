@@ -790,7 +790,7 @@ fn physical(item: ItemSourceView<'_>) -> PhysicalPresentationView {
                 })
         })),
         details: physical_reference::details(item),
-        quantity: physical_reference::quantity(item),
+        quantity: number(item.item_quantity()),
         material: physical_reference::material(item),
         size: reference_size(item.physical_size()),
         consumable: item_reference::consumable(item),

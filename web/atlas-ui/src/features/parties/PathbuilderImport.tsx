@@ -2,7 +2,7 @@ import { literalInputProps } from "../../shared/ui/forms/literalInputProps";
 import { isUnconfirmedMutation } from "../../api/apiError";
 import { Button, Input, Space, Typography } from "antd";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { useId, useMemo, useRef, useState } from "react";
+import { useId, useMemo, useRef, useState, type Ref } from "react";
 import {
   getParty,
   getPreviewImportDetails,
@@ -19,8 +19,14 @@ import { ErrorNotice } from "../../shared/feedback/ErrorNotice";
 import { useSavedWritesPaused } from "../../shared/feedback/SavedWritesPaused";
 import { AtlasModal } from "../../shared/ui/overlays/AtlasModal";
 import { refreshCharacters } from "./characterQueries";
-import { CharacterSheet } from "./CharacterSheet";
-import { PcAbilityBrowser, type AbilityLinkChange } from "./PcAbilityBrowser";
+import { CharacterSheet } from "../../shared/characters/CharacterSheet";
+import { characterSectionLabels } from "../../shared/characters/CharacterSheetParts";
+import {
+  CharacterRuleLinksModal,
+  reviewRuleLinksLabel,
+  type AbilityLinkChange,
+  type RuleLinksModalHandle,
+} from "./CharacterRuleLinksModal";
 
 type ImportReview = {
   view: PathbuilderPreviewView;
@@ -31,11 +37,13 @@ type ImportReview = {
 export function PathbuilderImport({
   party,
   character,
+  contentRef,
   onClose,
   onSaved,
 }: {
   party?: PartyView;
   character?: PcReferenceView;
+  contentRef?: Ref<HTMLDivElement>;
   onClose: () => void;
   onSaved?: (key?: string) => void;
 }) {
@@ -49,9 +57,10 @@ export function PathbuilderImport({
   >({});
   const [linksExpired, setLinksExpired] = useState(false);
   const reviewedGeneration = useRef<string>(undefined);
-  const retireAbilityHistory = useRef<(() => void) | null>(null);
+  const ruleLinksDialog = useRef<RuleLinksModalHandle>(null);
+  const reviewLinksAction = useRef<HTMLButtonElement>(null);
   function closeImport() {
-    retireAbilityHistory.current?.();
+    ruleLinksDialog.current?.retire();
     setClosing(true);
   }
   const chooseLink = useMutation({
@@ -87,7 +96,7 @@ export function PathbuilderImport({
         generationChanged ||
         review.data?.view.character_revision !== view.character_revision
       ) {
-        retireAbilityHistory.current?.();
+        ruleLinksDialog.current?.retire();
       }
       if (generationChanged) {
         if (Object.keys(ruleLinks).length) setLinksExpired(true);
@@ -186,6 +195,7 @@ export function PathbuilderImport({
         onDiscard: closeImport,
       }}
       afterClose={onClose}
+      focusable={contentRef ? { focusTriggerAfterClose: false } : undefined}
       confirmLoading={busy}
       cancelButtonProps={{ disabled: busy }}
       closable={!busy}
@@ -198,7 +208,7 @@ export function PathbuilderImport({
             <Button
               disabled={busy || uncertain}
               onClick={() => {
-                retireAbilityHistory.current?.();
+                ruleLinksDialog.current?.retire();
                 setReviewing(false);
                 save.reset();
               }}
@@ -233,6 +243,7 @@ export function PathbuilderImport({
       }
     >
       <div
+        ref={contentRef}
         className={
           reviewing ? "character-import character-import--review" : "character-import"
         }
@@ -338,8 +349,21 @@ export function PathbuilderImport({
                 {retainedManualCount === 1 ? "link retained" : "links retained"}
               </p>
             )}
-            <p aria-live="polite">
-              {linked} linked · {abilities.length - linked} unlinked
+            <p>
+              <span aria-live="polite">
+                {linked} linked · {abilities.length - linked} unlinked
+              </span>
+              {abilities.length > 0 && (
+                <Button
+                  ref={reviewLinksAction}
+                  type="link"
+                  onClick={(event) =>
+                    ruleLinksDialog.current?.review(event.currentTarget)
+                  }
+                >
+                  {reviewRuleLinksLabel}
+                </Button>
+              )}
             </p>
             {linksExpired && (
               <p role="status">Atlas rules changed. Choose your draft links again.</p>
@@ -347,8 +371,7 @@ export function PathbuilderImport({
             <CharacterSheet
               key={`${draft.artifact_generation}-${draft.character_revision ?? "new"}`}
               generation={draft.artifact_generation}
-              defaultTab="abilities"
-              headingLevel={draft.level}
+              onRuleTarget={(target) => ruleLinksDialog.current?.find(target)}
               sheet={draft.sheet}
               active={!closing}
               abilitySections={sections}
@@ -368,29 +391,26 @@ export function PathbuilderImport({
               reviewSummary={
                 <ImportSummary changes={draft.changes} sheet={draft.sheet} />
               }
-              abilities={(available) => (
-                <PcAbilityBrowser
-                  generation={draft.artifact_generation}
-                  active={available && !closing}
-                  onReviewImport={
-                    canReviewLink ? () => preview.mutate(text) : undefined
-                  }
-                  doc={{ imported: true, sections }}
-                  link={chooseLink}
-                  linkErrorAction={
-                    <Button
-                      loading={preview.isPending ? { delay: 500 } : false}
-                      disabled={!canReviewLink}
-                      onClick={() => preview.mutate(text)}
-                    >
-                      Review latest changes
-                    </Button>
-                  }
-                  blocked={busy || uncertain || canReview || Boolean(review.error)}
-                  retireHistoryRef={retireAbilityHistory}
-                  review
-                />
-              )}
+            />
+            <CharacterRuleLinksModal
+              ref={ruleLinksDialog}
+              fallbackFocus={reviewLinksAction}
+              generation={draft.artifact_generation}
+              active={!closing}
+              onReviewImport={canReviewLink ? () => preview.mutate(text) : undefined}
+              doc={{ imported: true, sections }}
+              link={chooseLink}
+              linkErrorAction={
+                <Button
+                  loading={preview.isPending ? { delay: 500 } : false}
+                  disabled={!canReviewLink}
+                  onClick={() => preview.mutate(text)}
+                >
+                  Review latest changes
+                </Button>
+              }
+              blocked={busy || uncertain || canReview || Boolean(review.error)}
+              review
             />
           </section>
         )}
@@ -398,15 +418,6 @@ export function PathbuilderImport({
     </AtlasModal>
   );
 }
-
-const summaryLabels = {
-  stats: "Stats",
-  progression: "Progression",
-  magic: "Magic",
-  inventory: "Inventory",
-  companions: "Companions",
-  proficiencies: "Proficiencies",
-} as const;
 
 function ImportSummary({
   changes,
@@ -496,7 +507,7 @@ function ImportSummary({
               }
               return (
                 <li key={section.kind}>
-                  {summaryLabels[section.kind]} {entries}{" "}
+                  {characterSectionLabels[section.kind]} {entries}{" "}
                   {entries === 1 ? "entry" : "entries"}
                 </li>
               );

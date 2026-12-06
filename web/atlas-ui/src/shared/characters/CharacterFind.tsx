@@ -1,0 +1,176 @@
+import { Button, Input } from "antd";
+import { Search } from "lucide-react";
+import { useId, useState } from "react";
+import type { CharacterSheetView, SheetSectionKind } from "../../generated/atlas";
+
+type Match = {
+  section: SheetSectionKind;
+  label: string;
+  context: string;
+  rowId: string;
+  resultId: string;
+  searchable: string;
+  preparedGroup?: string;
+};
+
+export const sheetGroupKey = (label: string, index: number) => `${label}-${index}`;
+
+export function spellRowId(
+  group: string,
+  rank: number,
+  list: "known" | "prepared",
+  index: number,
+) {
+  return `spell-${group}-${rank}-${list}-${index}`;
+}
+
+function entries(sheet: CharacterSheetView): Match[] {
+  const matches: Match[] = [];
+  for (const section of sheet.sections) {
+    for (const [groupIndex, group] of section.groups.entries()) {
+      const groupKey = sheetGroupKey(group.label, groupIndex);
+      for (const row of group.rows) {
+        if (!row.occurrence_id) continue;
+        const choices = row.facts
+          .filter((fact) => fact.role === "choice")
+          .map((fact) => fact.value);
+        const aliases = row.facts
+          .filter((fact) => fact.label === "Base armor" || fact.label === "Base weapon")
+          .map((fact) => fact.value);
+        const label = choices.length
+          ? `${row.label} (${choices.join(", ")})`
+          : row.label;
+        matches.push({
+          section: section.kind,
+          label: row.kind === "container_metadata" ? group.label : label,
+          context: [
+            group.label,
+            row.facts.find((fact) => fact.label === "Rank" && section.kind === "magic")
+              ?.value,
+          ]
+            .filter(Boolean)
+            .map((value, index) => (index ? `Rank ${value}` : value))
+            .join(" · "),
+          rowId: row.occurrence_id,
+          resultId: row.occurrence_id,
+          searchable: [
+            label,
+            row.summary_value,
+            row.granted_by?.label,
+            row.kind === "container_metadata" ? group.label : undefined,
+            ...aliases,
+          ]
+            .filter(Boolean)
+            .join(" "),
+        });
+      }
+      for (const [rankIndex, rank] of (group.spell_ranks ?? []).entries()) {
+        for (const list of ["known", "prepared"] as const) {
+          for (const [index, spell] of rank[list].entries()) {
+            const rowId = spellRowId(groupKey, rankIndex, list, index);
+            const context = [
+              group.label,
+              rank.label,
+              list === "prepared" && "Prepared",
+              spell.expended && "Expended",
+            ].filter(Boolean);
+            for (let occurrence = 1; occurrence <= spell.count; occurrence++) {
+              const details =
+                spell.count > 1
+                  ? [...context, `${occurrence} of ${spell.count}`]
+                  : context;
+              matches.push({
+                section: section.kind,
+                label: spell.label,
+                context: details.join(" · "),
+                rowId,
+                resultId: `${rowId}-${occurrence}`,
+                searchable: spell.expended ? `${spell.label} Expended` : spell.label,
+                preparedGroup: list === "prepared" ? groupKey : undefined,
+              });
+            }
+          }
+        }
+      }
+    }
+  }
+  return matches;
+}
+
+export function CharacterFind({
+  sheet,
+  sectionLabels,
+  excludeRowId,
+  onMatch,
+}: {
+  sheet: CharacterSheetView;
+  sectionLabels: Record<SheetSectionKind, string>;
+  excludeRowId?: string;
+  onMatch: (match: Match) => void;
+}) {
+  const [query, setQuery] = useState("");
+  const input = useId();
+  const words = query.trim().toLocaleLowerCase().split(/\s+/).filter(Boolean);
+  const matches = words.length
+    ? entries(sheet).filter(
+        (entry) =>
+          entry.rowId !== excludeRowId &&
+          words.every((word) => entry.searchable.toLocaleLowerCase().includes(word)),
+      )
+    : [];
+  const choose = (match: Match) => {
+    onMatch(match);
+    setQuery("");
+  };
+  return (
+    <div className="character-find">
+      <label htmlFor={input} className="sr-only">
+        Find in character
+      </label>
+      <Input
+        id={input}
+        prefix={<Search size={16} aria-hidden />}
+        placeholder="Find in character"
+        value={query}
+        allowClear
+        autoComplete="off"
+        autoCorrect="off"
+        autoCapitalize="off"
+        spellCheck={false}
+        onChange={(event) => setQuery(event.currentTarget.value)}
+        onPressEnter={(event) => {
+          if (!matches[0]) return;
+          event.preventDefault();
+          choose(matches[0]);
+        }}
+        onKeyDown={(event) => {
+          if (event.key === "Escape" && query) {
+            event.stopPropagation();
+            setQuery("");
+          }
+        }}
+      />
+      {words.length > 0 && (
+        <div className="character-find__results">
+          <div role="status" className={matches.length ? "sr-only" : undefined}>
+            {matches.length === 0 ? "No matches" : `${matches.length} matches`}
+          </div>
+          {matches.length > 0 && (
+            <ul aria-label="Character search results">
+              {matches.map((match) => (
+                <li key={match.resultId}>
+                  <Button type="text" onClick={() => choose(match)}>
+                    <strong>{match.label}</strong>
+                    <small>
+                      {sectionLabels[match.section]} · {match.context}
+                    </small>
+                  </Button>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}

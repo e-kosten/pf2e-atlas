@@ -1549,7 +1549,9 @@ fn character_sheet_review_preserves_occurrences_and_detects_same_count_changes()
             .collect::<Vec<_>>()
     };
     let stats = rows(SheetSectionKind::Stats);
-    let identity_row = |label| stats.iter().find(|row| row.label == label).unwrap();
+    let profile = rows(SheetSectionKind::Profile);
+    let identity_row = |label| profile.iter().find(|row| row.label == label).unwrap();
+    let stat_row = |label| stats.iter().find(|row| row.label == label).unwrap();
     let class_help = identity_row("Class").summary_help.as_ref().unwrap();
     let atlas_app_model::ReferenceDestinationView::Record { navigation } = &class_help.destination
     else {
@@ -1571,16 +1573,11 @@ fn character_sheet_review_preserves_occurrences_and_detects_same_count_changes()
     };
     assert_eq!(fact("Max HP", "Max HP"), Some("78"));
     assert_eq!(
-        stats
-            .iter()
-            .find(|row| row.label == "Key ability")
-            .unwrap()
-            .summary_value
-            .as_deref(),
+        identity_row("Key ability").summary_value.as_deref(),
         Some("Intelligence")
     );
     assert_eq!(
-        rows(SheetSectionKind::Inventory)
+        rows(SheetSectionKind::Actions)
             .iter()
             .find(|row| row.label == "Dagger")
             .unwrap()
@@ -1601,19 +1598,14 @@ fn character_sheet_review_preserves_occurrences_and_detects_same_count_changes()
         .iter()
         .find(|group| group.kind == Some(atlas_app_model::SheetGroupKind::Skills))
         .unwrap();
-    assert_eq!(skills.rows[0].label, "Academia Lore");
-    assert_eq!(skills.rows[1].label, "Acrobatics");
-    assert_eq!(
-        identity_row("Acrobatics").summary_value.as_deref(),
-        Some("+2")
-    );
+    assert_eq!(skills.rows.len(), 16);
+    assert_eq!(skills.rows[0].label, "Acrobatics");
+    assert_eq!(stat_row("Academia Lore").label, "Academia Lore");
+    assert_eq!(stat_row("Acrobatics").summary_value.as_deref(), Some("+2"));
     assert_eq!(fact("Acrobatics", "Rank"), Some("Unavailable"));
-    assert_eq!(
-        identity_row("Athletics").summary_value.as_deref(),
-        Some("-1")
-    );
+    assert_eq!(stat_row("Athletics").summary_value.as_deref(), Some("-1"));
     assert_eq!(fact("Athletics", "Rank"), Some("Untrained"));
-    assert_eq!(fact("Athletics", "Ability modifier"), Some("-1"));
+    assert_eq!(fact("Athletics", "Strength modifier"), Some("-1"));
     assert_eq!(fact("Athletics", "Proficiency"), None);
     assert_eq!(fact("Athletics", "Base modifier"), None);
     assert!(
@@ -1622,17 +1614,12 @@ fn character_sheet_review_preserves_occurrences_and_detects_same_count_changes()
             .any(|row| matches!(row.label.as_str(), "Age" | "XP" | "Alignment"))
     );
     assert_eq!(
-        stats
-            .iter()
-            .find(|row| row.label == "Languages")
-            .unwrap()
-            .summary_value
-            .as_deref(),
+        identity_row("Languages").summary_value.as_deref(),
         Some("Common")
     );
-    assert_eq!(identity_row("Arcana").summary_value.as_deref(), Some("+15"));
+    assert_eq!(stat_row("Arcana").summary_value.as_deref(), Some("+15"));
     assert_eq!(fact("Arcana", "Base modifier"), Some("+15"));
-    assert_eq!(fact("Arcana", "Ability modifier"), Some("+4"));
+    assert_eq!(fact("Arcana", "Intelligence modifier"), Some("+4"));
     assert_eq!(fact("Arcana", "Item Bonus"), Some("+1"));
     assert_eq!(fact("AC", "Shield bonus"), None);
     let proficiencies = sheet

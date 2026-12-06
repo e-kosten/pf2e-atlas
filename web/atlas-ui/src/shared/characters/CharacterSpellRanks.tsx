@@ -1,18 +1,22 @@
 import { Collapse } from "antd";
 import type { SheetSpellRankView } from "../../generated/atlas";
-import { ReferenceHelpLink } from "../../shared/records/ReferenceHelp";
-import { SpellListRow } from "../../shared/records/SpellListRow";
-import { rootNavigation } from "../../shared/records/useReferenceReading";
+import { ReferenceHelpLink } from "../records/ReferenceHelp";
+import { SpellListRow } from "../records/SpellListRow";
+import { rootNavigation } from "../records/useReferenceReading";
+import { spellRowId } from "./CharacterFind";
 import type { SheetPresentation } from "./CharacterSheetParts";
 
 export function CharacterSpellRanks({
   ranks,
   links,
   generation,
+  anchorPrefix,
+  groupKey,
   open,
   onOpenChange,
 }: SheetPresentation & {
   ranks: SheetSpellRankView[];
+  groupKey: string;
   open: boolean;
   onOpenChange: (open: boolean) => void;
 }) {
@@ -25,17 +29,23 @@ export function CharacterSpellRanks({
         {ranks.map((rank, index) => {
           const spells = rank[list];
           const slots = showSlots ? rank.slots : undefined;
-          if (!spells.length && slots === undefined) return null;
+          const remaining = showSlots ? rank.remaining_slots : undefined;
+          const slotCount = slots ?? remaining;
+          if (!spells.length && slotCount === undefined) return null;
           return (
             <SpellListRow
               key={`${rank.label}-${index}`}
               label={
                 <>
                   {rank.label}
-                  {slots !== undefined && (
+                  {slotCount !== undefined && (
                     <span className="character-magic__slots">
                       {" "}
-                      {slots} {slots === 1 ? "slot" : "slots"}
+                      {slotCount} {slotCount === 1 ? "slot" : "slots"}
+                      {remaining !== undefined &&
+                        (slots === undefined
+                          ? " available"
+                          : ` · ${remaining} available`)}
                     </span>
                   )}
                 </>
@@ -43,17 +53,27 @@ export function CharacterSpellRanks({
             >
               {spells.map((spell, i) => {
                 const key = spell.ability_key && links.get(spell.ability_key);
+                const navigation =
+                  spell.navigation ?? (key ? rootNavigation(key) : null);
                 return (
-                  <span key={spell.label}>
+                  <span
+                    key={i}
+                    id={
+                      anchorPrefix
+                        ? `${anchorPrefix}-${spellRowId(groupKey, index, list, i)}`
+                        : undefined
+                    }
+                    tabIndex={-1}
+                  >
                     {i > 0 && ", "}
                     <ReferenceHelpLink
                       help={
-                        key
+                        navigation
                           ? {
                               definition_key: null,
                               destination: {
                                 kind: "record",
-                                navigation: rootNavigation(key),
+                                navigation,
                               },
                             }
                           : null
@@ -63,6 +83,9 @@ export function CharacterSpellRanks({
                       {spell.label}
                     </ReferenceHelpLink>
                     {spell.count > 1 && ` ×${spell.count}`}
+                    {spell.expended && (
+                      <span className="character-secondary"> (expended)</span>
+                    )}
                   </span>
                 );
               })}
@@ -76,7 +99,7 @@ export function CharacterSpellRanks({
   return (
     <>
       {preparedOnly && (
-        <h4 className="character-magic__prepared-label">Prepared at export</h4>
+        <h4 className="character-magic__prepared-label">Prepared spells</h4>
       )}
       {renderRanks(preparedOnly ? "prepared" : "known", true)}
       {!preparedOnly && hasPreparations && (
@@ -88,7 +111,7 @@ export function CharacterSpellRanks({
           items={[
             {
               key: "prepared",
-              label: "Prepared at export",
+              label: "Prepared spells",
               children: renderRanks("prepared", false),
             },
           ]}

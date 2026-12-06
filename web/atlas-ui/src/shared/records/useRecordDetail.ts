@@ -9,6 +9,7 @@ export function useRecordDetail(
   generation?: string | null,
   fields?: string[],
   includeSectionRendering = false,
+  includeCharacterSheet = false,
 ) {
   const options = recordDetailQueryOptions(
     recordKey,
@@ -16,6 +17,7 @@ export function useRecordDetail(
     generation,
     fields,
     includeSectionRendering,
+    includeCharacterSheet,
   );
   const query = useQuery(options);
   const retirement = useReferenceQueryRetirement(options.queryKey);
@@ -25,6 +27,7 @@ export function useRecordDetail(
       generation,
       fields,
       includeSectionRendering,
+      includeCharacterSheet,
       retirement,
     ]),
     query.data,

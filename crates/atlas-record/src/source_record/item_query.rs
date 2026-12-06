@@ -229,6 +229,23 @@ impl<'a> ItemSourceView<'a> {
         SourceFieldView::from(&s.system).and_then(|s| (&s.price).into())
     );
     family_field!(
+        item_quantity,
+        &'a Number,
+        [
+            AmmoSource,
+            ArmorSource,
+            BookSource,
+            ConsumableSource,
+            ContainerSource,
+            EquipmentSource,
+            ShieldSource,
+            TreasureSource,
+            WeaponSource
+        ],
+        s,
+        SourceFieldView::from(&s.system).and_then(|s| (&s.quantity).into())
+    );
+    family_field!(
         physical_bulk,
         &'a Number,
         [
