@@ -396,10 +396,12 @@ export function ClassAdvancement({
   value,
   onReference,
   featureLink,
+  headingLevel: Heading = "h3",
 }: {
   value: Pick<ClassReferenceView, "advancement" | "journal" | "feat_search">;
   onReference: RecordReferenceHandler;
   featureLink?: ClassFeatureLink;
+  headingLevel?: "h2" | "h3";
 }) {
   const { levels, unplaced_features, unavailable_schedules, features_state } =
     value.advancement;
@@ -416,7 +418,7 @@ export function ClassAdvancement({
   return (
     <section className="reference-profile__section">
       <div className="reference-profile__advancement-heading">
-        <h3>Advancement by level</h3>
+        <Heading>Advancement by level</Heading>
         {(value.feat_search || journal?.advancement) && (
           <div className="reference-profile__class-links">
             {journal?.advancement && (

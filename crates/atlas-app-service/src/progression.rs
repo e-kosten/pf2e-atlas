@@ -332,7 +332,10 @@ fn path_page(
                         );
                         // Offers cite authored prose. Rule declarations and class
                         // schedule slots open their containing record.
-                        view.field = readable_field.then_some(locator.field);
+                        view.field = (readable_field
+                            || (ancestry_trait.is_some()
+                                && locator.field == "/system/description/value"))
+                            .then_some(locator.field);
                         view
                     });
                     access.push(ProgressionPathAccessView {
@@ -449,19 +452,7 @@ fn pool_page(
 ) -> AppServiceResult<ProgressionPoolPageView> {
     let contents = match &pool {
         ProgressionPoolId::Ancestry { trait_key } => {
-            if !retrieval
-                .read_progression(&record.key)?
-                .is_some_and(|progression| {
-                    progression
-                        .ancestry_access
-                        .iter()
-                        .any(|access| &access.trait_key == trait_key)
-                })
-            {
-                return Err(AppServiceError::invalid_request(
-                    "Ancestry feat pool is unavailable.",
-                ));
-            }
+            verify_heritage_feat_pool(retrieval, record, trait_key)?;
             ProgressionPoolContentsView::Ancestry {
                 page: record_page(
                     retrieval,
@@ -481,11 +472,40 @@ fn pool_page(
                 page: access::native_ancestry_feat_level_page(retrieval, record, *level, offset)?,
             }
         }
+        ProgressionPoolId::HeritageFeatLevel { trait_key, level } => {
+            verify_heritage_feat_pool(retrieval, record, trait_key)?;
+            ProgressionPoolContentsView::Access {
+                page: access::heritage_feat_level_page(
+                    retrieval, record, trait_key, *level, offset,
+                )?,
+            }
+        }
         ProgressionPoolId::ArchetypeFeatLevel { level } => ProgressionPoolContentsView::Access {
             page: access::archetype_feat_level_page(retrieval, record, *level, offset)?,
         },
     };
     Ok(ProgressionPoolPageView { pool, contents })
+}
+
+fn verify_heritage_feat_pool(
+    retrieval: &AtlasRetrievalService,
+    record: &SourceRecordSummary,
+    trait_key: &str,
+) -> AppServiceResult<()> {
+    if !retrieval
+        .read_progression(&record.key)?
+        .is_some_and(|progression| {
+            progression
+                .ancestry_access
+                .iter()
+                .any(|access| access.trait_key == trait_key)
+        })
+    {
+        return Err(AppServiceError::invalid_request(
+            "Ancestry feat pool is unavailable.",
+        ));
+    }
+    Ok(())
 }
 
 fn companion_capabilities(result: &ProgressionResult) -> BTreeSet<CompanionCapability> {

@@ -129,7 +129,8 @@ fn pool_arg(pool: &ProgressionPoolId) -> Option<String> {
         ProgressionPoolId::Access { access_pool } => Some(access_pool_name(*access_pool).into()),
         ProgressionPoolId::ClassFeatLevel { .. }
         | ProgressionPoolId::NativeAncestryFeatLevel { .. }
-        | ProgressionPoolId::ArchetypeFeatLevel { .. } => None,
+        | ProgressionPoolId::ArchetypeFeatLevel { .. }
+        | ProgressionPoolId::HeritageFeatLevel { .. } => None,
     }
 }
 

@@ -1,6 +1,6 @@
 //! Source-backed progression expressions and their generated graph edges.
 
-use crate::{IndexError, SqliteIndexReader};
+use crate::{IndexError, SqliteIndexReader, progression_families::ANCESTRY_FEAT_LEVEL};
 use atlas_domain::RecordKey;
 use atlas_record::progression::{
     CastingRequirement, FixedSkillGrant, PrerequisiteClause, PrerequisiteEvidence,
@@ -10,7 +10,7 @@ use atlas_record::source_record::{SourceBackedRecord, SourceContentOutcome, Sour
 use rusqlite::{Connection, OptionalExtension, params};
 use std::collections::{BTreeMap, BTreeSet};
 
-pub const PROGRESSION_RECIPE: &str = "record-progression/v9";
+pub const PROGRESSION_RECIPE: &str = "record-progression/v10";
 
 pub struct ProgressionPage<T> {
     pub entries: Vec<T>,
@@ -41,6 +41,9 @@ const HERITAGE_ACCESS_MATCH: &str = "EXISTS(
     JOIN trait_members tm ON tm.value=json_extract(access.value,'$.trait_key')
     WHERE tm.record_key=r.key AND tm.owners_json='[]' AND tm.lookup_member=1
 )";
+const ANCESTRY_FEAT_POOL_FROM: &str = "FROM trait_members tm
+    JOIN records r ON r.key=tm.record_key
+    WHERE tm.value=?1 AND tm.owners_json='[]' AND tm.lookup_member=1";
 pub(crate) const HAS_PREREQUISITES: &str = "EXISTS(
     SELECT 1 FROM record_progression p
     WHERE p.record_id=r.record_id AND p.requirements_json IS NOT NULL
@@ -202,12 +205,65 @@ impl SqliteIndexReader {
         limit: usize,
     ) -> Result<ProgressionPage<RecordKey>, IndexError> {
         self.read_progression_keys(
-            &format!("SELECT r.key
-                FROM trait_members tm JOIN records r ON r.key=tm.record_key
-                WHERE tm.value=?1 AND tm.owners_json='[]' AND tm.lookup_member=1 AND {ANCESTRY_FEAT_MATCH} AND {CURRENT_SYSTEM_PACK}
-                ORDER BY r.level IS NULL, r.level, r.name_lookup_key, r.key LIMIT ?3 OFFSET ?4"),
-            trait_key, offset, limit,
+            &format!(
+                "SELECT r.key
+                {ANCESTRY_FEAT_POOL_FROM} AND {ANCESTRY_FEAT_MATCH} AND {CURRENT_SYSTEM_PACK}
+                ORDER BY r.level IS NULL, r.level, r.name_lookup_key, r.key LIMIT ?3 OFFSET ?4"
+            ),
+            trait_key,
+            offset,
+            limit,
+            None,
         )
+    }
+
+    pub fn read_ancestry_feat_pool_level(
+        &self,
+        trait_key: &str,
+        level: Option<u8>,
+        offset: usize,
+        limit: usize,
+    ) -> Result<ProgressionPage<RecordKey>, IndexError> {
+        self.read_progression_keys(
+            &format!(
+                "SELECT r.key
+                {ANCESTRY_FEAT_POOL_FROM} AND {ANCESTRY_FEAT_MATCH} AND {CURRENT_SYSTEM_PACK}
+                AND ({ANCESTRY_FEAT_LEVEL}) IS ?5
+                ORDER BY r.name_lookup_key, r.key LIMIT ?3 OFFSET ?4"
+            ),
+            trait_key,
+            offset,
+            limit,
+            Some(level),
+        )
+    }
+
+    pub fn ancestry_feat_pool_levels(
+        &self,
+        trait_key: &str,
+    ) -> Result<Vec<Option<u8>>, IndexError> {
+        let Some(packs) = self.ancestry_feat_pool_packs()? else {
+            return Ok(Vec::new());
+        };
+        self.count_statement();
+        let conn = self.native()?;
+        let mut statement = conn.prepare_cached(&format!(
+            "SELECT DISTINCT {ANCESTRY_FEAT_LEVEL} AS level
+             {ANCESTRY_FEAT_POOL_FROM} AND {ANCESTRY_FEAT_MATCH} AND {CURRENT_SYSTEM_PACK}
+             ORDER BY level IS NULL, level"
+        ))?;
+        let levels = statement.query_map(params![trait_key, packs], |row| row.get(0))?;
+        Ok(levels.collect::<Result<_, _>>()?)
+    }
+
+    fn ancestry_feat_pool_packs(&self) -> Result<Option<String>, IndexError> {
+        self.context()
+            .reference_preparation
+            .as_ref()
+            .filter(|p| p.source_package.as_deref() == Some("pf2e"))
+            .map(|preparation| serde_json::to_string(&preparation.pack_systems))
+            .transpose()
+            .map_err(Into::into)
     }
 
     pub fn read_ancestry_feat_access(
@@ -227,6 +283,7 @@ impl SqliteIndexReader {
             &key.to_string(),
             offset,
             limit,
+            None,
         )
     }
 
@@ -236,24 +293,24 @@ impl SqliteIndexReader {
         input: &str,
         offset: usize,
         limit: usize,
+        level: Option<Option<u8>>,
     ) -> Result<ProgressionPage<RecordKey>, IndexError> {
         let requested = query_limit(limit)?;
-        let Some(preparation) = self
-            .context()
-            .reference_preparation
-            .as_ref()
-            .filter(|p| p.source_package.as_deref() == Some("pf2e"))
-        else {
+        let Some(packs) = self.ancestry_feat_pool_packs()? else {
             return Ok(page(Vec::new(), limit));
         };
-        let packs = serde_json::to_string(&preparation.pack_systems)?;
         self.count_statement();
         let mut statement = self.native()?.prepare_cached(sql)?;
-        let rows =
-            statement.query_map(params![input, packs, requested, offset], |row| row.get(0))?;
-        let entries = rows
-            .map(|row| indexed_key(row?))
-            .collect::<Result<Vec<_>, _>>()?;
+        let rows = if let Some(level) = level {
+            statement.query(params![input, packs, requested, offset, level])?
+        } else {
+            statement.query(params![input, packs, requested, offset])?
+        };
+        let mut rows = rows;
+        let mut entries = Vec::new();
+        while let Some(row) = rows.next()? {
+            entries.push(indexed_key(row.get(0)?)?);
+        }
         Ok(page(entries, limit))
     }
 }
@@ -1160,7 +1217,7 @@ mod tests {
                 "Item",
                 json!({
                     "_id": id, "name": id, "type": "feat",
-                    "system": {"category": "ancestry", "traits": {"value": [trait_key]}}
+                    "system": {"category": "ancestry", "level": {"value": 1.5}, "traits": {"value": [trait_key]}}
                 }),
             ));
         }
@@ -1196,6 +1253,15 @@ mod tests {
             reader.native_ancestry_feat_levels(&ancestry).unwrap(),
             vec![None]
         );
+        assert_eq!(
+            reader.ancestry_feat_pool_levels("dwarf").unwrap(),
+            vec![None]
+        );
+        let heritage_pool = reader
+            .read_ancestry_feat_pool_level("dwarf", None, 0, 1)
+            .unwrap();
+        assert!(!heritage_pool.has_more);
+        assert_eq!(heritage_pool.entries, vec![feat.clone()]);
         let unlisted = reader
             .native_ancestry_feat_page(&ancestry, None, 0, 1)
             .unwrap();

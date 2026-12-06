@@ -25,14 +25,14 @@ pub(super) fn pools(
     }
     let grants =
         retrieval.checked_progression_grants(&record.key, SourceRelationshipDirection::Outgoing)?;
-    if let Some(class) = verified_class(record) {
-        if has_class_feats(retrieval, class.slug)? {
-            result.push(pool(
-                Pool::ClassFeats,
-                "Class feats",
-                class_schedule(retrieval, &record.key)?,
-            ));
-        }
+    if let Some(class) = verified_class(record)
+        && has_class_feats(retrieval, class.slug)?
+    {
+        result.push(pool(
+            Pool::ClassFeats,
+            "Class feats",
+            class_schedule(retrieval, &record.key)?,
+        ));
     }
     if grants
         .iter()
@@ -228,9 +228,35 @@ pub(super) fn archetype_feat_level_page(
     let routes = archetype_offers(retrieval, &owner.key)?
         .into_iter()
         .filter(|route| route.mechanism.level() == level)
-        .collect();
+        .collect::<Vec<_>>();
+    let keys = routes
+        .iter()
+        .map(|route| route.target.clone())
+        .collect::<BTreeSet<_>>();
+    let keys = keys.into_iter().collect::<Vec<_>>();
+    let projection = RequirementProjection::load(retrieval, &keys)?;
+    let shared = keys.len() > 1
+        && keys.iter().all(|key| {
+            projection.records.get(key).is_some_and(|record| {
+                let (_, _, match_path) = projection.matched_tree(key, |path| {
+                    record
+                        .record_targets()
+                        .iter()
+                        .any(|target| target.target_key == &owner.key && target.leaf_path == path)
+                });
+                match_path.is_some()
+            })
+        });
     let page = forward(retrieval, owner, routes, Pool::ArchetypeFeats, offset, true)?;
-    with_requirements(retrieval, owner, page, true)
+    let mut page = with_requirements(retrieval, owner, page, true)?;
+    if shared && let Some(name) = owner.name.as_value() {
+        let condition = format!("Requires {name}");
+        for row in &mut page.entries {
+            row.notes.retain(|note| note != &condition);
+        }
+        page.shared_prerequisite = Some(condition);
+    }
+    Ok(page)
 }
 
 pub(super) fn native_ancestry_feat_level_page(
@@ -285,6 +311,43 @@ pub(super) fn native_ancestry_feat_level_page(
         ProgressionAccessPageView {
             entries: rows,
             next_offset: page.has_more.then_some(offset + PAGE_SIZE),
+            shared_prerequisite: None,
+        },
+        false,
+    )
+}
+
+pub(super) fn heritage_feat_level_page(
+    retrieval: &AtlasRetrievalService,
+    owner: &SourceRecordSummary,
+    trait_key: &str,
+    level: Option<u8>,
+    offset: usize,
+) -> AppServiceResult<ProgressionAccessPageView> {
+    let page = retrieval.read_ancestry_feat_pool_level(trait_key, level, offset, PAGE_SIZE)?;
+    let records = retrieval
+        .get_records(GetRecordsRequest {
+            record_keys: &page.entries,
+        })?
+        .records
+        .into_iter()
+        .map(|record| (record.key.clone(), record))
+        .collect::<BTreeMap<_, _>>();
+    let entries = page
+        .entries
+        .iter()
+        .map(|key| {
+            let record = records.get(key).ok_or_else(unavailable)?;
+            Ok(entry(retrieval, record, level, "Ancestry feat"))
+        })
+        .collect::<AppServiceResult<Vec<_>>>()?;
+    with_requirements(
+        retrieval,
+        owner,
+        ProgressionAccessPageView {
+            entries,
+            next_offset: page.has_more.then_some(offset + PAGE_SIZE),
+            shared_prerequisite: None,
         },
         false,
     )
@@ -409,6 +472,17 @@ fn forward(
         .skip(offset)
         .take(PAGE_SIZE)
         .collect::<Vec<_>>();
+    let mut fields = Vec::new();
+    if include_offer_sources {
+        for route in routes.iter().flat_map(|group| group.iter()) {
+            if let AccessMechanism::ArchetypeFeat { evidence, .. } = &route.mechanism
+                && !fields.contains(&evidence.field)
+            {
+                fields.push(evidence.field.clone());
+            }
+        }
+    }
+    let offer_addresses = offer_source_addresses(retrieval, &fields)?;
     let keys = routes
         .iter()
         .map(|group| group[0].target.clone())
@@ -452,12 +526,18 @@ fn forward(
                     let AccessMechanism::ArchetypeFeat { evidence, .. } = &route.mechanism else {
                         return None;
                     };
-                    Some(source_evidence(
+                    let mut source = source_evidence(
                         retrieval,
                         &evidence.field,
                         slot(&route.mechanism),
                         Some(evidence.path.clone()),
-                    ))
+                    );
+                    source.navigation.passage = offer_addresses
+                        .iter()
+                        .find(|(field, _)| field == &evidence.field)
+                        .and_then(|(_, paths)| paths.get(&evidence.path))
+                        .cloned();
+                    Some(source)
                 })
                 .collect();
         }
@@ -477,7 +557,44 @@ fn forward(
     Ok(ProgressionAccessPageView {
         entries,
         next_offset,
+        shared_prerequisite: None,
     })
+}
+
+type OfferSourceAddresses = Vec<(
+    SourceContentLocator,
+    BTreeMap<String, atlas_domain::SourcePassageAddress>,
+)>;
+
+fn offer_source_addresses(
+    retrieval: &AtlasRetrievalService,
+    fields: &[SourceContentLocator],
+) -> AppServiceResult<OfferSourceAddresses> {
+    if fields.is_empty() {
+        return Ok(Vec::new());
+    }
+    let bundle = retrieval.read_attributed_content(fields)?;
+    let mut output = Vec::new();
+    for field in bundle.content.fields {
+        let Some(html) = &field.html else { continue };
+        let Ok(mut addresses) =
+            atlas_record::source_record::reference_section_addresses(html, field.locator.clone())
+        else {
+            continue;
+        };
+        let paths = bundle
+            .relationships
+            .iter()
+            .filter(|relationship| relationship.locator == field.locator)
+            .filter_map(|relationship| {
+                let path = relationship.occurrence_path.clone()?;
+                let address = addresses.remove(&relationship.ordinal)?;
+                Some((path, address))
+            })
+            .collect();
+        output.push((field.locator, paths));
+    }
+    Ok(output)
 }
 
 fn unavailable() -> AppServiceError {
@@ -809,6 +926,7 @@ pub(super) fn class_feat_level_page(
         ProgressionAccessPageView {
             entries,
             next_offset,
+            shared_prerequisite: None,
         },
         false,
     )
@@ -835,6 +953,7 @@ fn class_feat_page(
             .map(|record| entry(retrieval, record, display_level(record), slot))
             .collect(),
         next_offset: records.page.has_more.then_some(offset + PAGE_SIZE),
+        shared_prerequisite: None,
     })
 }
 
@@ -864,6 +983,7 @@ fn page(mut entries: Vec<ProgressionAccessEntryView>, offset: usize) -> Progress
     ProgressionAccessPageView {
         entries: entries.into_iter().skip(offset).take(PAGE_SIZE).collect(),
         next_offset,
+        shared_prerequisite: None,
     }
 }
 

@@ -256,7 +256,8 @@ pub(crate) fn connection_sql(
            AND {selector}
          UNION ALL
          SELECT pool.record_id,r.record_id,'ancestry_feat',
-                'ancestry:' || json_extract(access.value,'$.trait_key'),r.level,NULL,NULL,NULL,NULL,
+                'ancestry:' || json_extract(access.value,'$.trait_key'),r.level,NULL,NULL,
+                json_extract(access.value,'$.locator'),NULL,
                 NULL,json_extract(access.value,'$.trait_key')
          FROM record_progression pool
          CROSS JOIN json_each(pool.ancestry_access_json) access

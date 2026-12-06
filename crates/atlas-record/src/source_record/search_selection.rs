@@ -8,7 +8,7 @@ use crate::source_content::{ContentAudience, SourceContentLocator};
 use atlas_domain::OwnedContentLocator;
 use atlas_domain::{RecordKey, SourceByteRange, SourcePassageAddress};
 use ego_tree::NodeId;
-use scraper::{ElementRef, Html};
+use scraper::{ElementRef, Html, Selector};
 use sha2::{Digest, Sha256};
 use std::{collections::BTreeMap, fmt};
 
@@ -500,6 +500,39 @@ pub fn class_chapter_addresses(
         starting_skills: starting_skills.map(|section| field.section_address(section)),
         choices,
     })
+}
+
+/// Locate a journal reference in the same canonical sections used for reading.
+pub fn reference_section_addresses(
+    html: &str,
+    locator: SourceContentLocator,
+) -> Result<BTreeMap<usize, SourcePassageAddress>, SourceSelectionError> {
+    let document = Html::parse_fragment(html);
+    let partition = partition_prepared_html(&document, html)?;
+    let owner_sections = partition
+        .section_nodes
+        .into_iter()
+        .collect::<BTreeMap<_, _>>();
+    let field = SourceSelectedField {
+        locator,
+        role: SourceContentRole::Description,
+        prepared_html_sha256: Some(hash(html)),
+        sections: partition.sections,
+    };
+    let marker = Selector::parse("[data-atlas-reference]").expect("constant selector");
+    Ok(document
+        .select(&marker)
+        .filter_map(|link| {
+            let ordinal = link.attr("data-atlas-reference")?.parse().ok()?;
+            let section = link
+                .ancestors()
+                .find_map(|node| owner_sections.get(&node.id()))?;
+            Some((
+                ordinal,
+                field.section_address(field.sections.get(*section)?),
+            ))
+        })
+        .collect())
 }
 
 /// Remove a label-only jump from a transient reading copy. Preserve references

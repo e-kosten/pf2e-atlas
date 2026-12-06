@@ -65,9 +65,9 @@ pub use search_selection::{
     SourceMatchPreview, SourceSearchSelection, SourceSelectedField, SourceSelectedIdentity,
     SourceSelectedSection, SourceSelectedSectionKind, SourceSelectionError,
     class_chapter_addresses, mark_source_html_passage, recover_source_match_previews,
-    recover_source_passage, searchable_identity_traits, section_annotated_prepared_html,
-    select_prepared_html_sections, select_record_search, single_section_annotated_prepared_html,
-    without_standalone_reference,
+    recover_source_passage, reference_section_addresses, searchable_identity_traits,
+    section_annotated_prepared_html, select_prepared_html_sections, select_record_search,
+    single_section_annotated_prepared_html, without_standalone_reference,
 };
 pub use text::{SourceTextKind, SourceTextSource};
 

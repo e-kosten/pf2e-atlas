@@ -131,6 +131,10 @@ pub enum ProgressionPoolId {
     ArchetypeFeatLevel {
         level: u8,
     },
+    HeritageFeatLevel {
+        trait_key: String,
+        level: Option<u8>,
+    },
 }
 
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
@@ -231,6 +235,10 @@ pub struct ProgressionAccessContextView {
 pub struct ProgressionAccessPageView {
     pub entries: Vec<ProgressionAccessEntryView>,
     pub next_offset: Option<usize>,
+    /// The dedication is an unconditional prerequisite across the complete pool.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "openapi", schema(nullable = false))]
+    pub shared_prerequisite: Option<String>,
 }
 
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
@@ -476,6 +484,7 @@ pub enum ProgressionFamilyView {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ProgressionHeritageAccessView {
     pub trait_key: String,
+    pub feat_levels: Vec<Option<u8>>,
     pub source: ProgressionAccessEvidenceView,
 }
 

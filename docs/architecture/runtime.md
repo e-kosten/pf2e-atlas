@@ -153,6 +153,15 @@ checks, and binds checked facts to SQL only when the query needs them.
 Progression pages keep the offered level, printed feat level and selector
 level distinct.
 
+Versatile heritage feat access is stored with root progression. Checked
+`countsAs` rules and explicitly named feat pools in admitted heritage descriptions
+supply the access facts and their source locators. The rules take precedence
+when both sources name the same pool. The admitted reader applies each fact to
+exact trait membership on ancestry feats. The heritage family read lists the
+nonempty levels of those pools, and the same membership supplies Graph edges
+and the **Has progression** and **Progression from** filters. Heritage choices
+from a parent ancestry are independent of these feat pools.
+
 Explicit access routes and checked fixed skill grants are stored with the derived
 prerequisite edges. Ordinary relationships retain declared grant evidence for
 record reading and for the progression compositor. Standard skill-increase

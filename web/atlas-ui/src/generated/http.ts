@@ -5692,6 +5692,8 @@ export interface ProgressionAccessPageView {
      * @nullable
      */
   next_offset?: number | null;
+  /** The dedication is an unconditional prerequisite across the complete pool. */
+  shared_prerequisite?: string;
 }
 
 export type ProgressionAccessPoolKind = typeof ProgressionAccessPoolKind[keyof typeof ProgressionAccessPoolKind];
@@ -5800,6 +5802,8 @@ export interface ProgressionDirectoryGroupView {
 }
 
 export interface ProgressionHeritageAccessView {
+  /** @items.minimum 0 */
+  feat_levels: (number | null)[];
   source: ProgressionAccessEvidenceView;
   trait_key: string;
 }
@@ -5971,6 +5975,14 @@ export type ProgressionPoolId = {
   kind: 'archetype_feat_level';
   /** @minimum 0 */
   level: number;
+} | {
+  kind: 'heritage_feat_level';
+  /**
+     * @minimum 0
+     * @nullable
+     */
+  level?: number | null;
+  trait_key: string;
 };
 
 export interface ProgressionPoolPageView {

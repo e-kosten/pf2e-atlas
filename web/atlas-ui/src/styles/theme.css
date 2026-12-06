@@ -39,6 +39,8 @@
   --shell-text: #292621;
   --shell-border: #d6c6ad;
   --shell-nav-hover-text: #9d4349;
+  --shell-nav-selected-text: #8c333a;
+  --shell-nav-selected-bg: #eaddcb;
   --brand-text: #8c333a;
   --brand-mark-ring: #8c333a;
   --brand-mark-cardinal: #fffcf4;

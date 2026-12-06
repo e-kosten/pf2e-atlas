@@ -13,8 +13,6 @@ import {
   useRef,
   useState,
 } from "react";
-import { AtlasLink } from "../../app/AtlasLink";
-import { recordDestination } from "../../app/destinations";
 import { isPrimaryActivation } from "../../app/navigation";
 import type { ProgressionMode } from "../../app/progressionLocation";
 import { useAtlasRouter } from "../../app/router";
@@ -27,6 +25,10 @@ import type {
 } from "../../generated/atlas";
 import { ErrorNotice } from "../../shared/feedback/ErrorNotice";
 import { LoadingStatus } from "../../shared/ui/LoadingStatus";
+import {
+  ProgressionReadLink,
+  ProgressionRelationshipTitle,
+} from "../../shared/records/ProgressionRelationship";
 import { ProgressionModeControl } from "../../shared/records/ProgressionModeControl";
 import { ProgressionError } from "../../shared/records/ProgressionError";
 import { canFocusTabElement, useDesktopTab } from "../../app/DesktopTabContext";
@@ -194,15 +196,15 @@ export function RequirementProgression({
         />
       )}
       {mode === "list" && (
-        <>
+        <div className="record-progression record-progression__compact-rows">
           <ProgressionSectionJumps sections={directions} />
           {references.length > 0 && (
             <section
               className="progression-subject-list__references"
               aria-label="Referenced records"
             >
-              <h3>Referenced records</h3>
-              <ul className="progression-finder__matches">
+              <h2>Referenced records</h2>
+              <ul className="record-progression__relations">
                 {references.map(({ neighbor, route }) => (
                   <ConnectionRecord key={route.id} node={neighbor} />
                 ))}
@@ -227,7 +229,7 @@ export function RequirementProgression({
               onReload={onReload}
             />
           </div>
-        </>
+        </div>
       )}
       {(staging || mode === "graph") && (
         <Suspense
@@ -304,27 +306,28 @@ function Connections({
   if (empty && !query.hasNextPage && !query.error)
     return (
       <section aria-label={heading} className="progression-subject-list__group">
-        <h3 id={headingId} tabIndex={-1}>
+        <h2 id={headingId} tabIndex={-1}>
           {heading}
-        </h3>
+        </h2>
         <p>No known connections.</p>
       </section>
     );
   return (
     <section aria-label={heading} className="progression-subject-list__group">
-      <h3 id={headingId} tabIndex={-1}>
+      <h2 id={headingId} tabIndex={-1}>
         {heading}
-      </h3>
+      </h2>
       {repeated && (
         <p className="progression-finder__meta">{accessLabel(links[0].route)}</p>
       )}
-      <ul className="progression-finder__matches">
+      <ul className="record-progression__relations">
         {links.map(({ neighbor, route }) => (
           <ConnectionRecord
             key={route.id}
             node={neighbor}
             detail={repeated ? undefined : accessLabel(route)}
             notes={route.notes}
+            source={route.evidence ?? undefined}
           />
         ))}
         {dependents.map((entry) => (
@@ -350,6 +353,7 @@ function Connections({
       )}
       {query.hasNextPage && !query.error && (
         <Button
+          size="small"
           loading={query.isFetchingNextPage}
           onClick={() => void query.fetchNextPage()}
         >
@@ -362,22 +366,27 @@ function Connections({
   );
 }
 
-function ReadRecord({ navigation }: { navigation: RecordNavigationView }) {
+function ReadRecord({
+  navigation,
+  label,
+  evidence,
+}: {
+  navigation: RecordNavigationView;
+  label: string;
+  evidence?: boolean;
+}) {
   const onReference = useReferenceRecordNavigation();
   return (
-    <AtlasLink
-      {...recordDestination({
-        recordKey: navigation.record_key,
-        selection: navigation,
-      })}
+    <ProgressionReadLink
+      navigation={navigation}
+      label={label}
+      evidence={evidence}
       onClick={(event) => {
         if (!onReference || !isPrimaryActivation(event)) return;
         event.preventDefault();
         onReference(navigation.record_key, event.currentTarget, navigation);
       }}
-    >
-      Read record
-    </AtlasLink>
+    />
   );
 }
 
@@ -385,33 +394,46 @@ function ConnectionRecord({
   node,
   detail,
   notes,
+  source,
 }: {
   node: ProgressionGraphNodeView;
   detail?: string;
   notes?: string[];
+  source?: RecordNavigationView;
 }) {
   const metadata = [
     node.level != null ? `Level ${node.level}` : undefined,
     detail,
   ].filter(Boolean);
   return (
-    <li className="progression-finder__match">
-      <div className="progression-connection-title">
-        <strong>
+    <li className="record-progression__relation">
+      <div className="record-progression__identity">
+        <ProgressionRelationshipTitle
+          actions={
+            <>
+              {node.navigation && (
+                <ReadRecord navigation={node.navigation} label={`Read ${node.label}`} />
+              )}
+              {source && (
+                <ReadRecord
+                  navigation={source}
+                  label={`Read source for ${node.label}`}
+                  evidence
+                />
+              )}
+            </>
+          }
+        >
           <ProgressionSubjectLink subject={node.subject} label={node.label}>
             {node.label}
           </ProgressionSubjectLink>
-        </strong>
-        {node.navigation && <ReadRecord navigation={node.navigation} />}
+        </ProgressionRelationshipTitle>
+        {(metadata.length > 0 || Boolean(notes?.length)) && (
+          <div className="record-progression__meta">
+            {[...metadata, ...(notes ?? [])].join(" · ")}
+          </div>
+        )}
       </div>
-      {metadata.length > 0 && (
-        <span className="progression-finder__meta">{metadata.join(" · ")}</span>
-      )}
-      {notes?.map((note) => (
-        <span className="progression-finder__meta" key={note}>
-          {note}
-        </span>
-      ))}
     </li>
   );
 }
@@ -427,44 +449,47 @@ function DependentRecord({ entry }: { entry: ProgressionEntryView }) {
     entry.witnesses.length > 0 &&
     entry.witnesses.every((witness) => witness.alternative);
   return (
-    <li className="progression-finder__match">
-      <div className="progression-connection-title">
-        <strong>
+    <li className="record-progression__relation">
+      <div className="record-progression__identity">
+        <ProgressionRelationshipTitle
+          actions={
+            <ReadRecord navigation={entry.navigation} label={`Read ${entry.title}`} />
+          }
+        >
           <ProgressionSubjectLink
             subject={{ kind: "record", record_key: entry.navigation.record_key }}
             label={entry.title}
           >
             {entry.title}
           </ProgressionSubjectLink>
-        </strong>
-        <ReadRecord navigation={entry.navigation} />
+        </ProgressionRelationshipTitle>
+        {entry.level != null && (
+          <div className="record-progression__meta">Level {entry.level}</div>
+        )}
+        {conditions.length > 0 && (
+          <span className="record-progression__meta">
+            <strong>{others ? "Also requires" : "Prerequisites"}</strong>{" "}
+            {requirementPhrase(conditions, (item) => {
+              const label = item.label + (item.link_suffix ?? "");
+              const subject = item.subject_key
+                ? { kind: "requirement" as const, key: item.subject_key }
+                : item.navigation
+                  ? { kind: "record" as const, record_key: item.navigation.record_key }
+                  : undefined;
+              return subject ? (
+                <ProgressionSubjectLink subject={subject} label={label}>
+                  {label}
+                </ProgressionSubjectLink>
+              ) : (
+                label
+              );
+            })}
+          </span>
+        )}
+        {alternative && (
+          <span className="record-progression__meta">Alternative prerequisite</span>
+        )}
       </div>
-      {entry.level != null && (
-        <span className="progression-finder__meta">Level {entry.level}</span>
-      )}
-      {conditions.length > 0 && (
-        <span className="progression-finder__meta">
-          <strong>{others ? "Also requires" : "Prerequisites"}</strong>{" "}
-          {requirementPhrase(conditions, (item) => {
-            const label = item.label + (item.link_suffix ?? "");
-            const subject = item.subject_key
-              ? { kind: "requirement" as const, key: item.subject_key }
-              : item.navigation
-                ? { kind: "record" as const, record_key: item.navigation.record_key }
-                : undefined;
-            return subject ? (
-              <ProgressionSubjectLink subject={subject} label={label}>
-                {label}
-              </ProgressionSubjectLink>
-            ) : (
-              label
-            );
-          })}
-        </span>
-      )}
-      {alternative && (
-        <span className="progression-finder__meta">Alternative prerequisite</span>
-      )}
     </li>
   );
 }

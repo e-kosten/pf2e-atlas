@@ -219,7 +219,7 @@
   }
 
   .progression-subject-list__group h2,
-  .progression-page .record-progression > section > h3 {
+  .progression-page .record-progression section h2[id] {
     scroll-margin-block-start: calc(var(--control-height) + var(--space-group));
   }
 }

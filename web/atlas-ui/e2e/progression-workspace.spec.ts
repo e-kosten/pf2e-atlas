@@ -450,6 +450,48 @@ test("browses exact heritage choices and opens the same relationship in both dir
   await expect(inspector.getByText("Dwarf", { exact: true })).toBeVisible();
 });
 
+test("opens verified versatile heritage pools directly from the directory", async ({
+  page,
+}) => {
+  await page.goto("/characters/progression?browse=ancestries");
+  const versatile = page.getByRole("list", {
+    name: "Versatile heritages",
+    exact: true,
+  });
+  await versatile.getByRole("link", { name: "Ardande", exact: true }).click();
+  await expect(page).toHaveURL(/record=heritages%3AjAX7yavR4lNKwDK8/);
+  const ardande = page.getByRole("region", { name: "Ardande feats", exact: true });
+  const picker = ardande.getByRole("combobox", { name: "Ardande feat level" });
+  await expect(picker).toBeVisible();
+  await expect(ardande.getByRole("link", { name: "Feat access source" })).toHaveCount(
+    1,
+  );
+  await expect(page.getByRole("heading", { name: "Geniekin feats" })).toHaveCount(0);
+  await picker.click();
+  await page.getByRole("option", { name: "Level 5", exact: true }).click();
+  await expect(
+    ardande.getByRole("list", { name: "Level 5", exact: true }),
+  ).toBeVisible();
+  await page.getByText("Graph", { exact: true }).click();
+  await expect(page.locator(".progression-graph__viewport")).toBeVisible();
+  await page.getByText("List", { exact: true }).click();
+  await expect(
+    ardande.getByRole("list", { name: "Level 5", exact: true }),
+  ).toBeVisible();
+  await page.getByRole("link", { name: "Back to results" }).click();
+  await expect(page).toHaveURL(/\?browse=ancestries$/);
+  await expect(
+    versatile.getByRole("link", { name: "Ardande", exact: true }),
+  ).toBeFocused();
+  await versatile.getByRole("link", { name: "Hungerseed", exact: true }).click();
+  await expect(
+    page.getByRole("heading", { name: "Hungerseed feats", exact: true }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("heading", { name: "Oni feats", exact: true }),
+  ).toHaveCount(0);
+});
+
 test("links class advancement choices to the matching feat search", async ({
   page,
 }) => {
@@ -792,7 +834,10 @@ test("groups archetype offers by offered level and keeps their requirement and s
     .filter({ hasText: "Combat Grab" });
   await expect(combatGrab).toHaveCount(1);
   await expect(combatGrab.getByText("Feat level 2", { exact: true })).toBeVisible();
-  const offer = combatGrab.getByRole("link", { name: "Offer source", exact: true });
+  const offer = combatGrab.getByRole("link", {
+    name: "Read archetype feat source for Combat Grab",
+    exact: true,
+  });
   await offer.click();
   const drawer = page.getByRole("dialog");
   await expect(drawer.getByText("Wrestler", { exact: true }).first()).toBeVisible();
@@ -806,6 +851,29 @@ test("groups archetype offers by offered level and keeps their requirement and s
   await expect(
     feats.getByRole("link", { name: "Treat Condition", exact: true }),
   ).toHaveCount(1);
+  await expect(
+    feats.getByText("Requires Medic Dedication", { exact: true }),
+  ).toHaveCount(1);
+  await expect(
+    feats.getByRole("link", { name: "Archetype rules", exact: true }),
+  ).toHaveCount(1);
+  const doctorsSource = feats.getByRole("link", {
+    name: "Read archetype feat source for Doctor's Visitation",
+    exact: true,
+  });
+  const treatSource = feats.getByRole("link", {
+    name: "Read skill feat source for Treat Condition",
+    exact: true,
+  });
+  await expect(doctorsSource).toBeVisible();
+  await expect(treatSource).toBeVisible();
+  expect(await doctorsSource.getAttribute("href")).not.toBe(
+    await treatSource.getAttribute("href"),
+  );
+  await treatSource.click();
+  await expect(drawer.locator("[data-atlas-passage-target]")).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(treatSource).toBeFocused();
   await expect(
     page.getByRole("heading", { name: "Required by", exact: true }),
   ).toHaveCount(0);

@@ -102,7 +102,7 @@ pub(crate) fn native_ancestry_definitions(packs: &str) -> String {
     )
 }
 
-const NATIVE_FEAT_LEVEL: &str =
+pub(crate) const ANCESTRY_FEAT_LEVEL: &str =
     "CASE WHEN typeof(r.level)='integer' AND r.level BETWEEN 0 AND 255 THEN r.level END";
 
 impl SqliteIndexReader {
@@ -246,7 +246,7 @@ impl SqliteIndexReader {
         let definitions = native_ancestry_definitions("?1");
         let sql = format!(
             "WITH {definitions}
-             SELECT DISTINCT {NATIVE_FEAT_LEVEL} AS level
+             SELECT DISTINCT {ANCESTRY_FEAT_LEVEL} AS level
              FROM native_ancestry_feats feats
              JOIN records r ON r.record_id=feats.target
              WHERE feats.source=(SELECT record_id FROM records WHERE key=?2)
@@ -272,12 +272,12 @@ impl SqliteIndexReader {
         let definitions = native_ancestry_definitions("?1");
         let sql = format!(
             "WITH {definitions}
-             SELECT r.key,witness.key,feats.trait,r.key,{NATIVE_FEAT_LEVEL}
+             SELECT r.key,witness.key,feats.trait,r.key,{ANCESTRY_FEAT_LEVEL}
              FROM native_ancestry_feats feats
              JOIN records r ON r.record_id=feats.target
              JOIN records witness ON witness.record_id=feats.witness
              WHERE feats.source=(SELECT record_id FROM records WHERE key=?2)
-               AND ({NATIVE_FEAT_LEVEL}) IS ?3
+               AND ({ANCESTRY_FEAT_LEVEL}) IS ?3
              ORDER BY r.name_lookup_key,r.key
              LIMIT ?4 OFFSET ?5"
         );

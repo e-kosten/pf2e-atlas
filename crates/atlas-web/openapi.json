@@ -15142,6 +15142,10 @@
               "integer",
               "null"
             ]
+          },
+          "shared_prerequisite": {
+            "description": "The dedication is an unconditional prerequisite across the complete pool.",
+            "type": "string"
           }
         },
         "required": [
@@ -15733,6 +15737,17 @@
       },
       "ProgressionHeritageAccessView": {
         "properties": {
+          "feat_levels": {
+            "items": {
+              "format": "int32",
+              "minimum": 0,
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            "type": "array"
+          },
           "source": {
             "$ref": "#/components/schemas/ProgressionAccessEvidenceView"
           },
@@ -15742,6 +15757,7 @@
         },
         "required": [
           "trait_key",
+          "feat_levels",
           "source"
         ],
         "type": "object"
@@ -16170,6 +16186,32 @@
             },
             "required": [
               "level",
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "heritage_feat_level"
+                ],
+                "type": "string"
+              },
+              "level": {
+                "format": "int32",
+                "minimum": 0,
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "trait_key": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "trait_key",
               "kind"
             ],
             "type": "object"

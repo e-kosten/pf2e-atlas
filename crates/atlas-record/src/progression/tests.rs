@@ -675,6 +675,47 @@ fn heritage_access_excludes_ignored_conditional_substituted_and_wrong_operation_
 }
 
 #[test]
+fn heritage_access_uses_exact_authored_pools_and_keeps_rule_precedence() {
+    let source = record(
+        "heritages",
+        json!({"_id":"PoolSource000001","name":"Heritage Example","type":"heritage",
+        "system":{
+            "ancestry":null,
+            "description":{"value":"<p>You gain the oni and beast traits. You can choose from hungerseed feats, geniekin feats, and feats from your other parent’s ancestry whenever you gain an ancestry feat.</p>"},
+            "rules":[{"key":"ActiveEffectLike","mode":"add","path":"system.details.ancestry.countsAs","value":"geniekin"}]
+        }}),
+    );
+    let result = progression(
+        &source,
+        &ProgressionIndex::new().unwrap(),
+        &SourceReferenceIndex::default(),
+    )
+    .unwrap();
+    assert_eq!(
+        result
+            .ancestry_access
+            .iter()
+            .map(|entry| (entry.trait_key.as_str(), entry.locator.field.as_str()))
+            .collect::<Vec<_>>(),
+        [
+            ("geniekin", "/system/rules/0/value"),
+            ("hungerseed", "/system/description/value")
+        ]
+    );
+    for text in [
+        "You gain the oni trait.",
+        "You cannot choose from oni feats and feats from your ancestry whenever you gain an ancestry feat.",
+        "If a beast chose you, you can choose from beast feats and feats from your ancestry whenever you gain an ancestry feat.",
+        "You can choose from oni feats and conditional beast feats and feats from your ancestry whenever you gain an ancestry feat.",
+    ] {
+        assert!(
+            super::authored_heritage_feat_pools(text).is_empty(),
+            "{text}"
+        );
+    }
+}
+
+#[test]
 fn shared_attribute_minimum_applies_to_every_named_alternative() {
     let source = feat(
         "feats-srd",

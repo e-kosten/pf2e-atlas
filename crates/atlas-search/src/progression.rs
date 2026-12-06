@@ -233,6 +233,25 @@ impl AtlasRetrievalService {
             .read_ancestry_feat_pool(trait_key, offset, limit)?)
     }
 
+    pub fn read_ancestry_feat_pool_level(
+        &self,
+        trait_key: &str,
+        level: Option<u8>,
+        offset: usize,
+        limit: usize,
+    ) -> Result<ProgressionPage<RecordKey>, SearchError> {
+        Ok(self
+            .index
+            .read_ancestry_feat_pool_level(trait_key, level, offset, limit)?)
+    }
+
+    pub fn ancestry_feat_pool_levels(
+        &self,
+        trait_key: &str,
+    ) -> Result<Vec<Option<u8>>, SearchError> {
+        Ok(self.index.ancestry_feat_pool_levels(trait_key)?)
+    }
+
     pub fn read_ancestry_feat_access(
         &self,
         key: &RecordKey,

@@ -81,6 +81,12 @@ function samePool(request: ProgressionPoolId, response: ProgressionPoolId) {
       return response.kind === "ancestry" && response.trait_key === request.trait_key;
     case "access":
       return response.kind === "access" && response.access_pool === request.access_pool;
+    case "heritage_feat_level":
+      return (
+        response.kind === request.kind &&
+        response.trait_key === request.trait_key &&
+        (response.level ?? null) === (request.level ?? null)
+      );
     case "class_feat_level":
     case "native_ancestry_feat_level":
     case "archetype_feat_level":
@@ -165,6 +171,7 @@ export function progressionAccessQuery(
 
 export function progressionLevel(pool?: ProgressionPoolId) {
   switch (pool?.kind) {
+    case "heritage_feat_level":
     case "class_feat_level":
     case "native_ancestry_feat_level":
     case "archetype_feat_level":
@@ -172,10 +179,18 @@ export function progressionLevel(pool?: ProgressionPoolId) {
   }
 }
 
-export function familyFeatLevels(family: ProgressionFamilyView): (number | null)[] {
+export type HeritageFeatPool = {
+  kind: "heritage_pool";
+  trait_key: string;
+  feat_levels: (number | null)[];
+};
+type FeatLevelFamily = ProgressionFamilyView | HeritageFeatPool;
+
+export function familyFeatLevels(family: FeatLevelFamily): (number | null)[] {
   switch (family.kind) {
     case "class":
     case "ancestry":
+    case "heritage_pool":
       return family.feat_levels;
     case "archetype":
       return family.offered_levels;
@@ -185,7 +200,7 @@ export function familyFeatLevels(family: ProgressionFamilyView): (number | null)
 }
 
 export function familyFeatPool(
-  family: ProgressionFamilyView,
+  family: FeatLevelFamily,
   rememberedLevel?: number | null,
 ): ProgressionPoolId | undefined {
   const levels = familyFeatLevels(family);
@@ -201,6 +216,9 @@ export function familyFeatPool(
       return { kind: "native_ancestry_feat_level", level };
     case "archetype":
       if (level != null) return { kind: "archetype_feat_level", level };
+      break;
+    case "heritage_pool":
+      return { kind: "heritage_feat_level", trait_key: family.trait_key, level };
   }
 }
 
@@ -245,6 +263,7 @@ export function progressionListQuery(
   recordKey: string,
   generation: string,
   rememberedLevel?: number | null,
+  heritageLevels?: Readonly<Record<string, number | null>>,
 ) {
   return queryOptions({
     queryKey: [
@@ -253,6 +272,7 @@ export function progressionListQuery(
       recordKey,
       "list-ready",
       rememberedLevel === undefined ? "default" : rememberedLevel,
+      heritageLevels,
     ],
     meta: referenceQueryMeta,
     staleTime: Infinity,
@@ -284,14 +304,19 @@ export function progressionListQuery(
             )
           : undefined,
         ...(family.kind === "heritage" && family.versatile
-          ? overview.result.ancestry_feat_pools.map(({ trait_key }) =>
-              client.fetchInfiniteQuery(
-                progressionResultsQuery(recordKey, generation, {
-                  kind: "pool",
-                  pool: { kind: "ancestry", trait_key },
-                }),
-              ),
-            )
+          ? family.access_evidence.flatMap(({ trait_key, feat_levels }) => {
+              const pool = familyFeatPool(
+                { kind: "heritage_pool", trait_key, feat_levels },
+                heritageLevels?.[trait_key],
+              );
+              return pool
+                ? [
+                    client.fetchInfiniteQuery(
+                      progressionAccessQuery(recordKey, generation, pool),
+                    ),
+                  ]
+                : [];
+            })
           : []),
       ]);
       signal.throwIfAborted();

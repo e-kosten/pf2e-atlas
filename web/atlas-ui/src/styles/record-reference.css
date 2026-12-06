@@ -963,7 +963,7 @@
     --progression-action-size: 44px;
   }
 }
-.record-progression :is(h3, h4, p, ul) {
+.record-progression :is(h2, h3, h4, p, ul) {
   margin-block: 0;
 }
 .record-progression :is(section, .record-progression__branches) {
@@ -971,7 +971,7 @@
   gap: var(--space-control);
   min-inline-size: 0;
 }
-.record-progression h3 {
+.record-progression :is(h2, h3) {
   font-size: 1.125em;
 }
 .record-progression h4 {

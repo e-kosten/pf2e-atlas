@@ -277,16 +277,19 @@ pub(super) fn family(
                     .read_progression(key)?
                     .iter()
                     .flat_map(|record| &record.ancestry_access)
-                    .map(|access| ProgressionHeritageAccessView {
-                        trait_key: access.trait_key.clone(),
-                        source: access::source_evidence(
-                            retrieval,
-                            &access.locator,
-                            "Access source",
-                            None,
-                        ),
+                    .map(|access| {
+                        Ok(ProgressionHeritageAccessView {
+                            trait_key: access.trait_key.clone(),
+                            feat_levels: retrieval.ancestry_feat_pool_levels(&access.trait_key)?,
+                            source: access::source_evidence(
+                                retrieval,
+                                &access.locator,
+                                "Feat access source",
+                                None,
+                            ),
+                        })
                     })
-                    .collect()
+                    .collect::<AppServiceResult<Vec<_>>>()?
             } else {
                 Vec::new()
             };

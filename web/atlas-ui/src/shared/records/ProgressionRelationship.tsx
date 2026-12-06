@@ -1,0 +1,51 @@
+import { BookOpen, ScrollText } from "lucide-react";
+import type { MouseEventHandler, ReactNode, Ref } from "react";
+import { recordDestination } from "../../app/destinations";
+import { destinationHref } from "../../app/navigation";
+import type { RecordNavigationView } from "../../generated/atlas";
+import { InlineContext, InlineIconLink } from "../ui/actions/InlineAction";
+
+export function ProgressionRelationshipTitle({
+  children,
+  actions,
+}: {
+  children: ReactNode;
+  actions?: ReactNode;
+}) {
+  return (
+    <div className="record-progression__name">
+      <InlineContext actions={actions}>{children}</InlineContext>
+    </div>
+  );
+}
+
+export function ProgressionReadLink({
+  navigation,
+  label,
+  evidence,
+  ref,
+  onClick,
+}: {
+  navigation: RecordNavigationView;
+  label: string;
+  evidence?: boolean;
+  ref?: Ref<HTMLAnchorElement | HTMLButtonElement>;
+  onClick: MouseEventHandler<HTMLElement>;
+}) {
+  const Icon = evidence ? ScrollText : BookOpen;
+  return (
+    <InlineIconLink
+      ref={ref}
+      href={destinationHref(
+        recordDestination({
+          recordKey: navigation.record_key,
+          selection: navigation,
+        }),
+      )}
+      label={label}
+      icon={<Icon aria-hidden="true" />}
+      className="record-progression__read-icon"
+      onClick={onClick}
+    />
+  );
+}
