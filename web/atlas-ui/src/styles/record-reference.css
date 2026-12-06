@@ -1069,6 +1069,28 @@
     display: none;
   }
 }
+.record-progression__ancestry-support {
+  display: grid;
+  align-content: start;
+  gap: var(--space-section);
+  min-inline-size: 0;
+}
+.record-progression__ancestry-support:empty {
+  display: none;
+}
+@container progression-detail (min-width: 54rem) {
+  .record-progression__ancestry-layout[data-paired="true"] {
+    grid-template-columns: minmax(0, 2fr) minmax(17rem, 3fr);
+    grid-template-rows: min-content 1fr;
+  }
+  .record-progression__ancestry-layout[data-paired="true"]
+    > .record-progression__ancestry-feats {
+    grid-area: 1 / 2 / span 2;
+  }
+}
+.record-progression__ancestry-source {
+  font-size: var(--font-size-small);
+}
 .record-progression__access-evidence {
   display: flex;
   flex-wrap: wrap;

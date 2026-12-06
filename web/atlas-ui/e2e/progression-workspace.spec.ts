@@ -654,15 +654,35 @@ test("paginates only the selected ancestry feat level and opens exact evidence",
   await page.goto("/characters/progression?record=ancestries%3ABYj5ZvlXZdpaEgA6");
   const choices = page.getByRole("region", { name: "Heritage choices" });
   const feats = page.getByRole("region", { name: "Ancestry feats" });
+  const grants = page.getByRole("region", { name: "Grants", exact: true });
   await expect(
     choices.getByRole("link", { name: "Ancient-Blooded Dwarf" }),
   ).toBeVisible();
   const firstLevel = feats.getByRole("list", { name: "Level 1", exact: true });
   const rows = firstLevel.locator(":scope > li");
   await expect(rows).toHaveCount(12);
-  const evidence = rows.filter({ hasText: "Adaptive Vision" }).getByRole("link", {
-    name: "Ancestry trait binding",
+  await expect(grants).toBeVisible();
+  const [choicesBox, featsBox, grantsBox] = await Promise.all([
+    choices.boundingBox(),
+    feats.boundingBox(),
+    grants.boundingBox(),
+  ]);
+  expect(featsBox!.x).toBeGreaterThan(choicesBox!.x + choicesBox!.width);
+  expect(grantsBox!.x).toBeCloseTo(choicesBox!.x, 0);
+  expect(grantsBox!.y - (choicesBox!.y + choicesBox!.height)).toBeLessThan(48);
+  expect(grantsBox!.y).toBeGreaterThanOrEqual(choicesBox!.y + choicesBox!.height);
+
+  const evidence = feats.getByRole("link", {
+    name: "Ancestry feat source",
+    exact: true,
   });
+  await expect(evidence).toHaveCount(1);
+  await expect(
+    firstLevel.getByRole("link", { name: "Feat trait", exact: true }),
+  ).toHaveCount(0);
+  await expect(
+    firstLevel.getByRole("link", { name: "Read Adaptive Vision", exact: true }),
+  ).toBeVisible();
   await evidence.click();
   const drawer = page.getByRole("dialog");
   await expect(
@@ -672,6 +692,8 @@ test("paginates only the selected ancestry feat level and opens exact evidence",
   await expect(evidence).toBeFocused();
   await feats.getByRole("button", { name: "More feats at this level" }).click();
   await expect(rows).toHaveCount(19);
+  await expect(evidence).toHaveCount(1);
+  expect((await grants.boundingBox())!.y).toBeCloseTo(grantsBox!.y, 0);
   await expect(
     feats.getByRole("button", { name: "More feats at this level" }),
   ).toHaveCount(0);
@@ -681,6 +703,7 @@ test("paginates only the selected ancestry feat level and opens exact evidence",
     feats.getByRole("list", { name: "Level 5", exact: true }).locator(":scope > li"),
   ).toHaveCount(9);
   await expect(firstLevel).toHaveCount(0);
+  await expect(evidence).toHaveCount(1);
   await expect(page.getByRole("heading", { name: "Outgoing connections" })).toHaveCount(
     0,
   );
