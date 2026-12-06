@@ -38,11 +38,16 @@ function rowMatch(
   const choices = row.facts
     .filter((fact) => fact.role === "choice")
     .map((fact) => fact.value);
+  const proficiencyCategory =
+    section === "proficiencies"
+      ? row.facts.find((fact) => fact.role === "category")?.value
+      : undefined;
+  const contextValues = proficiencyCategory ? [proficiencyCategory] : choices;
   const label =
     row.kind === "container_metadata"
       ? group
-      : choices.length
-        ? `${row.label} (${choices.join(", ")})`
+      : contextValues.length
+        ? `${row.label} (${contextValues.join(", ")})`
         : row.label;
   const rank =
     section === "magic" && row.facts.find((fact) => fact.label === "Rank")?.value;

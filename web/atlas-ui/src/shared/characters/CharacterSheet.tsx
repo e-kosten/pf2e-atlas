@@ -28,7 +28,9 @@ import { ValueExplanation, type ValueExplanationHandle } from "../ui/ValueExplan
 import { LoadingStatus } from "../ui/LoadingStatus";
 
 import { CharacterSpellRanks } from "./CharacterSpellRanks";
+import { CharacterCompanions } from "./CharacterCompanions";
 import { CharacterInventory } from "./CharacterInventory";
+import { CharacterProficiencies } from "./CharacterProficiencies";
 import { CharacterProgression } from "./CharacterProgression";
 import {
   characterSectionLabels,
@@ -199,26 +201,11 @@ export function CharacterSheet({
   }
 
   function renderGroups(kind: SheetSectionKind, groups: SheetGroupView[]) {
-    if (kind === "inventory")
-      return (
-        <CharacterInventory
-          groups={groups}
-          links={links}
-          generation={generation}
-          anchorPrefix={anchorPrefix}
-          onRuleTarget={onRuleTarget}
-        />
-      );
-    if (kind === "progression")
-      return (
-        <CharacterProgression
-          groups={groups}
-          links={links}
-          generation={generation}
-          anchorPrefix={anchorPrefix}
-          onRuleTarget={onRuleTarget}
-        />
-      );
+    const presentation = { groups, links, generation, anchorPrefix, onRuleTarget };
+    if (kind === "inventory") return <CharacterInventory {...presentation} />;
+    if (kind === "progression") return <CharacterProgression {...presentation} />;
+    if (kind === "proficiencies") return <CharacterProficiencies {...presentation} />;
+    if (kind === "companions") return <CharacterCompanions {...presentation} />;
     return (
       <div className={`character-sheet__groups character-sheet__groups--${kind}`}>
         <div className="character-sheet__group-stack">
@@ -506,9 +493,7 @@ function SheetGroup({
   const skills = group.kind === "skills" || lore;
   const quickChecks =
     group.kind === "attributes" || group.label === "Perception & saves";
-  const aligned = skills || group.kind === "proficiencies";
-  const compact =
-    !aligned && group.rows.every((row) => row.summary_value !== undefined);
+  const compact = !skills && group.rows.every((row) => row.summary_value !== undefined);
   const items = group.rows.map((row, index) => {
     const content = (
       <SheetRow
@@ -559,7 +544,7 @@ function SheetGroup({
           <div className="record-fact-list">{items}</div>
         ) : (
           <ul
-            className={aligned ? "character-sheet__rank-list" : "character-sheet__rows"}
+            className={skills ? "character-sheet__rank-list" : "character-sheet__rows"}
           >
             {items}
           </ul>

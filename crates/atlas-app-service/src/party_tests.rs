@@ -1625,19 +1625,9 @@ fn character_sheet_review_preserves_occurrences_and_detects_same_count_changes()
     assert_eq!(fact("Arcana", "Intelligence modifier"), Some("+4"));
     assert_eq!(fact("Arcana", "Item Bonus"), Some("+1"));
     assert_eq!(fact("AC", "Shield bonus"), None);
-    let proficiencies = sheet
-        .sections
-        .iter()
-        .find(|section| section.kind == SheetSectionKind::Proficiencies)
-        .unwrap()
-        .groups
-        .iter()
-        .find(|group| group.kind == Some(atlas_app_model::SheetGroupKind::Proficiencies))
-        .unwrap();
     assert!(stats.iter().all(|row| row.label != "Class DC"));
     assert_eq!(
-        proficiencies
-            .rows
+        rows(SheetSectionKind::Proficiencies)
             .iter()
             .map(|row| (row.label.as_str(), row.summary_value.as_deref()))
             .collect::<Vec<_>>(),

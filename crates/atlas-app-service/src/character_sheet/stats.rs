@@ -417,41 +417,9 @@ fn statistics(sheet: &PathbuilderSheet) -> Checks {
 }
 
 pub(super) fn proficiencies(sheet: &PathbuilderSheet) -> Vec<SheetGroupView> {
-    let rows = proficiency_rows(sheet, |_| false);
-    vec![typed_group(
-        SheetGroupKind::Proficiencies,
-        "Other proficiencies",
-        rows,
-    )]
-}
-
-pub(super) fn import_proficiencies(sheet: &PathbuilderSheet) -> Vec<SheetRowView> {
-    proficiency_rows(sheet, |(key, rank)| {
-        matches!(key, "advanced" | "martial" | "simple" | "unarmed")
-            && matches!(rank, 0 | 2 | 4 | 6 | 8)
-    })
-}
-
-fn proficiency_rows(
-    sheet: &PathbuilderSheet,
-    modeled: impl Fn((&str, i64)) -> bool,
-) -> Vec<SheetRowView> {
-    let mut rows = Vec::new();
-    for (key, score) in value(&sheet.proficiencies).into_iter().flatten() {
-        if !SKILLS
-            .iter()
-            .chain(&SAVES)
-            .any(|(known, _, _)| known == key)
-            && let Some(score) = value(score)
-            && !modeled((key, *score))
-        {
-            rows.push(compact_row(
-                proficiency_label(key),
-                Some(rank(*score)),
-                Vec::new(),
-            ));
-        }
-    }
+    let mut rows: Vec<_> = other_proficiency_ranks(sheet)
+        .map(|(key, score)| compact_row(proficiency_label(key), Some(rank(score)), Vec::new()))
+        .collect();
     for (label, entries) in value(&sheet.specific_proficiencies).into_iter().flatten() {
         if let Some(entries) = text_list(entries) {
             rows.push(row(
@@ -461,7 +429,26 @@ fn proficiency_rows(
         }
     }
     rows.sort_by_cached_key(|row| normalize_record_name(&row.label));
-    rows
+    vec![typed_group(
+        SheetGroupKind::Proficiencies,
+        "Other proficiencies",
+        rows,
+    )]
+}
+
+pub(super) fn other_proficiency_ranks(
+    sheet: &PathbuilderSheet,
+) -> impl Iterator<Item = (&str, i64)> {
+    value(&sheet.proficiencies)
+        .into_iter()
+        .flatten()
+        .filter(|(key, _)| {
+            !SKILLS
+                .iter()
+                .chain(&SAVES)
+                .any(|(known, _, _)| known == *key)
+        })
+        .filter_map(|(key, score)| Some((key.as_str(), *value(score)?)))
 }
 
 fn proficiency_row(

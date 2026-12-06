@@ -300,18 +300,6 @@
   padding-block: var(--space-micro);
 }
 
-.character-sheet__rank-list .record-fact {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: var(--space-control);
-  font-variant-numeric: tabular-nums;
-}
-
-.character-sheet__rank-list .record-fact > span {
-  flex: none;
-}
-
 .character-sheet .character-secondary {
   font-size: var(--sheet-detail-size);
 }

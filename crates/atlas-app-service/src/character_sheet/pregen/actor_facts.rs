@@ -12,7 +12,7 @@ use atlas_search::AtlasRetrievalService;
 
 use super::{
     AppServiceResult, SheetRowView, add_facts, attribute_index, compact_row, fact_value, group,
-    number, rank, row, sentence_case, typed_group,
+    row, sentence_case, typed_group,
 };
 use crate::character_sheet::checks::{ATTRIBUTE_LABELS, SKILLS};
 
@@ -38,28 +38,6 @@ pub(in crate::character_sheet) fn authored_groups(
                 "Known formulas",
                 formula_rows(formulas, retrieval)?,
             ),
-        ));
-    }
-
-    if let Some(attacks) = system
-        .proficiencies
-        .as_value()
-        .and_then(|proficiencies| proficiencies.attacks.as_value())
-        .filter(|attacks| !attacks.entries.is_empty())
-    {
-        let rows = attacks
-            .entries
-            .iter()
-            .map(|(key, proficiency)| {
-                let value = number(&proficiency.rank)
-                    .filter(|rank| (0..=4).contains(rank))
-                    .map_or_else(|| "Unavailable".into(), |value| rank(value * 2));
-                compact_row(attack_label(key), Some(value), Vec::new())
-            })
-            .collect();
-        groups.push((
-            SheetSectionKind::Proficiencies,
-            typed_group(SheetGroupKind::Proficiencies, "Other proficiencies", rows),
         ));
     }
 
@@ -123,16 +101,6 @@ pub(in crate::character_sheet) fn authored_groups(
         ));
     }
     Ok(groups)
-}
-
-fn attack_label(key: &str) -> String {
-    if let Some(group) = key.strip_prefix("weapon-group-") {
-        format!("{} group", crate::physical_labels::base_type(group))
-    } else if let Some(base) = key.strip_prefix("weapon-base-") {
-        crate::physical_labels::base_type(base)
-    } else {
-        crate::character_sheet::stats::proficiency_label(key)
-    }
 }
 
 fn formula_rows(
@@ -622,11 +590,9 @@ mod tests {
             }
         }));
         let groups = authored_groups(&actor, None).unwrap();
-        let proficiencies = row_values(group_rows(
-            &groups,
-            SheetSectionKind::Proficiencies,
-            "Other proficiencies",
-        ));
+        let proficiency_groups = crate::character_sheet::proficiencies::groups(&actor, None);
+        assert_eq!(proficiency_groups[0].label, "Weapons & unarmed");
+        let proficiencies = row_values(&proficiency_groups[0].rows);
         assert!(proficiencies.contains(&("Firearm group", Some("Expert"))));
         assert!(proficiencies.contains(&("Simple weapons", Some("Trained"))));
         assert_eq!(
@@ -690,13 +656,10 @@ mod tests {
 
         let booker_kaar = character(&read("paizo-pregens/head-shot-the-rot/booker-kaar.json"));
         let groups = authored_groups(&booker_kaar, None).unwrap();
+        let proficiency_groups = crate::character_sheet::proficiencies::groups(&booker_kaar, None);
+        assert_eq!(proficiency_groups[0].label, "Weapons & unarmed");
         assert!(
-            row_values(group_rows(
-                &groups,
-                SheetSectionKind::Proficiencies,
-                "Other proficiencies",
-            ))
-            .contains(&("Firearm group", Some("Expert")))
+            row_values(&proficiency_groups[0].rows).contains(&("Firearm group", Some("Expert")))
         );
         assert_eq!(
             row_values(group_rows(&groups, SheetSectionKind::Stats, "Initiative")),

@@ -143,6 +143,147 @@ async fn bulk_party_levels_require_an_explicit_value_and_reject_partial_writes()
 }
 
 #[tokio::test]
+async fn sheet_keeps_specific_proficiencies_and_companion_occurrences_distinct() {
+    let fixture = Fixture::new();
+    let raw = json!({"success":true,"build":{
+        "name":"Handler","level":8,
+        "proficiencies":{
+            "martial":6,"advanced":4,"unarmed":0,"simple":3,"heavy":2,
+            "castingArcane":4,"campaignRank":7,"athletics":2
+        },
+        "specificProficiencies":{
+            "advanced":["Hammer"],
+            "martial":["Hammer","Hammer"],
+            "medium":["Recorded exception","  "]
+        },
+        "pets":[
+            {"name":"Switchback","type":"Animal Companion","animal":"Wolf",
+             "mature":true,"incredible":true,"incredibleType":"Nimble",
+             "specializations":["Ambusher","Tracker"],"armor":"Light Barding"},
+            {"name":"Purl","type":"Familiar","animal":"Silvery spider"},
+            {"name":"Purl","incredible":false,"incredibleType":"Recorded choice"},
+            {"mature":false},
+            {"name":"  "}
+        ],
+        "feats":[],"specials":[],"spellCasters":[]
+    }})
+    .to_string();
+    let preview = fixture.service.preview_pathbuilder_pc(&raw, None).unwrap();
+    let saved = fixture
+        .service
+        .save_pathbuilder_pc(SavePathbuilderPcRequest {
+            request_id: "structured-secondary-sheet".into(),
+            json: raw,
+            expected_artifact_generation: preview.artifact_generation,
+            character_key: None,
+            expected_character_revision: None,
+            party: None,
+            rule_links: Default::default(),
+        })
+        .unwrap();
+    let (status, body) = fixture
+        .json(
+            Method::GET,
+            &format!("/api/characters/{}/sheet", saved.character_key),
+            None,
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let section = |kind| {
+        body["sheet"]["sections"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|section| section["kind"] == kind)
+            .unwrap()["groups"]
+            .as_array()
+            .unwrap()
+    };
+    let proficiencies = section("proficiencies");
+    assert_eq!(
+        proficiencies
+            .iter()
+            .map(|group| group["label"].as_str().unwrap())
+            .collect::<Vec<_>>(),
+        [
+            "Weapons & unarmed",
+            "Armor",
+            "Class & spellcasting",
+            "Other"
+        ],
+    );
+    let weapons = proficiencies[0]["rows"].as_array().unwrap();
+    assert_eq!(
+        weapons
+            .iter()
+            .map(|row| row["label"].as_str().unwrap())
+            .collect::<Vec<_>>(),
+        [
+            "Advanced weapons",
+            "Hammer",
+            "Martial weapons",
+            "Hammer",
+            "Hammer",
+            "Simple weapons",
+            "Unarmed attacks"
+        ],
+    );
+    for (index, category) in [
+        (1, "Advanced weapons"),
+        (3, "Martial weapons"),
+        (4, "Martial weapons"),
+    ] {
+        assert!(weapons[index].get("summary_value").is_none());
+        assert_eq!(
+            weapons[index]["facts"],
+            json!([{"label":"Specific to","value":category,"role":"category"}]),
+        );
+    }
+    let anchors = |rows: &[Value]| {
+        rows.iter()
+            .map(|row| row["occurrence_id"].as_str().unwrap().to_owned())
+            .collect::<std::collections::HashSet<_>>()
+    };
+    assert_eq!(anchors(weapons).len(), weapons.len());
+    assert_eq!(weapons[0]["summary_value"], "Expert");
+    assert_eq!(weapons[2]["summary_value"], "Master");
+    assert_eq!(weapons[5]["summary_value"], "Imported rank 3");
+    assert_eq!(weapons[6]["summary_value"], "Untrained");
+    let exception = &proficiencies[1]["rows"][1];
+    assert_eq!(exception["label"], "Recorded exception");
+    assert_eq!(exception["facts"][0]["value"], "Medium armor");
+    assert!(exception.get("summary_value").is_none());
+    assert_eq!(proficiencies[2]["rows"][0]["label"], "Arcane casting");
+    assert_eq!(
+        proficiencies[3]["rows"][0]["summary_value"],
+        "Imported rank 7"
+    );
+
+    let companions = section("companions")[0]["rows"].as_array().unwrap();
+    assert_eq!(companions.len(), 4);
+    assert_eq!(anchors(companions).len(), companions.len());
+    assert_eq!(companions[0]["summary_value"], "Wolf · Animal companion");
+    assert_eq!(
+        companions[0]["facts"],
+        json!([
+            {"label":"Advancement","value":"Mature · Incredible (Nimble)","role":"primary"},
+            {"label":"Specializations","value":"Ambusher, Tracker"},
+            {"label":"Armor","value":"Light Barding"}
+        ])
+    );
+    assert_eq!(companions[1]["summary_value"], "Silvery spider · Familiar");
+    assert_eq!(companions[1]["facts"], json!([]));
+    assert_eq!(
+        companions[2]["facts"],
+        json!([
+            {"label":"Incredible","value":"No"},
+            {"label":"Recorded variant","value":"Recorded choice"}
+        ])
+    );
+    assert_eq!(companions[3]["label"], "Unnamed companion");
+}
+
+#[tokio::test]
 async fn sheet_wire_preserves_layout_roles_and_omits_absent_optional_fields() {
     let fixture = Fixture::new();
     let raw = json!({"success":true,"build":{

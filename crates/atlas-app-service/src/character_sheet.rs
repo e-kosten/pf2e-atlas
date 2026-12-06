@@ -1,4 +1,5 @@
 mod checks;
+mod companions;
 mod details;
 pub(crate) use details::compare_imports;
 pub(crate) mod import_report;
@@ -8,6 +9,7 @@ mod normalize;
 mod owned;
 mod pregen;
 mod preparation;
+mod proficiencies;
 mod progression;
 mod source_details;
 mod stats;
@@ -46,7 +48,7 @@ struct SheetEvidence<'a> {
     formulas: Vec<(String, Vec<SheetRowView>)>,
     boosts: Vec<SheetRowView>,
     companions: Vec<SheetRowView>,
-    proficiencies: Vec<SheetRowView>,
+    proficiencies: Vec<SheetGroupView>,
     import_checks: stats::ImportChecks,
     has_additional_details: bool,
 }
@@ -89,8 +91,8 @@ fn prepare_normalized_import(
             coins: inventory::coin_rows(parsed),
             formulas: model.formulas.clone(),
             boosts: progression::boost_rows(parsed, &model.actor),
-            companions: import_report::companion_rows(parsed),
-            proficiencies: stats::import_proficiencies(parsed),
+            companions: companions::rows(parsed, companions::Layout::Sheet),
+            proficiencies: proficiencies::groups(&model.actor, Some(parsed)),
             import_checks,
             has_additional_details: source_details::has_source_details(json)?,
             ..Default::default()
@@ -206,11 +208,11 @@ fn prepare_sheet(
         ),
         section(
             SheetSectionKind::Proficiencies,
-            vec![typed_group(
-                SheetGroupKind::Proficiencies,
-                "Other proficiencies",
-                evidence.proficiencies,
-            )],
+            if evidence.authored {
+                proficiencies::groups(actor, None)
+            } else {
+                evidence.proficiencies
+            },
         ),
     ];
     if has_checks {
