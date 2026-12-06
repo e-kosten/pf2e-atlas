@@ -1088,6 +1088,17 @@
     grid-area: 1 / 2 / span 2;
   }
 }
+.record-progression__ancestry-layout
+  :is(.record-progression__heritage-choices, .record-progression__ancestry-feats)
+  .record-progression__relation {
+  min-block-size: 0;
+}
+.record-progression__feat-heading > .record-progression__jump-to-feats.ant-btn {
+  margin-block-end: 0;
+}
+.record-progression__ancestry-layout .record-progression__feat-heading {
+  min-block-size: var(--control-height);
+}
 .record-progression__ancestry-source {
   font-size: var(--font-size-small);
 }
@@ -1109,23 +1120,11 @@
   max-inline-size: 100%;
   overflow-wrap: anywhere;
 }
-.record-progression__read-icon {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  vertical-align: middle;
-  flex: none;
-  min-inline-size: 24px;
-  min-block-size: 24px;
-}
-.record-progression__feature-link .record-progression__read-icon {
-  justify-content: flex-start;
-  padding-inline-start: var(--space-micro);
-}
 @media (pointer: coarse) {
-  .record-progression__read-icon {
+  .record-progression__read-icon.inline-icon-action.ant-btn.ant-btn-icon-only {
+    inline-size: var(--progression-action-size);
+    block-size: var(--progression-action-size);
     min-inline-size: var(--progression-action-size);
-    min-block-size: var(--progression-action-size);
   }
 }
 .record-progression__sources {

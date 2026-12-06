@@ -928,33 +928,6 @@ function ProgressionList({
   );
 }
 
-function HeritageSource({
-  destination,
-  context,
-}: {
-  destination: RecordNavigationView;
-  context: ProgressionContext;
-}) {
-  return (
-    <InlineIconLink
-      icon={<BookOpen size={14} aria-hidden="true" />}
-      label="Read heritage source"
-      title="Read heritage source"
-      href={destinationHref(
-        recordDestination({
-          recordKey: destination.record_key,
-          selection: destination,
-        }),
-      )}
-      onClick={(event) => {
-        if (!isPrimaryActivation(event)) return;
-        event.preventDefault();
-        context.onReference(destination.record_key, event.currentTarget, destination);
-      }}
-    />
-  );
-}
-
 function featLevelLabel(level: number | null) {
   return level === null ? "Level not listed" : `Level ${level}`;
 }
@@ -1159,33 +1132,41 @@ function AncestryProgression({
           className="record-progression__heritage-choices"
           aria-labelledby={choicesId}
         >
-          {paired && (
-            <Button
-              className="record-progression__jump-to-feats"
-              type="link"
-              onClick={() => {
-                const heading = document.getElementById(featsId);
-                heading?.scrollIntoView({ block: "start" });
-                heading?.focus({ preventScroll: true });
-              }}
-            >
-              Ancestry feats
-            </Button>
-          )}
-          <h3 id={choicesId} tabIndex={-1}>
-            Heritage choices
-          </h3>
+          <div className="record-progression__feat-heading">
+            <h3 id={choicesId} tabIndex={-1}>
+              Heritage choices
+            </h3>
+            {paired && (
+              <Button
+                className="record-progression__jump-to-feats"
+                type="link"
+                onClick={() => {
+                  const heading = document.getElementById(featsId);
+                  heading?.scrollIntoView({ block: "start" });
+                  heading?.focus({ preventScroll: true });
+                }}
+              >
+                Jump to feats
+              </Button>
+            )}
+          </div>
           <ul className="record-progression__relations">
             {value.choices.map((node) => (
               <li key={JSON.stringify(node.subject)}>
-                <span className="record-progression__feature-link">
-                  <ProgressionSubjectLink subject={node.subject} label={node.label}>
-                    {node.label}
-                  </ProgressionSubjectLink>
-                  {node.navigation && (
-                    <HeritageSource destination={node.navigation} context={context} />
-                  )}
-                </span>
+                {node.navigation ? (
+                  <ProgressionReference
+                    navigation={node.navigation}
+                    label={node.label}
+                    context={context}
+                    compactReading
+                  />
+                ) : (
+                  <div className="record-progression__relation">
+                    <ProgressionSubjectLink subject={node.subject} label={node.label}>
+                      {node.label}
+                    </ProgressionSubjectLink>
+                  </div>
+                )}
               </li>
             ))}
           </ul>
@@ -1227,7 +1208,11 @@ function HeritageProgression({
         >
           {value.parent.label}
         </ProgressionSubjectLink>
-        <HeritageSource destination={selection} context={context} />
+        <ProgressionRecordLink
+          navigation={selection}
+          context={context}
+          iconLabel="Read heritage source"
+        />
       </span>
     </section>
   );
@@ -2271,39 +2256,49 @@ function ProgressionRecordLink({
 }) {
   const linkKey = JSON.stringify([...context.path, "reference", occurrence]);
   const focusOnReturn = useProgressionHandoffFocus(linkKey, context.restoreHandoff);
+  const destination = recordDestination({
+    recordKey: navigation.record_key,
+    selection: navigation,
+  });
+  function openReference(event: React.MouseEvent<HTMLElement>) {
+    if (!isPrimaryActivation(event)) return;
+    event.preventDefault();
+    context.onReference(
+      navigation.record_key,
+      event.currentTarget,
+      navigation,
+      undefined,
+      {
+        kind: "progression-list",
+        linkKey,
+        rememberHandoff: () => context.rememberHandoff(linkKey),
+      },
+    );
+  }
+  if (iconLabel) {
+    return (
+      <InlineIconLink
+        ref={focusOnReturn}
+        href={destinationHref(destination)}
+        label={iconLabel}
+        icon={<BookOpen aria-hidden="true" />}
+        className="record-progression__read-icon"
+        onClick={openReference}
+      />
+    );
+  }
   return (
     <AtlasLink
       ref={focusOnReturn}
-      {...recordDestination({
-        recordKey: navigation.record_key,
-        selection: navigation,
-      })}
-      aria-label={iconLabel}
-      title={iconLabel}
+      {...destination}
       className={
-        iconLabel
-          ? "record-progression__read-icon"
-          : secondary
-            ? "record-progression__title record-progression__context-link"
-            : "record-progression__title"
+        secondary
+          ? "record-progression__title record-progression__context-link"
+          : "record-progression__title"
       }
-      onClick={(event) => {
-        if (!isPrimaryActivation(event)) return;
-        event.preventDefault();
-        context.onReference(
-          navigation.record_key,
-          event.currentTarget,
-          navigation,
-          undefined,
-          {
-            kind: "progression-list",
-            linkKey,
-            rememberHandoff: () => context.rememberHandoff(linkKey),
-          },
-        );
-      }}
+      onClick={openReference}
     >
-      {iconLabel ? <BookOpen size={14} aria-hidden="true" /> : children}
+      {children}
     </AtlasLink>
   );
 }

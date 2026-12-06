@@ -656,7 +656,7 @@ test("paginates only the selected ancestry feat level and opens exact evidence",
   const feats = page.getByRole("region", { name: "Ancestry feats" });
   const grants = page.getByRole("region", { name: "Grants", exact: true });
   await expect(
-    choices.getByRole("link", { name: "Ancient-Blooded Dwarf" }),
+    choices.getByRole("link", { name: "Ancient-Blooded Dwarf", exact: true }),
   ).toBeVisible();
   const firstLevel = feats.getByRole("list", { name: "Level 1", exact: true });
   const rows = firstLevel.locator(":scope > li");
@@ -680,14 +680,36 @@ test("paginates only the selected ancestry feat level and opens exact evidence",
   await expect(
     firstLevel.getByRole("link", { name: "Feat trait", exact: true }),
   ).toHaveCount(0);
-  await expect(
-    firstLevel.getByRole("link", { name: "Read Adaptive Vision", exact: true }),
-  ).toBeVisible();
-  await evidence.click();
+  const readHeritage = choices.getByRole("link", {
+    name: "Read Ancient-Blooded Dwarf",
+    exact: true,
+  });
+  const readFeat = firstLevel.getByRole("link", {
+    name: "Read Adaptive Vision",
+    exact: true,
+  });
+  await expect(readHeritage).toBeVisible();
+  await expect(readFeat).toBeVisible();
+  const [heritageRow, featRow, heritageAction, featAction] = await Promise.all([
+    choices.getByRole("listitem").first().boundingBox(),
+    rows.first().boundingBox(),
+    readHeritage.boundingBox(),
+    readFeat.boundingBox(),
+  ]);
+  expect(heritageRow!.height).toBeCloseTo(featRow!.height, 0);
+  expect(heritageAction!.height).toBeCloseTo(featAction!.height, 0);
+  expect(heritageAction!.width).toBeCloseTo(featAction!.width, 0);
+
+  await readHeritage.press("Enter");
   const drawer = page.getByRole("dialog");
-  await expect(
-    drawer.getByText("Ancient-Blooded Dwarf", { exact: true }).first(),
-  ).toBeVisible();
+  const heritageTitle = drawer
+    .getByText("Ancient-Blooded Dwarf", { exact: true })
+    .first();
+  await expect(heritageTitle).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(readHeritage).toBeFocused();
+  await evidence.click();
+  await expect(heritageTitle).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(evidence).toBeFocused();
   await feats.getByRole("button", { name: "More feats at this level" }).click();
