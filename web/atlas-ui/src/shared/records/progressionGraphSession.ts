@@ -154,8 +154,8 @@ export type ProgressionGraphRoot =
       kind: "record";
       detail: RecordDetailView;
       overview?: ProgressionOverview;
+      incoming?: Extract<GraphBranchPage, { kind: "graph" }>["page"];
       incomingSettled: boolean;
-      incoming?: Extract<GraphBranchPage, { kind: "paths" }>;
     }
   | { kind: "requirement"; generation: string; overview: RequirementOverview };
 
@@ -169,7 +169,7 @@ function readBranch<T extends BranchResponse, Key extends QueryKey>(
   };
 }
 
-const recordBranchFamilies = ["requirements", "paths", "graph"] as const;
+const recordBranchFamilies = ["requirements", "graph"] as const;
 const subjectBranchFamilies = ["graph"] as const;
 type BranchFamily = (typeof recordBranchFamilies)[number];
 
@@ -269,16 +269,27 @@ function branchPageSource(
         : { kind: "required_by", page: root.overview.result.required_by };
     return { kind: "overview", page } as const;
   }
+  if (
+    root.kind === "record" &&
+    family === "graph" &&
+    offset === 0 &&
+    recordKey === root.overview?.record.navigation.record_key
+  ) {
+    const page = root.overview.result[pathDirection];
+    if (page)
+      return {
+        kind: "overview",
+        page: { kind: "graph", subject, direction: pathDirection, offset, page },
+      } as const;
+  }
   const read = progressionQuery(
     recordKey,
     generation,
     family === "graph"
       ? { kind: "graph", subject, direction: pathDirection, offset }
-      : family === "paths"
-        ? { kind: "paths", direction: pathDirection, offset }
-        : direction === "up"
-          ? { kind: "prerequisites" }
-          : { kind: "required_by", offset },
+      : direction === "up"
+        ? { kind: "prerequisites" }
+        : { kind: "required_by", offset },
   );
   return { kind: "query", read: readBranch(read) } as const;
 }
@@ -429,7 +440,7 @@ function readRelationship(
     for (const direction of graphDirections)
       matchingOffers(inspection.get(direction)?.rows.map(({ choice }) => choice) ?? []);
     if (root.kind === "requirement" || root.overview) {
-      const scan = scanBranch(client, root, target, "up", true, ["paths"]);
+      const scan = scanBranch(client, root, target, "up", true, ["graph"]);
       addRead(scan);
       matchingOffers(scan.choices.values());
     } else result.pending = true;
@@ -567,10 +578,14 @@ export function useProgressionGraph(
         root.detail.record.title,
         root.detail.record.level ?? undefined,
       );
-      return root.incoming
-        ? (expandGraphBranch(graph, graph.nodes.get(graph.anchor)!, [root.incoming]) ??
-            graph)
-        : graph;
+      const incoming = root.incoming;
+      if (!incoming?.record_routes?.length) return graph;
+      const paths: GraphBranchPage = {
+        kind: "paths",
+        direction: "incoming",
+        page: { entries: incoming.record_routes },
+      };
+      return expandGraphBranch(graph, graph.nodes.get(graph.anchor)!, [paths]) ?? graph;
     }
     const item = graphNodeItem(root.overview.node);
     const graph = startGraphForItem(item);

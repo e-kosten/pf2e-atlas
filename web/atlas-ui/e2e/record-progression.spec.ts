@@ -196,7 +196,7 @@ test("opens the two Combat Grab offers and selects the Wrestler route on a phone
       const request: ProgressionRequest = response.request().postDataJSON();
       return (
         request.record_key === COMBAT_GRAB &&
-        request.read.kind === "paths" &&
+        request.read.kind === "graph" &&
         request.read.direction === "incoming"
       );
     });
@@ -204,9 +204,9 @@ test("opens the two Combat Grab offers and selects the Wrestler route on a phone
       `/records/${COMBAT_GRAB}?record_view=explore&record_tab=progression&record_progression_view=graph`,
     );
     const { result }: ProgressionView = await (await read).json();
-    if (result.kind !== "paths")
+    if (result.kind !== "graph")
       throw new Error("Expected incoming progression paths.");
-    const offering = result.page.entries.find(
+    const offering = result.page.record_routes?.find(
       ({ record }) => record.navigation.record_key === WRESTLER,
     )?.access[0];
     expect(offering).toMatchObject({
@@ -318,7 +318,7 @@ test("keeps initial prerequisites visible when incoming access fails", async ({
     const { record_key, read }: ProgressionRequest = route.request().postDataJSON();
     if (
       record_key === DOCTORS_VISITATION &&
-      read.kind === "paths" &&
+      read.kind === "graph" &&
       read.direction === "incoming"
     ) {
       incomingReads += 1;
@@ -386,7 +386,7 @@ test("draws an inspected dependent when the access request fails and then retrie
     if (
       failAccess &&
       record_key === MEDIC &&
-      read.kind === "paths" &&
+      read.kind === "graph" &&
       read.direction === "outgoing"
     ) {
       await route.fulfill({
@@ -1053,12 +1053,12 @@ test("keeps a selected Medic connector when its offer arrives later", async ({
   const release = Promise.withResolvers<void>();
   await page.route("**/api/records/progression", async (route) => {
     const { record_key, read }: ProgressionRequest = route.request().postDataJSON();
-    if (read.kind === "paths") {
+    if (read.kind === "graph") {
       if (record_key === DOCTORS_VISITATION && read.direction === "incoming") {
         const response = await route.fetch();
         const view: ProgressionView = await response.json();
-        if (view.result.kind !== "paths") throw new Error("Expected incoming paths.");
-        const medic = view.result.page.entries.find(
+        if (view.result.kind !== "graph") throw new Error("Expected incoming paths.");
+        const medic = view.result.page.record_routes?.find(
           ({ record }) => record.navigation.record_key === MEDIC,
         );
         if (!medic) throw new Error("Expected the Medic offer.");
@@ -1124,7 +1124,7 @@ test("loads a direct connector's offer from its target while a different card is
     if (record_key === MEDIC && read.direction === "outgoing") {
       const response = await route.fetch();
       const view: ProgressionView = await response.json();
-      if (view.result.kind !== "paths") throw new Error("Expected outgoing paths.");
+      if (view.result.kind !== "graph") throw new Error("Expected outgoing paths.");
       const doctor = view.result.page.entries.find(
         ({ record }) => record.navigation.record_key === DOCTORS_VISITATION,
       );
@@ -1139,13 +1139,13 @@ test("loads a direct connector's offer from its target while a different card is
         postData: { ...request, read: { ...read, offset: 0 } },
       });
       const view: ProgressionView = await response.json();
-      if (view.result.kind !== "paths") throw new Error("Expected incoming paths.");
+      if (view.result.kind !== "graph") throw new Error("Expected incoming paths.");
       if (!continuing) {
         view.result.page.entries = [];
         view.result.page.next_offset = 1;
         return route.fulfill({ response, json: view });
       }
-      const medic = view.result.page.entries.find(
+      const medic = view.result.page.record_routes?.find(
         ({ record }) => record.navigation.record_key === MEDIC,
       );
       if (!medic?.access[0]) throw new Error("Expected the Medic offer.");
@@ -4417,7 +4417,11 @@ test("returns to the saved camera and settles inspection interrupted by Read", a
     await expect(loading).toBeVisible();
     expect(overviewRequests).toContainEqual(
       expect.objectContaining({
-        read: { kind: "paths", direction: "incoming", offset: 0 },
+        read: expect.objectContaining({
+          kind: "graph",
+          direction: "incoming",
+          offset: 0,
+        }),
       }),
     );
     await page.getByRole("button", { name: "Read document", exact: true }).click();

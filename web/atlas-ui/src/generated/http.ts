@@ -5738,20 +5738,19 @@ export const ProgressionBrowseCategory = {
   companions: 'companions',
 } as const;
 
-export type ProgressionFinderInput = {
-  kind: 'search';
-  text: string;
-} | {
-  category: ProgressionBrowseCategory;
-  kind: 'browse';
-};
+export type ProgressionConnectionScope = typeof ProgressionConnectionScope[keyof typeof ProgressionConnectionScope];
 
-export interface ProgressionFinderRequest {
-  artifact_generation: string;
-  input: ProgressionFinderInput;
-  /** @minimum 0 */
-  offset: number;
-}
+
+export const ProgressionConnectionScope = {
+  records: 'records',
+  native_ancestry: 'native_ancestry',
+  declared_grants: 'declared_grants',
+  skill_grants: 'skill_grants',
+  companion_access: 'companion_access',
+  requirements: 'requirements',
+  references: 'references',
+  rank_changes: 'rank_changes',
+} as const;
 
 export type ProgressionGraphSubject = {
   kind: 'record';
@@ -5773,6 +5772,63 @@ export interface ProgressionGraphNodeView {
   subject: ProgressionGraphSubject;
 }
 
+export interface ProgressionDirectoryEntryView {
+  /** @nullable */
+  detail?: string | null;
+  explorable: boolean;
+  heritage_choices?: ProgressionGraphNodeView[];
+  journal?: RecordNavigationView | null;
+  node: ProgressionGraphNodeView;
+  /** @nullable */
+  source?: string | null;
+}
+
+export interface ProgressionDirectoryGroupView {
+  entries: ProgressionDirectoryEntryView[];
+  key: string;
+  label: string;
+  /**
+     * @minimum 0
+     * @nullable
+     */
+  next_offset?: number | null;
+}
+
+export type ProgressionFamilyView = {
+  advancement: ClassAdvancementView;
+  journal?: RecordNavigationView | null;
+  kind: 'class';
+} | {
+  choices: ProgressionGraphNodeView[];
+  kind: 'ancestry';
+} | {
+  kind: 'heritage';
+  parent?: ProgressionGraphNodeView | null;
+  versatile: boolean;
+} | {
+  kind: 'archetype';
+  offers: ProgressionAccessPageView;
+} | {
+  kind: 'other';
+};
+
+export type ProgressionFinderInput = {
+  kind: 'search';
+  text: string;
+} | {
+  category: ProgressionBrowseCategory;
+  /** @nullable */
+  group?: string | null;
+  kind: 'browse';
+};
+
+export interface ProgressionFinderRequest {
+  artifact_generation: string;
+  input: ProgressionFinderInput;
+  /** @minimum 0 */
+  offset: number;
+}
+
 export type ProgressionMatchView = {
   /** @nullable */
   description?: string | null;
@@ -5786,6 +5842,7 @@ export type ProgressionMatchView = {
 
 export interface ProgressionFinderView {
   artifact_generation: string;
+  directory?: ProgressionDirectoryGroupView[];
   matches: ProgressionMatchView[];
   /**
      * @minimum 0
@@ -5805,9 +5862,11 @@ export const ProgressionPathAccessKind = {
   rank_increase: 'rank_increase',
   reference: 'reference',
   companion_access: 'companion_access',
+  heritage_choice: 'heritage_choice',
 } as const;
 
 export interface ProgressionPathAccessView {
+  additional_evidence?: RecordNavigationView[];
   evidence?: RecordNavigationView | null;
   evidence_location?: ContentLocationView;
   /**
@@ -5836,6 +5895,11 @@ export interface ProgressionGraphLinkView {
   route: ProgressionPathAccessView;
 }
 
+export interface ProgressionPathEntryView {
+  access: ProgressionPathAccessView[];
+  record: ProgressionEntryView;
+}
+
 export interface ProgressionGraphPageView {
   dependents: ProgressionEntryView[];
   links: ProgressionGraphLinkView[];
@@ -5844,6 +5908,7 @@ export interface ProgressionGraphPageView {
      * @nullable
      */
   next_offset?: number | null;
+  record_routes?: ProgressionPathEntryView[];
 }
 
 export interface ProgressionInlineLinkView {
@@ -5884,7 +5949,8 @@ export interface ProgressionOverviewView {
   access_pools: ProgressionAccessPoolView[];
   ancestry_feat_pools: ProgressionPoolView[];
   available_through: ProgressionAvailableThroughView;
-  has_graph_paths?: boolean;
+  incoming?: ProgressionGraphPageView | null;
+  outgoing?: ProgressionGraphPageView | null;
   pool_preview?: ProgressionPoolPageView;
   prerequisites: ProgressionRequirementView[];
   required_by: ProgressionPageView;
@@ -5898,11 +5964,6 @@ export const ProgressionPathDirection = {
   outgoing: 'outgoing',
 } as const;
 
-export interface ProgressionPathEntryView {
-  access: ProgressionPathAccessView[];
-  record: ProgressionEntryView;
-}
-
 export interface ProgressionPathPageView {
   entries: ProgressionPathEntryView[];
   /** @minimum 0 */
@@ -5912,6 +5973,8 @@ export interface ProgressionPathPageView {
 export type ProgressionRead = {
   include_first_pool?: boolean;
   kind: 'overview';
+} | {
+  kind: 'family';
 } | {
   kind: 'prerequisites';
 } | {
@@ -5938,6 +6001,7 @@ export type ProgressionRead = {
   kind: 'graph';
   /** @minimum 0 */
   offset: number;
+  scope?: ProgressionConnectionScope | null;
   subject: ProgressionGraphSubject;
 } | {
   kind: 'pool';
@@ -5962,6 +6026,9 @@ export interface ProgressionRequest {
 export type ProgressionResult = ProgressionOverviewView & {
   kind: 'overview';
 } | {
+  contents: ProgressionFamilyView;
+  kind: 'family';
+} | {
   kind: 'prerequisites';
   prerequisites: ProgressionRequirementView[];
 } | {
@@ -5985,6 +6052,7 @@ export type ProgressionResult = ProgressionOverviewView & {
   /** @minimum 0 */
   offset: number;
   page: ProgressionGraphPageView;
+  scope?: ProgressionConnectionScope | null;
   subject: ProgressionGraphSubject;
 } | ProgressionPoolPageView & {
   kind: 'pool';
@@ -5997,6 +6065,7 @@ export type ProgressionSubjectRead = {
   kind: 'connections';
   /** @minimum 0 */
   offset: number;
+  scope?: ProgressionConnectionScope | null;
 };
 
 export interface ProgressionSubjectRequest {
@@ -6018,6 +6087,7 @@ export type ProgressionSubjectResult = {
   /** @minimum 0 */
   offset: number;
   page: ProgressionGraphPageView;
+  scope?: ProgressionConnectionScope | null;
 };
 
 export interface ProgressionSubjectView {
@@ -6053,8 +6123,6 @@ export interface RecordDetailRequest {
 }
 
 export interface RecordProgressionHintView {
-  has_access?: boolean;
-  has_graph_only_paths?: boolean;
   has_prerequisite_dependents: boolean;
   inline_links: ProgressionInlineLinkView[];
 }

@@ -58,6 +58,7 @@ function matchesProgressionRead<Read extends ProgressionRead>(
     return (
       read.direction === view.result.direction &&
       read.offset === view.result.offset &&
+      (read.scope ?? null) === (view.result.scope ?? null) &&
       (read.subject.kind === "record"
         ? received.kind === "record" && read.subject.record_key === received.record_key
         : received.kind === "requirement" && read.subject.key === received.key)

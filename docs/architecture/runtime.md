@@ -164,12 +164,17 @@ as before and uses exact named record prerequisite leaves.
 The CLI and browser use the app service's focused progression reads. An
 overview composes the first prerequisite, dependent and access results within
 one reference snapshot. Each paged read carries the same reference generation
-and an explicit pool or direction. The app service projects nested requirement
-groups and the occurrence paths that connect each dependent to its matching
-requirements. List and Graph retain direct dependents with their authored requirement
-witnesses. Graph also reads typed progression connections, including options
-and grants, in either direction. A feat can appear as both a dependent and an
-offering. Forward access pools project
+and an explicit pool or direction. Connection pages accept an optional scope.
+Records, native ancestry and declared grants apply to record subjects. Skill
+and companion grants connect outgoing record subjects and incoming typed
+subjects. References apply to incoming typed subjects, and rank changes apply
+to typed skill ranks in either direction. The requirements scope pages outgoing
+dependents for either subject type. A record's incoming authored prerequisites
+use the focused prerequisite read, which preserves the full grouping tree.
+
+The app service projects each dependent with the occurrence paths that connect
+it to the matching requirements. List and Graph retain those witnesses. A feat
+can appear as both a dependent and an offering. Forward access pools project
 the requirements of each item on the selected page. Reverse provider
 summaries declare omitted coverage. Heritage routes retain their projected
 requirements. Browser layout, disclosure state and navigation remain in the
@@ -913,13 +918,17 @@ Final Search criteria and saved-list membership apply to the reachable roots.
 The picker finds exact starting records with outgoing connections of the
 selected types.
 
-Progression eligibility is an indexed query over admitted prerequisite, access
-and graph evidence. Both the record reader and the `has_progression` query field
-use it. The standalone finder adds lexical record lookup and typed requirement
-discovery over the same reference generation. Requirement roots use the
-canonical graph subject and a generation-checked read independent of record
-detail. Query catalog 23 adds `has_progression` through the normal query
-projection refresh.
+Progression eligibility checks whether a record participates in a verified
+relationship. The index probes record endpoints and uses compact membership
+sets for checked grants and derived feat pools. Name lookup applies the
+predicate to lexical candidates before ranking. List and Graph use the same
+relationship kinds and exact evidence for grants, heritage choices and native
+ancestry access, with bounded pages of neighbors and their witnesses.
+The standalone finder also supports typed roots and three grouped record
+directories. The selected standalone List can load separately projected family
+facts from the same admitted reference generation. Journals supply published
+evidence and exact reading links. Query catalog 24 updates the definition of
+`has_progression` through the offline query projection refresh.
 
 Casting prerequisites reuse the stored progression expression at query time.
 A casting collection member corresponds to one casting expression leaf,

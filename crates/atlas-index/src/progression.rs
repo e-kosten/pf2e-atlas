@@ -1098,6 +1098,104 @@ mod tests {
         (input, preparation_hash)
     }
 
+    #[test]
+    fn exact_heritage_choices_and_native_feats_share_both_eligible_endpoints() {
+        let (mut input, preparation_hash) = progression_fixture(BTreeMap::new());
+        let ancestry = "dwarfexample0001";
+        let heritage = "heritageexact001";
+        let versatile = "heritagevers0010";
+        let feat = "dwarffeatexample";
+        let conflicting = "wrongparent00001";
+        let unrelated = "broadfeatexample";
+        let mut sources = Vec::new();
+        sources.push(record(
+            "items",
+            "Item",
+            json!({
+                "_id": ancestry, "name": "Dwarf", "type": "ancestry",
+                "system": { "traits": { "value": ["dwarf", "humanoid"] } }
+            }),
+        ));
+        sources.push(record(
+            "items",
+            "Item",
+            json!({
+                "_id": "elfexample000001", "name": "Elf", "type": "ancestry",
+                "system": { "traits": { "value": ["elf", "humanoid"] } }
+            }),
+        ));
+        for (id, slug, is_versatile) in [
+            (heritage, "dwarf", false),
+            (versatile, "dwarf", true),
+            (conflicting, "elf", false),
+        ] {
+            sources.push(record("items", "Item", json!({
+                "_id": id, "name": id, "type": "heritage",
+                "system": {
+                    "ancestry": if is_versatile { serde_json::Value::Null } else { json!({"uuid": format!("Compendium.pf2e.items.Item.{ancestry}"), "slug": slug, "name": "Dwarf"}) },
+                    "traits": {"value": if is_versatile { vec!["versatile-heritage"] } else { vec![] }}
+                }
+            })));
+        }
+        for (id, trait_key) in [(feat, "dwarf"), (unrelated, "humanoid")] {
+            sources.push(record(
+                "feats-srd",
+                "Item",
+                json!({
+                    "_id": id, "name": id, "type": "feat",
+                    "system": {"category": "ancestry", "traits": {"value": [trait_key]}}
+                }),
+            ));
+        }
+        for source in &mut sources {
+            source.preparation_context_hash = preparation_hash.clone();
+        }
+        input.records.extend(sources);
+        input.context.source_file_count = input.records.len();
+        synchronize_fixture_terms(&mut input);
+        let (_directory, artifact) = build(&input);
+        let reader = crate::test_support::open_reader(&artifact).unwrap();
+        let ancestry = format!("items:{ancestry}").parse::<RecordKey>().unwrap();
+        let heritage = format!("items:{heritage}").parse::<RecordKey>().unwrap();
+        let feat = format!("feats-srd:{feat}").parse::<RecordKey>().unwrap();
+        let unrelated = format!("feats-srd:{unrelated}")
+            .parse::<RecordKey>()
+            .unwrap();
+        let outward = reader
+            .native_ancestry_connections(&ancestry, SourceRelationshipDirection::Outgoing, 0, 12)
+            .unwrap();
+        assert!(
+            outward
+                .entries
+                .iter()
+                .any(|edge| edge.neighbor == heritage && edge.ancestry_trait.is_none())
+        );
+        assert!(
+            outward.entries.iter().any(
+                |edge| edge.neighbor == feat && edge.ancestry_trait.as_deref() == Some("dwarf")
+            )
+        );
+        for endpoint in [heritage, feat] {
+            assert!(reader.record_has_progression(&endpoint).unwrap());
+            let inward = reader
+                .native_ancestry_connections(
+                    &endpoint,
+                    SourceRelationshipDirection::Incoming,
+                    0,
+                    12,
+                )
+                .unwrap();
+            assert_eq!(inward.entries.len(), 1);
+            assert_eq!(inward.entries[0].neighbor, ancestry);
+        }
+        assert!(reader.record_has_progression(&ancestry).unwrap());
+        assert!(!reader.record_has_progression(&unrelated).unwrap());
+        for key in [versatile, conflicting] {
+            let key = format!("items:{key}").parse::<RecordKey>().unwrap();
+            assert!(!reader.record_has_progression(&key).unwrap());
+        }
+    }
+
     fn resolve_fixture_grants(input: &mut crate::IndexBuildInput) {
         let mut resolver = atlas_record::source_record::SourceReferenceIndex::default();
         for source in &input.records {
@@ -1372,10 +1470,7 @@ mod tests {
                 );
             }
             assert_eq!(reader.read_metrics().source_body_decodes, 0);
-            assert_eq!(
-                reader.progression_availability(&provider_key).unwrap(),
-                None
-            );
+            assert!(!reader.record_has_progression(&provider_key).unwrap());
             let filter = crate::query::parse_where("has_progression == true").unwrap();
             assert!(
                 reader
@@ -1488,25 +1583,18 @@ mod tests {
         let target = "feats-srd:jM72TjJ965jocBV8".parse().unwrap();
         let dependant: RecordKey = "items:dependentxxxxxxx".parse().unwrap();
         let reader = crate::test_support::open_reader(&path).unwrap();
-        assert_eq!(
-            reader
-                .progression_availability(&target)
+        assert!(reader.record_has_progression(&target).unwrap());
+        assert!(reader.progression_prerequisite_dependents(&target).unwrap());
+        assert!(reader.record_has_progression(&dependant).unwrap());
+        assert!(
+            !reader
+                .progression_prerequisite_dependents(&dependant)
                 .unwrap()
-                .map(|availability| availability.has_dependents),
-            Some(true)
         );
-        assert_eq!(
-            reader
-                .progression_availability(&dependant)
+        assert!(
+            !reader
+                .record_has_progression(&"classfeatures:eZNCckLzbH3GyncH".parse().unwrap())
                 .unwrap()
-                .map(|availability| availability.has_dependents),
-            Some(false)
-        );
-        assert_eq!(
-            reader
-                .progression_availability(&"classfeatures:eZNCckLzbH3GyncH".parse().unwrap())
-                .unwrap(),
-            None
         );
         let unlinked: RecordKey = "classfeatures:eZNCckLzbH3GyncH".parse().unwrap();
         let scope = [target.clone(), dependant.clone(), unlinked.clone()];

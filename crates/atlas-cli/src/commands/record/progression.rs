@@ -382,7 +382,9 @@ impl Followup<'_> {
                     }
                 }
             }
-            ProgressionResult::Prerequisites { .. } | ProgressionResult::Paths { .. } => {}
+            ProgressionResult::Prerequisites { .. }
+            | ProgressionResult::Paths { .. }
+            | ProgressionResult::Family { .. } => {}
             ProgressionResult::RequiredBy { page } => {
                 self.next_json(&mut node["page"], PageRead::RequiredBy, page.next_offset);
             }
@@ -651,6 +653,20 @@ fn print_view(view: &ProgressionView, followup: &Followup<'_>) {
                     }
                 }
             }
+            for (heading_text, page) in [
+                ("Incoming connections", &overview.incoming),
+                ("Outgoing connections", &overview.outgoing),
+            ] {
+                if let Some(page) = page.as_ref().filter(|page| !page.links.is_empty()) {
+                    heading(heading_text);
+                    for link in &page.links {
+                        line(
+                            2,
+                            &format!("{} · {}", link.neighbor.label, link.route.label),
+                        );
+                    }
+                }
+            }
             if overview.prerequisites.is_empty()
                 && overview.required_by.entries.is_empty()
                 && overview
@@ -665,10 +681,19 @@ fn print_view(view: &ProgressionView, followup: &Followup<'_>) {
                     .is_empty()
                 && overview.ancestry_feat_pools.is_empty()
                 && overview.access_pools.is_empty()
+                && overview
+                    .incoming
+                    .as_ref()
+                    .is_none_or(|page| page.links.is_empty())
+                && overview
+                    .outgoing
+                    .as_ref()
+                    .is_none_or(|page| page.links.is_empty())
             {
                 println!("No progression recorded.");
             }
         }
+        ProgressionResult::Family { .. } => {}
         ProgressionResult::Prerequisites { prerequisites } => {
             heading("Prerequisites");
             if prerequisites.is_empty() {

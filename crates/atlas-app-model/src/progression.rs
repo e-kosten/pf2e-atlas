@@ -1,4 +1,4 @@
-use crate::{ContentLocationView, RecordNavigationView};
+use crate::{ClassAdvancementView, ContentLocationView, RecordNavigationView};
 use atlas_domain::CompanionCapability;
 use serde::{Deserialize, Serialize};
 
@@ -19,10 +19,6 @@ pub struct ProgressionInlineLinkView {
 pub struct RecordProgressionHintView {
     pub inline_links: Vec<ProgressionInlineLinkView>,
     pub has_prerequisite_dependents: bool,
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub has_access: bool,
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub has_graph_only_paths: bool,
 }
 
 pub const PROGRESSION_PAGE_SIZE: usize = 12;
@@ -35,6 +31,7 @@ pub enum ProgressionRead {
         #[serde(default)]
         include_first_pool: bool,
     },
+    Family {},
     Prerequisites {},
     RequiredBy {
         offset: usize,
@@ -54,6 +51,8 @@ pub enum ProgressionRead {
         subject: ProgressionGraphSubject,
         direction: ProgressionPathDirection,
         offset: usize,
+        #[serde(default)]
+        scope: Option<ProgressionConnectionScope>,
     },
     Pool {
         pool: ProgressionPoolId,
@@ -70,7 +69,10 @@ impl ProgressionRead {
             | Self::Paths { offset, .. }
             | Self::Graph { offset, .. }
             | Self::Pool { offset, .. } => *offset,
-            Self::Overview { .. } | Self::Prerequisites {} | Self::AvailableThrough {} => 0,
+            Self::Overview { .. }
+            | Self::Family {}
+            | Self::Prerequisites {}
+            | Self::AvailableThrough {} => 0,
         }
     }
 }
@@ -81,6 +83,20 @@ impl ProgressionRead {
 pub enum ProgressionPathDirection {
     Incoming,
     Outgoing,
+}
+
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ProgressionConnectionScope {
+    Records,
+    NativeAncestry,
+    DeclaredGrants,
+    SkillGrants,
+    CompanionAccess,
+    Requirements,
+    References,
+    RankChanges,
 }
 
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
@@ -279,6 +295,7 @@ pub enum ProgressionPathAccessKind {
     RankIncrease,
     Reference,
     CompanionAccess,
+    HeritageChoice,
 }
 
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
@@ -294,6 +311,8 @@ pub struct ProgressionPathAccessView {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "openapi", schema(nullable = false))]
     pub evidence_location: Option<ContentLocationView>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub additional_evidence: Vec<RecordNavigationView>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub notes: Vec<String>,
 }
@@ -336,6 +355,8 @@ pub struct ProgressionGraphLinkView {
 pub struct ProgressionGraphPageView {
     pub dependents: Vec<ProgressionEntryView>,
     pub links: Vec<ProgressionGraphLinkView>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub record_routes: Vec<ProgressionPathEntryView>,
     pub next_offset: Option<usize>,
 }
 
@@ -354,8 +375,14 @@ pub enum ProgressionBrowseCategory {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum ProgressionFinderInput {
-    Search { text: String },
-    Browse { category: ProgressionBrowseCategory },
+    Search {
+        text: String,
+    },
+    Browse {
+        category: ProgressionBrowseCategory,
+        #[serde(default)]
+        group: Option<String>,
+    },
 }
 
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
@@ -383,9 +410,53 @@ pub enum ProgressionMatchView {
 
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ProgressionDirectoryEntryView {
+    pub node: ProgressionGraphNodeView,
+    pub explorable: bool,
+    pub source: Option<String>,
+    pub detail: Option<String>,
+    pub journal: Option<RecordNavigationView>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub heritage_choices: Vec<ProgressionGraphNodeView>,
+}
+
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ProgressionDirectoryGroupView {
+    pub key: String,
+    pub label: String,
+    pub entries: Vec<ProgressionDirectoryEntryView>,
+    pub next_offset: Option<usize>,
+}
+
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum ProgressionFamilyView {
+    Class {
+        advancement: Box<ClassAdvancementView>,
+        journal: Option<RecordNavigationView>,
+    },
+    Ancestry {
+        choices: Vec<ProgressionGraphNodeView>,
+    },
+    Heritage {
+        parent: Option<ProgressionGraphNodeView>,
+        versatile: bool,
+    },
+    Archetype {
+        offers: ProgressionAccessPageView,
+    },
+    Other,
+}
+
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ProgressionFinderView {
     pub artifact_generation: String,
     pub matches: Vec<ProgressionMatchView>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub directory: Vec<ProgressionDirectoryGroupView>,
     pub next_offset: Option<usize>,
 }
 
@@ -397,6 +468,8 @@ pub enum ProgressionSubjectRead {
     Connections {
         direction: ProgressionPathDirection,
         offset: usize,
+        #[serde(default)]
+        scope: Option<ProgressionConnectionScope>,
     },
 }
 
@@ -422,6 +495,8 @@ pub enum ProgressionSubjectResult {
     Connections {
         direction: ProgressionPathDirection,
         offset: usize,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        scope: Option<ProgressionConnectionScope>,
         page: ProgressionGraphPageView,
     },
 }
@@ -513,6 +588,9 @@ pub struct ProgressionRecordView {
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum ProgressionResult {
     Overview(Box<ProgressionOverviewView>),
+    Family {
+        contents: ProgressionFamilyView,
+    },
     Prerequisites {
         prerequisites: Vec<ProgressionRequirementView>,
     },
@@ -534,6 +612,8 @@ pub enum ProgressionResult {
         subject: ProgressionGraphSubject,
         direction: ProgressionPathDirection,
         offset: usize,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        scope: Option<ProgressionConnectionScope>,
         page: ProgressionGraphPageView,
     },
     Pool(ProgressionPoolPageView),
@@ -545,8 +625,10 @@ pub struct ProgressionOverviewView {
     pub prerequisites: Vec<ProgressionRequirementView>,
     pub required_by: ProgressionPageView,
     pub available_through: ProgressionAvailableThroughView,
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub has_graph_paths: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub incoming: Option<ProgressionGraphPageView>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub outgoing: Option<ProgressionGraphPageView>,
     pub ancestry_feat_pools: Vec<ProgressionPoolView>,
     pub access_pools: Vec<ProgressionAccessPoolView>,
     #[serde(skip_serializing_if = "Option::is_none")]

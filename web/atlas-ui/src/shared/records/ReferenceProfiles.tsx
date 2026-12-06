@@ -382,11 +382,11 @@ function ClassSpellSearchLinks({ search }: { search: ClassSpellSearchView }) {
   );
 }
 
-function ClassAdvancement({
+export function ClassAdvancement({
   value,
   onReference,
 }: {
-  value: ClassReferenceView;
+  value: Pick<ClassReferenceView, "advancement" | "journal" | "feat_search">;
   onReference: RecordReferenceHandler;
 }) {
   const { levels, unplaced_features, unavailable_schedules, features_state } =

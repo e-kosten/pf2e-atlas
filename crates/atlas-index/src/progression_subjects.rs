@@ -191,42 +191,61 @@ impl SqliteIndexReader {
     ) -> Result<ProgressionPage<SkillGrantPath>, IndexError> {
         let requested = query_limit(limit)?;
         self.count_statement();
-        let predicate = if record.is_some() {
-            "r.key=?1"
+        let (predicate, endpoint) = if record.is_some() {
+            ("r.key=?1", "e.target_subject")
         } else {
-            "e.target_subject=?1"
+            ("e.target_subject=?1", "r.key")
         };
         let mut statement = self.native()?.prepare_cached(&format!(
-            "SELECT r.key,e.target_subject,e.field_path FROM progression_edges e
-             JOIN records r ON r.record_id=e.source_record_id
-             WHERE e.kind='skill_grant' AND {predicate}
-             ORDER BY r.level IS NULL,r.level,r.name_lookup_key,r.key,e.ordinal
-             LIMIT ?2 OFFSET ?3",
+            "WITH edges AS MATERIALIZED (
+                 SELECT {endpoint} AS neighbor,r.key AS owner,e.target_subject AS subject,
+                        e.field_path AS field,r.level,r.name_lookup_key,e.ordinal
+                 FROM progression_edges e
+                 JOIN records r ON r.record_id=e.source_record_id
+                 WHERE e.kind='skill_grant' AND {predicate}
+             ),
+             neighbors AS (
+                 SELECT DISTINCT neighbor,level,name_lookup_key FROM edges
+                 ORDER BY level IS NULL,level,name_lookup_key,neighbor LIMIT ?2 OFFSET ?3
+             )
+             SELECT e.neighbor,e.owner,e.subject,e.field
+             FROM neighbors p JOIN edges e USING(neighbor)
+             ORDER BY p.level IS NULL,p.level,p.name_lookup_key,p.neighbor,e.ordinal"
         ))?;
         let anchor = record
             .map(ToString::to_string)
             .or_else(|| subject.map(str::to_owned))
             .ok_or_else(|| IndexError::Invalid("skill grant path requires an anchor".into()))?;
         let rows = statement.query_map(params![anchor, requested, offset], |row| {
-            Ok((row.get::<_, String>(0)?, row.get(1)?, row.get(2)?))
+            Ok((
+                row.get::<_, String>(0)?,
+                row.get::<_, String>(1)?,
+                row.get::<_, String>(2)?,
+                row.get::<_, String>(3)?,
+            ))
         })?;
-        let entries = rows
-            .map(|row| {
-                let (record, subject, field) = row?;
+        let entries = rows.collect::<Result<Vec<_>, _>>()?;
+        let grouped = entries.chunk_by(|a, b| a.0 == b.0);
+        let has_more = grouped.clone().count() > limit;
+        let entries = grouped
+            .take(limit)
+            .flatten()
+            .map(|(_, record, subject, field)| {
                 Ok(SkillGrantPath {
-                    record: indexed_key(record)?,
-                    subject,
-                    field,
+                    record: indexed_key(record.clone())?,
+                    subject: subject.clone(),
+                    field: field.clone(),
                 })
             })
             .collect::<Result<_, IndexError>>()?;
-        Ok(page(entries, limit))
+        Ok(ProgressionPage { entries, has_more })
     }
 
     pub fn read_declared_grant_paths(
         &self,
         anchor: &RecordKey,
         direction: SourceRelationshipDirection,
+        checked: &[crate::CheckedProgressionGrant],
         offset: usize,
         limit: usize,
     ) -> Result<ProgressionPage<DeclaredGrantPath>, IndexError> {
@@ -245,43 +264,83 @@ impl SqliteIndexReader {
             SourceRelationshipDirection::Outgoing => ("s", "t"),
         };
         let grants = declared_grant_relation("?4");
+        let checked = serde_json::to_string(
+            &checked
+                .iter()
+                .map(|grant| (&grant.evidence.record, &grant.evidence.field, &grant.target))
+                .collect::<Vec<_>>(),
+        )?;
         self.count_statement();
         let mut statement = self.native()?.prepare_cached(&format!(
-            "SELECT {far}.key,s.key,o.field_path
-             {grants} AND {near}.key=?1
-             ORDER BY {far}.level IS NULL,{far}.level,{far}.name_lookup_key,{far}.key,o.ordinal
-             LIMIT ?2 OFFSET ?3",
+            "WITH edges AS MATERIALIZED (
+                 SELECT {far}.key AS neighbor,s.key AS owner,o.field_path AS field,
+                        {far}.level,{far}.name_lookup_key,o.ordinal
+                 {grants} AND {near}.key=?1 AND NOT EXISTS (
+                   SELECT 1 FROM json_each(?5) checked
+                   WHERE json_extract(checked.value,'$[0]')=s.key
+                     AND json_extract(checked.value,'$[1]')=o.field_path
+                     AND json_extract(checked.value,'$[2]')=t.key
+                 )
+             ),
+             neighbors AS (
+                 SELECT DISTINCT neighbor,level,name_lookup_key FROM edges
+                 ORDER BY level IS NULL,level,name_lookup_key,neighbor LIMIT ?2 OFFSET ?3
+             )
+             SELECT e.neighbor,e.owner,e.field FROM neighbors p JOIN edges e USING(neighbor)
+             ORDER BY p.level IS NULL,p.level,p.name_lookup_key,p.neighbor,e.ordinal"
         ))?;
         let rows = statement.query_map(
-            params![anchor.to_string(), requested, offset, pack_systems],
+            params![anchor.to_string(), requested, offset, pack_systems, checked],
             |row| {
                 Ok((
                     row.get::<_, String>(0)?,
                     row.get::<_, String>(1)?,
-                    row.get(2)?,
+                    row.get::<_, String>(2)?,
                 ))
             },
         )?;
-        let entries = rows
-            .map(|row| {
-                let (record, owner, field) = row?;
+        let entries = rows.collect::<Result<Vec<_>, _>>()?;
+        let grouped = entries.chunk_by(|a, b| a.0 == b.0);
+        let has_more = grouped.clone().count() > limit;
+        let entries = grouped
+            .take(limit)
+            .flatten()
+            .map(|(record, owner, field)| {
                 Ok(DeclaredGrantPath {
-                    record: indexed_key(record)?,
-                    owner: indexed_key(owner)?,
-                    field,
+                    record: indexed_key(record.clone())?,
+                    owner: indexed_key(owner.clone())?,
+                    field: field.clone(),
                 })
             })
             .collect::<Result<_, IndexError>>()?;
-        Ok(page(entries, limit))
+        Ok(ProgressionPage { entries, has_more })
     }
 }
 
 pub(crate) fn declared_grant_relation(packs: &str) -> String {
+    let admitted = declared_grant_constraints(packs);
     format!(
         "FROM relationship_occurrences o
          JOIN records s ON s.record_id=o.record_id
          JOIN records t ON t.record_id=o.target_record_id
-         WHERE o.kind='DeclaredGrant' AND o.origin='structured'
+         WHERE {admitted}"
+    )
+}
+
+/// Enumerate only DeclaredGrant occurrences through the owner/origin/kind index.
+pub(crate) fn batched_declared_grant_relation(packs: &str) -> String {
+    let admitted = declared_grant_constraints(packs);
+    format!(
+        "FROM records s
+         CROSS JOIN relationship_occurrences o ON o.record_id=s.record_id
+         CROSS JOIN records t ON t.record_id=o.target_record_id
+         WHERE {admitted}"
+    )
+}
+
+fn declared_grant_constraints(packs: &str) -> String {
+    format!(
+        "o.kind='DeclaredGrant' AND o.origin='structured'
            AND o.resolution='resolved_record' AND o.owners_json='[]' AND s.record_id<>t.record_id
            AND s.document_kind<>'Macro' AND t.document_kind<>'Macro'
            AND NOT EXISTS(SELECT 1 FROM json_each({packs}) policy

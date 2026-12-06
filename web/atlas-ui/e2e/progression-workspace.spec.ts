@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { decodeFilterUrl } from "../src/shared/filters/filterUrl";
 
 test("opens short browse directories in one step", async ({ page }) => {
   await page.goto("/characters/progression");
@@ -183,7 +184,7 @@ test("keeps a typed graph visible until a new starting subject is ready", async 
     release.resolve();
   }
   await expect(
-    page.getByRole("heading", { name: "Expert in Medicine", exact: true }),
+    page.getByRole("heading", { name: "Expert in Medicine", exact: true, level: 2 }),
   ).toBeVisible();
   await expect(
     graph.getByRole("button", { name: "Expert in Medicine", exact: true }),
@@ -255,3 +256,65 @@ for (const { query, root, target } of [
     await expect(destination).toBeVisible();
   });
 }
+
+test("browses exact heritage choices and opens the same relationship in both directions", async ({
+  page,
+}) => {
+  await page.goto("/characters/progression");
+  await page.getByRole("button", { name: "Ancestries", exact: true }).click();
+  const common = page.getByRole("list", { name: "Common", exact: true });
+  await common.getByRole("link", { name: "Dwarf", exact: true }).click();
+  const heritage = page.getByRole("link", {
+    name: "Ancient-Blooded Dwarf",
+    exact: true,
+  });
+  await expect(page.getByRole("heading", { name: "Heritage choices" })).toBeVisible();
+  await heritage.click();
+  await expect(page.getByRole("heading", { name: "Heritage of" })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Dwarf", exact: true })).toBeVisible();
+  await expect(
+    page.getByRole("link", { name: "Call on Ancient Blood", exact: true }),
+  ).toBeVisible();
+  await page.getByText("Graph", { exact: true }).click();
+  const inspector = page.getByRole("complementary", { name: "Selected graph entry" });
+  await expect(inspector.getByText("Dwarf", { exact: true })).toBeVisible();
+});
+
+test("links class advancement choices to the matching feat search", async ({
+  page,
+}) => {
+  await page.goto("/characters/progression");
+  await page.getByRole("button", { name: "Classes", exact: true }).click();
+  await page.getByRole("link", { name: "Fighter", exact: true }).click();
+  const table = page.getByRole("table", { name: "Advancement by level" });
+  const secondLevel = table.getByRole("row").filter({
+    has: page.getByRole("rowheader", { name: "2", exact: true }),
+  });
+  await secondLevel.getByRole("link", { name: "Class feat", exact: true }).click();
+  await expect(page).toHaveURL(/\/search\?/);
+  const filter = decodeFilterUrl(new URL(page.url()).searchParams.get("filter")!);
+  expect(filter).toMatchObject({
+    kind: "all_of",
+    children: expect.arrayContaining([
+      expect.objectContaining({
+        kind: "compare",
+        field: "kind",
+        op: "eq",
+        value: "class_feat",
+      }),
+      expect.objectContaining({
+        kind: "set_match",
+        field: "traits",
+        op: "includes_any",
+        values: ["fighter"],
+      }),
+      expect.objectContaining({
+        kind: "set_match",
+        field: "traits",
+        op: "excludes_any",
+        values: ["archetype"],
+      }),
+      expect.objectContaining({ kind: "compare", field: "level", op: "lte", value: 2 }),
+    ]),
+  });
+});

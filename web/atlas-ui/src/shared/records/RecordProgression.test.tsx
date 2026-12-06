@@ -117,9 +117,6 @@ function overview(
     ancestry_feat_pools: [],
     access_pools: [],
     available_through: emptyAccess,
-    has_graph_paths: Boolean(
-      fields.prerequisites?.length || fields.required_by?.entries.length,
-    ),
     ...fields,
   });
 }
@@ -180,22 +177,26 @@ function setupGraph(incoming: ProgressionPathEntryView[] = []) {
         return response(request, { kind: "prerequisites", prerequisites: [] });
       case "required_by":
         return response(request, { kind: "required_by", page: { entries: [] } });
-      case "paths":
+      case "graph":
         return response(request, {
-          kind: "paths",
-          direction: request.read.direction,
-          page: { entries: request.read.direction === "incoming" ? incoming : [] },
+          ...request.read,
+          page: {
+            links: [],
+            dependents: [],
+            record_routes: request.read.direction === "incoming" ? incoming : [],
+          },
         });
       default:
         return overview(
           request,
-          incoming.length
-            ? { has_graph_paths: true }
-            : { prerequisites: [alternatives] },
+          incoming.length ? {} : { prerequisites: [alternatives] },
         );
     }
   });
-  const detail = detailFixture(speaker.record_key, "Speaker’s Defense");
+  const detail = {
+    ...detailFixture(speaker.record_key, "Speaker’s Defense"),
+    progression: { inline_links: [], has_prerequisite_dependents: false },
+  };
   getRecordDetail.mockResolvedValue(detail);
   const path = "/records/" + speaker.record_key;
   const graphPath = path + "?record_view=explore&record_tab=progression";
@@ -381,11 +382,10 @@ it("keeps the mounted List while a cold Graph layout is prepared", async () => {
       ? overview(request, { prerequisites: [alternatives] })
       : request.read.kind === "prerequisites"
         ? response(request, { kind: "prerequisites", prerequisites: [] })
-        : request.read.kind === "paths"
+        : request.read.kind === "graph"
           ? response(request, {
-              kind: "paths",
-              direction: request.read.direction,
-              page: { entries: [] },
+              ...request.read,
+              page: { links: [], dependents: [] },
             })
           : response(request, { kind: "required_by", page: { entries: [] } }),
   );
@@ -506,7 +506,9 @@ it("reads a grouped reverse alternative in prose and preserves the progression h
   ).toHaveTextContent(
     "Prerequisites (Budding Speaker or Speaker in Training) and Trained in Medicine",
   );
-  expect(getProgression).toHaveBeenCalledTimes(1);
+  expect(
+    getProgression.mock.calls.filter(([request]) => request.read.kind === "overview"),
+  ).toHaveLength(1);
   expect(screen.getByRole("link", { name: "Speaker in Training" })).toBeVisible();
   expect(
     screen.queryByRole("button", { name: "Expand Budding Speaker" }),
@@ -581,7 +583,9 @@ it("shows a terminal match’s additional conditions without loading the branch"
   setup(heritage.record_key, reload);
   fireEvent.click(screen.getByRole("button", { name: "Progression" }));
   expect(await screen.findByText("can't have a patron deity")).toBeVisible();
-  expect(getProgression).toHaveBeenCalledTimes(1);
+  expect(
+    getProgression.mock.calls.filter(([request]) => request.read.kind === "overview"),
+  ).toHaveLength(1);
   expect(
     screen.queryByRole("link", { name: "Budding Speaker" }),
   ).not.toBeInTheDocument();
@@ -625,7 +629,9 @@ it("loads a pool on demand and continues it with the returned offset", async () 
   setup(aiuvarin.record_key);
   fireEvent.click(screen.getByRole("button", { name: "Progression" }));
   const summary = await screen.findByText("Elf");
-  expect(getProgression).toHaveBeenCalledTimes(1);
+  expect(
+    getProgression.mock.calls.filter(([request]) => request.read.kind === "overview"),
+  ).toHaveLength(1);
   fireEvent.click(summary);
   expect(await screen.findByRole("link", { name: "Elven Instincts" })).toBeVisible();
   fireEvent.click(screen.getByRole("button", { name: "Show more" }));
@@ -692,10 +698,12 @@ it("pages access routes independently and opens a route's record in the drawer",
   fireEvent.click(screen.getByRole("button", { name: "Show more" }));
   expect(await screen.findByRole("link", { name: "Second route" })).toBeVisible();
   expect(first).toBeVisible();
-  expect(getProgression.mock.calls[1]?.[0]).toMatchObject({
-    record_key: heritage.record_key,
-    read: { kind: "access_providers", offset: 12 },
-  });
+  expect(getProgression.mock.calls.map(([request]) => request)).toContainEqual(
+    expect.objectContaining({
+      record_key: heritage.record_key,
+      read: { kind: "access_providers", offset: 12 },
+    }),
+  );
 
   fireEvent.click(first);
   expect(onReference).toHaveBeenCalledWith(
@@ -834,10 +842,9 @@ it("reads only prerequisite branches under Prerequisites and exposes an exact Gr
     new URL(href!, "http://localhost").searchParams.get("record_progression_view"),
   ).toBe("graph");
   expect(
-    getProgression.mock.calls.map(([request]) => [
-      request.record_key,
-      request.read.kind,
-    ]),
+    getProgression.mock.calls
+      .filter(([request]) => request.read.kind !== "graph")
+      .map(([request]) => [request.record_key, request.read.kind]),
   ).toEqual([
     [speaker.record_key, "overview"],
     [heritage.record_key, "prerequisites"],

@@ -319,24 +319,22 @@ export function ProgressionPage({ location }: { location: ProgressionLocation })
       const next = await client.fetchQuery(
         workspaceRoot(client, generation, intent.destination),
       );
-      let mode = intent.mode ?? currentMode;
+      const mode = intent.mode ?? currentMode;
       if (next.kind === "record") {
         const key = next.detail.selected.record_key;
-        const overview = await client.fetchQuery(
-          progressionQuery(key, generation, { kind: "overview" }),
-        );
-        if (mode === "graph" && !overview.result.has_graph_paths) mode = "list";
-        if (
-          overview.result.has_graph_paths &&
-          (mode === "graph" || next.detail.progression?.has_graph_only_paths)
-        )
-          await client.fetchQuery(
-            progressionQuery(key, generation, {
-              kind: "paths",
-              direction: "incoming",
-              offset: 0,
-            }),
-          );
+        await Promise.all([
+          client.fetchQuery(progressionQuery(key, generation, { kind: "overview" })),
+          mode === "graph"
+            ? client.fetchQuery(
+                progressionQuery(key, generation, {
+                  kind: "graph",
+                  subject: { kind: "record", record_key: key },
+                  direction: "incoming",
+                  offset: 0,
+                }),
+              )
+            : client.fetchQuery(progressionQuery(key, generation, { kind: "family" })),
+        ]);
       }
       if (!current()) return;
       if (subject && intent.trigger instanceof HTMLAnchorElement) {

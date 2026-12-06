@@ -1,0 +1,361 @@
+use super::{PAGE_SIZE, access, graph};
+use crate::presentation::{class_reader, reference_profiles};
+use crate::{AppServiceError, AppServiceResult};
+use atlas_app_model::{
+    ProgressionAccessPoolKind, ProgressionBrowseCategory, ProgressionDirectoryEntryView,
+    ProgressionDirectoryGroupView, ProgressionFamilyView, RecordBodyView, RecordNavigationView,
+};
+use atlas_domain::{
+    QueryExpression, QueryLiteral, QueryPredicate, QuerySetMatch, RecordKey, SourceRecordSummary,
+};
+use atlas_record::{
+    progression::access::{ARCHETYPES_JOURNAL, AccessMechanism},
+    source_record::SourceNodeView,
+};
+use atlas_search::{AtlasRetrievalService, GetRecordsRequest, ListRecordsRequest, SearchPage};
+use std::collections::{BTreeMap, BTreeSet};
+
+use ProgressionBrowseCategory::{Ancestries, Archetypes, Classes};
+
+pub(super) fn build(
+    retrieval: &AtlasRetrievalService,
+    category: ProgressionBrowseCategory,
+    selected_group: Option<&str>,
+    offset: usize,
+) -> AppServiceResult<Vec<ProgressionDirectoryGroupView>> {
+    let filter = QueryPredicate::new(match category {
+        Classes => kinds(&["class"]),
+        Ancestries => kinds(&["ancestry", "heritage"]),
+        Archetypes => QueryExpression::SetMatch {
+            field: "traits".into(),
+            op: QuerySetMatch::IncludesAny,
+            values: ["dedication", "class-archetype"]
+                .into_iter()
+                .map(String::from)
+                .collect(),
+        },
+        _ => return Ok(Vec::new()),
+    });
+    let records = directory_records(retrieval, &filter)?;
+    let keys = records
+        .iter()
+        .map(|record| record.key.clone())
+        .collect::<Vec<_>>();
+    let heritage = if category == Ancestries {
+        retrieval
+            .progression_heritages()?
+            .into_iter()
+            .map(|entry| (entry.key, (entry.parent, entry.versatile)))
+            .collect()
+    } else {
+        BTreeMap::new()
+    };
+    let archetype_keys = if category == Archetypes {
+        retrieval
+            .feat_access_to(&keys)?
+            .into_iter()
+            .filter(|route| {
+                matches!(
+                    route.mechanism,
+                    AccessMechanism::ClassArchetypeDedication { .. }
+                ) && retrieval.is_pf2e_record(&route.source.record)
+            })
+            .map(|route| route.target)
+            .collect()
+    } else {
+        BTreeSet::new()
+    };
+    let mut journals = match category {
+        Classes => retrieval.progression_journal_links(&keys, None)?,
+        Archetypes => retrieval.progression_journal_links(&keys, Some(ARCHETYPES_JOURNAL))?,
+        _ => BTreeMap::new(),
+    };
+
+    let attributes = if category == Classes {
+        retrieval
+            .progression_class_attributes(&keys)?
+            .into_iter()
+            .map(|(key, abilities)| {
+                (
+                    key,
+                    abilities
+                        .iter()
+                        .map(|ability| reference_profiles::attribute_label(ability))
+                        .collect::<Vec<_>>()
+                        .join(" or "),
+                )
+            })
+            .collect::<BTreeMap<_, _>>()
+    } else {
+        BTreeMap::new()
+    };
+    let layout: &[(&str, &str)] = match category {
+        Classes => &[("classes", "Classes")],
+        Ancestries => &[
+            ("common", "Common"),
+            ("uncommon", "Uncommon"),
+            ("rare", "Rare"),
+            ("other", "Other ancestries"),
+            ("versatile", "Versatile heritages"),
+            ("unlinked", "Other heritages"),
+        ],
+        Archetypes => &[
+            ("multiclass", "Multiclass"),
+            ("class", "Class archetypes"),
+            ("other", "Other archetypes"),
+        ],
+        _ => &[],
+    };
+
+    if selected_group.is_some_and(|group| !layout.iter().any(|(key, _)| *key == group))
+        || selected_group.is_none() && offset != 0
+    {
+        return Err(AppServiceError::invalid_request(
+            "Invalid progression directory page.",
+        ));
+    }
+
+    let mut choices = BTreeMap::<RecordKey, Vec<_>>::new();
+    for record in &records {
+        if let Some((Some(parent), false)) = heritage.get(&record.key) {
+            choices
+                .entry(parent.clone())
+                .or_default()
+                .push(graph::record_node(retrieval, record));
+        }
+    }
+    let mut groups = BTreeMap::<&str, Vec<ProgressionDirectoryEntryView>>::new();
+    for record in &records {
+        let group = match category {
+            Classes => "classes",
+            Ancestries
+                if record
+                    .source_type
+                    .as_value()
+                    .is_some_and(|kind| kind == "heritage") =>
+            {
+                match heritage.get(&record.key) {
+                    Some((_, true)) => "versatile",
+                    Some((Some(_), false)) => continue,
+                    _ => "unlinked",
+                }
+            }
+            Ancestries => match record.rarity.as_value().map(String::as_str) {
+                Some("common") => "common",
+                Some("uncommon") => "uncommon",
+                Some("rare") => "rare",
+                _ => "other",
+            },
+            Archetypes if has_trait(record, "multiclass") => "multiclass",
+            Archetypes if archetype_keys.contains(&record.key) => "class",
+            Archetypes => "other",
+            _ => continue,
+        };
+        if selected_group.is_some_and(|selected| selected != group) {
+            continue;
+        }
+        let mut node = graph::record_node(retrieval, record);
+        let journal = journals.remove(&record.key).map(|linked| {
+            if category == Archetypes {
+                node.label = linked.title;
+            }
+            crate::definitions::record_navigation(
+                linked.journal,
+                vec![linked.page],
+                retrieval.source_fingerprint(),
+            )
+        });
+        let detail = attributes.get(&record.key).cloned().or_else(|| {
+            (category == Archetypes && node.label != super::record_title(record))
+                .then(|| super::record_title(record))
+        });
+        groups
+            .entry(group)
+            .or_default()
+            .push(ProgressionDirectoryEntryView {
+                node,
+                explorable: false,
+                source: record.publication_title.as_value().cloned(),
+                detail,
+                journal,
+                heritage_choices: choices.remove(&record.key).unwrap_or_default(),
+            });
+    }
+    let mut groups = layout
+        .iter()
+        .filter_map(|(key, label)| {
+            let mut entries = groups.remove(key)?;
+            if category == Archetypes {
+                entries.sort_by_key(|entry| atlas_domain::normalize_record_name(&entry.node.label));
+            }
+            let limit = if category == Classes {
+                entries.len()
+            } else {
+                PAGE_SIZE
+            };
+            let next_offset = (entries.len() > offset + limit).then_some(offset + limit);
+            Some(ProgressionDirectoryGroupView {
+                key: (*key).to_owned(),
+                label: (*label).to_owned(),
+                entries: entries.into_iter().skip(offset).take(limit).collect(),
+                next_offset,
+            })
+        })
+        .collect::<Vec<_>>();
+    let entries = groups.iter_mut().flat_map(|group| group.entries.iter_mut());
+    let keys = entries
+        .filter_map(|entry| entry.node.navigation.as_ref())
+        .map(|destination| {
+            RecordKey::parse(&destination.record_key).map_err(graph::invalid_artifact)
+        })
+        .collect::<Result<Vec<_>, _>>()?;
+    let explorable = retrieval.progression_record_keys(&keys)?;
+    for (entry, key) in groups
+        .iter_mut()
+        .flat_map(|group| &mut group.entries)
+        .zip(keys)
+    {
+        entry.explorable = explorable.contains(&key);
+    }
+    Ok(groups)
+}
+
+fn kinds(values: &[&str]) -> QueryExpression {
+    QueryExpression::In {
+        field: "kind".into(),
+        values: values
+            .iter()
+            .map(|kind| QueryLiteral::String((*kind).into()))
+            .collect(),
+    }
+}
+
+fn has_trait(record: &SourceRecordSummary, expected: &str) -> bool {
+    record
+        .traits
+        .as_value()
+        .is_some_and(|traits| traits.iter().any(|value| value == expected))
+}
+
+fn directory_records(
+    retrieval: &AtlasRetrievalService,
+    filter: &QueryPredicate,
+) -> AppServiceResult<Vec<SourceRecordSummary>> {
+    let mut records = Vec::new();
+    let mut number = 1;
+    loop {
+        let page = SearchPage::new(number, 100)?;
+        let result = retrieval.list_records(ListRecordsRequest::new(Some(filter), page))?;
+        records.extend(
+            result
+                .records
+                .into_iter()
+                .filter(|record| retrieval.is_pf2e_record(&record.key)),
+        );
+        if !result.page.has_more {
+            return Ok(records);
+        }
+        number += 1;
+    }
+}
+
+pub(super) fn family(
+    retrieval: &AtlasRetrievalService,
+    record: &SourceRecordSummary,
+) -> AppServiceResult<ProgressionFamilyView> {
+    if !retrieval.is_pf2e_record(&record.key) {
+        return Ok(ProgressionFamilyView::Other);
+    }
+    let key = &record.key;
+    match record.source_type.as_value().map(String::as_str) {
+        Some("class") => class_family(retrieval, record),
+        Some("ancestry") => {
+            let choices = retrieval
+                .progression_heritages()?
+                .into_iter()
+                .filter(|entry| entry.parent.as_ref() == Some(key))
+                .map(|entry| entry.key)
+                .collect::<Vec<_>>();
+            Ok(ProgressionFamilyView::Ancestry {
+                choices: nodes(retrieval, &choices)?,
+            })
+        }
+        Some("heritage") => {
+            let entry = retrieval
+                .progression_heritages()?
+                .into_iter()
+                .find(|entry| &entry.key == key);
+            let versatile = entry.as_ref().is_some_and(|entry| entry.versatile);
+            let parent = if let Some(key) = entry.and_then(|entry| entry.parent) {
+                nodes(retrieval, &[key])?.into_iter().next()
+            } else {
+                None
+            };
+            Ok(ProgressionFamilyView::Heritage { parent, versatile })
+        }
+        _ if has_trait(record, "dedication") || has_trait(record, "class-archetype") => {
+            let offers = if retrieval
+                .feat_access_from(key)?
+                .iter()
+                .any(|item| matches!(item.mechanism, AccessMechanism::ArchetypeFeat { .. }))
+            {
+                access::from_pool(
+                    retrieval,
+                    record,
+                    ProgressionAccessPoolKind::ArchetypeFeats,
+                    0,
+                )?
+            } else {
+                Default::default()
+            };
+            Ok(ProgressionFamilyView::Archetype { offers })
+        }
+        _ => Ok(ProgressionFamilyView::Other),
+    }
+}
+
+fn nodes(
+    retrieval: &AtlasRetrievalService,
+    keys: &[RecordKey],
+) -> AppServiceResult<Vec<atlas_app_model::ProgressionGraphNodeView>> {
+    Ok(retrieval
+        .get_records(GetRecordsRequest { record_keys: keys })?
+        .records
+        .iter()
+        .map(|record| graph::record_node(retrieval, record))
+        .collect())
+}
+
+fn class_family(
+    retrieval: &AtlasRetrievalService,
+    record: &SourceRecordSummary,
+) -> AppServiceResult<ProgressionFamilyView> {
+    let key = &record.key;
+    let sources = retrieval.read_source_records(std::slice::from_ref(key))?;
+    let Some(SourceNodeView::Item(item)) = sources.first().and_then(|source| source.node_at(&[]))
+    else {
+        return Ok(ProgressionFamilyView::Other);
+    };
+    let Some(mut body) = reference_profiles::item(item) else {
+        return Ok(ProgressionFamilyView::Other);
+    };
+    reference_profiles::resolve_links(&mut body, retrieval)?;
+    let RecordBodyView::Class(mut profile) = body else {
+        return Ok(ProgressionFamilyView::Other);
+    };
+    class_reader::attach_advancement_choices(&mut profile.advancement, record);
+    let journal: Option<RecordNavigationView> = retrieval
+        .progression_journal_links(std::slice::from_ref(key), None)?
+        .remove(key)
+        .map(|linked| {
+            crate::definitions::record_navigation(
+                linked.journal,
+                vec![linked.page],
+                retrieval.source_fingerprint(),
+            )
+        });
+    Ok(ProgressionFamilyView::Class {
+        advancement: Box::new(profile.advancement),
+        journal,
+    })
+}

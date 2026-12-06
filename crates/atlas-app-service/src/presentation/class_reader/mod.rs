@@ -69,15 +69,7 @@ pub(crate) fn attach(
         })
         .collect();
 
-    for row in &mut view.advancement.levels {
-        for choice in &mut row.choices {
-            choice.search = feat_slot_search(
-                choice.kind,
-                row.level,
-                verified_class.map(|origin| origin.slug),
-            );
-        }
-    }
+    attach_advancement_choices(&mut view.advancement, &detail.summary);
     let Some(origin) = origin else {
         return Ok(());
     };
@@ -291,6 +283,18 @@ fn feat_search(slug: &str) -> ReferenceFilterActionView {
     ReferenceFilterActionView {
         label: "Browse class feats".into(),
         predicate: class_feat_predicate(slug, None),
+    }
+}
+
+pub(crate) fn attach_advancement_choices(
+    advancement: &mut ClassAdvancementView,
+    record: &atlas_domain::SourceRecordSummary,
+) {
+    let class_slug = verified_class(record).map(|origin| origin.slug);
+    for row in &mut advancement.levels {
+        for choice in &mut row.choices {
+            choice.search = feat_slot_search(choice.kind, row.level, class_slug);
+        }
     }
 }
 

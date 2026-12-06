@@ -1,5 +1,5 @@
 //! Direct reads for the progression finder and requirement-rooted workspace.
-use super::{PAGE_SIZE, finder_requirement_views, graph, record_title};
+use super::{PAGE_SIZE, directory, finder_requirement_views, graph, record_title};
 use crate::{AppServiceError, AppServiceResult, AtlasAppService, ReadExecutionContext};
 use atlas_app_model::{
     AppErrorCode, AppRecoverableAction, ProgressionBrowseCategory as Category,
@@ -10,16 +10,14 @@ use atlas_app_model::{
 };
 use atlas_domain::{
     LexicalFields, LexicalMatch, LexicalOptions, QueryCompare, QueryExpression, QueryLiteral,
-    QueryPredicate, QuerySetMatch, RecordKey, SearchResultDetail, SourceRecordSummary,
-    normalize_record_name,
+    QueryPredicate, RecordKey, SearchResultDetail, SourceRecordSummary, normalize_record_name,
 };
 use atlas_record::progression::{
     ProficiencyRank, ProficiencySubject, STANDARD_SKILLS, companions::catalogs,
     skill_rank_subject_key,
 };
 use atlas_search::{
-    AtlasRetrievalService, GetRecordsRequest, ListRecordsRequest, MAX_SEARCH_PAGE_SIZE,
-    RetrievalMode, SearchPage, TextSearchRequest,
+    AtlasRetrievalService, GetRecordsRequest, RetrievalMode, SearchPage, TextSearchRequest,
 };
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -32,15 +30,42 @@ impl AtlasAppService {
         check_offset(request.offset)?;
         self.with_retrieval(execution, move |retrieval| {
             let generation = check_generation(retrieval, &request.artifact_generation)?;
+            let mut groups = Vec::new();
             let (matches, next_offset) = match request.input {
-                ProgressionFinderInput::Browse { category } => {
-                    browse(retrieval, category, request.offset)?
+                ProgressionFinderInput::Browse {
+                    category: Category::Skills,
+                    ..
+                } => (
+                    standard_skills()?
+                        .into_iter()
+                        .skip(request.offset)
+                        .collect(),
+                    None,
+                ),
+                ProgressionFinderInput::Browse {
+                    category: Category::Companions,
+                    ..
+                } => {
+                    let results = companion_candidates()?
+                        .into_iter()
+                        .skip(request.offset)
+                        .map(|candidate| ProgressionMatchView::Subject {
+                            node: Box::new(candidate.node),
+                            description: None,
+                        });
+                    (results.collect(), None)
+                }
+                ProgressionFinderInput::Browse { category, group } => {
+                    groups =
+                        directory::build(retrieval, category, group.as_deref(), request.offset)?;
+                    (Vec::new(), None)
                 }
                 ProgressionFinderInput::Search { text } => find(retrieval, &text, request.offset)?,
             };
             Ok(ProgressionFinderView {
                 artifact_generation: generation,
                 matches,
+                directory: groups,
                 next_offset,
             })
         })
@@ -69,22 +94,27 @@ impl AtlasAppService {
                             &subject,
                             ProgressionPathDirection::Incoming,
                             0,
+                            None,
                         )?,
                         outgoing: graph::page(
                             retrieval,
                             &subject,
                             ProgressionPathDirection::Outgoing,
                             0,
+                            None,
                         )?,
                     }
                 }
-                ProgressionSubjectRead::Connections { direction, offset } => {
-                    ProgressionSubjectResult::Connections {
-                        direction,
-                        offset,
-                        page: graph::page(retrieval, &subject, direction, offset)?,
-                    }
-                }
+                ProgressionSubjectRead::Connections {
+                    direction,
+                    offset,
+                    scope,
+                } => ProgressionSubjectResult::Connections {
+                    direction,
+                    offset,
+                    scope,
+                    page: graph::page(retrieval, &subject, direction, offset, scope)?,
+                },
             };
             Ok(ProgressionSubjectView {
                 artifact_generation: generation,
@@ -129,68 +159,6 @@ fn has_progression() -> QueryPredicate {
         op: QueryCompare::Eq,
         value: QueryLiteral::Boolean(true),
     })
-}
-
-fn browse(
-    retrieval: &AtlasRetrievalService,
-    category: Category,
-    offset: usize,
-) -> AppServiceResult<(Vec<ProgressionMatchView>, Option<usize>)> {
-    let condition = match category {
-        Category::Skills => {
-            return Ok((standard_skills()?.into_iter().skip(offset).collect(), None));
-        }
-        Category::Companions => {
-            let results = companion_candidates()?
-                .into_iter()
-                .skip(offset)
-                .map(|candidate| ProgressionMatchView::Subject {
-                    node: Box::new(candidate.node),
-                    description: None,
-                });
-            return Ok((results.collect(), None));
-        }
-        Category::Classes => QueryExpression::Compare {
-            field: "kind".into(),
-            op: QueryCompare::Eq,
-            value: QueryLiteral::String("class".into()),
-        },
-        Category::Ancestries => QueryExpression::In {
-            field: "kind".into(),
-            values: ["ancestry", "heritage"]
-                .into_iter()
-                .map(|kind| QueryLiteral::String(kind.into()))
-                .collect(),
-        },
-        Category::Archetypes => QueryExpression::SetMatch {
-            field: "traits".into(),
-            op: QuerySetMatch::IncludesAny,
-            values: vec!["dedication".into(), "class-archetype".into()],
-        },
-    };
-    let filter = QueryPredicate::new(QueryExpression::AllOf {
-        children: vec![has_progression(), QueryPredicate::new(condition)],
-    });
-    let include_kind = category != Category::Classes;
-    let page_size = if include_kind {
-        PAGE_SIZE
-    } else {
-        // The class directory fits in one read. Keep its offsets aligned
-        // with the finder contract if a larger corpus needs another page.
-        MAX_SEARCH_PAGE_SIZE as usize / PAGE_SIZE * PAGE_SIZE
-    };
-    let page_start = offset / page_size * page_size;
-    let page = SearchPage::new((page_start / page_size + 1) as u32, page_size as u32)?;
-    let result = retrieval.list_records(ListRecordsRequest::new(Some(&filter), page))?;
-    Ok((
-        result
-            .records
-            .iter()
-            .skip(offset - page_start)
-            .map(|record| record_match(retrieval, record, include_kind))
-            .collect(),
-        result.page.has_more.then_some(page_start + page_size),
-    ))
 }
 
 fn find(

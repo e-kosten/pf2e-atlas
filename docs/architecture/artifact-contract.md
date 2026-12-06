@@ -359,6 +359,13 @@ reference can serve reads. It preserves saved work and reuses compatible text
 and embeddings. Ordinary relationships retain their authored references and
 declared grant evidence.
 
+Catalog v24 updates **Has progression** to express verified relationship
+participation. Heritage choices and native ancestry feat access derive from
+admitted heritage, ancestry, category and trait projections. The offline
+catalog refresh republishes the field definition and preserves saved work and
+compatible embeddings. Existing saved filters can match newly connected
+records.
+
 Background skill training covers authored named skills and finite choices with
 a verified skill-rank binding. Hazard Disable skills use the artifact audience
 and explicit tagged check alternatives. Spell range recognizes whole-value

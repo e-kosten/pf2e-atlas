@@ -1,4 +1,5 @@
 mod access;
+mod directory;
 mod graph;
 mod workspace;
 
@@ -7,11 +8,11 @@ use atlas_app_model::{
     AppError, AppErrorCode, AppRecoverableAction, CompanionAcquisitionView,
     CompanionOptionContextView, CompanionOptionView, CompanionProviderView, CompanionRouteView,
     PROGRESSION_PAGE_SIZE as PAGE_SIZE, ProgressionAvailableThroughView, ProgressionEntryView,
-    ProgressionInlineLinkView, ProgressionOverviewView, ProgressionPageView,
-    ProgressionPathAccessKind, ProgressionPathAccessView, ProgressionPathDirection,
-    ProgressionPathEntryView, ProgressionPathPageView, ProgressionPoolContentsView,
-    ProgressionPoolId, ProgressionPoolPageView, ProgressionPoolView, ProgressionRead,
-    ProgressionRecordView, ProgressionRequest, ProgressionRequirementCoverage,
+    ProgressionGraphSubject, ProgressionInlineLinkView, ProgressionOverviewView,
+    ProgressionPageView, ProgressionPathAccessKind, ProgressionPathAccessView,
+    ProgressionPathDirection, ProgressionPathEntryView, ProgressionPathPageView,
+    ProgressionPoolContentsView, ProgressionPoolId, ProgressionPoolPageView, ProgressionPoolView,
+    ProgressionRead, ProgressionRecordView, ProgressionRequest, ProgressionRequirementCoverage,
     ProgressionRequirementKind, ProgressionRequirementView, ProgressionResult, ProgressionView,
     ProgressionWitnessView, RecordProgressionHintView, RecordRefResolutionView,
 };
@@ -93,6 +94,9 @@ impl AtlasAppService {
                 ProgressionRead::Overview { include_first_pool } => ProgressionResult::Overview(
                     Box::new(overview(retrieval, &record, include_first_pool)?),
                 ),
+                ProgressionRead::Family {} => ProgressionResult::Family {
+                    contents: directory::family(retrieval, &record)?,
+                },
                 ProgressionRead::Prerequisites {} => ProgressionResult::Prerequisites {
                     prerequisites: RequirementProjection::load(
                         retrieval,
@@ -121,11 +125,13 @@ impl AtlasAppService {
                     subject,
                     direction,
                     offset,
+                    scope,
                 } => ProgressionResult::Graph {
-                    page: graph::page(retrieval, &subject, direction, offset)?,
+                    page: graph::page(retrieval, &subject, direction, offset, scope)?,
                     subject,
                     direction,
                     offset,
+                    scope,
                 },
                 ProgressionRead::Pool { pool, offset } => {
                     ProgressionResult::Pool(pool_page(retrieval, &record, pool, offset)?)
@@ -211,14 +217,35 @@ fn overview(
     };
     let prerequisites = projection.tree(&record.key).0;
     let required_by = dependents(retrieval, &record.key, 0)?;
-    let has_graph_paths = retrieval
-        .progression_availability(&record.key)?
-        .is_some_and(|availability| availability.has_graph);
+    let subject = ProgressionGraphSubject::Record {
+        record_key: record.key.to_string(),
+    };
+    let (incoming, outgoing) =
+        if include_first_pool && retrieval.record_has_progression(&record.key)? {
+            let incoming = graph::page(
+                retrieval,
+                &subject,
+                ProgressionPathDirection::Incoming,
+                0,
+                None,
+            )?;
+            let outgoing = graph::page(
+                retrieval,
+                &subject,
+                ProgressionPathDirection::Outgoing,
+                0,
+                None,
+            )?;
+            (Some(incoming), Some(outgoing))
+        } else {
+            (None, None)
+        };
     Ok(ProgressionOverviewView {
         prerequisites,
         required_by,
         available_through: available_through(retrieval, record)?,
-        has_graph_paths,
+        incoming,
+        outgoing,
         ancestry_feat_pools,
         access_pools,
         pool_preview,
@@ -300,6 +327,7 @@ fn path_page(
                         selector_level,
                         evidence,
                         evidence_location,
+                        additional_evidence: Vec::new(),
                         notes,
                     });
                 }
@@ -462,6 +490,16 @@ fn companion_capabilities(result: &ProgressionResult) -> BTreeSet<CompanionCapab
                 pool(preview, &mut capabilities);
             }
         }
+        ProgressionResult::Family {
+            contents: atlas_app_model::ProgressionFamilyView::Archetype { offers },
+        } => {
+            for entry in &offers.entries {
+                if let ProgressionRequirementCoverage::Included { tree, .. } = &entry.requirements {
+                    add(tree, &mut capabilities);
+                }
+            }
+        }
+        ProgressionResult::Family { .. } => {}
         ProgressionResult::Prerequisites { prerequisites } => add(prerequisites, &mut capabilities),
         ProgressionResult::RequiredBy { page: entries }
         | ProgressionResult::AncestryRoutes { page: entries } => {
@@ -480,6 +518,9 @@ fn companion_capabilities(result: &ProgressionResult) -> BTreeSet<CompanionCapab
             for entry in &graph.dependents {
                 add(&entry.requirements, &mut capabilities);
             }
+            for entry in &graph.record_routes {
+                add(&entry.record.requirements, &mut capabilities);
+            }
         }
         ProgressionResult::Pool(entries) => pool(entries, &mut capabilities),
     }
@@ -490,9 +531,9 @@ pub(crate) fn record_hint(
     retrieval: &AtlasRetrievalService,
     source: &SourceBackedRecord,
 ) -> AppServiceResult<Option<RecordProgressionHintView>> {
-    let Some(availability) = retrieval.progression_availability(source.key())? else {
+    if !retrieval.record_has_progression(source.key())? {
         return Ok(None);
-    };
+    }
     let mut inline_links = Vec::new();
     if let Some(progression) = retrieval.read_progression(source.key())? {
         let titles = prerequisite_titles(
@@ -539,9 +580,7 @@ pub(crate) fn record_hint(
     }
     Ok(Some(RecordProgressionHintView {
         inline_links,
-        has_prerequisite_dependents: availability.has_dependents,
-        has_access: availability.has_access,
-        has_graph_only_paths: availability.has_graph && !availability.has_list,
+        has_prerequisite_dependents: retrieval.progression_prerequisite_dependents(source.key())?,
     }))
 }
 

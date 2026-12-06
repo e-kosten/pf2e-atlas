@@ -24,7 +24,6 @@ vi.mock("../../api/atlasApi", async (original) => ({
           access_providers: { entries: [], next_offset: null },
           ancestry_routes: { entries: [] },
         },
-        has_graph_paths: false,
       },
     }),
 }));

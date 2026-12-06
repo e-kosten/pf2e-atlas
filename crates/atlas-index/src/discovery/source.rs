@@ -769,6 +769,13 @@ fn count_options(
             .collect::<Result<BTreeMap<_, _>, _>>()?;
         return Ok(string_count_options(values, selected, &counts));
     }
+    if matches!(d.binding, Binding::HasProgression)
+        && values.len() > 1
+        && context.eligible_keys.is_none()
+        && let Some(reader) = reader
+    {
+        reader.reuse_full_progression_membership()?;
+    }
     let mut options = Vec::new();
     for value in values {
         let accepted = with_choice(&value)?;

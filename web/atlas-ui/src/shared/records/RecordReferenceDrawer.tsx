@@ -364,7 +364,7 @@ function ProgressionPreviewActions({
     }),
   );
   if (isArtifactGenerationChanged(query.error)) return null;
-  const graph = query.data?.result.has_graph_paths === true;
+  const graph = Boolean(detail.progression);
   const action = (label: string, graph = false) => {
     const destination = recordProgressionDestination(detail.selected, graph);
     const Icon = graph ? GitFork : ListTree;

@@ -222,3 +222,39 @@
     scroll-margin-block-start: calc(var(--control-height) + var(--space-group));
   }
 }
+
+.progression-directory {
+  display: grid;
+  gap: var(--space-group);
+}
+
+.progression-directory__group {
+  min-width: 0;
+}
+
+.progression-directory__group h3 {
+  margin-block: 0 var(--space-group);
+}
+
+.progression-directory__entries {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 14rem), 1fr));
+  column-gap: var(--space-group);
+}
+
+.progression-directory__entry {
+  display: grid;
+  align-content: start;
+  min-width: 0;
+  padding-block: 8px;
+  border-block-start: 1px solid var(--line);
+}
+
+.progression-directory__entry > a:first-child {
+  font-weight: 600;
+}
+
+.progression-directory__source {
+  justify-self: start;
+  font-size: var(--font-size-small);
+}

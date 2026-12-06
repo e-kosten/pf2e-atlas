@@ -229,37 +229,22 @@ pub(crate) fn connection_sql(
         );
     }
     if offers {
-        let classes = parameter(
-            parameters,
-            serde_json::to_string(
-                &CLASSES
-                    .iter()
-                    .map(|class| (class.id, class.slug, class.sha256))
-                    .collect::<Vec<_>>(),
-            )?
-            .into(),
-        );
-        let class_kind = crate::query::root_kind::CLASSIFICATION_SQL;
+        let classes = verified_classes_sql(parameters)?;
+        let class_feat = class_feat_sql("r");
         definitions.push(format!(
-            "verified_classes AS (
-             SELECT cl.record_id,json_extract(identity.value,'$[1]') slug
-             FROM json_each({classes}) identity
-             JOIN records cl ON cl.key='classes:' || json_extract(identity.value,'$[0]')
-              AND cl.content_hash=json_extract(identity.value,'$[2]')
-             JOIN eligible_packs p ON p.pack_id=cl.pack_id
-         ),
+            "verified_classes AS (SELECT cl.* FROM ({classes}) cl JOIN eligible_packs p USING(pack_id)),
          class_feats AS {materialized} (
              SELECT cl.record_id AS class_id,r.record_id AS feat_id,r.level AS level
              FROM verified_classes cl
              JOIN trait_members tm ON tm.value=cl.slug AND tm.owners_json='[]'
              JOIN records r ON r.key=tm.record_key
              JOIN eligible_packs p ON p.pack_id=r.pack_id
-             WHERE r.traits_state='value' AND ({class_kind})='class_feat'
-               AND NOT EXISTS (SELECT 1 FROM trait_members t
-                               WHERE t.record_key=r.key AND t.owners_json='[]' AND t.value='archetype')
+             WHERE {class_feat}
          )"
         ));
-        branches.push(
+        let selector = multiclass_selector_sql("a.mechanism", "f.level");
+        let ancestry_feat = ancestry_feat_sql("r");
+        branches.push(format!(
             "SELECT class_id,feat_id,'class_feat','class',level,NULL,NULL,NULL,NULL,NULL,NULL
          FROM class_feats
          UNION ALL
@@ -268,9 +253,7 @@ pub(crate) fn connection_sql(
          FROM explicit_access a JOIN class_feats f ON f.class_id=a.target
          WHERE json_extract(a.mechanism,'$.kind')='multiclass_pool'
            AND a.source<>f.feat_id
-           AND (json_extract(a.mechanism,'$.maximum_feat_level') IS NULL
-                OR (typeof(f.level)='integer' AND f.level BETWEEN 0 AND 255
-                    AND f.level<=json_extract(a.mechanism,'$.maximum_feat_level')))
+           AND {selector}
          UNION ALL
          SELECT pool.record_id,r.record_id,'ancestry_feat',
                 'ancestry:' || json_extract(access.value,'$.trait_key'),r.level,NULL,NULL,NULL,NULL,
@@ -283,12 +266,9 @@ pub(crate) fn connection_sql(
          CROSS JOIN records provider ON provider.record_id=pool.record_id
          JOIN eligible_packs pp ON pp.pack_id=provider.pack_id
          JOIN eligible_packs rp ON rp.pack_id=r.pack_id
-         WHERE pool.ancestry_access_json IS NOT NULL AND r.source_type='feat'
-           AND r.record_id<>pool.record_id
-           AND EXISTS(SELECT 1 FROM ability_projection a
-                      WHERE a.root_record_id=r.record_id AND a.category='ancestry')"
-                .to_owned(),
-        );
+         WHERE pool.ancestry_access_json IS NOT NULL AND {ancestry_feat}
+           AND r.record_id<>pool.record_id"
+        ));
     }
     if grants {
         let input = parameter(parameters, reader.progression_grant_input(endpoint)?.into());
@@ -308,6 +288,51 @@ pub(crate) fn connection_sql(
     } else {
         Ok(format!("WITH {} {edges}", definitions.join(", ")))
     }
+}
+
+pub(crate) fn verified_classes_sql(parameters: &mut Vec<Value>) -> Result<String, IndexError> {
+    let classes = parameter(
+        parameters,
+        serde_json::to_string(
+            &CLASSES
+                .iter()
+                .map(|class| (class.id, class.slug, class.sha256))
+                .collect::<Vec<_>>(),
+        )?
+        .into(),
+    );
+    Ok(format!(
+        "SELECT cl.record_id, cl.pack_id, json_extract(identity.value,'$[1]') AS slug
+         FROM json_each({classes}) identity
+         CROSS JOIN records cl ON cl.key='classes:' || json_extract(identity.value,'$[0]')
+            AND cl.content_hash=json_extract(identity.value,'$[2]')"
+    ))
+}
+
+pub(crate) fn class_feat_sql(record: &str) -> String {
+    format!(
+        "({record}.document_kind='Item' AND {record}.source_type='feat'
+           AND {record}.traits_state='value'
+           AND EXISTS(SELECT 1 FROM ability_projection a
+                      WHERE a.root_record_id={record}.record_id AND a.category='class')
+           AND NOT EXISTS(SELECT 1 FROM trait_members t WHERE t.record_key={record}.key
+                       AND t.owners_json='[]' AND t.value='archetype'))"
+    )
+}
+
+pub(crate) fn ancestry_feat_sql(record: &str) -> String {
+    format!(
+        "({record}.source_type='feat' AND EXISTS(SELECT 1 FROM ability_projection a
+                     WHERE a.root_record_id={record}.record_id AND a.category='ancestry'))"
+    )
+}
+
+pub(crate) fn multiclass_selector_sql(mechanism: &str, level: &str) -> String {
+    format!(
+        "(json_extract({mechanism},'$.maximum_feat_level') IS NULL
+          OR (typeof({level})='integer' AND {level} BETWEEN 0 AND 255
+              AND {level}<=json_extract({mechanism},'$.maximum_feat_level')))"
+    )
 }
 
 impl SqliteIndexReader {

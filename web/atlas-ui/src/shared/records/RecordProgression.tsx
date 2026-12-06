@@ -11,7 +11,7 @@ import {
   useState,
   type ReactNode,
 } from "react";
-import { ChevronDown, ChevronRight, GitFork } from "lucide-react";
+import { BookOpen, ChevronDown, ChevronRight, GitFork } from "lucide-react";
 import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
 import { AtlasLink } from "../../app/AtlasLink";
 import {
@@ -32,6 +32,10 @@ import type {
   ProgressionAccessPoolKind,
   ProgressionAccessPoolView,
   ProgressionPageView,
+  ProgressionGraphPageView,
+  ProgressionGraphLinkView,
+  ProgressionPathDirection,
+  ProgressionFamilyView,
   ProgressionRequirementView,
   RecordDetailView,
   RecordNavigationView,
@@ -45,6 +49,7 @@ import { InlineContext, InlineIconLink } from "../ui/actions/InlineAction";
 import { PaneIconButton } from "../ui/actions/PaneAction";
 import type { RecordReferenceHandler } from "./PreparedContent";
 import { ProgressionError } from "./ProgressionError";
+import { ClassAdvancement } from "./ReferenceProfiles";
 import {
   ProgressionSectionJumps,
   ProgressionSubjectLink,
@@ -143,9 +148,7 @@ export function RecordProgression({
     [router, client, visit, generation, selection],
   );
   const entry: ProgressionViewState = {
-    mode:
-      workspace?.mode ??
-      (progressionGraph || detail.progression?.has_graph_only_paths ? "graph" : "list"),
+    mode: workspace?.mode ?? (progressionGraph ? "graph" : "list"),
     scroll: {},
   };
   const { data: view } = useQuery({
@@ -486,6 +489,10 @@ function ProgressionList({
   const query = useQuery(
     progressionQuery(selection.record_key, context.generation, { kind: "overview" }),
   );
+  const family = useQuery({
+    ...progressionQuery(selection.record_key, context.generation, { kind: "family" }),
+    enabled: Boolean(context.workspace),
+  });
   if (isArtifactGenerationChanged(query.error))
     return (
       <ProgressionError
@@ -519,19 +526,26 @@ function ProgressionList({
     ancestry_feat_pools: ancestryPools,
     access_pools: accessPools,
     available_through: { access_providers: routes, ancestry_routes: access },
+    incoming,
+    outgoing,
   } = data.result;
+  const familyValue: ProgressionFamilyView | undefined = family.data?.result.contents;
   const hasRoutes = routes.entries.length > 0 || routes.next_offset != null;
   const hasAccess = access.entries.length > 0;
-  const hasConnections =
-    prerequisites.length ||
-    dependents.entries.length ||
-    ancestryPools.length ||
-    accessPools.length ||
-    hasRoutes ||
-    hasAccess;
 
   return (
     <div className="record-progression">
+      {familyValue && (
+        <FamilySections value={familyValue} selection={selection} context={root} />
+      )}
+      {context.workspace && family.error && (
+        <ProgressionError
+          error={family.error}
+          retry={() => void family.refetch()}
+          onReload={context.onReload}
+          reloadLabel={context.reloadLabel}
+        />
+      )}
       {context.workspace && (
         <ProgressionSectionJumps
           sections={[
@@ -587,11 +601,16 @@ function ProgressionList({
       )}
       {accessPools.length > 0 && (
         <ul className="record-progression__pools">
-          {accessPools.map((pool) => (
-            <li key={pool.kind}>
-              <AccessPool pool={pool} selection={selection} context={root} />
-            </li>
-          ))}
+          {accessPools
+            .filter(
+              (pool) =>
+                familyValue?.kind !== "archetype" || pool.kind !== "archetype_feats",
+            )
+            .map((pool) => (
+              <li key={pool.kind}>
+                <AccessPool pool={pool} selection={selection} context={root} />
+              </li>
+            ))}
         </ul>
       )}
       {(hasRoutes || hasAccess) && (
@@ -612,12 +631,278 @@ function ProgressionList({
           )}
         </section>
       )}
-      {!hasConnections && (
-        <p className="record-progression__empty">
-          No linked progression is available for this record.
-        </p>
-      )}
+      {(["incoming", "outgoing"] as const).map((direction) => (
+        <RecordConnections
+          key={direction}
+          first={direction === "incoming" ? incoming : outgoing}
+          direction={direction}
+          selection={selection}
+          context={root}
+          family={familyValue}
+          hasGrantPool={accessPools.some(
+            ({ kind }) => kind === "fixed_grants" || kind === "class_features",
+          )}
+        />
+      ))}
     </div>
+  );
+}
+
+function HeritageSource({
+  destination,
+  context,
+}: {
+  destination: RecordNavigationView;
+  context: ProgressionContext;
+}) {
+  return (
+    <InlineIconLink
+      icon={<BookOpen size={14} aria-hidden="true" />}
+      label="Read heritage source"
+      title="Read heritage source"
+      href={destinationHref(
+        recordDestination({
+          recordKey: destination.record_key,
+          selection: destination,
+        }),
+      )}
+      onClick={(event) => {
+        if (!isPrimaryActivation(event)) return;
+        event.preventDefault();
+        context.onReference(destination.record_key, event.currentTarget, destination);
+      }}
+    />
+  );
+}
+
+function FamilySections({
+  value,
+  selection,
+  context,
+}: {
+  value: ProgressionFamilyView;
+  selection: RecordNavigationView;
+  context: ProgressionContext;
+}) {
+  switch (value.kind) {
+    case "class":
+      return (
+        <>
+          {value.journal && (
+            <AtlasLink
+              {...recordDestination({
+                recordKey: value.journal.record_key,
+                selection: value.journal,
+              })}
+            >
+              Class journal
+            </AtlasLink>
+          )}
+          <ClassAdvancement
+            value={{ advancement: value.advancement, journal: null, feat_search: null }}
+            onReference={context.onReference}
+          />
+        </>
+      );
+    case "ancestry":
+      return (
+        value.choices.length > 0 && (
+          <section>
+            <h3>Heritage choices</h3>
+            <ul className="record-progression__relations">
+              {value.choices.map((node) => (
+                <li key={JSON.stringify(node.subject)}>
+                  <ProgressionSubjectLink subject={node.subject} label={node.label}>
+                    {node.label}
+                  </ProgressionSubjectLink>
+                  {node.navigation && (
+                    <HeritageSource destination={node.navigation} context={context} />
+                  )}
+                </li>
+              ))}
+            </ul>
+          </section>
+        )
+      );
+    case "heritage":
+      return value.parent ? (
+        <section>
+          <h3>Heritage of</h3>
+          <ProgressionSubjectLink
+            subject={value.parent.subject}
+            label={value.parent.label}
+          >
+            {value.parent.label}
+          </ProgressionSubjectLink>
+          <HeritageSource destination={selection} context={context} />
+        </section>
+      ) : (
+        value.versatile && <p>Versatile heritage</p>
+      );
+    case "archetype":
+      return (
+        value.offers.entries.length > 0 && (
+          <section>
+            <h3>Feat offers by level</h3>
+            <AccessResults
+              selection={selection}
+              context={context}
+              pool="archetype_feats"
+              initialPage={value.offers}
+            />
+          </section>
+        )
+      );
+    default:
+      return null;
+  }
+}
+
+function RecordConnections({
+  first,
+  direction,
+  selection,
+  context,
+  family,
+  hasGrantPool,
+}: {
+  first?: ProgressionGraphPageView | null;
+  direction: ProgressionPathDirection;
+  selection: RecordNavigationView;
+  context: ProgressionContext;
+  family?: ProgressionFamilyView;
+  hasGrantPool: boolean;
+}) {
+  const key = selection.record_key;
+  const client = useQueryClient();
+  const query = useInfiniteQuery({
+    meta: referenceQueryMeta,
+    queryKey: ["progression", context.generation, key, "connections", direction],
+    initialPageParam: 0,
+    initialData: first ? { pages: [first], pageParams: [0] } : undefined,
+    getNextPageParam: (page) => page.next_offset ?? undefined,
+    staleTime: Infinity,
+    retry: false,
+    queryFn: async ({ pageParam }) => {
+      const { result } = await client.fetchQuery(
+        progressionQuery(key, context.generation, {
+          kind: "graph",
+          subject: { kind: "record", record_key: key },
+          direction,
+          offset: pageParam,
+        }),
+      );
+      return result.page;
+    },
+  });
+  const links =
+    query.data?.pages
+      .flatMap((page) => {
+        const supplemental: ProgressionGraphLinkView[] = [];
+        if (direction === "incoming" || !hasGrantPool) {
+          for (const { record, access } of page.record_routes ?? []) {
+            for (const route of access) {
+              if (route.kind !== "grant") continue;
+              supplemental.push({
+                neighbor: {
+                  subject: { kind: "record", record_key: record.navigation.record_key },
+                  kind: "record",
+                  label: record.title,
+                  level: record.level,
+                  navigation: record.navigation,
+                },
+                route,
+              });
+            }
+          }
+        }
+        return [...page.links, ...supplemental];
+      })
+      .filter(
+        ({ route }) =>
+          route.kind !== "heritage_choice" ||
+          (family?.kind !== "ancestry" && family?.kind !== "heritage"),
+      ) ?? [];
+  if (query.isPending) return <LoadingStatus label="Loading connections…" />;
+  if (!links.length && !query.hasNextPage && !query.error) return null;
+  return (
+    <section>
+      <h3>
+        {direction === "incoming" ? "Incoming connections" : "Outgoing connections"}
+      </h3>
+      <ul className="record-progression__relations">
+        {links.map(({ neighbor, route }) => (
+          <li key={`${JSON.stringify(neighbor.subject)}:${route.id}`}>
+            {context.workspace ? (
+              <ProgressionSubjectLink subject={neighbor.subject} label={neighbor.label}>
+                {neighbor.label}
+              </ProgressionSubjectLink>
+            ) : neighbor.navigation ? (
+              <ProgressionReference
+                context={context}
+                navigation={neighbor.navigation}
+                label={neighbor.label}
+              />
+            ) : (
+              neighbor.label
+            )}
+            <div className="record-progression__meta">
+              {[
+                route.label,
+                route.level != null && `Level ${route.level}`,
+                route.feat_level != null && `Printed level ${route.feat_level}`,
+                route.selector_level != null &&
+                  `Selector level ${route.selector_level}`,
+                ...(route.notes ?? []),
+              ]
+                .filter(Boolean)
+                .join(" · ")}
+            </div>
+            {(route.evidence || route.additional_evidence?.length) && (
+              <div className="record-progression__sources">
+                {route.evidence && (
+                  <AtlasLink
+                    {...recordDestination({
+                      recordKey: route.evidence.record_key,
+                      selection: route.evidence,
+                    })}
+                  >
+                    Source
+                  </AtlasLink>
+                )}
+                {route.additional_evidence?.map((evidence) => (
+                  <AtlasLink
+                    key={JSON.stringify(evidence)}
+                    {...recordDestination({
+                      recordKey: evidence.record_key,
+                      selection: { ...evidence, field: null },
+                    })}
+                  >
+                    Feat trait
+                  </AtlasLink>
+                ))}
+              </div>
+            )}
+          </li>
+        ))}
+      </ul>
+      {query.error && (
+        <ProgressionError
+          error={query.error}
+          retry={() => void query.fetchNextPage()}
+          onReload={context.onReload}
+          reloadLabel={context.reloadLabel}
+        />
+      )}
+      {query.hasNextPage && (
+        <Button
+          onClick={() => void query.fetchNextPage()}
+          loading={query.isFetchingNextPage}
+        >
+          More connections
+        </Button>
+      )}
+    </section>
   );
 }
 

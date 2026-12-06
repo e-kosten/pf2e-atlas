@@ -148,14 +148,15 @@ export default function ProgressionGraph(props: Props) {
       kind: "overview",
     }),
   );
-  const graphAvailable = overview.data && overview.data.result.has_graph_paths === true;
+  const graphAvailable = Boolean(overview.data && detail.progression);
   const incoming = useQuery({
     ...progressionQuery(detail.selected.record_key, detail.artifact_generation, {
-      kind: "paths",
+      kind: "graph",
+      subject: { kind: "record", record_key: detail.selected.record_key },
       direction: "incoming",
       offset: 0,
     }),
-    enabled: !!graphAvailable,
+    enabled: graphAvailable,
     retryOnMount: false,
   });
   const root = useMemo<ProgressionGraphRoot>(
@@ -163,19 +164,18 @@ export default function ProgressionGraph(props: Props) {
       kind: "record",
       detail,
       overview: overview.data,
-      incoming: incoming.data?.result,
+      incoming: incoming.data?.result.page,
       incomingSettled: incoming.isFetched,
     }),
     [detail, overview.data, incoming.data, incoming.isFetched],
   );
   const error =
     overview.error ?? (progressionNeedsReload(incoming.error) ? incoming.error : null);
-  const settledWithoutLayout = !!error || graphAvailable === false;
-  const incomingSettled = incoming.isFetched;
+  const settledWithoutLayout = !!error || (!!overview.data && !graphAvailable);
   useLayoutEffect(() => {
     if (settledWithoutLayout) onPrepared?.();
   }, [onPrepared, settledWithoutLayout]);
-  if (onPrepared && (settledWithoutLayout || (!restoring && !incomingSettled)))
+  if (onPrepared && (settledWithoutLayout || (!restoring && !incoming.isFetched)))
     return null;
   if (error && (!restoring || progressionNeedsReload(error))) {
     return (
@@ -189,29 +189,16 @@ export default function ProgressionGraph(props: Props) {
   }
   if (!overview.data && !restoring)
     return <LoadingStatus label="Loading progression…" />;
-  if (overview.data && graphAvailable === false) {
-    const { ancestry_feat_pools, access_pools, available_through } =
-      overview.data.result;
-    const ancestry =
-      ancestry_feat_pools.length || available_through.ancestry_routes.entries.length;
-    const featAccess =
-      access_pools.length || available_through.access_providers.entries.length;
+  if (overview.data && !graphAvailable)
     return (
       <Empty
         image={Empty.PRESENTED_IMAGE_SIMPLE}
-        description={
-          ancestry
-            ? "Ancestry feat access is available in List."
-            : featAccess
-              ? "Feat access is available in List."
-              : "No linked prerequisites or dependent records."
-        }
+        description="No progression connections."
       >
-        {Boolean(ancestry || featAccess) && <Button onClick={onList}>Show list</Button>}
+        <Button onClick={onList}>Show list</Button>
       </Empty>
     );
-  }
-  if (!restoring && !incomingSettled)
+  if (!restoring && !incoming.isFetched)
     return <LoadingStatus label="Loading progression paths…" />;
   const graph = (
     <GraphWorkspace

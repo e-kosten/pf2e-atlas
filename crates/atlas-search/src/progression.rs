@@ -2,10 +2,50 @@ use crate::{AtlasRetrievalService, SearchError};
 use atlas_domain::RecordKey;
 use atlas_index::{CheckedProgressionGrant, PrerequisiteDependent, ProgressionPage};
 use atlas_record::progression::ProgressionRecord;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 impl AtlasRetrievalService {
+    pub fn progression_record_keys(
+        &self,
+        keys: &[RecordKey],
+    ) -> Result<BTreeSet<RecordKey>, SearchError> {
+        Ok(self.index.progression_record_keys(keys)?)
+    }
+
+    pub fn progression_class_attributes(
+        &self,
+        keys: &[RecordKey],
+    ) -> Result<BTreeMap<RecordKey, Vec<String>>, SearchError> {
+        Ok(self.index.progression_class_attributes(keys)?)
+    }
+
+    pub fn progression_journal_links(
+        &self,
+        keys: &[RecordKey],
+        journal: Option<&str>,
+    ) -> Result<BTreeMap<RecordKey, atlas_index::ProgressionJournalLink>, SearchError> {
+        Ok(self.index.progression_journal_links(keys, journal)?)
+    }
+
+    pub fn progression_heritages(
+        &self,
+    ) -> Result<Vec<atlas_index::ProgressionHeritage>, SearchError> {
+        Ok(self.index.progression_heritages()?)
+    }
+
+    pub fn native_ancestry_connections(
+        &self,
+        key: &RecordKey,
+        direction: atlas_index::SourceRelationshipDirection,
+        offset: usize,
+        limit: usize,
+    ) -> Result<ProgressionPage<atlas_index::NativeAncestryConnection>, SearchError> {
+        Ok(self
+            .index
+            .native_ancestry_connections(key, direction, offset, limit)?)
+    }
+
     pub fn checked_progression_grants(
         &self,
         key: &RecordKey,
@@ -70,12 +110,13 @@ impl AtlasRetrievalService {
         &self,
         record: &RecordKey,
         direction: atlas_index::SourceRelationshipDirection,
+        checked: &[CheckedProgressionGrant],
         offset: usize,
         limit: usize,
     ) -> Result<ProgressionPage<atlas_index::DeclaredGrantPath>, SearchError> {
         Ok(self
             .index
-            .read_declared_grant_paths(record, direction, offset, limit)?)
+            .read_declared_grant_paths(record, direction, checked, offset, limit)?)
     }
 
     pub fn feat_access_from(
@@ -121,11 +162,15 @@ impl AtlasRetrievalService {
         Ok(self.index.read_progressions(keys)?)
     }
 
-    pub fn progression_availability(
+    pub fn record_has_progression(&self, key: &RecordKey) -> Result<bool, SearchError> {
+        Ok(self.index.record_has_progression(key)?)
+    }
+
+    pub fn progression_prerequisite_dependents(
         &self,
         key: &RecordKey,
-    ) -> Result<Option<atlas_index::ProgressionAvailability>, SearchError> {
-        Ok(self.index.progression_availability(key)?)
+    ) -> Result<bool, SearchError> {
+        Ok(self.index.progression_prerequisite_dependents(key)?)
     }
 
     pub fn prerequisite_branches(

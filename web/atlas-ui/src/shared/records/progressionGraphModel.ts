@@ -368,6 +368,24 @@ export function* branchChoices(
       optionRequirements,
     };
   };
+  function* routes(
+    entries: NonNullable<
+      Extract<GraphBranchPage, { kind: "graph" }>["page"]["record_routes"]
+    >,
+    incoming: boolean,
+  ) {
+    for (const { record, access: values } of entries) {
+      if (recordId(record.navigation) === id) continue;
+      if (!incoming) yield* dependentChoices(id!, record);
+      for (const route of values)
+        yield access(
+          entryItem(record),
+          route,
+          incoming,
+          incoming ? [] : record.requirements,
+        );
+    }
+  }
   switch (view.kind) {
     case "graph":
       for (const { neighbor, route } of view.page.links) {
@@ -375,20 +393,10 @@ export function* branchChoices(
         yield access(graphNodeItem(neighbor), route, view.direction === "incoming");
       }
       for (const record of view.page.dependents) yield* dependentChoices(id, record);
+      yield* routes(view.page.record_routes ?? [], view.direction === "incoming");
       break;
     case "paths":
-      for (const { record, access: routes } of view.page.entries) {
-        if (recordId(record.navigation) === id) continue;
-        const incoming = view.direction === "incoming";
-        if (!incoming) yield* dependentChoices(id, record);
-        for (const route of routes)
-          yield access(
-            entryItem(record),
-            route,
-            incoming,
-            incoming ? [] : record.requirements,
-          );
-      }
+      yield* routes(view.page.entries, view.direction === "incoming");
       break;
     case "required_by":
       for (const record of view.page.entries) yield* dependentChoices(id, record);

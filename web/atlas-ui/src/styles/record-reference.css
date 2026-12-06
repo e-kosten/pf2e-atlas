@@ -1016,6 +1016,21 @@
   color: var(--muted);
   font-size: 0.875em;
 }
+.record-progression__sources {
+  display: flex;
+  flex-wrap: wrap;
+  column-gap: var(--space-control);
+}
+.record-progression__sources > a {
+  display: inline-flex;
+  align-items: center;
+  min-block-size: 24px;
+}
+@media (pointer: coarse) {
+  .record-progression__sources > a {
+    min-block-size: var(--progression-action-size);
+  }
+}
 .record-progression__access .record-progression__access-offerings,
 .record-progression__access .record-progression__access-details {
   display: grid;

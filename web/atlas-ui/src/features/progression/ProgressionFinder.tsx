@@ -1,11 +1,14 @@
 import { useInfiniteQuery, type InfiniteData } from "@tanstack/react-query";
 import { Button, Input, type InputRef } from "antd";
 import { Search } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import { AtlasLink } from "../../app/AtlasLink";
+import { recordDestination } from "../../app/destinations";
 import { findProgressionSubjects } from "../../api/atlasApi";
 import { ProgressionSubjectLink } from "../../shared/records/ProgressionSubjectLink";
 import type {
   ProgressionBrowseCategory,
+  ProgressionDirectoryGroupView,
   ProgressionFinderInput,
   ProgressionFinderView,
   ProgressionGraphNodeView,
@@ -100,7 +103,8 @@ export function ProgressionFinder({
     getNextPageParam: (page) => page.next_offset ?? undefined,
   });
   const matches = query.data?.pages.flatMap((page) => page.matches) ?? [];
-  const hasMatches = matches.length > 0;
+  const groups = query.data?.pages[0]?.directory ?? [];
+  const hasMatches = matches.length > 0 || groups.length > 0;
   const previous = query.data?.pages[0]?.finderInput;
   const previousLabel =
     previous?.kind === "search"
@@ -229,7 +233,9 @@ export function ProgressionFinder({
           )}
           {!retaining && !pendingText && query.isSuccess && hasMatches && (
             <span className="sr-only" role="status">
-              {matches.length} subjects shown.
+              {matches.length +
+                groups.reduce((total, group) => total + group.entries.length, 0)}{" "}
+              subjects shown.
             </span>
           )}
           {!pendingText && query.error && (
@@ -254,7 +260,21 @@ export function ProgressionFinder({
           {!pendingText && query.isSuccess && !hasMatches && (
             <p role="status">No matching progression subjects.</p>
           )}
-          {hasMatches && (
+          {shown?.kind === "browse" && groups.length > 0 && (
+            <div className="progression-directory">
+              {groups.map((group) => (
+                <DirectoryGroup
+                  key={`${shown.category}:${group.key}`}
+                  category={shown.category}
+                  initial={group}
+                  generation={generation!}
+                  subjectLink={(node) => subjectLink(node, node.label, true)}
+                  bookmarkedSubject={getBookmark().subject}
+                />
+              ))}
+            </div>
+          )}
+          {matches.length > 0 && (
             <ul
               className={
                 grid
@@ -315,5 +335,140 @@ export function ProgressionFinder({
         </div>
       )}
     </div>
+  );
+}
+
+function DirectoryGroup({
+  category,
+  initial,
+  generation,
+  subjectLink,
+  bookmarkedSubject,
+}: {
+  category: ProgressionBrowseCategory;
+  initial: ProgressionDirectoryGroupView;
+  generation: string;
+  subjectLink: (node: ProgressionGraphNodeView) => ReactNode;
+  bookmarkedSubject?: string;
+}) {
+  const list = useRef<HTMLUListElement>(null);
+  const query = useInfiniteQuery({
+    queryKey: ["progression-directory", generation, category, initial.key],
+    meta: referenceQueryMeta,
+    enabled: false,
+    initialPageParam: 0,
+    initialData: { pages: [initial], pageParams: [0] },
+    staleTime: Infinity,
+    retry: false,
+    queryFn: async ({ pageParam, signal }) => {
+      const response = await findProgressionSubjects(
+        {
+          artifact_generation: generation,
+          input: { kind: "browse", category, group: initial.key },
+          offset: pageParam,
+        },
+        signal,
+      );
+      const page = response.directory?.[0];
+      if (
+        response.artifact_generation !== generation ||
+        !page ||
+        page.key !== initial.key ||
+        (page.next_offset != null && page.next_offset <= pageParam)
+      )
+        throw invalidProgressionResponse();
+      return page;
+    },
+    getNextPageParam: (page) => page.next_offset ?? undefined,
+  });
+  const rows = query.data.pages.flatMap((group) => group.entries);
+  async function loadMore() {
+    const loaded = await query.fetchNextPage();
+    if (loaded.isError) return;
+    const length = rows.length;
+    requestAnimationFrame(() =>
+      list.current?.children[length]
+        ?.querySelector<HTMLElement>("[data-finder-result]")
+        ?.focus(),
+    );
+  }
+  return (
+    <section className="progression-directory__group">
+      {category !== "classes" && <h3>{initial.label}</h3>}
+      <ul
+        ref={list}
+        className="progression-finder__matches progression-directory__entries"
+        aria-label={category === "classes" ? "Progression subjects" : initial.label}
+      >
+        {rows.map(({ node, explorable, source, detail, journal, heritage_choices }) => (
+          <li
+            key={JSON.stringify(node.subject)}
+            className="progression-directory__entry"
+          >
+            {explorable
+              ? subjectLink(node)
+              : node.navigation && (
+                  <AtlasLink
+                    {...recordDestination({
+                      recordKey: node.navigation.record_key,
+                      selection: node.navigation,
+                    })}
+                    data-finder-result
+                    data-progression-subject={JSON.stringify(node.subject)}
+                    aria-label={`Read ${node.label}`}
+                  >
+                    {node.label}
+                  </AtlasLink>
+                )}
+            {(detail || source || node.level != null) && (
+              <span className="progression-finder__meta">
+                {[detail, node.level != null && `Level ${node.level}`, source]
+                  .filter(Boolean)
+                  .join(" · ")}
+              </span>
+            )}
+            {journal && (
+              <AtlasLink
+                {...recordDestination({
+                  recordKey: journal.record_key,
+                  selection: journal,
+                })}
+                className="progression-directory__source"
+                aria-label={`Read the journal for ${node.label}`}
+              >
+                Journal
+              </AtlasLink>
+            )}
+            {!!heritage_choices?.length && (
+              <details
+                open={
+                  heritage_choices.some(
+                    ({ subject }) => JSON.stringify(subject) === bookmarkedSubject,
+                  ) || undefined
+                }
+              >
+                <summary>
+                  {heritage_choices.length}{" "}
+                  {heritage_choices.length === 1 ? "heritage" : "heritages"}
+                </summary>
+                <ul>
+                  {heritage_choices.map((choice) => (
+                    <li key={JSON.stringify(choice.subject)}>{subjectLink(choice)}</li>
+                  ))}
+                </ul>
+              </details>
+            )}
+          </li>
+        ))}
+      </ul>
+      {query.error && (
+        <ErrorNotice title="More subjects could not load" error={query.error} />
+      )}
+      {query.hasNextPage && (
+        <Button loading={query.isFetchingNextPage} onClick={() => void loadMore()}>
+          More {initial.label.toLocaleLowerCase()}
+        </Button>
+      )}
+    </section>
   );
 }

@@ -206,9 +206,10 @@ filters across record kinds.
 - **Has dependents** checks for any resolved prerequisite link to a record.
   This includes qualified links such as Interweave Dispel’s requirement
   involving Dispel Magic.
-- **Has progression** finds records with requirements, access routes, grants, or
-  other connections you can explore in Progression. It includes content
-  presented in either List or Graph.
+- **Has progression** matches records that participate in a verified
+  progression relationship, including requirements, feat access, grants and
+  exact heritage choices. List and Graph present those relationships in
+  different layouts.
 
 Use **Add group** to combine whole prerequisite conditions with **All
 conditions match** or **At least one condition matches**. Within each

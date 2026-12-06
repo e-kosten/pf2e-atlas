@@ -52,7 +52,7 @@ function graphOverview(result: Partial<ProgressionOverview["result"]> = {}) {
         access_providers: { entries: [], next_offset: null },
         ancestry_routes: { entries: [] },
       },
-      has_graph_paths: true,
+
       ...result,
     },
   } satisfies ProgressionOverview;
@@ -215,11 +215,10 @@ it("keeps the exact undrawn offer and retries its target requirements locally", 
   } satisfies ProgressionRequirementView;
   let attempts = 0;
   getProgression.mockImplementation(async (request: ProgressionRequest) => {
-    if (request.read.kind === "paths" && request.read.direction === "outgoing")
+    if (request.read.kind === "graph" && request.read.direction === "outgoing")
       return response(request, {
-        kind: "paths",
-        direction: "outgoing",
-        page: { entries: [option] },
+        ...request.read,
+        page: { links: [], dependents: [], record_routes: [option] },
       });
     if (
       request.read.kind === "prerequisites" &&
