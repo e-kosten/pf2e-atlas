@@ -143,15 +143,171 @@ async fn bulk_party_levels_require_an_explicit_value_and_reject_partial_writes()
 }
 
 #[tokio::test]
+async fn sheet_keeps_specific_proficiencies_and_companion_occurrences_distinct() {
+    let fixture = Fixture::new();
+    let raw = json!({"success":true,"build":{
+        "name":"Handler","level":8,
+        "proficiencies":{
+            "martial":6,"advanced":4,"unarmed":0,"simple":3,"heavy":2,
+            "castingArcane":4,"campaignRank":7,"athletics":2
+        },
+        "specificProficiencies":{
+            "advanced":["Hammer"],
+            "martial":["Hammer","Hammer"],
+            "medium":["Recorded exception","  "]
+        },
+        "pets":[
+            {"name":"Switchback","type":"Animal Companion","animal":"Wolf",
+             "mature":true,"incredible":true,"incredibleType":"Nimble",
+             "specializations":["Ambusher","Tracker"],"armor":"Light Barding"},
+            {"name":"Purl","type":"Familiar","animal":"Silvery spider"},
+            {"name":"Purl","incredible":false,"incredibleType":"Recorded choice"},
+            {"mature":false},
+            {"name":"  "}
+        ],
+        "feats":[],"specials":[],"spellCasters":[]
+    }})
+    .to_string();
+    let preview = fixture.service.preview_pathbuilder_pc(&raw, None).unwrap();
+    let saved = fixture
+        .service
+        .save_pathbuilder_pc(SavePathbuilderPcRequest {
+            request_id: "structured-secondary-sheet".into(),
+            json: raw,
+            expected_artifact_generation: preview.artifact_generation,
+            character_key: None,
+            expected_character_revision: None,
+            party: None,
+            rule_links: Default::default(),
+        })
+        .unwrap();
+    let (status, body) = fixture
+        .json(
+            Method::GET,
+            &format!("/api/characters/{}/sheet", saved.character_key),
+            None,
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let section = |kind| {
+        body["sheet"]["sections"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|section| section["kind"] == kind)
+            .unwrap()["groups"]
+            .as_array()
+            .unwrap()
+    };
+    let proficiencies = section("proficiencies");
+    assert_eq!(
+        proficiencies
+            .iter()
+            .map(|group| group["label"].as_str().unwrap())
+            .collect::<Vec<_>>(),
+        [
+            "Weapons & unarmed",
+            "Armor",
+            "Class & spellcasting",
+            "Other"
+        ],
+    );
+    let weapons = proficiencies[0]["rows"].as_array().unwrap();
+    assert_eq!(
+        weapons
+            .iter()
+            .map(|row| row["label"].as_str().unwrap())
+            .collect::<Vec<_>>(),
+        [
+            "Advanced weapons",
+            "Hammer",
+            "Martial weapons",
+            "Hammer",
+            "Hammer",
+            "Simple weapons",
+            "Unarmed attacks"
+        ],
+    );
+    for (index, category) in [
+        (1, "Advanced weapons"),
+        (3, "Martial weapons"),
+        (4, "Martial weapons"),
+    ] {
+        assert!(weapons[index].get("summary_value").is_none());
+        assert_eq!(
+            weapons[index]["facts"],
+            json!([{"label":"Specific to","value":category,"display_value":"","role":"category"}]),
+        );
+    }
+    let anchors = |rows: &[Value]| {
+        rows.iter()
+            .map(|row| row["occurrence_id"].as_str().unwrap().to_owned())
+            .collect::<std::collections::HashSet<_>>()
+    };
+    assert_eq!(anchors(weapons).len(), weapons.len());
+    assert_eq!(weapons[0]["summary_value"], "Expert");
+    assert_eq!(weapons[2]["summary_value"], "Master");
+    assert_eq!(weapons[5]["summary_value"], "Imported rank 3");
+    assert_eq!(weapons[6]["summary_value"], "Untrained");
+    let exception = &proficiencies[1]["rows"][1];
+    assert_eq!(exception["label"], "Recorded exception");
+    assert_eq!(exception["facts"][0]["value"], "Medium armor");
+    assert!(exception["facts"][0].get("display_value").is_none());
+    assert!(exception.get("summary_value").is_none());
+    assert_eq!(proficiencies[2]["rows"][0]["label"], "Arcane casting");
+    assert_eq!(
+        proficiencies[3]["rows"][0]["summary_value"],
+        "Imported rank 7"
+    );
+
+    let companions = section("companions")[0]["rows"].as_array().unwrap();
+    assert_eq!(companions.len(), 4);
+    assert_eq!(anchors(companions).len(), companions.len());
+    assert_eq!(companions[0]["summary_value"], "Wolf · Animal companion");
+    assert_eq!(
+        companions[0]["facts"],
+        json!([
+            {"label":"Advancement","value":"Mature · Incredible (Nimble)","role":"primary"},
+            {"label":"Specializations","value":"Ambusher, Tracker"},
+            {"label":"Armor","value":"Light Barding"}
+        ])
+    );
+    assert_eq!(companions[1]["summary_value"], "Silvery spider · Familiar");
+    assert_eq!(companions[1]["facts"], json!([]));
+    assert_eq!(
+        companions[2]["facts"],
+        json!([
+            {"label":"Incredible","value":"No"},
+            {"label":"Recorded variant","value":"Recorded choice"}
+        ])
+    );
+    assert_eq!(companions[3]["label"], "Unnamed companion");
+}
+
+#[tokio::test]
 async fn sheet_wire_preserves_layout_roles_and_omits_absent_optional_fields() {
     let fixture = Fixture::new();
     let raw = json!({"success":true,"build":{
-        "name":"Layout wire example","level":4,"class":"Wizard","abilities":{"int":18},
+        "name":"Layout wire example","level":4,"class":"Wizard",
+        "abilities":{"int":18,"breakdown":{
+            "ancestryFree":["INT"],
+            "ancestryFlaws":["str"],
+            "backgroundBoosts":["wisdom","con"],
+            "mapLevelledBoosts":{"1":["dex","int"],"3":["wis","Campaign choice, optional"],"5":["Strength"],"03":["con"],"10":["cha"],"special":["Custom"]}
+        }},
         "acTotal":{"acTotal":19},"proficiencies":{"reflex":2},
+        "attributes":{"speed":0,"speedBonus":0},
         "feats":[["Assurance","Athletics","Skill Feat",2]],
         "specials":[],"spellCasters":[],
         "equipment":[["Container",0,"bag","Custom state"]],
-        "equipmentContainers":{"bag":{"containerName":"Backpack","backpack":false}},
+        "equipmentContainers":{
+            "bag":{"containerName":"Backpack","backpack":false,"bagOfHolding":false},
+            "custom":{"containerName":"Field Satchel","bagOfHolding":true},
+            "pouch":{"containerName":"Spacious Pouch (Type III)","bagOfHolding":true},
+            "legacy":{"containerName":"Bag of Holding (Type II)","bagOfHolding":true},
+            "pack":{"containerName":"Scouting Kit","backpack":true},
+            "mods":{"containerName":"Installed Gear","augmentations":true}
+        },
         "weapons":[{"name":"Dagger","attack":0}]
     }})
     .to_string();
@@ -194,12 +350,7 @@ async fn sheet_wire_preserves_layout_roles_and_omits_absent_optional_fields() {
         .collect();
     assert_eq!(
         stats,
-        [
-            "Attributes",
-            "Defenses & movement",
-            "Perception & saves",
-            "Skills"
-        ]
+        ["Attributes", "Defenses", "Perception & saves", "Skills"]
     );
     let attributes = &section("stats")["groups"][0];
     assert_eq!(attributes["kind"], "attributes");
@@ -209,7 +360,8 @@ async fn sheet_wire_preserves_layout_roles_and_omits_absent_optional_fields() {
         section("profile")["groups"][0]["rows"][0]["summary_value"],
         "Wizard"
     );
-    let progression = &section("progression")["groups"][0];
+    let progression_groups = section("progression")["groups"].as_array().unwrap();
+    let progression = &progression_groups[0];
     assert_eq!(progression["kind"], "advancement");
     assert_eq!(progression["label"], "Level 2");
     let feat = &progression["rows"][0];
@@ -218,29 +370,83 @@ async fn sheet_wire_preserves_layout_roles_and_omits_absent_optional_fields() {
         feat["facts"][1],
         json!({"label":"Acquired at level","value":"2","role":"acquired_level"})
     );
-    let inventory = section("inventory")["groups"].as_array().unwrap();
-    let bag = inventory
+    let boosts = progression_groups
         .iter()
-        .find(|group| group["container_id"] == "bag")
+        .find(|group| group["kind"] == "ability_boosts")
         .unwrap();
-    assert_eq!(bag["rows"][0]["kind"], "container_metadata");
+    let boost = |label| {
+        boosts["rows"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|row| row["label"] == label)
+            .unwrap()["summary_value"]
+            .as_str()
+            .unwrap()
+    };
+    assert_eq!(boost("Free ancestry boosts"), "Intelligence");
+    assert_eq!(boost("Ancestry flaws"), "Strength");
+    assert_eq!(boost("Background boosts"), "Wisdom, Constitution");
+    assert_eq!(boost("Level 1 boosts"), "Dexterity, Intelligence");
+    assert_eq!(boost("Level 3 boosts"), "Wisdom, Campaign choice, optional");
+    assert_eq!(boost("Level 5 boosts"), "Strength");
+    assert_eq!(boost("Level 03 boosts"), "Constitution");
+    assert_eq!(boost("Level special boosts"), "Custom");
     assert_eq!(
-        bag["rows"][0]["facts"][0],
-        json!({"label":"Backpack","value":"No"})
+        boosts["rows"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|row| row["label"].as_str().unwrap())
+            .collect::<Vec<_>>(),
+        [
+            "Free ancestry boosts",
+            "Ancestry flaws",
+            "Background boosts",
+            "Level 1 boosts",
+            "Level 03 boosts",
+            "Level 3 boosts",
+            "Level 5 boosts",
+            "Level 10 boosts",
+            "Level special boosts"
+        ],
     );
+    let inventory = section("inventory")["groups"].as_array().unwrap();
+    let container = |id| {
+        inventory
+            .iter()
+            .find(|group| group["container_id"] == id)
+            .unwrap()
+    };
+    let bag = container("bag");
+    assert_eq!(bag["rows"][0]["kind"], "container_metadata");
+    for id in ["bag", "pouch", "legacy"] {
+        assert_eq!(container(id)["rows"][0]["facts"], json!([]), "{id}");
+    }
+    for (id, description) in [
+        ("custom", "Extradimensional storage"),
+        ("pack", "Backpack"),
+        ("mods", "Augmentations"),
+    ] {
+        assert_eq!(
+            container(id)["rows"][0]["facts"],
+            json!([{"label":"Container type","value":description,"role":"category"}]),
+        );
+    }
     assert!(bag["rows"][1].get("kind").is_none());
     assert_eq!(
         bag["rows"][1]["facts"][0],
         json!({"label":"Quantity","value":"0","role":"quantity"})
     );
     assert_eq!(bag["rows"][1]["facts"][1]["role"], "state");
+    let movement = &body["sheet"]["status"]["movement"][0];
+    assert_eq!(movement["label"], "Speed");
+    assert_eq!(movement["summary_value"], "0 ft.");
+    assert_eq!(movement["occurrence_id"], "movement-0");
     let attack = &section("actions")["groups"][0]["rows"][0];
     assert_eq!(attack["label"], "Dagger");
     assert_eq!(attack["action_cost"]["glyph"], "one_action");
-    assert_eq!(
-        attack["facts"][0],
-        json!({"label":"Attack","value":"+0","role":"primary"})
-    );
+    assert_eq!(attack["strike"], json!({"attack":0,"damage":[]}));
 }
 
 #[tokio::test]
@@ -338,6 +544,18 @@ async fn public_pregen_sheet_is_opt_in_and_bound_to_the_root_and_generation() {
             {"_id":"atlasBook0000001","name":"Fern Field Guide","type":"book","system":{
                 "quantity":3,"price":{"value":{"gp":1}}
             }},
+            {"_id":"atlasPack0000001","name":"Fern Backpack","type":"backpack","system":{
+                "bulk":{"capacity":4,"value":0.1}
+            }},
+            {"_id":"atlasBow00000001","name":"Fern Hand Crossbow","type":"weapon","system":{
+                "containerId":"atlasPack0000001","equipped":{"carryType":"stowed"},
+                "runes":{"potency":2,"striking":1,"property":["fearsome"]},
+                "damage":{"dice":1,"die":"d6","damageType":"piercing"}
+            }},
+            {"_id":"atlasSword000001","name":"Fern Worn Sword","type":"weapon","system":{
+                "equipped":{"carryType":"worn"},"runes":{"potency":1},
+                "damage":{"dice":1,"die":"d8","damageType":"slashing"}
+            }},
             {"_id":"atlasDeity000001","name":"Fern Deity","type":"deity","system":{}},
             {"_id":"atlasHidden00001","name":"Undisclosed Fern Gear","type":"equipment","system":{
                 "quantity":1,"identification":{"status":"unidentified"}
@@ -421,6 +639,46 @@ async fn public_pregen_sheet_is_opt_in_and_bound_to_the_root_and_generation() {
                     .flat_map(|group| group["rows"].as_array().unwrap().iter())
             });
             let rows = rows.collect::<Vec<_>>();
+            let inventory = sections
+                .iter()
+                .find(|section| section["kind"] == "inventory")
+                .unwrap()["groups"]
+                .as_array()
+                .unwrap();
+            let group_row = |group, label| {
+                inventory
+                    .iter()
+                    .find(|entry| entry["label"] == group)
+                    .unwrap()["rows"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .find(|row| row["label"] == label)
+                    .unwrap()
+            };
+            let crossbow = group_row("Fern Backpack", "Fern Hand Crossbow");
+            assert_eq!(
+                crossbow["equipment_summary"],
+                json!({"identity":"+2 striking","properties":"fearsome"})
+            );
+            let worn = group_row("Weapons", "Fern Worn Sword");
+            assert_eq!(worn["equipment_summary"]["identity"], "+1");
+            assert!(
+                worn["facts"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .any(|fact| { fact["role"] == "state" && fact["value"] == "Worn" })
+            );
+            let strike = rows
+                .iter()
+                .find(|row| row["label"] == "Fern Worn Sword" && row.get("strike").is_some())
+                .unwrap();
+            assert_eq!(strike["strike"]["damage"][0]["label"], "Base damage");
+            assert_eq!(strike["strike"]["damage"][0]["value"], "1d8 slashing");
+            assert!(rows.iter().all(|row| {
+                row["label"] != "Fern Hand Crossbow" || row.get("strike").is_none()
+            }));
             for (name, source_id) in [
                 ("Fern Bolts", "atlasAmmo0000001"),
                 ("Fern Deity", "atlasDeity000001"),
@@ -482,15 +740,14 @@ async fn public_pregen_sheet_is_opt_in_and_bound_to_the_root_and_generation() {
                 .iter()
                 .find(|entry| entry["kind"] == "actions")
                 .unwrap();
-            assert_eq!(actions["groups"][0]["label"], "Reactions");
-            assert_eq!(
-                actions["groups"][0]["rows"][0]["action_cost"]["glyph"],
-                "reaction"
-            );
-            assert_eq!(
-                actions["groups"][0]["rows"][0]["granted_by"]["label"],
-                "Fern Feat"
-            );
+            let reactions = actions["groups"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|group| group["label"] == "Reactions")
+                .unwrap();
+            assert_eq!(reactions["rows"][0]["action_cost"]["glyph"], "reaction");
+            assert_eq!(reactions["rows"][0]["granted_by"]["label"], "Fern Feat");
             let feats = sections
                 .iter()
                 .find(|entry| entry["kind"] == "progression")

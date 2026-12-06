@@ -1,16 +1,18 @@
+import { Fragment } from "react";
 import { Collapse } from "antd";
 import type { SheetSpellRankView } from "../../generated/atlas";
 import { ReferenceHelpLink } from "../records/ReferenceHelp";
 import { SpellListRow } from "../records/SpellListRow";
 import { rootNavigation } from "../records/useReferenceReading";
 import { spellRowId } from "./CharacterFind";
-import type { SheetPresentation } from "./CharacterSheetParts";
+import { findHit, type SheetPresentation } from "./CharacterSheetParts";
 
 export function CharacterSpellRanks({
   ranks,
   links,
   generation,
   anchorPrefix,
+  highlightedRowId,
   groupKey,
   open,
   onOpenChange,
@@ -55,38 +57,37 @@ export function CharacterSpellRanks({
                 const key = spell.ability_key && links.get(spell.ability_key);
                 const navigation =
                   spell.navigation ?? (key ? rootNavigation(key) : null);
+                const rowId = spellRowId(groupKey, index, list, i);
                 return (
-                  <span
-                    key={i}
-                    id={
-                      anchorPrefix
-                        ? `${anchorPrefix}-${spellRowId(groupKey, index, list, i)}`
-                        : undefined
-                    }
-                    tabIndex={-1}
-                  >
+                  <Fragment key={rowId}>
                     {i > 0 && ", "}
-                    <ReferenceHelpLink
-                      help={
-                        navigation
-                          ? {
-                              definition_key: null,
-                              destination: {
-                                kind: "record",
-                                navigation,
-                              },
-                            }
-                          : null
-                      }
-                      generation={generation}
+                    <span
+                      id={`${anchorPrefix}-${rowId}`}
+                      data-character-find-hit={findHit(highlightedRowId, rowId)}
+                      tabIndex={-1}
                     >
-                      {spell.label}
-                    </ReferenceHelpLink>
-                    {spell.count > 1 && ` ×${spell.count}`}
-                    {spell.expended && (
-                      <span className="character-secondary"> (expended)</span>
-                    )}
-                  </span>
+                      <ReferenceHelpLink
+                        help={
+                          navigation
+                            ? {
+                                definition_key: null,
+                                destination: {
+                                  kind: "record",
+                                  navigation,
+                                },
+                              }
+                            : null
+                        }
+                        generation={generation}
+                      >
+                        {spell.label}
+                      </ReferenceHelpLink>
+                      {spell.count > 1 && ` ×${spell.count}`}
+                      {spell.expended && (
+                        <span className="character-secondary"> (expended)</span>
+                      )}
+                    </span>
+                  </Fragment>
                 );
               })}
             </SpellListRow>

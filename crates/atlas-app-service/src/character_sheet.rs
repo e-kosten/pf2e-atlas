@@ -1,4 +1,5 @@
 mod checks;
+mod companions;
 mod details;
 pub(crate) use details::compare_imports;
 pub(crate) mod import_report;
@@ -8,9 +9,11 @@ mod normalize;
 mod owned;
 mod pregen;
 mod preparation;
+mod proficiencies;
 mod progression;
 mod source_details;
 mod stats;
+mod strikes;
 
 use crate::{
     AppServiceResult, AtlasAppService,
@@ -34,6 +37,7 @@ struct SheetEvidence<'a> {
     include_standard_skills: bool,
     items: Vec<owned::Occurrence<'a>>,
     defenses: Vec<SheetRowView>,
+    movement: Option<SheetRowView>,
     profile: Vec<SheetRowView>,
     biography: Vec<SheetRowView>,
     actions: Vec<SheetRowView>,
@@ -44,7 +48,7 @@ struct SheetEvidence<'a> {
     formulas: Vec<(String, Vec<SheetRowView>)>,
     boosts: Vec<SheetRowView>,
     companions: Vec<SheetRowView>,
-    proficiencies: Vec<SheetRowView>,
+    proficiencies: Vec<SheetGroupView>,
     import_checks: stats::ImportChecks,
     has_additional_details: bool,
 }
@@ -79,15 +83,16 @@ fn prepare_normalized_import(
             include_standard_skills: true,
             items: normalize::occurrences(model),
             defenses: stats::import_defenses(parsed),
+            movement: stats::import_movement(parsed),
             profile: stats::import_profile_extras(parsed, &model.actor, retrieval)?,
             actions,
             casting: magic::imported(parsed, model),
             focus_points: magic::focus_points(parsed),
             coins: inventory::coin_rows(parsed),
             formulas: model.formulas.clone(),
-            boosts: progression::boost_rows(parsed, &model.actor),
-            companions: import_report::companion_rows(parsed),
-            proficiencies: stats::import_proficiencies(parsed),
+            boosts: progression::boost_rows(&model.actor, Some(parsed)),
+            companions: companions::rows(parsed, companions::Layout::Sheet),
+            proficiencies: proficiencies::groups(&model.actor, Some(parsed)),
             import_checks,
             has_additional_details: source_details::has_source_details(json)?,
             ..Default::default()
@@ -120,6 +125,14 @@ fn prepare_sheet(
         mechanics.status.armor_class = Some(imported_total(ac));
     }
     mechanics.status.shield = owned::active_shield(&evidence.items);
+    mechanics.status.movement = evidence
+        .movement
+        .map(|mut row| {
+            row.occurrence_id = Some("movement-0".to_owned());
+            row
+        })
+        .into_iter()
+        .collect();
     let mut owned = owned::assemble(
         evidence.items,
         retrieval.map(AtlasRetrievalService::source_fingerprint),
@@ -187,7 +200,11 @@ fn prepare_sheet(
     progression.push(typed_group(
         SheetGroupKind::AbilityBoosts,
         "Ability boosts",
-        evidence.boosts,
+        if evidence.authored {
+            progression::boost_rows(actor, None)
+        } else {
+            evidence.boosts
+        },
     ));
     let mut sections = vec![
         profile,
@@ -199,11 +216,11 @@ fn prepare_sheet(
         ),
         section(
             SheetSectionKind::Proficiencies,
-            vec![typed_group(
-                SheetGroupKind::Proficiencies,
-                "Other proficiencies",
-                evidence.proficiencies,
-            )],
+            if evidence.authored {
+                proficiencies::groups(actor, None)
+            } else {
+                evidence.proficiencies
+            },
         ),
     ];
     if has_checks {
@@ -226,7 +243,11 @@ fn prepare_sheet(
     casting.extend(magic::assemble(evidence.casting));
     sections.push(section(SheetSectionKind::Magic, casting));
     for (kind, group) in pregen::actor_facts::authored_groups(actor, retrieval)? {
-        merge_authored_group(&mut sections, kind, group);
+        if let Some(section) = sections.iter_mut().find(|section| section.kind == kind) {
+            section.groups.push(group);
+        } else {
+            sections.push(section(kind, vec![group]));
+        }
     }
     sections.retain(|section| !section.groups.is_empty());
     assign_occurrence_ids(&mut sections);
@@ -237,26 +258,6 @@ fn prepare_sheet(
         has_additional_details: evidence.has_additional_details,
         sections,
     })
-}
-
-fn merge_authored_group(
-    sections: &mut Vec<SheetSectionView>,
-    kind: SheetSectionKind,
-    mut authored: SheetGroupView,
-) {
-    let Some(section) = sections.iter_mut().find(|section| section.kind == kind) else {
-        sections.push(section(kind, vec![authored]));
-        return;
-    };
-    let Some(group) = section
-        .groups
-        .iter_mut()
-        .find(|group| group.kind == authored.kind && group.label == authored.label)
-    else {
-        section.groups.push(authored);
-        return;
-    };
-    group.rows.append(&mut authored.rows);
 }
 
 fn imported_total(value: i64) -> atlas_app_model::SheetTotalView {
@@ -441,6 +442,8 @@ fn row(label: impl Into<String>, facts: Vec<SheetFactView>) -> SheetRowView {
         action_cost: None,
         granted_by: None,
         occurrence_id: None,
+        strike: None,
+        equipment_summary: None,
         navigation: None,
         label: label.into(),
         kind: None,

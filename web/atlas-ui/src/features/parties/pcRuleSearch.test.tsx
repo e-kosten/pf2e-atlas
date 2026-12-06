@@ -12,12 +12,14 @@ import { App, ConfigProvider, Grid } from "antd";
 import { AtlasApiError } from "../../api/apiError";
 import { useContext, useState, type ReactNode } from "react";
 import type {
+  CharacterSheetResponse,
   PathbuilderPreviewView,
   PcAbilityView,
   PcReferenceView,
   RecordDetailView,
   SearchResultsPage,
 } from "../../generated/atlas";
+import { CharacterSheet } from "../../shared/characters/CharacterSheet";
 import { SavedWritesPaused } from "../../shared/feedback/SavedWritesPaused";
 import { SearchProfileContext } from "../../shared/search/SearchProfileContext";
 import { detailFixture, summaryFixture } from "../../test/fixtures";
@@ -156,6 +158,7 @@ beforeEach(() => {
       level: character.level,
       has_additional_details: false,
       sections: [],
+      status: {},
     },
   });
   api.getEncounterPcReference.mockResolvedValue({ reference: character });
@@ -228,85 +231,197 @@ it.each([
   },
 );
 
-it("keeps preparations open for the same caster across a revision refresh and resets them for a different character", async () => {
-  const client = new QueryClient();
-  const next = { ...character, character_key: "next", name: "New character" };
-  const magicSheet = (pc: PcReferenceView) => ({
-    character_key: pc.character_key,
-    character_revision: pc.character_revision,
-    sheet: {
-      name: pc.name,
-      level: 7,
-      has_additional_details: false,
-      sections: [
-        {
-          kind: "magic",
-          groups: ["Alarm", "Fear"].map((label) => ({
-            label: "Wizard",
-            rows: [],
-            spell_ranks: [
+it.each([
+  { replacement: ["Signal Bow", "Gatekeeper"], focus: "found row" },
+  { replacement: ["Signal Bow"], focus: "found row", removed: true },
+  { replacement: ["Signal Bow", "Gatekeeper"], focus: "outside control" },
+  { replacement: ["Signal Bow"], focus: "document body", removed: true },
+])(
+  "clears a stale Find landing after a replacement (removed $removed, prior focus $focus)",
+  async ({ replacement, focus, removed }) => {
+    const client = new QueryClient();
+    const sheetResponse = (
+      revision: number,
+      weapons: string[],
+    ): CharacterSheetResponse => ({
+      character_key: character.character_key,
+      character_revision: revision,
+      sheet: {
+        name: character.name,
+        has_additional_details: false,
+        status: {},
+        sections: [
+          {
+            kind: "inventory",
+            groups: [
               {
-                label: "Rank 1",
-                known: [{ label, count: 1 }],
-                prepared: [{ label, count: 2 }],
+                kind: "weapons",
+                label: "Weapons",
+                rows: weapons.map((label, i) => ({
+                  label,
+                  occurrence_id: `weapon-${i + (removed && revision > character.character_revision ? 1 : 0)}`,
+                  facts: [],
+                })),
               },
             ],
-          })),
-        },
-      ],
-    },
-  });
-  api.getCharacterSheet.mockResolvedValueOnce(magicSheet(character));
-  const pageFor = (key: string) => (
-    <Harness client={client}>
-      <CharacterPage
-        characterKey={key}
-        navigation={{
-          view: null,
-          canReturnToReview: false,
-          open: vi.fn(),
-          back: vi.fn(),
-          close: vi.fn(),
-        }}
-      />
-    </Harness>
-  );
-  const view = render(pageFor(character.character_key));
-  const panels = () => screen.getAllByRole("button", { name: "Prepared spells" });
-  fireEvent.click(await screen.findByRole("tab", { name: "Magic" }));
-  fireEvent.keyDown(panels()[1], { key: " " });
-  expect(panels()[0]).toHaveAttribute("aria-expanded", "false");
-  expect(panels()[1]).toHaveAttribute("aria-expanded", "true");
-
-  const revised = { ...character, character_revision: 5 };
-  let finish!: (value: ReturnType<typeof magicSheet>) => void;
-  api.getCharacter.mockResolvedValueOnce(revised);
-  api.getCharacterSheet.mockReturnValueOnce(
-    new Promise((resolve) => {
-      finish = resolve;
-    }),
-  );
-  await act(async () => {
-    await client.invalidateQueries({
-      queryKey: characterQueryKey(character.character_key),
+          },
+        ],
+      },
     });
-  });
-  expect(screen.getByRole("tab", { name: "Magic" })).toHaveAttribute(
-    "aria-selected",
-    "true",
-  );
-  expect(panels()[1]).toHaveAttribute("aria-expanded", "true");
-  await act(async () => finish(magicSheet(revised)));
-  await screen.findByRole("tabpanel", { name: "Magic" });
-  expect(panels()[0]).toHaveAttribute("aria-expanded", "false");
-  expect(panels()[1]).toHaveAttribute("aria-expanded", "true");
+    api.getCharacterSheet.mockResolvedValueOnce(
+      sheetResponse(character.character_revision, ["Gatekeeper", "Signal Bow"]),
+    );
+    const show = (revision: number) => (
+      <Harness client={client}>
+        <button type="button">Outside sheet</button>
+        <div className="atlas-app">
+          <div className="atlas-app__content">
+            <CharacterSheet
+              saved={{ ...character, character_revision: revision }}
+              refreshCharacter={vi.fn()}
+            />
+          </div>
+        </div>
+      </Harness>
+    );
+    const view = render(show(character.character_revision));
+    const find = await screen.findByRole("textbox", { name: "Find in character" });
+    fireEvent.change(find, { target: { value: "Gatekeeper" } });
+    fireEvent.click(screen.getByRole("button", { name: /Gatekeeper Inventory/ }));
+    const target = screen.getByText("Gatekeeper");
+    const marked = () => view.container.querySelector("[data-character-find-hit]");
+    await waitFor(() => expect(marked()).toContainElement(target));
+    await waitFor(() => expect(target).toHaveFocus());
 
-  api.getCharacter.mockResolvedValueOnce(next);
-  api.getCharacterSheet.mockResolvedValueOnce(magicSheet(next));
-  view.rerender(pageFor(next.character_key));
-  fireEvent.click(await screen.findByRole("tab", { name: "Magic" }));
-  for (const panel of panels()) expect(panel).toHaveAttribute("aria-expanded", "false");
-});
+    let finish!: (value: CharacterSheetResponse) => void;
+    api.getCharacterSheet.mockReturnValueOnce(
+      new Promise((resolve) => {
+        finish = resolve;
+      }),
+    );
+    const revision = character.character_revision + 1;
+    view.rerender(show(revision));
+    await waitFor(() => expect(api.getCharacterSheet).toHaveBeenCalledTimes(2));
+    fireEvent.change(find, { target: { value: "Signal" } });
+    expect(screen.getByRole("textbox", { name: "Find in character" })).toBe(find);
+    expect(marked()).toContainElement(target);
+    expect(target).toHaveFocus();
+    const elsewhere = screen.getByRole("button", { name: "Outside sheet" });
+    if (focus === "outside control") elsewhere.focus();
+    if (focus === "document body") {
+      await act(async () => target.blur());
+      expect(document.body).toHaveFocus();
+      expect(marked()).toContainElement(target);
+    }
+
+    await act(async () => finish(sheetResponse(revision, replacement)));
+    await waitFor(() => expect(marked()).toBeNull());
+    expect(find).toHaveValue("Signal");
+    const expectedFocus =
+      focus === "document body"
+        ? document.body
+        : focus === "outside control"
+          ? elsewhere
+          : find;
+    expect(expectedFocus).toHaveFocus();
+    expect(screen.getByRole("tab", { name: "Inventory" })).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
+  },
+);
+
+it.each([
+  { before: ["Alarm", "Fear"], after: ["Alarm", "Fear"], expanded: "true" },
+  { before: ["Alarm", "Fear"], after: ["Fear", "Alarm"], expanded: "false" },
+  { before: ["Alarm", "Alarm"], after: ["Alarm", "Alarm"], expanded: "false" },
+])(
+  "keeps only identifiable preparations open when $before refreshes to $after",
+  async ({ before, after, expanded }) => {
+    const client = new QueryClient();
+    const next = { ...character, character_key: "next", name: "New character" };
+    const magicSheet = (
+      pc: PcReferenceView,
+      spells: string[],
+    ): CharacterSheetResponse => ({
+      character_key: pc.character_key,
+      character_revision: pc.character_revision,
+      sheet: {
+        name: pc.name,
+        level: 7,
+        has_additional_details: false,
+        status: {},
+        sections: [
+          {
+            kind: "magic",
+            groups: spells.map((label) => ({
+              label: "Wizard",
+              rows: [],
+              spell_ranks: [
+                {
+                  label: "Rank 1",
+                  known: [{ label, count: 1 }],
+                  prepared: [{ label, count: 2 }],
+                },
+              ],
+            })),
+          },
+        ],
+      },
+    });
+    api.getCharacterSheet.mockResolvedValueOnce(magicSheet(character, before));
+    const pageFor = (key: string) => (
+      <Harness client={client}>
+        <CharacterPage
+          characterKey={key}
+          navigation={{
+            view: null,
+            canReturnToReview: false,
+            open: vi.fn(),
+            back: vi.fn(),
+            close: vi.fn(),
+          }}
+        />
+      </Harness>
+    );
+    const view = render(pageFor(character.character_key));
+    const panels = () => screen.getAllByRole("button", { name: "Prepared spells" });
+    fireEvent.click(await screen.findByRole("tab", { name: "Magic" }));
+    fireEvent.keyDown(panels()[1], { key: " " });
+    expect(panels()[0]).toHaveAttribute("aria-expanded", "false");
+    expect(panels()[1]).toHaveAttribute("aria-expanded", "true");
+
+    const revised = { ...character, character_revision: 5 };
+    let finish!: (value: ReturnType<typeof magicSheet>) => void;
+    api.getCharacter.mockResolvedValueOnce(revised);
+    api.getCharacterSheet.mockReturnValueOnce(
+      new Promise((resolve) => {
+        finish = resolve;
+      }),
+    );
+    await act(async () => {
+      await client.invalidateQueries({
+        queryKey: characterQueryKey(character.character_key),
+      });
+    });
+    expect(screen.getByRole("tab", { name: "Magic" })).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
+    expect(panels()[1]).toHaveAttribute("aria-expanded", "true");
+    await act(async () => finish(magicSheet(revised, after)));
+    await screen.findByRole("tabpanel", { name: "Magic" });
+    expect(panels()[0]).toHaveAttribute("aria-expanded", "false");
+    expect(panels()[1]).toHaveAttribute("aria-expanded", expanded);
+
+    api.getCharacter.mockResolvedValueOnce(next);
+    api.getCharacterSheet.mockResolvedValueOnce(magicSheet(next, after));
+    view.rerender(pageFor(next.character_key));
+    fireEvent.click(await screen.findByRole("tab", { name: "Magic" }));
+    for (const panel of panels())
+      expect(panel).toHaveAttribute("aria-expanded", "false");
+  },
+);
 
 async function openAbilities() {
   fireEvent.click(await screen.findByRole("button", { name: "Character actions" }));
@@ -770,6 +885,7 @@ it("keeps rule review from replacing an unconfirmed import request", async () =>
       level: 7,
       has_additional_details: false,
       sections: [],
+      status: {},
     },
     sections: character.sections,
     artifact_generation: "older-generation",

@@ -74,43 +74,17 @@ fn source_groups(
     Ok(match part {
         C::Equipment => inventory::equipment(sheet, items)?,
         C::Money => inventory::coins(sheet).into_iter().collect(),
-        C::Crafting => inventory::formulas(sheet, items, inventory::ItemAdmission::Report)?
+        C::Crafting => inventory::report_formulas(sheet, items)?
             .into_iter()
             .map(|(label, rows)| typed_group(SheetGroupKind::Formulas, label, rows))
             .collect(),
         C::Proficiencies => stats::proficiencies(sheet),
         C::CharacterOptions => progression::groups(sheet, keys),
         C::Spellcasting => magic::groups(sheet, keys),
-        C::Companions => vec![group("Companions", companion_rows(sheet))],
+        C::Companions => vec![group(
+            "Companions",
+            companions::rows(sheet, companions::Layout::Report),
+        )],
         C::Identity | C::Statistics | C::Abilities | C::Source => Vec::new(),
     })
-}
-
-pub(super) fn companion_rows(sheet: &PathbuilderSheet) -> Vec<SheetRowView> {
-    values(&sheet.pets)
-        .filter_map(|companion| {
-            let mut facts = Vec::new();
-            add_facts(
-                &mut facts,
-                [
-                    ("Type", shown(&companion.kind)),
-                    ("Animal", shown(&companion.animal)),
-                    ("Mature", yes_no(&companion.mature)),
-                    ("Incredible", yes_no(&companion.incredible)),
-                    ("Incredible type", shown(&companion.incredible_type)),
-                    ("Specializations", text_list(&companion.specializations)),
-                    ("Armor", shown(&companion.armor)),
-                ],
-            );
-            facts.retain(|fact| !fact.value.trim().is_empty());
-            let name = value(&companion.name).filter(|name| !name.trim().is_empty());
-            if name.is_none() && facts.is_empty() {
-                return None;
-            }
-            Some(row(
-                name.map(String::as_str).unwrap_or("Unnamed companion"),
-                facts,
-            ))
-        })
-        .collect()
 }

@@ -1581,7 +1581,10 @@ fn character_sheet_review_preserves_occurrences_and_detects_same_count_changes()
             .iter()
             .find(|row| row.label == "Dagger")
             .unwrap()
-            .facts
+            .strike
+            .as_ref()
+            .unwrap()
+            .damage
             .iter()
             .find(|fact| fact.label == "Damage type")
             .unwrap()
@@ -1622,19 +1625,9 @@ fn character_sheet_review_preserves_occurrences_and_detects_same_count_changes()
     assert_eq!(fact("Arcana", "Intelligence modifier"), Some("+4"));
     assert_eq!(fact("Arcana", "Item Bonus"), Some("+1"));
     assert_eq!(fact("AC", "Shield bonus"), None);
-    let proficiencies = sheet
-        .sections
-        .iter()
-        .find(|section| section.kind == SheetSectionKind::Proficiencies)
-        .unwrap()
-        .groups
-        .iter()
-        .find(|group| group.kind == Some(atlas_app_model::SheetGroupKind::Proficiencies))
-        .unwrap();
     assert!(stats.iter().all(|row| row.label != "Class DC"));
     assert_eq!(
-        proficiencies
-            .rows
+        rows(SheetSectionKind::Proficiencies)
             .iter()
             .map(|row| (row.label.as_str(), row.summary_value.as_deref()))
             .collect::<Vec<_>>(),
@@ -1898,7 +1891,7 @@ fn character_inventory_distinguishes_container_metadata_and_retains_zero_and_unk
         container.rows[0].kind,
         Some(SheetRowKind::ContainerMetadata)
     );
-    assert_eq!(container.rows[0].facts[0].value, "No");
+    assert!(container.rows[0].facts.is_empty());
     assert_eq!(container.rows[1].label, "Container");
     assert!(container.rows[1].kind.is_none());
     assert!(
@@ -1920,6 +1913,7 @@ fn character_inventory_distinguishes_container_metadata_and_retains_zero_and_unk
         .unwrap();
     assert_eq!(empty.rows.len(), 1);
     assert_eq!(empty.label, "Backpack (2)");
+    assert!(empty.rows[0].facts.is_empty());
     assert!(
         groups
             .iter()

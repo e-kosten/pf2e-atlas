@@ -10,6 +10,7 @@ import {
 import { App, ConfigProvider } from "antd";
 import type { ReactNode } from "react";
 import { AtlasApiError } from "../../api/apiError";
+import type { CharacterSheetView } from "../../generated/atlas";
 import { RouterTestContext } from "../../test/router";
 import { CharacterEditor } from "./CharacterEditor";
 import { CharacterPicker } from "./CharacterPicker";
@@ -26,6 +27,15 @@ const api = vi.hoisted(() => ({
   savePathbuilderPc: vi.fn(),
   updateParty: vi.fn(),
 }));
+
+const emptyPreviewSheet = {
+  name: "Aster",
+  level: 7,
+  has_additional_details: false,
+  status: {},
+  sections: [],
+} satisfies CharacterSheetView;
+
 vi.mock("../../api/atlasApi", async (original) => ({
   ...(await original<typeof import("../../api/atlasApi")>()),
   ...api,
@@ -270,7 +280,7 @@ it("reviews retained rule corrections and refreshes a stale revision without los
     name: "Aster",
     level: 7,
     artifact_generation: "generation",
-    sheet: { name: "Aster", level: 7, has_additional_details: false, sections: [] },
+    sheet: emptyPreviewSheet,
     character_revision: 2,
     previous_name: "Aster",
     previous_level: 7,
@@ -334,7 +344,7 @@ it("keeps importer cancellation disabled until the submitted save finishes", asy
     name: "Aster",
     level: 7,
     artifact_generation: "g",
-    sheet: { name: "Aster", level: 7, has_additional_details: false, sections: [] },
+    sheet: emptyPreviewSheet,
     sections: [],
   });
   let finish!: (value: { character_key: string; available: boolean }) => void;

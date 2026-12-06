@@ -1,15 +1,22 @@
 import { Button, Input } from "antd";
 import { Search } from "lucide-react";
-import { useId, useState } from "react";
-import type { CharacterSheetView, SheetSectionKind } from "../../generated/atlas";
+import { useState } from "react";
+import type {
+  CharacterSheetView,
+  SheetGroupView,
+  SheetRowView,
+  SheetSectionKind,
+} from "../../generated/atlas";
 
-type Match = {
-  section: SheetSectionKind;
+import type { visibleCharacterStatus } from "./CharacterStatus";
+
+export type CharacterFindMatch = {
+  section: SheetSectionKind | "status";
   label: string;
-  context: string;
+  context?: string;
   rowId: string;
   resultId: string;
-  searchable: string;
+  searchable?: string;
   preparedGroup?: string;
 };
 
@@ -24,45 +31,65 @@ export function spellRowId(
   return `spell-${group}-${rank}-${list}-${index}`;
 }
 
-function entries(sheet: CharacterSheetView): Match[] {
-  const matches: Match[] = [];
+function rowMatch(
+  row: SheetRowView,
+  section: CharacterFindMatch["section"],
+  group: SheetGroupView,
+  aliases?: string,
+): CharacterFindMatch | undefined {
+  if (!row.occurrence_id) return undefined;
+  const choices = row.facts
+    .filter((fact) => fact.role === "choice")
+    .map((fact) => fact.value);
+  const proficiencyCategory =
+    section === "proficiencies"
+      ? row.facts.find((fact) => fact.role === "category")?.value
+      : undefined;
+  const contextValues = proficiencyCategory ? [proficiencyCategory] : choices;
+  const focusPool = group.kind === "focus_pool";
+  const label =
+    row.kind === "container_metadata" || focusPool
+      ? group.label
+      : contextValues.length
+        ? `${row.label} (${contextValues.join(", ")})`
+        : row.label;
+  return {
+    section,
+    label,
+    context: focusPool ? undefined : group.label,
+    rowId: row.occurrence_id,
+    resultId: row.occurrence_id,
+    searchable: [
+      aliases,
+      focusPool && row.label,
+      row.summary_value,
+      row.granted_by?.label,
+      row.equipment_summary?.identity,
+      row.equipment_summary?.properties,
+    ]
+      .filter(Boolean)
+      .join(" "),
+  };
+}
+
+function entries(
+  sheet: CharacterSheetView,
+  status: ReturnType<typeof visibleCharacterStatus>,
+): CharacterFindMatch[] {
+  const matches: CharacterFindMatch[] = status.entries.map((entry) => ({
+    section: "status",
+    rowId: entry.id,
+    resultId: entry.id,
+    label: entry.label,
+    searchable: entry.searchable,
+  }));
   for (const section of sheet.sections) {
     for (const [groupIndex, group] of section.groups.entries()) {
       const groupKey = sheetGroupKey(group.label, groupIndex);
       for (const row of group.rows) {
-        if (!row.occurrence_id) continue;
-        const choices = row.facts
-          .filter((fact) => fact.role === "choice")
-          .map((fact) => fact.value);
-        const aliases = row.facts
-          .filter((fact) => fact.label === "Base armor" || fact.label === "Base weapon")
-          .map((fact) => fact.value);
-        const label = choices.length
-          ? `${row.label} (${choices.join(", ")})`
-          : row.label;
-        matches.push({
-          section: section.kind,
-          label: row.kind === "container_metadata" ? group.label : label,
-          context: [
-            group.label,
-            row.facts.find((fact) => fact.label === "Rank" && section.kind === "magic")
-              ?.value,
-          ]
-            .filter(Boolean)
-            .map((value, index) => (index ? `Rank ${value}` : value))
-            .join(" · "),
-          rowId: row.occurrence_id,
-          resultId: row.occurrence_id,
-          searchable: [
-            label,
-            row.summary_value,
-            row.granted_by?.label,
-            row.kind === "container_metadata" ? group.label : undefined,
-            ...aliases,
-          ]
-            .filter(Boolean)
-            .join(" "),
-        });
+        if (status.displacedRows.has(row)) continue;
+        const match = rowMatch(row, section.kind, group, status.checksAliases.get(row));
+        if (match) matches.push(match);
       }
       for (const [rankIndex, rank] of (group.spell_ranks ?? []).entries()) {
         for (const list of ["known", "prepared"] as const) {
@@ -85,7 +112,6 @@ function entries(sheet: CharacterSheetView): Match[] {
                 context: details.join(" · "),
                 rowId,
                 resultId: `${rowId}-${occurrence}`,
-                searchable: spell.expended ? `${spell.label} Expended` : spell.label,
                 preparedGroup: list === "prepared" ? groupKey : undefined,
               });
             }
@@ -100,35 +126,50 @@ function entries(sheet: CharacterSheetView): Match[] {
 export function CharacterFind({
   sheet,
   sectionLabels,
-  excludeRowId,
+  status,
+  inputId,
+  resetOnSheetChange,
   onMatch,
 }: {
   sheet: CharacterSheetView;
   sectionLabels: Record<SheetSectionKind, string>;
-  excludeRowId?: string;
-  onMatch: (match: Match) => void;
+  status: ReturnType<typeof visibleCharacterStatus>;
+  inputId: string;
+  resetOnSheetChange: boolean;
+  onMatch: (match: CharacterFindMatch) => void;
 }) {
-  const [query, setQuery] = useState("");
-  const input = useId();
+  const draft = resetOnSheetChange ? sheet : undefined;
+  const [search, setSearch] = useState({ draft, query: "" });
+  if (search.draft !== draft) setSearch({ draft, query: "" });
+  const query = search.draft === draft ? search.query : "";
+  const setQuery = (next: string) => setSearch({ draft, query: next });
   const words = query.trim().toLocaleLowerCase().split(/\s+/).filter(Boolean);
+  const sectionName = (section: CharacterFindMatch["section"]) =>
+    section === "status" ? "Status" : sectionLabels[section];
   const matches = words.length
-    ? entries(sheet).filter(
-        (entry) =>
-          entry.rowId !== excludeRowId &&
-          words.every((word) => entry.searchable.toLocaleLowerCase().includes(word)),
-      )
+    ? entries(sheet, status).filter((entry) => {
+        const searchable = [
+          entry.label,
+          sectionName(entry.section),
+          entry.context,
+          entry.searchable,
+        ]
+          .join(" ")
+          .toLocaleLowerCase();
+        return words.every((word) => searchable.includes(word));
+      })
     : [];
-  const choose = (match: Match) => {
+  const choose = (match: CharacterFindMatch) => {
     onMatch(match);
     setQuery("");
   };
   return (
     <div className="character-find">
-      <label htmlFor={input} className="sr-only">
+      <label htmlFor={inputId} className="sr-only">
         Find in character
       </label>
       <Input
-        id={input}
+        id={inputId}
         prefix={<Search size={16} aria-hidden />}
         placeholder="Find in character"
         value={query}
@@ -162,7 +203,8 @@ export function CharacterFind({
                   <Button type="text" onClick={() => choose(match)}>
                     <strong>{match.label}</strong>
                     <small>
-                      {sectionLabels[match.section]} · {match.context}
+                      {sectionName(match.section)}
+                      {match.context && ` · ${match.context}`}
                     </small>
                   </Button>
                 </li>

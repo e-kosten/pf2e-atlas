@@ -4,6 +4,7 @@
   gap: calc(2 * var(--space-section));
   max-inline-size: 80rem;
   overflow-wrap: anywhere;
+  font-size: var(--sheet-body-size);
 }
 
 .character-progression :is(ul, ol, li) {
@@ -24,7 +25,7 @@
 }
 
 .character-progression h4 {
-  font-size: 1.125rem;
+  font-size: inherit;
   min-inline-size: 0;
 }
 
@@ -45,7 +46,7 @@
 }
 
 .character-progression__choices > li + li {
-  margin-block-start: var(--space-section);
+  margin-block-start: var(--space-group);
 }
 
 .character-progression__choice-heading {
@@ -61,7 +62,6 @@
 }
 
 .character-progression__selected {
-  font-size: var(--sheet-body-size);
   font-weight: 400;
 }
 
@@ -100,6 +100,15 @@
 
 .character-progression__support-rows > li > strong {
   font-weight: 500;
+}
+
+.character-progression__boost-rows > li {
+  display: grid;
+  grid-template-columns: minmax(0, 5fr) minmax(0, 6fr);
+}
+
+.character-progression__boost-rows dl {
+  grid-column: 1 / -1;
 }
 
 @container (min-width: 36rem) {

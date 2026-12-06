@@ -5,7 +5,7 @@
 }
 
 .atlas-app:has(.character-workspace) > .atlas-app__content {
-  overflow: clip;
+  overflow-y: auto;
 }
 
 .character-workspace,
@@ -15,11 +15,6 @@
   display: flex;
   flex-direction: column;
   min-block-size: 0;
-}
-
-.character-workspace,
-.character-import--review {
-  block-size: 100%;
 }
 
 .character-section-nav {
@@ -61,11 +56,6 @@
   margin-inline: auto;
 }
 
-.character-workspace__document > :not(.character-sheet),
-.character-import-review > :not(.character-sheet) {
-  flex: none;
-}
-
 .character-import {
   gap: var(--space-group);
 }
@@ -104,39 +94,6 @@
   .character-workspace__document > .record-reference__header {
     padding-block-end: var(--space-control);
   }
-}
-
-/* The saved workspace transfers scrolling when its fixed chrome is too tall. */
-.atlas-app:has(.character-workspace[data-scroll-page]) > .atlas-app__content {
-  overflow-y: auto;
-}
-
-.character-workspace[data-scroll-page],
-.character-workspace[data-scroll-page] .character-workspace__document,
-.character-workspace[data-scroll-page]
-  :is(
-    .character-sheet,
-    .character-sheet__tabs,
-    .character-sheet__pane,
-    .character-sheet .ant-tabs-body-holder,
-    .character-sheet .ant-tabs-body,
-    .character-sheet .ant-tabs-content-active
-  ) {
-  flex: none;
-  height: auto;
-  overflow: visible;
-}
-
-.character-sheet,
-.character-sheet__tabs,
-.character-sheet .ant-tabs-body-holder,
-.character-sheet .ant-tabs-body,
-.character-sheet .ant-tabs-content-active {
-  display: flex;
-  flex: 1 1 0;
-  flex-direction: column;
-  min-block-size: 0;
-  min-inline-size: 0;
 }
 
 .character-sheet {
@@ -190,12 +147,23 @@
 
 .character-sheet__pane {
   container-type: inline-size;
-  flex: 1 1 0;
-  min-block-size: 0;
   min-inline-size: 0;
-  overflow: auto;
-  overscroll-behavior: contain;
-  padding: var(--space-group) var(--space-control) var(--space-section) 0;
+  padding: var(--space-group) 0 var(--space-section);
+}
+
+@media (min-height: 700px) {
+  @container (min-width: 63rem) {
+    .character-workspace .character-sheet__tabs > .ant-tabs-nav {
+      position: sticky;
+      inset-block-start: 0;
+      z-index: 2;
+      background: var(--bg);
+    }
+
+    .character-workspace .character-sheet__pane [tabindex="-1"] {
+      scroll-margin-block-start: 3rem;
+    }
+  }
 }
 
 .character-sheet__snapshot {
@@ -332,18 +300,6 @@
   padding-block: var(--space-micro);
 }
 
-.character-sheet__rank-list .record-fact {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: var(--space-control);
-  font-variant-numeric: tabular-nums;
-}
-
-.character-sheet__rank-list .record-fact > span {
-  flex: none;
-}
-
 .character-sheet .character-secondary {
   font-size: var(--sheet-detail-size);
 }
@@ -361,55 +317,95 @@
 .character-status {
   display: flex;
   flex-wrap: wrap;
-  gap: var(--space-group);
-  align-items: stretch;
+  align-items: baseline;
+  gap: var(--space-control) var(--space-section);
   border-block: 1px solid var(--line);
   padding-block: var(--space-control);
   margin-block-end: var(--space-group);
 }
-.character-status > div {
+
+.character-status__metrics {
   display: flex;
-  flex-direction: column;
+  flex-wrap: wrap;
+  align-items: baseline;
+  column-gap: clamp(var(--space-control), 3cqi, var(--space-section));
+  row-gap: var(--space-micro);
   min-inline-size: 0;
-  gap: var(--space-micro);
 }
+
+.character-status__metric {
+  min-inline-size: 0;
+}
+
 .character-status__hp {
-  flex: 2 1 14rem;
+  max-inline-size: 100%;
 }
-.character-status__ac,
+
 .character-status__shield {
-  flex: 1 1 8rem;
-}
-.character-status__shield {
+  display: grid;
+  gap: var(--space-micro);
+  flex: 1 1 16rem;
+  max-inline-size: 27rem;
+  min-inline-size: 0;
   overflow-wrap: anywhere;
 }
+
+@container (width < 34rem) {
+  .character-status__shield {
+    flex-basis: 100%;
+  }
+}
+
 .character-status__line {
   display: flex;
   flex-wrap: wrap;
   align-items: baseline;
   gap: var(--space-micro) var(--space-control);
 }
+
 .character-status__readout {
-  font-size: 1rem;
   min-inline-size: 0;
   font-variant-numeric: tabular-nums;
   overflow-wrap: anywhere;
 }
+
 .character-status__readout strong,
 strong.character-status__readout {
   font-weight: 600;
 }
+
 .character-status__hp .encounter-hp-meter {
-  margin-block-start: var(--space-control);
+  margin-block-start: var(--space-micro);
 }
-.character-status__temp,
-.character-status__shield-details > span + span {
+
+.character-status__temp {
   margin-inline-start: var(--space-control);
 }
+
+.character-status__shield-details {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-micro) var(--space-control);
+}
+
+.character-status__shield-details:empty {
+  display: none;
+}
+
 .character-status__shield-details,
 .character-find small,
 .character-sheet__skill small {
   color: var(--muted);
+}
+
+.character-status__shield-details {
+  font-size: var(--sheet-detail-size, 0.875rem);
+}
+
+[data-character-find-hit] {
+  background: var(--selection-bg);
+  box-shadow: inset 0 -2px var(--selection-border);
+  border-radius: 2px;
 }
 
 .character-sheet__toolbar {
@@ -487,21 +483,6 @@ strong.character-status__readout {
   margin-inline-start: var(--space-micro);
 }
 
-/* A public record scrolls with its reader. Saved sheets and import review use
-   the available height in their owning workspace or dialog. */
-.character-sheet--document,
-.character-sheet--document
-  :is(
-    .character-sheet__tabs,
-    .character-sheet__pane,
-    .ant-tabs-body-holder,
-    .ant-tabs-body,
-    .ant-tabs-content-active
-  ) {
-  flex: none;
-  overflow: visible;
-}
-
 .record-view__pane--creature:has(.character-sheet--document),
 .reference-reader--creature
   .reference-reader__scroll
@@ -554,5 +535,127 @@ strong.character-status__readout {
     > .character-sheet__group-stack:has(> :nth-child(2)) {
     grid-template-columns: repeat(2, minmax(0, 1fr));
     align-items: start;
+  }
+
+  .character-sheet__groups--actions
+    > .character-sheet__group-stack:has(> :nth-child(3):last-child) {
+    /* Keep Reactions adjacent to Strikes when Actions is taller. */
+    grid-template-rows: max-content 1fr;
+  }
+
+  .character-sheet__groups--actions
+    > .character-sheet__group-stack
+    > :nth-child(2):nth-last-child(2) {
+    grid-column: 2;
+    grid-row: 1 / span 2;
+  }
+}
+
+.character-sheet__lore {
+  border-block-start: 1px solid var(--line);
+  padding-block-start: var(--space-control);
+}
+
+.character-sheet__lore .character-sheet__rank-list > li:first-child {
+  border-block-start-color: transparent;
+}
+
+.character-sheet__strike {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: baseline;
+  gap: var(--space-micro) var(--space-group);
+}
+
+.character-sheet__strike .character-sheet__action-title {
+  grid-column: 1 / -1;
+}
+
+.character-sheet__strike-attack {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--space-micro);
+  grid-column: 1;
+  grid-row: 2;
+  font-variant-numeric: tabular-nums;
+}
+
+.character-sheet__strike-attack small {
+  color: var(--muted);
+}
+
+.character-sheet__strike-damage {
+  grid-column: 2;
+  grid-row: 2;
+  margin: 0;
+}
+
+.character-sheet__strike-damage > div {
+  display: grid;
+  font-size: var(--sheet-detail-size);
+  font-variant-numeric: tabular-nums;
+}
+
+.character-sheet__strike-damage dt {
+  color: var(--muted);
+}
+
+.character-sheet__strike-damage dd {
+  margin: 0;
+  color: var(--text);
+  font-weight: 600;
+}
+
+.character-sheet__strike-context {
+  grid-column: 1 / -1;
+}
+
+.character-sheet__strike-labels {
+  display: none;
+}
+
+@container (width >= 34rem) {
+  .character-sheet__strike,
+  .character-sheet__strike-labels {
+    grid-template-columns: minmax(0, 1fr) 5rem minmax(0, 1.3fr);
+  }
+
+  .character-sheet__strike-labels {
+    display: grid;
+    gap: var(--space-group);
+    padding-block-end: var(--space-control);
+    color: var(--muted);
+    font-size: var(--sheet-detail-size);
+  }
+
+  .character-sheet__strike-attack small,
+  .character-sheet__strike-ordinary-label {
+    position: absolute;
+    inline-size: 1px;
+    block-size: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  .character-sheet__strike-damage > div {
+    font-size: inherit;
+  }
+
+  .character-sheet__strike .character-sheet__action-title {
+    grid-column: 1;
+    grid-row: 1;
+  }
+
+  .character-sheet__strike-attack {
+    display: grid;
+    grid-column: 2;
+    grid-row: 1;
+  }
+
+  .character-sheet__strike-damage {
+    grid-column: 3;
+    grid-row: 1;
   }
 }

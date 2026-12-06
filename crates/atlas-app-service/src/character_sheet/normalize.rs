@@ -49,6 +49,7 @@ pub(super) struct ImportOccurrence {
     pub(super) worn: Option<bool>,
     pub(super) placement: owned::Placement,
     pub(super) facts: Vec<SheetFactView>,
+    pub(super) strike: Option<atlas_app_model::SheetStrikeView>,
 }
 
 impl ImportOccurrence {
@@ -65,6 +66,7 @@ impl ImportOccurrence {
             worn: None,
             placement: owned::Placement::Typed,
             facts: Vec::new(),
+            strike: None,
         }
     }
 }
@@ -114,7 +116,10 @@ pub(super) fn occurrences(model: &NormalizedImport) -> Vec<owned::Occurrence<'_>
                 Placement::Weapon | Placement::Armor | Placement::Container | Placement::Gear
             ) && let Some(definition) = definition
             {
-                facts.extend(inventory::definition_facts(definition));
+                facts.extend(inventory::definition_facts(
+                    definition,
+                    inventory::DefinitionLabels::Sheet,
+                ));
             }
             let active_shield = (source.worn == Some(true)
                 && matches!(item, Some(ItemSourceView::ShieldSource(_))))
@@ -136,6 +141,7 @@ pub(super) fn occurrences(model: &NormalizedImport) -> Vec<owned::Occurrence<'_>
                 parent: source.parent.clone(),
                 placement: source.placement,
                 facts,
+                strike: source.strike.clone(),
                 rendered_as_activity: false,
                 active_shield,
             })
@@ -307,7 +313,7 @@ fn rank_for(rank: i64) -> Option<i64> {
     }
 }
 
-fn text(field: &ImportedField<String>) -> Option<&str> {
+pub(super) fn text(field: &ImportedField<String>) -> Option<&str> {
     str_value(value(field)?.as_str())
 }
 

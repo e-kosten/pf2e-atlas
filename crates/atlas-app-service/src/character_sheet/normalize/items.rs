@@ -8,7 +8,7 @@ use crate::{
         ability_identity, fact_value,
         inventory::{self, CheckedItems, ItemAdmission, ItemResolver},
         owned::Placement,
-        progression, value,
+        progression, strikes, value,
     },
     pathbuilder_sheet::{ImportedCaster, ImportedEquipment, ImportedSpellRank, PathbuilderSheet},
 };
@@ -121,7 +121,7 @@ pub(super) fn normalize(
     }
     importer.equipment(sheet)?;
     importer.spellcasting(sheet)?;
-    let formulas = inventory::formulas(sheet, &mut importer.resolver, ItemAdmission::Checked)?;
+    let formulas = inventory::sheet_formulas(sheet, &mut importer.resolver)?;
     Ok(OwnedImport {
         items: importer.owned,
         occurrences: importer.occurrences,
@@ -227,16 +227,31 @@ impl<'a> Items<'a> {
             let name = text(&weapon.display).or(base).unwrap_or("Unnamed weapon");
             let mut entry = ImportOccurrence::new(format!("weapon-{index}"), name);
             entry.placement = Placement::Weapon;
-            entry.facts = inventory::weapon_facts(weapon);
+            entry.facts = inventory::sheet_weapon_facts(weapon);
             if let Some(base) = base {
                 entry.record_key = self.find(base, &["weapon"])?;
             }
+            let definition = entry
+                .record_key
+                .as_ref()
+                .and_then(|key| self.resolver.item(key))
+                .map(atlas_record::source_record::ItemSourceView::from);
+            let die = strikes::WeaponDie::from_export(weapon);
+            let striking = text(&weapon.striking).and_then(striking);
+            let damage_type = text(&weapon.damage_type).and_then(weapon_damage_type);
+            entry.strike = strikes::imported(
+                weapon,
+                &die,
+                definition,
+                striking,
+                damage_type.as_ref().and_then(Value::as_str),
+            );
             let mut system = quantity(value(&weapon.quantity).copied());
             let mut damage = Map::new();
-            if let Some(die) = text(&weapon.die).and_then(weapon_die) {
+            if let Some(die) = die.token() {
                 damage.insert("die".into(), json!(die));
             }
-            if let Some(damage_type) = text(&weapon.damage_type).and_then(weapon_damage_type) {
+            if let Some(damage_type) = damage_type {
                 damage.insert("damageType".into(), damage_type);
             }
             // Signed damage modifiers and the total dice count are exported
@@ -253,7 +268,7 @@ impl<'a> Items<'a> {
                 &mut entry.facts,
                 value(&weapon.potency).copied(),
                 "striking",
-                text(&weapon.striking).and_then(striking),
+                striking,
                 crate::character_sheet::values(&weapon.runes).map(String::as_str),
             );
             if !runes.is_empty() {
@@ -266,7 +281,7 @@ impl<'a> Items<'a> {
             let name = text(&armor.display).or(base).unwrap_or("Unnamed armor");
             let mut entry = ImportOccurrence::new(format!("armor-{index}"), name);
             entry.placement = Placement::Armor;
-            entry.facts = inventory::armor_facts(armor);
+            entry.facts = inventory::sheet_armor_facts(armor);
             let exported_shield =
                 text(&armor.proficiency).is_some_and(|name| name.eq_ignore_ascii_case("shield"));
             if let Some(base) = base {
@@ -321,7 +336,7 @@ impl<'a> Items<'a> {
                 let label = text(&container.container_name).unwrap_or("Unnamed container");
                 let mut entry = ImportOccurrence::new(container_id(key), label);
                 entry.placement = Placement::Container;
-                entry.facts = inventory::container_facts(container);
+                entry.facts = inventory::sheet_container_facts(container, label);
                 entry.record_key = self.find(label, &["backpack"])?;
                 let physical = self.family(&entry).is_some()
                     || value(&container.backpack) == Some(&true)
@@ -500,15 +515,6 @@ fn quantity(amount: Option<i64>) -> Map<String, Value> {
         .into_iter()
         .map(|amount| ("quantity".into(), json!(amount)))
         .collect()
-}
-
-fn weapon_die(formula: &str) -> Option<&str> {
-    let (count, _) = formula.split_once('d')?;
-    if !count.is_empty() && !count.parse::<u16>().is_ok_and(|count| count > 0) {
-        return None;
-    }
-    let die = &formula[count.len()..];
-    matches!(die, "d4" | "d6" | "d8" | "d10" | "d12").then_some(die)
 }
 
 fn weapon_damage_type(value: &str) -> Option<Value> {

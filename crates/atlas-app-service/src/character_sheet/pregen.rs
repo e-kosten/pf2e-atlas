@@ -97,6 +97,7 @@ pub(super) fn prepare_mechanics(actor: &CharacterSource, authored_pregen: bool) 
         }),
         armor_class: armor_class.map(base_total),
         shield: None,
+        movement: Vec::new(),
     };
 
     let save_ranks = class
@@ -269,7 +270,7 @@ fn owned_occurrence<'a>(
             owners,
             source_fingerprint,
         )),
-        parent: physical(item).parent.map(str::to_owned),
+        parent: inventory::physical(item).parent.map(str::to_owned),
         ..owned::Occurrence::default()
     }
 }
@@ -456,7 +457,7 @@ fn fixed_skill_upgrade(
     rank.as_i64().filter(|rank| (0..=4).contains(rank))
 }
 
-fn attribute_index(attribute: Attribute) -> usize {
+pub(super) fn attribute_index(attribute: Attribute) -> usize {
     match attribute {
         Attribute::Str => 0,
         Attribute::Dex => 1,
@@ -754,59 +755,6 @@ fn has_owned_children(item: ItemSourceView<'_>) -> bool {
     }
 }
 
-#[derive(Default)]
-pub(super) struct PhysicalFacts<'a> {
-    pub(super) parent: Option<&'a str>,
-    pub(super) carry: Option<EquippedDataCarryType>,
-    pub(super) capacity: Option<&'a serde_json::Number>,
-}
-
-pub(super) fn physical(item: ItemSourceView<'_>) -> PhysicalFacts<'_> {
-    macro_rules! physical {
-        ($source:expr) => {
-            $source
-                .system
-                .as_value()
-                .map_or_else(PhysicalFacts::default, |system| PhysicalFacts {
-                    parent: system.container_id.as_value().map(String::as_str),
-                    carry: system
-                        .equipped
-                        .as_value()
-                        .and_then(|equipped| equipped.carry_type.as_value())
-                        .copied(),
-                    capacity: None,
-                })
-        };
-    }
-    use ItemSourceView as Item;
-    match item {
-        Item::AmmoSource(source) => physical!(source),
-        Item::ArmorSource(source) => physical!(source),
-        Item::BookSource(source) => physical!(source),
-        Item::ConsumableSource(source) => physical!(source),
-        Item::ContainerSource(source) => {
-            let mut facts = physical!(source);
-            facts.capacity = source
-                .system
-                .as_value()
-                .and_then(|system| system.bulk.as_value()?.capacity.as_value());
-            facts
-        }
-        Item::EquipmentSource(source) => physical!(source),
-        Item::ShieldSource(source) => physical!(source),
-        Item::WeaponSource(source) => physical!(source),
-        Item::TreasureSource(source) => PhysicalFacts {
-            parent: source
-                .system
-                .as_value()
-                .and_then(|system| system.container_id.as_value())
-                .map(String::as_str),
-            ..PhysicalFacts::default()
-        },
-        _ => PhysicalFacts::default(),
-    }
-}
-
 fn add_nested_items<'a>(
     items: &mut Vec<owned::Occurrence<'a>>,
     record: &'a SourceBackedRecord,
@@ -849,7 +797,11 @@ fn activity_rows(
         .iter()
         .copied()
         .filter(|activity| activity.kind == Kind::Strike)
-        .map(activity_row)
+        .map(|activity| {
+            let mut row = activity_row(activity);
+            row.strike = Some(super::strikes::authored(activity));
+            row
+        })
         .collect();
     let actions = activities
         .iter()
@@ -923,7 +875,9 @@ pub(super) fn activity_row(activity: &atlas_app_model::ActorActivityView) -> She
             ("Usage", activity.usage.clone()),
             (
                 "Attack",
-                activity.attack.value.as_ref().map(ToString::to_string),
+                (activity.kind != atlas_app_model::ActorActivityKindView::Strike)
+                    .then(|| activity.attack.value.as_ref().map(ToString::to_string))
+                    .flatten(),
             ),
             (
                 "DC",
@@ -943,15 +897,6 @@ pub(super) fn activity_row(activity: &atlas_app_model::ActorActivityView) -> She
             ),
             ("Preparation", activity.preparation.value.clone()),
             (
-                "Rank",
-                activity
-                    .authored_cast_rank
-                    .value
-                    .as_ref()
-                    .or(activity.base_rank.value.as_ref())
-                    .map(ToString::to_string),
-            ),
-            (
                 "Focus pool",
                 activity
                     .focus_capacity
@@ -961,15 +906,6 @@ pub(super) fn activity_row(activity: &atlas_app_model::ActorActivityView) -> She
             ),
         ],
     );
-    for damage in activity.damage.value.iter().flatten() {
-        if let Some(formula) = &damage.formula.value {
-            let display = damage.damage_type.value.as_ref().map_or_else(
-                || formula.clone(),
-                |kind| format!("{formula} {}", kind.label),
-            );
-            row.facts.push(fact_value("Damage", display));
-        }
-    }
     row
 }
 

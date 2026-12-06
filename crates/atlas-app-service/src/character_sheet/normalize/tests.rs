@@ -351,31 +351,316 @@ fn weapon_normalization_preserves_owned_runes_and_leaves_out_computed_attack() {
             .unwrap()
             .rows[0]
     };
-    let weapon = row("Weapons");
+    let weapon = row("Weapons").equipment_summary.as_ref().unwrap();
+    assert_eq!(weapon.identity.as_deref(), Some("+2 striking"));
+    assert_eq!(
+        weapon.properties.as_deref(),
+        Some("flaming · custom Rune · Low-grade cold iron")
+    );
+    let strike = row("Strikes").strike.as_ref().unwrap();
     assert!(
-        weapon
+        strike
+            .damage
+            .iter()
+            .any(|fact| fact.label == "Weapon damage" && fact.value == "2d8+4 slashing")
+    );
+}
+
+#[test]
+fn imported_equipment_material_formats_only_admitted_values() {
+    let source = json!({"success": true, "build": {
+        "name": "Smith", "level": 4,
+        "weapons": [
+            {"name": "Sword", "mat": "mYth-Alloy", "grade": "custom/GrAde"},
+            {"name": "Hammer", "mat": "Cold Iron", "grade": "forged/Grade"}
+        ],
+        "armor": [
+            {"name": "Mail", "mat": "Adamantine", "grade": "High"},
+            {"name": "Shield", "prof": "shield", "mat": "cold-Iron", "grade": "mY/Grade"}
+        ]
+    }})
+    .to_string();
+    let parsed = read_sheet(&source).unwrap();
+    let sheet = super::super::prepare_import(&parsed, &source, None, None).unwrap();
+    let row = |label| {
+        sheet
+            .sections
+            .iter()
+            .flat_map(|section| &section.groups)
+            .flat_map(|group| &group.rows)
+            .find(|row| row.label == label)
+            .unwrap()
+    };
+    let fact = |row: &atlas_app_model::SheetRowView, label| {
+        row.facts
+            .iter()
+            .find(|fact| fact.label == label)
+            .map(|fact| fact.value.clone())
+    };
+    let properties = |label| {
+        row(label)
+            .equipment_summary
+            .as_ref()
+            .and_then(|summary| summary.properties.as_deref())
+    };
+
+    assert_eq!(properties("Sword"), None);
+    assert_eq!(
+        fact(row("Sword"), "Material").as_deref(),
+        Some("mYth-Alloy")
+    );
+    assert_eq!(fact(row("Sword"), "Grade").as_deref(), Some("custom/GrAde"));
+    assert_eq!(properties("Hammer"), Some("Cold iron"));
+    assert_eq!(fact(row("Hammer"), "Material"), None);
+    assert_eq!(
+        fact(row("Hammer"), "Grade").as_deref(),
+        Some("forged/Grade")
+    );
+    assert_eq!(properties("Mail"), Some("High-grade adamantine"));
+    assert_eq!(properties("Shield"), None);
+    assert_eq!(
+        fact(row("Shield"), "Material").as_deref(),
+        Some("cold-Iron")
+    );
+    assert_eq!(fact(row("Shield"), "Grade").as_deref(), Some("mY/Grade"));
+}
+
+#[test]
+fn imported_strikes_and_owned_items_agree_on_valid_dice() {
+    use atlas_search::test_support::{
+        ReferencePreparation, hash, input, open_input_fixture, record, reference_inventory_identity,
+    };
+
+    let mut index = input(
+        vec![record(
+            "equipment",
+            "Item",
+            json!({
+                "_id":"testHammer000000","name":"Warhammer","type":"weapon",
+                "system":{"damage":{"dice":1,"die":"d8","damageType":"bludgeoning"}}
+            }),
+        )],
+        false,
+    );
+    let (expected_entry_count, entry_keys_sha256) =
+        reference_inventory_identity(std::iter::empty()).unwrap();
+    index.context.reference_preparation = Some(ReferencePreparation {
+        source_package: Some("pf2e".into()),
+        pack_systems: [("equipment".into(), Some("pf2e".into()))].into(),
+        recipe: "test/v1".into(),
+        input_hash: hash(b"weapon-dice-test"),
+        coverage: atlas_search::ReferenceCoverage::Complete,
+        expected_entry_count,
+        entry_keys_sha256,
+    });
+    let (retrieval, _artifact) = open_input_fixture(index).unwrap();
+    let raw = json!({"success":true,"build":{"name":"Martial","level":4,"weapons":[
+        {"name":"Warhammer","display":"Uncounted","die":"d8","str":"Greater Striking","damageType":"B","damageBonus":3},
+        {"name":"Warhammer","display":"Explicit","die":"2d8","str":"Greater Striking","damageType":"B","damageBonus":-1},
+        {"name":"Warhammer","display":"Leading zero","die":"d08","str":"Greater Striking","damageType":"B","damageBonus":3},
+        {"name":"Warhammer","display":"Extra sign","die":"d+8","str":"Greater Striking","damageType":"B","damageBonus":3},
+        {"name":"Warhammer","display":"Inventor","die":"d8","str":"Greater Striking","damageType":"B","damageBonus":3,"isInventor":true},
+        {"name":"Warhammer","display":"Increased","die":"d8","str":"Greater Striking","damageType":"B","damageBonus":3,"increasedDice":null},
+        {"name":"Warhammer","display":"Explicit inventor","die":"2d8","damageType":"B","damageBonus":3,"isInventor":true},
+        {"name":"Warhammer","display":"Custom","die":"2d8+1d4","damageType":"Custom damage"},
+        {"name":"Warhammer","display":"Blank","damageType":"  "}
+    ]}}).to_string();
+    let parsed = read_sheet(&raw).unwrap();
+    let model = pathbuilder(&parsed, None, Some(&retrieval)).unwrap();
+    let sheet =
+        super::super::prepare_normalized_import(&parsed, &model, &raw, None, Some(&retrieval))
+            .unwrap();
+    let strikes = sheet
+        .sections
+        .iter()
+        .flat_map(|section| &section.groups)
+        .find(|group| group.label == "Strikes")
+        .unwrap();
+    assert_eq!(strikes.rows.len(), 8);
+    for (row, (label, damage)) in strikes.rows.iter().zip([
+        ("Uncounted", vec![("Weapon damage", "3d8+3 bludgeoning")]),
+        ("Explicit", vec![("Weapon damage", "2d8-1 bludgeoning")]),
+        (
+            "Leading zero",
+            vec![
+                ("Damage die", "d08"),
+                ("Damage bonus", "+3"),
+                ("Damage type", "Bludgeoning"),
+            ],
+        ),
+        (
+            "Extra sign",
+            vec![
+                ("Damage die", "d+8"),
+                ("Damage bonus", "+3"),
+                ("Damage type", "Bludgeoning"),
+            ],
+        ),
+        (
+            "Inventor",
+            vec![
+                ("Damage die", "d8"),
+                ("Damage bonus", "+3"),
+                ("Damage type", "Bludgeoning"),
+            ],
+        ),
+        (
+            "Increased",
+            vec![
+                ("Damage die", "d8"),
+                ("Damage bonus", "+3"),
+                ("Damage type", "Bludgeoning"),
+            ],
+        ),
+        (
+            "Explicit inventor",
+            vec![("Weapon damage", "2d8+3 bludgeoning")],
+        ),
+        (
+            "Custom",
+            vec![("Damage die", "2d8+1d4"), ("Damage type", "Custom damage")],
+        ),
+    ]) {
+        assert_eq!(row.label, label);
+        assert_eq!(
+            row.strike
+                .as_ref()
+                .unwrap()
+                .damage
+                .iter()
+                .map(|fact| (fact.label.as_str(), fact.value.as_str()))
+                .collect::<Vec<_>>(),
+            damage,
+            "{label}"
+        );
+    }
+    for (index, item) in model.actor.items.as_value().unwrap().iter().enumerate() {
+        let ItemSourcePF2e::WeaponSource(weapon) = item else {
+            panic!("expected weapon");
+        };
+        let die = weapon
+            .system
+            .as_value()
+            .and_then(|system| system.damage.as_value())
+            .and_then(|damage| damage.die.as_value());
+        assert_eq!(die.is_some(), matches!(index, 0 | 1 | 4 | 5 | 6), "{index}");
+    }
+}
+
+#[test]
+fn checked_recipe_links_skip_sheet_measurements_and_keep_report_facts() {
+    use super::super::import_report::ImportExport;
+    use atlas_app_model::{CharacterSection, SheetFactRole, SheetGroupKind};
+    use atlas_search::test_support::{
+        ReferencePreparation, hash, input, open_input_fixture, record, reference_inventory_identity,
+    };
+
+    let mut index = input(
+        vec![
+            record(
+                "equipment",
+                "Item",
+                json!({
+                    "_id":"testPack00000000","name":"Backpack","type":"backpack",
+                    "system":{"bulk":{"value":0.1,"capacity":4}}
+                }),
+            ),
+            record(
+                "equipment",
+                "Item",
+                json!({
+                    "_id":"testedShield0000","name":"Sturdy Shield","type":"shield",
+                    "system":{"bulk":{"value":2},"hardness":8,"hp":{"max":64}}
+                }),
+            ),
+            record(
+                "equipment",
+                "Item",
+                json!({
+                    "_id":"testPotion000000","name":"Healing Potion","type":"consumable",
+                    "system":{"bulk":{"value":0.1}}
+                }),
+            ),
+        ],
+        false,
+    );
+    let (expected_entry_count, entry_keys_sha256) =
+        reference_inventory_identity(std::iter::empty()).unwrap();
+    index.context.reference_preparation = Some(ReferencePreparation {
+        source_package: Some("pf2e".into()),
+        pack_systems: [("equipment".into(), Some("pf2e".into()))].into(),
+        recipe: "test/v1".into(),
+        input_hash: hash(b"recipe-link-test"),
+        coverage: atlas_search::ReferenceCoverage::Complete,
+        expected_entry_count,
+        entry_keys_sha256,
+    });
+    let (retrieval, _artifact) = open_input_fixture(index).unwrap();
+    let raw = json!({"success":true, "build":{"name":"Alchemist","level":4,"formula":[{
+        "type":"general","known":["Backpack","Sturdy Shield","Healing Potion","Backpack","Unknown recipe"]
+    }]}}).to_string();
+    let export = ImportExport::read(&raw).unwrap();
+    let sheet = super::super::prepare_import(&export.parsed, &raw, None, Some(&retrieval)).unwrap();
+    let recipe = sheet
+        .sections
+        .iter()
+        .flat_map(|section| &section.groups)
+        .find(|group| group.kind == Some(SheetGroupKind::Formulas))
+        .unwrap();
+    let report = export
+        .selected_groups(None, Some(&retrieval), &[CharacterSection::Crafting])
+        .unwrap();
+    let report = &report[&CharacterSection::Crafting][0];
+    assert_eq!(recipe.label, report.label);
+    let expected = [
+        ("Backpack", Some("equipment:testPack00000000")),
+        ("Sturdy Shield", Some("equipment:testedShield0000")),
+        ("Healing Potion", Some("equipment:testPotion000000")),
+        ("Backpack", Some("equipment:testPack00000000")),
+        ("Unknown recipe", None),
+    ];
+    for group in [recipe, report] {
+        let links = group
+            .rows
+            .iter()
+            .map(|row| {
+                (
+                    row.label.as_str(),
+                    row.record_key.as_ref().map(ToString::to_string),
+                )
+            })
+            .collect::<Vec<_>>();
+        let links = links
+            .iter()
+            .map(|(label, key)| (*label, key.as_deref()))
+            .collect::<Vec<_>>();
+        assert_eq!(links, expected);
+    }
+    assert!(recipe.rows.iter().all(|row| row.facts.is_empty()));
+    for (row, expected) in report.rows.iter().zip([
+        vec![("Base item Bulk", "0.1"), ("Base container capacity", "4")],
+        vec![
+            ("Base item Bulk", "2"),
+            ("Base shield Hardness", "8"),
+            ("Base shield maximum HP", "64"),
+        ],
+        vec![("Base item Bulk", "0.1")],
+        vec![("Base item Bulk", "0.1"), ("Base container capacity", "4")],
+        vec![],
+    ]) {
+        let facts = row
             .facts
             .iter()
-            .any(|fact| fact.label == "Runes" && fact.value == "flaming")
-    );
-    assert!(
-        weapon
-            .facts
-            .iter()
-            .any(|fact| fact.label == "Other runes" && fact.value == "custom Rune")
-    );
-    assert!(
-        weapon
-            .facts
-            .iter()
-            .any(|fact| fact.label == "Potency" && fact.value == "+2")
-    );
-    assert!(
-        row("Strikes")
-            .facts
-            .iter()
-            .any(|fact| fact.label == "Damage die" && fact.value == "2d8")
-    );
+            .map(|fact| (fact.label.as_str(), fact.value.as_str()))
+            .collect::<Vec<_>>();
+        assert_eq!(facts, expected, "{}", row.label);
+        assert!(
+            row.facts
+                .iter()
+                .all(|fact| fact.role == Some(SheetFactRole::ItemDefinition))
+        );
+    }
+    assert_ne!(recipe.rows[0].occurrence_id, recipe.rows[3].occurrence_id);
 }
 
 #[test]
@@ -400,7 +685,7 @@ fn an_equipment_name_cannot_supply_a_definition_for_an_imported_container() {
                 "Item",
                 json!({
                     "_id": "testPack00000000", "type": "backpack", "name": "Scout Pack",
-                    "system": {"bulk": {"value": 1, "capacity": 4}},
+                    "system": {"bulk": {"value": 0.1, "capacity": 4}},
                 }),
             ),
         ],
@@ -455,9 +740,12 @@ fn an_equipment_name_cannot_supply_a_definition_for_an_imported_container() {
             .facts
             .iter()
             .any(|fact| fact.role == Some(SheetFactRole::ItemDefinition)
-                && fact.label == "Base container capacity"
+                && fact.label == "Capacity"
                 && fact.value == "4")
     );
+    assert!(scout.facts.iter().any(|fact| fact.label == "Bulk"
+        && fact.role == Some(SheetFactRole::ItemDefinition)
+        && fact.display_value.as_deref() == Some("L")));
 }
 
 #[test]

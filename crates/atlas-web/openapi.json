@@ -21792,6 +21792,17 @@
         ],
         "type": "object"
       },
+      "SheetEquipmentSummaryView": {
+        "properties": {
+          "identity": {
+            "type": "string"
+          },
+          "properties": {
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
       "SheetFactRole": {
         "enum": [
           "quantity",
@@ -21903,6 +21914,9 @@
           "action_cost": {
             "$ref": "#/components/schemas/ActionCostView"
           },
+          "equipment_summary": {
+            "$ref": "#/components/schemas/SheetEquipmentSummaryView"
+          },
           "facts": {
             "items": {
               "$ref": "#/components/schemas/SheetFactView"
@@ -21926,6 +21940,9 @@
           },
           "record_key": {
             "$ref": "#/components/schemas/RecordKey"
+          },
+          "strike": {
+            "$ref": "#/components/schemas/SheetStrikeView"
           },
           "summary_help": {
             "$ref": "#/components/schemas/ReferenceHelpView"
@@ -22071,6 +22088,12 @@
           "max_hp": {
             "$ref": "#/components/schemas/SheetTotalView"
           },
+          "movement": {
+            "items": {
+              "$ref": "#/components/schemas/SheetRowView"
+            },
+            "type": "array"
+          },
           "shield": {
             "$ref": "#/components/schemas/SheetShieldView"
           },
@@ -22079,6 +22102,24 @@
             "type": "integer"
           }
         },
+        "type": "object"
+      },
+      "SheetStrikeView": {
+        "properties": {
+          "attack": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "damage": {
+            "items": {
+              "$ref": "#/components/schemas/SheetFactView"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "damage"
+        ],
         "type": "object"
       },
       "SheetTotalBasis": {

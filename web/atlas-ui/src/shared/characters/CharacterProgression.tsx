@@ -5,7 +5,12 @@ import type {
   SheetGroupView,
   SheetRowView,
 } from "../../generated/atlas";
-import { SheetFacts, SheetLabel, type SheetPresentation } from "./CharacterSheetParts";
+import {
+  findHit,
+  SheetFacts,
+  SheetLabel,
+  type SheetPresentation,
+} from "./CharacterSheetParts";
 
 function isSourceFact(fact: SheetFactView) {
   return fact.role === undefined;
@@ -33,14 +38,14 @@ export function CharacterProgression({
             </label>
           )}
           <ol className="character-progression__levels">
-            {levels.map((group, index) => (
-              <li key={index}>
+            {levels.map((group) => (
+              <li key={group.label}>
                 <section className="character-progression__level">
                   <h3>{group.label}</h3>
                   <ul className="character-progression__choices">
                     {group.rows.map((row, index) => (
                       <FeatRow
-                        key={index}
+                        key={row.occurrence_id ?? index}
                         row={row}
                         showSources={showSources}
                         {...presentation}
@@ -55,12 +60,20 @@ export function CharacterProgression({
       )}
       {supporting.length > 0 && (
         <div className="character-progression__support">
-          {supporting.map((group, index) => (
-            <section key={index}>
+          {supporting.map((group) => (
+            <section key={group.label}>
               <h3>{group.label}</h3>
-              <ul className="character-progression__support-rows">
+              <ul
+                className={`character-progression__support-rows${group.kind === "ability_boosts" ? " character-progression__boost-rows" : ""}`}
+              >
                 {group.rows.map((row, index) => (
-                  <li key={index}>
+                  <li
+                    key={row.occurrence_id ?? index}
+                    data-character-find-hit={findHit(
+                      presentation.highlightedRowId,
+                      row.occurrence_id,
+                    )}
+                  >
                     <span>
                       <SheetLabel row={row} {...presentation} />
                     </span>
@@ -87,7 +100,12 @@ function FeatRow({
   const choice = row.facts.find((fact) => fact.role === "choice");
   const category = row.facts.find((fact) => fact.role === "category");
   return (
-    <li>
+    <li
+      data-character-find-hit={findHit(
+        presentation.highlightedRowId,
+        row.occurrence_id,
+      )}
+    >
       <div className="character-progression__choice-heading">
         <h4>
           <SheetLabel row={row} {...presentation} />

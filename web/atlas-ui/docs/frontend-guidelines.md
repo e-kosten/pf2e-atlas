@@ -2153,19 +2153,46 @@ belongs with its heading, distinct from actual items with the same name.
 Progression lists feats by level with the selected option beside the feat name
 and its category in secondary text. **Show feat sources** reveals the slot and
 selection details on their respective feats. Special abilities and ability
-boosts have separate supporting sections.
+boosts have separate supporting sections. Use full ability names for known
+boosts and flaws.
 
 Use the available pane width for reflow. A single equipment or storage group
 fills its track; reserve a second column only when there is content for it.
-Keep quantity and state labels readable when ledger rows stack on narrow panes.
-Sheet reading text uses a relative 16px main/14px detail scale with stronger
-section headings; links inherit their local text size and Ant controls keep
-their standard sizing.
+Align Bulk below quantity at the right edge. Keep carry state beside the item
+identity on narrow panes. Put fundamental runes on the weapon or armor identity line.
+Keep property runes and material visible as a secondary line, including for
+equipment in containers. In Actions,
+align attack and damage on wide sheets and keep them with the strike name on
+narrow sheets. The sheet distinguishes a complete weapon damage expression
+from available partial facts and an authored item's base damage.
+
+Let the sheet flow within its host's one scrolling reading area. Keep tabs
+sticky only on a roomy saved page so the identity and status can scroll away.
+Show known HP, AC and Speed as compact peers and let shield durability wrap as
+its own group. Show available Base and Bonus values inline as Movement when
+the export has no total Speed. Find reveals and highlights the exact occurrence
+independently of keyboard focus. Land within the host's scroller, using the
+document viewport on a standalone published sheet. A result in Status leaves the active tab
+selected. Use the same HP and AC search terms for the corresponding Checks
+fallbacks. Index the visible result name, section and context alongside aliases
+such as equipment summary text. Keep an open Prepared spells panel on a same-character
+refresh when the original caster slot still has matching content that is unique
+among the prepared casters in both responses.
+Keep matches usable while the displayed sheet refreshes. Clear the selected
+match when the replacement arrives and restore focus only if the match still
+owned it.
 
 Lead Checks with attributes. Place Perception and saves above the alphabetical
-Skills list. Show the contributing ability by name in modifier breakdowns.
+skill ledger and separate Lore with a divider and a semantic group name. Show
+known untrained modifiers and name the contributing ability in explanations.
 Place the key ability and biographical facts in Profile. Keep imported name or
 level differences visible when the saved character has been edited.
+
+Group Proficiencies by category and align the ranks. Indent specific
+proficiencies below their category when it has a rank row. A standalone entry
+keeps its category visible, and Find includes the category for either entry.
+Lead Companions with each name, species and role. Use the recorded advancement,
+specializations and armor to complete the entry.
 
 In Magic, read each caster’s ordinary spells by rank. When that caster also has
 preparations, put **Prepared at export** after the list in one bordered Ant
