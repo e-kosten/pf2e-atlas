@@ -533,11 +533,13 @@ test("restores an expanded Graph through preview history, a full record and Sear
 
   await page.getByRole("link", { name: "Search", exact: true }).click();
   await expect(page).toHaveURL(/\/search(?:[?#]|$)/);
+  await expect(page.getByRole("combobox", { name: "Search records" })).toBeVisible();
   await page.goBack();
   await restoredGraph();
   await expect(link).toBeFocused();
   await page.goForward();
   await expect(page).toHaveURL(/\/search(?:[?#]|$)/);
+  await expect(page.getByRole("combobox", { name: "Search records" })).toBeVisible();
   await page.goBack();
   await restoredGraph();
 });
