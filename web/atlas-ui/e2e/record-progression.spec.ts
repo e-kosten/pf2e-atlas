@@ -2722,12 +2722,13 @@ test("keeps the two-skill requirement together when expanding a dependent feat",
       exact: true,
     }),
   ).toBeVisible();
-  await expect(explore.getByText("Also requires", { exact: true })).toBeVisible();
-  await expect(
-    explore.getByText("Legendary in either Arcana or Nature and master in the other", {
-      exact: true,
-    }),
-  ).toBeVisible();
+  const sage = explore.getByRole("listitem").filter({
+    has: page.getByRole("link", { name: "Halcyon Spellcasting Sage", exact: true }),
+  });
+  await expect(sage.getByText("Also requires", { exact: true })).toBeVisible();
+  await expect(sage).toContainText(
+    "Legendary in either Arcana or Nature and master in the other",
+  );
 });
 
 test("keeps Read visible until the progression results and tabs are ready", async ({
@@ -2746,6 +2747,8 @@ test("keeps Read visible until the progression results and tabs are ready", asyn
     await route.continue();
   });
   await page.route("**/api/records/progression", async (route) => {
+    const { record_key, read }: ProgressionRequest = route.request().postDataJSON();
+    if (record_key !== FIREBALL || read.kind !== "overview") return route.continue();
     overviewRequests++;
     overviewStarted.resolve();
     await overview.promise;
@@ -3183,12 +3186,9 @@ test("opens Powerful Fist in the drawer and shows the reverse alternative on tou
     ).toBeVisible();
 
     await expect(reverse.getByText("Prerequisites", { exact: true })).toBeVisible();
-    await expect(
-      reverse.getByText("Expert in unarmed attacks", { exact: true }),
-    ).toBeVisible();
-    await expect(
-      reverse.getByText("member of a House of Perfection", { exact: true }),
-    ).toBeVisible();
+    await expect(reverse).toContainText(
+      "Powerful Fist or Expert in unarmed attacks) and member of a House of Perfection",
+    );
   } finally {
     await context.close();
   }
@@ -3308,12 +3308,13 @@ test("keeps downward branches open through a drawer and an exact Graph handoff",
   await page.goto("/records/" + BATTLE_MEDICINE);
   await page.getByRole("button", { name: "Progression", exact: true }).press("Enter");
   const explore = page.getByRole("region", { name: "Explore record", exact: true });
-  await explore
+  const godlessHealing = explore.getByRole("listitem").filter({
+    has: page.getByRole("link", { name: "Godless Healing", exact: true }),
+  });
+  await godlessHealing
     .getByRole("button", { name: "Expand Godless Healing", exact: true })
     .click();
-  await expect(
-    explore.getByText("can't have a patron deity", { exact: true }),
-  ).toBeVisible();
+  await expect(godlessHealing).toContainText("can't have a patron deity");
   await expect(
     explore.getByRole("link", { name: "Mortal Healing", exact: true }),
   ).toBeVisible();
@@ -3376,9 +3377,7 @@ test("keeps downward branches open through a drawer and an exact Graph handoff",
       exact: true,
     }),
   ).toBeVisible();
-  await expect(
-    explore.getByText("can't have a patron deity", { exact: true }),
-  ).toBeVisible();
+  await expect(godlessHealing).toContainText("can't have a patron deity");
 
   await page.goForward();
   await expect(explore.locator(".progression-graph__viewport")).toBeVisible();
