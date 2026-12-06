@@ -5,6 +5,29 @@ per project, alongside interaction and transition assertions. References are
 separated by OS and project; keep the pinned Playwright version, viewport, theme
 and fixture state identical. See CONTRIBUTING.md for deliberate capture/review.
 
+## Characters menu in global navigation
+
+The Characters menu adds a chevron and moves the neighboring Reference menu on
+desktop. Each platform needed 37 updated frames. Three phone WebKit precedence
+frames start below the toolbar and are pixel-identical. The reviewed Chromium
+differences outside the toolbar are limited to small color changes on existing
+edges. Encounter values, focus indicators, and geometry match the previous
+references.
+
+The macOS 27.2.1 arm64 capture used commit `aee8f5215` and Playwright 1.65.0.
+The fixture SHA-256 was
+`cce610dd77e2056b88ccd56a4cf59b7638bf2cdf41691e5b5a61adb18cdc7138`.
+All 12 ordinary comparison cases passed across Chromium and WebKit with
+snapshot updates disabled.
+
+The [Ubuntu 24.04 x64 capture](https://github.com/e-kosten/pf2e-atlas/actions/runs/47700906693)
+used Playwright 1.65.0 and the authenticated fixture from
+[PR CI](https://github.com/e-kosten/pf2e-atlas/actions/runs/47699194453).
+Its merge candidate was `57982a1b8b5a376c605043b99c16ea917909239b`, with fixture SHA-256
+`ded894f07247c025fc6559903a028ab7612b99b9a6a97b18aef8cac880dde9d9`.
+The frontend index SHA-256 matches the macOS capture
+(`66f26d6438ac7afe83d581422e3ebf630a8781526628ac0d38b878a652e9e5eb`).
+
 ## Reference in global navigation
 
 The header includes Reference beside Characters on desktop and in the top row
