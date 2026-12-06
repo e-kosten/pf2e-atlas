@@ -1891,7 +1891,7 @@ fn character_inventory_distinguishes_container_metadata_and_retains_zero_and_unk
         container.rows[0].kind,
         Some(SheetRowKind::ContainerMetadata)
     );
-    assert_eq!(container.rows[0].facts[0].value, "No");
+    assert!(container.rows[0].facts.is_empty());
     assert_eq!(container.rows[1].label, "Container");
     assert!(container.rows[1].kind.is_none());
     assert!(
@@ -1913,6 +1913,7 @@ fn character_inventory_distinguishes_container_metadata_and_retains_zero_and_unk
         .unwrap();
     assert_eq!(empty.rows.len(), 1);
     assert_eq!(empty.label, "Backpack (2)");
+    assert!(empty.rows[0].facts.is_empty());
     assert!(
         groups
             .iter()
