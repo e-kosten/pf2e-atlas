@@ -1,3 +1,4 @@
+import { recordProgressionRoot } from "./recordExploreQueries";
 import { useContext } from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createMemoryHistory } from "@tanstack/react-router";
@@ -147,7 +148,7 @@ function setup(key: string, onReload?: () => void) {
             onReload={onReload}
             explore={
               <RecordProgression
-                detail={detail}
+                detail={recordProgressionRoot(detail)}
                 onReference={onReference}
                 onReload={onReload}
               />
@@ -209,7 +210,7 @@ function setupGraph(incoming: ProgressionPathEntryView[] = []) {
     <QueryClientProvider client={client}>
       <RouterTestContext router={router}>
         <ProgressionGraph
-          detail={detail}
+          detail={recordProgressionRoot(detail)}
           visit="graph"
           surface={{ current: null }}
           getScroller={() => null}

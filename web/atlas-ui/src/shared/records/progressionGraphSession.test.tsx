@@ -10,7 +10,10 @@ import type {
 import { detailFixture } from "../../test/fixtures";
 import type { GraphContents } from "./progressionGraphModel";
 import { useProgressionGraph } from "./progressionGraphSession";
-import type { ProgressionOverview } from "./recordExploreQueries";
+import {
+  recordProgressionRoot,
+  type ProgressionOverview,
+} from "./recordExploreQueries";
 import { rootNavigation } from "./useReferenceReading";
 
 const getProgression = vi.hoisted(() => vi.fn());
@@ -66,7 +69,12 @@ function runGraph(overview: ProgressionOverview) {
   const hook = renderHook(
     () =>
       useProgressionGraph(
-        { kind: "record", detail, overview, incomingSettled: true },
+        {
+          kind: "record",
+          detail: recordProgressionRoot(detail),
+          overview,
+          incomingSettled: true,
+        },
         "visit",
         surface,
       ),

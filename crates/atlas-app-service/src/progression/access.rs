@@ -526,11 +526,7 @@ fn forward(
                         slot(&route.mechanism),
                         Some(evidence.path.clone()),
                     );
-                    source.navigation.passage = offer_addresses
-                        .iter()
-                        .find(|(field, _)| field == &evidence.field)
-                        .and_then(|(_, paths)| paths.get(&evidence.path))
-                        .cloned();
+                    source.navigation.passage = offer_source_passage(&offer_addresses, evidence);
                     Some(source)
                 })
                 .collect();
@@ -559,7 +555,7 @@ type OfferSourceAddresses = Vec<(
     BTreeMap<String, atlas_domain::SourcePassageAddress>,
 )>;
 
-fn offer_source_addresses(
+pub(super) fn offer_source_addresses(
     retrieval: &AtlasRetrievalService,
     fields: &[SourceContentLocator],
 ) -> AppServiceResult<OfferSourceAddresses> {
@@ -588,6 +584,17 @@ fn offer_source_addresses(
         output.push((field.locator, paths));
     }
     Ok(output)
+}
+
+pub(super) fn offer_source_passage(
+    addresses: &OfferSourceAddresses,
+    evidence: &atlas_record::progression::access::JournalEvidence,
+) -> Option<atlas_domain::SourcePassageAddress> {
+    addresses
+        .iter()
+        .find(|(field, _)| field == &evidence.field)
+        .and_then(|(_, paths)| paths.get(&evidence.path))
+        .cloned()
 }
 
 fn unavailable() -> AppServiceError {

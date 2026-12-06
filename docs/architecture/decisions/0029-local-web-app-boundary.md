@@ -227,6 +227,12 @@ Non-browser clients may omit the request header. This is a local compatibility
 guard, not authentication or database-generation validation. Existing source and
 revision checks still apply independently.
 
+Standalone record Progression uses the generation-bound Overview read for its
+subject header and List or Graph initialization. The browser opts in to the
+header and reverse ancestry evidence. The same verified source occurrence can
+drive evidence links in both views. Opening the reader loads record detail and
+continues to use its own presentation contract.
+
 Participant PATCH permits an explicit Elite or Weak variant only for creatures.
 On a legacy hazard or PC, omitting the variant preserves it and an explicit
 Normal repairs it while preserving HP values and origin. These request checks

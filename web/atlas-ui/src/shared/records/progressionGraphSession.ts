@@ -14,10 +14,7 @@ import {
   useState,
   type RefObject,
 } from "react";
-import type {
-  ProgressionRequirementView,
-  RecordDetailView,
-} from "../../generated/atlas";
+import type { ProgressionRequirementView } from "../../generated/atlas";
 import { isArtifactGenerationChanged } from "../queries/referenceQueries";
 import { revealGraphCard, type GraphCamera } from "./progressionGraphCamera";
 import { progressionConnectorsAreClear } from "./progressionGraphConnectors";
@@ -67,6 +64,7 @@ import {
 import { progressionVisitKey, progressionVisitQueryOptions } from "./progressionVisit";
 import {
   progressionQuery,
+  type ProgressionRecordRoot,
   requirementConnectionsQuery,
   type ProgressionOverview,
   type RequirementOverview,
@@ -152,7 +150,7 @@ type BranchRead = {
 export type ProgressionGraphRoot =
   | {
       kind: "record";
-      detail: RecordDetailView;
+      detail: ProgressionRecordRoot;
       overview?: ProgressionOverview;
       incoming?: Extract<GraphBranchPage, { kind: "graph" }>["page"];
       incomingSettled: boolean;
@@ -181,7 +179,7 @@ const initialView: SavedView = {};
 export function canRestoreGraph(
   client: QueryClient,
   visit: string,
-  detail: RecordDetailView,
+  detail: ProgressionRecordRoot,
 ) {
   const saved = client.getQueryData<SavedView>(
     progressionVisitKey(visit, detail.artifact_generation, detail.selected, "graph"),

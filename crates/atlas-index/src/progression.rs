@@ -3,8 +3,9 @@
 use crate::{IndexError, SqliteIndexReader, progression_families::ANCESTRY_FEAT_LEVEL};
 use atlas_domain::RecordKey;
 use atlas_record::progression::{
-    CastingRequirement, FixedSkillGrant, PrerequisiteClause, PrerequisiteEvidence,
-    PrerequisiteExpression, ProgressionRecord, ProgressionSubject, is_standalone_casting_operand,
+    AncestryFeatAccess, CastingRequirement, FixedSkillGrant, PrerequisiteClause,
+    PrerequisiteEvidence, PrerequisiteExpression, ProgressionRecord, ProgressionSubject,
+    is_standalone_casting_operand,
 };
 use atlas_record::source_record::{SourceBackedRecord, SourceContentOutcome, SourceContentStatus};
 use rusqlite::{Connection, OptionalExtension, params};
@@ -36,11 +37,7 @@ const ANCESTRY_FEAT_MATCH: &str = "r.source_type='feat' AND EXISTS(
 const CURRENT_SYSTEM_PACK: &str = "NOT EXISTS(
     SELECT 1 FROM json_each(?2) scope WHERE scope.key=r.pack_id AND scope.value IS NOT 'pf2e'
 )";
-const HERITAGE_ACCESS_MATCH: &str = "EXISTS(
-    SELECT 1 FROM json_each(pool.ancestry_access_json) access
-    JOIN trait_members tm ON tm.value=json_extract(access.value,'$.trait_key')
-    WHERE tm.record_key=r.key AND tm.owners_json='[]' AND tm.lookup_member=1
-)";
+pub(crate) const ROOT_ANCESTRY_TRAIT_MEMBER: &str = "tm.owners_json='[]' AND tm.lookup_member=1";
 const ANCESTRY_FEAT_POOL_FROM: &str = "FROM trait_members tm
     JOIN records r ON r.key=tm.record_key
     WHERE tm.value=?1 AND tm.owners_json='[]' AND tm.lookup_member=1";
@@ -271,20 +268,54 @@ impl SqliteIndexReader {
         key: &RecordKey,
         offset: usize,
         limit: usize,
-    ) -> Result<ProgressionPage<RecordKey>, IndexError> {
-        self.read_progression_keys(
-            &format!(
-                "SELECT heritage.key FROM record_progression pool
+        include_evidence: bool,
+    ) -> Result<ProgressionPage<(RecordKey, Vec<AncestryFeatAccess>)>, IndexError> {
+        let requested = query_limit(limit)?;
+        let Some(packs) = self.ancestry_feat_pool_packs()? else {
+            return Ok(page(Vec::new(), limit));
+        };
+        self.count_statement();
+        let connection = self.native()?;
+        let matches = "tm.value=json_extract(access.value,'$.trait_key') AND tm.record_key=?1";
+        let statement_sql = format!(
+            "WITH providers AS MATERIALIZED (
+                SELECT heritage.key, heritage.name_lookup_key, pool.ancestry_access_json
+                FROM record_progression pool
                 JOIN records heritage ON heritage.record_id=pool.record_id
                 JOIN records r ON r.key=?1
-                WHERE pool.ancestry_access_json IS NOT NULL AND {ANCESTRY_FEAT_MATCH} AND {HERITAGE_ACCESS_MATCH} AND {CURRENT_SYSTEM_PACK}
-                ORDER BY heritage.name_lookup_key, heritage.key LIMIT ?3 OFFSET ?4"
-            ),
-            &key.to_string(),
+                WHERE pool.ancestry_access_json IS NOT NULL
+                  AND {ANCESTRY_FEAT_MATCH} AND {CURRENT_SYSTEM_PACK}
+                  AND EXISTS (
+                      SELECT 1 FROM json_each(pool.ancestry_access_json) access
+                      JOIN trait_members tm ON {matches}
+                      WHERE {ROOT_ANCESTRY_TRAIT_MEMBER}
+                  )
+                ORDER BY heritage.name_lookup_key, heritage.key LIMIT ?3 OFFSET ?4
+             )
+             SELECT provider.key, CASE WHEN ?5 THEN (
+                SELECT json_group_array(json(access.value))
+                FROM json_each(provider.ancestry_access_json) access
+                WHERE EXISTS (
+                    SELECT 1 FROM trait_members tm
+                    WHERE {matches} AND {ROOT_ANCESTRY_TRAIT_MEMBER}
+                )
+             ) ELSE '[]' END
+             FROM providers provider ORDER BY provider.name_lookup_key, provider.key"
+        );
+        let mut statement = connection.prepare_cached(&statement_sql)?;
+        let mut rows = statement.query(params![
+            key.to_string(),
+            packs,
+            requested,
             offset,
-            limit,
-            None,
-        )
+            include_evidence
+        ])?;
+        let mut entries = Vec::new();
+        while let Some(row) = rows.next()? {
+            let json: String = row.get(1)?;
+            entries.push((indexed_key(row.get(0)?)?, serde_json::from_str(&json)?));
+        }
+        Ok(page(entries, limit))
     }
 
     fn read_progression_keys(

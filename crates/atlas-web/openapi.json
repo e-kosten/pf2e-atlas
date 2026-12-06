@@ -15184,6 +15184,33 @@
         ],
         "type": "object"
       },
+      "ProgressionAncestryEvidenceView": {
+        "properties": {
+          "location": {
+            "$ref": "#/components/schemas/ContentLocationView"
+          },
+          "pool": {
+            "type": "string"
+          },
+          "provider": {
+            "type": "string"
+          },
+          "source": {
+            "$ref": "#/components/schemas/RecordNavigationView"
+          },
+          "trait_key": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "provider",
+          "trait_key",
+          "pool",
+          "location",
+          "source"
+        ],
+        "type": "object"
+      },
       "ProgressionAvailableThroughView": {
         "properties": {
           "access_providers": {
@@ -15891,6 +15918,9 @@
           },
           "required_by": {
             "$ref": "#/components/schemas/ProgressionPageView"
+          },
+          "workspace_header": {
+            "$ref": "#/components/schemas/ProgressionWorkspaceHeaderView"
           }
         },
         "required": [
@@ -15904,6 +15934,13 @@
       },
       "ProgressionPageView": {
         "properties": {
+          "ancestry_evidence": {
+            "description": "Present only on opted-in reverse ancestry reads.",
+            "items": {
+              "$ref": "#/components/schemas/ProgressionAncestryEvidenceView"
+            },
+            "type": "array"
+          },
           "entries": {
             "items": {
               "$ref": "#/components/schemas/ProgressionEntryView"
@@ -16230,7 +16267,13 @@
         "oneOf": [
           {
             "properties": {
+              "include_ancestry_evidence": {
+                "type": "boolean"
+              },
               "include_first_pool": {
+                "type": "boolean"
+              },
+              "include_workspace_header": {
                 "type": "boolean"
               },
               "kind": {
@@ -16297,6 +16340,9 @@
           },
           {
             "properties": {
+              "include_ancestry_evidence": {
+                "type": "boolean"
+              },
               "kind": {
                 "enum": [
                   "available_through"
@@ -16330,6 +16376,9 @@
           },
           {
             "properties": {
+              "include_ancestry_evidence": {
+                "type": "boolean"
+              },
               "kind": {
                 "enum": [
                   "ancestry_routes"
@@ -16752,6 +16801,46 @@
           }
         ]
       },
+      "ProgressionRulesView": {
+        "oneOf": [
+          {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "class"
+                ],
+                "type": "string"
+              },
+              "navigation": {
+                "$ref": "#/components/schemas/RecordNavigationView"
+              }
+            },
+            "required": [
+              "navigation",
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "archetype"
+                ],
+                "type": "string"
+              },
+              "navigation": {
+                "$ref": "#/components/schemas/RecordNavigationView"
+              }
+            },
+            "required": [
+              "navigation",
+              "kind"
+            ],
+            "type": "object"
+          }
+        ]
+      },
       "ProgressionSubjectRead": {
         "oneOf": [
           {
@@ -16956,6 +17045,20 @@
         "required": [
           "path",
           "alternative"
+        ],
+        "type": "object"
+      },
+      "ProgressionWorkspaceHeaderView": {
+        "properties": {
+          "has_progression": {
+            "type": "boolean"
+          },
+          "rules": {
+            "$ref": "#/components/schemas/ProgressionRulesView"
+          }
+        },
+        "required": [
+          "has_progression"
         ],
         "type": "object"
       },

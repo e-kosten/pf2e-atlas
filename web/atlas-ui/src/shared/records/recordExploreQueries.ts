@@ -18,6 +18,7 @@ import type {
   ProgressionSubjectResult,
   ProgressionRead,
   ProgressionView,
+  RecordDetailView,
   RecordNavigationView,
 } from "../../generated/atlas";
 import {
@@ -126,6 +127,37 @@ export function progressionQuery<Read extends ProgressionRead>(
     staleTime: Infinity,
     retry: false,
   });
+}
+
+export type ProgressionRecordRoot = Pick<
+  RecordDetailView,
+  "artifact_generation" | "selected"
+> & {
+  record: Pick<RecordDetailView["record"], "record_key" | "title" | "level">;
+  progression: boolean;
+};
+
+export function recordProgressionRoot(detail: RecordDetailView): ProgressionRecordRoot {
+  const { artifact_generation, selected, record, progression } = detail;
+  const { record_key, title, level } = record;
+  return {
+    artifact_generation,
+    selected,
+    record: { record_key, title, level },
+    progression: Boolean(progression),
+  };
+}
+
+export function progressionOverviewQuery(
+  recordKey: string,
+  generation: string,
+  workspace = false,
+) {
+  return progressionQuery(recordKey, generation, {
+    kind: "overview",
+    include_ancestry_evidence: true,
+    ...(workspace ? { include_workspace_header: true } : {}),
+  } as const);
 }
 
 export function progressionAccessQuery(
@@ -271,7 +303,13 @@ export function progressionResultsQuery(
       const { result, companion_acquisition } = await loadProgression(
         recordKey,
         generation,
-        { ...read, offset: pageParam },
+        {
+          ...read,
+          offset: pageParam,
+          ...(read.kind === "ancestry_routes"
+            ? { include_ancestry_evidence: true }
+            : {}),
+        },
         signal,
       );
       const page =
@@ -307,10 +345,11 @@ export async function prepareProgressionList(
   generation: string,
   rememberedLevel?: number | null,
   heritageLevels?: Readonly<Record<string, number | null>>,
+  workspace = false,
 ) {
   const [familyView] = await Promise.all([
     client.fetchQuery(progressionFamilyQuery(recordKey, generation)),
-    client.fetchQuery(progressionQuery(recordKey, generation, { kind: "overview" })),
+    client.fetchQuery(progressionOverviewQuery(recordKey, generation, workspace)),
   ]);
   const family = familyView.result.contents;
   if (family.kind === "archetype" && family.offered_levels.length > 0) {
@@ -439,9 +478,7 @@ export async function prepareProgression(
   selection: RecordNavigationView,
   generation: string,
 ) {
-  const overview = progressionQuery(selection.record_key, generation, {
-    kind: "overview",
-  });
+  const overview = progressionOverviewQuery(selection.record_key, generation);
   const related = relatedRecordQueryOptions(selection, generation);
   const overviewRequest = client.fetchQuery(overview);
   const relatedRequest = client.fetchQuery(related);
@@ -453,14 +490,14 @@ export async function prepareProgression(
   const rejections = [result, tabs].flatMap((entry) =>
     entry.status === "rejected" ? [entry.reason as unknown] : [],
   );
+  const reload = rejections.find(progressionNeedsReload);
+  if (reload) throw reload;
   if (
     rejections.some(isCancelledError) ||
     queries.some((query) => !query || cache.get(query.queryHash) !== query)
   ) {
     throw new CancelledError();
   }
-  const reload = rejections.find(progressionNeedsReload);
-  if (reload) throw reload;
   if (tabs.status === "fulfilled" && tabs.value.artifact_generation !== generation) {
     throw changedGeneration();
   }

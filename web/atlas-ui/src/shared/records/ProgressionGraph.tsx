@@ -24,7 +24,7 @@ import {
 import { AtlasLink } from "../../app/AtlasLink";
 import { recordDestination } from "../../app/destinations";
 import { isPrimaryActivation } from "../../app/navigation";
-import type { RecordDetailView, RecordNavigationView } from "../../generated/atlas";
+import type { RecordNavigationView } from "../../generated/atlas";
 import {
   LoadingStatus,
   loadingFeedbackDelay,
@@ -92,6 +92,8 @@ import { ProgressionError } from "./ProgressionError";
 import {
   progressionNeedsReload,
   progressionQuery,
+  progressionOverviewQuery,
+  type ProgressionRecordRoot,
   type RequirementOverview,
 } from "./recordExploreQueries";
 import { ProgressionSubjectLink } from "./ProgressionSubjectLink";
@@ -137,7 +139,7 @@ type GraphProps = {
   onPrepared?: (error?: unknown, retry?: () => void) => void;
 };
 
-type Props = GraphProps & { detail: RecordDetailView };
+type Props = GraphProps & { detail: ProgressionRecordRoot };
 
 export default function ProgressionGraph(props: Props) {
   const { detail, onReload, reloadLabel, onList, onPrepared } = props;
@@ -146,9 +148,11 @@ export default function ProgressionGraph(props: Props) {
   const inheritedReference = useReferenceRecordNavigation();
   const onReference = props.onReference ?? inheritedReference;
   const overview = useQuery(
-    progressionQuery(detail.selected.record_key, detail.artifact_generation, {
-      kind: "overview",
-    }),
+    progressionOverviewQuery(
+      detail.selected.record_key,
+      detail.artifact_generation,
+      Boolean(props.workspace),
+    ),
   );
   const graphAvailable = Boolean(overview.data && detail.progression);
   const incoming = useQuery({

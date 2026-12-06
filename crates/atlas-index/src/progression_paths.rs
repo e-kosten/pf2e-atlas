@@ -281,13 +281,14 @@ fn connection_sql(
          FROM record_progression pool
          CROSS JOIN json_each(pool.ancestry_access_json) access
          CROSS JOIN trait_members tm ON tm.value=json_extract(access.value,'$.trait_key')
-                                    AND tm.owners_json='[]' AND tm.lookup_member=1
+                                    AND {root_member}
          CROSS JOIN records r ON r.key=tm.record_key
          CROSS JOIN records provider ON provider.record_id=pool.record_id
          JOIN eligible_packs pp ON pp.pack_id=provider.pack_id
          JOIN eligible_packs rp ON rp.pack_id=r.pack_id
          WHERE pool.ancestry_access_json IS NOT NULL AND {ancestry_feat}
-           AND r.record_id<>pool.record_id"
+           AND r.record_id<>pool.record_id",
+            root_member = crate::progression::ROOT_ANCESTRY_TRAIT_MEMBER,
         ));
     }
     if grants {

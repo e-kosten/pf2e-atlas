@@ -148,6 +148,8 @@ impl ProgressionOptions {
         Ok(match self.direction {
             Direction::Overview if self.offset.is_none() => ProgressionRead::Overview {
                 include_first_pool: true,
+                include_ancestry_evidence: false,
+                include_workspace_header: false,
             },
             Direction::Prerequisites if self.offset.is_none() => ProgressionRead::Prerequisites {},
             Direction::RequiredBy => ProgressionRead::RequiredBy {
@@ -156,8 +158,13 @@ impl ProgressionOptions {
             },
             Direction::AvailableThrough => match self.access_section {
                 Some(AccessSection::Providers) => ProgressionRead::AccessProviders { offset },
-                Some(AccessSection::Ancestry) => ProgressionRead::AncestryRoutes { offset },
-                None if self.offset.is_none() => ProgressionRead::AvailableThrough {},
+                Some(AccessSection::Ancestry) => ProgressionRead::AncestryRoutes {
+                    offset,
+                    include_ancestry_evidence: false,
+                },
+                None if self.offset.is_none() => ProgressionRead::AvailableThrough {
+                    include_ancestry_evidence: false,
+                },
                 None => return Err("Paging available-through requires --access-section.".into()),
             },
             Direction::IncomingConnections | Direction::OutgoingConnections => {
@@ -481,10 +488,41 @@ fn connection_heading(direction: ProgressionPathDirection) -> &'static str {
     }
 }
 
-fn connection_links(page: &ProgressionGraphPageView) {
-    for link in &page.links {
+fn connection_rows(
+    page: &ProgressionGraphPageView,
+    direction: ProgressionPathDirection,
+    limit: usize,
+) {
+    let links = page.links.iter().take(limit);
+    let records = page
+        .record_routes
+        .iter()
+        .take(limit.saturating_sub(links.len()));
+    let dependents = page
+        .dependents
+        .iter()
+        .take(limit.saturating_sub(links.len() + records.len()));
+    for link in links {
         line(2, &link.neighbor.label);
         connection_route(&link.route, 4);
+    }
+    for connection in records {
+        line(2, &connection.record.title);
+        if connection.access.is_empty() && direction == ProgressionPathDirection::Incoming {
+            line(4, "Named prerequisite");
+        }
+        for route in &connection.access {
+            connection_route(route, 4);
+        }
+        requirements(&connection.record.requirements, None, 4);
+    }
+    for dependent in dependents {
+        line(2, &dependent.title);
+        requirements(
+            &dependent.requirements,
+            dependent.condensable_match.as_deref(),
+            4,
+        );
     }
 }
 
@@ -755,7 +793,7 @@ fn print_view(view: &ProgressionView, followup: &Followup<'_>) {
             ] {
                 if let Some(page) = page.as_ref().filter(|page| has_connections(page)) {
                     heading(connection_heading(direction));
-                    connection_links(page);
+                    connection_rows(page, direction, 3);
                     if let Some(args) = followup.command(PageRead::Connections(direction), None) {
                         println!("  Open connection routes {}", shell_command(&args));
                     }
@@ -823,26 +861,7 @@ fn print_view(view: &ProgressionView, followup: &Followup<'_>) {
             direction, page, ..
         } => {
             heading(connection_heading(*direction));
-            connection_links(page);
-            for connection in &page.record_routes {
-                line(2, &connection.record.title);
-                if connection.access.is_empty() && *direction == ProgressionPathDirection::Incoming
-                {
-                    line(4, "Named prerequisite");
-                }
-                for route in &connection.access {
-                    connection_route(route, 4);
-                }
-                requirements(&connection.record.requirements, None, 4);
-            }
-            for dependent in &page.dependents {
-                line(2, &dependent.title);
-                requirements(
-                    &dependent.requirements,
-                    dependent.condensable_match.as_deref(),
-                    4,
-                );
-            }
+            connection_rows(page, *direction, usize::MAX);
             if !has_connections(page) {
                 line(2, "No access, grant or named record connections.");
             }

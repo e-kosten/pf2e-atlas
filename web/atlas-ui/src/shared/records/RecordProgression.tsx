@@ -47,7 +47,6 @@ import type {
   ProgressionPathDirection,
   ProgressionFamilyView,
   ProgressionRequirementView,
-  RecordDetailView,
   RecordNavigationView,
 } from "../../generated/atlas";
 import {
@@ -90,6 +89,8 @@ import {
   familyFeatLevels,
   familyFeatPool,
   progressionLevel,
+  progressionOverviewQuery,
+  type ProgressionRecordRoot,
   progressionResultsQuery,
   progressionAccessQuery,
   prepareProgressionList,
@@ -157,7 +158,7 @@ function RecordProgressionContent({
   reloadLabel,
   workspace,
 }: {
-  detail: RecordDetailView;
+  detail: ProgressionRecordRoot;
   workspace?: {
     visit: string;
     mode?: ProgressionMode;
@@ -523,6 +524,7 @@ function RecordProgressionContent({
       generation,
       view.featLevel,
       view.heritageLevels,
+      standalone,
     )
       .then(() => {
         if (!current()) return;
@@ -716,7 +718,11 @@ function ProgressionList({
   const accessId = useId();
   const heritageAccessId = useId();
   const overview = useQuery(
-    progressionQuery(selection.record_key, context.generation, { kind: "overview" }),
+    progressionOverviewQuery(
+      selection.record_key,
+      context.generation,
+      Boolean(context.workspace),
+    ),
   );
   const family = useQuery({
     ...progressionFamilyQuery(selection.record_key, context.generation),
@@ -1417,9 +1423,17 @@ function RecordConnections({
   const headingId = useId();
   const key = selection.record_key;
   const client = useQueryClient();
+  const queryKey = [
+    "progression",
+    context.generation,
+    key,
+    "connections",
+    direction,
+    scope,
+  ];
   const query = useInfiniteQuery({
     meta: boundReferenceMeta(context.generation),
-    queryKey: ["progression", context.generation, key, "connections", direction, scope],
+    queryKey,
     initialPageParam: 0,
     initialData: first ? { pages: [first], pageParams: [0] } : undefined,
     getNextPageParam: (page) => page.next_offset ?? undefined,
@@ -1467,6 +1481,7 @@ function RecordConnections({
   return (
     <section
       aria-labelledby={heading ? headingId : undefined}
+      data-progression-pages={JSON.stringify(queryKey)}
       className={compactConnections ? "record-progression__compact-rows" : undefined}
     >
       <SectionHeading id={heading ? headingId : undefined}>
@@ -1824,8 +1839,9 @@ function AccessResults({
   const isLevelPool = level !== undefined;
   const isAncestryFeatPool =
     pool?.kind === "native_ancestry_feat_level" || pool?.kind === "heritage_feat_level";
+  const options = progressionAccessQuery(selection.record_key, generation, pool);
   const query = useInfiniteQuery({
-    ...progressionAccessQuery(selection.record_key, generation, pool),
+    ...options,
     placeholderData: isLevelPool ? keepPreviousData : undefined,
     initialData: initialPage
       ? {
@@ -1930,6 +1946,9 @@ function AccessResults({
       {hasEntries && (
         <ul
           className="record-progression__relations"
+          data-progression-pages={
+            query.isPlaceholderData ? undefined : JSON.stringify(options.queryKey)
+          }
           aria-label={
             isLevelPool ? featLevelLabel(pages?.[0]?.featLevel ?? null) : undefined
           }
@@ -2157,8 +2176,9 @@ function ProgressionResults({
       : direction === "required_by" && excludeArchetypeOffers
         ? ({ kind: "required_by", exclude_archetype_offers: true } as const)
         : { kind: direction };
+  const options = progressionResultsQuery(selection.record_key, generation, read);
   const query = useInfiniteQuery({
-    ...progressionResultsQuery(selection.record_key, generation, read),
+    ...options,
     initialData: initialPage
       ? {
           pages: [
@@ -2181,7 +2201,10 @@ function ProgressionResults({
   return (
     <>
       {entries.length > 0 && (
-        <ul className="record-progression__relations">
+        <ul
+          className="record-progression__relations"
+          data-progression-pages={JSON.stringify(options.queryKey)}
+        >
           {pages?.flatMap(({ page, companionAcquisition }) =>
             page.entries.map((entry) => (
               <li key={entry.navigation.record_key}>
@@ -2203,6 +2226,22 @@ function ProgressionResults({
                       : undefined
                   }
                 />
+                {page.ancestry_evidence
+                  ?.filter(({ provider }) => provider === entry.navigation.record_key)
+                  .map(({ source, pool, trait_key, location }) => (
+                    <ConnectionEvidence
+                      key={JSON.stringify([trait_key, location])}
+                      navigation={source}
+                      occurrence={JSON.stringify([
+                        entry.navigation.record_key,
+                        trait_key,
+                        location,
+                      ])}
+                      context={context}
+                    >
+                      {pool} feat pool
+                    </ConnectionEvidence>
+                  ))}
               </li>
             )),
           )}

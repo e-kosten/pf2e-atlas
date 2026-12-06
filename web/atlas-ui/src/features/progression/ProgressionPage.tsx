@@ -36,7 +36,6 @@ import { onReferenceOpening } from "../../app/referenceOpening";
 import { useAtlasRouter } from "../../app/router";
 import type {
   ProgressionGraphSubject,
-  RecordDetailView,
   RecordNavigationView,
 } from "../../generated/atlas";
 import { usePageTitle } from "../../shared/browser/usePageTitle";
@@ -60,11 +59,12 @@ import { ProgressionError } from "../../shared/records/ProgressionError";
 import { RecordProgression } from "../../shared/records/RecordProgression";
 import { useReferenceRecordNavigation } from "../../shared/records/ReferenceHelp";
 import { ReferenceHelpHost } from "../../shared/records/ReferenceHelpHost";
-import { recordDetailQueryOptions } from "../../shared/records/recordDetailQuery";
 import {
   progressionNeedsReload,
   prepareProgressionList,
   progressionQuery,
+  progressionOverviewQuery,
+  type ProgressionRecordRoot,
   requirementOverviewQuery,
   type RequirementOverview,
 } from "../../shared/records/recordExploreQueries";
@@ -91,7 +91,7 @@ type WorkspaceRoot = {
 } & (
   | {
       kind: "record";
-      detail: RecordDetailView;
+      detail: ProgressionRecordRoot;
       rules?: { title: string; navigation: RecordNavigationView };
     }
   | { kind: "requirement"; overview: RequirementOverview }
@@ -117,27 +117,24 @@ function workspaceRoot(
         signal.throwIfAborted();
         return { kind: "requirement", overview, subject, generation };
       }
-      const [detail] = await Promise.all([
-        client.fetchQuery(
-          recordDetailQueryOptions(subject.record_key, undefined, generation),
-        ),
-        client.fetchQuery(
-          progressionQuery(subject.record_key, generation, { kind: "overview" }),
-        ),
-      ]);
+      const overview = await client.fetchQuery(
+        progressionOverviewQuery(subject.record_key, generation, true),
+      );
       signal.throwIfAborted();
-      if (!detail.progression)
+      const header = overview.result.workspace_header;
+      if (!header?.has_progression)
         throw new AtlasApiError(404, "This record has no progression to explore.");
-      let rules: Extract<WorkspaceRoot, { kind: "record" }>["rules"];
-      if (detail.presentation.body.kind === "class") {
-        const navigation = detail.presentation.body.value.journal?.navigation;
-        if (navigation) rules = { title: "Class rules", navigation };
-      } else if (detail.progression.archetype_rules) {
-        rules = {
-          title: "Archetype rules",
-          navigation: detail.progression.archetype_rules,
-        };
-      }
+      const { navigation, level, title } = overview.record;
+      const detail: ProgressionRecordRoot = {
+        artifact_generation: generation,
+        selected: navigation,
+        record: { record_key: navigation.record_key, level: level ?? null, title },
+        progression: header.has_progression,
+      };
+      const rules = header.rules && {
+        title: header.rules.kind === "class" ? "Class rules" : "Archetype rules",
+        navigation: header.rules.navigation,
+      };
       return { kind: "record", detail, subject, generation, rules };
     },
   });
@@ -488,7 +485,7 @@ export function ProgressionPage() {
           const key = next.detail.selected.record_key;
           const [{ prepareProgressionGraph }, overview, incoming] = await Promise.all([
             session,
-            client.fetchQuery(progressionQuery(key, generation, { kind: "overview" })),
+            client.fetchQuery(progressionOverviewQuery(key, generation, true)),
             client.fetchQuery(
               progressionQuery(key, generation, {
                 kind: "graph",
@@ -518,6 +515,9 @@ export function ProgressionPage() {
           client,
           next.detail.selected.record_key,
           generation,
+          undefined,
+          undefined,
+          true,
         );
       }
       if (!current()) return;
@@ -659,7 +659,7 @@ export function ProgressionPage() {
               ref={finderRegion}
             >
               <ProgressionFinder
-                key={JSON.stringify([generation, resultsVisit])}
+                key={resultsVisit}
                 generation={generation}
                 criteria={results}
                 getBookmark={getBookmark}
@@ -739,7 +739,7 @@ function RecordProgressionWorkspace({
   onReload,
   header,
 }: {
-  detail: RecordDetailView;
+  detail: ProgressionRecordRoot;
   visit: string;
   mode?: ProgressionMode;
   onModeChange: (mode: ProgressionMode) => void;

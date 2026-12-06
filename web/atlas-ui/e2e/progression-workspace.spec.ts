@@ -1245,3 +1245,76 @@ for (const failedOffset of [0, 12]) {
     await expect(opener).toBeFocused();
   });
 }
+
+test("the standalone class uses one Overview across List and Graph", async ({
+  page,
+}) => {
+  const reads: string[] = [];
+  page.on("request", (request) => {
+    const path = new URL(request.url()).pathname;
+    if (
+      path === "/api/records/detail" ||
+      decodeURIComponent(path) === "/api/records/classes:YtOm245r8GFSFYeD"
+    )
+      reads.push("detail");
+    if (
+      path === "/api/records/progression" &&
+      request.postDataJSON().read.kind === "overview"
+    )
+      reads.push("overview");
+  });
+  await page.goto("/characters/progression?record=classes%3AYtOm245r8GFSFYeD");
+  await expect(page.getByRole("heading", { name: "Summoner", level: 1 })).toBeVisible();
+  await expect(
+    page.getByRole("link", { name: "Class rules", exact: true }),
+  ).toBeVisible();
+  await page.getByText("Graph", { exact: true }).click();
+  await expect(page).toHaveURL(/view=graph/);
+  await page.getByText("List", { exact: true }).click();
+  await expect(
+    page.getByRole("heading", { name: "Advancement by level" }),
+  ).toBeVisible();
+  expect(reads).toEqual(["overview"]);
+  await page.getByRole("link", { name: "Read record", exact: true }).click();
+  await expect(page.getByRole("dialog", { name: "Summoner" })).toBeVisible();
+  expect(reads).toContain("detail");
+});
+
+test("a verified equipment subject can open directly in Progression", async ({
+  page,
+}) => {
+  await page.goto("/characters/progression?record=equipment-srd%3A2uHcTZ40oZ62R9gy");
+  await expect(
+    page.getByRole("heading", { name: "Holy Chain", level: 1 }),
+  ).toBeVisible();
+  await page.getByText("Graph", { exact: true }).click();
+  await expect(page).toHaveURL(/view=graph/);
+  await expect(page.getByRole("button", { name: /Drained/ }).first()).toBeVisible();
+});
+
+test("Back restores a later connection page after the query cache expires", async ({
+  page,
+}) => {
+  await page.clock.install();
+  await page.goto("/characters/progression");
+  await page.getByRole("link", { name: "Trained in Medicine", exact: true }).click();
+  const leads = page.getByRole("region", { name: "Leads to" });
+  await leads.getByRole("button", { name: "Show more connections" }).click();
+  const opener = leads.getByRole("link", {
+    name: "Intensified Element Stance",
+    exact: true,
+  });
+  await opener.click();
+  await expect(
+    page.getByRole("heading", { name: "Intensified Element Stance", level: 1 }),
+  ).toBeVisible();
+  await page.getByRole("link", { name: "Search", exact: true }).first().click();
+  await expect(page).not.toHaveURL(/characters\/progression/);
+  await page.clock.fastForward(305_000);
+  await page.goBack();
+  await expect(
+    page.getByRole("heading", { name: "Intensified Element Stance", level: 1 }),
+  ).toBeVisible();
+  await page.goBack();
+  await expect(opener).toBeFocused();
+});

@@ -5714,6 +5714,14 @@ export interface ProgressionAccessPoolView {
   notes: string[];
 }
 
+export interface ProgressionAncestryEvidenceView {
+  location: ContentLocationView;
+  pool: string;
+  provider: string;
+  source: RecordNavigationView;
+  trait_key: string;
+}
+
 export interface ProgressionEntryView {
   condensable_match?: string;
   has_prerequisite_dependents?: boolean;
@@ -5726,6 +5734,8 @@ export interface ProgressionEntryView {
 }
 
 export interface ProgressionPageView {
+  /** Present only on opted-in reverse ancestry reads. */
+  ancestry_evidence?: ProgressionAncestryEvidenceView[];
   entries: ProgressionEntryView[];
   /** @minimum 0 */
   next_offset?: number;
@@ -5988,6 +5998,19 @@ export interface ProgressionPoolPageView {
   pool: ProgressionPoolId;
 }
 
+export type ProgressionRulesView = {
+  kind: 'class';
+  navigation: RecordNavigationView;
+} | {
+  kind: 'archetype';
+  navigation: RecordNavigationView;
+};
+
+export interface ProgressionWorkspaceHeaderView {
+  has_progression: boolean;
+  rules?: ProgressionRulesView;
+}
+
 export interface ProgressionOverviewView {
   access_pools: ProgressionAccessPoolView[];
   ancestry_feat_pools: ProgressionPoolView[];
@@ -5997,6 +6020,7 @@ export interface ProgressionOverviewView {
   pool_preview?: ProgressionPoolPageView;
   prerequisites: ProgressionRequirementView[];
   required_by: ProgressionPageView;
+  workspace_header?: ProgressionWorkspaceHeaderView;
 }
 
 export type ProgressionPathDirection = typeof ProgressionPathDirection[keyof typeof ProgressionPathDirection];
@@ -6008,7 +6032,9 @@ export const ProgressionPathDirection = {
 } as const;
 
 export type ProgressionRead = {
+  include_ancestry_evidence?: boolean;
   include_first_pool?: boolean;
+  include_workspace_header?: boolean;
   kind: 'overview';
 } | {
   kind: 'family';
@@ -6020,12 +6046,14 @@ export type ProgressionRead = {
   /** @minimum 0 */
   offset: number;
 } | {
+  include_ancestry_evidence?: boolean;
   kind: 'available_through';
 } | {
   kind: 'access_providers';
   /** @minimum 0 */
   offset: number;
 } | {
+  include_ancestry_evidence?: boolean;
   kind: 'ancestry_routes';
   /** @minimum 0 */
   offset: number;

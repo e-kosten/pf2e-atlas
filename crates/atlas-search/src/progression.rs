@@ -279,8 +279,17 @@ impl AtlasRetrievalService {
         key: &RecordKey,
         offset: usize,
         limit: usize,
-    ) -> Result<ProgressionPage<RecordKey>, SearchError> {
-        Ok(self.index.read_ancestry_feat_access(key, offset, limit)?)
+        include_evidence: bool,
+    ) -> Result<
+        ProgressionPage<(
+            RecordKey,
+            Vec<atlas_record::progression::AncestryFeatAccess>,
+        )>,
+        SearchError,
+    > {
+        Ok(self
+            .index
+            .read_ancestry_feat_access(key, offset, limit, include_evidence)?)
     }
 }
 

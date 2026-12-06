@@ -34,9 +34,7 @@ pub(crate) fn attach(
         return Ok(());
     };
     let key = detail.source.key();
-    let origin = sources::CLASSES
-        .iter()
-        .find(|origin| key.pack().as_str() == "classes" && key.id().as_str() == origin.id);
+    let origin = class_origin(key);
     let verified_class = verified_class(&detail.summary);
     if let Some(skills) = class_skill_choice(item) {
         view.starting_skill = Some(ClassChoiceView {
@@ -83,27 +81,13 @@ pub(crate) fn attach(
     let Some((reference, navigation)) = journal_reference(relationships, origin.page) else {
         return Ok(());
     };
-    let Ok(record) = RecordKey::parse(&navigation.record_key) else {
-        return Ok(());
-    };
-    let locator = SourceContentLocator {
-        record: record.clone(),
-        owners: navigation.owners.clone(),
-        field: "/text/content".into(),
-    };
-    let selected = retrieval.read_attributed_content(std::slice::from_ref(&locator))?;
-    let Some(html) = selected
-        .content
-        .fields
-        .first()
-        .and_then(|field| field.html.as_deref())
-    else {
+    let Some((locator, html)) = readable_journal(retrieval, navigation)? else {
         return Ok(());
     };
     let journal_verified = class_verified
         && retrieval
             .get_records(GetRecordsRequest {
-                record_keys: std::slice::from_ref(&record),
+                record_keys: std::slice::from_ref(&locator.record),
             })?
             .records
             .first()
@@ -121,7 +105,7 @@ pub(crate) fn attach(
         _ => &[],
     };
     let sections = journal_verified
-        .then(|| class_chapter_addresses(html, locator.clone(), headings).ok())
+        .then(|| class_chapter_addresses(&html, locator.clone(), headings).ok())
         .flatten();
     let landing = |passage| RecordNavigationView {
         field: Some(locator.field.clone()),
@@ -240,6 +224,60 @@ fn class_from_trait(item: ItemSourceView<'_>) -> Option<&'static sources::ClassS
     });
     let class = classes.next().filter(|_| classes.next().is_none())?;
     sources::CLASSES.iter().find(|origin| origin.slug == class)
+}
+
+fn class_origin(key: &RecordKey) -> Option<&'static sources::ClassSource> {
+    sources::CLASSES
+        .iter()
+        .find(|origin| key.pack().as_str() == "classes" && key.id().as_str() == origin.id)
+}
+
+fn readable_journal(
+    retrieval: &AtlasRetrievalService,
+    navigation: &RecordNavigationView,
+) -> AppServiceResult<Option<(SourceContentLocator, String)>> {
+    let Ok(record) = RecordKey::parse(&navigation.record_key) else {
+        return Ok(None);
+    };
+    let locator = SourceContentLocator {
+        record,
+        owners: navigation.owners.clone(),
+        field: "/text/content".into(),
+    };
+    let selected = retrieval.read_attributed_content(std::slice::from_ref(&locator))?;
+    Ok(selected
+        .content
+        .fields
+        .into_iter()
+        .next()
+        .and_then(|field| field.html)
+        .map(|html| (locator, html)))
+}
+
+pub(crate) fn progression_rules(
+    retrieval: &AtlasRetrievalService,
+    key: &RecordKey,
+) -> AppServiceResult<Option<RecordNavigationView>> {
+    let Some(origin) = class_origin(key) else {
+        return Ok(None);
+    };
+    let source = SourceContentLocator {
+        record: key.clone(),
+        owners: Vec::new(),
+        field: DESCRIPTION_FIELD.into(),
+    };
+    let attributed = retrieval.read_attributed_content(&[source])?;
+    let references = attributed
+        .relationships
+        .into_iter()
+        .map(|occurrence| {
+            crate::projection::relationship_view(occurrence, retrieval.source_fingerprint())
+        })
+        .collect::<Vec<_>>();
+    let Some((_, navigation)) = journal_reference(&references, origin.page) else {
+        return Ok(None);
+    };
+    Ok(readable_journal(retrieval, navigation)?.map(|_| navigation.clone()))
 }
 
 fn journal_reference<'a>(

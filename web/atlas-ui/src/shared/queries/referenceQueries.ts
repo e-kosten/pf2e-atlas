@@ -61,6 +61,12 @@ export function rejectReferenceGeneration(
     typeof expected === "string" ? expected : query.meta?.referenceGeneration;
   if (typeof generation !== "string" || rejectedReferenceGeneration(client, generation))
     return;
+  const prior = client.getQueryData<RejectedGeneration[]>(rejectedGenerationsKey) ?? [];
+  const current = client.getQueryData<{ artifact_generation?: string }>([
+    "readiness",
+  ])?.artifact_generation;
+  const currentRejection = prior.find((entry) => entry.generation === current);
+  const history = prior.filter((entry) => entry !== currentRejection);
   client
     .getQueryCache()
     .build<RejectedGeneration[]>(client, {
@@ -69,9 +75,8 @@ export function rejectReferenceGeneration(
     })
     .setData([
       { generation, error },
-      ...(
-        client.getQueryData<RejectedGeneration[]>(rejectedGenerationsKey) ?? []
-      ).slice(0, 15),
+      ...(currentRejection ? [currentRejection] : []),
+      ...history.slice(0, currentRejection ? 14 : 15),
     ]);
   // Let the failed query publish its error before canceling siblings.
   queueMicrotask(() => {

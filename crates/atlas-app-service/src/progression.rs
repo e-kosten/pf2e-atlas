@@ -7,14 +7,16 @@ use crate::{AppServiceError, AppServiceResult, AtlasAppService, ReadExecutionCon
 use atlas_app_model::{
     AppError, AppErrorCode, AppRecoverableAction, CompanionAcquisitionView,
     CompanionOptionContextView, CompanionOptionView, CompanionProviderView, CompanionRouteView,
-    PROGRESSION_PAGE_SIZE as PAGE_SIZE, ProgressionAvailableThroughView, ProgressionEntryView,
-    ProgressionGraphSubject, ProgressionInlineLinkView, ProgressionOverviewView,
-    ProgressionPageView, ProgressionPathAccessKind, ProgressionPathAccessView,
-    ProgressionPathDirection, ProgressionPathEntryView, ProgressionPoolContentsView,
-    ProgressionPoolId, ProgressionPoolPageView, ProgressionPoolView, ProgressionRead,
-    ProgressionRecordView, ProgressionRequest, ProgressionRequirementCoverage,
-    ProgressionRequirementKind, ProgressionRequirementView, ProgressionResult, ProgressionView,
-    ProgressionWitnessView, RecordProgressionHintView, RecordRefResolutionView,
+    PROGRESSION_PAGE_SIZE as PAGE_SIZE, ProgressionAncestryEvidenceView,
+    ProgressionAvailableThroughView, ProgressionEntryView, ProgressionGraphSubject,
+    ProgressionInlineLinkView, ProgressionOverviewView, ProgressionPageView,
+    ProgressionPathAccessKind, ProgressionPathAccessView, ProgressionPathDirection,
+    ProgressionPathEntryView, ProgressionPoolContentsView, ProgressionPoolId,
+    ProgressionPoolPageView, ProgressionPoolView, ProgressionRead, ProgressionRecordView,
+    ProgressionRequest, ProgressionRequirementCoverage, ProgressionRequirementKind,
+    ProgressionRequirementView, ProgressionResult, ProgressionRulesView, ProgressionView,
+    ProgressionWitnessView, ProgressionWorkspaceHeaderView, RecordProgressionHintView,
+    RecordRefResolutionView,
 };
 use atlas_domain::{CompanionCapability, RecordKey, SourceRecordSummary, normalize_record_name};
 use atlas_record::progression::access::{ARCHETYPES_JOURNAL, AccessMechanism};
@@ -93,9 +95,17 @@ impl AtlasAppService {
                     )
                 })?;
             let result = match read {
-                ProgressionRead::Overview { include_first_pool } => ProgressionResult::Overview(
-                    Box::new(overview(retrieval, &record, include_first_pool)?),
-                ),
+                ProgressionRead::Overview {
+                    include_first_pool,
+                    include_ancestry_evidence,
+                    include_workspace_header,
+                } => ProgressionResult::Overview(Box::new(overview(
+                    retrieval,
+                    &record,
+                    include_first_pool,
+                    include_ancestry_evidence,
+                    include_workspace_header,
+                )?)),
                 ProgressionRead::Family {} => ProgressionResult::Family {
                     contents: directory::family(retrieval, &record)?,
                 },
@@ -125,14 +135,21 @@ impl AtlasAppService {
                         page: dependents_excluding(retrieval, &key, offset, &exclusions)?,
                     }
                 }
-                ProgressionRead::AvailableThrough {} => {
-                    ProgressionResult::AvailableThrough(available_through(retrieval, &record)?)
-                }
+                ProgressionRead::AvailableThrough {
+                    include_ancestry_evidence,
+                } => ProgressionResult::AvailableThrough(available_through(
+                    retrieval,
+                    &record,
+                    include_ancestry_evidence,
+                )?),
                 ProgressionRead::AccessProviders { offset } => ProgressionResult::AccessProviders {
                     page: access::reverse(retrieval, &record, offset)?,
                 },
-                ProgressionRead::AncestryRoutes { offset } => ProgressionResult::AncestryRoutes {
-                    page: ancestry_routes(retrieval, &key, offset)?,
+                ProgressionRead::AncestryRoutes {
+                    offset,
+                    include_ancestry_evidence,
+                } => ProgressionResult::AncestryRoutes {
+                    page: ancestry_routes(retrieval, &key, offset, include_ancestry_evidence)?,
                 },
                 ProgressionRead::Graph {
                     direction,
@@ -200,6 +217,8 @@ fn overview(
     retrieval: &AtlasRetrievalService,
     record: &SourceRecordSummary,
     include_first_pool: bool,
+    include_ancestry_evidence: bool,
+    include_workspace_header: bool,
 ) -> AppServiceResult<ProgressionOverviewView> {
     let projection = RequirementProjection::load(retrieval, std::slice::from_ref(&record.key))?;
     let ancestry_feat_pools = projection
@@ -257,10 +276,14 @@ fn overview(
         } else {
             (None, None)
         };
+    let workspace_header = include_workspace_header
+        .then(|| workspace_header(retrieval, record))
+        .transpose()?;
     Ok(ProgressionOverviewView {
+        workspace_header,
         prerequisites,
         required_by,
-        available_through: available_through(retrieval, record)?,
+        available_through: available_through(retrieval, record, include_ancestry_evidence)?,
         incoming,
         outgoing,
         ancestry_feat_pools,
@@ -285,6 +308,27 @@ fn path_page(
         ProgressionPathDirection::Outgoing => SourceRelationshipDirection::Outgoing,
     };
     let page = retrieval.read_progression_paths(key, source_direction, offset, PAGE_SIZE)?;
+    let mut fields = Vec::new();
+    for field in page
+        .entries
+        .iter()
+        .flat_map(|entry| &entry.routes)
+        .filter_map(|route| match route {
+            ProgressionPathRoute::Access {
+                mechanism: Some(mechanism),
+                ..
+            } => match mechanism.as_ref() {
+                AccessMechanism::ArchetypeFeat { evidence, .. } => Some(evidence.field.clone()),
+                _ => None,
+            },
+            _ => None,
+        })
+    {
+        if !fields.contains(&field) {
+            fields.push(field);
+        }
+    }
+    let addresses = access::offer_source_addresses(retrieval, &fields)?;
     let mut members = Vec::with_capacity(page.entries.len());
     let mut routes = Vec::with_capacity(page.entries.len());
     for entry in page.entries {
@@ -341,6 +385,11 @@ fn path_page(
                             || (ancestry_trait.is_some()
                                 && locator.field == "/system/description/value"))
                             .then_some(locator.field);
+                        if let Some(AccessMechanism::ArchetypeFeat { evidence, .. }) =
+                            mechanism.as_deref()
+                        {
+                            view.passage = access::offer_source_passage(&addresses, evidence);
+                        }
                         view
                     });
                     access.push(ProgressionPathAccessView {
@@ -403,10 +452,11 @@ fn path_access_label(
 fn available_through(
     retrieval: &AtlasRetrievalService,
     record: &SourceRecordSummary,
+    include_ancestry_evidence: bool,
 ) -> AppServiceResult<ProgressionAvailableThroughView> {
     Ok(ProgressionAvailableThroughView {
         access_providers: access::reverse(retrieval, record, 0)?,
-        ancestry_routes: ancestry_routes(retrieval, &record.key, 0)?,
+        ancestry_routes: ancestry_routes(retrieval, &record.key, 0, include_ancestry_evidence)?,
     })
 }
 
@@ -414,12 +464,52 @@ fn ancestry_routes(
     retrieval: &AtlasRetrievalService,
     key: &RecordKey,
     offset: usize,
+    include_evidence: bool,
 ) -> AppServiceResult<ProgressionPageView> {
-    record_page(
+    let page = retrieval.read_ancestry_feat_access(key, offset, PAGE_SIZE, include_evidence)?;
+    let mut keys = Vec::with_capacity(page.entries.len());
+    let mut ancestry_evidence = Vec::new();
+    for (provider, witnesses) in page.entries {
+        let mut seen = Vec::new();
+        for witness in witnesses {
+            let identity = (witness.trait_key.clone(), witness.locator.clone());
+            if seen.contains(&identity) {
+                continue;
+            }
+            seen.push(identity);
+            let locator = witness.locator;
+            let location = crate::projection::content_location(locator.clone());
+            let mut source = crate::definitions::record_navigation(
+                locator.record,
+                locator.owners,
+                retrieval.source_fingerprint(),
+            );
+            if locator.field == "/system/description/value" {
+                source.field = Some(locator.field);
+            }
+            ancestry_evidence.push(ProgressionAncestryEvidenceView {
+                provider: provider.to_string(),
+                pool: retrieval
+                    .trait_label(&witness.trait_key)
+                    .unwrap_or(&witness.trait_key)
+                    .into(),
+                trait_key: witness.trait_key,
+                location,
+                source,
+            });
+        }
+        keys.push(provider);
+    }
+    let mut projected = record_page(
         retrieval,
-        retrieval.read_ancestry_feat_access(key, offset, PAGE_SIZE)?,
+        ProgressionPage {
+            entries: keys,
+            has_more: page.has_more,
+        },
         offset,
-    )
+    )?;
+    projected.ancestry_evidence = ancestry_evidence;
+    Ok(projected)
 }
 
 fn dependents(
@@ -576,6 +666,60 @@ fn companion_capabilities(result: &ProgressionResult) -> BTreeSet<CompanionCapab
     capabilities
 }
 
+fn workspace_header(
+    retrieval: &AtlasRetrievalService,
+    record: &SourceRecordSummary,
+) -> AppServiceResult<ProgressionWorkspaceHeaderView> {
+    let has_progression = retrieval.record_has_progression(&record.key)?;
+    let rules = if !has_progression {
+        None
+    } else if record
+        .source_type
+        .as_value()
+        .is_some_and(|kind| kind == "class")
+    {
+        crate::presentation::class_reader::progression_rules(retrieval, &record.key)?
+            .map(|navigation| ProgressionRulesView::Class { navigation })
+    } else {
+        archetype_rules(
+            retrieval,
+            &record.key,
+            record.traits.as_value().map(Vec::as_slice),
+        )?
+        .map(|navigation| ProgressionRulesView::Archetype { navigation })
+    };
+    Ok(ProgressionWorkspaceHeaderView {
+        has_progression,
+        rules,
+    })
+}
+
+fn archetype_rules(
+    retrieval: &AtlasRetrievalService,
+    key: &RecordKey,
+    traits: Option<&[String]>,
+) -> AppServiceResult<Option<atlas_app_model::RecordNavigationView>> {
+    if !retrieval.is_pf2e_record(key)
+        || !traits.is_some_and(|values| {
+            values
+                .iter()
+                .any(|value| matches!(value.as_str(), "dedication" | "class-archetype"))
+        })
+    {
+        return Ok(None);
+    }
+    Ok(retrieval
+        .progression_journal_links(std::slice::from_ref(key), Some(ARCHETYPES_JOURNAL))?
+        .remove(key)
+        .map(|linked| {
+            crate::definitions::record_navigation(
+                linked.journal,
+                vec![linked.page],
+                retrieval.source_fingerprint(),
+            )
+        }))
+}
+
 pub(crate) fn record_hint(
     retrieval: &AtlasRetrievalService,
     source: &SourceBackedRecord,
@@ -627,26 +771,9 @@ pub(crate) fn record_hint(
             }
         }
     }
-    let archetype_rules = if retrieval.is_pf2e_record(source.key())
-        && let Some(SourceNodeView::Item(item)) = source.node_at(&[])
-        && item.traits().value().is_some_and(|traits| {
-            traits
-                .iter()
-                .any(|value| matches!(value.as_str(), "dedication" | "class-archetype"))
-        }) {
-        retrieval
-            .progression_journal_links(
-                std::slice::from_ref(source.key()),
-                Some(ARCHETYPES_JOURNAL),
-            )?
-            .remove(source.key())
-            .map(|linked| {
-                crate::definitions::record_navigation(
-                    linked.journal,
-                    vec![linked.page],
-                    retrieval.source_fingerprint(),
-                )
-            })
+    let archetype_rules = if let Some(SourceNodeView::Item(item)) = source.node_at(&[]) {
+        let traits = item.traits();
+        archetype_rules(retrieval, source.key(), traits.value())?
     } else {
         None
     };
@@ -768,6 +895,7 @@ fn project_matched_page(
         });
     }
     Ok(ProgressionPageView {
+        ancestry_evidence: Vec::new(),
         entries,
         next_offset,
     })
@@ -1583,6 +1711,8 @@ mod tests {
         let overview = read(
             ProgressionRead::Overview {
                 include_first_pool: false,
+                include_ancestry_evidence: false,
+                include_workspace_header: false,
             },
             Some(focused.artifact_generation.clone()),
         );
