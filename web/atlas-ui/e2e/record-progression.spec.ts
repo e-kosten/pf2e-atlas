@@ -1120,12 +1120,12 @@ test("loads a direct connector's offer from its target while a different card is
   const release = Promise.withResolvers<void>();
   await page.route("**/api/records/progression", async (route) => {
     const { record_key, read }: ProgressionRequest = route.request().postDataJSON();
-    if (read.kind !== "paths") return route.continue();
+    if (read.kind !== "graph") return route.continue();
     if (record_key === MEDIC && read.direction === "outgoing") {
       const response = await route.fetch();
       const view: ProgressionView = await response.json();
-      if (view.result.kind !== "graph") throw new Error("Expected outgoing paths.");
-      const doctor = view.result.page.entries.find(
+      if (view.result.kind !== "graph") throw new Error("Expected outgoing Graph.");
+      const doctor = view.result.page.record_routes?.find(
         ({ record }) => record.navigation.record_key === DOCTORS_VISITATION,
       );
       if (doctor) doctor.access = [];
@@ -1139,9 +1139,9 @@ test("loads a direct connector's offer from its target while a different card is
         postData: { ...request, read: { ...read, offset: 0 } },
       });
       const view: ProgressionView = await response.json();
-      if (view.result.kind !== "graph") throw new Error("Expected incoming paths.");
+      if (view.result.kind !== "graph") throw new Error("Expected incoming Graph.");
       if (!continuing) {
-        view.result.page.entries = [];
+        view.result.page.record_routes = [];
         view.result.page.next_offset = 1;
         return route.fulfill({ response, json: view });
       }
@@ -1149,6 +1149,7 @@ test("loads a direct connector's offer from its target while a different card is
         ({ record }) => record.navigation.record_key === MEDIC,
       );
       if (!medic?.access[0]) throw new Error("Expected the Medic offer.");
+      view.result.offset = read.offset;
       medic.access[0].level = 6;
       medic.access[0].feat_level = 4;
       return route.fulfill({ response, json: view });
@@ -1249,9 +1250,20 @@ test("keeps focus on a referenced record’s Follow button while its details loa
   page,
 }) => {
   const release = Promise.withResolvers<void>();
-  await page.route("**/api/records/progression", async (route) => {
-    const { read }: ProgressionRequest = route.request().postDataJSON();
-    if (read.kind === "graph" && read.direction === "incoming") await release.promise;
+  const requested = Promise.withResolvers<void>();
+  await page.route("**/api/progression/subject", async (route) => {
+    const { key, read }: import("../src/generated/atlas").ProgressionSubjectRequest =
+      route.request().postDataJSON();
+    if (
+      read.kind === "connections" &&
+      read.direction === "incoming" &&
+      read.offset === 0 &&
+      key.includes(DISPEL_MAGIC) &&
+      key.includes('"kind":"in_repertoire"')
+    ) {
+      requested.resolve();
+      await release.promise;
+    }
     await route.continue();
   });
   try {
@@ -1276,6 +1288,7 @@ test("keeps focus on a referenced record’s Follow button while its details loa
       name: "Follow Dispel Magic in graph",
       exact: true,
     });
+    await requested.promise;
     await inspect.focus();
     await expect(inspect).toBeFocused();
     release.resolve();
@@ -2454,10 +2467,52 @@ test("retires the graph visit on a late generation mismatch from another card", 
     announce = resolve;
   });
   let pending = true;
+  let originalGeneration: string | undefined;
+  const replacementGeneration = "b".repeat(64);
+  let refreshed = false;
+  await page.route(
+    (url) => decodeURIComponent(url.pathname) === `/api/records/${PATHFINDER_AGENT}`,
+    async (route) => {
+      if (!refreshed) return route.continue();
+      const response = await route.fetch();
+      await route.fulfill({
+        response,
+        json: {
+          ...(await response.json()),
+          artifact_generation: replacementGeneration,
+        },
+      });
+    },
+  );
+  await page.route("**/api/related", async (route) => {
+    const body = route.request().postDataJSON();
+    if (body.artifact_generation !== replacementGeneration) return route.continue();
+    const response = await route.fetch({
+      postData: { ...body, artifact_generation: originalGeneration },
+    });
+    await route.fulfill({
+      response,
+      json: { ...(await response.json()), artifact_generation: replacementGeneration },
+    });
+  });
   await page.route("**/api/records/progression", async (route) => {
     const body: ProgressionRequest = route.request().postDataJSON();
+    if (body.artifact_generation === replacementGeneration) {
+      const response = await route.fetch({
+        postData: { ...body, artifact_generation: originalGeneration },
+      });
+      await route.fulfill({
+        response,
+        json: {
+          ...(await response.json()),
+          artifact_generation: replacementGeneration,
+        },
+      });
+      return;
+    }
     if (pending && dependentPage(body, PATHFINDER_AGENT, 12)) {
       pending = false;
+      originalGeneration = body.artifact_generation;
       announce();
       await gate;
       await route.fulfill({
@@ -2468,6 +2523,10 @@ test("retires the graph visit on a late generation mismatch from another card", 
         json: {
           code: "artifact_generation_changed",
           message: "Reference data changed.",
+          details: {
+            expected_artifact_generation: originalGeneration,
+            actual_artifact_generation: replacementGeneration,
+          },
         },
       });
       return;
@@ -2494,6 +2553,7 @@ test("retires the graph visit on a late generation mismatch from another card", 
     await page.getByRole("button", { name: "Read document", exact: true }).click();
     await page.goBack();
     await expect(reload).toBeVisible();
+    refreshed = true;
     await reload.click();
     await expect(reload).toHaveCount(0);
     const graph = page.getByText("Graph", { exact: true });
