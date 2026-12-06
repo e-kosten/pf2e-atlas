@@ -333,7 +333,7 @@ impl<'a> Items<'a> {
                 let label = text(&container.container_name).unwrap_or("Unnamed container");
                 let mut entry = ImportOccurrence::new(container_id(key), label);
                 entry.placement = Placement::Container;
-                entry.facts = inventory::container_facts(container);
+                entry.facts = inventory::sheet_container_facts(container, label);
                 entry.record_key = self.find(label, &["backpack"])?;
                 let physical = self.family(&entry).is_some()
                     || value(&container.backpack) == Some(&true)

@@ -1,5 +1,9 @@
 import { Fragment } from "react";
-import type { SheetGroupView, SheetRowView } from "../../generated/atlas";
+import type {
+  SheetFactView,
+  SheetGroupView,
+  SheetRowView,
+} from "../../generated/atlas";
 import { SheetFacts, SheetLabel, type SheetPresentation } from "./CharacterSheetParts";
 
 export function CharacterInventory({
@@ -81,37 +85,51 @@ function EquipmentRow({
   row,
   ...presentation
 }: SheetPresentation & { row: SheetRowView }) {
-  const quantity = row.facts.filter((fact) => fact.role === "quantity");
   const primary = row.facts.filter((fact) => fact.role === "primary");
   const state = row.facts.filter((fact) => fact.role === "state");
   const supporting = row.facts.filter(
-    (fact) =>
-      fact.role !== "quantity" && fact.role !== "primary" && fact.role !== "state",
+    (fact) => !isMeasurement(fact) && fact.role !== "primary" && fact.role !== "state",
   );
   return (
     <li>
-      <div className="character-inventory__item-heading">
-        <h4>
-          <SheetLabel row={row} {...presentation} />
-        </h4>
-        <div className="character-inventory__item-meta">
+      <div className="character-inventory__item-details">
+        <div className="character-inventory__item-heading">
+          <h4>
+            <SheetLabel row={row} {...presentation} />
+          </h4>
           <SheetFacts facts={state} className="character-inventory__item-state" />
-          <SheetFacts facts={quantity} />
         </div>
+        {row.equipment_summary?.identity && (
+          <p className="character-inventory__identity">
+            {row.equipment_summary.identity}
+          </p>
+        )}
+        {row.equipment_summary?.properties && (
+          <p className="character-inventory__properties">
+            {row.equipment_summary.properties}
+          </p>
+        )}
+        <SheetFacts facts={primary} className="character-inventory__readouts" />
+        <SheetFacts facts={supporting} className="character-inventory__supporting" />
       </div>
-      {row.equipment_summary?.identity && (
-        <p className="character-inventory__identity">
-          {row.equipment_summary.identity}
-        </p>
-      )}
-      {row.equipment_summary?.properties && (
-        <p className="character-inventory__properties">
-          {row.equipment_summary.properties}
-        </p>
-      )}
-      <SheetFacts facts={primary} className="character-inventory__readouts" />
-      <SheetFacts facts={supporting} className="character-inventory__supporting" />
+      <InventoryMeasurements facts={row.facts} />
     </li>
+  );
+}
+
+function isMeasurement(fact: SheetFactView) {
+  return fact.role === "quantity" || fact.label === "Bulk";
+}
+
+function InventoryMeasurements({ facts }: { facts: SheetFactView[] }) {
+  return (
+    <SheetFacts
+      facts={[
+        ...facts.filter((fact) => fact.role === "quantity"),
+        ...facts.filter((fact) => fact.label === "Bulk"),
+      ]}
+      className="character-inventory__measurements"
+    />
   );
 }
 
@@ -134,46 +152,42 @@ function GearGroup({
       >
         {group.label}
       </h3>
-      {metadata.map((row, index) => (
-        <SheetFacts
-          key={index}
-          facts={row.facts}
-          className="character-inventory__container-facts"
-        />
-      ))}
-      {items.length > 0 && (
-        <>
-          {!formulas && (
-            <div className="character-inventory__gear-labels" aria-hidden="true">
-              <span>Item</span>
-              <span>Quantity</span>
-              <span>Details</span>
+      {metadata
+        .filter((row) => row.facts.length > 0)
+        .map((row, index) => {
+          const types = row.facts.filter((fact) => fact.role === "category");
+          return (
+            <div className="character-inventory__container-summary" key={index}>
+              <div className="character-inventory__item-details">
+                {types.length > 0 && (
+                  <p className="character-inventory__container-types">
+                    {types.map((fact) => fact.value).join(" · ")}
+                  </p>
+                )}
+                <SheetFacts
+                  facts={row.facts.filter(
+                    (fact) => fact.role !== "category" && !isMeasurement(fact),
+                  )}
+                />
+              </div>
+              <InventoryMeasurements facts={row.facts} />
             </div>
-          )}
-          <ul
-            className={`character-inventory__gear${formulas ? " character-inventory__gear--formulas" : ""}`}
-          >
-            {items.map((row, index) => (
-              <li key={index}>
+          );
+        })}
+      {items.length > 0 && (
+        <ul className="character-inventory__gear">
+          {items.map((row, index) => (
+            <li key={index}>
+              <div className="character-inventory__item-details">
                 <strong>
                   <SheetLabel row={row} {...presentation} />
                 </strong>
-                <SheetFacts
-                  facts={row.facts.filter((fact) => fact.role === "quantity")}
-                  className="character-inventory__quantity"
-                />
-                <SheetFacts
-                  facts={row.facts.filter(
-                    (fact) =>
-                      fact.role !== "quantity" &&
-                      !(formulas && row.record_key && fact.label === "Base item Bulk"),
-                  )}
-                  className="character-inventory__state"
-                />
-              </li>
-            ))}
-          </ul>
-        </>
+                <SheetFacts facts={row.facts.filter((fact) => !isMeasurement(fact))} />
+              </div>
+              {!formulas && <InventoryMeasurements facts={row.facts} />}
+            </li>
+          ))}
+        </ul>
       )}
     </section>
   );

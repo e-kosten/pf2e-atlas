@@ -8,7 +8,24 @@ use atlas_foundry_model::{FoundryDocumentSource, generated::ItemSourcePF2e};
 use atlas_record::source_record::{ItemSourceView, SourceBackedRecord};
 use std::collections::BTreeSet;
 
-pub(super) fn definition_facts(item: &ItemSourcePF2e) -> Vec<SheetFactView> {
+pub(super) fn definition_facts(
+    item: &ItemSourcePF2e,
+    admission: ItemAdmission,
+) -> Vec<SheetFactView> {
+    let (bulk_label, capacity_label, hardness_label, hp_label) = match admission {
+        ItemAdmission::Checked => (
+            "Bulk",
+            "Capacity",
+            "Reference hardness",
+            "Reference maximum HP",
+        ),
+        ItemAdmission::Report => (
+            "Base item Bulk",
+            "Base container capacity",
+            "Base shield Hardness",
+            "Base shield maximum HP",
+        ),
+    };
     let view = ItemSourceView::from(item);
     let shield = match item {
         ItemSourcePF2e::ShieldSource(shield) => shield.system.as_value(),
@@ -16,10 +33,8 @@ pub(super) fn definition_facts(item: &ItemSourcePF2e) -> Vec<SheetFactView> {
     };
     let mut facts = Vec::new();
     if let Some(bulk) = view.physical_bulk().value() {
-        let mut fact = role_fact(SheetFactRole::ItemDefinition, "Base item Bulk", bulk);
-        if bulk.as_f64() == Some(0.1) {
-            fact.display_value = Some("L".into());
-        }
+        let mut fact = bulk_fact(bulk_label, bulk);
+        fact.role = Some(SheetFactRole::ItemDefinition);
         facts.push(fact);
     }
     add_role_facts(
@@ -27,19 +42,19 @@ pub(super) fn definition_facts(item: &ItemSourcePF2e) -> Vec<SheetFactView> {
         [
             (
                 SheetFactRole::ItemDefinition,
-                "Base container capacity",
+                capacity_label,
                 pregen::physical(view).capacity.map(ToString::to_string),
             ),
             (
                 SheetFactRole::ItemDefinition,
-                "Base shield Hardness",
+                hardness_label,
                 shield
                     .and_then(|system| system.hardness.as_value())
                     .map(ToString::to_string),
             ),
             (
                 SheetFactRole::ItemDefinition,
-                "Base shield maximum HP",
+                hp_label,
                 shield
                     .and_then(|system| system.hp.as_value()?.max.as_value())
                     .map(ToString::to_string),
@@ -47,6 +62,14 @@ pub(super) fn definition_facts(item: &ItemSourcePF2e) -> Vec<SheetFactView> {
         ],
     );
     facts
+}
+
+pub(super) fn bulk_fact(label: &str, bulk: &serde_json::Number) -> SheetFactView {
+    let mut fact = fact_value(label, bulk);
+    if bulk.as_f64() == Some(0.1) {
+        fact.display_value = Some("L".into());
+    }
+    fact
 }
 
 pub(super) fn summarize_equipment(row: &mut SheetRowView) {
@@ -355,7 +378,7 @@ impl<'a> ItemResolver<'a> {
         let Some(item) = row.record_key.as_ref().and_then(|key| self.item(key)) else {
             return Ok(false);
         };
-        row.facts.extend(definition_facts(item));
+        row.facts.extend(definition_facts(item, admission));
         Ok(matches!(item, ItemSourcePF2e::ShieldSource(_)))
     }
 }
@@ -432,7 +455,40 @@ pub(super) fn armor_facts(worn: &ImportedArmor) -> Vec<SheetFactView> {
     facts
 }
 
-pub(super) fn container_facts(container: &ImportedContainer) -> Vec<SheetFactView> {
+pub(super) fn sheet_container_facts(
+    container: &ImportedContainer,
+    label: &str,
+) -> Vec<SheetFactView> {
+    let name = normalize_record_name(label);
+    let stem = name
+        .split_once(" (")
+        .map_or(name.as_str(), |(stem, _)| stem);
+    let extradimensional = value(&container.bag_of_holding) == Some(&true);
+    let names_storage = matches!(stem, "spacious pouch" | "bag of holding");
+    [
+        (
+            extradimensional && !names_storage,
+            "Extradimensional storage",
+        ),
+        (
+            value(&container.backpack) == Some(&true)
+                && !extradimensional
+                && !names_storage
+                && !name.split_whitespace().any(|word| word == "backpack"),
+            "Backpack",
+        ),
+        (
+            value(&container.augmentations) == Some(&true) && name != "augmentations",
+            "Augmentations",
+        ),
+    ]
+    .into_iter()
+    .filter(|(show, _)| *show)
+    .map(|(_, description)| role_fact(SheetFactRole::Category, "Container type", description))
+    .collect()
+}
+
+fn container_facts(container: &ImportedContainer) -> Vec<SheetFactView> {
     let mut facts = Vec::new();
     add_facts(
         &mut facts,

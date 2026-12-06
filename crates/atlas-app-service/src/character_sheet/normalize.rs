@@ -116,7 +116,10 @@ pub(super) fn occurrences(model: &NormalizedImport) -> Vec<owned::Occurrence<'_>
                 Placement::Weapon | Placement::Armor | Placement::Container | Placement::Gear
             ) && let Some(definition) = definition
             {
-                facts.extend(inventory::definition_facts(definition));
+                facts.extend(inventory::definition_facts(
+                    definition,
+                    inventory::ItemAdmission::Checked,
+                ));
             }
             let active_shield = (source.worn == Some(true)
                 && matches!(item, Some(ItemSourceView::ShieldSource(_))))

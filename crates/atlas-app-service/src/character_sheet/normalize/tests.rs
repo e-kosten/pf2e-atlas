@@ -388,7 +388,7 @@ fn an_equipment_name_cannot_supply_a_definition_for_an_imported_container() {
                 "Item",
                 json!({
                     "_id": "testPack00000000", "type": "backpack", "name": "Scout Pack",
-                    "system": {"bulk": {"value": 1, "capacity": 4}},
+                    "system": {"bulk": {"value": 0.1, "capacity": 4}},
                 }),
             ),
         ],
@@ -443,9 +443,12 @@ fn an_equipment_name_cannot_supply_a_definition_for_an_imported_container() {
             .facts
             .iter()
             .any(|fact| fact.role == Some(SheetFactRole::ItemDefinition)
-                && fact.label == "Base container capacity"
+                && fact.label == "Capacity"
                 && fact.value == "4")
     );
+    assert!(scout.facts.iter().any(|fact| fact.label == "Bulk"
+        && fact.role == Some(SheetFactRole::ItemDefinition)
+        && fact.display_value.as_deref() == Some("L")));
 }
 
 #[test]

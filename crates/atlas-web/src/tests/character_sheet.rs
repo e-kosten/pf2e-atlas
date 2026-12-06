@@ -152,7 +152,14 @@ async fn sheet_wire_preserves_layout_roles_and_omits_absent_optional_fields() {
         "feats":[["Assurance","Athletics","Skill Feat",2]],
         "specials":[],"spellCasters":[],
         "equipment":[["Container",0,"bag","Custom state"]],
-        "equipmentContainers":{"bag":{"containerName":"Backpack","backpack":false}},
+        "equipmentContainers":{
+            "bag":{"containerName":"Backpack","backpack":false,"bagOfHolding":false},
+            "custom":{"containerName":"Field Satchel","bagOfHolding":true},
+            "pouch":{"containerName":"Spacious Pouch (Type III)","bagOfHolding":true},
+            "legacy":{"containerName":"Bag of Holding (Type II)","bagOfHolding":true},
+            "pack":{"containerName":"Scouting Kit","backpack":true},
+            "mods":{"containerName":"Installed Gear","augmentations":true}
+        },
         "weapons":[{"name":"Dagger","attack":0}]
     }})
     .to_string();
@@ -215,15 +222,27 @@ async fn sheet_wire_preserves_layout_roles_and_omits_absent_optional_fields() {
         json!({"label":"Acquired at level","value":"2","role":"acquired_level"})
     );
     let inventory = section("inventory")["groups"].as_array().unwrap();
-    let bag = inventory
-        .iter()
-        .find(|group| group["container_id"] == "bag")
-        .unwrap();
+    let container = |id| {
+        inventory
+            .iter()
+            .find(|group| group["container_id"] == id)
+            .unwrap()
+    };
+    let bag = container("bag");
     assert_eq!(bag["rows"][0]["kind"], "container_metadata");
-    assert_eq!(
-        bag["rows"][0]["facts"][0],
-        json!({"label":"Backpack","value":"No"})
-    );
+    for id in ["bag", "pouch", "legacy"] {
+        assert_eq!(container(id)["rows"][0]["facts"], json!([]), "{id}");
+    }
+    for (id, description) in [
+        ("custom", "Extradimensional storage"),
+        ("pack", "Backpack"),
+        ("mods", "Augmentations"),
+    ] {
+        assert_eq!(
+            container(id)["rows"][0]["facts"],
+            json!([{"label":"Container type","value":description,"role":"category"}]),
+        );
+    }
     assert!(bag["rows"][1].get("kind").is_none());
     assert_eq!(
         bag["rows"][1]["facts"][0],

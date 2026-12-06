@@ -230,7 +230,7 @@ impl Occurrence<'_> {
                 typed.push(role_fact(SheetFactRole::Quantity, "Quantity", quantity));
             }
             if let Some(bulk) = item.physical_bulk().value() {
-                typed.push(fact_value("Bulk", bulk));
+                typed.push(inventory::bulk_fact("Bulk", bulk));
             }
             let physical = pregen::physical(item);
             if let Some(capacity) = physical.capacity {
@@ -249,9 +249,11 @@ impl Occurrence<'_> {
                 typed.push(role_fact(SheetFactRole::State, "Carry", label));
             }
             display.facts.retain(|source| {
-                !typed
-                    .iter()
-                    .any(|fact| source.role == fact.role && source.label == fact.label)
+                !typed.iter().any(|fact| {
+                    source.label == fact.label
+                        && (source.role == fact.role
+                            || source.role == Some(SheetFactRole::ItemDefinition))
+                })
             });
             display.facts.extend(typed);
             if matches!(item, ItemSourceView::ShieldSource(_)) {
