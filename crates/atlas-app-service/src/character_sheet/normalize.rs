@@ -118,7 +118,7 @@ pub(super) fn occurrences(model: &NormalizedImport) -> Vec<owned::Occurrence<'_>
             {
                 facts.extend(inventory::definition_facts(
                     definition,
-                    inventory::ItemAdmission::Checked,
+                    inventory::DefinitionLabels::Sheet,
                 ));
             }
             let active_shield = (source.worn == Some(true)
@@ -313,7 +313,7 @@ fn rank_for(rank: i64) -> Option<i64> {
     }
 }
 
-fn text(field: &ImportedField<String>) -> Option<&str> {
+pub(super) fn text(field: &ImportedField<String>) -> Option<&str> {
     str_value(value(field)?.as_str())
 }
 

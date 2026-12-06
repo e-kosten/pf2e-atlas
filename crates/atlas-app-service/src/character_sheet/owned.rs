@@ -167,9 +167,6 @@ pub(super) fn assemble(items: Vec<Occurrence<'_>>, fingerprint: Option<&str>) ->
             }
             _ if parent.is_some() => output.gear.push((parent, display)),
             (Some(Item::WeaponSource(_)), _) | (_, Placement::Weapon) => {
-                display
-                    .facts
-                    .retain(|fact| fact.role != Some(SheetFactRole::Primary));
                 let presentation = entry.strike.or_else(|| {
                     if matches!(
                         physical.carry,

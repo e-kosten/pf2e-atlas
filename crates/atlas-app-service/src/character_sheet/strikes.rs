@@ -1,22 +1,45 @@
-use super::{fact_value, source_label, value};
+use super::{fact_value, normalize::text, value};
 use crate::pathbuilder_sheet::{ImportedField, ImportedWeapon};
 use atlas_app_model::{ActorActivityView, SheetStrikeView};
 use atlas_record::source_record::ItemSourceView;
 
+pub(super) struct WeaponDie<'a> {
+    original: Option<&'a str>,
+    parsed: Option<Dice<'a>>,
+}
+
+struct Dice<'a> {
+    token: &'a str,
+    count: Option<u16>,
+    faces: u8,
+}
+
+impl<'a> WeaponDie<'a> {
+    pub(super) fn from_export(weapon: &'a ImportedWeapon) -> Self {
+        let original = text(&weapon.die);
+        Self {
+            original,
+            parsed: original.and_then(parse_dice),
+        }
+    }
+
+    pub(super) fn token(&self) -> Option<&'a str> {
+        self.parsed.as_ref().map(|dice| dice.token)
+    }
+}
+
 pub(super) fn imported(
     weapon: &ImportedWeapon,
+    die: &WeaponDie<'_>,
     definition: Option<ItemSourceView<'_>>,
     striking: Option<u8>,
     checked_type: Option<&str>,
 ) -> Option<SheetStrikeView> {
     let attack = value(&weapon.attack).copied();
-    let die = value(&weapon.die)
-        .map(|value| value.trim())
-        .filter(|value| !value.is_empty());
     let bonus = value(&weapon.damage_bonus).copied();
-    let kind = source_label(&weapon.damage_type, super::inventory::damage_type);
+    let kind = text(&weapon.damage_type).map(super::inventory::damage_type);
     let complete = (|| {
-        let (count, faces) = dice(die?)?;
+        let Dice { count, faces, .. } = *die.parsed.as_ref()?;
         let checked_type = checked_type?;
         let count = count.or_else(|| {
             if !can_derive_dice(weapon) {
@@ -46,7 +69,7 @@ pub(super) fn imported(
     let damage = complete.map_or_else(
         || {
             [
-                die.map(|value| fact_value("Damage die", value)),
+                die.original.map(|value| fact_value("Damage die", value)),
                 bonus.map(|value| fact_value("Damage bonus", format!("{value:+}"))),
                 kind.map(|value| fact_value("Damage type", value)),
             ]
@@ -65,15 +88,27 @@ fn can_derive_dice(weapon: &ImportedWeapon) -> bool {
         .all(|flag| matches!(flag, ImportedField::Missing | ImportedField::Value(false)))
 }
 
-fn dice(expression: &str) -> Option<(Option<u16>, u8)> {
-    let (count, faces) = expression.split_once('d')?;
+fn parse_dice(expression: &str) -> Option<Dice<'_>> {
+    let (count, _) = expression.split_once('d')?;
+    let token = &expression[count.len()..];
     let count = if count.is_empty() {
         None
     } else {
         Some(count.parse::<u16>().ok().filter(|&count| count > 0)?)
     };
-    let faces = faces.parse::<u8>().ok()?;
-    matches!(faces, 4 | 6 | 8 | 10 | 12).then_some((count, faces))
+    let faces = match token {
+        "d4" => 4,
+        "d6" => 6,
+        "d8" => 8,
+        "d10" => 10,
+        "d12" => 12,
+        _ => return None,
+    };
+    Some(Dice {
+        token,
+        count,
+        faces,
+    })
 }
 
 pub(super) fn base(item: ItemSourceView<'_>) -> Option<SheetStrikeView> {
@@ -128,6 +163,21 @@ mod tests {
     use super::*;
     use atlas_foundry_model::{SourceContext, parse_item_source_pf2e};
     use serde_json::json;
+
+    fn imported(
+        weapon: &ImportedWeapon,
+        definition: Option<ItemSourceView<'_>>,
+        striking: Option<u8>,
+        checked_type: Option<&str>,
+    ) -> Option<SheetStrikeView> {
+        super::imported(
+            weapon,
+            &WeaponDie::from_export(weapon),
+            definition,
+            striking,
+            checked_type,
+        )
+    }
 
     fn definition() -> atlas_foundry_model::generated::ItemSourcePF2e {
         parse_item_source_pf2e(

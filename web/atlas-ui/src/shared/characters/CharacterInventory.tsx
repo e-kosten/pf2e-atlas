@@ -4,7 +4,12 @@ import type {
   SheetGroupView,
   SheetRowView,
 } from "../../generated/atlas";
-import { SheetFacts, SheetLabel, type SheetPresentation } from "./CharacterSheetParts";
+import {
+  findHit,
+  SheetFacts,
+  SheetLabel,
+  type SheetPresentation,
+} from "./CharacterSheetParts";
 
 export function CharacterInventory({
   groups,
@@ -28,18 +33,22 @@ export function CharacterInventory({
               <h3>{group.label}</h3>
               <ul className="character-inventory__equipment">
                 {group.rows.map((row, index) => (
-                  <EquipmentRow key={index} row={row} {...presentation} />
+                  <EquipmentRow
+                    key={row.occurrence_id ?? index}
+                    row={row}
+                    {...presentation}
+                  />
                 ))}
               </ul>
             </section>
           ))}
         </div>
       )}
-      {coins.map((group, index) => (
-        <p className="character-inventory__coins" key={index}>
+      {coins.map((group) => (
+        <p className="character-inventory__coins" key={group.label}>
           <strong>{group.label}</strong>{" "}
           {group.rows.map((row, index) => (
-            <Fragment key={row.label}>
+            <Fragment key={row.occurrence_id ?? row.label}>
               {index > 0 && ", "}
               <span
                 id={
@@ -47,6 +56,10 @@ export function CharacterInventory({
                     ? `${presentation.anchorPrefix}-${row.occurrence_id}`
                     : undefined
                 }
+                data-character-find-hit={findHit(
+                  presentation.highlightedRowId,
+                  row.occurrence_id,
+                )}
                 tabIndex={-1}
               >
                 {row.summary_value} {row.label}
@@ -57,11 +70,11 @@ export function CharacterInventory({
       ))}
       {storage.length > 0 && (
         <div className="character-inventory__storage">
-          {storage.map((group, index) => (
+          {storage.map((group) => (
             <GearGroup
               key={
                 group.container_id === undefined
-                  ? `group-${index}`
+                  ? `group-${group.kind}-${group.label}`
                   : `container-${group.container_id}`
               }
               group={group}
@@ -72,8 +85,12 @@ export function CharacterInventory({
       )}
       {formulas.length > 0 && (
         <div className="character-inventory__formulas">
-          {formulas.map((group, index) => (
-            <GearGroup key={index} group={group} {...presentation} />
+          {formulas.map((group) => (
+            <GearGroup
+              key={group.rows[0]?.occurrence_id ?? group.label}
+              group={group}
+              {...presentation}
+            />
           ))}
         </div>
       )}
@@ -91,7 +108,12 @@ function EquipmentRow({
     (fact) => !isMeasurement(fact) && fact.role !== "primary" && fact.role !== "state",
   );
   return (
-    <li>
+    <li
+      data-character-find-hit={findHit(
+        presentation.highlightedRowId,
+        row.occurrence_id,
+      )}
+    >
       <div className="character-inventory__item-details">
         <div className="character-inventory__item-heading">
           <h4>
@@ -139,7 +161,6 @@ function GearGroup({
 }: SheetPresentation & { group: SheetGroupView }) {
   const metadata = group.rows.filter((row) => row.kind === "container_metadata");
   const items = group.rows.filter((row) => row.kind !== "container_metadata");
-  const formulas = group.kind === "formulas";
   return (
     <section className="character-inventory__section">
       <h3
@@ -148,6 +169,10 @@ function GearGroup({
             ? `${presentation.anchorPrefix}-${metadata[0].occurrence_id}`
             : undefined
         }
+        data-character-find-hit={findHit(
+          presentation.highlightedRowId,
+          metadata[0]?.occurrence_id,
+        )}
         tabIndex={-1}
       >
         {group.label}
@@ -157,7 +182,10 @@ function GearGroup({
         .map((row, index) => {
           const types = row.facts.filter((fact) => fact.role === "category");
           return (
-            <div className="character-inventory__container-summary" key={index}>
+            <div
+              className="character-inventory__container-summary"
+              key={row.occurrence_id ?? index}
+            >
               <div className="character-inventory__item-details">
                 {types.length > 0 && (
                   <p className="character-inventory__container-types">
@@ -177,14 +205,20 @@ function GearGroup({
       {items.length > 0 && (
         <ul className="character-inventory__gear">
           {items.map((row, index) => (
-            <li key={index}>
+            <li
+              key={row.occurrence_id ?? index}
+              data-character-find-hit={findHit(
+                presentation.highlightedRowId,
+                row.occurrence_id,
+              )}
+            >
               <div className="character-inventory__item-details">
                 <strong>
                   <SheetLabel row={row} {...presentation} />
                 </strong>
                 <SheetFacts facts={row.facts.filter((fact) => !isMeasurement(fact))} />
               </div>
-              {!formulas && <InventoryMeasurements facts={row.facts} />}
+              <InventoryMeasurements facts={row.facts} />
             </li>
           ))}
         </ul>

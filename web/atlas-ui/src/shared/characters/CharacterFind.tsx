@@ -1,21 +1,22 @@
 import { Button, Input } from "antd";
 import { Search } from "lucide-react";
-import { useId, useState } from "react";
+import { useState } from "react";
 import type {
   CharacterSheetView,
   SheetRowView,
   SheetSectionKind,
 } from "../../generated/atlas";
 
+import type { visibleCharacterStatus } from "./CharacterStatus";
+
 export type CharacterFindMatch = {
   section: SheetSectionKind | "status";
   label: string;
-  context: string;
+  context?: string;
   rowId: string;
   resultId: string;
   searchable: string;
   preparedGroup?: string;
-  movementNote?: boolean;
 };
 
 export const sheetGroupKey = (label: string, index: number) => `${label}-${index}`;
@@ -62,25 +63,28 @@ function rowMatch(
       row.summary_value,
       row.granted_by?.label,
       row.equipment_summary?.identity,
-      ...row.facts
-        .filter((fact) => fact.label === "Base armor" || fact.label === "Base weapon")
-        .map((fact) => fact.value),
     ]
       .filter(Boolean)
       .join(" "),
   };
 }
 
-function entries(sheet: CharacterSheetView): CharacterFindMatch[] {
-  const matches: CharacterFindMatch[] = [];
-  for (const row of sheet.status.movement ?? []) {
-    const match = rowMatch(row, "status", "Movement");
-    if (match) matches.push({ ...match, movementNote: row.label !== "Speed" });
-  }
+function entries(
+  sheet: CharacterSheetView,
+  status: ReturnType<typeof visibleCharacterStatus>,
+): CharacterFindMatch[] {
+  const matches: CharacterFindMatch[] = status.entries.map((entry) => ({
+    section: "status",
+    rowId: entry.id,
+    resultId: entry.id,
+    label: entry.label,
+    searchable: entry.searchable,
+  }));
   for (const section of sheet.sections) {
     for (const [groupIndex, group] of section.groups.entries()) {
       const groupKey = sheetGroupKey(group.label, groupIndex);
       for (const row of group.rows) {
+        if (status.displacedRows.has(row)) continue;
         const match = rowMatch(row, section.kind, group.label);
         if (match) matches.push(match);
       }
@@ -120,22 +124,27 @@ function entries(sheet: CharacterSheetView): CharacterFindMatch[] {
 export function CharacterFind({
   sheet,
   sectionLabels,
-  excludeRowId,
+  status,
+  inputId,
+  resetOnSheetChange,
   onMatch,
 }: {
   sheet: CharacterSheetView;
   sectionLabels: Record<SheetSectionKind, string>;
-  excludeRowId?: string;
+  status: ReturnType<typeof visibleCharacterStatus>;
+  inputId: string;
+  resetOnSheetChange: boolean;
   onMatch: (match: CharacterFindMatch) => void;
 }) {
-  const [query, setQuery] = useState("");
-  const input = useId();
+  const draft = resetOnSheetChange ? sheet : undefined;
+  const [search, setSearch] = useState({ draft, query: "" });
+  if (search.draft !== draft) setSearch({ draft, query: "" });
+  const query = search.draft === draft ? search.query : "";
+  const setQuery = (next: string) => setSearch({ draft, query: next });
   const words = query.trim().toLocaleLowerCase().split(/\s+/).filter(Boolean);
   const matches = words.length
-    ? entries(sheet).filter(
-        (entry) =>
-          entry.rowId !== excludeRowId &&
-          words.every((word) => entry.searchable.toLocaleLowerCase().includes(word)),
+    ? entries(sheet, status).filter((entry) =>
+        words.every((word) => entry.searchable.toLocaleLowerCase().includes(word)),
       )
     : [];
   const choose = (match: CharacterFindMatch) => {
@@ -144,11 +153,11 @@ export function CharacterFind({
   };
   return (
     <div className="character-find">
-      <label htmlFor={input} className="sr-only">
+      <label htmlFor={inputId} className="sr-only">
         Find in character
       </label>
       <Input
-        id={input}
+        id={inputId}
         prefix={<Search size={16} aria-hidden />}
         placeholder="Find in character"
         value={query}
@@ -184,8 +193,8 @@ export function CharacterFind({
                     <small>
                       {match.section === "status"
                         ? "Status"
-                        : sectionLabels[match.section]}{" "}
-                      · {match.context}
+                        : sectionLabels[match.section]}
+                      {match.context && ` · ${match.context}`}
                     </small>
                   </Button>
                 </li>

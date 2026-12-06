@@ -1,5 +1,5 @@
 import type { SheetGroupView } from "../../generated/atlas";
-import { SheetLabel, type SheetPresentation } from "./CharacterSheetParts";
+import { findHit, SheetLabel, type SheetPresentation } from "./CharacterSheetParts";
 
 export function CharacterProficiencies({
   groups,
@@ -16,6 +16,10 @@ export function CharacterProficiencies({
               return (
                 <li
                   key={row.occurrence_id ?? index}
+                  data-character-find-hit={findHit(
+                    presentation.highlightedRowId,
+                    row.occurrence_id,
+                  )}
                   className={
                     category
                       ? "character-proficiencies__specific"

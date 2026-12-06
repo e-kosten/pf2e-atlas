@@ -398,18 +398,8 @@ strong.character-status__readout {
   color: var(--muted);
 }
 
-.character-status__shield-details,
-.character-status__movement-detail {
+.character-status__shield-details {
   font-size: var(--sheet-detail-size, 0.875rem);
-}
-
-.character-status__movement-detail {
-  display: grid;
-  gap: var(--space-control);
-}
-
-.character-status__movement-detail p {
-  margin: 0;
 }
 
 [data-character-find-hit] {

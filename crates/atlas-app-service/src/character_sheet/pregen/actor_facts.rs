@@ -11,10 +11,10 @@ use atlas_record::source_record::SourceReferenceIndex;
 use atlas_search::AtlasRetrievalService;
 
 use super::{
-    AppServiceResult, SheetRowView, add_facts, attribute_index, compact_row, fact_value, group,
-    row, sentence_case, typed_group,
+    AppServiceResult, SheetRowView, add_facts, compact_row, fact_value, group, row, sentence_case,
+    typed_group,
 };
-use crate::character_sheet::checks::{ATTRIBUTE_LABELS, SKILLS};
+use crate::character_sheet::checks::SKILLS;
 
 pub(in crate::character_sheet) fn authored_groups(
     actor: &CharacterSource,
@@ -39,43 +39,6 @@ pub(in crate::character_sheet) fn authored_groups(
                 formula_rows(formulas, retrieval)?,
             ),
         ));
-    }
-
-    if let Some(boosts) = system
-        .build
-        .as_value()
-        .and_then(|build| build.attributes.as_value())
-        .and_then(|attributes| attributes.boosts.as_value())
-    {
-        let rows: Vec<_> = [
-            (1, &boosts._1),
-            (5, &boosts._5),
-            (10, &boosts._10),
-            (15, &boosts._15),
-            (20, &boosts._20),
-        ]
-        .into_iter()
-        .filter_map(|(level, choices)| {
-            let values = choices
-                .as_value()?
-                .iter()
-                .map(|attribute| ATTRIBUTE_LABELS[attribute_index(*attribute)])
-                .collect::<Vec<_>>();
-            (!values.is_empty()).then(|| {
-                compact_row(
-                    format!("Level {level} boosts"),
-                    Some(values.join(", ")),
-                    Vec::new(),
-                )
-            })
-        })
-        .collect();
-        if !rows.is_empty() {
-            groups.push((
-                SheetSectionKind::Progression,
-                typed_group(SheetGroupKind::AbilityBoosts, "Ability boosts", rows),
-            ));
-        }
     }
 
     if let Some(statistic) = system
@@ -366,29 +329,6 @@ pub(super) fn defenses(actor: &ActorPresentationView) -> Vec<SheetRowView> {
     rows
 }
 
-pub(super) fn movement(actor: &ActorPresentationView) -> Vec<SheetRowView> {
-    let land = actor
-        .land_speed
-        .value
-        .as_ref()
-        .map(|feet| format!("{feet} ft."));
-    let mut facts = Vec::new();
-    if let Some(land) = &land {
-        facts.push(fact_value("Land", land));
-    }
-    facts.extend(actor.movement.value.iter().flatten().filter_map(|speed| {
-        let label = speed.movement_type.value.as_deref()?;
-        let value = speed.feet.value.as_ref()?;
-        Some(fact_value(sentence_case(label), format!("{value} ft.")))
-    }));
-    let mut rows = Vec::new();
-    if !facts.is_empty() {
-        rows.push(compact_row("Speed", land, facts));
-    }
-    append_text(&mut rows, "Movement details", &actor.movement_details);
-    rows
-}
-
 fn defense_row(label: &str, entries: &FactView<Vec<IwrEntryView>>) -> Option<SheetRowView> {
     let facts: Vec<_> = entries
         .value
@@ -600,10 +540,8 @@ mod tests {
             [("Statistic", Some("Stealth"))]
         );
         assert_eq!(
-            row_values(group_rows(
-                &groups,
-                SheetSectionKind::Progression,
-                "Ability boosts"
+            row_values(&crate::character_sheet::progression::boost_rows(
+                &actor, None
             )),
             [
                 (
@@ -688,8 +626,7 @@ mod tests {
                     continue;
                 }
                 let actor = character(&raw);
-                let groups = authored_groups(&actor, None).unwrap();
-                let actual = group_rows(&groups, SheetSectionKind::Progression, "Ability boosts");
+                let actual = crate::character_sheet::progression::boost_rows(&actor, None);
                 let mut expected = Vec::new();
                 for level in ["1", "5", "10", "15", "20"] {
                     let Some(choices) = raw["system"]["build"]["attributes"]["boosts"][level]
@@ -713,7 +650,7 @@ mod tests {
                     expected.push((format!("Level {level} boosts"), Some(choices.join(", "))));
                 }
                 assert_eq!(
-                    row_values(actual),
+                    row_values(&actual),
                     expected
                         .iter()
                         .map(|(label, value)| (label.as_str(), value.as_deref()))

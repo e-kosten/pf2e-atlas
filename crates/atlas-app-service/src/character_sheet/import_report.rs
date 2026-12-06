@@ -74,7 +74,7 @@ fn source_groups(
     Ok(match part {
         C::Equipment => inventory::equipment(sheet, items)?,
         C::Money => inventory::coins(sheet).into_iter().collect(),
-        C::Crafting => inventory::formulas(sheet, items, inventory::ItemAdmission::Report)?
+        C::Crafting => inventory::report_formulas(sheet, items)?
             .into_iter()
             .map(|(label, rows)| typed_group(SheetGroupKind::Formulas, label, rows))
             .collect(),

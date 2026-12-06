@@ -30,16 +30,19 @@ pub(super) fn groups(sheet: &PathbuilderSheet, keys: &AbilityKeys<'_>) -> Vec<Sh
         "Special abilities",
         specials.collect(),
     ));
-    let mut boosts = summary(
-        "Ability boosts",
-        boost_facts(sheet, |_| false, |choice| choice),
-    );
-    boosts.kind = Some(SheetGroupKind::AbilityBoosts);
-    if value(&sheet.abilities)
-        .and_then(|abilities| value(&abilities.breakdown))
-        .is_some()
-    {
-        groups.push(boosts);
+    if let Some(boosts) = exported_boosts(sheet) {
+        fn raw_choice(choice: &str) -> &str {
+            choice
+        }
+        let mut facts = boost_origins(boosts, raw_choice);
+        for (level, choices) in value(&boosts.map_levelled_boosts).into_iter().flatten() {
+            if let Some(choices) = boost_choices(choices, raw_choice) {
+                facts.push(fact_value(format!("Level {level} boosts"), choices));
+            }
+        }
+        let mut group = summary("Ability boosts", facts);
+        group.kind = Some(SheetGroupKind::AbilityBoosts);
+        groups.push(group);
     }
     groups
 }
@@ -80,10 +83,14 @@ pub(super) fn feat_facts(feat: &crate::pathbuilder_sheet::ImportedFeat) -> Vec<S
 }
 
 pub(super) fn boost_rows(
-    sheet: &PathbuilderSheet,
-    actor: &atlas_foundry_model::generated::CharacterSource,
+    actor: &CharacterSource,
+    imported: Option<&PathbuilderSheet>,
 ) -> Vec<SheetRowView> {
-    let typed_boosts = actor.system.as_value().and_then(|system| {
+    let exported = imported.and_then(exported_boosts);
+    let mut facts = exported.map_or_else(Vec::new, |boosts| boost_origins(boosts, ability_label));
+    let mut levels = BTreeMap::new();
+
+    if let Some(boosts) = actor.system.as_value().and_then(|system| {
         system
             .build
             .as_value()?
@@ -91,62 +98,84 @@ pub(super) fn boost_rows(
             .as_value()?
             .boosts
             .as_value()
+    }) {
+        for (level, source) in [
+            ("1", &boosts._1),
+            ("5", &boosts._5),
+            ("10", &boosts._10),
+            ("15", &boosts._15),
+            ("20", &boosts._20),
+        ] {
+            if let Some(choices) = source.as_value().filter(|choices| !choices.is_empty()) {
+                let labels = choices
+                    .iter()
+                    .map(|attribute| checks::ATTRIBUTE_LABELS[pregen::attribute_index(*attribute)])
+                    .collect::<Vec<_>>();
+                levels.insert(level, labels.join(", "));
+            }
+        }
+    }
+    if let Some(raw_levels) = exported.and_then(|boosts| value(&boosts.map_levelled_boosts)) {
+        for (level, choices) in raw_levels {
+            if let std::collections::btree_map::Entry::Vacant(entry) = levels.entry(level.as_str())
+                && let Some(choices) = boost_choices(choices, ability_label)
+            {
+                entry.insert(choices);
+            }
+        }
+    }
+    let mut levels = levels.into_iter().collect::<Vec<_>>();
+    levels.sort_unstable_by_key(|(level, _)| {
+        let number = level.parse::<u64>().ok();
+        (number.is_none(), number, *level)
     });
-    summary(
-        "Ability boosts",
-        boost_facts(
-            sheet,
-            |level| {
-                let Some(typed) = typed_boosts else {
-                    return false;
-                };
-                match level {
-                    "1" => typed._1.as_value(),
-                    "5" => typed._5.as_value(),
-                    "10" => typed._10.as_value(),
-                    "15" => typed._15.as_value(),
-                    "20" => typed._20.as_value(),
-                    _ => None,
-                }
-                .is_some_and(|values| !values.is_empty())
-            },
-            ability_label,
-        ),
-    )
-    .rows
+    facts.extend(
+        levels
+            .into_iter()
+            .map(|(level, choices)| fact_value(format!("Level {level} boosts"), choices)),
+    );
+    summary("Ability boosts", facts).rows
 }
 
-fn boost_facts(
-    sheet: &PathbuilderSheet,
-    has_typed_level: impl Fn(&str) -> bool,
-    display_choice: impl Fn(&str) -> &str,
+fn exported_boosts(sheet: &PathbuilderSheet) -> Option<&crate::pathbuilder_sheet::ImportedBoosts> {
+    value(&value(&sheet.abilities)?.breakdown)
+}
+
+fn boost_choices(
+    list: &ImportedField<Vec<ImportedField<String>>>,
+    label: impl Fn(&str) -> &str,
+) -> Option<String> {
+    let labels = values(list).map(|choice| label(choice)).collect::<Vec<_>>();
+    (!labels.is_empty()).then(|| labels.join(", "))
+}
+
+fn boost_origins(
+    boosts: &crate::pathbuilder_sheet::ImportedBoosts,
+    label: impl Fn(&str) -> &str + Copy,
 ) -> Vec<SheetFactView> {
-    let Some(boosts) = value(&sheet.abilities).and_then(|abilities| value(&abilities.breakdown))
-    else {
-        return Vec::new();
-    };
-    let choices = |list: &ImportedField<Vec<ImportedField<String>>>| {
-        let labels: Vec<_> = values(list).map(|choice| display_choice(choice)).collect();
-        (!labels.is_empty()).then(|| labels.join(", "))
-    };
     let mut facts = Vec::new();
     add_facts(
         &mut facts,
         [
-            ("Free ancestry boosts", choices(&boosts.ancestry_free)),
-            ("Ancestry boosts", choices(&boosts.ancestry_boosts)),
-            ("Ancestry flaws", choices(&boosts.ancestry_flaws)),
-            ("Background boosts", choices(&boosts.background_boosts)),
-            ("Class boosts", choices(&boosts.class_boosts)),
+            (
+                "Free ancestry boosts",
+                boost_choices(&boosts.ancestry_free, label),
+            ),
+            (
+                "Ancestry boosts",
+                boost_choices(&boosts.ancestry_boosts, label),
+            ),
+            (
+                "Ancestry flaws",
+                boost_choices(&boosts.ancestry_flaws, label),
+            ),
+            (
+                "Background boosts",
+                boost_choices(&boosts.background_boosts, label),
+            ),
+            ("Class boosts", boost_choices(&boosts.class_boosts, label)),
         ],
     );
-    for (level, boosts) in value(&boosts.map_levelled_boosts).into_iter().flatten() {
-        if !has_typed_level(level)
-            && let Some(boosts) = choices(boosts)
-        {
-            facts.push(fact_value(format!("Level {level} boosts"), boosts));
-        }
-    }
     facts
 }
 

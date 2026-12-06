@@ -1,5 +1,10 @@
 import type { SheetGroupView } from "../../generated/atlas";
-import { SheetFacts, SheetLabel, type SheetPresentation } from "./CharacterSheetParts";
+import {
+  findHit,
+  SheetFacts,
+  SheetLabel,
+  type SheetPresentation,
+} from "./CharacterSheetParts";
 
 export function CharacterCompanions({
   groups,
@@ -16,7 +21,12 @@ export function CharacterCompanions({
               className="character-companions__entry"
               key={row.occurrence_id ?? index}
             >
-              <h3>
+              <h3
+                data-character-find-hit={findHit(
+                  presentation.highlightedRowId,
+                  row.occurrence_id,
+                )}
+              >
                 <SheetLabel row={row} {...presentation} />
               </h3>
               {row.summary_value && (

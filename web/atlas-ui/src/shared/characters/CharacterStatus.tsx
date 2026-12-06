@@ -1,36 +1,98 @@
-import type { Ref } from "react";
-import type { SheetRowView, SheetStatusView } from "../../generated/atlas";
+import type {
+  CharacterSheetView,
+  SheetRowView,
+  SheetStatusView,
+} from "../../generated/atlas";
 import { HitPointMeter } from "../ui/HitPointMeter";
-import { ValueExplanation, type ValueExplanationHandle } from "../ui/ValueExplanation";
-import { SheetFacts } from "./CharacterSheetParts";
+import { ValueExplanation } from "../ui/ValueExplanation";
+import { findHit, SheetFacts } from "./CharacterSheetParts";
+
+type StatusEntry = {
+  id: "status-hp" | "status-ac" | "status-speed";
+  label: string;
+  searchable: string;
+  row?: SheetRowView;
+};
+
+export function visibleCharacterStatus(
+  sheet: CharacterSheetView | undefined,
+  includeHp: boolean,
+) {
+  const entries: StatusEntry[] = [];
+  const displacedRows = new Set<SheetRowView>();
+  if (!sheet) return { entries, displacedRows };
+
+  const { current_hp, max_hp, temporary_hp, armor_class, movement } = sheet.status;
+  const defenses = sheet.sections
+    .find((section) => section.kind === "stats")
+    ?.groups.find((group) => group.label === "Defenses")?.rows;
+  const hpRow = defenses?.find((row) => row.label === "Max HP");
+  const acRow = defenses?.find((row) => row.label === "AC");
+  if (hpRow && max_hp !== undefined) displacedRows.add(hpRow);
+  if (acRow && armor_class) displacedRows.add(acRow);
+
+  if (
+    includeHp &&
+    (current_hp !== undefined || max_hp !== undefined || temporary_hp !== undefined)
+  ) {
+    const label = current_hp === undefined && max_hp !== undefined ? "Max HP" : "HP";
+    entries.push({
+      id: "status-hp",
+      label,
+      searchable: [
+        "HP Hit Points",
+        current_hp,
+        max_hp && `Max Maximum ${max_hp.value}`,
+        temporary_hp && `Temporary ${temporary_hp}`,
+      ].join(" "),
+      row: max_hp ? hpRow : undefined,
+    });
+  }
+  if (armor_class) {
+    entries.push({
+      id: "status-ac",
+      label: "AC",
+      searchable: `AC Armor Class ${armor_class.value}`,
+      row: acRow,
+    });
+  }
+  const speed = movement?.[0];
+  if (speed) {
+    entries.push({
+      id: "status-speed",
+      label: speed.summary_value ? "Speed" : "Movement",
+      searchable: [
+        "Speed Movement",
+        speed.summary_value,
+        ...speed.facts.map(
+          (fact) => `${fact.label} ${fact.display_value ?? fact.value}`,
+        ),
+      ].join(" "),
+      row: speed,
+    });
+  }
+  return { entries, displacedRows };
+}
 
 export function CharacterStatus({
   status,
-  includeHp,
-  hpRow,
-  acRow,
+  entries,
   anchorPrefix,
-  movementDetails,
-  highlightedNote,
+  highlightedRowId,
 }: {
   status: SheetStatusView;
-  includeHp: boolean;
-  hpRow?: SheetRowView;
-  acRow?: SheetRowView;
+  entries: StatusEntry[];
   anchorPrefix: string;
-  movementDetails: Ref<ValueExplanationHandle>;
-  highlightedNote?: string;
+  highlightedRowId?: string;
 }) {
   const { current_hp, max_hp, temporary_hp, armor_class, shield } = status;
-  const movement = status.movement ?? [];
-  const speed = movement.find((row) => row.label === "Speed");
-  const movementNotes = movement.filter((row) => row !== speed);
+  const hp = entries.find((entry) => entry.id === "status-hp");
+  const ac = entries.find((entry) => entry.id === "status-ac");
+  const speed = entries.find((entry) => entry.id === "status-speed");
+  const hpRow = hp?.row;
+  const acRow = ac?.row;
   const effectiveMax = max_hp?.basis === "prepared" ? max_hp.value : undefined;
-  const hasHp =
-    includeHp &&
-    (current_hp !== undefined || max_hp !== undefined || temporary_hp !== undefined);
-  const hasMetrics = hasHp || armor_class || movement.length > 0;
-  if (!hasMetrics && !shield) return null;
+  if (!entries.length && !shield) return null;
 
   const acFacts = acRow && acRow.facts.length > 1 ? acRow.facts : undefined;
   const acSource =
@@ -48,21 +110,18 @@ export function CharacterStatus({
 
   return (
     <section className="character-status" aria-label="Status">
-      {hasMetrics && (
+      {entries.length > 0 && (
         <div className="character-status__metrics">
-          {hasHp && (
+          {hp && (
             <div
               className="character-status__metric character-status__hp"
               data-character-row
-              id={
-                hpRow?.occurrence_id
-                  ? `${anchorPrefix}-${hpRow.occurrence_id}`
-                  : undefined
-              }
+              id={`${anchorPrefix}-${hp.id}`}
+              data-character-find-hit={findHit(highlightedRowId, hp.id)}
               tabIndex={-1}
             >
               <div className="character-status__line">
-                <span>{current_hp === undefined ? "Max HP" : "HP"}</span>
+                <span>{hp.label}</span>
                 <span className="character-status__readout">
                   <strong>
                     {hpRow && hpRow.facts.length > 1 ? (
@@ -95,18 +154,15 @@ export function CharacterStatus({
               />
             </div>
           )}
-          {armor_class && (
+          {ac && armor_class && (
             <div
               className="character-status__metric character-status__line"
               data-character-row
-              id={
-                acRow?.occurrence_id
-                  ? `${anchorPrefix}-${acRow.occurrence_id}`
-                  : undefined
-              }
+              id={`${anchorPrefix}-${ac.id}`}
+              data-character-find-hit={findHit(highlightedRowId, ac.id)}
               tabIndex={-1}
             >
-              <span>AC</span>
+              <span>{ac.label}</span>
               <strong className="character-status__readout">
                 {acSource || acFacts ? (
                   <ValueExplanation
@@ -127,50 +183,28 @@ export function CharacterStatus({
               </strong>
             </div>
           )}
-          {movement.length > 0 && (
+          {speed?.row && (
             <div
               className="character-status__metric character-status__line"
               data-character-row
-              id={`${anchorPrefix}-movement`}
+              id={`${anchorPrefix}-${speed.id}`}
+              data-character-find-hit={findHit(highlightedRowId, speed.id)}
               tabIndex={-1}
             >
-              {speed?.summary_value && <span>Speed</span>}
-              <strong
-                className="character-status__readout"
-                id={
-                  speed?.occurrence_id
-                    ? `${anchorPrefix}-${speed.occurrence_id}`
-                    : undefined
-                }
-                tabIndex={-1}
-              >
-                <ValueExplanation
-                  ref={movementDetails}
-                  label="Show movement details"
-                  title="Movement"
-                  content={
-                    <div className="character-status__movement-detail">
-                      {speed && <SheetFacts facts={speed.facts} />}
-                      {movementNotes.map((note) => (
-                        <div
-                          key={note.occurrence_id}
-                          id={`${anchorPrefix}-${note.occurrence_id}`}
-                          tabIndex={-1}
-                          data-character-find-hit={
-                            highlightedNote === note.occurrence_id ? "" : undefined
-                          }
-                        >
-                          <strong>{note.label}</strong>
-                          {note.summary_value && <p>{note.summary_value}</p>}
-                          <SheetFacts facts={note.facts} />
-                        </div>
-                      ))}
-                    </div>
-                  }
-                >
-                  {speed?.summary_value ?? "Movement"}
-                </ValueExplanation>
-              </strong>
+              <span>{speed.label}</span>
+              {speed.row.summary_value ? (
+                <strong className="character-status__readout">
+                  <ValueExplanation
+                    label="Show movement details"
+                    title="Movement"
+                    content={<SheetFacts facts={speed.row.facts} />}
+                  >
+                    {speed.row.summary_value}
+                  </ValueExplanation>
+                </strong>
+              ) : (
+                <SheetFacts facts={speed.row.facts} />
+              )}
             </div>
           )}
         </div>

@@ -24,6 +24,7 @@ export type SheetPresentation = {
   links: Map<string, string | undefined>;
   generation?: string;
   anchorPrefix?: string;
+  highlightedRowId?: string;
   onRuleTarget?: (target: RuleLinkTarget) => void;
 };
 
@@ -32,6 +33,10 @@ export type RuleLinkTarget = {
   opener: HTMLElement;
   anchorId?: string;
 };
+
+export function findHit(selected: string | undefined, rowId: string | undefined) {
+  return rowId && selected === rowId ? "" : undefined;
+}
 
 export function SheetLabel({
   row,

@@ -245,7 +245,6 @@ pub(super) fn load<'a>(
         authored: true,
         items,
         defenses: actor_facts::defenses(presentation),
-        movement: actor_facts::movement(presentation),
         profile: actor_facts::published_profile(presentation),
         biography: actor_facts::biography(record.key(), content, source_fingerprint),
         actions,
@@ -458,7 +457,7 @@ fn fixed_skill_upgrade(
     rank.as_i64().filter(|rank| (0..=4).contains(rank))
 }
 
-fn attribute_index(attribute: Attribute) -> usize {
+pub(super) fn attribute_index(attribute: Attribute) -> usize {
     match attribute {
         Attribute::Str => 0,
         Attribute::Dex => 1,
@@ -969,21 +968,6 @@ pub(super) fn activity_row(activity: &atlas_app_model::ActorActivityView) -> She
             ),
         ],
     );
-    for damage in activity
-        .damage
-        .value
-        .iter()
-        .flatten()
-        .filter(|_| activity.kind != atlas_app_model::ActorActivityKindView::Strike)
-    {
-        if let Some(formula) = &damage.formula.value {
-            let display = damage.damage_type.value.as_ref().map_or_else(
-                || formula.clone(),
-                |kind| format!("{formula} {}", kind.label),
-            );
-            row.facts.push(fact_value("Damage", display));
-        }
-    }
     row
 }
 

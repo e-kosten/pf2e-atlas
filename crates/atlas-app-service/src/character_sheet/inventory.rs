@@ -8,18 +8,23 @@ use atlas_foundry_model::{FoundryDocumentSource, generated::ItemSourcePF2e};
 use atlas_record::source_record::{ItemSourceView, SourceBackedRecord};
 use std::collections::BTreeSet;
 
+pub(super) enum DefinitionLabels {
+    Sheet,
+    Report,
+}
+
 pub(super) fn definition_facts(
     item: &ItemSourcePF2e,
-    admission: ItemAdmission,
+    labels: DefinitionLabels,
 ) -> Vec<SheetFactView> {
-    let (bulk_label, capacity_label, hardness_label, hp_label) = match admission {
-        ItemAdmission::Checked => (
+    let (bulk_label, capacity_label, hardness_label, hp_label) = match labels {
+        DefinitionLabels::Sheet => (
             "Bulk",
             "Capacity",
             "Reference hardness",
             "Reference maximum HP",
         ),
-        ItemAdmission::Report => (
+        DefinitionLabels::Report => (
             "Base item Bulk",
             "Base container capacity",
             "Base shield Hardness",
@@ -367,18 +372,18 @@ impl<'a> ItemResolver<'a> {
         Ok(target)
     }
 
-    fn link(
+    fn link_for_report(
         &mut self,
         row: &mut SheetRowView,
         label: &str,
         families: &[&'static str],
-        admission: ItemAdmission,
     ) -> AppServiceResult<bool> {
-        row.record_key = self.find(label, families, admission)?;
+        row.record_key = self.find(label, families, ItemAdmission::Report)?;
         let Some(item) = row.record_key.as_ref().and_then(|key| self.item(key)) else {
             return Ok(false);
         };
-        row.facts.extend(definition_facts(item, admission));
+        row.facts
+            .extend(definition_facts(item, DefinitionLabels::Report));
         Ok(matches!(item, ItemSourcePF2e::ShieldSource(_)))
     }
 }
@@ -390,12 +395,24 @@ fn into_item(record: SourceBackedRecord) -> Option<Box<ItemSourcePF2e>> {
     }
 }
 
-pub(super) fn weapon_facts(weapon: &ImportedWeapon) -> Vec<SheetFactView> {
-    let mut facts = Vec::new();
+pub(super) fn sheet_weapon_facts(weapon: &ImportedWeapon) -> Vec<SheetFactView> {
+    let mut facts = weapon_quantity(weapon);
+    add_weapon_metadata(&mut facts, weapon);
+    facts
+}
+
+fn weapon_quantity(weapon: &ImportedWeapon) -> Vec<SheetFactView> {
+    shown(&weapon.quantity)
+        .map(|quantity| role_fact(SheetFactRole::Quantity, "Quantity", quantity))
+        .into_iter()
+        .collect()
+}
+
+fn report_weapon_facts(weapon: &ImportedWeapon) -> Vec<SheetFactView> {
+    let mut facts = weapon_quantity(weapon);
     add_role_facts(
         &mut facts,
         [
-            (SheetFactRole::Quantity, "Quantity", shown(&weapon.quantity)),
             (SheetFactRole::Primary, "Attack", signed(&weapon.attack)),
             (SheetFactRole::Primary, "Damage die", shown(&weapon.die)),
             (
@@ -410,8 +427,13 @@ pub(super) fn weapon_facts(weapon: &ImportedWeapon) -> Vec<SheetFactView> {
             ),
         ],
     );
+    add_weapon_metadata(&mut facts, weapon);
+    facts
+}
+
+fn add_weapon_metadata(facts: &mut Vec<SheetFactView>, weapon: &ImportedWeapon) {
     add_facts(
-        &mut facts,
+        facts,
         [
             ("Base weapon", shown(&weapon.name)),
             ("Proficiency", title_case(&weapon.proficiency)),
@@ -424,7 +446,6 @@ pub(super) fn weapon_facts(weapon: &ImportedWeapon) -> Vec<SheetFactView> {
             ("Inventor weapon", yes_no(&weapon.is_inventor)),
         ],
     );
-    facts
 }
 
 pub(super) fn armor_facts(worn: &ImportedArmor) -> Vec<SheetFactView> {
@@ -515,7 +536,7 @@ pub(super) fn equipment(
 ) -> AppServiceResult<Vec<SheetGroupView>> {
     let mut weapons = Vec::new();
     for (index, weapon) in normalize::indexed_values(&sheet.weapons) {
-        let facts = weapon_facts(weapon);
+        let facts = report_weapon_facts(weapon);
         let base = name(&weapon.name, "");
         let mut item = row(
             name(
@@ -529,7 +550,7 @@ pub(super) fn equipment(
             facts,
         );
         item.occurrence_id = Some(format!("weapon-{index}"));
-        links.link(&mut item, base, &["weapon"], ItemAdmission::Report)?;
+        links.link_for_report(&mut item, base, &["weapon"])?;
         weapons.push(item);
     }
     let mut armor = Vec::new();
@@ -548,7 +569,7 @@ pub(super) fn equipment(
             facts,
         );
         item.occurrence_id = Some(format!("armor-{index}"));
-        let shield = links.link(&mut item, base, &["armor", "shield"], ItemAdmission::Report)?;
+        let shield = links.link_for_report(&mut item, base, &["armor", "shield"])?;
         if shield {
             item.kind = Some(SheetRowKind::Shield);
         }
@@ -561,7 +582,7 @@ pub(super) fn equipment(
             let label = name(&container.container_name, "Unnamed container");
             let mut metadata = row(label, container_facts(container));
             metadata.occurrence_id = Some(format!("container-{id}"));
-            links.link(&mut metadata, label, &[], ItemAdmission::Report)?;
+            links.link_for_report(&mut metadata, label, &[])?;
             containers.push((id.clone(), id.clone(), metadata));
         }
     }
@@ -577,7 +598,7 @@ pub(super) fn equipment(
         };
         let mut item = row(label, gear_facts(*quantity, state));
         item.occurrence_id = Some(format!("gear-{index}"));
-        links.link(&mut item, label, &[], ItemAdmission::Report)?;
+        links.link_for_report(&mut item, label, &[])?;
         gear.push((container, item));
     }
 
@@ -698,19 +719,36 @@ fn formula_entries(
     })
 }
 
-pub(super) fn formulas(
+pub(super) fn sheet_formulas(
     sheet: &PathbuilderSheet,
     links: &mut ItemResolver<'_>,
-    admission: ItemAdmission,
+) -> AppServiceResult<Vec<(String, Vec<SheetRowView>)>> {
+    formula_groups(sheet, |label| {
+        let mut recipe = row(label, Vec::new());
+        recipe.record_key = links.find(label, &[], ItemAdmission::Checked)?;
+        Ok(recipe)
+    })
+}
+
+pub(super) fn report_formulas(
+    sheet: &PathbuilderSheet,
+    links: &mut ItemResolver<'_>,
+) -> AppServiceResult<Vec<(String, Vec<SheetRowView>)>> {
+    formula_groups(sheet, |label| {
+        let mut recipe = row(label, Vec::new());
+        links.link_for_report(&mut recipe, label, &[])?;
+        Ok(recipe)
+    })
+}
+
+fn formula_groups(
+    sheet: &PathbuilderSheet,
+    mut recipe: impl FnMut(&str) -> AppServiceResult<SheetRowView>,
 ) -> AppServiceResult<Vec<(String, Vec<SheetRowView>)>> {
     formula_entries(sheet)
         .map(|(title, labels)| {
             let rows = labels
-                .map(|label| {
-                    let mut formula = row(label, Vec::new());
-                    links.link(&mut formula, label, &[], admission)?;
-                    Ok(formula)
-                })
+                .map(|label| recipe(label))
                 .collect::<AppServiceResult<_>>()?;
             Ok((title, rows))
         })
