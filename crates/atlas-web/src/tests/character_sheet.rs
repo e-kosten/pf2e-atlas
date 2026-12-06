@@ -784,6 +784,13 @@ async fn equivalent_foundry_and_pathbuilder_inputs_prepare_the_same_sheet_facts(
         let lore = &group(sheet, "stats", "Lore")["rows"][0];
         assert_eq!(lore["label"], "Scouting Lore");
         assert_eq!(lore["summary_value"], "+3");
+        assert!(lore["occurrence_id"].as_str().is_some());
+        for destination in ["navigation", "record_key", "ability_key"] {
+            assert!(
+                lore.get(destination).is_none(),
+                "unexpected Lore {destination}"
+            );
+        }
         assert!(
             lore["facts"]
                 .as_array()

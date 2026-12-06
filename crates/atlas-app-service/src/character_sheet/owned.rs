@@ -84,6 +84,10 @@ pub(super) fn assemble(items: Vec<Occurrence<'_>>, fingerprint: Option<&str>) ->
             continue;
         }
         if let Some(Item::LoreSource(lore)) = item {
+            // The character's prepared Lore statistic is shown inline.
+            display.navigation = None;
+            display.record_key = None;
+            display.ability_key = None;
             let rank = lore
                 .system
                 .as_value()

@@ -1183,6 +1183,13 @@ mod tests {
             let reached: BTreeSet<_> = sheet_destinations(&sections)
                 .map(|destination| destination.owners.as_slice())
                 .collect();
+            let inline_lore: BTreeSet<_> = sections
+                .iter()
+                .flat_map(|section| &section.groups)
+                .filter(|group| group.label == "Lore")
+                .flat_map(|group| &group.rows)
+                .filter_map(|row| row.occurrence_id.as_deref())
+                .collect();
             // The generic checked actor provides the baseline destinations independently
             // of sheet placement. Use authored visibility as the public eligibility oracle.
             for activity in checked.activities.value.iter().flatten() {
@@ -1202,9 +1209,24 @@ mod tests {
                     .as_str()
                     .is_none_or(|status| status == "identified")
                     && !(item["type"] == "effect" && system["unidentified"] == true);
+                let is_lore = item["type"] == "lore";
+                if is_lore {
+                    let occurrence_id = match &owner.identity {
+                        atlas_domain::OwnedContentIdentity::Stable(id) => id.clone(),
+                        atlas_domain::OwnedContentIdentity::SnapshotLocal { index } => {
+                            format!("item-{index}")
+                        }
+                    };
+                    assert_eq!(
+                        inline_lore.contains(occurrence_id.as_str()),
+                        exposed,
+                        "inline Lore coverage of {id}: {}",
+                        activity.title
+                    );
+                }
                 assert_eq!(
                     reached.contains(activity.navigation.owners.as_slice()),
-                    exposed,
+                    exposed && !is_lore,
                     "coverage of {id}: {} ({:?})",
                     activity.title,
                     activity.navigation.owners
@@ -1368,11 +1390,12 @@ mod tests {
                 collection: "/items".into(),
                 identity: atlas_domain::OwnedContentIdentity::Stable(format!("coverage{index:08}")),
             };
+            let expected = usize::from(*family != "lore");
             if destinations
                 .iter()
                 .filter(|owners| **owners == std::slice::from_ref(&locator))
                 .count()
-                != 1
+                != expected
             {
                 missing.insert(*family);
             }
@@ -1381,6 +1404,7 @@ mod tests {
             missing.is_empty(),
             "missing or repeated item destinations: {missing:?}"
         );
+        assert!(rows.clone().any(|row| row.label == "Owned lore"));
         assert!(
             rows.filter(|row| row.label == "Resistances")
                 .any(|row| row.summary_value.as_deref() == Some("Physical 4"))
