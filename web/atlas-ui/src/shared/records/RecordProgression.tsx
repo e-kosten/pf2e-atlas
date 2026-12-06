@@ -767,7 +767,6 @@ function ProgressionList({
         selection={selection}
         context={root}
         pool={{ kind: "access", access_pool: pool.kind }}
-        compactReading
       />
     </section>
   );
@@ -1145,7 +1144,6 @@ function FeatLevelSection({
         selection={selection}
         context={context}
         pool={levelPool}
-        compactReading
         onLevelReady={revealLevel}
       />
     </section>
@@ -1206,7 +1204,6 @@ function AncestryProgression({
                     navigation={node.navigation}
                     label={node.label}
                     context={context}
-                    compactReading
                   />
                 ) : (
                   <div className="record-progression__relation">
@@ -1640,14 +1637,12 @@ function AccessResults({
   context,
   pool,
   initialPage,
-  compactReading,
   onLevelReady,
 }: {
   selection: RecordNavigationView;
   context: ProgressionContext;
   pool?: ProgressionPoolId;
   initialPage?: ProgressionAccessPageView;
-  compactReading?: boolean;
   onLevelReady?: () => void;
 }) {
   const { generation } = context;
@@ -1744,7 +1739,7 @@ function AccessResults({
             occurrence="archetype-offer-source"
             secondary
           >
-            Archetype rules
+            Feat sources
           </ProgressionRecordLink>
         </div>
       )}
@@ -1813,7 +1808,6 @@ function AccessResults({
                     witnesses={requirements?.witnesses}
                     condensableMatch={requirements?.condensable_match}
                     metadata={isLevelPool ? undefined : entry.slot}
-                    compactReading={compactReading}
                     actions={rowSources?.map((source) => (
                       <ProgressionRecordLink
                         key={JSON.stringify([
@@ -2508,7 +2502,6 @@ function ProgressionReference({
   metadata,
   details,
   direction,
-  compactReading,
   actions,
 }: {
   context: ProgressionContext;
@@ -2523,7 +2516,6 @@ function ProgressionReference({
   metadata?: ReactNode;
   details?: ReactNode;
   direction?: "up" | "down";
-  compactReading?: boolean;
   actions?: ReactNode;
 }) {
   const branchId = useId();
@@ -2556,7 +2548,7 @@ function ProgressionReference({
                     navigation={navigation}
                     context={context}
                     secondary
-                    iconLabel={compactReading ? `Read ${label}` : undefined}
+                    iconLabel={`Read ${label}`}
                   >
                     Read record
                   </ProgressionRecordLink>

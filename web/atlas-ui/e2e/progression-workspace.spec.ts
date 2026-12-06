@@ -855,7 +855,7 @@ test("groups archetype offers by offered level and keeps their requirement and s
     feats.getByText("Requires Medic Dedication", { exact: true }),
   ).toHaveCount(1);
   await expect(
-    feats.getByRole("link", { name: "Archetype rules", exact: true }),
+    feats.getByRole("link", { name: "Feat sources", exact: true }),
   ).toHaveCount(1);
   const doctorsSource = feats.getByRole("link", {
     name: "Read archetype feat source for Doctor's Visitation",
