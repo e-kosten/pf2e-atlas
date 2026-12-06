@@ -1,16 +1,16 @@
 use super::{PAGE_SIZE, RequirementProjection, display_level, navigation};
-use crate::presentation::class_reader::{class_candidates, class_feat_predicate, verified_class};
 use crate::{AppServiceError, AppServiceResult};
 use atlas_app_model::{
-    ProgressionAccessContextView, ProgressionAccessEntryView, ProgressionAccessOfferingView,
-    ProgressionAccessPageView, ProgressionAccessPoolKind as Pool, ProgressionAccessPoolView,
-    ProgressionRequirementCoverage,
+    ProgressionAccessContextView, ProgressionAccessEntryView, ProgressionAccessEvidenceView,
+    ProgressionAccessOfferingView, ProgressionAccessPageView, ProgressionAccessPoolKind as Pool,
+    ProgressionAccessPoolView, ProgressionRequirementCoverage,
 };
-use atlas_domain::{RecordKey, ResultSort, SortDirection, SortField, SourceRecordSummary};
+use atlas_domain::{RecordKey, SourceRecordSummary};
 use atlas_record::progression::access::{AccessMechanism, FeatAccess};
+use atlas_record::source_content::SourceContentLocator;
 use atlas_search::{
-    AtlasRetrievalService, CheckedProgressionGrant, GetRecordsRequest, ListRecordsRequest,
-    ProgressionAccessKind, RecordScope, SearchPage, SourceRelationshipDirection,
+    AtlasRetrievalService, CheckedProgressionGrant, ClassFeatSelection, GetRecordsRequest,
+    ProgressionAccessKind, SourceRelationshipDirection,
 };
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -24,20 +24,20 @@ pub(super) fn pools(
     }
     let grants =
         retrieval.checked_progression_grants(&record.key, SourceRelationshipDirection::Outgoing)?;
-    if let Some(class) = verified_class(record) {
-        if has_class_feats(retrieval, class.slug)? {
-            result.push(pool(
-                Pool::ClassFeats,
-                "Class feats",
-                class_schedule(retrieval, &record.key)?,
-            ));
-        }
-        if grants
-            .iter()
-            .any(|grant| grant.kind == ProgressionAccessKind::ScheduledGrant)
-        {
-            result.push(pool(Pool::ClassFeatures, "Class features", Vec::new()));
-        }
+    if record.key.pack().as_str() == "classes"
+        && !retrieval.class_feat_pool_levels(&record.key)?.is_empty()
+    {
+        result.push(pool(
+            Pool::ClassFeats,
+            "Class feats",
+            class_schedule(retrieval, &record.key)?,
+        ));
+    }
+    if grants
+        .iter()
+        .any(|grant| grant.kind == ProgressionAccessKind::ScheduledGrant)
+    {
+        result.push(pool(Pool::ClassFeatures, "Class features", Vec::new()));
     }
     let explicit = retrieval.feat_access_from(&record.key)?;
     for (kind, label) in [
@@ -52,7 +52,25 @@ pub(super) fn pools(
             .find(|route| pool_kind(&route.mechanism) == kind)
         {
             let notes = if kind == Pool::MulticlassFeats {
-                if multiclass_target(retrieval, route)?.is_none() {
+                let AccessMechanism::MulticlassPool {
+                    maximum_feat_level, ..
+                } = route.mechanism
+                else {
+                    continue;
+                };
+                if retrieval
+                    .class_feat_pool_page(
+                        &route.target,
+                        ClassFeatSelection::Pool {
+                            maximum: maximum_feat_level,
+                            exclude: Some(&record.key),
+                        },
+                        0,
+                        1,
+                    )?
+                    .entries
+                    .is_empty()
+                {
                     continue;
                 }
                 access_notes(&route.mechanism)
@@ -89,7 +107,28 @@ pub(super) fn from_pool(
     kind: Pool,
     offset: usize,
 ) -> AppServiceResult<ProgressionAccessPageView> {
-    let mut page = read_pool(retrieval, record, kind, offset)?;
+    let page = read_pool(retrieval, record, kind, offset)?;
+    let owner_requirement = if kind == Pool::ArchetypeFeats {
+        OwnerRequirement::Annotate
+    } else {
+        OwnerRequirement::Ignore
+    };
+    with_requirements(retrieval, record, page, owner_requirement)
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum OwnerRequirement {
+    Ignore,
+    Annotate,
+    Context,
+}
+
+fn with_requirements(
+    retrieval: &AtlasRetrievalService,
+    owner: &SourceRecordSummary,
+    mut page: ProgressionAccessPageView,
+    owner_requirement: OwnerRequirement,
+) -> AppServiceResult<ProgressionAccessPageView> {
     let keys = page
         .entries
         .iter()
@@ -102,21 +141,21 @@ pub(super) fn from_pool(
     let projection = RequirementProjection::load(retrieval, &keys)?;
     for (entry, key) in page.entries.iter_mut().zip(keys) {
         let mut matching_paths = BTreeSet::new();
-        if kind == Pool::ArchetypeFeats
+        if owner_requirement != OwnerRequirement::Ignore
             && let Some(progression) = projection.records.get(&key)
         {
             matching_paths.extend(
                 progression
                     .record_targets()
                     .into_iter()
-                    .filter(|target| target.target_key == &record.key)
+                    .filter(|target| target.target_key == &owner.key)
                     .map(|target| target.leaf_path),
             );
         }
         let (tree, witnesses, condensable_match) =
             projection.matched_tree(&key, |path| matching_paths.contains(path));
-        if !witnesses.is_empty() {
-            let name = record
+        if owner_requirement == OwnerRequirement::Annotate && !witnesses.is_empty() {
+            let name = owner
                 .name
                 .as_value()
                 .map(String::as_str)
@@ -148,11 +187,16 @@ fn read_pool(
         return Err(unavailable());
     }
     if kind == Pool::ClassFeats {
-        let class = verified_class(record).ok_or_else(unavailable)?;
-        if !has_class_feats(retrieval, class.slug)? {
-            return Err(unavailable());
-        }
-        return class_feat_page(retrieval, class.slug, None, offset, "Class feat");
+        return class_feat_page(
+            retrieval,
+            &record.key,
+            ClassFeatSelection::Pool {
+                maximum: None,
+                exclude: None,
+            },
+            offset,
+            PAGE_SIZE,
+        );
     }
     if matches!(kind, Pool::FixedGrants | Pool::ClassFeatures) {
         let direction = SourceRelationshipDirection::Outgoing;
@@ -191,32 +235,163 @@ fn read_pool(
         else {
             return Err(unavailable());
         };
-        let class = multiclass_target(retrieval, route)?.ok_or_else(unavailable)?;
-        return class_feat_page(retrieval, class, maximum_feat_level, offset, "Class feat");
+        return class_feat_page(
+            retrieval,
+            &route.target,
+            ClassFeatSelection::Pool {
+                maximum: maximum_feat_level,
+                exclude: Some(&record.key),
+            },
+            offset,
+            PAGE_SIZE,
+        );
     }
-    forward(retrieval, record, routes, kind, offset)
+    forward(retrieval, record, routes, kind, offset, false)
 }
 
-fn multiclass_target(
+pub(super) fn archetype_offers(
     retrieval: &AtlasRetrievalService,
-    route: &FeatAccess,
-) -> AppServiceResult<Option<&'static str>> {
-    if !retrieval.is_pf2e_record(&route.target) {
-        return Ok(None);
+    owner: &RecordKey,
+) -> AppServiceResult<Vec<FeatAccess>> {
+    if !retrieval.is_pf2e_record(owner) {
+        return Ok(Vec::new());
     }
-    let result = retrieval.get_records(GetRecordsRequest {
-        record_keys: std::slice::from_ref(&route.target),
-    })?;
-    Ok(result
-        .records
-        .first()
-        .and_then(verified_class)
-        .map(|class| class.slug))
+    Ok(retrieval
+        .feat_access_from(owner)?
+        .into_iter()
+        .filter(|route| matches!(route.mechanism, AccessMechanism::ArchetypeFeat { .. }))
+        .collect())
 }
 
-fn has_class_feats(retrieval: &AtlasRetrievalService, class: &str) -> AppServiceResult<bool> {
-    Ok(retrieval.is_pf2e_pack("feats-srd")
-        && retrieval.has_eligible_record(&class_feat_predicate(class, None))?)
+pub(super) fn archetype_feat_level_page(
+    retrieval: &AtlasRetrievalService,
+    owner: &SourceRecordSummary,
+    level: u8,
+    offset: usize,
+) -> AppServiceResult<ProgressionAccessPageView> {
+    let routes = archetype_offers(retrieval, &owner.key)?
+        .into_iter()
+        .filter(|route| route.mechanism.level() == level)
+        .collect::<Vec<_>>();
+    let page = forward(retrieval, owner, routes, Pool::ArchetypeFeats, offset, true)?;
+    with_requirements(retrieval, owner, page, OwnerRequirement::Context)
+}
+
+pub(super) fn native_ancestry_feat_level_page(
+    retrieval: &AtlasRetrievalService,
+    owner: &SourceRecordSummary,
+    level: Option<u8>,
+    offset: usize,
+) -> AppServiceResult<ProgressionAccessPageView> {
+    let page = retrieval.native_ancestry_feat_page(&owner.key, level, offset, PAGE_SIZE)?;
+    let keys = page
+        .entries
+        .iter()
+        .map(|row| row.neighbor.clone())
+        .collect::<Vec<_>>();
+    let records = retrieval
+        .get_records(GetRecordsRequest { record_keys: &keys })?
+        .records
+        .into_iter()
+        .map(|record| (record.key.clone(), record))
+        .collect::<BTreeMap<_, _>>();
+    let rows = page
+        .entries
+        .into_iter()
+        .map(|row| {
+            let record = records.get(&row.neighbor).ok_or_else(unavailable)?;
+            let mut result = entry(retrieval, record, row.level, "Ancestry feat");
+            for (record, field, role) in [
+                (
+                    row.evidence,
+                    "/system/ancestry/slug",
+                    "Ancestry trait binding",
+                ),
+                (row.neighbor, "/system/traits/value", "Feat trait"),
+            ] {
+                result.evidence.push(source_evidence(
+                    retrieval,
+                    &SourceContentLocator {
+                        record,
+                        field: field.into(),
+                        owners: Vec::new(),
+                    },
+                    role,
+                    None,
+                ));
+            }
+            Ok(result)
+        })
+        .collect::<AppServiceResult<Vec<_>>>()?;
+    with_requirements(
+        retrieval,
+        owner,
+        ProgressionAccessPageView {
+            entries: rows,
+            next_offset: page.has_more.then_some(offset + PAGE_SIZE),
+        },
+        OwnerRequirement::Ignore,
+    )
+}
+
+pub(super) fn heritage_feat_level_page(
+    retrieval: &AtlasRetrievalService,
+    owner: &SourceRecordSummary,
+    trait_key: &str,
+    level: Option<u8>,
+    offset: usize,
+) -> AppServiceResult<ProgressionAccessPageView> {
+    let page = retrieval.read_ancestry_feat_pool_level(trait_key, level, offset, PAGE_SIZE)?;
+    let records = retrieval
+        .get_records(GetRecordsRequest {
+            record_keys: &page.entries,
+        })?
+        .records
+        .into_iter()
+        .map(|record| (record.key.clone(), record))
+        .collect::<BTreeMap<_, _>>();
+    let entries = page
+        .entries
+        .iter()
+        .map(|key| {
+            let record = records.get(key).ok_or_else(unavailable)?;
+            Ok(entry(retrieval, record, level, "Ancestry feat"))
+        })
+        .collect::<AppServiceResult<Vec<_>>>()?;
+    with_requirements(
+        retrieval,
+        owner,
+        ProgressionAccessPageView {
+            entries,
+            next_offset: page.has_more.then_some(offset + PAGE_SIZE),
+        },
+        OwnerRequirement::Ignore,
+    )
+}
+
+pub(super) fn source_evidence(
+    retrieval: &AtlasRetrievalService,
+    locator: &SourceContentLocator,
+    role: &str,
+    occurrence: Option<String>,
+) -> ProgressionAccessEvidenceView {
+    let mut navigation = crate::definitions::record_navigation(
+        locator.record.clone(),
+        locator.owners.clone(),
+        retrieval.source_fingerprint(),
+    );
+    if matches!(
+        locator.field.as_str(),
+        "/system/description/value" | "/text/content"
+    ) {
+        navigation.field = Some(locator.field.clone());
+    }
+    ProgressionAccessEvidenceView {
+        role: role.into(),
+        location: crate::projection::content_location(locator.clone()),
+        navigation,
+        occurrence,
+    }
 }
 
 fn pool_kind(mechanism: &AccessMechanism) -> Pool {
@@ -266,6 +441,7 @@ fn forward(
     mut routes: Vec<FeatAccess>,
     kind: Pool,
     offset: usize,
+    include_offer_sources: bool,
 ) -> AppServiceResult<ProgressionAccessPageView> {
     routes.sort_by(|a, b| {
         a.mechanism
@@ -290,6 +466,17 @@ fn forward(
         .skip(offset)
         .take(PAGE_SIZE)
         .collect::<Vec<_>>();
+    let mut fields = Vec::new();
+    if include_offer_sources {
+        for route in routes.iter().flat_map(|group| group.iter()) {
+            if let AccessMechanism::ArchetypeFeat { evidence, .. } = &route.mechanism
+                && !fields.contains(&evidence.field)
+            {
+                fields.push(evidence.field.clone());
+            }
+        }
+    }
+    let offer_addresses = offer_source_addresses(retrieval, &fields)?;
     let keys = routes
         .iter()
         .map(|group| group[0].target.clone())
@@ -324,12 +511,35 @@ fn forward(
         {
             row.feat_level = display_level(target);
         }
+        if include_offer_sources {
+            row.feat_level =
+                display_level(target).filter(|level| *level != route.mechanism.level());
+            row.evidence = group
+                .iter()
+                .filter_map(|route| {
+                    let AccessMechanism::ArchetypeFeat { evidence, .. } = &route.mechanism else {
+                        return None;
+                    };
+                    let mut source = source_evidence(
+                        retrieval,
+                        &evidence.field,
+                        slot(&route.mechanism),
+                        Some(evidence.path.clone()),
+                    );
+                    source.navigation.passage = offer_source_passage(&offer_addresses, evidence);
+                    Some(source)
+                })
+                .collect();
+        }
         if kind == Pool::ArchetypeFeats {
             let selectors = retrieval.feat_access_from(&target.key)?;
             if let Some(selector) = selectors.iter().find(|route| {
                 matches!(&route.mechanism, AccessMechanism::MulticlassPool { dedication, .. } if dedication == &owner.key)
             }) {
                 row.notes.extend(access_notes(&selector.mechanism));
+                if include_offer_sources {
+                    row.selector_level = Some(selector.mechanism.level());
+                }
             }
         }
         entries.push(row);
@@ -338,6 +548,53 @@ fn forward(
         entries,
         next_offset,
     })
+}
+
+type OfferSourceAddresses = Vec<(
+    SourceContentLocator,
+    BTreeMap<String, atlas_domain::SourcePassageAddress>,
+)>;
+
+pub(super) fn offer_source_addresses(
+    retrieval: &AtlasRetrievalService,
+    fields: &[SourceContentLocator],
+) -> AppServiceResult<OfferSourceAddresses> {
+    if fields.is_empty() {
+        return Ok(Vec::new());
+    }
+    let bundle = retrieval.read_attributed_content(fields)?;
+    let mut output = Vec::new();
+    for field in bundle.content.fields {
+        let Some(html) = &field.html else { continue };
+        let Ok(mut addresses) =
+            atlas_record::source_record::reference_section_addresses(html, field.locator.clone())
+        else {
+            continue;
+        };
+        let paths = bundle
+            .relationships
+            .iter()
+            .filter(|relationship| relationship.locator == field.locator)
+            .filter_map(|relationship| {
+                let path = relationship.occurrence_path.clone()?;
+                let address = addresses.remove(&relationship.ordinal)?;
+                Some((path, address))
+            })
+            .collect();
+        output.push((field.locator, paths));
+    }
+    Ok(output)
+}
+
+pub(super) fn offer_source_passage(
+    addresses: &OfferSourceAddresses,
+    evidence: &atlas_record::progression::access::JournalEvidence,
+) -> Option<atlas_domain::SourcePassageAddress> {
+    addresses
+        .iter()
+        .find(|(field, _)| field == &evidence.field)
+        .and_then(|(_, paths)| paths.get(&evidence.path))
+        .cloned()
 }
 
 fn unavailable() -> AppServiceError {
@@ -352,14 +609,14 @@ pub(super) fn reverse(
     if !retrieval.is_pf2e_record(&record.key) {
         return Ok(ProgressionAccessPageView::default());
     }
-    let (memberships, classes) = native_class_membership(retrieval, std::slice::from_ref(record))?;
-    let native_classes = memberships.get(&record.key).map_or(&[][..], Vec::as_slice);
-    let mut routes = native_classes
+    let native_classes = retrieval.class_feat_providers(&record.key)?;
+    let mut routes = retrieval
+        .get_records(GetRecordsRequest {
+            record_keys: &native_classes,
+        })?
+        .records
         .iter()
-        .filter_map(|key| {
-            let class = classes.get(key)?;
-            Some(entry(retrieval, class, display_level(record), "Class feat"))
-        })
+        .map(|class| entry(retrieval, class, display_level(record), "Class feat"))
         .collect::<Vec<_>>();
     let direction = SourceRelationshipDirection::Incoming;
     let grants = retrieval.checked_progression_grants(&record.key, direction)?;
@@ -394,7 +651,7 @@ pub(super) fn reverse(
         }
     }
     if !native_classes.is_empty() {
-        routes.extend(multiclass_routes(retrieval, record, native_classes)?);
+        routes.extend(multiclass_routes(retrieval, record, &native_classes)?);
     }
     Ok(page(routes, offset))
 }
@@ -430,7 +687,9 @@ fn multiclass_routes(
         .feat_access_to(classes)?
         .into_iter()
         .filter(|route| {
-            matches!(
+            route.source.record != record.key
+                && retrieval.is_pf2e_record(&route.source.record)
+                && matches!(
                 route.mechanism,
                 AccessMechanism::MulticlassPool { maximum_feat_level, .. }
                     if maximum_feat_level.is_none_or(|max| level.is_some_and(|level| level <= max))
@@ -509,77 +768,6 @@ fn multiclass_routes(
     Ok(result)
 }
 
-pub(super) fn available(
-    retrieval: &AtlasRetrievalService,
-    record: &SourceRecordSummary,
-) -> AppServiceResult<bool> {
-    Ok(retrieval.is_pf2e_record(&record.key)
-        && (verified_class(record).is_some()
-            || retrieval.feat_access_exists(&record.key)?
-            || !native_class_membership(retrieval, std::slice::from_ref(record))?
-                .0
-                .is_empty()
-            || !retrieval
-                .checked_progression_grants(&record.key, SourceRelationshipDirection::Incoming)?
-                .is_empty()
-            || !retrieval
-                .checked_progression_grants(&record.key, SourceRelationshipDirection::Outgoing)?
-                .is_empty()))
-}
-
-type NativeClassMembership = (
-    BTreeMap<RecordKey, Vec<RecordKey>>,
-    BTreeMap<RecordKey, SourceRecordSummary>,
-);
-
-fn native_class_membership(
-    retrieval: &AtlasRetrievalService,
-    members: &[SourceRecordSummary],
-) -> AppServiceResult<NativeClassMembership> {
-    let mut candidates = BTreeMap::<RecordKey, Vec<RecordKey>>::new();
-    for member in members.iter().filter(|record| {
-        record.root_kind.as_deref() == Some("class_feat") && retrieval.is_pf2e_record(&record.key)
-    }) {
-        let traits = member.traits.as_value().map_or(&[][..], Vec::as_slice);
-        for class in class_candidates(traits) {
-            let key = RecordKey::parse(&format!("classes:{}", class.id))
-                .map_err(|error| AppServiceError::invalid_request(error.to_string()))?;
-            candidates.entry(key).or_default().push(member.key.clone());
-        }
-    }
-    if candidates.is_empty() {
-        return Ok(Default::default());
-    }
-    let keys = candidates.keys().cloned().collect::<Vec<_>>();
-    let mut found = NativeClassMembership::default();
-    for class in retrieval
-        .get_records(GetRecordsRequest { record_keys: &keys })?
-        .records
-    {
-        let Some(origin) = verified_class(&class).filter(|_| retrieval.is_pf2e_record(&class.key))
-        else {
-            continue;
-        };
-        let Some(keys) = candidates.get(&class.key) else {
-            continue;
-        };
-        let filter = class_feat_predicate(origin.slug, None);
-        let result = retrieval.list_records(
-            ListRecordsRequest::new(Some(&filter), SearchPage::first(PAGE_SIZE as u32)?)
-                .with_scope(RecordScope::Keys(keys)),
-        )?;
-        for record in result.records {
-            found
-                .0
-                .entry(record.key)
-                .or_default()
-                .push(class.key.clone());
-        }
-        found.1.insert(class.key.clone(), class);
-    }
-    Ok(found)
-}
-
 fn set_route_identity(
     row: &mut ProgressionAccessEntryView,
     route: &FeatAccess,
@@ -632,27 +820,44 @@ fn grant_rows<'a>(
         .collect())
 }
 
+pub(super) fn class_feat_level_page(
+    retrieval: &AtlasRetrievalService,
+    record: &SourceRecordSummary,
+    level: Option<u8>,
+    offset: usize,
+) -> AppServiceResult<ProgressionAccessPageView> {
+    // Keep a full ordinary level together and bound larger groups.
+    let page = class_feat_page(
+        retrieval,
+        &record.key,
+        ClassFeatSelection::Level(level),
+        offset,
+        8 * PAGE_SIZE,
+    )?;
+    with_requirements(retrieval, record, page, OwnerRequirement::Ignore)
+}
+
 fn class_feat_page(
     retrieval: &AtlasRetrievalService,
-    slug: &str,
-    maximum: Option<u8>,
+    class: &RecordKey,
+    selection: ClassFeatSelection<'_>,
     offset: usize,
-    slot: &str,
+    limit: usize,
 ) -> AppServiceResult<ProgressionAccessPageView> {
-    let number = u32::try_from(offset / PAGE_SIZE + 1)
-        .map_err(|_| AppServiceError::invalid_request("Invalid access page."))?;
-    let filter = class_feat_predicate(slug, maximum);
-    let records = retrieval.list_records(
-        ListRecordsRequest::new(Some(&filter), SearchPage::new(number, PAGE_SIZE as u32)?)
-            .with_sort(ResultSort::attribute(SortField::Level, SortDirection::Asc)),
-    )?;
+    let page = retrieval.class_feat_pool_page(class, selection, offset, limit)?;
+    if offset == 0 && page.entries.is_empty() {
+        return Err(unavailable());
+    }
+    let records = retrieval.get_records(GetRecordsRequest {
+        record_keys: &page.entries,
+    })?;
     Ok(ProgressionAccessPageView {
         entries: records
             .records
             .iter()
-            .map(|record| entry(retrieval, record, display_level(record), slot))
+            .map(|record| entry(retrieval, record, display_level(record), "Class feat"))
             .collect(),
-        next_offset: records.page.has_more.then_some(offset + PAGE_SIZE),
+        next_offset: page.has_more.then_some(offset + limit),
     })
 }
 
@@ -703,6 +908,7 @@ fn entry(
         notes: Vec::new(),
         context: Vec::new(),
         offerings: Vec::new(),
+        evidence: Vec::new(),
         requirements: ProgressionRequirementCoverage::Omitted,
     }
 }

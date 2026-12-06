@@ -1,16 +1,17 @@
 //! Source-backed progression expressions and their generated graph edges.
 
-use crate::{IndexError, SqliteIndexReader};
+use crate::{IndexError, SqliteIndexReader, progression_families::ANCESTRY_FEAT_LEVEL};
 use atlas_domain::RecordKey;
 use atlas_record::progression::{
-    CastingRequirement, FixedSkillGrant, PrerequisiteClause, PrerequisiteEvidence,
-    PrerequisiteExpression, ProgressionRecord, ProgressionSubject, is_standalone_casting_operand,
+    AncestryFeatAccess, CastingRequirement, FixedSkillGrant, PrerequisiteClause,
+    PrerequisiteEvidence, PrerequisiteExpression, ProgressionRecord, ProgressionSubject,
+    is_standalone_casting_operand,
 };
 use atlas_record::source_record::{SourceBackedRecord, SourceContentOutcome, SourceContentStatus};
 use rusqlite::{Connection, OptionalExtension, params};
 use std::collections::{BTreeMap, BTreeSet};
 
-pub const PROGRESSION_RECIPE: &str = "record-progression/v9";
+pub const PROGRESSION_RECIPE: &str = "record-progression/v10";
 
 pub struct ProgressionPage<T> {
     pub entries: Vec<T>,
@@ -36,11 +37,10 @@ const ANCESTRY_FEAT_MATCH: &str = "r.source_type='feat' AND EXISTS(
 const CURRENT_SYSTEM_PACK: &str = "NOT EXISTS(
     SELECT 1 FROM json_each(?2) scope WHERE scope.key=r.pack_id AND scope.value IS NOT 'pf2e'
 )";
-const HERITAGE_ACCESS_MATCH: &str = "EXISTS(
-    SELECT 1 FROM json_each(pool.ancestry_access_json) access
-    JOIN trait_members tm ON tm.value=json_extract(access.value,'$.trait_key')
-    WHERE tm.record_key=r.key AND tm.owners_json='[]' AND tm.lookup_member=1
-)";
+pub(crate) const ROOT_ANCESTRY_TRAIT_MEMBER: &str = "tm.owners_json='[]' AND tm.lookup_member=1";
+const ANCESTRY_FEAT_POOL_FROM: &str = "FROM trait_members tm
+    JOIN records r ON r.key=tm.record_key
+    WHERE tm.value=?1 AND tm.owners_json='[]' AND tm.lookup_member=1";
 pub(crate) const HAS_PREREQUISITES: &str = "EXISTS(
     SELECT 1 FROM record_progression p
     WHERE p.record_id=r.record_id AND p.requirements_json IS NOT NULL
@@ -114,38 +114,6 @@ impl SqliteIndexReader {
         .collect()
     }
 
-    /// Returns whether the record has prerequisite dependents when any progression is available.
-    pub fn progression_availability(&self, key: &RecordKey) -> Result<Option<bool>, IndexError> {
-        if !crate::reference_pack_applies(
-            self.context().reference_preparation.as_ref(),
-            "pf2e",
-            key.pack().as_str(),
-        ) {
-            return Ok(None);
-        }
-        self.count_statement();
-        let availability = self
-            .native()?
-            .query_row(
-                &format!(
-                    "SELECT {HAS_PREREQUISITE_DEPENDENTS},
-                        EXISTS(SELECT 1 FROM record_progression p WHERE p.record_id=r.record_id)
-                        OR (({ANCESTRY_FEAT_MATCH}) AND EXISTS(
-                            SELECT 1 FROM record_progression pool
-                            WHERE pool.ancestry_access_json IS NOT NULL AND {HERITAGE_ACCESS_MATCH}
-                        ))
-                     FROM records r WHERE r.key=?1"
-                ),
-                [key.to_string()],
-                |row| Ok((row.get::<_, bool>(0)?, row.get::<_, bool>(1)?)),
-            )
-            .optional()?;
-        Ok(
-            availability
-                .and_then(|(dependents, other)| (dependents || other).then_some(dependents)),
-        )
-    }
-
     pub fn prerequisite_branches(
         &self,
         keys: &[RecordKey],
@@ -183,6 +151,16 @@ impl SqliteIndexReader {
         offset: usize,
         limit: usize,
     ) -> Result<ProgressionPage<PrerequisiteDependent>, IndexError> {
+        self.read_prerequisite_dependents_excluding(key, offset, limit, &[])
+    }
+
+    pub fn read_prerequisite_dependents_excluding(
+        &self,
+        key: &RecordKey,
+        offset: usize,
+        limit: usize,
+        excluded: &[RecordKey],
+    ) -> Result<ProgressionPage<PrerequisiteDependent>, IndexError> {
         let requested = query_limit(limit)?;
         self.count_statement();
         let mut statement = self.native()?.prepare_cached(
@@ -191,13 +169,20 @@ impl SqliteIndexReader {
             JOIN progression_edges e ON e.source_record_id=target.record_id OR e.referenced_record_id=target.record_id
             JOIN records r ON r.record_id=e.target_record_id
             WHERE target.key=?1 AND e.kind='prerequisite'
+              AND r.key NOT IN (SELECT value FROM json_each(?4))
             GROUP BY r.record_id
             ORDER BY r.level IS NULL, r.level, r.name_lookup_key, r.key
             LIMIT ?2 OFFSET ?3",
         )?;
-        let rows = statement.query_map(params![key.to_string(), requested, offset], |row| {
-            Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
-        })?;
+        let rows = statement.query_map(
+            params![
+                key.to_string(),
+                requested,
+                offset,
+                serde_json::to_string(excluded)?
+            ],
+            |row| Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?)),
+        )?;
         let entries = rows
             .map(|row| {
                 let (key, paths) = row?;
@@ -217,12 +202,65 @@ impl SqliteIndexReader {
         limit: usize,
     ) -> Result<ProgressionPage<RecordKey>, IndexError> {
         self.read_progression_keys(
-            &format!("SELECT r.key
-                FROM trait_members tm JOIN records r ON r.key=tm.record_key
-                WHERE tm.value=?1 AND tm.owners_json='[]' AND tm.lookup_member=1 AND {ANCESTRY_FEAT_MATCH} AND {CURRENT_SYSTEM_PACK}
-                ORDER BY r.level IS NULL, r.level, r.name_lookup_key, r.key LIMIT ?3 OFFSET ?4"),
-            trait_key, offset, limit,
+            &format!(
+                "SELECT r.key
+                {ANCESTRY_FEAT_POOL_FROM} AND {ANCESTRY_FEAT_MATCH} AND {CURRENT_SYSTEM_PACK}
+                ORDER BY r.level IS NULL, r.level, r.name_lookup_key, r.key LIMIT ?3 OFFSET ?4"
+            ),
+            trait_key,
+            offset,
+            limit,
+            None,
         )
+    }
+
+    pub fn read_ancestry_feat_pool_level(
+        &self,
+        trait_key: &str,
+        level: Option<u8>,
+        offset: usize,
+        limit: usize,
+    ) -> Result<ProgressionPage<RecordKey>, IndexError> {
+        self.read_progression_keys(
+            &format!(
+                "SELECT r.key
+                {ANCESTRY_FEAT_POOL_FROM} AND {ANCESTRY_FEAT_MATCH} AND {CURRENT_SYSTEM_PACK}
+                AND ({ANCESTRY_FEAT_LEVEL}) IS ?5
+                ORDER BY r.name_lookup_key, r.key LIMIT ?3 OFFSET ?4"
+            ),
+            trait_key,
+            offset,
+            limit,
+            Some(level),
+        )
+    }
+
+    pub fn ancestry_feat_pool_levels(
+        &self,
+        trait_key: &str,
+    ) -> Result<Vec<Option<u8>>, IndexError> {
+        let Some(packs) = self.ancestry_feat_pool_packs()? else {
+            return Ok(Vec::new());
+        };
+        self.count_statement();
+        let conn = self.native()?;
+        let mut statement = conn.prepare_cached(&format!(
+            "SELECT DISTINCT {ANCESTRY_FEAT_LEVEL} AS level
+             {ANCESTRY_FEAT_POOL_FROM} AND {ANCESTRY_FEAT_MATCH} AND {CURRENT_SYSTEM_PACK}
+             ORDER BY level IS NULL, level"
+        ))?;
+        let levels = statement.query_map(params![trait_key, packs], |row| row.get(0))?;
+        Ok(levels.collect::<Result<_, _>>()?)
+    }
+
+    fn ancestry_feat_pool_packs(&self) -> Result<Option<String>, IndexError> {
+        self.context()
+            .reference_preparation
+            .as_ref()
+            .filter(|p| p.source_package.as_deref() == Some("pf2e"))
+            .map(|preparation| serde_json::to_string(&preparation.pack_systems))
+            .transpose()
+            .map_err(Into::into)
     }
 
     pub fn read_ancestry_feat_access(
@@ -230,19 +268,54 @@ impl SqliteIndexReader {
         key: &RecordKey,
         offset: usize,
         limit: usize,
-    ) -> Result<ProgressionPage<RecordKey>, IndexError> {
-        self.read_progression_keys(
-            &format!(
-                "SELECT heritage.key FROM record_progression pool
+        include_evidence: bool,
+    ) -> Result<ProgressionPage<(RecordKey, Vec<AncestryFeatAccess>)>, IndexError> {
+        let requested = query_limit(limit)?;
+        let Some(packs) = self.ancestry_feat_pool_packs()? else {
+            return Ok(page(Vec::new(), limit));
+        };
+        self.count_statement();
+        let connection = self.native()?;
+        let matches = "tm.value=json_extract(access.value,'$.trait_key') AND tm.record_key=?1";
+        let statement_sql = format!(
+            "WITH providers AS MATERIALIZED (
+                SELECT heritage.key, heritage.name_lookup_key, pool.ancestry_access_json
+                FROM record_progression pool
                 JOIN records heritage ON heritage.record_id=pool.record_id
                 JOIN records r ON r.key=?1
-                WHERE pool.ancestry_access_json IS NOT NULL AND {ANCESTRY_FEAT_MATCH} AND {HERITAGE_ACCESS_MATCH} AND {CURRENT_SYSTEM_PACK}
-                ORDER BY heritage.name_lookup_key, heritage.key LIMIT ?3 OFFSET ?4"
-            ),
-            &key.to_string(),
+                WHERE pool.ancestry_access_json IS NOT NULL
+                  AND {ANCESTRY_FEAT_MATCH} AND {CURRENT_SYSTEM_PACK}
+                  AND EXISTS (
+                      SELECT 1 FROM json_each(pool.ancestry_access_json) access
+                      JOIN trait_members tm ON {matches}
+                      WHERE {ROOT_ANCESTRY_TRAIT_MEMBER}
+                  )
+                ORDER BY heritage.name_lookup_key, heritage.key LIMIT ?3 OFFSET ?4
+             )
+             SELECT provider.key, CASE WHEN ?5 THEN (
+                SELECT json_group_array(json(access.value))
+                FROM json_each(provider.ancestry_access_json) access
+                WHERE EXISTS (
+                    SELECT 1 FROM trait_members tm
+                    WHERE {matches} AND {ROOT_ANCESTRY_TRAIT_MEMBER}
+                )
+             ) ELSE '[]' END
+             FROM providers provider ORDER BY provider.name_lookup_key, provider.key"
+        );
+        let mut statement = connection.prepare_cached(&statement_sql)?;
+        let mut rows = statement.query(params![
+            key.to_string(),
+            packs,
+            requested,
             offset,
-            limit,
-        )
+            include_evidence
+        ])?;
+        let mut entries = Vec::new();
+        while let Some(row) = rows.next()? {
+            let json: String = row.get(1)?;
+            entries.push((indexed_key(row.get(0)?)?, serde_json::from_str(&json)?));
+        }
+        Ok(page(entries, limit))
     }
 
     fn read_progression_keys(
@@ -251,24 +324,24 @@ impl SqliteIndexReader {
         input: &str,
         offset: usize,
         limit: usize,
+        level: Option<Option<u8>>,
     ) -> Result<ProgressionPage<RecordKey>, IndexError> {
         let requested = query_limit(limit)?;
-        let Some(preparation) = self
-            .context()
-            .reference_preparation
-            .as_ref()
-            .filter(|p| p.source_package.as_deref() == Some("pf2e"))
-        else {
+        let Some(packs) = self.ancestry_feat_pool_packs()? else {
             return Ok(page(Vec::new(), limit));
         };
-        let packs = serde_json::to_string(&preparation.pack_systems)?;
         self.count_statement();
         let mut statement = self.native()?.prepare_cached(sql)?;
-        let rows =
-            statement.query_map(params![input, packs, requested, offset], |row| row.get(0))?;
-        let entries = rows
-            .map(|row| indexed_key(row?))
-            .collect::<Result<Vec<_>, _>>()?;
+        let rows = if let Some(level) = level {
+            statement.query(params![input, packs, requested, offset, level])?
+        } else {
+            statement.query(params![input, packs, requested, offset])?
+        };
+        let mut rows = rows;
+        let mut entries = Vec::new();
+        while let Some(row) = rows.next()? {
+            entries.push(indexed_key(row.get(0)?)?);
+        }
         Ok(page(entries, limit))
     }
 }
@@ -1130,6 +1203,210 @@ mod tests {
         (input, preparation_hash)
     }
 
+    #[test]
+    fn exact_heritage_choices_and_native_feats_share_both_eligible_endpoints() {
+        let (mut input, preparation_hash) = progression_fixture(BTreeMap::from([(
+            "classfeatures".into(),
+            Some("sf2e".into()),
+        )]));
+        let ancestry = "dwarfexample0001";
+        let heritage = "heritageexact001";
+        let versatile = "heritagevers0010";
+        let feat = "dwarffeatexample";
+        let conflicting = "wrongparent00001";
+        let unrelated = "broadfeatexample";
+        let mut sources = Vec::new();
+        sources.push(record(
+            "items",
+            "Item",
+            json!({
+                "_id": ancestry, "name": "Dwarf", "type": "ancestry",
+                "system": { "traits": { "value": ["dwarf", "humanoid"] } }
+            }),
+        ));
+        sources.push(record(
+            "items",
+            "Item",
+            json!({
+                "_id": "elfexample000001", "name": "Elf", "type": "ancestry",
+                "system": { "traits": { "value": ["elf", "humanoid"] } }
+            }),
+        ));
+        sources.push(record(
+            "classfeatures",
+            "Item",
+            json!({
+                "_id": "foreigndwarf0001", "name": "Dwarf", "type": "ancestry",
+                "system": { "traits": { "value": ["dwarf"] } }
+            }),
+        ));
+        for (id, slug, is_versatile) in [
+            (heritage, "dwarf", false),
+            (versatile, "dwarf", true),
+            (conflicting, "elf", false),
+        ] {
+            sources.push(record("items", "Item", json!({
+                "_id": id, "name": id, "type": "heritage",
+                "system": {
+                    "ancestry": if is_versatile { serde_json::Value::Null } else { json!({"uuid": format!("Compendium.pf2e.items.Item.{ancestry}"), "slug": slug, "name": "Dwarf"}) },
+                    "traits": {"value": if is_versatile { vec!["versatile-heritage"] } else { vec![] }}
+                }
+            })));
+        }
+        for (id, trait_key) in [(feat, "dwarf"), (unrelated, "humanoid")] {
+            sources.push(record(
+                "feats-srd",
+                "Item",
+                json!({
+                    "_id": id, "name": id, "type": "feat",
+                    "system": {"category": "ancestry", "level": {"value": 1.5}, "traits": {"value": [trait_key]}}
+                }),
+            ));
+        }
+        for source in &mut sources {
+            source.preparation_context_hash = preparation_hash.clone();
+        }
+        input.records.extend(sources);
+        input.context.source_file_count = input.records.len();
+        synchronize_fixture_terms(&mut input);
+        let (_directory, artifact) = build(&input);
+        let reader = crate::test_support::open_reader(&artifact).unwrap();
+        let ancestry = format!("items:{ancestry}").parse::<RecordKey>().unwrap();
+        let heritage = format!("items:{heritage}").parse::<RecordKey>().unwrap();
+        let feat = format!("feats-srd:{feat}").parse::<RecordKey>().unwrap();
+        let unrelated = format!("feats-srd:{unrelated}")
+            .parse::<RecordKey>()
+            .unwrap();
+        let outward = reader
+            .native_ancestry_connections(&ancestry, SourceRelationshipDirection::Outgoing, 0, 12)
+            .unwrap();
+        assert!(
+            outward
+                .entries
+                .iter()
+                .any(|edge| edge.neighbor == heritage && edge.ancestry_trait.is_none())
+        );
+        assert!(
+            outward.entries.iter().any(
+                |edge| edge.neighbor == feat && edge.ancestry_trait.as_deref() == Some("dwarf")
+            )
+        );
+        assert_eq!(
+            reader.native_ancestry_feat_levels(&ancestry).unwrap(),
+            vec![None]
+        );
+        assert_eq!(
+            reader.ancestry_feat_pool_levels("dwarf").unwrap(),
+            vec![None]
+        );
+        let heritage_pool = reader
+            .read_ancestry_feat_pool_level("dwarf", None, 0, 1)
+            .unwrap();
+        assert!(!heritage_pool.has_more);
+        assert_eq!(heritage_pool.entries, vec![feat.clone()]);
+        let unlisted = reader
+            .native_ancestry_feat_page(&ancestry, None, 0, 1)
+            .unwrap();
+        assert!(!unlisted.has_more);
+        assert_eq!(unlisted.entries[0].neighbor, feat);
+        assert_eq!(unlisted.entries[0].evidence, heritage);
+        assert_eq!(unlisted.entries[0].ancestry_trait.as_deref(), Some("dwarf"));
+        assert!(
+            reader
+                .native_ancestry_feat_page(&ancestry, Some(1), 0, 1)
+                .unwrap()
+                .entries
+                .is_empty()
+        );
+        let scope = [
+            ancestry.clone(),
+            heritage.clone(),
+            feat.clone(),
+            unrelated.clone(),
+        ];
+        let matches = |predicate| {
+            reader
+                .eligible_keys(
+                    &predicate,
+                    Some(&scope),
+                    atlas_domain::ResultSort::attribute(
+                        atlas_domain::SortField::Name,
+                        atlas_domain::SortDirection::Asc,
+                    ),
+                    0,
+                    scope.len(),
+                )
+                .unwrap()
+                .keys
+        };
+        for depth in ["direct", "any_depth", "indirect"] {
+            let offers = crate::query::parse_where(&format!(
+                "progression_from('{ancestry}', ['offers'], '{depth}')"
+            ))
+            .unwrap();
+            let expected = if depth == "indirect" {
+                vec![]
+            } else {
+                vec![feat.clone()]
+            };
+            assert_eq!(matches(offers), expected);
+        }
+        let anchors = crate::query::validate_query(
+            &serde_json::from_value(json!({
+                "kind": "progression_from_anchor", "link_types": ["offers"]
+            }))
+            .unwrap(),
+        )
+        .unwrap();
+        assert_eq!(matches(anchors), vec![ancestry.clone()]);
+        assert!(
+            reader
+                .read_progression_paths(&ancestry, SourceRelationshipDirection::Outgoing, 0, 12,)
+                .unwrap()
+                .entries
+                .is_empty()
+        );
+        for endpoint in [heritage, feat] {
+            assert!(reader.record_has_progression(&endpoint).unwrap());
+            let inward = reader
+                .native_ancestry_connections(
+                    &endpoint,
+                    SourceRelationshipDirection::Incoming,
+                    0,
+                    12,
+                )
+                .unwrap();
+            assert_eq!(inward.entries.len(), 1);
+            assert_eq!(inward.entries[0].neighbor, ancestry);
+        }
+        assert!(reader.record_has_progression(&ancestry).unwrap());
+        assert!(!reader.record_has_progression(&unrelated).unwrap());
+        for key in [versatile, conflicting] {
+            let key = format!("items:{key}").parse::<RecordKey>().unwrap();
+            assert!(!reader.record_has_progression(&key).unwrap());
+        }
+        let mut competitor = record(
+            "items",
+            "Item",
+            json!({
+                "_id": "dwarfcompetitor1", "name": "Another Dwarf", "type": "ancestry",
+                "system": { "traits": { "value": ["dwarf"] } }
+            }),
+        );
+        competitor.preparation_context_hash = preparation_hash;
+        input.records.push(competitor);
+        input.context.source_file_count = input.records.len();
+        synchronize_fixture_terms(&mut input);
+        let (_directory, artifact) = build(&input);
+        let reader = crate::test_support::open_reader(&artifact).unwrap();
+        assert!(
+            reader
+                .native_ancestry_feat_levels(&ancestry)
+                .unwrap()
+                .is_empty()
+        );
+    }
+
     fn resolve_fixture_grants(input: &mut crate::IndexBuildInput) {
         let mut resolver = atlas_record::source_record::SourceReferenceIndex::default();
         for source in &input.records {
@@ -1328,10 +1605,19 @@ mod tests {
     }
 
     #[test]
-    fn checked_grants_reject_an_unsupported_pack_at_either_endpoint_before_decoding() {
-        for unsupported in ["feats-srd", "classfeatures"] {
-            let (mut input, preparation_hash) =
-                progression_fixture([(unsupported.into(), Some("sf2e".into()))].into());
+    fn checked_grants_reject_unsupported_endpoints_before_decoding() {
+        for unsupported in [Some("feats-srd"), Some("classfeatures"), None] {
+            let pack_systems = unsupported
+                .map(|pack| (pack.into(), Some("sf2e".into())))
+                .into_iter()
+                .collect();
+            let (mut input, preparation_hash) = progression_fixture(pack_systems);
+            let (pack, document_kind) = if unsupported.is_none() {
+                ("macros", "Macro")
+            } else {
+                ("classfeatures", "Item")
+            };
+            let uuid = format!("Compendium.pf2e.{pack}.{document_kind}.grantedfeat00001");
             let mut provider = record(
                 "feats-srd",
                 "Item",
@@ -1342,19 +1628,23 @@ mod tests {
                         "traits": {"value": ["archetype", "dedication"]},
                         "rules": [{
                             "key": "GrantItem",
-                            "uuid": "Compendium.pf2e.classfeatures.Item.grantedfeat00001"
+                            "uuid": uuid
                         }]
                     }
                 }),
             );
-            let mut target = record(
-                "classfeatures",
-                "Item",
+            let target_source = if document_kind == "Macro" {
+                json!({
+                    "_id": "grantedfeat00001", "name": "Macro",
+                    "type": "script", "command": ""
+                })
+            } else {
                 json!({
                     "_id": "grantedfeat00001", "name": "Granted Option", "type": "feat",
                     "system": {"category": "skill", "level": {"value": 4}}
-                }),
-            );
+                })
+            };
+            let mut target = record(pack, document_kind, target_source);
             provider
                 .preparation_context_hash
                 .clone_from(&preparation_hash);
@@ -1387,10 +1677,28 @@ mod tests {
                         .checked_progression_grants(key, direction)
                         .unwrap()
                         .is_empty(),
-                    "{unsupported}: {direction:?}",
+                    "{unsupported:?} {document_kind}: {direction:?}",
                 );
             }
             assert_eq!(reader.read_metrics().source_body_decodes, 0);
+            assert!(!reader.record_has_progression(&provider_key).unwrap());
+            let filter = crate::query::parse_where("has_progression == true").unwrap();
+            assert!(
+                reader
+                    .eligible_keys(
+                        &filter,
+                        Some(&[provider_key, target_key]),
+                        atlas_domain::ResultSort::attribute(
+                            atlas_domain::SortField::Name,
+                            atlas_domain::SortDirection::Asc,
+                        ),
+                        0,
+                        2,
+                    )
+                    .unwrap()
+                    .keys
+                    .is_empty()
+            );
         }
     }
 
@@ -1486,20 +1794,41 @@ mod tests {
         let target = "feats-srd:jM72TjJ965jocBV8".parse().unwrap();
         let dependant: RecordKey = "items:dependentxxxxxxx".parse().unwrap();
         let reader = crate::test_support::open_reader(&path).unwrap();
-        assert_eq!(
-            reader.progression_availability(&target).unwrap(),
-            Some(true)
+        assert!(reader.record_has_progression(&target).unwrap());
+        assert!(reader.progression_prerequisite_dependents(&target).unwrap());
+        assert!(reader.record_has_progression(&dependant).unwrap());
+        assert!(
+            !reader
+                .progression_prerequisite_dependents(&dependant)
+                .unwrap()
         );
-        assert_eq!(
-            reader.progression_availability(&dependant).unwrap(),
-            Some(false)
+        assert!(
+            !reader
+                .record_has_progression(&"classfeatures:eZNCckLzbH3GyncH".parse().unwrap())
+                .unwrap()
         );
-        assert_eq!(
+        let unlinked: RecordKey = "classfeatures:eZNCckLzbH3GyncH".parse().unwrap();
+        let scope = [target.clone(), dependant.clone(), unlinked.clone()];
+        let matching = |value| {
+            let query = crate::query::parse_where(&format!("has_progression == {value}")).unwrap();
             reader
-                .progression_availability(&"classfeatures:eZNCckLzbH3GyncH".parse().unwrap())
-                .unwrap(),
-            None
-        );
+                .eligible_keys(
+                    &query,
+                    Some(&scope),
+                    atlas_domain::ResultSort::attribute(
+                        atlas_domain::SortField::Name,
+                        atlas_domain::SortDirection::Asc,
+                    ),
+                    0,
+                    12,
+                )
+                .unwrap()
+                .keys
+                .into_iter()
+                .collect::<std::collections::BTreeSet<_>>()
+        };
+        assert_eq!(matching(true), [target.clone(), dependant.clone()].into());
+        assert_eq!(matching(false), [unlinked].into());
         let progression = reader.read_progression(&dependant).unwrap().unwrap();
         assert_eq!(progression.requirements.len(), 2);
         assert!(matches!(
@@ -1516,6 +1845,11 @@ mod tests {
             page.entries[0].leaf_paths,
             vec![progression.record_targets()[0].leaf_path.clone()]
         );
+        let excluded = reader
+            .read_prerequisite_dependents_excluding(&target, 0, 1, std::slice::from_ref(&dependant))
+            .unwrap();
+        assert!(excluded.entries.is_empty());
+        assert!(!excluded.has_more);
         let query = QueryRelationship {
             direction: QueryRelationshipDirection::Incoming,
             selection: QueryRecordSelection {

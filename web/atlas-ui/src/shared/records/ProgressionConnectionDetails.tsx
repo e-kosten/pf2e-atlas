@@ -175,6 +175,21 @@ export function ProgressionConnectionDetails({
                           Source
                         </AtlasLink>
                       )}
+                      {route.additional_evidence?.map((evidence) => (
+                        <AtlasLink
+                          key={JSON.stringify(evidence)}
+                          className="progression-graph__connection-source"
+                          {...recordDestination({
+                            recordKey: evidence.record_key,
+                            selection: { ...evidence, field: null },
+                          })}
+                          onClick={(event) =>
+                            onReference(event, { ...evidence, field: null })
+                          }
+                        >
+                          Feat trait
+                        </AtlasLink>
+                      ))}
                     </li>
                   );
                 })}

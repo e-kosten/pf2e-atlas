@@ -180,6 +180,7 @@ of a starting record. Choose which connections to follow.
 - **Prerequisites** follows exact named-record requirements.
 - **Offers** follows options you can choose. Wrestler Dedication offers Combat
   Grab at level 4. Combat Grab has printed level 2 for the Search Level filter.
+  Ancestries and versatile heritages offer feats from their verified feat pools.
 - **Grants** follows records automatically granted by their providers.
 - **Required dedications** follows class archetypes to their required dedication.
 
@@ -197,8 +198,8 @@ type. Open the result’s Progression Graph to see the connections and how each
 route works. Qualified spell and build condition references appear on their
 requirement cards.
 
-In Search and Saved Lists, the **Common** group in **Advanced** offers two
-conditions across record kinds.
+In Search and Saved Lists, the **Common** group in **Advanced** offers these progression
+filters across record kinds.
 
 - **Has prerequisites** checks for any listed requirement, including wording
   Atlas has yet to fully interpret. Set it to **No** to find dedications
@@ -206,6 +207,10 @@ conditions across record kinds.
 - **Has dependents** checks for any resolved prerequisite link to a record.
   This includes qualified links such as Interweave Dispel’s requirement
   involving Dispel Magic.
+- **Has progression** matches records that participate in a verified
+  progression relationship, including requirements, feat access, grants and
+  exact heritage choices. List and Graph present those relationships in
+  different layouts.
 
 Use **Add group** to combine whole prerequisite conditions with **All
 conditions match** or **At least one condition matches**. Within each
@@ -339,8 +344,20 @@ See [CLI reference searches](cli-examples.md#follow-references) for commands.
 
 ## Explore feat progression
 
-Open **Battle Medicine** and choose **Progression** to see which feats use it
-as a prerequisite. Open **Medic Dedication** to see Battle Medicine alongside
+Open **Characters → Progression** to browse skills and choose a rank. You can
+also browse classes, archetypes, ancestries, and companions, or search for a name
+like **Medicine**. Enter up to 180 characters. Search includes records and requirements, such as
+**Dispel Magic** and **Dispel Magic in your spell repertoire**.
+
+Select a connected subject in List to explore it. **Read record** opens its rules
+in the reader, and closing the reader returns you to that connection. In Graph,
+select a card to inspect it and choose **Explore from here** to make it the
+starting point. Use **Back to results** to reopen the finder where you left it.
+Returning through the Characters menu resumes the last subject and view in the
+tab. The link control beside the subject copies the current Progression destination.
+
+From a rules entry, open **Battle Medicine** and choose **Progression** to see
+which feats use it as a prerequisite. Open **Medic Dedication** to see Battle Medicine alongside
 the Medicine proficiency it requires. Expand a branch to see its other
 requirements. For an alternative, Atlas shows the branch and the surrounding
 requirements together.

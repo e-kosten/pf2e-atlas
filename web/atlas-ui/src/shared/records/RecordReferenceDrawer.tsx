@@ -4,12 +4,10 @@ import { AtlasDrawer as Drawer } from "../ui/overlays/AtlasDrawer";
 import { destinationHref, navigateDestination } from "../../app/navigation";
 import { usePreviewReadingPosition } from "./usePreviewReadingPosition";
 import { ConfigProvider, Spin } from "antd";
-import { useQuery } from "@tanstack/react-query";
 import { GitFork, ListTree } from "lucide-react";
 import { recordProgressionDestination } from "../../app/destinations";
 import { isPrimaryActivation } from "../../app/navigation";
 import { PaneIconLink } from "../ui/actions/PaneAction";
-import { progressionQuery } from "./recordExploreQueries";
 import { useId, useRef, useState } from "react";
 import { DefinitionDetailPane, DefinitionAttribution } from "./DefinitionDetailPane";
 import {
@@ -29,7 +27,10 @@ import type { RecordDetailView, RecordNavigationView } from "../../generated/atl
 import { SourceSectionSelectionContext } from "./SourceSectionSelectionContext";
 import { DocumentIdentityHeader } from "./DocumentIdentityHeader";
 import { journalPageNavigation, readingNavigationForUrl } from "./readingUrlNavigation";
-import { isArtifactGenerationChanged } from "../queries/referenceQueries";
+import {
+  isArtifactGenerationChanged,
+  useRejectedReferenceGeneration,
+} from "../queries/referenceQueries";
 const getPopupContainer = (trigger?: HTMLElement) =>
   trigger?.closest<HTMLElement>(".record-preview-drawer-root") ?? document.body;
 export function RecordReferenceDrawer({
@@ -358,13 +359,9 @@ function ProgressionPreviewActions({
   onNavigateAway: () => void;
 }) {
   const router = useAtlasRouter();
-  const query = useQuery(
-    progressionQuery(detail.selected.record_key, detail.artifact_generation, {
-      kind: "overview",
-    }),
-  );
-  if (isArtifactGenerationChanged(query.error)) return null;
-  const graph = query.data?.result.has_graph_paths === true;
+  const rejected = useRejectedReferenceGeneration(detail.artifact_generation);
+  if (rejected) return null;
+  const graph = Boolean(detail.progression);
   const action = (label: string, graph = false) => {
     const destination = recordProgressionDestination(detail.selected, graph);
     const Icon = graph ? GitFork : ListTree;

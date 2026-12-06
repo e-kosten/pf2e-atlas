@@ -80,6 +80,8 @@ pub struct SearchWitness {
 #[derive(Debug, Clone)]
 pub struct TextSearchRecord {
     pub record: SourceRecordSummary,
+    /// Relative root-name match order already established by the lexical lane.
+    pub name_match_tier: Option<u8>,
     pub exact_journal_pages: Option<atlas_index::ExactJournalPages>,
     pub journal_page: Option<crate::JournalSearchHit>,
     pub matches: Vec<SearchWitness>,
@@ -163,6 +165,7 @@ impl RankedTarget {
         match self {
             Self::Root(root) => TextSearchRecord {
                 record,
+                name_match_tier: Some(root.tier),
                 exact_journal_pages: None,
                 journal_page: None,
                 matches: root.witnesses,
@@ -172,6 +175,7 @@ impl RankedTarget {
             },
             Self::Page(hit) => TextSearchRecord {
                 record,
+                name_match_tier: None,
                 exact_journal_pages: None,
                 journal_page: Some(hit),
                 matches: vec![],
@@ -263,6 +267,37 @@ impl AtlasRetrievalService {
         request: TextSearchRequest<'_>,
     ) -> Result<TextSearchResult, SearchError> {
         self.search_text_with_journal_pages(request, crate::JournalPageSearch::Disabled)
+    }
+
+    /// Rank eligible record names and aliases without hydrating search results.
+    pub fn ranked_record_names(
+        &self,
+        text: &str,
+        filter: &QueryPredicate,
+    ) -> Result<Vec<(u8, RecordKey)>, SearchError> {
+        let search_profile = self.resolve_search_profile(None, false)?;
+        let predicate = self.predicate(Some(filter))?;
+        let (roots, _) = self.rank_candidates(CandidateRequest {
+            result_detail: atlas_domain::SearchResultDetail::Records,
+            lexical: atlas_domain::LexicalOptions {
+                fields: atlas_domain::LexicalFields::RecordNames,
+                matching: atlas_domain::LexicalMatch::LastTokenPrefix,
+            },
+            content_scope: Default::default(),
+            ranking: Default::default(),
+            search_profile: &search_profile,
+            text,
+            mode: RetrievalMode::Fts,
+            query: &predicate,
+            scope: RecordScope::All,
+            vector: None,
+            exclude: None,
+            excluded_title_units: &[],
+        })?;
+        Ok(roots
+            .into_iter()
+            .map(|root| (root.tier, root.key))
+            .collect())
     }
 
     pub fn search_text_with_journal_pages(

@@ -66,7 +66,10 @@ import { ExploreSearchAction } from "./ExploreSearchAction";
 import { CreatureScenarioChoices } from "./CreatureScenarioChoices";
 import { useRecordExploreLocation } from "./recordExploreLocation";
 import { RecordProgression } from "./RecordProgression";
-import { relatedRecordQueryOptions } from "./recordExploreQueries";
+import {
+  recordProgressionRoot,
+  relatedRecordQueryOptions,
+} from "./recordExploreQueries";
 
 type ExploreProps = {
   detail: RecordDetailView;
@@ -132,7 +135,7 @@ export function RelatedRecords(props: ExploreProps) {
             label: "Progression",
             children: (
               <RecordProgression
-                detail={props.detail}
+                detail={recordProgressionRoot(props.detail)}
                 onReference={props.onReference}
                 onReload={props.onReload}
                 reloadLabel={props.reloadLabel}

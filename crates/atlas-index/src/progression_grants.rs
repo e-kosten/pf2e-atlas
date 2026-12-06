@@ -195,7 +195,7 @@ impl SqliteIndexReader {
              JOIN records t ON t.record_id=o.target_record_id
              WHERE {position} o.kind='DeclaredGrant' AND o.origin='structured'
                AND o.resolution='resolved_record' AND o.authored_target IS NOT NULL
-               AND o.owners_json='[]' AND r.record_id<>t.record_id
+               AND o.owners_json='[]' AND r.record_id<>t.record_id AND t.document_kind<>'Macro'
                AND ((r.pack_id='classes' AND r.document_kind='Item' AND r.source_type='class'
                     AND o.field_path GLOB '/system/items/*/uuid')
                  OR ({FIXED_FEAT_GRANT_CANDIDATE}))"

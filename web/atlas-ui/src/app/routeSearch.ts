@@ -1,3 +1,8 @@
+import {
+  progressionLocation,
+  progressionResultsSearch,
+  progressionSearch,
+} from "./progressionLocation";
 import { redirect, type ParsedLocation } from "@tanstack/react-router";
 import { normalizeTags } from "../features/lists/listUtils";
 import {
@@ -25,6 +30,7 @@ export type RouteSearchKind =
   | "definition"
   | "lists"
   | "character"
+  | "progression"
   | "encounters"
   | "empty";
 export type ListIndexInput = {
@@ -160,6 +166,13 @@ export function canonicalRouteSearch(
   if (failedFilterTransport(kind, search)) return search;
   const result: AtlasSearchParams = {};
   if (kind === "empty") return result;
+  if (kind === "progression") {
+    const state = progressionLocation(search);
+    if (state.invalid) return search;
+    return state.subject
+      ? progressionSearch(state.subject, state.mode)
+      : progressionResultsSearch(state.results);
+  }
   if (kind === "character") return characterAbilitySearch(characterAbilityView(search));
   if (kind === "lists") {
     const state = listIndexSearch(search);

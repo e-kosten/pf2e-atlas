@@ -2,6 +2,7 @@
 use crate::{
     IndexError, ProgressionPage, SourceRelationshipDirection, SqliteIndexReader,
     progression::{indexed_key, page, query_limit},
+    progression_families::{admitted_pack, native_ancestry_definitions},
     query::compiler::parameter,
 };
 use atlas_domain::{ProgressionDepth, ProgressionLinkType, RecordKey};
@@ -92,7 +93,7 @@ pub(crate) fn compile_progression_from(
     let key = parameter(parameters, record_key.to_string().into());
     let endpoint = (mode == ProgressionDepth::Direct)
         .then_some((record_key, SourceRelationshipDirection::Outgoing));
-    let edges = connection_sql(reader, link_types, endpoint, parameters)?;
+    let edges = search_connections(reader, link_types, endpoint, parameters)?;
     let anchor_filter = if endpoint.is_some() {
         " WHERE source=(SELECT id FROM anchor)"
     } else {
@@ -129,8 +130,34 @@ pub(crate) fn compile_progression_from_anchor(
     link_types: &BTreeSet<ProgressionLinkType>,
     parameters: &mut Vec<Value>,
 ) -> Result<String, IndexError> {
-    let edges = connection_sql(reader, link_types, None, parameters)?;
+    let edges = search_connections(reader, link_types, None, parameters)?;
     Ok(format!("r.record_id IN (SELECT source FROM ({edges}))"))
+}
+
+fn search_connections(
+    reader: Option<&SqliteIndexReader>,
+    link_types: &BTreeSet<ProgressionLinkType>,
+    endpoint: Option<(&RecordKey, SourceRelationshipDirection)>,
+    parameters: &mut Vec<Value>,
+) -> Result<String, IndexError> {
+    let paths = connection_sql(reader, link_types, endpoint, parameters)?;
+    if link_types.contains(&ProgressionLinkType::Offers)
+        && let Some(packs) = reader
+            .map(SqliteIndexReader::family_pack_policy)
+            .transpose()?
+            .flatten()
+    {
+        let packs = parameter(parameters, packs.into());
+        let ancestry = native_ancestry_definitions(&packs);
+        // The separate native Graph lane retains the heritage and feat witnesses.
+        Ok(format!(
+            "WITH {ancestry}
+             SELECT source,target FROM ({paths})
+             UNION ALL SELECT source,target FROM native_ancestry_feats"
+        ))
+    } else {
+        Ok(format!("SELECT source,target FROM ({paths})"))
+    }
 }
 
 fn connection_sql(
@@ -180,7 +207,7 @@ fn connection_sql(
     if link_types.contains(&Prerequisites) {
         branches.push(prerequisite);
     }
-    if offers || dedications {
+    let packs = if offers || dedications {
         let packs = parameter(
             parameters,
             serde_json::to_string(&preparation.pack_systems)?.into(),
@@ -227,39 +254,16 @@ fn connection_sql(
          FROM explicit_access WHERE json_extract(mechanism,'$.kind')<>'multiclass_pool'"
                 .to_owned(),
         );
-    }
-    if offers {
-        let classes = parameter(
-            parameters,
-            serde_json::to_string(
-                &CLASSES
-                    .iter()
-                    .map(|class| (class.id, class.slug, class.sha256))
-                    .collect::<Vec<_>>(),
-            )?
-            .into(),
-        );
-        let class_kind = crate::query::root_kind::CLASSIFICATION_SQL;
-        definitions.push(format!(
-            "verified_classes AS (
-             SELECT cl.record_id,json_extract(identity.value,'$[1]') slug
-             FROM json_each({classes}) identity
-             JOIN records cl ON cl.key='classes:' || json_extract(identity.value,'$[0]')
-              AND cl.content_hash=json_extract(identity.value,'$[2]')
-             JOIN eligible_packs p ON p.pack_id=cl.pack_id
-         ),
-         class_feats AS {materialized} (
-             SELECT cl.record_id AS class_id,r.record_id AS feat_id,r.level AS level
-             FROM verified_classes cl
-             JOIN trait_members tm ON tm.value=cl.slug AND tm.owners_json='[]'
-             JOIN records r ON r.key=tm.record_key
-             JOIN eligible_packs p ON p.pack_id=r.pack_id
-             WHERE r.traits_state='value' AND ({class_kind})='class_feat'
-               AND NOT EXISTS (SELECT 1 FROM trait_members t
-                               WHERE t.record_key=r.key AND t.owners_json='[]' AND t.value='archetype')
-         )"
-        ));
-        branches.push(
+        Some(packs)
+    } else {
+        None
+    };
+    if let Some(packs) = packs.filter(|_| offers) {
+        let class_feats = class_feat_membership_sql(&packs, parameters)?;
+        definitions.push(format!("class_feats AS {materialized} ({class_feats})"));
+        let selector = multiclass_selector_sql("a.mechanism", "f.level");
+        let ancestry_feat = ancestry_feat_sql("r");
+        branches.push(format!(
             "SELECT class_id,feat_id,'class_feat','class',level,NULL,NULL,NULL,NULL,NULL,NULL
          FROM class_feats
          UNION ALL
@@ -268,27 +272,24 @@ fn connection_sql(
          FROM explicit_access a JOIN class_feats f ON f.class_id=a.target
          WHERE json_extract(a.mechanism,'$.kind')='multiclass_pool'
            AND a.source<>f.feat_id
-           AND (json_extract(a.mechanism,'$.maximum_feat_level') IS NULL
-                OR (typeof(f.level)='integer' AND f.level BETWEEN 0 AND 255
-                    AND f.level<=json_extract(a.mechanism,'$.maximum_feat_level')))
+           AND {selector}
          UNION ALL
          SELECT pool.record_id,r.record_id,'ancestry_feat',
-                'ancestry:' || json_extract(access.value,'$.trait_key'),r.level,NULL,NULL,NULL,NULL,
+                'ancestry:' || json_extract(access.value,'$.trait_key'),r.level,NULL,NULL,
+                json_extract(access.value,'$.locator'),NULL,
                 NULL,json_extract(access.value,'$.trait_key')
          FROM record_progression pool
          CROSS JOIN json_each(pool.ancestry_access_json) access
          CROSS JOIN trait_members tm ON tm.value=json_extract(access.value,'$.trait_key')
-                                    AND tm.owners_json='[]' AND tm.lookup_member=1
+                                    AND {root_member}
          CROSS JOIN records r ON r.key=tm.record_key
          CROSS JOIN records provider ON provider.record_id=pool.record_id
          JOIN eligible_packs pp ON pp.pack_id=provider.pack_id
          JOIN eligible_packs rp ON rp.pack_id=r.pack_id
-         WHERE pool.ancestry_access_json IS NOT NULL AND r.source_type='feat'
-           AND r.record_id<>pool.record_id
-           AND EXISTS(SELECT 1 FROM ability_projection a
-                      WHERE a.root_record_id=r.record_id AND a.category='ancestry')"
-                .to_owned(),
-        );
+         WHERE pool.ancestry_access_json IS NOT NULL AND {ancestry_feat}
+           AND r.record_id<>pool.record_id",
+            root_member = crate::progression::ROOT_ANCESTRY_TRAIT_MEMBER,
+        ));
     }
     if grants {
         let input = parameter(parameters, reader.progression_grant_input(endpoint)?.into());
@@ -310,7 +311,162 @@ fn connection_sql(
     }
 }
 
+fn verified_classes_sql(parameters: &mut Vec<Value>) -> Result<String, IndexError> {
+    let classes = parameter(
+        parameters,
+        serde_json::to_string(
+            &CLASSES
+                .iter()
+                .map(|class| (class.id, class.slug, class.sha256))
+                .collect::<Vec<_>>(),
+        )?
+        .into(),
+    );
+    Ok(format!(
+        "SELECT cl.record_id, cl.pack_id, json_extract(identity.value,'$[1]') AS slug
+         FROM json_each({classes}) identity
+         CROSS JOIN records cl ON cl.key='classes:' || json_extract(identity.value,'$[0]')
+            AND cl.content_hash=json_extract(identity.value,'$[2]')"
+    ))
+}
+
+pub(crate) fn class_feat_membership_sql(
+    packs: &str,
+    parameters: &mut Vec<Value>,
+) -> Result<String, IndexError> {
+    let classes = verified_classes_sql(parameters)?;
+    let class_pack = admitted_pack("cl", packs);
+    let feat_pack = admitted_pack("f", packs);
+    let class_feat = class_feat_sql("f");
+    Ok(format!(
+        "SELECT cl.record_id AS class_id,f.record_id AS feat_id,f.level
+         FROM ({classes}) cl
+         CROSS JOIN trait_members t ON t.value=cl.slug AND t.owners_json='[]'
+         CROSS JOIN records f ON f.key=t.record_key
+         WHERE {class_pack} AND {feat_pack} AND {class_feat}"
+    ))
+}
+
+pub enum ClassFeatSelection<'a> {
+    Level(Option<u8>),
+    Pool {
+        maximum: Option<u8>,
+        exclude: Option<&'a RecordKey>,
+    },
+}
+
+const CLASS_FEAT_LEVEL: &str =
+    "CASE WHEN typeof(f.level)='integer' AND f.level BETWEEN 0 AND 255 THEN f.level END";
+
+fn class_feat_sql(record: &str) -> String {
+    format!(
+        "({record}.document_kind='Item' AND {record}.source_type='feat'
+           AND {record}.traits_state='value'
+           AND EXISTS(SELECT 1 FROM ability_projection a
+                      WHERE a.root_record_id={record}.record_id AND a.category='class')
+           AND NOT EXISTS(SELECT 1 FROM trait_members t WHERE t.record_key={record}.key
+                       AND t.owners_json='[]' AND t.value='archetype'))"
+    )
+}
+
+pub(crate) fn ancestry_feat_sql(record: &str) -> String {
+    format!(
+        "({record}.source_type='feat' AND EXISTS(SELECT 1 FROM ability_projection a
+                     WHERE a.root_record_id={record}.record_id AND a.category='ancestry'))"
+    )
+}
+
+pub(crate) fn multiclass_selector_sql(mechanism: &str, level: &str) -> String {
+    format!(
+        "(json_extract({mechanism},'$.maximum_feat_level') IS NULL
+          OR (typeof({level})='integer' AND {level} BETWEEN 0 AND 255
+              AND {level}<=json_extract({mechanism},'$.maximum_feat_level')))"
+    )
+}
+
 impl SqliteIndexReader {
+    pub fn class_feat_pool_levels(&self, key: &RecordKey) -> Result<Vec<Option<u8>>, IndexError> {
+        let Some(packs) = self.family_pack_policy()? else {
+            return Ok(Vec::new());
+        };
+        let mut parameters = vec![packs.into(), key.to_string().into()];
+        let members = class_feat_membership_sql("?1", &mut parameters)?;
+        let sql = format!(
+            "SELECT DISTINCT {CLASS_FEAT_LEVEL} AS level FROM ({members}) f
+             WHERE f.class_id=(SELECT record_id FROM records WHERE key=?2)
+             ORDER BY level NULLS LAST"
+        );
+        self.count_statement();
+        let mut statement = self.native()?.prepare_cached(&sql)?;
+        let rows = statement.query_map(params_from_iter(parameters), |row| row.get(0))?;
+        Ok(rows.collect::<Result<_, _>>()?)
+    }
+
+    pub fn class_feat_pool_page(
+        &self,
+        key: &RecordKey,
+        selection: ClassFeatSelection<'_>,
+        offset: usize,
+        limit: usize,
+    ) -> Result<ProgressionPage<RecordKey>, IndexError> {
+        let requested = query_limit(limit)?;
+        let Some(packs) = self.family_pack_policy()? else {
+            return Ok(page(Vec::new(), limit));
+        };
+        let mut parameters = vec![packs.into(), key.to_string().into()];
+        let members = class_feat_membership_sql("?1", &mut parameters)?;
+        let (filter, order) = match selection {
+            ClassFeatSelection::Level(level) => {
+                let level = parameter(&mut parameters, level.map(i64::from).into());
+                (format!("AND ({CLASS_FEAT_LEVEL}) IS {level}"), "")
+            }
+            ClassFeatSelection::Pool { maximum, exclude } => {
+                let mut filter = String::new();
+                if let Some(maximum) = maximum {
+                    let maximum = parameter(&mut parameters, i64::from(maximum).into());
+                    filter = format!("AND ({CLASS_FEAT_LEVEL}) <= {maximum}");
+                }
+                if let Some(exclude) = exclude {
+                    let exclude = parameter(&mut parameters, exclude.to_string().into());
+                    filter.push_str(&format!(" AND r.key<>{exclude}"));
+                }
+                (filter, "f.level IS NULL,f.level,")
+            }
+        };
+        let requested = parameter(&mut parameters, (requested as i64).into());
+        let offset = i64::try_from(offset)
+            .map_err(|_| IndexError::Invalid("invalid class feat page offset".into()))?;
+        let offset = parameter(&mut parameters, offset.into());
+        let sql = format!(
+            "SELECT r.key FROM ({members}) f JOIN records r ON r.record_id=f.feat_id
+             WHERE f.class_id=(SELECT record_id FROM records WHERE key=?2)
+             {filter} ORDER BY {order} r.name_lookup_key IS NULL,r.name_lookup_key,r.key LIMIT {requested} OFFSET {offset}"
+        );
+        self.count_statement();
+        let mut statement = self.native()?.prepare_cached(&sql)?;
+        let rows = statement.query_map(params_from_iter(parameters), |row| row.get(0))?;
+        let entries = rows
+            .map(|row| indexed_key(row?))
+            .collect::<Result<_, _>>()?;
+        Ok(page(entries, limit))
+    }
+
+    pub fn class_feat_providers(&self, key: &RecordKey) -> Result<Vec<RecordKey>, IndexError> {
+        let Some(packs) = self.family_pack_policy()? else {
+            return Ok(Vec::new());
+        };
+        let mut parameters = vec![packs.into(), key.to_string().into()];
+        let members = class_feat_membership_sql("?1", &mut parameters)?;
+        let sql = format!(
+            "SELECT r.key FROM ({members}) f JOIN records r ON r.record_id=f.class_id
+             WHERE f.feat_id=(SELECT record_id FROM records WHERE key=?2) ORDER BY r.key"
+        );
+        self.count_statement();
+        let mut statement = self.native()?.prepare_cached(&sql)?;
+        let rows = statement.query_map(params_from_iter(parameters), |row| row.get(0))?;
+        rows.map(|row| indexed_key(row?)).collect()
+    }
+
     pub fn read_progression_paths(
         &self,
         key: &RecordKey,

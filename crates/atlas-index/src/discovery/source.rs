@@ -177,9 +177,9 @@ pub(crate) fn field_counts(
     } else {
         (request.query.clone(), None)
     };
-    let b = bound_field(d, d.definition.scope.as_deref());
     let (from, _) = occurrences(d)?;
     let mut compiled = compile_eligibility(reader, &query, &request.context)?;
+    let b = bound_field(d, d.definition.scope.as_deref());
     let member = member
         .as_ref()
         .map(|p| {
@@ -769,6 +769,13 @@ fn count_options(
             .collect::<Result<BTreeMap<_, _>, _>>()?;
         return Ok(string_count_options(values, selected, &counts));
     }
+    if matches!(d.binding, Binding::HasProgression)
+        && values.len() > 1
+        && context.eligible_keys.is_none()
+        && let Some(reader) = reader
+    {
+        reader.reuse_full_progression_membership()?;
+    }
     let mut options = Vec::new();
     for value in values {
         let accepted = with_choice(&value)?;
@@ -1053,7 +1060,12 @@ fn enumerate_values(
     }
     let mut compiled = compile_eligibility(reader, base, context)?;
     let (from, _) = occurrences(d)?;
-    let b = bound_field(d, d.definition.scope.as_deref());
+    let b = crate::query::compiler::query_field(
+        d,
+        d.definition.scope.as_deref(),
+        reader,
+        &mut compiled.parameters,
+    )?;
     let member = member
         .map(|p| {
             compile_node(

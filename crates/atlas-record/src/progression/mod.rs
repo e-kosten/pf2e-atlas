@@ -685,23 +685,24 @@ pub fn prepare(
             .nth(4)
             .and_then(|index| index.parse::<usize>().ok())
     });
-    let ancestry_access = ancestry_feat_access(record.key(), item);
+    let ancestry_access = ancestry_feat_access(record.key(), item, content);
     (!requirements.is_empty() || !ancestry_access.is_empty()).then_some(ProgressionRecord {
         requirements,
         ancestry_access,
     })
 }
 
-fn ancestry_feat_access(record: &RecordKey, item: ItemSourceView<'_>) -> Vec<AncestryFeatAccess> {
+fn ancestry_feat_access(
+    record: &RecordKey,
+    item: ItemSourceView<'_>,
+    content: &[SourceContentOutcome],
+) -> Vec<AncestryFeatAccess> {
     if item.family() != "heritage" {
         return Vec::new();
     }
-    let Some(rules) = item.rules().value() else {
-        return Vec::new();
-    };
     let mut output = Vec::new();
     let mut seen = BTreeSet::new();
-    for (index, raw) in rules.iter().enumerate() {
+    for (index, raw) in item.rules().value().unwrap_or_default().iter().enumerate() {
         if raw
             .key
             .as_value()
@@ -738,10 +739,7 @@ fn ancestry_feat_access(record: &RecordKey, item: ItemSourceView<'_>) -> Vec<Anc
                 .path
                 .as_value()
                 .is_none_or(|path| path != "system.details.ancestry.countsAs")
-            || TraitKey::new(value.as_str()).is_err()
-            || !value
-                .bytes()
-                .all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'-')
+            || !is_feat_pool_trait(value)
         {
             continue;
         }
@@ -756,5 +754,84 @@ fn ancestry_feat_access(record: &RecordKey, item: ItemSourceView<'_>) -> Vec<Anc
             });
         }
     }
+    if item.heritage_versatile().value() == Some(true)
+        && let Some(description) = content.iter().find_map(|outcome| {
+            let SourceContentStatus::Prepared(prepared) = &outcome.status else {
+                return None;
+            };
+            (outcome.role == SourceContentRole::Description
+                && prepared.locator.owners.is_empty()
+                && prepared.locator.field == "/system/description/value")
+                .then_some(prepared)
+        })
+        && let Some(text) = clause_text(description)
+    {
+        for trait_key in authored_heritage_feat_pools(&text) {
+            if seen.insert(trait_key.clone()) {
+                output.push(AncestryFeatAccess {
+                    trait_key,
+                    locator: description.locator.clone(),
+                });
+            }
+        }
+    }
     output
+}
+
+fn is_feat_pool_trait(value: &str) -> bool {
+    TraitKey::new(value).is_ok()
+        && value
+            .bytes()
+            .all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'-')
+}
+
+/// Interpret whole, positive feat-selection sentences used by versatile heritages.
+/// Trait membership and the ancestry feat category are verified when applying
+/// these declarations to the admitted corpus.
+fn authored_heritage_feat_pools(description: &str) -> Vec<String> {
+    let description = description
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+        .to_ascii_lowercase()
+        .replace('’', "'");
+    description
+        .split_inclusive(['.', '!', '?'])
+        .filter_map(|sentence| {
+            let sentence = sentence.trim().strip_suffix('.')?;
+            let sentence = sentence.strip_prefix("in addition, ").unwrap_or(sentence);
+            let (selection, shared_feat_suffix) = if let Some(selection) =
+                sentence.strip_prefix("when you gain an ancestry feat, ")
+            {
+                (
+                    selection.strip_suffix(" feats in addition to those from your ancestry")?,
+                    true,
+                )
+            } else {
+                let selection = sentence.strip_suffix(" whenever you gain an ancestry feat")?;
+                let selection = selection
+                    .strip_suffix(" and feats from your ancestry")
+                    .or_else(|| {
+                        selection.strip_suffix(" and feats from your other parent's ancestry")
+                    })?;
+                (selection.trim_end_matches(','), false)
+            };
+            let selection = selection
+                .strip_prefix("you can choose from ")
+                .or_else(|| selection.strip_prefix("you can select from "))?;
+            selection
+                .split(", ")
+                .flat_map(|part| part.split(" and "))
+                .map(|part| {
+                    let key = if shared_feat_suffix {
+                        part
+                    } else {
+                        part.strip_suffix(" feats")?
+                    };
+                    is_feat_pool_trait(key).then(|| key.to_owned())
+                })
+                .collect::<Option<Vec<_>>>()
+        })
+        .flatten()
+        .collect()
 }

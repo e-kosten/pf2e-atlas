@@ -115,10 +115,20 @@ fn eligible_record_field_sql(
     reader: Option<&SqliteIndexReader>,
     field: &'static str,
 ) -> Result<(String, Vec<Value>), IndexError> {
+    let (predicate, params) = eligible_record_predicate_sql(query, keys, reader)?;
+    Ok((
+        format!("SELECT r.{field} FROM records r WHERE {predicate}"),
+        params,
+    ))
+}
+
+fn eligible_record_predicate_sql(
+    query: &ValidatedQuery,
+    keys: Option<&[RecordKey]>,
+    reader: Option<&SqliteIndexReader>,
+) -> Result<(String, Vec<Value>), IndexError> {
     let (expression, mut params) = compile_root_membership(query, reader)?;
-    let mut sql = format!(
-        "SELECT r.{field} FROM records r WHERE r.document_kind<>'Macro' AND ({expression})"
-    );
+    let mut sql = format!("r.document_kind<>'Macro' AND ({expression})");
     if let Some(keys) = keys {
         if keys.is_empty() {
             sql.push_str(" AND 0");
@@ -391,30 +401,21 @@ impl SqliteIndexReader {
             Some(crate::result_order::attribute_order(&sort)?)
         };
         let (eligible, mut params) = eligible_sql(query, keys, Some(self))?;
-        let base = format!(
-            "WITH eligible AS ({eligible}) SELECT r.key FROM records r WHERE r.record_id IN(SELECT record_id FROM eligible)"
-        );
         let c = self.native()?;
-        self.count_statement();
-        let total: i64 = c.query_row(
-            &format!("SELECT count(*) FROM ({base})"),
-            params_from_iter(params.iter()),
-            |r| r.get(0),
-        )?;
         if let atlas_domain::ResultSort::Random { seed } = sort {
             self.count_statement();
-            let mut statement = c.prepare(&base)?;
-            let values = statement
+            let mut statement = c.prepare(&format!(
+                "SELECT key FROM records WHERE record_id IN ({eligible})"
+            ))?;
+            let mut keys = statement
                 .query_map(params_from_iter(params.iter()), |r| r.get::<_, String>(0))?
+                .map(|key| parse_key(key?))
                 .collect::<Result<Vec<_>, _>>()?;
-            let mut keys = values
-                .into_iter()
-                .map(parse_key)
-                .collect::<Result<Vec<_>, _>>()?;
+            let total = keys.len();
             crate::result_order::random_order(&mut keys, seed);
             return Ok(SourceKeyPage {
                 keys: keys.into_iter().skip(offset).take(limit).collect(),
-                total: usize::try_from(total).map_err(|e| IndexError::Invalid(e.to_string()))?,
+                total,
             });
         }
         let order = order.ok_or_else(|| IndexError::Invalid("missing attribute order".into()))?;
@@ -424,19 +425,33 @@ impl SqliteIndexReader {
         params.push(Value::Integer(
             i64::try_from(offset).map_err(|e| IndexError::Invalid(e.to_string()))?,
         ));
+        // Reuse the same admitted roots for count and page. The left join
+        // preserves the total when the requested page has no rows.
+        let sql = format!(
+            "WITH eligible AS MATERIALIZED ({eligible}),
+             page(record_id) AS (
+                 SELECT r.record_id FROM eligible e JOIN records r USING(record_id)
+                 ORDER BY {order} LIMIT ? OFFSET ?
+             ),
+             totals AS (SELECT count(*) AS total FROM eligible)
+             SELECT r.key,totals.total
+             FROM totals LEFT JOIN page ON TRUE LEFT JOIN records r USING(record_id)
+             ORDER BY {order}"
+        );
         self.count_statement();
-        let mut statement = c.prepare(&format!("{base} ORDER BY {order} LIMIT ? OFFSET ?"))?;
-        let values = statement
-            .query_map(params_from_iter(params.iter()), |r| r.get::<_, String>(0))?
-            .collect::<Result<Vec<_>, _>>()?;
-        Ok(SourceKeyPage {
-            keys: values
-                .into_iter()
-                .map(parse_key)
-                .collect::<Result<Vec<_>, _>>()?,
-            total: usize::try_from(total).map_err(|e| IndexError::Invalid(e.to_string()))?,
-        })
+        let mut statement = c.prepare(&sql)?;
+        let mut rows = statement.query(params_from_iter(params.iter()))?;
+        let mut total = 0;
+        let mut keys = Vec::new();
+        while let Some(row) = rows.next()? {
+            total = row.get::<_, usize>(1)?;
+            if let Some(key) = row.get::<_, Option<String>>(0)? {
+                keys.push(parse_key(key)?);
+            }
+        }
+        Ok(SourceKeyPage { keys, total })
     }
+
     pub fn lexical_candidates(
         &self,
         text: &str,
@@ -888,25 +903,38 @@ impl SqliteIndexReader {
         if expression.is_empty() {
             return Ok(vec![]);
         }
-        let (eligible, mut params) = eligible_sql(query, keys, Some(self))?;
-        let text_param = params.len() + 1;
-        let (name_prefix, unit_filter) = match options.fields {
-            LexicalFields::All => {
-                params.push(Value::Text(expression));
-                ("0".to_string(), "")
-            }
-            LexicalFields::RecordNames => {
-                params.push(Value::Text(format!(
-                    "{{identity_terms alias_terms}} : ({expression})"
-                )));
-                params.push(Value::Text(atlas_domain::normalize_record_name(text)));
-                (
-                    format!("instr(r.name_lookup_key, ?{}) = 1", params.len()),
-                    " AND lu.unit_kind IN ('root_name','root_alias')",
-                )
-            }
+        let name_only = options.fields == LexicalFields::RecordNames;
+        let (expression, unit_filter) = if name_only {
+            (
+                format!("{{identity_terms alias_terms}} : ({expression})"),
+                " AND lu.unit_kind IN ('root_name','root_alias')",
+            )
+        } else {
+            (expression, "")
         };
         let content_sql = lexical_content_sql(content_scope);
+        let c = self.native()?;
+        // Skip eligibility setup on an empty name lane. Reviewed labels are
+        // checked separately by the caller, including ones FTS cannot rank.
+        if name_only {
+            let sql = format!(
+                "SELECT 1 FROM lexical_fts JOIN lexical_units lu ON lu.unit_id=lexical_fts.rowid
+                 WHERE lexical_fts MATCH ?1{content_sql}{unit_filter} LIMIT 1"
+            );
+            self.count_statement();
+            if !c.prepare_cached(&sql)?.exists([&expression])? {
+                return Ok(Vec::new());
+            }
+        }
+        let (eligible, mut params) = eligible_record_predicate_sql(query, keys, Some(self))?;
+        let text_param = params.len() + 1;
+        params.push(Value::Text(expression));
+        let name_prefix = if name_only {
+            params.push(Value::Text(atlas_domain::normalize_record_name(text)));
+            format!("instr(r.name_lookup_key, ?{}) = 1", params.len())
+        } else {
+            "0".to_string()
+        };
         let exclusion = if excluded_units.is_empty() {
             String::new()
         } else {
@@ -920,9 +948,8 @@ impl SqliteIndexReader {
             )
         };
         let sql = format!(
-            "WITH eligible AS ({eligible}) SELECT {LEXICAL_LOCATION_COLUMNS},bm25(lexical_fts,10.0,8.0,1.0,6.0) AS lexical_rank,CASE WHEN lu.unit_kind='root_alias' THEN lu.alias_terms ELSE lu.identity_terms END AS witness_identity_terms,lu.definition_terms AS witness_definition_terms,r.name_state AS witness_name_state, {name_prefix} AS name_starts_with_query FROM lexical_fts JOIN lexical_units lu ON lu.unit_id=lexical_fts.rowid JOIN records r ON r.record_id=lu.record_id LEFT JOIN selected_sections ss ON ss.section_id=lu.section_id AND ss.record_id=lu.record_id WHERE lexical_fts MATCH ?{text_param} AND lu.record_id IN (SELECT record_id FROM eligible){content_sql}{unit_filter}{exclusion} ORDER BY lexical_rank,lu.unit_id"
+            "SELECT {LEXICAL_LOCATION_COLUMNS},bm25(lexical_fts,10.0,8.0,1.0,6.0) AS lexical_rank,CASE WHEN lu.unit_kind='root_alias' THEN lu.alias_terms ELSE lu.identity_terms END AS witness_identity_terms,lu.definition_terms AS witness_definition_terms,r.name_state AS witness_name_state, {name_prefix} AS name_starts_with_query FROM lexical_fts JOIN lexical_units lu ON lu.unit_id=lexical_fts.rowid JOIN records r ON r.record_id=lu.record_id LEFT JOIN selected_sections ss ON ss.section_id=lu.section_id AND ss.record_id=lu.record_id WHERE lexical_fts MATCH ?{text_param} AND ({eligible}){content_sql}{unit_filter}{exclusion} ORDER BY lexical_rank,lu.unit_id"
         );
-        let c = self.native()?;
         self.count_statement();
         let mut statement = c.prepare(&sql)?;
         let mut roots = std::collections::BTreeMap::<RecordKey, SourceLexicalRootHit>::new();

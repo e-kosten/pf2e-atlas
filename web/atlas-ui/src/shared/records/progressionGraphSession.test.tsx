@@ -10,7 +10,10 @@ import type {
 import { detailFixture } from "../../test/fixtures";
 import type { GraphContents } from "./progressionGraphModel";
 import { useProgressionGraph } from "./progressionGraphSession";
-import type { ProgressionOverview } from "./recordExploreQueries";
+import {
+  recordProgressionRoot,
+  type ProgressionOverview,
+} from "./recordExploreQueries";
 import { rootNavigation } from "./useReferenceReading";
 
 const getProgression = vi.hoisted(() => vi.fn());
@@ -52,7 +55,7 @@ function graphOverview(result: Partial<ProgressionOverview["result"]> = {}) {
         access_providers: { entries: [], next_offset: null },
         ancestry_routes: { entries: [] },
       },
-      has_graph_paths: true,
+
       ...result,
     },
   } satisfies ProgressionOverview;
@@ -64,7 +67,17 @@ function runGraph(overview: ProgressionOverview) {
     return <QueryClientProvider client={client}>{children}</QueryClientProvider>;
   }
   const hook = renderHook(
-    () => useProgressionGraph(detail, overview, undefined, true, "visit", surface),
+    () =>
+      useProgressionGraph(
+        {
+          kind: "record",
+          detail: recordProgressionRoot(detail),
+          overview,
+          incomingSettled: true,
+        },
+        "visit",
+        surface,
+      ),
     { wrapper: Wrapper },
   );
   return {
@@ -79,14 +92,12 @@ function runGraph(overview: ProgressionOverview) {
 function emptyBranch(request: ProgressionRequest) {
   const { read } = request;
   switch (read.kind) {
-    case "paths":
-      return response(request, {
-        kind: "paths",
-        direction: read.direction,
-        page: { entries: [] },
-      });
     case "graph":
-      return response(request, { ...read, page: { links: [], dependents: [] } });
+      return response(request, {
+        ...read,
+        subject: { kind: "record", record_key: request.record_key },
+        page: { links: [], dependents: [] },
+      });
     case "prerequisites":
       return response(request, { kind: "prerequisites", prerequisites: [] });
     case "required_by":
@@ -210,11 +221,11 @@ it("keeps the exact undrawn offer and retries its target requirements locally", 
   } satisfies ProgressionRequirementView;
   let attempts = 0;
   getProgression.mockImplementation(async (request: ProgressionRequest) => {
-    if (request.read.kind === "paths" && request.read.direction === "outgoing")
+    if (request.read.kind === "graph" && request.read.direction === "outgoing")
       return response(request, {
-        kind: "paths",
-        direction: "outgoing",
-        page: { entries: [option] },
+        ...request.read,
+        subject: { kind: "record", record_key: request.record_key },
+        page: { links: [], dependents: [], record_routes: [option] },
       });
     if (
       request.read.kind === "prerequisites" &&

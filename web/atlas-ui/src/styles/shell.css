@@ -45,7 +45,7 @@
 
 .topbar {
   --topbar-nav-padding: var(--space-group);
-  --topbar-reference-underline-offset: -2px;
+  --topbar-nav-underline-offset: -2px;
   flex-shrink: 0;
   display: flex;
   flex-wrap: wrap;
@@ -79,6 +79,11 @@
   margin-inline-end: auto;
 }
 
+.topbar__sections {
+  display: flex;
+  align-items: stretch;
+}
+
 .topbar__nav {
   border-bottom: 0;
   background: transparent;
@@ -88,7 +93,7 @@
   padding-inline: var(--topbar-nav-padding);
 }
 
-.topbar .topbar__reference.ant-btn {
+.topbar .topbar__dropdown.ant-btn {
   height: auto;
   min-height: var(--control-height);
   padding: 0 var(--topbar-nav-padding);
@@ -96,16 +101,25 @@
   color: var(--shell-text);
 }
 
-.topbar .topbar__reference.ant-btn:is(:hover, :active, [aria-expanded="true"]) {
+.topbar .topbar__dropdown.ant-btn:is(:hover, :active, [aria-expanded="true"]) {
   background: transparent;
   color: var(--shell-nav-hover-text);
 }
 
-[data-theme="light"] .topbar__reference:is(:hover, [aria-expanded="true"])::after {
+.topbar .topbar__dropdown.ant-btn[data-active] {
+  color: var(--shell-nav-selected-text);
+}
+
+[data-theme="dark"] .topbar .topbar__dropdown.ant-btn[data-active] {
+  background: var(--shell-nav-selected-bg);
+}
+
+[data-theme="light"]
+  .topbar__dropdown:is(:hover, [aria-expanded="true"], [data-active])::after {
   position: absolute;
   inset-inline: var(--topbar-nav-padding);
   /* Account for the button border and align with the desktop menu underline. */
-  inset-block-end: var(--topbar-reference-underline-offset);
+  inset-block-end: var(--topbar-nav-underline-offset);
   border-block-end: 2px solid var(--primary);
   pointer-events: none;
   content: "";

@@ -8,10 +8,10 @@ use crate::{
 };
 use atlas_app_model::{
     AppError, AppErrorCode, ProgressionAccessEntryView, ProgressionAccessPageView,
-    ProgressionAccessPoolKind, ProgressionAvailableThroughView, ProgressionPageView,
-    ProgressionPoolContentsView, ProgressionPoolId, ProgressionPoolPageView, ProgressionRead,
-    ProgressionRequirementCoverage, ProgressionRequirementKind, ProgressionRequirementView,
-    ProgressionResult, ProgressionView,
+    ProgressionAccessPoolKind, ProgressionAvailableThroughView, ProgressionGraphPageView,
+    ProgressionPageView, ProgressionPathDirection, ProgressionPoolContentsView, ProgressionPoolId,
+    ProgressionPoolPageView, ProgressionRead, ProgressionRequirementCoverage,
+    ProgressionRequirementKind, ProgressionRequirementView, ProgressionResult, ProgressionView,
 };
 use atlas_app_service::{ProgressionSubject, ReadExecutionContext};
 use atlas_cli_support::{CliPathMode, write_json_data};
@@ -62,6 +62,8 @@ enum Direction {
     Prerequisites,
     RequiredBy,
     AvailableThrough,
+    IncomingConnections,
+    OutgoingConnections,
     Pool,
 }
 
@@ -123,10 +125,14 @@ fn complete_pool(prefix: &OsStr) -> Vec<clap_complete::CompletionCandidate> {
         .collect()
 }
 
-fn pool_arg(pool: &ProgressionPoolId) -> String {
+fn pool_arg(pool: &ProgressionPoolId) -> Option<String> {
     match pool {
-        ProgressionPoolId::Ancestry { trait_key } => format!("ancestry:{trait_key}"),
-        ProgressionPoolId::Access { access_pool } => access_pool_name(*access_pool).into(),
+        ProgressionPoolId::Ancestry { trait_key } => Some(format!("ancestry:{trait_key}")),
+        ProgressionPoolId::Access { access_pool } => Some(access_pool_name(*access_pool).into()),
+        ProgressionPoolId::ClassFeatLevel { .. }
+        | ProgressionPoolId::NativeAncestryFeatLevel { .. }
+        | ProgressionPoolId::ArchetypeFeatLevel { .. }
+        | ProgressionPoolId::HeritageFeatLevel { .. } => None,
     }
 }
 
@@ -142,15 +148,36 @@ impl ProgressionOptions {
         Ok(match self.direction {
             Direction::Overview if self.offset.is_none() => ProgressionRead::Overview {
                 include_first_pool: true,
+                include_ancestry_evidence: false,
+                include_workspace_header: false,
             },
             Direction::Prerequisites if self.offset.is_none() => ProgressionRead::Prerequisites {},
-            Direction::RequiredBy => ProgressionRead::RequiredBy { offset },
+            Direction::RequiredBy => ProgressionRead::RequiredBy {
+                offset,
+                exclude_archetype_offers: false,
+            },
             Direction::AvailableThrough => match self.access_section {
                 Some(AccessSection::Providers) => ProgressionRead::AccessProviders { offset },
-                Some(AccessSection::Ancestry) => ProgressionRead::AncestryRoutes { offset },
-                None if self.offset.is_none() => ProgressionRead::AvailableThrough {},
+                Some(AccessSection::Ancestry) => ProgressionRead::AncestryRoutes {
+                    offset,
+                    include_ancestry_evidence: false,
+                },
+                None if self.offset.is_none() => ProgressionRead::AvailableThrough {
+                    include_ancestry_evidence: false,
+                },
                 None => return Err("Paging available-through requires --access-section.".into()),
             },
+            Direction::IncomingConnections | Direction::OutgoingConnections => {
+                ProgressionRead::Graph {
+                    direction: if self.direction == Direction::IncomingConnections {
+                        ProgressionPathDirection::Incoming
+                    } else {
+                        ProgressionPathDirection::Outgoing
+                    },
+                    offset,
+                    scope: None,
+                }
+            }
             Direction::Pool => ProgressionRead::Pool {
                 pool: self
                     .pool
@@ -278,9 +305,11 @@ fn progression_args(generation: &str, workspace: &[String], json: bool) -> Vec<S
 
 #[derive(Clone, Copy)]
 enum PageRead<'a> {
+    Prerequisites,
     RequiredBy,
     Providers,
     Ancestry,
+    Connections(ProgressionPathDirection),
     Pool(&'a ProgressionPoolId),
 }
 
@@ -295,6 +324,7 @@ impl Followup<'_> {
     fn command(&self, read: PageRead<'_>, offset: Option<usize>) -> Option<Vec<String>> {
         let mut args = progression_args(self.generation, self.workspace?, self.json);
         match read {
+            PageRead::Prerequisites => args.push("--direction=prerequisites".into()),
             PageRead::RequiredBy => args.push("--direction=required-by".into()),
             PageRead::Providers | PageRead::Ancestry => {
                 args.push("--direction=available-through".into());
@@ -303,10 +333,17 @@ impl Followup<'_> {
                     _ => "--access-section=ancestry".into(),
                 });
             }
+            PageRead::Connections(direction) => args.push(
+                match direction {
+                    ProgressionPathDirection::Incoming => "--direction=incoming-connections",
+                    ProgressionPathDirection::Outgoing => "--direction=outgoing-connections",
+                }
+                .into(),
+            ),
             PageRead::Pool(pool) => {
                 args.extend([
                     "--direction=pool".into(),
-                    format!("--pool={}", pool_arg(pool)),
+                    format!("--pool={}", pool_arg(pool)?),
                 ]);
             }
         }
@@ -381,8 +418,26 @@ impl Followup<'_> {
                         node["access_pools"][index]["open_args"] = json!(args);
                     }
                 }
+                for (field, direction, page) in [
+                    (
+                        "incoming",
+                        ProgressionPathDirection::Incoming,
+                        overview.incoming.as_ref(),
+                    ),
+                    (
+                        "outgoing",
+                        ProgressionPathDirection::Outgoing,
+                        overview.outgoing.as_ref(),
+                    ),
+                ] {
+                    if page.is_some_and(has_connections)
+                        && let Some(args) = self.command(PageRead::Connections(direction), None)
+                    {
+                        node[field]["open_args"] = json!(args);
+                    }
+                }
             }
-            ProgressionResult::Prerequisites { .. } | ProgressionResult::Paths { .. } => {}
+            ProgressionResult::Prerequisites { .. } | ProgressionResult::Family { .. } => {}
             ProgressionResult::RequiredBy { page } => {
                 self.next_json(&mut node["page"], PageRead::RequiredBy, page.next_offset);
             }
@@ -395,9 +450,90 @@ impl Followup<'_> {
             ProgressionResult::AncestryRoutes { page } => {
                 self.next_json(&mut node["page"], PageRead::Ancestry, page.next_offset);
             }
-            ProgressionResult::Graph { .. } => {}
+            ProgressionResult::Graph {
+                direction, page, ..
+            } => {
+                self.next_json(
+                    &mut node["page"],
+                    PageRead::Connections(*direction),
+                    page.next_offset,
+                );
+                if let Some(args) = self.command(requirements_read(*direction), None) {
+                    node["requirement_args"] = json!(args);
+                }
+            }
             ProgressionResult::Pool(pool) => self.bind_pool_json(pool, node),
         }
+    }
+}
+
+fn has_connections(page: &ProgressionGraphPageView) -> bool {
+    !page.links.is_empty()
+        || !page.record_routes.is_empty()
+        || !page.dependents.is_empty()
+        || page.next_offset.is_some()
+}
+
+fn requirements_read(direction: ProgressionPathDirection) -> PageRead<'static> {
+    match direction {
+        ProgressionPathDirection::Incoming => PageRead::Prerequisites,
+        ProgressionPathDirection::Outgoing => PageRead::RequiredBy,
+    }
+}
+
+fn connection_heading(direction: ProgressionPathDirection) -> &'static str {
+    match direction {
+        ProgressionPathDirection::Incoming => "Incoming connections",
+        ProgressionPathDirection::Outgoing => "Outgoing connections",
+    }
+}
+
+fn connection_rows(
+    page: &ProgressionGraphPageView,
+    direction: ProgressionPathDirection,
+    limit: usize,
+) {
+    let links = page.links.iter().take(limit);
+    let records = page
+        .record_routes
+        .iter()
+        .take(limit.saturating_sub(links.len()));
+    let dependents = page
+        .dependents
+        .iter()
+        .take(limit.saturating_sub(links.len() + records.len()));
+    for link in links {
+        line(2, &link.neighbor.label);
+        connection_route(&link.route, 4);
+    }
+    for connection in records {
+        line(2, &connection.record.title);
+        if connection.access.is_empty() && direction == ProgressionPathDirection::Incoming {
+            line(4, "Named prerequisite");
+        }
+        for route in &connection.access {
+            connection_route(route, 4);
+        }
+        requirements(&connection.record.requirements, None, 4);
+    }
+    for dependent in dependents {
+        line(2, &dependent.title);
+        requirements(
+            &dependent.requirements,
+            dependent.condensable_match.as_deref(),
+            4,
+        );
+    }
+}
+
+fn connection_route(route: &atlas_app_model::ProgressionPathAccessView, indent: usize) {
+    let label = route.level.map_or_else(
+        || route.label.clone(),
+        |level| format!("{} · Level {level}", route.label),
+    );
+    line(indent, &label);
+    for note in &route.notes {
+        line(indent, note);
     }
 }
 
@@ -651,6 +787,18 @@ fn print_view(view: &ProgressionView, followup: &Followup<'_>) {
                     }
                 }
             }
+            for (direction, page) in [
+                (ProgressionPathDirection::Incoming, &overview.incoming),
+                (ProgressionPathDirection::Outgoing, &overview.outgoing),
+            ] {
+                if let Some(page) = page.as_ref().filter(|page| has_connections(page)) {
+                    heading(connection_heading(direction));
+                    connection_rows(page, direction, 3);
+                    if let Some(args) = followup.command(PageRead::Connections(direction), None) {
+                        println!("  Open connection routes {}", shell_command(&args));
+                    }
+                }
+            }
             if overview.prerequisites.is_empty()
                 && overview.required_by.entries.is_empty()
                 && overview
@@ -665,10 +813,19 @@ fn print_view(view: &ProgressionView, followup: &Followup<'_>) {
                     .is_empty()
                 && overview.ancestry_feat_pools.is_empty()
                 && overview.access_pools.is_empty()
+                && overview
+                    .incoming
+                    .as_ref()
+                    .is_none_or(|page| page.links.is_empty())
+                && overview
+                    .outgoing
+                    .as_ref()
+                    .is_none_or(|page| page.links.is_empty())
             {
                 println!("No progression recorded.");
             }
         }
+        ProgressionResult::Family { .. } => {}
         ProgressionResult::Prerequisites { prerequisites } => {
             heading("Prerequisites");
             if prerequisites.is_empty() {
@@ -700,18 +857,23 @@ fn print_view(view: &ProgressionView, followup: &Followup<'_>) {
                 followup,
             );
         }
-        ProgressionResult::Paths { page, .. } => {
-            heading("Progression paths");
-            for entry in &page.entries {
-                line(2, &entry.record.title);
-                for route in &entry.access {
-                    line(4, &route.label);
-                }
+        ProgressionResult::Graph {
+            direction, page, ..
+        } => {
+            heading(connection_heading(*direction));
+            connection_rows(page, *direction, usize::MAX);
+            if !has_connections(page) {
+                line(2, "No access, grant or named record connections.");
+            }
+            followup.next_text(PageRead::Connections(*direction), page.next_offset);
+            if let Some(args) = followup.command(requirements_read(*direction), None) {
+                println!("  Open requirement details {}", shell_command(&args));
             }
         }
-        ProgressionResult::Graph { .. } => {}
         ProgressionResult::Pool(pool) => {
-            pool_page(pool, &format!("Pool · {}", pool_arg(&pool.pool)), followup)
+            if let Some(name) = pool_arg(&pool.pool) {
+                pool_page(pool, &format!("Pool · {name}"), followup);
+            }
         }
     }
 }

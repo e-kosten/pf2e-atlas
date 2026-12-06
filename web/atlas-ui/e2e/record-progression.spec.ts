@@ -196,7 +196,7 @@ test("opens the two Combat Grab offers and selects the Wrestler route on a phone
       const request: ProgressionRequest = response.request().postDataJSON();
       return (
         request.record_key === COMBAT_GRAB &&
-        request.read.kind === "paths" &&
+        request.read.kind === "graph" &&
         request.read.direction === "incoming"
       );
     });
@@ -204,9 +204,9 @@ test("opens the two Combat Grab offers and selects the Wrestler route on a phone
       `/records/${COMBAT_GRAB}?record_view=explore&record_tab=progression&record_progression_view=graph`,
     );
     const { result }: ProgressionView = await (await read).json();
-    if (result.kind !== "paths")
+    if (result.kind !== "graph")
       throw new Error("Expected incoming progression paths.");
-    const offering = result.page.entries.find(
+    const offering = result.page.record_routes?.find(
       ({ record }) => record.navigation.record_key === WRESTLER,
     )?.access[0];
     expect(offering).toMatchObject({
@@ -318,7 +318,7 @@ test("keeps initial prerequisites visible when incoming access fails", async ({
     const { record_key, read }: ProgressionRequest = route.request().postDataJSON();
     if (
       record_key === DOCTORS_VISITATION &&
-      read.kind === "paths" &&
+      read.kind === "graph" &&
       read.direction === "incoming"
     ) {
       incomingReads += 1;
@@ -386,7 +386,7 @@ test("draws an inspected dependent when the access request fails and then retrie
     if (
       failAccess &&
       record_key === MEDIC &&
-      read.kind === "paths" &&
+      read.kind === "graph" &&
       read.direction === "outgoing"
     ) {
       await route.fulfill({
@@ -533,11 +533,13 @@ test("restores an expanded Graph through preview history, a full record and Sear
 
   await page.getByRole("link", { name: "Search", exact: true }).click();
   await expect(page).toHaveURL(/\/search(?:[?#]|$)/);
+  await expect(page.getByRole("combobox", { name: "Search records" })).toBeVisible();
   await page.goBack();
   await restoredGraph();
   await expect(link).toBeFocused();
   await page.goForward();
   await expect(page).toHaveURL(/\/search(?:[?#]|$)/);
+  await expect(page.getByRole("combobox", { name: "Search records" })).toBeVisible();
   await page.goBack();
   await restoredGraph();
 });
@@ -1053,12 +1055,12 @@ test("keeps a selected Medic connector when its offer arrives later", async ({
   const release = Promise.withResolvers<void>();
   await page.route("**/api/records/progression", async (route) => {
     const { record_key, read }: ProgressionRequest = route.request().postDataJSON();
-    if (read.kind === "paths") {
+    if (read.kind === "graph") {
       if (record_key === DOCTORS_VISITATION && read.direction === "incoming") {
         const response = await route.fetch();
         const view: ProgressionView = await response.json();
-        if (view.result.kind !== "paths") throw new Error("Expected incoming paths.");
-        const medic = view.result.page.entries.find(
+        if (view.result.kind !== "graph") throw new Error("Expected incoming paths.");
+        const medic = view.result.page.record_routes?.find(
           ({ record }) => record.navigation.record_key === MEDIC,
         );
         if (!medic) throw new Error("Expected the Medic offer.");
@@ -1120,12 +1122,12 @@ test("loads a direct connector's offer from its target while a different card is
   const release = Promise.withResolvers<void>();
   await page.route("**/api/records/progression", async (route) => {
     const { record_key, read }: ProgressionRequest = route.request().postDataJSON();
-    if (read.kind !== "paths") return route.continue();
+    if (read.kind !== "graph") return route.continue();
     if (record_key === MEDIC && read.direction === "outgoing") {
       const response = await route.fetch();
       const view: ProgressionView = await response.json();
-      if (view.result.kind !== "paths") throw new Error("Expected outgoing paths.");
-      const doctor = view.result.page.entries.find(
+      if (view.result.kind !== "graph") throw new Error("Expected outgoing Graph.");
+      const doctor = view.result.page.record_routes?.find(
         ({ record }) => record.navigation.record_key === DOCTORS_VISITATION,
       );
       if (doctor) doctor.access = [];
@@ -1139,16 +1141,17 @@ test("loads a direct connector's offer from its target while a different card is
         postData: { ...request, read: { ...read, offset: 0 } },
       });
       const view: ProgressionView = await response.json();
-      if (view.result.kind !== "paths") throw new Error("Expected incoming paths.");
+      if (view.result.kind !== "graph") throw new Error("Expected incoming Graph.");
       if (!continuing) {
-        view.result.page.entries = [];
+        view.result.page.record_routes = [];
         view.result.page.next_offset = 1;
         return route.fulfill({ response, json: view });
       }
-      const medic = view.result.page.entries.find(
+      const medic = view.result.page.record_routes?.find(
         ({ record }) => record.navigation.record_key === MEDIC,
       );
       if (!medic?.access[0]) throw new Error("Expected the Medic offer.");
+      view.result.offset = read.offset;
       medic.access[0].level = 6;
       medic.access[0].feat_level = 4;
       return route.fulfill({ response, json: view });
@@ -1249,9 +1252,20 @@ test("keeps focus on a referenced record’s Follow button while its details loa
   page,
 }) => {
   const release = Promise.withResolvers<void>();
-  await page.route("**/api/records/progression", async (route) => {
-    const { read }: ProgressionRequest = route.request().postDataJSON();
-    if (read.kind === "graph" && read.direction === "incoming") await release.promise;
+  const requested = Promise.withResolvers<void>();
+  await page.route("**/api/progression/subject", async (route) => {
+    const { key, read }: import("../src/generated/atlas").ProgressionSubjectRequest =
+      route.request().postDataJSON();
+    if (
+      read.kind === "connections" &&
+      read.direction === "incoming" &&
+      read.offset === 0 &&
+      key.includes(DISPEL_MAGIC) &&
+      key.includes('"kind":"in_repertoire"')
+    ) {
+      requested.resolve();
+      await release.promise;
+    }
     await route.continue();
   });
   try {
@@ -1276,6 +1290,7 @@ test("keeps focus on a referenced record’s Follow button while its details loa
       name: "Follow Dispel Magic in graph",
       exact: true,
     });
+    await requested.promise;
     await inspect.focus();
     await expect(inspect).toBeFocused();
     release.resolve();
@@ -1745,16 +1760,16 @@ test("keeps the first grant page visible and retries a failed continuation", asy
   page,
 }) => {
   let fail = true;
-  await page.route("**/api/records/progression", async (route) => {
-    const { read }: ProgressionRequest = route.request().postDataJSON();
+  await page.route("**/api/progression/subject", async (route) => {
+    const { key, read }: import("../src/generated/atlas").ProgressionSubjectRequest =
+      route.request().postDataJSON();
     if (
       fail &&
-      read.kind === "graph" &&
+      read.kind === "connections" &&
       read.direction === "incoming" &&
       read.offset === 12 &&
-      read.subject.kind === "requirement" &&
-      read.subject.key.includes('"minimum":"trained"') &&
-      read.subject.key.includes('"name":"Medicine"')
+      key.includes('"minimum":"trained"') &&
+      key.includes('"name":"Medicine"')
     ) {
       await route.fulfill({
         status: 400,
@@ -2454,10 +2469,52 @@ test("retires the graph visit on a late generation mismatch from another card", 
     announce = resolve;
   });
   let pending = true;
+  let originalGeneration: string | undefined;
+  const replacementGeneration = "b".repeat(64);
+  let refreshed = false;
+  await page.route(
+    (url) => decodeURIComponent(url.pathname) === `/api/records/${PATHFINDER_AGENT}`,
+    async (route) => {
+      if (!refreshed) return route.continue();
+      const response = await route.fetch();
+      await route.fulfill({
+        response,
+        json: {
+          ...(await response.json()),
+          artifact_generation: replacementGeneration,
+        },
+      });
+    },
+  );
+  await page.route("**/api/related", async (route) => {
+    const body = route.request().postDataJSON();
+    if (body.artifact_generation !== replacementGeneration) return route.continue();
+    const response = await route.fetch({
+      postData: { ...body, artifact_generation: originalGeneration },
+    });
+    await route.fulfill({
+      response,
+      json: { ...(await response.json()), artifact_generation: replacementGeneration },
+    });
+  });
   await page.route("**/api/records/progression", async (route) => {
     const body: ProgressionRequest = route.request().postDataJSON();
+    if (body.artifact_generation === replacementGeneration) {
+      const response = await route.fetch({
+        postData: { ...body, artifact_generation: originalGeneration },
+      });
+      await route.fulfill({
+        response,
+        json: {
+          ...(await response.json()),
+          artifact_generation: replacementGeneration,
+        },
+      });
+      return;
+    }
     if (pending && dependentPage(body, PATHFINDER_AGENT, 12)) {
       pending = false;
+      originalGeneration = body.artifact_generation;
       announce();
       await gate;
       await route.fulfill({
@@ -2468,6 +2525,10 @@ test("retires the graph visit on a late generation mismatch from another card", 
         json: {
           code: "artifact_generation_changed",
           message: "Reference data changed.",
+          details: {
+            expected_artifact_generation: originalGeneration,
+            actual_artifact_generation: replacementGeneration,
+          },
         },
       });
       return;
@@ -2494,6 +2555,7 @@ test("retires the graph visit on a late generation mismatch from another card", 
     await page.getByRole("button", { name: "Read document", exact: true }).click();
     await page.goBack();
     await expect(reload).toBeVisible();
+    refreshed = true;
     await reload.click();
     await expect(reload).toHaveCount(0);
     const graph = page.getByText("Graph", { exact: true });
@@ -2662,12 +2724,13 @@ test("keeps the two-skill requirement together when expanding a dependent feat",
       exact: true,
     }),
   ).toBeVisible();
-  await expect(explore.getByText("Also requires", { exact: true })).toBeVisible();
-  await expect(
-    explore.getByText("Legendary in either Arcana or Nature and master in the other", {
-      exact: true,
-    }),
-  ).toBeVisible();
+  const sage = explore.getByRole("listitem").filter({
+    has: page.getByRole("link", { name: "Halcyon Spellcasting Sage", exact: true }),
+  });
+  await expect(sage.getByText("Also requires", { exact: true })).toBeVisible();
+  await expect(sage).toContainText(
+    "Legendary in either Arcana or Nature and master in the other",
+  );
 });
 
 test("keeps Read visible until the progression results and tabs are ready", async ({
@@ -2686,6 +2749,8 @@ test("keeps Read visible until the progression results and tabs are ready", asyn
     await route.continue();
   });
   await page.route("**/api/records/progression", async (route) => {
+    const { record_key, read }: ProgressionRequest = route.request().postDataJSON();
+    if (record_key !== FIREBALL || read.kind !== "overview") return route.continue();
     overviewRequests++;
     overviewStarted.resolve();
     await overview.promise;
@@ -3123,12 +3188,9 @@ test("opens Powerful Fist in the drawer and shows the reverse alternative on tou
     ).toBeVisible();
 
     await expect(reverse.getByText("Prerequisites", { exact: true })).toBeVisible();
-    await expect(
-      reverse.getByText("Expert in unarmed attacks", { exact: true }),
-    ).toBeVisible();
-    await expect(
-      reverse.getByText("member of a House of Perfection", { exact: true }),
-    ).toBeVisible();
+    await expect(reverse).toContainText(
+      "Powerful Fist or Expert in unarmed attacks) and member of a House of Perfection",
+    );
   } finally {
     await context.close();
   }
@@ -3248,12 +3310,13 @@ test("keeps downward branches open through a drawer and an exact Graph handoff",
   await page.goto("/records/" + BATTLE_MEDICINE);
   await page.getByRole("button", { name: "Progression", exact: true }).press("Enter");
   const explore = page.getByRole("region", { name: "Explore record", exact: true });
-  await explore
+  const godlessHealing = explore.getByRole("listitem").filter({
+    has: page.getByRole("link", { name: "Godless Healing", exact: true }),
+  });
+  await godlessHealing
     .getByRole("button", { name: "Expand Godless Healing", exact: true })
     .click();
-  await expect(
-    explore.getByText("can't have a patron deity", { exact: true }),
-  ).toBeVisible();
+  await expect(godlessHealing).toContainText("can't have a patron deity");
   await expect(
     explore.getByRole("link", { name: "Mortal Healing", exact: true }),
   ).toBeVisible();
@@ -3316,9 +3379,7 @@ test("keeps downward branches open through a drawer and an exact Graph handoff",
       exact: true,
     }),
   ).toBeVisible();
-  await expect(
-    explore.getByText("can't have a patron deity", { exact: true }),
-  ).toBeVisible();
+  await expect(godlessHealing).toContainText("can't have a patron deity");
 
   await page.goForward();
   await expect(explore.locator(".progression-graph__viewport")).toBeVisible();
@@ -4417,7 +4478,11 @@ test("returns to the saved camera and settles inspection interrupted by Read", a
     await expect(loading).toBeVisible();
     expect(overviewRequests).toContainEqual(
       expect.objectContaining({
-        read: { kind: "paths", direction: "incoming", offset: 0 },
+        read: expect.objectContaining({
+          kind: "graph",
+          direction: "incoming",
+          offset: 0,
+        }),
       }),
     );
     await page.getByRole("button", { name: "Read document", exact: true }).click();

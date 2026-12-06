@@ -329,15 +329,25 @@ test("Pathbuilder character rules stay shared between parties and encounters", a
   let releaseSearch: (() => void) | undefined;
   try {
     await page.goto("/encounters");
-    const currentView = page.getByRole("banner").locator('a[aria-current="page"]');
-    const characterPages = page.getByRole("navigation", { name: "Character pages" });
-    const currentPage = characterPages.locator('a[aria-current="page"]');
-    await expect(currentView).toHaveText(["Encounters"]);
-    await expect(characterPages).toHaveCount(0);
-    await activate(page.getByRole("link", { name: "Characters", exact: true }), info);
-    await expect(currentView).toHaveText(["Characters"]);
-    await expect(currentPage).toHaveText(["All characters"]);
-    await activate(page.getByRole("link", { name: "Parties", exact: true }), info);
+    const characters = page.getByRole("button", { name: "Characters", exact: true });
+    const characterPages = page.getByRole("menu", { name: "Characters" });
+    await expect(
+      page.getByRole("link", { name: "Encounters", exact: true }),
+    ).toHaveAttribute("aria-current", "page");
+    await activate(characters, info);
+    await activate(
+      characterPages.getByRole("link", { name: "All characters", exact: true }),
+      info,
+    );
+    await expect(characters).toHaveAttribute("data-active", "true");
+    await activate(characters, info);
+    await expect(
+      characterPages.getByRole("link", { name: "All characters", exact: true }),
+    ).toHaveAttribute("aria-current", "page");
+    await activate(
+      characterPages.getByRole("link", { name: "Parties", exact: true }),
+      info,
+    );
     const directory = page.getByRole("navigation", {
       name: "Parties",
       includeHidden: true,
@@ -346,7 +356,7 @@ test("Pathbuilder character rules stay shared between parties and encounters", a
     const chooseParty = () =>
       activate(page.locator(`a[href="/parties/${party.party_key}"]`), info);
     await chooseParty();
-    await expect(currentPage).toHaveText(["Parties"]);
+    await expect(characters).toHaveAttribute("data-active", "true");
     await expect(
       page.getByRole("heading", { name: party.name, exact: true }),
     ).toBeVisible();
@@ -561,8 +571,7 @@ test("Pathbuilder character rules stay shared between parties and encounters", a
     await expect(darkvision).toBeFocused();
     await page.goForward();
     await expect(page).toHaveURL(abilityUrl);
-    await expect(currentView).toHaveText(["Characters"]);
-    await expect(currentPage).toHaveText(["All characters"]);
+    await expect(characters).toHaveAttribute("data-active", "true");
     await expect(
       reference.getByText("Fixture darkvision reference content."),
     ).toBeVisible();
@@ -707,8 +716,7 @@ test("Pathbuilder character rules stay shared between parties and encounters", a
     await expect(
       reference.getByText("Fixture darkvision reference content."),
     ).toBeVisible();
-    await expect(currentView).toHaveText(["Characters"]);
-    await expect(currentPage).toHaveText(["All characters"]);
+    await expect(characters).toHaveAttribute("data-active", "true");
     const saved = (await (
       await page.request.get(`/api/characters/${characterKey}`)
     ).json()) as PcReferenceView;
@@ -726,17 +734,21 @@ test("Pathbuilder character rules stay shared between parties and encounters", a
     });
     expect(joined.ok()).toBe(true);
     await page.goto(`/parties/${second.party_key}`);
+    const secondPartyUrl = page.url();
     await activate(page.getByRole("link", { name: "Aster", exact: true }), info);
     await expect(page).toHaveURL(new RegExp(`/characters/${characterKey}`));
+    const baseCharacterUrl = page.url();
     await openRuleLinks(page, info);
     await expect(
       reference.getByRole("button", { name: "Night sight", exact: true }),
     ).toBeVisible();
     await page.goBack();
     await expect(reference).toBeHidden();
+    await expect(page).toHaveURL(baseCharacterUrl);
+    await expect(characters).toHaveAttribute("data-active", "true");
     await page.goBack();
-    await expect(currentView).toHaveText(["Characters"]);
-    await expect(currentPage).toHaveText(["Parties"]);
+    await expect(page).toHaveURL(secondPartyUrl);
+    await expect(characters).toHaveAttribute("data-active", "true");
     await expect(
       page.getByRole("heading", { name: second.name, exact: true }),
     ).toBeVisible();
@@ -744,7 +756,9 @@ test("Pathbuilder character rules stay shared between parties and encounters", a
       page.locator(`a[href="/parties/${second.party_key}"]`),
     ).toHaveAttribute("aria-current", "page");
     await page.goto(`/encounters/${encounter.slug}`);
-    await expect(currentView).toHaveText(["Encounters"]);
+    await expect(
+      page.getByRole("link", { name: "Encounters", exact: true }),
+    ).toHaveAttribute("aria-current", "page");
     await expect(characterPages).toHaveCount(0);
     await activate(
       page.getByRole("button", { name: "Add participants", exact: true }),
@@ -818,14 +832,8 @@ test("an empty saved sheet imports into the same character and returns focus", a
   const { character_key } = await response.json();
   try {
     await page.goto(`/characters/${character_key}`);
-    const directories = page.getByRole("navigation", { name: "Character pages" });
-    await expect(directories.getByRole("link")).toHaveText([
-      "All characters",
-      "Parties",
-    ]);
-    await expect(
-      directories.getByRole("link", { name: "All characters" }),
-    ).toHaveAttribute("aria-current", "page");
+    const characters = page.getByRole("button", { name: "Characters", exact: true });
+    await expect(characters).toHaveAttribute("data-active", "true");
     const opener = page.getByRole("button", {
       name: "Import from Pathbuilder",
       exact: true,

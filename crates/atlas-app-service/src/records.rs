@@ -869,7 +869,7 @@ impl<'a> LoadedRecordDetail<'a> {
                         | "deity"
                 )
             ) {
-            crate::progression::record_hint(r, &detail.source, &detail.summary)?
+            crate::progression::record_hint(r, &detail.source)?
         } else {
             None
         };

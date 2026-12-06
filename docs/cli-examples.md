@@ -204,13 +204,18 @@ atlas record progression 'Battle Medicine' --direction required-by --json
 atlas record progression 'Medic Dedication' --direction prerequisites
 atlas record progression 'Medic Dedication' --direction pool --pool archetype-feats
 atlas record progression 'Elven Lore' --direction available-through
+atlas record progression Dwarf --direction outgoing-connections
+atlas record progression 'Battle Medicine' --direction incoming-connections --json
 ```
 
 The overview shows prerequisites, direct dependents, routes to the selected record,
 and up to one page of its first access pool. Open additional pools with the commands
 in the overview. An entry can appear as both a direct dependent and an access
 offering, with different evidence in each section. For compact provider summaries,
-open the provider to read its prerequisites.
+open the provider to read its prerequisites. The incoming and outgoing connection
+previews link to the first page of the corresponding connection routes. Those
+routes cover access, grants, and named-record connections. Follow the requirement
+command for the full prerequisite tree or the witnesses for qualified dependents.
 
 Use an exact unambiguous name or a canonical record key. On a page with more
 results, run the printed continuation or execute that page's JSON `next_args`

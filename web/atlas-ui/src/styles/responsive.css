@@ -58,7 +58,7 @@
 @media (max-width: 760px) {
   .topbar {
     --topbar-nav-padding: var(--space-control);
-    --topbar-reference-underline-offset: -1px;
+    --topbar-nav-underline-offset: -1px;
     gap: 4px;
     padding: 6px 12px 0;
   }
@@ -75,11 +75,15 @@
     margin-inline-start: 0;
   }
 
-  .topbar .topbar__nav {
+  .topbar__sections {
     order: 3;
+    width: 100%;
+    flex-wrap: wrap;
+  }
+
+  .topbar .topbar__nav {
     flex-wrap: wrap;
     min-width: 0;
-    width: 100%;
   }
 
   .workspace-grid {
@@ -107,5 +111,11 @@
   .panel-heading {
     align-items: flex-start;
     flex-direction: column;
+  }
+}
+
+@media (max-width: 360px) {
+  .topbar {
+    --topbar-nav-padding: var(--space-micro);
   }
 }

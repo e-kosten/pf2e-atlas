@@ -808,6 +808,34 @@ pub(crate) async fn record_progression(
     ))
 }
 
+#[utoipa::path(post, path = "/api/progression/find", operation_id = "findProgressionSubjects", request_body = atlas_app_model::ProgressionFinderRequest, responses((status = 200, description = "Progression finder entries", body = atlas_app_model::ProgressionFinderView), (status = 409, description = "Reference generation or browser contract conflict", body = crate::error::ConflictResponse), (status = "default", description = "Atlas error", body = atlas_app_model::AppError)))]
+pub(crate) async fn find_progression_subjects(
+    State(state): State<AtlasWebState>,
+    payload: Result<Json<atlas_app_model::ProgressionFinderRequest>, JsonRejection>,
+) -> Result<impl IntoResponse, WebError> {
+    let Json(request) = payload.map_err(WebError::invalid_request)?;
+    Ok(Json(
+        call_read_service(state, move |service, execution| {
+            service.find_progression_subjects(request, &execution)
+        })
+        .await?,
+    ))
+}
+
+#[utoipa::path(post, path = "/api/progression/subject", operation_id = "progressionSubject", request_body = atlas_app_model::ProgressionSubjectRequest, responses((status = 200, description = "Progression requirement and its connections", body = atlas_app_model::ProgressionSubjectView), (status = 409, description = "Reference generation or browser contract conflict", body = crate::error::ConflictResponse), (status = "default", description = "Atlas error", body = atlas_app_model::AppError)))]
+pub(crate) async fn progression_subject(
+    State(state): State<AtlasWebState>,
+    payload: Result<Json<atlas_app_model::ProgressionSubjectRequest>, JsonRejection>,
+) -> Result<impl IntoResponse, WebError> {
+    let Json(request) = payload.map_err(WebError::invalid_request)?;
+    Ok(Json(
+        call_read_service(state, move |service, execution| {
+            service.progression_subject(request, &execution)
+        })
+        .await?,
+    ))
+}
+
 #[utoipa::path(post, path = "/api/related", operation_id = "relatedRecords", request_body = atlas_app_model::RelatedRecordsRequest, responses((status = 200, description = "Successful response", body = atlas_app_model::RelatedRecordsView), (status = 409, description = "Application or browser contract conflict", body = crate::error::ConflictResponse), (status = "default", description = "Atlas error", body = atlas_app_model::AppError)))]
 pub(crate) async fn related_records(
     State(state): State<AtlasWebState>,

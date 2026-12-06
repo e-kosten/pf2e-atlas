@@ -468,10 +468,15 @@ beneath their trigger without centering neighboring controls against that group.
 alignment together at wide, intermediate and phone widths in both themes.
 
 Lists, Encounters, Parties and Characters use the shared directory header. Align the
-title and primary action with the directory body. The main Characters link opens the character directory. Within
-that section, keep All characters and Parties in the same order and position across
-both directories, saved sheets and selected parties. Highlight Characters in the
-main navigation on all of these routes. On a compact selected-party view, put
+title and primary action with the directory body. The Characters dropdown in the main toolbar contains All characters,
+Parties and Progression. Keep the Characters trigger active on these routes and
+mark the corresponding current page in its menu. The directories and details
+use their contextual navigation for records, sheets and rosters. In standalone
+Progression, keep one finder whose query, results position and focus follow its
+visit. Use the finder pane's width to lay out skill groups and the workspace's
+width to decide when the finder and subject fit side by side. Keep persistent
+controls outside the results scroll area. Make subject navigation, graph
+inspection, and contextual record reading distinct actions. On a compact selected-party view, put
 the roster identity and Add PC ahead of the roster. Keep New party in the
 directory view. Add PC identifies its menu with a chevron and transfers keyboard
 focus into the chosen editor. On compact rosters, put level and reference source

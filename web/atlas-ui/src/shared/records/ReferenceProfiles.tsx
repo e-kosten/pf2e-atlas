@@ -264,14 +264,24 @@ function ClassChoice({
   );
 }
 
+type ClassFeatureLink = (
+  navigation: RecordNavigationView,
+  name: string,
+  occurrence: string,
+) => ReactNode;
+
 function ClassFeature({
   feature,
   journal,
   onReference,
+  featureLink,
+  occurrence,
 }: {
   feature: ClassFeatureView;
   journal?: ClassJournalView | null;
   onReference: RecordReferenceHandler;
+  featureLink?: ClassFeatureLink;
+  occurrence: string;
 }) {
   const { grant, kind } = feature;
   const name = grant.name.value ?? "Reference unavailable";
@@ -282,13 +292,13 @@ function ClassFeature({
     );
   return (
     <>
-      {grant.navigation ? (
-        <ClassRecordLink navigation={grant.navigation} onReference={onReference}>
-          {name}
-        </ClassRecordLink>
-      ) : (
-        name
-      )}
+      {grant.navigation
+        ? (featureLink?.(grant.navigation, name, occurrence) ?? (
+            <ClassRecordLink navigation={grant.navigation} onReference={onReference}>
+              {name}
+            </ClassRecordLink>
+          ))
+        : name}
       {kind === "choice" && <span className="muted"> (choose an option)</span>}
       {kind === "choice_benefit" && (
         <span className="muted">
@@ -382,12 +392,16 @@ function ClassSpellSearchLinks({ search }: { search: ClassSpellSearchView }) {
   );
 }
 
-function ClassAdvancement({
+export function ClassAdvancement({
   value,
   onReference,
+  featureLink,
+  headingLevel: Heading = "h3",
 }: {
-  value: ClassReferenceView;
+  value: Pick<ClassReferenceView, "advancement" | "journal" | "feat_search">;
   onReference: RecordReferenceHandler;
+  featureLink?: ClassFeatureLink;
+  headingLevel?: "h2" | "h3";
 }) {
   const { levels, unplaced_features, unavailable_schedules, features_state } =
     value.advancement;
@@ -404,7 +418,7 @@ function ClassAdvancement({
   return (
     <section className="reference-profile__section">
       <div className="reference-profile__advancement-heading">
-        <h3>Advancement by level</h3>
+        <Heading>Advancement by level</Heading>
         {(value.feat_search || journal?.advancement) && (
           <div className="reference-profile__class-links">
             {journal?.advancement && (
@@ -447,6 +461,8 @@ function ClassAdvancement({
                         feature={feature}
                         journal={journal}
                         onReference={onReference}
+                        featureLink={featureLink}
+                        occurrence={`${level.level}:${index}`}
                       />
                     </Fragment>
                   ))}
@@ -478,6 +494,8 @@ function ClassAdvancement({
                   feature={feature}
                   journal={journal}
                   onReference={onReference}
+                  featureLink={featureLink}
+                  occurrence={`unplaced:${index}`}
                 />
               </li>
             ))}

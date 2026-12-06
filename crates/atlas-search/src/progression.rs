@@ -1,17 +1,110 @@
 use crate::{AtlasRetrievalService, SearchError};
 use atlas_domain::RecordKey;
-use atlas_index::{CheckedProgressionGrant, PrerequisiteDependent, ProgressionPage};
+use atlas_index::{
+    CheckedProgressionGrant, ClassFeatSelection, PrerequisiteDependent, ProgressionPage,
+};
 use atlas_record::progression::ProgressionRecord;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 impl AtlasRetrievalService {
+    pub fn progression_record_keys(
+        &self,
+        keys: &[RecordKey],
+    ) -> Result<BTreeSet<RecordKey>, SearchError> {
+        Ok(self.index.progression_record_keys(keys)?)
+    }
+
+    pub fn progression_class_attributes(
+        &self,
+        keys: &[RecordKey],
+    ) -> Result<BTreeMap<RecordKey, Vec<String>>, SearchError> {
+        Ok(self.index.progression_class_attributes(keys)?)
+    }
+
+    pub fn progression_journal_links(
+        &self,
+        keys: &[RecordKey],
+        journal: Option<&str>,
+    ) -> Result<BTreeMap<RecordKey, atlas_index::ProgressionJournalLink>, SearchError> {
+        Ok(self.index.progression_journal_links(keys, journal)?)
+    }
+
+    pub fn progression_heritages(
+        &self,
+    ) -> Result<Vec<atlas_index::ProgressionHeritage>, SearchError> {
+        Ok(self.index.progression_heritages()?)
+    }
+
+    pub fn native_ancestry_connections(
+        &self,
+        key: &RecordKey,
+        direction: atlas_index::SourceRelationshipDirection,
+        offset: usize,
+        limit: usize,
+    ) -> Result<ProgressionPage<atlas_index::NativeAncestryConnection>, SearchError> {
+        Ok(self
+            .index
+            .native_ancestry_connections(key, direction, offset, limit)?)
+    }
+
+    pub fn native_ancestry_feat_levels(
+        &self,
+        key: &RecordKey,
+    ) -> Result<Vec<Option<u8>>, SearchError> {
+        Ok(self.index.native_ancestry_feat_levels(key)?)
+    }
+
+    pub fn native_ancestry_feat_page(
+        &self,
+        key: &RecordKey,
+        level: Option<u8>,
+        offset: usize,
+        limit: usize,
+    ) -> Result<ProgressionPage<atlas_index::NativeAncestryConnection>, SearchError> {
+        Ok(self
+            .index
+            .native_ancestry_feat_page(key, level, offset, limit)?)
+    }
+
+    pub fn read_prerequisite_dependents_excluding(
+        &self,
+        key: &RecordKey,
+        offset: usize,
+        limit: usize,
+        excluded: &[RecordKey],
+    ) -> Result<ProgressionPage<PrerequisiteDependent>, SearchError> {
+        Ok(self
+            .index
+            .read_prerequisite_dependents_excluding(key, offset, limit, excluded)?)
+    }
+
     pub fn checked_progression_grants(
         &self,
         key: &RecordKey,
         direction: atlas_index::SourceRelationshipDirection,
     ) -> Result<Arc<[CheckedProgressionGrant]>, SearchError> {
         Ok(self.index.checked_progression_grants(key, direction)?)
+    }
+
+    pub fn class_feat_pool_levels(&self, key: &RecordKey) -> Result<Vec<Option<u8>>, SearchError> {
+        Ok(self.index.class_feat_pool_levels(key)?)
+    }
+
+    pub fn class_feat_pool_page(
+        &self,
+        key: &RecordKey,
+        selection: ClassFeatSelection<'_>,
+        offset: usize,
+        limit: usize,
+    ) -> Result<ProgressionPage<RecordKey>, SearchError> {
+        Ok(self
+            .index
+            .class_feat_pool_page(key, selection, offset, limit)?)
+    }
+
+    pub fn class_feat_providers(&self, key: &RecordKey) -> Result<Vec<RecordKey>, SearchError> {
+        Ok(self.index.class_feat_providers(key)?)
     }
 
     pub fn progression_class_feat_levels(&self, key: &RecordKey) -> Result<Vec<u64>, SearchError> {
@@ -28,6 +121,13 @@ impl AtlasRetrievalService {
         Ok(self
             .index
             .read_progression_paths(key, direction, offset, limit)?)
+    }
+
+    pub fn progression_subject_evidence(
+        &self,
+        subject: Option<&str>,
+    ) -> Result<atlas_index::ProgressionSubjectEvidence, SearchError> {
+        Ok(self.index.progression_subject_evidence(subject)?)
     }
 
     pub fn has_progression_subject(&self, subject: &str) -> Result<bool, SearchError> {
@@ -63,12 +163,13 @@ impl AtlasRetrievalService {
         &self,
         record: &RecordKey,
         direction: atlas_index::SourceRelationshipDirection,
+        checked: &[CheckedProgressionGrant],
         offset: usize,
         limit: usize,
     ) -> Result<ProgressionPage<atlas_index::DeclaredGrantPath>, SearchError> {
         Ok(self
             .index
-            .read_declared_grant_paths(record, direction, offset, limit)?)
+            .read_declared_grant_paths(record, direction, checked, offset, limit)?)
     }
 
     pub fn feat_access_from(
@@ -85,11 +186,6 @@ impl AtlasRetrievalService {
         Ok(self.index.feat_access_to(keys)?)
     }
 
-    pub fn feat_access_exists(&self, key: &RecordKey) -> Result<bool, SearchError> {
-        Ok(self.index.feat_access_exists(key)?)
-    }
-
-    /// Return the admitted roots that can be offered as class and ancestry context.
     pub fn progression_owner_records(
         &self,
     ) -> Result<Vec<atlas_domain::SourceRecordSummary>, SearchError> {
@@ -119,8 +215,15 @@ impl AtlasRetrievalService {
         Ok(self.index.read_progressions(keys)?)
     }
 
-    pub fn progression_availability(&self, key: &RecordKey) -> Result<Option<bool>, SearchError> {
-        Ok(self.index.progression_availability(key)?)
+    pub fn record_has_progression(&self, key: &RecordKey) -> Result<bool, SearchError> {
+        Ok(self.index.record_has_progression(key)?)
+    }
+
+    pub fn progression_prerequisite_dependents(
+        &self,
+        key: &RecordKey,
+    ) -> Result<bool, SearchError> {
+        Ok(self.index.progression_prerequisite_dependents(key)?)
     }
 
     pub fn prerequisite_branches(
@@ -152,63 +255,55 @@ impl AtlasRetrievalService {
             .read_ancestry_feat_pool(trait_key, offset, limit)?)
     }
 
+    pub fn read_ancestry_feat_pool_level(
+        &self,
+        trait_key: &str,
+        level: Option<u8>,
+        offset: usize,
+        limit: usize,
+    ) -> Result<ProgressionPage<RecordKey>, SearchError> {
+        Ok(self
+            .index
+            .read_ancestry_feat_pool_level(trait_key, level, offset, limit)?)
+    }
+
+    pub fn ancestry_feat_pool_levels(
+        &self,
+        trait_key: &str,
+    ) -> Result<Vec<Option<u8>>, SearchError> {
+        Ok(self.index.ancestry_feat_pool_levels(trait_key)?)
+    }
+
     pub fn read_ancestry_feat_access(
         &self,
         key: &RecordKey,
         offset: usize,
         limit: usize,
-    ) -> Result<ProgressionPage<RecordKey>, SearchError> {
-        Ok(self.index.read_ancestry_feat_access(key, offset, limit)?)
+        include_evidence: bool,
+    ) -> Result<
+        ProgressionPage<(
+            RecordKey,
+            Vec<atlas_record::progression::AncestryFeatAccess>,
+        )>,
+        SearchError,
+    > {
+        Ok(self
+            .index
+            .read_ancestry_feat_access(key, offset, limit, include_evidence)?)
     }
 }
 
 impl AtlasRetrievalService {
-    pub fn companion_evidence(
+    pub fn companion_providers(
         &self,
-        keys: &[RecordKey],
-        declared_sources: &std::collections::BTreeSet<&RecordKey>,
+        capabilities: &std::collections::BTreeSet<atlas_domain::CompanionCapability>,
     ) -> Result<
-        std::collections::BTreeMap<
-            RecordKey,
-            atlas_record::progression::companions::CompanionEvidence,
+        BTreeMap<
+            atlas_domain::CompanionCapability,
+            Vec<atlas_record::progression::companions::CompanionProvider>,
         >,
         SearchError,
     > {
-        use atlas_index::{SourceRelationshipDirection, SourceRelationshipRequest};
-        use atlas_record::progression::companions::CompanionEvidence;
-        let mut evidence = std::collections::BTreeMap::new();
-        let reference = self.artifact_context().reference_preparation.as_ref();
-        let keys = keys
-            .iter()
-            .filter(|key| {
-                atlas_index::reference_pack_applies(reference, "pf2e", key.pack().as_str())
-            })
-            .cloned()
-            .collect::<Vec<_>>();
-        for record in self.index.read_source_records(&keys)? {
-            let relationships = if declared_sources.contains(record.key()) {
-                self.index
-                    .read_non_content_relationships(&SourceRelationshipRequest {
-                        record: record.key().clone(),
-                        owners: Some(vec![]),
-                        fields: vec![],
-                        direction: SourceRelationshipDirection::Outgoing,
-                        limit: 128,
-                    })?
-                    .occurrences
-            } else {
-                Vec::new()
-            };
-            if let Some(facts) = CompanionEvidence::from_record(
-                &record,
-                relationships
-                    .iter()
-                    .filter(|link| link.kind == "DeclaredGrant")
-                    .map(|link| (link.locator.field.as_str(), &link.resolution)),
-            ) {
-                evidence.insert(record.key().clone(), facts);
-            }
-        }
-        Ok(evidence)
+        Ok(self.index.companion_providers(capabilities)?)
     }
 }

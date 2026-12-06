@@ -433,8 +433,13 @@
 .progression-graph__inspector-nav:empty {
   display: none;
 }
-.progression-graph__identity .progression-graph__inspector-jump {
-  margin-block-start: 4px;
+.progression-graph__identity-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  column-gap: 12px;
+}
+.progression-graph__identity-actions .progression-graph__inspector-jump {
   padding-inline-start: 0;
   color: var(--link, var(--text));
 }

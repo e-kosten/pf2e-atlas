@@ -1,19 +1,29 @@
 import {
   CancelledError,
   isCancelledError,
+  infiniteQueryOptions,
   queryOptions,
   type QueryClient,
 } from "@tanstack/react-query";
-import { AtlasApiError, getProgression, getRelatedRecords } from "../../api/atlasApi";
+import {
+  AtlasApiError,
+  getProgression,
+  getProgressionSubject,
+  getRelatedRecords,
+} from "../../api/atlasApi";
 import type {
+  ProgressionFamilyView,
   ProgressionPoolId,
+  ProgressionPathDirection,
+  ProgressionSubjectResult,
   ProgressionRead,
   ProgressionView,
+  RecordDetailView,
   RecordNavigationView,
 } from "../../generated/atlas";
 import {
   isArtifactGenerationChanged,
-  referenceQueryMeta,
+  boundReferenceMeta,
 } from "../queries/referenceQueries";
 
 type ProgressionReadKind = ProgressionRead["kind"];
@@ -51,13 +61,11 @@ function matchesProgressionRead<Read extends ProgressionRead>(
     return (
       read.direction === view.result.direction &&
       read.offset === view.result.offset &&
-      (read.subject.kind === "record"
-        ? received.kind === "record" && read.subject.record_key === received.record_key
-        : received.kind === "requirement" && read.subject.key === received.key)
+      (read.scope ?? null) === (view.result.scope ?? null) &&
+      received.kind === "record" &&
+      received.record_key === view.record.navigation.record_key
     );
   }
-  if (read.kind === "paths" && view.result.kind === "paths")
-    return read.direction === view.result.direction;
   return true;
 }
 
@@ -66,9 +74,25 @@ export function invalidProgressionResponse() {
 }
 
 function samePool(request: ProgressionPoolId, response: ProgressionPoolId) {
-  return request.kind === "ancestry"
-    ? response.kind === "ancestry" && response.trait_key === request.trait_key
-    : response.kind === "access" && response.access_pool === request.access_pool;
+  switch (request.kind) {
+    case "ancestry":
+      return response.kind === "ancestry" && response.trait_key === request.trait_key;
+    case "access":
+      return response.kind === "access" && response.access_pool === request.access_pool;
+    case "heritage_feat_level":
+      return (
+        response.kind === request.kind &&
+        response.trait_key === request.trait_key &&
+        (response.level ?? null) === (request.level ?? null)
+      );
+    case "class_feat_level":
+    case "native_ancestry_feat_level":
+    case "archetype_feat_level":
+      return (
+        response.kind === request.kind &&
+        (response.level ?? null) === (request.level ?? null)
+      );
+  }
 }
 
 export async function loadProgression<Read extends ProgressionRead>(
@@ -97,11 +121,341 @@ export function progressionQuery<Read extends ProgressionRead>(
   read: Read,
 ) {
   return queryOptions({
-    meta: referenceQueryMeta,
+    meta: boundReferenceMeta(generation),
     queryKey: ["progression", generation, recordKey, read],
     queryFn: ({ signal }) => loadProgression(recordKey, generation, read, signal),
     staleTime: Infinity,
     retry: false,
+  });
+}
+
+export type ProgressionRecordRoot = Pick<
+  RecordDetailView,
+  "artifact_generation" | "selected"
+> & {
+  record: Pick<RecordDetailView["record"], "record_key" | "title" | "level">;
+  progression: boolean;
+};
+
+export function recordProgressionRoot(detail: RecordDetailView): ProgressionRecordRoot {
+  const { artifact_generation, selected, record, progression } = detail;
+  const { record_key, title, level } = record;
+  return {
+    artifact_generation,
+    selected,
+    record: { record_key, title, level },
+    progression: Boolean(progression),
+  };
+}
+
+export function progressionOverviewQuery(
+  recordKey: string,
+  generation: string,
+  workspace = false,
+) {
+  return progressionQuery(recordKey, generation, {
+    kind: "overview",
+    include_ancestry_evidence: true,
+    ...(workspace ? { include_workspace_header: true } : {}),
+  } as const);
+}
+
+export function progressionAccessQuery(
+  recordKey: string,
+  generation: string,
+  pool?: ProgressionPoolId,
+) {
+  const read = pool
+    ? ({ kind: "pool", pool } as const)
+    : ({ kind: "access_providers" } as const);
+  return infiniteQueryOptions({
+    meta: boundReferenceMeta(generation),
+    queryKey: ["progression", generation, recordKey, "pages", read],
+    initialPageParam: 0,
+    staleTime: Infinity,
+    retry: false,
+    queryFn: async ({ signal, pageParam }) => {
+      const { result, companion_acquisition } = await loadProgression(
+        recordKey,
+        generation,
+        { ...read, offset: pageParam },
+        signal,
+      );
+      const page =
+        result.kind === "pool"
+          ? result.contents.kind === "access"
+            ? result.contents.page
+            : undefined
+          : result.page;
+      if (!page) throw invalidProgressionResponse();
+      return {
+        page,
+        companionAcquisition: companion_acquisition ?? [],
+        featLevel: progressionLevel(pool),
+      };
+    },
+    getNextPageParam: ({ page }) => page.next_offset ?? undefined,
+  });
+}
+
+export function progressionLevel(pool?: ProgressionPoolId) {
+  switch (pool?.kind) {
+    case "heritage_feat_level":
+    case "class_feat_level":
+    case "native_ancestry_feat_level":
+    case "archetype_feat_level":
+      return pool.level ?? null;
+  }
+}
+
+export type HeritageFeatPool = {
+  kind: "heritage_pool";
+  trait_key: string;
+  feat_levels: (number | null)[];
+};
+type FeatLevelFamily = ProgressionFamilyView | HeritageFeatPool;
+
+export function familyFeatLevels(family: FeatLevelFamily): (number | null)[] {
+  switch (family.kind) {
+    case "class":
+    case "ancestry":
+    case "heritage_pool":
+      return family.feat_levels;
+    default:
+      return [];
+  }
+}
+
+export function familyFeatPool(
+  family: FeatLevelFamily,
+  rememberedLevel?: number | null,
+): ProgressionPoolId | undefined {
+  const levels = familyFeatLevels(family);
+  const level =
+    rememberedLevel !== undefined && levels.includes(rememberedLevel)
+      ? rememberedLevel
+      : levels[0];
+  if (level === undefined) return;
+  switch (family.kind) {
+    case "class":
+      return { kind: "class_feat_level", level };
+    case "ancestry":
+      return { kind: "native_ancestry_feat_level", level };
+    case "heritage_pool":
+      return { kind: "heritage_feat_level", trait_key: family.trait_key, level };
+  }
+}
+
+export function archetypeFeatGroupsQuery(
+  client: QueryClient,
+  recordKey: string,
+  generation: string,
+  offeredLevels: readonly number[],
+  selectedLevel?: number | null,
+) {
+  const allLevels = selectedLevel == null || !offeredLevels.includes(selectedLevel);
+  const levels = allLevels ? offeredLevels : [selectedLevel];
+  return queryOptions({
+    queryKey: [
+      "progression",
+      generation,
+      recordKey,
+      "archetype-feat-groups",
+      allLevels,
+      levels,
+    ],
+    meta: boundReferenceMeta(generation),
+    staleTime: Infinity,
+    retry: false,
+    queryFn: async ({ signal }) => {
+      const groups = await Promise.all(
+        levels.map(async (level) => {
+          const pool = { kind: "archetype_feat_level", level } as const;
+          const result = await client.fetchInfiniteQuery(
+            progressionAccessQuery(recordKey, generation, pool),
+          );
+          return { pool, first: result.pages[0] };
+        }),
+      );
+      signal.throwIfAborted();
+      return { groups, allLevels };
+    },
+  });
+}
+
+type ProgressionResultsRead =
+  | { kind: "required_by"; exclude_archetype_offers?: true }
+  | { kind: "ancestry_routes" }
+  | { kind: "pool"; pool: { kind: "ancestry"; trait_key: string } };
+
+export function progressionResultsQuery(
+  recordKey: string,
+  generation: string,
+  read: ProgressionResultsRead,
+) {
+  return infiniteQueryOptions({
+    meta: boundReferenceMeta(generation),
+    queryKey: ["progression", generation, recordKey, "pages", read],
+    initialPageParam: 0,
+    staleTime: Infinity,
+    retry: false,
+    queryFn: async ({ signal, pageParam }) => {
+      const { result, companion_acquisition } = await loadProgression(
+        recordKey,
+        generation,
+        {
+          ...read,
+          offset: pageParam,
+          ...(read.kind === "ancestry_routes"
+            ? { include_ancestry_evidence: true }
+            : {}),
+        },
+        signal,
+      );
+      const page =
+        result.kind === "pool"
+          ? result.contents.kind === "ancestry"
+            ? result.contents.page
+            : undefined
+          : result.page;
+      if (!page) throw invalidProgressionResponse();
+      return { page, companionAcquisition: companion_acquisition ?? [] };
+    },
+    getNextPageParam: ({ page }) => page.next_offset ?? undefined,
+  });
+}
+
+export function progressionFamilyQuery(recordKey: string, generation: string) {
+  return progressionQuery(recordKey, generation, { kind: "family" });
+}
+
+export function archetypeAdditionalDependentsQuery(
+  recordKey: string,
+  generation: string,
+) {
+  return progressionResultsQuery(recordKey, generation, {
+    kind: "required_by",
+    exclude_archetype_offers: true,
+  });
+}
+
+export async function prepareProgressionList(
+  client: QueryClient,
+  recordKey: string,
+  generation: string,
+  rememberedLevel?: number | null,
+  heritageLevels?: Readonly<Record<string, number | null>>,
+  workspace = false,
+) {
+  const [familyView] = await Promise.all([
+    client.fetchQuery(progressionFamilyQuery(recordKey, generation)),
+    client.fetchQuery(progressionOverviewQuery(recordKey, generation, workspace)),
+  ]);
+  const family = familyView.result.contents;
+  if (family.kind === "archetype" && family.offered_levels.length > 0) {
+    await Promise.all([
+      client.fetchInfiniteQuery(
+        archetypeAdditionalDependentsQuery(recordKey, generation),
+      ),
+      client.fetchQuery(
+        archetypeFeatGroupsQuery(
+          client,
+          recordKey,
+          generation,
+          family.offered_levels,
+          rememberedLevel ?? null,
+        ),
+      ),
+    ]);
+    return;
+  }
+
+  const levelPool = familyFeatPool(family, rememberedLevel);
+  const pools = levelPool ? [levelPool] : [];
+  if (family.kind === "heritage" && family.versatile) {
+    for (const { trait_key, feat_levels } of family.access_evidence) {
+      const pool = familyFeatPool(
+        { kind: "heritage_pool", trait_key, feat_levels },
+        heritageLevels?.[trait_key],
+      );
+      if (pool) pools.push(pool);
+    }
+  }
+  await Promise.all(
+    pools.map((pool) =>
+      client.fetchInfiniteQuery(progressionAccessQuery(recordKey, generation, pool)),
+    ),
+  );
+}
+
+export type RequirementOverview = Extract<
+  ProgressionSubjectResult,
+  { kind: "overview" }
+>;
+
+export function requirementOverviewQuery(key: string, generation: string) {
+  return queryOptions({
+    queryKey: ["progression-subject", generation, key],
+    meta: boundReferenceMeta(generation),
+    staleTime: Infinity,
+    retry: false,
+    queryFn: async ({ signal }) => {
+      const view = await getProgressionSubject(
+        { key, artifact_generation: generation, read: { kind: "overview" } },
+        signal,
+      );
+      if (view.artifact_generation !== generation) throw changedGeneration();
+      if (
+        view.key !== key ||
+        view.result.kind !== "overview" ||
+        view.result.node.subject.kind !== "requirement" ||
+        view.result.node.subject.key !== key
+      )
+        throw invalidProgressionResponse();
+      return view.result;
+    },
+  });
+}
+
+export function requirementConnectionsQuery(
+  key: string,
+  generation: string,
+  direction: ProgressionPathDirection,
+  offset: number,
+) {
+  return queryOptions({
+    queryKey: ["progression-subject", generation, key, direction, offset],
+    meta: boundReferenceMeta(generation),
+    staleTime: Infinity,
+    retry: false,
+    queryFn: async ({ signal }) => {
+      const view = await getProgressionSubject(
+        {
+          key,
+          artifact_generation: generation,
+          read: { kind: "connections", direction, offset },
+        },
+        signal,
+      );
+      if (view.artifact_generation !== generation) throw changedGeneration();
+      if (
+        view.key !== key ||
+        view.result.kind !== "connections" ||
+        view.result.direction !== direction ||
+        view.result.offset !== offset ||
+        (view.result.page.next_offset != null && view.result.page.next_offset <= offset)
+      )
+        throw invalidProgressionResponse();
+      return {
+        result: {
+          kind: "graph",
+          subject: { kind: "requirement", key },
+          direction,
+          offset,
+          page: view.result.page,
+        } satisfies Extract<ProgressionView["result"], { kind: "graph" }>,
+      };
+    },
   });
 }
 
@@ -110,7 +464,7 @@ export function relatedRecordQueryOptions(
   generation: string,
 ) {
   return queryOptions({
-    meta: referenceQueryMeta,
+    meta: boundReferenceMeta(generation),
     queryKey: ["related", selection, generation],
     staleTime: Infinity,
     retryOnMount: false,
@@ -124,9 +478,7 @@ export async function prepareProgression(
   selection: RecordNavigationView,
   generation: string,
 ) {
-  const overview = progressionQuery(selection.record_key, generation, {
-    kind: "overview",
-  });
+  const overview = progressionOverviewQuery(selection.record_key, generation);
   const related = relatedRecordQueryOptions(selection, generation);
   const overviewRequest = client.fetchQuery(overview);
   const relatedRequest = client.fetchQuery(related);
@@ -138,14 +490,14 @@ export async function prepareProgression(
   const rejections = [result, tabs].flatMap((entry) =>
     entry.status === "rejected" ? [entry.reason as unknown] : [],
   );
+  const reload = rejections.find(progressionNeedsReload);
+  if (reload) throw reload;
   if (
     rejections.some(isCancelledError) ||
     queries.some((query) => !query || cache.get(query.queryHash) !== query)
   ) {
     throw new CancelledError();
   }
-  const reload = rejections.find(progressionNeedsReload);
-  if (reload) throw reload;
   if (tabs.status === "fulfilled" && tabs.value.artifact_generation !== generation) {
     throw changedGeneration();
   }

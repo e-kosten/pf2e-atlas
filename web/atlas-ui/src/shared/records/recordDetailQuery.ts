@@ -1,6 +1,6 @@
 import { queryOptions } from "@tanstack/react-query";
 import { AtlasApiError, getRecordDetail } from "../../api/atlasApi";
-import { referenceQueryMeta } from "../queries/referenceQueries";
+import { boundReferenceMeta } from "../queries/referenceQueries";
 import type {
   RecordDetailRequest,
   RecordDetailView,
@@ -57,7 +57,7 @@ export function recordDetailQueryOptions(
       ...(generation == null ? [] : [generation]),
       ...(readCharacterSheet ? ["character-sheet"] : []),
     ],
-    meta: referenceQueryMeta,
+    meta: boundReferenceMeta(generation),
     ...(selection?.embedded_path[0]?.collection === "/pages"
       ? { staleTime: 10_000 }
       : {}),

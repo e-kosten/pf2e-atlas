@@ -9,11 +9,15 @@ import {
 } from "../api/availability";
 import { AtlasApiError } from "../api/atlasApi";
 import { AtlasCompatibilityError } from "../api/compatibility";
+import { rejectReferenceGeneration } from "../shared/queries/referenceQueries";
 
 export function createAtlasQueryClient() {
   const client = new QueryClient({
     queryCache: new QueryCache({
-      onError: reportAvailabilityFailure,
+      onError: (error, query) => {
+        reportAvailabilityFailure(error);
+        rejectReferenceGeneration(client, error, query);
+      },
       onSuccess: (data, query) => {
         const failure = getAvailabilityFailure();
         const readiness =

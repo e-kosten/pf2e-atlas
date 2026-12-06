@@ -44,6 +44,7 @@ it.each([
   ],
   ["/characters", "/characters/", "characters"],
   ["/characters/pc", "/characters/$characterKey/", "characters"],
+  ["/characters/progression", "/characters/progression", "characters"],
   ["/parties", "/parties/", "characters"],
   ["/parties/group", "/parties/$partyKey/", "characters"],
   ["/encounters", "/encounters/", "encounters"],

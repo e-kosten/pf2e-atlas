@@ -144,7 +144,7 @@ pub(crate) fn bound_field(d: &Descriptor, scope: Option<&str>) -> BoundField {
                 state: format!("c.{column}_state"),
                 owner_id: "c.id".to_owned(),
             },
-            Binding::Prerequisites(_) => BoundField {
+            Binding::Prerequisites(_) | Binding::HasProgression => BoundField {
                 value: "NULL".to_owned(),
                 state: "'value'".to_owned(),
                 owner_id: "r.record_id".to_owned(),
@@ -511,8 +511,26 @@ pub(crate) fn compile_node(
     Ok(compile_tree(p, scope, reader, parameters)?.truth)
 }
 
-fn comparison_field(d: &Descriptor, scope: Option<&str>) -> BoundField {
-    let mut field = bound_field(d, scope);
+pub(crate) fn query_field(
+    descriptor: &Descriptor,
+    scope: Option<&str>,
+    reader: Option<&crate::SqliteIndexReader>,
+    parameters: &mut Vec<Value>,
+) -> Result<BoundField, crate::IndexError> {
+    let mut field = bound_field(descriptor, scope);
+    if matches!(descriptor.binding, Binding::HasProgression) {
+        field.value = crate::progression_availability::compile_has_progression(reader, parameters)?;
+    }
+    Ok(field)
+}
+
+fn comparison_field(
+    d: &Descriptor,
+    scope: Option<&str>,
+    reader: Option<&crate::SqliteIndexReader>,
+    parameters: &mut Vec<Value>,
+) -> Result<BoundField, crate::IndexError> {
+    let mut field = query_field(d, scope, reader, parameters)?;
     if scope == Some("senses") && d.definition.path == "acuity" {
         let defaults = SENSE_RULES
             .iter()
@@ -522,7 +540,7 @@ fn comparison_field(d: &Descriptor, scope: Option<&str>) -> BoundField {
             .collect::<Vec<_>>()
             .join(" ");
         if defaults.is_empty() {
-            return field;
+            return Ok(field);
         }
         let default = format!("CASE c.type {defaults} ELSE NULL END");
         let missing = "c.type_state='value' AND c.acuity_state IN ('missing','null')";
@@ -531,7 +549,7 @@ fn comparison_field(d: &Descriptor, scope: Option<&str>) -> BoundField {
             "CASE WHEN {missing} AND ({default}) IS NOT NULL THEN 'value' ELSE c.acuity_state END"
         );
     }
-    field
+    Ok(field)
 }
 
 fn compile_tree(
@@ -586,7 +604,7 @@ fn compile_tree(
         }
         QueryExpression::Compare { field, op, value } => {
             let d = checked_descriptor(scope, field)?;
-            let b = comparison_field(d, scope);
+            let b = comparison_field(d, scope, reader, parameters)?;
             let operand = parameter(parameters, scalar(value)?);
             let (left, right) = if d.supports_rank_bounds()
                 && matches!(op, QueryCompare::Gte | QueryCompare::Lte)
@@ -633,7 +651,7 @@ fn compile_tree(
             }
         }
         QueryExpression::In { field, values } => {
-            let b = comparison_field(checked_descriptor(scope, field)?, scope);
+            let b = comparison_field(checked_descriptor(scope, field)?, scope, reader, parameters)?;
             let values = values
                 .iter()
                 .map(|v| Ok(parameter(parameters, scalar(v)?)))

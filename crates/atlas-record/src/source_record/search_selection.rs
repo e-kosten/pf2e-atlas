@@ -502,6 +502,39 @@ pub fn class_chapter_addresses(
     })
 }
 
+/// Locate a journal reference in the same canonical sections used for reading.
+pub fn reference_section_addresses(
+    html: &str,
+    locator: SourceContentLocator,
+) -> Result<BTreeMap<usize, SourcePassageAddress>, SourceSelectionError> {
+    let document = Html::parse_fragment(html);
+    let partition = partition_prepared_html(&document, html)?;
+    let owner_sections = partition
+        .section_nodes
+        .into_iter()
+        .collect::<BTreeMap<_, _>>();
+    let field = SourceSelectedField {
+        locator,
+        role: SourceContentRole::Description,
+        prepared_html_sha256: Some(hash(html)),
+        sections: partition.sections,
+    };
+    Ok(document
+        .root_element()
+        .descendent_elements()
+        .filter_map(|link| {
+            let ordinal = link.attr("data-atlas-reference")?.parse().ok()?;
+            let section = link
+                .ancestors()
+                .find_map(|node| owner_sections.get(&node.id()))?;
+            Some((
+                ordinal,
+                field.section_address(field.sections.get(*section)?),
+            ))
+        })
+        .collect())
+}
+
 /// Remove a label-only jump from a transient reading copy. Preserve references
 /// embedded in prose and any paragraphs with their own controls.
 pub fn without_standalone_reference(html: &str, ordinal: usize, label: &str) -> Option<String> {

@@ -13,7 +13,7 @@ mod recall_knowledge;
 pub(crate) mod reference_help;
 #[cfg(test)]
 mod reference_help_tests;
-mod reference_profiles;
+pub(crate) mod reference_profiles;
 pub(crate) use reference_profiles::{ancestry_basics, attribute_label};
 mod skill_qualification;
 mod spell;

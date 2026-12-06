@@ -10,7 +10,7 @@ use atlas_foundry_model::generated::*;
 use serde::de::{self, DeserializeOwned};
 use std::{fmt, sync::OnceLock};
 
-pub const QUERY_CAPABILITY_VERSION: u32 = 22;
+pub const QUERY_CAPABILITY_VERSION: u32 = 24;
 const ACTORS: &[&str] = &[
     "npc",
     "hazard",
@@ -278,6 +278,7 @@ pub(crate) enum Binding {
     HasDescription,
     HasPrerequisites,
     HasDependents,
+    HasProgression,
     Duration {
         unit: &'static str,
     },
@@ -335,6 +336,7 @@ fn field(
             basis: match path {
                 "kind" => "select a standalone group, exact kind, or journal_pack/<pack-id>; discover journal packs with atlas filters values --field kind",
                 "has_prerequisites" => "at least one listed prerequisite clause, including unresolved clauses",
+                "has_progression" => "record participates in a verified progression relationship",
                 "has_dependents" => "at least one resolved incoming prerequisite link",
                 "has_description" => "nonempty prepared description on the record itself, or readable journal page text; uses the artifact content audience",
                 "level_or_rank" => "authored spell rank and rank state for spells; authored record level and level state for other applicable families; no fallback from unavailable rank",
@@ -484,6 +486,7 @@ fn build() -> Result<Vec<Descriptor>, String> {
     for (path, binding) in [
         ("has_prerequisites", Binding::HasPrerequisites),
         ("has_dependents", Binding::HasDependents),
+        ("has_progression", Binding::HasProgression),
     ] {
         fields.push(field(path, Boolean, &[], binding, Vec::new(), None));
     }

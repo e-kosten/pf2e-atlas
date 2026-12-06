@@ -416,6 +416,26 @@ fn every_catalog_binding_executes_against_actual_schema() {
             p
         };
         let query = validate_query(&p).unwrap();
+        if d.id == "has_progression" {
+            // This binding resolves admitted progression evidence at read time.
+            let (_directory, artifact) =
+                crate::foundation_tests::build(&crate::foundation_tests::fixture(false));
+            let reader = crate::test_support::open_reader(&artifact).unwrap();
+            let page = reader
+                .eligible_keys(
+                    &query,
+                    None,
+                    atlas_domain::ResultSort::attribute(
+                        atlas_domain::SortField::Name,
+                        atlas_domain::SortDirection::Asc,
+                    ),
+                    0,
+                    4,
+                )
+                .unwrap();
+            assert_eq!(page.keys.len(), 3);
+            continue;
+        }
         let compiled = compile_predicate(&query, None).unwrap();
         let sql = format!(
             "SELECT r.record_id FROM records r WHERE ({}) IS TRUE",
@@ -2147,7 +2167,7 @@ fn filtered_links_preserve_direction_scope_and_unknown_witnesses() {
 #[test]
 fn static_kind_catalog_declares_groups_dynamic_syntax_and_independent_embedded_choices() {
     let catalog = query_capabilities().unwrap();
-    assert_eq!(catalog.version, 22);
+    assert_eq!(catalog.version, 24);
     let kind = catalog
         .fields
         .iter()

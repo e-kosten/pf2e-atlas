@@ -196,7 +196,7 @@ fn grants(
             .collect()
     }))
 }
-pub(super) fn item(item: ItemSourceView<'_>) -> Option<RecordBodyView> {
+pub(crate) fn item(item: ItemSourceView<'_>) -> Option<RecordBodyView> {
     Some(match item {
         ItemSourceView::HeritageSource(source) => {
             RecordBodyView::Heritage(Box::new(HeritageReferenceView {
@@ -464,7 +464,7 @@ pub(super) fn actor(
     })
 }
 
-pub(super) fn resolve_links(
+pub(crate) fn resolve_links(
     body: &mut RecordBodyView,
     retrieval: &atlas_search::AtlasRetrievalService,
 ) -> crate::AppServiceResult<()> {

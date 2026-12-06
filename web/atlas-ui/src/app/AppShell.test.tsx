@@ -1,3 +1,5 @@
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import type { ReactNode } from "react";
 import { ErrorNotice } from "../shared/feedback/ErrorNotice";
 import { RouterTestContext } from "../test/router";
 import { readinessFixture } from "../test/fixtures";
@@ -11,13 +13,22 @@ import {
 import { reloadFrontend } from "../shared/browser/reloadFrontend";
 vi.mock("../shared/browser/reloadFrontend", () => ({ reloadFrontend: vi.fn() }));
 
+function renderWithShellContext(children: ReactNode) {
+  const queryClient = new QueryClient();
+  return render(
+    <QueryClientProvider client={queryClient}>
+      <RouterTestContext>{children}</RouterTestContext>
+    </QueryClientProvider>,
+  );
+}
+
 function renderShell(
   errorMessage: string | null = null,
   resolvedColorScheme: "light" | "dark" = "light",
 ) {
   const refresh = vi.fn();
   const changeTheme = vi.fn();
-  render(
+  renderWithShellContext(
     <AppShell
       activeView="search"
       colorScheme="light"
@@ -32,7 +43,6 @@ function renderShell(
         <h2>Search records</h2>
       </main>
     </AppShell>,
-    { wrapper: RouterTestContext },
   );
   return { refresh, changeTheme };
 }
@@ -119,7 +129,7 @@ describe("application navigation and accessibility", () => {
   });
 
   it("retains the mounted page and its draft when a later request detects an update", () => {
-    render(
+    renderWithShellContext(
       <AppShell
         activeView="search"
         colorScheme="light"
@@ -146,7 +156,6 @@ describe("application navigation and accessibility", () => {
           />
         </main>
       </AppShell>,
-      { wrapper: RouterTestContext },
     );
     const draft = screen.getByRole("textbox", { name: "Draft" });
     act(() => {

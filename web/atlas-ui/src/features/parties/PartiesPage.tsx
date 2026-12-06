@@ -4,7 +4,6 @@ import { isPrimaryActivation } from "../../app/navigation";
 import { rememberReturnOrigin, returnToOrigin } from "../../app/contextualBack";
 import { ArrowLeft, Plus } from "lucide-react";
 import { DirectoryHeader } from "../../shared/ui/pages/EntityIndexPage";
-import { CharacterSectionNav } from "./CharacterSectionNav";
 import { Button, Form, Input } from "antd";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
@@ -272,11 +271,7 @@ export function PartiesWorkspace({
     <main
       className={`directory-page parties-workspace-page${selected ? " parties-workspace-page--selected" : ""}`}
     >
-      <DirectoryHeader
-        title="Parties"
-        actions={<NewPartyAction />}
-        navigation={<CharacterSectionNav current="Parties" />}
-      />
+      <DirectoryHeader title="Parties" actions={<NewPartyAction />} />
       {selected && (
         <AtlasLink
           {...partiesDestination()}

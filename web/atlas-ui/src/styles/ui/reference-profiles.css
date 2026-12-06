@@ -77,6 +77,10 @@
   vertical-align: top;
 }
 
+.reference-profile__advancement tbody a.ant-typography {
+  font-size: inherit;
+}
+
 .reference-profile__advancement th:first-child {
   inline-size: 1%;
   padding-inline-end: var(--space-group);

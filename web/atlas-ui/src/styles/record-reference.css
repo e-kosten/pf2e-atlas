@@ -931,6 +931,26 @@
   align-items: center;
   gap: var(--space-micro);
 }
+.record-progression__mode-status {
+  inline-size: var(--control-height);
+  block-size: var(--control-height);
+}
+.record-progression__cancel-icon {
+  display: grid;
+  place-items: center;
+}
+.record-progression__cancel-icon > * {
+  grid-area: 1 / 1;
+}
+.record-progression__cancel-icon > svg {
+  visibility: hidden;
+}
+.pane-toggle:is(:hover, :focus-visible) .record-progression__cancel-icon > .ant-spin {
+  visibility: hidden;
+}
+.pane-toggle:is(:hover, :focus-visible) .record-progression__cancel-icon > svg {
+  visibility: visible;
+}
 .record-progression {
   --progression-branch-inset: 12px;
   --progression-action-size: 36px;
@@ -943,7 +963,7 @@
     --progression-action-size: 44px;
   }
 }
-.record-progression :is(h3, h4, p, ul) {
+.record-progression :is(h2, h3, h4, p, ul) {
   margin-block: 0;
 }
 .record-progression :is(section, .record-progression__branches) {
@@ -951,7 +971,7 @@
   gap: var(--space-control);
   min-inline-size: 0;
 }
-.record-progression h3 {
+.record-progression :is(h2, h3) {
   font-size: 1.125em;
 }
 .record-progression h4 {
@@ -1015,6 +1035,149 @@
 .record-progression__empty {
   color: var(--muted);
   font-size: 0.875em;
+}
+.record-progression__family-layout {
+  display: grid;
+  align-items: start;
+  gap: var(--space-section);
+  min-inline-size: 0;
+}
+.record-progression__class-advancement {
+  min-inline-size: 0;
+}
+.record-progression__family-layout[data-paired="true"] {
+  grid-template-columns: minmax(0, 1fr);
+}
+.record-progression__jump-to-feats.ant-btn {
+  padding-inline: 0;
+  margin-block-end: var(--space-micro);
+}
+.record-progression__feat-level {
+  min-inline-size: min(100%, 9rem);
+}
+.record-progression__feat-heading {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-control);
+}
+@container progression-detail (min-width: 54rem) {
+  .record-progression__family-layout[data-paired="true"] {
+    grid-template-columns: minmax(0, 3fr) minmax(17rem, 2fr);
+  }
+  .record-progression__jump-to-feats.ant-btn {
+    display: none;
+  }
+}
+.record-progression__ancestry-support {
+  display: grid;
+  align-content: start;
+  gap: var(--space-section);
+  min-inline-size: 0;
+}
+.record-progression__ancestry-support:empty {
+  display: none;
+}
+@container progression-detail (min-width: 54rem) {
+  .record-progression__ancestry-layout[data-paired="true"] {
+    grid-template-columns: minmax(0, 2fr) minmax(17rem, 3fr);
+    grid-template-rows: min-content 1fr;
+  }
+  .record-progression__ancestry-layout[data-paired="true"]
+    > .record-progression__ancestry-feats {
+    grid-area: 1 / 2 / span 2;
+  }
+}
+.record-progression__compact-rows .record-progression__relation {
+  min-block-size: 0;
+}
+.record-progression__archetype-level {
+  display: grid;
+  gap: var(--space-control);
+  min-inline-size: 0;
+}
+
+.record-progression__archetype-level h3 {
+  color: var(--muted);
+  font-size: 1em;
+}
+.record-progression__name--aligned {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--space-control);
+}
+
+.record-progression__name-content {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: var(--space-micro) var(--space-control);
+  min-inline-size: 0;
+  padding-block: var(--space-micro);
+  overflow-wrap: anywhere;
+}
+
+.record-progression__name-actions {
+  display: grid;
+  grid-template-columns: repeat(2, var(--progression-action-size));
+  justify-items: center;
+  gap: var(--space-micro);
+}
+
+.record-progression__archetype-level .record-progression__access-details {
+  padding-block-end: var(--space-micro);
+  font-size: 0.875em;
+}
+
+.record-progression__feat-heading > .record-progression__jump-to-feats.ant-btn {
+  margin-block-end: 0;
+}
+.record-progression__ancestry-layout .record-progression__feat-heading {
+  min-block-size: var(--control-height);
+}
+.record-progression__ancestry-source {
+  font-size: var(--font-size-small);
+}
+.record-progression__access-evidence {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-micro) var(--space-control);
+  padding: 0;
+  margin: 0;
+  list-style: none;
+}
+.record-progression__name .inline-context-tail--rich {
+  column-gap: var(--space-control);
+}
+.record-progression__feature-link {
+  display: inline-flex;
+  align-items: center;
+  column-gap: var(--space-micro);
+  max-inline-size: 100%;
+  overflow-wrap: anywhere;
+}
+@media (pointer: coarse) {
+  .record-progression__read-icon.inline-icon-action.ant-btn.ant-btn-icon-only {
+    inline-size: var(--progression-action-size);
+    block-size: var(--progression-action-size);
+    min-inline-size: var(--progression-action-size);
+  }
+}
+.record-progression__sources {
+  display: flex;
+  flex-wrap: wrap;
+  column-gap: var(--space-control);
+}
+.record-progression__sources > a {
+  display: inline-flex;
+  align-items: center;
+  min-block-size: 24px;
+}
+@media (pointer: coarse) {
+  .record-progression__sources > a {
+    min-block-size: var(--progression-action-size);
+  }
 }
 .record-progression__access .record-progression__access-offerings,
 .record-progression__access .record-progression__access-details {

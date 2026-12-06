@@ -1,0 +1,381 @@
+//! Exact native heritage choices and ancestry feat membership.
+use crate::{
+    IndexError, ProgressionPage, SourceRelationshipDirection, SqliteIndexReader,
+    progression::{indexed_key, page, query_limit},
+    progression_paths::ancestry_feat_sql,
+};
+use atlas_domain::{OwnedContentLocator, RecordKey};
+use rusqlite::params;
+use std::collections::BTreeMap;
+
+pub struct ProgressionJournalLink {
+    pub journal: RecordKey,
+    pub page: OwnedContentLocator,
+    pub title: String,
+}
+
+pub struct ProgressionHeritage {
+    pub key: RecordKey,
+    pub parent: Option<RecordKey>,
+    pub versatile: bool,
+}
+
+pub struct NativeAncestryConnection {
+    pub neighbor: RecordKey,
+    pub evidence: RecordKey,
+    pub ancestry_trait: Option<String>,
+    pub feat: Option<RecordKey>,
+    pub level: Option<u8>,
+}
+
+pub(crate) fn admitted_pack(alias: &str, packs: &str) -> String {
+    format!(
+        "NOT EXISTS (SELECT 1 FROM json_each({packs}) rules
+                     WHERE rules.key={alias}.pack_id AND rules.value IS NOT 'pf2e')"
+    )
+}
+
+pub(crate) fn native_ancestry_definitions(packs: &str) -> String {
+    format!(
+        "heritage_choices AS MATERIALIZED (
+             SELECT p.record_id AS source, h.root_record_id AS target,
+                    h.ancestry_slug AS slug
+             FROM heritage_projection h
+             CROSS JOIN records r ON r.record_id=h.root_record_id
+             CROSS JOIN records p ON p.key=replace(substr(h.ancestry_uuid,17),'.Item.',':')
+             WHERE h.versatile=0 AND h.ancestry_uuid GLOB 'Compendium.pf2e.*.Item.*'
+               AND r.document_kind='Item' AND r.source_type='heritage'
+               AND p.document_kind='Item' AND p.source_type='ancestry'
+               AND h.ancestry_uuid='Compendium.pf2e.' || p.pack_id || '.Item.' ||
+                   substr(p.key, length(p.pack_id)+2)
+               AND {heritage_pack} AND {parent_pack}
+               AND NOT EXISTS (
+                   SELECT 1 FROM records other
+                   WHERE other.record_id<>p.record_id AND other.source_type='ancestry'
+                     AND other.document_kind='Item' AND {other_pack}
+                     AND ({other_name})=h.ancestry_slug
+                     AND replace(p.name_lookup_key,' ','-') IS NOT h.ancestry_slug
+               )
+         ),
+         named_ancestry_traits AS (
+             SELECT c.source,min(c.slug) AS trait,
+                    min(CASE WHEN c.slug IS NOT NULL THEN c.target END) AS witness
+             FROM heritage_choices c
+             GROUP BY c.source
+             HAVING count(DISTINCT c.slug)=1
+         ),
+         ancestry_traits AS (
+             SELECT bindings.source,bindings.trait,bindings.witness
+             FROM named_ancestry_traits bindings
+             JOIN records p ON p.record_id=bindings.source
+             WHERE NOT EXISTS (
+                 SELECT 1 FROM named_ancestry_traits other
+                 WHERE other.trait=bindings.trait AND other.source<>bindings.source
+             )
+             AND (
+                 replace(p.name_lookup_key,' ','-')=bindings.trait
+                 OR EXISTS (
+                     SELECT 1 FROM trait_members t
+                     WHERE t.record_key=p.key AND t.value=bindings.trait
+                       AND t.owners_json='[]' AND t.lookup_member=1
+                 )
+             )
+             AND NOT EXISTS (
+                 SELECT 1 FROM trait_members t JOIN records other ON other.key=t.record_key
+                 WHERE t.value=bindings.trait AND t.owners_json='[]' AND t.lookup_member=1
+                   AND other.source_type='ancestry' AND other.document_kind='Item'
+                   AND {other_pack} AND other.record_id<>bindings.source
+             )
+         ),
+         native_ancestry_feats AS (
+             SELECT a.source,r.record_id AS target,a.trait,a.witness
+             FROM ancestry_traits a
+             CROSS JOIN trait_members t ON t.value=a.trait AND t.owners_json='[]' AND t.lookup_member=1
+             CROSS JOIN records r ON r.key=t.record_key
+             WHERE {ancestry_feat} AND {feat_pack}
+         )",
+        heritage_pack = admitted_pack("r", packs),
+        parent_pack = admitted_pack("p", packs),
+        other_pack = admitted_pack("other", packs),
+        other_name = "replace(other.name_lookup_key,' ','-')",
+        feat_pack = admitted_pack("r", packs),
+        ancestry_feat = ancestry_feat_sql("r"),
+    )
+}
+
+pub(crate) const ANCESTRY_FEAT_LEVEL: &str =
+    "CASE WHEN typeof(r.level)='integer' AND r.level BETWEEN 0 AND 255 THEN r.level END";
+
+impl SqliteIndexReader {
+    pub(crate) fn family_pack_policy(&self) -> Result<Option<String>, IndexError> {
+        self.context()
+            .reference_preparation
+            .as_ref()
+            .filter(|policy| policy.source_package.as_deref() == Some("pf2e"))
+            .map(|policy| Ok(serde_json::to_string(&policy.pack_systems)?))
+            .transpose()
+    }
+
+    pub fn progression_heritages(&self) -> Result<Vec<ProgressionHeritage>, IndexError> {
+        let Some(packs) = self.family_pack_policy()? else {
+            return Ok(Vec::new());
+        };
+        let definitions = native_ancestry_definitions("?1");
+        let heritage_pack = admitted_pack("r", "?1");
+        let sql = format!(
+            "WITH {definitions}
+             SELECT r.key,p.key,coalesce(h.versatile=1,0)
+             FROM heritage_projection h JOIN records r ON r.record_id=h.root_record_id
+             LEFT JOIN heritage_choices c ON c.target=r.record_id
+             LEFT JOIN records p ON p.record_id=c.source
+             WHERE r.document_kind='Item' AND r.source_type='heritage' AND {heritage_pack}
+             ORDER BY r.name_lookup_key,r.key"
+        );
+        self.count_statement();
+        self.native()?
+            .prepare_cached(&sql)?
+            .query_map(params![packs], |row| {
+                Ok((
+                    row.get::<_, String>(0)?,
+                    row.get::<_, Option<String>>(1)?,
+                    row.get::<_, bool>(2)?,
+                ))
+            })?
+            .map(|row| {
+                let (key, parent, versatile) = row?;
+                Ok(ProgressionHeritage {
+                    key: indexed_key(key)?,
+                    parent: parent.map(indexed_key).transpose()?,
+                    versatile,
+                })
+            })
+            .collect()
+    }
+
+    pub fn progression_class_attributes(
+        &self,
+        keys: &[RecordKey],
+    ) -> Result<BTreeMap<RecordKey, Vec<String>>, IndexError> {
+        if keys.is_empty() {
+            return Ok(BTreeMap::new());
+        }
+        self.count_statement();
+        let mut result = BTreeMap::<RecordKey, Vec<String>>::new();
+        let mut statement = self.native()?.prepare_cached(
+            "SELECT r.key,a.value FROM json_each(?1) requested
+             CROSS JOIN records r ON r.key=requested.value
+             JOIN class_projection c ON c.root_record_id=r.record_id
+             JOIN class_key_attributes a ON a.class_id=c.id
+             WHERE c.key_attributes_state='value'
+             ORDER BY r.key,CASE a.value
+                 WHEN 'str' THEN 0 WHEN 'dex' THEN 1 WHEN 'con' THEN 2
+                 WHEN 'int' THEN 3 WHEN 'wis' THEN 4 WHEN 'cha' THEN 5 END,a.value",
+        )?;
+        for row in statement.query_map(params![serde_json::to_string(keys)?], |r| {
+            Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?))
+        })? {
+            let (key, attribute) = row?;
+            result.entry(indexed_key(key)?).or_default().push(attribute);
+        }
+        Ok(result)
+    }
+
+    pub fn progression_journal_links(
+        &self,
+        keys: &[RecordKey],
+        journal: Option<&str>,
+    ) -> Result<BTreeMap<RecordKey, ProgressionJournalLink>, IndexError> {
+        if keys.is_empty() {
+            return Ok(BTreeMap::new());
+        }
+        let Some(packs) = self.family_pack_policy()? else {
+            return Ok(BTreeMap::new());
+        };
+        let scope = admitted_pack("target", "?3");
+        let sql = format!(
+            "WITH links AS (
+                 SELECT DISTINCT r.key AS source,target.key AS journal,
+                     o.target_owners_json AS owners,lu.definition_terms AS title
+                 FROM json_each(?1) requested
+                 CROSS JOIN records r ON r.key=requested.value
+                 CROSS JOIN relationship_occurrences o ON o.record_id=r.record_id
+                 CROSS JOIN records target ON target.record_id=o.target_record_id
+                 CROSS JOIN lexical_units lu ON lu.record_id=target.record_id
+                  AND lu.owners_json=o.target_owners_json AND lu.unit_kind='owned_name'
+                 WHERE o.origin='content' AND o.field_path='/system/description/value'
+                   AND o.owners_json='[]' AND o.resolution='resolved_owned'
+                   AND target.document_kind='JournalEntry' AND (?2 IS NULL OR target.key=?2)
+                   AND json_array_length(o.target_owners_json)=1
+                   AND json_extract(o.target_owners_json,'$[0].collection')='/pages'
+                   AND {scope}
+             )
+             SELECT source,journal,owners,title FROM links GROUP BY source HAVING count(*)=1"
+        );
+        self.count_statement();
+        self.native()?
+            .prepare_cached(&sql)?
+            .query_map(params![serde_json::to_string(keys)?, journal, packs], |r| {
+                Ok((
+                    r.get::<_, String>(0)?,
+                    r.get::<_, String>(1)?,
+                    r.get::<_, String>(2)?,
+                    r.get::<_, String>(3)?,
+                ))
+            })?
+            .map(|row| {
+                let (source, journal, owners, title) = row?;
+                let [page] = serde_json::from_str::<[OwnedContentLocator; 1]>(&owners)?;
+                Ok((
+                    indexed_key(source)?,
+                    ProgressionJournalLink {
+                        journal: indexed_key(journal)?,
+                        page,
+                        title,
+                    },
+                ))
+            })
+            .collect()
+    }
+
+    pub fn native_ancestry_feat_levels(
+        &self,
+        key: &RecordKey,
+    ) -> Result<Vec<Option<u8>>, IndexError> {
+        let Some(packs) = self.family_pack_policy()? else {
+            return Ok(Vec::new());
+        };
+        let definitions = native_ancestry_definitions("?1");
+        let sql = format!(
+            "WITH {definitions}
+             SELECT DISTINCT {ANCESTRY_FEAT_LEVEL} AS level
+             FROM native_ancestry_feats feats
+             JOIN records r ON r.record_id=feats.target
+             WHERE feats.source=(SELECT record_id FROM records WHERE key=?2)
+             ORDER BY level NULLS LAST"
+        );
+        self.count_statement();
+        let mut statement = self.native()?.prepare_cached(&sql)?;
+        let levels = statement.query_map(params![packs, key.to_string()], |row| row.get(0))?;
+        Ok(levels.collect::<Result<_, _>>()?)
+    }
+
+    pub fn native_ancestry_feat_page(
+        &self,
+        key: &RecordKey,
+        level: Option<u8>,
+        offset: usize,
+        limit: usize,
+    ) -> Result<ProgressionPage<NativeAncestryConnection>, IndexError> {
+        let requested = query_limit(limit)?;
+        let Some(packs) = self.family_pack_policy()? else {
+            return Ok(page(vec![], limit));
+        };
+        let definitions = native_ancestry_definitions("?1");
+        let sql = format!(
+            "WITH {definitions}
+             SELECT r.key,witness.key,feats.trait,r.key,{ANCESTRY_FEAT_LEVEL}
+             FROM native_ancestry_feats feats
+             JOIN records r ON r.record_id=feats.target
+             JOIN records witness ON witness.record_id=feats.witness
+             WHERE feats.source=(SELECT record_id FROM records WHERE key=?2)
+               AND ({ANCESTRY_FEAT_LEVEL}) IS ?3
+             ORDER BY r.name_lookup_key,r.key
+             LIMIT ?4 OFFSET ?5"
+        );
+        self.read_native_ancestry_connections(
+            &sql,
+            params![packs, key.to_string(), level, requested, offset],
+            limit,
+        )
+    }
+
+    pub fn native_ancestry_connections(
+        &self,
+        key: &RecordKey,
+        direction: SourceRelationshipDirection,
+        offset: usize,
+        limit: usize,
+    ) -> Result<ProgressionPage<NativeAncestryConnection>, IndexError> {
+        let requested = query_limit(limit)?;
+        let Some(packs) = self.family_pack_policy()? else {
+            return Ok(page(vec![], limit));
+        };
+        let (near, far) = match direction {
+            SourceRelationshipDirection::Incoming => ("target", "source"),
+            SourceRelationshipDirection::Outgoing => ("source", "target"),
+        };
+        // Other record and feat families cannot be native ancestry endpoints.
+        self.count_statement();
+        if !self
+            .native()?
+            .prepare_cached(
+                "SELECT 1 FROM records r WHERE r.key=?1 AND (
+                 r.source_type IN ('ancestry','heritage') OR
+                 (r.source_type='feat' AND EXISTS(
+                     SELECT 1 FROM ability_projection a
+                     WHERE a.root_record_id=r.record_id AND a.category='ancestry'
+                 ))
+             )",
+            )?
+            .exists([key.to_string()])?
+        {
+            return Ok(page(vec![], limit));
+        }
+        let definitions = native_ancestry_definitions("?1");
+        let sql = format!(
+            "WITH {definitions},
+             pairs AS (
+                 SELECT source,target,target AS evidence,NULL AS trait,NULL AS feat FROM heritage_choices
+                 UNION ALL
+                 SELECT source,target,witness AS evidence,trait,target AS feat FROM native_ancestry_feats
+             )
+             SELECT r.key,e.key,pairs.trait,feat.key,
+                    CASE WHEN typeof(feat.level)='integer' AND feat.level BETWEEN 0 AND 255 THEN feat.level END
+             FROM pairs
+             JOIN records r ON r.record_id=pairs.{far}
+             JOIN records e ON e.record_id=pairs.evidence
+             LEFT JOIN records feat ON feat.record_id=pairs.feat
+             WHERE pairs.{near}=(SELECT record_id FROM records WHERE key=?2)
+             ORDER BY pairs.trait IS NOT NULL,r.level IS NULL,r.level,r.name_lookup_key,r.key
+             LIMIT ?3 OFFSET ?4"
+        );
+        self.read_native_ancestry_connections(
+            &sql,
+            params![packs, key.to_string(), requested, offset],
+            limit,
+        )
+    }
+
+    fn read_native_ancestry_connections(
+        &self,
+        sql: &str,
+        params: impl rusqlite::Params,
+        limit: usize,
+    ) -> Result<ProgressionPage<NativeAncestryConnection>, IndexError> {
+        self.count_statement();
+        let entries = self
+            .native()?
+            .prepare_cached(sql)?
+            .query_map(params, |row| {
+                Ok((
+                    row.get::<_, String>(0)?,
+                    row.get::<_, String>(1)?,
+                    row.get::<_, Option<String>>(2)?,
+                    row.get::<_, Option<String>>(3)?,
+                    row.get::<_, Option<u8>>(4)?,
+                ))
+            })?
+            .map(|row| {
+                let (neighbor, evidence, ancestry_trait, feat, level) = row?;
+                Ok(NativeAncestryConnection {
+                    neighbor: indexed_key(neighbor)?,
+                    evidence: indexed_key(evidence)?,
+                    ancestry_trait,
+                    feat: feat.map(indexed_key).transpose()?,
+                    level,
+                })
+            })
+            .collect::<Result<Vec<_>, IndexError>>()?;
+        Ok(page(entries, limit))
+    }
+}

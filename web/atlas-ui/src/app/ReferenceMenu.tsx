@@ -1,12 +1,10 @@
-import { Button, Dropdown, type MenuProps } from "antd";
+import type { MenuProps } from "antd";
 import { useRouter } from "@tanstack/react-router";
-import { ChevronDown } from "lucide-react";
-import { useRef, useState, type KeyboardEvent } from "react";
 import { useReferenceRecordNavigation } from "../shared/records/ReferenceHelp";
 import type { RecordNavigationView } from "../generated/atlas";
 import { AtlasLink } from "./AtlasLink";
 import { recordDestination } from "./destinations";
-import { useDesktopTab } from "./DesktopTabContext";
+import { TopbarDropdown, useTopbarDropdown } from "./TopbarDropdown";
 import { isPrimaryActivation } from "./navigation";
 
 const referenceGroups: {
@@ -44,27 +42,17 @@ const referenceGroups: {
 export function ReferenceMenu() {
   const router = useRouter();
   const onReference = useReferenceRecordNavigation();
-  const trigger = useRef<HTMLButtonElement>(null);
-  const tab = useDesktopTab();
-  const activation = tab?.activation ?? 0;
-  const [openedAt, setOpenedAt] = useState<number>();
-  const open = tab?.active !== false && openedAt === activation;
-
-  function closeToTrigger() {
-    setOpenedAt(undefined);
-    trigger.current?.focus({ preventScroll: true });
-  }
+  const {
+    trigger: triggerRef,
+    closeToTrigger,
+    open,
+    onOpenChange,
+    dismissByKey,
+  } = useTopbarDropdown();
 
   function openReference(navigation: RecordNavigationView) {
-    if (trigger.current)
-      onReference?.(navigation.record_key, trigger.current, navigation);
-  }
-
-  function dismissByKey(event: KeyboardEvent<HTMLElement>) {
-    if (!open || (event.key !== "Escape" && event.key !== "Tab")) return;
-    event.stopPropagation();
-    if (event.key === "Escape") event.preventDefault();
-    closeToTrigger();
+    if (triggerRef.current)
+      onReference?.(navigation.record_key, triggerRef.current, navigation);
   }
 
   const items: MenuProps["items"] = referenceGroups.map(
@@ -124,30 +112,15 @@ export function ReferenceMenu() {
       }),
     }),
   );
-
   return (
-    <Dropdown
-      destroyOnHidden
-      // Release the menu's Escape handler when opening the reader.
-      transitionName=""
-      trigger={["click"]}
-      placement="bottomRight"
-      // eslint-disable-next-line jsx-a11y/no-autofocus -- Put focus in the menu when the user opens it.
-      autoFocus
+    <TopbarDropdown
+      label="Reference"
+      className="topbar__reference"
+      items={items}
+      triggerRef={triggerRef}
       open={open}
-      onOpenChange={(visible) => setOpenedAt(visible ? activation : undefined)}
-      menu={{ "aria-label": "Reference", items, onKeyDown: dismissByKey }}
-    >
-      <Button
-        ref={trigger}
-        className="topbar__reference"
-        type="text"
-        aria-haspopup="menu"
-        aria-expanded={open}
-        onKeyDown={dismissByKey}
-      >
-        Reference <ChevronDown size={14} aria-hidden="true" />
-      </Button>
-    </Dropdown>
+      onOpenChange={onOpenChange}
+      dismissByKey={dismissByKey}
+    />
   );
 }

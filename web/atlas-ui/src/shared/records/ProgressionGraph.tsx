@@ -13,6 +13,7 @@ import {
 import {
   useEffect,
   useLayoutEffect,
+  useMemo,
   useRef,
   useState,
   useSyncExternalStore,
@@ -23,7 +24,7 @@ import {
 import { AtlasLink } from "../../app/AtlasLink";
 import { recordDestination } from "../../app/destinations";
 import { isPrimaryActivation } from "../../app/navigation";
-import type { RecordDetailView, RecordNavigationView } from "../../generated/atlas";
+import type { RecordNavigationView } from "../../generated/atlas";
 import {
   LoadingStatus,
   loadingFeedbackDelay,
@@ -39,7 +40,7 @@ import {
   graphRequirementWitness,
   isJoin,
   shownDependents,
-  type GraphBranchPage,
+  graphSubject,
   type GraphChoice,
   type GraphContents,
   type GraphDirection,
@@ -60,6 +61,7 @@ import {
   type GraphAction,
   type GraphBookmark,
   type Operation,
+  type ProgressionGraphRoot,
 } from "./progressionGraphSession";
 import {
   choiceHasDetails,
@@ -90,9 +92,14 @@ import { ProgressionError } from "./ProgressionError";
 import {
   progressionNeedsReload,
   progressionQuery,
-  type ProgressionOverview,
+  progressionOverviewQuery,
+  type ProgressionRecordRoot,
+  type RequirementOverview,
 } from "./recordExploreQueries";
+import { ProgressionSubjectLink } from "./ProgressionSubjectLink";
 import "./progressionGraph.css";
+
+export { prepareProgressionGraph } from "./progressionGraphSession";
 
 const graphTooltipMedia = "(hover: hover)";
 
@@ -119,8 +126,8 @@ const layoutOptions = (
   tooltip: { title: name, trigger: layoutTooltipTrigger },
 }));
 
-type Props = {
-  detail: RecordDetailView;
+type GraphProps = {
+  workspace?: boolean;
   visit: string;
   surface: RefObject<HTMLDivElement | null>;
   getScroller: () => Element | null;
@@ -129,8 +136,10 @@ type Props = {
   reloadLabel?: string;
   onList: () => void;
   onFollow: (seed: (destinationVisit: string) => void) => void;
-  onPrepared?: () => void;
+  onPrepared?: (error?: unknown, retry?: () => void) => void;
 };
+
+type Props = GraphProps & { detail: ProgressionRecordRoot };
 
 export default function ProgressionGraph(props: Props) {
   const { detail, onReload, reloadLabel, onList, onPrepared } = props;
@@ -139,28 +148,53 @@ export default function ProgressionGraph(props: Props) {
   const inheritedReference = useReferenceRecordNavigation();
   const onReference = props.onReference ?? inheritedReference;
   const overview = useQuery(
-    progressionQuery(detail.selected.record_key, detail.artifact_generation, {
-      kind: "overview",
-    }),
+    progressionOverviewQuery(
+      detail.selected.record_key,
+      detail.artifact_generation,
+      Boolean(props.workspace),
+    ),
   );
-  const graphAvailable = overview.data && overview.data.result.has_graph_paths === true;
+  const graphAvailable = Boolean(overview.data && detail.progression);
   const incoming = useQuery({
     ...progressionQuery(detail.selected.record_key, detail.artifact_generation, {
-      kind: "paths",
+      kind: "graph",
       direction: "incoming",
       offset: 0,
     }),
-    enabled: !!graphAvailable,
+    enabled: graphAvailable,
     retryOnMount: false,
   });
+  const root = useMemo<ProgressionGraphRoot>(
+    () => ({
+      kind: "record",
+      detail,
+      overview: overview.data,
+      incoming: incoming.data?.result.page,
+      incomingSettled: incoming.isFetched,
+    }),
+    [detail, overview.data, incoming.data, incoming.isFetched],
+  );
   const error =
-    overview.error ?? (progressionNeedsReload(incoming.error) ? incoming.error : null);
-  const settledWithoutLayout = !!error || graphAvailable === false;
-  const incomingSettled = incoming.isFetched;
+    overview.error ??
+    (onPrepared || progressionNeedsReload(incoming.error) ? incoming.error : null);
+  const settledWithoutLayout = !!error || (!!overview.data && !graphAvailable);
+  const { error: overviewError, refetch: retryOverview } = overview;
+  const { refetch: retryIncoming } = incoming;
   useLayoutEffect(() => {
-    if (settledWithoutLayout) onPrepared?.();
-  }, [onPrepared, settledWithoutLayout]);
-  if (onPrepared && (settledWithoutLayout || (!restoring && !incomingSettled)))
+    if (settledWithoutLayout && onPrepared) {
+      onPrepared(error ?? undefined, () => {
+        void (overviewError ? retryOverview() : retryIncoming());
+      });
+    }
+  }, [
+    error,
+    onPrepared,
+    overviewError,
+    retryIncoming,
+    retryOverview,
+    settledWithoutLayout,
+  ]);
+  if (onPrepared && (settledWithoutLayout || (!restoring && !incoming.isFetched)))
     return null;
   if (error && (!restoring || progressionNeedsReload(error))) {
     return (
@@ -174,37 +208,22 @@ export default function ProgressionGraph(props: Props) {
   }
   if (!overview.data && !restoring)
     return <LoadingStatus label="Loading progression…" />;
-  if (overview.data && graphAvailable === false) {
-    const { ancestry_feat_pools, access_pools, available_through } =
-      overview.data.result;
-    const ancestry =
-      ancestry_feat_pools.length || available_through.ancestry_routes.entries.length;
-    const featAccess =
-      access_pools.length || available_through.access_providers.entries.length;
+  if (overview.data && !graphAvailable)
     return (
       <Empty
         image={Empty.PRESENTED_IMAGE_SIMPLE}
-        description={
-          ancestry
-            ? "Ancestry feat access is available in List."
-            : featAccess
-              ? "Feat access is available in List."
-              : "No linked prerequisites or dependent records."
-        }
+        description="No progression connections."
       >
-        {Boolean(ancestry || featAccess) && <Button onClick={onList}>Show list</Button>}
+        <Button onClick={onList}>Show list</Button>
       </Empty>
     );
-  }
-  if (!restoring && !incomingSettled)
+  if (!restoring && !incoming.isFetched)
     return <LoadingStatus label="Loading progression paths…" />;
   const graph = (
     <GraphWorkspace
       {...props}
       onReference={onReference}
-      overview={overview.data}
-      incoming={incoming.data?.result}
-      incomingSettled={incomingSettled}
+      root={root}
       inspectionError={!overview.data ? error : null}
       retryInspectionData={() => void overview.refetch()}
     />
@@ -221,8 +240,21 @@ export default function ProgressionGraph(props: Props) {
   );
 }
 
+export function RequirementProgressionGraph({
+  generation,
+  overview,
+  ...props
+}: GraphProps & { generation: string; overview: RequirementOverview }) {
+  const root = useMemo<ProgressionGraphRoot>(
+    () => ({ kind: "requirement", generation, overview }),
+    [generation, overview],
+  );
+  return <GraphWorkspace {...props} root={root} />;
+}
+
 function GraphWorkspace({
-  detail,
+  root,
+  workspace,
   visit,
   surface,
   getScroller,
@@ -232,17 +264,12 @@ function GraphWorkspace({
   onList,
   onFollow,
   onPrepared,
-  overview,
-  incoming,
-  incomingSettled,
   inspectionError,
   retryInspectionData,
-}: Props & {
-  overview?: ProgressionOverview;
-  incoming: Extract<GraphBranchPage, { kind: "paths" }> | undefined;
-  incomingSettled: boolean;
-  inspectionError: Error | null;
-  retryInspectionData: () => void;
+}: GraphProps & {
+  root: ProgressionGraphRoot;
+  inspectionError?: Error | null;
+  retryInspectionData?: () => void;
 }) {
   // A touch tap or restored focus can leave a tooltip over neighboring controls.
   const showTooltips = useSyncExternalStore(
@@ -251,21 +278,17 @@ function GraphWorkspace({
   );
   const inheritedReference = useReferenceRecordNavigation();
   const onReference = readerReference ?? inheritedReference;
-  const graph = useProgressionGraph(
-    detail,
-    overview,
-    incoming,
-    incomingSettled,
-    visit,
-    surface,
-  );
+  const graph = useProgressionGraph(root, visit, surface);
   const { frame, selected, connector, relationship, layoutRequest } = graph;
   const relationshipKey = relationship?.id;
-  const prepared = !!(frame || graph.initialError || graph.staleError);
-  useLayoutEffect(() => {
-    if (prepared) onPrepared?.();
-  }, [onPrepared, prepared]);
   const layoutPending = layoutRequest?.status === "pending";
+  const preparationError =
+    graph.staleError ?? (!frame && !layoutPending ? graph.initialError : undefined);
+  const prepared = !!frame;
+  useLayoutEffect(() => {
+    if (preparationError) onPrepared?.(preparationError, graph.requestLayout);
+    else if (prepared) onPrepared?.();
+  }, [graph.requestLayout, onPrepared, preparationError, prepared]);
   const arrangingLayout = useDelayedLoading(layoutPending, layoutRequest);
   const [placement, setPlacement] = useState<{
     fullscreen: boolean;
@@ -288,7 +311,8 @@ function GraphWorkspace({
     (entry) => graph.rememberBookmark({ entry }),
     ready && !relationship,
     !inspectionError &&
-      (!overview || [...graph.inspection.values()].some(({ pending }) => pending)),
+      ((root.kind === "record" && !root.overview) ||
+        [...graph.inspection.values()].some(({ pending }) => pending)),
     placement.fullscreen,
   );
   const {
@@ -326,6 +350,7 @@ function GraphWorkspace({
   useEffect(() => () => fullscreenScrollListener.current?.abort(), []);
   const canvasActions = useRef<ProgressionCanvasActions>(null);
   const fullscreenButton = useRef<HTMLButtonElement>(null);
+  const inspectorOrigin = useRef<HTMLElement>(null);
   const inspectorHeading = useRef<HTMLHeadingElement>(null);
   const connectionHeading = useRef<HTMLHeadingElement>(null);
   const enterConnection = useRef<"keyboard" | "entry">(undefined);
@@ -349,7 +374,11 @@ function GraphWorkspace({
     }
     if (
       inspectDirection.current &&
-      focusInspectorSection(heading, inspectDirection.current)
+      focusInspectorSection(
+        heading,
+        inspectDirection.current,
+        Boolean(inspectorOrigin.current),
+      )
     )
       inspectDirection.current = undefined;
   }, [selected, relationshipKey, graph.inspection]);
@@ -403,11 +432,14 @@ function GraphWorkspace({
       : getScroller();
   }
 
-  function showInspector(direction?: GraphDirection) {
+  function showInspector(direction?: GraphDirection, origin?: HTMLElement) {
     const heading =
       direction || !relationship ? inspectorHeading.current : connectionHeading.current;
     if (!heading) return;
     if (direction) inspectDirection.current = direction;
+    const stacked = Boolean(inspectorButton.current?.getClientRects().length);
+    if (stacked && (!relationship || direction))
+      inspectorOrigin.current = origin ?? inspectorButton.current;
     const scroller = inspectorOuterScroller();
     if (
       relationship &&
@@ -466,7 +498,10 @@ function GraphWorkspace({
   }, [relationship, relationshipKey]);
 
   function returnToGraph() {
-    const trigger = inspectorButton.current;
+    const trigger = inspectorOrigin.current?.isConnected
+      ? inspectorOrigin.current
+      : inspectorButton.current;
+    inspectorOrigin.current = null;
     if (!trigger) return;
     registerCameraIntent();
     const previous = readerReturn.current;
@@ -763,6 +798,8 @@ function GraphWorkspace({
   const { contents, layout } = frame;
   const item = contents.items.get(selected) ?? contents.items.get(frame.graph.anchor)!;
   const navigation = item.navigation;
+  const pivot =
+    workspace && !connector && selected !== graph.rootId && graphSubject(item);
   const hiding = graph.operation("hide");
   const upstream = graph.inspection.get("up");
   const downstream = graph.inspection.get("down");
@@ -857,13 +894,17 @@ function GraphWorkspace({
     else if (row.connector) graph.selectConnector(row.connector);
   }
 
-  function inspectBranch(id: string, direction: GraphDirection) {
+  function inspectBranch(id: string, direction: GraphDirection, trigger: HTMLElement) {
     select(id);
-    showInspector(direction);
+    showInspector(direction, trigger);
     if (
       id === selected &&
       !relationship &&
-      focusInspectorSection(inspectorHeading.current, direction)
+      focusInspectorSection(
+        inspectorHeading.current,
+        direction,
+        Boolean(inspectorOrigin.current),
+      )
     )
       inspectDirection.current = undefined;
   }
@@ -955,7 +996,9 @@ function GraphWorkspace({
         if (fullscreenActive.current === placement.fullscreen) graph.setVisible(ids);
       }}
       onExpand={(id, direction, trigger, inspect) =>
-        inspect ? inspectBranch(id, direction) : operate(id, direction, trigger)
+        inspect
+          ? inspectBranch(id, direction, trigger)
+          : operate(id, direction, trigger)
       }
       onSelect={select}
       onSelectConnector={selectConnector}
@@ -1009,7 +1052,7 @@ function GraphWorkspace({
     >
       <div className="progression-graph__identity">
         <h4 ref={inspectorHeading} tabIndex={-1}>
-          {navigation ? (
+          {navigation && !workspace ? (
             <AtlasLink
               {...recordDestination({
                 recordKey: navigation.record_key,
@@ -1022,18 +1065,39 @@ function GraphWorkspace({
           ) : (
             item.label
           )}
-          {navigation && item.linkLabel && item.label.slice(item.linkLabel.length)}
+          {!workspace &&
+            navigation &&
+            item.linkLabel &&
+            item.label.slice(item.linkLabel.length)}
         </h4>
         {item.level != null && (
           <div className="progression-graph__meta">Level {item.level}</div>
         )}
-        <Button
-          type="text"
-          className="progression-graph__inspector-jump"
-          onClick={returnToGraph}
-        >
-          Back to graph
-        </Button>
+        <div className="progression-graph__identity-actions">
+          {pivot && (
+            <ProgressionSubjectLink subject={pivot} mode="graph" label={item.label}>
+              Explore from here
+            </ProgressionSubjectLink>
+          )}
+          {workspace && !connector && navigation && (
+            <AtlasLink
+              {...recordDestination({
+                recordKey: navigation.record_key,
+                selection: navigation,
+              })}
+              onClick={(event) => showReference(event, navigation)}
+            >
+              Read record
+            </AtlasLink>
+          )}
+          <Button
+            type="text"
+            className="progression-graph__inspector-jump"
+            onClick={returnToGraph}
+          >
+            Back to graph
+          </Button>
+        </div>
       </div>
       <div className="progression-graph__inspector-body">
         <div
@@ -1073,7 +1137,7 @@ function GraphWorkspace({
             ref={entryScroller}
             onScroll={onEntryScroll}
           >
-            {inspectionError && (
+            {inspectionError && retryInspectionData && (
               <section
                 className="progression-graph__requirements"
                 aria-label="Connection details"
@@ -1241,7 +1305,11 @@ function BranchRows({ title, children }: { title?: string; children: ReactNode }
   );
 }
 
-function focusInspectorSection(heading: HTMLElement | null, direction: GraphDirection) {
+function focusInspectorSection(
+  heading: HTMLElement | null,
+  direction: GraphDirection,
+  reveal = false,
+) {
   const scroller = heading
     ?.closest("aside")
     ?.querySelector<HTMLElement>(".progression-graph__sections");
@@ -1251,6 +1319,7 @@ function focusInspectorSection(heading: HTMLElement | null, direction: GraphDire
   if (!scroller || !section) return false;
   scroller.scrollTop +=
     section.getBoundingClientRect().top - scroller.getBoundingClientRect().top;
+  if (reveal) section.scrollIntoView({ block: "nearest" });
   section.focus({ preventScroll: true });
   return true;
 }

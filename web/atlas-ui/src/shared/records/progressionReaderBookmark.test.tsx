@@ -1,3 +1,4 @@
+import { recordProgressionRoot } from "./recordExploreQueries";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createMemoryHistory } from "@tanstack/react-router";
 import { fireEvent, render } from "@testing-library/react";
@@ -24,7 +25,6 @@ vi.mock("../../api/atlasApi", async (original) => ({
           access_providers: { entries: [], next_offset: null },
           ancestry_routes: { entries: [] },
         },
-        has_graph_paths: false,
       },
     }),
 }));
@@ -79,7 +79,10 @@ it.each(["leave", "scroll"] as const)(
       render(
         <QueryClientProvider client={client}>
           <RouterTestContext router={router}>
-            <RecordProgression detail={detail} onReference={() => {}} />
+            <RecordProgression
+              detail={recordProgressionRoot(detail)}
+              onReference={() => {}}
+            />
           </RouterTestContext>
         </QueryClientProvider>,
         { container },
