@@ -5,7 +5,7 @@ use crate::{
 };
 use atlas_app_model::{ReferenceDestinationView, ReferenceHelpView};
 use atlas_domain::{DefinitionKey, DefinitionNamespace};
-use checks::{AttributeValue, Checks, SAVES, SKILLS};
+use checks::{AttributeValue, Checks, SAVES, SKILLS, ability_modifier_fact};
 
 fn identity(
     sheet: &PathbuilderSheet,
@@ -379,13 +379,7 @@ fn statistics(sheet: &PathbuilderSheet) -> Checks {
             .and_then(|ranks| ranks.get(key))
             .and_then(value)
             .copied();
-        let entry = proficiency_row(
-            sheet,
-            label,
-            level,
-            rank_value,
-            ability_values[ability].modifier,
-        );
+        let entry = proficiency_row(sheet, label, level, rank_value, ability, &ability_values);
         if entry.facts.is_empty() {
             return None;
         }
@@ -401,13 +395,7 @@ fn statistics(sheet: &PathbuilderSheet) -> Checks {
             } else {
                 format!("{name} Lore")
             };
-            proficiency_row(
-                sheet,
-                &label,
-                level,
-                Some(*rank),
-                ability_values[3].modifier,
-            )
+            proficiency_row(sheet, &label, level, Some(*rank), 3, &ability_values)
         })
         .collect();
     labels.extend(lores.iter().map(|row| row.label.clone()));
@@ -480,9 +468,11 @@ fn proficiency_row(
     label: &str,
     level: Option<i64>,
     rank_value: Option<i64>,
-    modifier: Option<i64>,
+    ability: usize,
+    abilities: &[AttributeValue; 6],
 ) -> SheetRowView {
     let mut facts = Vec::new();
+    let modifier = abilities[ability].modifier;
     // The rank alone does not establish an untrained proficiency bonus.
     // For example, Untrained Improvisation can contribute the character's level.
     let (proficiency, base) =
@@ -499,7 +489,7 @@ fn proficiency_row(
         facts.push(fact_value("Proficiency", format!("{proficiency:+}")));
     }
     if let Some(modifier) = modifier {
-        facts.push(fact_value("Ability modifier", format!("{modifier:+}")));
+        facts.push(ability_modifier_fact(ability, modifier));
     }
     let bonuses = value(&sheet.mods)
         .and_then(|mods| mods.get(label))

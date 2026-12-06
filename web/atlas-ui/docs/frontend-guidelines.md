@@ -2162,12 +2162,10 @@ Sheet reading text uses a relative 16px main/14px detail scale with stronger
 section headings; links inherit their local text size and Ant controls keep
 their standard sizing.
 
-Lead Stats with defenses, resistances, movement, Perception and saves. Place
-the key ability with ability scores and biographical facts in Character details.
-Keep the alphabetical
-Skills list alongside Stats in a wide pane and give stacked panes a local
-**Jump to Skills** link. Keep imported name or level differences visible when
-the saved character has been edited.
+Lead Checks with attributes. Place Perception and saves above the alphabetical
+Skills list. Show the contributing ability by name in modifier breakdowns.
+Place the key ability and biographical facts in Profile. Keep imported name or
+level differences visible when the saved character has been edited.
 
 In Magic, read each caster’s ordinary spells by rank. When that caster also has
 preparations, put **Prepared at export** after the list in one bordered Ant

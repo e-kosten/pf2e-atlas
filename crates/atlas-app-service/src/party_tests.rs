@@ -1605,7 +1605,7 @@ fn character_sheet_review_preserves_occurrences_and_detects_same_count_changes()
     assert_eq!(fact("Acrobatics", "Rank"), Some("Unavailable"));
     assert_eq!(stat_row("Athletics").summary_value.as_deref(), Some("-1"));
     assert_eq!(fact("Athletics", "Rank"), Some("Untrained"));
-    assert_eq!(fact("Athletics", "Ability modifier"), Some("-1"));
+    assert_eq!(fact("Athletics", "Strength modifier"), Some("-1"));
     assert_eq!(fact("Athletics", "Proficiency"), None);
     assert_eq!(fact("Athletics", "Base modifier"), None);
     assert!(
@@ -1619,7 +1619,7 @@ fn character_sheet_review_preserves_occurrences_and_detects_same_count_changes()
     );
     assert_eq!(stat_row("Arcana").summary_value.as_deref(), Some("+15"));
     assert_eq!(fact("Arcana", "Base modifier"), Some("+15"));
-    assert_eq!(fact("Arcana", "Ability modifier"), Some("+4"));
+    assert_eq!(fact("Arcana", "Intelligence modifier"), Some("+4"));
     assert_eq!(fact("Arcana", "Item Bonus"), Some("+1"));
     assert_eq!(fact("AC", "Shield bonus"), None);
     let proficiencies = sheet

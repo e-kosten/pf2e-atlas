@@ -206,21 +206,6 @@
   margin-block-end: var(--space-group);
 }
 
-.character-sheet__skills-jump {
-  display: inline-flex;
-  align-items: center;
-  min-block-size: 44px;
-  color: var(--link);
-  text-decoration: underline;
-  text-underline-offset: 0.18em;
-}
-
-.character-sheet__skills h3:focus-visible,
-.character-sheet__skills-jump:focus-visible {
-  outline: 2px solid var(--link);
-  outline-offset: -2px;
-}
-
 .character-sheet__groups,
 .character-sheet__group-stack {
   display: grid;
@@ -331,13 +316,6 @@
 
   .character-sheet__groups--stats h3 {
     margin-block-end: var(--space-control);
-  }
-}
-
-@container (min-width: 48rem) {
-  .character-sheet__skills-jump,
-  .character-sheet__snapshot:has(> .character-sheet__skills-jump:only-child) {
-    display: none;
   }
 }
 

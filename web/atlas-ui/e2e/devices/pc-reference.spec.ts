@@ -444,6 +444,17 @@ test("Pathbuilder character rules stay shared between parties and encounters", a
         return text.getClientRects().length;
       }),
     ).toBe(1);
+    await activate(stealth, info);
+    const stealthDetails = page.getByRole("dialog", {
+      name: "Show details for Stealth",
+    });
+    await expect(
+      stealthDetails.getByText("Dexterity modifier", { exact: true }),
+    ).toBeVisible();
+    await activate(
+      stealthDetails.getByRole("button", { name: "Close explanation" }),
+      info,
+    );
     await activate(
       attributes.getByRole("button", { name: "Show details for Intelligence: +4" }),
       info,
@@ -474,17 +485,10 @@ test("Pathbuilder character rules stay shared between parties and encounters", a
       breakdown.getByText("Constitution per level", { exact: true }),
     ).toBeVisible();
     await activate(breakdown.getByRole("button", { name: "Close explanation" }), info);
-    const skills = page.getByRole("heading", { name: "Skills", exact: true });
-    const jump = page.getByRole("link", { name: "Jump to Skills" });
-    if (info.project.name.startsWith("phone-")) {
-      const beforeJump = page.url();
-      await activate(jump, info);
-      await expect(skills).toBeFocused();
-      await expect(skills).toBeInViewport();
-      await expect(page).toHaveURL(beforeJump);
-    } else if (info.project.name === "desktop-chromium") {
-      await expect(jump).toBeHidden();
-    }
+    await expect(
+      checks.getByRole("heading", { name: "Skills", exact: true }),
+    ).toBeVisible();
+    await expect(checks.getByRole("link", { name: "Jump to Skills" })).toHaveCount(0);
     await page.getByLabel("Find in character", { exact: true }).fill("Rope");
     await activate(
       page.getByRole("button", { name: /Rope.*Inventory.*Backpack/ }),

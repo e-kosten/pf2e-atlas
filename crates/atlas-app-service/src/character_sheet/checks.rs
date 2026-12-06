@@ -9,6 +9,13 @@ pub(super) const ATTRIBUTE_LABELS: [&str; 6] = [
     "Charisma",
 ];
 
+pub(super) fn ability_modifier_fact(ability: usize, modifier: i64) -> SheetFactView {
+    fact_value(
+        format!("{} modifier", ATTRIBUTE_LABELS[ability]),
+        format!("{modifier:+}"),
+    )
+}
+
 pub(super) const SKILLS: [(&str, &str, usize); 16] = [
     ("acrobatics", "Acrobatics", 1),
     ("arcana", "Arcana", 3),
@@ -196,8 +203,7 @@ pub(super) fn prepare(
         if let Some(modifier) = modifier
             && (equipped_rank.is_some() || !known_untrained_base)
         {
-            row.facts
-                .push(fact_value("Ability modifier", format!("{modifier:+}")));
+            row.facts.push(ability_modifier_fact(ability, modifier));
         }
         if let Some(bonuses) = imported.bonuses.get(&row.label) {
             visible_bonuses.insert(row.label.clone());

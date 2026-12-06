@@ -798,6 +798,13 @@ async fn equivalent_foundry_and_pathbuilder_inputs_prepare_the_same_sheet_facts(
                 .iter()
                 .any(|fact| fact["label"] == "Rank" && fact["value"] == "Trained")
         );
+        assert!(
+            lore["facts"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|fact| fact["label"] == "Intelligence modifier" && fact["value"] == "+0")
+        );
         let magic = rank_one(sheet);
         assert_eq!(magic["slots"], 2);
         assert_eq!(spell_count(magic, "known"), 1);

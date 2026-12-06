@@ -99,7 +99,6 @@ export function CharacterSheet({
   const [selected, setSelected] = useState<SheetTab>("stats");
   // Revision-keyed sheet reads can briefly unmount the Magic pane during a refresh.
   const [openPreparations, setOpenPreparations] = useState<string[]>([]);
-  const skillsHeadingId = useId();
   const anchorPrefix = useId();
   const [landing, setLanding] = useState<string>();
   const draftId = useId();
@@ -241,7 +240,6 @@ export function CharacterSheet({
                 anchorPrefix={anchorPrefix}
                 onRuleTarget={onRuleTarget}
                 actionGroup={kind === "actions"}
-                headingId={group.kind === "skills" ? skillsHeadingId : undefined}
               >
                 {group.spell_ranks?.length ? (
                   <CharacterSpellRanks
@@ -305,44 +303,20 @@ export function CharacterSheet({
     const importedName = saved && saved.name !== sheet.name ? sheet.name : undefined;
     const showImportedLevel =
       saved?.imported && sheet.level !== undefined && sheet.level !== headingLevel;
-    const hasSkills = groups?.some(
-      (group) => group.kind === "skills" && group.rows.length > 0,
-    );
     return (
       <>
-        {kind === "stats" && (importedName || showImportedLevel || hasSkills) && (
+        {kind === "stats" && (importedName || showImportedLevel) && (
           <div className="character-sheet__snapshot">
-            {(importedName || showImportedLevel) && (
-              <Typography.Text type="secondary">
-                {importedName ? (
-                  <>
-                    Imported as <strong>{importedName}</strong>
-                    {showImportedLevel && <> · Level {sheet.level}</>}
-                  </>
-                ) : (
-                  <>Imported level {sheet.level}</>
-                )}
-              </Typography.Text>
-            )}
-            {hasSkills && (
-              <Typography.Link
-                className="character-sheet__skills-jump"
-                href={`#${skillsHeadingId}`}
-                onClick={(event) => {
-                  event.preventDefault();
-                  const heading = document.getElementById(skillsHeadingId);
-                  if (!heading) return;
-                  heading.focus({ preventScroll: true });
-                  const boundary = heading.closest<HTMLElement>(
-                    '[role="dialog"], .atlas-app__content',
-                  );
-                  if (boundary) landReadingTarget(heading, boundary);
-                  else heading.scrollIntoView({ block: "start" });
-                }}
-              >
-                Jump to Skills
-              </Typography.Link>
-            )}
+            <Typography.Text type="secondary">
+              {importedName ? (
+                <>
+                  Imported as <strong>{importedName}</strong>
+                  {showImportedLevel && <> · Level {sheet.level}</>}
+                </>
+              ) : (
+                <>Imported level {sheet.level}</>
+              )}
+            </Typography.Text>
           </div>
         )}
         {groups?.length ? (
@@ -469,7 +443,6 @@ function SheetGroup({
   group,
   links,
   generation,
-  headingId,
   children,
   anchorPrefix,
   onRuleTarget,
@@ -477,7 +450,6 @@ function SheetGroup({
 }: SheetPresentation & {
   group: SheetGroupView;
   actionGroup: boolean;
-  headingId?: string;
   children?: ReactNode;
 }) {
   if (group.kind === "focus_pool") {
@@ -529,11 +501,7 @@ function SheetGroup({
             : undefined
       }
     >
-      {!quickChecks && (
-        <h3 id={headingId} tabIndex={headingId ? -1 : undefined}>
-          {group.label}
-        </h3>
-      )}
+      {!quickChecks && <h3>{group.label}</h3>}
       {items.length > 0 &&
         (compact ? (
           <div className="record-fact-list">{items}</div>
