@@ -5,11 +5,10 @@ import {
   useQueryClient,
   type QueryClient,
 } from "@tanstack/react-query";
-import { App, Button } from "antd";
-import { ArrowLeft, BookOpen, FileText, Link, Search } from "lucide-react";
+import { App } from "antd";
+import { ArrowLeft, BookOpen, FileText, Link } from "lucide-react";
 import {
   useCallback,
-  useEffect,
   useLayoutEffect,
   useRef,
   useState,
@@ -17,13 +16,19 @@ import {
   type ReactNode,
 } from "react";
 import { AtlasApiError, getReadiness } from "../../api/atlasApi";
-import { AtlasButtonLink } from "../../app/AtlasLink";
+import { AtlasButtonLink, AtlasLink } from "../../app/AtlasLink";
 import { canFocusTabElement, useDesktopTab } from "../../app/DesktopTabContext";
-import { progressionDestination, recordDestination } from "../../app/destinations";
+import {
+  progressionDestination,
+  progressionResultsDestination,
+  recordDestination,
+} from "../../app/destinations";
 import { destinationHref, isPrimaryActivation } from "../../app/navigation";
 import type {
   ProgressionLocation,
   ProgressionMode,
+  ProgressionResults,
+  ProgressionResultsOrigin,
 } from "../../app/progressionLocation";
 import { useAtlasRouter } from "../../app/router";
 import type {
@@ -57,11 +62,7 @@ import {
   type SubjectActivation,
 } from "../../shared/records/ProgressionSubjectLink";
 import { DirectoryHeader } from "../../shared/ui/pages/EntityIndexPage";
-import {
-  ProgressionFinder,
-  type FinderBookmark,
-  type FinderDraft,
-} from "./ProgressionFinder";
+import { ProgressionFinder, type FinderBookmark } from "./ProgressionFinder";
 import { RequirementProgression } from "./RequirementProgression";
 import "./progressionPage.css";
 
@@ -129,7 +130,11 @@ function workspaceRoot(
   });
 }
 
-const defaultDraft: FinderDraft = { text: "", category: "skills" };
+const defaultResults: ProgressionResults = { text: "", category: "skills" };
+const defaultBookmark: FinderBookmark = { scroll: 0 };
+function bookmarkKey(tab: string, visit: string, results: ProgressionResults) {
+  return ["progression-finder-visit", tab, visit, results];
+}
 
 export function ProgressionPage({ location }: { location: ProgressionLocation }) {
   usePageTitle("Progression");
@@ -140,10 +145,9 @@ export function ProgressionPage({ location }: { location: ProgressionLocation })
   const route = useLocation();
   const entry = route.state.__TSR_key ?? route.href;
   const visit = route.state.atlasProgressionVisit ?? entry;
-  const chooser = route.state.atlasProgressionFinder;
-  const finderVisit = chooser
-    ? entry
-    : (route.state.atlasProgressionFinderOrigin ?? visit);
+  const resultsOrigin = route.state.atlasProgressionResultsOrigin;
+  const resultsVisit = route.state.atlasProgressionResultsVisit ?? entry;
+  const results = (!location.invalid && location.results) || defaultResults;
   const readiness = useQuery({
     queryKey: ["readiness"],
     queryFn: getReadiness,
@@ -154,37 +158,38 @@ export function ProgressionPage({ location }: { location: ProgressionLocation })
   const root = useQuery(workspaceRoot(client, generation, subject));
   const active = root.data;
   const currentMode = location.invalid ? undefined : location.mode;
-  const finderOpen = !subject || Boolean(chooser) || root.isError;
-  const finderKey = ["progression-finder-visit", tabId, finderVisit];
-  type FinderSnapshot = { draft: FinderDraft; bookmark: FinderBookmark };
-  const base = { draft: defaultDraft, bookmark: { scroll: 0 } };
-  const { data: draft } = useQuery({
-    queryKey: finderKey,
-    queryFn: () => base as FinderSnapshot,
-    initialData: () =>
-      (chooser &&
-        client.getQueryData<FinderSnapshot>([
-          "progression-finder-visit",
-          tabId,
-          chooser,
-        ])) ||
-      base,
-    select: (snapshot) => snapshot.draft,
-    enabled: false,
-    staleTime: Infinity,
-    gcTime: 60 * 60 * 1000,
-  });
-  const getBookmark = () =>
-    client.getQueryData<FinderSnapshot>(finderKey)?.bookmark ?? base.bookmark;
+  const finderOpen = !subject || root.isError;
+  const surfaceEntry = subject ? entry : resultsVisit;
+  const selectedResults = useRef<ProgressionResults>(undefined);
+  const getBookmark = (criteria: ProgressionResults) =>
+    client.getQueryData<FinderBookmark>(bookmarkKey(tabId, resultsVisit, criteria)) ??
+    (resultsOrigin &&
+    criteria.text === resultsOrigin.results.text &&
+    criteria.category === resultsOrigin.results.category
+      ? client.getQueryData<FinderBookmark>(
+          bookmarkKey(tabId, resultsOrigin.visit, criteria),
+        )
+      : undefined) ??
+    defaultBookmark;
+  const storeBookmark = (bookmark: FinderBookmark, criteria: ProgressionResults) => {
+    client.setQueryData(bookmarkKey(tabId, resultsVisit, criteria), bookmark);
+  };
+  const replaceResults = (criteria: ProgressionResults) =>
+    router.navigate({
+      ...progressionResultsDestination(criteria),
+      replace: true,
+      resetScroll: false,
+      state: (state) => ({ ...state, atlasProgressionResultsVisit: resultsVisit }),
+    });
   const origins = useRef(
     new Map<string, { href: string; occurrence: number; scroll?: number }>(),
   );
   const heading = useRef<HTMLHeadingElement>(null);
-  const finderTrigger = useRef<HTMLButtonElement>(null);
-  const finderOpener = useRef<string>(undefined);
+  const breadcrumb = useRef<HTMLAnchorElement>(null);
+  const breadcrumbOpener = useRef<string>(undefined);
   const content = useRef<HTMLDivElement>(null);
   const finderRegion = useRef<HTMLElement>(null);
-  const serial = useRef({ request: 0, activation: 0 });
+  const serial = useRef({ request: 0 });
   const requestedFocus = useRef<string>(undefined);
   const initialEntry = useRef(entry);
   const focusedEntry = useRef<string>(undefined);
@@ -192,20 +197,25 @@ export function ProgressionPage({ location }: { location: ProgressionLocation })
   const [pending, setPending] = useState<
     SubjectActivation & { entry: string; failed?: true; refresh?: boolean }
   >();
-  const surfaceKey = JSON.stringify([entry, generation, tab?.activation, tab?.active]);
+  const surfaceKey = JSON.stringify([
+    surfaceEntry,
+    generation,
+    tab?.activation,
+    tab?.active,
+  ]);
   const [trackedSurface, setTrackedSurface] = useState(surfaceKey);
   if (trackedSurface !== surfaceKey) {
     setTrackedSurface(surfaceKey);
     if (pending) setPending(undefined);
   }
   const livePending =
-    pending?.entry === entry && tab?.active !== false ? pending : undefined;
+    pending?.entry === surfaceEntry && tab?.active !== false ? pending : undefined;
   useLayoutEffect(() => {
     const guard = serial.current;
     return () => {
       guard.request++;
     };
-  }, [entry, generation, tab?.activation, tab?.active]);
+  }, [surfaceEntry, generation, tab?.activation, tab?.active]);
 
   useLayoutEffect(() => {
     if (!active) return;
@@ -213,16 +223,9 @@ export function ProgressionPage({ location }: { location: ProgressionLocation })
       subject: active.subject,
       mode: currentMode,
       visit,
-      finderOrigin: route.state.atlasProgressionFinderOrigin,
+      resultsOrigin,
     });
-  }, [
-    active,
-    client,
-    currentMode,
-    route.state.atlasProgressionFinderOrigin,
-    tabId,
-    visit,
-  ]);
+  }, [active, client, currentMode, resultsOrigin, tabId, visit]);
 
   useLayoutEffect(() => {
     if (finderOpen) {
@@ -242,9 +245,9 @@ export function ProgressionPage({ location }: { location: ProgressionLocation })
     if (target === identity(active.subject)) {
       requestedFocus.current = undefined;
       heading.current?.focus({ preventScroll: true });
-    } else if (finderOpener.current === visit) {
-      finderOpener.current = undefined;
-      finderTrigger.current?.focus({ preventScroll: true });
+    } else if (breadcrumbOpener.current === visit) {
+      breadcrumbOpener.current = undefined;
+      breadcrumb.current?.focus({ preventScroll: true });
     } else if (
       currentMode === "graph" &&
       (followed || (lastGraph?.href === route.href && lastGraph.followed))
@@ -260,7 +263,7 @@ export function ProgressionPage({ location }: { location: ProgressionLocation })
         content.current.scrollTop = origin.scroll;
       (link ?? heading.current)?.focus({ preventScroll: true });
     } else if (entry !== initialEntry.current) {
-      (finderTrigger.current ?? heading.current)?.focus({ preventScroll: true });
+      (breadcrumb.current ?? heading.current)?.focus({ preventScroll: true });
     }
   }, [
     active,
@@ -288,59 +291,25 @@ export function ProgressionPage({ location }: { location: ProgressionLocation })
       state: (state) => ({ ...state, atlasProgressionVisit: visit }),
     });
   };
-  const closeFinder = useCallback(() => {
-    serial.current.request++;
-    serial.current.activation++;
-    setPending(undefined);
-    if (chooser) router.history.back();
-  }, [chooser, router]);
-  useEffect(() => {
-    if (!chooser || tab?.active === false) return;
-    function dismiss(event: KeyboardEvent) {
-      if (
-        event.key !== "Escape" ||
-        event.defaultPrevented ||
-        !(event.target instanceof Element) ||
-        !event.target.closest(".progression-page__finder")
-      )
-        return;
-      event.preventDefault();
-      closeFinder();
-    }
-    document.addEventListener("keydown", dismiss);
-    return () => document.removeEventListener("keydown", dismiss);
-  }, [chooser, closeFinder, tab?.active]);
-  function openFinder() {
-    if (!active || chooser) return;
-    finderOpener.current = visit;
-    serial.current.request++;
-    void router.navigate({
-      ...progressionDestination(active.subject, currentMode),
-      resetScroll: false,
-      state: (state) => ({
-        ...state,
-        atlasProgressionVisit: visit,
-        atlasProgressionFinder: finderVisit,
-      }),
-    });
-  }
   async function prepare(intent: SubjectActivation) {
     if (!generation || tab?.active === false) return;
     const request = ++serial.current.request;
-    const activation = ++serial.current.activation;
-    setPending({ ...intent, entry });
-    const current = () =>
+    const activatedResults = selectedResults.current ?? results;
+    setPending({ ...intent, entry: surfaceEntry });
+    const currentReference = () =>
       request === serial.current.request &&
-      intent.trigger.isConnected &&
-      canFocusTabElement(intent.trigger) &&
-      (router.state.location.state.__TSR_key ?? router.state.location.href) === entry &&
       client.getQueryData<Awaited<ReturnType<typeof getReadiness>>>(["readiness"])
         ?.artifact_generation === generation;
+    const current = () =>
+      currentReference() &&
+      canFocusTabElement(subject ? intent.trigger : finderRegion.current) &&
+      (router.state.location.state.__TSR_key ?? router.state.location.href) === entry;
     try {
       const next = await client.fetchQuery(
         workspaceRoot(client, generation, intent.destination),
       );
-      const mode = intent.mode ?? currentMode ?? route.state.atlasProgressionFinderMode;
+      const mode =
+        intent.mode ?? currentMode ?? route.state.atlasProgressionResultsMode;
       let seedGraph: ((client: QueryClient, visit: string) => void) | undefined;
       if (mode === "graph") {
         const host = canFocusTabElement(content.current)
@@ -395,29 +364,23 @@ export function ProgressionPage({ location }: { location: ProgressionLocation })
           scroll: content.current?.scrollTop,
         });
       }
-      if (chooser) {
-        const finder = progressionDestination();
-        await router.navigate({
-          ...finder,
-          replace: true,
-          resetScroll: false,
-          state: {
-            atlasProgressionFinderOrigin: finderVisit,
-            atlasProgressionFinderMode: mode,
-          },
-        });
-        const normalized = router.state.location;
+      if (
+        !subject &&
+        (activatedResults.text !== results.text ||
+          activatedResults.category !== results.category)
+      ) {
+        await replaceResults(activatedResults);
+        const currentLocation = router.state.location;
         if (
-          normalized.pathname !== finder.to ||
-          normalized.searchStr ||
-          normalized.state.atlasProgressionFinderOrigin !== finderVisit ||
-          serial.current.activation !== activation ||
-          !canFocusTabElement(finderRegion.current) ||
-          client.getQueryData<Awaited<ReturnType<typeof getReadiness>>>(["readiness"])
-            ?.artifact_generation !== generation
+          !currentReference() ||
+          currentLocation.state.atlasProgressionResultsVisit !== resultsVisit ||
+          currentLocation.href !==
+            destinationHref(progressionResultsDestination(activatedResults)) ||
+          !canFocusTabElement(finderRegion.current)
         )
           return;
       }
+      selectedResults.current = undefined;
       const nextVisit = crypto.randomUUID();
       seedGraph?.(client, scopeProgressionVisit(router, nextVisit));
       requestedFocus.current = identity(next.subject);
@@ -427,14 +390,16 @@ export function ProgressionPage({ location }: { location: ProgressionLocation })
         resetScroll: false,
         state: {
           atlasProgressionVisit: nextVisit,
-          atlasProgressionFinderOrigin: finderVisit,
+          atlasProgressionResultsOrigin: subject
+            ? resultsOrigin
+            : { visit: resultsVisit, results: activatedResults },
         },
       });
     } catch (error) {
       if (current())
         setPending({
           ...intent,
-          entry,
+          entry: surfaceEntry,
           failed: true,
           refresh: progressionNeedsReload(error),
         });
@@ -446,10 +411,11 @@ export function ProgressionPage({ location }: { location: ProgressionLocation })
     return (
       <ProgressionSubjectHeader
         heading={heading}
-        finderTrigger={finderTrigger}
-        finderOpen={Boolean(chooser)}
-        onFinder={chooser ? closeFinder : openFinder}
-        backToResults={Boolean(route.state.atlasProgressionFinderOrigin)}
+        breadcrumb={breadcrumb}
+        onBreadcrumb={() => {
+          breadcrumbOpener.current = visit;
+        }}
+        resultsOrigin={resultsOrigin}
         name={
           active.kind === "record"
             ? active.detail.record.title
@@ -468,7 +434,6 @@ export function ProgressionPage({ location }: { location: ProgressionLocation })
         subject={active.subject}
         mode={currentMode}
         viewControl={viewControl}
-        primaryHeading={!finderOpen}
         rules={active.kind === "record" ? active.rules : undefined}
       />
     );
@@ -500,40 +465,33 @@ export function ProgressionPage({ location }: { location: ProgressionLocation })
             reloadLabel="Refresh reference data"
           />
         )}
-        <div
-          className="progression-page__panes"
-          data-docked={Boolean(active && finderOpen)}
-        >
+        <div className="progression-page__panes">
           {finderOpen && (
             <section
               className="progression-page__finder"
               aria-label="Find a progression subject"
               ref={finderRegion}
             >
-              {chooser && (
-                <Button className="progression-page__finder-back" onClick={closeFinder}>
-                  Back to subject
-                </Button>
-              )}
               <ProgressionFinder
-                key={finderVisit}
+                key={resultsVisit}
                 generation={generation}
-                draft={draft}
+                criteria={results}
                 getBookmark={getBookmark}
-                setBookmark={(bookmark) =>
-                  client.setQueryData<FinderSnapshot>(finderKey, (snapshot) => ({
-                    ...(snapshot ?? base),
-                    bookmark,
-                  }))
-                }
-                onDraft={(draft) =>
-                  client.setQueryData<FinderSnapshot>(finderKey, (snapshot) => ({
-                    ...(snapshot ?? base),
-                    draft,
-                  }))
-                }
+                setBookmark={storeBookmark}
+                onCriteria={(criteria) => {
+                  if (!livePending || livePending.failed) void replaceResults(criteria);
+                }}
+                onActivateResult={(bookmark, criteria) => {
+                  selectedResults.current = criteria;
+                  storeBookmark(bookmark, criteria);
+                }}
+                onEdit={() => {
+                  serial.current.request++;
+                  selectedResults.current = undefined;
+                  setPending(undefined);
+                }}
                 onReload={onReload}
-                focusSearch={Boolean(chooser)}
+                focusSearch={Boolean(route.state.atlasProgressionResultsVisit)}
                 active={tab?.active !== false}
               />
             </section>
@@ -542,14 +500,14 @@ export function ProgressionPage({ location }: { location: ProgressionLocation })
             <div className="progression-page__main progression-page__detail">
               <ProgressionSubjectHeader
                 heading={heading}
-                finderTrigger={finderTrigger}
-                finderOpen={false}
-                onFinder={openFinder}
-                backToResults={Boolean(route.state.atlasProgressionFinderOrigin)}
+                breadcrumb={breadcrumb}
+                onBreadcrumb={() => {
+                  breadcrumbOpener.current = visit;
+                }}
+                resultsOrigin={resultsOrigin}
                 name="Progression"
                 subject={subject}
                 mode={currentMode}
-                primaryHeading
                 preparing
                 viewControl={
                   <ProgressionModeControl mode={currentMode ?? "list"} disabled />
@@ -623,32 +581,28 @@ function RecordProgressionWorkspace({
 
 function ProgressionSubjectHeader({
   heading,
-  finderTrigger,
-  finderOpen,
-  onFinder,
-  backToResults,
+  breadcrumb,
+  onBreadcrumb,
+  resultsOrigin,
   name,
   context,
   navigation,
   subject,
   mode,
   viewControl,
-  primaryHeading,
   preparing,
   rules,
 }: {
   heading: React.RefObject<HTMLHeadingElement | null>;
-  finderTrigger: React.RefObject<HTMLButtonElement | null>;
-  finderOpen: boolean;
-  onFinder: () => void;
-  backToResults: boolean;
+  breadcrumb: React.RefObject<HTMLAnchorElement | null>;
+  onBreadcrumb: () => void;
+  resultsOrigin?: ProgressionResultsOrigin;
   name: string;
   context?: string;
   navigation?: RecordNavigationView;
   subject: ProgressionGraphSubject;
   mode?: ProgressionMode;
   viewControl?: ReactNode;
-  primaryHeading: boolean;
   preparing?: boolean;
   rules?: { title: string; navigation: RecordNavigationView };
 }) {
@@ -657,7 +611,6 @@ function ProgressionSubjectHeader({
   const record =
     navigation &&
     recordDestination({ recordKey: navigation.record_key, selection: navigation });
-  const SubjectHeading = primaryHeading ? "h1" : "h2";
 
   function read(
     event: MouseEvent<HTMLElement>,
@@ -679,32 +632,31 @@ function ProgressionSubjectHeader({
   return (
     <header className="progression-page__subject">
       <div>
-        <SubjectHeading ref={heading} tabIndex={-1}>
+        <nav aria-label="Breadcrumb" className="progression-page__breadcrumb">
+          <AtlasLink
+            {...progressionResultsDestination(resultsOrigin?.results)}
+            state={{
+              atlasProgressionResultsVisit: crypto.randomUUID(),
+              atlasProgressionResultsOrigin: resultsOrigin,
+              atlasProgressionResultsMode: mode,
+            }}
+            resetScroll={false}
+            ref={breadcrumb}
+            activeOptions={{ exact: true }}
+            onClick={(event) => {
+              if (isPrimaryActivation(event)) onBreadcrumb();
+            }}
+          >
+            <ArrowLeft size={16} aria-hidden="true" />
+            {resultsOrigin ? "Back to results" : "Find subject"}
+          </AtlasLink>
+        </nav>
+        <h1 ref={heading} tabIndex={-1}>
           {name}
-        </SubjectHeading>
+        </h1>
         {context && <p>{context}</p>}
       </div>
       <div className="action-group progression-page__subject-actions">
-        <Button
-          ref={finderTrigger}
-          type="text"
-          aria-expanded={finderOpen}
-          disabled={preparing}
-          onClick={onFinder}
-          icon={
-            backToResults || finderOpen ? (
-              <ArrowLeft size={16} aria-hidden="true" />
-            ) : (
-              <Search size={16} aria-hidden="true" />
-            )
-          }
-        >
-          {finderOpen
-            ? "Close finder"
-            : backToResults
-              ? "Back to results"
-              : "Find subject"}
-        </Button>
         <div className="action-group progression-page__view-actions">
           {viewControl}
           <PaneIconButton
@@ -746,11 +698,9 @@ function ProgressionSubjectHeader({
           </div>
         )}
       </div>
-      {!finderOpen && (
-        <ProgressionPreparationStatus
-          message={preparing ? "Loading progression…" : undefined}
-        />
-      )}
+      <ProgressionPreparationStatus
+        message={preparing ? "Loading progression…" : undefined}
+      />
     </header>
   );
 }

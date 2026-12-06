@@ -10,6 +10,7 @@ import {
   type ReactNode,
 } from "react";
 import { AtlasButtonLink, AtlasLink } from "../../app/AtlasLink";
+import type { ProgressionResults } from "../../app/progressionLocation";
 import { recordDestination } from "../../app/destinations";
 import { isPrimaryActivation } from "../../app/navigation";
 import { findProgressionSubjects } from "../../api/atlasApi";
@@ -41,25 +42,28 @@ const categories: { id: ProgressionBrowseCategory; label: string }[] = [
   { id: "companions", label: "Companions" },
 ];
 
-export type FinderDraft = { text: string; category?: ProgressionBrowseCategory };
 export type FinderBookmark = { scroll: number; subject?: string; rules?: boolean };
 type FinderPage = ProgressionFinderView & { finderInput: ProgressionFinderInput };
 
 export function ProgressionFinder({
   generation,
-  draft,
+  criteria,
   getBookmark,
   setBookmark,
-  onDraft,
+  onCriteria,
+  onActivateResult,
+  onEdit,
   onReload,
   focusSearch,
   active,
 }: {
   generation?: string;
-  draft: FinderDraft;
-  getBookmark: () => FinderBookmark;
-  setBookmark: (bookmark: FinderBookmark) => void;
-  onDraft: (draft: FinderDraft) => void;
+  criteria: ProgressionResults;
+  getBookmark: (criteria: ProgressionResults) => FinderBookmark;
+  setBookmark: (bookmark: FinderBookmark, criteria: ProgressionResults) => void;
+  onCriteria: (criteria: ProgressionResults) => void;
+  onActivateResult: (bookmark: FinderBookmark, criteria: ProgressionResults) => void;
+  onEdit: () => void;
   onReload: () => void;
   focusSearch: boolean;
   active: boolean;
@@ -68,8 +72,8 @@ export function ProgressionFinder({
   const results = useRef<HTMLDivElement>(null);
   const nextFocus = useRef<number>(null);
   const resetScroll = useRef(false);
-  const initialBookmark = useRef<FinderBookmark | null>(getBookmark());
-  const [returningFromRules] = useState(() => Boolean(getBookmark().rules));
+  const initialBookmark = useRef<FinderBookmark | null>(getBookmark(criteria));
+  const [draft, setDraft] = useState(criteria);
   const [settledText, setSettledText] = useState(draft.text.trim());
   const text = draft.text.trim();
   useEffect(() => {
@@ -125,6 +129,22 @@ export function ProgressionFinder({
   const grid = shown?.kind === "browse" && shown.category === "skills";
   const compactCompanions = shown?.kind === "browse" && shown.category === "companions";
 
+  const settledCriteria: ProgressionResults = {
+    text: text ? settledText : "",
+    category: draft.category,
+  };
+  const shownCriteria: ProgressionResults =
+    shown?.kind === "browse"
+      ? { text: "", category: shown.category }
+      : { text: shown?.text ?? "", category: draft.category };
+  useEffect(() => {
+    if (!active || pendingText || query.isPlaceholderData || query.isPending) return;
+    if (
+      settledCriteria.text !== criteria.text ||
+      settledCriteria.category !== criteria.category
+    )
+      onCriteria(settledCriteria);
+  });
   const waitingForResults =
     pendingText || Boolean(input && (query.isPending || query.isPlaceholderData));
   useLayoutEffect(() => {
@@ -132,25 +152,17 @@ export function ProgressionFinder({
     if (!resetScroll.current) return;
     resetScroll.current = false;
     if (results.current) results.current.scrollTop = 0;
-    setBookmark({ scroll: 0 });
-  }, [active, waitingForResults, setBookmark]);
+    setBookmark({ scroll: 0 }, shownCriteria);
+  });
 
-  useEffect(() => {
-    if (!active || !focusSearch || returningFromRules) return;
-    const frame = requestAnimationFrame(() =>
-      field.current?.focus({ preventScroll: true }),
-    );
-    return () => cancelAnimationFrame(frame);
-  }, [active, focusSearch, returningFromRules]);
-
-  useEffect(() => {
-    const list = results.current;
-    if (!active || !hasMatches || !list) return;
+  useLayoutEffect(() => {
+    if (!active || waitingForResults || !initialBookmark.current) return;
     const bookmark = initialBookmark.current;
-    if (!bookmark) return;
     initialBookmark.current = null;
-    list.scrollTop = bookmark.scroll;
-    const target = [...list.querySelectorAll<HTMLAnchorElement>("a")].find(
+    setBookmark(bookmark, criteria);
+    const list = results.current;
+    if (list) list.scrollTop = bookmark.scroll;
+    const target = [...(list?.querySelectorAll<HTMLAnchorElement>("a") ?? [])].find(
       (link) =>
         link.dataset.progressionSubject === bookmark.subject &&
         link.hasAttribute("data-directory-rules") === Boolean(bookmark.rules),
@@ -158,8 +170,10 @@ export function ProgressionFinder({
     if (target) {
       target.scrollIntoView({ block: "nearest" });
       target.focus({ preventScroll: true });
+    } else if (focusSearch && document.activeElement === document.body) {
+      field.current?.focus({ preventScroll: true });
     }
-  }, [active, hasMatches]);
+  });
 
   useEffect(() => {
     if (nextFocus.current == null || query.isFetchingNextPage) return;
@@ -168,19 +182,29 @@ export function ProgressionFinder({
     row?.querySelector<HTMLElement>("[data-finder-result]")?.focus();
   }, [matches.length, query.isFetchingNextPage]);
 
-  function update(next: FinderDraft) {
+  function update(next: ProgressionResults) {
     if (next.text.trim() !== text || (!text && next.category !== draft.category)) {
       resetScroll.current = true;
     }
-    onDraft(next);
+    initialBookmark.current = null;
+    onEdit();
+    setDraft(next);
   }
 
   function rememberResult(node: ProgressionGraphNodeView, rules = false) {
-    setBookmark({
-      scroll: results.current?.scrollTop ?? 0,
-      subject: JSON.stringify(node.subject),
-      rules,
-    });
+    if (retaining && !rules) {
+      setDraft(shownCriteria);
+      setSettledText(shownCriteria.text);
+      resetScroll.current = false;
+    }
+    onActivateResult(
+      {
+        scroll: results.current?.scrollTop ?? 0,
+        subject: JSON.stringify(node.subject),
+        rules,
+      },
+      shownCriteria,
+    );
   }
 
   function subjectLink(
@@ -250,7 +274,10 @@ export function ProgressionFinder({
           className="progression-finder__results"
           ref={results}
           onScroll={(event) => {
-            setBookmark({ ...getBookmark(), scroll: event.currentTarget.scrollTop });
+            setBookmark(
+              { ...getBookmark(shownCriteria), scroll: event.currentTarget.scrollTop },
+              shownCriteria,
+            );
           }}
         >
           {!retaining && (pendingText || query.isPending) && (
@@ -291,6 +318,7 @@ export function ProgressionFinder({
               groups={groups}
               subjectLink={(node) => subjectLink(node, node.label, true)}
               onReadRules={(node) => rememberResult(node, true)}
+              onReadRecord={rememberResult}
             />
           )}
           {matches.length > 0 && (
@@ -364,6 +392,7 @@ export function ProgressionFinder({
 type DirectoryItemActions = {
   subjectLink: (node: ProgressionGraphNodeView) => ReactNode;
   onReadRules: (node: ProgressionGraphNodeView) => void;
+  onReadRecord: (node: ProgressionGraphNodeView) => void;
 };
 
 const otherArchetypeRanges = [
@@ -510,6 +539,7 @@ function DirectoryEntries({
   label,
   subjectLink,
   onReadRules,
+  onReadRecord,
 }: DirectoryItemActions & {
   category: ProgressionBrowseCategory;
   entries: ProgressionDirectoryEntryView[];
@@ -535,9 +565,12 @@ function DirectoryEntries({
             className="progression-directory__entry"
           >
             <div className="progression-directory__name">
-              {explorable
-                ? subjectLink(node)
-                : node.navigation && (
+              {explorable ? (
+                subjectLink(node)
+              ) : (
+                <>
+                  <span>{node.label}</span>
+                  {node.navigation && (
                     <AtlasLink
                       {...recordDestination({
                         recordKey: node.navigation.record_key,
@@ -546,10 +579,15 @@ function DirectoryEntries({
                       data-finder-result
                       data-progression-subject={JSON.stringify(node.subject)}
                       aria-label={`Read ${node.label}`}
+                      onClick={(event) => {
+                        if (isPrimaryActivation(event)) onReadRecord(node);
+                      }}
                     >
-                      {node.label}
+                      Read record
                     </AtlasLink>
                   )}
+                </>
+              )}
             </div>
             {metadata.length > 0 && (
               <div className="progression-finder__meta progression-directory__meta">

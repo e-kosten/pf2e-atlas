@@ -2,7 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useRouter, useRouterState } from "@tanstack/react-router";
 import { useDesktopTab } from "./DesktopTabContext";
 import type { ProgressionGraphSubject } from "../generated/atlas";
-import type { ProgressionMode } from "./progressionLocation";
+import type { ProgressionMode, ProgressionResultsOrigin } from "./progressionLocation";
 import { AtlasLink } from "./AtlasLink";
 import {
   charactersDestination,
@@ -19,7 +19,7 @@ export function CharactersMenu({ active }: { active: boolean }) {
     subject: ProgressionGraphSubject;
     mode?: ProgressionMode;
     visit: string;
-    finderOrigin?: string;
+    resultsOrigin?: ProgressionResultsOrigin;
   }>({
     queryKey: ["progression-return", tab?.id ?? "browser"],
     enabled: false,
@@ -31,7 +31,7 @@ export function CharactersMenu({ active }: { active: boolean }) {
         resetScroll: false,
         state: {
           atlasProgressionVisit: lastSubject.visit,
-          atlasProgressionFinderOrigin: lastSubject.finderOrigin,
+          atlasProgressionResultsOrigin: lastSubject.resultsOrigin,
         },
       }
     : progressionDestination();

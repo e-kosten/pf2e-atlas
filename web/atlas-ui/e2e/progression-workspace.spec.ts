@@ -43,6 +43,7 @@ test("finds a skill rank directly and preserves the finder and the subject link"
     .click();
   const input = page.getByRole("textbox", { name: "Find a progression subject" });
   await input.fill("Medicine");
+  await expect(page).toHaveURL(/\?q=Medicine$/);
   const medicine = page
     .getByRole("listitem")
     .filter({ has: page.getByText("Medicine", { exact: true }) });
@@ -54,10 +55,10 @@ test("finds a skill rank directly and preserves the finder and the subject link"
   await expect(subject).toBeFocused();
   await expect(page).toHaveURL(/\/characters\/progression\?requirement=/);
   const direct = page.url();
-  await page.getByRole("button", { name: "Back to results" }).click();
+  await page.getByRole("link", { name: "Back to results" }).click();
   const finder = page.getByRole("region", { name: "Find a progression subject" });
   await expect(finder.getByRole("textbox")).toHaveValue("Medicine");
-  await page.keyboard.press("Escape");
+  await page.goBack();
   await expect(subject).toBeVisible();
   await page.reload();
   await expect(subject).toBeVisible();
@@ -71,11 +72,38 @@ test("finds a skill rank directly and preserves the finder and the subject link"
   await expect(page).toHaveURL(/view=graph/);
   await page.goto(direct);
   await expect(page.getByRole("region", { name: "Available through" })).toBeVisible();
-  const find = page.getByRole("button", { name: "Find subject", exact: true });
+  const find = page.getByRole("link", { name: "Find subject", exact: true });
   await find.click();
   await expect(input).toBeFocused();
-  await page.keyboard.press("Escape");
+  await page.goBack();
   await expect(find).toBeFocused();
+});
+
+test("a retained browse row returns to the results it came from", async ({ page }) => {
+  await page.goto("/characters/progression?browse=companions");
+  const familiar = page.getByRole("link", { name: "Familiar", exact: true });
+  await expect(familiar).toBeVisible();
+  const release = Promise.withResolvers<void>();
+  await page.route("**/api/progression/find", async (route) => {
+    if (route.request().postDataJSON().input.kind === "search") await release.promise;
+    await route.continue();
+  });
+  try {
+    await page
+      .getByRole("textbox", { name: "Find a progression subject" })
+      .fill("Commander");
+    await expect(page.getByText("Updating results for Commander…")).toBeVisible();
+    await expect(page).toHaveURL(/\?browse=companions$/);
+    await familiar.click();
+    await expect(
+      page.getByRole("heading", { name: "A familiar", level: 1 }),
+    ).toBeVisible();
+    await page.goBack();
+    await expect(page).toHaveURL(/\?browse=companions$/);
+    await expect(familiar).toBeFocused();
+  } finally {
+    release.resolve();
+  }
 });
 
 test("distinguishes a spell and its qualified requirement in search", async ({
@@ -124,12 +152,12 @@ test("Back restores the finder visit and the exact result that opened a subject"
   await expect(
     page.getByRole("heading", { name: "Dispel Magic in your spell repertoire" }),
   ).toBeFocused();
-  await page.getByRole("button", { name: "Back to results" }).click();
+  await page.getByRole("link", { name: "Back to results" }).click();
   await finder.fill("Expert Medicine");
   await results.getByRole("link", { name: "Expert in Medicine", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Expert in Medicine" })).toBeFocused();
   await page.goBack();
-  await expect(page).toHaveURL(/\/characters\/progression$/);
+  await expect(page).toHaveURL(/\/characters\/progression\?q=Expert\+Medicine$/);
   await expect(finder).toHaveValue("Expert Medicine");
   await expect(
     results.getByRole("link", { name: "Expert in Medicine", exact: true }),
@@ -155,7 +183,7 @@ test("Back from a companion restores the finder instead of Commander", async ({
   await expect(
     page.getByRole("heading", { name: "Commander", level: 1 }),
   ).toBeVisible();
-  await page.getByRole("button", { name: "Back to results", exact: true }).click();
+  await page.getByRole("link", { name: "Back to results", exact: true }).click();
   const finder = page.getByRole("region", { name: "Find a progression subject" });
   const companions = finder.getByRole("button", { name: "Companions", exact: true });
   await companions.click();
@@ -165,7 +193,7 @@ test("Back from a companion restores the finder instead of Commander", async ({
     page.getByRole("heading", { name: "A familiar", level: 1 }),
   ).toBeVisible();
   await page.goBack();
-  await expect(page).toHaveURL(/\/characters\/progression$/);
+  await expect(page).toHaveURL(/\/characters\/progression\?browse=companions$/);
   await expect(companions).toHaveAttribute("aria-pressed", "true");
   await expect(familiar).toBeFocused();
   await expect(page.getByRole("heading", { name: "Commander" })).toHaveCount(0);
@@ -215,13 +243,13 @@ test("reads complete ancestry and archetype groups and jumps by heading", async 
   await expect(page.getByRole("button", { name: /^More / })).toHaveCount(0);
 });
 
-test("returning from archetype rules restores the opener in the docked finder", async ({
+test("returning from archetype rules restores the opener on the Results page", async ({
   page,
 }) => {
   await page.goto("/characters/progression");
   await page.getByRole("button", { name: "Classes", exact: true }).click();
   await page.getByRole("link", { name: "Commander", exact: true }).click();
-  await page.getByRole("button", { name: "Back to results", exact: true }).click();
+  await page.getByRole("link", { name: "Back to results", exact: true }).click();
   const finder = page.getByRole("region", { name: "Find a progression subject" });
   await finder.getByRole("button", { name: "Archetypes", exact: true }).click();
   const rules = finder.getByRole("link", {
@@ -233,14 +261,12 @@ test("returning from archetype rules restores the opener in the docked finder", 
   await expect(page).toHaveURL(/\/records\//);
   await page.goBack();
   await expect(
-    page.getByRole("heading", { name: "Commander", level: 2 }),
+    page.getByRole("heading", { name: "Progression", level: 1 }),
   ).toBeVisible();
   await expect(rules).toBeFocused();
 });
 
-test("keeps a typed graph visible until a new starting subject is ready", async ({
-  page,
-}) => {
+test("keeps Results visible until a typed graph is ready", async ({ page }) => {
   await page.goto("/characters/progression");
   await page
     .getByRole("textbox", { name: "Find a progression subject" })
@@ -295,21 +321,19 @@ test("keeps a typed graph visible until a new starting subject is ready", async 
     await route.continue();
   });
   try {
-    await page.getByRole("button", { name: "Back to results", exact: true }).click();
+    await page.getByRole("link", { name: "Back to results", exact: true }).click();
     const dialog = page.getByRole("region", { name: "Find a progression subject" });
     await dialog.getByRole("textbox").fill("expert medicine");
     await dialog.getByRole("link", { name: "Expert in Medicine", exact: true }).click();
     await request.promise;
-    await expect(
-      graph.getByRole("button", { name: "Trained in Medicine", exact: true }),
-    ).toBeVisible();
+    await expect(dialog).toBeVisible();
+    await expect(graph).toHaveCount(0);
     release.resolve();
     await page.waitForFunction(
       () => document.documentElement.dataset.awaitingGraphFonts === "true",
     );
-    await expect(
-      graph.getByRole("button", { name: "Trained in Medicine", exact: true }),
-    ).toBeVisible();
+    await expect(dialog).toBeVisible();
+    await expect(graph).toHaveCount(0);
     await expect(
       page.getByRole("heading", { name: "Expert in Medicine", exact: true, level: 1 }),
     ).toHaveCount(0);
@@ -332,7 +356,7 @@ test("keeps a typed graph visible until a new starting subject is ready", async 
       json: { code: "invalid_request", message: "Subject could not load." },
     });
   });
-  await page.getByRole("button", { name: "Back to results", exact: true }).click();
+  await page.getByRole("link", { name: "Back to results", exact: true }).click();
   const dialog = page.getByRole("region", { name: "Find a progression subject" });
   await dialog.getByRole("textbox").fill("master medicine");
   await dialog.getByRole("link", { name: "Master in Medicine", exact: true }).click();
@@ -341,6 +365,8 @@ test("keeps a typed graph visible until a new starting subject is ready", async 
       .getByRole("alert")
       .getByText("Could not open Master in Medicine.", { exact: false }),
   ).toBeVisible();
+  await expect(dialog).toBeVisible();
+  await page.goBack();
   await expect(
     graph.getByRole("button", { name: "Expert in Medicine", exact: true }),
   ).toBeVisible();
@@ -357,6 +383,11 @@ for (const { query, root, target } of [
     await page.goto("/characters/progression");
     const finder = page.getByRole("textbox", { name: "Find a progression subject" });
     await finder.fill(query);
+    await expect(page).toHaveURL(
+      new RegExp(
+        `q=${new URLSearchParams({ q: query }).toString().slice(2).replaceAll("+", "\\+")}$`,
+      ),
+    );
     await page
       .getByRole("list", { name: "Progression subjects" })
       .getByRole("link", { name: root, exact: true })
@@ -384,9 +415,9 @@ for (const { query, root, target } of [
     await expect(follow).toBeFocused();
     await page.goForward();
     await expect(destination).toBeVisible();
-    await page.getByRole("button", { name: "Back to results", exact: true }).click();
+    await page.getByRole("link", { name: "Back to results", exact: true }).click();
     await expect(finder).toHaveValue(query);
-    await page.keyboard.press("Escape");
+    await page.goBack();
     await expect(destination).toBeVisible();
   });
 }
@@ -551,7 +582,7 @@ test("shows real class grants and keeps a long exact level together", async ({
     page.getByRole("button", { name: "More feats at this level" }),
   ).toHaveCount(0);
 
-  await page.getByRole("button", { name: "Back to results", exact: true }).click();
+  await page.getByRole("link", { name: "Back to results", exact: true }).click();
   await page.getByRole("link", { name: "Wizard", exact: true }).click();
   const training = page.getByRole("region", { name: "Skill training" });
   await expect(

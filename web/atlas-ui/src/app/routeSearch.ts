@@ -1,4 +1,8 @@
-import { progressionLocation, progressionSearch } from "./progressionLocation";
+import {
+  progressionLocation,
+  progressionResultsSearch,
+  progressionSearch,
+} from "./progressionLocation";
 import { redirect, type ParsedLocation } from "@tanstack/react-router";
 import { normalizeTags } from "../features/lists/listUtils";
 import {
@@ -165,7 +169,10 @@ export function canonicalRouteSearch(
   if (kind === "empty") return result;
   if (kind === "progression") {
     const state = progressionLocation(search);
-    return state.invalid ? search : progressionSearch(state.subject, state.mode);
+    if (state.invalid) return search;
+    return state.subject
+      ? progressionSearch(state.subject, state.mode)
+      : progressionResultsSearch(state.results);
   }
   if (kind === "character") return characterAbilitySearch(characterAbilityView(search));
   if (kind === "lists") {

@@ -1,10 +1,46 @@
-import type { ProgressionGraphSubject } from "../generated/atlas";
+import type {
+  ProgressionBrowseCategory,
+  ProgressionGraphSubject,
+} from "../generated/atlas";
 import type { AtlasSearchParams } from "./urlState";
 
 export type ProgressionMode = "list" | "graph";
 
+export type ProgressionResults = { text: string; category: ProgressionBrowseCategory };
+export type ProgressionResultsOrigin = { visit: string; results: ProgressionResults };
+
+const browseCategories = [
+  "skills",
+  "classes",
+  "archetypes",
+  "ancestries",
+  "companions",
+] as const;
+
+export function progressionResults(search: AtlasSearchParams): ProgressionResults {
+  return {
+    text: typeof search.q === "string" ? search.q.trim().slice(0, 180).trimEnd() : "",
+    category:
+      browseCategories.find((category) => category === search.browse) ?? "skills",
+  };
+}
+
+export function progressionResultsSearch(
+  results?: ProgressionResults,
+): AtlasSearchParams {
+  return {
+    ...(results?.text ? { q: results.text } : {}),
+    ...(results && results.category !== "skills" ? { browse: results.category } : {}),
+  };
+}
+
 export type ProgressionLocation =
-  | { subject?: ProgressionGraphSubject; mode?: ProgressionMode; invalid?: false }
+  | {
+      subject?: ProgressionGraphSubject;
+      mode?: ProgressionMode;
+      results?: ProgressionResults;
+      invalid?: false;
+    }
   | { invalid: true };
 
 const subjectByteLimit = 4096;
@@ -44,7 +80,7 @@ export function progressionLocation(search: AtlasSearchParams): ProgressionLocat
       return { invalid: true };
     return { subject: { kind: "record", record_key: record }, mode: view };
   }
-  if (requirement === undefined) return {};
+  if (requirement === undefined) return { results: progressionResults(search) };
   if (
     typeof requirement !== "string" ||
     requirement.length > Math.ceil((subjectByteLimit * 4) / 3) ||
