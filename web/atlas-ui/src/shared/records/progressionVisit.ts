@@ -1,5 +1,6 @@
 import {
   hashKey,
+  notifyManager,
   type InfiniteData,
   type QueryClient,
   type QueryKey,
@@ -9,7 +10,10 @@ import type {
   ProgressionGraphSubject,
   RecordNavigationView,
 } from "../../generated/atlas";
-import { referenceQueryMeta } from "../queries/referenceQueries";
+import {
+  referenceQueryMeta,
+  rejectedReferenceGeneration,
+} from "../queries/referenceQueries";
 import { recordReadingVisit } from "./recordExploreLocation";
 
 type VisitSubject =
@@ -24,6 +28,18 @@ export type ProgressionOpener = {
   section?: { key: QueryKey; data: InfiniteData<unknown> };
 };
 type VisitOwner = { group: VisitGroup; mounted: number; opener?: ProgressionOpener };
+type PendingFollow = { client: QueryClient; source: VisitOwner; cancel: () => void };
+type FollowDestination = {
+  client: QueryClient;
+  entry: string;
+  key: string;
+  release: () => void;
+};
+type FollowSnapshot<View, Graph> = {
+  view?: View;
+  expanded?: readonly string[];
+  graph: Graph;
+};
 const inactiveVisitLimit = 16;
 const routerVisits = new WeakMap<
   AtlasRouter,
@@ -31,6 +47,8 @@ const routerVisits = new WeakMap<
     id: number;
     clients: WeakMap<QueryClient, Map<string, VisitOwner>>;
     backEntry?: string;
+    follow?: PendingFollow;
+    destination?: FollowDestination;
   }
 >();
 let nextRouterId = 0;
@@ -50,9 +68,12 @@ function forRouter(router: AtlasRouter) {
     let index = router.history.location.state.__TSR_index;
     router.history.subscribe(({ action, location }) => {
       const nextIndex = location.state.__TSR_index;
+      const entry = location.state.__TSR_key;
+      if (session.destination && session.destination.entry !== entry)
+        session.destination.release();
       session.backEntry =
         action.type !== "REPLACE" && nextIndex < index
-          ? (location.state.__TSR_key ?? location.href)
+          ? (entry ?? location.href)
           : undefined;
       index = nextIndex;
     });
@@ -102,7 +123,8 @@ export function retainProgressionVisit(
   generation: string,
   selection: VisitSubject,
 ) {
-  const { clients } = forRouter(router);
+  const session = forRouter(router);
+  const { clients } = session;
   let visits = clients.get(client);
   if (!visits) {
     visits = new Map();
@@ -114,9 +136,12 @@ export function retainProgressionVisit(
   owner.mounted++;
   visits.delete(key);
   visits.set(key, owner);
+  const destination = session.destination;
+  if (destination?.client === client && destination.key === key) destination.release();
   const retained = visits;
   return () => {
     if (retained.get(key) !== owner || --owner.mounted > 0) return;
+    if (session.follow?.source === owner) session.follow.cancel();
     // A long-mounted visit just departed. Its bookmark is now the newest inactive one.
     retained.delete(key);
     retained.set(key, owner);
@@ -130,7 +155,10 @@ export function retainProgressionVisit(
 }
 
 export function discardProgressionVisits(router: AtlasRouter, client: QueryClient) {
-  const clients = routerVisits.get(router)?.clients;
+  const session = routerVisits.get(router);
+  if (session?.follow?.client === client) session.follow.cancel();
+  if (session?.destination?.client === client) session.destination.release();
+  const clients = session?.clients;
   const visits = clients?.get(client);
   if (!visits) return;
   clients?.delete(client);
@@ -139,28 +167,91 @@ export function discardProgressionVisits(router: AtlasRouter, client: QueryClien
   for (const { group } of owners) client.removeQueries({ queryKey: group });
 }
 
-export function followProgressionVisit(
+export function followProgressionVisit<View, Graph>(
   router: AtlasRouter,
-  readingVisit: string,
-  workspaceVisit: string | undefined,
-  seed: (destinationVisit: string) => void,
+  client: QueryClient,
+  context: {
+    readingVisit: string;
+    workspaceVisit?: string;
+    generation: string;
+    subject: VisitSubject;
+  },
+  snapshot: FollowSnapshot<View, Graph>,
 ) {
+  const { readingVisit, workspaceVisit, generation, subject } = context;
   router.history.flush();
   const from = router.latestLocation;
   if (recordReadingVisit(router, from) !== readingVisit) return;
+  const session = forRouter(router);
+  const sourceVisit = scopeProgressionVisit(router, workspaceVisit ?? readingVisit);
+  const sourceGroup = visitGroup(sourceVisit, generation, subject);
+  const sourceKey = hashKey(sourceGroup);
+  const owners = session.clients.get(client);
+  const source = owners?.get(sourceKey);
+  if (!source?.mounted) return;
+
+  session.follow?.cancel();
   const token = crypto.randomUUID();
   const stop = router.subscribe("onBeforeLoad", ({ toLocation }) => {
-    stop();
+    if (session.follow !== pending) return;
+    pending.cancel();
     const { state, href } = toLocation;
     if (
       state.atlasProgressionFollow !== token ||
       href !== from.href ||
       state.__TSR_index !== from.state.__TSR_index + 1 ||
-      !state.__TSR_key
+      !state.__TSR_key ||
+      state.__TSR_key === from.state.__TSR_key ||
+      owners?.get(sourceKey) !== source ||
+      !source.mounted ||
+      rejectedReferenceGeneration(client, generation) ||
+      !client.getQueryState([...sourceGroup, "graph"])
     )
       return;
-    seed(scopeProgressionVisit(router, workspaceVisit ? token : state.__TSR_key));
+    const entry = state.__TSR_key;
+    const visit = scopeProgressionVisit(router, workspaceVisit ? token : entry);
+    notifyManager.batch(() => {
+      session.destination?.release();
+      const release = retainProgressionVisit(
+        router,
+        client,
+        visit,
+        generation,
+        subject,
+      );
+      // The outgoing layout may unmount before the incoming layout mounts.
+      // Hold the destination out of the inactive quota until then.
+      const destination: FollowDestination = {
+        client,
+        entry,
+        key: hashKey(visitGroup(visit, generation, subject)),
+        release() {
+          if (session.destination !== destination) return;
+          session.destination = undefined;
+          release();
+        },
+      };
+      session.destination = destination;
+      for (const family of ["view", "expanded", "graph"] as const) {
+        const value = snapshot[family];
+        if (value === undefined) continue;
+        const queryKey = progressionVisitKey(visit, generation, subject, family);
+        client
+          .getQueryCache()
+          .build(client, { ...progressionVisitQueryOptions, queryKey });
+        client.setQueryData<unknown>(queryKey, value);
+      }
+    });
   });
+  const pending: PendingFollow = {
+    client,
+    source,
+    cancel() {
+      stop();
+      if (session.follow === pending) session.follow = undefined;
+    },
+  };
+  session.follow = pending;
   void router
     .navigate({
       href: from.href,
@@ -172,5 +263,5 @@ export function followProgressionVisit(
       resetScroll: false,
       hashScrollIntoView: false,
     })
-    .finally(stop);
+    .then(pending.cancel, pending.cancel);
 }

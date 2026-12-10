@@ -262,8 +262,13 @@ export function RequirementProgression({
             generation={generation}
             overview={overview}
             visit={graphVisit}
-            onFollow={(seed) =>
-              followProgressionVisit(router, readingVisit, visit, seed)
+            onFollow={(graph) =>
+              followProgressionVisit(
+                router,
+                client,
+                { readingVisit, workspaceVisit: visit, generation, subject },
+                { graph },
+              )
             }
             surface={surface}
             getScroller={getScroller}
