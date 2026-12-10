@@ -2,6 +2,7 @@ import { Button } from "antd";
 import { Link2 } from "lucide-react";
 import type {
   SheetFactView,
+  SheetGroupView,
   SheetRowView,
   SheetSectionKind,
 } from "../../generated/atlas";
@@ -36,6 +37,21 @@ export type RuleLinkTarget = {
 
 export function findHit(selected: string | undefined, rowId: string | undefined) {
   return rowId && selected === rowId ? "" : undefined;
+}
+
+export function focusCastingSource(groups: SheetGroupView[], index: number) {
+  function source(group: SheetGroupView) {
+    return (
+      group.rows.find((row) => row.navigation)?.label ??
+      group.rows.find((row) => row.label === "Tradition")?.summary_value ??
+      "Casting source"
+    );
+  }
+  const label = source(groups[index]);
+  const matches = groups.flatMap((group, at) =>
+    group.casting_mode === "focus" && source(group) === label ? [at] : [],
+  );
+  return matches.length > 1 ? `${label} (${matches.indexOf(index) + 1})` : label;
 }
 
 export function SheetLabel({

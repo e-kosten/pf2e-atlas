@@ -2171,7 +2171,7 @@ align attack and damage on wide sheets and keep them with the strike name on
 narrow sheets. The sheet distinguishes a complete weapon damage expression
 from available partial facts and an authored item's base damage. Keep Reactions
 immediately after Strikes in reading and keyboard order. Give known formulas one
-heading with a jump from the top of Inventory, and place category groups side by
+heading with a plain link from the top of Inventory, and place category groups side by
 side when space allows.
 
 Let the sheet flow within its host's one scrolling reading area. Keep the tab
@@ -2211,10 +2211,14 @@ specializations and armor to complete the entry.
 
 In Magic, read each caster’s spells by rank. Default to Prepared spells when
 preparations are available and provide a Known spells view when there is also a
-known list. Keep projected rank capacity and pooled availability on both views.
-Preserve the rank, count and expended state of each preparation. Use the
-projected casting headings as jump destinations for additional casting groups.
-Show the character’s focus pool as one inline value.
+known list. Keep projected slot capacity and pooled availability on both views.
+Preserve the rank, count and expended state of each preparation. Treat a
+confirmed cantrip preparation limit separately from slots. Give focus and
+innate spells distinct headings with plain links from the top when the
+sections are farther down. Place the known focus pool beside its spells and
+put tradition and casting attribute in supporting details. Show innate uses
+when the source states them for that spell. Use verified character values
+for any spell attack or DC readout.
 
 ### Inline checks and areas
 

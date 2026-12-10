@@ -1894,7 +1894,7 @@ test("character sheet keeps formulas together and level choices across import, p
       expect(otherBox.x).toBeGreaterThan(chefBox.x);
     }
     await activate(
-      inventory.getByRole("button", { name: "Jump to known formulas" }),
+      inventory.getByRole("link", { name: "Known formulas", exact: true }),
       info,
     );
     await expect(
@@ -1978,11 +1978,17 @@ test("Magic keeps the spell list readable and reveals preparations at their expo
       level: 7,
       money: { gp: 0, sp: null },
       focusPoints: 1,
+      focus: {
+        arcane: {
+          int: { abilityBonus: 4, proficiency: 4, focusSpells: ["Life Boost"] },
+        },
+      },
       feats: [],
       specials: [],
       spellCasters: [
         {
           name: "Wizard",
+          spellcastingType: "prepared",
           perDay: [0, 2, 1, 3, 1],
           spells: [{ spellLevel: 1, list: ["Force Barrage"] }],
           prepared: [
@@ -1990,9 +1996,11 @@ test("Magic keeps the spell list readable and reveals preparations at their expo
           ],
         },
         {
-          name: "Innate spells",
-          spells: [],
-          prepared: [{ spellLevel: 2, list: ["See the Unseen"] }],
+          name: "Gnome innate magic",
+          spellcastingType: "innate",
+          innate: true,
+          perDay: [0, 0, 2],
+          spells: [{ spellLevel: 2, list: ["See the Unseen"] }],
         },
         {
           name: "Bard",
@@ -2013,7 +2021,25 @@ test("Magic keeps the spell list readable and reveals preparations at their expo
   );
   await openCharacterSection(importer, "Magic", info);
   const magic = importer.getByRole("tabpanel", { name: "Magic" });
-  await expect(magic.getByText("Focus pool 1 point", { exact: true })).toBeVisible();
+  const focusLink = magic.getByRole("link", { name: "Focus spells", exact: true });
+  await expect(focusLink).toHaveAttribute("href", /^#/);
+  if (info.project.use.hasTouch) await activate(focusLink, info);
+  else await focusLink.press("Enter");
+  const focusHeading = magic.getByRole("heading", {
+    name: "Focus spells",
+    exact: true,
+  });
+  await expect(focusHeading).toBeFocused();
+  const focus = magic.getByRole("region", { name: "Focus spells", exact: true });
+  await expect(focus.getByText("Focus pool 1 point", { exact: true })).toBeVisible();
+  await expect(focus.getByText("Casting attribute", { exact: true })).toBeVisible();
+  await activate(magic.getByRole("link", { name: "Innate spells", exact: true }), info);
+  const innate = magic.getByRole("region", { name: "Innate spells", exact: true });
+  await expect(
+    innate.getByRole("heading", { name: "Innate spells", exact: true }),
+  ).toBeFocused();
+  await expect(innate.getByText("See the Unseen", { exact: true })).toBeVisible();
+  await expect(innate).not.toContainText(/slots|remaining|Innate Yes/);
   const preparedSpells = magic.getByRole("radio", { name: "Prepared spells" });
   const knownSpells = magic.getByRole("radio", { name: "Known spells" });
   const preparedRow = magic.locator(".actor-casting__row").filter({ hasText: "Haste" });
@@ -2022,7 +2048,7 @@ test("Magic keeps the spell list readable and reveals preparations at their expo
   await expect(magic.getByText(/Rank 4.*1 slot/)).toBeVisible();
   await activate(knownSpells.locator(".."), info);
   await expect(knownSpells).toBeChecked();
-  await expect(magic.getByText("Force Barrage", { exact: true })).toBeVisible();
+  await expect(magic.getByText("Force Barrage", { exact: true }).first()).toBeVisible();
   await expect(magic.getByText("See the Unseen", { exact: true })).toBeVisible();
   await expect(magic.getByText("Fear", { exact: true })).toBeVisible();
   await expect(magic.getByText(/\bHaste$/)).toBeHidden();
@@ -2036,7 +2062,7 @@ test("Magic keeps the spell list readable and reveals preparations at their expo
   await noPageOverflow(page);
   await activate(knownSpells.locator(".."), info);
   await expect(magic.getByText(/\bHaste$/)).toBeHidden();
-  await expect(magic.getByText("Force Barrage", { exact: true })).toBeVisible();
+  await expect(magic.getByText("Force Barrage", { exact: true }).first()).toBeVisible();
 
   const find = importer.getByRole("textbox", { name: "Find in character" });
   const results = importer.getByRole("list", { name: "Character search results" });

@@ -770,6 +770,21 @@ async fn public_pregen_sheet_is_opt_in_and_bound_to_the_root_and_generation() {
                     .as_array()
                     .unwrap()
             };
+            let divine = magic["groups"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|group| group["label"] == "Fern Divine Magic")
+                .unwrap();
+            assert_eq!(divine["casting_mode"], "prepared");
+            assert!(divine["rows"][0]["navigation"].is_object());
+            assert!(
+                !divine["rows"][0]["facts"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .any(|fact| fact["label"] == "DC" || fact["label"] == "Attack")
+            );
             let spell_ranks = ranks_for("Fern Divine Magic");
             let ranks: Vec<_> = spell_ranks
                 .iter()
@@ -794,6 +809,7 @@ async fn public_pregen_sheet_is_opt_in_and_bound_to_the_root_and_generation() {
             assert_eq!(flexible[0]["remaining_slots"], 1);
             let innate = ranks_for("Fern Innate Magic");
             assert!(innate[0].get("remaining_slots").is_none());
+            assert!(innate[0].get("capacity_kind").is_none());
             let known = innate[0]["known"].as_array().unwrap();
             for (label, expended) in [
                 ("Fern Spent Innate", Some(true)),
@@ -805,6 +821,15 @@ async fn public_pregen_sheet_is_opt_in_and_bound_to_the_root_and_generation() {
                     spell.get("expended").and_then(serde_json::Value::as_bool),
                     expended
                 );
+                match label {
+                    "Fern Spent Innate" => {
+                        assert_eq!(spell["innate_uses"], json!({"maximum":1,"remaining":0}))
+                    }
+                    "Fern Ready Innate" => {
+                        assert_eq!(spell["innate_uses"], json!({"maximum":2,"remaining":1}))
+                    }
+                    _ => assert_eq!(spell["innate_uses"], json!({"maximum":1})),
+                }
             }
             let preparations = authored_slot["prepared"].as_array().unwrap();
             assert_eq!(preparations.len(), 2);

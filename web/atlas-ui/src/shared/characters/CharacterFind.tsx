@@ -10,6 +10,8 @@ import type {
 
 import type { visibleCharacterStatus } from "./CharacterStatus";
 
+import { focusCastingSource } from "./CharacterSheetParts";
+
 export type CharacterFindMatch = {
   section: SheetSectionKind | "status";
   label: string;
@@ -35,6 +37,7 @@ function rowMatch(
   row: SheetRowView,
   section: CharacterFindMatch["section"],
   group: SheetGroupView,
+  context: string,
   aliases?: string,
 ): CharacterFindMatch | undefined {
   if (!row.occurrence_id) return undefined;
@@ -47,8 +50,9 @@ function rowMatch(
       : undefined;
   const contextValues = proficiencyCategory ? [proficiencyCategory] : choices;
   const focusPool = group.kind === "focus_pool";
-  const label =
-    row.kind === "container_metadata" || focusPool
+  const label = focusPool
+    ? "Focus pool"
+    : row.kind === "container_metadata"
       ? group.label
       : contextValues.length
         ? `${row.label} (${contextValues.join(", ")})`
@@ -56,12 +60,13 @@ function rowMatch(
   return {
     section,
     label,
-    context: focusPool ? undefined : group.label,
+    context: focusPool ? undefined : context,
     rowId: row.occurrence_id,
     resultId: row.occurrence_id,
     searchable: [
       aliases,
       focusPool && row.label,
+      focusPool && group.label,
       row.summary_value,
       row.granted_by?.label,
       row.equipment_summary?.identity,
@@ -86,9 +91,19 @@ function entries(
   for (const section of sheet.sections) {
     for (const [groupIndex, group] of section.groups.entries()) {
       const groupKey = sheetGroupKey(group.label, groupIndex);
+      const castingContext =
+        group.casting_mode === "focus"
+          ? `Focus spells · ${focusCastingSource(section.groups, groupIndex)}`
+          : group.label;
       for (const row of group.rows) {
         if (status.displacedRows.has(row)) continue;
-        const match = rowMatch(row, section.kind, group, status.checksAliases.get(row));
+        const match = rowMatch(
+          row,
+          section.kind,
+          group,
+          castingContext,
+          status.checksAliases.get(row),
+        );
         if (match) matches.push(match);
       }
       for (const [rankIndex, rank] of (group.spell_ranks ?? []).entries()) {
@@ -96,8 +111,9 @@ function entries(
           for (const [index, spell] of rank[list].entries()) {
             const rowId = spellRowId(groupKey, rankIndex, list, index);
             const context = [
-              group.label,
-              rank.label,
+              castingContext,
+              (group.casting_mode !== "focus" || rank.label !== "Focus spells") &&
+                rank.label,
               list === "prepared" && "Prepared",
               spell.expended && "Expended",
             ].filter(Boolean);

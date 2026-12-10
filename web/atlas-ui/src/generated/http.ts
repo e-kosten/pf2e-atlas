@@ -1577,6 +1577,18 @@ export interface CharacterMutationView {
   character_key: string;
 }
 
+export type SheetCastingMode = typeof SheetCastingMode[keyof typeof SheetCastingMode];
+
+
+export const SheetCastingMode = {
+  prepared: 'prepared',
+  flexible: 'flexible',
+  spontaneous: 'spontaneous',
+  innate: 'innate',
+  focus: 'focus',
+  other: 'other',
+} as const;
+
 export type SheetGroupKind = typeof SheetGroupKind[keyof typeof SheetGroupKind];
 
 
@@ -1655,16 +1667,33 @@ export interface SheetRowView {
   summary_value?: string;
 }
 
+export type SheetSpellCapacityKind = typeof SheetSpellCapacityKind[keyof typeof SheetSpellCapacityKind];
+
+
+export const SheetSpellCapacityKind = {
+  slots: 'slots',
+  cantrip_preparations: 'cantrip_preparations',
+} as const;
+
+export interface SheetInnateUsesView {
+  /** @minimum 0 */
+  maximum?: number;
+  /** @minimum 0 */
+  remaining?: number;
+}
+
 export interface SheetSpellView {
   ability_key?: string;
   /** @minimum 0 */
   count: number;
   expended?: boolean;
+  innate_uses?: SheetInnateUsesView;
   label: string;
   navigation?: RecordNavigationView;
 }
 
 export interface SheetSpellRankView {
+  capacity_kind?: SheetSpellCapacityKind;
   known: SheetSpellView[];
   label: string;
   prepared: SheetSpellView[];
@@ -1673,6 +1702,7 @@ export interface SheetSpellRankView {
 }
 
 export interface SheetGroupView {
+  casting_mode?: SheetCastingMode;
   container_id?: string;
   kind?: SheetGroupKind;
   label: string;

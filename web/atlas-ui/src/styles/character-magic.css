@@ -1,5 +1,26 @@
-.character-magic__focus-pool {
+.character-magic__caster > h4 {
+  margin: 0 0 var(--space-control);
+  font-size: var(--sheet-body-size);
+}
+
+.character-magic__caster-facts dt {
+  font-weight: 600;
+}
+
+.character-magic__section > .character-magic__caster + .character-magic__caster {
+  margin-block-start: var(--space-group);
+}
+
+.character-magic__focus-pool p {
   margin: 0;
+}
+
+.character-magic__ranks .actor-casting__row > span:only-child {
+  grid-column: 1 / -1;
+}
+
+.character-magic__focus-pool {
+  margin-block-end: var(--space-group);
   font-size: var(--sheet-body-size);
   font-variant-numeric: tabular-nums;
 }

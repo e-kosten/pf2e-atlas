@@ -1,5 +1,4 @@
-import { Button } from "antd";
-import { Fragment, useRef } from "react";
+import { Fragment } from "react";
 import type {
   SheetFactView,
   SheetGroupView,
@@ -12,7 +11,7 @@ import {
   type SheetPresentation,
 } from "./CharacterSheetParts";
 
-import { landCharacterTarget } from "./landCharacterTarget";
+import { CharacterSectionLink } from "./CharacterSectionLink";
 
 export function CharacterInventory({
   groups,
@@ -27,22 +26,15 @@ export function CharacterInventory({
       !coins.includes(group) && !loadout.includes(group) && group.kind !== "formulas",
   );
   const formulas = groups.filter((group) => group.kind === "formulas");
-  const formulaHeading = useRef<HTMLHeadingElement>(null);
+  const formulasId = `${presentation.anchorPrefix}-formulas`;
   return (
     <div className="character-inventory">
       {formulas.length > 0 && (
-        <div>
-          <Button
-            onClick={() => {
-              const heading = formulaHeading.current;
-              if (!heading) return;
-              heading.focus({ preventScroll: true });
-              landCharacterTarget(heading);
-            }}
-          >
-            Jump to known formulas
-          </Button>
-        </div>
+        <nav aria-label="Inventory sections">
+          <CharacterSectionLink targetId={formulasId}>
+            Known formulas
+          </CharacterSectionLink>
+        </nav>
       )}
       {loadout.length > 0 && (
         <div className="character-inventory__loadout">
@@ -102,12 +94,8 @@ export function CharacterInventory({
         </div>
       )}
       {formulas.length > 0 && (
-        <section aria-labelledby={`${presentation.anchorPrefix}-formulas`}>
-          <h3
-            id={`${presentation.anchorPrefix}-formulas`}
-            ref={formulaHeading}
-            tabIndex={-1}
-          >
+        <section aria-labelledby={formulasId}>
+          <h3 id={formulasId} tabIndex={-1}>
             Known formulas
           </h3>
           <div className="character-inventory__formulas">

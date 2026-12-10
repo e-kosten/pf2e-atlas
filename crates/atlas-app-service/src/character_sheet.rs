@@ -251,6 +251,7 @@ fn prepare_sheet(
     }
     sections.retain(|section| !section.groups.is_empty());
     assign_occurrence_ids(&mut sections);
+    magic::finish_sheet(&mut sections, evidence.authored);
     Ok(CharacterSheetView {
         name: actor.name.as_value().cloned().unwrap_or_default(),
         level: mechanics.level,
@@ -407,6 +408,7 @@ fn group(label: impl Into<String>, rows: Vec<SheetRowView>) -> SheetGroupView {
         container_id: None,
         rows,
         spell_ranks: Vec::new(),
+        casting_mode: None,
     }
 }
 

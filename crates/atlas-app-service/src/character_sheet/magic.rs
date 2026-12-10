@@ -1,8 +1,8 @@
 use super::*;
 use crate::presentation::{attribute_label, source_token};
 use atlas_app_model::{
-    ActorActivityKindView, ActorActivityView, RecordNavigationView, SheetSpellRankView,
-    SheetSpellView,
+    ActorActivityKindView, ActorActivityView, RecordNavigationView, SheetCastingMode,
+    SheetInnateUsesView, SheetSpellCapacityKind, SheetSpellRankView, SheetSpellView,
 };
 use atlas_foundry_model::generated::{
     ItemSourcePF2e, SpellSlotData, SpellcastingEntrySource, SpellcastingEntrySystemSource,
@@ -19,6 +19,7 @@ pub(super) struct Caster<'a> {
     extra_capacity: Vec<(i64, i64)>,
     spells: Vec<SpellOccurrence>,
     focus: bool,
+    focus_context: Option<(String, String)>,
     show_without_spells: bool,
 }
 
@@ -29,6 +30,10 @@ struct SpellOccurrence {
 }
 
 pub(super) fn assemble(casters: Vec<Caster<'_>>) -> Vec<SheetGroupView> {
+    assemble_groups(casters, true)
+}
+
+fn assemble_groups(casters: Vec<Caster<'_>>, sheet: bool) -> Vec<SheetGroupView> {
     let mut groups = Vec::new();
     for caster in casters {
         let mut ranks = BTreeMap::new();
@@ -71,6 +76,11 @@ pub(super) fn assemble(casters: Vec<Caster<'_>>) -> Vec<SheetGroupView> {
         }
 
         let typed = CastingFacts::from_entry(caster.entry);
+        let mode = if caster.focus {
+            SheetCastingMode::Focus
+        } else {
+            casting_mode(caster.entry, &typed)
+        };
         let mut facts = Vec::new();
         if !caster.focus {
             add_facts(
@@ -98,7 +108,17 @@ pub(super) fn assemble(casters: Vec<Caster<'_>>) -> Vec<SheetGroupView> {
                 facts.push(fact);
             }
         }
+        if sheet && let Some((tradition, attribute)) = caster.focus_context {
+            add_facts(
+                &mut facts,
+                [
+                    ("Tradition", Some(tradition)),
+                    ("Casting attribute", Some(attribute)),
+                ],
+            );
+        }
         let mut group = summary(&caster.label, facts);
+        group.casting_mode = sheet.then_some(mode);
         if let Some(mut header) = caster.header {
             if typed.tradition.is_some() || typed.preparation.is_some() {
                 header.facts.retain(|fact| {
@@ -112,7 +132,29 @@ pub(super) fn assemble(casters: Vec<Caster<'_>>) -> Vec<SheetGroupView> {
         ranks.sort_by_key(|(rank, _)| rank.unwrap_or(i64::MAX));
         group.spell_ranks = ranks
             .into_iter()
-            .map(|(_, mut rank)| {
+            .map(|(number, mut rank)| {
+                if sheet {
+                    if mode == SheetCastingMode::Focus && !caster.focus {
+                        rank.label = match number {
+                            Some(0) => "Focus cantrips".into(),
+                            Some(rank) => format!("Rank {rank} focus spells"),
+                            None => "Focus spells".into(),
+                        };
+                    }
+                    rank.capacity_kind = match (mode, number) {
+                        (SheetCastingMode::Prepared | SheetCastingMode::Flexible, Some(0)) => rank
+                            .slots
+                            .filter(|slots| *slots > 0)
+                            .map(|_| SheetSpellCapacityKind::CantripPreparations),
+                        (
+                            SheetCastingMode::Prepared
+                            | SheetCastingMode::Flexible
+                            | SheetCastingMode::Spontaneous,
+                            Some(1..=10),
+                        ) => Some(SheetSpellCapacityKind::Slots),
+                        _ => None,
+                    };
+                }
                 rank.known = compact_occurrences(rank.known);
                 rank.prepared = compact_occurrences(rank.prepared);
                 rank
@@ -142,6 +184,86 @@ fn bucket(
     })
 }
 
+fn casting_mode(entry: Option<&SpellcastingEntrySource>, facts: &CastingFacts) -> SheetCastingMode {
+    match facts.preparation.as_deref() {
+        Some("prepared") if entry.is_some_and(uses_rank_pool) => SheetCastingMode::Flexible,
+        Some("prepared") => SheetCastingMode::Prepared,
+        Some("spontaneous") => SheetCastingMode::Spontaneous,
+        Some("innate") => SheetCastingMode::Innate,
+        Some("focus") => SheetCastingMode::Focus,
+        _ => SheetCastingMode::Other,
+    }
+}
+
+pub(super) fn finish_sheet(sections: &mut [SheetSectionView], authored: bool) {
+    if let Some(magic) = sections
+        .iter_mut()
+        .find(|section| section.kind == SheetSectionKind::Magic)
+    {
+        let has_pool = magic
+            .groups
+            .iter()
+            .any(|group| group.kind == Some(SheetGroupKind::FocusPool));
+        for group in &mut magic.groups {
+            let Some(mode) = group.casting_mode else {
+                continue;
+            };
+            let special = matches!(mode, SheetCastingMode::Focus | SheetCastingMode::Innate);
+            // Allocate IDs before hiding repeated facts so subsequent rows retain their addresses.
+            group.rows.retain(|row| {
+                !(has_pool && row.label == "Focus points"
+                    || special && matches!(row.label.as_str(), "Innate" | "Casting type"))
+            });
+            for row in &mut group.rows {
+                if row.label == "Focus points" {
+                    row.label = "Recorded focus points".into();
+                }
+            }
+        }
+    }
+    if authored {
+        place_published_focus_pool(sections);
+    }
+}
+
+fn place_published_focus_pool(sections: &mut [SheetSectionView]) {
+    let Some(magic) = sections.iter().position(|section| {
+        section.kind == SheetSectionKind::Magic
+            && section.groups.iter().any(|group| {
+                group.casting_mode == Some(SheetCastingMode::Focus) && !group.spell_ranks.is_empty()
+            })
+    }) else {
+        return;
+    };
+    let Some(profile) = sections
+        .iter_mut()
+        .find(|section| section.kind == SheetSectionKind::Profile)
+    else {
+        return;
+    };
+    let Some(group) = profile
+        .groups
+        .iter_mut()
+        .find(|group| group.label == "Character details")
+    else {
+        return;
+    };
+    let Some(index) = group
+        .rows
+        .iter()
+        .position(|row| row.label == "Focus Points")
+    else {
+        return;
+    };
+    let points = group.rows.remove(index);
+    profile.groups.retain(|group| !group.rows.is_empty());
+    sections[magic].groups.push(typed_group(
+        SheetGroupKind::FocusPool,
+        "Recorded focus points",
+        vec![points],
+    ));
+}
+
 fn uses_rank_pool(entry: &SpellcastingEntrySource) -> bool {
     let Some(preparation) = entry
         .system
@@ -166,7 +288,10 @@ fn uses_rank_pool(entry: &SpellcastingEntrySource) -> bool {
 // browser loaders and this raw report supply occurrences to the rank assembler.
 pub(super) fn groups(sheet: &PathbuilderSheet, abilities: &AbilityKeys<'_>) -> Vec<SheetGroupView> {
     let mut groups = focus_pool(sheet).into_iter().collect::<Vec<_>>();
-    groups.extend(assemble(import_casters(sheet, None, Some(abilities))));
+    groups.extend(assemble_groups(
+        import_casters(sheet, None, Some(abilities)),
+        false,
+    ));
     groups
 }
 
@@ -299,12 +424,11 @@ fn import_casters<'a>(
                     ("Item bonus", signed(&focus.item_bonus)),
                 ],
             );
+            let tradition = sentence_case(typed.tradition.as_deref().unwrap_or(tradition));
+            let attribute = attribute_label(typed.key_ability.as_deref().unwrap_or(attribute));
             casters.push(Caster {
-                label: format!(
-                    "{} focus · {}",
-                    sentence_case(typed.tradition.as_deref().unwrap_or(tradition)),
-                    attribute_label(typed.key_ability.as_deref().unwrap_or(attribute))
-                ),
+                label: format!("{tradition} focus · {attribute}"),
+                focus_context: Some((tradition, attribute.into())),
                 facts,
                 spells: casts,
                 focus: true,
@@ -342,6 +466,7 @@ fn import_spells<'a>(
                     ability_key: spell.ability_key.clone(),
                     navigation: None,
                     expended: None,
+                    innate_uses: None,
                 },
             }
         })
@@ -365,6 +490,7 @@ fn source_spell(
                 .map(|key| (*key).into()),
             navigation: None,
             expended: None,
+            innate_uses: None,
         },
     }
 }
@@ -393,10 +519,15 @@ pub(super) fn published<'a>(
         let known = spells.extract_if(.., |spell| {
             spell.casting_entry.as_ref() == Some(&activity.navigation)
         });
+        let mut header = pregen::activity_row(activity);
+        // Foundry builds PC totals during preparation. These item fields carry NPC totals.
+        header
+            .facts
+            .retain(|fact| !matches!(fact.label.as_str(), "Attack" | "DC" | "Focus pool"));
         casters.push(Caster {
             label: activity.title.clone(),
             entry,
-            header: Some(pregen::activity_row(activity)),
+            header: Some(header),
             spells: published_occurrences(record, known, entry),
             show_without_spells: true,
             ..Default::default()
@@ -479,25 +610,28 @@ fn published_occurrences<'a>(
         } else {
             spell.casting_ranks.iter().copied().map(Some).collect()
         };
-        let expended = if innate && !cantrip {
-            innate_expended(record.node_at(&spell.navigation.owners))
+        let innate_uses = if innate && !cantrip {
+            innate_usage(record.node_at(&spell.navigation.owners))
         } else {
             None
         };
+        let expended = innate_uses.and_then(|uses| uses.remaining.map(|remaining| remaining == 0));
         for rank in ranks {
-            occurrences.push(published_spell(
+            let mut occurrence = published_spell(
                 spell,
                 if cantrip { Some(0) } else { rank },
                 rank,
                 false,
                 expended,
-            ));
+            );
+            occurrence.spell.innate_uses = innate_uses;
+            occurrences.push(occurrence);
         }
     }
     occurrences
 }
 
-fn innate_expended(spell: Option<SourceNodeView<'_>>) -> Option<bool> {
+fn innate_usage(spell: Option<SourceNodeView<'_>>) -> Option<SheetInnateUsesView> {
     let SourceNodeView::Item(ItemSourceView::SpellSource(spell)) = spell? else {
         return None;
     };
@@ -508,10 +642,10 @@ fn innate_expended(spell: Option<SourceNodeView<'_>>) -> Option<bool> {
         .as_value()?
         .uses
         .as_value()?;
-    uses.value
-        .as_value()?
-        .as_u64()
-        .map(|remaining| remaining == 0)
+    let count = |value: &serde_json::Number| u32::try_from(value.as_u64()?).ok();
+    let remaining = uses.value.as_value().and_then(count);
+    let maximum = uses.max.as_value().and_then(count);
+    (remaining.is_some() || maximum.is_some()).then_some(SheetInnateUsesView { remaining, maximum })
 }
 
 fn published_spell(
@@ -534,6 +668,7 @@ fn published_spell(
             ability_key: None,
             navigation: Some(navigation),
             expended,
+            innate_uses: None,
         },
     }
 }
@@ -656,6 +791,7 @@ pub(super) fn empty_rank(rank: Option<i64>) -> SheetSpellRankView {
         label,
         slots: None,
         remaining_slots: None,
+        capacity_kind: None,
         known: Vec::new(),
         prepared: Vec::new(),
     }
@@ -697,6 +833,94 @@ mod tests {
         },
     };
     use serde_json::json;
+
+    #[test]
+    fn projects_capacity_by_casting_mode_while_preserving_reported_counts() {
+        let json = serde_json::json!({
+            "success": true,
+            "build": {
+                "name": "Atlas", "level": 4,
+                "spellCasters": [
+                    {"name":"Prepared", "spellcastingType":"prepared", "perDay":[5,2],
+                     "spells":[{"spellLevel":0,"list":["Light"]}]},
+                    {"name":"Spontaneous", "spellcastingType":"spontaneous", "perDay":[5,2],
+                     "spells":[{"spellLevel":0,"list":["Light"]}]},
+                    {"name":"Innate", "spellcastingType":"innate", "innate":true, "perDay":[0,2],
+                     "spells":[{"spellLevel":0,"list":["Light"]},{"spellLevel":1,"list":["Fear"]}]}
+                ],
+            },
+        });
+        let sheet = read_sheet(&json.to_string()).unwrap();
+        let model = normalize::pathbuilder(&sheet, None, None).unwrap();
+        let mut sections = vec![section(
+            SheetSectionKind::Magic,
+            assemble(imported(&sheet, &model)),
+        )];
+        assign_occurrence_ids(&mut sections);
+        finish_sheet(&mut sections, false);
+        let prepared = &sections[0].groups;
+        assert_eq!(
+            prepared[0].spell_ranks[0].capacity_kind,
+            Some(SheetSpellCapacityKind::CantripPreparations)
+        );
+        assert_eq!(
+            prepared[0].spell_ranks[1].capacity_kind,
+            Some(SheetSpellCapacityKind::Slots)
+        );
+        assert!(prepared[1].spell_ranks[0].capacity_kind.is_none());
+        assert_eq!(
+            prepared[1].spell_ranks[1].capacity_kind,
+            Some(SheetSpellCapacityKind::Slots)
+        );
+        assert!(
+            prepared[2]
+                .spell_ranks
+                .iter()
+                .all(|rank| rank.capacity_kind.is_none())
+        );
+        assert!(prepared[2].spell_ranks[1].known[0].innate_uses.is_none());
+        assert!(prepared[2].rows.iter().all(|row| row.label != "Innate"));
+
+        let report = groups(&sheet, &AbilityKeys::new());
+        assert_eq!(report[2].spell_ranks[1].slots, Some(2));
+        assert!(report.iter().all(|group| group.casting_mode.is_none()));
+        assert!(report[2].spell_ranks[1].capacity_kind.is_none());
+    }
+
+    #[test]
+    fn moves_published_focus_after_assigning_original_occurrence_ids() {
+        let mut focus = group(
+            "Focus entry",
+            vec![compact_row("Tradition", Some("Occult".into()), Vec::new())],
+        );
+        focus.casting_mode = Some(SheetCastingMode::Focus);
+        focus.spell_ranks.push(empty_rank(Some(1)));
+        let mut sections = vec![
+            section(
+                SheetSectionKind::Profile,
+                vec![group(
+                    "Character details",
+                    vec![
+                        compact_row("Focus Points", Some("1".into()), Vec::new()),
+                        compact_row("Resolve", Some("2".into()), Vec::new()),
+                    ],
+                )],
+            ),
+            section(SheetSectionKind::Magic, vec![focus]),
+        ];
+        assign_occurrence_ids(&mut sections);
+        let focus_id = sections[0].groups[0].rows[0].occurrence_id.clone();
+        let resolve_id = sections[0].groups[0].rows[1].occurrence_id.clone();
+        place_published_focus_pool(&mut sections);
+
+        assert_eq!(sections[0].groups[0].rows[0].occurrence_id, resolve_id);
+        assert_eq!(sections[1].groups[0].label, "Focus entry");
+        assert_eq!(sections[1].groups[1].rows[0].occurrence_id, focus_id);
+        assert_eq!(
+            sections[1].groups[1].rows[0].summary_value.as_deref(),
+            Some("1")
+        );
+    }
 
     #[test]
     fn magic_uses_typed_casting_facts_and_groups_identical_prepared_slots() {

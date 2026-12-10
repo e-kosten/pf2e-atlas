@@ -33,7 +33,8 @@ import { restoreOverlayFocus } from "../ui/overlays/restoreOverlayFocus";
 
 import { CharacterSheetNavigation } from "./CharacterSheetNavigation";
 import { landCharacterTarget } from "./landCharacterTarget";
-import { CharacterSpellRanks, type SpellList } from "./CharacterSpellRanks";
+import { CharacterMagic } from "./CharacterMagic";
+import type { SpellList } from "./CharacterSpellRanks";
 import { CharacterCompanions } from "./CharacterCompanions";
 import { CharacterInventory } from "./CharacterInventory";
 import { CharacterProficiencies } from "./CharacterProficiencies";
@@ -382,14 +383,18 @@ export function CharacterSheet({
     if (kind === "progression") return <CharacterProgression {...presentation} />;
     if (kind === "proficiencies") return <CharacterProficiencies {...presentation} />;
     if (kind === "companions") return <CharacterCompanions {...presentation} />;
+    if (kind === "magic")
+      return (
+        <CharacterMagic
+          {...presentation}
+          views={new Map(selectedSpellViews)}
+          selectView={selectSpellView}
+        />
+      );
     const indexed = groups.map((group, index) => ({
       group,
       key: sheetGroupKey(group.label, index),
     }));
-    const casters =
-      kind === "magic" ? indexed.filter(({ group }) => group.spell_ranks?.length) : [];
-    const castViews = new Map(selectedSpellViews);
-
     function renderGroup({ group, key }: (typeof indexed)[number]) {
       const rows =
         kind === "stats" && status.displacedRows.size > 0
@@ -407,21 +412,7 @@ export function CharacterSheet({
           highlightedRowId={highlightedRowId}
           actionGroup={kind === "actions"}
           checksGroup={kind === "stats"}
-          headingId={casters.length > 1 ? `${anchorPrefix}-caster-${key}` : undefined}
-        >
-          {group.spell_ranks?.length ? (
-            <CharacterSpellRanks
-              groupKey={key}
-              anchorPrefix={anchorPrefix}
-              highlightedRowId={highlightedRowId}
-              ranks={group.spell_ranks}
-              links={links}
-              generation={generation}
-              list={castViews.get(key)}
-              onListChange={(list) => selectSpellView(key, list)}
-            />
-          ) : null}
-        </SheetGroup>
+        />
       );
     }
 
@@ -450,28 +441,6 @@ export function CharacterSheet({
 
     return (
       <div className={`character-sheet__groups character-sheet__groups--${kind}`}>
-        {casters.length > 1 && (
-          <nav aria-label="Casting sections" className="character-magic__jumps">
-            {casters.slice(1).map(({ group, key }, index) => (
-              <Button
-                key={key}
-                onClick={() => {
-                  const heading = sheetRoot.current?.ownerDocument.getElementById(
-                    `${anchorPrefix}-caster-${key}`,
-                  );
-                  if (!heading) return;
-                  heading.focus({ preventScroll: true });
-                  landCharacterTarget(heading);
-                }}
-              >
-                {group.label}
-                {casters.filter((caster) => caster.group.label === group.label).length >
-                  1 &&
-                  ` (${casters.slice(0, index + 2).filter((caster) => caster.group.label === group.label).length})`}
-              </Button>
-            ))}
-          </nav>
-        )}
         <div className="character-sheet__group-stack">{indexed.map(renderGroup)}</div>
       </div>
     );
@@ -720,41 +689,16 @@ function SheetGroup({
   group,
   links,
   generation,
-  children,
   anchorPrefix,
   onRuleTarget,
   actionGroup,
   highlightedRowId,
   checksGroup,
-  headingId,
 }: SheetPresentation & {
   group: SheetGroupView;
   actionGroup: boolean;
   checksGroup: boolean;
-  headingId?: string;
-  children?: ReactNode;
 }) {
-  if (group.kind === "focus_pool") {
-    const points = group.rows[0]?.summary_value;
-    if (points === undefined) return null;
-    return (
-      <p
-        className="character-magic__focus-pool"
-        data-character-find-hit={findHit(
-          highlightedRowId,
-          group.rows[0]?.occurrence_id,
-        )}
-        id={
-          group.rows[0]?.occurrence_id
-            ? `${anchorPrefix}-${group.rows[0].occurrence_id}`
-            : undefined
-        }
-        tabIndex={-1}
-      >
-        <strong>{group.label}</strong> {points} {points === "1" ? "point" : "points"}
-      </p>
-    );
-  }
   const lore = checksGroup && group.label === "Lore";
   const skills = group.kind === "skills" || lore;
   const quickChecks =
@@ -799,13 +743,7 @@ function SheetGroup({
       }
     >
       {!quickChecks && (
-        <h3
-          className={skills ? "sr-only" : undefined}
-          id={headingId}
-          tabIndex={headingId ? -1 : undefined}
-        >
-          {group.label}
-        </h3>
+        <h3 className={skills ? "sr-only" : undefined}>{group.label}</h3>
       )}
       {strikes && (
         <div className="character-sheet__strike-labels" aria-hidden="true">
@@ -824,7 +762,6 @@ function SheetGroup({
             {items}
           </ul>
         ))}
-      {children}
     </section>
   );
 }
