@@ -119,8 +119,10 @@ action. Product documents disallow child frames. Settings displays stored
 reference metadata and the bundled source pin. The bundled setup child checks
 the offered workspace identity, published generation and requested
 configuration under setup and publication ownership before updating the
-current-format workspace. The host owns the job across all windows and
-reconciles the committed generation after it ends. A generation change tells
+current-format workspace. The host owns one active setup job across all windows
+and setup entry points. A staged command checks the workspace selection before
+claiming the job. The same job owns cancellation and the child pipe until
+completion. The host reconciles the committed generation after it ends. A generation change tells
 mounted product views to refresh reference queries in place. Asset repairs
 with the same generation refresh readiness. The bundled surface handles first
 launch, workspace upgrades and recovery. Terminal access remains available

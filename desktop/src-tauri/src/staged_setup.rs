@@ -1,5 +1,6 @@
 //! Desktop setup jobs and the narrow product document attachment.
 use crate::bootstrap_jobs::{Attempt, BootstrapJob, Update as BootstrapUpdate};
+use crate::setup_jobs::{CancelBy, Cancellation, Identity, SetupJob};
 
 use std::{
     collections::HashMap,
@@ -46,8 +47,6 @@ struct SettingsRequest {
 #[derive(Clone, Default, Serialize)]
 struct SetupState {
     job: usize,
-    #[serde(skip)]
-    bootstrap_attempt: Option<Attempt>,
     sequence: usize,
     status: Status,
     progress: Option<Value>,
@@ -91,13 +90,6 @@ impl StagedSetup {
     fn begin_broadcast(&self) {
         // Requests arriving while we read and deliver the snapshot need a trailing broadcast.
         self.broadcast_pending.store(false, Ordering::Release);
-    }
-
-    pub fn active(&self) -> bool {
-        matches!(
-            lock(&self.state).status,
-            Status::Running | Status::Cancelling
-        )
     }
 
     pub fn offer_resume(&self) {
@@ -497,32 +489,20 @@ fn store_reference(
     }
 }
 
-fn cancel(app: &AppHandle, expected_job: usize) -> Result<(), String> {
-    if cancel_matching(app, |state| state.job == expected_job) {
-        Ok(())
-    } else {
-        Err("This setup action belongs to an earlier job.".into())
-    }
-}
-
-pub fn cancel_bootstrap(app: &AppHandle, attempt: Attempt) -> bool {
-    cancel_matching(app, |state| state.bootstrap_attempt == Some(attempt))
-}
-
-fn cancel_matching(app: &AppHandle, matches: impl FnOnce(&SetupState) -> bool) -> bool {
+pub(crate) fn cancel(app: &AppHandle, request: CancelBy) -> bool {
     let desktop = app.state::<Desktop>();
+    let job = match desktop.setup_jobs.cancel(request) {
+        Cancellation::Rejected => return false,
+        Cancellation::Accepted => return true,
+        Cancellation::Staged(job) => job,
+    };
     {
         let mut state = lock(&desktop.staged_setup.state);
-        if !matches(&state) {
-            return false;
-        }
-        if state.status != Status::Running {
+        if state.job != job || state.status != Status::Running {
             return true;
         }
         state.status = Status::Cancelling;
         state.sequence += 1;
-        desktop.cancel_requested.store(true, Ordering::Release);
-        lock(&desktop.setup_pipe).take();
     }
     broadcast(app);
     true
@@ -542,17 +522,47 @@ enum Start {
     },
 }
 
-fn begin(app: &AppHandle, start: Start) -> Result<Option<ReferenceJob>, String> {
-    let desktop = app.state::<Desktop>();
+struct AdmittedSetup {
+    lease: SetupJob,
+    job: Job,
+    defer_launch: bool,
+}
+
+fn begin(
+    app: &AppHandle,
+    start: Start,
+    stage: SetupStage,
+    authorized: impl FnOnce() -> bool,
+) -> Result<AdmittedSetup, String> {
+    begin_setup(
+        &app.state::<Desktop>(),
+        start,
+        stage,
+        || Ok(crate::workspace_switch::load(app)?.pending.is_some()),
+        authorized,
+    )
+}
+
+fn begin_setup(
+    desktop: &Desktop,
+    start: Start,
+    stage: SetupStage,
+    preflight: impl FnOnce() -> Result<bool, String>,
+    authorized: impl FnOnce() -> bool,
+) -> Result<AdmittedSetup, String> {
     let _operation = desktop
         .operation
         .try_lock()
         .map_err(|_| "Atlas is already working.")?;
-    let mut state = lock(&desktop.staged_setup.state);
     let stale = || "Atlas setup state changed. Try again.".to_owned();
-    if matches!(state.status, Status::Running | Status::Cancelling) {
+    if desktop.setup_jobs.active() || desktop.quitting.load(Ordering::Acquire) {
         return Err(stale());
     }
+    let defer_launch = preflight()?;
+    if !authorized() {
+        return Err(stale());
+    }
+    let mut state = lock(&desktop.staged_setup.state);
     let bootstrap_attempt = match &start {
         Start::Bootstrap(attempt) => Some(*attempt),
         _ => None,
@@ -626,14 +636,13 @@ fn begin(app: &AppHandle, start: Start) -> Result<Option<ReferenceJob>, String> 
             })
         }
     };
-    if desktop.quitting.load(Ordering::Acquire) {
-        return Err("Atlas setup state changed. Try again.".into());
-    }
-    desktop.cancel_requested.store(false, Ordering::Release);
     let job = state.job + 1;
+    let lease = desktop.setup_jobs.claim(Identity::Staged {
+        job,
+        bootstrap: bootstrap_attempt,
+    })?;
     *state = SetupState {
         job,
-        bootstrap_attempt,
         sequence: state.sequence + 1,
         status: Status::Running,
         reference_job: reference.is_some(),
@@ -644,7 +653,11 @@ fn begin(app: &AppHandle, start: Start) -> Result<Option<ReferenceJob>, String> 
         pending_refresh: state.pending_refresh.take(),
         ..Default::default()
     };
-    Ok(reference)
+    Ok(AdmittedSetup {
+        lease,
+        job: reference.map_or(Job::Staged(stage), |job| Job::Reference(Box::new(job))),
+        defer_launch,
+    })
 }
 
 pub fn from_bootstrap(
@@ -653,8 +666,10 @@ pub fn from_bootstrap(
     stage: SetupStage,
     local: bool,
 ) -> Result<String, Value> {
-    begin(&app, Start::Bootstrap(job.attempt()))?;
-    run(app, Some(job), Job::Staged(stage), local)?;
+    let setup = begin(&app, Start::Bootstrap(job.attempt()), stage, || {
+        lock(&app.state::<Desktop>().bootstrap_jobs).owns_prepare(&job)
+    })?;
+    run(app, Some(job), setup, local)?;
     Ok("Your workspace is ready.".into())
 }
 
@@ -666,19 +681,24 @@ struct ReferenceJob {
 
 enum Job {
     Staged(SetupStage),
-    Reference(ReferenceJob),
+    Reference(Box<ReferenceJob>),
 }
 
 fn run(
     app: AppHandle,
     bootstrap: Option<BootstrapJob>,
-    job: Job,
+    setup: AdmittedSetup,
     local: bool,
 ) -> Result<(), Value> {
+    let AdmittedSetup {
+        lease,
+        job,
+        defer_launch,
+    } = setup;
+    let token = lease.token();
     broadcast(&app);
     let (published, receipts) = mpsc::channel();
     let (completed, completion) = mpsc::channel();
-    let defer_launch = crate::workspace_switch::load(&app)?.pending.is_some();
     let opening_task = bootstrap
         .as_ref()
         .filter(|_| !defer_launch)
@@ -719,6 +739,9 @@ fn run(
         local,
         move |event| {
             let desktop = progress_app.state::<Desktop>();
+            if !desktop.setup_jobs.running(token) {
+                return;
+            }
             if event["phase"] == "saved_writes_paused" {
                 let _ = run_on_main(&progress_app, |app| refresh_product(app, true));
             }
@@ -742,20 +765,18 @@ fn run(
                 let _ = completed.send(receipt);
             }
         },
-        |pipe| {
-            let desktop = app.state::<Desktop>();
-            let mut held = lock(&desktop.setup_pipe);
-            if !desktop.cancel_requested.load(Ordering::Acquire)
-                && !desktop.quitting.load(Ordering::Acquire)
-            {
-                *held = Some(pipe);
-            }
-        },
+        |pipe| lease.attach(pipe),
     );
     let desktop = app.state::<Desktop>();
-    lock(&desktop.setup_pipe).take();
+    let cancelled = lease.finish_child();
     if let Job::Reference(reference) = job {
-        finish_reference(&app, reference, &result, completion.try_recv().ok());
+        finish_reference(
+            &app,
+            *reference,
+            &result,
+            completion.try_recv().ok(),
+            cancelled,
+        );
         return result;
     }
     let opening_result = opening_task
@@ -778,8 +799,8 @@ fn run(
         state.status = match &result {
             Ok(()) => Status::Idle,
             Err(_) if semantic_ready => Status::Idle,
-            Err(_) if can_resume && state.status == Status::Cancelling => Status::Available,
-            Err(_) if state.status == Status::Cancelling => Status::Idle,
+            Err(_) if can_resume && cancelled => Status::Available,
+            Err(_) if cancelled => Status::Idle,
             Err(_) => Status::Failed,
         };
         state.can_resume = can_resume;
@@ -820,6 +841,7 @@ fn finish_reference(
     job: ReferenceJob,
     result: &Result<(), Value>,
     receipt: Option<ReferenceRefreshResult>,
+    cancelled: bool,
 ) {
     let ReferenceJob { before, models, .. } = job;
     let current_status = process::reference_status(app).ok();
@@ -833,7 +855,7 @@ fn finish_reference(
         let current = lock(&desktop.launcher);
         let launcher = current.as_ref().map(|launcher| launcher.ready.clone());
         let mut state = lock(&desktop.staged_setup.state);
-        let cancelled = state.status == Status::Cancelling
+        let cancelled = cancelled
             || result
                 .as_ref()
                 .err()
@@ -1049,7 +1071,9 @@ pub async fn desktop_setup_action(
         return Err("This setup action belongs to an earlier Atlas view.".into());
     }
     if matches!(action, SetupAction::Cancel) {
-        return cancel(&app, job).map(|()| None);
+        return cancel(&app, CancelBy::Staged(job))
+            .then_some(None)
+            .ok_or_else(|| "This setup action belongs to an earlier job.".into());
     }
     if matches!(action, SetupAction::ReadReferenceStatus) {
         load_reference(&app, true);
@@ -1071,9 +1095,23 @@ pub async fn desktop_setup_action(
     } else {
         Start::Resume { job, local }
     };
-    let job = begin(&app, start)?.map_or(Job::Staged(SetupStage::Resume), Job::Reference);
+    let admission_app = app.clone();
+    let setup = tauri::async_runtime::spawn_blocking(move || {
+        begin(&admission_app, start, SetupStage::Resume, || {
+            let desktop = admission_app.state::<Desktop>();
+            let current = lock(&desktop.launcher)
+                .as_ref()
+                .map(|launcher| launcher.ready.instance.clone());
+            current.as_deref() == Some(&instance)
+                && desktop
+                    .staged_setup
+                    .authorize_document(&window, &instance, &token)
+        })
+    })
+    .await
+    .map_err(display)??;
     tauri::async_runtime::spawn_blocking(move || {
-        let _ = run(app, None, job, local);
+        let _ = run(app, None, setup, local);
     });
     Ok(None)
 }
@@ -1161,6 +1199,40 @@ pub(crate) fn owns_document(window: &WebviewWindow, instance: &str, token: &str)
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_failed_workspace_preflight_leaves_the_same_job_available_to_retry() {
+        let desktop = Desktop::default();
+        let start = || {
+            Start::Bootstrap(Attempt {
+                generation: 1,
+                id: 2,
+            })
+        };
+        let before = lock(&desktop.staged_setup.state).job;
+        let result = begin_setup(
+            &desktop,
+            start(),
+            SetupStage::FirstRun,
+            || Err("selection unavailable".into()),
+            || true,
+        );
+        assert_eq!(result.err().as_deref(), Some("selection unavailable"));
+        assert!(!desktop.setup_jobs.active());
+        assert_eq!(lock(&desktop.staged_setup.state).job, before);
+        assert!(desktop.operation.try_lock().is_ok());
+
+        let admitted = begin_setup(
+            &desktop,
+            start(),
+            SetupStage::FirstRun,
+            || Ok(true),
+            || true,
+        )
+        .unwrap();
+        assert!(admitted.defer_launch);
+        assert!(desktop.setup_jobs.active());
+    }
 
     #[test]
     fn progress_bursts_share_a_snapshot_and_changes_during_delivery_get_another() {

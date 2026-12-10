@@ -13,6 +13,7 @@ mod mac_opening_cover;
 mod opening;
 mod process;
 mod settings;
+mod setup_jobs;
 #[cfg(all(debug_assertions, target_os = "macos"))]
 mod smoke;
 mod staged_setup;
@@ -40,7 +41,7 @@ use std::{
 
 use atlas_desktop_protocol::{EntityLink, WorkspaceProbe, WorkspaceStatus};
 use bootstrap_jobs::{
-    Action as BootstrapAction, Attempt, BootstrapJob, BootstrapJobs, Update as BootstrapUpdate,
+    Action as BootstrapAction, BootstrapJob, BootstrapJobs, Update as BootstrapUpdate,
 };
 mod copy_link;
 use process::Launcher;
@@ -67,9 +68,7 @@ struct Desktop {
     updates: updates::Updates,
     staged_setup: staged_setup::StagedSetup,
     launcher: Mutex<Option<Launcher>>,
-    setup_pipe: Mutex<Option<std::process::ChildStdin>>,
-    ordinary_setup: Mutex<Option<Attempt>>,
-    cancel_requested: AtomicBool,
+    setup_jobs: setup_jobs::SetupJobs,
     links: Mutex<VecDeque<String>>,
     focus_order: Mutex<Vec<String>>,
     context_link: Mutex<Option<tab_links::Link>>,
@@ -286,8 +285,7 @@ async fn recover_workspace(
             );
         }
         if lock(&desktop.launcher).is_some()
-            || desktop.staged_setup.active()
-            || lock(&desktop.ordinary_setup).is_some()
+            || desktop.setup_jobs.active()
             || (desktop.workspace_route.index().is_ok()
                 && workspace_switch::recovery_info(&app).is_none())
         {
@@ -544,7 +542,7 @@ fn prepare_bootstrap(
         .operation
         .try_lock()
         .map_err(|_| "Atlas is already working.")?;
-    if desktop.staged_setup.active() {
+    if desktop.setup_jobs.active() {
         return Err("Atlas setup is already running.".into());
     }
     let probe = process::probe(app)?;
@@ -557,11 +555,13 @@ fn prepare_bootstrap(
         }
         process::wait_for_upgrade(app)?;
     }
-    {
-        let mut owner = lock(&desktop.ordinary_setup);
-        desktop.cancel_requested.store(false, Ordering::Release);
-        *owner = Some(job.attempt());
+    if !lock(&desktop.bootstrap_jobs).owns_prepare(job) {
+        return Err("This setup belongs to an earlier Atlas view.".into());
     }
+    let setup = desktop
+        .setup_jobs
+        .claim(setup_jobs::Identity::Ordinary(job.attempt()))?;
+    let token = setup.token();
     let progress_job = job.clone();
     let result = process::setup(
         app,
@@ -572,23 +572,19 @@ fn prepare_bootstrap(
         },
         !upgrade && local,
         move |event| {
-            progress_job.update(BootstrapUpdate::Progress(event));
-        },
-        |_| {},
-        |pipe| {
-            let mut held = lock(&desktop.setup_pipe);
-            if !desktop.cancel_requested.load(Ordering::Acquire)
-                && !desktop.quitting.load(Ordering::Acquire)
+            if progress_job
+                .window
+                .state::<Desktop>()
+                .setup_jobs
+                .running(token)
             {
-                *held = Some(pipe);
+                progress_job.update(BootstrapUpdate::Progress(event));
             }
         },
+        |_| {},
+        |pipe| setup.attach(pipe),
     );
-    {
-        let mut owner = lock(&desktop.ordinary_setup);
-        lock(&desktop.setup_pipe).take();
-        *owner = None;
-    }
+    setup.finish_child();
     result?;
     if upgrade
         && !matches!(
@@ -623,17 +619,9 @@ fn cancel_setup(
     if !lock(&desktop.bootstrap_jobs).owns_prepare(&job) {
         return Err("This cancellation belongs to an earlier Atlas setup.".into());
     }
-    let attempt = job.attempt();
-    if staged_setup::cancel_bootstrap(&app, attempt) {
-        return Ok(());
-    }
-    let owner = lock(&desktop.ordinary_setup);
-    if *owner != Some(attempt) {
-        return Err("This cancellation belongs to an earlier Atlas setup.".into());
-    }
-    desktop.cancel_requested.store(true, Ordering::Release);
-    lock(&desktop.setup_pipe).take();
-    Ok(())
+    staged_setup::cancel(&app, setup_jobs::CancelBy::Bootstrap(job.attempt()))
+        .then_some(())
+        .ok_or_else(|| "This cancellation belongs to an earlier Atlas setup.".into())
 }
 
 fn refresh_product(app: &AppHandle, semantic_only: bool) {
@@ -1506,8 +1494,8 @@ fn main() {
             tauri::RunEvent::Exit => {
                 let desktop = app.state::<Desktop>();
                 desktop.quitting.store(true, Ordering::Release);
+                desktop.setup_jobs.shutdown();
                 lock(&desktop.launcher).take();
-                lock(&desktop.setup_pipe).take();
             }
             #[cfg(target_os = "macos")]
             tauri::RunEvent::Reopen {
