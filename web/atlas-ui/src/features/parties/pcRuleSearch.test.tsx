@@ -10,7 +10,7 @@ import {
 } from "@testing-library/react";
 import { App, ConfigProvider, Grid } from "antd";
 import { AtlasApiError } from "../../api/apiError";
-import { useContext, useState, type ReactNode } from "react";
+import { createRef, useContext, useState, type ReactNode } from "react";
 import type {
   CharacterSheetResponse,
   PathbuilderPreviewView,
@@ -20,6 +20,7 @@ import type {
   SearchResultsPage,
 } from "../../generated/atlas";
 import { CharacterSheet } from "../../shared/characters/CharacterSheet";
+import type { EncounterSheetHp } from "../../shared/characters/CharacterStatus";
 import { SavedWritesPaused } from "../../shared/feedback/SavedWritesPaused";
 import { SearchProfileContext } from "../../shared/search/SearchProfileContext";
 import { detailFixture, summaryFixture } from "../../test/fixtures";
@@ -332,12 +333,12 @@ it.each([
 );
 
 it.each([
-  { before: ["Alarm", "Fear"], after: ["Alarm", "Fear"], expanded: "true" },
-  { before: ["Alarm", "Fear"], after: ["Fear", "Alarm"], expanded: "false" },
-  { before: ["Alarm", "Alarm"], after: ["Alarm", "Alarm"], expanded: "false" },
+  { before: ["Alarm", "Fear"], after: ["Alarm", "Fear"], kept: true },
+  { before: ["Alarm", "Fear"], after: ["Fear", "Alarm"], kept: false },
+  { before: ["Alarm", "Alarm"], after: ["Alarm", "Alarm"], kept: false },
 ])(
-  "keeps only identifiable preparations open when $before refreshes to $after",
-  async ({ before, after, expanded }) => {
+  "keeps the known view only for an identifiable caster when $before refreshes to $after",
+  async ({ before, after, kept }) => {
     const client = new QueryClient();
     const next = { ...character, character_key: "next", name: "New character" };
     const magicSheet = (
@@ -385,11 +386,12 @@ it.each([
       </Harness>
     );
     const view = render(pageFor(character.character_key));
-    const panels = () => screen.getAllByRole("button", { name: "Prepared spells" });
+    const prepared = () => screen.getAllByRole("radio", { name: "Prepared spells" });
     fireEvent.click(await screen.findByRole("tab", { name: "Magic" }));
-    fireEvent.keyDown(panels()[1], { key: " " });
-    expect(panels()[0]).toHaveAttribute("aria-expanded", "false");
-    expect(panels()[1]).toHaveAttribute("aria-expanded", "true");
+    expect(prepared()[0]).toBeChecked();
+    expect(prepared()[1]).toBeChecked();
+    fireEvent.click(screen.getAllByRole("radio", { name: "Known spells" })[1]);
+    expect(prepared()[1]).not.toBeChecked();
 
     const revised = { ...character, character_revision: 5 };
     let finish!: (value: ReturnType<typeof magicSheet>) => void;
@@ -408,20 +410,133 @@ it.each([
       "aria-selected",
       "true",
     );
-    expect(panels()[1]).toHaveAttribute("aria-expanded", "true");
+    expect(prepared()[1]).not.toBeChecked();
     await act(async () => finish(magicSheet(revised, after)));
-    await screen.findByRole("tabpanel", { name: "Magic" });
-    expect(panels()[0]).toHaveAttribute("aria-expanded", "false");
-    expect(panels()[1]).toHaveAttribute("aria-expanded", expanded);
+    await waitFor(() => {
+      expect(
+        client.getQueryData([
+          "character-sheet",
+          revised.character_key,
+          revised.character_revision,
+        ]),
+      ).toMatchObject({ character_revision: revised.character_revision });
+      expect(prepared()[0]).toBeChecked();
+      if (kept) expect(prepared()[1]).not.toBeChecked();
+      else expect(prepared()[1]).toBeChecked();
+    });
 
     api.getCharacter.mockResolvedValueOnce(next);
     api.getCharacterSheet.mockResolvedValueOnce(magicSheet(next, after));
     view.rerender(pageFor(next.character_key));
     fireEvent.click(await screen.findByRole("tab", { name: "Magic" }));
-    for (const panel of panels())
-      expect(panel).toHaveAttribute("aria-expanded", "false");
+    for (const radio of prepared()) expect(radio).toBeChecked();
   },
 );
+
+it.each(["legacy Checks", "name only"] as const)(
+  "clears a focused encounter HP match when HP becomes unknown on a %s sheet",
+  async (caseName) => {
+    const sheet: CharacterSheetResponse["sheet"] = {
+      has_additional_details: false,
+      name: "Simon",
+      status: { max_hp: { value: 64, basis: "imported" } },
+      sections:
+        caseName === "legacy Checks"
+          ? [
+              {
+                kind: "stats",
+                groups: [
+                  {
+                    label: "Defenses",
+                    rows: [
+                      {
+                        label: "Max HP",
+                        summary_value: "64",
+                        occurrence_id: "legacy-hp",
+                        facts: [],
+                      },
+                    ],
+                  },
+                ],
+              },
+            ]
+          : [],
+    };
+    const active: EncounterSheetHp = {
+      current_hp: 12,
+      effective_max_hp: { state: "missing", value: null, adjustment: null },
+      temporary_hp: 0,
+    };
+    const fallback = createRef<HTMLButtonElement>();
+    const view = (hp: EncounterSheetHp) => (
+      <Harness>
+        <button ref={fallback}>Change character</button>
+        <div className="reference-reader__scroll">
+          <CharacterSheet sheet={sheet} encounterHp={hp} fallbackFocus={fallback} />
+        </div>
+      </Harness>
+    );
+    const { rerender } = render(view(active));
+    const input = screen.getByRole("textbox", { name: "Find in character" });
+    fireEvent.change(input, { target: { value: "HP" } });
+    fireEvent.click(screen.getByRole("button", { name: "HP Status" }));
+    await waitFor(() =>
+      expect(document.querySelector("[data-character-find-hit]")).toHaveFocus(),
+    );
+
+    rerender(view({ ...active, current_hp: undefined }));
+    await waitFor(() =>
+      expect(caseName === "name only" ? fallback.current : input).toHaveFocus(),
+    );
+    expect(screen.queryByText("64", { exact: true })).toBeNull();
+
+    rerender(view({ ...active, current_hp: 0 }));
+    expect(
+      within(screen.getByRole("region", { name: "Status" })).getByText("0"),
+    ).toBeVisible();
+    expect(document.querySelector("[data-character-find-hit]")).toBeNull();
+  },
+);
+
+it("preserves deliberate focus when live HP changes after finding another status value", async () => {
+  const sheet: CharacterSheetResponse["sheet"] = {
+    has_additional_details: false,
+    name: "Simon",
+    status: { armor_class: { value: 28, basis: "imported" } },
+    sections: [],
+  };
+  const view = (current_hp?: number) => (
+    <Harness>
+      <button>Change character</button>
+      <div className="reference-reader__scroll">
+        <CharacterSheet
+          sheet={sheet}
+          encounterHp={{
+            current_hp,
+            effective_max_hp: { state: "missing", value: null, adjustment: null },
+            temporary_hp: 0,
+          }}
+        />
+      </div>
+    </Harness>
+  );
+  const { rerender } = render(view(12));
+  fireEvent.change(screen.getByRole("textbox", { name: "Find in character" }), {
+    target: { value: "AC" },
+  });
+  fireEvent.click(screen.getByRole("button", { name: "AC Status" }));
+  await waitFor(() =>
+    expect(document.querySelector("[data-character-find-hit]")).toHaveFocus(),
+  );
+  const outside = screen.getByRole("button", { name: "Change character" });
+  outside.focus();
+  rerender(view());
+  await act(
+    async () => new Promise<void>((resolve) => requestAnimationFrame(() => resolve())),
+  );
+  expect(outside).toHaveFocus();
+  expect(document.querySelector("[data-character-find-hit]")).toHaveTextContent("28");
+});
 
 async function openAbilities() {
   fireEvent.click(await screen.findByRole("button", { name: "Character actions" }));
@@ -687,6 +802,10 @@ it.each(["character page", "encounter drawer"])(
               revision: 2,
             }}
             name="Simon"
+            encounterHp={{
+              effective_max_hp: { state: "missing", value: null, adjustment: null },
+              temporary_hp: 0,
+            }}
           />
         ) : undefined}
       </Harness>,

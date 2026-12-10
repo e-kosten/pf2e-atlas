@@ -915,6 +915,7 @@ function EncounterPcReferenceButton({
             participantKey: participant.participant_key,
             revision,
           }}
+          encounterHp={participant}
           name={participant.display_name}
           opener={opener}
           onClose={() => setOpener(null)}

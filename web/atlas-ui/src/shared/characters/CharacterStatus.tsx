@@ -1,18 +1,31 @@
 import type {
   CharacterSheetView,
+  EncounterParticipantView,
   SheetRowView,
   SheetStatusView,
+  SheetTotalBasis,
 } from "../../generated/atlas";
 import { HitPointMeter } from "../ui/HitPointMeter";
 import { ValueExplanation } from "../ui/ValueExplanation";
 import { findHit, SheetFacts } from "./CharacterSheetParts";
 
+export type EncounterSheetHp = Pick<
+  EncounterParticipantView,
+  "current_hp" | "effective_max_hp" | "temporary_hp"
+>;
+
+type StatusHp = {
+  current?: number;
+  maximum?: number;
+  temporary?: number;
+  maximumBasis?: SheetTotalBasis;
+};
+
 type StatusEntry = {
-  id: "status-hp" | "status-ac" | "status-speed";
   label: string;
   searchable: string;
   row?: SheetRowView;
-};
+} & ({ id: "status-hp"; hp: StatusHp } | { id: "status-ac" | "status-speed" });
 
 const hpTerms = "HP Hit Points";
 const maximumHpTerms = "Max Maximum";
@@ -20,7 +33,7 @@ const acTerms = "AC Armor Class";
 
 export function visibleCharacterStatus(
   sheet: CharacterSheetView | undefined,
-  includeHp: boolean,
+  encounterHp?: EncounterSheetHp,
 ) {
   const entries: StatusEntry[] = [];
   const displacedRows = new Set<SheetRowView>();
@@ -28,13 +41,29 @@ export function visibleCharacterStatus(
   if (!sheet) return { entries, displacedRows, checksAliases };
 
   const { current_hp, max_hp, temporary_hp, armor_class, movement } = sheet.status;
+  const hp: StatusHp = encounterHp
+    ? {
+        current: encounterHp.current_hp,
+        maximum:
+          encounterHp.effective_max_hp.state === "value"
+            ? (encounterHp.effective_max_hp.value ?? undefined)
+            : undefined,
+        temporary: encounterHp.temporary_hp,
+        maximumBasis: "prepared",
+      }
+    : {
+        current: current_hp,
+        maximum: max_hp?.value,
+        temporary: temporary_hp,
+        maximumBasis: max_hp?.basis,
+      };
   const defenses = sheet.sections
     .find((section) => section.kind === "stats")
     ?.groups.find((group) => group.label === "Defenses")?.rows;
   const hpRow = defenses?.find((row) => row.label === "Max HP");
   const acRow = defenses?.find((row) => row.label === "AC");
   if (hpRow) {
-    if (max_hp !== undefined) displacedRows.add(hpRow);
+    if (encounterHp || max_hp !== undefined) displacedRows.add(hpRow);
     else checksAliases.set(hpRow, `${hpTerms} ${maximumHpTerms}`);
   }
   if (acRow) {
@@ -43,22 +72,25 @@ export function visibleCharacterStatus(
   }
 
   if (
-    includeHp &&
-    (current_hp !== undefined || max_hp !== undefined || temporary_hp !== undefined)
+    hp.current !== undefined ||
+    hp.maximum !== undefined ||
+    (hp.temporary ?? 0) > 0 ||
+    (!encounterHp && hp.temporary !== undefined)
   ) {
-    const label = current_hp === undefined && max_hp !== undefined ? "Max HP" : "HP";
     entries.push({
       id: "status-hp",
-      label,
+      hp,
+      label: hp.current === undefined && hp.maximum !== undefined ? "Max HP" : "HP",
       searchable: [
         hpTerms,
-        current_hp,
-        max_hp && `${maximumHpTerms} ${max_hp.value}`,
-        temporary_hp && `Temporary ${temporary_hp}`,
+        hp.current,
+        hp.maximum !== undefined && `${maximumHpTerms} ${hp.maximum}`,
+        hp.temporary && `Temporary ${hp.temporary}`,
       ].join(" "),
-      row: max_hp ? hpRow : undefined,
+      row: !encounterHp && max_hp ? hpRow : undefined,
     });
   }
+
   if (armor_class) {
     entries.push({
       id: "status-ac",
@@ -96,13 +128,16 @@ export function CharacterStatus({
   anchorPrefix: string;
   highlightedRowId?: string;
 }) {
-  const { current_hp, max_hp, temporary_hp, armor_class, shield } = status;
+  const { armor_class, shield } = status;
   const hp = entries.find((entry) => entry.id === "status-hp");
   const ac = entries.find((entry) => entry.id === "status-ac");
   const speed = entries.find((entry) => entry.id === "status-speed");
   const hpRow = hp?.row;
   const acRow = ac?.row;
-  const effectiveMax = max_hp?.basis === "prepared" ? max_hp.value : undefined;
+  const current = hp?.hp.current;
+  const maximum = hp?.hp.maximum;
+  const temporary = hp?.hp.temporary ?? 0;
+  const effectiveMax = hp?.hp.maximumBasis === "prepared" ? maximum : undefined;
   if (!entries.length && !shield) return null;
 
   const acFacts = acRow && acRow.facts.length > 1 ? acRow.facts : undefined;
@@ -140,27 +175,27 @@ export function CharacterStatus({
                         title="Maximum HP"
                         content={<SheetFacts facts={hpRow.facts} />}
                       >
-                        {current_hp ?? max_hp?.value ?? "—"}
+                        {current ?? maximum ?? "—"}
                       </ValueExplanation>
                     ) : (
-                      (current_hp ?? max_hp?.value ?? "—")
+                      (current ?? maximum ?? "—")
                     )}
                   </strong>
-                  {current_hp !== undefined && effectiveMax !== undefined && (
+                  {current !== undefined && effectiveMax !== undefined && (
                     <span> / {effectiveMax}</span>
                   )}
-                  {temporary_hp !== undefined && temporary_hp > 0 && (
-                    <span className="character-status__temp">+{temporary_hp} temp</span>
+                  {temporary > 0 && (
+                    <span className="character-status__temp">+{temporary} temp</span>
                   )}
                 </span>
               </div>
-              {max_hp?.basis === "base" && current_hp !== undefined && (
-                <span className="character-secondary">Base maximum {max_hp.value}</span>
+              {hp.hp.maximumBasis === "base" && current !== undefined && (
+                <span className="character-secondary">Base maximum {maximum}</span>
               )}
               <HitPointMeter
-                current={current_hp}
+                current={current}
                 maximum={effectiveMax}
-                temporary={temporary_hp}
+                temporary={temporary}
               />
             </div>
           )}

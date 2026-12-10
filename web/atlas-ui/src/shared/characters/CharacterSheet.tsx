@@ -1,12 +1,14 @@
 import { Button, Collapse, Tabs, Typography } from "antd";
 import { useQuery } from "@tanstack/react-query";
 import {
+  useCallback,
   useId,
   useLayoutEffect,
   useMemo,
   useRef,
   useState,
   type ReactNode,
+  type RefObject,
 } from "react";
 import { getCharacterImportDetails, getCharacterSheet } from "../../api/atlasApi";
 import type {
@@ -23,12 +25,15 @@ import type {
 import { ErrorNotice } from "../feedback/ErrorNotice";
 import { referenceQueryMeta } from "../queries/referenceQueries";
 import { ReferenceHelpLink } from "../records/ReferenceHelp";
-import { landReadingTarget } from "../records/landReadingTarget";
 import { FactRow } from "../records/presentationFacts";
 import { ValueExplanation } from "../ui/ValueExplanation";
 import { LoadingStatus } from "../ui/LoadingStatus";
+import { AtlasModal } from "../ui/overlays/AtlasModal";
+import { restoreOverlayFocus } from "../ui/overlays/restoreOverlayFocus";
 
-import { CharacterSpellRanks } from "./CharacterSpellRanks";
+import { CharacterSheetNavigation } from "./CharacterSheetNavigation";
+import { landCharacterTarget } from "./landCharacterTarget";
+import { CharacterSpellRanks, type SpellList } from "./CharacterSpellRanks";
 import { CharacterCompanions } from "./CharacterCompanions";
 import { CharacterInventory } from "./CharacterInventory";
 import { CharacterProficiencies } from "./CharacterProficiencies";
@@ -40,7 +45,11 @@ import {
   SheetLabel,
   type SheetPresentation,
 } from "./CharacterSheetParts";
-import { CharacterStatus, visibleCharacterStatus } from "./CharacterStatus";
+import {
+  CharacterStatus,
+  visibleCharacterStatus,
+  type EncounterSheetHp,
+} from "./CharacterStatus";
 import { CharacterFind, sheetGroupKey, type CharacterFindMatch } from "./CharacterFind";
 
 type SheetTab = SheetSectionKind | "details" | "review";
@@ -64,11 +73,11 @@ function casterEvidence(snapshot: SheetSnapshot | undefined) {
   });
 }
 
-function retainPreparations(
-  open: string[],
+function retainSpellViews(
+  views: [string, SpellList][],
   previous: SheetSnapshot,
   next: SheetSnapshot,
-): string[] {
+): [string, SpellList][] {
   if (
     !("character_key" in previous && "character_key" in next) ||
     previous.character_key !== next.character_key
@@ -76,7 +85,7 @@ function retainPreparations(
     return [];
   const before = casterEvidence(previous);
   const after = casterEvidence(next);
-  return open.filter((key) => {
+  return views.filter(([key]) => {
     const signature = before.find((group) => group.key === key)?.signature;
     return (
       signature !== undefined &&
@@ -89,7 +98,7 @@ function retainPreparations(
 
 export function CharacterSheet({
   emptySheetAction,
-  encounter = false,
+  encounterHp,
   abilitySections,
   sheet: draftSheet,
   documentFlow = false,
@@ -101,15 +110,19 @@ export function CharacterSheet({
   generation,
   refreshCharacter,
   onRuleTarget,
+  renderHeader,
+  fallbackFocus,
 }: {
   sheet?: CharacterSheetView;
   documentFlow?: boolean;
   draftDetails?: (signal: AbortSignal) => Promise<ImportDetailsView>;
   priorDetailsChanged?: boolean;
   emptySheetAction?: ReactNode;
-  encounter?: boolean;
+  encounterHp?: EncounterSheetHp;
   active?: boolean;
   onRuleTarget?: SheetPresentation["onRuleTarget"];
+  renderHeader?: (openDetails?: (opener: HTMLElement) => void) => ReactNode;
+  fallbackFocus?: RefObject<HTMLElement | null>;
   reviewSummary?: ReactNode;
   generation?: string;
 } & (
@@ -125,10 +138,13 @@ export function CharacterSheet({
     }
 )) {
   const [selected, setSelected] = useState<SheetTab>("stats");
-  const [preparations, setPreparations] = useState<{
+  const [savedDetailsOpen, setSavedDetailsOpen] = useState(false);
+  const [detailsOpener, setDetailsOpener] = useState<HTMLElement | null>(null);
+  const detailsDialogContent = useRef<HTMLDivElement>(null);
+  const [spellViews, setSpellViews] = useState<{
     snapshot: SheetSnapshot;
     generation?: string;
-    open: string[];
+    views: [string, SpellList][];
   }>();
   const anchorPrefix = useId();
   const findInputId = useId();
@@ -139,6 +155,7 @@ export function CharacterSheet({
   }>();
   const findFocus = useRef<{
     target: HTMLElement;
+    match: CharacterFindMatch;
     snapshot: SheetSnapshot;
     generation?: string;
   }>(null);
@@ -168,38 +185,50 @@ export function CharacterSheet({
   });
   const sheet = draftSheet ?? sheetQuery.data?.sheet;
   const snapshot = draftSheet ?? sheetQuery.data;
-  const samePreparationScope =
-    preparations?.snapshot === snapshot && preparations?.generation === generation;
-  const openPreparations = samePreparationScope ? preparations?.open : undefined;
-  if (preparations && !samePreparationScope) {
-    const open =
-      snapshot && preparations.generation === generation
-        ? retainPreparations(preparations.open, preparations.snapshot, snapshot)
+  const sameSpellViewScope =
+    spellViews?.snapshot === snapshot && spellViews?.generation === generation;
+  const selectedSpellViews = sameSpellViewScope ? spellViews?.views : undefined;
+  if (spellViews && !sameSpellViewScope) {
+    const views =
+      snapshot && spellViews.generation === generation
+        ? retainSpellViews(spellViews.views, spellViews.snapshot, snapshot)
         : [];
-    setPreparations(
-      snapshot && open.length ? { snapshot, generation, open } : undefined,
+    setSpellViews(
+      snapshot && views.length ? { snapshot, generation, views } : undefined,
     );
   }
 
-  function setPreparationOpen(key: string, open: boolean) {
+  function selectSpellView(key: string, list: SpellList) {
     if (!snapshot) return;
-    const current = openPreparations ?? [];
-    if (current.includes(key) === open) return;
-    const keys = open ? [...current, key] : current.filter((group) => group !== key);
-    setPreparations(keys.length ? { snapshot, generation, open: keys } : undefined);
+    const views = new Map(selectedSpellViews);
+    if (views.get(key) === list) return;
+    views.set(key, list);
+    setSpellViews({ snapshot, generation, views: [...views] });
   }
 
+  const status = visibleCharacterStatus(sheet, encounterHp);
+  const statusIds = status.entries.map(({ id }) => id).join(" ");
   const findMatch =
-    landing?.snapshot === snapshot && landing?.generation === generation
+    landing?.snapshot === snapshot &&
+    landing?.generation === generation &&
+    (landing?.match.section !== "status" ||
+      status.entries.some(({ id }) => id === landing.match.rowId))
       ? landing?.match
       : undefined;
   if (landing && !findMatch) setLanding(undefined);
   const highlightedRowId = findMatch?.rowId;
-  const status = visibleCharacterStatus(sheet, !encounter);
   const hasSheetFacts = Boolean(
     sheet?.sections.some((section) => section.groups.length),
   );
-  const showDetails = Boolean(sheet?.has_additional_details || priorDetailsChanged);
+  const showSavedDetails = Boolean(
+    renderHeader && saved && sheet?.has_additional_details,
+  );
+  const showDetails =
+    !renderHeader && Boolean(sheet?.has_additional_details || priorDetailsChanged);
+  const savedSnapshot = sheetQuery.data;
+  const detailsRevision = savedSnapshot?.character_revision;
+  const showDetailsDialog = active && savedDetailsOpen && showSavedDetails;
+  if (savedDetailsOpen && !showSavedDetails) setSavedDetailsOpen(false);
   const sections: SheetSectionKind[] = [
     "actions",
     "inventory",
@@ -220,13 +249,16 @@ export function CharacterSheet({
   const selectedTab = visible.has(selected) ? selected : "stats";
   const detailsQuery = useQuery({
     queryKey: characterKey
-      ? ["character-import-details", characterKey, revision]
+      ? ["character-import-details", characterKey, detailsRevision]
       : ["draft-import-details", draftId, generation],
     queryFn: ({ signal }) =>
       draftDetails
         ? draftDetails(signal)
-        : getCharacterImportDetails(characterKey!, revision!, signal),
-    enabled: active && showDetails && selectedTab === "details",
+        : getCharacterImportDetails(characterKey!, detailsRevision!, signal),
+    enabled:
+      active &&
+      (showDetailsDialog || (showDetails && selectedTab === "details")) &&
+      (!characterKey || detailsRevision === revision),
     retry: false,
     gcTime: draftDetails ? 0 : undefined,
   });
@@ -248,7 +280,10 @@ export function CharacterSheet({
     const previous = findFocus.current;
     if (
       previous &&
-      (previous.snapshot !== snapshot || previous.generation !== generation)
+      (previous.snapshot !== snapshot ||
+        previous.generation !== generation ||
+        (previous.match.section === "status" &&
+          !statusIds.split(" ").includes(previous.match.rowId)))
     ) {
       findFocus.current = null;
       const focused = owner.activeElement;
@@ -261,21 +296,26 @@ export function CharacterSheet({
         const tab = root.querySelector<HTMLElement>(
           '[role="tab"][aria-selected="true"]',
         );
-        (input ?? tab)?.focus({ preventScroll: true });
+        (
+          input ??
+          (tab?.getClientRects().length ? tab : null) ??
+          fallbackFocus?.current
+        )?.focus({ preventScroll: true });
       }
     }
-    if (!active || !findMatch || !snapshot) return;
+  }, [active, fallbackFocus, findInputId, generation, snapshot, statusIds]);
+
+  useLayoutEffect(() => {
+    const root = sheetRoot.current;
+    if (!root || !active || !findMatch || !snapshot) return;
+    const owner = root.ownerDocument;
     const frame = requestAnimationFrame(() => {
       const target = owner.getElementById(`${anchorPrefix}-${findMatch.rowId}`);
       if (!target || !root.contains(target)) return;
       target.focus({ preventScroll: true });
       if (owner.activeElement === target)
-        findFocus.current = { target, snapshot, generation };
-      const boundary = target.closest<HTMLElement>(
-        '[role="dialog"], .reference-reader__scroll, .atlas-app:not(.atlas-app--document) > .atlas-app__content',
-      );
-      if (boundary) landReadingTarget(target, boundary);
-      else target.scrollIntoView({ block: "nearest" });
+        findFocus.current = { target, match: findMatch, snapshot, generation };
+      landCharacterTarget(target);
     });
     const recordFocus = (event: FocusEvent) => {
       if (event.target !== findFocus.current?.target) findFocus.current = null;
@@ -301,10 +341,32 @@ export function CharacterSheet({
       owner.removeEventListener("focusin", recordFocus);
       owner.removeEventListener("focusout", recordBlur);
     };
-  }, [active, anchorPrefix, findInputId, findMatch, generation, snapshot]);
+  }, [active, anchorPrefix, findMatch, generation, snapshot]);
 
-  async function retryRead(refetch: () => Promise<unknown>) {
-    if (!refreshCharacter || (await refreshCharacter()) === revision) await refetch();
+  async function retryRead(refetch: () => Promise<unknown>, expected = revision) {
+    if (!refreshCharacter || (await refreshCharacter()) === expected) await refetch();
+  }
+
+  const restoreDetailsFocus = useCallback(() => {
+    restoreOverlayFocus(() => {
+      const opener = detailsOpener;
+      return opener?.isConnected
+        ? opener
+        : (fallbackFocus?.current ??
+            sheetRoot.current?.querySelector<HTMLElement>(
+              'input, [role="tab"][aria-selected="true"]',
+            ) ??
+            null);
+    }, detailsDialogContent.current?.closest<HTMLElement>('[role="dialog"]'));
+  }, [detailsOpener, fallbackFocus]);
+
+  useLayoutEffect(() => {
+    if (showDetailsDialog) return restoreDetailsFocus;
+  }, [showDetailsDialog, restoreDetailsFocus]);
+
+  function closeDetails() {
+    restoreDetailsFocus();
+    setSavedDetailsOpen(false);
   }
 
   function renderGroups(kind: SheetSectionKind, groups: SheetGroupView[]) {
@@ -320,44 +382,97 @@ export function CharacterSheet({
     if (kind === "progression") return <CharacterProgression {...presentation} />;
     if (kind === "proficiencies") return <CharacterProficiencies {...presentation} />;
     if (kind === "companions") return <CharacterCompanions {...presentation} />;
+    const indexed = groups.map((group, index) => ({
+      group,
+      key: sheetGroupKey(group.label, index),
+    }));
+    const casters =
+      kind === "magic" ? indexed.filter(({ group }) => group.spell_ranks?.length) : [];
+    const castViews = new Map(selectedSpellViews);
+
+    function renderGroup({ group, key }: (typeof indexed)[number]) {
+      const rows =
+        kind === "stats" && status.displacedRows.size > 0
+          ? group.rows.filter((row) => !status.displacedRows.has(row))
+          : group.rows;
+      if (!rows.length && !group.spell_ranks?.length) return null;
+      return (
+        <SheetGroup
+          key={key}
+          group={rows.length === group.rows.length ? group : { ...group, rows }}
+          links={links}
+          generation={generation}
+          anchorPrefix={anchorPrefix}
+          onRuleTarget={onRuleTarget}
+          highlightedRowId={highlightedRowId}
+          actionGroup={kind === "actions"}
+          checksGroup={kind === "stats"}
+          headingId={casters.length > 1 ? `${anchorPrefix}-caster-${key}` : undefined}
+        >
+          {group.spell_ranks?.length ? (
+            <CharacterSpellRanks
+              groupKey={key}
+              anchorPrefix={anchorPrefix}
+              highlightedRowId={highlightedRowId}
+              ranks={group.spell_ranks}
+              links={links}
+              generation={generation}
+              list={castViews.get(key)}
+              onListChange={(list) => selectSpellView(key, list)}
+            />
+          ) : null}
+        </SheetGroup>
+      );
+    }
+
+    if (kind === "actions") {
+      const combat = ["Strikes", "Reactions"].flatMap((label) =>
+        indexed.filter(({ group }) => group.label === label && group.rows.length),
+      );
+      const others = indexed.filter(
+        (entry) => !combat.includes(entry) && entry.group.rows.length,
+      );
+      return (
+        <div className="character-sheet__groups character-sheet__groups--actions">
+          {combat.length > 0 && (
+            <div className="character-sheet__group-stack">
+              {combat.map(renderGroup)}
+            </div>
+          )}
+          {others.length > 0 && (
+            <div className="character-sheet__group-stack">
+              {others.map(renderGroup)}
+            </div>
+          )}
+        </div>
+      );
+    }
+
     return (
       <div className={`character-sheet__groups character-sheet__groups--${kind}`}>
-        <div className="character-sheet__group-stack">
-          {groups.map((group, index) => {
-            const key = sheetGroupKey(group.label, index);
-            const rows =
-              kind === "stats" && status.displacedRows.size > 0
-                ? group.rows.filter((row) => !status.displacedRows.has(row))
-                : group.rows;
-            if (!rows.length && !group.spell_ranks?.length) return null;
-            return (
-              <SheetGroup
+        {casters.length > 1 && (
+          <nav aria-label="Casting sections" className="character-magic__jumps">
+            {casters.slice(1).map(({ group, key }, index) => (
+              <Button
                 key={key}
-                group={rows.length === group.rows.length ? group : { ...group, rows }}
-                links={links}
-                generation={generation}
-                anchorPrefix={anchorPrefix}
-                onRuleTarget={onRuleTarget}
-                highlightedRowId={highlightedRowId}
-                actionGroup={kind === "actions"}
-                checksGroup={kind === "stats"}
+                onClick={() => {
+                  const heading = sheetRoot.current?.ownerDocument.getElementById(
+                    `${anchorPrefix}-caster-${key}`,
+                  );
+                  if (!heading) return;
+                  heading.focus({ preventScroll: true });
+                  landCharacterTarget(heading);
+                }}
               >
-                {group.spell_ranks?.length ? (
-                  <CharacterSpellRanks
-                    groupKey={key}
-                    anchorPrefix={anchorPrefix}
-                    highlightedRowId={highlightedRowId}
-                    ranks={group.spell_ranks}
-                    links={links}
-                    generation={generation}
-                    open={openPreparations?.includes(key) ?? false}
-                    onOpenChange={(open) => setPreparationOpen(key, open)}
-                  />
-                ) : null}
-              </SheetGroup>
-            );
-          })}
-        </div>
+                {group.label}
+                {casters.filter((caster) => caster.group.label === group.label).length >
+                  1 &&
+                  ` (${casters.slice(0, index + 2).filter((caster) => caster.group.label === group.label).length})`}
+              </Button>
+            ))}
+          </nav>
+        )}
+        <div className="character-sheet__group-stack">{indexed.map(renderGroup)}</div>
       </div>
     );
   }
@@ -427,128 +542,177 @@ export function CharacterSheet({
     );
   }
 
+  function selectSection(key: string) {
+    const tab = key as SheetTab;
+    if (tab === selectedTab) return;
+    setLanding(undefined);
+    findFocus.current = null;
+    setSelected(tab);
+    requestAnimationFrame(() => {
+      const root = sheetRoot.current;
+      const pane = root?.querySelector<HTMLElement>(
+        ".ant-tabs-content-active .character-sheet__pane",
+      );
+      if (!root || !pane) return;
+      const compact = root.querySelector(".character-sheet__navigation--compact");
+      const nav = compact ?? root.querySelector(".ant-tabs-nav");
+      if (!nav) return;
+      const top = pane.getBoundingClientRect().top;
+      const sticky = getComputedStyle(nav).position === "sticky";
+      if (
+        (sticky && top < nav.getBoundingClientRect().bottom) ||
+        (compact && top > root.ownerDocument.documentElement.clientHeight * 0.45)
+      )
+        landCharacterTarget(pane);
+    });
+  }
+
+  const replacingDetails = Boolean(
+    saved && detailsRevision !== revision && !detailsQuery.data,
+  );
+  const replacingDetailsError = replacingDetails && sheetQuery.error;
+  const details = (
+    <>
+      {(replacingDetailsError ||
+        (detailsQuery.error && detailsRevision === revision)) && (
+        <ErrorNotice
+          error={replacingDetailsError || detailsQuery.error}
+          title="Could not load import details"
+          action={
+            <Button
+              onClick={() =>
+                void (replacingDetailsError
+                  ? retryRead(sheetQuery.refetch)
+                  : retryRead(detailsQuery.refetch, detailsRevision))
+              }
+            >
+              Retry
+            </Button>
+          }
+        />
+      )}
+      {!detailsQuery.data &&
+        !replacingDetailsError &&
+        (detailsQuery.isFetching || replacingDetails) && (
+          <LoadingStatus label="Loading import details…" />
+        )}
+      {detailsQuery.data && (
+        <ImportDetails key={detailsRevision} details={detailsQuery.data} />
+      )}
+    </>
+  );
   const stats = {
     key: "stats",
     label: characterSectionLabels.stats,
     children: <div className="character-sheet__pane">{renderSection("stats")}</div>,
   };
-  return (
-    <div
-      ref={sheetRoot}
-      className={`character-sheet character-sheet--shared${documentFlow ? " character-sheet--document" : ""}`}
-    >
-      {sheet?.status && (
-        <CharacterStatus
-          status={sheet.status}
-          entries={status.entries}
-          anchorPrefix={anchorPrefix}
-          highlightedRowId={highlightedRowId}
-        />
-      )}
-      {sheet && (hasSheetFacts || status.entries.length > 0) && (
-        <div className="character-sheet__toolbar">
-          <CharacterFind
-            key={characterKey ?? generation ?? sheet.name}
-            resetOnSheetChange={draftSheet !== undefined}
-            inputId={findInputId}
-            sheet={sheet}
-            status={status}
-            sectionLabels={characterSectionLabels}
-            onMatch={(match) => {
-              if (match.section !== "status") setSelected(match.section);
-              if (match.preparedGroup) setPreparationOpen(match.preparedGroup, true);
-              if (snapshot) setLanding({ match, snapshot, generation });
-            }}
-          />
-        </div>
-      )}
-      {hasSheetFacts || visible.size > 1 ? (
-        <Tabs
-          className="character-sheet__tabs"
-          size="small"
-          activeKey={selectedTab}
-          onChange={(tab) => {
-            setLanding(undefined);
-            findFocus.current = null;
-            setSelected(tab as SheetTab);
-            requestAnimationFrame(() => {
-              const root = sheetRoot.current;
-              const nav = root?.querySelector<HTMLElement>(".ant-tabs-nav");
-              const pane = root?.querySelector(
-                ".ant-tabs-content-active .character-sheet__pane",
-              );
-              const scroll = root
-                ?.closest(".character-workspace")
-                ?.closest(".atlas-app__content");
-              if (
-                !nav ||
-                !pane ||
-                !scroll ||
-                getComputedStyle(nav).position !== "sticky"
-              )
-                return;
-              const delta =
-                pane.getBoundingClientRect().top - nav.getBoundingClientRect().bottom;
-              if (delta < 0) scroll.scrollTop += delta;
-            });
+  const items = [
+    stats,
+    ...visibleSections.map((kind) => ({
+      key: kind,
+      label: characterSectionLabels[kind],
+      children: <div className="character-sheet__pane">{renderSection(kind)}</div>,
+    })),
+    ...(reviewSummary
+      ? [
+          {
+            key: "review",
+            label: "Import summary",
+            children: <div className="character-sheet__pane">{reviewSummary}</div>,
+          },
+        ]
+      : []),
+    ...(showDetails
+      ? [
+          {
+            key: "details",
+            label: "Additional import details",
+            children: <div className="character-sheet__pane">{details}</div>,
+          },
+        ]
+      : []),
+  ];
+  const find = (compact: boolean) =>
+    sheet &&
+    (hasSheetFacts || status.entries.length > 0) && (
+      <div className="character-sheet__toolbar">
+        <CharacterFind
+          key={characterKey ?? generation ?? sheet.name}
+          resetOnSheetChange={draftSheet !== undefined}
+          inputId={findInputId}
+          compact={compact}
+          sheet={sheet}
+          status={status}
+          sectionLabels={characterSectionLabels}
+          onMatch={(match) => {
+            if (match.section !== "status") setSelected(match.section);
+            if (match.spellView)
+              selectSpellView(match.spellView.groupKey, match.spellView.list);
+            if (snapshot) setLanding({ match, snapshot, generation });
           }}
-          items={[
-            stats,
-            ...visibleSections.map((kind) => ({
-              key: kind,
-              label: characterSectionLabels[kind],
-              children: (
-                <div className="character-sheet__pane">{renderSection(kind)}</div>
-              ),
-            })),
-            ...(reviewSummary
-              ? [
-                  {
-                    key: "review",
-                    label: "Import summary",
-                    children: (
-                      <div className="character-sheet__pane">{reviewSummary}</div>
-                    ),
-                  },
-                ]
-              : []),
-            ...(showDetails
-              ? [
-                  {
-                    key: "details",
-                    label: "Additional import details",
-                    children: (
-                      <div className="character-sheet__pane">
-                        {detailsQuery.error && (
-                          <ErrorNotice
-                            error={detailsQuery.error}
-                            title="Could not load import details"
-                            action={
-                              <Button
-                                onClick={() => void retryRead(detailsQuery.refetch)}
-                              >
-                                Retry
-                              </Button>
-                            }
-                          />
-                        )}
-                        {detailsQuery.isFetching && !detailsQuery.data && (
-                          <LoadingStatus label="Loading import details…" />
-                        )}
-                        {detailsQuery.data && (
-                          <ImportDetails details={detailsQuery.data} />
-                        )}
-                      </div>
-                    ),
-                  },
-                ]
-              : []),
-          ]}
         />
-      ) : (
-        stats.children
+      </div>
+    );
+  return (
+    <>
+      {renderHeader?.(
+        showSavedDetails
+          ? (opener) => {
+              setDetailsOpener(opener);
+              setSavedDetailsOpen(true);
+            }
+          : undefined,
       )}
-    </div>
+      <div
+        ref={sheetRoot}
+        className={`character-sheet character-sheet--shared${documentFlow ? " character-sheet--document" : ""}`}
+      >
+        {sheet?.status && (
+          <CharacterStatus
+            status={sheet.status}
+            entries={status.entries}
+            anchorPrefix={anchorPrefix}
+            highlightedRowId={highlightedRowId}
+          />
+        )}
+        {hasSheetFacts || visible.size > 1 ? (
+          <Tabs
+            className="character-sheet__tabs"
+            size="small"
+            activeKey={selectedTab}
+            onChange={selectSection}
+            renderTabBar={(props, TabBar) => (
+              <CharacterSheetNavigation
+                tabs={<TabBar {...props} />}
+                find={find}
+                sections={items}
+                selected={selectedTab}
+                onSelect={selectSection}
+              />
+            )}
+            items={items}
+          />
+        ) : (
+          <>
+            {find(false)}
+            {stats.children}
+          </>
+        )}
+      </div>
+      {renderHeader && (
+        <AtlasModal
+          open={showDetailsDialog}
+          title="Additional import details"
+          layout="document"
+          footer={null}
+          onCancel={closeDetails}
+          afterClose={restoreDetailsFocus}
+          focusable={{ focusTriggerAfterClose: false }}
+        >
+          <div ref={detailsDialogContent}>{showDetailsDialog && details}</div>
+        </AtlasModal>
+      )}
+    </>
   );
 }
 
@@ -562,10 +726,12 @@ function SheetGroup({
   actionGroup,
   highlightedRowId,
   checksGroup,
+  headingId,
 }: SheetPresentation & {
   group: SheetGroupView;
   actionGroup: boolean;
   checksGroup: boolean;
+  headingId?: string;
   children?: ReactNode;
 }) {
   if (group.kind === "focus_pool") {
@@ -633,7 +799,13 @@ function SheetGroup({
       }
     >
       {!quickChecks && (
-        <h3 className={skills ? "sr-only" : undefined}>{group.label}</h3>
+        <h3
+          className={skills ? "sr-only" : undefined}
+          id={headingId}
+          tabIndex={headingId ? -1 : undefined}
+        >
+          {group.label}
+        </h3>
       )}
       {strikes && (
         <div className="character-sheet__strike-labels" aria-hidden="true">

@@ -1,11 +1,13 @@
 import { Fragment } from "react";
-import { Collapse } from "antd";
+import { Segmented } from "antd";
 import type { SheetSpellRankView } from "../../generated/atlas";
 import { ReferenceHelpLink } from "../records/ReferenceHelp";
 import { SpellListRow } from "../records/SpellListRow";
 import { rootNavigation } from "../records/useReferenceReading";
 import { spellRowId } from "./CharacterFind";
 import { findHit, type SheetPresentation } from "./CharacterSheetParts";
+
+export type SpellList = "known" | "prepared";
 
 export function CharacterSpellRanks({
   ranks,
@@ -14,24 +16,26 @@ export function CharacterSpellRanks({
   anchorPrefix,
   highlightedRowId,
   groupKey,
-  open,
-  onOpenChange,
+  list,
+  onListChange,
 }: SheetPresentation & {
   ranks: SheetSpellRankView[];
   groupKey: string;
-  open: boolean;
-  onOpenChange: (open: boolean) => void;
+  list?: SpellList;
+  onListChange: (list: SpellList) => void;
 }) {
   const hasPreparations = ranks.some((rank) => rank.prepared.length > 0);
-  const preparedOnly = hasPreparations && !ranks.some((rank) => rank.known.length);
+  const hasKnown = ranks.some((rank) => rank.known.length);
+  const preparedOnly = hasPreparations && !hasKnown;
+  const selected =
+    hasPreparations && (preparedOnly || list !== "known") ? "prepared" : "known";
 
-  function renderRanks(list: "known" | "prepared", showSlots: boolean) {
+  function renderRanks() {
     return (
       <div className="character-magic__ranks">
         {ranks.map((rank, index) => {
-          const spells = rank[list];
-          const slots = showSlots ? rank.slots : undefined;
-          const remaining = showSlots ? rank.remaining_slots : undefined;
+          const spells = rank[selected];
+          const { slots, remaining_slots: remaining } = rank;
           const slotCount = slots ?? remaining;
           if (!spells.length && slotCount === undefined) return null;
           return (
@@ -57,7 +61,7 @@ export function CharacterSpellRanks({
                 const key = spell.ability_key && links.get(spell.ability_key);
                 const navigation =
                   spell.navigation ?? (key ? rootNavigation(key) : null);
-                const rowId = spellRowId(groupKey, index, list, i);
+                const rowId = spellRowId(groupKey, index, selected, i);
                 return (
                   <Fragment key={rowId}>
                     {i > 0 && ", "}
@@ -102,22 +106,19 @@ export function CharacterSpellRanks({
       {preparedOnly && (
         <h4 className="character-magic__prepared-label">Prepared spells</h4>
       )}
-      {renderRanks(preparedOnly ? "prepared" : "known", true)}
-      {!preparedOnly && hasPreparations && (
-        <Collapse
-          className="character-magic__prepared"
-          size="small"
-          activeKey={open ? ["prepared"] : []}
-          onChange={(keys) => onOpenChange(keys.includes("prepared"))}
-          items={[
-            {
-              key: "prepared",
-              label: "Prepared spells",
-              children: renderRanks("prepared", false),
-            },
+      {hasPreparations && hasKnown && (
+        <Segmented
+          aria-label="Spell list"
+          className="character-magic__views"
+          options={[
+            { label: "Prepared spells", value: "prepared" },
+            { label: "Known spells", value: "known" },
           ]}
+          value={selected}
+          onChange={onListChange}
         />
       )}
+      {renderRanks()}
     </>
   );
 }

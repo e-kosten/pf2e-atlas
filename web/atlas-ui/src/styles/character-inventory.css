@@ -41,7 +41,11 @@
 }
 
 .character-inventory__formulas {
-  max-inline-size: 52rem;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 19rem), 1fr));
+}
+
+.character-inventory__formulas h4 {
+  margin-block-end: var(--space-control);
 }
 
 .character-inventory__section {

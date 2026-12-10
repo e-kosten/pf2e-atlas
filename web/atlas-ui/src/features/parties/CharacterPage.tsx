@@ -108,44 +108,57 @@ function CharacterDocument({
   }
   return (
     <>
-      <DocumentIdentityHeader
-        title={character.name}
-        headingLevel={1}
-        classification={character.level == null ? "" : `Level ${character.level}`}
-        actions={
-          <EntityActionsMenu
-            label="Character actions"
-            trigger={actions}
-            items={[
-              { key: "edit", label: "Edit name and level", disabled: paused },
-              { key: "import", label: "New import from Pathbuilder", disabled: paused },
-              ...(hasRules ? [{ key: "rule-links", label: reviewRuleLinksLabel }] : []),
-              {
-                key: "delete",
-                label: "Delete character",
-                danger: true,
-                disabled: paused,
-              },
-            ]}
-            onAction={(key, opener) => {
-              if (key === "edit" || key === "import") {
-                show(key, opener);
-              } else if (key === "rule-links") {
-                ruleLinks.current?.review(opener);
-              } else {
-                deletion.confirmDelete(character, character.character_revision);
-              }
-            }}
-          />
-        }
-      >
-        {character.parties.length > 0 && (
-          <div className="character-secondary">
-            Parties <CharacterMemberships parties={character.parties} />
-          </div>
-        )}
-      </DocumentIdentityHeader>
       <CharacterSheet
+        renderHeader={(openDetails) => (
+          <DocumentIdentityHeader
+            title={character.name}
+            headingLevel={1}
+            classification={character.level == null ? "" : `Level ${character.level}`}
+            actions={
+              <EntityActionsMenu
+                label="Character actions"
+                trigger={actions}
+                items={[
+                  { key: "edit", label: "Edit name and level", disabled: paused },
+                  {
+                    key: "import",
+                    label: "New import from Pathbuilder",
+                    disabled: paused,
+                  },
+                  ...(hasRules
+                    ? [{ key: "rule-links", label: reviewRuleLinksLabel }]
+                    : []),
+                  ...(openDetails
+                    ? [{ key: "details", label: "Additional import details" }]
+                    : []),
+                  {
+                    key: "delete",
+                    label: "Delete character",
+                    danger: true,
+                    disabled: paused,
+                  },
+                ]}
+                onAction={(key, opener) => {
+                  if (key === "edit" || key === "import") {
+                    show(key, opener);
+                  } else if (key === "rule-links") {
+                    ruleLinks.current?.review(opener);
+                  } else if (key === "details") {
+                    openDetails?.(opener);
+                  } else {
+                    deletion.confirmDelete(character, character.character_revision);
+                  }
+                }}
+              />
+            }
+          >
+            {character.parties.length > 0 && (
+              <div className="character-secondary">
+                Parties <CharacterMemberships parties={character.parties} />
+              </div>
+            )}
+          </DocumentIdentityHeader>
+        )}
         saved={character}
         onRuleTarget={(target) => ruleLinks.current?.find(target)}
         emptySheetAction={

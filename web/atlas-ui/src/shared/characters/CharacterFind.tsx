@@ -17,7 +17,7 @@ export type CharacterFindMatch = {
   rowId: string;
   resultId: string;
   searchable?: string;
-  preparedGroup?: string;
+  spellView?: { groupKey: string; list: "known" | "prepared" };
 };
 
 export const sheetGroupKey = (label: string, index: number) => `${label}-${index}`;
@@ -112,7 +112,7 @@ function entries(
                 context: details.join(" · "),
                 rowId,
                 resultId: `${rowId}-${occurrence}`,
-                preparedGroup: list === "prepared" ? groupKey : undefined,
+                spellView: { groupKey, list },
               });
             }
           }
@@ -130,6 +130,7 @@ export function CharacterFind({
   inputId,
   resetOnSheetChange,
   onMatch,
+  compact = false,
 }: {
   sheet: CharacterSheetView;
   sectionLabels: Record<SheetSectionKind, string>;
@@ -137,6 +138,7 @@ export function CharacterFind({
   inputId: string;
   resetOnSheetChange: boolean;
   onMatch: (match: CharacterFindMatch) => void;
+  compact?: boolean;
 }) {
   const draft = resetOnSheetChange ? sheet : undefined;
   const [search, setSearch] = useState({ draft, query: "" });
@@ -171,7 +173,7 @@ export function CharacterFind({
       <Input
         id={inputId}
         prefix={<Search size={16} aria-hidden />}
-        placeholder="Find in character"
+        placeholder={compact ? "Find in sheet" : "Find in character"}
         value={query}
         allowClear
         autoComplete="off"

@@ -2169,20 +2169,30 @@ Keep property runes and material visible as a secondary line, including for
 equipment in containers. In Actions,
 align attack and damage on wide sheets and keep them with the strike name on
 narrow sheets. The sheet distinguishes a complete weapon damage expression
-from available partial facts and an authored item's base damage.
+from available partial facts and an authored item's base damage. Keep Reactions
+immediately after Strikes in reading and keyboard order. Give known formulas one
+heading with a jump from the top of Inventory, and place category groups side by
+side when space allows.
 
-Let the sheet flow within its host's one scrolling reading area. Keep tabs
-sticky only on a roomy saved page so the identity and status can scroll away.
+Let the sheet flow within its host's one scrolling reading area. Keep the tab
+strip on wide sheets and use a section picker beside Find in narrow panes.
+Keep that row within reach where height allows it and let it scroll in short
+layouts. Maintain one panel and Find input as navigation reflows. Keep saved
+Additional import details in Character actions and offer Import summary and
+Additional import details in the import review.
+
 Show known HP, AC and Speed as compact peers and let shield durability wrap as
-its own group. Show available Base and Bonus values inline as Movement when
+its own group. In PC encounter reference, read current and temporary HP and the
+effective maximum from the encounter participant. Keep HP editing in encounter
+controls. Show available Base and Bonus values inline as Movement when
 the export has no total Speed. Find reveals and highlights the exact occurrence
 independently of keyboard focus. Land within the host's scroller, using the
 document viewport on a standalone published sheet. A result in Status leaves the active tab
 selected. Use the same HP and AC search terms for the corresponding Checks
 fallbacks. Index the visible result name, section and context alongside aliases
-such as equipment summary text. Keep an open Prepared spells panel on a same-character
-refresh when the original caster slot still has matching content that is unique
-among the prepared casters in both responses.
+such as equipment summary text. Keep the selected spell list during a
+same-character refresh when the original caster slot still has matching content
+that is unique among the prepared casters in both responses.
 Keep matches usable while the displayed sheet refreshes. Clear the selected
 match when the replacement arrives and restore focus only if the match still
 owned it.
@@ -2199,12 +2209,12 @@ keeps its category visible, and Find includes the category for either entry.
 Lead Companions with each name, species and role. Use the recorded advancement,
 specializations and armor to complete the entry.
 
-In Magic, read each caster’s ordinary spells by rank. When that caster also has
-preparations, put **Prepared at export** after the list in one bordered Ant
-Collapse. Preserve the rank and count of each preparation, including spells
-prepared at a higher rank. When preparations are the caster’s only spell list,
-show them inline under **Prepared at export**. Keep slot-only ranks and focus
-spells available in the main view. Show the character's focus pool as one inline value.
+In Magic, read each caster’s spells by rank. Default to Prepared spells when
+preparations are available and provide a Known spells view when there is also a
+known list. Keep projected rank capacity and pooled availability on both views.
+Preserve the rank, count and expended state of each preparation. Use the
+projected casting headings as jump destinations for additional casting groups.
+Show the character’s focus pool as one inline value.
 
 ### Inline checks and areas
 
