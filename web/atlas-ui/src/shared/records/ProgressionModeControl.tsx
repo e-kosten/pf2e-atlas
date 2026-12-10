@@ -5,6 +5,20 @@ import { useDelayedLoading } from "../ui/LoadingStatus";
 import { X } from "lucide-react";
 import type { ProgressionMode } from "../../app/progressionLocation";
 
+export type WorkspaceProgressionMode = {
+  mode: ProgressionMode;
+  pending?: ProgressionMode;
+  error?: unknown;
+  request: (
+    mode: ProgressionMode,
+    rememberScroll: () => void,
+    prepareList?: () => Promise<unknown>,
+  ) => void;
+  cancel: () => void;
+  retry: () => void;
+  onGraphPrepared?: (error?: unknown, retry?: () => void) => void;
+};
+
 export function ProgressionModeControl({
   mode,
   pending,
