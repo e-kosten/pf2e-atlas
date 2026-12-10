@@ -205,21 +205,15 @@ fn read_embedded(
                 let context = runtime
                     .as_ref()
                     .map_or(RankContext::Authored, |runtime| runtime.rank_context());
-                let (ranks, encounter_default) = crate::presentation::spell_context::rank_selection(
+                let resolution = crate::presentation::spell_context::SpellResolution::resolve(
                     &detail.source,
                     source,
-                    context,
-                );
-                let rank = crate::presentation::content_casting_rank(
-                    &detail.source,
-                    SourceNodeView::Item(item),
                     None,
                     context,
                 )?;
-                if !encounter_default && let [rank] = ranks.as_slice() {
-                    navigation.spell_rank = Some(*rank);
-                }
-                activity_rank = Some(rank);
+                navigation.spell_rank = resolution.navigation_rank();
+                activity_rank =
+                    Some(crate::presentation::spell_context::CastingResolution::Spell(resolution));
             }
             (vec![navigation], 1, 0, true)
         }
@@ -300,7 +294,7 @@ fn read_embedded(
                     r,
                     &detail.source,
                     &navigation.owners,
-                    activity_rank,
+                    activity_rank.as_ref(),
                 )
                 .with_section_rendering(request.include_section_rendering)
                 .with_runtime(runtime.as_ref()),

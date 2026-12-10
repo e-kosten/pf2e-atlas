@@ -82,6 +82,50 @@ it("disables casting at JSON numeric zero and keeps the count visible", () => {
   );
 });
 
+it("requests reminders for the chosen rank while casting still requires a resolved rank", async () => {
+  const detail = detailFixture("actors:caster");
+  detail.presentation.body = { kind: "spell", value: spellFixture() };
+  const participant = resourceParticipant();
+  participant.spellcasting!.spells = [
+    {
+      navigation: detail.selected,
+      entry_id: "entry",
+      title: "Fireball",
+      expended: null,
+      ranks: [{ rank: 3, resource_key: "rank3", unavailable_reason: null }],
+    },
+  ];
+  vi.mocked(encounterCastingReminders)
+    .mockReset()
+    .mockResolvedValue({ advisories: [] });
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  render(
+    <QueryClientProvider client={client}>
+      <App>
+        <EncounterSpellControls
+          encounterRef="encounter"
+          encounterRevision={1}
+          participant={participant}
+          detail={detail}
+          requestedRank={3}
+          disabled={false}
+          pending={false}
+          onAction={vi.fn()}
+        />
+      </App>
+    </QueryClientProvider>,
+  );
+
+  expect(screen.getByRole("button", { name: "Cast" })).toBeDisabled();
+  await waitFor(() =>
+    expect(encounterCastingReminders).toHaveBeenCalledWith(
+      "encounter",
+      expect.objectContaining({ selection: { ...detail.selected, spell_rank: 3 } }),
+    ),
+  );
+  client.clear();
+});
+
 it("requires the resolved rank to cast even if the authored rank has a resource", () => {
   const detail = detailFixture("actors:caster");
   detail.presentation.body = {
