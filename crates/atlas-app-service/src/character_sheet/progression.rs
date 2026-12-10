@@ -3,7 +3,7 @@ use std::collections::BTreeMap;
 
 pub(super) fn groups(sheet: &PathbuilderSheet, keys: &AbilityKeys<'_>) -> Vec<SheetGroupView> {
     let mut levels = BTreeMap::<i64, Vec<SheetRowView>>::new();
-    for (index, feat) in normalize::indexed_values(&sheet.feats) {
+    for (index, feat) in crate::pathbuilder_sheet::indexed_values(&sheet.feats) {
         let facts = feat_facts(feat);
         let kind = if feat.category == "Heritage" {
             PcAbilityKind::Heritage
@@ -14,11 +14,12 @@ pub(super) fn groups(sheet: &PathbuilderSheet, keys: &AbilityKeys<'_>) -> Vec<Sh
         row.occurrence_id = Some(format!("feat-{index}"));
         levels.entry(feat.level).or_default().push(row);
     }
-    let specials = normalize::indexed_values(&sheet.specials).map(|(index, name)| {
-        let mut row = ability_row(keys, PcAbilityKind::Special, name, None, Vec::new());
-        row.occurrence_id = Some(format!("special-{index}"));
-        row
-    });
+    let specials =
+        crate::pathbuilder_sheet::indexed_values(&sheet.specials).map(|(index, name)| {
+            let mut row = ability_row(keys, PcAbilityKind::Special, name, None, Vec::new());
+            row.occurrence_id = Some(format!("special-{index}"));
+            row
+        });
     let mut groups: Vec<_> = levels
         .into_iter()
         .map(|(level, rows)| {

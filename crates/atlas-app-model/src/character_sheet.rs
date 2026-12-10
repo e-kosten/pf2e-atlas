@@ -123,6 +123,9 @@ pub struct SheetGroupView {
 #[serde(rename_all = "snake_case")]
 pub enum SheetGroupKind {
     Attributes,
+    Defenses,
+    PerceptionAndSaves,
+    Lore,
     Skills,
     Proficiencies,
     Weapons,
@@ -246,6 +249,8 @@ pub struct SheetFactView {
 pub enum SheetRowKind {
     ContainerMetadata,
     Shield,
+    MaximumHitPoints,
+    ArmorClass,
 }
 
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
@@ -259,6 +264,9 @@ pub enum SheetFactRole {
     AcquiredLevel,
     ItemDefinition,
     Primary,
+    Rank,
+    RecordedRank,
+    BaseModifier,
 }
 
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]

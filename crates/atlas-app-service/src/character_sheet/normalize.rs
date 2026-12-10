@@ -1,6 +1,7 @@
 //! Read-time adaptation of saved or draft Pathbuilder facts to Foundry source types.
 
 mod items;
+use crate::pathbuilder_sheet::indexed_values;
 #[cfg(test)]
 mod tests;
 
@@ -71,9 +72,16 @@ impl ImportOccurrence {
     }
 }
 
+pub(super) struct ImportedCasting {
+    pub(super) summary: super::magic::ImportedCasterSummary,
+    pub(super) entry: usize,
+    pub(super) spells: std::ops::Range<usize>,
+}
+
 pub(super) struct NormalizedImport {
     pub(super) actor: CharacterSource,
     pub(super) occurrences: Vec<ImportOccurrence>,
+    pub(super) casting: Vec<ImportedCasting>,
     checked: CheckedItems,
     pub(super) formulas: Vec<(String, Vec<SheetRowView>)>,
     // The authored character shape has no slot for source-specific HP parts,
@@ -247,6 +255,7 @@ pub(super) fn pathbuilder(
     Ok(NormalizedImport {
         actor,
         occurrences: owned.occurrences,
+        casting: owned.casting,
         checked: owned.checked,
         formulas: owned.formulas,
         hp: hit_point_inputs(sheet).unwrap_or_default(),
@@ -331,15 +340,4 @@ fn ability_key(key: &str) -> Option<&str> {
         "str" | "dex" | "con" | "int" | "wis" | "cha" => Some(key),
         _ => None,
     }
-}
-
-/// Keep array positions even when the typed decoder could only read some rows.
-pub(super) fn indexed_values<T>(
-    field: &ImportedField<Vec<ImportedField<T>>>,
-) -> impl Iterator<Item = (usize, &T)> {
-    value(field)
-        .into_iter()
-        .flatten()
-        .enumerate()
-        .filter_map(|(index, entry)| Some((index, value(entry)?)))
 }

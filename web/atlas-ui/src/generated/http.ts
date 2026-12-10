@@ -1582,6 +1582,9 @@ export type SheetGroupKind = typeof SheetGroupKind[keyof typeof SheetGroupKind];
 
 export const SheetGroupKind = {
   attributes: 'attributes',
+  defenses: 'defenses',
+  perception_and_saves: 'perception_and_saves',
+  lore: 'lore',
   skills: 'skills',
   proficiencies: 'proficiencies',
   weapons: 'weapons',
@@ -1612,6 +1615,9 @@ export const SheetFactRole = {
   acquired_level: 'acquired_level',
   item_definition: 'item_definition',
   primary: 'primary',
+  rank: 'rank',
+  recorded_rank: 'recorded_rank',
+  base_modifier: 'base_modifier',
 } as const;
 
 export interface SheetFactView {
@@ -1632,6 +1638,8 @@ export type SheetRowKind = typeof SheetRowKind[keyof typeof SheetRowKind];
 export const SheetRowKind = {
   container_metadata: 'container_metadata',
   shield: 'shield',
+  maximum_hit_points: 'maximum_hit_points',
+  armor_class: 'armor_class',
 } as const;
 
 export interface SheetStrikeView {
