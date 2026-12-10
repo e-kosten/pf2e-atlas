@@ -100,7 +100,7 @@ export async function qualifyWindowsTabs({ page, expect, openLink, listKey, stop
   await expect(actions).toHaveCount(1);
   await page.screenshot({ path: join(evidence, "tab-selection-search.png") });
   await actions.getByRole("link", { name: "Search Atlas" }).click();
-  await expect(page.getByRole("searchbox", { name: "Search records" })).toHaveValue(/\S/);
+  await expect(page.getByRole("combobox", { name: "Search records", exact: true })).toHaveValue(/\S/);
 
   await tab("Characters").click();
   await tab("Characters").focus();
@@ -117,7 +117,7 @@ export async function qualifyWindowsTabs({ page, expect, openLink, listKey, stop
   const originalWindows = windows().filter((w) => w.menu).map((w) => w.id);
   await page.keyboard.press("Control+n");
   const secondary = await nativePage(async (candidate) => candidate !== page &&
-    await candidate.getByRole("searchbox", { name: "Search records" }).isVisible());
+    await candidate.getByRole("combobox", { name: "Search records", exact: true }).isVisible());
   await secondary.getByRole("link", { name: "Characters", exact: true }).click();
   await secondary.getByRole("link", { name: "Parties", exact: true }).click();
   await secondary.getByRole("button", { name: "New party" }).click();
