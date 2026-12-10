@@ -61,7 +61,6 @@ import {
   normalizeSortTransition,
   DEFAULT_SEARCH_STATE,
   SIMILAR_QUERY_CONFLICT,
-  encodeSearchExecutionState,
   encodeSearchState,
   hasExecutableSearch,
   searchStateQueryString,
@@ -137,6 +136,18 @@ function buildMainSearchRequest(
     : request;
 }
 
+function searchExecutionKey(
+  state: SearchFormState,
+  profile: string | undefined,
+  textMode: "hybrid" | "lexical",
+) {
+  return hashKey([
+    hasExecutableSearch(state) && !(state.similarSeed && state.query.trim())
+      ? buildMainSearchRequest(state, 1, null, profile, textMode)
+      : null,
+  ]);
+}
+
 const SEARCH_REQUEST_DEBOUNCE_MS = 300;
 type ResultData = {
   page: SearchResultsPage;
@@ -152,11 +163,15 @@ function matchesRankedContext(
 ) {
   return (
     result.epoch === epoch &&
-    sameSearchPageContext(result.request, {
-      ...requested,
-      expected_artifact_generation:
-        requested.expected_artifact_generation ?? result.page.artifact_generation,
-    })
+    sameSearchPageContext(
+      { ...result.request, result_detail: undefined },
+      {
+        ...requested,
+        result_detail: undefined,
+        expected_artifact_generation:
+          requested.expected_artifact_generation ?? result.page.artifact_generation,
+      },
+    )
   );
 }
 type PendingDefault = { criteria: string; profile: string | null };
@@ -357,12 +372,8 @@ export function useSearchWorkspace({
     : activeSearch.query.trim()
       ? textReady
       : browseReady;
-  const searchExecutionToken = encodeSearchExecutionState(
-    search,
-    requestProfile,
-    textMode,
-  );
-  const activeSearchExecutionToken = encodeSearchExecutionState(
+  const searchExecutionToken = searchExecutionKey(search, requestProfile, textMode);
+  const activeSearchExecutionToken = searchExecutionKey(
     activeSearch,
     requestProfile,
     textMode,
@@ -399,7 +410,7 @@ export function useSearchWorkspace({
     activeSearchReady &&
     sameSource &&
     !awaitingSource;
-  const activeRequest = canUseResults
+  const activeRequest = hasExecutableSearch(activeSearch)
     ? buildMainSearchRequest(
         activeSearch,
         pageNumber,
@@ -531,14 +542,6 @@ export function useSearchWorkspace({
     }, SEARCH_REQUEST_DEBOUNCE_MS);
     return () => window.clearTimeout(timeout);
   }, [search, searchToken, activeSearch]);
-  const baseResultsKey = (generation: string | null) => [
-    "results",
-    activeSearchExecutionToken,
-    retrieval.epoch,
-    generation,
-    pageNumber,
-    requestProfile ?? null,
-  ];
   const client = useQueryClient();
   const workspaceId = useId();
   const visible =
@@ -546,7 +549,7 @@ export function useSearchWorkspace({
       searchPreferences.matchDisplay,
       Boolean(activeSearch.similarSeed),
     ) !== "hidden";
-  const context = JSON.stringify(baseResultsKey(null));
+  const context = hashKey([activeSearchExecutionToken, retrieval.epoch, pageNumber]);
   const [projection, setProjection] = useState({
     context,
     visible,
@@ -554,14 +557,23 @@ export function useSearchWorkspace({
     revision: 0,
     retained: undefined as ResultData | undefined,
   });
-  const resultsKeyForGeneration = (generation: string | null) => [
-    ...baseResultsKey(generation),
-    projection.detail,
-    projection.detail === "evidence" && projection.revision
+  const resultRequest = activeRequest && {
+    ...activeRequest,
+    ...(projection.detail === "evidence" && { result_detail: "evidence" as const }),
+  };
+  const resultsKeyFor = (
+    request: SearchResultsRequest | null,
+    generation: string | null,
+  ) => [
+    "results",
+    request,
+    retrieval.epoch,
+    generation,
+    request?.result_detail === "evidence" && projection.revision
       ? [workspaceId, projection.revision]
       : null,
   ];
-  const resultsKey = resultsKeyForGeneration(requestGeneration);
+  const resultsKey = resultsKeyFor(resultRequest, requestGeneration);
   if (projection.context !== context || projection.visible !== visible) {
     const retained =
       projection.context === context
@@ -677,16 +689,10 @@ export function useSearchWorkspace({
       (visible || !heldPage),
     staleTime: 20000,
     queryFn: async ({ signal }) => {
-      if (!activeRequest) throw new Error("Search criteria are unavailable.");
+      if (!resultRequest) throw new Error("Search criteria are unavailable.");
       const ticket = retrieval.capture(signal);
       const version = searchVersion.current;
-      const page = await searchPage(
-        {
-          ...activeRequest,
-          ...(projection.detail === "evidence" && { result_detail: "evidence" }),
-        },
-        signal,
-      );
+      const page = await searchPage(resultRequest, signal);
       assertSearchIdentity(
         page,
         requestProfile,
@@ -733,13 +739,14 @@ export function useSearchWorkspace({
       const result = {
         page,
         request: {
-          ...activeRequest,
-          expected_artifact_generation: page.artifact_generation,
+          ...resultRequest,
+          expected_artifact_generation:
+            activeSearch.similarityGeneration ?? page.artifact_generation,
         },
         epoch: retrieval.epoch,
       };
       retrieval.adopt(ticket, page.artifact_generation, {
-        queryKey: resultsKeyForGeneration(page.artifact_generation),
+        queryKey: resultsKeyFor(result.request, page.artifact_generation),
         data: result,
       });
       return result;
@@ -750,7 +757,10 @@ export function useSearchWorkspace({
     retrieval,
     resultsQuery,
     resultsQuery.data?.page.artifact_generation,
-    resultsKeyForGeneration(resultsQuery.data?.page.artifact_generation ?? null),
+    resultsKeyFor(
+      resultsQuery.data?.request ?? null,
+      resultsQuery.data?.page.artifact_generation ?? null,
+    ),
   );
   useEffect(() => {
     const response = resultsQuery.data?.page;

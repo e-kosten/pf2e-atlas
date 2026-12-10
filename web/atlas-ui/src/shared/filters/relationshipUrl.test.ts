@@ -4,7 +4,6 @@ import {
   DEFAULT_SEARCH_STATE,
   buildSearchRequest,
   decodeSearchStateFromParams,
-  encodeSearchExecutionState,
   hasExecutableSearch,
   searchStateQueryString,
 } from "./searchState";
@@ -56,8 +55,8 @@ it("round trips exact link selections inside mixed AND/OR/NOT with independent s
   );
   expect(restored.sort).toEqual(state.sort);
   expect(buildSearchRequest(restored, 2).criteria.filter).toEqual(restored.filter);
-  expect(encodeSearchExecutionState(restored)).not.toBe(
-    encodeSearchExecutionState({ ...restored, filter: leaf }),
+  expect(buildSearchRequest(restored, 1)).not.toEqual(
+    buildSearchRequest({ ...restored, filter: leaf }, 1),
   );
 });
 it("preserves the unified tree with text and Similar requests", () => {
