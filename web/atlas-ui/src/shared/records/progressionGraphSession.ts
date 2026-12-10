@@ -24,7 +24,6 @@ import {
   type CardSize,
   type GraphLayout,
   type LayoutChange,
-  type ProgressionEdge,
 } from "./progressionGraphLayout";
 import {
   addGraphChoices,
@@ -36,14 +35,12 @@ import {
   expandGraphBranch,
   graphContents,
   graphDirections,
-  graphItemId,
   hideOtherBranches,
   recordId,
   directPrerequisitePeers,
   graphNodeItem,
   startGraphForItem,
   graphSubject,
-  isDirectPrerequisite,
   isSupersededOffer,
   startGraph,
   subjectId,
@@ -61,6 +58,15 @@ import {
   sizeForGraphLayout,
   type GraphOrientation,
 } from "./progressionGraphOrientation";
+import {
+  explainConnection,
+  matchingRelationshipOffers,
+  needsOfferRequirements,
+  projectConnection,
+  type GraphRelationship,
+  type InspectedChoice,
+  type RelationshipFacts,
+} from "./progressionGraphInspection";
 import type { InspectorPosition } from "./progressionInspectorBookmark";
 import { progressionVisitKey, progressionVisitQueryOptions } from "./progressionVisit";
 import {
@@ -94,22 +100,6 @@ export type GraphBookmark = {
   detailJump?: { fullscreen: boolean; top: number };
   entry?: InspectorPosition;
   details?: InspectorPosition;
-};
-
-export type GraphRelationship =
-  | { kind: "connector"; id: string }
-  | {
-      kind: "choice";
-      subject: string;
-      direction: GraphDirection;
-      id: string;
-      choice: GraphChoice;
-    };
-
-type AccessChoice = Extract<GraphChoice, { kind: "access" }>;
-type RelationshipFacts = {
-  offers: AccessChoice[];
-  requirements?: readonly ProgressionRequirementView[];
 };
 
 export type GraphVisitSnapshot = {
@@ -288,7 +278,6 @@ function branchPageSource(
   return { kind: "query", read: readBranch(read) } as const;
 }
 
-export type InspectedChoice = { choice: GraphChoice; connector?: string };
 type BranchInspection = {
   rows: InspectedChoice[];
   pending: boolean;
@@ -375,40 +364,17 @@ function storeRelationship(
 function readRelationship(
   client: QueryClient,
   root: ProgressionGraphRoot,
-  frame: Frame | undefined,
-  relationship: GraphRelationship | undefined,
-  connector: ProgressionEdge | undefined,
+  projection: ReturnType<typeof projectConnection>,
   inspection: Map<GraphDirection, BranchInspection>,
 ) {
-  const result = {
-    offers: new Map<string, AccessChoice>(),
-    requirements: undefined as readonly ProgressionRequirementView[] | undefined,
-    reads: [] as BranchRead[],
-    retries: [] as BranchRead[],
-    pending: false,
-    error: undefined as Error | undefined,
-  };
-  if (!frame || !relationship) return result;
-
-  const choice = relationship.kind === "choice" ? relationship.choice : undefined;
-  const access = choice?.kind === "access" ? choice : undefined;
-  const direct =
-    connector && isDirectPrerequisite(connector, frame.contents)
-      ? connector
-      : choice && relationship.kind === "choice" && choice.kind !== "access"
-        ? directChoiceEndpoints(
-            frame,
-            relationship.subject,
-            relationship.direction,
-            choice,
-          )
-        : undefined;
-  const targetId = connector?.target ?? access?.target ?? direct?.target;
-  const target = targetId
-    ? (frame.contents.items.get(targetId) ??
-      (choice && graphItemId(choice.item) === targetId ? choice.item : undefined))
-    : undefined;
-  const targetSubject = target && graphSubject(target);
+  const result: RelationshipFacts & {
+    reads: BranchRead[];
+    retries: BranchRead[];
+    pending: boolean;
+    error?: Error;
+  } = { offers: [], reads: [], retries: [], pending: false };
+  const target = projection?.target;
+  if (!projection || !target || graphSubject(target)?.kind !== "record") return result;
 
   function addRead(scan: ReturnType<typeof scanBranch>) {
     result.reads.push(...scan.reads);
@@ -417,39 +383,19 @@ function readRelationship(
     result.error ??= scan.error;
   }
 
-  if (direct && target && targetSubject?.kind === "record") {
-    const matchingOffers = (choices: Iterable<GraphChoice>) => {
-      for (const choice of choices) {
-        if (
-          choice.kind !== "access" ||
-          choice.route.kind !== "offer" ||
-          choice.source !== direct.source ||
-          choice.target !== direct.target
-        )
-          continue;
-        if (!result.offers.get(choice.route.id)?.optionRequirements.length)
-          result.offers.set(choice.route.id, choice);
-      }
-    };
-    for (const direction of graphDirections)
-      matchingOffers(inspection.get(direction)?.rows.map(({ choice }) => choice) ?? []);
+  if (projection.direct) {
+    const choices = graphDirections.flatMap(
+      (direction) => inspection.get(direction)?.rows.map(({ choice }) => choice) ?? [],
+    );
     if (root.kind === "requirement" || root.overview) {
       const scan = scanBranch(client, root, target, "up", true, ["graph"]);
       addRead(scan);
-      matchingOffers(scan.choices.values());
+      choices.push(...scan.choices.values());
     } else result.pending = true;
+    result.offers = matchingRelationshipOffers(projection.direct, choices);
   }
 
-  result.requirements = [
-    access?.optionRequirements,
-    connector?.optionRequirements,
-    ...[...result.offers.values()].map(({ optionRequirements }) => optionRequirements),
-  ].find((requirements) => requirements?.length);
-  const offer =
-    access?.route.kind === "offer" ||
-    connector?.access?.some(({ kind }) => kind === "offer") ||
-    result.offers.size > 0;
-  if (!result.requirements && offer && target && targetSubject?.kind === "record") {
+  if (needsOfferRequirements(projection, result.offers)) {
     if (root.kind === "requirement" || root.overview) {
       const scan = scanBranch(client, root, target, "up", true, ["requirements"]);
       addRead(scan);
@@ -457,25 +403,6 @@ function readRelationship(
     } else result.pending = true;
   }
   return result;
-}
-
-function directChoiceEndpoints(
-  frame: Frame,
-  subject: string,
-  direction: GraphDirection,
-  choice: GraphChoice,
-) {
-  const [peer] = directPrerequisitePeers(
-    subject,
-    direction,
-    frame.contents,
-    [],
-    [{ choice }],
-  );
-  if (peer)
-    return direction === "up"
-      ? { source: peer, target: subject }
-      : { source: subject, target: peer };
 }
 
 function fitsShortcut(frame: Frame, item: GraphItem, choices: GraphChoice[]) {
@@ -827,29 +754,42 @@ export function useProgressionGraph(
     );
   }, [client, frame, key, relationship, selection]);
 
-  const relationshipState = useMemo(
-    () => readRelationship(client, root, frame, relationship, connector, inspection),
-    [client, connector, frame, inspection, relationship, root],
+  const projection = useMemo(
+    () =>
+      frame && relationship
+        ? projectConnection(frame.contents, frame.graph, relationship, connector)
+        : undefined,
+    [connector, frame, relationship],
   );
-  const relationshipFacts = useMemo(() => {
+  const relationshipState = useMemo(
+    () => readRelationship(client, root, projection, inspection),
+    [client, inspection, projection, root],
+  );
+  const explanation = useMemo(() => {
+    if (!projection) return;
     const { offers, requirements, pending, error } = relationshipState;
     const previous = saved.relationshipFacts;
-    if (!(pending || error) || !previous) return { offers, requirements };
-    return {
-      offers: new Map([
-        ...previous.offers.map((offer) => [offer.route.id, offer] as const),
-        ...offers,
-      ]),
-      requirements: requirements ?? previous.requirements,
-    };
-  }, [relationshipState, saved.relationshipFacts]);
+    const facts =
+      (pending || error) && previous
+        ? {
+            offers: projection.direct
+              ? matchingRelationshipOffers(projection.direct, [
+                  ...previous.offers,
+                  ...offers,
+                ])
+              : offers,
+            requirements: requirements ?? previous.requirements,
+          }
+        : { offers, requirements };
+    return explainConnection(projection, facts);
+  }, [projection, relationshipState, saved.relationshipFacts]);
 
   useLayoutEffect(() => {
     const { offers, requirements, pending, error } = relationshipState;
-    if (!relationship || pending || error || (!offers.size && !requirements)) return;
+    if (!relationship || pending || error || (!offers.length && !requirements)) return;
     client.setQueryData<GraphVisitSnapshot>(key, (old) =>
       old && sameRelationship(old.relationship, relationship) && !old.staleError
-        ? { ...old, relationshipFacts: { offers: [...offers.values()], requirements } }
+        ? { ...old, relationshipFacts: { offers, requirements } }
         : old,
     );
   }, [client, key, relationship, relationshipState]);
@@ -1179,7 +1119,7 @@ export function useProgressionGraph(
     selectConnector,
     selectRelationship,
     relationship,
-    relationshipRequirements: relationshipFacts.requirements,
+    explanation,
     relationshipPending:
       relationshipState.pending ||
       Boolean(
@@ -1195,7 +1135,6 @@ export function useProgressionGraph(
     retryRelationship,
     branches,
     inspection,
-    connectorOffers: relationshipFacts.offers,
     bookmark: saved.bookmark,
     rememberBookmark,
     retryInspection,

@@ -1,19 +1,66 @@
+import type {
+  ProgressionPathAccessView,
+  ProgressionRequirementView,
+} from "../../generated/atlas";
 import {
   directPrerequisitePeers,
   graphItemId,
+  graphRequirementWitness,
   graphSubject,
   independentPrerequisitePath,
+  isDirectPrerequisite,
   isJoin,
-  isSupersededOffer,
   requirementItemId,
+  shownDependents,
   witnessId,
   type GraphChoice,
   type GraphContents,
   type GraphDirection,
   type GraphItem,
+  type GraphModel,
   type GraphRelation,
 } from "./progressionGraphModel";
-import type { InspectedChoice } from "./progressionGraphSession";
+import { connectionStyles, connectionTreatment } from "./progressionGraphPresentation";
+
+export type InspectedChoice = { choice: GraphChoice; connector?: string };
+export type GraphRelationship =
+  | { kind: "connector"; id: string }
+  | {
+      kind: "choice";
+      subject: string;
+      direction: GraphDirection;
+      id: string;
+      choice: GraphChoice;
+    };
+
+type Endpoint = { label: string; id?: string };
+type Endpoints = Pick<GraphRelation, "source" | "target">;
+type Requirements = readonly ProgressionRequirementView[];
+type Offer = Extract<GraphChoice, { kind: "access" }>;
+
+export type ConnectionExplanation = {
+  from: Endpoint;
+  to: Endpoint;
+  label: string;
+  accessibleLabel?: string;
+  routes: readonly ProgressionPathAccessView[];
+  requirements?: Requirements;
+  targetLevel?: number;
+  prerequisite?: boolean;
+  qualifier?: string;
+};
+
+export type RelationshipFacts = {
+  offers: readonly Offer[];
+  requirements?: Requirements;
+};
+
+type ConnectionProjection = {
+  explanation: ConnectionExplanation;
+  direct?: Endpoints;
+  target?: GraphItem;
+  witness?: ProgressionRequirementView;
+};
 
 type KnownRelationship = {
   id: string;
@@ -24,13 +71,11 @@ type KnownRelationship = {
   inputs: KnownRelationship[];
 };
 
-type Offer = Extract<GraphChoice, { kind: "access" }>;
-
 export type InspectorRow = (InspectedChoice | KnownRelationship) & {
   relatedOffers?: Offer[];
 };
 
-export function choiceHasDetails(choice: GraphChoice, targetLevel?: number) {
+function choiceHasDetails(choice: GraphChoice, targetLevel?: number) {
   if (choice.kind !== "access")
     return Boolean(choice.clause.link_suffix || choice.clause.children.length);
   const { route } = choice;
@@ -43,6 +88,208 @@ export function choiceHasDetails(choice: GraphChoice, targetLevel?: number) {
     (route.level != null && printed != null && route.level !== printed) ||
     choice.optionRequirements.length,
   );
+}
+
+function describeChoice(
+  subject: GraphItem,
+  direction: GraphDirection,
+  choice: GraphChoice,
+) {
+  const incoming = direction === "up";
+  return {
+    targetLevel: incoming ? subject.level : choice.item.level,
+    qualifier:
+      choice.kind === "dependent" && choice.requirementLabel !== subject.label
+        ? choice.requirementLabel
+        : undefined,
+  };
+}
+
+export function inspectorRowPresentation(
+  row: InspectorRow,
+  subject: GraphItem,
+  direction: GraphDirection,
+) {
+  const choice = "choice" in row ? row.choice : undefined;
+  const item = "choice" in row ? row.choice.item : row.item;
+  const context = choice && describeChoice(subject, direction, choice);
+  const targetLevel =
+    context?.targetLevel ?? (direction === "up" ? subject.level : item.level);
+  return {
+    id: inspectorRowKey(row),
+    label: choice?.label ?? item.label,
+    navigation:
+      choice?.kind === "prerequisite" ? choice.clause.navigation : item.navigation,
+    description:
+      context?.qualifier ??
+      (!("choice" in row) && row.alternative ? "Alternative" : undefined),
+    hasDetails: Boolean(
+      (choice && choiceHasDetails(choice, targetLevel)) ||
+      row.relatedOffers?.some((offer) => choiceHasDetails(offer, targetLevel)),
+    ),
+  };
+}
+
+function prerequisiteEndpoints(
+  contents: GraphContents,
+  subject: string,
+  direction: GraphDirection,
+  choice?: InspectedChoice,
+  connector?: GraphRelation,
+): Endpoints | undefined {
+  const [peer] = directPrerequisitePeers(
+    subject,
+    direction,
+    contents,
+    connector ? [connector] : [],
+    choice ? [choice] : [],
+  );
+  if (peer)
+    return direction === "up"
+      ? { source: peer, target: subject }
+      : { source: subject, target: peer };
+}
+
+function endpointLabel(contents: GraphContents, id: string, other: string) {
+  const item = contents.items.get(id)!;
+  const owner = isJoin(item)
+    ? contents.items.get(shownDependents(contents, id)[0])?.label
+    : undefined;
+  return owner && owner !== contents.items.get(other)?.label
+    ? `${item.label} (${owner})`
+    : item.label;
+}
+
+export function projectConnection(
+  contents: GraphContents,
+  model: GraphModel,
+  relationship: GraphRelationship,
+  connector?: GraphRelation & { ariaLabel: string },
+): ConnectionProjection | undefined {
+  if (relationship.kind === "connector") {
+    if (!connector) return;
+    const target = contents.items.get(connector.target);
+    const treatment = connectionTreatment(connector);
+    return {
+      direct: isDirectPrerequisite(connector, contents) ? connector : undefined,
+      target,
+      witness: connector.witness
+        ? graphRequirementWitness(model, connector.witness)
+        : undefined,
+      explanation: {
+        from: {
+          label: endpointLabel(contents, connector.source, connector.target),
+          id: connector.source,
+        },
+        to: {
+          label: endpointLabel(contents, connector.target, connector.source),
+          id: connector.target,
+        },
+        accessibleLabel: connector.ariaLabel,
+        label:
+          treatment === "multiple"
+            ? "Multiple relationships"
+            : connectionStyles[treatment].label,
+        routes: connector.access ?? [],
+        requirements: connector.optionRequirements,
+        targetLevel: target?.level,
+        prerequisite:
+          !connector.accessOnly && !connector.alternative && !connector.reference,
+      },
+    };
+  }
+  const { subject, direction, choice } = relationship;
+  const item = contents.items.get(subject);
+  if (!item) return;
+  const direct = prerequisiteEndpoints(contents, subject, direction, { choice });
+  const targetId = choice.kind === "access" ? choice.target : direct?.target;
+  const target = targetId
+    ? (contents.items.get(targetId) ??
+      (graphItemId(choice.item) === targetId ? choice.item : undefined))
+    : undefined;
+  const neighbor = choice.kind === "dependent" ? choice.item.label : choice.label;
+  const [from, to] =
+    direction === "up" ? [neighbor, item.label] : [item.label, neighbor];
+  return {
+    direct,
+    target,
+    witness: choice.kind === "access" ? undefined : choice.clause,
+    explanation: {
+      ...describeChoice(item, direction, choice),
+      from: { label: from },
+      to: { label: to },
+      label:
+        choice.kind === "access"
+          ? connectionStyles[choice.route.kind].label
+          : "Prerequisite",
+      routes: choice.kind === "access" ? [choice.route] : [],
+      requirements: choice.kind === "access" ? choice.optionRequirements : undefined,
+      prerequisite: choice.kind !== "access",
+    },
+  };
+}
+
+function matchingOffer(choice: GraphChoice, endpoints: Endpoints): choice is Offer {
+  return (
+    choice.kind === "access" &&
+    choice.route.kind === "offer" &&
+    choice.source === endpoints.source &&
+    choice.target === endpoints.target
+  );
+}
+
+export function matchingRelationshipOffers(
+  endpoints: Endpoints,
+  choices: Iterable<GraphChoice>,
+) {
+  const offers = new Map<string, Offer>();
+  for (const choice of choices) {
+    if (
+      matchingOffer(choice, endpoints) &&
+      !offers.get(choice.route.id)?.optionRequirements.length
+    )
+      offers.set(choice.route.id, choice);
+  }
+  return [...offers.values()];
+}
+
+function optionRequirements(
+  { explanation }: ConnectionProjection,
+  offers: readonly Offer[],
+) {
+  return [
+    explanation.requirements,
+    ...offers.map((offer) => offer.optionRequirements),
+  ].find((value) => value?.length);
+}
+
+export function needsOfferRequirements(
+  projection: ConnectionProjection,
+  offers: readonly Offer[],
+) {
+  return (
+    !optionRequirements(projection, offers) &&
+    (offers.length > 0 ||
+      projection.explanation.routes.some(({ kind }) => kind === "offer"))
+  );
+}
+
+export function explainConnection(
+  projection: ConnectionProjection,
+  evidence: RelationshipFacts,
+): ConnectionExplanation {
+  const { explanation, witness } = projection;
+  const routes = new Map(explanation.routes.map((route) => [route.id, route]));
+  for (const { route } of evidence.offers) routes.set(route.id, route);
+  const printed =
+    optionRequirements(projection, evidence.offers) ?? evidence.requirements;
+  const requirements =
+    witness &&
+    (witness.children.length || witness.link_suffix) &&
+    !printed?.some(({ path }) => path === witness.path)
+      ? [witness, ...(printed ?? [])]
+      : printed;
+  return { ...explanation, routes: [...routes.values()], requirements };
 }
 
 export function inspectorRowNode(row: InspectorRow, direction: GraphDirection) {
@@ -140,35 +387,25 @@ export function inspectorGroups(
     (edge.reference ? references : relationships).push(row);
   }
 
-  const direct = directPrerequisitePeers(
-    selected,
-    direction,
-    contents,
-    painted,
-    inspected,
-  );
+  const paintedById = new Map(painted.map((edge) => [edge.id, edge]));
+  const direct = relationships.flatMap((row) => {
+    const endpoints = prerequisiteEndpoints(
+      contents,
+      selected,
+      direction,
+      "choice" in row ? row : undefined,
+      row.connector ? paintedById.get(row.connector) : undefined,
+    );
+    return endpoints ? [{ row, endpoints }] : [];
+  });
   const distinctAccess = access.filter((row) => {
-    if (
-      !("choice" in row) ||
-      row.choice.kind !== "access" ||
-      !isSupersededOffer(row.choice, direction, direct)
-    )
-      return true;
+    if (!("choice" in row) || row.choice.kind !== "access") return true;
     const offer = row.choice;
-    const peer = direction === "up" ? offer.source : offer.target;
-    const prerequisite = relationships.find((requirement) =>
-      directPrerequisitePeers(
-        selected,
-        direction,
-        contents,
-        requirement.connector
-          ? painted.filter(({ id }) => id === requirement.connector)
-          : [],
-        "choice" in requirement ? [requirement] : [],
-      ).has(peer),
+    const prerequisite = direct.find(({ endpoints }) =>
+      matchingOffer(offer, endpoints),
     );
     if (!prerequisite) return true;
-    (prerequisite.relatedOffers ??= []).push(offer);
+    (prerequisite.row.relatedOffers ??= []).push(offer);
     return false;
   });
 
