@@ -34,6 +34,7 @@ import { PathbuilderImport } from "./PathbuilderImport";
 const api = vi.hoisted(() => ({
   getCharacter: vi.fn(),
   getCharacterSheet: vi.fn(),
+  getCharacterImportDetails: vi.fn(),
   getEncounterPcReference: vi.fn(),
   searchPage: vi.fn(),
   getRecordDetail: vi.fn(),
@@ -536,6 +537,125 @@ it("preserves deliberate focus when live HP changes after finding another status
   );
   expect(outside).toHaveFocus();
   expect(document.querySelector("[data-character-find-hit]")).toHaveTextContent("28");
+});
+
+it("reads saved import details only after the matching character sheet is displayed", async () => {
+  const client = new QueryClient();
+  const response = (pc: PcReferenceView): CharacterSheetResponse => ({
+    character_key: pc.character_key,
+    character_revision: pc.character_revision,
+    sheet: { name: pc.name, status: {}, sections: [], has_additional_details: true },
+  });
+  let finish!: (value: CharacterSheetResponse) => void;
+  api.getCharacterSheet.mockResolvedValueOnce(response(character)).mockReturnValueOnce(
+    new Promise<CharacterSheetResponse>((resolve) => {
+      finish = resolve;
+    }),
+  );
+  api.getCharacterImportDetails.mockImplementation(async (_key, revision) => ({
+    fields: [{ label: "Notes", value: `Import revision ${revision}`, children: [] }],
+  }));
+
+  render(<Harness client={client} />);
+  const trigger = await screen.findByRole("button", { name: "Character actions" });
+  await waitFor(() =>
+    expect(client.getQueryData(["character-sheet", "pc", 4])).toBeDefined(),
+  );
+  fireEvent.click(trigger);
+  fireEvent.click(
+    await screen.findByRole("menuitem", { name: "Additional import details" }),
+  );
+  const details = await screen.findByRole("dialog", {
+    name: "Additional import details",
+  });
+  await within(details).findByText("Import revision 4");
+
+  const revised = { ...character, character_revision: 5 };
+  await act(async () => client.setQueryData(characterQueryKey("pc"), revised));
+  await waitFor(() => expect(api.getCharacterSheet).toHaveBeenCalledTimes(2));
+  expect(within(details).getByText("Import revision 4")).toBeVisible();
+  expect(api.getCharacterImportDetails).toHaveBeenCalledTimes(1);
+
+  await act(async () => finish(response(revised)));
+  await within(details).findByText("Import revision 5");
+  expect(within(details).queryByText("Import revision 4")).toBeNull();
+  expect(
+    api.getCharacterImportDetails.mock.calls.map(([key, revision]) => [key, revision]),
+  ).toEqual([
+    ["pc", 4],
+    ["pc", 5],
+  ]);
+});
+
+it("returns focus to the encounter association when the open details character changes", async () => {
+  const client = new QueryClient();
+  api.getCharacterSheet.mockResolvedValueOnce({
+    character_key: character.character_key,
+    character_revision: character.character_revision,
+    sheet: {
+      name: character.name,
+      status: {},
+      sections: [],
+      has_additional_details: true,
+    },
+  });
+  api.getCharacterImportDetails.mockResolvedValue({
+    fields: [{ label: "Notes", value: "Old character details", children: [] }],
+  });
+  const replacement = { ...character, name: "Other character", character_key: "next" };
+  api.getCharacterSheet.mockResolvedValueOnce({
+    character_key: replacement.character_key,
+    character_revision: replacement.character_revision,
+    sheet: {
+      name: replacement.name,
+      status: {},
+      sections: [],
+      has_additional_details: false,
+    },
+  });
+  render(
+    <Harness client={client}>
+      <PcCharacterDrawer
+        location={{
+          encounterKey: "encounter",
+          participantKey: "participant",
+          revision: 2,
+        }}
+        name={character.name}
+        encounterHp={{
+          effective_max_hp: { state: "missing", value: null, adjustment: null },
+          temporary_hp: 0,
+        }}
+      />
+    </Harness>,
+  );
+  await waitFor(() =>
+    expect(client.getQueryData(["character-sheet", "pc", 4])).toBeDefined(),
+  );
+  fireEvent.click(screen.getByRole("button", { name: "Character actions" }));
+  fireEvent.click(
+    await screen.findByRole("menuitem", { name: "Additional import details" }),
+  );
+  const details = await screen.findByRole("dialog", {
+    name: "Additional import details",
+  });
+  await within(details).findByText("Old character details");
+  within(details).getByRole("button", { name: "Close" }).focus();
+
+  await act(async () =>
+    client.setQueryData(
+      ["pc-reference", "encounter", "encounter", "participant"],
+      replacement,
+    ),
+  );
+  expect(await screen.findByRole("dialog", { name: replacement.name })).toBeVisible();
+  await waitFor(() => {
+    expect(
+      screen.queryByRole("dialog", { name: "Additional import details" }),
+    ).toBeNull();
+    expect(screen.getByRole("button", { name: "Change character" })).toHaveFocus();
+  });
+  expect(api.getCharacterImportDetails).toHaveBeenCalledTimes(1);
 });
 
 async function openAbilities() {
