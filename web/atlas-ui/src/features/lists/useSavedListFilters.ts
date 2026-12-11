@@ -1,13 +1,11 @@
 import type { filterSavedList } from "../../api/atlasApi";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useState } from "react";
 import {
   buildFilter,
   buildSavedListFilterDiscoveryContext,
   type SearchFormState,
 } from "../../shared/filters/searchState";
 import { useFilterDiscovery } from "../../shared/filters/useFilterDiscovery";
-import { useSearchProfile } from "../../shared/search/SearchProfileContext";
-import { searchExecution } from "../../shared/search/searchExecution";
 
 const LIST_SEARCH_REQUEST_DEBOUNCE_MS = 300;
 
@@ -16,25 +14,12 @@ export function useSavedListFilterDiscovery(
   filters: SearchFormState,
   enabled = true,
 ) {
-  const profile = useSearchProfile();
-  const execution = searchExecution(profile, "list_records");
-  const context = useMemo(
-    () => ({
-      ...buildSavedListFilterDiscoveryContext(listRef, filters),
-      search_profile: execution.profile,
-    }),
-    [listRef, filters, execution.profile],
-  );
-  const discovery = useFilterDiscovery({
-    context,
+  return useFilterDiscovery({
+    context: buildSavedListFilterDiscoveryContext(listRef, filters),
     enabled: enabled && !filters.filterWasReset,
     queryKeyPrefix: ["saved-list-filter-discovery", listRef],
     vocabularyScope: { kind: "saved_list", list_ref: listRef },
   });
-  return {
-    ...discovery,
-    filterCountsEnabled: enabled && execution.ready,
-  };
 }
 
 function listSearchQuery(filters: SearchFormState): string | undefined {

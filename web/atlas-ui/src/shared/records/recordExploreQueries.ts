@@ -35,6 +35,7 @@ type ProgressionResponse<Kind extends ProgressionReadKind> = ProgressionView & {
 };
 
 export type ProgressionOverview = ProgressionResponse<"overview">;
+export type ProgressionGraphRootRead = ProgressionResponse<"graph_root">;
 
 function changedGeneration() {
   return new AtlasApiError(409, "Reference data changed", {
@@ -162,48 +163,44 @@ export function progressionOverviewQuery(
   } as const);
 }
 
-export function recordProgressionGraphQueries(
-  detail: ProgressionRecordRoot,
-  workspace: boolean,
-): {
-  overview: ReturnType<typeof progressionOverviewQuery>;
-  incoming: ReturnType<
-    typeof progressionQuery<{ kind: "graph"; direction: "incoming"; offset: 0 }>
-  >;
-} {
-  const { selected, artifact_generation: generation } = detail;
-  const recordKey = selected.record_key;
-  return {
-    overview: progressionOverviewQuery(recordKey, generation, workspace),
-    incoming: progressionQuery(recordKey, generation, {
-      kind: "graph",
-      direction: "incoming",
-      offset: 0,
-    }),
-  };
+export function progressionGraphRootQuery(recordKey: string, generation: string) {
+  return progressionQuery(recordKey, generation, { kind: "graph_root" });
+}
+
+export function progressionGraphIncomingQuery(recordKey: string, generation: string) {
+  return progressionQuery(recordKey, generation, {
+    kind: "graph",
+    direction: "incoming",
+    scope: "records",
+    offset: 0,
+  });
 }
 
 export function recordProgressionGraphRoot(
   detail: ProgressionRecordRoot,
-  overview: ProgressionOverview | undefined,
+  recordRoot: ProgressionGraphRootRead | undefined,
   incoming: ProgressionGraphPageView | undefined,
   incomingSettled: boolean,
 ) {
-  return { kind: "record", detail, overview, incoming, incomingSettled } as const;
+  return { kind: "record", detail, recordRoot, incoming, incomingSettled } as const;
 }
 
 export async function prepareRecordProgressionGraph(
   client: QueryClient,
   detail: ProgressionRecordRoot,
 ) {
-  const queries = recordProgressionGraphQueries(detail, true);
-  const overview = await client.fetchQuery(queries.overview);
-  const incoming = detail.progression
-    ? await client.fetchQuery(queries.incoming)
-    : undefined;
+  const { selected, artifact_generation: generation } = detail;
+  const [recordRoot, incoming] = await Promise.all([
+    client.fetchQuery(progressionGraphRootQuery(selected.record_key, generation)),
+    detail.progression
+      ? client.fetchQuery(
+          progressionGraphIncomingQuery(selected.record_key, generation),
+        )
+      : undefined,
+  ]);
   return recordProgressionGraphRoot(
     detail,
-    overview,
+    recordRoot,
     incoming?.result.page,
     !!incoming,
   );

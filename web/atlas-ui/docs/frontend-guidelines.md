@@ -2173,23 +2173,41 @@ Keep property runes and material visible as a secondary line, including for
 equipment in containers. In Actions,
 align attack and damage on wide sheets and keep them with the strike name on
 narrow sheets. The sheet distinguishes a complete weapon damage expression
-from available partial facts and an authored item's base damage.
+from available partial facts and an authored item's base damage. Keep Reactions
+immediately after Strikes in reading and keyboard order. Give known formulas one
+heading with a plain link from the top of Inventory, and place category groups side by
+side when space allows.
 
-Let the sheet flow within its host's one scrolling reading area. Keep tabs
-sticky only on a roomy saved page so the identity and status can scroll away.
+Let the sheet flow within its host's one scrolling reading area. Keep the tab
+strip on wide sheets and use a section picker beside Find in narrow panes.
+Keep that row within reach where height allows it and let it scroll in short
+layouts. If opening a section scrolls the focused picker out of view, move
+focus to the selected panel. Maintain one panel and Find input as navigation
+reflows. Keep saved
+Additional import details in Character actions and offer Import summary and
+Additional import details in the import review.
+
 Show known HP, AC and Speed as compact peers and let shield durability wrap as
-its own group. Show available Base and Bonus values inline as Movement when
+its own group. In PC encounter reference, read current and temporary HP and the
+effective maximum from the encounter participant. Keep HP editing in encounter
+controls. Show available Base and Bonus values inline as Movement when
 the export has no total Speed. Find reveals and highlights the exact occurrence
 independently of keyboard focus. Land within the host's scroller, using the
 document viewport on a standalone published sheet. A result in Status leaves the active tab
 selected. Use the same HP and AC search terms for the corresponding Checks
 fallbacks. Index the visible result name, section and context alongside aliases
-such as equipment summary text. Keep an open Prepared spells panel on a same-character
-refresh when the original caster slot still has matching content that is unique
-among the prepared casters in both responses.
+such as equipment summary text. Keep the selected spell list during a
+same-character refresh when the original caster slot still has matching content
+that is unique among the prepared casters in both responses.
 Keep matches usable while the displayed sheet refreshes. Clear the selected
 match when the replacement arrives and restore focus only if the match still
 owned it.
+
+Use the [level 20 review characters](../../../dev-tools/review-fixtures/level-20-character-sheets/README.md)
+for full-corpus checks. Ilyra's Witch and Pip's Sorcerer and innate casting
+show attack +35 and DC 45. Check the breakdowns, the Focus and Innate spells
+links, and keyboard section selection in a short viewport. On Mara, use Known
+formulas to reach the grouped formulas below the equipment.
 
 Lead Checks with attributes. Place Perception and saves above the alphabetical
 skill ledger and separate Lore with a divider and a semantic group name. Show
@@ -2203,12 +2221,16 @@ keeps its category visible, and Find includes the category for either entry.
 Lead Companions with each name, species and role. Use the recorded advancement,
 specializations and armor to complete the entry.
 
-In Magic, read each caster’s ordinary spells by rank. When that caster also has
-preparations, put **Prepared at export** after the list in one bordered Ant
-Collapse. Preserve the rank and count of each preparation, including spells
-prepared at a higher rank. When preparations are the caster’s only spell list,
-show them inline under **Prepared at export**. Keep slot-only ranks and focus
-spells available in the main view. Show the character's focus pool as one inline value.
+In Magic, read each caster’s spells by rank. Default to Prepared spells when
+preparations are available and provide a Known spells view when there is also a
+known list. Keep projected slot capacity and pooled availability on both views.
+Preserve the rank, count and expended state of each preparation. Treat a
+confirmed cantrip preparation limit separately from slots. Give focus and
+innate spells distinct headings with plain links from the top when the
+sections are farther down. Place the known focus pool beside its spells and
+put tradition and casting attribute in supporting details. Show innate uses
+when the source states them for that spell. Use verified character values
+for any spell attack or DC readout.
 
 ### Inline checks and areas
 

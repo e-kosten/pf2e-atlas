@@ -10,6 +10,7 @@ import { LoadingStatus } from "../../shared/ui/LoadingStatus";
 import { EntityActionsMenu } from "../../shared/ui/actions/EntityActionsMenu";
 import { AtlasDrawer } from "../../shared/ui/overlays/AtlasDrawer";
 import { useCharacters, useSavedAbilityLink } from "./characterQueries";
+import type { EncounterSheetHp } from "../../shared/characters/CharacterStatus";
 import { CharacterSheet } from "../../shared/characters/CharacterSheet";
 import {
   CharacterRuleLinksModal,
@@ -29,11 +30,13 @@ const getPopupContainer = (trigger?: HTMLElement) =>
   trigger?.closest<HTMLElement>(".pc-character-drawer-root") ?? document.body;
 export function PcCharacterDrawer({
   location,
+  encounterHp,
   name,
   opener,
   onClose,
 }: {
   location: EncounterLocation;
+  encounterHp: EncounterSheetHp;
   name: string;
   opener?: HTMLElement | null;
   onClose?: () => void;
@@ -41,6 +44,7 @@ export function PcCharacterDrawer({
   const client = useQueryClient();
   const titleId = useId();
   const actions = useRef<HTMLButtonElement>(null);
+  const association = useRef<HTMLButtonElement>(null);
   const ruleLinks = useRef<RuleLinksModalHandle>(null);
   const paused = useSavedWritesPaused();
   const [closing, setClosing] = useState(false);
@@ -107,6 +111,94 @@ export function PcCharacterDrawer({
       .filter(Boolean)
       .join(" · "),
   }));
+  function associationControls(openDetails?: (opener: HTMLElement) => void) {
+    return (
+      <div className="pc-character-drawer__association">
+        {reference.isPending && <LoadingStatus label="Loading PC reference…" />}
+        {doc !== undefined && (
+          <Space wrap>
+            {doc?.level !== undefined && (
+              <Typography.Text type="secondary">Level {doc.level}</Typography.Text>
+            )}
+            <Button
+              ref={association}
+              disabled={paused || busy}
+              onClick={() => {
+                setMemberKey(doc?.character_key);
+                setEditingAssociation(!editingAssociation);
+              }}
+            >
+              {doc ? "Change character" : "Attach to character"}
+            </Button>
+            {doc && (
+              <Button
+                disabled={paused || busy}
+                onClick={() =>
+                  attach.mutate({
+                    encounter: location,
+                    association: { kind: "detach" },
+                  })
+                }
+              >
+                Detach
+              </Button>
+            )}
+            {(hasImportedRuleLinks(doc) || openDetails) && (
+              <EntityActionsMenu
+                label="Character actions"
+                trigger={actions}
+                items={[
+                  ...(hasImportedRuleLinks(doc)
+                    ? [{ key: "rule-links", label: reviewRuleLinksLabel }]
+                    : []),
+                  ...(openDetails
+                    ? [{ key: "details", label: "Additional import details" }]
+                    : []),
+                ]}
+                disabled={busy}
+                onAction={(key, opener) => {
+                  if (key === "details") openDetails?.(opener);
+                  else ruleLinks.current?.review(opener);
+                }}
+              />
+            )}
+          </Space>
+        )}
+        {editingAssociation && (
+          <>
+            {characters.error && (
+              <ErrorNotice error={characters.error} title="Could not load characters" />
+            )}
+            <Space wrap>
+              <Select
+                aria-label="Character"
+                placeholder="Choose a character"
+                options={associationOptions}
+                value={memberKey}
+                onChange={setMemberKey}
+                loading={characters.isPending}
+                style={{ minWidth: "14rem" }}
+              />
+              <Button
+                type="primary"
+                disabled={paused || !memberKey || busy}
+                onClick={() => {
+                  if (memberKey)
+                    attach.mutate({
+                      encounter: location,
+                      association: { kind: "attach", character_key: memberKey },
+                    });
+                }}
+              >
+                Attach
+              </Button>
+            </Space>
+          </>
+        )}
+      </div>
+    );
+  }
+
   return (
     <AtlasDrawer
       open={!closing}
@@ -156,83 +248,14 @@ export function PcCharacterDrawer({
       {attach.error && (
         <ErrorNotice error={attach.error} title="Could not update character link" />
       )}
-      <div className="pc-character-drawer__association">
-        {reference.isPending && <LoadingStatus label="Loading PC reference…" />}
-        {doc !== undefined && (
-          <Space wrap>
-            {doc?.level !== undefined && (
-              <Typography.Text type="secondary">Level {doc.level}</Typography.Text>
-            )}
-            <Button
-              disabled={paused || busy}
-              onClick={() => {
-                setMemberKey(doc?.character_key);
-                setEditingAssociation(!editingAssociation);
-              }}
-            >
-              {doc ? "Change character" : "Attach to character"}
-            </Button>
-            {doc && (
-              <Button
-                disabled={paused || busy}
-                onClick={() =>
-                  attach.mutate({
-                    encounter: location,
-                    association: { kind: "detach" },
-                  })
-                }
-              >
-                Detach
-              </Button>
-            )}
-            {hasImportedRuleLinks(doc) && (
-              <EntityActionsMenu
-                label="Character actions"
-                trigger={actions}
-                items={[{ key: "rule-links", label: reviewRuleLinksLabel }]}
-                disabled={busy}
-                onAction={(_key, opener) => ruleLinks.current?.review(opener)}
-              />
-            )}
-          </Space>
-        )}
-        {editingAssociation && (
-          <>
-            {characters.error && (
-              <ErrorNotice error={characters.error} title="Could not load characters" />
-            )}
-            <Space wrap>
-              <Select
-                aria-label="Character"
-                placeholder="Choose a character"
-                options={associationOptions}
-                value={memberKey}
-                onChange={setMemberKey}
-                loading={characters.isPending}
-                style={{ minWidth: "14rem" }}
-              />
-              <Button
-                type="primary"
-                disabled={paused || !memberKey || busy}
-                onClick={() => {
-                  if (memberKey)
-                    attach.mutate({
-                      encounter: location,
-                      association: { kind: "attach", character_key: memberKey },
-                    });
-                }}
-              >
-                Attach
-              </Button>
-            </Space>
-          </>
-        )}
-      </div>
+      {!doc && associationControls()}
       {doc && (
         <Fragment key={doc.character_key}>
           <CharacterSheet
             saved={doc}
-            encounter
+            renderHeader={associationControls}
+            fallbackFocus={association}
+            encounterHp={encounterHp}
             refreshCharacter={async () =>
               (await reference.refetch()).data?.character_revision
             }

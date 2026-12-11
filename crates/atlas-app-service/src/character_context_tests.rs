@@ -1054,3 +1054,220 @@ fn import_comparison_counts_a_single_removed_duplicate() {
     assert_eq!(inventory.removed, ["Loose gear · Rope"]);
     assert!(inventory.added.is_empty() && inventory.changed.is_empty());
 }
+
+#[test]
+fn import_comparison_identifies_spells_moved_between_same_named_casters() {
+    let (_directory, service) = pathbuilder_service();
+    let mut before: serde_json::Value = serde_json::from_str(&pathbuilder_export(7)).unwrap();
+    before["build"]["spellCasters"] = json!([
+        {"name":"Shared", "magicTradition":"divine", "ability":"wis", "spellcastingType":"prepared",
+            "spells":[{"spellLevel":2,"list":["Heal"]}]},
+        {"name":"Shared", "magicTradition":"arcane", "ability":"int", "spellcastingType":"prepared",
+            "spells":[{"spellLevel":2,"list":["Force Barrage"]}]}
+    ]);
+    let key = import_source(&service, before.to_string());
+    let mut after = before;
+    after["build"]["spellCasters"][0]["spells"][0]["list"][0] = json!("Force Barrage");
+    after["build"]["spellCasters"][1]["spells"][0]["list"][0] = json!("Heal");
+    let json = after.to_string();
+    let cli = service
+        .preview_character_import(&json, Some(&key), CharacterContextRequest::default())
+        .unwrap();
+    let browser = service
+        .preview_pathbuilder_pc(&json, Some(&key), None)
+        .unwrap();
+    assert_eq!(
+        serde_json::to_value(cli.changes).unwrap(),
+        serde_json::to_value(&browser.changes).unwrap()
+    );
+    let magic = browser
+        .changes
+        .unwrap()
+        .sections
+        .into_iter()
+        .find(|section| section.label == "Magic")
+        .unwrap();
+    assert_eq!(
+        magic.added,
+        [
+            "Shared (arcane, prepared, int) · Heal",
+            "Shared (divine, prepared, wis) · Force Barrage"
+        ]
+    );
+    assert_eq!(
+        magic.removed,
+        [
+            "Shared (arcane, prepared, int) · Force Barrage",
+            "Shared (divine, prepared, wis) · Heal"
+        ]
+    );
+}
+
+#[test]
+fn import_comparison_preserves_casters_across_reordering_and_field_edits() {
+    let (_directory, service) = pathbuilder_service();
+    let mut before: serde_json::Value = serde_json::from_str(&pathbuilder_export(7)).unwrap();
+    before["build"]["spellCasters"] = json!([
+        {"name":"Temple", "magicTradition":"divine", "ability":"wis", "spellcastingType":"prepared",
+            "perDay":[0,2], "spells":[{"spellLevel":1,"list":["Heal", "Bless"]}],
+            "prepared":[{"spellLevel":1,"list":["Heal", "Heal"]}]},
+        {"name":"School", "magicTradition":"arcane", "spells":[{"spellLevel":1,"list":["Force Barrage"]}]},
+    ]);
+    let key = import_source(&service, before.to_string());
+    let mut after = before;
+    after["build"]["spellCasters"][0]["spells"][0]["list"]
+        .as_array_mut()
+        .unwrap()
+        .reverse();
+    after["build"]["spellCasters"]
+        .as_array_mut()
+        .unwrap()
+        .reverse();
+    let changes = |json: &serde_json::Value| {
+        service
+            .preview_pathbuilder_pc(&json.to_string(), Some(&key), None)
+            .unwrap()
+            .changes
+            .unwrap()
+            .sections
+    };
+    assert!(changes(&after).is_empty());
+
+    let caster = &mut after["build"]["spellCasters"][1];
+    caster["spellcastingType"] = json!("spontaneous");
+    caster["ability"] = json!("cha");
+    caster["perDay"][1] = json!(3);
+    caster["prepared"][0]["list"].as_array_mut().unwrap().pop();
+    let sections = changes(&after);
+    let magic = sections
+        .iter()
+        .find(|section| section.label == "Magic")
+        .unwrap();
+    assert_eq!(
+        magic.changed,
+        [
+            "Temple · Casting type",
+            "Temple · Key ability",
+            "Temple · Rank 1"
+        ]
+    );
+    assert_eq!(magic.removed, ["Temple · Heal"]);
+    assert!(magic.added.is_empty());
+}
+
+#[test]
+fn import_comparison_keeps_ambiguous_caster_bundles_grouped() {
+    let (_directory, service) = pathbuilder_service();
+    let mut before: serde_json::Value = serde_json::from_str(&pathbuilder_export(7)).unwrap();
+    before["build"]["spellCasters"] = json!([
+        {"name":"Shared", "magicTradition":"divine", "spells":[{"spellLevel":1,"list":["Heal","Heal"]}]},
+        {"name":"Shared", "magicTradition":"divine", "spells":[{"spellLevel":1,"list":["Bless","Bless"]}]}
+    ]);
+    let key = import_source(&service, before.to_string());
+    let mut after = before;
+    for caster in after["build"]["spellCasters"].as_array_mut().unwrap() {
+        caster["spells"][0]["list"] = json!(["Heal", "Bless"]);
+    }
+    let changes = service
+        .preview_pathbuilder_pc(&after.to_string(), Some(&key), None)
+        .unwrap()
+        .changes
+        .unwrap();
+    let magic = changes
+        .sections
+        .iter()
+        .find(|section| section.label == "Magic")
+        .unwrap();
+    assert_eq!(magic.changed, ["Shared · Casting entries"]);
+    assert!(magic.added.is_empty() && magic.removed.is_empty());
+}
+
+#[test]
+fn import_comparison_compares_unordered_memberships_and_preserves_counts() {
+    let (_directory, service) = pathbuilder_service();
+    let mut before: serde_json::Value = serde_json::from_str(&pathbuilder_export(7)).unwrap();
+    let build = before["build"].as_object_mut().unwrap();
+    build.insert("languages".into(), json!(["Common", "Dwarven", "Common"]));
+    build.insert("resistances".into(), json!(["Cold 2", "Fire 2"]));
+    build.insert(
+        "specificProficiencies".into(),
+        json!({"martial":["Spear","Longsword"]}),
+    );
+    build.insert(
+        "pets".into(),
+        json!([{"name":"Pip","specializations":["Daredevil","Racer"]}]),
+    );
+    build.insert(
+        "weapons".into(),
+        json!([{"name":"Spear","runes":["flaming","frost"]}]),
+    );
+    build.insert(
+        "armor".into(),
+        json!([{"name":"Full Plate","runes":["winged","shadow"]}]),
+    );
+    let key = import_source(&service, before.to_string());
+    let mut after = before;
+    for path in [
+        "/build/languages",
+        "/build/resistances",
+        "/build/specificProficiencies/martial",
+        "/build/pets/0/specializations",
+        "/build/weapons/0/runes",
+        "/build/armor/0/runes",
+    ] {
+        let values = after.pointer_mut(path).unwrap().as_array_mut().unwrap();
+        values.rotate_right(1);
+    }
+    let changes = |json: &serde_json::Value| {
+        service
+            .preview_pathbuilder_pc(&json.to_string(), Some(&key), None)
+            .unwrap()
+            .changes
+            .unwrap()
+    };
+    assert!(changes(&after).sections.is_empty());
+    after["build"]["languages"]
+        .as_array_mut()
+        .unwrap()
+        .remove(0);
+    let result = changes(&after);
+    assert_eq!(result.sections.len(), 1);
+    assert_eq!(
+        result.sections[0].changed,
+        ["Character details · Languages"]
+    );
+}
+
+#[test]
+fn import_comparison_reports_boost_fields_and_unplaced_feat_changes() {
+    let (_directory, service) = pathbuilder_service();
+    let mut before: serde_json::Value = serde_json::from_str(&pathbuilder_export(7)).unwrap();
+    before["build"]["abilities"]["breakdown"] = json!({
+        "ancestryBoosts":["wis"],"mapLevelledBoosts":{"5":["int","dex"]}
+    });
+    before["build"]["feats"] = json!([["Toughness", null, "General Feat", 2.5]]);
+    let key = import_source(&service, before.to_string());
+    let mut after = before;
+    after["build"]["abilities"]["breakdown"]["ancestryBoosts"][0] = json!("int");
+    after["build"]["abilities"]["breakdown"]["mapLevelledBoosts"]["5"][1] = json!("str");
+    after["build"]["feats"][0][2] = json!("Skill Feat");
+    let changes = service
+        .preview_pathbuilder_pc(&after.to_string(), Some(&key), None)
+        .unwrap()
+        .changes
+        .unwrap();
+    let progression = changes
+        .sections
+        .iter()
+        .find(|section| section.label == "Progression")
+        .unwrap();
+    assert_eq!(
+        progression.changed,
+        [
+            "Ability boosts · Ancestry boosts",
+            "Ability boosts · Level 5 boosts",
+            "Feats & features · Toughness",
+        ]
+    );
+    assert!(progression.added.is_empty() && progression.removed.is_empty());
+}

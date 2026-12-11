@@ -2,6 +2,7 @@ import { Button } from "antd";
 import { Link2 } from "lucide-react";
 import type {
   SheetFactView,
+  SheetGroupView,
   SheetRowView,
   SheetSectionKind,
 } from "../../generated/atlas";
@@ -36,6 +37,48 @@ export type RuleLinkTarget = {
 
 export function findHit(selected: string | undefined, rowId: string | undefined) {
   return rowId && selected === rowId ? "" : undefined;
+}
+
+export function castingDetailRow(row: SheetRowView) {
+  return ["Key ability", "Casting attribute", "Ability bonus", "Item bonus"].includes(
+    row.label,
+  );
+}
+
+export function castingStatEntries(group: SheetGroupView) {
+  return (
+    [
+      { label: "Spell attack", kind: "attack", stat: group.casting_statistics?.attack },
+      { label: "Spell DC", kind: "dc", stat: group.casting_statistics?.dc },
+    ] as const
+  ).flatMap((entry) => (entry.stat ? [{ ...entry, stat: entry.stat }] : []));
+}
+
+export function castingDetailsId(group: SheetGroupView, index: number) {
+  return (
+    group.casting_statistics?.attack?.occurrence_id ??
+    group.casting_statistics?.dc?.occurrence_id ??
+    `casting-details-${index}`
+  );
+}
+
+export function castingStatValue(kind: "attack" | "dc", value: number) {
+  return kind === "attack" && value >= 0 ? `+${value}` : String(value);
+}
+
+export function focusCastingSource(groups: SheetGroupView[], index: number) {
+  function source(group: SheetGroupView) {
+    return (
+      group.rows.find((row) => row.navigation)?.label ??
+      group.rows.find((row) => row.label === "Tradition")?.summary_value ??
+      "Casting source"
+    );
+  }
+  const label = source(groups[index]);
+  const matches = groups.flatMap((group, at) =>
+    group.casting_mode === "focus" && source(group) === label ? [at] : [],
+  );
+  return matches.length > 1 ? `${label} (${matches.indexOf(index) + 1})` : label;
 }
 
 export function SheetLabel({

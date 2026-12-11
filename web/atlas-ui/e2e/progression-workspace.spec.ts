@@ -1333,7 +1333,7 @@ for (const failedOffset of [0, 12]) {
   });
 }
 
-test("the standalone class uses one Overview across List and Graph", async ({
+test("standalone Graph uses a focused read and returning to List reuses its Overview", async ({
   page,
 }) => {
   const reads: string[] = [];
@@ -1344,11 +1344,16 @@ test("the standalone class uses one Overview across List and Graph", async ({
       decodeURIComponent(path) === "/api/records/classes:YtOm245r8GFSFYeD"
     )
       reads.push("detail");
-    if (
-      path === "/api/records/progression" &&
-      request.postDataJSON().read.kind === "overview"
-    )
-      reads.push("overview");
+    if (path === "/api/records/progression") {
+      const { read } = request.postDataJSON();
+      if (read.kind === "overview" || read.kind === "graph_root") reads.push(read.kind);
+      if (
+        read.kind === "graph" &&
+        read.direction === "incoming" &&
+        read.scope === "records"
+      )
+        reads.push("incoming records");
+    }
   });
   await page.goto("/characters/progression?record=classes%3AYtOm245r8GFSFYeD");
   await expect(page.getByRole("heading", { name: "Summoner", level: 1 })).toBeVisible();
@@ -1361,10 +1366,56 @@ test("the standalone class uses one Overview across List and Graph", async ({
   await expect(
     page.getByRole("heading", { name: "Advancement by level" }),
   ).toBeVisible();
-  expect(reads).toEqual(["overview"]);
+  expect(reads[0]).toBe("overview");
+  expect(reads.slice(1).sort()).toEqual(["graph_root", "incoming records"]);
   await page.getByRole("link", { name: "Read record", exact: true }).click();
   await expect(page.getByRole("dialog", { name: "Summoner" })).toBeVisible();
   expect(reads).toContain("detail");
+});
+
+test("a cold Graph opens independently of List and retries incoming records locally", async ({
+  page,
+}) => {
+  let listReads = 0;
+  let incomingReads = 0;
+  await page.route("**/api/records/progression", async (route) => {
+    const { read } = route.request().postDataJSON();
+    if (read.kind === "overview") listReads++;
+    if (
+      read.kind === "overview" ||
+      (read.kind === "graph" &&
+        read.direction === "incoming" &&
+        read.scope === "records" &&
+        ++incomingReads === 1)
+    ) {
+      await route.fulfill({
+        status: 400,
+        json: { code: "invalid_request", message: "Progression data unavailable." },
+      });
+      return;
+    }
+    await route.continue();
+  });
+  await page.goto(
+    "/characters/progression?record=feats-srd%3AuVXEZblPRuCyPRua&view=graph",
+  );
+  await expect(
+    page.getByRole("heading", { name: "Bardic Lore", level: 1 }),
+  ).toBeVisible();
+  const graph = page.locator(".progression-graph__viewport");
+  await expect(graph).toBeVisible();
+  const incoming = page.getByRole("region", { name: "Initial incoming connections" });
+  await expect(incoming).toBeVisible();
+  const provider = graph.getByRole("button", {
+    name: "Basic Muse's Whispers, Level 4",
+  });
+  await expect(provider).toHaveCount(0);
+  await incoming.getByRole("button", { name: "Retry", exact: true }).click();
+  await expect(incoming).toHaveCount(0);
+  await expect(graph).toBeVisible();
+  await expect(provider).toBeVisible();
+  expect(incomingReads).toBe(2);
+  expect(listReads).toBe(0);
 });
 
 test("a verified equipment subject can open directly in Progression", async ({

@@ -9,7 +9,6 @@ pub struct PathbuilderPreviewRequest {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub character_key: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[cfg_attr(feature = "openapi", schema(nullable = false))]
     pub draft_links: Option<PathbuilderDraftLinks>,
 }
 
@@ -19,7 +18,6 @@ pub struct PathbuilderDraftLinks {
     pub rule_links: BTreeMap<String, RecordKey>,
     pub expected_artifact_generation: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[cfg_attr(feature = "openapi", schema(nullable = false))]
     pub expected_character_revision: Option<i64>,
 }
 
@@ -149,6 +147,26 @@ mod tests {
     use super::*;
     use crate::EncounterCharacterSource;
     use serde_json::{from_value, json, to_value};
+
+    #[test]
+    fn draft_preview_links_and_revision_accept_omissions_and_explicit_nulls() {
+        let omitted = json!({"json": "{}"});
+        let explicit_null = json!({"json": "{}", "draft_links": null});
+        for raw in [omitted.clone(), explicit_null] {
+            let preview: PathbuilderPreviewRequest = from_value(raw).unwrap();
+            assert!(preview.draft_links.is_none());
+            assert_eq!(to_value(preview).unwrap(), omitted);
+        }
+
+        let omitted = json!({"rule_links": {}, "expected_artifact_generation": "reviewed"});
+        let mut explicit_null = omitted.clone();
+        explicit_null["expected_character_revision"] = serde_json::Value::Null;
+        for raw in [omitted.clone(), explicit_null] {
+            let links: PathbuilderDraftLinks = from_value(raw).unwrap();
+            assert!(links.expected_character_revision.is_none());
+            assert_eq!(to_value(links).unwrap(), omitted);
+        }
+    }
 
     #[test]
     fn pathbuilder_rule_links_are_optional_and_use_record_keys() {

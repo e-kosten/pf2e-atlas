@@ -24,7 +24,10 @@ import {
 import { AtlasLink } from "../../app/AtlasLink";
 import { recordDestination } from "../../app/destinations";
 import { isPrimaryActivation } from "../../app/navigation";
-import type { RecordNavigationView } from "../../generated/atlas";
+import type {
+  ProgressionGraphPageView,
+  RecordNavigationView,
+} from "../../generated/atlas";
 import {
   LoadingStatus,
   loadingFeedbackDelay,
@@ -88,7 +91,8 @@ import {
 import { ProgressionError } from "./ProgressionError";
 import {
   progressionNeedsReload,
-  recordProgressionGraphQueries,
+  progressionGraphIncomingQuery,
+  progressionGraphRootQuery,
   recordProgressionGraphRoot,
   type ProgressionRecordRoot,
   type RequirementOverview,
@@ -144,59 +148,57 @@ export default function ProgressionGraph(props: Props) {
   const restoring = canRestoreGraph(client, props.visit, detail);
   const inheritedReference = useReferenceRecordNavigation();
   const onReference = props.onReference ?? inheritedReference;
-  const queries = recordProgressionGraphQueries(detail, Boolean(props.workspace));
-  const overview = useQuery(queries.overview);
-  const graphAvailable = Boolean(overview.data && detail.progression);
+  const { selected, artifact_generation: generation } = detail;
+  const recordRoot = useQuery(
+    progressionGraphRootQuery(selected.record_key, generation),
+  );
+  const graphAvailable =
+    recordRoot.data &&
+    detail.progression &&
+    recordRoot.data.result.workspace_header.has_progression;
   const incoming = useQuery({
-    ...queries.incoming,
-    enabled: graphAvailable,
+    ...progressionGraphIncomingQuery(selected.record_key, generation),
+    enabled: detail.progression && graphAvailable !== false,
     retryOnMount: false,
   });
   const root = useMemo(
     () =>
       recordProgressionGraphRoot(
         detail,
-        overview.data,
+        recordRoot.data,
         incoming.data?.result.page,
         incoming.isFetched,
       ),
-    [detail, overview.data, incoming.data, incoming.isFetched],
+    [detail, recordRoot.data, incoming.data, incoming.isFetched],
   );
   const error =
-    overview.error ??
+    recordRoot.error ??
     (onPrepared || progressionNeedsReload(incoming.error) ? incoming.error : null);
-  const settledWithoutLayout = !!error || (!!overview.data && !graphAvailable);
-  const { error: overviewError, refetch: retryOverview } = overview;
+  const settledWithoutLayout = !!error || graphAvailable === false;
+  const { error: rootError, refetch: retryRoot } = recordRoot;
   const { refetch: retryIncoming } = incoming;
   useLayoutEffect(() => {
     if (settledWithoutLayout && onPrepared) {
       onPrepared(error ?? undefined, () => {
-        void (overviewError ? retryOverview() : retryIncoming());
+        void (rootError ? retryRoot() : retryIncoming());
       });
     }
-  }, [
-    error,
-    onPrepared,
-    overviewError,
-    retryIncoming,
-    retryOverview,
-    settledWithoutLayout,
-  ]);
+  }, [error, onPrepared, rootError, retryIncoming, retryRoot, settledWithoutLayout]);
   if (onPrepared && (settledWithoutLayout || (!restoring && !incoming.isFetched)))
     return null;
   if (error && (!restoring || progressionNeedsReload(error))) {
     return (
       <ProgressionError
         error={error}
-        retry={() => void (overview.error ? overview.refetch() : incoming.refetch())}
+        retry={() => void (rootError ? retryRoot() : retryIncoming())}
         onReload={onReload}
         reloadLabel={reloadLabel}
       />
     );
   }
-  if (!overview.data && !restoring)
+  if (!recordRoot.data && !restoring)
     return <LoadingStatus label="Loading progression…" />;
-  if (overview.data && !graphAvailable)
+  if (graphAvailable === false)
     return (
       <Empty
         image={Empty.PRESENTED_IMAGE_SIMPLE}
@@ -212,8 +214,13 @@ export default function ProgressionGraph(props: Props) {
       {...props}
       onReference={onReference}
       root={root}
-      inspectionError={!overview.data ? error : null}
-      retryInspectionData={() => void overview.refetch()}
+      inspectionError={!recordRoot.data ? error : null}
+      retryInspectionData={() => void retryRoot()}
+      incomingError={incoming.error}
+      retryIncoming={async () => {
+        const result = await retryIncoming();
+        return result.isSuccess ? result.data.result.page : undefined;
+      }}
     />
   );
   return onReference ? (
@@ -254,10 +261,14 @@ function GraphWorkspace({
   onPrepared,
   inspectionError,
   retryInspectionData,
+  incomingError,
+  retryIncoming,
 }: GraphProps & {
   root: ProgressionGraphRoot;
   inspectionError?: Error | null;
   retryInspectionData?: () => void;
+  incomingError?: Error | null;
+  retryIncoming?: () => Promise<ProgressionGraphPageView | undefined>;
 }) {
   // A touch tap or restored focus can leave a tooltip over neighboring controls.
   const showTooltips = useSyncExternalStore(
@@ -299,7 +310,7 @@ function GraphWorkspace({
     (entry) => graph.rememberBookmark({ entry }),
     ready && !relationship,
     !inspectionError &&
-      ((root.kind === "record" && !root.overview) ||
+      ((root.kind === "record" && !root.recordRoot) ||
         [...graph.inspection.values()].some(({ pending }) => pending)),
     placement.fullscreen,
   );
@@ -1064,6 +1075,45 @@ function GraphWorkspace({
                 <ProgressionError error={inspectionError} retry={retryInspectionData} />
               </section>
             )}
+            {!inspectionError &&
+              selected === graph.rootId &&
+              incomingError &&
+              retryIncoming && (
+                <section
+                  className="progression-graph__requirements"
+                  aria-label="Initial incoming connections"
+                >
+                  <ProgressionError
+                    error={incomingError}
+                    retry={() => {
+                      if (
+                        document.activeElement?.closest(
+                          '[aria-label="Initial incoming connections"]',
+                        )
+                      ) {
+                        const anchor =
+                          activeBody.current?.querySelector<HTMLButtonElement>(
+                            `[data-graph-node="${CSS.escape(graph.rootId)}"]`,
+                          );
+                        if (anchor) restoreGraphCardFocus(anchor);
+                      }
+                      const intent = cameraIntent.current;
+                      void graph.recoverInitialIncoming(
+                        retryIncoming,
+                        (before, after) => {
+                          if (intent === cameraIntent.current) {
+                            pendingExpansion.current = {
+                              version: after.version,
+                              anchor: graph.rootId,
+                              before: pendingExpansion.current?.before ?? before.layout,
+                            };
+                          }
+                        },
+                      );
+                    }}
+                  />
+                </section>
+              )}
             {(["up", "down"] as const).map((direction) => {
               const inspection = inspectionError
                 ? undefined

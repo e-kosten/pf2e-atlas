@@ -680,6 +680,63 @@ fn draft_rule_links_are_read_only_and_bound_to_the_reviewed_revision() {
 }
 
 #[test]
+fn encounter_import_recovers_a_matching_commit_when_reference_preparation_fails() {
+    let (_directory, service) = pathbuilder_service();
+    let key = encounter(&service);
+    let current = service.encounter(&key).unwrap();
+    let json = pathbuilder_export(7);
+    let draft = service.preview_pathbuilder_pc(&json, None, None).unwrap();
+    let request = AddEncounterCharacterRequest {
+        request_id: "concurrent-pathbuilder-addition".into(),
+        expected_encounter_revision: current.revision,
+        party: None,
+        source: EncounterCharacterSource::Pathbuilder {
+            json,
+            expected_artifact_generation: draft.artifact_generation,
+            rule_links: Default::default(),
+        },
+    };
+    let mut committed = None;
+    let recovered = service
+        .add_encounter_character_impl(&current.encounter.slug, request.clone(), || {
+            committed = Some(
+                service
+                    .add_encounter_character(&key, request.clone())
+                    .unwrap(),
+            );
+            let workspace = atlas_runtime::initialize_workspace(service.workspace_path()).unwrap();
+            workspace
+                .update_owner()
+                .unwrap()
+                .publish::<_, atlas_runtime::StorageError>(
+                    atlas_runtime::WORKSPACE_SCHEMA_VERSION,
+                    |_| Ok(()),
+                )
+                .unwrap();
+        })
+        .unwrap();
+    assert_eq!(recovered, committed.unwrap());
+    assert!(recovered.available);
+    assert_eq!(service.characters().unwrap().characters.len(), 1);
+    assert_eq!(service.encounter(&key).unwrap().participants.len(), 1);
+
+    let error = service
+        .add_encounter_character(
+            &key,
+            AddEncounterCharacterRequest {
+                request_id: "uncommitted-after-publication".into(),
+                ..request
+            },
+        )
+        .unwrap_err();
+    assert_eq!(
+        error.app_error().code,
+        AppErrorCode::ArtifactGenerationChanged
+    );
+    assert_eq!(service.encounter(&key).unwrap().participants.len(), 1);
+}
+
+#[test]
 fn encounter_import_rejects_unavailable_links_and_commits_valid_choices_once() {
     let (_directory, service) = pathbuilder_service();
     let key = encounter(&service);

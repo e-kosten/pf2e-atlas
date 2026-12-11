@@ -90,7 +90,7 @@ fn prepare_normalized_import(
             imported_features: Some(progression::imported_features::placements(
                 parsed, model, reference, retrieval,
             )?),
-            casting: magic::imported(model),
+            casting: magic::imported(parsed, model),
             focus_points: magic::focus_points(parsed),
             coins: inventory::coin_rows(parsed),
             formulas: model.formulas.clone(),
@@ -261,7 +261,7 @@ fn prepare_sheet(
             vec![compact_row("Points", Some(points.to_string()), Vec::new())],
         ));
     }
-    casting.extend(magic::assemble(evidence.casting));
+    magic::assemble(&mut casting, evidence.casting, Some(&mechanics));
     sections.push(section(SheetSectionKind::Magic, casting));
     for (kind, group) in pregen::actor_facts::authored_groups(actor, retrieval)? {
         if let Some(section) = sections.iter_mut().find(|section| section.kind == kind) {
@@ -272,6 +272,7 @@ fn prepare_sheet(
     }
     sections.retain(|section| !section.groups.is_empty());
     assign_occurrence_ids(&mut sections);
+    magic::finish_sheet(&mut sections, evidence.authored);
     Ok(CharacterSheetView {
         name: actor.name.as_value().cloned().unwrap_or_default(),
         level: mechanics.level,
@@ -428,6 +429,8 @@ fn group(label: impl Into<String>, rows: Vec<SheetRowView>) -> SheetGroupView {
         container_id: None,
         rows,
         spell_ranks: Vec::new(),
+        casting_mode: None,
+        casting_statistics: None,
     }
 }
 

@@ -37,25 +37,25 @@ pub struct ArtifactValidationReport {
 pub(crate) fn validate_open(
     c: &Connection,
 ) -> Result<(SourceArtifactBuildContext, String), IndexError> {
-    let result = validate_admitted_context(c)?;
-    validate_catalog(c)?;
-    validate_profile_storage(c, &result.0)?;
-    Ok(result)
-}
-
-fn validate_admitted_context(
-    c: &Connection,
-) -> Result<(SourceArtifactBuildContext, String), IndexError> {
     let (context, hash) = crate::component_upgrade::read_stored_reference_metadata(c)?
         .ok_or_else(|| IndexError::Unavailable("reference data has not been built".into()))?;
+    validate_context_for_open(c, &context)?;
+    Ok((context, hash))
+}
+
+pub(crate) fn validate_context_for_open(
+    c: &Connection,
+    context: &SourceArtifactBuildContext,
+) -> Result<(), IndexError> {
     if context.search_profiles != context.canonical_profiles()? {
         return Err(bad("profile manifest must be canonical and duplicate-free"));
     }
-    crate::writer::validate_context(&context)?;
+    crate::writer::validate_context(context)?;
     // The runtime migration coordinator authenticates the ordered ledger. Do not
     // compare sqlite_master SQL text with fresh-baseline DDL: legitimate ALTER
     // migrations can have identical capabilities and different stored SQL.
-    Ok((context, hash))
+    validate_catalog(c)?;
+    validate_profile_storage(c, context)
 }
 
 pub(crate) fn validate_catalog(c: &Connection) -> Result<(), IndexError> {

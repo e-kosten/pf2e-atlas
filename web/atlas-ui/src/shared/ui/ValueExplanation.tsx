@@ -19,12 +19,14 @@ export function ValueExplanation({
   content,
   title,
   iconOnly = false,
+  triggerId,
 }: {
   children: ReactNode;
   label: string;
   content: ReactNode;
   title?: ReactNode;
   iconOnly?: boolean;
+  triggerId?: string;
 }) {
   const { token } = theme.useToken();
   const [open, setOpen] = useState(false);
@@ -52,6 +54,7 @@ export function ValueExplanation({
     close();
   };
   const triggerProps = {
+    id: triggerId,
     ref: trigger,
     "aria-haspopup": "dialog",
     "aria-expanded": open,

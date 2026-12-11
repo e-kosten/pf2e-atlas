@@ -76,31 +76,20 @@ impl AtlasRetrievalService {
     ) -> Result<QueryFacetOutcome<QueryValueOptions>, SearchError> {
         request.context.validate_content_scope()?;
         atlas_index::validate_value_counts(request.field, request.values)?;
-        let query = self.predicate(request.context.filter)?;
-        self.resolve_search_profile(request.context.search_profile, false)?;
-        if request
-            .context
-            .text
-            .is_some_and(|text| !text.trim().is_empty())
-        {
-            if let QueryFacetOutcome::Unavailable { reason } =
-                atlas_index::facet_base_query(request.field, request.clause_id, &query)?
-            {
-                return Ok(QueryFacetOutcome::Unavailable { reason });
-            }
-            return Ok(QueryFacetOutcome::Unavailable {
-                reason: atlas_domain::FacetUnavailableReason::TextContext,
-            });
-        }
+        let (query, context) =
+            match self.discovery_context(request.field, request.clause_id, request.context)? {
+                QueryFacetOutcome::Available { value } => value,
+                QueryFacetOutcome::Unavailable { reason } => {
+                    return Ok(QueryFacetOutcome::Unavailable { reason });
+                }
+            };
         Ok(self
             .index
             .field_value_counts(&atlas_index::QueryValueCountsRequest {
                 field: request.field.into(),
                 clause_id: request.clause_id.map(str::to_owned),
                 query,
-                context: QueryFacetContext {
-                    eligible_keys: request.context.scope.keys().map(<[_]>::to_vec),
-                },
+                context,
                 values: request.values.to_vec(),
             })?)
     }
@@ -122,9 +111,10 @@ impl AtlasRetrievalService {
         context: FilterDiscoveryContext<'_>,
     ) -> Result<QueryFacetOutcome<(atlas_index::ValidatedQuery, QueryFacetContext)>, SearchError>
     {
-        context.validate_content_scope()?;
         let query = self.predicate(context.filter)?;
-        self.resolve_search_profile(context.search_profile, false)?;
+        if let Some(profile) = context.search_profile {
+            self.resolve_search_profile(Some(profile), false)?;
+        }
         // Index owns self-exclusion analysis, including errors in the addressed clause.
         if context.text.is_some_and(|text| !text.trim().is_empty()) {
             if let QueryFacetOutcome::Unavailable { reason } =
@@ -156,6 +146,7 @@ impl AtlasRetrievalService {
             request.limit,
             request.text,
         )?;
+        request.context.validate_content_scope()?;
         let (query, context) =
             match self.discovery_context(request.field, request.clause_id, request.context)? {
                 QueryFacetOutcome::Available { value } => value,
@@ -178,6 +169,7 @@ impl AtlasRetrievalService {
         &mut self,
         request: DiscoverFilterCountsRequest<'_>,
     ) -> Result<QueryFacetOutcome<QueryFieldCounts>, SearchError> {
+        request.context.validate_content_scope()?;
         let (query, context) =
             match self.discovery_context(request.field, request.clause_id, request.context)? {
                 QueryFacetOutcome::Available { value } => value,

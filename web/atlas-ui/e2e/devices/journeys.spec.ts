@@ -800,6 +800,8 @@ test("adding and removing Kind keeps the range editable in the toolbar", async (
     name: "Level / Rank minimum",
   });
   await activate(generalRange, info);
+  await activate(generalMinimum, info);
+  await expect(generalMinimum).toBeFocused();
   await generalMinimum.fill("0");
   await expect(generalRange).toHaveAccessibleName(
     "Edit Level / Rank range: 0 or higher",
@@ -823,6 +825,8 @@ test("adding and removing Kind keeps the range editable in the toolbar", async (
   await expect(levelEditor.getByRole("textbox", { name: "Level minimum" })).toHaveValue(
     "0",
   );
+  await activate(levelMaximum, info);
+  await expect(levelMaximum).toBeFocused();
   await levelMaximum.fill("4");
   await expect(
     page.getByRole("button", { name: "Edit Level range: 0 to 4" }),

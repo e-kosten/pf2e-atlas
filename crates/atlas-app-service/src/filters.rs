@@ -46,8 +46,8 @@ impl AtlasAppService {
         self.with_retrieval(
             &crate::ReadExecutionContext::uncancellable(),
             move |retrieval| {
-                check_generation(retrieval, request.expected_artifact_generation.as_deref())?;
-                let generation = retrieval.artifact_generation()?;
+                let generation =
+                    check_generation(retrieval, request.expected_artifact_generation.as_deref())?;
                 let presentations =
                     crate::relationship_search::presentations(retrieval, request.filter.as_ref())?;
                 let catalog = atlas_search::discover_filter_fields()?;
@@ -124,19 +124,11 @@ impl AtlasAppService {
         request: CliFilterValuesRequest,
     ) -> AppServiceResult<CliFilterValues> {
         let execution = ReadExecutionContext::uncancellable();
-        let (list, filter, text, profile, expected, content_scope, connection_scope) =
-            context_parts(request.context)?;
+        let context = context_parts(request.context)?;
         self.with_workspace(&execution, move |workspace| {
-            let keys = discovery_keys(workspace, list.as_deref(), connection_scope.as_ref())?;
+            let (keys, _) = context.admit(workspace)?;
             let r = workspace.retrieval_mut();
-            check_generation(r, expected.as_deref())?;
-            let context = SearchContext {
-                content_scope,
-                search_profile: profile.as_ref(),
-                text: text.as_deref(),
-                scope: scope(&keys),
-                filter: filter.as_ref(),
-            };
+            let context = context.search(&keys, context.search_profile.as_ref());
             let field = request.field.id.as_str();
             let clause_id = request.clause_id.as_deref();
             let counts = required_facet(r.discover_filter_counts(SearchCounts {
@@ -181,38 +173,17 @@ impl AtlasAppService {
                 offset,
                 limit,
             } => {
-                let (
-                    keys,
-                    filter,
-                    text,
-                    search_profile,
-                    expected_generation,
-                    content_scope,
-                    connection_scope,
-                ) = context_parts(*context)?;
+                let context = context_parts(*context)?;
                 self.with_workspace(execution, move |workspace| {
-                    let keys =
-                        discovery_keys(workspace, keys.as_deref(), connection_scope.as_ref())?;
+                    let (keys, generation) = context.admit(workspace)?;
                     let retrieval = workspace.retrieval_mut();
-                    check_generation(retrieval, expected_generation.as_deref())?;
                     let resolved =
-                        retrieval.resolve_search_profile(search_profile.as_ref(), false)?;
-                    let generation = retrieval.artifact_generation()?;
+                        retrieval.resolve_search_profile(context.search_profile.as_ref(), false)?;
                     let outcome = retrieval.discover_filter_values(SearchValues {
                         only_matching,
                         field: &field_id,
                         clause_id: clause_id.as_deref(),
-                        context: SearchContext {
-                            content_scope,
-                            search_profile: search_profile.as_ref(),
-                            text: text.as_deref(),
-                            scope: keys
-                                .as_deref()
-                                .map(RecordScope::Keys)
-                                .unwrap_or(RecordScope::All),
-
-                            filter: filter.as_ref(),
-                        },
+                        context: context.search(&keys, None),
                         text: value_text.as_deref(),
                         offset,
                         limit,
@@ -277,37 +248,18 @@ impl AtlasAppService {
         execution: &ReadExecutionContext,
     ) -> AppServiceResult<FilterCountsView> {
         execution.check()?;
-        let (
-            keys,
-            filter,
-            text,
-            search_profile,
-            expected_generation,
-            content_scope,
-            connection_scope,
-        ) = context_parts(request.context)?;
+        let context = context_parts(request.context)?;
         let projection_execution = execution.clone();
         self.with_workspace(execution, move |workspace| {
-            let keys = discovery_keys(workspace, keys.as_deref(), connection_scope.as_ref())?;
+            let (keys, generation) = context.admit(workspace)?;
             let retrieval = workspace.retrieval_mut();
-            check_generation(retrieval, expected_generation.as_deref())?;
-            let resolved = retrieval.resolve_search_profile(search_profile.as_ref(), false)?;
-            let generation = retrieval.artifact_generation()?;
+            let resolved =
+                retrieval.resolve_search_profile(context.search_profile.as_ref(), false)?;
             let counts = retrieval.discover_filter_value_counts(SearchValueCounts {
                 field: &request.field_id,
                 clause_id: request.clause_id.as_deref(),
                 values: &request.values,
-                context: SearchContext {
-                    content_scope,
-                    search_profile: search_profile.as_ref(),
-                    text: text.as_deref(),
-                    scope: keys
-                        .as_deref()
-                        .map(RecordScope::Keys)
-                        .unwrap_or(RecordScope::All),
-
-                    filter: filter.as_ref(),
-                },
+                context: context.search(&keys, None),
             })?;
             projection_execution.check()?;
             Ok(FilterCountsView {
@@ -382,65 +334,84 @@ fn editor_values(
         })
         .collect())
 }
-type ContextParts = (
-    Option<String>,
-    Option<QueryPredicate>,
-    Option<String>,
-    Option<atlas_domain::SearchProfileId>,
-    Option<String>,
-    atlas_domain::SearchContentScope,
-    Option<atlas_app_model::SearchConnectionScope>,
-);
-fn context_parts(context: FilterDiscoveryContext) -> AppServiceResult<ContextParts> {
-    let (list, filter, text, profile, expected, search_content, connection_scope) = match context {
-        FilterDiscoveryContext::Filtered {
-            filter,
-            text,
+struct DiscoveryContext {
+    list_ref: Option<String>,
+    filter: Option<QueryPredicate>,
+    text: Option<String>,
+    search_profile: Option<atlas_domain::SearchProfileId>,
+    expected_generation: Option<String>,
+    content_scope: atlas_domain::SearchContentScope,
+    connection_scope: Option<atlas_app_model::SearchConnectionScope>,
+}
+
+impl DiscoveryContext {
+    fn admit(
+        &self,
+        workspace: &mut atlas_runtime::WorkspaceRead,
+    ) -> AppServiceResult<(Option<Vec<RecordKey>>, String)> {
+        let keys = discovery_keys(
+            workspace,
+            self.list_ref.as_deref(),
+            self.connection_scope.as_ref(),
+        )?;
+        let generation =
+            check_generation(workspace.retrieval(), self.expected_generation.as_deref())?;
+        Ok((keys, generation))
+    }
+
+    // Browser callers check an explicit profile before validating the facet and
+    // echo the admitted ID. Retrieval can then run with no profile requirement.
+    fn search<'a>(
+        &'a self,
+        keys: &'a Option<Vec<RecordKey>>,
+        search_profile: Option<&'a atlas_domain::SearchProfileId>,
+    ) -> SearchContext<'a> {
+        SearchContext {
+            content_scope: self.content_scope,
             search_profile,
-            expected_artifact_generation,
-            search_content,
-            connection_scope,
-        } => (
-            None,
-            filter,
-            text,
-            search_profile,
-            expected_artifact_generation,
-            search_content,
-            connection_scope,
-        ),
-        FilterDiscoveryContext::SavedList {
-            list_ref,
-            filter,
-            text,
-            search_profile,
-            expected_artifact_generation,
-            search_content,
-            connection_scope,
-        } => (
-            Some(list_ref),
-            filter,
-            text,
-            search_profile,
-            expected_artifact_generation,
-            search_content,
-            connection_scope,
-        ),
+            text: self.text.as_deref(),
+            scope: scope(keys),
+            filter: self.filter.as_ref(),
+        }
+    }
+}
+
+fn context_parts(context: FilterDiscoveryContext) -> AppServiceResult<DiscoveryContext> {
+    let list_ref = match &context {
+        FilterDiscoveryContext::Filtered { .. } => None,
+        FilterDiscoveryContext::SavedList { list_ref, .. } => Some(list_ref.clone()),
     };
+    let (FilterDiscoveryContext::Filtered {
+        filter,
+        text,
+        search_profile,
+        expected_artifact_generation,
+        search_content,
+        connection_scope,
+    }
+    | FilterDiscoveryContext::SavedList {
+        filter,
+        text,
+        search_profile,
+        expected_artifact_generation,
+        search_content,
+        connection_scope,
+        ..
+    }) = context;
     if search_content.is_some() && text.as_deref().is_none_or(|text| text.trim().is_empty()) {
         return Err(crate::AppServiceError::invalid_request(
             "Search content requires a text query; omit it for browse or list discovery",
         ));
     }
-    Ok((
-        list,
+    Ok(DiscoveryContext {
+        list_ref,
         filter,
         text,
-        profile,
-        expected,
-        search_content.unwrap_or_default(),
+        search_profile,
+        expected_generation: expected_artifact_generation,
+        content_scope: search_content.unwrap_or_default(),
         connection_scope,
-    ))
+    })
 }
 
 fn discovery_keys(
@@ -516,7 +487,7 @@ fn required_facet<T>(outcome: QueryFacetOutcome<T>) -> AppServiceResult<T> {
 fn check_generation(
     retrieval: &atlas_search::AtlasRetrievalService,
     expected: Option<&str>,
-) -> AppServiceResult<()> {
+) -> AppServiceResult<String> {
     let actual = retrieval.artifact_generation()?;
     if let Some(expected) = expected
         && expected != actual
@@ -527,7 +498,7 @@ fn check_generation(
             atlas_app_model::AppRecoverableAction::RefreshResults,
         ));
     }
-    Ok(())
+    Ok(actual)
 }
 
 #[cfg(test)]
@@ -571,7 +542,7 @@ mod tests {
             }
         }
         assert_eq!(
-            context_parts(context(None, None)).unwrap().5,
+            context_parts(context(None, None)).unwrap().content_scope,
             atlas_domain::SearchContentScope::All
         );
         assert_eq!(
@@ -580,7 +551,7 @@ mod tests {
                 Some(atlas_domain::SearchContentScope::Core)
             ))
             .unwrap()
-            .5,
+            .content_scope,
             atlas_domain::SearchContentScope::Core
         );
     }
