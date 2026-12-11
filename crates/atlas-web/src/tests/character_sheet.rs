@@ -1164,3 +1164,135 @@ fn imported_sheet_reads_more_than_one_batch_of_mapped_action_costs() {
             == Some(atlas_app_model::ActionGlyphView::OneAction)
     }));
 }
+
+#[tokio::test]
+async fn skill_uncertainty_names_link_only_to_one_exact_checked_item() {
+    fn boots(id: &str, name: &str, selector: &str) -> Value {
+        json!({
+            "_id":id, "type":"equipment", "name":name,
+            "system":{
+                "quantity":1,"usage":{"value":"wornshoes"},
+                "traits":{"value":["invested"]},
+                "equipped":{"invested":true},
+                "identification":{"status":"identified"},
+                "rules":[{"key":"FlatModifier","selector":selector,"type":"item","value":2}],
+                "description":{"value":"<p>These boots help with the named check.</p>"}
+            }
+        })
+    }
+    fn uncertainty<'a>(sheet: &'a Value, skill: &str) -> &'a Value {
+        sheet["sections"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .flat_map(|section| section["groups"].as_array().unwrap())
+            .find(|group| group["kind"] == "skills")
+            .unwrap()["rows"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|row| row["label"] == skill)
+            .unwrap()["facts"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|fact| fact["role"] == "state")
+            .unwrap()
+    }
+
+    let rule = boots("skillBoots000001", "Fixture Daredevil Boots", "acrobatics");
+    let actor = json!({
+        "_id":"skillActor000001","type":"character","name":"Link Pregen",
+        "system":{"details":{"level":{"value":5}},"abilities":{"dex":{"mod":4}},
+            "skills":{"acrobatics":{"rank":0},"stealth":{"rank":0}}},
+        "items":[rule.clone(),
+            boots("skillBoots000002", "Twin Boots", "stealth"),
+            boots("skillBoots000003", "Twin Boots", "stealth")]
+    });
+    let fixture = Fixture::with_reference_data(
+        false,
+        None,
+        Some(true),
+        16,
+        vec![
+            atlas_search::test_support::record("equipment-srd", "Item", rule),
+            atlas_search::test_support::record("paizo-pregens", "Actor", actor),
+        ],
+    );
+    let (status, response) = fixture
+        .json(
+            Method::POST,
+            "/api/records/detail?include_character_sheet=true",
+            Some(json!({"record_key":"paizo-pregens:skillActor000001"})),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{response}");
+    let sheet = &response["character_sheet"];
+    let owned = uncertainty(sheet, "Acrobatics");
+    assert_eq!(owned["value"], "Fixture Daredevil Boots");
+    assert_eq!(
+        owned["navigation"]["target"]["record_key"],
+        "paizo-pregens:skillActor000001"
+    );
+    assert_eq!(
+        owned["navigation"]["target"]["embedded_path"][0]["identity"],
+        json!({"Stable":"skillBoots000001"})
+    );
+    assert_eq!(
+        owned["navigation"]["artifact_generation"],
+        response["artifact_generation"]
+    );
+    let twins = uncertainty(sheet, "Stealth");
+    assert_eq!(twins["value"], "Twin Boots");
+    assert!(twins.get("navigation").is_none());
+
+    let source = json!({"success":true,"build":{
+        "name":"Pathbuilder link", "level":5, "abilities":{"dex":18},
+        "proficiencies":{"acrobatics":0},"feats":[],"specials":[],"spellCasters":[],
+        "equipment":[["Fixture Daredevil Boots",1,"pack","Invested"]],
+        "equipmentContainers":{"pack":{"containerName":"A Backpack"}},
+        "mods":{"Acrobatics":{"Item Bonus":2,"Total modifier":99}}
+    }});
+    let (status, response) = fixture
+        .json(
+            Method::POST,
+            "/api/characters/pathbuilder/preview",
+            Some(json!({"json":source.to_string()})),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{response}");
+    let imported = uncertainty(&response["sheet"], "Acrobatics");
+    assert_eq!(imported["value"], "Fixture Daredevil Boots");
+    assert_eq!(
+        imported["navigation"]["target"]["record_key"],
+        "equipment-srd:skillBoots000001"
+    );
+    assert_eq!(imported["navigation"]["target"]["embedded_path"], json!([]));
+    assert_eq!(
+        imported["navigation"]["artifact_generation"],
+        response["artifact_generation"]
+    );
+    let (status, saved) = fixture
+        .json(
+            Method::POST,
+            "/api/characters/pathbuilder",
+            Some(json!({
+                "json":source.to_string(),"request_id":"save-equipment-link",
+                "expected_artifact_generation":response["artifact_generation"]
+            })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{saved}");
+    let (status, saved_sheet) = fixture
+        .json(
+            Method::GET,
+            &format!(
+                "/api/characters/{}/sheet",
+                saved["character_key"].as_str().unwrap()
+            ),
+            None,
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{saved_sheet}");
+    assert_eq!(uncertainty(&saved_sheet["sheet"], "Acrobatics"), imported);
+}

@@ -1604,6 +1604,11 @@ export interface SheetEquipmentSummaryView {
   properties?: string;
 }
 
+export interface SheetFactNavigationView {
+  artifact_generation: string;
+  target: RecordNavigationView;
+}
+
 export type SheetFactRole = typeof SheetFactRole[keyof typeof SheetFactRole];
 
 
@@ -1623,6 +1628,7 @@ export const SheetFactRole = {
 export interface SheetFactView {
   display_value?: string;
   label: string;
+  navigation?: SheetFactNavigationView;
   role?: SheetFactRole;
   value: string;
 }

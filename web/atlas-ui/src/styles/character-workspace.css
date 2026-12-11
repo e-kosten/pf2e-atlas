@@ -244,6 +244,19 @@
   overflow-wrap: anywhere;
 }
 
+.character-sheet__skill-breakdown > [data-fact-role="primary"] {
+  border-block-start: 1px solid var(--line);
+  margin-block-start: var(--space-control);
+  padding-block-start: var(--space-control);
+  font-weight: 600;
+}
+
+.character-sheet__skill-breakdown
+  > :not([data-fact-role="state"])
+  + [data-fact-role="state"] {
+  margin-block-start: var(--space-control);
+}
+
 @container (width < 48rem) {
   .character-sheet__groups--stats .record-fact-list {
     grid-template-columns: repeat(auto-fit, minmax(min(10rem, 100%), 1fr));

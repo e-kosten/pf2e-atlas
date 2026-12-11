@@ -21,6 +21,7 @@ enum Usage {
 }
 
 pub(super) struct Equipment<'a> {
+    pub(super) navigation: Option<SheetFactNavigationView>,
     state: inventory::PhysicalFacts<'a>,
     usage: Option<Usage>,
     invested_trait: bool,
@@ -38,6 +39,7 @@ impl<'a> Equipment<'a> {
         definition: ItemSourceView<'a>,
         imported: bool,
         containers: &HashMap<&str, (bool, Option<&str>)>,
+        navigation: Option<SheetFactNavigationView>,
     ) -> Self {
         let mut state = inventory::physical(owned);
         if !imported {
@@ -98,6 +100,7 @@ impl<'a> Equipment<'a> {
             },
         };
         Self {
+            navigation,
             nested: entry.parent.is_some() || state.parent.is_some(),
             state,
             usage,

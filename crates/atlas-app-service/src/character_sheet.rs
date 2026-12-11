@@ -193,7 +193,7 @@ fn prepare_sheet(
         || prepared_checks.skills.iter().any(Option::is_some)
         || !prepared_checks.lores.is_empty()
         || !prepared_checks.bonuses.is_empty();
-    let [stats, mut profile] = prepared_checks.sheet(profile);
+    let [stats, mut profile] = prepared_checks.sheet(profile, "Pathbuilder reported modifiers");
     if !evidence.biography.is_empty() {
         profile.groups.push(group("Biography", evidence.biography));
     }
@@ -472,6 +472,7 @@ fn fact_value(label: impl Into<String>, value: impl Display) -> SheetFactView {
         value: value.to_string(),
         display_value: None,
         role: None,
+        navigation: None,
     }
 }
 

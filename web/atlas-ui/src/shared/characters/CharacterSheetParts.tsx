@@ -104,17 +104,44 @@ export function SheetLabel({
 export function SheetFacts({
   facts,
   className = "",
+  onReferenceOpen,
+  onReferenceReturn,
 }: {
   facts: SheetFactView[];
   className?: string;
+  onReferenceOpen?: () => void;
+  onReferenceReturn?: (origin: HTMLElement) => void;
 }) {
   if (!facts.length) return null;
   return (
     <dl className={`character-sheet__values ${className}`}>
       {facts.map((fact, index) => (
-        <div key={`${fact.label}-${index}`}>
+        <div key={`${fact.label}-${index}`} data-fact-role={fact.role}>
           <dt>{fact.label}</dt>
-          <dd>{fact.display_value ?? fact.value}</dd>
+          <dd>
+            {fact.navigation ? (
+              <ReferenceHelpLink
+                help={{
+                  definition_key: null,
+                  destination: { kind: "record", navigation: fact.navigation.target },
+                }}
+                generation={fact.navigation.artifact_generation}
+                handoff={
+                  onReferenceReturn &&
+                  ((origin, start) => {
+                    onReferenceOpen?.();
+                    start((reason) => {
+                      if (reason === "return") onReferenceReturn(origin);
+                    });
+                  })
+                }
+              >
+                {fact.display_value ?? fact.value}
+              </ReferenceHelpLink>
+            ) : (
+              (fact.display_value ?? fact.value)
+            )}
+          </dd>
         </div>
       ))}
     </dl>

@@ -30,6 +30,27 @@ fn fact<'a>(row: &'a SheetRowView, label: &str) -> Option<&'a str> {
         .map(|fact| fact.value.as_str())
 }
 
+fn reported<'a>(sheet: &'a CharacterSheetView, name: &str) -> &'a SheetRowView {
+    sheet
+        .sections
+        .iter()
+        .flat_map(|section| &section.groups)
+        .find(|group| group.label == "Pathbuilder reported modifiers")
+        .unwrap()
+        .rows
+        .iter()
+        .find(|row| row.label == name)
+        .unwrap()
+}
+
+fn display_proficiency(row: &SheetRowView) -> Option<&str> {
+    row.facts
+        .iter()
+        .find(|fact| fact.label == "Proficiency")?
+        .display_value
+        .as_deref()
+}
+
 fn authored(items: Vec<Value>, level: Option<i64>, strength: i64) -> CharacterSheetView {
     authored_with_catalog(items, level, strength, None)
 }
@@ -127,8 +148,14 @@ fn resolves_proficiency_with_rank_and_preserves_missing_inputs() {
             "level {level}"
         );
         assert_eq!(
-            fact(skill(&sheet, "Acrobatics"), "Proficiency source"),
-            Some("Any source name")
+            display_proficiency(skill(&sheet, "Acrobatics")),
+            Some(
+                format!(
+                    "{:+} (Any source name)",
+                    expected.parse::<i64>().unwrap() - 4
+                )
+                .as_str()
+            )
         );
         assert_eq!(
             fact(skill(&sheet, "Athletics"), "Proficiency"),
@@ -142,6 +169,14 @@ fn resolves_proficiency_with_rank_and_preserves_missing_inputs() {
     );
     assert_eq!(fact(skill(&sheet, "Acrobatics"), "Proficiency"), Some("+0"));
     assert_eq!(skill(&sheet, "Athletics").summary_value, None);
+    assert_eq!(
+        fact(skill(&sheet, "Athletics"), "Modifier unavailable"),
+        Some("Character level is unavailable.")
+    );
+    assert_eq!(
+        fact(skill(&sheet, "Acrobatics"), "Total modifier"),
+        Some("+4")
+    );
 }
 
 #[test]
@@ -353,8 +388,8 @@ fn pathbuilder_reconciles_checked_grants_inventory_state_and_reported_bonuses() 
     };
     let sheet = project(&json);
     assert_eq!(
-        fact(skill(&sheet, "Arcana"), "Proficiency source"),
-        Some("Independent feature")
+        display_proficiency(skill(&sheet, "Arcana")),
+        Some("+8 (Independent feature)")
     );
     let acrobatics = skill(&sheet, "Acrobatics");
     assert_eq!(acrobatics.summary_value.as_deref(), Some("+11"));
@@ -364,7 +399,12 @@ fn pathbuilder_reconciles_checked_grants_inventory_state_and_reported_bonuses() 
         Some("-2 (Checked armor)")
     );
     assert_eq!(fact(acrobatics, "Item bonus"), Some("+2 (Daredevil Boots)"));
-    assert_eq!(fact(acrobatics, "Exported Item Bonus"), Some("+2"));
+    assert_eq!(fact(acrobatics, "Item Bonus"), None);
+    assert_eq!(fact(acrobatics, "Total modifier"), Some("+11"));
+    assert_eq!(
+        fact(reported(&sheet, "Acrobatics"), "Item Bonus"),
+        Some("+2")
+    );
     assert_eq!(
         skill(&sheet, "Sailor’s Lore").summary_value.as_deref(),
         Some("+10")
@@ -375,7 +415,7 @@ fn pathbuilder_reconciles_checked_grants_inventory_state_and_reported_bonuses() 
     );
     assert_eq!(skill(&sheet, "Stealth").summary_value, None);
     assert_eq!(
-        fact(skill(&sheet, "Stealth"), "Exported Base modifier"),
+        fact(reported(&sheet, "Stealth"), "Base modifier"),
         Some("+100")
     );
 
@@ -388,6 +428,19 @@ fn pathbuilder_reconciles_checked_grants_inventory_state_and_reported_bonuses() 
     assert_eq!(
         fact(skill(&stowed, "Acrobatics"), "Equipment state unverified"),
         Some("Daredevil Boots")
+    );
+    let details = &skill(&stowed, "Acrobatics").facts;
+    let subtotal = details
+        .iter()
+        .position(|fact| fact.role == Some(SheetFactRole::Primary))
+        .unwrap();
+    assert_eq!(details[subtotal].label, "Verified subtotal");
+    assert_eq!(details[subtotal].value, "+9");
+    let equipment = &details[subtotal + 1];
+    assert_eq!(equipment.role, Some(SheetFactRole::State));
+    assert_eq!(
+        equipment.navigation.as_ref().unwrap().target.record_key,
+        "equipment-srd:modGear000000001"
     );
 
     json["build"]["equipment"][0] = json!(["Daredevil Boots", 1, "Not Invested"]);

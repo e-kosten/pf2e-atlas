@@ -154,7 +154,7 @@ pub(super) fn comparison_sections(
     details.extend(identity.key_ability);
     details.extend(identity.languages);
     details.extend(identity.biography);
-    Ok(stats.sheet(details).into())
+    Ok(stats.sheet(details, "Other exported bonuses").into())
 }
 
 #[derive(Default)]
@@ -662,7 +662,7 @@ mod duplicate_lore_tests {
     use super::*;
 
     #[test]
-    fn both_lore_occurrences_keep_the_named_export_bonus() {
+    fn duplicate_lore_preserves_one_reported_bonus_and_its_raw_comparison_values() {
         let source = serde_json::json!({
             "build": {"name":"Atlas","level":4,"abilities":{"int":14},
                 "lores":[["Archives",2],["Archives",4]],
@@ -679,10 +679,33 @@ mod duplicate_lore_tests {
             .unwrap();
         assert_eq!(lore.rows.len(), 2);
         assert_ne!(lore.rows[0].occurrence_id, lore.rows[1].occurrence_id);
-        assert!(lore.rows.iter().all(|row| {
+        assert!(
+            lore.rows
+                .iter()
+                .all(|row| { row.facts.iter().all(|fact| fact.label != "Item bonus") })
+        );
+        let group = prepared
+            .sections
+            .iter()
+            .flat_map(|section| &section.groups)
+            .find(|group| group.label == "Pathbuilder reported modifiers")
+            .unwrap();
+        assert_eq!(group.rows.len(), 1);
+        assert_eq!(group.rows[0].label, "Archives Lore");
+        assert_eq!(group.rows[0].facts[0].label, "Item bonus");
+        assert_eq!(group.rows[0].facts[0].value, "+1");
+        assert!(group.rows[0].facts[0].role.is_none());
+        let reports = comparison_sections(&sheet).unwrap();
+        let compared = reports
+            .iter()
+            .flat_map(|section| &section.groups)
+            .find(|group| group.label == "Lore")
+            .unwrap();
+        assert!(compared.rows.iter().all(|row| {
             row.facts
                 .iter()
-                .any(|fact| fact.label == "Exported Item bonus" && fact.value == "+1")
+                .any(|fact| fact.label == "Item bonus" && fact.value == "+1")
         }));
+        assert_eq!(statistics(&sheet).lores, compared.rows);
     }
 }

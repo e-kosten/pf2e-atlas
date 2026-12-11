@@ -241,6 +241,16 @@ pub struct SheetFactView {
     #[serde(skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "openapi", schema(nullable = false))]
     pub role: Option<SheetFactRole>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "openapi", schema(nullable = false))]
+    pub navigation: Option<SheetFactNavigationView>,
+}
+
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct SheetFactNavigationView {
+    pub target: crate::RecordNavigationView,
+    pub artifact_generation: String,
 }
 
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]

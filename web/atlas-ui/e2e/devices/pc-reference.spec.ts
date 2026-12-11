@@ -882,11 +882,15 @@ test("an empty saved sheet imports into the same character and returns focus", a
       info,
     );
     const athletics = page.getByRole("dialog", { name: "Show details for Athletics" });
-    await expect(
-      athletics.getByText("Exported Custom bonus", { exact: true }),
-    ).toBeVisible();
-    await expect(athletics.getByText("+2", { exact: true })).toBeVisible();
+    await expect(athletics.getByText("Total modifier", { exact: true })).toBeVisible();
+    await expect(athletics.getByText("Base modifier", { exact: true })).toHaveCount(0);
+    await expect(athletics.getByText("Custom bonus", { exact: true })).toHaveCount(0);
     await activate(athletics.getByRole("button", { name: "Close explanation" }), info);
+    const reported = checks
+      .getByRole("heading", { name: "Pathbuilder reported modifiers" })
+      .locator("..");
+    await expect(reported.getByText("Custom bonus", { exact: true })).toBeVisible();
+    await expect(reported.getByText("+2", { exact: true })).toBeVisible();
     await activate(page.getByRole("tab", { name: "Additional import details" }), info);
     const details = page.getByRole("tabpanel", { name: "Additional import details" });
     await expect(
@@ -2140,6 +2144,9 @@ test("a skill with unknown worn armor shows a subtotal before opening details", 
     details.getByText("Armor check penalty unverified", { exact: true }),
   ).toBeVisible();
   await expect(details.getByText("Worn armor", { exact: true })).toBeVisible();
+  await expect(details.getByText("Verified subtotal", { exact: true })).toBeVisible();
+  await expect(details.getByText("Base modifier", { exact: true })).toHaveCount(0);
+  await expect(details.getByRole("link")).toHaveCount(0);
 });
 
 test("character Find lands on partial movement and defense values in a Pathbuilder draft", async ({

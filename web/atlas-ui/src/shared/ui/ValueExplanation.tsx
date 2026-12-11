@@ -22,7 +22,9 @@ export function ValueExplanation({
 }: {
   children: ReactNode;
   label: string;
-  content: ReactNode;
+  content:
+    | ReactNode
+    | ((dismiss: () => void, returnFocus: (origin: HTMLElement) => void) => ReactNode);
   title?: ReactNode;
   iconOnly?: boolean;
 }) {
@@ -100,7 +102,17 @@ export function ValueExplanation({
               />
             </Tooltip>
           </div>
-          {content}
+          {typeof content === "function"
+            ? content(
+                () => setOpen(false),
+                (origin) => {
+                  restoreOverlayFocus(
+                    () => (origin.isConnected ? origin : trigger.current),
+                    null,
+                  );
+                },
+              )
+            : content}
         </div>
       }
     >

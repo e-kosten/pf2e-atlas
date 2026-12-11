@@ -1,7 +1,8 @@
 mod equipment;
 mod sources;
 
-use super::{SheetFactView, fact_value, normalize_record_name};
+use super::{SheetFactRole, SheetFactView, fact_value, normalize_record_name, role_fact};
+use atlas_app_model::SheetFactNavigationView;
 use atlas_foundry_model::{
     SourcePresence,
     generated::{
@@ -31,6 +32,7 @@ struct Modifier {
     rule: Box<FlatModifierRule>,
     kind: RawModifierType,
     source: String,
+    navigation: Option<SheetFactNavigationView>,
     slug: String,
     activation: Activation,
     value: Option<i64>,
@@ -90,11 +92,22 @@ impl Skill<'_> {
 #[derive(Default)]
 pub(super) struct Modifiers<'a> {
     pub(super) proficiency: Option<i64>,
-    proficiency_source: Option<&'a str>,
+    pub(super) proficiency_source: Option<&'a str>,
     item_bonus: Option<(&'a str, i64)>,
     item_penalty: Option<(&'a str, i64)>,
     armor_penalty: Option<(&'a str, i64)>,
-    unresolved: Vec<(&'a str, &'static str)>,
+    unresolved: Vec<Unresolved<'a>>,
+}
+
+struct Unresolved<'a> {
+    source: &'a str,
+    reason: &'static str,
+    navigation: Option<&'a SheetFactNavigationView>,
+}
+
+pub(super) struct Total {
+    pub(super) value: i64,
+    pub(super) subtotal: bool,
 }
 
 impl<'a> Modifiers<'a> {
@@ -124,23 +137,19 @@ impl<'a> Modifiers<'a> {
             + i128::from(self.item_penalty.map_or(0, |(_, value)| value))
     }
 
-    pub(super) fn total(&self, base: i64) -> Option<String> {
+    pub(super) fn total(&self, base: i64) -> Option<Total> {
         let total = [self.item_bonus, self.item_penalty, self.armor_penalty]
             .into_iter()
             .flatten()
             .try_fold(base, |total, (_, value)| total.checked_add(value))?;
-        Some(if self.unresolved.is_empty() {
-            format!("{total:+}")
-        } else {
-            format!("{total:+} subtotal")
+        Some(Total {
+            value: total,
+            subtotal: !self.unresolved.is_empty(),
         })
     }
 
-    pub(super) fn facts(&self) -> Vec<SheetFactView> {
+    pub(super) fn contributions(&self) -> Vec<SheetFactView> {
         let mut facts = Vec::new();
-        if let Some(source) = self.proficiency_source {
-            facts.push(fact_value("Proficiency source", source));
-        }
         for (label, contribution) in [
             ("Item bonus", self.item_bonus),
             ("Item penalty", self.item_penalty),
@@ -150,12 +159,39 @@ impl<'a> Modifiers<'a> {
                 facts.push(fact_value(label, format!("{value:+} ({source})")));
             }
         }
-        facts.extend(
-            self.unresolved
-                .iter()
-                .map(|(source, reason)| fact_value(*reason, *source)),
-        );
         facts
+    }
+
+    pub(super) fn uncertainties(&self) -> impl Iterator<Item = SheetFactView> + '_ {
+        self.unresolved.iter().map(|issue| {
+            let mut fact = role_fact(SheetFactRole::State, issue.reason, issue.source);
+            fact.navigation = issue.navigation.cloned();
+            fact
+        })
+    }
+
+    fn add_uncertainty(
+        &mut self,
+        source: &'a str,
+        reason: &'static str,
+        navigation: Option<&'a SheetFactNavigationView>,
+    ) {
+        if let Some(existing) = self
+            .unresolved
+            .iter_mut()
+            .find(|issue| issue.source == source && issue.reason == reason)
+        {
+            // A shared visible name can only link if all its sources agree.
+            if existing.navigation != navigation {
+                existing.navigation = None;
+            }
+        } else {
+            self.unresolved.push(Unresolved {
+                source,
+                reason,
+                navigation,
+            });
+        }
     }
 }
 
@@ -239,12 +275,16 @@ impl Rules {
             } else {
                 "Equipment state unverified"
             };
-            if material
-                && !result
-                    .unresolved
-                    .contains(&(modifier.source.as_str(), reason))
-            {
-                result.unresolved.push((&modifier.source, reason));
+            if material {
+                result.add_uncertainty(
+                    &modifier.source,
+                    reason,
+                    if modifier.activation == Activation::Active {
+                        None
+                    } else {
+                        modifier.navigation.as_ref()
+                    },
+                );
             }
         }
         self.armor_adjustment(&skill, strength, &mut result);
@@ -267,9 +307,7 @@ impl Rules {
         let (label, penalty, required, traits) = match &self.armor {
             Armor::None | Armor::PossibleZero => return,
             Armor::Unknown => {
-                result
-                    .unresolved
-                    .push(("Worn armor", "Armor check penalty unverified"));
+                result.add_uncertainty("Worn armor", "Armor check penalty unverified", None);
                 return;
             }
             Armor::Worn {
@@ -318,9 +356,7 @@ impl Rules {
                 != Some(false)
         });
         if applies != Some(true) || adjusting || ignore_penalty.is_none() {
-            result
-                .unresolved
-                .push((label, "Armor check penalty unverified"));
+            result.add_uncertainty(label, "Armor check penalty unverified", None);
         } else {
             result.armor_penalty = Some((label, penalty));
         }

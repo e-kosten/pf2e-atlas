@@ -164,10 +164,11 @@ Characters for reuse.
 
 Open a character by name to see its party memberships and sheet. **Checks**
 starts with attribute modifiers, followed by other check and defense details.
-Open a skill modifier to see its proficiency and applicable equipment. An
-Untrained skill starts with +0 proficiency. A **subtotal** means Atlas could
-verify part of the calculation and identifies the missing component in the
-breakdown. Bonuses that require a specific action apply only to that check.
+Open a skill modifier to see what adds up to its total. An Untrained skill
+starts with +0 proficiency. A **verified subtotal** lists the known contributions
+and identifies what Atlas could not verify. Select a linked equipment name to
+read the item rule. **Pathbuilder reported modifiers** shows the values reported
+by the export. Bonuses that require a specific action apply only to that check.
 Changes to rule links during import affect Checks after saving.
 Open **Profile** for available details such as ancestry, class, and languages.
 Use **Find in character** to jump to an action, check, feat, spell, piece of

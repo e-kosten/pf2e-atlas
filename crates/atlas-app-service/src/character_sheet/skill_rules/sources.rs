@@ -50,6 +50,9 @@ pub(in crate::character_sheet) fn collect(
     let mut grants = Vec::new();
     let mut matches = HashMap::new();
     let mut resolver = ItemResolver::new(retrieval);
+    let generation = retrieval
+        .map(AtlasRetrievalService::artifact_generation)
+        .transpose()?;
     let containers = if authored {
         authored_containers(items)
     } else {
@@ -63,12 +66,28 @@ pub(in crate::character_sheet) fn collect(
             } else {
                 entry.definition
             };
+            let navigation = definition
+                .zip(generation.as_deref())
+                .and_then(|(_, generation)| {
+                    let target = entry.navigation.clone().or_else(|| {
+                        Some(crate::definitions::record_navigation(
+                            entry.record_key.clone()?,
+                            Vec::new(),
+                            retrieval?.source_fingerprint(),
+                        ))
+                    })?;
+                    Some(SheetFactNavigationView {
+                        target,
+                        artifact_generation: generation.to_owned(),
+                    })
+                });
             let state = Equipment::read(
                 entry,
                 item,
                 definition.unwrap_or(item),
                 !authored,
                 &containers,
+                navigation,
             );
             if matches!(item, ItemSourceView::ArmorSource(_)) {
                 output
@@ -386,6 +405,7 @@ fn modifier(
         rule,
         kind,
         source: source.into(),
+        navigation: equipment.and_then(|item| item.navigation.clone()),
         slug,
         activation,
         value,

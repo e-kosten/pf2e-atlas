@@ -58,7 +58,11 @@ pub(super) struct Checks {
 }
 
 impl Checks {
-    pub(super) fn sheet(self, mut details: Vec<SheetRowView>) -> [SheetSectionView; 2] {
+    pub(super) fn sheet(
+        self,
+        mut details: Vec<SheetRowView>,
+        bonuses_label: &str,
+    ) -> [SheetSectionView; 2] {
         let skills = SKILLS
             .into_iter()
             .zip(self.skills)
@@ -101,7 +105,7 @@ impl Checks {
                     ),
                     typed_group(SheetGroupKind::Skills, "Skills", skills),
                     typed_group(SheetGroupKind::Lore, "Lore", lores),
-                    group("Other exported bonuses", self.bonuses),
+                    group(bonuses_label, self.bonuses),
                 ],
             ),
             section(
@@ -243,39 +247,85 @@ pub(super) fn prepare(
                 format!("{base:+}"),
             ));
         }
-        if let Some(proficiency) = proficiency {
-            row.facts
-                .push(fact_value("Proficiency", format!("{proficiency:+}")));
-        }
-        if let Some(modifier) = modifier
-            && (equipped_rank.is_some() || !authored)
-        {
-            row.facts.push(ability_modifier_fact(ability, modifier));
-        }
-        if let Some(derived) = &derived {
-            row.facts.extend(derived.facts());
-        }
-        if let Some(bonuses) = bonuses {
-            visible_bonuses.insert(row.label.clone());
-            row.facts.extend(bonuses.iter().map(|fact| {
-                if skill.is_some() {
-                    fact_value(format!("Exported {}", fact.label), &fact.value)
+        let proficiency_fact = proficiency.map(|proficiency| {
+            let mut fact = fact_value("Proficiency", format!("{proficiency:+}"));
+            if let Some(source) = derived
+                .as_ref()
+                .and_then(|result| result.proficiency_source)
+            {
+                fact.display_value = Some(format!("{proficiency:+} ({source})"));
+            }
+            fact
+        });
+        let attribute_fact = modifier
+            .filter(|_| skill.is_some() || equipped_rank.is_some() || !authored)
+            .map(|modifier| ability_modifier_fact(ability, modifier));
+
+        if let Some((_, lore)) = skill {
+            let has_input = lore
+                || !row.facts.is_empty()
+                || attribute_fact.is_some()
+                || bonuses.is_some_and(|facts| !facts.is_empty());
+            row.facts.extend(attribute_fact);
+            row.facts.extend(proficiency_fact);
+            if let Some(derived) = &derived {
+                row.facts.extend(derived.contributions());
+            }
+            if let Some(total) = base
+                .zip(derived.as_ref())
+                .and_then(|(base, result)| result.total(base))
+            {
+                let (label, suffix) = if total.subtotal {
+                    ("Verified subtotal", " subtotal")
                 } else {
-                    fact.clone()
-                }
-            }));
-        }
-        row.summary_value = if skill.is_some() {
-            base.zip(derived)
-                .and_then(|(base, derived)| derived.total(base))
-        } else if authored {
-            base.map(|base| format!("{base:+}"))
+                    ("Total modifier", "")
+                };
+                let value = format!("{:+}", total.value);
+                row.summary_value = Some(format!("{value}{suffix}"));
+                row.facts
+                    .push(role_fact(SheetFactRole::Primary, label, value));
+            } else if has_input {
+                let reason = match equipped_rank {
+                    None if recorded.is_some() => {
+                        "The effective skill rank could not be verified.".into()
+                    }
+                    None => "Skill rank is unavailable.".into(),
+                    Some(rank) if !matches!(rank, 0 | 2 | 4 | 6 | 8) => {
+                        "The recorded skill rank is unrecognized.".into()
+                    }
+                    Some(_) if proficiency.is_none() && mechanics.level.is_none() => {
+                        "Character level is unavailable.".into()
+                    }
+                    Some(_) if modifier.is_none() => {
+                        format!("{} modifier is unavailable.", ATTRIBUTE_LABELS[ability],)
+                    }
+                    Some(_) => "The available values could not be combined.".into(),
+                };
+                row.facts.push(role_fact(
+                    SheetFactRole::State,
+                    "Modifier unavailable",
+                    reason,
+                ));
+            }
+            if let Some(derived) = &derived {
+                row.facts.extend(derived.uncertainties());
+            }
         } else {
-            Some(
-                base.or(modifier)
-                    .map_or_else(|| "—".into(), |value| format!("{value:+}")),
-            )
-        };
+            row.facts.extend(proficiency_fact);
+            row.facts.extend(attribute_fact);
+            if let Some(bonuses) = bonuses {
+                visible_bonuses.insert(row.label.clone());
+                row.facts.extend(bonuses.iter().cloned());
+            }
+            row.summary_value = if authored {
+                base.map(|base| format!("{base:+}"))
+            } else {
+                Some(
+                    base.or(modifier)
+                        .map_or_else(|| "—".into(), |value| format!("{value:+}")),
+                )
+            };
+        }
         row
     };
 

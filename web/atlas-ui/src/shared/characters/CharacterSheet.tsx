@@ -697,7 +697,14 @@ function SheetRow({
           <ValueExplanation
             label={`Show details for ${row.label}`}
             title={row.label}
-            content={<SheetFacts facts={row.facts} />}
+            content={(dismiss, returnFocus) => (
+              <SheetFacts
+                facts={row.facts.filter((fact) => fact.role !== "base_modifier")}
+                className="character-sheet__skill-breakdown"
+                onReferenceOpen={dismiss}
+                onReferenceReturn={returnFocus}
+              />
+            )}
           >
             {modifierValue}
           </ValueExplanation>
