@@ -276,7 +276,7 @@ impl Rules {
             let reason = if modifier.activation == Activation::Active {
                 "Modifier value unverified"
             } else if modifier.equipment_use_unverified {
-                "Atlas couldn’t verify whether the character had equipped"
+                "Atlas couldn’t confirm the character equipped"
             } else {
                 "Atlas couldn’t verify the bonus from"
             };
