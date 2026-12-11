@@ -1282,14 +1282,7 @@ pub(super) fn condition_subject_context(
             Ok(ConditionSubjectContext {
                 source_conditions: baseline
                     .map(|baseline| baseline.source_conditions)
-                    .unwrap_or_else(|| super::rules::source_conditions::SourceConditions {
-                        entries: vec![],
-                        unavailable_reason: Some(
-                            "This creature's source conditions are unavailable.".into(),
-                        ),
-                        source_fingerprint: None,
-                        ..Default::default()
-                    }),
+                    .unwrap_or_else(super::hydration::subject_source_unavailable),
                 participant,
                 facts,
                 level,
@@ -1450,39 +1443,6 @@ mod immunity_override_tests {
         );
         assert!(validate_condition_subject(&context, Some(&condition.condition_ref), true).is_ok());
         assert_eq!(context.participant.note, None);
-    }
-}
-
-pub(super) fn condition_sources_context(
-    service: &AtlasAppService,
-    participant: &atlas_local_state::EncounterParticipant,
-) -> AppServiceResult<(
-    super::rules::source_conditions::SourceConditions,
-    Option<u64>,
-)> {
-    if participant.record_key.is_none() {
-        return Ok((Default::default(), None));
-    }
-    match condition_subject_context(service, participant) {
-        Ok(subject) => Ok((subject.source_conditions, subject.reference_revision)),
-        Err(error) => {
-            let error = error.into_app_error();
-            if matches!(
-                error.code,
-                AppErrorCode::SetupRequired
-                    | AppErrorCode::ArtifactIncompatible
-                    | AppErrorCode::ArtifactGenerationChanged
-                    | AppErrorCode::IndexUnavailable
-                    | AppErrorCode::ArtifactNotReady
-            ) {
-                Ok((
-                    super::rules::source_conditions::SourceConditions::unavailable(),
-                    None,
-                ))
-            } else {
-                Err(error.into())
-            }
-        }
     }
 }
 

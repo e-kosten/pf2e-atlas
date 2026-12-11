@@ -260,7 +260,7 @@ impl AtlasAppService {
             request.action,
             TurnResourceAction::Regain | TurnResourceAction::Spend { .. }
         ) {
-            super::workflow::condition_sources_context(self, participant)?
+            super::hydration::condition_sources_context(self, participant)?
         } else {
             (Default::default(), None)
         };
