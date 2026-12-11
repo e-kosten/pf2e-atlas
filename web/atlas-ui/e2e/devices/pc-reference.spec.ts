@@ -432,7 +432,27 @@ test("Pathbuilder character rules stay shared between parties and encounters", a
     await expect(
       importRules.getByText("Fixture darkvision reference content."),
     ).toBeVisible();
+    const correction = Promise.withResolvers<Record<string, string>>();
+    const applyCorrection = Promise.withResolvers<void>();
+    await page.route("**/api/characters/pathbuilder/preview", async (route) => {
+      const draftLinks = route.request().postDataJSON().draft_links;
+      if (!draftLinks) return route.continue();
+      correction.resolve(draftLinks.rule_links);
+      await applyCorrection.promise;
+      await route.continue();
+    });
     await activate(importRules.getByRole("button", { name: "Link this rule" }), info);
+    try {
+      expect(Object.keys(await correction.promise)).toHaveLength(1);
+      await expect(
+        importRules.getByText("Fixture darkvision reference content."),
+      ).toBeVisible();
+      await expect(
+        importRules.getByRole("button", { name: "Close", exact: true }),
+      ).toHaveCount(0);
+    } finally {
+      applyCorrection.resolve();
+    }
     await expect(
       importRules.getByRole("region", { name: "PC abilities" }),
     ).toBeVisible();

@@ -105,7 +105,7 @@ fn duplicate_typed_feats_and_unresolved_gear_have_independent_source_occurrences
         assert_eq!(feat.flags, SourcePresence::Missing);
     }
     let progression =
-        super::super::owned::assemble(super::occurrences(&imported), None).progression();
+        super::super::owned::assemble(super::occurrences(&imported), None).progression(true);
     let feats = &progression[0].rows;
     assert_eq!(feats.len(), 2);
     for (feat, id) in feats.iter().zip(["feat-1", "feat-2"]) {

@@ -41,6 +41,7 @@ struct SheetEvidence<'a> {
     profile: Vec<SheetRowView>,
     biography: Vec<SheetRowView>,
     actions: Vec<SheetRowView>,
+    imported_features: Option<HashMap<String, progression::imported_features::ImportedFeature>>,
     strikes: Vec<SheetRowView>,
     casting: Vec<magic::Caster<'a>>,
     focus_points: Option<i64>,
@@ -86,6 +87,9 @@ fn prepare_normalized_import(
             movement: stats::import_movement(parsed),
             profile: stats::import_profile_extras(parsed, &model.actor, retrieval)?,
             actions,
+            imported_features: Some(progression::imported_features::placements(
+                parsed, model, reference, retrieval,
+            )?),
             casting: magic::imported(parsed, model),
             focus_points: magic::focus_points(parsed),
             coins: inventory::coin_rows(parsed),
@@ -138,6 +142,15 @@ fn prepare_sheet(
         retrieval.map(AtlasRetrievalService::source_fingerprint),
     );
 
+    let mut actions = owned.actions(evidence.actions);
+    let imported = evidence.imported_features.is_some();
+    let class_choices = evidence.imported_features.zip(retrieval).map_or_else(
+        Vec::new,
+        |(placements, retrieval)| {
+            owned.place_features(placements, &mut actions, retrieval.source_fingerprint())
+        },
+    );
+
     let system = actor.system.as_value();
     let mut profile = std::mem::take(&mut owned.profile);
     if let Some(key) = system.and_then(|system| {
@@ -186,11 +199,16 @@ fn prepare_sheet(
         || !prepared_checks.lores.is_empty()
         || !prepared_checks.bonuses.is_empty();
     let [stats, mut profile] = prepared_checks.sheet(profile);
+    if !class_choices.is_empty()
+        && let Some(details) = profile.groups.first_mut()
+        && let Some(index) = details.rows.iter().position(|row| row.label == "Class")
+    {
+        details.rows.splice(index + 1..index + 1, class_choices);
+    }
     if !evidence.biography.is_empty() {
         profile.groups.push(group("Biography", evidence.biography));
     }
 
-    let actions = owned.actions(evidence.actions);
     let mut inventory = owned.inventory();
     inventory.push(typed_group(SheetGroupKind::Coins, "Coins", evidence.coins));
     inventory.extend(
@@ -199,7 +217,7 @@ fn prepare_sheet(
             .into_iter()
             .map(|(label, rows)| typed_group(SheetGroupKind::Formulas, label, rows)),
     );
-    let mut progression = owned.progression();
+    let mut progression = owned.progression(imported);
     progression.push(typed_group(
         SheetGroupKind::AbilityBoosts,
         "Ability boosts",

@@ -348,7 +348,93 @@ impl Rows {
         actions
     }
 
-    pub(super) fn progression(&mut self) -> Vec<SheetGroupView> {
+    pub(super) fn place_features(
+        &mut self,
+        mut placements: HashMap<String, progression::imported_features::ImportedFeature>,
+        actions: &mut Vec<SheetRowView>,
+        fingerprint: &str,
+    ) -> Vec<SheetRowView> {
+        use progression::imported_features::ImportedFeature;
+        let mut remaining = Vec::new();
+        let mut profile_choices = Vec::new();
+        let mut special_counts = HashMap::new();
+        for row in &self.specials {
+            *special_counts.entry(row.label.clone()).or_insert(0) += 1;
+        }
+        for mut row in std::mem::take(&mut self.specials) {
+            match row
+                .occurrence_id
+                .as_ref()
+                .and_then(|id| placements.remove(id))
+            {
+                Some(ImportedFeature::Scheduled { level, rule }) => {
+                    if special_counts.get(&row.label) == Some(&1)
+                        && self.advancement.get(&level).is_some_and(|rows| {
+                            rows.iter()
+                                .filter(|other| {
+                                    other.record_key.as_ref() == Some(&rule)
+                                        && other.label == row.label
+                                        && other.facts.iter().any(|fact| {
+                                            fact.role == Some(SheetFactRole::Category)
+                                                && fact.value == "Awarded Feat"
+                                        })
+                                        && !other
+                                            .facts
+                                            .iter()
+                                            .any(|fact| fact.role == Some(SheetFactRole::Choice))
+                                })
+                                .count()
+                                == 1
+                        })
+                    {
+                        continue;
+                    }
+                    row.navigation = Some(crate::definitions::record_navigation(
+                        rule,
+                        Vec::new(),
+                        fingerprint,
+                    ));
+                    set_fact(
+                        &mut row,
+                        role_fact(SheetFactRole::Category, "Type", "Class feature"),
+                    );
+                    self.advancement.entry(level).or_default().push(row);
+                }
+                Some(ImportedFeature::Action { rule, cost }) => {
+                    row.navigation = Some(crate::definitions::record_navigation(
+                        rule,
+                        Vec::new(),
+                        fingerprint,
+                    ));
+                    row.action_cost = cost;
+                    actions.push(row);
+                }
+                Some(ImportedFeature::Choice { chooser, rule }) => {
+                    let value = std::mem::replace(&mut row.label, chooser);
+                    row.summary_value = Some(value);
+                    row.summary_help = Some(ReferenceHelpView {
+                        definition_key: None,
+                        destination: ReferenceDestinationView::Record {
+                            navigation: crate::definitions::record_navigation(
+                                rule,
+                                Vec::new(),
+                                fingerprint,
+                            )
+                            .into(),
+                        },
+                    });
+                    row.navigation = None;
+                    row.record_key = None;
+                    profile_choices.push(row);
+                }
+                None => remaining.push(row),
+            }
+        }
+        self.specials = remaining;
+        profile_choices
+    }
+
+    pub(super) fn progression(&mut self, imported: bool) -> Vec<SheetGroupView> {
         let mut groups: Vec<_> = std::mem::take(&mut self.advancement)
             .into_iter()
             .map(|(level, rows)| {
@@ -359,7 +445,11 @@ impl Rows {
             group("Feats & features", std::mem::take(&mut self.feats)),
             typed_group(
                 SheetGroupKind::SpecialAbilities,
-                "Special abilities",
+                if imported {
+                    "Other imported features"
+                } else {
+                    "Special abilities"
+                },
                 std::mem::take(&mut self.specials),
             ),
             group("Effects & conditions", std::mem::take(&mut self.effects)),

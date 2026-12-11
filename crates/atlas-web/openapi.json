@@ -13267,12 +13267,50 @@
         ],
         "type": "object"
       },
+      "PathbuilderDraftLinks": {
+        "properties": {
+          "expected_artifact_generation": {
+            "type": "string"
+          },
+          "expected_character_revision": {
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "rule_links": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/RecordKey"
+            },
+            "propertyNames": {
+              "type": "string"
+            },
+            "type": "object"
+          }
+        },
+        "required": [
+          "rule_links",
+          "expected_artifact_generation"
+        ],
+        "type": "object"
+      },
       "PathbuilderPreviewRequest": {
         "properties": {
           "character_key": {
             "type": [
               "string",
               "null"
+            ]
+          },
+          "draft_links": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PathbuilderDraftLinks"
+              },
+              {
+                "type": "null"
+              }
             ]
           },
           "json": {
