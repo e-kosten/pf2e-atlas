@@ -1,3 +1,8 @@
+:root {
+  --character-sheet-frame-width: 60rem;
+  --character-sheet-reading-width: 45rem;
+}
+
 .atlas-app:has(.character-workspace) {
   height: 100dvh;
   min-height: 0;
@@ -20,7 +25,7 @@
 .character-workspace__document {
   flex: 1 1 auto;
   min-inline-size: 0;
-  inline-size: min(100%, 77rem);
+  inline-size: min(100%, var(--character-sheet-frame-width));
   margin-inline: auto;
 }
 
@@ -64,6 +69,8 @@
 }
 
 .character-sheet {
+  min-inline-size: 0;
+  max-inline-size: var(--character-sheet-frame-width);
   --sheet-body-size: 1rem;
   --sheet-detail-size: 0.875rem;
   --sheet-section-size: 1.25rem;
@@ -178,6 +185,7 @@
 }
 
 .character-sheet__snapshot {
+  max-inline-size: var(--character-sheet-reading-width);
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -291,10 +299,6 @@
 @container (width < 48rem) {
   .character-sheet__groups--stats .record-fact-list {
     grid-template-columns: repeat(auto-fit, minmax(min(10rem, 100%), 1fr));
-  }
-
-  .character-sheet__groups--stats h3 {
-    margin-block-end: var(--space-control);
   }
 }
 
@@ -474,11 +478,7 @@ strong.character-status__readout {
   outline: 2px solid var(--link);
   outline-offset: 2px;
 }
-.character-sheet__skills {
-  max-inline-size: 45rem;
-}
-
-@container (min-width: 42rem) {
+@container character-checks (min-width: 42rem) {
   .character-sheet__skills .character-sheet__rank-list {
     display: block;
     columns: 2;
@@ -502,7 +502,7 @@ strong.character-status__readout {
 .reference-reader--creature
   .reference-reader__scroll
   > .detail-panel:has(.character-sheet--document) {
-  max-inline-size: 77rem;
+  max-inline-size: var(--character-sheet-frame-width);
 }
 
 .character-sheet__action {
@@ -530,6 +530,16 @@ strong.character-status__readout {
   }
 }
 
+.character-sheet__groups--stats {
+  container: character-checks / inline-size;
+  max-inline-size: var(--character-sheet-reading-width);
+}
+
+.character-sheet__groups--stats h3 {
+  margin-block-end: var(--space-micro);
+  font-size: 1rem;
+}
+
 .character-sheet__groups--stats > .character-sheet__group-stack {
   row-gap: var(--space-control);
 }
@@ -545,7 +555,7 @@ strong.character-status__readout {
   font-variant-numeric: tabular-nums;
 }
 
-@container (min-width: 60rem) {
+@container (min-width: 58rem) {
   .character-sheet__groups--actions:has(> :nth-child(2)) {
     grid-template-columns: repeat(2, minmax(0, 1fr));
     align-items: start;

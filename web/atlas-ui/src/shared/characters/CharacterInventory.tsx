@@ -10,7 +10,6 @@ import {
   SheetLabel,
   type SheetPresentation,
 } from "./CharacterSheetParts";
-
 import { CharacterSectionLink } from "./CharacterSectionLink";
 
 export function CharacterInventory({
@@ -18,240 +17,270 @@ export function CharacterInventory({
   ...presentation
 }: SheetPresentation & { groups: SheetGroupView[] }) {
   const coins = groups.filter((group) => group.kind === "coins");
-  const loadout = groups.filter(
-    (group) => group.kind === "weapons" || group.kind === "armor",
-  );
-  const storage = groups.filter(
-    (group) =>
-      !coins.includes(group) && !loadout.includes(group) && group.kind !== "formulas",
-  );
+  const items = groups
+    .filter((group) => group.kind !== "coins" && group.kind !== "formulas")
+    .map((group, index) => {
+      const metadata = group.rows.filter((row) => row.kind === "container_metadata");
+      const occurrence = metadata[0]?.occurrence_id;
+      const suffix =
+        occurrence ??
+        (group.container_id != null
+          ? `inventory-container-${group.container_id}`
+          : `inventory-group-${index}`);
+      return {
+        label: group.label,
+        id: `${presentation.anchorPrefix}-${suffix}`,
+        occurrence,
+        metadata,
+        rows: group.rows.filter((row) => row.kind !== "container_metadata"),
+      };
+    });
   const formulas = groups.filter((group) => group.kind === "formulas");
+  const titleId = `${presentation.anchorPrefix}-inventory`;
   const formulasId = `${presentation.anchorPrefix}-formulas`;
+  const destinations = items.map(({ id, label }) => ({ id, label }));
+  if (formulas.length) destinations.push({ id: formulasId, label: "Known formulas" });
+  const showOutline = destinations.length >= 4;
   return (
     <div className="character-inventory">
-      {formulas.length > 0 && (
-        <nav aria-label="Inventory sections">
-          <CharacterSectionLink targetId={formulasId}>
-            Known formulas
-          </CharacterSectionLink>
-        </nav>
-      )}
-      {loadout.length > 0 && (
-        <div className="character-inventory__loadout">
-          {loadout.map((group) => (
-            <section key={group.kind} className="character-inventory__section">
-              <h3>{group.label}</h3>
-              <ul className="character-inventory__equipment">
-                {group.rows.map((row, index) => (
-                  <EquipmentRow
-                    key={row.occurrence_id ?? index}
-                    row={row}
-                    {...presentation}
-                  />
-                ))}
-              </ul>
-            </section>
-          ))}
-        </div>
-      )}
-      {coins.map((group) => (
-        <p className="character-inventory__coins" key={group.label}>
-          <strong>{group.label}</strong>{" "}
-          {group.rows.map((row, index) => (
-            <Fragment key={row.occurrence_id ?? row.label}>
-              {index > 0 && ", "}
-              <span
-                id={
-                  row.occurrence_id
-                    ? `${presentation.anchorPrefix}-${row.occurrence_id}`
-                    : undefined
-                }
-                data-character-find-hit={findHit(
-                  presentation.highlightedRowId,
-                  row.occurrence_id,
-                )}
-                tabIndex={-1}
-              >
-                {row.summary_value} {row.label}
-              </span>
-            </Fragment>
-          ))}
-        </p>
-      ))}
-      {storage.length > 0 && (
-        <div className="character-inventory__storage">
-          {storage.map((group) => (
-            <GearGroup
-              key={
-                group.container_id == null
-                  ? `group-${group.kind}-${group.label}`
-                  : `container-${group.container_id}`
-              }
-              group={group}
-              {...presentation}
-            />
-          ))}
-        </div>
-      )}
-      {formulas.length > 0 && (
-        <section aria-labelledby={formulasId}>
-          <h3 id={formulasId} tabIndex={-1}>
-            Known formulas
-          </h3>
-          <div className="character-inventory__formulas">
-            {formulas.map((group) => (
-              <GearGroup
-                key={group.rows[0]?.occurrence_id ?? group.label}
-                group={group}
-                formula
-                {...presentation}
-              />
+      <header className="character-inventory__heading">
+        <h3 id={titleId} tabIndex={-1}>
+          Inventory
+        </h3>
+        {coins.map((group) => (
+          <p className="character-inventory__coins" key={group.label}>
+            <strong>{group.label}</strong>{" "}
+            {group.rows.map((row, index) => (
+              <Fragment key={row.occurrence_id ?? row.label}>
+                {index > 0 && ", "}
+                <span
+                  id={
+                    row.occurrence_id
+                      ? `${presentation.anchorPrefix}-${row.occurrence_id}`
+                      : undefined
+                  }
+                  data-character-find-hit={findHit(
+                    presentation.highlightedRowId,
+                    row.occurrence_id,
+                  )}
+                  tabIndex={-1}
+                >
+                  {row.summary_value} {row.label}
+                </span>
+              </Fragment>
             ))}
-          </div>
-        </section>
+          </p>
+        ))}
+      </header>
+      {showOutline ? (
+        <InventoryOutline destinations={destinations} />
+      ) : (
+        formulas.length > 0 && (
+          <nav className="character-inventory__jump" aria-label="Inventory sections">
+            <CharacterSectionLink targetId={formulasId}>
+              Known formulas
+            </CharacterSectionLink>
+          </nav>
+        )
       )}
+      <div className="character-inventory__body">
+        {items.length > 0 && (
+          <table className="character-inventory__items" aria-labelledby={titleId}>
+            <colgroup>
+              <col />
+              <col className="character-inventory__number-column" />
+              <col className="character-inventory__number-column" />
+            </colgroup>
+            <thead>
+              <tr>
+                <th scope="col">Item</th>
+                <th scope="col" aria-label="Quantity">
+                  Qty
+                </th>
+                <th scope="col">Bulk</th>
+              </tr>
+            </thead>
+            {items.map(({ id, label, occurrence, metadata, rows }) => (
+              <tbody key={id}>
+                <tr className="character-inventory__group">
+                  <th scope="rowgroup" colSpan={3}>
+                    <div className="character-inventory__group-content">
+                      <h4
+                        id={id}
+                        tabIndex={-1}
+                        data-character-find-hit={findHit(
+                          presentation.highlightedRowId,
+                          occurrence,
+                        )}
+                      >
+                        {label}
+                      </h4>
+                      {metadata
+                        .filter((row) => row.facts.length > 0)
+                        .map((row, index) => {
+                          const occurrenceId = row.occurrence_id;
+                          return (
+                            <div
+                              key={occurrenceId ?? index}
+                              id={
+                                occurrenceId && occurrenceId !== occurrence
+                                  ? `${presentation.anchorPrefix}-${occurrenceId}`
+                                  : undefined
+                              }
+                              data-character-find-hit={
+                                occurrenceId !== occurrence
+                                  ? findHit(presentation.highlightedRowId, occurrenceId)
+                                  : undefined
+                              }
+                              tabIndex={
+                                occurrenceId !== occurrence && occurrenceId
+                                  ? -1
+                                  : undefined
+                              }
+                            >
+                              <SheetFacts facts={row.facts} />
+                            </div>
+                          );
+                        })}
+                    </div>
+                  </th>
+                </tr>
+                {rows.map((row, index) => (
+                  <tr
+                    key={row.occurrence_id ?? index}
+                    className="character-inventory__item"
+                    data-character-find-hit={findHit(
+                      presentation.highlightedRowId,
+                      row.occurrence_id,
+                    )}
+                  >
+                    <th scope="row">
+                      <InventoryItemDetails row={row} {...presentation} />
+                    </th>
+                    <td>
+                      <Measurement facts={row.facts.filter(isQuantity)} />
+                    </td>
+                    <td>
+                      <Measurement facts={row.facts.filter(isBulk)} />
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            ))}
+          </table>
+        )}
+        {formulas.length > 0 && (
+          <section
+            className="character-inventory__formula-section"
+            aria-labelledby={formulasId}
+          >
+            <h4 id={formulasId} tabIndex={-1}>
+              Known formulas
+            </h4>
+            <div className="character-inventory__formulas">
+              {formulas.map((group) => (
+                <section key={group.rows[0]?.occurrence_id ?? group.label}>
+                  {group.label !== "Known formulas" && (
+                    <h5>{group.label.replace(/^Known formulas · /, "")}</h5>
+                  )}
+                  <ul>
+                    {group.rows.map((row, index) => (
+                      <li
+                        key={row.occurrence_id ?? index}
+                        data-character-find-hit={findHit(
+                          presentation.highlightedRowId,
+                          row.occurrence_id,
+                        )}
+                      >
+                        <InventoryItemDetails
+                          row={row}
+                          includeMeasurements
+                          {...presentation}
+                        />
+                      </li>
+                    ))}
+                  </ul>
+                </section>
+              ))}
+            </div>
+          </section>
+        )}
+      </div>
     </div>
   );
 }
 
-function EquipmentRow({
-  row,
-  ...presentation
-}: SheetPresentation & { row: SheetRowView }) {
-  const primary = row.facts.filter((fact) => fact.role === "primary");
-  const state = row.facts.filter((fact) => fact.role === "state");
-  const supporting = row.facts.filter(
-    (fact) => !isMeasurement(fact) && fact.role !== "primary" && fact.role !== "state",
+function InventoryOutline({
+  destinations,
+}: {
+  destinations: { id: string; label: string }[];
+}) {
+  const links = (
+    <ul>
+      {destinations.map(({ id, label }) => (
+        <li key={id}>
+          <CharacterSectionLink targetId={id}>{label}</CharacterSectionLink>
+        </li>
+      ))}
+    </ul>
   );
   return (
-    <li
-      data-character-find-hit={findHit(
-        presentation.highlightedRowId,
-        row.occurrence_id,
+    <nav className="character-inventory__outline" aria-label="Inventory sections">
+      {destinations.length > 8 ? (
+        <details>
+          <summary>On this page</summary>
+          {links}
+        </details>
+      ) : (
+        <>
+          <strong>On this page</strong>
+          {links}
+        </>
       )}
-    >
-      <div className="character-inventory__item-details">
-        <div className="character-inventory__item-heading">
-          <h4>
-            <SheetLabel row={row} {...presentation} />
-          </h4>
-          <SheetFacts facts={state} className="character-inventory__item-state" />
-        </div>
-        <EquipmentSummary summary={row.equipment_summary} />
-        <SheetFacts facts={primary} className="character-inventory__readouts" />
-        <SheetFacts facts={supporting} className="character-inventory__supporting" />
-      </div>
-      <InventoryMeasurements facts={row.facts} />
-    </li>
+    </nav>
   );
 }
 
-function EquipmentSummary({
-  summary,
-}: {
-  summary?: SheetRowView["equipment_summary"];
-}) {
+function isQuantity(fact: SheetFactView) {
+  return fact.role === "quantity";
+}
+
+function isBulk(fact: SheetFactView) {
+  return fact.label === "Bulk";
+}
+
+function Measurement({ facts }: { facts: SheetFactView[] }) {
+  if (!facts.length) return <span aria-label="No value">—</span>;
+  return facts.map((fact, index) => (
+    <div key={index}>{fact.display_value ?? fact.value}</div>
+  ));
+}
+
+function InventoryItemDetails({
+  row,
+  includeMeasurements = false,
+  ...presentation
+}: SheetPresentation & { row: SheetRowView; includeMeasurements?: boolean }) {
+  const state = row.facts.filter((fact) => fact.role === "state");
+  const details = row.facts.filter(
+    (fact) =>
+      fact.role !== "state" &&
+      (includeMeasurements || (!isQuantity(fact) && !isBulk(fact))),
+  );
+  const summary = row.equipment_summary;
   return (
     <>
-      {summary?.identity && (
-        <p className="character-inventory__identity">{summary.identity}</p>
-      )}
-      {summary?.properties && (
-        <p className="character-inventory__properties">{summary.properties}</p>
-      )}
+      <div className="character-inventory__item-heading">
+        <strong>
+          <SheetLabel row={row} {...presentation} />
+        </strong>
+        <SheetFacts facts={state} className="character-inventory__item-state" />
+      </div>
+      <div className="character-inventory__item-details">
+        {summary?.identity && <span>{summary.identity}</span>}
+        {summary?.properties && <span>{summary.properties}</span>}
+        <SheetFacts facts={details} />
+      </div>
     </>
-  );
-}
-
-function isMeasurement(fact: SheetFactView) {
-  return fact.role === "quantity" || fact.label === "Bulk";
-}
-
-function InventoryMeasurements({ facts }: { facts: SheetFactView[] }) {
-  return (
-    <SheetFacts
-      facts={[
-        ...facts.filter((fact) => fact.role === "quantity"),
-        ...facts.filter((fact) => fact.label === "Bulk"),
-      ]}
-      className="character-inventory__measurements"
-    />
-  );
-}
-
-function GearGroup({
-  group,
-  formula,
-  ...presentation
-}: SheetPresentation & { group: SheetGroupView; formula?: boolean }) {
-  const metadata = group.rows.filter((row) => row.kind === "container_metadata");
-  const items = group.rows.filter((row) => row.kind !== "container_metadata");
-  const Heading = formula ? "h4" : "h3";
-  return (
-    <section className="character-inventory__section">
-      {(!formula || group.label !== "Known formulas") && (
-        <Heading
-          id={
-            metadata[0]?.occurrence_id
-              ? `${presentation.anchorPrefix}-${metadata[0].occurrence_id}`
-              : undefined
-          }
-          data-character-find-hit={findHit(
-            presentation.highlightedRowId,
-            metadata[0]?.occurrence_id,
-          )}
-          tabIndex={-1}
-        >
-          {formula ? group.label.replace(/^Known formulas · /, "") : group.label}
-        </Heading>
-      )}
-      {metadata
-        .filter((row) => row.facts.length > 0)
-        .map((row, index) => {
-          const types = row.facts.filter((fact) => fact.role === "category");
-          return (
-            <div
-              className="character-inventory__container-summary"
-              key={row.occurrence_id ?? index}
-            >
-              <div className="character-inventory__item-details">
-                {types.length > 0 && (
-                  <p className="character-inventory__container-types">
-                    {types.map((fact) => fact.value).join(" · ")}
-                  </p>
-                )}
-                <SheetFacts
-                  facts={row.facts.filter(
-                    (fact) => fact.role !== "category" && !isMeasurement(fact),
-                  )}
-                />
-              </div>
-              <InventoryMeasurements facts={row.facts} />
-            </div>
-          );
-        })}
-      {items.length > 0 && (
-        <ul className="character-inventory__gear">
-          {items.map((row, index) => (
-            <li
-              key={row.occurrence_id ?? index}
-              data-character-find-hit={findHit(
-                presentation.highlightedRowId,
-                row.occurrence_id,
-              )}
-            >
-              <div className="character-inventory__item-details">
-                <strong>
-                  <SheetLabel row={row} {...presentation} />
-                </strong>
-                <EquipmentSummary summary={row.equipment_summary} />
-                <SheetFacts facts={row.facts.filter((fact) => !isMeasurement(fact))} />
-              </div>
-              <InventoryMeasurements facts={row.facts} />
-            </li>
-          ))}
-        </ul>
-      )}
-    </section>
   );
 }

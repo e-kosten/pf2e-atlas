@@ -768,9 +768,7 @@ function SheetGroup({
               : undefined
       }
     >
-      {!quickChecks && (
-        <h3 className={skills ? "sr-only" : undefined}>{group.label}</h3>
-      )}
+      <h3 className={skills && !checksGroup ? "sr-only" : undefined}>{group.label}</h3>
       {strikes && (
         <div className="character-sheet__strike-labels" aria-hidden="true">
           <span>Strike</span>

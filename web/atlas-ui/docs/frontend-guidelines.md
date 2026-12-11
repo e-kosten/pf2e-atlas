@@ -2154,21 +2154,24 @@ sheet renderers. Choose layout from Rust-projected group kinds and fact roles.
 Status and Find share the typed armor class and maximum hit points rows, and
 Checks uses typed rank and modifier facts. For all sheet sections,
 keep source interpretation and acquisition-level grouping in the app service.
-Inventory shows the supplied coin denominations in a compact line near equipment.
-Keep all formula groups together below carried equipment. Container metadata
-belongs with its heading, distinct from actual items with the same name.
+Show supplied coin denominations beside the Inventory heading. Put weapons, armor,
+loose gear and named containers in one ordered item table with aligned Item, Qty
+and Bulk columns. Keep container metadata with its group heading and known formulas
+together below equipment. Offer section links for longer inventories and keep the
+formula shortcut when the outline is absent.
 Progression lists feats by level with the selected option beside the feat name
 and its category in secondary text. **Show feat sources** reveals the slot and
 selection details on their respective feats. Special abilities and ability
 boosts have separate supporting sections. Use full ability names for known
 boosts and flaws.
 
-Use the available pane width for reflow. A single equipment or storage group
-fills its track; reserve a second column only when there is content for it.
-Align Bulk below quantity at the right edge. Keep carry state beside the item
-identity on narrow panes. Put fundamental runes on the weapon or armor identity line.
-Keep property runes and material visible as a secondary line, including for
-equipment in containers. In Actions,
+Bound the saved and published character sheet frame at 60rem. Use a 45rem
+reading width for Checks and the Inventory item area. Fit both widths to the
+available pane. Align headings and dividers with the region they introduce.
+Use extra width for the Inventory outline when both regions fit, and place the
+outline above the items in narrow panes. Keep carry state beside the item name,
+fundamental runes with the identity, and property runes, material and
+proficiency in the same item row. In Actions,
 align attack and damage on wide sheets and keep them with the strike name on
 narrow sheets. The sheet distinguishes a complete weapon damage expression
 from available partial facts and an authored item's base damage. Keep Reactions
@@ -2208,7 +2211,8 @@ links, and keyboard section selection in a short viewport. On Mara, use Known
 formulas to reach the grouped formulas below the equipment.
 
 Lead Checks with attributes. Place Perception and saves above the alphabetical
-skill ledger and separate Lore with a divider and a semantic group name. Show
+skill ledger. Align both dividers, the skills and the Lore divider to the same
+reading edge, and keep visible group headings. Show
 known untrained modifiers and name the contributing ability in explanations.
 Place the key ability and biographical facts in Profile. Keep imported name or
 level differences visible when the saved character has been edited.

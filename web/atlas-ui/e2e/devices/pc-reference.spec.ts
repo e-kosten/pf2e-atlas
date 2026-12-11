@@ -907,6 +907,19 @@ test("an empty saved sheet imports into the same character and returns focus", a
           };
         }),
       );
+      const sectionEdges = await checks
+        .locator(".character-sheet__quick-checks, .character-sheet__skills")
+        .evaluateAll((sections) =>
+          sections.map((section) => {
+            const { left, right } = section.getBoundingClientRect();
+            return { left, right };
+          }),
+        );
+      expect(sectionEdges.length).toBeGreaterThan(1);
+      for (const edge of sectionEdges) {
+        expect(edge.left).toBeCloseTo(sectionEdges[0].left, 0);
+        expect(edge.right).toBeCloseTo(sectionEdges[0].right, 0);
+      }
       expect(new Set(measurements.map((row) => row.column)).size).toBe(2);
       expect(Math.max(...measurements.map((row) => row.gap))).toBeLessThanOrEqual(240);
     }
@@ -1143,7 +1156,7 @@ test("a published character uses the shared checks and finds each owned occurren
   const secondPack = packs.nth(1);
   await expect(secondPack.locator("..")).toBeFocused();
   const secondItem = inventory
-    .getByRole("listitem")
+    .getByRole("row")
     .filter({ has: page.getByRole("link", { name: "Copper Bolts", exact: true }) })
     .nth(1);
   await expect(secondItem.getByText("3", { exact: true })).toBeVisible();
@@ -1891,9 +1904,17 @@ test("character sheet keeps formulas together and level choices across import, p
     characterKey = new URL(page.url()).pathname.split("/").at(-1)!;
     await openCharacterSection(page, "Inventory", info);
     const inventory = page.getByRole("tabpanel", { name: "Inventory" });
-    const gear = inventory
-      .getByRole("heading", { name: "Backpack (2)", exact: true })
-      .locator("..");
+    const itemTable = inventory.getByRole("table", { name: "Inventory", exact: true });
+    await expect(itemTable.getByRole("columnheader")).toHaveText([
+      "Item",
+      "Qty",
+      "Bulk",
+    ]);
+    const backpack = itemTable.getByRole("heading", {
+      name: "Backpack (2)",
+      exact: true,
+    });
+    const gear = backpack.locator("xpath=ancestor::tbody[1]");
     const chef = inventory
       .getByRole("heading", { name: "Wandering chef", exact: true })
       .locator("..");
@@ -1905,26 +1926,23 @@ test("character sheet keeps formulas together and level choices across import, p
     await expect(
       otherGroups.last().getByText("Trail Rations", { exact: true }),
     ).toBeVisible();
-    const storage = inventory.locator(".character-inventory__storage");
-    const headings = storage.getByRole("heading");
-    await expect(
-      storage.getByRole("heading", { name: "Satchel", exact: true }),
-    ).toBeVisible();
-    const sections = await headings.evaluateAll((elements) =>
-      elements.map((heading) => {
-        const { x, y, width, bottom } = heading
-          .closest("section")!
-          .getBoundingClientRect();
-        return { x, y, width, bottom, name: heading.textContent };
-      }),
+    await expect(itemTable.getByRole("heading")).toHaveText([
+      "Weapons",
+      "Gear",
+      "Backpack (1)",
+      "Backpack (2)",
+      "Satchel",
+    ]);
+    const zeroItem = itemTable.getByRole("row", { name: /^Container\b/ });
+    await expect(zeroItem.getByRole("cell").first()).toHaveText("0");
+    await activate(
+      inventory
+        .getByRole("navigation", { name: "Inventory sections" })
+        .getByRole("link", { name: "Backpack (2)", exact: true }),
+      info,
     );
-    expect(sections[0].name).toBe("Gear");
-    expect(sections.length).toBeGreaterThanOrEqual(3);
-    for (const [index, section] of sections.slice(1).entries()) {
-      expect(section.x).toBeCloseTo(sections[0].x, 0);
-      expect(section.width).toBeCloseTo(sections[0].width, 0);
-      expect(section.y - sections[index].bottom).toBeCloseTo(24, 0);
-    }
+    await expect(backpack).toBeFocused();
+    await expect(backpack).toBeInViewport();
     const gearBox = (await gear.boundingBox())!;
     const chefBox = (await chef.boundingBox())!;
     const otherBox = (await other.boundingBox())!;
@@ -1944,14 +1962,11 @@ test("character sheet keeps formulas together and level choices across import, p
     ).toBeFocused();
     await expect(inventory.getByText("Iron Wine", { exact: true })).toHaveCount(2);
     await expect(inventory.getByText("Custom state", { exact: true })).toBeVisible();
-    const weapon = inventory
-      .getByRole("heading", { name: "Weapons", exact: true })
-      .locator("..");
-    const width = await weapon.evaluate((node) => ({
-      group: node.clientWidth,
-      available: node.parentElement!.clientWidth,
+    const bounds = await itemTable.evaluate((node) => ({
+      table: node.getBoundingClientRect().width,
+      parent: node.parentElement!.getBoundingClientRect().width,
     }));
-    expect(width.group).toBe(width.available);
+    expect(bounds.table).toBeCloseTo(bounds.parent, 0);
     await noPageOverflow(page);
     await openCharacterSection(page, "Progression", info);
     await expect(
