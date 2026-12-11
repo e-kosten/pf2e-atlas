@@ -74,7 +74,9 @@ The web-enabled CLI launches or attaches to one backend per canonical workspace.
 Each foreground launcher holds a mutually authenticated loopback control
 connection. Browser tabs use the embedded same-origin HTTP application and carry
 no lifecycle credentials. An owner-only discovery file publishes the ready
-endpoint and instance credential. A workspace file lock prevents duplicate
+endpoint and instance credential. Discovery uses the installed Atlas data
+directory independently of the selected workspace. The launcher passes its
+canonical database path to the worker. A workspace file lock prevents duplicate
 backends, and control connection loss handles launcher crashes. The backend
 drains accepted work within a bounded interval after the last owner leaves.
 A required workspace format upgrade acquires the same service lock before

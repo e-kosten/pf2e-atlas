@@ -38,10 +38,16 @@ pub enum AppServiceRetrievalMode {
 
 impl AtlasAppService {
     pub fn start(options: AtlasAppServiceOptions) -> AppServiceResult<Self> {
-        let runtime_options = runtime_options(&options);
-        let runtime = Arc::new(AtlasRuntime::resolve(runtime_options)?);
+        let runtime = Arc::new(AtlasRuntime::resolve(runtime_options(&options))?);
+        Self::from_runtime(runtime, options.retrieval_mode)
+    }
+
+    pub fn from_runtime(
+        runtime: Arc<AtlasRuntime>,
+        retrieval_mode: AppServiceRetrievalMode,
+    ) -> AppServiceResult<Self> {
         runtime.check_workspace_if_present()?;
-        let retrieval = match options.retrieval_mode {
+        let retrieval = match retrieval_mode {
             AppServiceRetrievalMode::FullPool => {
                 RetrievalBackend::Pooled(RetrievalExecutor::start(Arc::clone(&runtime))?)
             }

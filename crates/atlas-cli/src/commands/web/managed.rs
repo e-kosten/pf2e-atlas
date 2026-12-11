@@ -1,4 +1,5 @@
 use std::{
+    ffi::OsString,
     fs, io,
     net::{Ipv4Addr, SocketAddrV4},
     path::{Path, PathBuf},
@@ -7,8 +8,9 @@ use std::{
     time::Duration,
 };
 
-use atlas_app_service::{AppServiceRetrievalMode, AtlasAppService, AtlasAppServiceOptions};
+use atlas_app_service::{AppServiceRetrievalMode, AtlasAppService};
 use atlas_runtime::{AtlasPathOverrides, AtlasRuntime, AtlasRuntimeOptions, Workspace};
+use clap::ValueEnum;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use tokio::{
@@ -65,9 +67,8 @@ impl Endpoint {
 }
 
 fn endpoint_path(workspace: &Workspace, create: bool) -> Result<PathBuf, String> {
-    let global =
-        AtlasRuntime::resolve(AtlasRuntimeOptions::default()).map_err(|error| error.to_string())?;
-    let directory = global.index_path().with_file_name("services");
+    let directory =
+        atlas_runtime::service_discovery_directory().map_err(|error| error.to_string())?;
     let mut builder = fs::DirBuilder::new();
     builder.recursive(true);
     #[cfg(unix)]
@@ -251,7 +252,7 @@ pub(super) async fn run(args: WebArgs) -> Result<(), String> {
             Err(atlas_runtime::StorageError::Busy) => return Ok(()),
             Err(error) => return Err(error.to_string()),
         };
-        return serve(args, path, &workspace, settings(&runtime), launch_id).await;
+        return serve(args.port, path, &workspace, runtime, launch_id).await;
     }
 
     runtime
@@ -318,7 +319,7 @@ pub(super) async fn run(args: WebArgs) -> Result<(), String> {
             };
         }
         if child.is_none() {
-            child = Some(start_worker(&launch_id)?);
+            child = Some(start_worker(&args, &workspace, &launch_id)?);
         }
         if let Some(process) = &mut child
             && let Some(status) = process.try_wait().map_err(|error| error.to_string())?
@@ -335,15 +336,51 @@ pub(super) async fn run(args: WebArgs) -> Result<(), String> {
     }
 }
 
-fn start_worker(launch_id: &str) -> Result<std::process::Child, String> {
-    let executable = std::env::current_exe().map_err(|error| error.to_string())?;
+fn worker_command(
+    executable: &Path,
+    args: &WebArgs,
+    workspace: &Workspace,
+    launch_id: &str,
+) -> Command {
     let mut command = Command::new(executable);
+    let mode = args.path_mode.to_possible_value().expect("named path mode");
     command
-        .args(std::env::args_os().skip(1))
-        .arg("--managed-worker")
-        .arg(launch_id)
-        .stdin(Stdio::null())
-        .stdout(Stdio::null());
+        .args([
+            "web",
+            "--managed-worker",
+            launch_id,
+            "--path-mode",
+            mode.get_name(),
+        ])
+        .arg("--index")
+        .arg(workspace.path());
+    if let Some(source) = &args.source {
+        let mut value = OsString::from("--source=");
+        value.push(source);
+        command.arg(value);
+    }
+    if let Some(cache) = &args.embedding_cache_path {
+        let mut value = OsString::from("--embedding-cache-path=");
+        value.push(cache);
+        command.arg(value);
+    }
+    if let Some(profile) = &args.search_profile {
+        command.arg("--search-profile").arg(profile.as_str());
+    }
+    if let Some(port) = args.port {
+        command.arg("--port").arg(port.to_string());
+    }
+    command.stdin(Stdio::null()).stdout(Stdio::null());
+    command
+}
+
+fn start_worker(
+    args: &WebArgs,
+    workspace: &Workspace,
+    launch_id: &str,
+) -> Result<std::process::Child, String> {
+    let executable = std::env::current_exe().map_err(|error| error.to_string())?;
+    let mut command = worker_command(&executable, args, workspace, launch_id);
     #[cfg(unix)]
     {
         use std::os::unix::process::CommandExt;
@@ -388,13 +425,13 @@ struct Owners {
 }
 
 async fn serve(
-    args: WebArgs,
+    port: Option<u16>,
     path: PathBuf,
     workspace: &Workspace,
-    settings: Settings,
+    runtime: AtlasRuntime,
     launch_id: String,
 ) -> Result<(), String> {
-    let listener = bind_local_listener(args.port).await?;
+    let listener = bind_local_listener(port).await?;
     let control = TcpListener::bind(SocketAddrV4::new(Ipv4Addr::LOCALHOST, 0))
         .await
         .map_err(|error| error.to_string())?;
@@ -403,7 +440,7 @@ async fn serve(
         protocol: PROTOCOL,
         build: env!("CARGO_PKG_VERSION").into(),
         workspace: workspace.path().into(),
-        settings,
+        settings: settings(&runtime),
         port: listener
             .local_addr()
             .map_err(|error| error.to_string())?
@@ -415,15 +452,9 @@ async fn serve(
         secret: rand::random(),
         launch_id,
     };
-    let service = AtlasAppService::start(AtlasAppServiceOptions {
-        default_search_profile: args.search_profile,
-        path_mode: crate::cli::runtime_path_mode(args.path_mode),
-        source_root: args.source,
-        embedding_cache_root: args.embedding_cache_path,
-        index_path: Some(workspace.path().into()),
-        retrieval_mode: AppServiceRetrievalMode::FullPool,
-    })
-    .map_err(|error| error.into_app_error().message)?;
+    let service =
+        AtlasAppService::from_runtime(Arc::new(runtime), AppServiceRetrievalMode::FullPool)
+            .map_err(|error| error.into_app_error().message)?;
     let model_ready = Arc::new(Notify::new());
     let warmup = service.clone();
     let warm_signal = model_ready.clone();
@@ -611,4 +642,45 @@ async fn own_connection(
         }
     }
     changed.notify_one();
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use atlas_cli_support::CliPathMode;
+    use clap::Parser;
+
+    #[derive(Parser)]
+    struct WorkerArgs {
+        #[command(flatten)]
+        web: WebArgs,
+    }
+
+    #[test]
+    fn worker_uses_the_launchers_resolved_workspace_and_preserves_service_options() {
+        let directory = tempfile::tempdir().unwrap();
+        let sqlite = directory.path().join("selected workspace.sqlite");
+        let workspace = Workspace::at(&sqlite).unwrap();
+        let args = WebArgs {
+            search_profile: Some(atlas_domain::SearchProfileId::new("bge-base")),
+            path_mode: CliPathMode::Repo,
+            source: Some(PathBuf::from("-source files")),
+            embedding_cache_path: Some(PathBuf::from("-model files")),
+            index: None,
+            port: Some(0),
+            open: true,
+            managed_worker: None,
+            desktop_launcher: false,
+        };
+        let command = worker_command(Path::new("atlas"), &args, &workspace, "launch");
+        let worker = WorkerArgs::try_parse_from(command.get_args()).unwrap().web;
+        assert_eq!(worker.index.as_deref(), Some(workspace.path()));
+        assert_eq!(worker.search_profile, args.search_profile);
+        assert_eq!(worker.path_mode, args.path_mode);
+        assert_eq!(worker.source, args.source);
+        assert_eq!(worker.embedding_cache_path, args.embedding_cache_path);
+        assert_eq!(worker.port, args.port);
+        assert_eq!(worker.managed_worker.as_deref(), Some("launch"));
+        assert!(!worker.open);
+    }
 }

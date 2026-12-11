@@ -1,8 +1,8 @@
 //! Local product composition. Command modules call the concrete app facade.
 use atlas_app_model::AppError;
-use atlas_app_service::{AppServiceRetrievalMode, AtlasAppService, AtlasAppServiceOptions};
-use atlas_runtime::AtlasPathMode;
-use std::path::PathBuf;
+use atlas_app_service::{AppServiceError, AppServiceRetrievalMode, AtlasAppService};
+use atlas_runtime::{AtlasPathMode, AtlasPathOverrides, AtlasRuntime, AtlasRuntimeOptions};
+use std::{path::PathBuf, sync::Arc};
 pub(crate) struct ClientOptions {
     pub(crate) search_profile: Option<atlas_domain::SearchProfileId>,
     pub(crate) path_mode: AtlasPathMode,
@@ -10,14 +10,23 @@ pub(crate) struct ClientOptions {
     pub(crate) embedding_cache: Option<PathBuf>,
     pub(crate) retrieval_mode: AppServiceRetrievalMode,
 }
+impl ClientOptions {
+    pub(crate) fn resolve(&self) -> Result<Arc<AtlasRuntime>, AppError> {
+        AtlasRuntime::resolve(AtlasRuntimeOptions {
+            default_search_profile: self.search_profile.clone(),
+            path_mode: self.path_mode,
+            overrides: AtlasPathOverrides {
+                source_root: None,
+                index_path: self.index.clone(),
+                embedding_cache_root: self.embedding_cache.clone(),
+            },
+        })
+        .map(Arc::new)
+        .map_err(|error| AppServiceError::from(error).into_app_error())
+    }
+}
+
 pub(crate) fn connect(options: ClientOptions) -> Result<AtlasAppService, AppError> {
-    AtlasAppService::start(AtlasAppServiceOptions {
-        default_search_profile: options.search_profile,
-        path_mode: options.path_mode,
-        source_root: None,
-        index_path: options.index,
-        embedding_cache_root: options.embedding_cache,
-        retrieval_mode: options.retrieval_mode,
-    })
-    .map_err(|e| e.into_app_error())
+    AtlasAppService::from_runtime(options.resolve()?, options.retrieval_mode)
+        .map_err(AppServiceError::into_app_error)
 }

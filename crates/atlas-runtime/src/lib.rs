@@ -39,7 +39,10 @@ pub use desktop_reference::{
     DesktopModelSelection, DesktopReferenceOutcome, DesktopReferenceStatus, DesktopRefreshError,
 };
 pub use error::{RuntimeError, RuntimeErrorKind, RuntimePathTarget, RuntimePlatform};
-pub use paths::{AtlasPathMode, AtlasPathOverrides, ResolvedAtlasPaths, ResolvedPathMode};
+pub use paths::{
+    AtlasPathMode, AtlasPathOverrides, ResolvedAtlasPaths, ResolvedPathMode,
+    service_discovery_directory,
+};
 pub use retrieval::SearchProfileReadiness;
 pub use runtime::{AtlasRuntime, AtlasRuntimeOptions};
 pub use setup_model::{
