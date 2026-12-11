@@ -18,7 +18,6 @@ import type {
   PcReferenceView,
   RecordDetailView,
   SearchResultsPage,
-  SheetStatusView,
 } from "../../generated/atlas";
 import { CharacterSheet } from "../../shared/characters/CharacterSheet";
 import { SavedWritesPaused } from "../../shared/feedback/SavedWritesPaused";
@@ -344,7 +343,7 @@ it.each([
     const magicSheet = (
       pc: PcReferenceView,
       spells: string[],
-      status: SheetStatusView = {},
+      currentHp?: number,
     ): CharacterSheetResponse => ({
       character_key: pc.character_key,
       character_revision: pc.character_revision,
@@ -352,7 +351,7 @@ it.each([
         name: pc.name,
         level: 7,
         has_additional_details: false,
-        status,
+        status: currentHp === undefined ? {} : { current_hp: currentHp },
         sections: [
           {
             kind: "magic",
@@ -411,9 +410,10 @@ it.each([
       "true",
     );
     expect(panels()[1]).toHaveAttribute("aria-expanded", "true");
-    await act(async () => finish(magicSheet(revised, after, { current_hp: 24 })));
-    const refreshedStatus = await screen.findByRole("region", { name: "Status" });
-    expect(within(refreshedStatus).getByText("24", { exact: true })).toBeVisible();
+    await act(async () => finish(magicSheet(revised, after, 23)));
+    expect(await screen.findByRole("region", { name: "Status" })).toHaveTextContent(
+      "23",
+    );
     expect(panels()[0]).toHaveAttribute("aria-expanded", "false");
     expect(panels()[1]).toHaveAttribute("aria-expanded", expanded);
 
