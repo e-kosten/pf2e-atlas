@@ -169,7 +169,7 @@ starts with +0 proficiency. A **verified subtotal** lists the known contribution
 and identifies what Atlas could not verify. Select a linked equipment name to
 read the item rule. **Pathbuilder reported modifiers** shows the values reported
 by the export. Bonuses that require a specific action apply only to that check.
-Changes to rule links during import affect Checks after saving.
+The import preview updates Checks when a changed rule link affects a modifier.
 Open **Profile** for available details such as ancestry, class, and languages.
 Use **Find in character** to jump to an action, check, feat, spell, piece of
 equipment, or profile detail. On a narrow sheet, use the section picker beside

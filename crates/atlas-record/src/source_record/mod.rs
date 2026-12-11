@@ -5,8 +5,8 @@ mod actor_query;
 mod availability;
 pub(crate) mod class_choices;
 pub use class_choices::{
-    class_firearms_and_crossbows, class_option_key_attributes, class_option_selector,
-    class_option_tag, class_skill_choice,
+    alchemist_discovery_grant, class_firearms_and_crossbows, class_option_key_attributes,
+    class_option_selector, class_option_tag, class_skill_choice, literal_feature_grants,
 };
 mod content;
 mod core_sections;

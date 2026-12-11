@@ -3,7 +3,7 @@ use super::{
     ItemSourceView,
     kind_query::{choice_skill, skill_binding},
 };
-use atlas_foundry_model::{SourceContext, SourcePresence, generated::*};
+use atlas_foundry_model::{SourceContext, SourcePresence, SourceValue, generated::*};
 
 pub(crate) fn unconditional(
     ignored: &SourcePresence<bool>,
@@ -48,6 +48,97 @@ pub(crate) fn rules(item: ItemSourceView<'_>) -> Option<Vec<RuleSource>> {
             .ok()
         })
         .collect()
+}
+
+fn unaltered_grant(grant: &SourceFromSchemaGrantItemSchema) -> bool {
+    unconditional(
+        &grant.ignored,
+        &grant.predicate,
+        &grant.requires_equipped,
+        &grant.requires_investment,
+    ) && matches!(grant.alterations, SourcePresence::Missing)
+        && matches!(grant.preselect_choices, SourcePresence::Missing)
+        && grant.in_memory_only.as_value() != Some(&true)
+        && grant.additional_fields.fields().is_empty()
+}
+
+/// Fixed, unconditional source references from a class feature.
+pub fn literal_feature_grants(item: ItemSourceView<'_>) -> Vec<String> {
+    rules(item)
+        .into_iter()
+        .flatten()
+        .filter_map(|rule| match rule {
+            RuleSource::GrantItem(grant) if unaltered_grant(&grant) => {
+                let SourcePresence::Value(uuid) = grant.uuid else {
+                    return None;
+                };
+                uuid.starts_with("Compendium.").then_some(uuid)
+            }
+            _ => None,
+        })
+        .collect()
+}
+
+/// The selected research field supplies variant references to the scheduled Alchemist discoveries.
+pub fn alchemist_discovery_grant(
+    chooser: ItemSourceView<'_>,
+    field: ItemSourceView<'_>,
+) -> Option<String> {
+    let mut grants = rules(chooser)?.into_iter().filter_map(|rule| match rule {
+        RuleSource::GrantItem(grant) => Some(grant),
+        _ => None,
+    });
+    let grant = grants.next()?;
+    if grants.next().is_some() || !unaltered_grant(&grant) {
+        return None;
+    }
+    let key = grant
+        .uuid
+        .as_value()?
+        .strip_prefix("{actor|flags.system.alchemist.")?
+        .strip_suffix('}')?;
+    if !matches!(key, "fieldDiscovery" | "greaterFieldDiscovery") {
+        return None;
+    }
+    let mut bindings = rules(field)?.into_iter().filter_map(|rule| match rule {
+        RuleSource::ActiveEffectLike(effect)
+            if effect.path.as_value().is_some_and(|path| {
+                path == "flags.system.alchemist" || path.starts_with("flags.system.alchemist.")
+            }) =>
+        {
+            Some(effect)
+        }
+        _ => None,
+    });
+    let binding = bindings.next()?;
+    if bindings.next().is_some()
+        || binding.path.as_value()?.as_str() != "flags.system.alchemist"
+        || binding.mode.as_value() != Some(&SourceFromSchemaAELikeSchemaMode::Override)
+        || binding.merge.as_value() == Some(&true)
+        || !matches!(
+            binding.phase,
+            SourcePresence::Missing
+                | SourcePresence::Value(SourceFromSchemaAELikeSchemaPhase::ApplyAEs)
+        )
+        || !binding.additional_fields.fields().is_empty()
+        || !unconditional(
+            &binding.ignored,
+            &binding.predicate,
+            &binding.requires_equipped,
+            &binding.requires_investment,
+        )
+    {
+        return None;
+    }
+    let SourcePresence::Value(JSONValue::Object(SourceValue::Object(values))) = &binding.value
+    else {
+        return None;
+    };
+    let mut matching = values.fields().iter().filter(|(name, _)| name == key);
+    let (_, SourceValue::String(uuid)) = matching.next()? else {
+        return None;
+    };
+    (matching.next().is_none() && uuid.starts_with("Compendium.")).then(|| uuid.clone())
 }
 
 /// Recognizes a single other-tag choice whose selection is granted by the same feature.

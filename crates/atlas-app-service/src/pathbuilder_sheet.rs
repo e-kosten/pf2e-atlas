@@ -124,6 +124,7 @@ macro_rules! export_build {
             pub level: i64,
             pub xp: ImportedField<i64>,
             pub alignment: ImportedField<String>,
+            pub(crate) dual_class: ImportedField<String>,
             $(pub $field: $ty),+
         }
 
@@ -148,6 +149,7 @@ macro_rules! export_build {
                     level,
                     xp: read_build_field(build, "xp"),
                     alignment: read_build_field(build, "alignment"),
+                    dual_class: read_build_field(build, "dualClass"),
                     $($field: read_build_field(build, $key)),+
                 })
             }

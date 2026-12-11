@@ -3,9 +3,10 @@ use crate::{
 };
 use atlas_app_model::{
     AppRecoverableAction, CharacterMutationView, CharacterPartyView, EncounterMutationView,
-    EncounterPcAssociation, EncounterPcReferenceView, PathbuilderPreviewView, PcAbilitySectionView,
-    PcAbilitySelection, PcAbilityView, PcReferenceView, SavePathbuilderPcRequest,
-    SavePcAbilityLinkRequest, SetEncounterPcReferenceRequest,
+    EncounterPcAssociation, EncounterPcReferenceView, PathbuilderDraftLinks,
+    PathbuilderPreviewView, PcAbilitySectionView, PcAbilitySelection, PcAbilityView,
+    PcReferenceView, SavePathbuilderPcRequest, SavePcAbilityLinkRequest,
+    SetEncounterPcReferenceRequest,
 };
 use atlas_domain::{RecordKey, SourceRecordSummary};
 use atlas_local_state::{Character, CharacterSaveIntent, PcAbilityKind, PcReference};
@@ -18,12 +19,19 @@ impl AtlasAppService {
         &self,
         json: &str,
         character_key: Option<&str>,
+        draft_links: Option<PathbuilderDraftLinks>,
     ) -> AppServiceResult<PathbuilderPreviewView> {
         let character = pathbuilder::preview(json)?;
         let json = json.to_owned();
         let character_key = character_key.map(str::to_owned);
         self.with_workspace(&ReadExecutionContext::uncancellable(), move |session| {
-            prepare_pathbuilder_preview(session, &json, character_key.as_deref(), character)
+            prepare_pathbuilder_preview(
+                session,
+                &json,
+                character_key.as_deref(),
+                character,
+                draft_links,
+            )
         })
     }
     pub fn save_pathbuilder_pc(
@@ -529,7 +537,22 @@ fn prepare_pathbuilder_preview(
     json: &str,
     character_key: Option<&str>,
     mut character: atlas_local_state::PathbuilderCharacter,
+    draft_links: Option<PathbuilderDraftLinks>,
 ) -> AppServiceResult<PathbuilderPreviewView> {
+    if let Some(draft) = &draft_links {
+        require_generation(session, &draft.expected_artifact_generation)?;
+        if let Some(key) = character_key {
+            let revision = draft.expected_character_revision.ok_or_else(|| {
+                AppServiceError::invalid_request(
+                    "Review the character before changing draft links.",
+                )
+            })?;
+            session
+                .local_state()?
+                .characters()
+                .get_at_revision(key, revision)?;
+        }
+    }
     let previous = character_key
         .map(|key| PreviousImport::load(session, key))
         .transpose()?;
@@ -552,6 +575,13 @@ fn prepare_pathbuilder_preview(
             )
         })
         .transpose()?;
+    if let Some(draft) = draft_links {
+        resolve_import(
+            session.retrieval(),
+            &mut character.reference,
+            draft.rule_links,
+        )?;
+    }
     let sheet = prepare_import(
         &incoming.parsed,
         json,

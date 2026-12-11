@@ -24,7 +24,11 @@ pub(crate) async fn preview_pathbuilder_pc(
     let Json(request) = payload.map_err(WebError::invalid_request)?;
     Ok(Json(
         call_service(state, move |service| {
-            service.preview_pathbuilder_pc(&request.json, request.character_key.as_deref())
+            service.preview_pathbuilder_pc(
+                &request.json,
+                request.character_key.as_deref(),
+                request.draft_links,
+            )
         })
         .await?,
     ))
