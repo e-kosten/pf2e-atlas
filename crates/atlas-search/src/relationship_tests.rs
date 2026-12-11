@@ -1,7 +1,9 @@
+use crate::test_support::baseline_similarity_request;
 use crate::{
     test_support::{input, open_input_fixture, record},
     *,
 };
+use atlas_domain::SimilaritySeed;
 use atlas_domain::{OwnedContentIdentity, OwnedContentLocator};
 use atlas_domain::{QueryPredicate, RecordKey};
 
@@ -147,14 +149,10 @@ fn relationship_roots_are_exhaustive_distinct_filtered_and_conjunctive_before_re
         1
     );
     let similar = service
-        .similar_records(SimilarRecordRequest {
-            content_scope: atlas_domain::SearchContentScope::All,
-            sort: atlas_domain::ResultSort::Relevance {},
-            search_profile: None,
-            record_key: &key("items", target),
+        .configurable_similar(ConfigurableSimilarRequest {
             filter: Some(&filter),
             scope,
-            page: SearchPage::default(),
+            ..baseline_similarity_request(&SimilaritySeed::root(key("items", target)))
         })
         .unwrap()
         .unwrap();

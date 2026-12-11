@@ -96,15 +96,21 @@ impl FactSource for ImportedEquipment {
 impl FactSource for ImportedFeat {
     fn fact_value(&self) -> Value {
         object([
-            ("name", present(self.name.fact_value())),
+            ("name", present(self.authored.name.fact_value())),
             (
                 "choice",
-                self.choice
+                self.authored
+                    .choice
                     .as_ref()
                     .map_or(Fact::Null, |v| present(v.fact_value())),
             ),
-            ("category", present(self.category.fact_value())),
-            ("level", present(self.level.fact_value())),
+            ("category", present(self.authored.category.fact_value())),
+            (
+                "level",
+                self.authored
+                    .acquired_level()
+                    .map_or(Fact::Unrecognized, |level| present(level.fact_value())),
+            ),
             ("slot", self.slot.to_fact()),
             ("selection_kind", self.selection_kind.to_fact()),
             ("selection_detail", self.selection_detail.to_fact()),

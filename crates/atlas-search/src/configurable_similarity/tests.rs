@@ -690,54 +690,26 @@ fn stale_parts_and_cancellation_are_explicit() {
 }
 
 #[test]
-fn current_baseline_preserves_the_direct_record_algorithm() {
+fn baseline_ranks_fixture_roots_by_similarity_and_excludes_the_seed() {
     let (service, _artifact) = open_input_fixture(fixture()).unwrap();
-    let key = "hazards:aaaaaaaaaaaaaaaa".parse().unwrap();
-    let direct = service
-        .similar_records(crate::SimilarRecordRequest {
-            content_scope: atlas_domain::SearchContentScope::All,
-            sort: ResultSort::Relevance {},
-            search_profile: None,
-            record_key: &key,
-            filter: None,
-            scope: RecordScope::All,
-            page: SearchPage::default(),
-        })
-        .unwrap()
-        .unwrap();
-    let seed = SimilaritySeed::root(key);
-    let configured = service
-        .configurable_similar(ConfigurableSimilarRequest {
-            result_detail: atlas_domain::SearchResultDetail::Evidence,
-            source_sections: None,
-            content_scope: atlas_domain::SearchContentScope::All,
-            seed: &seed,
-            options: &SimilarityOptions::Baseline {},
-            search_profile: None,
-            filter: None,
-            scope: RecordScope::All,
-            page: SearchPage::default(),
-            sort: ResultSort::Relevance {},
-
-            cancelled: None,
-        })
+    let seed = SimilaritySeed::root("hazards:aaaaaaaaaaaaaaaa".parse().unwrap());
+    let result = service
+        .configurable_similar(crate::test_support::baseline_similarity_request(&seed))
         .unwrap()
         .unwrap();
     assert_eq!(
-        configured
+        result
             .results
             .records
             .iter()
-            .map(|row| (&row.record.key, row.semantic_similarity))
+            .map(|row| (row.record.key.to_string(), row.semantic_similarity))
             .collect::<Vec<_>>(),
-        direct
-            .results
-            .records
-            .iter()
-            .map(|row| (&row.record.key, row.semantic_similarity))
-            .collect::<Vec<_>>()
+        [
+            ("hazards:cccccccccccccccc".into(), Some(1.0)),
+            ("spells:bbbbbbbbbbbbbbbb".into(), Some(1.0)),
+        ]
     );
-    assert!(configured.evidence.is_empty());
+    assert!(result.evidence.is_empty());
 }
 
 #[test]

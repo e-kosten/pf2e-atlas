@@ -22,6 +22,25 @@ use serde_json::Value;
 use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
 
+#[cfg(test)]
+pub(crate) fn baseline_similarity_request(
+    seed: &atlas_domain::SimilaritySeed,
+) -> crate::ConfigurableSimilarRequest<'_> {
+    crate::ConfigurableSimilarRequest {
+        seed,
+        options: &atlas_domain::SimilarityOptions::Baseline {},
+        source_sections: None,
+        content_scope: atlas_domain::SearchContentScope::All,
+        search_profile: None,
+        filter: None,
+        scope: crate::RecordScope::All,
+        page: crate::SearchPage::default(),
+        sort: atlas_domain::ResultSort::Relevance {},
+        result_detail: atlas_domain::SearchResultDetail::Evidence,
+        cancelled: None,
+    }
+}
+
 /// Deliberately break only reference readiness to exercise saved-state recovery.
 pub fn invalidate_reference(
     path: impl AsRef<std::path::Path>,

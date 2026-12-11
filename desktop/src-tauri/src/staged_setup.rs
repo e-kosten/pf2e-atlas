@@ -195,6 +195,12 @@ impl StagedSetup {
             })
     }
 
+    pub(crate) fn has_attached_document(&self) -> bool {
+        lock(&self.documents)
+            .values()
+            .any(|document| document.token.is_some())
+    }
+
     pub fn has_document(&self, label: &str, instance: &str) -> bool {
         lock(&self.documents)
             .get(label)
@@ -275,23 +281,16 @@ pub(crate) fn broadcast(app: &AppHandle) {
     app.state::<Desktop>().staged_setup.queue_broadcast(|| {
         run_on_main(app, |app| {
             app.state::<Desktop>().staged_setup.begin_broadcast();
-            broadcast_to_documents(app, process::workspace_selection_snapshot);
+            broadcast_to_documents(app);
         })
     });
 }
 
-pub(crate) fn broadcast_to_documents(
-    app: &AppHandle,
-    read_selection: impl FnOnce() -> Result<
-        atlas_desktop_protocol::workspace_selection::SelectionSnapshot,
-        String,
-    >,
-) {
+fn broadcast_to_documents(app: &AppHandle) {
     let desktop = app.state::<Desktop>();
     let snapshot = lock(&desktop.staged_setup.state).clone();
     let documents = lock(&desktop.staged_setup.documents).clone();
-    let updates =
-        std::cell::LazyCell::new(|| crate::updates::broadcast_updates(app, read_selection));
+    let updates = std::cell::LazyCell::new(|| crate::updates::broadcast_updates(app));
     for (label, document) in documents {
         if let Some(token) = &document.token
             && let Some(window) = app.get_webview_window(&label)
@@ -343,6 +342,12 @@ pub fn page_load(window: WebviewWindow, payload: tauri::webview::PageLoadPayload
     doc.token = Some(token.iter().map(|byte| format!("{byte:02x}")).collect());
     drop(documents);
     load_reference(window.app_handle(), false);
+    let reason = if window.label() == crate::settings::WINDOW {
+        crate::updates::SelectionRefresh::Check
+    } else {
+        crate::updates::SelectionRefresh::Attach
+    };
+    crate::updates::refresh_selection(window.app_handle(), reason);
     broadcast(window.app_handle());
 }
 

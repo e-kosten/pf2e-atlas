@@ -105,14 +105,29 @@ fn casting_one_prepared_rank_preserves_other_preparations() {
     let (fixture, encounter) = casting_fixture(json!([
         {"_id":"eeeeeeeeeeeeeeee","type":"spellcastingEntry","system":{"prepared":{"value":"prepared"},"slots":{
             "slot1":{"max":1,"prepared":[{"id":"ssssssssssssssss","expended":true}]},
-            "slot3":{"max":1,"prepared":[{"id":"ssssssssssssssss","expended":true}]}}}},
+            "slot3":{"max":1,"prepared":false},
+            "slot10":{"max":2,"prepared":[{"id":"ssssssssssssssss","expended":true},{"id":"ssssssssssssssss","expended":false}]}}}},
         {"_id":"ssssssssssssssss","name":"Heal","type":"spell","system":{"level":{"value":1},"location":{"value":"eeeeeeeeeeeeeeee"}}}
     ]));
-    cast_spell(&fixture, &encounter, "Heal", 3).unwrap();
-    let current = fixture.worker.encounter(&encounter).unwrap();
-    assert_eq!(remaining_for(&current.participants[0], "Heal", 3), 0);
-    assert_eq!(remaining_for(&current.participants[0], "Heal", 1), 1);
     assert!(cast_spell(&fixture, &encounter, "Heal", 3).is_err());
+    cast_spell(&fixture, &encounter, "Heal", 10).unwrap();
+    let current = fixture.worker.encounter(&encounter).unwrap();
+    let participant = &current.participants[0];
+    assert_eq!(remaining_for(participant, "Heal", 10), 1);
+    assert_eq!(remaining_for(participant, "Heal", 1), 1);
+    assert!(
+        participant
+            .spellcasting
+            .as_ref()
+            .unwrap()
+            .resources
+            .iter()
+            .any(|r| {
+                r.key == "16:eeeeeeeeeeeeeeee/2:10/16:ssssssssssssssss" && r.capacity == 2
+            })
+    );
+    cast_spell(&fixture, &encounter, "Heal", 10).unwrap();
+    assert!(cast_spell(&fixture, &encounter, "Heal", 10).is_err());
     cast_spell(&fixture, &encounter, "Heal", 1).unwrap();
     let current = fixture.worker.encounter(&encounter).unwrap();
     assert_eq!(remaining_for(&current.participants[0], "Heal", 1), 0);

@@ -473,6 +473,8 @@ fn start_launcher(app: &AppHandle) -> Result<(), String> {
         drop(current);
         if just_switched {
             updates::refresh(app);
+        } else {
+            updates::refresh_selection(app, updates::SelectionRefresh::Changed);
         }
         if probe.stage == Some(atlas_desktop_protocol::SetupStage::Resume) {
             desktop.staged_setup.offer_resume();
@@ -516,6 +518,7 @@ fn on_launcher_exit(app: &AppHandle, pid: u32) {
     desktop.staged_setup.clear_documents();
     desktop.recovery.store(true, Ordering::Release);
     drop(launcher);
+    updates::clear_selection(app);
     if !desktop.quitting.load(Ordering::Acquire) {
         let _ = run_on_main(app, |app| {
             #[cfg(target_os = "macos")]
@@ -550,6 +553,7 @@ fn prepare_bootstrap(
     let running = lock(&desktop.launcher).is_some();
     if upgrade {
         let launcher = lock(&desktop.launcher).take();
+        updates::clear_selection(app);
         if let Some(launcher) = launcher {
             launcher.release()?;
         }

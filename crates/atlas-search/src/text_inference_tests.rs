@@ -1,3 +1,5 @@
+use crate::test_support::baseline_similarity_request;
+use atlas_domain::SimilaritySeed;
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 
@@ -9,7 +11,9 @@ use atlas_record::source_record::select_record_search;
 use serde_json::json;
 
 use crate::test_support::{audience, input, open_input_fixture, record};
-use crate::{RecordScope, RetrievalMode, SearchPage, SimilarRecordRequest, TextSearchRequest};
+use crate::{
+    ConfigurableSimilarRequest, RecordScope, RetrievalMode, SearchPage, TextSearchRequest,
+};
 
 fn local_model_config() -> EmbeddingRuntimeConfig {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))
@@ -156,14 +160,10 @@ fn actual_bge_prepared_queries_support_filtered_pages_and_stored_similarity() {
 
     let seed = &eligible[0];
     let similar = service
-        .similar_records(SimilarRecordRequest {
-            content_scope: atlas_domain::SearchContentScope::All,
-            sort: atlas_domain::ResultSort::Relevance {},
-            search_profile: None,
-            record_key: seed,
+        .configurable_similar(ConfigurableSimilarRequest {
             filter: Some(&filter),
-            scope: RecordScope::All,
             page: SearchPage::first(10).unwrap(),
+            ..baseline_similarity_request(&SimilaritySeed::root(seed.clone()))
         })
         .unwrap()
         .unwrap();

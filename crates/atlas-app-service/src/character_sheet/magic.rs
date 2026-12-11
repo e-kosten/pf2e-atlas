@@ -8,7 +8,9 @@ use atlas_app_model::{
 use atlas_foundry_model::generated::{
     ItemSourcePF2e, SpellSlotData, SpellcastingEntrySource, SpellcastingEntrySystemSource,
 };
-use atlas_record::source_record::{ItemSourceView, SourceBackedRecord, SourceNodeView};
+use atlas_record::source_record::{
+    ItemSourceView, SourceBackedRecord, SourceNodeView, casting_slot_fields,
+};
 use std::collections::BTreeMap;
 
 #[derive(Default)]
@@ -591,22 +593,10 @@ pub(super) fn casting_slots(
         .and_then(|system| system.slots.as_value())
         .into_iter()
         .flat_map(|slots| {
-            [
-                &slots.slot0,
-                &slots.slot1,
-                &slots.slot2,
-                &slots.slot3,
-                &slots.slot4,
-                &slots.slot5,
-                &slots.slot6,
-                &slots.slot7,
-                &slots.slot8,
-                &slots.slot9,
-                &slots.slot10,
-            ]
-            .into_iter()
-            .zip(0u8..)
-            .filter_map(|(slot, rank)| Some((rank, slot.as_value()?)))
+            casting_slot_fields(slots)
+                .into_iter()
+                .zip(0u8..)
+                .filter_map(|(slot, rank)| Some((rank, slot.as_value()?)))
         })
 }
 

@@ -80,6 +80,8 @@ Router restores page scrolling and owns contextual traversal. Explicit local
 view transitions use same-address history entries scoped to the active router
 and view session. Standalone Progression commits List or Graph in the route
 after the destination view is usable. Its workspace owns the pending switch.
+Preparation and rendering share the initial queries. First-page connection reads
+can start during preparation and keep their own loading and retry states.
 Embedded Progression keeps its own reading-visit mode. Local owners keep
 bounded positions, focus, drafts and the
 state required to restore an eligible view. URL updates restore only changed

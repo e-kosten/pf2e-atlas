@@ -129,6 +129,26 @@ impl DetailsReader {
                 scalar(label, text, ImportScalarKind::SourceFragment)
             }));
         }
+        if matches!(shape, Some(FieldShape::Feat))
+            && let Some(represented) = ImportedFeat::represented_prefix(raw)
+        {
+            let children = self.children(
+                serde_json::from_str::<Vec<&RawValue>>(raw)?
+                    .into_iter()
+                    .enumerate()
+                    .skip(represented)
+                    .filter(|(index, raw)| {
+                        *index < ImportedFeat::REQUIRED_FIELDS
+                            || *index
+                                >= ImportedFeat::REQUIRED_FIELDS + ImportedFeat::OPTIONAL_FIELDS
+                            || !raw.get().starts_with('"')
+                    })
+                    .map(|(index, raw)| {
+                        self.residual(format!("Item {}", index + 1), raw.get(), None, depth + 1)
+                    }),
+            )?;
+            return Ok(collection(label, ImportCollectionKind::Array, children));
+        }
         match shape {
             Some(FieldShape::Leaf(accepts)) if accepts(raw) => Ok(None),
             Some(FieldShape::Object(fields)) if raw.starts_with('{') => {
@@ -153,22 +173,6 @@ impl DetailsReader {
             }
             Some(FieldShape::List(item)) if raw.starts_with('[') => {
                 let children = self.array_children(raw, Some(*item), depth + 1)?;
-                Ok(collection(label, ImportCollectionKind::Array, children))
-            }
-            Some(FieldShape::Feat) if ImportedFeat::accepts(raw) => {
-                let children = self.children(
-                    serde_json::from_str::<Vec<&RawValue>>(raw)?
-                        .into_iter()
-                        .enumerate()
-                        .skip(ImportedFeat::REQUIRED_FIELDS)
-                        .filter(|(index, raw)| {
-                            *index >= ImportedFeat::REQUIRED_FIELDS + ImportedFeat::OPTIONAL_FIELDS
-                                || !raw.get().starts_with('"')
-                        })
-                        .map(|(index, raw)| {
-                            self.residual(format!("Item {}", index + 1), raw.get(), None, depth + 1)
-                        }),
-                )?;
                 Ok(collection(label, ImportCollectionKind::Array, children))
             }
             _ if raw.starts_with('{') => {

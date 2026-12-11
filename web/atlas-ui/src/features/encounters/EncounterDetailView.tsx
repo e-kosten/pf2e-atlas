@@ -266,18 +266,13 @@ function EncounterDetail({ route, onCloseDirectEditor }: EncounterDetailViewProp
     // Pin the outgoing inspector before the canonical current turn changes.
     if (encounter.data?.current_turn_participant_key)
       setSelectedParticipantKey(encounter.data.current_turn_participant_key);
-    followAfterRefresh.current = true;
     try {
       const result = await mutations.run({ kind: "advance", expectedRevision });
-      if (result.active && result.refreshed) {
-        followAfterRefresh.current = false;
-        return true;
-      }
+      if (result.active && "boundary_key" in result.receipt)
+        return { receipt: result.receipt, refreshed: result.refreshed };
     } catch {
-      followAfterRefresh.current = false;
       await turnReview.refresh();
     }
-    return false;
   };
   const turnReview = useEncounterTurnReview({
     encounterRef: encounterKey ?? route.slug,
@@ -371,6 +366,11 @@ function EncounterDetail({ route, onCloseDirectEditor }: EncounterDetailViewProp
             disabled={mutations.pending}
             onClick={() =>
               void mutations.retryRefresh().then((view) => {
+                if (
+                  !view ||
+                  turnReview.resumeAfterEncounterRefresh(view.encounter.encounter_key)
+                )
+                  return;
                 if (followAfterRefresh.current) followTurn(view);
                 else if (turnReview.open) void turnReview.refresh();
               })

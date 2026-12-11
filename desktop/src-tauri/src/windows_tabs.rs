@@ -87,6 +87,28 @@ pub struct Snapshot {
     tabs: Vec<Tab>,
 }
 
+impl Snapshot {
+    fn active_href(&self) -> Option<&str> {
+        self.tabs
+            .iter()
+            .find(|tab| tab.id == self.active)
+            .map(|tab| tab.href.as_str())
+    }
+
+    fn enters_update_settings(&self, previous: Option<&Self>, base: &Url) -> bool {
+        let href = self.active_href();
+        if previous.is_some_and(|previous| {
+            previous.active == self.active
+                && previous.activation == self.activation
+                && previous.active_href() == href
+        }) {
+            return false;
+        }
+        href.and_then(|href| base.join(href).ok())
+            .is_some_and(|url| crate::settings::shows_update_selection(&url))
+    }
+}
+
 #[derive(Deserialize, PartialEq, Eq)]
 struct Tab {
     id: String,
@@ -192,11 +214,7 @@ pub fn active_route(window: &WebviewWindow, base: &Url, tab: &str, activation: u
     if snapshot.active != tab || snapshot.activation != activation {
         return None;
     }
-    snapshot
-        .tabs
-        .iter()
-        .find(|entry| entry.id == tab)
-        .and_then(|entry| base.join(&entry.href).ok())
+    snapshot.active_href().and_then(|href| base.join(href).ok())
 }
 
 #[tauri::command]
@@ -220,16 +238,27 @@ pub async fn desktop_tabs_state(
         return Err("Invalid Atlas tab state.".into());
     }
     let desktop = window.state::<Desktop>();
-    {
+    let entering_updates = {
         let mut state = lock(&desktop.windows_tabs.0);
-        if state.windows.get(window.label()).is_some_and(|entry| {
-            entry.token == token && entry.snapshot.sequence >= snapshot.sequence
-        }) {
+        let previous = state
+            .windows
+            .get(window.label())
+            .filter(|entry| entry.token == token)
+            .map(|entry| &entry.snapshot);
+        if previous.is_some_and(|prior| prior.sequence >= snapshot.sequence) {
             return Ok(());
         }
+        let entering_updates = snapshot.enters_update_settings(previous, &base);
         state
             .windows
             .insert(window.label().into(), AttachedTabs { token, snapshot });
+        entering_updates
+    };
+    if entering_updates {
+        crate::updates::refresh_selection(
+            window.app_handle(),
+            crate::updates::SelectionRefresh::Check,
+        );
     }
     run_on_main(window.app_handle(), |app| {
         crate::copy_link::refresh(app);
@@ -709,6 +738,34 @@ impl Drop for WindowHandoff {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_an_active_update_destination_requests_selection_refresh() {
+        let base = Url::parse("http://127.0.0.1:4827/").unwrap();
+        let snapshot = |active: &str, activation, href: &str, background: &str| Snapshot {
+            active: active.into(),
+            activation,
+            sequence: 0,
+            tabs: vec![
+                Tab {
+                    id: active.into(),
+                    href: href.into(),
+                },
+                Tab {
+                    id: "background".into(),
+                    href: background.into(),
+                },
+            ],
+        };
+        let search = snapshot("search", 0, "/search", "/settings/channel");
+        assert!(!search.enters_update_settings(None, &base));
+        let settings = snapshot("settings", 1, "/settings/channel", "/search");
+        assert!(settings.enters_update_settings(Some(&search), &base));
+        let background_changed = snapshot("settings", 1, "/settings/channel", "/search?q=new");
+        assert!(!background_changed.enters_update_settings(Some(&settings), &base));
+        let updates = snapshot("settings", 1, "/settings", "/search");
+        assert!(updates.enters_update_settings(Some(&settings), &base));
+    }
 
     #[test]
     fn update_waits_for_every_window_and_blocks_new_opens() {

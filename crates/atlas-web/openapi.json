@@ -983,6 +983,21 @@
         ],
         "type": "object"
       },
+      "AdvanceEncounterTurnView": {
+        "properties": {
+          "boundary_key": {
+            "type": "string"
+          },
+          "encounter_key": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "encounter_key",
+          "boundary_key"
+        ],
+        "type": "object"
+      },
       "AmmunitionReferenceView": {
         "properties": {
           "maximum_uses": {
@@ -27012,7 +27027,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/EncounterMutationView"
+                  "$ref": "#/components/schemas/AdvanceEncounterTurnView"
                 }
               }
             },

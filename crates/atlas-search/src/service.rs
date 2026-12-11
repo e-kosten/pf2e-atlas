@@ -137,22 +137,6 @@ impl AtlasRetrievalService {
     pub fn artifact_context(&self) -> &atlas_index::SourceArtifactBuildContext {
         self.index.context()
     }
-    pub fn validate_filter(
-        &self,
-        predicate: &atlas_domain::QueryPredicate,
-    ) -> Result<atlas_index::ValidatedQuery, SearchError> {
-        if let Some(prepared) = &self.prepared_filter
-            && prepared.query.predicate() == predicate
-        {
-            return Ok(prepared.query.clone());
-        }
-        let query = atlas_index::validate_query(predicate)?;
-        self.validate_progression_anchors(predicate)?;
-        crate::relationship_selection::visit_selections(predicate, &mut |selection| {
-            self.checked_relationship_selection(selection).map(|_| ())
-        })?;
-        Ok(query)
-    }
     pub(crate) fn predicate(
         &self,
         predicate: Option<&atlas_domain::QueryPredicate>,
