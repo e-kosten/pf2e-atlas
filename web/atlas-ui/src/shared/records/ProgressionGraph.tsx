@@ -1086,6 +1086,17 @@ function GraphWorkspace({
                   <ProgressionError
                     error={incomingError}
                     retry={() => {
+                      if (
+                        document.activeElement?.closest(
+                          '[aria-label="Initial incoming connections"]',
+                        )
+                      ) {
+                        const anchor =
+                          activeBody.current?.querySelector<HTMLButtonElement>(
+                            `[data-graph-node="${CSS.escape(graph.rootId)}"]`,
+                          );
+                        if (anchor) restoreGraphCardFocus(anchor);
+                      }
                       const intent = cameraIntent.current;
                       void graph.recoverInitialIncoming(
                         retryIncoming,
