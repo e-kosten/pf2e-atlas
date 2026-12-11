@@ -5,26 +5,24 @@ import { destinationHref } from "../../app/navigation";
 import type { RecordNavigationView } from "../../generated/atlas";
 import { InlineContext, InlineIconLink } from "../ui/actions/InlineAction";
 
-export function ProgressionRelationshipTitle({
-  children,
+export function ProgressionRelationshipIdentity({
+  title,
   actions,
-  alignActions = false,
+  metadata,
+  children,
 }: {
-  children: ReactNode;
+  title: ReactNode;
   actions?: ReactNode;
-  alignActions?: boolean;
+  metadata?: ReactNode;
+  children?: ReactNode;
 }) {
-  if (alignActions) {
-    return (
-      <div className="record-progression__name record-progression__name--aligned">
-        <div className="record-progression__name-content">{children}</div>
-        <div className="record-progression__name-actions">{actions}</div>
-      </div>
-    );
-  }
   return (
-    <div className="record-progression__name">
-      <InlineContext actions={actions}>{children}</InlineContext>
+    <div className="record-progression__identity">
+      <div className="record-progression__name">
+        <InlineContext actions={actions}>{title}</InlineContext>
+      </div>
+      {metadata && <div className="record-progression__meta">{metadata}</div>}
+      {children}
     </div>
   );
 }

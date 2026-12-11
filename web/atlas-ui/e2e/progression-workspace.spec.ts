@@ -984,7 +984,7 @@ test("groups archetype offers by offered level and keeps their requirement and s
     0,
   );
   await expect(
-    feats.getByText("Requires Medic Dedication", { exact: true }),
+    feats.getByRole("link", { name: "Medic Dedication", exact: true }),
   ).toHaveCount(0);
   await expect(
     feats.getByRole("link", { name: "Feat sources", exact: true }),
@@ -1021,7 +1021,7 @@ test("groups archetype offers by offered level and keeps their requirement and s
     .filter({ hasText: "Resuscitate" });
   await expect(resuscitate).toHaveCount(1);
   await expect(
-    resuscitate.getByText("Requires Medic Dedication", { exact: true }),
+    resuscitate.getByRole("link", { name: "Medic Dedication", exact: true }),
   ).toHaveCount(0);
   await expect(
     page.getByRole("heading", { name: "Required by", exact: true }),
@@ -1036,9 +1036,10 @@ test("groups archetype offers by offered level and keeps their requirement and s
   ).toBeVisible();
 });
 
-test("aligns archetype feat actions and omits only its own dedication", async ({
+test("keeps archetype feat actions beside their titles and omits only its own dedication", async ({
   page,
 }) => {
+  await page.setViewportSize({ width: 1920, height: 1080 });
   await page.goto("/characters/progression?record=feats-srd%3AJuEUNrvsxOYdXeYL");
   const feats = page.getByRole("region", { name: "Archetype feats" });
   const levelFour = feats.getByRole("list", { name: "Level 4", exact: true });
@@ -1052,27 +1053,26 @@ test("aligns archetype feat actions and omits only its own dedication", async ({
     quickShield.getByRole("link", { name: "Shield Block", exact: true }),
   ).toBeVisible();
   await expect(
-    feats.getByText("Requires Viking Dedication", { exact: true }),
+    feats.getByRole("link", { name: "Viking Dedication", exact: true }),
   ).toHaveCount(0);
 
+  for (const feat of ["Hurling Charge", "Reactive Shield"]) {
+    const title = levelFour.getByRole("link", { name: feat, exact: true });
+    const read = levelFour.getByRole("link", { name: `Read ${feat}`, exact: true });
+    const source = levelFour.getByRole("link", {
+      name: new RegExp(`source for ${feat}$`),
+    });
+    const [titleBox, readBox, sourceBox] = await Promise.all(
+      [title, read, source].map((link) => link.boundingBox()),
+    );
+    expect(readBox!.x - (titleBox!.x + titleBox!.width)).toBeGreaterThanOrEqual(0);
+    expect(readBox!.x - (titleBox!.x + titleBox!.width)).toBeLessThanOrEqual(16);
+    expect(sourceBox!.x - (readBox!.x + readBox!.width)).toBeLessThanOrEqual(12);
+  }
   const hurlingCharge = levelFour.getByRole("link", {
     name: "Read Hurling Charge",
     exact: true,
   });
-  const reactiveShield = levelFour.getByRole("link", {
-    name: "Read Reactive Shield",
-    exact: true,
-  });
-  const readActions = await Promise.all([
-    hurlingCharge.boundingBox(),
-    reactiveShield.boundingBox(),
-  ]);
-  const sources = ["Hurling Charge", "Reactive Shield"].map((name) =>
-    levelFour.getByRole("link", { name: new RegExp(`source for ${name}$`) }),
-  );
-  const sourceActions = await Promise.all(sources.map((link) => link.boundingBox()));
-  expect(readActions[0]!.x).toBeCloseTo(readActions[1]!.x, 0);
-  expect(sourceActions[0]!.x).toBeCloseTo(sourceActions[1]!.x, 0);
   await hurlingCharge.click();
   await expect(
     page.getByRole("dialog").getByText("Viking Dedication", { exact: true }).first(),

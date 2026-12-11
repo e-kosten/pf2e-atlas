@@ -65,7 +65,7 @@ import {
 } from "./ProgressionModeControl";
 import {
   ProgressionReadLink,
-  ProgressionRelationshipTitle,
+  ProgressionRelationshipIdentity,
 } from "./ProgressionRelationship";
 import { ClassAdvancement } from "./ReferenceProfiles";
 import {
@@ -1500,55 +1500,51 @@ function RecordConnections({
               ].filter(Boolean);
               return (
                 <li key={rowKey} className="record-progression__relation">
-                  <div className="record-progression__identity">
-                    <ProgressionRelationshipTitle
-                      actions={
-                        <>
-                          {read && (
-                            <ProgressionRecordLink
-                              navigation={read}
-                              context={rowContext}
-                              iconLabel={`Read ${neighbor.label}`}
-                            />
-                          )}
-                          {source && hasSource && !discloseSources && (
-                            <ProgressionRecordLink
-                              navigation={source}
-                              context={rowContext}
-                              occurrence={JSON.stringify([
-                                "source",
-                                route.evidence_location,
-                              ])}
-                              evidence
-                              iconLabel={`Read source for ${neighbor.label}`}
-                            />
-                          )}
-                          {!discloseSources &&
-                            otherSources.map((witness) => (
-                              <ProgressionRecordLink
-                                key={JSON.stringify(witness)}
-                                navigation={{ ...witness, field: null }}
-                                context={rowContext}
-                                occurrence={JSON.stringify(["feat-trait", witness])}
-                                evidence
-                                iconLabel={`Read feat trait source for ${neighbor.label}`}
-                              />
-                            ))}
-                        </>
-                      }
-                    >
+                  <ProgressionRelationshipIdentity
+                    title={
                       <ProgressionSubjectLink
                         subject={neighbor.subject}
                         label={neighbor.label}
                       >
                         {neighbor.label}
                       </ProgressionSubjectLink>
-                    </ProgressionRelationshipTitle>
-                    {metadata.length > 0 && (
-                      <div className="record-progression__meta">
-                        {metadata.join(" · ")}
-                      </div>
-                    )}
+                    }
+                    metadata={metadata.join(" · ")}
+                    actions={
+                      <>
+                        {read && (
+                          <ProgressionRecordLink
+                            navigation={read}
+                            context={rowContext}
+                            iconLabel={`Read ${neighbor.label}`}
+                          />
+                        )}
+                        {source && hasSource && !discloseSources && (
+                          <ProgressionRecordLink
+                            navigation={source}
+                            context={rowContext}
+                            occurrence={JSON.stringify([
+                              "source",
+                              route.evidence_location,
+                            ])}
+                            evidence
+                            iconLabel={`Read source for ${neighbor.label}`}
+                          />
+                        )}
+                        {!discloseSources &&
+                          otherSources.map((witness) => (
+                            <ProgressionRecordLink
+                              key={JSON.stringify(witness)}
+                              navigation={{ ...witness, field: null }}
+                              context={rowContext}
+                              occurrence={JSON.stringify(["feat-trait", witness])}
+                              evidence
+                              iconLabel={`Read feat trait source for ${neighbor.label}`}
+                            />
+                          ))}
+                      </>
+                    }
+                  >
                     {discloseSources && (
                       <details className="record-progression__row-sources">
                         <summary>Sources</summary>
@@ -1583,7 +1579,7 @@ function RecordConnections({
                         </ul>
                       </details>
                     )}
-                  </div>
+                  </ProgressionRelationshipIdentity>
                 </li>
               );
             }
@@ -1902,9 +1898,6 @@ function AccessResults({
   const archetypeLevel = pool?.kind === "archetype_feat_level";
   const fixedGrant =
     context.workspace && pool?.kind === "access" && pool.access_pool === "fixed_grants";
-  const alignArchetypeActions =
-    archetypeLevel &&
-    (pages ?? []).reduce((count, { page }) => count + page.entries.length, 0) > 1;
   const offerSources = new Map<string, ProgressionAccessEvidenceView>();
   if (archetypeLevel) {
     for (const { page } of pages ?? []) {
@@ -2017,7 +2010,6 @@ function AccessResults({
               return (
                 <li key={entry.id} className="record-progression__access">
                   <ProgressionReference
-                    alignActions={alignArchetypeActions}
                     context={{
                       ...context,
                       companionAcquisition,
@@ -2701,7 +2693,6 @@ function ProgressionRecordLink({
 
 function ProgressionReference({
   context,
-  alignActions = false,
   label,
   linkSuffix,
   navigation,
@@ -2716,7 +2707,6 @@ function ProgressionReference({
   actions,
 }: {
   context: ProgressionContext;
-  alignActions?: boolean;
   label: string;
   linkSuffix?: string;
   navigation: RecordNavigationView;
@@ -2751,24 +2741,9 @@ function ProgressionReference({
   return (
     <div className="record-progression__branch">
       <div className="record-progression__relation">
-        <div className="record-progression__identity">
-          {context.workspace ? (
-            <ProgressionRelationshipTitle
-              alignActions={alignActions}
-              actions={
-                <>
-                  <ProgressionRecordLink
-                    navigation={navigation}
-                    context={context}
-                    secondary
-                    iconLabel={`Read ${label}`}
-                  >
-                    Read record
-                  </ProgressionRecordLink>
-                  {actions}
-                </>
-              }
-            >
+        <ProgressionRelationshipIdentity
+          title={
+            context.workspace ? (
               <ProgressionSubjectLink
                 subject={
                   subjectKey
@@ -2780,50 +2755,50 @@ function ProgressionReference({
                 {label}
                 {linkSuffix}
               </ProgressionSubjectLink>
-              {alignActions && metadata && (
-                <span className="record-progression__meta">{metadata}</span>
-              )}
-            </ProgressionRelationshipTitle>
-          ) : (
-            <ProgressionRelationshipTitle
-              actions={
-                expanded && (
-                  <OpenProgressionGraph
-                    branchKey={key}
-                    label={label + (linkSuffix ?? "")}
-                    destination={recordProgressionDestination(navigation, true)}
-                    remember={context.rememberHandoff}
-                    restore={context.restoreHandoff}
-                  />
-                )
-              }
-            >
-              <ProgressionRecordLink navigation={navigation} context={context}>
-                {label}
-              </ProgressionRecordLink>
-              {linkSuffix}
-            </ProgressionRelationshipTitle>
-          )}
-          {!alignActions && metadata && (
-            <div className="record-progression__meta">{metadata}</div>
-          )}
+            ) : (
+              <>
+                <ProgressionRecordLink navigation={navigation} context={context}>
+                  {label}
+                </ProgressionRecordLink>
+                {linkSuffix}
+              </>
+            )
+          }
+          actions={
+            context.workspace ? (
+              <>
+                <ProgressionRecordLink
+                  navigation={navigation}
+                  context={context}
+                  iconLabel={`Read ${label}`}
+                />
+                {actions}
+              </>
+            ) : (
+              expanded && (
+                <OpenProgressionGraph
+                  branchKey={key}
+                  label={label + (linkSuffix ?? "")}
+                  destination={recordProgressionDestination(navigation, true)}
+                  remember={context.rememberHandoff}
+                  restore={context.restoreHandoff}
+                />
+              )
+            )
+          }
+          metadata={metadata}
+        >
           {visibleRequirements.length > 0 && (
             <RequirementProse
               entries={visibleRequirements}
-              label={
-                alignActions
-                  ? "Requires"
-                  : additional
-                    ? "Also requires"
-                    : "Prerequisites"
-              }
+              label={additional ? "Also requires" : "Prerequisites"}
               context={{ ...context, path: [...context.path, "details"] }}
             />
           )}
           {Boolean(alternatives) && (
             <div className="record-progression__meta">Alternative prerequisite</div>
           )}
-        </div>
+        </ProgressionRelationshipIdentity>
         {level != null && (
           <span className="record-progression__level">Level {level}</span>
         )}
