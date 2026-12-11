@@ -424,7 +424,7 @@ fn pathbuilder_reconciles_checked_grants_inventory_state_and_reported_bonuses() 
     assert_eq!(
         fact(
             skill(&stowed, "Acrobatics"),
-            "Atlas couldn’t confirm the character equipped",
+            "Atlas couldn’t confirm if the character equipped",
         ),
         Some("Daredevil Boots")
     );

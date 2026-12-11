@@ -1265,7 +1265,7 @@ async fn skill_uncertainty_names_link_only_to_one_exact_checked_item() {
     assert_eq!(imported["value"], "Fixture Daredevil Boots");
     assert_eq!(
         imported["label"],
-        "Atlas couldn’t confirm the character equipped"
+        "Atlas couldn’t confirm if the character equipped"
     );
     assert_eq!(
         imported["navigation"]["target"]["record_key"],
