@@ -166,8 +166,7 @@ it("returns focus to the original trigger after dismissing a narrow reference dr
 });
 
 it("returns a linked owner after the closing drawer releases focus", async () => {
-  let drawerHeading: HTMLElement | undefined;
-  const wasDrawerMountedAtReturn = vi.fn(() => drawerHeading?.isConnected);
+  const wasDrawerMountedAtReturn = vi.fn(() => drawerHeading.isConnected);
   function LinkedPreviewFlow() {
     const preview = useRecordPreview();
     return (
@@ -201,8 +200,8 @@ it("returns a linked owner after the closing drawer releases focus", async () =>
     { wrapper: QueryWrapper },
   );
   fireEvent.click(screen.getByRole("button", { name: "Open linked reference" }));
-  drawerHeading = await screen.findByRole("heading", { name: "Ghoul" });
-  act(() => drawerHeading?.focus());
+  const drawerHeading = await screen.findByRole("heading", { name: "Ghoul" });
+  act(() => drawerHeading.focus());
   fireEvent.keyDown(drawerHeading, { key: "Escape", keyCode: 27 });
   await waitFor(() => expect(wasDrawerMountedAtReturn).toHaveBeenCalledWith("return"));
   expect(wasDrawerMountedAtReturn).toHaveReturnedWith(false);
