@@ -35,6 +35,7 @@ struct Modifier {
     navigation: Option<SheetFactNavigationView>,
     slug: String,
     activation: Activation,
+    equipment_use_unverified: bool,
     value: Option<i64>,
     order: usize,
 }
@@ -272,8 +273,10 @@ impl Rules {
             };
             let reason = if modifier.activation == Activation::Active {
                 "Modifier value unverified"
+            } else if modifier.equipment_use_unverified {
+                "Atlas couldn’t verify whether the character had equipped"
             } else {
-                "Equipment state unverified"
+                "Atlas couldn’t verify the bonus from"
             };
             if material {
                 result.add_uncertainty(

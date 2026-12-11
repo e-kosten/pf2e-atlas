@@ -1264,6 +1264,10 @@ async fn skill_uncertainty_names_link_only_to_one_exact_checked_item() {
     let imported = uncertainty(&response["sheet"], "Acrobatics");
     assert_eq!(imported["value"], "Fixture Daredevil Boots");
     assert_eq!(
+        imported["label"],
+        "Atlas couldn’t verify whether the character had equipped"
+    );
+    assert_eq!(
         imported["navigation"]["target"]["record_key"],
         "equipment-srd:skillBoots000001"
     );

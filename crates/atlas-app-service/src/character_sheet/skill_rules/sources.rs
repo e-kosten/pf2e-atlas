@@ -374,6 +374,8 @@ fn modifier(
     let activation = equipment.map_or(Activation::Active, |state| {
         state.activation(&rule.requires_equipped, &rule.requires_investment)
     });
+    let equipment_use_unverified = bool_field(&rule.requires_equipped, true) == Some(true)
+        && equipment.is_some_and(|state| state.equipped().is_none());
     let value = number(&rule.value, context).and_then(|value| {
         let min = match &rule.min {
             SourcePresence::Value(min) => min.as_i64()?,
@@ -408,6 +410,7 @@ fn modifier(
         navigation: equipment.and_then(|item| item.navigation.clone()),
         slug,
         activation,
+        equipment_use_unverified,
         value,
         order,
     })

@@ -123,7 +123,7 @@ impl<'a> Equipment<'a> {
         self.worn.or_else(|| self.equipped())
     }
 
-    fn equipped(&self) -> Option<bool> {
+    pub(super) fn equipped(&self) -> Option<bool> {
         let state = self.state.equipped;
         let carry = self.state.carry;
         match self.usage? {

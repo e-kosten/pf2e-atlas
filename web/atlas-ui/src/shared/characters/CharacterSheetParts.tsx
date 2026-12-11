@@ -117,27 +117,30 @@ export function SheetFacts({
     <dl className={`character-sheet__values ${className}`}>
       {facts.map((fact, index) => (
         <div key={`${fact.label}-${index}`} data-fact-role={fact.role}>
-          <dt>{fact.label}</dt>
+          <dt>{fact.label}</dt>{" "}
           <dd>
             {fact.navigation ? (
-              <ReferenceHelpLink
-                help={{
-                  definition_key: null,
-                  destination: { kind: "record", navigation: fact.navigation.target },
-                }}
-                generation={fact.navigation.artifact_generation}
-                handoff={
-                  onReferenceReturn &&
-                  ((origin, start) => {
-                    onReferenceOpen?.();
-                    start((reason) => {
-                      if (reason === "return") onReferenceReturn(origin);
-                    });
-                  })
-                }
-              >
-                {fact.display_value ?? fact.value}
-              </ReferenceHelpLink>
+              <>
+                <ReferenceHelpLink
+                  help={{
+                    definition_key: null,
+                    destination: { kind: "record", navigation: fact.navigation.target },
+                  }}
+                  generation={fact.navigation.artifact_generation}
+                  handoff={
+                    onReferenceReturn &&
+                    ((origin, start) => {
+                      onReferenceOpen?.();
+                      start((reason) => {
+                        if (reason === "return") onReferenceReturn(origin);
+                      });
+                    })
+                  }
+                >
+                  {fact.display_value ?? fact.value}
+                </ReferenceHelpLink>
+                {fact.role === "state" && "."}
+              </>
             ) : (
               (fact.display_value ?? fact.value)
             )}

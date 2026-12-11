@@ -426,7 +426,10 @@ fn pathbuilder_reconciles_checked_grants_inventory_state_and_reported_bonuses() 
         Some("+9 subtotal")
     );
     assert_eq!(
-        fact(skill(&stowed, "Acrobatics"), "Equipment state unverified"),
+        fact(
+            skill(&stowed, "Acrobatics"),
+            "Atlas couldn’t verify whether the character had equipped",
+        ),
         Some("Daredevil Boots")
     );
     let details = &skill(&stowed, "Acrobatics").facts;
@@ -636,5 +639,22 @@ fn shared_slug_uncertainty_can_replace_a_different_modifier_type() {
     assert_eq!(
         skill(&sheet, "Acrobatics").summary_value.as_deref(),
         Some("+7")
+    );
+}
+
+#[test]
+fn uncertainty_copy_distinguishes_known_equipped_state_from_unknown_investment() {
+    let boots = gear(
+        "Known worn boots",
+        "wornshoes",
+        json!({"carryType":"worn","inSlot":true}),
+        2,
+    );
+    let sheet = authored(vec![boots], Some(5), 1);
+    let acrobatics = skill(&sheet, "Acrobatics");
+    assert_eq!(acrobatics.summary_value.as_deref(), Some("+4 subtotal"));
+    assert_eq!(
+        fact(acrobatics, "Atlas couldn’t verify the bonus from"),
+        Some("Known worn boots")
     );
 }
