@@ -35,9 +35,26 @@ impl AtlasRetrievalService {
             include_contents,
         )?)
     }
-    /// Admit the page predicate and retain its selections
-    /// for clause titles, retrieval, and evidence in the same snapshot.
+    pub fn validate_filter(
+        &self,
+        predicate: &QueryPredicate,
+    ) -> Result<atlas_index::ValidatedQuery, SearchError> {
+        if let Some(prepared) = &self.prepared_filter
+            && prepared.query.predicate() == predicate
+        {
+            return Ok(prepared.query.clone());
+        }
+        Ok(self.admit_filter(predicate)?.query)
+    }
+
+    /// Retain admitted selections for clause titles, retrieval and evidence
+    /// in this reader's snapshot.
     pub fn prepare_page_filter(&mut self, predicate: &QueryPredicate) -> Result<(), SearchError> {
+        self.prepared_filter = Some(self.admit_filter(predicate)?);
+        Ok(())
+    }
+
+    fn admit_filter(&self, predicate: &QueryPredicate) -> Result<PreparedFilter, SearchError> {
         let query = atlas_index::validate_query(predicate)?;
         self.validate_progression_anchors(predicate)?;
         let mut selections = Vec::new();
@@ -50,9 +67,9 @@ impl AtlasRetrievalService {
             }
             Ok(())
         })?;
-        self.prepared_filter = Some(PreparedFilter { query, selections });
-        Ok(())
+        Ok(PreparedFilter { query, selections })
     }
+
     pub fn progression_from_records(
         &self,
         predicate: &QueryPredicate,
@@ -83,10 +100,7 @@ impl AtlasRetrievalService {
         Ok(self.index.read_summaries(&keys)?)
     }
 
-    pub(crate) fn validate_progression_anchors(
-        &self,
-        predicate: &QueryPredicate,
-    ) -> Result<(), SearchError> {
+    fn validate_progression_anchors(&self, predicate: &QueryPredicate) -> Result<(), SearchError> {
         if let Some(key) = self.progression_from_records(predicate)?.missing.first() {
             return Err(SearchError::new(
                 crate::SearchErrorKind::ProgressionFromUnavailable,
@@ -199,7 +213,7 @@ impl AtlasRetrievalService {
     }
 }
 
-pub(crate) fn visit_selections(
+fn visit_selections(
     p: &QueryPredicate,
     visit: &mut impl FnMut(&QueryRecordSelection) -> Result<(), SearchError>,
 ) -> Result<(), SearchError> {
