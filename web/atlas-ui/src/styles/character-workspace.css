@@ -474,6 +474,10 @@ strong.character-status__readout {
   outline: 2px solid var(--link);
   outline-offset: 2px;
 }
+.character-sheet__skills {
+  max-inline-size: 45rem;
+}
+
 @container (min-width: 42rem) {
   .character-sheet__skills .character-sheet__rank-list {
     display: block;

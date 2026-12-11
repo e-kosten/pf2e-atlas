@@ -909,6 +909,35 @@ test("paginates only the selected ancestry feat level and opens exact evidence",
   );
 });
 
+test("stacked inline graph leaves room to see and reach its inspector", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 664 });
+  await page.goto(
+    "/characters/progression?record=feats-srd%3A5npovgLMUlvtot2J&view=graph",
+  );
+  const canvas = page.locator(".progression-graph__canvas");
+  const pane = page.locator(".progression-page__main");
+  const inspector = page.locator(".progression-graph__inspector");
+  const selection = inspector.getByRole("heading", { name: "Wrestler Dedication" });
+  const jump = page.getByRole("button", { name: "Selected entry", exact: true });
+  await expect(selection).toBeInViewport();
+  await expect(jump).toHaveText("Selected entry");
+  const paneBox = (await pane.boundingBox())!;
+  expect(
+    paneBox.y + paneBox.height - (await inspector.boundingBox())!.y,
+  ).toBeGreaterThan(56);
+  const height = (await canvas.boundingBox())!.height;
+  await jump.press("Enter");
+  await expect(selection).toBeFocused();
+  await inspector.getByRole("button", { name: "Back to graph" }).press("Enter");
+  await expect(jump).toBeFocused();
+  expect((await canvas.boundingBox())!.height).toBeCloseTo(height, 0);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await expect(jump).toBeHidden();
+  expect((await canvas.boundingBox())!.height).toBeGreaterThan(height);
+});
+
 test("groups archetype offers by offered level and keeps their requirement and source", async ({
   page,
 }) => {

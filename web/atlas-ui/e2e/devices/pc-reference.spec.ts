@@ -890,6 +890,26 @@ test("an empty saved sheet imports into the same character and returns focus", a
     await expect(page).toHaveURL(new RegExp(`/characters/${character_key}/?$`));
     const checks = await expectSharedChecks(page);
     await expect(page.getByText("Max HP", { exact: true })).toBeVisible();
+    if (info.project.name === "desktop-chromium") {
+      const skillRows = checks
+        .getByRole("region", { name: "Skills", exact: true })
+        .locator(".character-sheet__skill");
+      const measurements = await skillRows.evaluateAll((rows) =>
+        rows.map((row) => {
+          const name = document.createRange();
+          name.selectNodeContents(row.firstElementChild!);
+          const proficiency = row.children[1];
+          return {
+            column: row.getBoundingClientRect().left,
+            gap:
+              proficiency.getBoundingClientRect().left -
+              name.getBoundingClientRect().right,
+          };
+        }),
+      );
+      expect(new Set(measurements.map((row) => row.column)).size).toBe(2);
+      expect(Math.max(...measurements.map((row) => row.gap))).toBeLessThanOrEqual(240);
+    }
     await expect(opener).toHaveCount(0);
     await expect(checks.getByText(/^Imported\b/)).toHaveCount(0);
     await expect(page.getByRole("button", { name: "Character actions" })).toBeFocused();
@@ -1883,6 +1903,18 @@ test("character sheet keeps formulas together and level choices across import, p
     await expect(
       otherGroups.last().getByText("Trail Rations", { exact: true }),
     ).toBeVisible();
+    const looseGear = inventory
+      .getByRole("heading", { name: "Gear", exact: true })
+      .locator("..");
+    const looseBox = (await looseGear.boundingBox())!;
+    const firstContainer = gear
+      .locator("..")
+      .getByRole("heading")
+      .first()
+      .locator("..");
+    const containerBox = (await firstContainer.boundingBox())!;
+    expect(containerBox.y - (looseBox.y + looseBox.height)).toBeGreaterThanOrEqual(0);
+    expect(containerBox.y - (looseBox.y + looseBox.height)).toBeLessThanOrEqual(24);
     const gearBox = (await gear.boundingBox())!;
     const chefBox = (await chef.boundingBox())!;
     const otherBox = (await other.boundingBox())!;
