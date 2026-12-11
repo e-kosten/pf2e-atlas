@@ -1,3 +1,5 @@
+pub(super) mod imported_features;
+
 use super::*;
 use crate::pathbuilder_sheet::ImportedBoosts;
 use std::collections::BTreeMap;

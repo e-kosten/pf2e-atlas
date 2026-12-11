@@ -11,11 +11,13 @@ export type CalculationRow = {
 
 export function CalculationTable({
   label,
+  rowLabel = "Cause",
   valueLabel,
   rows,
   explanation,
 }: {
   label: string;
+  rowLabel?: string;
   valueLabel: string;
   rows: CalculationRow[];
   explanation?: string;
@@ -31,7 +33,7 @@ export function CalculationTable({
         size="small"
         columns={[
           {
-            title: "Cause",
+            title: rowLabel,
             key: "cause",
             render: (_, row) => (
               <span className={row.muted ? "calculation-table__muted" : undefined}>

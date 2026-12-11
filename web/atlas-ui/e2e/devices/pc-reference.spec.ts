@@ -489,7 +489,27 @@ test("Pathbuilder character rules stay shared between parties and encounters", a
     await expect(
       importRules.getByText("Fixture darkvision reference content."),
     ).toBeVisible();
+    const correction = Promise.withResolvers<Record<string, string>>();
+    const applyCorrection = Promise.withResolvers<void>();
+    await page.route("**/api/characters/pathbuilder/preview", async (route) => {
+      const draftLinks = route.request().postDataJSON().draft_links;
+      if (!draftLinks) return route.continue();
+      correction.resolve(draftLinks.rule_links);
+      await applyCorrection.promise;
+      await route.continue();
+    });
     await activate(importRules.getByRole("button", { name: "Link this rule" }), info);
+    try {
+      expect(Object.keys(await correction.promise)).toHaveLength(1);
+      await expect(
+        importRules.getByText("Fixture darkvision reference content."),
+      ).toBeVisible();
+      await expect(
+        importRules.getByRole("button", { name: "Close", exact: true }),
+      ).toHaveCount(0);
+    } finally {
+      applyCorrection.resolve();
+    }
     await expect(
       importRules.getByRole("region", { name: "PC abilities" }),
     ).toBeVisible();
@@ -525,7 +545,9 @@ test("Pathbuilder character rules stay shared between parties and encounters", a
       .getByRole("listitem")
       .filter({ hasText: /\bAthletics\b/ });
     await expect(athletics.getByText("Untrained", { exact: true })).toBeVisible();
-    await expect(athletics.getByLabel("Modifier unavailable")).toBeVisible();
+    await expect(
+      athletics.getByRole("button", { name: "Show details for Athletics: +0" }),
+    ).toBeVisible();
     const stealth = checks.getByRole("button", {
       name: "Show details for Stealth: +12",
     });
@@ -955,9 +977,15 @@ test("an empty saved sheet imports into the same character and returns focus", a
       info,
     );
     const athletics = page.getByRole("dialog", { name: "Show details for Athletics" });
-    await expect(athletics.getByText("Custom bonus", { exact: true })).toBeVisible();
-    await expect(athletics.getByText("+2", { exact: true })).toBeVisible();
+    await expect(athletics.getByText("Total modifier", { exact: true })).toBeVisible();
+    await expect(athletics.getByText("Base modifier", { exact: true })).toHaveCount(0);
+    await expect(athletics.getByText("Custom bonus", { exact: true })).toHaveCount(0);
     await activate(athletics.getByRole("button", { name: "Close explanation" }), info);
+    const reported = checks
+      .getByRole("heading", { name: "Pathbuilder reported modifiers" })
+      .locator("..");
+    await expect(reported.getByText("Custom bonus", { exact: true })).toBeVisible();
+    await expect(reported.getByText("+2", { exact: true })).toBeVisible();
     const actions = page.getByRole("button", { name: "Character actions" });
     await activate(actions, info);
     await activate(
@@ -2412,6 +2440,58 @@ test("character Find marks Speed, AC and Max HP in Status and respects encounter
     await page.request.delete(`/api/encounters/${encounter.encounter_key}`);
     await deleteCharacters(page.request, [character_key]);
   }
+});
+
+test("a skill with unknown worn armor shows a subtotal before opening details", async ({
+  page,
+}, info) => {
+  const source = JSON.parse(exportedCharacter("Skill subtotal"));
+  source.build.proficiencies.acrobatics = 0;
+  source.build.proficiencies.society = 0;
+  source.build.armor = [{ name: "Unresolved armor fixture", qty: 1, worn: true }];
+  await page.goto("/characters");
+  await activate(page.getByRole("button", { name: "Add PC", exact: true }), info);
+  await activate(page.getByRole("menuitem", { name: "From Pathbuilder" }), info);
+  const importer = page.getByRole("dialog", { name: "Import from Pathbuilder" });
+  await importer.getByLabel("Pathbuilder JSON").fill(JSON.stringify(source));
+  await activate(importer.getByRole("button", { name: "Continue", exact: true }), info);
+  const acrobatics = importer.getByRole("button", {
+    name: "Show details for Acrobatics: +3 subtotal",
+  });
+  await expect(acrobatics.getByText("+3 subtotal", { exact: true })).toBeVisible();
+  await activate(acrobatics, info);
+  const details = page.getByRole("dialog", { name: "Show details for Acrobatics" });
+  await expect(
+    details.getByText("Armor check penalty unverified", { exact: true }),
+  ).toBeVisible();
+  await expect(details.getByText("Worn armor", { exact: true })).toBeVisible();
+  const calculation = details.getByRole("region", { name: "Acrobatics calculation" });
+  await expect(
+    calculation.getByRole("columnheader", { name: "Source", exact: true }),
+  ).toBeVisible();
+  const subtotal = calculation.getByRole("row", { name: "Verified subtotal +3" });
+  await expect(subtotal).toBeVisible();
+  await expect(subtotal.getByRole("cell", { name: "+3" })).toHaveCSS(
+    "text-align",
+    "right",
+  );
+  await expect(calculation.getByText("Worn armor", { exact: true })).toHaveCount(0);
+  await expect(details.getByText("Base modifier", { exact: true })).toHaveCount(0);
+  await expect(details.getByRole("link")).toHaveCount(0);
+
+  await activate(details.getByRole("button", { name: "Close explanation" }), info);
+  await page.setViewportSize({ width: 800, height: 320 });
+  await activate(
+    importer.getByRole("button", { name: "Show details for Society: +4" }),
+    info,
+  );
+  const shortDetails = page.getByRole("dialog", { name: "Show details for Society" });
+  await expect(shortDetails.getByText("Total modifier", { exact: true })).toBeVisible();
+  await expect
+    .poll(() =>
+      shortDetails.evaluate((panel) => panel.scrollHeight - panel.clientHeight),
+    )
+    .toBe(0);
 });
 
 test("character Find lands on partial movement and defense values in a Pathbuilder draft", async ({

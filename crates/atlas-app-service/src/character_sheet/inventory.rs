@@ -5,8 +5,8 @@ use crate::pathbuilder_sheet::{
 use atlas_app_model::SheetEquipmentSummaryView;
 use atlas_domain::RecordKind;
 use atlas_foundry_model::{
-    FoundryDocumentSource,
-    generated::{EquippedDataCarryType, ItemSourcePF2e},
+    FoundryDocumentSource, SourcePresence,
+    generated::{EquippedData, EquippedDataCarryType, IdentificationStatus, ItemSourcePF2e},
 };
 use atlas_record::source_record::{ItemSourceView, SourceBackedRecord};
 use std::collections::BTreeSet;
@@ -15,6 +15,9 @@ use std::collections::BTreeSet;
 pub(super) struct PhysicalFacts<'a> {
     pub(super) parent: Option<&'a str>,
     pub(super) carry: Option<EquippedDataCarryType>,
+    pub(super) equipped: Option<&'a EquippedData>,
+    pub(super) identified: Option<bool>,
+    pub(super) identification_omitted: bool,
     pub(super) capacity: Option<&'a serde_json::Number>,
 }
 
@@ -31,6 +34,19 @@ pub(super) fn physical(item: ItemSourceView<'_>) -> PhysicalFacts<'_> {
                         .as_value()
                         .and_then(|equipped| equipped.carry_type.as_value())
                         .copied(),
+                    equipped: system.equipped.as_value(),
+                    identified: system
+                        .identification
+                        .as_value()
+                        .and_then(|data| data.status.as_value())
+                        .map(|status| *status == IdentificationStatus::Identified),
+                    identification_omitted: match &system.identification {
+                        SourcePresence::Missing => true,
+                        SourcePresence::Value(data) => {
+                            matches!(data.status, SourcePresence::Missing)
+                        }
+                        _ => false,
+                    },
                     capacity: None,
                 })
         };
@@ -614,12 +630,8 @@ pub(super) fn equipment_report_name<'a>(
 }
 
 pub(super) fn imported_gear(entry: &ImportedEquipment) -> (&str, i64, Option<&str>, &str) {
-    match entry {
-        ImportedEquipment::InContainer(label, quantity, id, state) => {
-            (label, *quantity, Some(id), state)
-        }
-        ImportedEquipment::Uncontained(label, quantity, state) => (label, *quantity, None, state),
-    }
+    let (label, quantity, container, state) = entry.parts();
+    (label, quantity, container, state.unwrap_or_default())
 }
 
 pub(super) fn container_name(container: &ImportedContainer) -> &str {

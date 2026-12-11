@@ -9,6 +9,7 @@ import type {
 import { ActionCost } from "../records/ActionCost";
 import { ReferenceHelpLink } from "../records/ReferenceHelp";
 import { rootNavigation } from "../records/useReferenceReading";
+import { CalculationTable } from "../ui/tables/CalculationTable";
 
 export const characterSectionLabels: Record<SheetSectionKind, string> = {
   actions: "Actions",
@@ -88,7 +89,11 @@ export function SheetLabel({
   anchorPrefix,
   onRuleTarget,
 }: SheetPresentation & { row: SheetRowView }) {
-  const recordKey = row.ability_key ? links.get(row.ability_key) : row.record_key;
+  const recordKey = row.summary_help
+    ? undefined
+    : row.ability_key
+      ? links.get(row.ability_key)
+      : row.record_key;
   const anchorId = row.occurrence_id
     ? `${anchorPrefix}-${row.occurrence_id}`
     : undefined;
@@ -124,22 +129,26 @@ export function SheetLabel({
       {row.action_cost && (
         <ActionCost fact={{ state: "value", value: row.action_cost }} omitPassive />
       )}
-      {onRuleTarget && row.ability_key && !recordKey && (
-        <Button
-          className="character-sheet__rule-target"
-          aria-label={`Find rule for ${row.label}`}
-          size="small"
-          type="text"
-          icon={<Link2 size={14} />}
-          onClick={(event) =>
-            onRuleTarget({
-              abilityKey: row.ability_key!,
-              opener: event.currentTarget,
-              anchorId,
-            })
-          }
-        />
-      )}
+      {onRuleTarget &&
+        row.ability_key &&
+        !recordKey &&
+        !row.navigation &&
+        !row.summary_help && (
+          <Button
+            className="character-sheet__rule-target"
+            aria-label={`Find rule for ${row.label}`}
+            size="small"
+            type="text"
+            icon={<Link2 size={14} />}
+            onClick={(event) =>
+              onRuleTarget({
+                abilityKey: row.ability_key!,
+                opener: event.currentTarget,
+                anchorId,
+              })
+            }
+          />
+        )}
     </>
   );
 }
@@ -147,19 +156,104 @@ export function SheetLabel({
 export function SheetFacts({
   facts,
   className = "",
+  onReferenceOpen,
+  onReferenceReturn,
 }: {
   facts: SheetFactView[];
   className?: string;
+  onReferenceOpen?: () => void;
+  onReferenceReturn?: (origin: HTMLElement) => void;
 }) {
   if (!facts.length) return null;
   return (
     <dl className={`character-sheet__values ${className}`}>
       {facts.map((fact, index) => (
-        <div key={`${fact.label}-${index}`}>
-          <dt>{fact.label}</dt>
-          <dd>{fact.display_value ?? fact.value}</dd>
+        <div key={`${fact.label}-${index}`} data-fact-role={fact.role}>
+          <dt>{fact.label}</dt>{" "}
+          <dd>
+            {fact.navigation ? (
+              <ReferenceHelpLink
+                help={{
+                  definition_key: null,
+                  destination: { kind: "record", navigation: fact.navigation.target },
+                }}
+                generation={fact.navigation.artifact_generation}
+                handoff={
+                  onReferenceReturn &&
+                  ((origin, start) => {
+                    onReferenceOpen?.();
+                    start((reason) => {
+                      if (reason === "return") onReferenceReturn(origin);
+                    });
+                  })
+                }
+              >
+                {fact.display_value ?? fact.value}
+              </ReferenceHelpLink>
+            ) : (
+              (fact.display_value ?? fact.value)
+            )}
+            {fact.role === "sentence" && "."}
+          </dd>
         </div>
       ))}
     </dl>
+  );
+}
+
+export function SkillBreakdown({
+  row,
+  onReferenceOpen,
+  onReferenceReturn,
+}: {
+  row: SheetRowView;
+  onReferenceOpen: () => void;
+  onReferenceReturn: (origin: HTMLElement) => void;
+}) {
+  const ranks = row.facts.filter(
+    (fact) => fact.role === "rank" || fact.role === "recorded_rank",
+  );
+  const notes = row.facts.filter(
+    (fact) => fact.role === "state" || fact.role === "sentence",
+  );
+  const rows = row.facts.flatMap((fact, index) => {
+    if (
+      fact.role === "rank" ||
+      fact.role === "recorded_rank" ||
+      fact.role === "state" ||
+      fact.role === "sentence" ||
+      fact.role === "base_modifier"
+    ) {
+      return [];
+    }
+    return [
+      {
+        key: `${fact.label}-${index}`,
+        label: fact.label,
+        value: fact.display_value ?? fact.value,
+        note: fact.note,
+        total: fact.role === "primary",
+      },
+    ];
+  });
+
+  return (
+    <div className="character-sheet__skill-breakdown">
+      <SheetFacts facts={ranks} />
+      {rows.length > 0 && (
+        <CalculationTable
+          label={`${row.label} calculation`}
+          rowLabel="Source"
+          valueLabel="Modifier"
+          rows={rows}
+        />
+      )}
+      <SheetFacts
+        facts={notes}
+        className="character-sheet__skill-notes"
+        onReferenceOpen={onReferenceOpen}
+        onReferenceReturn={onReferenceReturn}
+      />
+    </div>
   );
 }

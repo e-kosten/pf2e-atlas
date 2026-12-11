@@ -144,7 +144,7 @@ pub struct RecordBadgeView {
     pub value: String,
 }
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct RecordNavigationView {
     #[serde(default, skip_serializing_if = "Option::is_none")]
