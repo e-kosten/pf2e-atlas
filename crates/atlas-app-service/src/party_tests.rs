@@ -1165,7 +1165,10 @@ fn saved_pathbuilder_sheet_preserves_full_source_and_reads_known_fields_independ
     let [Value(feat)] = feats.as_slice() else {
         panic!("missing feat")
     };
-    assert_eq!((feat.name.as_str(), feat.level), ("Counterspell", 2));
+    assert_eq!(
+        (feat.authored.name.as_str(), feat.authored.acquired_level()),
+        ("Counterspell", Some(2))
+    );
 
     let original = AtlasRuntime::resolve(runtime_options(service.workspace_path())).unwrap();
     let read = original.read_state().unwrap();
@@ -1454,6 +1457,47 @@ fn legacy_pathbuilder_receipts_replay_without_replacing_the_saved_character() {
     let restored_path = directory.path().join("restored-legacy.sqlite");
     restore_archive(&restored_path, &bytes);
     let restored = service_at(&restored_path);
+    let build = &serde_json::from_str::<serde_json::Value>(&json).unwrap()["build"];
+    let legacy_json = serde_json::json!([
+        true,
+        [
+            build["name"],
+            build["level"],
+            build["feats"],
+            build["specials"],
+            build["spellCasters"],
+            build["focus"]
+        ]
+    ])
+    .to_string();
+    create.json.clone_from(&legacy_json);
+    let EncounterCharacterSource::Pathbuilder { json, .. } = &mut add.source else {
+        panic!("Pathbuilder source missing");
+    };
+    *json = legacy_json;
+
+    // The older tuple-shaped export can replay a matching legacy receipt only.
+    let mut new_create = create.clone();
+    new_create.request_id = "new-tuple-create".into();
+    let mut new_add = add.clone();
+    new_add.request_id = "new-tuple-add".into();
+    assert!(restored.preview_pathbuilder_pc(&create.json, None).is_err());
+    assert_eq!(
+        restored
+            .save_pathbuilder_pc(new_create)
+            .unwrap_err()
+            .into_app_error()
+            .code,
+        AppErrorCode::InvalidRequest
+    );
+    assert_eq!(
+        restored
+            .add_encounter_character(&encounter, new_add)
+            .unwrap_err()
+            .into_app_error()
+            .code,
+        AppErrorCode::InvalidRequest
+    );
     assert_eq!(
         restored.save_pathbuilder_pc(create).unwrap().character_key,
         original_create.character_key
@@ -1469,6 +1513,103 @@ fn legacy_pathbuilder_receipts_replay_without_replacing_the_saved_character() {
                 .is_none()
         );
     }
+}
+
+#[test]
+fn admitted_feats_without_integer_acquisition_remain_linkable_and_keep_raw_levels() {
+    let (_directory, service) = pathbuilder_service();
+    let mut export: serde_json::Value = serde_json::from_str(&pathbuilder_export(7)).unwrap();
+    export["build"]["feats"][0][3] = serde_json::json!(2.5);
+    export["build"]["feats"][1][3] = serde_json::json!(4.0);
+    let json = export.to_string();
+    let preview = service.preview_pathbuilder_pc(&json, None).unwrap();
+    let linked = ability_by_label(&preview.sections, "Counterspell")
+        .ability_key
+        .clone();
+    let record_key = "feats:testfeat00000002".parse().unwrap();
+    let saved = service
+        .save_pathbuilder_pc(SavePathbuilderPcRequest {
+            request_id: "unlevelled-pathbuilder-feats".into(),
+            json,
+            expected_artifact_generation: preview.artifact_generation,
+            character_key: None,
+            expected_character_revision: None,
+            party: None,
+            rule_links: [(linked.clone(), record_key)].into(),
+        })
+        .unwrap();
+    let current = service.character_sheet(&saved.character_key).unwrap();
+    let sheet = current.sheet.unwrap();
+    let progression = &sheet
+        .sections
+        .iter()
+        .find(|section| section.kind == SheetSectionKind::Progression)
+        .unwrap()
+        .groups;
+    let context = service
+        .character_context(
+            &saved.character_key,
+            CharacterContextRequest {
+                sections: vec![CharacterSection::CharacterOptions],
+                ..Default::default()
+            },
+        )
+        .unwrap();
+    let cli = &context.sections[&CharacterSection::CharacterOptions].presentation;
+    for groups in [progression, cli] {
+        let group = groups
+            .iter()
+            .find(|group| group.label == "Feats & features")
+            .unwrap();
+        let [counterspell, assurance] = group.rows.as_slice() else {
+            panic!("expected the two accepted feats without an integer acquisition level");
+        };
+        assert_eq!(counterspell.occurrence_id.as_deref(), Some("feat-0"));
+        assert_eq!(counterspell.ability_key.as_deref(), Some(linked.as_str()));
+        assert_eq!(assurance.occurrence_id.as_deref(), Some("feat-1"));
+        assert!(assurance.record_key.is_none());
+        assert!(group.rows.iter().all(|row| {
+            row.facts
+                .iter()
+                .all(|fact| fact.role != Some(SheetFactRole::AcquiredLevel))
+        }));
+        let levelled = groups
+            .iter()
+            .find(|group| group.label == "Level 4")
+            .unwrap();
+        assert_eq!(levelled.rows[0].occurrence_id.as_deref(), Some("feat-2"));
+    }
+    let counterspell = progression
+        .iter()
+        .find(|group| group.label == "Feats & features")
+        .unwrap()
+        .rows
+        .first()
+        .unwrap();
+    assert_eq!(
+        counterspell
+            .record_key
+            .as_ref()
+            .map(ToString::to_string)
+            .as_deref(),
+        Some("feats:testfeat00000002")
+    );
+
+    let details = service
+        .character_import_details(&saved.character_key, current.character_revision)
+        .unwrap();
+    let feats = details
+        .fields
+        .iter()
+        .find(|field| field.label == "feats")
+        .unwrap();
+    let retained: Vec<_> = feats
+        .children
+        .iter()
+        .flat_map(|feat| &feat.children)
+        .filter_map(|field| field.value.as_deref())
+        .collect();
+    assert_eq!(retained, ["2.5", "4.0"]);
 }
 
 #[test]

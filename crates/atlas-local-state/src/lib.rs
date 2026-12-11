@@ -4,8 +4,8 @@ mod atomic_action;
 mod characters;
 pub use characters::{
     Character, CharacterParty, CharacterSaveIntent, CharacterSummary, CharactersRead,
-    CharactersWrite, MAX_PC_ABILITIES, MAX_PC_ABILITY_LABEL, PathbuilderCharacter,
-    PathbuilderSource, PcAbility, PcAbilityKind, PcReference,
+    CharactersWrite, MAX_PC_ABILITIES, MAX_PC_ABILITY_LABEL, PathbuilderCharacter, PathbuilderFeat,
+    PathbuilderImport, PathbuilderSource, PcAbility, PcAbilityKind, PcReference,
 };
 mod encounters;
 mod error;

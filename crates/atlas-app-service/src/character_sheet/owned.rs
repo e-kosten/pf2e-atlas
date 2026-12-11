@@ -30,7 +30,7 @@ pub(super) enum Placement {
     Armor,
     Container,
     Gear,
-    Feat(i64),
+    Feat(Option<i64>),
     Special,
 }
 
@@ -131,11 +131,11 @@ pub(super) fn assemble(items: Vec<Occurrence<'_>>, fingerprint: Option<&str>) ->
             );
         }
         if let Placement::Feat(level) = entry.placement {
-            output
-                .advancement
-                .entry(acquisition.unwrap_or(level))
-                .or_default()
-                .push(display);
+            if let Some(level) = acquisition.or(level) {
+                output.advancement.entry(level).or_default().push(display);
+            } else {
+                output.feats.push(display);
+            }
             continue;
         }
         let parent = entry.parent;
