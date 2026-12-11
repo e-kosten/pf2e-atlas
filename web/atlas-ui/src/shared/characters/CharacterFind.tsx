@@ -10,6 +10,14 @@ import type {
 
 import type { visibleCharacterStatus } from "./CharacterStatus";
 
+import {
+  castingDetailRow,
+  castingDetailsId,
+  castingStatEntries,
+  castingStatValue,
+  focusCastingSource,
+} from "./CharacterSheetParts";
+
 export type CharacterFindMatch = {
   section: SheetSectionKind | "status";
   label: string;
@@ -17,7 +25,7 @@ export type CharacterFindMatch = {
   rowId: string;
   resultId: string;
   searchable?: string;
-  preparedGroup?: string;
+  spellView?: { groupKey: string; list: "known" | "prepared" };
 };
 
 export const sheetGroupKey = (label: string, index: number) => `${label}-${index}`;
@@ -35,6 +43,7 @@ function rowMatch(
   row: SheetRowView,
   section: CharacterFindMatch["section"],
   group: SheetGroupView,
+  context: string,
   aliases?: string,
 ): CharacterFindMatch | undefined {
   if (!row.occurrence_id) return undefined;
@@ -47,21 +56,28 @@ function rowMatch(
       : undefined;
   const contextValues = proficiencyCategory ? [proficiencyCategory] : choices;
   const focusPool = group.kind === "focus_pool";
-  const label =
-    row.kind === "container_metadata" || focusPool
+  const recordedRank =
+    group.casting_mode && row.label === "Proficiency" && !group.casting_statistics;
+  const label = focusPool
+    ? "Focus pool"
+    : row.kind === "container_metadata"
       ? group.label
       : contextValues.length
         ? `${row.label} (${contextValues.join(", ")})`
-        : row.label;
+        : recordedRank
+          ? "Reported proficiency"
+          : row.label;
   return {
     section,
     label,
-    context: focusPool ? undefined : group.label,
+    context: focusPool ? undefined : context,
     rowId: row.occurrence_id,
     resultId: row.occurrence_id,
     searchable: [
       aliases,
+      recordedRank && "Recorded rank",
       focusPool && row.label,
+      focusPool && group.label,
       row.summary_value,
       row.granted_by?.label,
       row.equipment_summary?.identity,
@@ -86,18 +102,48 @@ function entries(
   for (const section of sheet.sections) {
     for (const [groupIndex, group] of section.groups.entries()) {
       const groupKey = sheetGroupKey(group.label, groupIndex);
+      const castingContext =
+        group.casting_mode === "focus"
+          ? `Focus spells · ${focusCastingSource(section.groups, groupIndex)}`
+          : group.label;
       for (const row of group.rows) {
         if (status.displacedRows.has(row)) continue;
-        const match = rowMatch(row, section.kind, group, status.checksAliases.get(row));
-        if (match) matches.push(match);
+        const match = rowMatch(
+          row,
+          section.kind,
+          group,
+          castingContext,
+          status.checksAliases.get(row),
+        );
+        if (!match) continue;
+        if (
+          group.casting_mode &&
+          row.summary_value !== undefined &&
+          castingDetailRow(row)
+        ) {
+          if (row.label === "Item bonus" && row.summary_value === "+0") continue;
+          match.rowId = castingDetailsId(group, groupIndex);
+        }
+        matches.push(match);
+      }
+      for (const { kind, label, stat } of castingStatEntries(group)) {
+        matches.push({
+          section: section.kind,
+          label,
+          context: castingContext,
+          rowId: stat.occurrence_id,
+          resultId: stat.occurrence_id,
+          searchable: castingStatValue(kind, stat.total.value),
+        });
       }
       for (const [rankIndex, rank] of (group.spell_ranks ?? []).entries()) {
         for (const list of ["known", "prepared"] as const) {
           for (const [index, spell] of rank[list].entries()) {
             const rowId = spellRowId(groupKey, rankIndex, list, index);
             const context = [
-              group.label,
-              rank.label,
+              castingContext,
+              (group.casting_mode !== "focus" || rank.label !== "Focus spells") &&
+                rank.label,
               list === "prepared" && "Prepared",
               spell.expended && "Expended",
             ].filter(Boolean);
@@ -112,7 +158,7 @@ function entries(
                 context: details.join(" · "),
                 rowId,
                 resultId: `${rowId}-${occurrence}`,
-                preparedGroup: list === "prepared" ? groupKey : undefined,
+                spellView: { groupKey, list },
               });
             }
           }
@@ -130,6 +176,7 @@ export function CharacterFind({
   inputId,
   resetOnSheetChange,
   onMatch,
+  compact = false,
 }: {
   sheet: CharacterSheetView;
   sectionLabels: Record<SheetSectionKind, string>;
@@ -137,6 +184,7 @@ export function CharacterFind({
   inputId: string;
   resetOnSheetChange: boolean;
   onMatch: (match: CharacterFindMatch) => void;
+  compact?: boolean;
 }) {
   const draft = resetOnSheetChange ? sheet : undefined;
   const [search, setSearch] = useState({ draft, query: "" });
@@ -171,7 +219,7 @@ export function CharacterFind({
       <Input
         id={inputId}
         prefix={<Search size={16} aria-hidden />}
-        placeholder="Find in character"
+        placeholder={compact ? "Find in sheet" : "Find in character"}
         value={query}
         allowClear
         autoComplete="off"

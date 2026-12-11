@@ -1582,6 +1582,66 @@ export interface CharacterMutationView {
   character_key: string;
 }
 
+export type SheetCastingMode = typeof SheetCastingMode[keyof typeof SheetCastingMode];
+
+
+export const SheetCastingMode = {
+  prepared: 'prepared',
+  flexible: 'flexible',
+  spontaneous: 'spontaneous',
+  innate: 'innate',
+  focus: 'focus',
+  other: 'other',
+} as const;
+
+export type SheetFactRole = typeof SheetFactRole[keyof typeof SheetFactRole];
+
+
+export const SheetFactRole = {
+  quantity: 'quantity',
+  state: 'state',
+  category: 'category',
+  choice: 'choice',
+  acquired_level: 'acquired_level',
+  item_definition: 'item_definition',
+  primary: 'primary',
+  rank: 'rank',
+  recorded_rank: 'recorded_rank',
+  base_modifier: 'base_modifier',
+} as const;
+
+export interface SheetFactView {
+  display_value?: string;
+  label: string;
+  role?: SheetFactRole;
+  value: string;
+}
+
+export type SheetTotalBasis = typeof SheetTotalBasis[keyof typeof SheetTotalBasis];
+
+
+export const SheetTotalBasis = {
+  prepared: 'prepared',
+  base: 'base',
+  imported: 'imported',
+} as const;
+
+export interface SheetTotalView {
+  basis: SheetTotalBasis;
+  value: number;
+}
+
+export interface SheetCastingStatisticView {
+  facts: SheetFactView[];
+  occurrence_id: string;
+  total: SheetTotalView;
+}
+
+export interface SheetCastingStatisticsView {
+  attack?: SheetCastingStatisticView;
+  dc?: SheetCastingStatisticView;
+}
+
 export type SheetGroupKind = typeof SheetGroupKind[keyof typeof SheetGroupKind];
 
 
@@ -1607,29 +1667,6 @@ export const SheetGroupKind = {
 export interface SheetEquipmentSummaryView {
   identity?: string;
   properties?: string;
-}
-
-export type SheetFactRole = typeof SheetFactRole[keyof typeof SheetFactRole];
-
-
-export const SheetFactRole = {
-  quantity: 'quantity',
-  state: 'state',
-  category: 'category',
-  choice: 'choice',
-  acquired_level: 'acquired_level',
-  item_definition: 'item_definition',
-  primary: 'primary',
-  rank: 'rank',
-  recorded_rank: 'recorded_rank',
-  base_modifier: 'base_modifier',
-} as const;
-
-export interface SheetFactView {
-  display_value?: string;
-  label: string;
-  role?: SheetFactRole;
-  value: string;
 }
 
 export interface SheetGrantView {
@@ -1668,16 +1705,33 @@ export interface SheetRowView {
   summary_value?: string;
 }
 
+export type SheetSpellCapacityKind = typeof SheetSpellCapacityKind[keyof typeof SheetSpellCapacityKind];
+
+
+export const SheetSpellCapacityKind = {
+  slots: 'slots',
+  cantrip_preparations: 'cantrip_preparations',
+} as const;
+
+export interface SheetInnateUsesView {
+  /** @minimum 0 */
+  maximum?: number;
+  /** @minimum 0 */
+  remaining?: number;
+}
+
 export interface SheetSpellView {
   ability_key?: string;
   /** @minimum 0 */
   count: number;
   expended?: boolean;
+  innate_uses?: SheetInnateUsesView;
   label: string;
   navigation?: RecordNavigationView;
 }
 
 export interface SheetSpellRankView {
+  capacity_kind?: SheetSpellCapacityKind;
   known: SheetSpellView[];
   label: string;
   prepared: SheetSpellView[];
@@ -1686,6 +1740,8 @@ export interface SheetSpellRankView {
 }
 
 export interface SheetGroupView {
+  casting_mode?: SheetCastingMode;
+  casting_statistics?: SheetCastingStatisticsView;
   container_id?: string;
   kind?: SheetGroupKind;
   label: string;
@@ -1710,20 +1766,6 @@ export const SheetSectionKind = {
 export interface SheetSectionView {
   groups: SheetGroupView[];
   kind: SheetSectionKind;
-}
-
-export type SheetTotalBasis = typeof SheetTotalBasis[keyof typeof SheetTotalBasis];
-
-
-export const SheetTotalBasis = {
-  prepared: 'prepared',
-  base: 'base',
-  imported: 'imported',
-} as const;
-
-export interface SheetTotalView {
-  basis: SheetTotalBasis;
-  value: number;
 }
 
 export interface SheetShieldView {

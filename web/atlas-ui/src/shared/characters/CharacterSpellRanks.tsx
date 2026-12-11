@@ -1,11 +1,13 @@
 import { Fragment } from "react";
-import { Collapse } from "antd";
+import { Segmented } from "antd";
 import type { SheetSpellRankView } from "../../generated/atlas";
 import { ReferenceHelpLink } from "../records/ReferenceHelp";
 import { SpellListRow } from "../records/SpellListRow";
 import { rootNavigation } from "../records/useReferenceReading";
 import { spellRowId } from "./CharacterFind";
 import { findHit, type SheetPresentation } from "./CharacterSheetParts";
+
+export type SpellList = "known" | "prepared";
 
 export function CharacterSpellRanks({
   ranks,
@@ -14,50 +16,52 @@ export function CharacterSpellRanks({
   anchorPrefix,
   highlightedRowId,
   groupKey,
-  open,
-  onOpenChange,
+  list,
+  onListChange,
+  focusGroup = false,
 }: SheetPresentation & {
   ranks: SheetSpellRankView[];
   groupKey: string;
-  open: boolean;
-  onOpenChange: (open: boolean) => void;
+  list?: SpellList;
+  onListChange: (list: SpellList) => void;
+  focusGroup?: boolean;
 }) {
   const hasPreparations = ranks.some((rank) => rank.prepared.length > 0);
-  const preparedOnly = hasPreparations && !ranks.some((rank) => rank.known.length);
+  const hasKnown = ranks.some((rank) => rank.known.length);
+  const preparedOnly = hasPreparations && !hasKnown;
+  const selected =
+    hasPreparations && (preparedOnly || list !== "known") ? "prepared" : "known";
 
-  function renderRanks(list: "known" | "prepared", showSlots: boolean) {
+  function renderRanks() {
     return (
       <div className="character-magic__ranks">
         {ranks.map((rank, index) => {
-          const spells = rank[list];
-          const slots = showSlots ? rank.slots : undefined;
-          const remaining = showSlots ? rank.remaining_slots : undefined;
-          const slotCount = slots ?? remaining;
-          if (!spells.length && slotCount === undefined) return null;
+          const spells = rank[selected];
+          const capacity = capacityLabel(rank);
+          const label =
+            focusGroup && ranks.length === 1 && rank.label === "Focus spells"
+              ? null
+              : rank.label;
+          if (!spells.length && !capacity) return null;
           return (
             <SpellListRow
               key={`${rank.label}-${index}`}
               label={
-                <>
-                  {rank.label}
-                  {slotCount !== undefined && (
-                    <span className="character-magic__slots">
-                      {" "}
-                      {slotCount} {slotCount === 1 ? "slot" : "slots"}
-                      {remaining !== undefined &&
-                        (slots === undefined
-                          ? " available"
-                          : ` · ${remaining} available`)}
-                    </span>
-                  )}
-                </>
+                label === null ? null : (
+                  <>
+                    {label}
+                    {capacity && (
+                      <span className="character-magic__slots"> {capacity}</span>
+                    )}
+                  </>
+                )
               }
             >
               {spells.map((spell, i) => {
                 const key = spell.ability_key && links.get(spell.ability_key);
                 const navigation =
                   spell.navigation ?? (key ? rootNavigation(key) : null);
-                const rowId = spellRowId(groupKey, index, list, i);
+                const rowId = spellRowId(groupKey, index, selected, i);
                 return (
                   <Fragment key={rowId}>
                     {i > 0 && ", "}
@@ -83,8 +87,18 @@ export function CharacterSpellRanks({
                         {spell.label}
                       </ReferenceHelpLink>
                       {spell.count > 1 && ` ×${spell.count}`}
-                      {spell.expended && (
-                        <span className="character-secondary"> (expended)</span>
+                      {spell.innate_uses ? (
+                        <span className="character-secondary">
+                          {spell.innate_uses.remaining === undefined
+                            ? ` (${spell.innate_uses.maximum} ${spell.innate_uses.maximum === 1 ? "use" : "uses"})`
+                            : spell.innate_uses.maximum === undefined
+                              ? ` (${spell.innate_uses.remaining} remaining)`
+                              : ` (${spell.innate_uses.remaining} of ${spell.innate_uses.maximum} remaining)`}
+                        </span>
+                      ) : (
+                        spell.expended && (
+                          <span className="character-secondary"> (expended)</span>
+                        )
                       )}
                     </span>
                   </Fragment>
@@ -102,22 +116,34 @@ export function CharacterSpellRanks({
       {preparedOnly && (
         <h4 className="character-magic__prepared-label">Prepared spells</h4>
       )}
-      {renderRanks(preparedOnly ? "prepared" : "known", true)}
-      {!preparedOnly && hasPreparations && (
-        <Collapse
-          className="character-magic__prepared"
-          size="small"
-          activeKey={open ? ["prepared"] : []}
-          onChange={(keys) => onOpenChange(keys.includes("prepared"))}
-          items={[
-            {
-              key: "prepared",
-              label: "Prepared spells",
-              children: renderRanks("prepared", false),
-            },
+      {hasPreparations && hasKnown && (
+        <Segmented
+          aria-label="Spell list"
+          className="character-magic__views"
+          options={[
+            { label: "Prepared spells", value: "prepared" },
+            { label: "Known spells", value: "known" },
           ]}
+          value={selected}
+          onChange={onListChange}
         />
       )}
+      {renderRanks()}
     </>
+  );
+}
+
+function capacityLabel(rank: SheetSpellRankView) {
+  const { capacity_kind: kind, slots, remaining_slots: remaining } = rank;
+  if (kind === "cantrip_preparations" && slots !== undefined)
+    return `up to ${slots} ${slots === 1 ? "preparation" : "preparations"}`;
+  if (kind !== "slots") return undefined;
+  if (slots === undefined)
+    return remaining === undefined
+      ? undefined
+      : `${remaining} ${remaining === 1 ? "slot" : "slots"} available`;
+  return (
+    `${slots} ${slots === 1 ? "slot" : "slots"}` +
+    (remaining === undefined ? "" : ` · ${remaining} available`)
   );
 }

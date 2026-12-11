@@ -118,18 +118,62 @@
   padding: var(--space-group) 0 var(--space-section);
 }
 
-@media (min-height: 700px) {
-  @container (min-width: 63rem) {
-    .character-workspace .character-sheet__tabs > .ant-tabs-nav {
-      position: sticky;
-      inset-block-start: 0;
-      z-index: 2;
-      background: var(--bg);
-    }
+.character-sheet__navigation {
+  display: contents;
+}
 
-    .character-workspace .character-sheet__pane [tabindex="-1"] {
-      scroll-margin-block-start: 3rem;
-    }
+.character-sheet__tabs > .character-sheet__navigation--compact + .ant-tabs-nav {
+  display: none;
+}
+
+.character-sheet__navigation--compact {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(7rem, 0.82fr);
+  align-items: start;
+  gap: var(--space-control);
+  margin-block-end: var(--space-control);
+  padding-block: var(--space-micro);
+  position: relative;
+}
+
+.character-sheet__navigation--compact .character-sheet__toolbar {
+  display: block;
+  min-inline-size: 0;
+  margin: 0;
+}
+
+.character-sheet__navigation--compact .character-sheet__section-picker {
+  grid-column: 2;
+  grid-row: 1;
+}
+
+.character-sheet__navigation--compact .character-find__results {
+  position: absolute;
+  inset-inline: 0;
+  z-index: 1;
+  background: var(--bg);
+}
+
+@media (min-height: 700px) {
+  .character-sheet__navigation--compact,
+  .character-workspace .character-sheet__tabs > .ant-tabs-nav {
+    position: sticky;
+    inset-block-start: 0;
+    z-index: 2;
+    background: var(--bg);
+  }
+
+  .character-sheet:has(.character-sheet__navigation--compact)
+    :is(
+      .character-sheet__pane,
+      .character-sheet__pane [tabindex="-1"],
+      .character-magic__caster button.explained-value[id]
+    ),
+  .character-workspace
+    .character-sheet__pane
+    :is([tabindex="-1"], .character-magic__caster button.explained-value[id]),
+  .character-workspace .character-sheet__pane {
+    scroll-margin-block-start: 3rem;
   }
 }
 
@@ -498,24 +542,20 @@ strong.character-status__readout {
 }
 
 @container (min-width: 60rem) {
-  .character-sheet__groups--actions
-    > .character-sheet__group-stack:has(> :nth-child(2)) {
+  .character-sheet__groups--actions:has(> :nth-child(2)) {
     grid-template-columns: repeat(2, minmax(0, 1fr));
     align-items: start;
   }
+}
 
-  .character-sheet__groups--actions
-    > .character-sheet__group-stack:has(> :nth-child(3):last-child) {
-    /* Keep Reactions adjacent to Strikes when Actions is taller. */
-    grid-template-rows: max-content 1fr;
-  }
+.character-magic__jumps {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-control);
+}
 
-  .character-sheet__groups--actions
-    > .character-sheet__group-stack
-    > :nth-child(2):nth-last-child(2) {
-    grid-column: 2;
-    grid-row: 1 / span 2;
-  }
+.character-magic__views {
+  margin-block: var(--space-control);
 }
 
 .character-sheet__lore {
