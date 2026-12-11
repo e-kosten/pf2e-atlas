@@ -2579,7 +2579,9 @@ async fn turn_review_and_advance_use_explicit_revision_path_and_typed_failures()
         )
         .await;
     assert_eq!(status, StatusCode::OK, "{body}");
-    assert_eq!(body, json!({"encounter_key":fixture.encounter_key}));
+    assert_eq!(body["encounter_key"], fixture.encounter_key);
+    let boundary_key = body["boundary_key"].as_str().unwrap();
+    assert!(boundary_key.starts_with("turn_"));
     let (status, retry) = fixture
         .json(
             Method::POST,
@@ -2589,6 +2591,28 @@ async fn turn_review_and_advance_use_explicit_revision_path_and_typed_failures()
         .await;
     assert_eq!(status, StatusCode::OK, "{retry}");
     assert_eq!(retry, body);
+    let (status, next_review) = fixture
+        .json(Method::GET, "/api/encounters/ambush/turn-review", None)
+        .await;
+    assert_eq!(status, StatusCode::OK, "{next_review}");
+    let (status, next) = fixture
+        .json(
+            Method::POST,
+            "/api/encounters/ambush/advance",
+            Some(json!({"request_id":"next-boundary","expected_revision":next_review["expected_revision"]})),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{next}");
+    assert_ne!(next["boundary_key"], body["boundary_key"]);
+    let (status, superseded_retry) = fixture
+        .json(
+            Method::POST,
+            "/api/encounters/ambush/advance",
+            Some(request.clone()),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{superseded_retry}");
+    assert_eq!(superseded_retry, body);
     let mut stale = request;
     stale["request_id"] = json!("next-stale");
     let (status, body) = fixture
@@ -3103,6 +3127,32 @@ async fn progression_transport_projects_both_directions_and_alternative_witness(
             .is_none()
     );
 
+    let (status, graph_root) = fixture
+        .json(
+            Method::POST,
+            "/api/records/progression",
+            Some(json!({
+                "record_key": "feats:prerequisite0003",
+                "artifact_generation": generation,
+                "read": {"kind": "graph_root"},
+            })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{graph_root}");
+    assert_eq!(
+        graph_root["record"]["navigation"]["record_key"],
+        "feats:prerequisite0003"
+    );
+    assert_eq!(&graph_root["artifact_generation"], generation);
+    assert_eq!(
+        graph_root["result"],
+        json!({
+            "kind": "graph_root",
+            "workspace_header": {"has_progression": true},
+            "prerequisites": overview["prerequisites"],
+        })
+    );
+
     let (status, reverse) = fixture
         .json(
             Method::POST,
@@ -3159,6 +3209,23 @@ async fn progression_transport_checks_root_and_generation() {
     assert_eq!(view["result"]["prerequisites"], json!([]));
     assert_eq!(view["record"]["navigation"]["record_key"], ACTION);
 
+    let (status, empty_graph_root) = fixture
+        .json(
+            Method::POST,
+            "/api/records/progression",
+            Some(request(ACTION, generation, json!({"kind":"graph_root"}))),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{empty_graph_root}");
+    assert_eq!(
+        empty_graph_root["result"],
+        json!({
+            "kind": "graph_root",
+            "workspace_header": {"has_progression": false},
+            "prerequisites": [],
+        })
+    );
+
     for (length, expected) in [(180, StatusCode::OK), (181, StatusCode::BAD_REQUEST)] {
         let (status, view) = fixture
             .json(
@@ -3212,6 +3279,18 @@ async fn progression_transport_checks_root_and_generation() {
             &json!("stale-generation"),
             json!({"kind":"overview"}),
             StatusCode::CONFLICT,
+        ),
+        (
+            ACTION,
+            &json!("stale-generation"),
+            json!({"kind":"graph_root"}),
+            StatusCode::CONFLICT,
+        ),
+        (
+            ACTION,
+            generation,
+            json!({"kind":"graph_root","offset":0}),
+            StatusCode::BAD_REQUEST,
         ),
         (
             ACTION,

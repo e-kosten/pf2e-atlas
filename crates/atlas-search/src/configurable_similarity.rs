@@ -311,6 +311,40 @@ impl ConfigurableSimilarRequest<'_> {
 }
 
 impl crate::AtlasRetrievalService {
+    fn rank_similar_seed(
+        &self,
+        seed: &atlas_domain::SourceRecordSummary,
+        profile: &SearchProfileId,
+        content_scope: SearchContentScope,
+        filter: Option<&QueryPredicate>,
+        scope: RecordScope<'_>,
+        result_detail: atlas_domain::SearchResultDetail,
+    ) -> Result<(Vec<crate::text::RankedRoot>, Option<usize>), crate::SearchError> {
+        let vector = self
+            .index
+            .seed_identity_vector(profile, &seed.key)?
+            .ok_or_else(|| {
+                crate::SearchError::vector_readiness_required(
+                    "seed has no stored root identity vector; rebuild with embeddings",
+                )
+            })?;
+        let predicate = self.predicate(filter)?;
+        self.rank_candidates(crate::text::CandidateRequest {
+            result_detail,
+            lexical: Default::default(),
+            content_scope,
+            ranking: Default::default(),
+            search_profile: profile,
+            text: "",
+            mode: crate::RetrievalMode::Vector,
+            query: &predicate,
+            scope,
+            vector: Some(&vector.vector),
+            exclude: Some(&seed.key),
+            excluded_title_units: &[],
+        })
+    }
+
     pub fn configurable_similar(
         &self,
         request: ConfigurableSimilarRequest<'_>,

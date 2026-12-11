@@ -457,7 +457,7 @@ pub(crate) async fn encounter_turn_review(
     ))
 }
 
-#[utoipa::path(post, path = "/api/encounters/{encounter_ref}/advance", operation_id = "advanceEncounterTurn", params(("encounter_ref" = String, Path)), request_body = AdvanceEncounterTurnRequest, responses((status = 200, description = "Successful response", body = atlas_app_model::EncounterMutationView), (status = 409, description = "Application or browser contract conflict", body = crate::error::ConflictResponse), (status = "default", description = "Atlas error", body = atlas_app_model::AppError)))]
+#[utoipa::path(post, path = "/api/encounters/{encounter_ref}/advance", operation_id = "advanceEncounterTurn", params(("encounter_ref" = String, Path)), request_body = AdvanceEncounterTurnRequest, responses((status = 200, description = "Successful response", body = atlas_app_model::AdvanceEncounterTurnView), (status = 409, description = "Application or browser contract conflict", body = crate::error::ConflictResponse), (status = "default", description = "Atlas error", body = atlas_app_model::AppError)))]
 pub(crate) async fn advance_encounter_turn(
     State(state): State<AtlasWebState>,
     Path(encounter_ref): Path<String>,

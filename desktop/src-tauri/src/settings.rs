@@ -32,6 +32,10 @@ impl Destination {
         }
     }
 
+    fn shows_update_selection(self) -> bool {
+        matches!(self, Self::General | Self::Updates | Self::Channel)
+    }
+
     #[cfg(target_os = "macos")]
     fn path(self) -> &'static str {
         match self {
@@ -57,6 +61,11 @@ pub fn internal_route(base: &Url, url: &Url) -> bool {
         && url.username().is_empty()
         && url.password().is_none()
         && Destination::from_url(url).is_some()
+}
+
+#[cfg(windows)]
+pub(crate) fn shows_update_selection(url: &Url) -> bool {
+    Destination::from_url(url).is_some_and(Destination::shows_update_selection)
 }
 
 fn authorize(window: &WebviewWindow, token: &str) -> Result<(), String> {
@@ -109,6 +118,9 @@ pub fn open(
     if let Ok((base, instance)) = current_product(app)
         && product_ready
     {
+        if destination.shows_update_selection() {
+            crate::updates::refresh_selection(app, crate::updates::SelectionRefresh::Check);
+        }
         #[cfg(target_os = "macos")]
         {
             let _ = source;
@@ -183,6 +195,12 @@ pub fn desktop_settings_pane(
         return Err("Open the Atlas Settings window.".into());
     }
     authorize(&window, &token)?;
+    if destination.shows_update_selection() {
+        crate::updates::refresh_selection(
+            window.app_handle(),
+            crate::updates::SelectionRefresh::Check,
+        );
+    }
     let (title, pane) = destination.pane();
     window.set_title(title).map_err(display)?;
     let path = preference_path(window.app_handle())?;

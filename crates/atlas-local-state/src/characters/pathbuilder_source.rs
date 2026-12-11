@@ -13,49 +13,108 @@ const MAX_PATHBUILDER_EXPORT_BYTES: usize = 512 * 1024;
 /// The original accepted JSON. Its fields may include private player data.
 #[derive(Serialize)]
 #[serde(transparent)]
-pub struct PathbuilderSource(String);
+pub struct PathbuilderSource {
+    json: String,
+    #[serde(skip)]
+    authored: PathbuilderCharacter,
+}
+
+/// A current import or an older shape accepted exclusively for receipt recovery.
+pub enum PathbuilderImport {
+    Current(PathbuilderSource),
+    Legacy(PathbuilderCharacter),
+}
+
+impl PathbuilderImport {
+    pub fn new(json: &str) -> LocalStateResult<Self> {
+        let envelope = read_envelope(json)?;
+        let current = envelope.is_current(json);
+        let authored = envelope.authored()?;
+        Ok(if current {
+            Self::Current(PathbuilderSource {
+                json: json.to_owned(),
+                authored,
+            })
+        } else {
+            Self::Legacy(authored)
+        })
+    }
+
+    pub fn authored(&self) -> &PathbuilderCharacter {
+        match self {
+            Self::Current(source) => source.authored(),
+            Self::Legacy(authored) => authored,
+        }
+    }
+
+    pub fn current(&self) -> Option<&PathbuilderSource> {
+        match self {
+            Self::Current(source) => Some(source),
+            Self::Legacy(_) => None,
+        }
+    }
+
+    pub fn into_source(self) -> LocalStateResult<PathbuilderSource> {
+        match self {
+            Self::Current(source) => Ok(source),
+            Self::Legacy(_) => Err(invalid_export()),
+        }
+    }
+}
 
 #[derive(Deserialize)]
 struct Envelope<'a> {
+    success: bool,
     #[serde(borrow)]
     build: &'a RawValue,
 }
 
+impl Envelope<'_> {
+    fn is_current(&self, json: &str) -> bool {
+        json.trim_start().starts_with('{') && self.build.get().starts_with('{')
+    }
+
+    fn authored(&self) -> LocalStateResult<PathbuilderCharacter> {
+        let build = serde_json::from_str(self.build.get()).map_err(|_| invalid_export())?;
+        authored_reference(self.success, build)
+    }
+}
+
+fn invalid_export() -> LocalStateError {
+    LocalStateError::InvalidParty("Paste a complete Pathbuilder character JSON export.")
+}
+
+fn read_envelope(json: &str) -> LocalStateResult<Envelope<'_>> {
+    check_size(json)?;
+    serde_json::from_str(json).map_err(|_| invalid_export())
+}
+
 impl PathbuilderSource {
     pub fn new(json: String) -> LocalStateResult<Self> {
-        Self::preview(&json)?;
-        Ok(Self(json))
+        let authored = Self::preview(&json)?;
+        Ok(Self { json, authored })
     }
 
     pub fn json(&self) -> &str {
-        &self.0
+        &self.json
+    }
+
+    pub fn authored(&self) -> &PathbuilderCharacter {
+        &self.authored
     }
 
     /// Read the authored reference from a current, object-shaped export.
     pub fn preview(json: &str) -> LocalStateResult<PathbuilderCharacter> {
-        check_size(json)?;
-        let invalid =
-            || LocalStateError::InvalidParty("Paste a complete Pathbuilder character JSON export.");
-        let envelope: Envelope<'_> = serde_json::from_str(json).map_err(|_| invalid())?;
-        if !json.trim_start().starts_with('{') || !envelope.build.get().starts_with('{') {
-            return Err(invalid());
+        let envelope = read_envelope(json)?;
+        if !envelope.is_current(json) {
+            return Err(invalid_export());
         }
-        parse_reference(json)
+        envelope.authored()
     }
 
-    /// Reconstruct the original import intent for receipts written before full
-    /// exports were stored, including the shapes that their decoder accepted.
-    pub fn receipt_reference(json: &str) -> LocalStateResult<PathbuilderCharacter> {
-        parse_reference(json)
-    }
-
-    pub(crate) fn verify_reference(
-        &self,
-        reference: &PcReference,
-    ) -> LocalStateResult<PathbuilderCharacter> {
-        let authored = parse_reference(self.json())?;
+    pub(crate) fn verify_reference(&self, reference: &PcReference) -> LocalStateResult<()> {
         let actual = &reference.abilities;
-        let expected = &authored.reference.abilities;
+        let expected = &self.authored.reference.abilities;
         if actual.len() != expected.len()
             || actual.iter().zip(expected).any(|(a, e)| {
                 a.key != e.key || a.kind != e.kind || a.label != e.label || a.choice != e.choice
@@ -65,7 +124,7 @@ impl PathbuilderSource {
                 "Saved Pathbuilder export and rule reference do not match.",
             ));
         }
-        Ok(authored)
+        Ok(())
     }
 }
 
@@ -90,10 +149,47 @@ pub struct PathbuilderCharacter {
     pub reference: PcReference,
 }
 
-#[derive(Deserialize)]
-struct Export {
-    success: bool,
-    build: Build,
+pub struct PathbuilderFeat {
+    pub name: String,
+    pub choice: Option<String>,
+    pub category: String,
+    level: serde_json::Number,
+}
+
+impl PathbuilderFeat {
+    pub const REQUIRED_FIELDS: usize = 4;
+
+    pub fn from_row(row: &[Box<RawValue>]) -> LocalStateResult<Self> {
+        let malformed =
+            || LocalStateError::InvalidParty("A feat in the Pathbuilder export is incomplete.");
+        let [name, choice, category, level, ..] = row else {
+            return Err(malformed());
+        };
+        let name = serde_json::from_str(name.get()).map_err(|_| malformed())?;
+        let category = serde_json::from_str(category.get()).map_err(|_| malformed())?;
+        let level = serde_json::from_str(level.get()).map_err(|_| malformed())?;
+        let choice = serde_json::from_str(choice.get()).map_err(|_| {
+            LocalStateError::InvalidParty("A feat option in the Pathbuilder export is invalid.")
+        })?;
+        Ok(Self {
+            name,
+            choice,
+            category,
+            level,
+        })
+    }
+
+    pub fn kind(&self) -> PcAbilityKind {
+        if self.category == "Heritage" {
+            PcAbilityKind::Heritage
+        } else {
+            PcAbilityKind::Feat
+        }
+    }
+
+    pub fn acquired_level(&self) -> Option<i64> {
+        self.level.as_i64()
+    }
 }
 
 #[derive(Deserialize)]
@@ -138,11 +234,7 @@ fn check_size(source: &str) -> LocalStateResult<()> {
     Ok(())
 }
 
-fn parse_reference(source: &str) -> LocalStateResult<PathbuilderCharacter> {
-    check_size(source)?;
-    let Export { success, build } = serde_json::from_str(source).map_err(|_| {
-        LocalStateError::InvalidParty("Paste a complete Pathbuilder character JSON export.")
-    })?;
+fn authored_reference(success: bool, build: Build) -> LocalStateResult<PathbuilderCharacter> {
     let name = build.name.trim();
     if !success || name.is_empty() || name.chars().count() > 255 || !(1..=20).contains(&build.level)
     {
@@ -152,23 +244,8 @@ fn parse_reference(source: &str) -> LocalStateResult<PathbuilderCharacter> {
     }
     let mut abilities = Abilities::default();
     for row in &build.feats {
-        let malformed =
-            || LocalStateError::InvalidParty("A feat in the Pathbuilder export is incomplete.");
-        let [label, choice, slot, level, ..] = row.as_slice() else {
-            return Err(malformed());
-        };
-        let label: String = serde_json::from_str(label.get()).map_err(|_| malformed())?;
-        let slot: String = serde_json::from_str(slot.get()).map_err(|_| malformed())?;
-        serde_json::from_str::<serde_json::Number>(level.get()).map_err(|_| malformed())?;
-        let choice: Option<String> = serde_json::from_str(choice.get()).map_err(|_| {
-            LocalStateError::InvalidParty("A feat option in the Pathbuilder export is invalid.")
-        })?;
-        let kind = if slot == "Heritage" {
-            PcAbilityKind::Heritage
-        } else {
-            PcAbilityKind::Feat
-        };
-        abilities.push(kind, &label, choice.as_deref())?;
+        let feat = PathbuilderFeat::from_row(row)?;
+        abilities.push(feat.kind(), &feat.name, feat.choice.as_deref())?;
     }
     for label in &build.specials {
         abilities.push(PcAbilityKind::Special, label, None)?;

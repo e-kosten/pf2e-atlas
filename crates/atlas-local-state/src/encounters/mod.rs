@@ -15,7 +15,7 @@ pub use turn_resources::{
     TurnActionAdjustment, TurnActionAllocation, TurnResourceEffect, TurnResources,
 };
 mod outgoing_turns;
-pub use outgoing_turns::SavedOutgoingTurn;
+pub use outgoing_turns::{EncounterTurnReceipt, SavedOutgoingTurn};
 mod persistent_precedence;
 pub use persistent_precedence::PersistentSourcePrecedence;
 mod event_model;

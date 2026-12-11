@@ -41,6 +41,15 @@ struct Modifier {
 }
 
 impl Modifier {
+    fn stack(&self, proficiency_known: bool) -> [i128; 3] {
+        let value = i128::from(self.value.unwrap_or_default());
+        match self.kind {
+            RawModifierType::Proficiency if proficiency_known => [value.max(0), 0, 0],
+            RawModifierType::Item => [0, value.max(0), (-value).max(0)],
+            _ => [0; 3],
+        }
+    }
+
     fn outranks(&self, other: &Self) -> bool {
         (
             self.value.map(i64::unsigned_abs),
@@ -50,6 +59,74 @@ impl Modifier {
             std::cmp::Reverse(other.order),
         )
     }
+}
+
+#[derive(Default)]
+struct StackBounds {
+    min: [i128; 3],
+    max: [i128; 3],
+}
+
+fn stack_options<'a>(
+    eligible: &BTreeMap<&'a str, &'a Modifier>,
+    unresolved: &[&'a Modifier],
+    proficiency_known: bool,
+) -> BTreeMap<&'a str, StackBounds> {
+    let mut options: BTreeMap<_, _> = eligible
+        .iter()
+        .map(|(&slug, modifier)| {
+            let stack = modifier.stack(proficiency_known);
+            (
+                slug,
+                StackBounds {
+                    min: stack,
+                    max: stack,
+                },
+            )
+        })
+        .collect();
+    for modifier in unresolved
+        .iter()
+        .filter(|modifier| modifier.value.is_some())
+    {
+        let bounds = options.entry(modifier.slug.as_str()).or_default();
+        for (category, value) in modifier.stack(proficiency_known).into_iter().enumerate() {
+            bounds.min[category] = bounds.min[category].min(value);
+            bounds.max[category] = bounds.max[category].max(value);
+        }
+    }
+    options
+}
+
+fn changes_total(
+    slug: &str,
+    known: [i128; 3],
+    alternative: [i128; 3],
+    options: &BTreeMap<&str, StackBounds>,
+    base: Option<i64>,
+) -> bool {
+    let base = [i128::from(base.unwrap_or_default()), 0, 0];
+    let mut min_delta = 0;
+    let mut max_delta = 0;
+    for (category, sign) in [1, 1, -1].into_iter().enumerate() {
+        let (before, after) = (known[category], alternative[category]);
+        if before == after {
+            continue;
+        }
+        let (min_other, max_other) = options.iter().filter(|(other, _)| **other != slug).fold(
+            (base[category], base[category]),
+            |(min, max), (_, bounds)| {
+                (min.max(bounds.min[category]), max.max(bounds.max[category]))
+            },
+        );
+        let delta = |other| sign * (after.max(other) - before.max(other));
+        min_delta += delta(min_other).min(delta(max_other));
+        max_delta += delta(min_other).max(delta(max_other));
+    }
+    // A variant affects at most two categories. Deltas in the same direction
+    // cannot cancel. If they oppose, choosing the largest competing modifier
+    // in one category does not raise the smallest possible stack in the other.
+    min_delta != 0 || max_delta != 0
 }
 
 pub(super) struct Skill<'a> {
@@ -102,8 +179,33 @@ pub(super) struct Modifiers<'a> {
 
 struct Unresolved<'a> {
     source: &'a str,
-    reason: &'static str,
+    reason: UncertaintyReason,
     navigation: Option<&'a SheetFactNavigationView>,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum UncertaintyReason {
+    ModifierValue,
+    EquipmentUse,
+    EquipmentBonus,
+    ArmorCheckPenalty,
+}
+
+impl UncertaintyReason {
+    fn presentation(self) -> (SheetFactRole, &'static str) {
+        match self {
+            Self::ModifierValue => (SheetFactRole::State, "Modifier value unverified"),
+            Self::EquipmentUse => (
+                SheetFactRole::Sentence,
+                "Atlas couldn’t confirm if the character equipped",
+            ),
+            Self::EquipmentBonus => (
+                SheetFactRole::Sentence,
+                "Atlas couldn’t verify the bonus from",
+            ),
+            Self::ArmorCheckPenalty => (SheetFactRole::State, "Armor check penalty unverified"),
+        }
+    }
 }
 
 pub(super) struct Total {
@@ -132,10 +234,18 @@ impl<'a> Modifiers<'a> {
         }
     }
 
-    fn stacked_value(&self) -> i128 {
-        i128::from(self.proficiency.unwrap_or_default())
-            + i128::from(self.item_bonus.map_or(0, |(_, value)| value))
-            + i128::from(self.item_penalty.map_or(0, |(_, value)| value))
+    fn improves(&self, modifier: &Modifier) -> bool {
+        let Some(value) = modifier.value else {
+            return true;
+        };
+        match modifier.kind {
+            RawModifierType::Proficiency => self.proficiency.is_some_and(|base| value > base),
+            RawModifierType::Item => {
+                value > self.item_bonus.map_or(0, |(_, v)| v)
+                    || value < self.item_penalty.map_or(0, |(_, v)| v)
+            }
+            _ => false,
+        }
     }
 
     pub(super) fn total(&self, base: i64) -> Option<Total> {
@@ -167,7 +277,8 @@ impl<'a> Modifiers<'a> {
 
     pub(super) fn uncertainties(&self) -> impl Iterator<Item = SheetFactView> + '_ {
         self.unresolved.iter().map(|issue| {
-            let mut fact = role_fact(SheetFactRole::State, issue.reason, issue.source);
+            let (role, label) = issue.reason.presentation();
+            let mut fact = role_fact(role, label, issue.source);
             fact.navigation = issue.navigation.cloned();
             fact
         })
@@ -176,7 +287,7 @@ impl<'a> Modifiers<'a> {
     fn add_uncertainty(
         &mut self,
         source: &'a str,
-        reason: &'static str,
+        reason: UncertaintyReason,
         navigation: Option<&'a SheetFactNavigationView>,
     ) {
         if let Some(existing) = self
@@ -242,43 +353,42 @@ impl Rules {
         for modifier in eligible.values() {
             result.apply(modifier);
         }
+        unresolved.retain(|modifier| {
+            modifier.value.is_none()
+                || eligible
+                    .get(modifier.slug.as_str())
+                    .is_none_or(|winner| modifier.outranks(winner))
+        });
+        let alternative_stacks = unresolved
+            .iter()
+            .any(|modifier| eligible.contains_key(modifier.slug.as_str()))
+            .then(|| stack_options(&eligible, &unresolved, base_proficiency.is_some()));
         for modifier in unresolved {
-            let material = match (
-                eligible.get(modifier.slug.as_str()),
-                modifier.kind,
-                modifier.value,
-            ) {
-                (_, _, None) => true,
-                (Some(winner), _, _) if !modifier.outranks(winner) => false,
-                (Some(_), _, _) => {
-                    let mut alternative = Modifiers {
-                        proficiency: base_proficiency,
-                        ..Default::default()
-                    };
-                    for other in eligible
-                        .values()
-                        .filter(|other| other.slug != modifier.slug)
-                    {
-                        alternative.apply(other);
-                    }
-                    alternative.apply(modifier);
-                    result.stacked_value() != alternative.stacked_value()
-                }
-                (None, RawModifierType::Proficiency, Some(value)) => {
-                    result.proficiency.is_some_and(|base| value > base)
-                }
-                (None, RawModifierType::Item, Some(value)) => {
-                    value > result.item_bonus.map_or(0, |(_, v)| v)
-                        || value < result.item_penalty.map_or(0, |(_, v)| v)
-                }
-                _ => false,
+            let material = if let Some(stacks) = alternative_stacks
+                .as_ref()
+                .filter(|_| modifier.value.is_some())
+            {
+                let slug = modifier.slug.as_str();
+                let known = eligible
+                    .get(slug)
+                    .map(|modifier| modifier.stack(base_proficiency.is_some()))
+                    .unwrap_or_default();
+                changes_total(
+                    slug,
+                    known,
+                    modifier.stack(base_proficiency.is_some()),
+                    stacks,
+                    base_proficiency,
+                )
+            } else {
+                result.improves(modifier)
             };
             let reason = if modifier.activation == Activation::Active {
-                "Modifier value unverified"
+                UncertaintyReason::ModifierValue
             } else if modifier.equipment_use_unverified {
-                "Atlas couldn’t confirm if the character equipped"
+                UncertaintyReason::EquipmentUse
             } else {
-                "Atlas couldn’t verify the bonus from"
+                UncertaintyReason::EquipmentBonus
             };
             if material {
                 result.add_uncertainty(
@@ -312,7 +422,7 @@ impl Rules {
         let (label, penalty, required, traits) = match &self.armor {
             Armor::None | Armor::PossibleZero => return,
             Armor::Unknown => {
-                result.add_uncertainty("Worn armor", "Armor check penalty unverified", None);
+                result.add_uncertainty("Worn armor", UncertaintyReason::ArmorCheckPenalty, None);
                 return;
             }
             Armor::Worn {
@@ -361,7 +471,7 @@ impl Rules {
                 != Some(false)
         });
         if applies != Some(true) || adjusting || ignore_penalty.is_none() {
-            result.add_uncertainty(label, "Armor check penalty unverified", None);
+            result.add_uncertainty(label, UncertaintyReason::ArmorCheckPenalty, None);
         } else {
             result.armor_penalty = Some((label, penalty));
         }

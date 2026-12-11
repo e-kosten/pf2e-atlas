@@ -6,8 +6,8 @@ use atlas_app_model::{
     EncounterCharacterSource, EncounterMutationView,
 };
 use atlas_local_state::{
-    AddEncounterParticipant, Character, ParticipantHpOrigin, ParticipantKind, ParticipantSide,
-    ParticipantVariant, ParticipantVariantOrigin, PcAdditionReceipt,
+    AddEncounterParticipant, Character, LocalStateRead, ParticipantHpOrigin, ParticipantKind,
+    ParticipantSide, ParticipantVariant, ParticipantVariantOrigin, PcAdditionReceipt,
 };
 
 impl AtlasAppService {
@@ -15,6 +15,20 @@ impl AtlasAppService {
         &self,
         encounter: &str,
         request: AddEncounterCharacterRequest,
+    ) -> AppServiceResult<EncounterCharacterMutationView> {
+        self.add_encounter_character_impl(
+            encounter,
+            request,
+            #[cfg(test)]
+            || {},
+        )
+    }
+
+    pub(crate) fn add_encounter_character_impl(
+        &self,
+        encounter: &str,
+        request: AddEncounterCharacterRequest,
+        #[cfg(test)] after_receipt_miss: impl FnOnce(),
     ) -> AppServiceResult<EncounterCharacterMutationView> {
         let (source_digest, imported) = match &request.source {
             EncounterCharacterSource::Existing {
@@ -48,25 +62,21 @@ impl AtlasAppService {
                 expected_artifact_generation,
                 rule_links,
             } => {
-                let imported = pathbuilder::parse(json)?;
+                let imported = pathbuilder::import(json)?;
+                let authored = imported.authored();
                 let digest = crate::pc_reference::import_intent_digest(
                     &(
                         "pathbuilder",
-                        &imported.name,
-                        imported.level,
-                        &imported.reference,
+                        &authored.name,
+                        authored.level,
+                        &authored.reference,
                         expected_artifact_generation,
                     ),
                     rule_links,
                 )?;
                 (
                     digest,
-                    Some((
-                        imported,
-                        json,
-                        expected_artifact_generation.clone(),
-                        rule_links,
-                    )),
+                    Some((imported, expected_artifact_generation, rule_links)),
                 )
             }
         };
@@ -78,8 +88,9 @@ impl AtlasAppService {
         let legacy_intent = serde_json::json!({"digest":digest});
         let full_intent = imported
             .as_ref()
-            .map(|(_, json, _, _)| {
-                crate::pc_reference::full_import_digest(&digest, json).map(
+            .and_then(|(imported, _, _)| imported.current())
+            .map(|source| {
+                crate::pc_reference::full_import_digest(&digest, source.json()).map(
                     |digest| serde_json::json!({"digest":digest,"pathbuilder_source_version":2}),
                 )
             })
@@ -91,29 +102,52 @@ impl AtlasAppService {
             let current = encounters.get(encounter)?.ok_or_else(|| {
                 atlas_local_state::LocalStateError::EncounterNotFound(encounter.into())
             })?;
-            let recovered = encounters
-                .pc_addition_receipt(&current.encounter_key, &request.request_id, &intents)?
-                .map(|receipt| addition_view(&state.characters(), &current.encounter_key, &receipt))
-                .transpose()?;
+            let recovered = recover_addition(
+                &state,
+                &current.encounter_key,
+                &request.request_id,
+                &intents,
+            )?;
             Ok((current.encounter_key, recovered))
         })?;
         if let Some(recovered) = recovered {
             return Ok(recovered);
         }
-        let prepared = if let Some((mut imported, json, expected, rule_links)) = imported {
-            let source = pathbuilder::source(json.clone())?;
-            let rule_links = rule_links.clone();
-            let prepared =
-                self.with_workspace(&ReadExecutionContext::uncancellable(), move |session| {
-                    crate::pc_reference::require_generation(session, &expected)?;
-                    crate::pc_reference::resolve_import(
-                        session.retrieval(),
-                        &mut imported.reference,
-                        rule_links,
-                    )?;
-                    Ok((imported, session.reference_revision()?))
-                })?;
-            Some((prepared.0, prepared.1, source))
+        #[cfg(test)]
+        after_receipt_miss();
+        let prepared = if let Some((imported, expected, rule_links)) = imported {
+            let prepared = (|| {
+                let source = imported.into_source().map_err(pathbuilder::import_error)?;
+                let mut reference = source.authored().reference.clone();
+                let expected = expected.clone();
+                let rule_links = rule_links.clone();
+                let (reference, revision) =
+                    self.with_workspace(&ReadExecutionContext::uncancellable(), move |session| {
+                        crate::pc_reference::require_generation(session, &expected)?;
+                        crate::pc_reference::resolve_import(
+                            session.retrieval(),
+                            &mut reference,
+                            rule_links,
+                        )?;
+                        Ok((reference, session.reference_revision()?))
+                    })?;
+                Ok((reference, revision, source))
+            })();
+            match prepared {
+                Ok(prepared) => Some(prepared),
+                Err(error) => {
+                    return self
+                        .with_state(|session| {
+                            recover_addition(
+                                &session.local_state()?,
+                                &encounter_key,
+                                &request.request_id,
+                                &intents,
+                            )
+                        })?
+                        .ok_or(error);
+                }
+            }
         } else {
             None
         };
@@ -148,15 +182,16 @@ impl AtlasAppService {
                     initiative,
                 } => (characters.create(name, *level, None)?, *max_hp, *initiative),
                 EncounterCharacterSource::Pathbuilder { .. } => {
-                    let (imported, revision, source) = prepared.as_ref().ok_or_else(|| {
+                    let (reference, revision, source) = prepared.as_ref().ok_or_else(|| {
                         AppServiceError::invalid_request("Review the import before adding it.")
                     })?;
                     session.require_reference_revision(*revision)?;
+                    let authored = source.authored();
                     (
                         characters.create_imported(
-                            &imported.name,
-                            imported.level,
-                            &imported.reference,
+                            &authored.name,
+                            authored.level,
+                            reference,
                             source,
                         )?,
                         None,
@@ -309,6 +344,19 @@ fn participant(
         temporary_hp: 0,
         note: None,
     }
+}
+
+fn recover_addition(
+    state: &LocalStateRead<'_>,
+    encounter: &str,
+    request: &str,
+    intents: &[Option<&serde_json::Value>],
+) -> AppServiceResult<Option<EncounterCharacterMutationView>> {
+    state
+        .encounters()
+        .pc_addition_receipt(encounter, request, intents)?
+        .map(|receipt| addition_view(&state.characters(), encounter, &receipt))
+        .transpose()
 }
 
 fn addition_view(

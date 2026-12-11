@@ -35,6 +35,26 @@ function exportedCharacter(name: string, level = 7) {
   });
 }
 
+async function openCharacterSection(
+  scope: Page | Locator,
+  name: string,
+  info: TestInfo,
+) {
+  const tab = scope.getByRole("tab", { name, exact: true });
+  const picker = scope.getByRole("combobox", { name: "Character sheet section" });
+  await expect(tab.or(picker)).toBeVisible();
+  if (await picker.isVisible()) {
+    await activate(picker, info);
+    const page = "page" in scope ? scope.page() : scope;
+    await activate(page.getByRole("option", { name, exact: true }), info);
+  } else {
+    await activate(tab, info);
+  }
+  const pane = scope.getByRole("tabpanel", { name, exact: true });
+  await expect(pane).toBeVisible();
+  return pane;
+}
+
 async function expectSharedChecks(scope: Page | Locator) {
   const checks = scope.getByRole("tabpanel", { name: "Checks", exact: true });
   const attributes = checks.getByRole("region", { name: "Attributes", exact: true });
@@ -185,9 +205,7 @@ test("rule pagination restarts after a reference library change and links the re
       });
     });
     await page.goto(`/characters/${character_key}`);
-    const progression = page.getByRole("tab", { name: "Progression", exact: true });
-    await activate(progression, info);
-    const pane = page.getByRole("tabpanel", { name: "Progression", exact: true });
+    const pane = await openCharacterSection(page, "Progression", info);
     const shortcut = pane.getByRole("button", { name: "Find rule for Night sight" });
     await activate(shortcut, info);
     const modal = page.getByRole("dialog", { name: "Find a rule for Night sight" });
@@ -199,14 +217,14 @@ test("rule pagination restarts after a reference library change and links the re
     );
     await activate(modal.getByRole("button", { name: "Close", exact: true }), info);
     await expect(modal).toBeHidden();
-    await expect(progression).toHaveAttribute("aria-selected", "true");
+    await expect(pane).toBeVisible();
     await expect(shortcut).toBeFocused();
     await activate(shortcut, info);
     await expect(modal).toBeVisible();
     if (!info.project.use.hasTouch) {
       await page.keyboard.press("Escape");
       await expect(modal).toBeHidden();
-      await expect(progression).toHaveAttribute("aria-selected", "true");
+      await expect(pane).toBeVisible();
       await expect(shortcut).toBeFocused();
       await activate(shortcut, info);
     }
@@ -252,7 +270,7 @@ test("rule pagination restarts after a reference library change and links the re
     await expect(modal).toBeVisible();
     pendingLink.resolve();
     await expect(modal).toBeHidden();
-    await expect(progression).toHaveAttribute("aria-selected", "true");
+    await expect(pane).toBeVisible();
     await expect(shortcut).toHaveCount(0);
     await expect(
       pane.getByRole("link", { name: "Night sight", exact: true }),
@@ -431,8 +449,8 @@ test("Pathbuilder character rules stay shared between parties and encounters", a
     characterKey = characterPath!.split("/").filter(Boolean).at(-1)!;
     await activate(importedLink, info);
     await expect(
-      page.getByRole("tab", { name: "Checks", exact: true }),
-    ).toHaveAttribute("aria-selected", "true");
+      page.getByRole("tabpanel", { name: "Checks", exact: true }),
+    ).toBeVisible();
     await expect(page.getByText("Max HP", { exact: true })).toBeVisible();
     await expect(
       page.getByRole("tab", { name: "Rule links", exact: true }),
@@ -496,7 +514,7 @@ test("Pathbuilder character rules stay shared between parties and encounters", a
     await expect(profile.locator("[data-character-find-hit]")).toContainText(
       "Key ability",
     );
-    await activate(page.getByRole("tab", { name: "Checks", exact: true }), info);
+    await openCharacterSection(page, "Checks", info);
     await expect(page.locator("[data-character-find-hit]")).toHaveCount(0);
     await activate(
       page.getByRole("button", { name: "Show maximum HP calculation" }),
@@ -891,8 +909,13 @@ test("an empty saved sheet imports into the same character and returns focus", a
       .locator("..");
     await expect(reported.getByText("Custom bonus", { exact: true })).toBeVisible();
     await expect(reported.getByText("+2", { exact: true })).toBeVisible();
-    await activate(page.getByRole("tab", { name: "Additional import details" }), info);
-    const details = page.getByRole("tabpanel", { name: "Additional import details" });
+    const actions = page.getByRole("button", { name: "Character actions" });
+    await activate(actions, info);
+    await activate(
+      page.getByRole("menuitem", { name: "Additional import details" }),
+      info,
+    );
+    const details = page.getByRole("dialog", { name: "Additional import details" });
     await expect(
       details.getByRole("heading", { name: "Custom preview payload" }),
     ).toBeVisible();
@@ -900,6 +923,9 @@ test("an empty saved sheet imports into the same character and returns focus", a
     await expect(details.getByText("nested marker", { exact: true })).toBeHidden();
     await activate(details.getByText("Nested settings", { exact: true }), info);
     await expect(details.getByText("nested marker", { exact: true })).toBeVisible();
+    await activate(details.getByRole("button", { name: "Close", exact: true }), info);
+    await expect(details).toBeHidden();
+    await expect(actions).toBeFocused();
     await page.setViewportSize({ width: 390, height: 740 });
     await page.goto("/characters");
     const row = page.getByRole("row", { name: new RegExp(name) });
@@ -1005,8 +1031,8 @@ test("Characters imports and manual PCs can be used in encounters", async ({
     const drawer = page.getByRole("dialog", { name: importedName, exact: true });
     await expect(drawer).toBeVisible();
     await expect(
-      drawer.getByRole("tab", { name: "Checks", exact: true }),
-    ).toHaveAttribute("aria-selected", "true");
+      drawer.getByRole("tabpanel", { name: "Checks", exact: true }),
+    ).toBeVisible();
     await expectSharedChecks(drawer);
     await expect(drawer.getByText("Max HP", { exact: true })).toHaveCount(0);
     const encounterRules = await openRuleLinks(drawer, info);
@@ -1158,7 +1184,7 @@ test("a published character finds an expended preparation at its exact rank", as
   const expended = magic
     .locator(".actor-casting__row")
     .filter({ hasText: "(expended)" });
-  await expect(expended.getByText("Rank 2", { exact: true })).toBeVisible();
+  await expect(expended).toHaveText(/Rank 2.*1 slot.*Snowbreak Ward.*expended/);
   const spell = expended.getByRole("link", { name: "Snowbreak Ward", exact: true });
   await expect(spell.locator("..")).toBeFocused();
   await expect(page.locator("[data-character-find-hit]")).toHaveCount(1);
@@ -1800,21 +1826,18 @@ test("character sheet keeps formulas together and level choices across import, p
       importer.getByRole("button", { name: "Continue", exact: true }),
       info,
     );
-    await activate(importer.getByRole("tab", { name: "Inventory", exact: true }), info);
+    await openCharacterSection(importer, "Inventory", info);
     await expect(
       importer.getByRole("heading", { name: "Backpack (2)", exact: true }),
     ).toBeVisible();
     await expect(importer.getByText("Container", { exact: true })).toHaveCount(1);
     await expect(
       importer.getByRole("heading", {
-        name: "Known formulas · Wandering chef",
+        name: "Wandering chef",
         exact: true,
       }),
     ).toBeVisible();
-    await activate(
-      importer.getByRole("tab", { name: "Progression", exact: true }),
-      info,
-    );
+    await openCharacterSection(importer, "Progression", info);
     await expect(importer.getByRole("heading", { name: /^Level / })).toHaveText([
       "Level 0",
       "Level 2",
@@ -1852,16 +1875,16 @@ test("character sheet keeps formulas together and level choices across import, p
     );
     await expect(page).toHaveURL(/\/characters\/character_/);
     characterKey = new URL(page.url()).pathname.split("/").at(-1)!;
-    await activate(page.getByRole("tab", { name: "Inventory", exact: true }), info);
+    await openCharacterSection(page, "Inventory", info);
     const inventory = page.getByRole("tabpanel", { name: "Inventory" });
     const gear = inventory
       .getByRole("heading", { name: "Backpack (2)", exact: true })
       .locator("..");
     const chef = inventory
-      .getByRole("heading", { name: "Known formulas · Wandering chef", exact: true })
+      .getByRole("heading", { name: "Wandering chef", exact: true })
       .locator("..");
     const otherGroups = inventory
-      .getByRole("heading", { name: "Known formulas · Other", exact: true })
+      .getByRole("heading", { name: "Other", exact: true })
       .locator("..");
     await expect(otherGroups).toHaveCount(2);
     const other = otherGroups.first();
@@ -1872,8 +1895,19 @@ test("character sheet keeps formulas together and level choices across import, p
     const chefBox = (await chef.boundingBox())!;
     const otherBox = (await other.boundingBox())!;
     expect(chefBox.y).toBeGreaterThanOrEqual(gearBox.y + gearBox.height);
-    expect(otherBox.y).toBeGreaterThanOrEqual(chefBox.y + chefBox.height);
-    expect(Math.abs(chefBox.x - otherBox.x)).toBeLessThan(1);
+    if (Math.abs(chefBox.x - otherBox.x) < 1) {
+      expect(otherBox.y).toBeGreaterThanOrEqual(chefBox.y + chefBox.height);
+    } else {
+      expect(otherBox.y).toBeCloseTo(chefBox.y, 0);
+      expect(otherBox.x).toBeGreaterThan(chefBox.x);
+    }
+    await activate(
+      inventory.getByRole("link", { name: "Known formulas", exact: true }),
+      info,
+    );
+    await expect(
+      inventory.getByRole("heading", { name: "Known formulas", exact: true }),
+    ).toBeFocused();
     await expect(inventory.getByText("Iron Wine", { exact: true })).toHaveCount(2);
     await expect(inventory.getByText("Custom state", { exact: true })).toBeVisible();
     const weapon = inventory
@@ -1885,7 +1919,7 @@ test("character sheet keeps formulas together and level choices across import, p
     }));
     expect(width.group).toBe(width.available);
     await noPageOverflow(page);
-    await activate(page.getByRole("tab", { name: "Progression", exact: true }), info);
+    await openCharacterSection(page, "Progression", info);
     await expect(
       page
         .getByRole("tabpanel", { name: "Progression" })
@@ -1920,10 +1954,10 @@ test("character sheet keeps formulas together and level choices across import, p
       );
     await activate(page.getByRole("button", { name: "View PC reference" }), info);
     const drawer = page.getByRole("dialog", { name, exact: true });
-    await activate(drawer.getByRole("tab", { name: "Inventory", exact: true }), info);
+    await openCharacterSection(drawer, "Inventory", info);
     await expect(drawer.getByText("Custom state", { exact: true })).toBeVisible();
     await expect(drawer.getByText("Iron Wine", { exact: true })).toHaveCount(2);
-    await activate(drawer.getByRole("tab", { name: "Progression", exact: true }), info);
+    await openCharacterSection(drawer, "Progression", info);
     await expect(drawer.getByRole("heading", { name: /^Level / })).toHaveText([
       "Level 0",
       "Level 2",
@@ -1948,15 +1982,30 @@ test("Magic keeps the spell list readable and reveals preparations at their expo
   const source = {
     success: true,
     build: {
-      name: "Caster with a borrowed spellbook",
+      name: `Caster with a borrowed spellbook ${info.project.name} ${Date.now()}`,
       level: 7,
+      abilities: { int: 18, cha: 12 },
       money: { gp: 0, sp: null },
       focusPoints: 1,
+      focus: {
+        arcane: {
+          int: {
+            abilityBonus: 4,
+            proficiency: 4,
+            itemBonus: 1,
+            focusSpells: ["Life Boost"],
+          },
+        },
+      },
       feats: [],
       specials: [],
       spellCasters: [
         {
           name: "Wizard",
+          magicTradition: "arcane",
+          ability: "int",
+          proficiency: 4,
+          spellcastingType: "prepared",
           perDay: [0, 2, 1, 3, 1],
           spells: [{ spellLevel: 1, list: ["Force Barrage"] }],
           prepared: [
@@ -1964,12 +2013,20 @@ test("Magic keeps the spell list readable and reveals preparations at their expo
           ],
         },
         {
-          name: "Innate spells",
-          spells: [],
-          prepared: [{ spellLevel: 2, list: ["See the Unseen"] }],
+          name: "Gnome innate magic",
+          magicTradition: "primal",
+          ability: "cha",
+          proficiency: 2,
+          spellcastingType: "innate",
+          innate: true,
+          perDay: [0, 0, 2],
+          spells: [{ spellLevel: 2, list: ["See the Unseen"] }],
         },
         {
           name: "Bard",
+          magicTradition: "occult",
+          spellcastingType: "spontaneous",
+          proficiency: 2,
           spells: [{ spellLevel: 1, list: ["Fear"] }],
         },
       ],
@@ -1981,34 +2038,126 @@ test("Magic keeps the spell list readable and reveals preparations at their expo
   const importer = page.getByRole("dialog", { name: "Import from Pathbuilder" });
   await importer.getByLabel("Pathbuilder JSON").fill(JSON.stringify(source));
   await activate(importer.getByRole("button", { name: "Continue", exact: true }), info);
-  await activate(importer.getByRole("tab", { name: "Inventory", exact: true }), info);
+  await openCharacterSection(importer, "Inventory", info);
   await expect(importer.getByRole("tabpanel", { name: "Inventory" })).toHaveText(
     "Coins 0 gp",
   );
-  await activate(importer.getByRole("tab", { name: "Magic", exact: true }), info);
+  await openCharacterSection(importer, "Magic", info);
   const magic = importer.getByRole("tabpanel", { name: "Magic" });
-  await expect(magic.getByText("Focus pool 1 point", { exact: true })).toBeVisible();
-  const preparedSpells = magic.getByRole("button", { name: "Prepared spells" });
-  await expect(preparedSpells).toHaveAttribute("aria-expanded", "false");
-  await expect(magic.getByText("Force Barrage", { exact: true })).toBeVisible();
+  await expect(magic.getByText("Standard base values", { exact: true })).toHaveCount(0);
+  const focusLink = magic.getByRole("link", { name: "Focus spells", exact: true });
+  await expect(focusLink).toHaveAttribute("href", /^#/);
+  if (info.project.use.hasTouch) await activate(focusLink, info);
+  else await focusLink.press("Enter");
+  const focusHeading = magic.getByRole("heading", {
+    name: "Focus spells",
+    exact: true,
+  });
+  await expect(focusHeading).toBeFocused();
+  const focus = magic.getByRole("region", { name: "Focus spells", exact: true });
+  await expect(focus.getByText("Focus pool 1 point", { exact: true })).toBeVisible();
+  await expect(focus.locator(".character-magic__context")).toContainText(
+    /Arcane.*Expert/,
+  );
+  const dc = focus.getByRole("button", { name: /Spell DC breakdown.*25/ });
+  await expect(dc).toBeVisible();
+  await activate(dc, info);
+  const explanation = page.getByRole("dialog", { name: "Spell DC breakdown" });
+  await expect(explanation).toContainText(/Base DC\s*10/);
+  await expect(explanation).toContainText(/Intelligence\s*\+4/);
+  await expect(explanation).toContainText(/Proficiency\s*\+11/);
+  await expect(explanation).toContainText(/Reported item bonus \+1/);
+  if (info.project.use.hasTouch) {
+    await activate(
+      explanation.getByRole("button", { name: "Close explanation" }),
+      info,
+    );
+  } else {
+    await explanation.press("Escape");
+    await expect(dc).toBeFocused();
+  }
+  await expect(explanation).toBeHidden();
+  await activate(magic.getByRole("link", { name: "Innate spells", exact: true }), info);
+  const innate = magic.getByRole("region", { name: "Innate spells", exact: true });
+  await expect(
+    innate.getByRole("heading", { name: "Innate spells", exact: true }),
+  ).toBeFocused();
+  await expect(innate.getByText("See the Unseen", { exact: true })).toBeVisible();
+  await expect(innate).not.toContainText(/slots|remaining|Innate Yes/);
+  await expect(innate.locator(".character-magic__context")).toContainText(
+    /Primal.*Expert/,
+  );
+  const innateDc = innate.getByRole("button", { name: /Spell DC breakdown.*22/ });
+  await expect(
+    innate.getByRole("button", { name: /Spell attack breakdown.*12/ }),
+  ).toBeVisible();
+  await activate(innateDc, info);
+  await expect(explanation).toContainText(/Charisma\s*\+1/);
+  await expect(explanation).toContainText(/Proficiency\s*\+11/);
+  await expect(explanation).toContainText(/Base DC\s*10/);
+  await activate(explanation.getByRole("button", { name: "Close explanation" }), info);
+  await expect(explanation).toBeHidden();
+  const preparedSpells = magic.getByRole("radio", { name: "Prepared spells" });
+  const knownSpells = magic.getByRole("radio", { name: "Known spells" });
+  const preparedRow = magic.locator(".actor-casting__row").filter({ hasText: "Haste" });
+  await expect(preparedSpells).toBeChecked();
+  await expect(preparedRow).toContainText(/Force Barrage\s*×2/);
+  await expect(magic.getByText(/Rank 4.*1 slot/)).toBeVisible();
+  await activate(knownSpells.locator(".."), info);
+  await expect(knownSpells).toBeChecked();
+  await expect(magic.getByText("Force Barrage", { exact: true }).first()).toBeVisible();
   await expect(magic.getByText("See the Unseen", { exact: true })).toBeVisible();
   await expect(magic.getByText("Fear", { exact: true })).toBeVisible();
   await expect(magic.getByText(/\bHaste$/)).toBeHidden();
   await expect(magic.getByText(/Rank 4.*1 slot/)).toBeVisible();
-  if (info.project.use.hasTouch) await activate(preparedSpells, info);
-  else await preparedSpells.press("Space");
-  await expect(preparedSpells).toHaveAttribute("aria-expanded", "true");
-  const preparedRow = magic.locator(".actor-casting__row").filter({ hasText: "Haste" });
+  if (info.project.use.hasTouch) await activate(preparedSpells.locator(".."), info);
+  else await knownSpells.press("ArrowLeft");
+  await expect(preparedSpells).toBeChecked();
   await expect(preparedRow).toContainText("Rank 3");
   await expect(preparedRow).toContainText(/Force Barrage\s*×2/);
   await expect(preparedRow).toContainText("Haste");
   await noPageOverflow(page);
-  await activate(preparedSpells, info);
+  await activate(knownSpells.locator(".."), info);
   await expect(magic.getByText(/\bHaste$/)).toBeHidden();
-  await expect(magic.getByText("Force Barrage", { exact: true })).toBeVisible();
+  await expect(magic.getByText("Force Barrage", { exact: true }).first()).toBeVisible();
 
   const find = importer.getByRole("textbox", { name: "Find in character" });
   const results = importer.getByRole("list", { name: "Character search results" });
+  for (const query of ["Spell attack +15", "Item bonus +1"]) {
+    await find.fill(query);
+    await activate(results.getByRole("button", { name: /Focus spells/ }), info);
+    await expect(
+      focus.getByRole("button", { name: /Spell attack breakdown.*15/ }),
+    ).toBeFocused();
+    await expect(
+      page.getByRole("dialog", { name: "Spell attack breakdown" }),
+    ).toBeHidden();
+  }
+  const bard = magic.getByRole("heading", { name: "Bard", exact: true }).locator("..");
+  for (const query of ["Reported proficiency Bard", "Recorded rank Bard"]) {
+    await find.fill(query);
+    await activate(
+      results.getByRole("button", { name: /Reported proficiency.*Magic.*Bard/ }),
+      info,
+    );
+    await expect(bard.locator("[data-character-find-hit]")).toContainText(
+      "Trained (reported)",
+    );
+  }
+  await activate(bard.getByRole("button", { name: /Show casting details/ }), info);
+  const recordedDetails = page.getByRole("dialog", { name: "Show casting details" });
+  await expect(recordedDetails).toContainText(
+    /enough information to calculate spell attack or DC/,
+  );
+  await activate(
+    recordedDetails.getByRole("button", { name: "Close explanation" }),
+    info,
+  );
+  await expect(recordedDetails).toBeHidden();
+  await find.fill("Spell DC 22 Gnome");
+  await activate(results.getByRole("button", { name: /Spell DC.*Magic.*Gnome/ }), info);
+  await expect(innateDc).toBeFocused();
+  await expect(explanation).toBeHidden();
   for (const query of ["Focus pool", "Points"]) {
     await find.fill(query);
     await activate(results.getByRole("button", { name: "Focus pool Magic" }), info);
@@ -2024,9 +2173,76 @@ test("Magic keeps the spell list readable and reveals preparations at their expo
     await find.fill("Force Barrage");
     await expect(preparedMatches).toHaveText([/1 of 2$/, /2 of 2$/]);
     await activate(preparedMatches.nth(occurrence - 1), info);
-    await expect(preparedSpells).toHaveAttribute("aria-expanded", "true");
+    await expect(preparedSpells).toBeChecked();
     await expect(preparedRow.getByText(/^Force Barrage\s*×2$/)).toBeFocused();
-    await activate(preparedSpells, info);
+    await activate(knownSpells.locator(".."), info);
+  }
+
+  await activate(
+    importer.getByRole("button", { name: "Add character", exact: true }),
+    info,
+  );
+  await expect(page).toHaveURL(/\/characters\/character_/);
+  const characterKey = new URL(page.url()).pathname.split("/").at(-1)!;
+  const encounter = await createEncounter(page.request, `Casting base ${Date.now()}`);
+  try {
+    const viewport = page.viewportSize()!;
+    await openCharacterSection(page, "Inventory", info);
+    await page.setViewportSize({ width: 320, height: 500 });
+    const picker = page.getByRole("combobox", { name: "Character sheet section" });
+    await picker.focus();
+    await picker.press("Enter");
+    await expect(
+      page.getByRole("option", { name: "Magic", exact: true }),
+    ).toBeVisible();
+    await picker.press("ArrowDown");
+    await picker.press("Enter");
+    const magicPanel = page.getByRole("tabpanel", { name: "Magic" });
+    await expect(magicPanel).toBeFocused();
+    await expect(magicPanel).toBeInViewport();
+    await page.setViewportSize(viewport);
+    const attack = { name: /Spell attack breakdown.*15/ };
+    await expect(page.getByRole("button", attack).first()).toBeVisible();
+    const character = (await (
+      await page.request.get(`/api/characters/${characterKey}`)
+    ).json()) as PcReferenceView;
+    const current = await (
+      await page.request.get(`/api/encounters/${encounter.encounter_key}`)
+    ).json();
+    const added = await page.request.post(
+      `/api/encounters/${encounter.encounter_key}/participants/character`,
+      {
+        data: {
+          request_id: crypto.randomUUID(),
+          expected_encounter_revision: current.revision,
+          source: {
+            kind: "existing",
+            character_key: characterKey,
+            expected_character_revision: character.character_revision,
+          },
+        },
+      },
+    );
+    expect(added.ok()).toBe(true);
+    await page.goto(`/encounters/${encounter.slug}`);
+    if (info.project.use.hasTouch) {
+      await activate(
+        page.locator("[data-participant-key]").filter({ hasText: source.build.name }),
+        info,
+      );
+    }
+    await activate(page.getByRole("button", { name: "View PC reference" }), info);
+    const drawer = page.getByRole("dialog", { name: source.build.name, exact: true });
+    await openCharacterSection(drawer, "Magic", info);
+    await expect(drawer.getByRole("button", attack).first()).toBeVisible();
+    await expect(
+      drawer
+        .getByRole("region", { name: "Innate spells" })
+        .getByRole("button", { name: /Spell DC breakdown.*22/ }),
+    ).toBeVisible();
+  } finally {
+    await page.request.delete(`/api/encounters/${encounter.encounter_key}`);
+    await deleteCharacters(page.request, [characterKey]);
   }
 });
 
@@ -2055,7 +2271,7 @@ test("character Find marks Speed, AC and Max HP in Status and respects encounter
   const encounter = await createEncounter(page.request, "Status Find " + Date.now());
   try {
     await page.goto(`/characters/${character_key}`);
-    await activate(page.getByRole("tab", { name: "Inventory", exact: true }), info);
+    await openCharacterSection(page, "Inventory", info);
     const inventory = page.getByRole("tabpanel", { name: "Inventory", exact: true });
     await expect(inventory).toBeVisible();
     const find = page.getByRole("textbox", { name: "Find in character" });
@@ -2099,16 +2315,43 @@ test("character Find marks Speed, AC and Max HP in Status and respects encounter
       },
     );
     expect(added.ok(), await added.text()).toBeTruthy();
+    const updated = await page.request.get(
+      `/api/encounters/${encounter.encounter_key}`,
+    );
+    const { participants } = (await updated.json()) as EncounterDetailView;
+    const participant = participants[0];
+    const hpChange = await page.request.post(
+      `/api/encounters/${encounter.encounter_key}/participants/${participant.participant_key}/hp`,
+      {
+        data: {
+          request_id: crypto.randomUUID(),
+          expected_revision: participant.revision,
+          action: {
+            kind: "set_values",
+            current: { input: "12" },
+            maximum: { input: "72" },
+            temporary: "3",
+          },
+        },
+      },
+    );
+    expect(hpChange.ok(), await hpChange.text()).toBeTruthy();
     await page.goto(`/encounters/${encounter.slug}`);
     if (info.project.use.hasTouch)
       await activate(page.locator("[data-participant-key]"), info);
     await activate(page.getByRole("button", { name: "View PC reference" }), info);
     const drawer = page.getByRole("dialog", { name: build.build.name, exact: true });
     const drawerFind = drawer.getByRole("textbox", { name: "Find in character" });
-    await drawerFind.fill("Max HP");
+    await drawerFind.fill("HP");
+    await activate(drawer.getByRole("button", { name: /HP.*Status/ }), info);
+    const hp = drawer
+      .getByRole("region", { name: "Status", exact: true })
+      .locator("[data-character-find-hit]");
+    await expect(hp).toContainText("12 / 72+3 temp");
+    await expect(hp).toBeFocused();
     await expect(
-      drawer.getByRole("status").filter({ hasText: /^No matches$/ }),
-    ).toBeVisible();
+      drawer.getByRole("button", { name: "Show maximum HP calculation" }),
+    ).toHaveCount(0);
     await drawerFind.fill("Speed");
     await activate(drawer.getByRole("button", { name: /Speed.*Status/ }), info);
     const speed = drawer
@@ -2187,7 +2430,7 @@ test("character Find lands on partial movement and defense values in a Pathbuild
   const importer = page.getByRole("dialog", { name: "Import from Pathbuilder" });
   await importer.getByLabel("Pathbuilder JSON").fill(JSON.stringify(source));
   await activate(importer.getByRole("button", { name: "Continue", exact: true }), info);
-  await activate(importer.getByRole("tab", { name: "Inventory", exact: true }), info);
+  await openCharacterSection(importer, "Inventory", info);
   await importer.getByRole("textbox", { name: "Find in character" }).fill("Speed");
   await activate(importer.getByRole("button", { name: /Movement.*Status/ }), info);
   await expect(importer.getByRole("tabpanel", { name: "Inventory" })).toBeVisible();
@@ -2208,7 +2451,7 @@ test("character Find lands on partial movement and defense values in a Pathbuild
     ["Maximum HP", "Max HP"],
     ["Hit Points", "Max HP"],
   ]) {
-    await activate(importer.getByRole("tab", { name: "Inventory", exact: true }), info);
+    await openCharacterSection(importer, "Inventory", info);
     await find.fill(query);
     const results = importer.getByRole("list", { name: "Character search results" });
     await activate(

@@ -79,25 +79,29 @@ pub(super) fn normalize(
         importer.push(entry, Some("lore"), system)?;
     }
     for (index, feat) in indexed_values(&sheet.feats) {
-        let (kind, family) = if feat.category == "Heritage" {
-            (PcAbilityKind::Heritage, "heritage")
+        let authored = &feat.authored;
+        let kind = authored.kind();
+        let family = if kind == PcAbilityKind::Heritage {
+            "heritage"
         } else {
-            (PcAbilityKind::Feat, "feat")
+            "feat"
         };
         let (mut entry, _) = importer.ability(
             format!("feat-{index}"),
-            &feat.name,
+            &authored.name,
             kind,
-            feat.choice.as_deref(),
+            authored.choice.as_deref(),
         );
-        entry.placement = Placement::Feat(feat.level);
+        entry.placement = Placement::Feat(authored.acquired_level());
         entry.facts = progression::feat_facts(feat);
         let mut system = Map::new();
         if family == "feat" {
             // The export provides the acquisition level. Item level and Foundry
             // slot IDs describe different facts and stay absent here.
-            system.insert("level".into(), json!({"taken": feat.level}));
-            let category = feat.category.to_ascii_lowercase();
+            if let Some(level) = authored.acquired_level() {
+                system.insert("level".into(), json!({"taken": level}));
+            }
+            let category = authored.category.to_ascii_lowercase();
             if matches!(
                 category.as_str(),
                 "ancestry" | "class" | "general" | "skill" | "bonus"

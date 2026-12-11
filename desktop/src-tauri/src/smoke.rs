@@ -152,15 +152,11 @@ pub fn start(app: &AppHandle) -> Result<(), String> {
         return Ok(());
     }
     if reference_mode() {
-        let mut probed = false;
-        crate::staged_setup::broadcast_to_documents(app, || {
-            probed = true;
+        crate::updates::smoke_refresh_selection(app, || {
             Err("Unexpected selection probe during bootstrap.".into())
         });
-        if probed {
-            return Err(
-                "A setup broadcast probed selection before a product window attached.".into(),
-            );
+        if crate::updates::smoke_selection_pending(app) {
+            return Err("A selection refresh started before a product window attached.".into());
         }
     }
     let history_mode = std::env::var_os("ATLAS_PILOT_SMOKE").is_some_and(|mode| mode == "history");
@@ -1211,52 +1207,7 @@ fn run_reference(app: &AppHandle) -> Result<(), String> {
     wait_for(deadline, "running job survives refocusing Settings", || {
         text_visible(&settings, "Cancel setup")
     })?;
-    for view in [&window, &second, &settings] {
-        if !evaluates_true(
-            view,
-            r#"(() => {
-            const before = window.__ATLAS_DESKTOP_SETUP__;
-            window.addEventListener('atlas-desktop-setup', () => {
-                const after = window.__ATLAS_DESKTOP_SETUP__;
-                window.selectionFailureDelivered = after.token === before.token &&
-                    after.setup.job === before.setup.job && after.update === null && after.channel === null;
-            }, { once: true });
-            return true;
-        })()"#,
-        ) {
-            return Err("Could not observe the next setup broadcast.".into());
-        }
-    }
-    for fail in [true, false] {
-        let (send, receive) = std::sync::mpsc::channel();
-        crate::run_on_main(app, move |app| {
-            let mut reads = 0;
-            crate::staged_setup::broadcast_to_documents(app, || {
-                reads += 1;
-                if fail {
-                    Err("Unavailable smoke selection.".into())
-                } else {
-                    process::workspace_selection_snapshot()
-                }
-            });
-            let _ = send.send(reads);
-        })?;
-        let reads = receive
-            .recv_timeout(Duration::from_secs(2))
-            .map_err(display)?;
-        if reads != 1 {
-            return Err(format!(
-                "Shared setup broadcast read workspace selection {reads} times."
-            ));
-        }
-        if fail {
-            wait_for(deadline, "setup delivery after selection failure", || {
-                [&window, &second, &settings]
-                    .into_iter()
-                    .all(|view| evaluates_true(view, "window.selectionFailureDelivered === true"))
-            })?;
-        }
-    }
+    check_selection_publication(app, [&window, &second, &settings], deadline)?;
     wait_for(deadline, "cancel the shared job", || {
         click_settings_button(&settings, "Cancel setup")
     })?;
@@ -1325,6 +1276,95 @@ fn run_reference(app: &AppHandle) -> Result<(), String> {
         );
     }
     Ok(())
+}
+
+fn check_selection_publication(
+    app: &AppHandle,
+    views: [&WebviewWindow; 3],
+    deadline: Instant,
+) -> Result<(), String> {
+    use std::sync::{Arc, atomic::AtomicUsize, mpsc};
+
+    wait_for(deadline, "initial display selection settled", || {
+        !crate::updates::smoke_selection_pending(app)
+    })?;
+    let reads = Arc::new(AtomicUsize::new(0));
+    let count = Arc::clone(&reads);
+    let (started, start) = mpsc::sync_channel(1);
+    let (finish, blocked) = mpsc::sync_channel(1);
+    crate::updates::smoke_refresh_selection(app, move || {
+        count.fetch_add(1, Ordering::Relaxed);
+        let _ = started.try_send(());
+        let _ = blocked.recv_timeout(Duration::from_secs(10));
+        Err("Unavailable smoke selection.".into())
+    });
+    start
+        .recv_timeout(Duration::from_secs(2))
+        .map_err(display)?;
+
+    for view in views {
+        if !evaluates_true(
+            view,
+            r#"(() => {
+                const before = window.__ATLAS_DESKTOP_SETUP__;
+                window.selectionPublicationCount = 0;
+                window.addEventListener('atlas-desktop-setup', () => {
+                    const after = window.__ATLAS_DESKTOP_SETUP__;
+                    if (after.token === before.token && after.setup.job === before.setup.job) {
+                        window.selectionPublicationCount += 1;
+                        window.selectionFailureDelivered =
+                            after.update === null && after.channel === null;
+                    }
+                });
+                return true;
+            })()"#,
+        ) {
+            return Err("Could not observe the next setup broadcast.".into());
+        }
+    }
+    crate::updates::refresh_selection(app, crate::updates::SelectionRefresh::Check);
+    for expected in [1, 2] {
+        crate::staged_setup::broadcast(app);
+        wait_for(
+            deadline,
+            "setup progress while selection is blocked",
+            || {
+                views.iter().all(|view| {
+                    evaluates_true(
+                        view,
+                        &format!("window.selectionPublicationCount >= {expected}"),
+                    )
+                })
+            },
+        )?;
+    }
+    let read_count = reads.load(Ordering::Relaxed);
+    if read_count != 1 || !crate::updates::smoke_selection_pending(app) {
+        return Err(format!(
+            "Progress publication did not share the blocked selection read. Reads: {read_count}."
+        ));
+    }
+
+    for view in views {
+        if !evaluates_true(view, "window.selectionFailureDelivered = false; true") {
+            return Err("Could not observe selection failure.".into());
+        }
+    }
+    finish.send(()).map_err(display)?;
+    wait_for(deadline, "setup delivery after selection failure", || {
+        !crate::updates::smoke_selection_pending(app)
+            && views
+                .iter()
+                .all(|view| evaluates_true(view, "window.selectionFailureDelivered === true"))
+    })?;
+    if reads.load(Ordering::Relaxed) != 1 {
+        return Err("A progress broadcast scheduled a redundant selection read.".into());
+    }
+    eprintln!("Two setup broadcasts delivered to three windows during one blocked selection read.");
+    crate::updates::refresh_selection(app, crate::updates::SelectionRefresh::Check);
+    wait_for(deadline, "display selection recovery", || {
+        !crate::updates::smoke_selection_pending(app)
+    })
 }
 
 fn run_selector(app: &AppHandle) -> Result<(), String> {

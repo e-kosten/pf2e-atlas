@@ -233,19 +233,7 @@ pub(super) fn collect_relationships(
     if let ItemSourceView::SpellcastingEntrySource(s) = item {
         let slots = SourceFieldView::from(&s.system).and_then(|s| (&s.slots).into());
         if let SourceFieldView::Value(slots) = slots {
-            for (rank, slot) in [
-                (0, &slots.slot0),
-                (1, &slots.slot1),
-                (2, &slots.slot2),
-                (3, &slots.slot3),
-                (4, &slots.slot4),
-                (5, &slots.slot5),
-                (6, &slots.slot6),
-                (7, &slots.slot7),
-                (8, &slots.slot8),
-                (9, &slots.slot9),
-                (10, &slots.slot10),
-            ] {
+            for (rank, slot) in super::casting_slot_fields(slots).into_iter().enumerate() {
                 let prepared = SourceFieldView::from(slot).and_then(|s| (&s.prepared).into());
                 match prepared {
                     SourceFieldView::Value(spells) => {

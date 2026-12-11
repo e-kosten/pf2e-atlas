@@ -85,12 +85,28 @@ fn stored_reference(
 > {
     let workspace = atlas_storage::Workspace::at(path)?;
     let read = workspace.read(crate::WORKSPACE_SCHEMA_VERSION)?;
-    let context =
-        atlas_index::read_stored_reference_context(read.connection())?.ok_or_else(|| {
-            atlas_index::IndexError::Unavailable("reference context is absent".into())
-        })?;
-    let upgrade = atlas_index::classify_reference_upgrade(read.connection())?;
-    Ok((context, upgrade))
+    atlas_index::read_reference_upgrade(read.connection())?
+        .ok_or_else(|| atlas_index::IndexError::Unavailable("reference context is absent".into()))
+}
+
+fn matches_requested_profiles(
+    context: &atlas_index::SourceArtifactBuildContext,
+    requested: &[atlas_domain::SearchProfileId],
+) -> bool {
+    context.search_profiles.len() == requested.len()
+        && requested.iter().all(|id| {
+            atlas_embedding::search_profile(id).is_ok_and(|spec| {
+                context.search_profile(id).is_ok_and(|stored| {
+                    stored == &atlas_index::SourceSearchProfileIdentity::from_spec(spec)
+                })
+            })
+        })
+}
+
+struct SetupIndexStatus {
+    semantic_ready: bool,
+    stored_profiles: Vec<atlas_domain::SearchProfileId>,
+    generation: String,
 }
 
 pub(crate) fn ensure_setup(
@@ -706,16 +722,9 @@ fn run_setup(
             e,
         )),
     }
-    let profiles_match = prior.as_ref().is_ok_and(|(context, _)| {
-        context.search_profiles.len() == options.search_profiles.len()
-            && options.search_profiles.iter().all(|id| {
-                atlas_embedding::search_profile(id).is_ok_and(|spec| {
-                    context.search_profile(id).is_ok_and(|stored| {
-                        stored == &atlas_index::SourceSearchProfileIdentity::from_spec(spec)
-                    })
-                })
-            })
-    });
+    let profiles_match = prior
+        .as_ref()
+        .is_ok_and(|(context, _)| matches_requested_profiles(context, &options.search_profiles));
     let source_build_required = source_issue.is_some()
         || options.force_rebuild
         || profile_error.is_some()
@@ -765,27 +774,12 @@ fn run_setup(
             return reference_failure(paths, &options, error, &mut refresh_request);
         }
     }
-    let old = open_workspace_index(reference_path).map(|reader| reader.context().clone());
-    let old_semantic = if prepare_embeddings {
-        open_workspace_index(reference_path)
-            .and_then(|index| {
-                index.require_vectors()?;
-                Ok(index)
-            })
-            .is_ok_and(|index| {
-                index.context().search_profiles.len() == options.search_profiles.len()
-                    && options.search_profiles.iter().all(|id| {
-                        atlas_embedding::search_profile(id).is_ok_and(|spec| {
-                            index.context().search_profile(id).is_ok_and(|stored| {
-                                stored == &atlas_index::SourceSearchProfileIdentity::from_spec(spec)
-                            })
-                        })
-                    })
-            })
-    } else {
-        true
-    };
-    let needs_build = source_build_required || old.is_err() || !old_semantic;
+    let index_ready = open_workspace_index(reference_path).is_ok_and(|index| {
+        !prepare_embeddings
+            || (index.require_vectors().is_ok()
+                && matches_requested_profiles(index.context(), &options.search_profiles))
+    });
+    let needs_build = source_build_required || !index_ready;
     let mut build = None;
     let mut embedding_coverage_gap = None;
     let mut build_failed = false;
@@ -926,21 +920,26 @@ fn run_setup(
     {
         return configuration_failure(paths, &options, error);
     }
-    let current = open_workspace_index(reference_path);
+    let current = open_workspace_index(reference_path).map(|index| {
+        let semantic_ready = model_ready
+            && index.require_vectors().is_ok()
+            && options
+                .search_profiles
+                .iter()
+                .all(|id| index.context().search_profile(id).is_ok());
+        SetupIndexStatus {
+            semantic_ready,
+            stored_profiles: index
+                .context()
+                .search_profiles
+                .iter()
+                .map(|profile| profile.profile_id.clone())
+                .collect(),
+            generation: index.artifact_instance().generation(),
+        }
+    });
     let records_ready = current.is_ok() && !build_failed && (!needs_build || build.is_some());
-    let semantic_ready = records_ready
-        && model_ready
-        && open_workspace_index(reference_path)
-            .and_then(|index| {
-                index.require_vectors()?;
-                Ok(index)
-            })
-            .is_ok_and(|index| {
-                options
-                    .search_profiles
-                    .iter()
-                    .all(|id| index.context().search_profile(id).is_ok())
-            });
+    let semantic_ready = records_ready && current.as_ref().is_ok_and(|index| index.semantic_ready);
     if semantic_ready
         && let (Some(revision), Some((_, on_publish))) = (staged_revision, staged)
         && let Err(error) = report_publication(paths, true, revision + 1, on_publish)
@@ -1004,12 +1003,9 @@ fn run_setup(
                 let profile = atlas_embedding::profile_for_model(config.model);
                 SetupEmbeddingReport {
                     profile_id: profile.profile_id(),
-                    stored: current.as_ref().is_ok_and(|index| {
-                        index
-                            .context()
-                            .search_profile(&profile.profile_id())
-                            .is_ok()
-                    }),
+                    stored: current
+                        .as_ref()
+                        .is_ok_and(|index| index.stored_profiles.contains(&profile.profile_id())),
                     model: config.model_spec().model_id.into(),
                     model_path: config.model_dir().display().to_string(),
                     cache_root: paths.embedding_cache_root.display().to_string(),
@@ -1031,9 +1027,8 @@ fn run_setup(
             return configuration_failure(paths, &options, error);
         }
         if report.ready
-            && let Ok(index) = current
+            && let Ok(SetupIndexStatus { generation, .. }) = current
         {
-            let generation = index.artifact_instance().generation();
             on_complete(DesktopReferenceOutcome::Ready {
                 updated: refresh.generation != generation,
                 model_repaired: report.actions.iter().any(|action| {

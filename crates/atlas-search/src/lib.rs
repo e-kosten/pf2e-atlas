@@ -42,7 +42,6 @@ pub use references::{
 };
 mod service;
 pub use neighbor_reuse::{NativeNeighborReuse, NativeNeighborReuseStats};
-mod similar;
 mod similarity_evaluation;
 mod similarity_scoring;
 mod similarity_source;
@@ -87,7 +86,6 @@ pub use records::{
     ResolveRecordRefRequest, ResolveRecordRequest, SourceRecordDetail,
 };
 pub use service::{AtlasRetrievalService, PreparedQueryEmbedding};
-pub use similar::{SimilarRecordRequest, SimilarRecordResult};
 pub use text::{
     RetrievalMode, SearchCoverage, SearchLane, SearchWitness, TextSearchRecord, TextSearchRequest,
     TextSearchResult,

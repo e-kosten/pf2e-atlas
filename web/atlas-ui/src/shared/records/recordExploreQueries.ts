@@ -12,7 +12,9 @@ import {
   getRelatedRecords,
 } from "../../api/atlasApi";
 import type {
+  ProgressionConnectionScope,
   ProgressionFamilyView,
+  ProgressionGraphPageView,
   ProgressionPoolId,
   ProgressionPathDirection,
   ProgressionSubjectResult,
@@ -33,6 +35,7 @@ type ProgressionResponse<Kind extends ProgressionReadKind> = ProgressionView & {
 };
 
 export type ProgressionOverview = ProgressionResponse<"overview">;
+export type ProgressionGraphRootRead = ProgressionResponse<"graph_root">;
 
 function changedGeneration() {
   return new AtlasApiError(409, "Reference data changed", {
@@ -158,6 +161,120 @@ export function progressionOverviewQuery(
     include_ancestry_evidence: true,
     ...(workspace ? { include_workspace_header: true } : {}),
   } as const);
+}
+
+export function progressionGraphRootQuery(recordKey: string, generation: string) {
+  return progressionQuery(recordKey, generation, { kind: "graph_root" });
+}
+
+export function progressionGraphIncomingQuery(recordKey: string, generation: string) {
+  return progressionQuery(recordKey, generation, {
+    kind: "graph",
+    direction: "incoming",
+    scope: "records",
+    offset: 0,
+  });
+}
+
+export function recordProgressionGraphRoot(
+  detail: ProgressionRecordRoot,
+  recordRoot: ProgressionGraphRootRead | undefined,
+  incoming: ProgressionGraphPageView | undefined,
+  incomingSettled: boolean,
+) {
+  return { kind: "record", detail, recordRoot, incoming, incomingSettled } as const;
+}
+
+export async function prepareRecordProgressionGraph(
+  client: QueryClient,
+  detail: ProgressionRecordRoot,
+) {
+  const { selected, artifact_generation: generation } = detail;
+  const [recordRoot, incoming] = await Promise.all([
+    client.fetchQuery(progressionGraphRootQuery(selected.record_key, generation)),
+    detail.progression
+      ? client.fetchQuery(
+          progressionGraphIncomingQuery(selected.record_key, generation),
+        )
+      : undefined,
+  ]);
+  return recordProgressionGraphRoot(
+    detail,
+    recordRoot,
+    incoming?.result.page,
+    !!incoming,
+  );
+}
+
+export function progressionConnectionsQuery(
+  client: QueryClient,
+  recordKey: string,
+  generation: string,
+  direction: ProgressionPathDirection,
+  scope?: ProgressionConnectionScope,
+) {
+  return infiniteQueryOptions({
+    meta: boundReferenceMeta(generation),
+    queryKey: ["progression", generation, recordKey, "connections", direction, scope],
+    initialPageParam: 0,
+    getNextPageParam: (page: ProgressionGraphPageView) => page.next_offset ?? undefined,
+    staleTime: Infinity,
+    retry: false,
+    queryFn: async ({ pageParam }) => {
+      const { result } = await client.fetchQuery(
+        progressionQuery(recordKey, generation, {
+          kind: "graph",
+          direction,
+          scope,
+          offset: pageParam,
+        }),
+      );
+      return result.page;
+    },
+  });
+}
+
+const recordConnectionSections = [
+  { direction: "incoming", scope: "declared_grants", heading: "Granted by" },
+  { direction: "outgoing", scope: "declared_grants", heading: "Grants" },
+  { direction: "outgoing", scope: "skill_grants", heading: "Skill training" },
+  { direction: "outgoing", scope: "companion_access", heading: "Companion access" },
+] as const;
+
+export function progressionConnectionSections(
+  family: ProgressionFamilyView | undefined,
+) {
+  return family?.kind === "other" || family?.kind === "archetype"
+    ? ([
+        { direction: "incoming", scope: "native_ancestry", heading: "Ancestry access" },
+        ...recordConnectionSections,
+      ] as const)
+    : recordConnectionSections;
+}
+
+export function progressionListQueries(
+  recordKey: string,
+  generation: string,
+  workspace: boolean,
+): {
+  overview: ReturnType<typeof progressionOverviewQuery>;
+  family: ReturnType<typeof progressionQuery<{ kind: "family" }>>;
+} {
+  return {
+    overview: progressionOverviewQuery(recordKey, generation, workspace),
+    family: progressionQuery(recordKey, generation, { kind: "family" }),
+  };
+}
+
+export function versatileHeritageFeatPools(
+  family: ProgressionFamilyView | undefined,
+  ancestryPools: ProgressionOverview["result"]["ancestry_feat_pools"],
+) {
+  if (family?.kind !== "heritage" || !family.versatile) return [];
+  return family.access_evidence.flatMap(({ trait_key, source, feat_levels }) => {
+    const pool = ancestryPools.find((candidate) => candidate.trait_key === trait_key);
+    return pool && feat_levels.length ? [{ ...pool, source, feat_levels }] : [];
+  });
 }
 
 export function progressionAccessQuery(
@@ -325,10 +442,6 @@ export function progressionResultsQuery(
   });
 }
 
-export function progressionFamilyQuery(recordKey: string, generation: string) {
-  return progressionQuery(recordKey, generation, { kind: "family" });
-}
-
 export function archetypeAdditionalDependentsQuery(
   recordKey: string,
   generation: string,
@@ -345,15 +458,16 @@ export async function prepareProgressionList(
   generation: string,
   rememberedLevel?: number | null,
   heritageLevels?: Readonly<Record<string, number | null>>,
-  workspace = false,
 ) {
-  const [familyView] = await Promise.all([
-    client.fetchQuery(progressionFamilyQuery(recordKey, generation)),
-    client.fetchQuery(progressionOverviewQuery(recordKey, generation, workspace)),
+  const queries = progressionListQueries(recordKey, generation, true);
+  const [familyView, overview] = await Promise.all([
+    client.fetchQuery(queries.family),
+    client.fetchQuery(queries.overview),
   ]);
   const family = familyView.result.contents;
+  const required: Promise<unknown>[] = [];
   if (family.kind === "archetype" && family.offered_levels.length > 0) {
-    await Promise.all([
+    required.push(
       client.fetchInfiniteQuery(
         archetypeAdditionalDependentsQuery(recordKey, generation),
       ),
@@ -366,26 +480,32 @@ export async function prepareProgressionList(
           rememberedLevel ?? null,
         ),
       ),
-    ]);
-    return;
-  }
-
-  const levelPool = familyFeatPool(family, rememberedLevel);
-  const pools = levelPool ? [levelPool] : [];
-  if (family.kind === "heritage" && family.versatile) {
-    for (const { trait_key, feat_levels } of family.access_evidence) {
+    );
+  } else {
+    const levelPool = familyFeatPool(family, rememberedLevel);
+    const pools = levelPool ? [levelPool] : [];
+    for (const { trait_key, feat_levels } of versatileHeritageFeatPools(
+      family,
+      overview.result.ancestry_feat_pools,
+    )) {
       const pool = familyFeatPool(
         { kind: "heritage_pool", trait_key, feat_levels },
         heritageLevels?.[trait_key],
       );
       if (pool) pools.push(pool);
     }
+    for (const pool of pools) {
+      required.push(
+        client.fetchInfiniteQuery(progressionAccessQuery(recordKey, generation, pool)),
+      );
+    }
   }
-  await Promise.all(
-    pools.map((pool) =>
-      client.fetchInfiniteQuery(progressionAccessQuery(recordKey, generation, pool)),
-    ),
-  );
+  for (const { direction, scope } of progressionConnectionSections(family)) {
+    void client.prefetchInfiniteQuery(
+      progressionConnectionsQuery(client, recordKey, generation, direction, scope),
+    );
+  }
+  await Promise.all(required);
 }
 
 export type RequirementOverview = Extract<

@@ -165,6 +165,49 @@ it("returns focus to the original trigger after dismissing a narrow reference dr
   }
 });
 
+it("returns a linked owner after the closing drawer releases focus", async () => {
+  let drawerHeading: HTMLElement | undefined;
+  const wasDrawerMountedAtReturn = vi.fn(() => drawerHeading?.isConnected);
+  function LinkedPreviewFlow() {
+    const preview = useRecordPreview();
+    return (
+      <>
+        <button
+          onClick={(event) =>
+            preview.openHelp(
+              {
+                definition_key: null,
+                destination: {
+                  kind: "record",
+                  navigation: detailFixture("actors:ghoul").selected,
+                },
+              },
+              event.currentTarget,
+              undefined,
+              wasDrawerMountedAtReturn,
+            )
+          }
+        >
+          Open linked reference
+        </button>
+        <RecordPreviewDrawer preview={preview} />
+      </>
+    );
+  }
+  render(
+    <ConfigProvider theme={{ token: { motion: false } }}>
+      <LinkedPreviewFlow />
+    </ConfigProvider>,
+    { wrapper: QueryWrapper },
+  );
+  fireEvent.click(screen.getByRole("button", { name: "Open linked reference" }));
+  drawerHeading = await screen.findByRole("heading", { name: "Ghoul" });
+  act(() => drawerHeading?.focus());
+  fireEvent.keyDown(drawerHeading, { key: "Escape", keyCode: 27 });
+  await waitFor(() => expect(wasDrawerMountedAtReturn).toHaveBeenCalledWith("return"));
+  expect(wasDrawerMountedAtReturn).toHaveReturnedWith(false);
+});
+
 it("bounds inline preview history and restores exact selected copy, landing, source link and scroll before final opener dismissal", () => {
   const { result } = renderHook(
     () => useRecordPreview(undefined, undefined, "inline"),

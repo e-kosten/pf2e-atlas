@@ -1,6 +1,6 @@
 //! Lifetime turn receipts and one current outgoing context; rules stay in app-service.
 use super::{
-    Encounter, EncounterTurnUpdate, EncounterWithParticipants, EncountersRead, EncountersWrite,
+    EncounterTurnUpdate, EncounterWithParticipants, EncountersRead, EncountersWrite,
     command_receipts, receipt_codec, storage,
 };
 use crate::{LocalStateError, LocalStateResult};
@@ -13,17 +13,23 @@ pub struct SavedOutgoingTurn {
     pub snapshot: EncounterWithParticipants,
     pub next_participant_key: Option<String>,
 }
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct EncounterTurnReceipt {
+    pub encounter_key: String,
+    pub boundary_key: String,
+}
+
 impl EncountersRead<'_> {
     pub fn advance_turn_receipt(
         &self,
-        encounter_ref: &str,
+        encounter_key: &str,
         request_id: &str,
         intent: &serde_json::Value,
-    ) -> LocalStateResult<Option<Encounter>> {
+    ) -> LocalStateResult<Option<EncounterTurnReceipt>> {
         recover_advance(
             self.connection,
             self.owner_id,
-            encounter_ref,
+            encounter_key,
             request_id,
             intent,
         )
@@ -51,40 +57,21 @@ impl EncountersRead<'_> {
     }
 }
 impl EncountersWrite<'_> {
-    pub fn advance_turn_receipt(
-        &self,
-        encounter_ref: &str,
-        request_id: &str,
-        intent: &serde_json::Value,
-    ) -> LocalStateResult<Option<Encounter>> {
-        recover_advance(
-            self.connection,
-            self.owner_id,
-            encounter_ref,
-            request_id,
-            intent,
-        )
-    }
     pub fn advance_turn_once(
         &self,
-        encounter_ref: &str,
+        encounter_key: &str,
         request_id: &str,
         intent: &serde_json::Value,
         expected_revision: i64,
         choose: impl FnOnce(&EncounterWithParticipants) -> LocalStateResult<(EncounterTurnUpdate, bool)>,
-    ) -> LocalStateResult<Option<Encounter>> {
+    ) -> LocalStateResult<Option<EncounterTurnReceipt>> {
         crate::atomic_action::run(self.connection, || {
-            if let Some(encounter) = recover_advance(
-                self.connection,
-                self.owner_id,
-                encounter_ref,
-                request_id,
-                intent,
-            )? {
-                return Ok(Some(encounter));
+            if let Some(receipt) = self.advance_turn_receipt(encounter_key, request_id, intent)? {
+                return Ok(Some(receipt));
             }
             let Some(mut snapshot) =
-                storage::get_with_participants(self.connection, self.owner_id, encounter_ref)?
+                storage::get_with_participants(self.connection, self.owner_id, encounter_key)?
+                    .filter(|snapshot| snapshot.encounter.encounter_key == encounter_key)
             else {
                 return Ok(None);
             };
@@ -131,13 +118,13 @@ impl EncountersWrite<'_> {
             storage::set_turn_state(
                 self.connection,
                 self.owner_id,
-                encounter_ref,
+                encounter_key,
                 update.turn.participant_key.as_deref(),
                 Some(update.turn.round_number),
             )?;
             if let Some(start) = update.start_event {
-                let current = storage::get(self.connection, self.owner_id, encounter_ref)?
-                    .ok_or_else(|| LocalStateError::EncounterNotFound(encounter_ref.into()))?;
+                let current = storage::get(self.connection, self.owner_id, encounter_key)?
+                    .ok_or_else(|| LocalStateError::EncounterNotFound(encounter_key.into()))?;
                 self.apply_claimed_condition_event(
                     &current.encounter_key,
                     &format!("start:{}", saved.boundary_key),
@@ -156,7 +143,10 @@ impl EncountersWrite<'_> {
             for change in &update.manual_trackers {
                 self.save_manual_tracker(&saved.snapshot.encounter.encounter_key, change)?;
             }
-            storage::get(self.connection, self.owner_id, encounter_ref)
+            Ok(Some(EncounterTurnReceipt {
+                encounter_key: saved.snapshot.encounter.encounter_key,
+                boundary_key: saved.boundary_key,
+            }))
         })
     }
 }
@@ -164,21 +154,23 @@ impl EncountersWrite<'_> {
 fn recover_advance(
     connection: &rusqlite::Connection,
     owner_id: i64,
-    encounter_ref: &str,
+    encounter_key: &str,
     request_id: &str,
     intent: &serde_json::Value,
-) -> LocalStateResult<Option<Encounter>> {
-    if command_receipts::recover(
+) -> LocalStateResult<Option<EncounterTurnReceipt>> {
+    command_receipts::recover(
         connection,
         owner_id,
-        encounter_ref,
+        encounter_key,
         command_receipts::Family::Turn,
         request_id,
         &[Some(intent)],
     )?
-    .is_none()
-    {
-        return Ok(None);
-    }
-    storage::get(connection, owner_id, encounter_ref)
+    .map(|receipt| {
+        Ok(EncounterTurnReceipt {
+            encounter_key: encounter_key.into(),
+            boundary_key: receipt.turn_boundary()?,
+        })
+    })
+    .transpose()
 }

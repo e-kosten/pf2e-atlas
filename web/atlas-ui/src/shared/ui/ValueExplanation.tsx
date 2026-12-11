@@ -19,6 +19,7 @@ export function ValueExplanation({
   content,
   title,
   iconOnly = false,
+  triggerId,
 }: {
   children: ReactNode;
   label: string;
@@ -27,13 +28,14 @@ export function ValueExplanation({
     | ((dismiss: () => void, returnFocus: (origin: HTMLElement) => void) => ReactNode);
   title?: ReactNode;
   iconOnly?: boolean;
+  triggerId?: string;
 }) {
   const { token } = theme.useToken();
   const [open, setOpen] = useState(false);
   const trigger = useRef<HTMLButtonElement>(null);
   const popup = useRef<HTMLDivElement>(null);
   const popupId = useId();
-  const triggerId = `${popupId}-trigger`;
+  const effectiveTriggerId = triggerId ?? `${popupId}-trigger`;
   const focusAtOpen = useRef<Element | null>(null);
   const close = () => {
     restoreOverlayFocus(trigger.current, popup.current);
@@ -56,7 +58,7 @@ export function ValueExplanation({
   };
   const triggerProps = {
     ref: trigger,
-    id: triggerId,
+    id: effectiveTriggerId,
     "aria-haspopup": "dialog",
     "aria-expanded": open,
     "aria-controls": open ? popupId : undefined,
@@ -112,7 +114,7 @@ export function ValueExplanation({
                     () =>
                       origin.isConnected
                         ? origin
-                        : origin.ownerDocument.getElementById(triggerId),
+                        : origin.ownerDocument.getElementById(effectiveTriggerId),
                     null,
                   );
                 },

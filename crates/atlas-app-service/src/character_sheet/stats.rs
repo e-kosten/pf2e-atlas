@@ -144,19 +144,6 @@ pub(super) fn statistics_context(sheet: &PathbuilderSheet) -> Vec<SheetGroupView
     statistics(sheet).into_context()
 }
 
-pub(super) fn comparison_sections(
-    sheet: &PathbuilderSheet,
-) -> AppServiceResult<Vec<SheetSectionView>> {
-    let identity = Identity::read(sheet, None)?;
-    let mut stats = statistics(sheet);
-    stats.defenses.extend(identity.resistances);
-    let mut details = identity.details.rows;
-    details.extend(identity.key_ability);
-    details.extend(identity.languages);
-    details.extend(identity.biography);
-    Ok(stats.sheet(details, "Other exported bonuses").into())
-}
-
 #[derive(Default)]
 pub(super) struct ImportChecks {
     pub(super) scores: [Option<i64>; 6],
@@ -363,60 +350,122 @@ pub(super) fn hp_row(
     row
 }
 
-fn statistics(sheet: &PathbuilderSheet) -> Checks {
-    let ability_values = ability_scores(sheet).map(|score| AttributeValue {
+pub(super) fn exported_attributes(sheet: &PathbuilderSheet) -> [AttributeValue; 6] {
+    ability_scores(sheet).map(|score| AttributeValue {
         score,
-        modifier: score.and_then(super::preparation::score_modifier),
-    });
+        modifier: score.and_then(preparation::score_modifier),
+    })
+}
+
+fn statistics(sheet: &PathbuilderSheet) -> Checks {
+    let attributes = exported_attributes(sheet);
     let hp = normalize::hit_point_inputs(sheet).map(|parts| {
         hp_row(
             parts,
-            super::preparation::imported_max_hp(sheet),
-            ability_values[2].modifier,
+            preparation::imported_max_hp(sheet),
+            attributes[2].modifier,
         )
     });
-    let vitals = defenses(sheet, hp);
+    let ExportedChecks {
+        skills,
+        saves,
+        lores,
+        bonuses,
+    } = exported_checks(sheet, attributes.map(|ability| ability.modifier));
+    Checks {
+        attributes,
+        defenses: defenses(sheet, hp),
+        saves: SAVES
+            .into_iter()
+            .zip(saves)
+            .filter_map(|((_, label, ability), saved)| Some(saved?.to_row(label, ability)))
+            .collect(),
+        skills: std::array::from_fn(|index| {
+            let (_, label, ability) = SKILLS[index];
+            skills[index]
+                .as_ref()
+                .map(|check| check.to_row(label, ability))
+        }),
+        lores: lores
+            .into_iter()
+            .map(|(name, check)| check.to_row(&lore_label(name), 3))
+            .collect(),
+        bonuses: bonuses
+            .into_iter()
+            .map(|(label, bonuses)| row(label, bonuses.into_iter().map(bonus_fact).collect()))
+            .collect(),
+    }
+}
+
+pub(super) struct ExportedChecks<'a> {
+    pub(super) skills: [Option<ExportedCheck<'a>>; SKILLS.len()],
+    pub(super) saves: [Option<ExportedCheck<'a>>; SAVES.len()],
+    pub(super) lores: Vec<(&'a str, ExportedCheck<'a>)>,
+    pub(super) bonuses: BTreeMap<&'a str, Vec<(&'a str, i64)>>,
+}
+
+pub(super) fn exported_checks(
+    sheet: &PathbuilderSheet,
+    modifiers: [Option<i64>; 6],
+) -> ExportedChecks<'_> {
     let mut labels = std::collections::HashSet::new();
     let ranks = value(&sheet.proficiencies);
-    let level = Some(sheet.level);
+    let mods = value(&sheet.mods);
+    let facts = |label: &str, ability: usize, rank| {
+        let modifier = modifiers[ability];
+        let (proficiency, base) =
+            preparation::check_components(Some(sheet.level), rank, modifier, false);
+        let bonuses =
+            known_bonuses(mods.and_then(|mods| mods.get(label)).and_then(value)).collect();
+        ExportedCheck {
+            rank,
+            modifier,
+            proficiency,
+            base,
+            bonuses,
+        }
+    };
     let mut prepare = |(key, label, ability): (&str, &str, usize)| {
-        let rank_value = ranks
+        let rank = ranks
             .and_then(|ranks| ranks.get(key))
             .and_then(value)
             .copied();
-        let entry = proficiency_row(sheet, label, level, rank_value, ability, &ability_values);
-        if entry.facts.is_empty() {
+        let entry = facts(label, ability, rank);
+        if rank.is_none() && entry.modifier.is_none() && entry.bonuses.is_empty() {
             return None;
         }
         labels.insert(label.to_owned());
         Some(entry)
     };
-    let skills = std::array::from_fn(|index| prepare(SKILLS[index]));
-    let saves = SAVES.into_iter().filter_map(prepare).collect();
-    let lores: Vec<_> = values(&sheet.lores)
+    let skills = SKILLS.map(&mut prepare);
+    let saves = SAVES.map(prepare);
+    let lores = values(&sheet.lores)
         .map(|(name, rank)| {
-            let label = if name.trim().is_empty() {
-                "Unnamed Lore".into()
-            } else {
-                format!("{name} Lore")
-            };
-            proficiency_row(sheet, &label, level, Some(*rank), 3, &ability_values)
+            let label = lore_label(name);
+            let check = facts(&label, 3, Some(*rank));
+            labels.insert(label);
+            (name.as_str(), check)
         })
         .collect();
-    labels.extend(lores.iter().map(|row| row.label.clone()));
-    let mut other_bonuses = Vec::new();
-    for (label, bonuses) in value(&sheet.mods).into_iter().flatten() {
-        if !labels.contains(label) {
-            other_bonuses.push(row(label, bonus_facts(value(bonuses))));
-        }
-    }
-    Checks {
-        attributes: ability_values,
-        defenses: vitals,
-        saves,
+    let bonuses = mods
+        .into_iter()
+        .flatten()
+        .filter(|(label, _)| !labels.contains(*label))
+        .map(|(label, bonuses)| (label.as_str(), known_bonuses(value(bonuses)).collect()))
+        .collect();
+    ExportedChecks {
         skills,
+        saves,
         lores,
-        bonuses: other_bonuses,
+        bonuses,
+    }
+}
+
+pub(super) fn lore_label(name: &str) -> String {
+    if name.trim().is_empty() {
+        "Unnamed Lore".into()
+    } else {
+        format!("{name} Lore")
     }
 }
 
@@ -455,56 +504,62 @@ pub(super) fn other_proficiency_ranks(
         .filter_map(|(key, score)| Some((key.as_str(), *value(score)?)))
 }
 
-fn proficiency_row(
-    sheet: &PathbuilderSheet,
-    label: &str,
-    level: Option<i64>,
-    rank_value: Option<i64>,
-    ability: usize,
-    abilities: &[AttributeValue; 6],
-) -> SheetRowView {
-    let mut facts = Vec::new();
-    let modifier = abilities[ability].modifier;
-    // The rank alone does not establish an untrained proficiency bonus.
-    // For example, Untrained Improvisation can contribute the character's level.
-    let (proficiency, base) =
-        super::preparation::check_components(level, rank_value, modifier, false);
-    if let Some(base) = base {
-        facts.push(role_fact(
-            SheetFactRole::BaseModifier,
-            "Base modifier",
-            format!("{base:+}"),
-        ));
+#[derive(PartialEq, Eq, PartialOrd, Ord)]
+pub(super) struct ExportedCheck<'a> {
+    rank: Option<i64>,
+    modifier: Option<i64>,
+    proficiency: Option<i64>,
+    base: Option<i64>,
+    bonuses: Vec<(&'a str, i64)>,
+}
+
+impl ExportedCheck<'_> {
+    fn to_row(&self, label: &str, ability: usize) -> SheetRowView {
+        let mut facts = Vec::new();
+        if let Some(base) = self.base {
+            facts.push(role_fact(
+                SheetFactRole::BaseModifier,
+                "Base modifier",
+                format!("{base:+}"),
+            ));
+        }
+        if let Some(rank_value) = self.rank {
+            facts.push(role_fact(SheetFactRole::Rank, "Rank", rank(rank_value)));
+        } else if self.modifier.is_some() {
+            facts.push(role_fact(SheetFactRole::Rank, "Rank", "Unavailable"));
+        }
+        if let Some(proficiency) = self.proficiency {
+            facts.push(fact_value("Proficiency", format!("{proficiency:+}")));
+        }
+        if let Some(modifier) = self.modifier {
+            facts.push(ability_modifier_fact(ability, modifier));
+        }
+        facts.extend(self.bonuses.iter().copied().map(bonus_fact));
+        let summary = self
+            .base
+            .or(self.modifier)
+            .map_or_else(|| "—".into(), |value| format!("{value:+}"));
+        compact_row(label, Some(summary), facts)
     }
-    if let Some(rank_value) = rank_value {
-        facts.push(role_fact(SheetFactRole::Rank, "Rank", rank(rank_value)));
-    } else if modifier.is_some() {
-        facts.push(role_fact(SheetFactRole::Rank, "Rank", "Unavailable"));
-    }
-    if let Some(proficiency) = proficiency {
-        facts.push(fact_value("Proficiency", format!("{proficiency:+}")));
-    }
-    if let Some(modifier) = modifier {
-        facts.push(ability_modifier_fact(ability, modifier));
-    }
-    let bonuses = value(&sheet.mods)
-        .and_then(|mods| mods.get(label))
-        .and_then(value);
-    facts.extend(bonus_facts(bonuses));
-    let summary = base
-        .or(modifier)
-        .map_or_else(|| "—".into(), |value| format!("{value:+}"));
-    compact_row(label, Some(summary), facts)
+}
+
+fn known_bonuses(
+    bonuses: Option<&std::collections::BTreeMap<String, ImportedField<i64>>>,
+) -> impl Iterator<Item = (&str, i64)> {
+    bonuses
+        .into_iter()
+        .flatten()
+        .filter_map(|(label, number)| Some((label.as_str(), *value(number)?)))
+}
+
+fn bonus_fact((label, number): (&str, i64)) -> SheetFactView {
+    fact_value(label, format!("{number:+}"))
 }
 
 fn bonus_facts(
     bonuses: Option<&std::collections::BTreeMap<String, ImportedField<i64>>>,
 ) -> Vec<SheetFactView> {
-    bonuses
-        .into_iter()
-        .flatten()
-        .filter_map(|(label, number)| signed(number).map(|number| fact_value(label, number)))
-        .collect()
+    known_bonuses(bonuses).map(bonus_fact).collect()
 }
 
 fn biography(field: &ImportedField<String>) -> Option<String> {
@@ -662,7 +717,7 @@ mod duplicate_lore_tests {
     use super::*;
 
     #[test]
-    fn duplicate_lore_preserves_one_reported_bonus_and_its_raw_comparison_values() {
+    fn duplicate_lore_preserves_one_reported_bonus_and_its_raw_cli_values() {
         let source = serde_json::json!({
             "build": {"name":"Atlas","level":4,"abilities":{"int":14},
                 "lores":[["Archives",2],["Archives",4]],
@@ -695,17 +750,12 @@ mod duplicate_lore_tests {
         assert_eq!(group.rows[0].facts[0].label, "Item bonus");
         assert_eq!(group.rows[0].facts[0].value, "+1");
         assert!(group.rows[0].facts[0].role.is_none());
-        let reports = comparison_sections(&sheet).unwrap();
-        let compared = reports
-            .iter()
-            .flat_map(|section| &section.groups)
-            .find(|group| group.label == "Lore")
-            .unwrap();
-        assert!(compared.rows.iter().all(|row| {
+        let cli = statistics(&sheet).lores;
+        assert_eq!(cli.len(), 2);
+        assert!(cli.iter().all(|row| {
             row.facts
                 .iter()
                 .any(|fact| fact.label == "Item bonus" && fact.value == "+1")
         }));
-        assert_eq!(statistics(&sheet).lores, compared.rows);
     }
 }

@@ -436,7 +436,7 @@ fn pathbuilder_reconciles_checked_grants_inventory_state_and_reported_bonuses() 
     assert_eq!(details[subtotal].label, "Verified subtotal");
     assert_eq!(details[subtotal].value, "+9");
     let equipment = &details[subtotal + 1];
-    assert_eq!(equipment.role, Some(SheetFactRole::State));
+    assert_eq!(equipment.role, Some(SheetFactRole::Sentence));
     assert_eq!(
         equipment.navigation.as_ref().unwrap().target.record_key,
         "equipment-srd:modGear000000001"
@@ -636,6 +636,87 @@ fn shared_slug_uncertainty_can_replace_a_different_modifier_type() {
     assert_eq!(
         skill(&sheet, "Acrobatics").summary_value.as_deref(),
         Some("+7")
+    );
+}
+
+#[test]
+fn unresolved_modifiers_can_change_the_total_together() {
+    let baseline = feat(
+        "Steady practice",
+        json!([{"key":"FlatModifier","selector":"acrobatics","type":"proficiency","value":4}]),
+    );
+    let mut worn = gear(
+        "Worn item",
+        "wornshoes",
+        json!({"carryType":"worn","inSlot":true,"invested":true}),
+        2,
+    );
+    worn["system"]["rules"][0]["slug"] = json!("shared");
+    let mut replacement = gear(
+        "First unplaced item",
+        "wornshoes",
+        json!({"invested":true}),
+        6,
+    );
+    replacement["system"]["rules"][0]["slug"] = json!("shared");
+    replacement["system"]["rules"][0]["type"] = json!("proficiency");
+    let other = gear(
+        "Second unplaced item",
+        "wornshoes",
+        json!({"invested":true}),
+        2,
+    );
+
+    for one in [replacement.clone(), other.clone()] {
+        let sheet = authored(vec![baseline.clone(), worn.clone(), one], Some(5), 1);
+        assert_eq!(
+            skill(&sheet, "Acrobatics").summary_value.as_deref(),
+            Some("+10")
+        );
+    }
+    let mut equipped = [replacement.clone(), other.clone()];
+    for item in &mut equipped {
+        item["system"]["equipped"] = json!({"carryType":"worn","inSlot":true,"invested":true});
+    }
+    let confirmed = authored(
+        vec![
+            baseline.clone(),
+            worn.clone(),
+            equipped[0].clone(),
+            equipped[1].clone(),
+        ],
+        Some(5),
+        1,
+    );
+    assert_eq!(
+        skill(&confirmed, "Acrobatics").summary_value.as_deref(),
+        Some("+12")
+    );
+
+    let mut weak = other.clone();
+    weak["system"]["rules"][0]["type"] = json!("proficiency");
+    weak["system"]["rules"][0]["value"] = json!(1);
+    let unaffected = authored(
+        vec![baseline.clone(), worn.clone(), replacement.clone(), weak],
+        Some(5),
+        1,
+    );
+    assert_eq!(
+        skill(&unaffected, "Acrobatics").summary_value.as_deref(),
+        Some("+10")
+    );
+
+    let sheet = authored(vec![baseline, worn, replacement, other], Some(5), 1);
+    let acrobatics = skill(&sheet, "Acrobatics");
+    assert_eq!(acrobatics.summary_value.as_deref(), Some("+10 subtotal"));
+    assert_eq!(
+        acrobatics
+            .facts
+            .iter()
+            .filter(|fact| fact.role == Some(SheetFactRole::Sentence))
+            .map(|fact| fact.value.as_str())
+            .collect::<Vec<_>>(),
+        ["First unplaced item", "Second unplaced item"],
     );
 }
 

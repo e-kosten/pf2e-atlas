@@ -171,11 +171,14 @@ describe("source-backed API transport", () => {
     });
     expect(fetchMock.mock.calls[0][0]).toBe("/api/encounters/ambush/turn-review");
     expect(fetchMock.mock.calls[0][1].method).toBeUndefined();
-    respond({ encounter_key: "ambush" });
-    await advanceEncounterTurn("ambush", {
-      request_id: "advance",
-      expected_revision: review.expected_revision,
-    });
+    const committed = { encounter_key: "ambush", boundary_key: "turn_first" };
+    respond(committed);
+    await expect(
+      advanceEncounterTurn("ambush", {
+        request_id: "advance",
+        expected_revision: review.expected_revision,
+      }),
+    ).resolves.toEqual(committed);
     expect(fetchMock.mock.calls[1][0]).toBe("/api/encounters/ambush/advance");
     expect(fetchMock.mock.calls[1][1].method).toBe("POST");
     expect(JSON.parse(fetchMock.mock.calls[1][1].body)).toEqual({

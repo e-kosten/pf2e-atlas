@@ -67,9 +67,9 @@ Existing-encounter mutations return a durable receipt containing the encounter
 key. They do not hydrate reference presentation after commit. Create and delete
 retain their identity receipts. Saved-list import reuses already resolved
 reference summaries when composing its receipt. Additions retain the canonical
-encounter key resolved before source work, rather than resolving a mutable slug
-again at write time. Reads independently hydrate current presentation; a failed
-read cannot turn a committed write into a failed write.
+encounter key resolved before source work. Pathbuilder additions also check
+that key for a matching receipt after failed reference preparation. Reads
+hydrate current presentation independently of committed writes.
 
 Encounter detail and edit routes share one route-local mutation owner. It keeps
 controls pending through the write and canonical-key refresh, updates the route
@@ -198,16 +198,19 @@ The transaction saves outgoing context with original participant, round and cond
 source/episode identities. Reference hydration never follows a committed timing write
 inside the command.
 
-The browser advances first, then presents one optional notification for the turn
-just completed. Every close path finishes the notification without changing HP,
+The browser uses the committed boundary key returned by Next turn to present one
+optional notification for that advance. A failed read retains the key so retrying
+the canonical refresh or the review cannot repeat the turn write. Every close path finishes the notification without changing HP,
 conditions or initiative. There is no pending-reminder queue or acknowledgment.
 Only the latest completed boundary supports guarded actions while its notification
 is open; advancing again supersedes it. Compact Next-turn receipts retain every
 request, intent and boundary identity for the encounter lifetime. One separate
 current snapshot retains frozen context, even when no review is needed; a newer
 boundary always supersedes the previous one. Reset/rest clears that context while
-preserving receipts. Retry recovery precedes source/revision guards and returns
-the current canonical encounter receipt. Intent reuse remains an error. Receipt,
+preserving receipts. Retry recovery precedes source and revision guards. An advance
+that fails preparation checks again for a matching concurrent commit against the
+same owned encounter key. Both original and recovered responses identify the original
+boundary even after its review is superseded. Intent reuse remains an error. Receipt,
 context replacement and gameplay changes commit in one action. ADR0055 owns the
 shared condition rules used by these actions.
 A condition duration stores one amount and its unit. For rounds the amount is

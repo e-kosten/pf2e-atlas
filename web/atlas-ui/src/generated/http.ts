@@ -1043,6 +1043,11 @@ export interface AdvanceEncounterTurnRequest {
   request_id: string;
 }
 
+export interface AdvanceEncounterTurnView {
+  boundary_key: string;
+  encounter_key: string;
+}
+
 export interface AmmunitionReferenceView {
   maximum_uses: NumberFactView;
   source_uses: NumberFactView;
@@ -1577,6 +1582,74 @@ export interface CharacterMutationView {
   character_key: string;
 }
 
+export type SheetCastingMode = typeof SheetCastingMode[keyof typeof SheetCastingMode];
+
+
+export const SheetCastingMode = {
+  prepared: 'prepared',
+  flexible: 'flexible',
+  spontaneous: 'spontaneous',
+  innate: 'innate',
+  focus: 'focus',
+  other: 'other',
+} as const;
+
+export interface SheetFactNavigationView {
+  artifact_generation: string;
+  target: RecordNavigationView;
+}
+
+export type SheetFactRole = typeof SheetFactRole[keyof typeof SheetFactRole];
+
+
+export const SheetFactRole = {
+  quantity: 'quantity',
+  state: 'state',
+  sentence: 'sentence',
+  category: 'category',
+  choice: 'choice',
+  acquired_level: 'acquired_level',
+  item_definition: 'item_definition',
+  primary: 'primary',
+  rank: 'rank',
+  recorded_rank: 'recorded_rank',
+  base_modifier: 'base_modifier',
+} as const;
+
+export interface SheetFactView {
+  display_value?: string;
+  label: string;
+  navigation?: SheetFactNavigationView;
+  note?: string;
+  role?: SheetFactRole;
+  value: string;
+}
+
+export type SheetTotalBasis = typeof SheetTotalBasis[keyof typeof SheetTotalBasis];
+
+
+export const SheetTotalBasis = {
+  prepared: 'prepared',
+  base: 'base',
+  imported: 'imported',
+} as const;
+
+export interface SheetTotalView {
+  basis: SheetTotalBasis;
+  value: number;
+}
+
+export interface SheetCastingStatisticView {
+  facts: SheetFactView[];
+  occurrence_id: string;
+  total: SheetTotalView;
+}
+
+export interface SheetCastingStatisticsView {
+  attack?: SheetCastingStatisticView;
+  dc?: SheetCastingStatisticView;
+}
+
 export type SheetGroupKind = typeof SheetGroupKind[keyof typeof SheetGroupKind];
 
 
@@ -1602,36 +1675,6 @@ export const SheetGroupKind = {
 export interface SheetEquipmentSummaryView {
   identity?: string;
   properties?: string;
-}
-
-export interface SheetFactNavigationView {
-  artifact_generation: string;
-  target: RecordNavigationView;
-}
-
-export type SheetFactRole = typeof SheetFactRole[keyof typeof SheetFactRole];
-
-
-export const SheetFactRole = {
-  quantity: 'quantity',
-  state: 'state',
-  category: 'category',
-  choice: 'choice',
-  acquired_level: 'acquired_level',
-  item_definition: 'item_definition',
-  primary: 'primary',
-  rank: 'rank',
-  recorded_rank: 'recorded_rank',
-  base_modifier: 'base_modifier',
-} as const;
-
-export interface SheetFactView {
-  display_value?: string;
-  label: string;
-  navigation?: SheetFactNavigationView;
-  note?: string;
-  role?: SheetFactRole;
-  value: string;
 }
 
 export interface SheetGrantView {
@@ -1670,16 +1713,33 @@ export interface SheetRowView {
   summary_value?: string;
 }
 
+export type SheetSpellCapacityKind = typeof SheetSpellCapacityKind[keyof typeof SheetSpellCapacityKind];
+
+
+export const SheetSpellCapacityKind = {
+  slots: 'slots',
+  cantrip_preparations: 'cantrip_preparations',
+} as const;
+
+export interface SheetInnateUsesView {
+  /** @minimum 0 */
+  maximum?: number;
+  /** @minimum 0 */
+  remaining?: number;
+}
+
 export interface SheetSpellView {
   ability_key?: string;
   /** @minimum 0 */
   count: number;
   expended?: boolean;
+  innate_uses?: SheetInnateUsesView;
   label: string;
   navigation?: RecordNavigationView;
 }
 
 export interface SheetSpellRankView {
+  capacity_kind?: SheetSpellCapacityKind;
   known: SheetSpellView[];
   label: string;
   prepared: SheetSpellView[];
@@ -1688,6 +1748,8 @@ export interface SheetSpellRankView {
 }
 
 export interface SheetGroupView {
+  casting_mode?: SheetCastingMode;
+  casting_statistics?: SheetCastingStatisticsView;
   container_id?: string;
   kind?: SheetGroupKind;
   label: string;
@@ -1712,20 +1774,6 @@ export const SheetSectionKind = {
 export interface SheetSectionView {
   groups: SheetGroupView[];
   kind: SheetSectionKind;
-}
-
-export type SheetTotalBasis = typeof SheetTotalBasis[keyof typeof SheetTotalBasis];
-
-
-export const SheetTotalBasis = {
-  prepared: 'prepared',
-  base: 'base',
-  imported: 'imported',
-} as const;
-
-export interface SheetTotalView {
-  basis: SheetTotalBasis;
-  value: number;
 }
 
 export interface SheetShieldView {
@@ -6118,6 +6166,8 @@ export type ProgressionRead = {
 } | {
   kind: 'prerequisites';
 } | {
+  kind: 'graph_root';
+} | {
   exclude_archetype_offers?: boolean;
   kind: 'required_by';
   /** @minimum 0 */
@@ -6168,6 +6218,10 @@ export type ProgressionResult = ProgressionOverviewView & {
 } | {
   kind: 'prerequisites';
   prerequisites: ProgressionRequirementView[];
+} | {
+  kind: 'graph_root';
+  prerequisites: ProgressionRequirementView[];
+  workspace_header: ProgressionWorkspaceHeaderView;
 } | {
   kind: 'required_by';
   page: ProgressionPageView;
@@ -8066,7 +8120,7 @@ export const getAdvanceEncounterTurnUrl = (encounterRef: string,) => {
 }
 
 export const advanceEncounterTurn = async (encounterRef: string,
-    advanceEncounterTurnRequest: AdvanceEncounterTurnRequest, options?: Parameters<typeof fetchGenerated>[1]): Promise<EncounterMutationView> => {
+    advanceEncounterTurnRequest: AdvanceEncounterTurnRequest, options?: Parameters<typeof fetchGenerated>[1]): Promise<AdvanceEncounterTurnView> => {
 
     const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
     if (!h) return {};
@@ -8082,7 +8136,7 @@ export const advanceEncounterTurn = async (encounterRef: string,
     }
     return headers;
   };
-return fetchGenerated<EncounterMutationView>(getAdvanceEncounterTurnUrl(encounterRef),
+return fetchGenerated<AdvanceEncounterTurnView>(getAdvanceEncounterTurnUrl(encounterRef),
   {
     ...options,
     method: 'POST',

@@ -131,7 +131,7 @@ pub(in crate::character_sheet) fn collect(
         } else {
             continue;
         };
-        if matches!(entry.placement, owned::Placement::Feat(acquired) if level.is_none_or(|level| acquired > level))
+        if matches!(entry.placement, owned::Placement::Feat(acquired) if level.zip(acquired).is_none_or(|(level, acquired)| acquired > level))
         {
             continue;
         }

@@ -56,9 +56,16 @@ fn validate_request(family: Family, id: &str, intent: &serde_json::Value) -> Loc
 
 pub(super) struct StoredReceipt {
     payload: Option<String>,
+    turn_boundary: Option<String>,
 }
 
 impl StoredReceipt {
+    pub(super) fn turn_boundary(self) -> LocalStateResult<String> {
+        self.turn_boundary.ok_or_else(|| {
+            LocalStateError::IncompatibleSchema("turn receipt has no boundary".into())
+        })
+    }
+
     pub(super) fn pc_addition(self) -> LocalStateResult<super::PcAdditionReceipt> {
         let payload = self.payload.ok_or_else(|| {
             LocalStateError::IncompatibleSchema("PC addition receipt has no payload".into())
@@ -84,22 +91,25 @@ pub(super) fn recover(
     for intent in intents.iter().flatten() {
         validate_request(family, request_id, intent)?;
     }
-    let row: Option<(String, Option<String>)> = connection
+    let row: Option<(String, Option<String>, Option<String>)> = connection
         .query_row(
-            "SELECT r.intent_json,r.receipt_json FROM encounter_command_receipts r
+            "SELECT r.intent_json,r.receipt_json,r.boundary_key FROM encounter_command_receipts r
              JOIN encounters e ON e.id=r.encounter_id
-             WHERE (e.encounter_key=?1 OR (?2='turn' AND e.slug=?1))
+             WHERE e.encounter_key=?1
                AND r.family=?2 AND r.request_id=?3 AND e.owner_id=?4",
             params![encounter_ref, family.as_str(), request_id, owner_id],
-            |row| Ok((row.get(0)?, row.get(1)?)),
+            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
         )
         .optional()?;
-    row.map(|(saved, payload)| {
+    row.map(|(saved, payload, turn_boundary)| {
         let saved: serde_json::Value = serde_json::from_str(&saved)?;
         if !intents.iter().flatten().any(|intent| **intent == saved) {
             return Err(family.conflict());
         }
-        Ok(StoredReceipt { payload })
+        Ok(StoredReceipt {
+            payload,
+            turn_boundary,
+        })
     })
     .transpose()
 }

@@ -58,11 +58,7 @@ pub(super) struct Checks {
 }
 
 impl Checks {
-    pub(super) fn sheet(
-        self,
-        mut details: Vec<SheetRowView>,
-        bonuses_label: &str,
-    ) -> [SheetSectionView; 2] {
+    pub(super) fn sheet(self, mut details: Vec<SheetRowView>) -> [SheetSectionView; 2] {
         let skills = SKILLS
             .into_iter()
             .zip(self.skills)
@@ -105,7 +101,7 @@ impl Checks {
                     ),
                     typed_group(SheetGroupKind::Skills, "Skills", skills),
                     typed_group(SheetGroupKind::Lore, "Lore", lores),
-                    group(bonuses_label, self.bonuses),
+                    group("Pathbuilder reported modifiers", self.bonuses),
                 ],
             ),
             section(

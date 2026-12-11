@@ -325,6 +325,7 @@ function useEncounterMutationState<View extends EncounterSettingsView>(
       command: EncounterMutationCommand,
     ): Promise<
       | import("../../generated/atlas").EncounterMutationView
+      | import("../../generated/atlas").AdvanceEncounterTurnView
       | import("../../generated/atlas").InitiativeRollView
       | import("../../generated/atlas").PersistentRecoveryResultView
       | import("../../generated/atlas").PersistentDamageResultView

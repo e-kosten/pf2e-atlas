@@ -51,7 +51,6 @@ import type {
 } from "../../generated/atlas";
 import {
   isArtifactGenerationChanged,
-  boundReferenceMeta,
   useRejectedReferenceGeneration,
 } from "../queries/referenceQueries";
 import { LoadingStatus, useDelayedLoading } from "../ui/LoadingStatus";
@@ -93,12 +92,14 @@ import {
   familyFeatLevels,
   familyFeatPool,
   progressionLevel,
-  progressionOverviewQuery,
   type ProgressionRecordRoot,
   progressionResultsQuery,
   progressionAccessQuery,
   prepareProgressionList,
-  progressionFamilyQuery,
+  progressionListQueries,
+  progressionConnectionsQuery,
+  progressionConnectionSections,
+  versatileHeritageFeatPools,
   archetypeAdditionalDependentsQuery,
   progressionQuery,
   type HeritageFeatPool,
@@ -489,7 +490,6 @@ function RecordProgressionContent({
             generation,
             view.featLevel,
             view.heritageLevels,
-            true,
           ),
       );
     } else if (next === mode) {
@@ -623,13 +623,6 @@ function withPrerequisites(
   return { ...context, shownPrerequisiteKeys };
 }
 
-const connectionSections = [
-  { direction: "incoming", scope: "declared_grants", heading: "Granted by" },
-  { direction: "outgoing", scope: "declared_grants", heading: "Grants" },
-  { direction: "outgoing", scope: "skill_grants", heading: "Skill training" },
-  { direction: "outgoing", scope: "companion_access", heading: "Companion access" },
-] as const;
-
 function ProgressionList({
   selection,
   featLevel,
@@ -649,17 +642,13 @@ function ProgressionList({
   const dependentsId = useId();
   const accessId = useId();
   const heritageAccessId = useId();
-  const overview = useQuery(
-    progressionOverviewQuery(
-      selection.record_key,
-      context.generation,
-      Boolean(context.workspace),
-    ),
+  const reads = progressionListQueries(
+    selection.record_key,
+    context.generation,
+    Boolean(context.workspace),
   );
-  const family = useQuery({
-    ...progressionFamilyQuery(selection.record_key, context.generation),
-    enabled: Boolean(context.workspace),
-  });
+  const overview = useQuery(reads.overview);
+  const family = useQuery({ ...reads.family, enabled: Boolean(context.workspace) });
   const familyValue = context.workspace ? family.data?.result.contents : undefined;
   const archetype = familyValue?.kind === "archetype" ? familyValue : undefined;
   const additionalDependents = Boolean(archetype?.offered_levels.length);
@@ -701,11 +690,7 @@ function ProgressionList({
   } = data.result;
   const versatile =
     familyValue?.kind === "heritage" && familyValue.versatile ? familyValue : undefined;
-  const heritagePools =
-    versatile?.access_evidence.flatMap(({ trait_key, source, feat_levels }) => {
-      const pool = ancestryPools.find((pool) => pool.trait_key === trait_key);
-      return pool && feat_levels.length ? [{ ...pool, source, feat_levels }] : [];
-    }) ?? [];
+  const heritagePools = versatileHeritageFeatPools(familyValue, ancestryPools);
   const shownDependents = additionalDependents
     ? extra.data?.pages[0]?.page
     : dependents;
@@ -878,42 +863,31 @@ function ProgressionList({
             </ul>
           )}
       {!archetype && available}
-      {context.workspace ? (
-        <>
-          {(familyValue?.kind === "other" || archetype) && (
+      {context.workspace
+        ? progressionConnectionSections(familyValue).map(
+            ({ direction, scope, heading }) => (
+              <RecordConnections
+                key={heading}
+                direction={direction}
+                scope={scope}
+                heading={heading}
+                selection={selection}
+                context={root}
+              />
+            ),
+          )
+        : (["incoming", "outgoing"] as const).map((direction) => (
             <RecordConnections
-              direction="incoming"
-              scope="native_ancestry"
-              heading="Ancestry access"
-              selection={selection}
-              context={root}
-            />
-          )}
-          {connectionSections.map(({ direction, scope, heading }) => (
-            <RecordConnections
-              key={heading}
+              key={direction}
+              first={direction === "incoming" ? incoming : outgoing}
               direction={direction}
-              scope={scope}
-              heading={heading}
               selection={selection}
               context={root}
+              hasGrantPool={accessPools.some(
+                ({ kind }) => kind === "fixed_grants" || kind === "class_features",
+              )}
             />
           ))}
-        </>
-      ) : (
-        (["incoming", "outgoing"] as const).map((direction) => (
-          <RecordConnections
-            key={direction}
-            first={direction === "incoming" ? incoming : outgoing}
-            direction={direction}
-            selection={selection}
-            context={root}
-            hasGrantPool={accessPools.some(
-              ({ kind }) => kind === "fixed_grants" || kind === "class_features",
-            )}
-          />
-        ))
-      )}
     </>
   );
 
@@ -1355,33 +1329,16 @@ function RecordConnections({
   const headingId = useId();
   const key = selection.record_key;
   const client = useQueryClient();
-  const queryKey = [
-    "progression",
-    context.generation,
+  const options = progressionConnectionsQuery(
+    client,
     key,
-    "connections",
+    context.generation,
     direction,
     scope,
-  ];
+  );
   const query = useInfiniteQuery({
-    meta: boundReferenceMeta(context.generation),
-    queryKey,
-    initialPageParam: 0,
+    ...options,
     initialData: first ? { pages: [first], pageParams: [0] } : undefined,
-    getNextPageParam: (page) => page.next_offset ?? undefined,
-    staleTime: Infinity,
-    retry: false,
-    queryFn: async ({ pageParam }) => {
-      const { result } = await client.fetchQuery(
-        progressionQuery(key, context.generation, {
-          kind: "graph",
-          direction,
-          scope,
-          offset: pageParam,
-        }),
-      );
-      return result.page;
-    },
   });
   const links =
     query.data?.pages.flatMap((page) => {
@@ -1413,7 +1370,7 @@ function RecordConnections({
   return (
     <section
       aria-labelledby={heading ? headingId : undefined}
-      data-progression-pages={JSON.stringify(queryKey)}
+      data-progression-pages={JSON.stringify(options.queryKey)}
       className={compactConnections ? "record-progression__compact-rows" : undefined}
     >
       <SectionHeading id={heading ? headingId : undefined}>

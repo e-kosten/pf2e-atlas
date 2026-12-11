@@ -285,6 +285,130 @@ async fn sheet_keeps_specific_proficiencies_and_companion_occurrences_distinct()
 }
 
 #[tokio::test]
+async fn imported_casting_base_statistics_match_preview_and_saved_sheet() {
+    let fixture = Fixture::new();
+    let raw = json!({"success":true,"build":{
+        "name":"Casting wire example","level":20,"abilities":{"int":24,"cha":18},
+        "feats":[],"specials":[],
+        "proficiencies":{"occult":8},"focusPoints":2,
+        "focus":{"occult":{
+            "int":{"abilityBonus":7,"proficiency":8,"itemBonus":1,"focusSpells":["Life Boost"]},
+            "cha":{"abilityBonus":3,"proficiency":8,"focusSpells":["Nudge Fate"]}
+        }},
+        "spellCasters":[
+            {"name":"Witch","magicTradition":"occult","ability":"int","proficiency":8,
+             "spellcastingType":"prepared","spells":[{"spellLevel":1,"list":["Force Barrage"]}]},
+            {"name":"Innate","magicTradition":"occult","ability":"cha","proficiency":2,
+             "spellcastingType":"innate","spells":[{"spellLevel":1,"list":["Charm"]}]}
+        ]
+    }})
+    .to_string();
+    let (status, preview) = fixture
+        .json(
+            Method::POST,
+            "/api/characters/pathbuilder/preview",
+            Some(json!({"json":raw})),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{preview}");
+    let saved = fixture
+        .service
+        .save_pathbuilder_pc(SavePathbuilderPcRequest {
+            request_id: "casting-wire".into(),
+            json: raw,
+            expected_artifact_generation: preview["artifact_generation"].as_str().unwrap().into(),
+            character_key: None,
+            expected_character_revision: None,
+            party: None,
+            rule_links: Default::default(),
+        })
+        .unwrap();
+    let (status, read) = fixture
+        .json(
+            Method::GET,
+            &format!("/api/characters/{}/sheet", saved.character_key),
+            None,
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    let magic = |body: &serde_json::Value| {
+        body["sheet"]["sections"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|section| section["kind"] == "magic")
+            .unwrap()["groups"]
+            .clone()
+    };
+    assert_eq!(magic(&preview), magic(&read));
+    let groups = magic(&read);
+    let groups = groups.as_array().unwrap();
+    let witch = &groups[1]["casting_statistics"];
+    assert_eq!(witch["attack"]["total"], json!({"value":35,"basis":"base"}));
+    assert_eq!(
+        witch["attack"]["facts"],
+        json!([
+            {"label":"Intelligence","value":"+7"},
+            {"label":"Proficiency","value":"+28"}
+        ])
+    );
+    assert_eq!(witch["dc"]["total"], json!({"value":45,"basis":"base"}));
+    assert_eq!(
+        witch["dc"]["facts"][0],
+        json!({"label":"Base DC","value":"10"})
+    );
+    assert_ne!(
+        witch["attack"]["occurrence_id"],
+        witch["dc"]["occurrence_id"]
+    );
+    let innate = &groups[2];
+    assert_eq!(
+        innate["casting_statistics"]["attack"]["total"],
+        json!({"value":32,"basis":"base"})
+    );
+    assert_eq!(
+        innate["casting_statistics"]["dc"]["total"],
+        json!({"value":42,"basis":"base"})
+    );
+    assert_eq!(
+        innate["casting_statistics"]["attack"]["facts"],
+        json!([
+            {"label":"Charisma","value":"+4"}, {"label":"Proficiency","value":"+28"}
+        ])
+    );
+    assert!(
+        innate["rows"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|row| { row["label"] == "Proficiency" && row["summary_value"] == "Legendary" })
+    );
+    let focus = |attribute| {
+        groups
+            .iter()
+            .find(|group| {
+                group["casting_mode"] == "focus"
+                    && group["rows"].as_array().unwrap().iter().any(|row| {
+                        row["label"] == "Casting attribute" && row["summary_value"] == attribute
+                    })
+            })
+            .unwrap()
+    };
+    assert!(focus("Charisma").get("casting_statistics").is_none());
+    assert_eq!(
+        focus("Intelligence")["casting_statistics"]["dc"]["total"]["value"],
+        45
+    );
+    assert!(
+        focus("Intelligence")["rows"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|row| { row["label"] == "Item bonus" && row["summary_value"] == "+1" })
+    );
+}
+
+#[tokio::test]
 async fn sheet_wire_preserves_layout_roles_and_omits_absent_optional_fields() {
     let fixture = Fixture::new();
     let raw = json!({"success":true,"build":{
@@ -770,6 +894,21 @@ async fn public_pregen_sheet_is_opt_in_and_bound_to_the_root_and_generation() {
                     .as_array()
                     .unwrap()
             };
+            let divine = magic["groups"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|group| group["label"] == "Fern Divine Magic")
+                .unwrap();
+            assert_eq!(divine["casting_mode"], "prepared");
+            assert!(divine["rows"][0]["navigation"].is_object());
+            assert!(
+                !divine["rows"][0]["facts"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .any(|fact| fact["label"] == "DC" || fact["label"] == "Attack")
+            );
             let spell_ranks = ranks_for("Fern Divine Magic");
             let ranks: Vec<_> = spell_ranks
                 .iter()
@@ -794,6 +933,7 @@ async fn public_pregen_sheet_is_opt_in_and_bound_to_the_root_and_generation() {
             assert_eq!(flexible[0]["remaining_slots"], 1);
             let innate = ranks_for("Fern Innate Magic");
             assert!(innate[0].get("remaining_slots").is_none());
+            assert!(innate[0].get("capacity_kind").is_none());
             let known = innate[0]["known"].as_array().unwrap();
             for (label, expended) in [
                 ("Fern Spent Innate", Some(true)),
@@ -805,6 +945,15 @@ async fn public_pregen_sheet_is_opt_in_and_bound_to_the_root_and_generation() {
                     spell.get("expended").and_then(serde_json::Value::as_bool),
                     expended
                 );
+                match label {
+                    "Fern Spent Innate" => {
+                        assert_eq!(spell["innate_uses"], json!({"maximum":1,"remaining":0}))
+                    }
+                    "Fern Ready Innate" => {
+                        assert_eq!(spell["innate_uses"], json!({"maximum":2,"remaining":1}))
+                    }
+                    _ => assert_eq!(spell["innate_uses"], json!({"maximum":1})),
+                }
             }
             let preparations = authored_slot["prepared"].as_array().unwrap();
             assert_eq!(preparations.len(), 2);
@@ -1196,7 +1345,7 @@ async fn skill_uncertainty_names_link_only_to_one_exact_checked_item() {
             .as_array()
             .unwrap()
             .iter()
-            .find(|fact| fact["role"] == "state")
+            .find(|fact| fact["role"] == "sentence")
             .unwrap()
     }
 

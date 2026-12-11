@@ -376,7 +376,7 @@ export async function getEncounterTurnReview(
 export async function advanceEncounterTurn(
   encounterRef: string,
   request: import("../generated/atlas").AdvanceEncounterTurnRequest,
-): Promise<EncounterMutationView> {
+): Promise<import("../generated/atlas").AdvanceEncounterTurnView> {
   return http.advanceEncounterTurn(encounterRef, checkRequest(request), {
     intent: "action",
   });

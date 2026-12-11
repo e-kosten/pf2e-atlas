@@ -392,7 +392,8 @@ fn validate_import(
     reference: &PcReference,
     source: &PathbuilderSource,
 ) -> LocalStateResult<()> {
-    let authored = source.verify_reference(reference)?;
+    source.verify_reference(reference)?;
+    let authored = source.authored();
     if name.trim() != authored.name || level != authored.level {
         return Err(LocalStateError::InvalidParty(
             "Saved character does not match the new Pathbuilder export.",

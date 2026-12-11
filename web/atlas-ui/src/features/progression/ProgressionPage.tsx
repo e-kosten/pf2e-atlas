@@ -65,7 +65,11 @@ import { ReferenceHelpHost } from "../../shared/records/ReferenceHelpHost";
 import {
   progressionNeedsReload,
   prepareProgressionList,
-  progressionQuery,
+  prepareRecordProgressionGraph,
+  progressionGraphIncomingQuery,
+  progressionGraphRootQuery,
+  type ProgressionGraphRootRead,
+  type ProgressionOverview,
   progressionOverviewQuery,
   type ProgressionRecordRoot,
   requirementOverviewQuery,
@@ -100,17 +104,57 @@ type WorkspaceRoot = {
   | { kind: "requirement"; overview: RequirementOverview }
 );
 
+function recordWorkspaceRoot(
+  view: ProgressionOverview | ProgressionGraphRootRead,
+  subject: ProgressionGraphSubject,
+): WorkspaceRoot | undefined {
+  const header = view.result.workspace_header;
+  if (!header?.has_progression) return;
+  const { navigation, level, title } = view.record;
+  const generation = view.artifact_generation;
+  const detail: ProgressionRecordRoot = {
+    artifact_generation: generation,
+    selected: navigation,
+    record: { record_key: navigation.record_key, level: level ?? null, title },
+    progression: header.has_progression,
+  };
+  const rules = header.rules && {
+    title: header.rules.kind === "class" ? "Class rules" : "Archetype rules",
+    navigation: header.rules.navigation,
+  };
+  return { kind: "record", detail, subject, generation, rules };
+}
+
 function workspaceRoot(
   client: QueryClient,
   generation?: string,
   subject?: ProgressionGraphSubject,
+  mode: ProgressionMode = "list",
 ) {
   return queryOptions({
-    queryKey: ["progression-workspace", generation, subject],
+    queryKey: [
+      "progression-workspace",
+      generation,
+      subject,
+      subject?.kind === "record" ? mode : undefined,
+    ],
     meta: boundReferenceMeta(generation),
     enabled: Boolean(generation && subject),
     staleTime: Infinity,
     retry: false,
+    initialData: () => {
+      if (!generation || subject?.kind !== "record") return;
+      const view =
+        mode === "graph"
+          ? client.getQueryData(
+              progressionGraphRootQuery(subject.record_key, generation).queryKey,
+            )
+          : client.getQueryData(
+              progressionOverviewQuery(subject.record_key, generation, true).queryKey,
+            );
+      // Staged mode switches already prepared this read. Adopt its header before paint.
+      return view && recordWorkspaceRoot(view, subject);
+    },
     queryFn: async ({ signal }): Promise<WorkspaceRoot> => {
       if (!subject || !generation) throw new Error("Missing progression subject");
       if (subject.kind === "requirement") {
@@ -120,25 +164,19 @@ function workspaceRoot(
         signal.throwIfAborted();
         return { kind: "requirement", overview, subject, generation };
       }
-      const overview = await client.fetchQuery(
-        progressionOverviewQuery(subject.record_key, generation, true),
-      );
+      const view =
+        mode === "graph"
+          ? await client.fetchQuery(
+              progressionGraphRootQuery(subject.record_key, generation),
+            )
+          : await client.fetchQuery(
+              progressionOverviewQuery(subject.record_key, generation, true),
+            );
       signal.throwIfAborted();
-      const header = overview.result.workspace_header;
-      if (!header?.has_progression)
+      const record = recordWorkspaceRoot(view, subject);
+      if (!record)
         throw new AtlasApiError(404, "This record has no progression to explore.");
-      const { navigation, level, title } = overview.record;
-      const detail: ProgressionRecordRoot = {
-        artifact_generation: generation,
-        selected: navigation,
-        record: { record_key: navigation.record_key, level: level ?? null, title },
-        progression: header.has_progression,
-      };
-      const rules = header.rules && {
-        title: header.rules.kind === "class" ? "Class rules" : "Archetype rules",
-        navigation: header.rules.navigation,
-      };
-      return { kind: "record", detail, subject, generation, rules };
+      return record;
     },
   });
 }
@@ -186,14 +224,14 @@ export function ProgressionPage() {
   const generation = readiness.data?.artifact_generation ?? undefined;
   const rejected = useRejectedReferenceGeneration(generation);
   const subject = location.invalid ? undefined : location.subject;
+  const currentMode = location.invalid ? undefined : location.mode;
   const root = useQuery(
-    workspaceRoot(client, rejected ? undefined : generation, subject),
+    workspaceRoot(client, rejected ? undefined : generation, subject, currentMode),
   );
   const active =
     subject && root.data && identity(root.data.subject) === identity(subject)
       ? root.data
       : undefined;
-  const currentMode = location.invalid ? undefined : location.mode;
   const finderOpen = !subject || root.isError;
   const surfaceEntry = finderOpen ? resultsVisit : entry;
   const selectedResults = useRef<ProgressionResults>(undefined);
@@ -584,10 +622,15 @@ export function ProgressionPage() {
           }
         : undefined;
     try {
-      const next = await client.fetchQuery(
-        workspaceRoot(client, generation, intent.destination),
-      );
-      const mode = intent.mode;
+      const { mode, destination } = intent;
+      const [next] = await Promise.all([
+        client.fetchQuery(workspaceRoot(client, generation, destination, mode)),
+        mode === "graph" && intent.fromResults && destination.kind === "record"
+          ? client.fetchQuery(
+              progressionGraphIncomingQuery(destination.record_key, generation),
+            )
+          : undefined,
+      ]);
       let seedGraph: ((client: QueryClient, visit: string) => void) | undefined;
       if (mode === "graph") {
         const host = canFocusTabElement(content.current)
@@ -596,29 +639,12 @@ export function ProgressionPage() {
         if (!host || !current()) return;
         const session = import("../../shared/records/ProgressionGraph");
         if (next.kind === "record") {
-          const key = next.detail.selected.record_key;
-          const [{ prepareProgressionGraph }, overview, incoming] = await Promise.all([
+          const [{ prepareProgressionGraph }, root] = await Promise.all([
             session,
-            client.fetchQuery(progressionOverviewQuery(key, generation, true)),
-            client.fetchQuery(
-              progressionQuery(key, generation, {
-                kind: "graph",
-                direction: "incoming",
-                offset: 0,
-              }),
-            ),
+            prepareRecordProgressionGraph(client, next.detail),
           ]);
           if (!current()) return;
-          seedGraph = await prepareProgressionGraph(
-            {
-              kind: "record",
-              detail: next.detail,
-              overview,
-              incoming: incoming.result.page,
-              incomingSettled: true,
-            },
-            host,
-          );
+          seedGraph = await prepareProgressionGraph(root, host);
         } else {
           const { prepareProgressionGraph } = await session;
           if (!current()) return;
@@ -629,9 +655,6 @@ export function ProgressionPage() {
           client,
           next.detail.selected.record_key,
           generation,
-          undefined,
-          undefined,
-          true,
         );
       }
       if (!current()) return;

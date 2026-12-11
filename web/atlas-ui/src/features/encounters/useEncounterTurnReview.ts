@@ -2,6 +2,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { persistentReviewQuery } from "./usePersistentReview";
 import { conditionLifecycleQuery } from "./conditionLifecycleQuery";
 import type {
+  AdvanceEncounterTurnView,
   ConditionTurnEvent,
   EncounterTurnBoundaryView,
   RollOutcome,
@@ -12,6 +13,8 @@ import type {
   EncounterMutationCommand,
   useEncounterMutations,
 } from "./useEncounterMutations";
+
+type CommittedAdvance = { receipt: AdvanceEncounterTurnView; refreshed: boolean };
 
 /** One notification for the completed turn boundary; closing has no gameplay effect. */
 export function useEncounterTurnReview({
@@ -25,7 +28,7 @@ export function useEncounterTurnReview({
   encounterRef: string;
   expectedRevision: number;
   mutations: ReturnType<typeof useEncounterMutations>;
-  onAdvance: (expectedRevision: number) => Promise<boolean>;
+  onAdvance: (expectedRevision: number) => Promise<CommittedAdvance | undefined>;
   onFinish?: () => void;
   onPresent?: (participantKey: string, event: ConditionTurnEvent) => void;
 }) {
@@ -43,14 +46,15 @@ export function useEncounterTurnReview({
   const active = useRef(true);
   const advancing = useRef(false);
   const unseen = useRef<{
-    encounterRef: string;
-    sourceRevision: number;
-    previousBoundary?: string;
+    receipt: AdvanceEncounterTurnView;
+    waitingForEncounter: boolean;
+    followedAfterReadFailure: boolean;
   } | null>(null);
   useEffect(() => {
     active.current = true;
     return () => {
       active.current = false;
+      unseen.current = null;
     };
   }, []);
   const review = useQuery({
@@ -64,16 +68,13 @@ export function useEncounterTurnReview({
     data: import("../../generated/atlas").EncounterTurnReviewView,
   ) => {
     const pending = unseen.current;
-    if (!pending) return;
-    const belongsToAdvance = (boundary: EncounterTurnBoundaryView | null) =>
-      boundary?.source_revision === pending.sourceRevision &&
-      boundary.boundary_key !== pending.previousBoundary;
-    const outgoing = belongsToAdvance(data.outgoing) ? data.outgoing! : undefined;
+    if (!pending || pending.waitingForEncounter) return;
+    if (data.encounter_key !== pending.receipt.encounter_key) return;
+    const confirmedKey = pending.receipt.boundary_key;
+    const outgoing =
+      data.outgoing?.boundary_key === confirmedKey ? data.outgoing : undefined;
     const incoming =
-      belongsToAdvance(data.incoming) &&
-      (!outgoing || data.incoming!.boundary_key === outgoing.boundary_key)
-        ? data.incoming!
-        : undefined;
+      data.incoming?.boundary_key === confirmedKey ? data.incoming : undefined;
     const meaningful = (boundary?: EncounterTurnBoundaryView) =>
       !!boundary &&
       (boundary.reminders.length > 0 || boundary.persistent_damage_groups.length > 0);
@@ -82,9 +83,9 @@ export function useEncounterTurnReview({
       : meaningful(incoming)
         ? incoming
         : undefined;
-    if (pending.encounterRef !== encounterRef || !first) {
+    if (!first) {
       unseen.current = null;
-      onFinish?.();
+      if (!pending.followedAfterReadFailure) onFinish?.();
       return;
     }
     const reads: Promise<unknown>[] = [];
@@ -131,8 +132,12 @@ export function useEncounterTurnReview({
     setEvent(first.event);
     setOpen(true);
   };
-  const refresh = async () => {
+  const refresh = async (afterAdvance = false) => {
     try {
+      if (afterAdvance) {
+        // The availability read may have started before this advance committed.
+        await client.cancelQueries({ queryKey: key, exact: true });
+      }
       const data = await client.fetchQuery({
         queryKey: key,
         queryFn: () => getEncounterTurnReview(encounterRef),
@@ -144,12 +149,30 @@ export function useEncounterTurnReview({
       }
       return data;
     } catch (cause) {
-      if (active.current)
+      if (active.current) {
         setReadError(
           cause instanceof Error ? cause : new Error("Could not load turn reminders."),
         );
+        const pending = unseen.current;
+        if (
+          pending &&
+          !pending.waitingForEncounter &&
+          !pending.followedAfterReadFailure
+        ) {
+          pending.followedAfterReadFailure = true;
+          onFinish?.();
+        }
+      }
       return undefined;
     }
+  };
+  const resumeAfterEncounterRefresh = (encounterKey: string) => {
+    const pending = unseen.current;
+    if (!active.current || pending?.receipt.encounter_key !== encounterKey)
+      return false;
+    pending.waitingForEncounter = false;
+    void refresh(true);
+    return true;
   };
   const begin = async () => {
     if (mutations.pending || advancing.current) return;
@@ -162,17 +185,14 @@ export function useEncounterTurnReview({
     setReceipt("");
     setOutcomes([]);
     try {
-      const before = review.data ?? (await refresh());
-      if (!active.current || !(await onAdvance(expectedRevision)) || !active.current)
-        return;
+      const advance = await onAdvance(expectedRevision);
+      if (!active.current || !advance) return;
       unseen.current = {
-        encounterRef,
-        sourceRevision: expectedRevision,
-        previousBoundary:
-          before?.outgoing?.boundary_key ?? before?.incoming?.boundary_key,
+        receipt: advance.receipt,
+        waitingForEncounter: !advance.refreshed,
+        followedAfterReadFailure: false,
       };
-      const after = await refresh();
-      if (!after && active.current) onFinish?.();
+      if (advance.refreshed) await refresh(true);
     } finally {
       advancing.current = false;
       if (active.current) setPreparing(false);
@@ -218,6 +238,7 @@ export function useEncounterTurnReview({
     contextKey,
     boundaryKey,
     begin,
+    resumeAfterEncounterRefresh,
     execute,
     refresh,
     receipt,

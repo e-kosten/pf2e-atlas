@@ -11,6 +11,8 @@ import {
   type SheetPresentation,
 } from "./CharacterSheetParts";
 
+import { CharacterSectionLink } from "./CharacterSectionLink";
+
 export function CharacterInventory({
   groups,
   ...presentation
@@ -24,8 +26,16 @@ export function CharacterInventory({
       !coins.includes(group) && !loadout.includes(group) && group.kind !== "formulas",
   );
   const formulas = groups.filter((group) => group.kind === "formulas");
+  const formulasId = `${presentation.anchorPrefix}-formulas`;
   return (
     <div className="character-inventory">
+      {formulas.length > 0 && (
+        <nav aria-label="Inventory sections">
+          <CharacterSectionLink targetId={formulasId}>
+            Known formulas
+          </CharacterSectionLink>
+        </nav>
+      )}
       {loadout.length > 0 && (
         <div className="character-inventory__loadout">
           {loadout.map((group) => (
@@ -84,15 +94,21 @@ export function CharacterInventory({
         </div>
       )}
       {formulas.length > 0 && (
-        <div className="character-inventory__formulas">
-          {formulas.map((group) => (
-            <GearGroup
-              key={group.rows[0]?.occurrence_id ?? group.label}
-              group={group}
-              {...presentation}
-            />
-          ))}
-        </div>
+        <section aria-labelledby={formulasId}>
+          <h3 id={formulasId} tabIndex={-1}>
+            Known formulas
+          </h3>
+          <div className="character-inventory__formulas">
+            {formulas.map((group) => (
+              <GearGroup
+                key={group.rows[0]?.occurrence_id ?? group.label}
+                group={group}
+                formula
+                {...presentation}
+              />
+            ))}
+          </div>
+        </section>
       )}
     </div>
   );
@@ -165,26 +181,30 @@ function InventoryMeasurements({ facts }: { facts: SheetFactView[] }) {
 
 function GearGroup({
   group,
+  formula,
   ...presentation
-}: SheetPresentation & { group: SheetGroupView }) {
+}: SheetPresentation & { group: SheetGroupView; formula?: boolean }) {
   const metadata = group.rows.filter((row) => row.kind === "container_metadata");
   const items = group.rows.filter((row) => row.kind !== "container_metadata");
+  const Heading = formula ? "h4" : "h3";
   return (
     <section className="character-inventory__section">
-      <h3
-        id={
-          metadata[0]?.occurrence_id
-            ? `${presentation.anchorPrefix}-${metadata[0].occurrence_id}`
-            : undefined
-        }
-        data-character-find-hit={findHit(
-          presentation.highlightedRowId,
-          metadata[0]?.occurrence_id,
-        )}
-        tabIndex={-1}
-      >
-        {group.label}
-      </h3>
+      {(!formula || group.label !== "Known formulas") && (
+        <Heading
+          id={
+            metadata[0]?.occurrence_id
+              ? `${presentation.anchorPrefix}-${metadata[0].occurrence_id}`
+              : undefined
+          }
+          data-character-find-hit={findHit(
+            presentation.highlightedRowId,
+            metadata[0]?.occurrence_id,
+          )}
+          tabIndex={-1}
+        >
+          {formula ? group.label.replace(/^Known formulas · /, "") : group.label}
+        </Heading>
+      )}
       {metadata
         .filter((row) => row.facts.length > 0)
         .map((row, index) => {

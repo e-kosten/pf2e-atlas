@@ -46,8 +46,12 @@ const review: import("../../generated/atlas").EncounterTurnReviewView = {
 
   next_turn_unavailable_reason: null,
 };
+function committed(boundary_key = "outgoing") {
+  return { receipt: { encounter_key: "encounter", boundary_key }, refreshed: true };
+}
+
 function setup(
-  onAdvance: (revision: number) => Promise<boolean>,
+  onAdvance: (revision: number) => Promise<ReturnType<typeof committed> | undefined>,
   onFinish = vi.fn(),
   onPresent = vi.fn(),
 ) {
@@ -89,10 +93,10 @@ beforeEach(() => {
   vi.mocked(getEncounterTurnReview).mockResolvedValue(review);
 });
 it("advances once before opening context; dismissing never advances again", async () => {
-  let complete!: (saved: boolean) => void;
+  let complete!: (saved: ReturnType<typeof committed>) => void;
   const advance = vi.fn(
     () =>
-      new Promise<boolean>((resolve) => {
+      new Promise<ReturnType<typeof committed>>((resolve) => {
         complete = resolve;
       }),
   );
@@ -110,7 +114,7 @@ it("advances once before opening context; dismissing never advances again", asyn
       ...review,
       outgoing: { ...review.outgoing!, boundary_key: "new" },
     });
-    complete(true);
+    complete(committed("new"));
     await pending;
   });
   expect(result.current.open).toBe(true);
@@ -121,7 +125,7 @@ it("advances once before opening context; dismissing never advances again", asyn
   expect(advance).toHaveBeenCalledTimes(1);
 });
 it("keeps a failed advance separate from reminder loading", async () => {
-  const { result, onFinish } = setup(vi.fn().mockResolvedValue(false));
+  const { result, onFinish } = setup(vi.fn().mockResolvedValue(undefined));
   await act(async () => {
     await result.current.begin();
   });
@@ -129,7 +133,7 @@ it("keeps a failed advance separate from reminder loading", async () => {
   expect(onFinish).not.toHaveBeenCalled();
 });
 it("a reminder read failure after a saved advance does not undo progression", async () => {
-  const advance = vi.fn().mockResolvedValue(true);
+  const advance = vi.fn().mockResolvedValue(committed());
   const { result, onFinish } = setup(advance);
   await waitFor(() => expect(result.current.loading).toBe(false));
   vi.mocked(getEncounterTurnReview).mockRejectedValue(
@@ -149,7 +153,7 @@ it("advances without opening an empty reminder surface", async () => {
     ...review,
     outgoing: null,
   });
-  const advance = vi.fn().mockResolvedValue(true);
+  const advance = vi.fn().mockResolvedValue(committed());
   const { result, onFinish } = setup(advance);
   await act(async () => {
     await result.current.begin();
@@ -160,7 +164,7 @@ it("advances without opening an empty reminder surface", async () => {
 });
 
 it("closing finishes the interaction without a mutation or reopening on refresh", async () => {
-  const advance = vi.fn().mockResolvedValue(true);
+  const advance = vi.fn().mockResolvedValue(committed("new"));
   const { result, run } = setup(advance);
   await waitFor(() => expect(result.current.loading).toBe(false));
   vi.mocked(getEncounterTurnReview).mockResolvedValue({
@@ -207,27 +211,22 @@ it("retains reminders through a revision refresh only for the same encounter", a
   expect(result.current.data).toBeUndefined();
 });
 
-it("waits for the initial boundary snapshot before advancing and opens only the new reminder", async () => {
-  let finish!: (value: typeof review) => void;
+it("advances while the initial availability read is pending and uses a committed read", async () => {
+  let finishInitial!: (value: typeof review) => void;
   vi.mocked(getEncounterTurnReview).mockImplementationOnce(
     () =>
       new Promise((resolve) => {
-        finish = resolve;
+        finishInitial = resolve;
       }),
   );
-  const advance = vi.fn().mockResolvedValue(true);
+  const advance = vi.fn().mockResolvedValue(committed());
   const { result } = setup(advance);
-  let pending!: Promise<void>;
-  act(() => {
-    pending = result.current.begin();
-  });
-  expect(advance).not.toHaveBeenCalled();
-  await act(async () => {
-    finish({ ...review, outgoing: null });
-    await pending;
-  });
+  await waitFor(() => expect(finishInitial).toBeTypeOf("function"));
+  await act(() => result.current.begin());
   expect(advance).toHaveBeenCalledOnce();
   expect(result.current.open).toBe(true);
+  expect(result.current.boundaryKey).toBe("outgoing");
+  await act(async () => finishInitial({ ...review, outgoing: null }));
   expect(result.current.boundaryKey).toBe("outgoing");
 });
 
@@ -238,7 +237,7 @@ it("still advances once if the initial reminder snapshot fails without opening o
       ...review,
       outgoing: { ...review.outgoing!, source_revision: 6 },
     });
-  const advance = vi.fn().mockResolvedValue(true);
+  const advance = vi.fn().mockResolvedValue(committed("new"));
   const { result } = setup(advance);
   await act(async () => {
     await result.current.begin();
@@ -276,7 +275,7 @@ it.each([false, true])(
             }),
         );
       flushSync(() => rerender({ revision: 8 }));
-      return true;
+      return committed();
     });
     const { result, rerender } = renderHook(
       ({ revision }) =>
@@ -323,7 +322,7 @@ it.each([false, true])(
 );
 
 it("clears an expired reminder without inserting a success banner before the refreshed read", async () => {
-  const { result, run } = setup(vi.fn().mockResolvedValue(true));
+  const { result, run } = setup(vi.fn().mockResolvedValue(committed()));
   await waitFor(() => expect(result.current.loading).toBe(false));
   let finish!: (value: typeof review) => void;
   vi.mocked(getEncounterTurnReview).mockImplementation(
@@ -353,7 +352,7 @@ it("clears an expired reminder without inserting a success banner before the ref
 });
 
 it("keeps persistent dice results out of the generic modal footer", async () => {
-  const { result, run } = setup(vi.fn().mockResolvedValue(true));
+  const { result, run } = setup(vi.fn().mockResolvedValue(committed()));
   await waitFor(() => expect(result.current.loading).toBe(false));
   const first = {
     formula: "3",
@@ -442,7 +441,7 @@ it("loads the new boundary's dependent models before revealing reminders and nev
     encounter_revision: 8,
     actions: [],
   });
-  const advance = vi.fn().mockResolvedValue(true);
+  const advance = vi.fn().mockResolvedValue(committed("new"));
   const { result } = setup(advance);
   await waitFor(() => expect(result.current.loading).toBe(false));
   vi.mocked(getEncounterTurnReview).mockResolvedValue({
@@ -504,7 +503,7 @@ it("opens a retryable dependent-read failure without turning it into a turn-adva
   vi.mocked(getEncounterPersistentReview).mockRejectedValue(
     new Error("Read unavailable"),
   );
-  const advance = vi.fn().mockResolvedValue(true);
+  const advance = vi.fn().mockResolvedValue(committed("failed-read"));
   const { result, client } = setup(advance);
   await waitFor(() => expect(result.current.loading).toBe(false));
   vi.mocked(getEncounterTurnReview).mockResolvedValue({
@@ -540,7 +539,7 @@ it("opens a retryable dependent-read failure without turning it into a turn-adva
 });
 
 it("retry presents the unseen saved boundary without advancing again", async () => {
-  const advance = vi.fn().mockResolvedValue(true);
+  const advance = vi.fn().mockResolvedValue(committed("new"));
   const { result } = setup(advance);
   await waitFor(() => expect(result.current.loading).toBe(false));
   vi.mocked(getEncounterTurnReview).mockRejectedValue(new Error("read failed"));
@@ -560,7 +559,7 @@ it("retry presents the unseen saved boundary without advancing again", async () 
 });
 
 it("retry does not present a boundary that superseded the unseen turn", async () => {
-  const advance = vi.fn().mockResolvedValue(true);
+  const advance = vi.fn().mockResolvedValue(committed());
   const { result } = setup(advance);
   await waitFor(() => expect(result.current.loading).toBe(false));
   vi.mocked(getEncounterTurnReview).mockRejectedValue(new Error("read failed"));
@@ -571,7 +570,7 @@ it("retry does not present a boundary that superseded the unseen turn", async ()
     ...review,
     outgoing: {
       ...review.outgoing!,
-      source_revision: 9,
+      source_revision: review.outgoing!.source_revision,
       boundary_key: "later",
       round_number: 2,
     },
@@ -612,7 +611,7 @@ it("opens a tracker completion on the first start boundary without an outgoing a
         ],
       },
     });
-    return true;
+    return committed();
   });
   const { result, onFinish, onPresent } = setup(advance, vi.fn());
   await waitFor(() => expect(result.current.loading).toBe(false));
@@ -652,7 +651,7 @@ it("presents end then start with each boundary actor and no extra turn advance",
         ],
       },
     });
-    return true;
+    return committed("transition");
   });
   const { result, onFinish, onPresent } = setup(advance);
   await waitFor(() => expect(result.current.loading).toBe(false));
@@ -673,7 +672,7 @@ it("presents end then start with each boundary actor and no extra turn advance",
 });
 
 it("does not present a later incoming lap after an unseen advance read failed", async () => {
-  const advance = vi.fn().mockResolvedValue(true);
+  const advance = vi.fn().mockResolvedValue(committed());
   const { result, onPresent } = setup(advance);
   await waitFor(() => expect(result.current.loading).toBe(false));
   vi.mocked(getEncounterTurnReview).mockRejectedValue(new Error("read failed"));
@@ -698,13 +697,13 @@ it("does not present a later incoming lap after an unseen advance read failed", 
   expect(advance).toHaveBeenCalledOnce();
 });
 
-it("uses advance provenance when the observer still shows an older next actor", async () => {
+it("uses the receipt even when the observer still shows an older next actor", async () => {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   const mutations = { pending: false } as ReturnType<typeof useEncounterMutations>;
   const onPresent = vi.fn();
   let finishObserver!: (value: typeof review) => void;
   const advance = vi.fn().mockImplementation(async () => {
-    finishObserver({
+    vi.mocked(getEncounterTurnReview).mockResolvedValue({
       ...review,
       expected_revision: 9,
       outgoing: null,
@@ -718,7 +717,7 @@ it("uses advance provenance when the observer still shows an older next actor", 
         persistent_damage_groups: [],
       },
     });
-    return true;
+    return committed("fresh-transition");
   });
   vi.mocked(getEncounterTurnReview).mockResolvedValue({
     ...review,
@@ -756,4 +755,6 @@ it("uses advance provenance when the observer still shows an older next actor", 
   expect(advance).toHaveBeenCalledExactlyOnceWith(8);
   expect(onPresent).toHaveBeenCalledExactlyOnceWith("dragon", "start");
   expect(result.current.open).toBe(true);
+  await act(async () => finishObserver({ ...review, outgoing: null, incoming: null }));
+  expect(result.current.boundaryKey).toBe("fresh-transition");
 });

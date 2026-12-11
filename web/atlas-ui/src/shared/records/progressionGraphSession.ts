@@ -73,7 +73,7 @@ import {
   progressionQuery,
   type ProgressionRecordRoot,
   requirementConnectionsQuery,
-  type ProgressionOverview,
+  type ProgressionGraphRootRead,
   type RequirementOverview,
 } from "./recordExploreQueries";
 
@@ -137,7 +137,7 @@ export type ProgressionGraphRoot =
   | {
       kind: "record";
       detail: ProgressionRecordRoot;
-      overview?: ProgressionOverview;
+      recordRoot?: ProgressionGraphRootRead;
       incoming?: Extract<GraphBranchPage, { kind: "graph" }>["page"];
       incomingSettled: boolean;
     }
@@ -244,27 +244,15 @@ function branchPageSource(
   if (
     root.kind === "record" &&
     family === "requirements" &&
+    direction === "up" &&
     offset === 0 &&
-    recordKey === root.overview?.record.navigation.record_key
+    recordKey === root.recordRoot?.record.navigation.record_key
   ) {
-    const page: GraphBranchPage =
-      direction === "up"
-        ? { kind: "prerequisites", prerequisites: root.overview.result.prerequisites }
-        : { kind: "required_by", page: root.overview.result.required_by };
+    const page: GraphBranchPage = {
+      kind: "prerequisites",
+      prerequisites: root.recordRoot.result.prerequisites,
+    };
     return { kind: "overview", page } as const;
-  }
-  if (
-    root.kind === "record" &&
-    family === "graph" &&
-    offset === 0 &&
-    recordKey === root.overview?.record.navigation.record_key
-  ) {
-    const page = root.overview.result[pathDirection];
-    if (page)
-      return {
-        kind: "overview",
-        page: { kind: "graph", subject, direction: pathDirection, offset, page },
-      } as const;
   }
   const read = progressionQuery(
     recordKey,
@@ -387,7 +375,7 @@ function readRelationship(
     const choices = graphDirections.flatMap(
       (direction) => inspection.get(direction)?.rows.map(({ choice }) => choice) ?? [],
     );
-    if (root.kind === "requirement" || root.overview) {
+    if (root.kind === "requirement" || root.recordRoot) {
       const scan = scanBranch(client, root, target, "up", true, ["graph"]);
       addRead(scan);
       choices.push(...scan.choices.values());
@@ -396,7 +384,7 @@ function readRelationship(
   }
 
   if (needsOfferRequirements(projection, result.offers)) {
-    if (root.kind === "requirement" || root.overview) {
+    if (root.kind === "requirement" || root.recordRoot) {
       const scan = scanBranch(client, root, target, "up", true, ["requirements"]);
       addRead(scan);
       result.requirements = scan.prerequisites;
@@ -471,30 +459,33 @@ async function arrange(
   return candidate("reflow");
 }
 
+function startupIncomingPage(
+  detail: ProgressionRecordRoot,
+  incoming: Extract<GraphBranchPage, { kind: "graph" }>["page"] | undefined,
+): GraphBranchPage | undefined {
+  if (!incoming?.record_routes?.length) return;
+  return {
+    kind: "graph",
+    subject: { kind: "record", record_key: detail.selected.record_key },
+    direction: "incoming",
+    offset: 0,
+    page: { record_routes: incoming.record_routes, links: [], dependents: [] },
+  };
+}
+
 function initialProgressionGraph(root: ProgressionGraphRoot) {
   if (root.kind === "record") {
-    if (!root.overview || !root.incomingSettled) return;
+    if (!root.recordRoot || !root.incomingSettled) return;
     const graph = startGraph(
-      root.overview.record.navigation,
-      root.overview.result.prerequisites,
+      root.recordRoot.record.navigation,
+      root.recordRoot.result.prerequisites,
       root.detail.record.title,
       root.detail.record.level ?? undefined,
     );
-    const incoming = root.incoming;
-    if (!incoming?.record_routes?.length) return graph;
-    const providers: GraphBranchPage = {
-      kind: "graph",
-      subject: {
-        kind: "record",
-        record_key: root.overview.record.navigation.record_key,
-      },
-      direction: "incoming",
-      offset: 0,
-      page: { record_routes: incoming.record_routes, links: [], dependents: [] },
-    };
-    return (
-      expandGraphBranch(graph, graph.nodes.get(graph.anchor)!, [providers]) ?? graph
-    );
+    const incoming = startupIncomingPage(root.detail, root.incoming);
+    return incoming
+      ? (expandGraphBranch(graph, graph.nodes.get(graph.anchor)!, [incoming]) ?? graph)
+      : graph;
   }
   const item = graphNodeItem(root.overview.node);
   const graph = startGraphForItem(item);
@@ -661,7 +652,7 @@ export function useProgressionGraph(
     for (const id of new Set([...priority, ...frame.canvas.items.keys()])) {
       const item = frame.canvas.items.get(id);
       if (!item || !graphSubject(item)) continue;
-      if (root.kind === "record" && !root.overview) {
+      if (root.kind === "record" && !root.recordRoot) {
         if (id === selected)
           for (const direction of graphDirections)
             inspection.set(direction, { rows: [], pending: true });
@@ -1013,18 +1004,32 @@ export function useProgressionGraph(
     refreshCache((version) => version + 1);
   }
 
+  async function recoverInitialIncoming(
+    retry: () => Promise<
+      Extract<GraphBranchPage, { kind: "graph" }>["page"] | undefined
+    >,
+    beforeCommit: (before: Frame, after: Frame) => void,
+  ) {
+    const owner = attachment.current;
+    if (!owner || owner.stale || root.kind !== "record") return;
+    const page = startupIncomingPage(root.detail, await retry());
+    if (page && owner === attachment.current && !owner.stale)
+      operate(rootId, "up", beforeCommit, undefined, page);
+  }
+
   function operate(
     id: string,
     action: GraphAction,
     beforeCommit: (before: Frame, after: Frame) => void,
     choice?: GraphChoice,
+    incoming?: GraphBranchPage,
   ) {
     const owner = attachment.current;
     const direction = action === "up" || action === "down" ? action : undefined;
     const operation = choice ? choiceOperationKey(id, choice) : actionKey(id, action);
     if (!owner || owner.stale || owner.requests.has(operation)) return;
     const choices = choice ? [choice] : shortcuts.get(actionKey(id, action));
-    if (direction && !choices?.length) return;
+    if (direction && !choices?.length && !incoming) return;
 
     const token = Symbol();
     const canceled: string[] = [];
@@ -1052,13 +1057,15 @@ export function useProgressionGraph(
       const target = frame?.canvas.items.get(id);
       if (!frame || !target) return;
       const painted = choiceConnectors(frame.canvas);
-      const graph = choices
-        ? addGraphChoices(
-            frame.graph,
-            target,
-            choices.filter((choice) => !choiceConnector(painted, choice)),
-          )
-        : prune(frame, id, action);
+      const graph = incoming
+        ? expandGraphBranch(frame.graph, target, [incoming])
+        : choices
+          ? addGraphChoices(
+              frame.graph,
+              target,
+              choices.filter((choice) => !choiceConnector(painted, choice)),
+            )
+          : prune(frame, id, action);
       if (!graph) return;
       const next = await arrange(
         graph,
@@ -1112,6 +1119,7 @@ export function useProgressionGraph(
   return {
     frame,
     rootId,
+    recoverInitialIncoming,
     selected,
     select,
     prepareFollow,

@@ -1,18 +1,25 @@
 use super::*;
+use crate::pathbuilder_sheet::ImportedBoosts;
 use std::collections::BTreeMap;
 
 pub(super) fn groups(sheet: &PathbuilderSheet, keys: &AbilityKeys<'_>) -> Vec<SheetGroupView> {
     let mut levels = BTreeMap::<i64, Vec<SheetRowView>>::new();
+    let mut unlevelled = Vec::new();
     for (index, feat) in crate::pathbuilder_sheet::indexed_values(&sheet.feats) {
-        let facts = feat_facts(feat);
-        let kind = if feat.category == "Heritage" {
-            PcAbilityKind::Heritage
-        } else {
-            PcAbilityKind::Feat
-        };
-        let mut row = ability_row(keys, kind, &feat.name, feat.choice.as_deref(), facts);
+        let authored = &feat.authored;
+        let mut row = ability_row(
+            keys,
+            authored.kind(),
+            &authored.name,
+            authored.choice.as_deref(),
+            feat_facts(feat),
+        );
         row.occurrence_id = Some(format!("feat-{index}"));
-        levels.entry(feat.level).or_default().push(row);
+        if let Some(level) = authored.acquired_level() {
+            levels.entry(level).or_default().push(row);
+        } else {
+            unlevelled.push(row);
+        }
     }
     let specials =
         crate::pathbuilder_sheet::indexed_values(&sheet.specials).map(|(index, name)| {
@@ -26,6 +33,9 @@ pub(super) fn groups(sheet: &PathbuilderSheet, keys: &AbilityKeys<'_>) -> Vec<Sh
             typed_group(SheetGroupKind::Advancement, format!("Level {level}"), rows)
         })
         .collect();
+    if !unlevelled.is_empty() {
+        groups.push(group("Feats & features", unlevelled));
+    }
     groups.push(typed_group(
         SheetGroupKind::SpecialAbilities,
         "Special abilities",
@@ -49,17 +59,22 @@ pub(super) fn groups(sheet: &PathbuilderSheet, keys: &AbilityKeys<'_>) -> Vec<Sh
 }
 
 pub(super) fn feat_facts(feat: &crate::pathbuilder_sheet::ImportedFeat) -> Vec<SheetFactView> {
-    let mut facts = vec![
-        role_fact(SheetFactRole::Category, "Type", &feat.category),
-        role_fact(
+    let authored = &feat.authored;
+    let mut facts = vec![role_fact(
+        SheetFactRole::Category,
+        "Type",
+        &authored.category,
+    )];
+    if let Some(level) = authored.acquired_level() {
+        facts.push(role_fact(
             SheetFactRole::AcquiredLevel,
             "Acquired at level",
-            feat.level,
-        ),
-    ];
+            level,
+        ));
+    }
     add_role_facts(
         &mut facts,
-        [(SheetFactRole::Choice, "Choice", feat.choice.clone())],
+        [(SheetFactRole::Choice, "Choice", authored.choice.clone())],
     );
     if let Some(slot) = value(&feat.slot).filter(|slot| !slot.is_empty()) {
         let mut fact = fact_value("Slot", slot);
@@ -138,46 +153,35 @@ pub(super) fn boost_rows(
     summary("Ability boosts", facts).rows
 }
 
-fn exported_boosts(sheet: &PathbuilderSheet) -> Option<&crate::pathbuilder_sheet::ImportedBoosts> {
+pub(super) fn exported_boosts(sheet: &PathbuilderSheet) -> Option<&ImportedBoosts> {
     value(&value(&sheet.abilities)?.breakdown)
 }
 
-fn boost_choices(
-    list: &ImportedField<Vec<ImportedField<String>>>,
-    label: impl Fn(&str) -> &str,
-) -> Option<String> {
+type Choices = ImportedField<Vec<ImportedField<String>>>;
+
+fn boost_choices(list: &Choices, label: impl Fn(&str) -> &str) -> Option<String> {
     let labels = values(list).map(|choice| label(choice)).collect::<Vec<_>>();
     (!labels.is_empty()).then(|| labels.join(", "))
 }
 
+pub(super) fn boost_origin_entries(boosts: &ImportedBoosts) -> [(&'static str, &Choices); 5] {
+    [
+        ("Free ancestry boosts", &boosts.ancestry_free),
+        ("Ancestry boosts", &boosts.ancestry_boosts),
+        ("Ancestry flaws", &boosts.ancestry_flaws),
+        ("Background boosts", &boosts.background_boosts),
+        ("Class boosts", &boosts.class_boosts),
+    ]
+}
+
 fn boost_origins(
-    boosts: &crate::pathbuilder_sheet::ImportedBoosts,
+    boosts: &ImportedBoosts,
     label: impl Fn(&str) -> &str + Copy,
 ) -> Vec<SheetFactView> {
-    let mut facts = Vec::new();
-    add_facts(
-        &mut facts,
-        [
-            (
-                "Free ancestry boosts",
-                boost_choices(&boosts.ancestry_free, label),
-            ),
-            (
-                "Ancestry boosts",
-                boost_choices(&boosts.ancestry_boosts, label),
-            ),
-            (
-                "Ancestry flaws",
-                boost_choices(&boosts.ancestry_flaws, label),
-            ),
-            (
-                "Background boosts",
-                boost_choices(&boosts.background_boosts, label),
-            ),
-            ("Class boosts", boost_choices(&boosts.class_boosts, label)),
-        ],
-    );
-    facts
+    boost_origin_entries(boosts)
+        .into_iter()
+        .filter_map(|(name, choices)| Some(fact_value(name, boost_choices(choices, label)?)))
+        .collect()
 }
 
 fn ability_label(choice: &str) -> &str {

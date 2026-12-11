@@ -1,0 +1,335 @@
+use super::*;
+use atlas_domain::{ProgressionDepth, ProgressionLinkType, QueryExpression, QueryPredicate};
+use atlas_record::progression::class_sources::CLASSES;
+use atlas_search::{
+    ListRecordsRequest, ProgressionPathRoute, SearchPage,
+    test_support::{FixtureArtifact, input, open_input_fixture, record},
+};
+use serde_json::{Value, json};
+
+const MEMBER: &str = "feats-srd:memberFeat000001";
+const ABOVE_CAP: &str = "feats-srd:memberFeat000002";
+const MISSING_LEVEL: &str = "feats-srd:memberFeat000003";
+const FRACTIONAL: &str = "feats-srd:memberFeat000004";
+const DEDICATION: &str = "feats-srd:dedication000001";
+const MUSE: &str = "classfeatures:MaestroOpt000001";
+const OTHER_SELECTOR: &str = "other-feats:selector00000099";
+
+fn key(value: &str) -> RecordKey {
+    value.parse().unwrap()
+}
+
+fn selector(index: usize) -> RecordKey {
+    key(&format!("feats-srd:selector{index:08}"))
+}
+
+fn multiclass(owner: RecordKey, class: &RecordKey, maximum: Option<u8>) -> FeatAccess {
+    FeatAccess {
+        source: SourceContentLocator {
+            record: owner,
+            owners: vec![],
+            field: "/system/description/value".into(),
+        },
+        target: class.clone(),
+        mechanism: AccessMechanism::MulticlassPool {
+            dedication: key(DEDICATION),
+            selector_level: 8,
+            maximum_feat_level: maximum,
+            effective_level: None,
+            repeatable: true,
+            option_tag: None,
+            notes: vec![],
+        },
+    }
+}
+
+fn reverse_provider_fixture() -> (AtlasRetrievalService, FixtureArtifact, Vec<FeatAccess>) {
+    let bard = CLASSES.iter().find(|class| class.slug == "bard").unwrap();
+    let class_key = key(&format!("classes:{}", bard.id));
+    let mut class = record(
+        "classes",
+        "Item",
+        json!({"_id": bard.id, "type": "class", "name": "Bard", "system": {}}),
+    );
+    class.content_hash = bard.sha256.into();
+    let feat = |id: RecordKey,
+                name: &str,
+                level: Value,
+                category: &str,
+                traits: Value,
+                prerequisites: Value,
+                rules: Value| {
+        record(
+            id.pack().as_str(),
+            "Item",
+            json!({
+                "_id": id.id().as_str(), "type": "feat", "name": name, "system": {
+                    "level": {"value": level}, "category": category,
+                    "traits": {"value": traits},
+                    "description": {"value": "<p>Fixture access.</p>"},
+                    "prerequisites": {"value": prerequisites}, "rules": rules
+                }
+            }),
+        )
+    };
+    let mut records = vec![
+        class,
+        record(
+            "classfeatures",
+            "Item",
+            json!({"_id": key(MUSE).id().as_str(), "type": "feat", "name": "Maestro", "system": {
+                "category": "classfeature", "traits": {"value": ["bard"], "otherTags": ["bard-muse"]}
+            }}),
+        ),
+        feat(
+            key(DEDICATION),
+            "Fixture Dedication",
+            json!(2),
+            "class",
+            json!(["archetype", "dedication"]),
+            json!([]),
+            json!([{"key": "GrantItem", "uuid": "Compendium.pf2e.feats-srd.Item.memberFeat000001"}]),
+        ),
+        feat(
+            key(OTHER_SELECTOR),
+            "Different game system",
+            json!(8),
+            "class",
+            json!(["archetype"]),
+            json!([]),
+            json!([]),
+        ),
+    ];
+    for (id, level, requirements) in [
+        (MEMBER, json!(4), json!([{"value": "maestro muse"}])),
+        (ABOVE_CAP, json!(6), json!([])),
+        (MISSING_LEVEL, Value::Null, json!([])),
+        (FRACTIONAL, json!(2.5), json!([])),
+    ] {
+        records.push(feat(
+            key(id),
+            id,
+            level,
+            "class",
+            json!(["bard"]),
+            requirements,
+            json!([]),
+        ));
+    }
+    for index in 0..14 {
+        records.push(feat(
+            selector(index),
+            &format!("Selector {index}"),
+            json!(8),
+            "class",
+            json!(["archetype"]),
+            json!([]),
+            json!([]),
+        ));
+    }
+    let mut input = input(records, false);
+    let mut preparation = super::super::graph_preparation();
+    preparation
+        .pack_systems
+        .insert("other-feats".into(), Some("sf2e".into()));
+    input.context.reference_preparation = Some(preparation);
+    let hash = input.context.preparation_sha256().unwrap();
+    for record in &mut input.records {
+        record.preparation_context_hash.clone_from(&hash);
+    }
+    let (read, fixture) = open_input_fixture(input).unwrap();
+    drop(read);
+
+    // Supply prepared offer rows at the reader boundary. Source interpretation
+    // and publication validation have their own fixtures.
+    let mut offers = (0..14)
+        .map(|index| multiclass(selector(index), &class_key, (index != 13).then_some(4)))
+        .collect::<Vec<_>>();
+    let AccessMechanism::MulticlassPool { option_tag, .. } = &mut offers[13].mechanism else {
+        unreachable!();
+    };
+    *option_tag = Some("bard-muse".into());
+    let mut alternate = offers[10].clone();
+    alternate.source.field = "/system/rules/1/choices/filter".into();
+    offers.extend([
+        alternate,
+        multiclass(key(MEMBER), &class_key, Some(4)),
+        multiclass(key(OTHER_SELECTOR), &class_key, Some(4)),
+        FeatAccess {
+            source: SourceContentLocator {
+                record: key(MUSE),
+                owners: vec![],
+                field: "/system/rules/0/choices/filter".into(),
+            },
+            target: key(MEMBER),
+            mechanism: AccessMechanism::ClassOption { level: 1 },
+        },
+    ]);
+    let workspace = atlas_runtime::Workspace::at(fixture.path()).unwrap();
+    let write = workspace
+        .write(atlas_runtime::WORKSPACE_SCHEMA_VERSION)
+        .unwrap();
+    for (ordinal, offer) in offers.iter().enumerate() {
+        write.connection().execute(
+            "INSERT INTO progression_edges(kind,owner_record_id,source_record_id,target_record_id,field_path,ordinal,mechanism_json)
+             SELECT 'feat_access',s.record_id,s.record_id,t.record_id,?3,?4,?5
+             FROM records s CROSS JOIN records t WHERE s.key=?1 AND t.key=?2",
+            [
+                offer.source.record.to_string(),
+                offer.target.to_string(),
+                offer.source.field.clone(),
+                ordinal.to_string(),
+                serde_json::to_string(&offer.mechanism).unwrap(),
+            ],
+        ).unwrap();
+    }
+    write.commit().unwrap();
+    let runtime = atlas_runtime::AtlasRuntime::resolve(atlas_runtime::AtlasRuntimeOptions {
+        overrides: atlas_runtime::AtlasPathOverrides {
+            index_path: Some(fixture.path()),
+            ..Default::default()
+        },
+        ..Default::default()
+    })
+    .unwrap();
+    let reader = AtlasRetrievalService::from_index(
+        runtime.open_index().unwrap(),
+        atlas_domain::SearchProfileId::new("bge-base"),
+        None,
+    )
+    .unwrap();
+    (reader, fixture, offers)
+}
+
+#[test]
+fn reverse_provider_rows_keep_ids_and_enrich_only_the_selected_page() {
+    let (reader, _fixture, offers) = reverse_provider_fixture();
+    let member = key(MEMBER);
+    let summary = reader
+        .get_records(GetRecordsRequest {
+            record_keys: std::slice::from_ref(&member),
+        })
+        .unwrap()
+        .records
+        .pop()
+        .unwrap();
+    let first = reverse(&reader, &summary, 0).unwrap();
+    assert_eq!(first.next_offset, Some(PAGE_SIZE));
+    assert_eq!(first.entries.len(), PAGE_SIZE);
+    assert_eq!(
+        first.entries[..3]
+            .iter()
+            .map(|entry| (entry.slot.as_str(), entry.level))
+            .collect::<Vec<_>>(),
+        [
+            ("Class choice", Some(1)),
+            ("Granted by dedication", Some(2)),
+            ("Class feat", Some(4)),
+        ],
+    );
+    assert_eq!(
+        reader.read_metrics().source_body_decodes,
+        1,
+        "checked fixed grant"
+    );
+    let second = reverse(&reader, &summary, PAGE_SIZE).unwrap();
+    assert_eq!(second.next_offset, None);
+    assert_eq!(
+        reader.read_metrics().source_body_decodes,
+        2,
+        "muse decoded only for its page"
+    );
+
+    let multiclass = first
+        .entries
+        .iter()
+        .skip(3)
+        .chain(&second.entries)
+        .collect::<Vec<_>>();
+    let mut expected_ids = offers[..15]
+        .iter()
+        .map(|offer| {
+            format!(
+                "{}:Some(8):Multiclass feat choice{}",
+                offer.source.record,
+                serde_json::to_string(offer).unwrap()
+            )
+        })
+        .collect::<Vec<_>>();
+    expected_ids.sort();
+    assert_eq!(
+        multiclass.iter().map(|entry| &entry.id).collect::<Vec<_>>(),
+        expected_ids.iter().collect::<Vec<_>>(),
+    );
+    for entry in &multiclass {
+        assert_eq!(
+            (entry.level, entry.feat_level, entry.selector_level),
+            (None, Some(4), Some(8))
+        );
+        assert_eq!(entry.context[0].role.as_deref(), Some("Dedication"));
+        assert_eq!(entry.context[0].navigation.record_key, DEDICATION);
+    }
+    let muse = multiclass.last().unwrap();
+    assert_eq!(muse.context[1].role.as_deref(), Some("Muse choice"));
+    assert_eq!(muse.context[1].navigation.record_key, MUSE);
+}
+
+#[test]
+fn reverse_multiclass_eligibility_matches_graph_and_relationship_search() {
+    let (reader, _fixture, _) = reverse_provider_fixture();
+    let expected = [
+        (MEMBER, 15),
+        (ABOVE_CAP, 1),
+        (MISSING_LEVEL, 1),
+        (FRACTIONAL, 1),
+    ];
+    for (id, matches) in expected {
+        let member = key(id);
+        let providers = reader.class_feat_providers(&member).unwrap();
+        assert_eq!(providers.native_classes.len(), 1);
+        assert_eq!(providers.multiclass.len(), matches);
+        let graph = reader
+            .read_progression_paths(&member, SourceRelationshipDirection::Incoming, 0, 32)
+            .unwrap();
+        let graph_routes = graph
+            .entries
+            .iter()
+            .flat_map(|neighbor| &neighbor.routes)
+            .filter(|route| {
+                matches!(
+                    route,
+                    ProgressionPathRoute::Access {
+                        kind: ProgressionAccessKind::MulticlassFeat,
+                        ..
+                    }
+                )
+            })
+            .count();
+        assert_eq!(graph_routes, matches);
+    }
+    for (selector, expected) in [
+        (selector(0), vec![MEMBER]),
+        (
+            selector(13),
+            vec![MEMBER, ABOVE_CAP, MISSING_LEVEL, FRACTIONAL],
+        ),
+        (key(MEMBER), vec![]),
+        (key(OTHER_SELECTOR), vec![]),
+    ] {
+        let filter = QueryPredicate::new(QueryExpression::ProgressionFrom {
+            record_key: selector,
+            link_types: BTreeSet::from([ProgressionLinkType::Offers]),
+            mode: ProgressionDepth::Direct,
+        });
+        let matches = reader
+            .list_records(ListRecordsRequest::new(
+                Some(&filter),
+                SearchPage::default(),
+            ))
+            .unwrap();
+        assert_eq!(
+            matches.record_keys.into_iter().collect::<BTreeSet<_>>(),
+            expected.into_iter().map(key).collect::<BTreeSet<_>>(),
+        );
+    }
+}
