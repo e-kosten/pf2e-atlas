@@ -67,7 +67,13 @@ function casterEvidence(snapshot: SheetSnapshot | undefined) {
         key: sheetGroupKey(group.label, index),
         signature: JSON.stringify({
           ...group,
-          rows: group.rows.map((row) => ({ ...row, occurrence_id: undefined })),
+          casting_statistics: undefined,
+          rows: group.rows
+            .filter(
+              (row) =>
+                !["Proficiency", "Ability bonus", "Item bonus"].includes(row.label),
+            )
+            .map((row) => ({ ...row, occurrence_id: undefined })),
         }),
       },
     ];

@@ -1974,13 +1974,19 @@ test("Magic keeps the spell list readable and reveals preparations at their expo
   const source = {
     success: true,
     build: {
-      name: "Caster with a borrowed spellbook",
+      name: `Caster with a borrowed spellbook ${info.project.name} ${Date.now()}`,
       level: 7,
+      abilities: { int: 18, cha: 12 },
       money: { gp: 0, sp: null },
       focusPoints: 1,
       focus: {
         arcane: {
-          int: { abilityBonus: 4, proficiency: 4, focusSpells: ["Life Boost"] },
+          int: {
+            abilityBonus: 4,
+            proficiency: 4,
+            itemBonus: 1,
+            focusSpells: ["Life Boost"],
+          },
         },
       },
       feats: [],
@@ -1988,6 +1994,8 @@ test("Magic keeps the spell list readable and reveals preparations at their expo
       spellCasters: [
         {
           name: "Wizard",
+          ability: "int",
+          proficiency: 4,
           spellcastingType: "prepared",
           perDay: [0, 2, 1, 3, 1],
           spells: [{ spellLevel: 1, list: ["Force Barrage"] }],
@@ -1997,6 +2005,8 @@ test("Magic keeps the spell list readable and reveals preparations at their expo
         },
         {
           name: "Gnome innate magic",
+          ability: "cha",
+          proficiency: 2,
           spellcastingType: "innate",
           innate: true,
           perDay: [0, 0, 2],
@@ -2004,6 +2014,8 @@ test("Magic keeps the spell list readable and reveals preparations at their expo
         },
         {
           name: "Bard",
+          spellcastingType: "spontaneous",
+          proficiency: 2,
           spells: [{ spellLevel: 1, list: ["Fear"] }],
         },
       ],
@@ -2032,14 +2044,34 @@ test("Magic keeps the spell list readable and reveals preparations at their expo
   await expect(focusHeading).toBeFocused();
   const focus = magic.getByRole("region", { name: "Focus spells", exact: true });
   await expect(focus.getByText("Focus pool 1 point", { exact: true })).toBeVisible();
-  await expect(focus.getByText("Casting attribute", { exact: true })).toBeVisible();
+  const dc = focus.getByRole("button", { name: /Spell DC breakdown.*25/ });
+  await expect(dc).toBeVisible();
+  await activate(dc, info);
+  const explanation = page.getByRole("dialog", { name: "Spell DC breakdown" });
+  await expect(explanation).toContainText(/Base DC\s*10/);
+  await expect(explanation).toContainText(/Intelligence\s*\+4/);
+  await expect(explanation).toContainText(/Proficiency\s*\+11/);
+  await expect(explanation).toContainText(/Reported item bonus \+1/);
+  if (info.project.use.hasTouch) {
+    await activate(
+      explanation.getByRole("button", { name: "Close explanation" }),
+      info,
+    );
+  } else {
+    await explanation.press("Escape");
+    await expect(dc).toBeFocused();
+  }
+  await expect(explanation).toBeHidden();
   await activate(magic.getByRole("link", { name: "Innate spells", exact: true }), info);
   const innate = magic.getByRole("region", { name: "Innate spells", exact: true });
   await expect(
     innate.getByRole("heading", { name: "Innate spells", exact: true }),
   ).toBeFocused();
   await expect(innate.getByText("See the Unseen", { exact: true })).toBeVisible();
-  await expect(innate).not.toContainText(/slots|remaining|Innate Yes/);
+  await expect(innate).not.toContainText(
+    /slots|remaining|Innate Yes|Spell DC|Spell attack/,
+  );
+  await expect(innate).toContainText(/Recorded rank\s*Trained/);
   const preparedSpells = magic.getByRole("radio", { name: "Prepared spells" });
   const knownSpells = magic.getByRole("radio", { name: "Known spells" });
   const preparedRow = magic.locator(".actor-casting__row").filter({ hasText: "Haste" });
@@ -2066,6 +2098,45 @@ test("Magic keeps the spell list readable and reveals preparations at their expo
 
   const find = importer.getByRole("textbox", { name: "Find in character" });
   const results = importer.getByRole("list", { name: "Character search results" });
+  for (const query of ["Spell attack +15", "Item bonus +1"]) {
+    await find.fill(query);
+    await activate(results.getByRole("button", { name: /Focus spells/ }), info);
+    await expect(
+      focus.getByRole("button", { name: /Spell attack breakdown.*15/ }),
+    ).toBeFocused();
+    await expect(
+      page.getByRole("dialog", { name: "Spell attack breakdown" }),
+    ).toBeHidden();
+  }
+  for (const query of ["Recorded rank Gnome", "Proficiency Gnome"]) {
+    await find.fill(query);
+    await activate(
+      results.getByRole("button", { name: /Recorded rank.*Magic.*Gnome/ }),
+      info,
+    );
+    await expect(innate.locator("[data-character-find-hit]")).toContainText(
+      "Recorded rank Trained",
+    );
+  }
+  const bard = magic.getByRole("heading", { name: "Bard", exact: true }).locator("..");
+  await activate(bard.getByRole("button", { name: /Show casting details/ }), info);
+  const recordedDetails = page.getByRole("dialog", { name: "Show casting details" });
+  await expect(recordedDetails).toContainText(
+    /does not establish standard base spell attack and DC/,
+  );
+  await activate(
+    recordedDetails.getByRole("button", { name: "Close explanation" }),
+    info,
+  );
+  await expect(recordedDetails).toBeHidden();
+  await find.fill("Key ability Gnome");
+  await activate(
+    results.getByRole("button", { name: /Key ability.*Magic.*Gnome/ }),
+    info,
+  );
+  await expect(
+    innate.getByRole("button", { name: /Show casting details/ }),
+  ).toBeFocused();
   for (const query of ["Focus pool", "Points"]) {
     await find.fill(query);
     await activate(results.getByRole("button", { name: "Focus pool Magic" }), info);
@@ -2084,6 +2155,57 @@ test("Magic keeps the spell list readable and reveals preparations at their expo
     await expect(preparedSpells).toBeChecked();
     await expect(preparedRow.getByText(/^Force Barrage\s*×2$/)).toBeFocused();
     await activate(knownSpells.locator(".."), info);
+  }
+
+  await activate(
+    importer.getByRole("button", { name: "Add character", exact: true }),
+    info,
+  );
+  await expect(page).toHaveURL(/\/characters\/character_/);
+  const characterKey = new URL(page.url()).pathname.split("/").at(-1)!;
+  const encounter = await createEncounter(page.request, `Casting base ${Date.now()}`);
+  try {
+    await openCharacterSection(page, "Magic", info);
+    const attack = { name: /Spell attack breakdown.*15/ };
+    await expect(page.getByRole("button", attack).first()).toBeVisible();
+    const character = (await (
+      await page.request.get(`/api/characters/${characterKey}`)
+    ).json()) as PcReferenceView;
+    const current = await (
+      await page.request.get(`/api/encounters/${encounter.encounter_key}`)
+    ).json();
+    const added = await page.request.post(
+      `/api/encounters/${encounter.encounter_key}/participants/character`,
+      {
+        data: {
+          request_id: crypto.randomUUID(),
+          expected_encounter_revision: current.revision,
+          source: {
+            kind: "existing",
+            character_key: characterKey,
+            expected_character_revision: character.character_revision,
+          },
+        },
+      },
+    );
+    expect(added.ok()).toBe(true);
+    await page.goto(`/encounters/${encounter.slug}`);
+    if (info.project.use.hasTouch) {
+      await activate(
+        page.locator("[data-participant-key]").filter({ hasText: source.build.name }),
+        info,
+      );
+    }
+    await activate(page.getByRole("button", { name: "View PC reference" }), info);
+    const drawer = page.getByRole("dialog", { name: source.build.name, exact: true });
+    await openCharacterSection(drawer, "Magic", info);
+    await expect(drawer.getByRole("button", attack).first()).toBeVisible();
+    await expect(
+      drawer.getByText("Standard base values", { exact: true }).first(),
+    ).toBeVisible();
+  } finally {
+    await page.request.delete(`/api/encounters/${encounter.encounter_key}`);
+    await deleteCharacters(page.request, [characterKey]);
   }
 });
 

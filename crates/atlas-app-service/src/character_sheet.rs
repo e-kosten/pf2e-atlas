@@ -240,7 +240,7 @@ fn prepare_sheet(
             vec![compact_row("Points", Some(points.to_string()), Vec::new())],
         ));
     }
-    casting.extend(magic::assemble(evidence.casting));
+    magic::assemble(&mut casting, evidence.casting, Some(&mechanics));
     sections.push(section(SheetSectionKind::Magic, casting));
     for (kind, group) in pregen::actor_facts::authored_groups(actor, retrieval)? {
         if let Some(section) = sections.iter_mut().find(|section| section.kind == kind) {
@@ -409,6 +409,7 @@ fn group(label: impl Into<String>, rows: Vec<SheetRowView>) -> SheetGroupView {
         rows,
         spell_ranks: Vec::new(),
         casting_mode: None,
+        casting_statistics: None,
     }
 }
 

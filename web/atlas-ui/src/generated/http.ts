@@ -1589,6 +1589,51 @@ export const SheetCastingMode = {
   other: 'other',
 } as const;
 
+export type SheetFactRole = typeof SheetFactRole[keyof typeof SheetFactRole];
+
+
+export const SheetFactRole = {
+  quantity: 'quantity',
+  state: 'state',
+  category: 'category',
+  choice: 'choice',
+  acquired_level: 'acquired_level',
+  item_definition: 'item_definition',
+  primary: 'primary',
+} as const;
+
+export interface SheetFactView {
+  display_value?: string;
+  label: string;
+  role?: SheetFactRole;
+  value: string;
+}
+
+export type SheetTotalBasis = typeof SheetTotalBasis[keyof typeof SheetTotalBasis];
+
+
+export const SheetTotalBasis = {
+  prepared: 'prepared',
+  base: 'base',
+  imported: 'imported',
+} as const;
+
+export interface SheetTotalView {
+  basis: SheetTotalBasis;
+  value: number;
+}
+
+export interface SheetCastingStatisticView {
+  facts: SheetFactView[];
+  occurrence_id: string;
+  total: SheetTotalView;
+}
+
+export interface SheetCastingStatisticsView {
+  attack?: SheetCastingStatisticView;
+  dc?: SheetCastingStatisticView;
+}
+
 export type SheetGroupKind = typeof SheetGroupKind[keyof typeof SheetGroupKind];
 
 
@@ -1611,26 +1656,6 @@ export const SheetGroupKind = {
 export interface SheetEquipmentSummaryView {
   identity?: string;
   properties?: string;
-}
-
-export type SheetFactRole = typeof SheetFactRole[keyof typeof SheetFactRole];
-
-
-export const SheetFactRole = {
-  quantity: 'quantity',
-  state: 'state',
-  category: 'category',
-  choice: 'choice',
-  acquired_level: 'acquired_level',
-  item_definition: 'item_definition',
-  primary: 'primary',
-} as const;
-
-export interface SheetFactView {
-  display_value?: string;
-  label: string;
-  role?: SheetFactRole;
-  value: string;
 }
 
 export interface SheetGrantView {
@@ -1703,6 +1728,7 @@ export interface SheetSpellRankView {
 
 export interface SheetGroupView {
   casting_mode?: SheetCastingMode;
+  casting_statistics?: SheetCastingStatisticsView;
   container_id?: string;
   kind?: SheetGroupKind;
   label: string;
@@ -1727,20 +1753,6 @@ export const SheetSectionKind = {
 export interface SheetSectionView {
   groups: SheetGroupView[];
   kind: SheetSectionKind;
-}
-
-export type SheetTotalBasis = typeof SheetTotalBasis[keyof typeof SheetTotalBasis];
-
-
-export const SheetTotalBasis = {
-  prepared: 'prepared',
-  base: 'base',
-  imported: 'imported',
-} as const;
-
-export interface SheetTotalView {
-  basis: SheetTotalBasis;
-  value: number;
 }
 
 export interface SheetShieldView {

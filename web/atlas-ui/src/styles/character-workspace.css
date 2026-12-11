@@ -164,8 +164,14 @@
   }
 
   .character-sheet:has(.character-sheet__navigation--compact)
-    :is(.character-sheet__pane, .character-sheet__pane [tabindex="-1"]),
-  .character-workspace .character-sheet__pane [tabindex="-1"],
+    :is(
+      .character-sheet__pane,
+      .character-sheet__pane [tabindex="-1"],
+      .character-magic__caster button.explained-value[id]
+    ),
+  .character-workspace
+    .character-sheet__pane
+    :is([tabindex="-1"], .character-magic__caster button.explained-value[id]),
   .character-workspace .character-sheet__pane {
     scroll-margin-block-start: 3rem;
   }

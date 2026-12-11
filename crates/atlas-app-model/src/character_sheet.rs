@@ -119,6 +119,28 @@ pub struct SheetGroupView {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "openapi", schema(nullable = false))]
     pub casting_mode: Option<SheetCastingMode>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "openapi", schema(nullable = false))]
+    pub casting_statistics: Option<SheetCastingStatisticsView>,
+}
+
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SheetCastingStatisticsView {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "openapi", schema(nullable = false))]
+    pub attack: Option<SheetCastingStatisticView>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "openapi", schema(nullable = false))]
+    pub dc: Option<SheetCastingStatisticView>,
+}
+
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SheetCastingStatisticView {
+    pub occurrence_id: String,
+    pub total: SheetTotalView,
+    pub facts: Vec<SheetFactView>,
 }
 
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]

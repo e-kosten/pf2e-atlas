@@ -22620,6 +22620,39 @@
         ],
         "type": "string"
       },
+      "SheetCastingStatisticView": {
+        "properties": {
+          "facts": {
+            "items": {
+              "$ref": "#/components/schemas/SheetFactView"
+            },
+            "type": "array"
+          },
+          "occurrence_id": {
+            "type": "string"
+          },
+          "total": {
+            "$ref": "#/components/schemas/SheetTotalView"
+          }
+        },
+        "required": [
+          "occurrence_id",
+          "total",
+          "facts"
+        ],
+        "type": "object"
+      },
+      "SheetCastingStatisticsView": {
+        "properties": {
+          "attack": {
+            "$ref": "#/components/schemas/SheetCastingStatisticView"
+          },
+          "dc": {
+            "$ref": "#/components/schemas/SheetCastingStatisticView"
+          }
+        },
+        "type": "object"
+      },
       "SheetEquipmentSummaryView": {
         "properties": {
           "identity": {
@@ -22701,6 +22734,9 @@
         "properties": {
           "casting_mode": {
             "$ref": "#/components/schemas/SheetCastingMode"
+          },
+          "casting_statistics": {
+            "$ref": "#/components/schemas/SheetCastingStatisticsView"
           },
           "container_id": {
             "type": "string"

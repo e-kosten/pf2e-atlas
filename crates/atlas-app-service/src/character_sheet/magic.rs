@@ -2,7 +2,8 @@ use super::*;
 use crate::presentation::{attribute_label, source_token};
 use atlas_app_model::{
     ActorActivityKindView, ActorActivityView, RecordNavigationView, SheetCastingMode,
-    SheetInnateUsesView, SheetSpellCapacityKind, SheetSpellRankView, SheetSpellView,
+    SheetCastingStatisticView, SheetCastingStatisticsView, SheetInnateUsesView,
+    SheetSpellCapacityKind, SheetSpellRankView, SheetSpellView, SheetTotalBasis, SheetTotalView,
 };
 use atlas_foundry_model::generated::{
     ItemSourcePF2e, SpellSlotData, SpellcastingEntrySource, SpellcastingEntrySystemSource,
@@ -21,6 +22,7 @@ pub(super) struct Caster<'a> {
     focus: bool,
     focus_context: Option<(String, String)>,
     show_without_spells: bool,
+    base_input: Option<CastingBaseInput>,
 }
 
 struct SpellOccurrence {
@@ -29,12 +31,12 @@ struct SpellOccurrence {
     spell: SheetSpellView,
 }
 
-pub(super) fn assemble(casters: Vec<Caster<'_>>) -> Vec<SheetGroupView> {
-    assemble_groups(casters, true)
-}
-
-fn assemble_groups(casters: Vec<Caster<'_>>, sheet: bool) -> Vec<SheetGroupView> {
-    let mut groups = Vec::new();
+pub(super) fn assemble(
+    groups: &mut Vec<SheetGroupView>,
+    casters: Vec<Caster<'_>>,
+    mechanics: Option<&pregen::ActorMechanics>,
+) {
+    let sheet = mechanics.is_some();
     for caster in casters {
         let mut ranks = BTreeMap::new();
         for occurrence in caster.spells {
@@ -119,6 +121,9 @@ fn assemble_groups(casters: Vec<Caster<'_>>, sheet: bool) -> Vec<SheetGroupView>
         }
         let mut group = summary(&caster.label, facts);
         group.casting_mode = sheet.then_some(mode);
+        if let (Some(mechanics), Some(input)) = (mechanics, caster.base_input) {
+            group.casting_statistics = input.prepare(mechanics, groups.len());
+        }
         if let Some(mut header) = caster.header {
             if typed.tradition.is_some() || typed.preparation.is_some() {
                 header.facts.retain(|fact| {
@@ -162,7 +167,75 @@ fn assemble_groups(casters: Vec<Caster<'_>>, sheet: bool) -> Vec<SheetGroupView>
             .collect();
         groups.push(group);
     }
-    groups
+}
+
+struct CastingBaseInput {
+    attribute: usize,
+    rank: i64,
+    reported_attribute_bonus: Option<i64>,
+}
+
+impl CastingBaseInput {
+    fn new(attribute: &str, rank: i64, reported_attribute_bonus: Option<i64>) -> Option<Self> {
+        let attribute = match attribute {
+            "str" => 0,
+            "dex" => 1,
+            "con" => 2,
+            "int" => 3,
+            "wis" => 4,
+            "cha" => 5,
+            _ => return None,
+        };
+        Some(Self {
+            attribute,
+            rank,
+            reported_attribute_bonus,
+        })
+    }
+
+    fn prepare(
+        &self,
+        mechanics: &pregen::ActorMechanics,
+        group_index: usize,
+    ) -> Option<SheetCastingStatisticsView> {
+        let actor_bonus = mechanics.abilities[self.attribute];
+        if actor_bonus
+            .zip(self.reported_attribute_bonus)
+            .is_some_and(|(a, b)| a != b)
+        {
+            return None;
+        }
+        let ability = actor_bonus.or(self.reported_attribute_bonus)?;
+        let level = mechanics.level.filter(|level| (0..=20).contains(level));
+        let (proficiency, attack) =
+            preparation::check_components(level, Some(self.rank), Some(ability), false);
+        let attack = attack?;
+        let proficiency = proficiency?;
+        let mut facts = vec![
+            fact_value(
+                checks::ATTRIBUTE_LABELS[self.attribute],
+                format!("{ability:+}"),
+            ),
+            fact_value("Proficiency", format!("{proficiency:+}")),
+        ];
+        let statistic = |name, value, facts| SheetCastingStatisticView {
+            occurrence_id: format!("Magic-{group_index}-{name}"),
+            total: SheetTotalView {
+                value,
+                basis: SheetTotalBasis::Base,
+            },
+            facts,
+        };
+        let attack_view = statistic("spell-attack", attack, facts.clone());
+        let dc = attack.checked_add(10).map(|value| {
+            facts.insert(0, fact_value("Base DC", "10"));
+            statistic("spell-dc", value, facts)
+        });
+        Some(SheetCastingStatisticsView {
+            attack: Some(attack_view),
+            dc,
+        })
+    }
 }
 
 fn bucket(
@@ -288,10 +361,11 @@ fn uses_rank_pool(entry: &SpellcastingEntrySource) -> bool {
 // browser loaders and this raw report supply occurrences to the rank assembler.
 pub(super) fn groups(sheet: &PathbuilderSheet, abilities: &AbilityKeys<'_>) -> Vec<SheetGroupView> {
     let mut groups = focus_pool(sheet).into_iter().collect::<Vec<_>>();
-    groups.extend(assemble_groups(
+    assemble(
+        &mut groups,
         import_casters(sheet, None, Some(abilities)),
-        false,
-    ));
+        None,
+    );
     groups
 }
 
@@ -368,7 +442,21 @@ fn import_casters<'a>(
                 ("Innate", yes_no(&caster.innate)),
             ],
         );
+        let typed = CastingFacts::from_entry(entry);
+        let base_input = if matches!(
+            casting_mode(entry, &typed),
+            SheetCastingMode::Prepared | SheetCastingMode::Flexible | SheetCastingMode::Spontaneous
+        ) {
+            typed
+                .key_ability
+                .as_deref()
+                .zip(typed.proficiency)
+                .and_then(|(attribute, rank)| CastingBaseInput::new(attribute, rank, None))
+        } else {
+            None
+        };
         casters.push(Caster {
+            base_input,
             label: entry
                 .and_then(|entry| entry.name.as_value())
                 .map(String::as_str)
@@ -424,11 +512,37 @@ fn import_casters<'a>(
                     ("Item bonus", signed(&focus.item_bonus)),
                 ],
             );
+            let reported_rank = value(&focus.proficiency).copied();
+            let base_input = if model.is_some()
+                && matches!(
+                    tradition.as_str(),
+                    "arcane" | "divine" | "occult" | "primal"
+                )
+                && typed
+                    .key_ability
+                    .as_deref()
+                    .is_none_or(|key| key == attribute)
+                && typed
+                    .tradition
+                    .as_deref()
+                    .is_none_or(|name| name == tradition)
+                && typed
+                    .proficiency
+                    .zip(reported_rank)
+                    .is_none_or(|(a, b)| a == b)
+            {
+                typed.proficiency.or(reported_rank).and_then(|rank| {
+                    CastingBaseInput::new(attribute, rank, value(&focus.ability_bonus).copied())
+                })
+            } else {
+                None
+            };
             let tradition = sentence_case(typed.tradition.as_deref().unwrap_or(tradition));
             let attribute = attribute_label(typed.key_ability.as_deref().unwrap_or(attribute));
             casters.push(Caster {
                 label: format!("{tradition} focus · {attribute}"),
                 focus_context: Some((tradition, attribute.into())),
+                base_input,
                 facts,
                 spells: casts,
                 focus: true,
@@ -852,10 +966,10 @@ mod tests {
         });
         let sheet = read_sheet(&json.to_string()).unwrap();
         let model = normalize::pathbuilder(&sheet, None, None).unwrap();
-        let mut sections = vec![section(
-            SheetSectionKind::Magic,
-            assemble(imported(&sheet, &model)),
-        )];
+        let mut browser = Vec::new();
+        let mechanics = pregen::prepare_mechanics(&model.actor, false);
+        assemble(&mut browser, imported(&sheet, &model), Some(&mechanics));
+        let mut sections = vec![section(SheetSectionKind::Magic, browser)];
         assign_occurrence_ids(&mut sections);
         finish_sheet(&mut sections, false);
         let prepared = &sections[0].groups;
@@ -967,7 +1081,9 @@ mod tests {
         typed_proficiency.value = SourcePresence::Value(3.into());
 
         let abilities = AbilityKeys::new();
-        let read = assemble(imported(&sheet, &adapted));
+        let mut read = Vec::new();
+        let mechanics = pregen::prepare_mechanics(&adapted.actor, false);
+        assemble(&mut read, imported(&sheet, &adapted), Some(&mechanics));
         let summary = |label| {
             read[0]
                 .rows

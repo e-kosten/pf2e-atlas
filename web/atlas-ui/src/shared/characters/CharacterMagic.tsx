@@ -1,7 +1,12 @@
-import type { SheetGroupView } from "../../generated/atlas";
+import type { SheetFactView, SheetGroupView } from "../../generated/atlas";
+import { ValueExplanation } from "../ui/ValueExplanation";
 import { sheetGroupKey } from "./CharacterFind";
 import { CharacterSectionLink } from "./CharacterSectionLink";
 import {
+  castingDetailRow,
+  castingDetailsId,
+  castingStatEntries,
+  castingStatValue,
   findHit,
   focusCastingSource,
   SheetFacts,
@@ -37,13 +42,15 @@ export function CharacterMagic({
   const focusId = `${presentation.anchorPrefix}-focus-spells`;
   const innateId = `${presentation.anchorPrefix}-innate-spells`;
 
-  function renderCaster({ group, key }: CasterGroup, title: string, secondary = false) {
+  function renderCaster(
+    { group, key, index }: CasterGroup,
+    title: string,
+    secondary = false,
+  ) {
     const Heading = secondary ? "h4" : "h3";
     const linkedEntry = group.rows.find(
       (row) => row.navigation && row.summary_value === undefined,
     );
-    const summaries = group.rows.filter((row) => row.summary_value !== undefined);
-    const facts = group.rows.flatMap((row) => row.facts);
     return (
       <div key={key} className="character-magic__caster">
         {(title || linkedEntry) && (
@@ -63,29 +70,7 @@ export function CharacterMagic({
             )}
           </Heading>
         )}
-        {summaries.length > 0 && (
-          <dl className="character-sheet__values character-magic__caster-facts">
-            {summaries.map((row) => (
-              <div
-                key={row.occurrence_id ?? row.label}
-                id={
-                  row.occurrence_id
-                    ? `${presentation.anchorPrefix}-${row.occurrence_id}`
-                    : undefined
-                }
-                data-character-find-hit={findHit(
-                  presentation.highlightedRowId,
-                  row.occurrence_id,
-                )}
-                tabIndex={-1}
-              >
-                <dt>{row.label}</dt>
-                <dd>{row.summary_value}</dd>
-              </div>
-            ))}
-          </dl>
-        )}
-        <SheetFacts facts={facts} />
+        <CastingReadouts group={group} index={index} {...presentation} />
         {group.spell_ranks?.length ? (
           <CharacterSpellRanks
             {...presentation}
@@ -146,6 +131,145 @@ export function CharacterMagic({
             ),
           )}
         </section>
+      )}
+    </div>
+  );
+}
+
+function CastingReadouts({
+  group,
+  index,
+  anchorPrefix,
+  highlightedRowId,
+}: Pick<SheetPresentation, "anchorPrefix" | "highlightedRowId"> & {
+  group: SheetGroupView;
+  index: number;
+}) {
+  const entries = castingStatEntries(group);
+  const summaries = group.rows.filter((row) => row.summary_value !== undefined);
+  const context = summaries.filter((row) => !castingDetailRow(row));
+  const detailsId = castingDetailsId(group, index);
+  const itemBonus = summaries.find((row) => row.label === "Item bonus")?.summary_value;
+  const unappliedBonus = itemBonus && itemBonus !== "+0" ? itemBonus : undefined;
+  const reportedDetails: SheetFactView[] = summaries.flatMap((row) =>
+    castingDetailRow(row) &&
+    row.label !== "Item bonus" &&
+    row.summary_value !== undefined
+      ? [{ label: row.label, value: row.summary_value }]
+      : [],
+  );
+  const sourceFacts = group.rows.flatMap((row) => row.facts);
+  const partialDetails =
+    !entries.length &&
+    (reportedDetails.length > 0 ||
+      unappliedBonus !== undefined ||
+      (group.casting_mode !== undefined && group.casting_mode !== "other"));
+  return (
+    <>
+      {entries.length > 0 && (
+        <div className="character-magic__stat-line">
+          <dl className="character-magic__stats">
+            {entries.map(({ kind, label, stat }) => {
+              return (
+                <div
+                  key={kind}
+                  data-character-find-hit={findHit(
+                    highlightedRowId,
+                    stat.occurrence_id,
+                  )}
+                >
+                  <dt>{label}</dt>
+                  <dd>
+                    <ValueExplanation
+                      label={`${label} breakdown`}
+                      title={label}
+                      triggerId={`${anchorPrefix}-${stat.occurrence_id}`}
+                      content={
+                        <CastingBreakdown
+                          facts={stat.facts}
+                          unappliedBonus={unappliedBonus}
+                        />
+                      }
+                    >
+                      {castingStatValue(kind, stat.total.value)}
+                    </ValueExplanation>
+                  </dd>
+                </div>
+              );
+            })}
+          </dl>
+          <span className="character-secondary">Standard base values</span>
+        </div>
+      )}
+      {(context.length > 0 || partialDetails) && (
+        <div className="character-magic__context">
+          {context.map((row) => {
+            const label =
+              row.label === "Proficiency" && !entries.length
+                ? "Recorded rank"
+                : row.label;
+            const visibleLabel =
+              label === "Recorded rank" ||
+              !["Tradition", "Casting type", "Proficiency"].includes(row.label);
+            return (
+              <span
+                key={row.occurrence_id ?? row.label}
+                id={
+                  row.occurrence_id ? `${anchorPrefix}-${row.occurrence_id}` : undefined
+                }
+                data-character-find-hit={findHit(highlightedRowId, row.occurrence_id)}
+                tabIndex={-1}
+              >
+                <span className={visibleLabel ? undefined : "sr-only"}>{label} </span>
+                {row.summary_value}
+              </span>
+            );
+          })}
+          {partialDetails && (
+            <span data-character-find-hit={findHit(highlightedRowId, detailsId)}>
+              <ValueExplanation
+                label="Show casting details"
+                title="Casting details"
+                triggerId={`${anchorPrefix}-${detailsId}`}
+                content={
+                  <CastingBreakdown
+                    facts={reportedDetails}
+                    unappliedBonus={unappliedBonus}
+                    partial
+                  />
+                }
+              >
+                Details
+              </ValueExplanation>
+            </span>
+          )}
+        </div>
+      )}
+      <SheetFacts facts={sourceFacts} />
+    </>
+  );
+}
+
+function CastingBreakdown({
+  facts,
+  unappliedBonus,
+  partial = false,
+}: {
+  facts: SheetFactView[];
+  unappliedBonus?: string;
+  partial?: boolean;
+}) {
+  return (
+    <div className="character-magic__breakdown">
+      <SheetFacts facts={facts} />
+      {unappliedBonus && (
+        <p>
+          Reported item bonus {unappliedBonus} (unapplied). The export does not specify
+          which statistic it affects.
+        </p>
+      )}
+      {partial && (
+        <p>The source does not establish standard base spell attack and DC.</p>
       )}
     </div>
   );

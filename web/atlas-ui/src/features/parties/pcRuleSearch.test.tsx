@@ -358,6 +358,17 @@ it.each([
             kind: "magic",
             groups: spells.map((label) => ({
               label: "Wizard",
+              casting_mode: "prepared",
+              casting_statistics: {
+                attack: {
+                  occurrence_id: "spell-attack",
+                  total: {
+                    basis: "base",
+                    value: pc.character_revision === 5 ? 12 : 11,
+                  },
+                  facts: [],
+                },
+              },
               rows: [],
               spell_ranks: [
                 {

@@ -10,7 +10,13 @@ import type {
 
 import type { visibleCharacterStatus } from "./CharacterStatus";
 
-import { focusCastingSource } from "./CharacterSheetParts";
+import {
+  castingDetailRow,
+  castingDetailsId,
+  castingStatEntries,
+  castingStatValue,
+  focusCastingSource,
+} from "./CharacterSheetParts";
 
 export type CharacterFindMatch = {
   section: SheetSectionKind | "status";
@@ -50,13 +56,17 @@ function rowMatch(
       : undefined;
   const contextValues = proficiencyCategory ? [proficiencyCategory] : choices;
   const focusPool = group.kind === "focus_pool";
+  const recordedRank =
+    group.casting_mode && row.label === "Proficiency" && !group.casting_statistics;
   const label = focusPool
     ? "Focus pool"
     : row.kind === "container_metadata"
       ? group.label
       : contextValues.length
         ? `${row.label} (${contextValues.join(", ")})`
-        : row.label;
+        : recordedRank
+          ? "Recorded rank"
+          : row.label;
   return {
     section,
     label,
@@ -65,6 +75,7 @@ function rowMatch(
     resultId: row.occurrence_id,
     searchable: [
       aliases,
+      recordedRank && row.label,
       focusPool && row.label,
       focusPool && group.label,
       row.summary_value,
@@ -104,7 +115,26 @@ function entries(
           castingContext,
           status.checksAliases.get(row),
         );
-        if (match) matches.push(match);
+        if (!match) continue;
+        if (
+          group.casting_mode &&
+          row.summary_value !== undefined &&
+          castingDetailRow(row)
+        ) {
+          if (row.label === "Item bonus" && row.summary_value === "+0") continue;
+          match.rowId = castingDetailsId(group, groupIndex);
+        }
+        matches.push(match);
+      }
+      for (const { kind, label, stat } of castingStatEntries(group)) {
+        matches.push({
+          section: section.kind,
+          label,
+          context: castingContext,
+          rowId: stat.occurrence_id,
+          resultId: stat.occurrence_id,
+          searchable: castingStatValue(kind, stat.total.value),
+        });
       }
       for (const [rankIndex, rank] of (group.spell_ranks ?? []).entries()) {
         for (const list of ["known", "prepared"] as const) {

@@ -168,8 +168,10 @@ Open **Profile** for available details such as ancestry, class, and languages.
 Use **Find in character** to jump to an action, check, feat, spell, piece of
 equipment, or profile detail. On a narrow sheet, use the section picker beside
 Find. In **Magic**, the sheet opens on prepared spells when the import includes
-them. Use **Focus spells** and **Innate spells** to reach those sections
-when present. In **Inventory**, **Known formulas** links to the character’s
+them. When the source supports a calculation, **Magic** shows spell attack and
+DC under standard proficiency. Select a value to see its breakdown. A rank
+labeled **Recorded rank** is the tier in the source export. Use **Focus spells**
+and **Innate spells** to reach those sections when present. In **Inventory**, **Known formulas** links to the character’s
 formulas. In an encounter, the PC reference shows the participant’s live HP.
 An imported sheet describes the exported build. Unavailable values stay empty,
 and a manually entered character can be filled in later with **Import from
