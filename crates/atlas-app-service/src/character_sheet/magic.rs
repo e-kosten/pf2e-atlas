@@ -1,3 +1,5 @@
+mod innate;
+
 use super::*;
 use crate::presentation::{attribute_label, source_token};
 use atlas_app_model::{
@@ -123,6 +125,18 @@ pub(super) fn assemble(
         group.casting_mode = sheet.then_some(mode);
         if let (Some(mechanics), Some(input)) = (mechanics, caster.base_input) {
             group.casting_statistics = input.prepare(mechanics, groups.len());
+            if mode == SheetCastingMode::Innate && group.casting_statistics.is_some() {
+                let effective = Some(rank(input.rank));
+                if let Some(proficiency) =
+                    group.rows.iter_mut().find(|row| row.label == "Proficiency")
+                {
+                    proficiency.summary_value = effective;
+                } else {
+                    group
+                        .rows
+                        .push(compact_row("Proficiency", effective, Vec::new()));
+                }
+            }
         }
         if let Some(mut header) = caster.header {
             if typed.tradition.is_some() || typed.preparation.is_some() {
@@ -399,10 +413,21 @@ fn import_casters<'a>(
     model: Option<&'a normalize::NormalizedImport>,
     abilities: Option<&AbilityKeys<'_>>,
 ) -> Vec<Caster<'a>> {
+    let entries: Vec<_> = normalize::indexed_values(&sheet.spell_casters)
+        .map(|(index, caster)| {
+            let id = format!("caster-{index}");
+            let entry = caster_entry(model, &id);
+            (id, caster, entry, CastingFacts::from_entry(entry))
+        })
+        .collect();
+    let innate_rank = model.map(|_| {
+        innate::RankEvidence::from_import(
+            sheet,
+            entries.iter().map(|(_, caster, _, typed)| (*caster, typed)),
+        )
+    });
     let mut casters = Vec::new();
-    for (index, caster) in normalize::indexed_values(&sheet.spell_casters) {
-        let id = format!("caster-{index}");
-        let entry = caster_entry(model, &id);
+    for (id, caster, entry, typed) in entries {
         let casts = match model {
             Some(model) => import_spells(model, &id, None).collect(),
             None => [(&caster.spells, false), (&caster.prepared, true)]
@@ -442,18 +467,18 @@ fn import_casters<'a>(
                 ("Innate", yes_no(&caster.innate)),
             ],
         );
-        let typed = CastingFacts::from_entry(entry);
-        let base_input = if matches!(
-            casting_mode(entry, &typed),
-            SheetCastingMode::Prepared | SheetCastingMode::Flexible | SheetCastingMode::Spontaneous
-        ) {
-            typed
+        let base_input = match casting_mode(entry, &typed) {
+            SheetCastingMode::Prepared
+            | SheetCastingMode::Flexible
+            | SheetCastingMode::Spontaneous => typed
                 .key_ability
                 .as_deref()
                 .zip(typed.proficiency)
-                .and_then(|(attribute, rank)| CastingBaseInput::new(attribute, rank, None))
-        } else {
-            None
+                .and_then(|(attribute, rank)| CastingBaseInput::new(attribute, rank, None)),
+            SheetCastingMode::Innate => innate_rank
+                .as_ref()
+                .and_then(|rank| rank.prepare(sheet.level, caster)),
+            _ => None,
         };
         casters.push(Caster {
             base_input,

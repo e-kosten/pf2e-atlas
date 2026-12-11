@@ -231,7 +231,7 @@ function CastingReadouts({
                     unappliedBonus={unappliedBonus}
                     note={
                       group.casting_mode === "innate"
-                        ? "Innate spells can use a higher spellcasting proficiency. Atlas couldn’t verify the rank to use for spell attack and DC."
+                        ? "Innate spells can use a higher spellcasting proficiency. Atlas needs the effective rank and casting attribute to calculate spell attack and DC."
                         : "There isn’t enough information to calculate spell attack or DC for these spells."
                     }
                   />

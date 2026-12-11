@@ -169,7 +169,8 @@ Use **Find in character** to jump to an action, check, feat, spell, piece of
 equipment, or profile detail. On a narrow sheet, use the section picker beside
 Find. In **Magic**, the sheet opens on prepared spells when the import includes
 them. When the source supports a calculation, **Magic** shows spell attack and
-DC under standard proficiency. Select a value to see its breakdown. A proficiency
+DC under standard proficiency, including shared proficiency for supported innate
+spells. Select a value to see its breakdown. A proficiency
 rank marked **reported** comes from the casting entry in the source. Use **Focus
 spells** and **Innate spells** to reach those sections when present. In
 **Inventory**, **Known formulas** links to the character’s formulas. In an encounter, the PC reference shows the participant’s live HP.

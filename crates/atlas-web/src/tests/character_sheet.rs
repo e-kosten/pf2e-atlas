@@ -361,7 +361,28 @@ async fn imported_casting_base_statistics_match_preview_and_saved_sheet() {
         witch["attack"]["occurrence_id"],
         witch["dc"]["occurrence_id"]
     );
-    assert!(groups[2].get("casting_statistics").is_none());
+    let innate = &groups[2];
+    assert_eq!(
+        innate["casting_statistics"]["attack"]["total"],
+        json!({"value":32,"basis":"base"})
+    );
+    assert_eq!(
+        innate["casting_statistics"]["dc"]["total"],
+        json!({"value":42,"basis":"base"})
+    );
+    assert_eq!(
+        innate["casting_statistics"]["attack"]["facts"],
+        json!([
+            {"label":"Charisma","value":"+4"}, {"label":"Proficiency","value":"+28"}
+        ])
+    );
+    assert!(
+        innate["rows"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|row| { row["label"] == "Proficiency" && row["summary_value"] == "Legendary" })
+    );
     let focus = |attribute| {
         groups
             .iter()
