@@ -794,10 +794,13 @@ it.each(["cancel", "retry", "new generation"] as const)(
         },
       ],
     };
-    const correction = Promise.withResolvers<PathbuilderPreviewView>();
+    let completeCorrection!: (value: PathbuilderPreviewView) => void;
+    const correction = new Promise<PathbuilderPreviewView>((resolve) => {
+      completeCorrection = resolve;
+    });
     api.previewPathbuilderPc
       .mockResolvedValueOnce(draft)
-      .mockReturnValueOnce(correction.promise)
+      .mockReturnValueOnce(correction)
       .mockResolvedValue({ ...draft, artifact_generation: "new-generation" });
     api.searchPage.mockResolvedValue(page());
     api.savePathbuilderPc
@@ -839,7 +842,7 @@ it.each(["cancel", "retry", "new generation"] as const)(
     );
     expect(screen.getByText("0 linked · 1 unlinked")).toBeVisible();
     expect(screen.getByRole("button", { name: "Add character" })).toBeDisabled();
-    await act(async () => correction.resolve(linkedDraft));
+    await act(async () => completeCorrection(linkedDraft));
     expect(await screen.findByText("1 linked · 0 unlinked")).toBeVisible();
     expect(api.savePcAbilityLink).not.toHaveBeenCalled();
     expect(api.savePathbuilderPc).not.toHaveBeenCalled();
