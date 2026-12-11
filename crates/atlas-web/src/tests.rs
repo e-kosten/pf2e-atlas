@@ -2210,6 +2210,12 @@ async fn search_recovery_clears_filters_only_for_an_excluded_exact_match() {
         ),
         ("Alternate 0", fire.clone(), json!({"kind":"clear_filters"})),
         (
+            r#""Alternate 0""#,
+            fire.clone(),
+            json!({"kind":"clear_filters"}),
+        ),
+        ("Bremble", spell.clone(), json!(null)),
+        (
             "Bremble",
             fire.clone(),
             json!({"kind":"spelling","queries":["Bramble"]}),
