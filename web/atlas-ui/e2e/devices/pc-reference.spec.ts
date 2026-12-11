@@ -460,8 +460,8 @@ test("Pathbuilder character rules stay shared between parties and encounters", a
     await expect(attributes.getByText("Intelligence", { exact: true })).toBeVisible();
     await expect(checks.getByText("Key ability", { exact: true })).toHaveCount(0);
     await expect(
-      checks.getByRole("heading", { name: "Perception & saves" }),
-    ).toHaveCount(0);
+      checks.getByRole("heading", { name: "Perception & saves", exact: true }),
+    ).toBeVisible();
     const athletics = checks
       .getByRole("heading", { name: "Skills", exact: true })
       .locator("..")
@@ -2088,9 +2088,10 @@ test("Magic keeps the spell list readable and reveals preparations at their expo
   await importer.getByLabel("Pathbuilder JSON").fill(JSON.stringify(source));
   await activate(importer.getByRole("button", { name: "Continue", exact: true }), info);
   await openCharacterSection(importer, "Inventory", info);
-  await expect(importer.getByRole("tabpanel", { name: "Inventory" })).toHaveText(
-    "Coins 0 gp",
-  );
+  const inventory = importer.getByRole("tabpanel", { name: "Inventory", exact: true });
+  await expect(inventory.getByRole("heading", { name: "Inventory" })).toBeVisible();
+  await expect(inventory.getByText("Coins 0 gp", { exact: true })).toBeVisible();
+  await expect(inventory.getByRole("table")).toHaveCount(0);
   await openCharacterSection(importer, "Magic", info);
   const magic = importer.getByRole("tabpanel", { name: "Magic" });
   await expect(magic.getByText("Standard base values", { exact: true })).toHaveCount(0);
