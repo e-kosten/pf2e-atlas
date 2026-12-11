@@ -551,7 +551,7 @@ export function CharacterSheet({
             if (
               !entry.isIntersecting &&
               root.ownerDocument.activeElement === focused &&
-              panel?.classList.contains("ant-tabs-tabpane-active")
+              panel?.getAttribute("aria-hidden") === "false"
             ) {
               panel.focus({ preventScroll: true });
             }

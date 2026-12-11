@@ -2179,7 +2179,9 @@ side when space allows.
 Let the sheet flow within its host's one scrolling reading area. Keep the tab
 strip on wide sheets and use a section picker beside Find in narrow panes.
 Keep that row within reach where height allows it and let it scroll in short
-layouts. Maintain one panel and Find input as navigation reflows. Keep saved
+layouts. If opening a section scrolls the focused picker out of view, move
+focus to the selected panel. Maintain one panel and Find input as navigation
+reflows. Keep saved
 Additional import details in Character actions and offer Import summary and
 Additional import details in the import review.
 
@@ -2198,6 +2200,12 @@ that is unique among the prepared casters in both responses.
 Keep matches usable while the displayed sheet refreshes. Clear the selected
 match when the replacement arrives and restore focus only if the match still
 owned it.
+
+Use the [level 20 review characters](../../../dev-tools/review-fixtures/level-20-character-sheets/README.md)
+for full-corpus checks. Ilyra's Witch and Pip's Sorcerer and innate casting
+show attack +35 and DC 45. Check the breakdowns, the Focus and Innate spells
+links, and keyboard section selection in a short viewport. On Mara, use Known
+formulas to reach the grouped formulas below the equipment.
 
 Lead Checks with attributes. Place Perception and saves above the alphabetical
 skill ledger and separate Lore with a divider and a semantic group name. Show
