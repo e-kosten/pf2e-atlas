@@ -5,7 +5,6 @@ use atlas_app_model::{
 };
 use atlas_local_state::{
     Character, CharacterSaveIntent, CharactersRead, LocalStateError, LocalStateWrite,
-    PartyMemberInput,
 };
 use serde::Serialize;
 use sha2::{Digest, Sha256};
@@ -39,7 +38,7 @@ impl AtlasAppService {
             if let Some(party) = &request.party {
                 state
                     .parties()
-                    .get_at_revision(&party.party_key, party.expected_revision)?;
+                    .require_revision(&party.party_key, party.expected_revision)?;
             }
             let character = characters.create(&request.name, request.level, None)?;
             join_party(&state, request.party.as_ref(), &character)?;
@@ -115,32 +114,10 @@ pub(super) fn join_party(
     character: &Character,
 ) -> AppServiceResult<()> {
     if let Some(target) = target {
-        let parties = state.parties();
-        let party = parties.get_at_revision(&target.party_key, target.expected_revision)?;
-        if party
-            .members
-            .iter()
-            .any(|m| m.character_key == character.character_key)
-        {
-            return Err(AppServiceError::invalid_request(
-                "This character is already in the party.",
-            ));
-        }
-        let mut members: Vec<_> = party
-            .members
-            .into_iter()
-            .map(|m| PartyMemberInput {
-                character_key: m.character_key,
-            })
-            .collect();
-        members.push(PartyMemberInput {
-            character_key: character.character_key.clone(),
-        });
-        parties.update(
+        state.parties().append_member(
             &target.party_key,
             target.expected_revision,
-            &party.name,
-            &members,
+            &character.character_key,
         )?;
     }
     Ok(())

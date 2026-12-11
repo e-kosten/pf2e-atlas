@@ -238,7 +238,9 @@ ID, or a slug shared by two owners as appropriate to the operation.
 Every saved PC has an independent owner-scoped character identity, including
 manual entries with only a name. Level and an imported Pathbuilder reference are
 optional. Parties own ordered memberships, unique per character and party. A
-character can appear in several parties or have no memberships. Removing a
+character can appear in several parties or have no memberships. The owner-bound
+party write appends a membership without rewriting existing rows. If a restored
+roster exhausts the position range, the write renumbers it in the same order. Removing a
 membership or deleting a party preserves the character. Character edits and
 bulk level changes update its canonical data across all rosters.
 

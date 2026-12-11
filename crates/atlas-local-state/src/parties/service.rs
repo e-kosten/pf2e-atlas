@@ -44,6 +44,21 @@ impl<'a> PartiesRead<'a> {
         }
         Ok(party)
     }
+    pub fn require_revision(&self, key: &str, revision: i64) -> LocalStateResult<()> {
+        let actual: i64 = self
+            .connection
+            .query_row(
+                "SELECT revision FROM parties WHERE owner_id=?1 AND party_key=?2",
+                params![self.owner_id, key],
+                |row| row.get(0),
+            )
+            .optional()?
+            .ok_or_else(|| LocalStateError::PartyNotFound(key.into()))?;
+        if actual != revision {
+            return Err(LocalStateError::PartyConflict);
+        }
+        Ok(())
+    }
 }
 impl<'a> PartiesWrite<'a> {
     pub(crate) fn from_connection(connection: &'a rusqlite::Connection, owner_id: i64) -> Self {
@@ -83,24 +98,63 @@ impl<'a> PartiesWrite<'a> {
     }
     pub fn rename(&self, key: &str, revision: i64, name: &str) -> LocalStateResult<Party> {
         crate::atomic_action::run(self.connection, || {
-            let actual: i64 = self
-                .connection
-                .query_row(
-                    "SELECT revision FROM parties WHERE owner_id=?1 AND party_key=?2",
-                    params![self.owner_id, key],
-                    |row| row.get(0),
-                )
-                .optional()?
-                .ok_or_else(|| LocalStateError::PartyNotFound(key.into()))?;
-            if actual != revision {
-                return Err(LocalStateError::PartyConflict);
-            }
+            self.require_revision(key, revision)?;
             validate_name(name)?;
             self.connection.execute(
                 "UPDATE parties SET name=?1,revision=revision+1 WHERE owner_id=?2 AND party_key=?3",
                 params![name.trim(), self.owner_id, key],
             )?;
             self.get(key)
+        })
+    }
+    pub fn append_member(
+        &self,
+        key: &str,
+        revision: i64,
+        character_key: &str,
+    ) -> LocalStateResult<()> {
+        crate::atomic_action::run(self.connection, || {
+            self.require_revision(key, revision)?;
+            let (count, last, duplicate): (usize, Option<i64>, bool) = self.connection.query_row(
+                "SELECT COUNT(*), MAX(position), COUNT(*) FILTER (WHERE character_key=?2)>0
+                 FROM party_character_memberships WHERE party_key=?1",
+                params![key, character_key],
+                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+            )?;
+            if duplicate {
+                return Err(LocalStateError::InvalidParty(
+                    "This character is already in the party.",
+                ));
+            }
+            validate_member_count(count + 1)?;
+            if let Some(position) = last.unwrap_or(-1).checked_add(1) {
+                storage::insert_member(
+                    self.connection,
+                    self.owner_id,
+                    key,
+                    character_key,
+                    position,
+                )?;
+            } else {
+                // A restored order can use the entire position range.
+                let mut members = self
+                    .get(key)?
+                    .members
+                    .into_iter()
+                    .map(|member| PartyMemberInput {
+                        character_key: member.character_key,
+                    })
+                    .collect::<Vec<_>>();
+                members.push(PartyMemberInput {
+                    character_key: character_key.into(),
+                });
+                storage::replace_members(self.connection, key, &members)?;
+            }
+            self.connection.execute(
+                "UPDATE parties SET revision=revision+1 WHERE owner_id=?1 AND party_key=?2",
+                params![self.owner_id, key],
+            )?;
+            Ok(())
         })
     }
     pub fn delete(&self, key: &str, revision: i64) -> LocalStateResult<()> {

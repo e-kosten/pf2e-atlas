@@ -128,7 +128,7 @@ impl AtlasAppService {
                 if let Some(party) = &request.party {
                     state
                         .parties()
-                        .get_at_revision(&party.party_key, party.expected_revision)?;
+                        .require_revision(&party.party_key, party.expected_revision)?;
                 }
                 let saved = characters.create_imported(
                     &authored.name,

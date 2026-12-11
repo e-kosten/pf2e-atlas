@@ -58,6 +58,22 @@ fn party_members_cannot_be_read_or_replaced_through_another_owner() {
         second.update(&own.party_key, own.revision, "Changed", &[foreign_member]),
         Err(LocalStateError::CharacterNotFound(_))
     ));
+    assert!(matches!(
+        second.append_member(
+            &other.party_key,
+            other.revision,
+            &own.members[0].character_key
+        ),
+        Err(LocalStateError::PartyNotFound(_))
+    ));
+    assert!(matches!(
+        second.append_member(
+            &own.party_key,
+            own.revision,
+            &other.members[0].character_key
+        ),
+        Err(LocalStateError::CharacterNotFound(_))
+    ));
     assert_eq!(second.get(&own.party_key).unwrap(), own);
     assert_eq!(first.get(&other.party_key).unwrap(), other);
 }
@@ -250,4 +266,76 @@ fn party_identity_queries_do_not_fetch_unrelated_rosters() {
             .trace_v2(TraceEventCodes::empty(), None::<fn(TraceEvent<'_>)>)
             .unwrap();
     }
+}
+
+#[test]
+fn append_preserves_sparse_order_and_compacts_only_at_the_position_limit() {
+    let mut connection = connection();
+    let tx = connection.transaction().unwrap();
+    let parties = PartiesWrite::from_connection(&tx, 1);
+    let first = member(&tx, 1, "First", None);
+    let second = member(&tx, 1, "Second", None);
+    let third = member(&tx, 1, "Third", None);
+    let party = parties
+        .create("Party", std::slice::from_ref(&first))
+        .unwrap();
+    let positions = || {
+        tx.prepare(
+            "SELECT position FROM party_character_memberships WHERE party_key=?1 ORDER BY position",
+        )
+        .unwrap()
+        .query_map([&party.party_key], |row| row.get::<_, i64>(0))
+        .unwrap()
+        .collect::<Result<Vec<_>, _>>()
+        .unwrap()
+    };
+    tx.execute(
+        "UPDATE party_character_memberships SET position=10 WHERE party_key=?1",
+        [&party.party_key],
+    )
+    .unwrap();
+    parties
+        .append_member(&party.party_key, party.revision, &second.character_key)
+        .unwrap();
+    assert_eq!(positions(), [10, 11]);
+    let inserted = parties.get(&party.party_key).unwrap();
+    assert_eq!(inserted.revision, party.revision + 1);
+    tx.execute(
+        "UPDATE party_character_memberships SET position=?1 WHERE character_key=?2",
+        rusqlite::params![i64::MAX, second.character_key],
+    )
+    .unwrap();
+
+    assert!(matches!(
+        parties.append_member(&party.party_key, party.revision, &third.character_key),
+        Err(LocalStateError::PartyConflict)
+    ));
+    assert!(matches!(
+        parties.append_member(&party.party_key, inserted.revision, &first.character_key),
+        Err(LocalStateError::InvalidParty(_))
+    ));
+    assert!(matches!(
+        parties.append_member(&party.party_key, inserted.revision, "absent"),
+        Err(LocalStateError::CharacterNotFound(_))
+    ));
+    assert_eq!(positions(), [10, i64::MAX]);
+    assert_eq!(parties.get(&party.party_key).unwrap(), inserted);
+    parties
+        .append_member(&party.party_key, inserted.revision, &third.character_key)
+        .unwrap();
+    assert_eq!(positions(), [0, 1, 2]);
+    let latest = parties.get(&party.party_key).unwrap();
+    assert_eq!(latest.revision, inserted.revision + 1);
+    assert_eq!(
+        latest
+            .members
+            .iter()
+            .map(|member| &member.character_key)
+            .collect::<Vec<_>>(),
+        [
+            &first.character_key,
+            &second.character_key,
+            &third.character_key
+        ]
+    );
 }
