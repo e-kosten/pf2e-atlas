@@ -34,7 +34,6 @@
 
 .character-inventory__loadout,
 .character-inventory__storage,
-.character-inventory__containers,
 .character-inventory__formulas {
   display: grid;
   align-items: start;
@@ -134,20 +133,8 @@
   flex-wrap: nowrap;
 }
 
-.character-inventory__storage > .character-inventory__section,
-.character-inventory__containers > :last-child:nth-child(odd) {
-  inline-size: min(100%, 45rem);
-}
-
-@container (min-width: 52rem) {
-  .character-inventory__containers {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    column-gap: calc(2 * var(--space-section));
-  }
-
-  .character-inventory__containers > :last-child:nth-child(odd) {
-    grid-column: 1 / -1;
-  }
+.character-inventory__storage {
+  max-inline-size: 45rem;
 }
 
 @container (min-width: 64rem) {

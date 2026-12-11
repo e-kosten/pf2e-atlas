@@ -13,25 +13,6 @@ import {
 
 import { CharacterSectionLink } from "./CharacterSectionLink";
 
-type StorageRow =
-  | { kind: "loose"; group: SheetGroupView }
-  | { kind: "containers"; groups: SheetGroupView[] };
-
-function storageRows(groups: SheetGroupView[]): StorageRow[] {
-  const rows: StorageRow[] = [];
-  for (const group of groups) {
-    const previous = rows[rows.length - 1];
-    if (group.container_id == null) {
-      rows.push({ kind: "loose", group });
-    } else if (previous?.kind === "containers") {
-      previous.groups.push(group);
-    } else {
-      rows.push({ kind: "containers", groups: [group] });
-    }
-  }
-  return rows;
-}
-
 export function CharacterInventory({
   groups,
   ...presentation
@@ -40,11 +21,9 @@ export function CharacterInventory({
   const loadout = groups.filter(
     (group) => group.kind === "weapons" || group.kind === "armor",
   );
-  const storage = storageRows(
-    groups.filter(
-      (group) =>
-        !coins.includes(group) && !loadout.includes(group) && group.kind !== "formulas",
-    ),
+  const storage = groups.filter(
+    (group) =>
+      !coins.includes(group) && !loadout.includes(group) && group.kind !== "formulas",
   );
   const formulas = groups.filter((group) => group.kind === "formulas");
   const formulasId = `${presentation.anchorPrefix}-formulas`;
@@ -101,24 +80,17 @@ export function CharacterInventory({
       ))}
       {storage.length > 0 && (
         <div className="character-inventory__storage">
-          {storage.map((row) =>
-            row.kind === "loose" ? (
-              <GearGroup
-                key={`group-${row.group.kind}-${row.group.label}`}
-                group={row.group}
-                {...presentation}
-              />
-            ) : (
-              <div
-                key={`containers-${row.groups[0].container_id}`}
-                className="character-inventory__containers"
-              >
-                {row.groups.map((group) => (
-                  <GearGroup key={group.container_id} group={group} {...presentation} />
-                ))}
-              </div>
-            ),
-          )}
+          {storage.map((group) => (
+            <GearGroup
+              key={
+                group.container_id == null
+                  ? `group-${group.kind}-${group.label}`
+                  : `container-${group.container_id}`
+              }
+              group={group}
+              {...presentation}
+            />
+          ))}
         </div>
       )}
       {formulas.length > 0 && (

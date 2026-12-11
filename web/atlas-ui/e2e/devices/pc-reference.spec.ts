@@ -1814,10 +1814,12 @@ test("character sheet keeps formulas together and level choices across import, p
       equipment: [
         ["Rope", 2, "Not Invested"],
         ["Container", 0, "0", "Custom state"],
+        ["Torch", 1, "satchel", "Not Invested"],
       ],
       equipmentContainers: {
         "0": { containerName: "Backpack", backpack: false },
         empty: { containerName: "Backpack", bagOfHolding: false },
+        satchel: { containerName: "Satchel", backpack: false },
       },
       formula: [
         { type: "wandering chef", known: ["Iron Wine"] },
@@ -1903,18 +1905,26 @@ test("character sheet keeps formulas together and level choices across import, p
     await expect(
       otherGroups.last().getByText("Trail Rations", { exact: true }),
     ).toBeVisible();
-    const looseGear = inventory
-      .getByRole("heading", { name: "Gear", exact: true })
-      .locator("..");
-    const looseBox = (await looseGear.boundingBox())!;
-    const firstContainer = gear
-      .locator("..")
-      .getByRole("heading")
-      .first()
-      .locator("..");
-    const containerBox = (await firstContainer.boundingBox())!;
-    expect(containerBox.y - (looseBox.y + looseBox.height)).toBeGreaterThanOrEqual(0);
-    expect(containerBox.y - (looseBox.y + looseBox.height)).toBeLessThanOrEqual(24);
+    const storage = inventory.locator(".character-inventory__storage");
+    const headings = storage.getByRole("heading");
+    await expect(
+      storage.getByRole("heading", { name: "Satchel", exact: true }),
+    ).toBeVisible();
+    const sections = await headings.evaluateAll((elements) =>
+      elements.map((heading) => {
+        const { x, y, width, bottom } = heading
+          .closest("section")!
+          .getBoundingClientRect();
+        return { x, y, width, bottom, name: heading.textContent };
+      }),
+    );
+    expect(sections[0].name).toBe("Gear");
+    expect(sections.length).toBeGreaterThanOrEqual(3);
+    for (const [index, section] of sections.slice(1).entries()) {
+      expect(section.x).toBeCloseTo(sections[0].x, 0);
+      expect(section.width).toBeCloseTo(sections[0].width, 0);
+      expect(section.y - sections[index].bottom).toBeCloseTo(24, 0);
+    }
     const gearBox = (await gear.boundingBox())!;
     const chefBox = (await chef.boundingBox())!;
     const otherBox = (await other.boundingBox())!;
