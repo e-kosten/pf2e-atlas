@@ -1,5 +1,7 @@
+use crate::test_support::baseline_similarity_request;
 use crate::test_support::{input, record};
 use crate::*;
+use atlas_domain::SimilaritySeed;
 use atlas_domain::{RecordKey, SourcePassageAddress};
 use atlas_index::{IndexBuildInput, SourceLexicalUnitKind};
 use serde_json::json;
@@ -469,15 +471,9 @@ fn strict_identity_alias_ambiguity_and_macro_exclusion() {
     );
     assert!(
         service
-            .similar_records(SimilarRecordRequest {
-                content_scope: atlas_domain::SearchContentScope::All,
-                sort: atlas_domain::ResultSort::Relevance {},
-                search_profile: None,
-                record_key: &macro_key,
-                filter: None,
-                scope: RecordScope::All,
-                page: SearchPage::default(),
-            })
+            .configurable_similar(baseline_similarity_request(&SimilaritySeed::root(
+                macro_key.clone()
+            )))
             .unwrap()
             .is_none()
     );
@@ -739,15 +735,9 @@ fn similar_uses_max_passage_score_excludes_seed_and_applies_key_scope_before_knn
     let (_dir, service) = service(fixture);
     let seed = key("aaaaaaaaaaaaaaaa");
     let result = service
-        .similar_records(SimilarRecordRequest {
-            content_scope: atlas_domain::SearchContentScope::All,
-            sort: atlas_domain::ResultSort::Relevance {},
-            search_profile: None,
-            record_key: &seed,
-            filter: None,
-            scope: RecordScope::All,
-            page: SearchPage::default(),
-        })
+        .configurable_similar(baseline_similarity_request(&SimilaritySeed::root(
+            seed.clone(),
+        )))
         .unwrap()
         .unwrap();
     assert_eq!(
@@ -760,14 +750,9 @@ fn similar_uses_max_passage_score_excludes_seed_and_applies_key_scope_before_knn
     assert!(result.results.records.iter().all(|r| r.record.key != seed));
     let keys = [key("cccccccccccccccc")];
     let scoped = service
-        .similar_records(SimilarRecordRequest {
-            content_scope: atlas_domain::SearchContentScope::All,
-            sort: atlas_domain::ResultSort::Relevance {},
-            search_profile: None,
-            record_key: &seed,
-            filter: None,
+        .configurable_similar(ConfigurableSimilarRequest {
             scope: RecordScope::Keys(&keys),
-            page: SearchPage::default(),
+            ..baseline_similarity_request(&SimilaritySeed::root(seed.clone()))
         })
         .unwrap()
         .unwrap();
@@ -1299,15 +1284,9 @@ fn many_embedded_spell_units_expand_a_fixed_window_without_a_root_score_bonus() 
     }
     let (_dir, service) = service(fixture);
     let result = service
-        .similar_records(SimilarRecordRequest {
-            content_scope: atlas_domain::SearchContentScope::All,
-            sort: atlas_domain::ResultSort::Relevance {},
-            search_profile: None,
-            record_key: &key("aaaaaaaaaaaaaaaa"),
-            filter: None,
-            scope: RecordScope::All,
-            page: SearchPage::default(),
-        })
+        .configurable_similar(baseline_similarity_request(&SimilaritySeed::root(key(
+            "aaaaaaaaaaaaaaaa",
+        ))))
         .unwrap()
         .unwrap();
     assert_eq!(service.read_metrics().knn_queries, 2);
@@ -1324,14 +1303,9 @@ fn many_embedded_spell_units_expand_a_fixed_window_without_a_root_score_bonus() 
             .any(|r| r.record.key == key("cccccccccccccccc"))
     );
     let page2 = service
-        .similar_records(SimilarRecordRequest {
-            content_scope: atlas_domain::SearchContentScope::All,
-            sort: atlas_domain::ResultSort::Relevance {},
-            search_profile: None,
-            record_key: &key("aaaaaaaaaaaaaaaa"),
-            filter: None,
-            scope: RecordScope::All,
+        .configurable_similar(ConfigurableSimilarRequest {
             page: SearchPage::new(2, 1).unwrap(),
+            ..baseline_similarity_request(&SimilaritySeed::root(key("aaaaaaaaaaaaaaaa")))
         })
         .unwrap()
         .unwrap();
@@ -1548,14 +1522,9 @@ fn similar_keeps_matching_relationship_roots_and_applies_only_explicit_filters()
     let (_, service) = service(fixture);
     let filtered = atlas_index::parse_where("level >= 2").unwrap();
     let result = service
-        .similar_records(SimilarRecordRequest {
-            content_scope: atlas_domain::SearchContentScope::All,
-            sort: atlas_domain::ResultSort::Relevance {},
-            search_profile: None,
-            record_key: &key("aaaaaaaaaaaaaaaa"),
+        .configurable_similar(ConfigurableSimilarRequest {
             filter: Some(filtered.predicate()),
-            scope: RecordScope::All,
-            page: SearchPage::default(),
+            ..baseline_similarity_request(&SimilaritySeed::root(key("aaaaaaaaaaaaaaaa")))
         })
         .unwrap()
         .unwrap();
@@ -1564,15 +1533,9 @@ fn similar_keeps_matching_relationship_roots_and_applies_only_explicit_filters()
         |r| r.record.key != key("aaaaaaaaaaaaaaaa") && r.record.key != key("bbbbbbbbbbbbbbbb")
     ));
     let result = service
-        .similar_records(SimilarRecordRequest {
-            content_scope: atlas_domain::SearchContentScope::All,
-            sort: atlas_domain::ResultSort::Relevance {},
-            search_profile: None,
-            record_key: &key("aaaaaaaaaaaaaaaa"),
-            filter: None,
-            scope: RecordScope::All,
-            page: SearchPage::default(),
-        })
+        .configurable_similar(baseline_similarity_request(&SimilaritySeed::root(key(
+            "aaaaaaaaaaaaaaaa",
+        ))))
         .unwrap()
         .unwrap();
     assert!(
