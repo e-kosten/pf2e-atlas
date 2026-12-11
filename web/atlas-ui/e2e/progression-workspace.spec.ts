@@ -1406,7 +1406,9 @@ test("a cold Graph opens independently of List and retries incoming records loca
   await expect(graph).toBeVisible();
   const incoming = page.getByRole("region", { name: "Initial incoming connections" });
   await expect(incoming).toBeVisible();
-  const provider = graph.getByRole("button", { name: /Basic Muse.s Whispers/ });
+  const provider = graph.getByRole("button", {
+    name: "Basic Muse's Whispers, Level 4",
+  });
   await expect(provider).toHaveCount(0);
   await incoming.getByRole("button", { name: "Retry", exact: true }).click();
   await expect(incoming).toHaveCount(0);
