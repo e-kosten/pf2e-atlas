@@ -22663,6 +22663,50 @@
         ],
         "type": "object"
       },
+      "SheetCastingMode": {
+        "enum": [
+          "prepared",
+          "flexible",
+          "spontaneous",
+          "innate",
+          "focus",
+          "other"
+        ],
+        "type": "string"
+      },
+      "SheetCastingStatisticView": {
+        "properties": {
+          "facts": {
+            "items": {
+              "$ref": "#/components/schemas/SheetFactView"
+            },
+            "type": "array"
+          },
+          "occurrence_id": {
+            "type": "string"
+          },
+          "total": {
+            "$ref": "#/components/schemas/SheetTotalView"
+          }
+        },
+        "required": [
+          "occurrence_id",
+          "total",
+          "facts"
+        ],
+        "type": "object"
+      },
+      "SheetCastingStatisticsView": {
+        "properties": {
+          "attack": {
+            "$ref": "#/components/schemas/SheetCastingStatisticView"
+          },
+          "dc": {
+            "$ref": "#/components/schemas/SheetCastingStatisticView"
+          }
+        },
+        "type": "object"
+      },
       "SheetEquipmentSummaryView": {
         "properties": {
           "identity": {
@@ -22748,6 +22792,12 @@
       },
       "SheetGroupView": {
         "properties": {
+          "casting_mode": {
+            "$ref": "#/components/schemas/SheetCastingMode"
+          },
+          "casting_statistics": {
+            "$ref": "#/components/schemas/SheetCastingStatisticsView"
+          },
           "container_id": {
             "type": "string"
           },
@@ -22774,6 +22824,21 @@
           "label",
           "rows"
         ],
+        "type": "object"
+      },
+      "SheetInnateUsesView": {
+        "properties": {
+          "maximum": {
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "remaining": {
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
         "type": "object"
       },
       "SheetRowKind": {
@@ -22897,8 +22962,18 @@
         ],
         "type": "object"
       },
+      "SheetSpellCapacityKind": {
+        "enum": [
+          "slots",
+          "cantrip_preparations"
+        ],
+        "type": "string"
+      },
       "SheetSpellRankView": {
         "properties": {
+          "capacity_kind": {
+            "$ref": "#/components/schemas/SheetSpellCapacityKind"
+          },
           "known": {
             "items": {
               "$ref": "#/components/schemas/SheetSpellView"
@@ -22941,6 +23016,9 @@
           },
           "expended": {
             "type": "boolean"
+          },
+          "innate_uses": {
+            "$ref": "#/components/schemas/SheetInnateUsesView"
           },
           "label": {
             "type": "string"

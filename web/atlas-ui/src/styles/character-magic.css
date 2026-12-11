@@ -1,5 +1,72 @@
-.character-magic__focus-pool {
+.character-magic__caster > h4 {
+  margin: 0 0 var(--space-control);
+  font-size: var(--sheet-body-size);
+}
+
+.character-magic__stats {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--space-control) var(--space-group);
+  margin: var(--space-control) 0 var(--space-micro);
+  font-variant-numeric: tabular-nums;
+}
+
+.character-magic__stats > div {
+  display: flex;
+  gap: var(--space-control);
+  align-items: baseline;
+}
+
+.character-magic__stats dd {
   margin: 0;
+  font-size: 1.125rem;
+  font-weight: 700;
+}
+
+.character-magic__context {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--space-micro) var(--space-control);
+  color: var(--muted);
+  font-size: var(--sheet-detail-size);
+}
+
+.character-magic__context > span + span::before {
+  content: "·";
+  margin-inline-end: var(--space-control);
+}
+
+.character-magic__breakdown .character-sheet__values {
+  display: grid;
+  gap: var(--space-control);
+}
+
+.character-magic__breakdown .character-sheet__values > div {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--space-group);
+}
+
+.character-magic__breakdown p {
+  margin: var(--space-control) 0 0;
+}
+
+.character-magic__section > .character-magic__caster + .character-magic__caster {
+  margin-block-start: var(--space-group);
+}
+
+.character-magic__focus-pool p {
+  margin: 0;
+}
+
+.character-magic__ranks .actor-casting__row > span:only-child {
+  grid-column: 1 / -1;
+}
+
+.character-magic__focus-pool {
+  margin-block-end: var(--space-group);
   font-size: var(--sheet-body-size);
   font-variant-numeric: tabular-nums;
 }
@@ -35,31 +102,6 @@
 .character-magic__prepared-label {
   margin: var(--space-group) 0 0;
   font-size: var(--sheet-body-size);
-}
-
-.character-magic__prepared.ant-collapse {
-  margin-block-start: var(--space-group);
-}
-
-.character-magic__prepared.ant-collapse > .ant-collapse-item > .ant-collapse-header {
-  min-block-size: 44px;
-  align-items: center;
-  color: var(--heading-color);
-  font-size: var(--sheet-body-size);
-  font-weight: 600;
-}
-
-.character-magic__prepared .ant-collapse-header:hover {
-  background: var(--panel-subtle);
-}
-
-.character-magic__prepared .ant-collapse-header:focus-visible {
-  outline: 2px solid var(--link);
-  outline-offset: -2px;
-}
-
-.character-magic__prepared .character-magic__ranks {
-  margin-block-start: 0;
 }
 
 @container (max-width: 28rem) {

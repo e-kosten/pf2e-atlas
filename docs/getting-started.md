@@ -166,7 +166,14 @@ Open a character by name to see its party memberships and sheet. **Checks**
 starts with attribute modifiers, followed by other check and defense details.
 Open **Profile** for available details such as ancestry, class, and languages.
 Use **Find in character** to jump to an action, check, feat, spell, piece of
-equipment, or profile detail.
+equipment, or profile detail. On a narrow sheet, use the section picker beside
+Find. In **Magic**, the sheet opens on prepared spells when the import includes
+them. When the source supports a calculation, **Magic** shows spell attack and
+DC under standard proficiency, including shared proficiency for supported innate
+spells. Select a value to see its breakdown. A proficiency
+rank marked **reported** comes from the casting entry in the source. Use **Focus
+spells** and **Innate spells** to reach those sections when present. In
+**Inventory**, **Known formulas** links to the character’s formulas. In an encounter, the PC reference shows the participant’s live HP.
 An imported sheet describes the exported build. Unavailable values stay empty,
 and a manually entered character can be filled in later with **Import from
 Pathbuilder**. Published pregens open the same read-only sheet from Explore.
@@ -177,6 +184,8 @@ actions → Review imported rule links** on the sheet or in the encounter charac
 drawer. Use **Change link** to correct a match. **Use automatic match** restores
 the original match when available. **Character actions → New import from
 Pathbuilder** updates the saved import and its live rules in linked encounters.
+Open **Character actions → Additional import details** to read retained details
+when they are available.
 
 Use the roster’s row actions to reorder or remove a character. Open **Party
 actions → Rename party** to change its name. **Set character levels…** shows

@@ -9,7 +9,7 @@ export function SpellListRow({
 }) {
   return (
     <div className="actor-casting__row">
-      <strong>{label}</strong>
+      {label != null && <strong>{label}</strong>}
       <span>{children}</span>
     </div>
   );
