@@ -187,13 +187,28 @@ pub(in crate::character_sheet) fn placements(
                 && let Some(uuid) = alchemist_discovery_grant(parent, field)
                 && let Some(variant) = resolve_grant(retrieval, &uuid)?
             {
-                if lookup(&variant).is_some() {
-                    scheduled.entry(variant.clone()).or_default().extend(levels);
-                }
                 variants.insert(key.clone(), variant);
             }
         }
     }
+    let variant_keys = variants.values().cloned().collect::<BTreeSet<_>>();
+    let checked_variants = retrieval
+        .read_source_records(&variant_keys.into_iter().collect::<Vec<_>>())?
+        .into_iter()
+        .filter(|source| class_feature(source).is_some())
+        .map(|source| source.key().clone())
+        .collect::<HashSet<_>>();
+    variants.retain(|key, variant| {
+        if !checked_variants.contains(variant) {
+            return false;
+        }
+        scheduled
+            .entry(variant.clone())
+            .or_default()
+            .extend(&grants[key]);
+        true
+    });
+
     for candidate in candidates {
         let id = &candidate.occurrence.id;
         if placements.contains_key(id) || ambiguous_choices.contains(id) {
@@ -334,3 +349,6 @@ fn resolve_grant(
             _ => None,
         }))
 }
+
+#[cfg(test)]
+mod tests;

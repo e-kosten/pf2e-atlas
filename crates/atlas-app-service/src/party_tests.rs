@@ -592,6 +592,94 @@ fn imports_reviewed_rule_links_with_party_membership_and_overrides_them_on_refre
 }
 
 #[test]
+fn draft_rule_links_are_read_only_and_bound_to_the_reviewed_revision() {
+    let (_directory, service) = pathbuilder_service();
+    let json = pathbuilder_export(7);
+    let initial = service.preview_pathbuilder_pc(&json, None, None).unwrap();
+    let ability_key = ability_by_label(&initial.sections, "Counterspell")
+        .ability_key
+        .clone();
+    let saved = service
+        .save_pathbuilder_pc(SavePathbuilderPcRequest {
+            request_id: "draft-preview-character".into(),
+            json: json.clone(),
+            rule_links: [(
+                ability_key.clone(),
+                "feats:testfeat00000001".parse().unwrap(),
+            )]
+            .into(),
+            party: None,
+            expected_character_revision: None,
+            expected_artifact_generation: initial.artifact_generation.clone(),
+            character_key: None,
+        })
+        .unwrap();
+    let saved_link = || {
+        let character = service.character(&saved.character_key).unwrap();
+        (
+            character.character_revision,
+            ability_by_label(&character.sections, "Counterspell")
+                .record_key
+                .clone(),
+        )
+    };
+    let original = saved_link();
+    let reviewed = PathbuilderDraftLinks {
+        rule_links: [(ability_key, "feats:testfeat00000002".parse().unwrap())].into(),
+        expected_artifact_generation: initial.artifact_generation,
+        expected_character_revision: Some(original.0),
+    };
+    let with_links = |draft_links| {
+        service.preview_pathbuilder_pc(&json, Some(&saved.character_key), Some(draft_links))
+    };
+    let draft = with_links(reviewed.clone()).unwrap();
+    assert_eq!(
+        ability_by_label(&draft.sections, "Counterspell")
+            .record_title
+            .as_deref(),
+        Some("Practiced Counterspell"),
+    );
+    let projected = draft
+        .sheet
+        .sections
+        .iter()
+        .find(|section| section.kind == SheetSectionKind::Progression)
+        .unwrap()
+        .groups
+        .iter()
+        .flat_map(|group| &group.rows)
+        .find(|row| row.label == "Counterspell")
+        .unwrap();
+    assert_eq!(
+        projected.record_key.as_ref().unwrap().to_string(),
+        "feats:testfeat00000002"
+    );
+    assert_eq!(saved_link(), original);
+    assert!(
+        with_links(PathbuilderDraftLinks {
+            expected_character_revision: None,
+            ..reviewed.clone()
+        })
+        .is_err()
+    );
+    assert!(
+        with_links(PathbuilderDraftLinks {
+            expected_character_revision: Some(original.0 + 1),
+            ..reviewed.clone()
+        })
+        .is_err()
+    );
+    assert!(
+        with_links(PathbuilderDraftLinks {
+            expected_artifact_generation: "stale-generation".into(),
+            ..reviewed
+        })
+        .is_err()
+    );
+    assert_eq!(saved_link(), original);
+}
+
+#[test]
 fn encounter_import_rejects_unavailable_links_and_commits_valid_choices_once() {
     let (_directory, service) = pathbuilder_service();
     let key = encounter(&service);

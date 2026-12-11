@@ -357,6 +357,10 @@ impl Rows {
         use progression::imported_features::ImportedFeature;
         let mut remaining = Vec::new();
         let mut profile_choices = Vec::new();
+        let mut special_counts = HashMap::new();
+        for row in &self.specials {
+            *special_counts.entry(row.label.clone()).or_insert(0) += 1;
+        }
         for mut row in std::mem::take(&mut self.specials) {
             match row
                 .occurrence_id
@@ -364,20 +368,25 @@ impl Rows {
                 .and_then(|id| placements.remove(id))
             {
                 Some(ImportedFeature::Scheduled { level, rule }) => {
-                    if self.advancement.get(&level).is_some_and(|rows| {
-                        rows.iter().any(|other| {
-                            other.record_key.as_ref() == Some(&rule)
-                                && other.label == row.label
-                                && other.facts.iter().any(|fact| {
-                                    fact.role == Some(SheetFactRole::Category)
-                                        && fact.value == "Awarded Feat"
+                    if special_counts.get(&row.label) == Some(&1)
+                        && self.advancement.get(&level).is_some_and(|rows| {
+                            rows.iter()
+                                .filter(|other| {
+                                    other.record_key.as_ref() == Some(&rule)
+                                        && other.label == row.label
+                                        && other.facts.iter().any(|fact| {
+                                            fact.role == Some(SheetFactRole::Category)
+                                                && fact.value == "Awarded Feat"
+                                        })
+                                        && !other
+                                            .facts
+                                            .iter()
+                                            .any(|fact| fact.role == Some(SheetFactRole::Choice))
                                 })
-                                && !other
-                                    .facts
-                                    .iter()
-                                    .any(|fact| fact.role == Some(SheetFactRole::Choice))
+                                .count()
+                                == 1
                         })
-                    }) {
+                    {
                         continue;
                     }
                     row.navigation = Some(crate::definitions::record_navigation(

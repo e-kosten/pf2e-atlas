@@ -777,8 +777,27 @@ it.each(["cancel", "retry", "new generation"] as const)(
       artifact_generation: "test-generation",
     };
     let failReview!: (error: Error) => void;
+    const linkedDraft: PathbuilderPreviewView = {
+      ...draft,
+      sections: [
+        {
+          kind: "feat",
+          label: "Feats",
+          abilities: [
+            {
+              ...ability,
+              manual: true,
+              record_key: recordKey,
+              record_title: recordTitle,
+            },
+          ],
+        },
+      ],
+    };
+    const correction = Promise.withResolvers<PathbuilderPreviewView>();
     api.previewPathbuilderPc
       .mockResolvedValueOnce(draft)
+      .mockReturnValueOnce(correction.promise)
       .mockResolvedValue({ ...draft, artifact_generation: "new-generation" });
     api.searchPage.mockResolvedValue(page());
     api.savePathbuilderPc
@@ -811,6 +830,16 @@ it.each(["cancel", "retry", "new generation"] as const)(
     const link = await screen.findByRole("button", { name: "Link this rule" });
     await waitFor(() => expect(link).toBeEnabled());
     fireEvent.click(link);
+    await waitFor(() =>
+      expect(api.previewPathbuilderPc).toHaveBeenLastCalledWith("{}", undefined, {
+        rule_links: { companion: recordKey },
+        expected_artifact_generation: "test-generation",
+        expected_character_revision: draft.character_revision,
+      }),
+    );
+    expect(screen.getByText("0 linked · 1 unlinked")).toBeVisible();
+    expect(screen.getByRole("button", { name: "Add character" })).toBeDisabled();
+    await act(async () => correction.resolve(linkedDraft));
     expect(await screen.findByText("1 linked · 0 unlinked")).toBeVisible();
     expect(api.savePcAbilityLink).not.toHaveBeenCalled();
     expect(api.savePathbuilderPc).not.toHaveBeenCalled();
@@ -836,7 +865,7 @@ it.each(["cancel", "retry", "new generation"] as const)(
       fireEvent.click(
         await screen.findByRole("button", { name: "Review latest changes" }),
       );
-      await waitFor(() => expect(api.previewPathbuilderPc).toHaveBeenCalledTimes(2));
+      await waitFor(() => expect(api.previewPathbuilderPc).toHaveBeenCalledTimes(3));
       expect(review).toBeVisible();
       expect(within(review).getByText("1 linked · 0 unlinked")).toBeVisible();
       expect(screen.getByRole("button", { name: "Add character" })).toBeDisabled();
@@ -846,7 +875,9 @@ it.each(["cancel", "retry", "new generation"] as const)(
       expect(screen.getByRole("button", { name: "Add character" })).toBeDisabled();
       fireEvent.click(retry);
       expect(
-        await screen.findByText("Atlas rules changed. Choose your draft links again."),
+        await screen.findByText(
+          "The character or Atlas rules changed. Choose your draft links again.",
+        ),
       ).toBeVisible();
       expect(screen.getByText("0 linked · 1 unlinked")).toBeVisible();
       fireEvent.click(screen.getByRole("button", { name: "Add character" }));
