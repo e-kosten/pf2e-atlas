@@ -1594,12 +1594,18 @@ export const SheetCastingMode = {
   other: 'other',
 } as const;
 
+export interface SheetFactNavigationView {
+  artifact_generation: string;
+  target: RecordNavigationView;
+}
+
 export type SheetFactRole = typeof SheetFactRole[keyof typeof SheetFactRole];
 
 
 export const SheetFactRole = {
   quantity: 'quantity',
   state: 'state',
+  sentence: 'sentence',
   category: 'category',
   choice: 'choice',
   acquired_level: 'acquired_level',
@@ -1613,6 +1619,8 @@ export const SheetFactRole = {
 export interface SheetFactView {
   display_value?: string;
   label: string;
+  navigation?: SheetFactNavigationView;
+  note?: string;
   role?: SheetFactRole;
   value: string;
 }

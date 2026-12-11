@@ -3,11 +3,13 @@ use atlas_app_model::{
     RecordNavigationView, ReferenceDestinationView, ReferenceHelpView, SheetShieldView,
 };
 use atlas_foundry_model::generated::EquippedDataCarryType;
-use atlas_record::source_record::{ItemSourceView, SourceNodeView};
+use atlas_record::source_record::{ItemSourceView, SourceNodeView, foundry_slug};
 
 #[derive(Default)]
 pub(super) struct Occurrence<'a> {
     pub(super) item: Option<ItemSourceView<'a>>,
+    pub(super) definition: Option<ItemSourceView<'a>>,
+    pub(super) imported_worn: Option<bool>,
     pub(super) id: String,
     pub(super) label: String,
     pub(super) navigation: Option<RecordNavigationView>,
@@ -21,7 +23,7 @@ pub(super) struct Occurrence<'a> {
     pub(super) active_shield: Option<bool>,
 }
 
-#[derive(Clone, Copy, Default)]
+#[derive(Clone, Copy, Default, PartialEq, Eq)]
 pub(super) enum Placement {
     #[default]
     Typed,
@@ -34,10 +36,16 @@ pub(super) enum Placement {
     Special,
 }
 
+pub(super) struct Lore {
+    pub(super) display: SheetRowView,
+    pub(super) rank: Option<i64>,
+    pub(super) slug: String,
+}
+
 #[derive(Default)]
 pub(super) struct Rows {
     pub(super) profile: Vec<SheetRowView>,
-    pub(super) lore: Vec<(SheetRowView, Option<i64>)>,
+    pub(super) lore: Vec<Lore>,
     pub(super) strikes: Vec<SheetRowView>,
     feats: Vec<SheetRowView>,
     advancement: BTreeMap<i64, Vec<SheetRowView>>,
@@ -94,7 +102,20 @@ pub(super) fn assemble(items: Vec<Occurrence<'_>>, fingerprint: Option<&str>) ->
                 .system
                 .as_value()
                 .and_then(|system| system.proficient.as_value()?.value.as_value()?.as_i64());
-            output.lore.push((display, rank));
+            let mut slug = foundry_slug(
+                lore.system
+                    .as_value()
+                    .and_then(|system| system.slug.as_value())
+                    .unwrap_or(&display.label),
+            );
+            if !slug.split('-').any(|part| part == "lore") {
+                slug.push_str("-lore");
+            }
+            output.lore.push(Lore {
+                display,
+                rank,
+                slug,
+            });
             continue;
         }
         if matches!(entry.placement, Placement::StructuralChild) {

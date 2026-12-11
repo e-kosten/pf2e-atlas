@@ -141,6 +141,8 @@ pub(super) fn occurrences(model: &NormalizedImport) -> Vec<owned::Occurrence<'_>
             });
             Some(owned::Occurrence {
                 item,
+                definition: definition.map(ItemSourceView::from),
+                imported_worn: source.worn,
                 id: source.id.clone(),
                 label: source.label.clone(),
                 navigation: None,

@@ -982,11 +982,15 @@ mod tests {
         assert_eq!(diplomacy.summary_value, None);
         assert_eq!(
             diplomacy.facts,
-            [role_fact(
-                SheetFactRole::RecordedRank,
-                "Recorded rank",
-                "Expert"
-            )]
+            [
+                role_fact(SheetFactRole::RecordedRank, "Recorded rank", "Expert"),
+                fact_value("Charisma modifier", "+2"),
+                role_fact(
+                    SheetFactRole::State,
+                    "Modifier unavailable",
+                    "The effective skill rank could not be verified.",
+                ),
+            ]
         );
     }
 

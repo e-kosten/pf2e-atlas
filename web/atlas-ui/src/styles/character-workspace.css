@@ -288,6 +288,28 @@
   overflow-wrap: anywhere;
 }
 
+.character-sheet__skill-breakdown {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-control);
+}
+
+.character-sheet__skill-breakdown > .calculation-table {
+  inline-size: auto;
+  /* Keep the table’s border overflow out of the popover scroller. */
+  overflow: clip;
+  overflow-wrap: anywhere;
+}
+
+.character-sheet__skill-notes > [data-fact-role="sentence"] {
+  display: block;
+  text-wrap: balance;
+}
+
+.character-sheet__skill-notes > [data-fact-role="sentence"] > :is(dt, dd) {
+  display: inline;
+}
+
 @container (width < 48rem) {
   .character-sheet__groups--stats .record-fact-list {
     grid-template-columns: repeat(auto-fit, minmax(min(10rem, 100%), 1fr));

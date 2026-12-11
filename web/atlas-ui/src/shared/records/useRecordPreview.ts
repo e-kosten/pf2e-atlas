@@ -137,6 +137,7 @@ export function useRecordPreview(
   const opener = useRef<HTMLElement | null>(null);
   const graphReturnFocus = useRef<HTMLElement | null>(null);
   const returnToOwner = useRef<ReferenceHelpReturn | undefined>(undefined);
+  const returnAfterClose = useRef<ReferenceHelpReturn | undefined>(undefined);
   const session = useRef(0);
   const graphSession = useRef<GraphReferenceSession | undefined>(undefined);
   const handoff = useRef<symbol | undefined>(undefined);
@@ -222,8 +223,13 @@ export function useRecordPreview(
   }, [expanded, anchor]);
 
   useLayoutEffect(() => {
-    if (frame || !graphReturnFocus.current) return;
+    if (frame) return;
+    // Return to the owner after React has removed the closing drawer.
+    const returnOwner = returnAfterClose.current;
+    returnAfterClose.current = undefined;
+    returnOwner?.("return");
     const target = graphReturnFocus.current;
+    if (!target) return;
     graphReturnFocus.current = null;
     const { activeElement, body } = target.ownerDocument;
     // The modal's focus trap is gone after the null reading frame commits.
@@ -233,8 +239,9 @@ export function useRecordPreview(
 
   const clearSession = useCallback(
     (reason: ReferenceHelpCloseReason, preserveHistory = false) => {
-      const returnOwner = returnToOwner.current;
+      const returnOwner = returnToOwner.current ?? returnAfterClose.current;
       returnToOwner.current = undefined;
+      returnAfterClose.current = reason === "return" ? returnOwner : undefined;
       graphReturnFocus.current = null;
       if (!returnOwner && reason === "return" && opener.current?.isConnected) {
         if (graphSession.current) graphReturnFocus.current = opener.current;
@@ -254,7 +261,7 @@ export function useRecordPreview(
       setAnchor(null);
       setHistory([]);
       setRestoringHistory(false);
-      returnOwner?.(reason);
+      if (reason === "navigate") returnOwner?.(reason);
     },
     [],
   );

@@ -138,11 +138,7 @@ pub(super) fn collect_relationships(
         return;
     }
     let provenance = match source {
-        SourceNodeView::Item(i) => item_fields!(
-            i,
-            s,
-            SourceFieldView::from(&s._stats).and_then(|s| (&s.compendium_source).into())
-        ),
+        SourceNodeView::Item(item) => item.compendium_source(),
         SourceNodeView::Actor(a) => actor_fields!(
             a,
             s,
@@ -188,21 +184,10 @@ pub(super) fn collect_relationships(
     collect_declared_grants(item, key, |field, target| {
         add(field, SourceRelationshipKind::DeclaredGrant, target, false);
     });
-    let granted_by = item_fields!(
-        item,
-        s,
-        SourceFieldView::from(&s.flags)
-            .and_then(|s| match s.entries.iter().find(|(key, _)| key == "pf2e") {
-                Some((_, flags)) => SourceFieldView::Value(flags),
-                None => SourceFieldView::Missing,
-            })
-            .and_then(|s| (&s.granted_by).into())
-            .and_then(|s| (&s.id).into())
-    );
     add(
         "/flags/pf2e/grantedBy/id",
         SourceRelationshipKind::GrantedBy,
-        granted_by,
+        item.granted_by_id(),
         true,
     );
     let grants = item_fields!(

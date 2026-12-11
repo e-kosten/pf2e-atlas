@@ -22756,10 +22756,26 @@
         },
         "type": "object"
       },
+      "SheetFactNavigationView": {
+        "properties": {
+          "artifact_generation": {
+            "type": "string"
+          },
+          "target": {
+            "$ref": "#/components/schemas/RecordNavigationView"
+          }
+        },
+        "required": [
+          "target",
+          "artifact_generation"
+        ],
+        "type": "object"
+      },
       "SheetFactRole": {
         "enum": [
           "quantity",
           "state",
+          "sentence",
           "category",
           "choice",
           "acquired_level",
@@ -22777,6 +22793,12 @@
             "type": "string"
           },
           "label": {
+            "type": "string"
+          },
+          "navigation": {
+            "$ref": "#/components/schemas/SheetFactNavigationView"
+          },
+          "note": {
             "type": "string"
           },
           "role": {
