@@ -165,8 +165,8 @@ fn uses_rank_pool(entry: &SpellcastingEntrySource) -> bool {
     }
 }
 
-// The CLI and comparison still present the original export's labels. Both
-// browser loaders and this raw report supply occurrences to the rank assembler.
+// The CLI presents the original export's labels. Both browser loaders and
+// this raw report supply occurrences to the rank assembler.
 pub(super) fn groups(sheet: &PathbuilderSheet, abilities: &AbilityKeys<'_>) -> Vec<SheetGroupView> {
     let mut groups = focus_pool(sheet).into_iter().collect::<Vec<_>>();
     groups.extend(assemble(
@@ -635,31 +635,6 @@ pub(super) fn empty_rank(rank: Option<i64>) -> SheetSpellRankView {
         known: Vec::new(),
         prepared: Vec::new(),
     }
-}
-
-pub(super) fn comparison_rows(
-    ranks: &[SheetSpellRankView],
-) -> impl Iterator<Item = SheetRowView> + '_ {
-    ranks.iter().flat_map(|rank| {
-        let slots = rank
-            .slots
-            .map(|count| row(&rank.label, vec![fact_value("Slots", count)]));
-        slots.into_iter().chain(
-            [("Known", &rank.known), ("Prepared", &rank.prepared)]
-                .into_iter()
-                .flat_map(move |(list, spells)| {
-                    spells.iter().flat_map(move |spell| {
-                        std::iter::repeat_with(move || {
-                            row(
-                                &spell.label,
-                                vec![fact_value("Rank", &rank.label), fact_value("List", list)],
-                            )
-                        })
-                        .take(spell.count)
-                    })
-                }),
-        )
-    })
 }
 
 #[cfg(test)]

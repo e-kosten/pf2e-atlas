@@ -1,4 +1,5 @@
 use super::*;
+use crate::pathbuilder_sheet::ImportedBoosts;
 use std::collections::BTreeMap;
 
 pub(super) fn groups(sheet: &PathbuilderSheet, keys: &AbilityKeys<'_>) -> Vec<SheetGroupView> {
@@ -152,46 +153,35 @@ pub(super) fn boost_rows(
     summary("Ability boosts", facts).rows
 }
 
-fn exported_boosts(sheet: &PathbuilderSheet) -> Option<&crate::pathbuilder_sheet::ImportedBoosts> {
+pub(super) fn exported_boosts(sheet: &PathbuilderSheet) -> Option<&ImportedBoosts> {
     value(&value(&sheet.abilities)?.breakdown)
 }
 
-fn boost_choices(
-    list: &ImportedField<Vec<ImportedField<String>>>,
-    label: impl Fn(&str) -> &str,
-) -> Option<String> {
+type Choices = ImportedField<Vec<ImportedField<String>>>;
+
+fn boost_choices(list: &Choices, label: impl Fn(&str) -> &str) -> Option<String> {
     let labels = values(list).map(|choice| label(choice)).collect::<Vec<_>>();
     (!labels.is_empty()).then(|| labels.join(", "))
 }
 
+pub(super) fn boost_origin_entries(boosts: &ImportedBoosts) -> [(&'static str, &Choices); 5] {
+    [
+        ("Free ancestry boosts", &boosts.ancestry_free),
+        ("Ancestry boosts", &boosts.ancestry_boosts),
+        ("Ancestry flaws", &boosts.ancestry_flaws),
+        ("Background boosts", &boosts.background_boosts),
+        ("Class boosts", &boosts.class_boosts),
+    ]
+}
+
 fn boost_origins(
-    boosts: &crate::pathbuilder_sheet::ImportedBoosts,
+    boosts: &ImportedBoosts,
     label: impl Fn(&str) -> &str + Copy,
 ) -> Vec<SheetFactView> {
-    let mut facts = Vec::new();
-    add_facts(
-        &mut facts,
-        [
-            (
-                "Free ancestry boosts",
-                boost_choices(&boosts.ancestry_free, label),
-            ),
-            (
-                "Ancestry boosts",
-                boost_choices(&boosts.ancestry_boosts, label),
-            ),
-            (
-                "Ancestry flaws",
-                boost_choices(&boosts.ancestry_flaws, label),
-            ),
-            (
-                "Background boosts",
-                boost_choices(&boosts.background_boosts, label),
-            ),
-            ("Class boosts", boost_choices(&boosts.class_boosts, label)),
-        ],
-    );
-    facts
+    boost_origin_entries(boosts)
+        .into_iter()
+        .filter_map(|(name, choices)| Some(fact_value(name, boost_choices(choices, label)?)))
+        .collect()
 }
 
 fn ability_label(choice: &str) -> &str {
