@@ -5,6 +5,26 @@ per project, alongside interaction and transition assertions. References are
 separated by OS and project; keep the pinned Playwright version, viewport, theme
 and fixture state identical. See CONTRIBUTING.md for deliberate capture/review.
 
+## Short encounter roster actions
+
+Short rosters place Add and Roll initiative immediately below the participants.
+The condition editor and recovery checkpoints include the roster beside or
+behind the active surface. Twenty desktop Chromium and tablet WebKit frames
+per platform show the new footer position. The existing phone references still
+pass comparison on macOS and showed only minor antialiasing in the Linux capture.
+
+The macOS 27.2.1 arm64 capture used product commit `2ee4354b0` and Playwright
+1.65.1, with fixture SHA-256
+`9e6a9acb5610b335a7be94c366326107034f7214e93ff919e06b9e6fca75f252`.
+All 12 ordinary comparisons passed across the four device projects.
+
+The [Ubuntu 24.04 x64 capture](https://github.com/e-kosten/pf2e-atlas/actions/runs/48899306632)
+used Playwright 1.65.1 and the authenticated fixture from
+[PR CI](https://github.com/e-kosten/pf2e-atlas/actions/runs/48896570198).
+Its merge candidate was `7b39090ca02a309f352926879c852983de45bf54` and the fixture
+SHA-256 was `4fbb9f614e5b7bcbcf11d3eaa90a44b2fc06b2def943ead5c2e15de9654ec8da`.
+The visible image differences were independently checked against the roster layout.
+
 ## Characters menu in global navigation
 
 The Characters menu adds a chevron and moves the neighboring Reference menu on
