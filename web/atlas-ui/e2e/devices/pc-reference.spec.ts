@@ -535,19 +535,17 @@ test("Pathbuilder character rules stay shared between parties and encounters", a
       page.getByRole("button", { name: /Rope.*Inventory.*Backpack/ }),
       info,
     );
-    const backpack = page.getByRole("heading", { name: "Backpack", exact: true });
+    const inventory = page.getByRole("tabpanel", { name: "Inventory", exact: true });
+    const backpack = inventory.getByRole("rowgroup").filter({
+      has: page.getByRole("heading", { name: "Backpack", exact: true }),
+    });
     await expect(backpack).toBeVisible();
     const ropeInBackpack = backpack
-      .locator("..")
       .locator('[tabindex="-1"][id]')
       .filter({ hasText: /^Rope$/ });
     await expect(ropeInBackpack).toBeFocused();
     await expect(ropeInBackpack).toBeInViewport();
-    await expect(
-      page
-        .getByRole("tabpanel", { name: "Inventory" })
-        .getByText("Rope", { exact: true }),
-    ).toHaveCount(2);
+    await expect(inventory.getByText("Rope", { exact: true })).toHaveCount(2);
     const reference = await openRuleLinks(page, info);
     const imported = (await (
       await page.request.get(`/api/characters/${characterKey}`)
