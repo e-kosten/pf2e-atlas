@@ -322,7 +322,7 @@ async function runCase(mode) {
     assert.equal(windowsPath(runningPath), windowsPath(original), "The old host did not open the isolated fixture");
     let second;
     if (mode === "normal") {
-      const input = page.getByRole("searchbox", { name: "Search records" });
+      const input = page.getByRole("combobox", { name: "Search records", exact: true });
       await input.fill("unsubmitted fixture search");
       await page.keyboard.press("Control+Comma");
       await expect(page.getByRole("heading", { name: "Settings", exact: true })).toBeVisible();

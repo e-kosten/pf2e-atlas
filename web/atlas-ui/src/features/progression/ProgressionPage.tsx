@@ -54,7 +54,10 @@ import {
   retainProgressionVisit,
   scopeProgressionVisit,
 } from "../../shared/records/progressionVisit";
-import { ProgressionModeControl } from "../../shared/records/ProgressionModeControl";
+import {
+  ProgressionModeControl,
+  type WorkspaceProgressionMode,
+} from "../../shared/records/ProgressionModeControl";
 import { ProgressionError } from "../../shared/records/ProgressionError";
 import { RecordProgression } from "../../shared/records/RecordProgression";
 import { useReferenceRecordNavigation } from "../../shared/records/ReferenceHelp";
@@ -142,6 +145,20 @@ function workspaceRoot(
 
 const defaultResults: ProgressionResults = { text: "", category: "skills" };
 const defaultBookmark: FinderBookmark = { scroll: 0 };
+type ModeRequest = {
+  mode: ProgressionMode;
+  intent: number;
+  current: () => boolean;
+  rememberScroll: () => void;
+  prepareList?: () => Promise<unknown>;
+};
+
+type ModeSwitch = {
+  request: ModeRequest;
+  error?: unknown;
+  retry?: () => void;
+};
+
 type ResultsBookmark = { criteria: ProgressionResults; bookmark: FinderBookmark };
 
 function sameResults(left: ProgressionResults, right: ProgressionResults) {
@@ -253,6 +270,8 @@ export function ProgressionPage() {
   const [pending, setPending] = useState<
     SubjectActivation & { entry: string; failed?: true; refresh?: boolean }
   >();
+  const [modeSwitch, setModeSwitch] = useState<ModeSwitch>();
+  const committingMode = useRef<number>(undefined);
   const surfaceKey = JSON.stringify([
     surfaceEntry,
     generation,
@@ -260,10 +279,15 @@ export function ProgressionPage() {
     tab?.activation,
     tab?.active,
   ]);
+  const liveSurface = useRef(surfaceKey);
+  useLayoutEffect(() => {
+    liveSurface.current = surfaceKey;
+  }, [surfaceKey]);
   const [trackedSurface, setTrackedSurface] = useState(surfaceKey);
   if (trackedSurface !== surfaceKey) {
     setTrackedSurface(surfaceKey);
     if (pending) setPending(undefined);
+    if (modeSwitch) setModeSwitch(undefined);
   }
   const livePending =
     pending?.entry === surfaceEntry && tab?.active !== false ? pending : undefined;
@@ -408,6 +432,7 @@ export function ProgressionPage() {
   const cancelActivation = useCallback(() => {
     selectedResults.current = undefined;
     setPending(undefined);
+    setModeSwitch(undefined);
     return beginIntent();
   }, [beginIntent]);
 
@@ -419,15 +444,104 @@ export function ProgressionPage() {
     cancelActivation();
     void reload();
   };
-  const onModeChange = (mode: ProgressionMode) => {
-    if (!active) return;
-    cancelActivation();
-    void router.navigate({
-      ...progressionDestination(active.subject, mode),
-      replace: true,
-      resetScroll: false,
-      state: (state) => ({ ...state, atlasProgressionVisit: visit }),
-    });
+  const commitMode = useCallback(
+    (mode: ProgressionMode) => {
+      if (!active) return;
+      void router.navigate({
+        ...progressionDestination(active.subject, mode),
+        replace: true,
+        resetScroll: false,
+        state: (state) => ({ ...state, atlasProgressionVisit: visit }),
+      });
+    },
+    [active, router, visit],
+  );
+  const finishMode = useCallback(
+    (request: ModeRequest, error?: unknown, retry?: () => void) => {
+      if (!request.current()) return;
+      if (error != null) {
+        setModeSwitch((previous) =>
+          previous?.request === request && previous.error !== error
+            ? { request, error, retry }
+            : previous,
+        );
+        return;
+      }
+      committingMode.current = request.intent;
+      request.rememberScroll();
+      commitMode(request.mode);
+    },
+    [commitMode],
+  );
+  const openMode =
+    modeSwitch?.request.intent === intentRevision && tab?.active !== false
+      ? modeSwitch
+      : undefined;
+  const openingGraph =
+    openMode?.request.mode === "graph" ? openMode.request : undefined;
+  const onGraphPrepared = useCallback(
+    (error?: unknown, retry?: () => void) => {
+      if (openingGraph) finishMode(openingGraph, error, retry);
+    },
+    [finishMode, openingGraph],
+  );
+  function requestMode(
+    mode: ProgressionMode,
+    rememberScroll: () => void,
+    prepareList?: () => Promise<unknown>,
+  ) {
+    if (!active || !generation || rejected || tab?.active === false) return;
+    if (mode === (currentMode ?? "list")) {
+      cancelActivation();
+      return;
+    }
+    if (openMode?.request.mode === mode && openMode.error == null) return;
+    const intent = cancelActivation();
+    const request: ModeRequest = {
+      mode,
+      intent,
+      rememberScroll,
+      prepareList,
+      current: () =>
+        isCurrentIntent(intent) &&
+        committingMode.current !== intent &&
+        liveSurface.current === surfaceKey &&
+        (router.state.location.state.__TSR_key ?? router.state.location.href) ===
+          entry &&
+        canFocusTabElement(content.current) &&
+        !rejectedReferenceGeneration(client, generation) &&
+        client.getQueryData<Awaited<ReturnType<typeof getReadiness>>>(["readiness"])
+          ?.artifact_generation === generation,
+    };
+    if (mode === "list" && !prepareList) {
+      finishMode(request);
+      return;
+    }
+    setModeSwitch({ request });
+    if (mode === "list" && prepareList) {
+      void prepareList().then(
+        () => finishMode(request),
+        (error: unknown) => finishMode(request, error),
+      );
+    }
+  }
+  const workspaceMode: WorkspaceProgressionMode = {
+    mode: currentMode ?? "list",
+    pending: openMode?.error == null ? openMode?.request.mode : undefined,
+    error: openMode?.error,
+    request: requestMode,
+    cancel: cancelActivation,
+    retry: () => {
+      if (!openMode) return;
+      if (openMode.retry) {
+        setModeSwitch({ request: openMode.request });
+        openMode.retry();
+      } else {
+        const { mode, rememberScroll, prepareList } = openMode.request;
+        requestMode(mode, rememberScroll, prepareList);
+      }
+    },
+    onGraphPrepared: openingGraph ? onGraphPrepared : undefined,
   };
   async function prepare(intent: SubjectActivation) {
     if (!generation || rejected || tab?.active === false) return;
@@ -706,8 +820,7 @@ export function ProgressionPage() {
                   <RecordProgressionWorkspace
                     detail={active.detail}
                     visit={visit}
-                    mode={currentMode}
-                    onModeChange={onModeChange}
+                    transition={workspaceMode}
                     onReload={onReload}
                     header={subjectHeader}
                   />
@@ -716,8 +829,7 @@ export function ProgressionPage() {
                     generation={active.generation}
                     overview={active.overview}
                     visit={visit}
-                    mode={currentMode ?? "list"}
-                    onModeChange={onModeChange}
+                    transition={workspaceMode}
                     onReload={onReload}
                     header={subjectHeader}
                   />
@@ -734,15 +846,13 @@ export function ProgressionPage() {
 function RecordProgressionWorkspace({
   detail,
   visit,
-  mode,
-  onModeChange,
+  transition,
   onReload,
   header,
 }: {
   detail: ProgressionRecordRoot;
   visit: string;
-  mode?: ProgressionMode;
-  onModeChange: (mode: ProgressionMode) => void;
+  transition: WorkspaceProgressionMode;
   onReload: () => void;
   header?: (viewControl: ReactNode) => ReactNode;
 }) {
@@ -754,7 +864,7 @@ function RecordProgressionWorkspace({
       onReference={onReference}
       onReload={onReload}
       reloadLabel="Refresh reference data"
-      workspace={{ visit, mode, onModeChange, header }}
+      workspace={{ visit, transition, header }}
     />
   );
 }

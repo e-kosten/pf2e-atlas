@@ -25,12 +25,13 @@ import { useListSettingsOpening } from "./useListSettingsOpening";
 import { SettingsOpeningError } from "../../shared/ui/overlays/SettingsOpeningError";
 import { ListRecordPicker } from "./ListRecordPicker";
 import {
+  hashKey,
   keepPreviousData,
   useMutation,
   useQuery,
   useQueryClient,
 } from "@tanstack/react-query";
-import { useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
 import {
   filterSavedList,
   removeSavedListItem,
@@ -40,7 +41,6 @@ import {
   buildFilter,
   decodeSearchStateFromParams,
   effectiveResultSort,
-  encodeSearchExecutionState,
   searchStateQueryString,
   type SearchFormState,
 } from "../../shared/filters/searchState";
@@ -57,7 +57,7 @@ import { invalidateSavedListQueries } from "./savedListQueries";
 import { sameResultSort } from "../../shared/search/searchIdentity";
 import { ResultSortControl } from "../../shared/search/ResultSortControl";
 import {
-  listSearchQuery,
+  savedListFilterRequest,
   useDebouncedSearchFilters,
   useSavedListFilterDiscovery,
 } from "./useSavedListFilters";
@@ -121,17 +121,15 @@ export function ListDetailView({ route, onCloseDirectEditor }: ListDetailViewPro
   );
   const readingNavigation = useRef(false);
   const activeFilters = useDebouncedSearchFilters(filters);
-  const filterToken = useMemo(
-    () => encodeSearchExecutionState(activeFilters),
-    [activeFilters],
-  );
+  const pendingRequest = savedListFilterRequest(filters);
+  const activeRequest = savedListFilterRequest(activeFilters);
   const filterDiscovery = useSavedListFilterDiscovery(
     listRef,
     filters,
     !!resolvedListKey,
   );
   const list = useQuery({
-    queryKey: ["saved-list", listRef, filterToken],
+    queryKey: ["saved-list", listRef, activeRequest],
     placeholderData: keepPreviousData,
     refetchOnMount: resolvedListKey ? undefined : "always",
     enabled:
@@ -139,18 +137,7 @@ export function ListDetailView({ route, onCloseDirectEditor }: ListDetailViewPro
       !activeFilters.filterWasReset &&
       !activeFilters.filterError,
     queryFn: async ({ signal }) => {
-      const query = listSearchQuery(activeFilters);
-      const view = await filterSavedList(
-        listRef,
-        {
-          ...(activeFilters.sort ? { sort: activeFilters.sort } : {}),
-          ...(query ? { query } : {}),
-          ...(buildFilter(activeFilters)
-            ? { filter: buildFilter(activeFilters)! }
-            : {}),
-        },
-        signal,
-      );
+      const view = await filterSavedList(listRef, activeRequest, signal);
       if (!sameResultSort(view.sort, effectiveResultSort(activeFilters, "saved_list")))
         throw new Error("The saved records used a different order. Retry the list.");
       return view;
@@ -329,9 +316,9 @@ export function ListDetailView({ route, onCloseDirectEditor }: ListDetailViewPro
     onSuccess: async (view) =>
       invalidateSavedListQueries(queryClient, [route.slug, view.slug, view.list_key]),
   });
-  const narrowed = Boolean(listSearchQuery(filters) || buildFilter(filters));
+  const narrowed = Boolean(pendingRequest.query || pendingRequest.filter);
   const pendingCount =
-    filterToken !== encodeSearchExecutionState(filters) ||
+    hashKey([activeRequest]) !== hashKey([pendingRequest]) ||
     list.isFetching ||
     list.isPlaceholderData;
   const resultCount =

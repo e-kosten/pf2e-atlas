@@ -1,4 +1,5 @@
 use super::*;
+use crate::pathbuilder_sheet::{CasterSource, indexed_values};
 use crate::presentation::{attribute_label, source_token};
 use atlas_app_model::{
     ActorActivityKindView, ActorActivityView, RecordNavigationView, SheetSpellRankView,
@@ -166,7 +167,32 @@ fn uses_rank_pool(entry: &SpellcastingEntrySource) -> bool {
 // browser loaders and this raw report supply occurrences to the rank assembler.
 pub(super) fn groups(sheet: &PathbuilderSheet, abilities: &AbilityKeys<'_>) -> Vec<SheetGroupView> {
     let mut groups = focus_pool(sheet).into_iter().collect::<Vec<_>>();
-    groups.extend(assemble(import_casters(sheet, None, Some(abilities))));
+    groups.extend(assemble(
+        sheet
+            .casters()
+            .map(|caster| {
+                let spells = caster
+                    .spells()
+                    .filter(|spell| spell.focus() || !spell.label.trim().is_empty())
+                    .map(|spell| {
+                        let kind = if spell.focus() {
+                            PcAbilityKind::FocusSpell
+                        } else {
+                            PcAbilityKind::Spell
+                        };
+                        source_spell(
+                            spell.label,
+                            spell.rank,
+                            spell.prepared(),
+                            Some(abilities),
+                            kind,
+                        )
+                    })
+                    .collect();
+                ImportedCasterSummary::from_source(caster).into_view(None, spells)
+            })
+            .collect(),
+    ));
     groups
 }
 
@@ -188,163 +214,138 @@ fn focus_pool(sheet: &PathbuilderSheet) -> Option<SheetGroupView> {
     ))
 }
 
-pub(super) fn imported<'a>(
-    sheet: &PathbuilderSheet,
-    model: &'a normalize::NormalizedImport,
-) -> Vec<Caster<'a>> {
-    import_casters(sheet, Some(model), None)
+pub(super) fn imported(model: &normalize::NormalizedImport) -> Vec<Caster<'_>> {
+    model
+        .casting
+        .iter()
+        .map(|casting| {
+            let entry = match imported_item(model, &model.occurrences[casting.entry]) {
+                Some(ItemSourcePF2e::SpellcastingEntrySource(entry)) => Some(entry.as_ref()),
+                _ => None,
+            };
+            let spells = model.occurrences[casting.spells.clone()]
+                .iter()
+                .map(|spell| {
+                    let label = if spell.prepared {
+                        &spell.label
+                    } else {
+                        imported_label(model, spell)
+                    };
+                    SpellOccurrence {
+                        rank: spell.rank,
+                        prepared: spell.prepared,
+                        spell: SheetSpellView {
+                            label: label.into(),
+                            count: 1,
+                            ability_key: spell.ability_key.clone(),
+                            navigation: None,
+                            expended: None,
+                        },
+                    }
+                })
+                .collect();
+            casting.summary.clone().into_view(entry, spells)
+        })
+        .collect()
 }
 
-fn import_casters<'a>(
-    sheet: &PathbuilderSheet,
-    model: Option<&'a normalize::NormalizedImport>,
-    abilities: Option<&AbilityKeys<'_>>,
-) -> Vec<Caster<'a>> {
-    let mut casters = Vec::new();
-    for (index, caster) in normalize::indexed_values(&sheet.spell_casters) {
-        let id = format!("caster-{index}");
-        let entry = caster_entry(model, &id);
-        let casts = match model {
-            Some(model) => import_spells(model, &id, None).collect(),
-            None => [(&caster.spells, false), (&caster.prepared, true)]
-                .into_iter()
-                .flat_map(|(ranks, prepared)| {
-                    values(ranks).flat_map(move |rank| {
-                        values(&rank.list)
-                            .filter(|name| !name.trim().is_empty())
-                            .map(move |name| {
-                                source_spell(
-                                    name,
-                                    value(&rank.spell_level).copied(),
-                                    prepared,
-                                    abilities,
-                                    PcAbilityKind::Spell,
-                                )
-                            })
-                    })
-                })
-                .collect(),
-        };
+#[derive(Clone, Default)]
+pub(super) struct ImportedCasterSummary {
+    label: String,
+    focus: Option<(String, String)>,
+    facts: Vec<SheetFactView>,
+    extra_capacity: Vec<(i64, i64)>,
+    show_without_spells: bool,
+}
+
+impl ImportedCasterSummary {
+    pub(super) fn from_source(caster: CasterSource<'_>) -> Self {
         let mut facts = Vec::new();
-        add_facts(
-            &mut facts,
-            [
-                ("Tradition", title_case(&caster.magic_tradition)),
-                ("Casting type", title_case(&caster.spellcasting_type)),
-                (
-                    "Key ability",
-                    source_label(&caster.ability, attribute_label),
-                ),
-                (
-                    "Proficiency",
-                    value(&caster.proficiency).map(|value| rank(*value)),
-                ),
-                ("Focus points", shown(&caster.focus_points)),
-                ("Innate", yes_no(&caster.innate)),
-            ],
-        );
-        casters.push(Caster {
-            label: entry
-                .and_then(|entry| entry.name.as_value())
-                .map(String::as_str)
-                .unwrap_or_else(|| name(&caster.name, "Unnamed caster"))
-                .into(),
-            entry,
-            facts,
-            extra_capacity: normalize::indexed_values(&caster.per_day)
-                .map(|(rank, slots)| (rank as i64, *slots))
-                .collect(),
-            spells: casts,
-            show_without_spells: value(&caster.innate) == Some(&true)
-                || value(&caster.focus_points).is_some_and(|points| *points != 0),
-            ..Default::default()
-        });
-    }
-    for (tradition_index, (tradition, casting)) in
-        value(&sheet.focus).into_iter().flatten().enumerate()
-    {
-        for (caster_index, (attribute, focus)) in value(casting).into_iter().flatten().enumerate() {
-            let Some(focus) = value(focus) else {
-                continue;
-            };
-            let id = format!("focus-caster-{tradition_index}-{caster_index}");
-            let entry = caster_entry(model, &id);
-            let typed = CastingFacts::from_entry(entry);
-            let casts = match model {
-                Some(model) => import_spells(model, &id, Some([Some(0), None])).collect(),
-                None => [
-                    (Some(0), &focus.focus_cantrips),
-                    (None, &focus.focus_spells),
-                ]
-                .into_iter()
-                .flat_map(|(rank, field)| {
-                    values(field).map(move |name| {
-                        source_spell(name, rank, false, abilities, PcAbilityKind::FocusSpell)
-                    })
-                })
-                .collect(),
-            };
-            let mut facts = Vec::new();
-            add_facts(
-                &mut facts,
-                [
-                    ("Ability bonus", signed(&focus.ability_bonus)),
-                    (
-                        "Proficiency",
-                        typed
-                            .proficiency
-                            .map(rank)
-                            .or_else(|| value(&focus.proficiency).map(|value| rank(*value))),
-                    ),
-                    ("Item bonus", signed(&focus.item_bonus)),
-                ],
-            );
-            casters.push(Caster {
-                label: format!(
-                    "{} focus · {}",
-                    sentence_case(typed.tradition.as_deref().unwrap_or(tradition)),
-                    attribute_label(typed.key_ability.as_deref().unwrap_or(attribute))
-                ),
-                facts,
-                spells: casts,
-                focus: true,
-                ..Default::default()
-            });
+        match caster {
+            CasterSource::Ranked { source, .. } => {
+                add_facts(
+                    &mut facts,
+                    [
+                        ("Tradition", title_case(&source.magic_tradition)),
+                        ("Casting type", title_case(&source.spellcasting_type)),
+                        (
+                            "Key ability",
+                            source_label(&source.ability, attribute_label),
+                        ),
+                        (
+                            "Proficiency",
+                            value(&source.proficiency).map(|value| rank(*value)),
+                        ),
+                        ("Focus points", shown(&source.focus_points)),
+                        ("Innate", yes_no(&source.innate)),
+                    ],
+                );
+                Self {
+                    label: name(&source.name, "Unnamed caster").to_owned(),
+                    facts,
+                    extra_capacity: indexed_values(&source.per_day)
+                        .map(|(rank, slots)| (rank as i64, *slots))
+                        .collect(),
+                    show_without_spells: value(&source.innate) == Some(&true)
+                        || value(&source.focus_points).is_some_and(|points| *points != 0),
+                    ..Self::default()
+                }
+            }
+            CasterSource::Focus {
+                tradition,
+                attribute,
+                source,
+                ..
+            } => {
+                add_facts(
+                    &mut facts,
+                    [
+                        ("Ability bonus", signed(&source.ability_bonus)),
+                        (
+                            "Proficiency",
+                            value(&source.proficiency).map(|value| rank(*value)),
+                        ),
+                        ("Item bonus", signed(&source.item_bonus)),
+                    ],
+                );
+                Self {
+                    focus: Some((tradition.to_owned(), attribute.to_owned())),
+                    facts,
+                    ..Self::default()
+                }
+            }
         }
     }
-    casters
-}
 
-fn import_spells<'a>(
-    model: &'a normalize::NormalizedImport,
-    caster: &'a str,
-    ranks: Option<[Option<i64>; 2]>,
-) -> impl Iterator<Item = SpellOccurrence> + 'a {
-    model
-        .occurrences
-        .iter()
-        .filter(move |spell| {
-            spell.parent.as_deref() == Some(caster)
-                && ranks.is_none_or(|ranks| ranks.contains(&spell.rank))
-        })
-        .map(|spell| {
-            let label = if spell.prepared {
-                &spell.label
-            } else {
-                imported_label(model, spell)
-            };
-            SpellOccurrence {
-                rank: spell.rank,
-                prepared: spell.prepared,
-                spell: SheetSpellView {
-                    label: label.into(),
-                    count: 1,
-                    ability_key: spell.ability_key.clone(),
-                    navigation: None,
-                    expended: None,
-                },
-            }
-        })
+    fn into_view(
+        self,
+        entry: Option<&SpellcastingEntrySource>,
+        spells: Vec<SpellOccurrence>,
+    ) -> Caster<'_> {
+        let label = if let Some((tradition, attribute)) = &self.focus {
+            let typed = CastingFacts::from_entry(entry);
+            format!(
+                "{} focus · {}",
+                sentence_case(typed.tradition.as_deref().unwrap_or(tradition)),
+                attribute_label(typed.key_ability.as_deref().unwrap_or(attribute))
+            )
+        } else {
+            entry
+                .and_then(|entry| entry.name.as_value())
+                .cloned()
+                .unwrap_or(self.label)
+        };
+        Caster {
+            label,
+            entry,
+            facts: self.facts,
+            extra_capacity: self.extra_capacity,
+            spells,
+            show_without_spells: self.show_without_spells,
+            focus: self.focus.is_some(),
+            ..Caster::default()
+        }
+    }
 }
 
 fn source_spell(
@@ -538,21 +539,6 @@ fn published_spell(
     }
 }
 
-fn caster_entry<'a>(
-    normalized: Option<&'a normalize::NormalizedImport>,
-    caster_id: &str,
-) -> Option<&'a SpellcastingEntrySource> {
-    let model = normalized?;
-    let occurrence = model
-        .occurrences
-        .iter()
-        .find(|entry| entry.id == caster_id)?;
-    match imported_item(model, occurrence)? {
-        ItemSourcePF2e::SpellcastingEntrySource(entry) => Some(entry),
-        _ => None,
-    }
-}
-
 #[derive(Default)]
 struct CastingFacts {
     tradition: Option<String>,
@@ -743,7 +729,7 @@ mod tests {
         typed_proficiency.value = SourcePresence::Value(3.into());
 
         let abilities = AbilityKeys::new();
-        let read = assemble(imported(&sheet, &adapted));
+        let read = assemble(imported(&adapted));
         let summary = |label| {
             read[0]
                 .rows

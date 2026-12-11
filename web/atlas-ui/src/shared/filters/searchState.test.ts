@@ -14,7 +14,6 @@ import {
   hasExecutableSearch,
   effectiveResultSort,
   normalizeSortTransition,
-  encodeSearchExecutionState,
   encodeResultSort,
   decodeResultSort,
 } from "./searchState";
@@ -123,8 +122,8 @@ describe("result order intent", () => {
       decodeSearchStateFromParams(new URLSearchParams(searchStateQueryString(explicit)))
         .sort,
     ).toEqual({ kind: "attributes", rules: [{ field: "name", direction: "asc" }] });
-    expect(encodeSearchExecutionState(explicit)).not.toBe(
-      encodeSearchExecutionState(automatic),
+    expect(buildSearchRequest(explicit, 1)).not.toEqual(
+      buildSearchRequest(automatic, 1),
     );
   });
   it("defaults semantic criteria to Relevance and lists to Saved order while retaining explicit attributes", () => {
@@ -485,8 +484,8 @@ describe("Core search content and source preset state", () => {
       search_content: "all",
       similarity: state.similarity,
     });
-    expect(encodeSearchExecutionState(restored)).not.toBe(
-      encodeSearchExecutionState({ ...restored, searchContent: "core" }),
+    expect(buildSearchRequest(restored, 1)).not.toEqual(
+      buildSearchRequest({ ...restored, searchContent: "core" }, 1),
     );
   });
   it("retains generation-bound legacy Custom identity selectors", () => {
@@ -550,8 +549,8 @@ describe("document-scoped similarity URLs", () => {
       seed_record_key: page.record_key,
       embedded_path: page.embedded_path,
     });
-    expect(encodeSearchExecutionState(decoded)).not.toBe(
-      encodeSearchExecutionState({ ...decoded, similarLocation: undefined }),
+    expect(buildSearchRequest(decoded, 1)).not.toEqual(
+      buildSearchRequest({ ...decoded, similarLocation: undefined }, 1),
     );
     expect(searchStateQueryString(decoded)).not.toContain("similarity_part=");
     const positional = {

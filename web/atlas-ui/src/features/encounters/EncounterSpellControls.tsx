@@ -41,10 +41,14 @@ export function EncounterSpellControls({
   onAction,
   encounterRef,
   encounterRevision,
+  requestedRank,
+  remindersEnabled = true,
 }: Actions & {
   detail: RecordDetailView;
   encounterRef?: string;
   encounterRevision: number;
+  requestedRank?: number;
+  remindersEnabled?: boolean;
 }) {
   const { message } = App.useApp();
   const inFlight = useRef(false);
@@ -133,7 +137,8 @@ export function EncounterSpellControls({
           encounterRevision={encounterRevision}
           generation={detail.artifact_generation}
           participant={participant}
-          selection={selection}
+          selection={{ ...selection, spell_rank: requestedRank ?? selectedRank }}
+          enabled={remindersEnabled}
         />
       )}
       {error && (
@@ -154,12 +159,14 @@ function SpellCastingReminders({
   generation,
   participant,
   selection,
+  enabled,
 }: {
   encounterRef: string;
   encounterRevision: number;
   generation: string;
   participant: EncounterParticipantView;
   selection: import("../../generated/atlas").RecordNavigationView;
+  enabled: boolean;
 }) {
   // Resource-only refreshes can retain advice; changed conditions/options/status cannot.
   const readingIdentity = JSON.stringify([
@@ -194,6 +201,7 @@ function SpellCastingReminders({
       encounterRevision.toString(),
       JSON.stringify(selection),
     ],
+    enabled,
     queryFn: () =>
       encounterCastingReminders(encounterRef, {
         participant_key: participant.participant_key,

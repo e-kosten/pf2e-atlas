@@ -1133,7 +1133,7 @@ fn begin_install(
         if state.active().is_some() {
             return Err("Atlas is already installing an update.".into());
         }
-        if desktop.staged_setup.active() || lock(&desktop.ordinary_setup).is_some() {
+        if desktop.setup_jobs.active() {
             return Err("Wait for Atlas setup to finish and try again.".into());
         }
         let config = workspace_switch::load_current(app)?;
@@ -1345,10 +1345,7 @@ pub(crate) async fn desktop_channel_action(
                 .try_lock()
                 .map_err(|_| "Atlas is already working.")?;
             let mut state = lock(&desktop.updates.state);
-            if state.active().is_some()
-                || desktop.staged_setup.active()
-                || lock(&desktop.ordinary_setup).is_some()
-            {
+            if state.active().is_some() || desktop.setup_jobs.active() {
                 return Err("Wait for Atlas to finish and try again.".into());
             }
             if config.revision.to_string() != *revision
@@ -1600,7 +1597,7 @@ fn install(app: &AppHandle, offer: &Offer, bytes: &[u8], instance: &str) -> Resu
         .operation
         .try_lock()
         .map_err(|_| "Wait for Atlas setup to finish and try again.")?;
-    if desktop.staged_setup.active() || lock(&desktop.ordinary_setup).is_some() {
+    if desktop.setup_jobs.active() {
         return Err("Wait for Atlas setup to finish and try again.".into());
     }
     let (old_base, current_instance) = current_product(app)?;

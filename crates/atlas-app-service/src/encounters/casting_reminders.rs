@@ -53,18 +53,34 @@ fn reminders(
             "Spell source changed; reopen the spell.",
         ));
     }
-    let Some(SourceNodeView::Item(item @ ItemSourceView::SpellSource(_))) =
+    let Some(SourceNodeView::Item(ItemSourceView::SpellSource(original))) =
         source.source.node_at(&selection.owners)
     else {
         return Err(AppServiceError::invalid_request("Select a spell."));
     };
-    let traits = SourceQueryView {
-        source: SourceNodeView::Item(item),
-        pack_id: "",
-        pack_label: "",
-    }
-    .traits()
-    .value();
+    let resolved = crate::presentation::spell_context::SpellResolution::resolve(
+        &source.source,
+        original,
+        selection.spell_rank,
+        crate::presentation::spell_context::RankContext::Encounter(
+            super::reference::effective_content_level(&source.source, participant),
+        ),
+    )?;
+    use crate::presentation::spell_context::SpellRank;
+    let item = match &resolved.rank {
+        SpellRank::Selected { source, .. } => Some(ItemSourceView::SpellSource(source)),
+        SpellRank::Unselected => Some(ItemSourceView::SpellSource(original)),
+        SpellRank::NoActorLevel | SpellRank::Unavailable { .. } => None,
+    };
+    let traits = item.and_then(|item| {
+        SourceQueryView {
+            source: SourceNodeView::Item(item),
+            pack_id: "",
+            pack_label: "",
+        }
+        .traits()
+        .value()
+    });
     let mut facts = vec![KnownActionFact {
         fact: ActionFact::VoluntaryIngestion,
         value: false,
@@ -84,8 +100,7 @@ fn reminders(
         }
     }
     let reaction = item
-        .spell_casting_form()
-        .value()
+        .and_then(|item| item.spell_casting_form().value())
         .and_then(|form| match form {
             "reaction" => Some(true),
             "free" | "one_action" | "two_actions" | "three_actions" | "one_or_two"

@@ -22628,7 +22628,10 @@
           "choice",
           "acquired_level",
           "item_definition",
-          "primary"
+          "primary",
+          "rank",
+          "recorded_rank",
+          "base_modifier"
         ],
         "type": "string"
       },
@@ -22671,6 +22674,9 @@
       "SheetGroupKind": {
         "enum": [
           "attributes",
+          "defenses",
+          "perception_and_saves",
+          "lore",
           "skills",
           "proficiencies",
           "weapons",
@@ -22719,7 +22725,9 @@
       "SheetRowKind": {
         "enum": [
           "container_metadata",
-          "shield"
+          "shield",
+          "maximum_hit_points",
+          "armor_class"
         ],
         "type": "string"
       },

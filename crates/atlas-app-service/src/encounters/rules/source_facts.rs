@@ -134,7 +134,10 @@ fn effective_precision(kind: SenseType, acuity: SourceFieldView<'_, &Acuity>) ->
 pub(in crate::encounters) fn authored_stat_baseline(
     record: &SourceBackedRecord,
     fingerprint: &str,
-    selection: Option<(&[atlas_domain::OwnedContentLocator], u8)>,
+    selection: Option<(
+        &[atlas_domain::OwnedContentLocator],
+        &atlas_foundry_model::generated::SpellSource,
+    )>,
 ) -> Option<StatBlockView> {
     use super::super::stat_block::*;
     use atlas_foundry_model::generated::ActorSourcePF2e;
@@ -304,23 +307,14 @@ pub(in crate::encounters) fn authored_stat_baseline(
             ),
             _ => None,
         };
-        let heightened = match (item, selection) {
-            (ItemSourceView::SpellSource(source), Some((owners, rank)))
+        let item = match (item, selection) {
+            (ItemSourceView::SpellSource(_), Some((owners, spell)))
                 if owners == std::slice::from_ref(owner) =>
             {
-                Some(crate::presentation::spell_rank::heighten(source, rank))
+                ItemSourceView::SpellSource(spell)
             }
-            _ => None,
+            _ => item,
         };
-        let heightening_error = heightened
-            .as_ref()
-            .and_then(|result| result.as_ref().err())
-            .cloned();
-        let item = heightened
-            .as_ref()
-            .and_then(|result| result.as_ref().ok())
-            .map(ItemSourceView::SpellSource)
-            .unwrap_or(item);
         let node = SourceNodeView::Item(item);
         let index = activity_index;
         activity_index += 1;
@@ -575,20 +569,7 @@ pub(in crate::encounters) fn authored_stat_baseline(
                 });
             }
         }
-        if let Some(reason) = heightening_error {
-            activity.rolls.clear();
-            activity.difficulty_class = None;
-            for damage in &mut activity.damage {
-                damage.unavailable_reason = Some(reason.clone());
-            }
-            let note = atlas_app_model::RuntimeEffectNoteView {
-                source: "spell-rank".into(),
-                label: "Spell rank".into(),
-                reason,
-            };
-            activity.attack_unavailable.push(note.clone());
-            activity.dc_unavailable.push(note);
-        }
+
         block.activities.push(activity);
     });
     adapt_senses(&mut block, record);

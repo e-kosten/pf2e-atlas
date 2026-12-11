@@ -187,7 +187,7 @@ pub(super) fn import_checks(
         save_ranks: normalized.save_ranks,
         nonstandard_skills: SKILLS.map(|(key, _, _)| nonstandard_rank(key)),
         nonstandard_saves: SAVES.map(|(key, _, _)| nonstandard_rank(key)),
-        nonstandard_lore: normalize::indexed_values(&sheet.lores)
+        nonstandard_lore: crate::pathbuilder_sheet::indexed_values(&sheet.lores)
             .filter(|(_, (_, rank))| !matches!(rank, 0 | 2 | 4 | 6 | 8))
             .map(|(index, (_, rank))| (format!("lore-{index}"), *rank))
             .collect(),
@@ -303,7 +303,9 @@ fn armor_class(sheet: &PathbuilderSheet) -> Option<SheetRowView> {
             ("Shield bonus", signed(&ac.shield_bonus)),
         ],
     );
-    Some(compact_row("AC", shown(&ac.ac_total), facts))
+    let mut row = compact_row("AC", shown(&ac.ac_total), facts);
+    row.kind = Some(SheetRowKind::ArmorClass);
+    Some(row)
 }
 
 pub(super) fn import_movement(sheet: &PathbuilderSheet) -> Option<SheetRowView> {
@@ -356,7 +358,9 @@ pub(super) fn hp_row(
             ),
         ],
     );
-    compact_row("Max HP", Some(total), facts)
+    let mut row = compact_row("Max HP", Some(total), facts);
+    row.kind = Some(SheetRowKind::MaximumHitPoints);
+    row
 }
 
 fn statistics(sheet: &PathbuilderSheet) -> Checks {
@@ -466,12 +470,16 @@ fn proficiency_row(
     let (proficiency, base) =
         super::preparation::check_components(level, rank_value, modifier, false);
     if let Some(base) = base {
-        facts.push(fact_value("Base modifier", format!("{base:+}")));
+        facts.push(role_fact(
+            SheetFactRole::BaseModifier,
+            "Base modifier",
+            format!("{base:+}"),
+        ));
     }
     if let Some(rank_value) = rank_value {
-        facts.push(fact_value("Rank", rank(rank_value)));
+        facts.push(role_fact(SheetFactRole::Rank, "Rank", rank(rank_value)));
     } else if modifier.is_some() {
-        facts.push(fact_value("Rank", "Unavailable"));
+        facts.push(role_fact(SheetFactRole::Rank, "Rank", "Unavailable"));
     }
     if let Some(proficiency) = proficiency {
         facts.push(fact_value("Proficiency", format!("{proficiency:+}")));

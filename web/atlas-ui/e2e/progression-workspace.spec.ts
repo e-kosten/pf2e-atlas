@@ -721,6 +721,32 @@ test("holds a Graph when preparing its List fails and retries in place", async (
   await expect(page.getByRole("heading", { name: "Heritage choices" })).toBeVisible();
 });
 
+test("keeps the List and its URL through a failed Graph switch", async ({ page }) => {
+  await page.goto("/characters/progression?record=ancestries%3ABYj5ZvlXZdpaEgA6");
+  const list = page.getByRole("heading", { name: "Heritage choices" });
+  await expect(list).toBeVisible();
+  const listUrl = page.url();
+  let failed = false;
+  await page.route("**/api/records/progression", async (route) => {
+    if (route.request().postDataJSON().read.kind === "graph" && !failed) {
+      failed = true;
+      await route.fulfill({
+        status: 400,
+        json: { code: "invalid_request", message: "Graph connections could not load." },
+      });
+      return;
+    }
+    await route.continue();
+  });
+  await page.getByText("Graph", { exact: true }).click();
+  await expect(page.getByRole("alert")).toContainText("Unable to load progression");
+  await expect(list).toBeVisible();
+  await expect(page).toHaveURL(listUrl);
+  await page.getByRole("button", { name: "Retry", exact: true }).click();
+  await expect(page.locator(".progression-graph__viewport")).toBeVisible();
+  await expect(page).toHaveURL(/[?&]view=graph/);
+});
+
 test("paginates only the selected ancestry feat level and opens exact evidence", async ({
   page,
 }) => {
