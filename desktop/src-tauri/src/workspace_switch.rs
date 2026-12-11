@@ -349,6 +349,7 @@ pub(crate) fn recover(app: &AppHandle, action: RecoveryAction) -> Result<(), Str
                 admission: reservation.admission.clone(),
             }),
         };
+        crate::updates::refresh_selection(app, crate::updates::SelectionRefresh::Changed);
         return Ok(());
     }
 
