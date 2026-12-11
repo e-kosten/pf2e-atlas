@@ -60,6 +60,7 @@ import {
   type InspectedChoice,
   type GraphAction,
   type GraphBookmark,
+  type GraphVisitSnapshot,
   type Operation,
   type ProgressionGraphRoot,
 } from "./progressionGraphSession";
@@ -135,7 +136,7 @@ type GraphProps = {
   onReload?: () => void;
   reloadLabel?: string;
   onList: () => void;
-  onFollow: (seed: (destinationVisit: string) => void) => void;
+  onFollow: (snapshot: GraphVisitSnapshot) => void;
   onPrepared?: (error?: unknown, retry?: () => void) => void;
 };
 
@@ -307,7 +308,7 @@ function GraphWorkspace({
     onScroll: onEntryScroll,
     acceptInput: acceptEntryInput,
   } = useInspectorBookmark(
-    graph.bookmark?.entry ?? graph.bookmark,
+    graph.bookmark?.entry,
     (entry) => graph.rememberBookmark({ entry }),
     ready && !relationship,
     !inspectionError &&
@@ -531,13 +532,13 @@ function GraphWorkspace({
   function follow(id: string, trigger: HTMLElement) {
     const viewport = activeBody.current?.querySelector(".progression-graph__viewport");
     if (!viewport) return;
-    const seed = graph.prepareFollow(
+    const snapshot = graph.prepareFollow(
       id,
       { width: viewport.clientWidth, height: viewport.clientHeight },
       snapshotEntry(trigger),
       placement.fullscreen ? inspectorOuterScroller()?.scrollTop : undefined,
     );
-    if (seed) onFollow(seed);
+    if (snapshot) onFollow(snapshot);
   }
 
   function rememberFullscreenScroll(open: boolean) {

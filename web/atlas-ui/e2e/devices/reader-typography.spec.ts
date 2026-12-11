@@ -274,15 +274,28 @@ test("a remaster annotation keeps its target beside the linked label at narrow w
   await expect(annotation).toBeVisible();
   for (const width of [320, 390]) {
     await page.setViewportSize({ width, height: 844 });
-    const text = await label.boundingBox();
-    const target = await annotation.boundingBox();
-    expect(text).not.toBeNull();
-    expect(target).not.toBeNull();
-    expect(target!.width).toBeGreaterThanOrEqual(24);
-    expect(target!.height).toBeGreaterThanOrEqual(24);
-    expect(target!.x).toBeGreaterThanOrEqual(text!.x + text!.width - 0.5);
-    expect(target!.y).toBeLessThan(text!.y + text!.height);
-    expect(target!.y + target!.height).toBeGreaterThan(text!.y);
+    await expect(async () => {
+      // A responsive reflow can move the entire pair between browser calls.
+      const { viewportWidth, boxes } = await label
+        .or(annotation)
+        .evaluateAll((links) => ({
+          viewportWidth: window.innerWidth,
+          boxes: links.map((link) => {
+            const { x, y, width, height } = link.getBoundingClientRect();
+            return { x, y, width, height };
+          }),
+        }));
+      expect(viewportWidth).toBe(width);
+      expect(boxes).toHaveLength(2);
+      const [text, target] = boxes;
+      expect(text.width).toBeGreaterThan(0);
+      expect(text.height).toBeGreaterThan(0);
+      expect(target.width).toBeGreaterThanOrEqual(24);
+      expect(target.height).toBeGreaterThanOrEqual(24);
+      expect(target.x).toBeGreaterThanOrEqual(text.x + text.width - 0.5);
+      expect(target.y).toBeLessThan(text.y + text.height);
+      expect(target.y + target.height).toBeGreaterThan(text.y);
+    }).toPass({ timeout: 5_000 });
     await noPageOverflow(page);
   }
   await activate(annotation, info);

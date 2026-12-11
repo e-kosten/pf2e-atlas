@@ -74,6 +74,7 @@ import {
   ProgressionSubjectLink,
 } from "./ProgressionSubjectLink";
 import { recordNavigationIdentity } from "./recordNavigationIdentity";
+import type { GraphVisitSnapshot } from "./progressionGraphSession";
 import { walkProgressionRequirements } from "./progressionRequirements";
 import {
   followProgressionVisit,
@@ -442,25 +443,28 @@ function RecordProgressionContent({
     });
   }
 
-  function followGraph(seed: (destinationVisit: string) => void) {
+  function followGraph(graph: GraphVisitSnapshot) {
     const offset = progressionScroller(surface.current)?.scrollTop;
-    followProgressionVisit(router, readingVisit, workspace?.visit, (destination) => {
-      client.setQueryData<ProgressionViewState>(
-        progressionVisitKey(destination, generation, selection, "view"),
-        {
+    followProgressionVisit(
+      router,
+      client,
+      {
+        readingVisit,
+        workspaceVisit: workspace?.visit,
+        generation,
+        subject: selection,
+      },
+      {
+        view: {
           ...(standalone ? {} : { mode: "graph" }),
           scroll: { ...view.scroll, graph: offset },
           featLevel: view.featLevel,
           heritageLevels: view.heritageLevels,
-        },
-      );
-      if (expandedBranches.length)
-        client.setQueryData(
-          progressionVisitKey(destination, generation, selection, "expanded"),
-          expandedBranches,
-        );
-      seed(destination);
-    });
+        } satisfies ProgressionViewState,
+        expanded: expandedBranches,
+        graph,
+      },
+    );
   }
 
   function cancelMode() {

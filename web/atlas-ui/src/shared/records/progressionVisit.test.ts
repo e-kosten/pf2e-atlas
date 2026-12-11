@@ -4,6 +4,7 @@ import { createAtlasRouter, type AtlasRouter } from "../../app/router";
 import { retireReferenceQueries } from "../queries/referenceQueries";
 import {
   discardProgressionVisits,
+  followProgressionVisit,
   progressionVisitKey,
   progressionVisitQueryOptions,
   retainProgressionVisit,
@@ -94,5 +95,161 @@ it("keeps bookmarks past response expiry and removes only the closed tab's group
   } finally {
     client.clear();
     vi.useRealTimers();
+  }
+});
+
+async function followFixture(workspaceVisit?: string) {
+  const history = createMemoryHistory({ initialEntries: ["/search"] });
+  const router = createAtlasRouter(history);
+  const stop = history.subscribe(({ action }) => void router.load({ action }));
+  await router.load();
+  const client = new QueryClient();
+  const readingVisit = router.latestLocation.state.__TSR_key!;
+  const source = await mountedVisit(client, router, workspaceVisit ?? readingVisit);
+  const snapshot = {
+    view: { mode: "graph" },
+    expanded: ["branch"],
+    graph: { selected: "neighbor" },
+  };
+  const read = (entry: string) => {
+    const visit = scopeProgressionVisit(router, entry);
+    return families.map((family) =>
+      client.getQueryData(progressionVisitKey(visit, "generation", selection, family)),
+    );
+  };
+  const follow = () =>
+    followProgressionVisit(
+      router,
+      client,
+      { readingVisit, workspaceVisit, generation: "generation", subject: selection },
+      snapshot,
+    );
+  function close() {
+    stop();
+    discardProgressionVisits(router, client);
+    source.release();
+    client.clear();
+  }
+  return { client, history, router, source, snapshot, read, follow, close };
+}
+
+it.each([undefined, "workspace-visit"])(
+  "seeds a same-address Follow before route consumers read it (workspace %s)",
+  async (workspace) => {
+    const { router, source, snapshot, read, follow, close } =
+      await followFixture(workspace);
+    const from = router.latestLocation;
+    const readDestination = vi.fn(({ toLocation }: { toLocation: typeof from }) => {
+      const { state } = toLocation;
+      const entry = workspace ? state.atlasProgressionVisit! : state.__TSR_key!;
+      return read(entry);
+    });
+    const stop = router.subscribe("onBeforeRouteMount", readDestination);
+    try {
+      follow();
+      await vi.waitFor(() => {
+        const { href, state } = router.latestLocation;
+        expect(href).toBe(from.href);
+        expect(state.__TSR_index).toBe(from.state.__TSR_index + 1);
+        const entry = workspace ? state.atlasProgressionVisit! : state.__TSR_key!;
+        expect(entry).not.toBe(workspace ?? from.state.__TSR_key);
+        expect(read(entry)).toEqual([snapshot.view, snapshot.expanded, snapshot.graph]);
+        expect(readDestination).toHaveReturnedWith([
+          snapshot.view,
+          snapshot.expanded,
+          snapshot.graph,
+        ]);
+      });
+      expect(source.values()).toEqual(
+        families.map(() => workspace ?? from.state.__TSR_key),
+      );
+    } finally {
+      stop();
+      close();
+    }
+  },
+);
+
+it("ignores a blocked push and seeds only the next valid Follow", async () => {
+  const { client, history, router, source, snapshot, read, follow, close } =
+    await followFixture();
+  const blocker = vi.fn().mockResolvedValue(true);
+  const unblock = history.block({ blockerFn: blocker });
+  try {
+    follow();
+    await vi.waitFor(() => expect(blocker).toHaveBeenCalledTimes(1));
+    expect(history.length).toBe(1);
+    expect(
+      client.getQueryCache().findAll({ queryKey: ["progression-visit"] }),
+    ).toHaveLength(source.keys.length);
+    unblock();
+    follow();
+    await vi.waitFor(() => {
+      expect(history.length).toBe(2);
+      expect(read(router.latestLocation.state.__TSR_key!)[2]).toEqual(snapshot.graph);
+    });
+  } finally {
+    unblock();
+    close();
+  }
+});
+
+it.each(["source closes", "generation is retired", "native tab closes"])(
+  "drops the pending snapshot when the %s",
+  async (interruption) => {
+    const { client, history, router, source, read, follow, close } =
+      await followFixture();
+    let allow!: (blocked: boolean) => void;
+    const delayed = new Promise<boolean>((resolve) => {
+      allow = resolve;
+    });
+    const blocker = vi.fn(() => delayed);
+    const unblock = history.block({ blockerFn: blocker });
+    try {
+      follow();
+      await vi.waitFor(() => expect(blocker).toHaveBeenCalledTimes(1));
+      if (interruption === "source closes") source.release();
+      else if (interruption === "generation is retired")
+        await retireReferenceQueries(client);
+      else discardProgressionVisits(router, client);
+      allow(false);
+      await vi.waitFor(() => expect(history.length).toBe(2));
+      expect(read(history.location.state.__TSR_key!)).toEqual(
+        families.map(() => undefined),
+      );
+    } finally {
+      allow(true);
+      unblock();
+      close();
+    }
+  },
+);
+
+it("evicts one inactive visit when a Follow source unmounts before its destination", async () => {
+  const { client, router, source, snapshot, read, follow, close } =
+    await followFixture();
+  try {
+    for (let index = 0; index < 16; index++) {
+      (await mountedVisit(client, router, `before-${index}`)).release();
+    }
+    follow();
+    const entry = router.latestLocation.state.__TSR_key!;
+    await vi.waitFor(() => expect(read(entry)[2]).toEqual(snapshot.graph));
+    expect(read("before-0")).toEqual(families.map(() => "before-0"));
+
+    source.release();
+    const releaseDestination = retainProgressionVisit(
+      router,
+      client,
+      scopeProgressionVisit(router, entry),
+      "generation",
+      selection,
+    );
+    expect(read("before-0")).toEqual(families.map(() => undefined));
+    expect(read("before-1")).toEqual(families.map(() => "before-1"));
+    expect(read(entry)[2]).toEqual(snapshot.graph);
+    releaseDestination();
+  } finally {
+    close();
   }
 });
