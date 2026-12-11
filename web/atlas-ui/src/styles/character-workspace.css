@@ -251,12 +251,15 @@
 }
 
 .character-sheet__skill-breakdown > .calculation-table {
-  max-inline-size: 100%;
+  inline-size: auto;
+  /* Keep the table’s border overflow out of the popover scroller. */
+  overflow: clip;
   overflow-wrap: anywhere;
 }
 
 .character-sheet__skill-notes > [data-fact-role="state"]:has(> dd > a) {
   display: block;
+  text-wrap: balance;
 }
 
 .character-sheet__skill-notes > [data-fact-role="state"]:has(> dd > a) > :is(dt, dd) {

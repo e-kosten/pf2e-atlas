@@ -191,6 +191,7 @@ export function SkillBreakdown({
       {rows.length > 0 && (
         <CalculationTable
           label={`${row.label} calculation`}
+          rowLabel="Source"
           valueLabel="Modifier"
           rows={rows}
         />

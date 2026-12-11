@@ -11,10 +11,11 @@
 }
 .value-explanation {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   align-items: start;
   gap: var(--space-control);
   max-inline-size: min(420px, calc(100vw - 72px));
-  max-block-size: calc(100dvh - 96px);
+  max-block-size: calc(100dvh - 2 * var(--space-section));
   overflow: auto;
 }
 .value-explanation__header {

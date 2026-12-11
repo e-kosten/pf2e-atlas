@@ -2127,6 +2127,7 @@ test("a skill with unknown worn armor shows a subtotal before opening details", 
 }, info) => {
   const source = JSON.parse(exportedCharacter("Skill subtotal"));
   source.build.proficiencies.acrobatics = 0;
+  source.build.proficiencies.society = 0;
   source.build.armor = [{ name: "Unresolved armor fixture", qty: 1, worn: true }];
   await page.goto("/characters");
   await activate(page.getByRole("button", { name: "Add PC", exact: true }), info);
@@ -2145,6 +2146,9 @@ test("a skill with unknown worn armor shows a subtotal before opening details", 
   ).toBeVisible();
   await expect(details.getByText("Worn armor", { exact: true })).toBeVisible();
   const calculation = details.getByRole("region", { name: "Acrobatics calculation" });
+  await expect(
+    calculation.getByRole("columnheader", { name: "Source", exact: true }),
+  ).toBeVisible();
   const subtotal = calculation.getByRole("row", { name: "Verified subtotal +3" });
   await expect(subtotal).toBeVisible();
   await expect(subtotal.getByRole("cell", { name: "+3" })).toHaveCSS(
@@ -2154,6 +2158,20 @@ test("a skill with unknown worn armor shows a subtotal before opening details", 
   await expect(calculation.getByText("Worn armor", { exact: true })).toHaveCount(0);
   await expect(details.getByText("Base modifier", { exact: true })).toHaveCount(0);
   await expect(details.getByRole("link")).toHaveCount(0);
+
+  await activate(details.getByRole("button", { name: "Close explanation" }), info);
+  await page.setViewportSize({ width: 800, height: 320 });
+  await activate(
+    importer.getByRole("button", { name: "Show details for Society: +4" }),
+    info,
+  );
+  const shortDetails = page.getByRole("dialog", { name: "Show details for Society" });
+  await expect(shortDetails.getByText("Total modifier", { exact: true })).toBeVisible();
+  await expect
+    .poll(() =>
+      shortDetails.evaluate((panel) => panel.scrollHeight - panel.clientHeight),
+    )
+    .toBe(0);
 });
 
 test("character Find lands on partial movement and defense values in a Pathbuilder draft", async ({
