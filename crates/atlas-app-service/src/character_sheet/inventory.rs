@@ -610,7 +610,7 @@ pub(super) fn equipment(
     links: &mut ItemResolver<'_>,
 ) -> AppServiceResult<Vec<SheetGroupView>> {
     let mut weapons = Vec::new();
-    for (index, weapon) in normalize::indexed_values(&sheet.weapons) {
+    for (index, weapon) in crate::pathbuilder_sheet::indexed_values(&sheet.weapons) {
         let facts = report_weapon_facts(weapon);
         let base = name(&weapon.name, "");
         let mut item = row(
@@ -629,7 +629,7 @@ pub(super) fn equipment(
         weapons.push(item);
     }
     let mut armor = Vec::new();
-    for (index, worn) in normalize::indexed_values(&sheet.armor) {
+    for (index, worn) in crate::pathbuilder_sheet::indexed_values(&sheet.armor) {
         let facts = armor_facts(worn, title_case);
         let base = name(&worn.name, "");
         let mut item = row(
@@ -662,7 +662,7 @@ pub(super) fn equipment(
         }
     }
     let mut gear = Vec::new();
-    for (index, entry) in normalize::indexed_values(&sheet.equipment) {
+    for (index, entry) in crate::pathbuilder_sheet::indexed_values(&sheet.equipment) {
         let (label, quantity, container, state) = match entry {
             ImportedEquipment::InContainer(label, quantity, id, state) => {
                 (label, quantity, Some(id.clone()), state)

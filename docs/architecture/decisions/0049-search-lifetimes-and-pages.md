@@ -126,8 +126,10 @@ remains mounted under the persistent Router layout through React Activity, while
 its requests are disabled outside Search. [ADR0058](./0058-browser-routing.md)
 defines global route and browser-history ownership. Non-search route changes do not reset its committed criteria or page.
 Result-list and per-address reader positions are separate in-memory browser state;
-restoring them does not claim a frozen result set or survive a full reload. The search owner tracks generation and an epoch. Query keys include
-criteria, page and known generation. It adopts a first response only for current
+restoring them does not claim a frozen result set or survive a full reload. The search owner tracks generation and an epoch. A results cache key includes the normalized request, its reference
+generation and the query owner's lifecycle state. Saved List results and filter
+discovery use their own endpoint inputs. URL intent and retained-page
+compatibility have separate comparisons. It adopts a first response only for current
 criteria/epoch with a live signal, seeding the final key without another inference
 request. Generation mismatch pauses paging. Explicit `Refresh results` cancels
 affected reference-dependent queries before removing data, advances the epoch and restarts

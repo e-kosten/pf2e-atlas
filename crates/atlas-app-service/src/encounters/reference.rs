@@ -56,7 +56,7 @@ pub(crate) fn read_encounter_reference(
             &source.source,
             &mut selected,
             runtime,
-            rank,
+            &rank,
         )?;
         return Ok(selected);
     }
@@ -75,10 +75,8 @@ pub(crate) fn read_encounter_reference(
     let baseline = super::hydration::source_baseline(
         &source.source,
         r,
-        selected
-            .selected
-            .spell_rank
-            .map(|rank| (selected.selected.owners.as_slice(), rank)),
+        rank.effective_spell()
+            .map(|spell| (selected.selected.owners.as_slice(), spell)),
     )?
     .ok_or_else(|| {
         AppServiceError::invalid_request("this participant has no actor runtime context")
@@ -130,7 +128,7 @@ pub(crate) fn read_encounter_reference(
         &source.source,
         &mut selected,
         runtime,
-        rank,
+        &rank,
     )?;
     Ok(selected)
 }

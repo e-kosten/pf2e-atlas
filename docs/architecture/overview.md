@@ -257,7 +257,10 @@ encounters compose the existing bounded runtime overlays into one presentation.
 Encounter operations select checked-source rules preparation separately from
 semantic presentation for display. Composed reads reuse distinct checked
 roots within one workspace snapshot while keeping participant and selected-rank
-overlays independent. Local-state supplies encounter-index participant counts without
+overlays independent. Spell detail, prepared controls and encounter casting
+reminders resolve the selected occurrence through the same rank policy. The
+encounter reader reuses the effective spell for its stat block and controls.
+Local-state supplies encounter-index participant counts without
 hydrating roster details.
 There is no generic section/value/profile layout interpreter or second encounter
 stat-block response. App-service projects checked source locators into app content

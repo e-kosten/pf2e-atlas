@@ -718,6 +718,66 @@ fn casting_reminder_request(
 }
 
 #[test]
+fn selected_rank_controls_manipulate_in_the_reader_and_casting_reminders() {
+    use super::conditions::ConditionRule;
+    let (fixture, encounter) = casting_fixture(json!([
+        {"_id":"eeeeeeeeeeeeeeee","type":"spellcastingEntry","system":{"prepared":{"value":"spontaneous"},"slots":{"slot1":{"max":2},"slot3":{"max":2}}}},
+        {"_id":"ssssssssssssssss","name":"Test spell","type":"spell","system":{
+            "level":{"value":1},"location":{"value":"eeeeeeeeeeeeeeee","signature":true},
+            "time":{"value":"2"},"traits":{"value":[]},
+            "heightening":{"type":"fixed","levels":{"3":{"traits":{"value":["manipulate"]}}}}
+        }}
+    ]));
+    add_casting_condition(&fixture, &encounter, ConditionRule::Grabbed, None);
+    let current = fixture.worker.encounter(&encounter).unwrap();
+    for rank in [1, 3] {
+        let mut request = casting_reminder_request(&fixture, &encounter);
+        request.selection.spell_rank = Some(rank);
+        let reader = fixture
+            .worker
+            .encounter_reference(
+                &encounter,
+                &request.participant_key,
+                EncounterReferenceRequest {
+                    expected_encounter_revision: None,
+                    condition_id: None,
+                    artifact_generation: current.artifact_generation.clone().unwrap(),
+                    selection: RecordSelection {
+                        address: RecordAddress {
+                            record_key: request.selection.record_key.clone(),
+                            owners: request.selection.owners.clone(),
+                            source_fingerprint: request.selection.source_fingerprint.clone(),
+                        },
+                        spell_rank: Some(rank),
+                        fields: vec![],
+                        passage: None,
+                    },
+                },
+                false,
+            )
+            .unwrap();
+        let has_manipulate = reader
+            .presentation
+            .identity
+            .traits
+            .iter()
+            .any(|badge| badge.value == "manipulate");
+        let reminders = fixture
+            .worker
+            .encounter_casting_reminders(&encounter, request)
+            .unwrap();
+        assert_eq!(has_manipulate, rank == 3);
+        assert_eq!(
+            reminders
+                .advisories
+                .iter()
+                .any(|advisory| advisory.reason == "DC 5 flat check or the spell is disrupted"),
+            rank == 3
+        );
+    }
+}
+
+#[test]
 fn ordinary_cast_advisories_are_grouped_consequences_not_context_questions() {
     use super::conditions::ConditionRule;
     let (fixture, encounter) = casting_reminder_fixture();

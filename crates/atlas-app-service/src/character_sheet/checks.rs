@@ -93,10 +93,14 @@ impl Checks {
                         "Attributes",
                         attribute_rows(self.attributes, AttributeDisplay::Sheet),
                     ),
-                    group("Defenses", self.defenses),
-                    group("Perception & saves", self.saves),
+                    typed_group(SheetGroupKind::Defenses, "Defenses", self.defenses),
+                    typed_group(
+                        SheetGroupKind::PerceptionAndSaves,
+                        "Perception & saves",
+                        self.saves,
+                    ),
                     typed_group(SheetGroupKind::Skills, "Skills", skills),
-                    group("Lore", lores),
+                    typed_group(SheetGroupKind::Lore, "Lore", lores),
                     group("Other exported bonuses", self.bonuses),
                 ],
             ),
@@ -182,19 +186,27 @@ pub(super) fn prepare(
             known_untrained_base,
         );
         if let Some(rank) = equipped_rank {
-            row.facts.push(fact_value("Rank", super::rank(rank)));
+            row.facts
+                .push(role_fact(SheetFactRole::Rank, "Rank", super::rank(rank)));
         } else if !known_untrained_base && modifier.is_some() {
-            row.facts.push(fact_value("Rank", "Unavailable"));
+            row.facts
+                .push(role_fact(SheetFactRole::Rank, "Rank", "Unavailable"));
         }
         if let Some(recorded) = recorded
             && Some(recorded) != rank
         {
-            row.facts
-                .push(fact_value("Recorded rank", super::rank(recorded * 2)));
+            row.facts.push(role_fact(
+                SheetFactRole::RecordedRank,
+                "Recorded rank",
+                super::rank(recorded * 2),
+            ));
         }
         if let Some(base) = base {
-            row.facts
-                .push(fact_value("Base modifier", format!("{base:+}")));
+            row.facts.push(role_fact(
+                SheetFactRole::BaseModifier,
+                "Base modifier",
+                format!("{base:+}"),
+            ));
         }
         if let Some(proficiency) = proficiency {
             row.facts
