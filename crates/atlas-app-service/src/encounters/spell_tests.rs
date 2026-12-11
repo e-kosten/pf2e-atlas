@@ -105,14 +105,29 @@ fn casting_one_prepared_rank_preserves_other_preparations() {
     let (fixture, encounter) = casting_fixture(json!([
         {"_id":"eeeeeeeeeeeeeeee","type":"spellcastingEntry","system":{"prepared":{"value":"prepared"},"slots":{
             "slot1":{"max":1,"prepared":[{"id":"ssssssssssssssss","expended":true}]},
-            "slot3":{"max":1,"prepared":[{"id":"ssssssssssssssss","expended":true}]}}}},
+            "slot3":{"max":1,"prepared":false},
+            "slot10":{"max":2,"prepared":[{"id":"ssssssssssssssss","expended":true},{"id":"ssssssssssssssss","expended":false}]}}}},
         {"_id":"ssssssssssssssss","name":"Heal","type":"spell","system":{"level":{"value":1},"location":{"value":"eeeeeeeeeeeeeeee"}}}
     ]));
-    cast_spell(&fixture, &encounter, "Heal", 3).unwrap();
-    let current = fixture.worker.encounter(&encounter).unwrap();
-    assert_eq!(remaining_for(&current.participants[0], "Heal", 3), 0);
-    assert_eq!(remaining_for(&current.participants[0], "Heal", 1), 1);
     assert!(cast_spell(&fixture, &encounter, "Heal", 3).is_err());
+    cast_spell(&fixture, &encounter, "Heal", 10).unwrap();
+    let current = fixture.worker.encounter(&encounter).unwrap();
+    let participant = &current.participants[0];
+    assert_eq!(remaining_for(participant, "Heal", 10), 1);
+    assert_eq!(remaining_for(participant, "Heal", 1), 1);
+    assert!(
+        participant
+            .spellcasting
+            .as_ref()
+            .unwrap()
+            .resources
+            .iter()
+            .any(|r| {
+                r.key == "16:eeeeeeeeeeeeeeee/2:10/16:ssssssssssssssss" && r.capacity == 2
+            })
+    );
+    cast_spell(&fixture, &encounter, "Heal", 10).unwrap();
+    assert!(cast_spell(&fixture, &encounter, "Heal", 10).is_err());
     cast_spell(&fixture, &encounter, "Heal", 1).unwrap();
     let current = fixture.worker.encounter(&encounter).unwrap();
     assert_eq!(remaining_for(&current.participants[0], "Heal", 1), 0);
@@ -714,6 +729,66 @@ fn casting_reminder_request(
     EncounterCastingRemindersRequest {
         participant_key: participant.participant_key.clone(),
         selection,
+    }
+}
+
+#[test]
+fn selected_rank_controls_manipulate_in_the_reader_and_casting_reminders() {
+    use super::conditions::ConditionRule;
+    let (fixture, encounter) = casting_fixture(json!([
+        {"_id":"eeeeeeeeeeeeeeee","type":"spellcastingEntry","system":{"prepared":{"value":"spontaneous"},"slots":{"slot1":{"max":2},"slot3":{"max":2}}}},
+        {"_id":"ssssssssssssssss","name":"Test spell","type":"spell","system":{
+            "level":{"value":1},"location":{"value":"eeeeeeeeeeeeeeee","signature":true},
+            "time":{"value":"2"},"traits":{"value":[]},
+            "heightening":{"type":"fixed","levels":{"3":{"traits":{"value":["manipulate"]}}}}
+        }}
+    ]));
+    add_casting_condition(&fixture, &encounter, ConditionRule::Grabbed, None);
+    let current = fixture.worker.encounter(&encounter).unwrap();
+    for rank in [1, 3] {
+        let mut request = casting_reminder_request(&fixture, &encounter);
+        request.selection.spell_rank = Some(rank);
+        let reader = fixture
+            .worker
+            .encounter_reference(
+                &encounter,
+                &request.participant_key,
+                EncounterReferenceRequest {
+                    expected_encounter_revision: None,
+                    condition_id: None,
+                    artifact_generation: current.artifact_generation.clone().unwrap(),
+                    selection: RecordSelection {
+                        address: RecordAddress {
+                            record_key: request.selection.record_key.clone(),
+                            owners: request.selection.owners.clone(),
+                            source_fingerprint: request.selection.source_fingerprint.clone(),
+                        },
+                        spell_rank: Some(rank),
+                        fields: vec![],
+                        passage: None,
+                    },
+                },
+                false,
+            )
+            .unwrap();
+        let has_manipulate = reader
+            .presentation
+            .identity
+            .traits
+            .iter()
+            .any(|badge| badge.value == "manipulate");
+        let reminders = fixture
+            .worker
+            .encounter_casting_reminders(&encounter, request)
+            .unwrap();
+        assert_eq!(has_manipulate, rank == 3);
+        assert_eq!(
+            reminders
+                .advisories
+                .iter()
+                .any(|advisory| advisory.reason == "DC 5 flat check or the spell is disrupted"),
+            rank == 3
+        );
     }
 }
 

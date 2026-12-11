@@ -1,7 +1,8 @@
+import type { filterSavedList } from "../../api/atlasApi";
 import { useEffect, useMemo, useState } from "react";
 import {
+  buildFilter,
   buildSavedListFilterDiscoveryContext,
-  encodeSearchExecutionState,
   type SearchFormState,
 } from "../../shared/filters/searchState";
 import { useFilterDiscovery } from "../../shared/filters/useFilterDiscovery";
@@ -17,10 +18,6 @@ export function useSavedListFilterDiscovery(
 ) {
   const profile = useSearchProfile();
   const execution = searchExecution(profile, "list_records");
-  const filterToken = useMemo(
-    () => encodeSearchExecutionState({ ...filters, sort: undefined }),
-    [filters],
-  );
   const context = useMemo(
     () => ({
       ...buildSavedListFilterDiscoveryContext(listRef, filters),
@@ -31,7 +28,7 @@ export function useSavedListFilterDiscovery(
   const discovery = useFilterDiscovery({
     context,
     enabled: enabled && !filters.filterWasReset,
-    queryKeyPrefix: ["saved-list-filter-discovery", listRef, filterToken],
+    queryKeyPrefix: ["saved-list-filter-discovery", listRef],
     vocabularyScope: { kind: "saved_list", list_ref: listRef },
   });
   return {
@@ -40,9 +37,21 @@ export function useSavedListFilterDiscovery(
   };
 }
 
-export function listSearchQuery(filters: SearchFormState): string | undefined {
+function listSearchQuery(filters: SearchFormState): string | undefined {
   const query = filters.query.trim();
   return filters.mode === "text_search" && query.length > 0 ? query : undefined;
+}
+
+export function savedListFilterRequest(
+  filters: SearchFormState,
+): Parameters<typeof filterSavedList>[1] {
+  const query = listSearchQuery(filters);
+  const filter = buildFilter(filters);
+  return {
+    ...(filters.sort ? { sort: filters.sort } : {}),
+    ...(query ? { query } : {}),
+    ...(filter ? { filter } : {}),
+  };
 }
 
 export function useDebouncedSearchFilters(filters: SearchFormState): SearchFormState {

@@ -345,6 +345,7 @@ it.each([
     const magicSheet = (
       pc: PcReferenceView,
       spells: string[],
+      currentHp?: number,
     ): CharacterSheetResponse => ({
       character_key: pc.character_key,
       character_revision: pc.character_revision,
@@ -352,7 +353,7 @@ it.each([
         name: pc.name,
         level: 7,
         has_additional_details: false,
-        status: {},
+        status: currentHp === undefined ? {} : { current_hp: currentHp },
         sections: [
           {
             kind: "magic",
@@ -423,7 +424,10 @@ it.each([
       "true",
     );
     expect(prepared()[1]).not.toBeChecked();
-    await act(async () => finish(magicSheet(revised, after)));
+    await act(async () => finish(magicSheet(revised, after, 23)));
+    expect(await screen.findByRole("region", { name: "Status" })).toHaveTextContent(
+      "23",
+    );
     await waitFor(() => {
       expect(
         client.getQueryData([
@@ -460,9 +464,11 @@ it.each(["legacy Checks", "name only"] as const)(
                 groups: [
                   {
                     label: "Defenses",
+                    kind: "defenses",
                     rows: [
                       {
                         label: "Max HP",
+                        kind: "maximum_hit_points",
                         summary_value: "64",
                         occurrence_id: "legacy-hp",
                         facts: [],

@@ -1,4 +1,5 @@
 use super::*;
+use crate::test_support::baseline_similarity_request;
 use atlas_domain::{RecordKey, SearchProfileId, SimilarityOptions, SimilaritySeed};
 
 fn open_native(
@@ -16,15 +17,10 @@ fn open_native(
     }
 }
 
-fn record_request(key: &RecordKey) -> SimilarRecordRequest<'_> {
-    SimilarRecordRequest {
-        content_scope: SearchContentScope::All,
-        sort: ResultSort::Relevance {},
-        search_profile: None,
-        record_key: key,
-        filter: None,
-        scope: RecordScope::All,
+fn record_request(seed: &SimilaritySeed) -> ConfigurableSimilarRequest<'_> {
+    ConfigurableSimilarRequest {
         page: SearchPage::first(10).unwrap(),
+        ..baseline_similarity_request(seed)
     }
 }
 
@@ -66,21 +62,22 @@ fn record_preview_full_page_and_sort_reuse_exact_windows_for_both_profiles_and_c
     let (service, artifact) = crate::test_support::open_input_fixture(fixture()).unwrap();
     drop(service);
     let store = Arc::new(NativeNeighborReuse::default());
-    let key = "items:0000000000000000".parse().unwrap();
+    let key: RecordKey = "items:0000000000000000".parse().unwrap();
+    let seed = SimilaritySeed::root(key.clone());
     for profile in ["bge-base", "embeddinggemma"] {
         for content_scope in [SearchContentScope::All, SearchContentScope::Core] {
             for (i, (page, sort)) in transitions().into_iter().enumerate() {
                 let cached = open_native(&artifact.path(), Some(&store), profile);
                 let cold = open_native(&artifact.path(), None, profile);
-                let request = || SimilarRecordRequest {
+                let request = || ConfigurableSimilarRequest {
                     content_scope,
                     page,
                     sort: sort.clone(),
 
-                    ..record_request(&key)
+                    ..record_request(&seed)
                 };
-                let actual = cached.similar_records(request()).unwrap().unwrap();
-                let expected = cold.similar_records(request()).unwrap().unwrap();
+                let actual = cached.configurable_similar(request()).unwrap().unwrap();
+                let expected = cold.configurable_similar(request()).unwrap().unwrap();
                 assert_eq!(json!(actual.seed), json!(expected.seed));
                 assert_eq!(signature(&actual.results), signature(&expected.results));
                 assert!(actual.results.records.iter().all(|r| r.record.key != key));
@@ -109,14 +106,15 @@ fn equal_record_vectors_keep_distinct_exclusions_in_native_identity() {
         "items:0000000000000001".parse().unwrap(),
     ];
     for (i, seed) in [0, 1, 0, 1].into_iter().enumerate() {
+        let source = SimilaritySeed::root(keys[seed].clone());
         let service = open_native(&artifact.path(), Some(&store), "bge-base");
         let cold = open_native(&artifact.path(), None, "bge-base");
         let result = service
-            .similar_records(record_request(&keys[seed]))
+            .configurable_similar(record_request(&source))
             .unwrap()
             .unwrap();
         let expected = cold
-            .similar_records(record_request(&keys[seed]))
+            .configurable_similar(record_request(&source))
             .unwrap()
             .unwrap();
         assert_eq!(signature(&result.results), signature(&expected.results));
@@ -148,7 +146,8 @@ fn similar_predicate_changes_miss_and_successful_empty_windows_can_hit() {
     let (service, artifact) = crate::test_support::open_input_fixture(fixture()).unwrap();
     drop(service);
     let store = Arc::new(NativeNeighborReuse::default());
-    let key = "items:0000000000000000".parse().unwrap();
+    let key: RecordKey = "items:0000000000000000".parse().unwrap();
+    let seed = SimilaritySeed::root(key.clone());
     let empty = atlas_domain::QueryPredicate::boolean(false);
     for (i, filter) in [None, Some(&empty), Some(&empty), None]
         .into_iter()
@@ -156,12 +155,12 @@ fn similar_predicate_changes_miss_and_successful_empty_windows_can_hit() {
     {
         let service = open_native(&artifact.path(), Some(&store), "bge-base");
         let cold = open_native(&artifact.path(), None, "bge-base");
-        let request = || SimilarRecordRequest {
+        let request = || ConfigurableSimilarRequest {
             filter,
-            ..record_request(&key)
+            ..record_request(&seed)
         };
-        let actual = service.similar_records(request()).unwrap().unwrap();
-        let expected = cold.similar_records(request()).unwrap().unwrap();
+        let actual = service.configurable_similar(request()).unwrap().unwrap();
+        let expected = cold.configurable_similar(request()).unwrap().unwrap();
         assert_eq!(signature(&actual.results), signature(&expected.results));
         assert_eq!(actual.results.records.is_empty(), filter.is_some());
         assert_eq!(
@@ -176,18 +175,18 @@ fn explicit_and_empty_similar_key_scopes_bypass_retention() {
     let (service, artifact) = crate::test_support::open_input_fixture(fixture()).unwrap();
     drop(service);
     let store = Arc::new(NativeNeighborReuse::default());
-    let seed = "items:0000000000000000".parse().unwrap();
+    let seed = SimilaritySeed::root("items:0000000000000000".parse().unwrap());
     let keys = ["items:0000000000000001".parse().unwrap()];
     for scope in [keys.as_slice(), &[]] {
         for _ in 0..2 {
             let service = open_native(&artifact.path(), Some(&store), "bge-base");
             let cold = open_native(&artifact.path(), None, "bge-base");
-            let request = || SimilarRecordRequest {
+            let request = || ConfigurableSimilarRequest {
                 scope: RecordScope::Keys(scope),
                 ..record_request(&seed)
             };
-            let actual = service.similar_records(request()).unwrap().unwrap();
-            let expected = cold.similar_records(request()).unwrap().unwrap();
+            let actual = service.configurable_similar(request()).unwrap().unwrap();
+            let expected = cold.configurable_similar(request()).unwrap().unwrap();
             assert_eq!(signature(&actual.results), signature(&expected.results));
             assert_eq!(
                 service.read_metrics().knn_queries,
@@ -201,47 +200,36 @@ fn explicit_and_empty_similar_key_scopes_bypass_retention() {
 #[test]
 fn warm_neighbors_do_not_bypass_missing_seeds_profiles_or_sort_validation() {
     let data = fixture();
-    let seed: RecordKey = "items:0000000000000000".parse().unwrap();
+    let seed = SimilaritySeed::root("items:0000000000000000".parse().unwrap());
     let (service, artifact) = crate::test_support::open_input_fixture(data).unwrap();
     drop(service);
     let store = Arc::new(NativeNeighborReuse::default());
     let service = open_native(&artifact.path(), Some(&store), "bge-base");
     service
-        .similar_records(record_request(&seed))
+        .configurable_similar(record_request(&seed))
         .unwrap()
         .unwrap();
     let entries = store.stats().ready_entries;
     service.reset_read_metrics();
 
-    let absent = "items:9999999999999999".parse().unwrap();
+    let missing = SimilaritySeed::root("items:9999999999999999".parse().unwrap());
     assert!(
         service
-            .similar_records(record_request(&absent))
+            .configurable_similar(record_request(&missing))
             .unwrap()
             .is_none()
     );
     let unsupported = SearchProfileId::new("unavailable");
-    for key in [&seed, &absent] {
-        let direct = service.similar_records(SimilarRecordRequest {
+    let error = service
+        .configurable_similar(ConfigurableSimilarRequest {
             search_profile: Some(&unsupported),
-            ..record_request(key)
-        });
-        assert!(matches!(direct, Err(error) if error.is_vector_readiness_required()));
-    }
-
-    let missing = SimilaritySeed::root(absent);
+            ..record_request(&seed)
+        })
+        .unwrap_err();
+    assert!(error.is_vector_readiness_required());
     let configured = || ConfigurableSimilarRequest {
-        result_detail: atlas_domain::SearchResultDetail::Evidence,
-        seed: &missing,
-        options: &SimilarityOptions::Baseline {},
-        source_sections: None,
-        content_scope: SearchContentScope::All,
         search_profile: Some(&unsupported),
-        filter: None,
-        scope: RecordScope::All,
-        page: SearchPage::default(),
-        sort: ResultSort::Relevance {},
-        cancelled: None,
+        ..record_request(&missing)
     };
     assert!(
         service
@@ -285,7 +273,7 @@ fn warm_neighbors_do_not_bypass_missing_seeds_profiles_or_sort_validation() {
     );
     assert!(
         service
-            .similar_records(SimilarRecordRequest {
+            .configurable_similar(ConfigurableSimilarRequest {
                 sort: ResultSort::Attributes { rules: vec![] },
                 ..record_request(&seed)
             })
@@ -304,9 +292,8 @@ fn advanced_similar_keeps_its_distinct_candidate_path_with_an_empty_or_warm_stor
     let seed = SimilaritySeed::root(seed_key);
     for warm in [false, true] {
         if warm {
-            let SimilaritySeed::Record { record_key, .. } = &seed;
             open_native(&artifact.path(), Some(&store), "bge-base")
-                .similar_records(record_request(record_key))
+                .configurable_similar(record_request(&seed))
                 .unwrap()
                 .unwrap();
         }

@@ -1,6 +1,6 @@
 use super::{
-    ImportOccurrence, ability, ability_key, indexed_values, normalization_error, rank_for,
-    source_context, str_value, text,
+    ImportOccurrence, ImportedCasting, ability, ability_key, indexed_values, normalization_error,
+    rank_for, source_context, str_value, text,
 };
 use crate::{
     AppServiceResult,
@@ -10,7 +10,7 @@ use crate::{
         owned::Placement,
         progression, strikes, value,
     },
-    pathbuilder_sheet::{ImportedCaster, ImportedEquipment, ImportedSpellRank, PathbuilderSheet},
+    pathbuilder_sheet::{CasterSource, ImportedCaster, ImportedEquipment, PathbuilderSheet},
 };
 use atlas_app_model::{SheetFactRole, SheetFactView, SheetRowView};
 use atlas_domain::{RecordKey, normalize_record_name};
@@ -44,6 +44,7 @@ const GEAR: &[&str] = &[
 pub(super) struct OwnedImport {
     pub(super) items: Vec<ItemSourcePF2e>,
     pub(super) occurrences: Vec<ImportOccurrence>,
+    pub(super) casting: Vec<ImportedCasting>,
     pub(super) checked: CheckedItems,
     pub(super) formulas: Vec<(String, Vec<SheetRowView>)>,
 }
@@ -78,25 +79,29 @@ pub(super) fn normalize(
         importer.push(entry, Some("lore"), system)?;
     }
     for (index, feat) in indexed_values(&sheet.feats) {
-        let (kind, family) = if feat.category == "Heritage" {
-            (PcAbilityKind::Heritage, "heritage")
+        let authored = &feat.authored;
+        let kind = authored.kind();
+        let family = if kind == PcAbilityKind::Heritage {
+            "heritage"
         } else {
-            (PcAbilityKind::Feat, "feat")
+            "feat"
         };
         let (mut entry, _) = importer.ability(
             format!("feat-{index}"),
-            &feat.name,
+            &authored.name,
             kind,
-            feat.choice.as_deref(),
+            authored.choice.as_deref(),
         );
-        entry.placement = Placement::Feat(feat.level);
+        entry.placement = Placement::Feat(authored.acquired_level());
         entry.facts = progression::feat_facts(feat);
         let mut system = Map::new();
         if family == "feat" {
             // The export provides the acquisition level. Item level and Foundry
             // slot IDs describe different facts and stay absent here.
-            system.insert("level".into(), json!({"taken": feat.level}));
-            let category = feat.category.to_ascii_lowercase();
+            if let Some(level) = authored.acquired_level() {
+                system.insert("level".into(), json!({"taken": level}));
+            }
+            let category = authored.category.to_ascii_lowercase();
             if matches!(
                 category.as_str(),
                 "ancestry" | "class" | "general" | "skill" | "bonus"
@@ -120,11 +125,12 @@ pub(super) fn normalize(
         importer.push(entry, family, Map::new())?;
     }
     importer.equipment(sheet)?;
-    importer.spellcasting(sheet)?;
+    let casting = importer.spellcasting(sheet)?;
     let formulas = inventory::sheet_formulas(sheet, &mut importer.resolver)?;
     Ok(OwnedImport {
         items: importer.owned,
         occurrences: importer.occurrences,
+        casting,
         checked: importer.resolver.into_checked(),
         formulas,
     })
@@ -380,122 +386,94 @@ impl<'a> Items<'a> {
         Ok(())
     }
 
-    fn spellcasting(&mut self, sheet: &PathbuilderSheet) -> AppServiceResult<()> {
-        for (index, caster) in indexed_values(&sheet.spell_casters) {
-            let id = format!("caster-{index}");
-            let label = text(&caster.name).unwrap_or("Unnamed caster");
-            let entry = ImportOccurrence::new(id.clone(), label);
-            self.push(entry, Some("spellcastingEntry"), caster_system(caster))?;
-            let known_start = self.occurrences.len();
-            self.spell_rows(&id, "known", indexed_values(&caster.spells), known_start)?;
-            self.spell_rows(
-                &id,
-                "prepared",
-                indexed_values(&caster.prepared),
-                known_start,
-            )?;
-        }
-        if let Some(traditions) = value(&sheet.focus) {
-            for (tradition_index, (tradition, casting)) in traditions.iter().enumerate() {
-                let Some(casting) = value(casting) else {
-                    continue;
-                };
-                for (caster_index, (attribute, raw)) in casting.iter().enumerate() {
-                    let Some(caster) = value(raw) else { continue };
-                    let id = format!("focus-caster-{tradition_index}-{caster_index}");
-                    let label = format!("{tradition} focus · {attribute}");
+    fn spellcasting(&mut self, sheet: &PathbuilderSheet) -> AppServiceResult<Vec<ImportedCasting>> {
+        let mut casting = Vec::new();
+        for caster in sheet.casters() {
+            let id = caster.id();
+            let (label, system) = match caster {
+                CasterSource::Ranked { source, .. } => (
+                    text(&source.name).unwrap_or("Unnamed caster").to_owned(),
+                    caster_system(source),
+                ),
+                CasterSource::Focus {
+                    tradition,
+                    attribute,
+                    source,
+                    ..
+                } => {
                     let mut system =
                         Map::from_iter([("prepared".into(), json!({"value": "focus"}))]);
                     casting_details(
                         &mut system,
                         Some(tradition),
                         ability_key(attribute),
-                        value(&caster.proficiency).copied(),
+                        value(&source.proficiency).copied(),
                     );
-                    self.push(
-                        ImportOccurrence::new(id.clone(), &label),
-                        Some("spellcastingEntry"),
-                        system,
-                    )?;
-                    for (key, list, rank) in [
-                        ("cantrip", &caster.focus_cantrips, Some(0)),
-                        ("spell", &caster.focus_spells, None),
-                    ] {
-                        for (index, label) in indexed_values(list) {
-                            let (mut entry, _) = self.ability(
-                                format!("{id}-{key}-{index}"),
-                                label,
-                                PcAbilityKind::FocusSpell,
-                                None,
-                            );
-                            entry.parent = Some(id.clone());
-                            entry.rank = rank;
-                            self.push(entry, Some("spell"), Map::new())?;
-                        }
-                    }
+                    (format!("{tradition} focus · {attribute}"), system)
                 }
-            }
-        }
-        Ok(())
-    }
-
-    fn spell_rows<'b>(
-        &mut self,
-        caster: &str,
-        list: &str,
-        rows: impl Iterator<Item = (usize, &'b ImportedSpellRank)>,
-        known_start: usize,
-    ) -> AppServiceResult<()> {
-        let known_end = self.occurrences.len();
-        let mut prepared_only = HashMap::new();
-        for (row_index, row) in rows {
-            let rank = value(&row.spell_level).copied();
-            for (index, label) in indexed_values(&row.list) {
-                if str_value(label).is_none() {
+            };
+            let entry = self.occurrences.len();
+            self.push(
+                ImportOccurrence::new(id.clone(), &label),
+                Some("spellcastingEntry"),
+                system,
+            )?;
+            let spell_start = self.occurrences.len();
+            let mut known_end = None;
+            let mut prepared_only = HashMap::new();
+            for spell in caster.spells() {
+                if !spell.focus() && str_value(spell.label).is_none() {
                     continue;
                 }
-                let (mut entry, _) = self.ability(
-                    format!("{caster}-{list}-{row_index}-{index}"),
-                    label,
-                    PcAbilityKind::Spell,
-                    None,
-                );
-                entry.parent = Some(caster.to_owned());
-                entry.rank = rank;
-                entry.prepared = list == "prepared";
-                if entry.prepared {
-                    let normalized_label = normalize_record_name(label);
-                    let mut candidates = self.occurrences[known_start..known_end]
-                        .iter()
-                        .filter(|known| normalize_record_name(&known.label) == normalized_label)
-                        .peekable();
-                    let prepared_only_row = candidates.peek().is_none();
-                    let mut matching = candidates
-                        .filter(|known| known.rank == rank && known.record_key == entry.record_key);
-                    let first = matching.next();
-                    if matching.next().is_none() {
-                        entry.item_index = first.and_then(|known| known.item_index);
-                    }
-                    if prepared_only_row {
-                        let identity = (rank, normalized_label, entry.record_key.clone());
-                        match prepared_only.entry(identity) {
-                            std::collections::hash_map::Entry::Occupied(existing) => {
-                                entry.item_index = Some(*existing.get());
-                            }
-                            std::collections::hash_map::Entry::Vacant(new) => {
-                                new.insert(self.owned.len());
-                                self.push(entry, Some("spell"), spell_system(rank))?;
-                                continue;
-                            }
+                let kind = if spell.focus() {
+                    PcAbilityKind::FocusSpell
+                } else {
+                    PcAbilityKind::Spell
+                };
+                let (mut occurrence, _) = self.ability(spell.id(&id), spell.label, kind, None);
+                occurrence.parent = Some(id.clone());
+                occurrence.rank = spell.rank;
+                occurrence.prepared = spell.prepared();
+                if !occurrence.prepared {
+                    self.push(occurrence, Some("spell"), spell_system(spell.rank))?;
+                    continue;
+                }
+                let end = *known_end.get_or_insert(self.occurrences.len());
+                let normalized_label = normalize_record_name(spell.label);
+                let mut candidates = self.occurrences[spell_start..end]
+                    .iter()
+                    .filter(|known| normalize_record_name(&known.label) == normalized_label)
+                    .peekable();
+                let prepared_only_row = candidates.peek().is_none();
+                let mut matching = candidates.filter(|known| {
+                    known.rank == spell.rank && known.record_key == occurrence.record_key
+                });
+                let first = matching.next();
+                if matching.next().is_none() {
+                    occurrence.item_index = first.and_then(|known| known.item_index);
+                }
+                if prepared_only_row {
+                    let identity = (spell.rank, normalized_label, occurrence.record_key.clone());
+                    match prepared_only.entry(identity) {
+                        std::collections::hash_map::Entry::Occupied(existing) => {
+                            occurrence.item_index = Some(*existing.get());
+                        }
+                        std::collections::hash_map::Entry::Vacant(new) => {
+                            new.insert(self.owned.len());
+                            self.push(occurrence, Some("spell"), spell_system(spell.rank))?;
+                            continue;
                         }
                     }
-                    self.occurrences.push(entry);
-                } else {
-                    self.push(entry, Some("spell"), spell_system(rank))?;
                 }
+                self.occurrences.push(occurrence);
             }
+            casting.push(ImportedCasting {
+                summary: crate::character_sheet::magic::ImportedCasterSummary::from_source(caster),
+                entry,
+                spells: spell_start..self.occurrences.len(),
+            });
         }
-        Ok(())
+        Ok(casting)
     }
 }
 

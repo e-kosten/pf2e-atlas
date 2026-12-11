@@ -119,8 +119,10 @@ action. Product documents disallow child frames. Settings displays stored
 reference metadata and the bundled source pin. The bundled setup child checks
 the offered workspace identity, published generation and requested
 configuration under setup and publication ownership before updating the
-current-format workspace. The host owns the job across all windows and
-reconciles the committed generation after it ends. A generation change tells
+current-format workspace. The host owns one active setup job across all windows
+and setup entry points. A staged command checks the workspace selection before
+claiming the job. The same job owns cancellation and the child pipe until
+completion. The host reconciles the committed generation after it ends. A generation change tells
 mounted product views to refresh reference queries in place. Asset repairs
 with the same generation refresh readiness. The bundled surface handles first
 launch, workspace upgrades and recovery. Terminal access remains available
@@ -137,6 +139,19 @@ tagged GitHub release, and verifies its full version against the package signatu
 before releasing its launcher lease. Tauri replaces the application and its
 bundled CLI together. Workspace readiness and setup continue through the
 bundled CLI after restart.
+
+The host refreshes one display snapshot of workspace selection through the
+bundled CLI on a blocking worker. Product attachment, opening Updates,
+selection changes and existing update checks request the refresh. A burst of
+requests shares the active read. A change to the selection or pinned workspace
+invalidates an older result and queues a fresh read. Setup and download
+progress reuse the displayed selection. If a read fails, the host withholds
+selection-derived offers and channel information while continuing to deliver
+setup and active install progress. If an update check detects a workspace
+selection change, an older display probe cannot republish its sampled state.
+Installer handoff suspends display probes and waits for the running probe to
+finish on the installer worker before replacing the bundled CLI. Actions still
+freshly verify workspace selection and signed update identity.
 
 Native Atlas URLs encode a typed entity identity in a versioned path independent
 of the local service address. The desktop host and CLI share the codec, including

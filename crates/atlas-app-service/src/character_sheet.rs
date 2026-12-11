@@ -158,7 +158,10 @@ fn prepare_sheet(
     profile.extend(evidence.profile);
     let mut defenses = evidence.defenses;
     if let Some(hp) = evidence.import_checks.hp {
-        let index = defenses.iter().take_while(|row| row.label == "AC").count();
+        let index = defenses
+            .iter()
+            .take_while(|row| row.kind == Some(SheetRowKind::ArmorClass))
+            .count();
         defenses.insert(
             index,
             stats::hp_row(hp, imported_max_hp, mechanics.abilities[2]),

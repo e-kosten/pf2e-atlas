@@ -1043,6 +1043,11 @@ export interface AdvanceEncounterTurnRequest {
   request_id: string;
 }
 
+export interface AdvanceEncounterTurnView {
+  boundary_key: string;
+  encounter_key: string;
+}
+
 export interface AmmunitionReferenceView {
   maximum_uses: NumberFactView;
   source_uses: NumberFactView;
@@ -1600,6 +1605,9 @@ export const SheetFactRole = {
   acquired_level: 'acquired_level',
   item_definition: 'item_definition',
   primary: 'primary',
+  rank: 'rank',
+  recorded_rank: 'recorded_rank',
+  base_modifier: 'base_modifier',
 } as const;
 
 export interface SheetFactView {
@@ -1639,6 +1647,9 @@ export type SheetGroupKind = typeof SheetGroupKind[keyof typeof SheetGroupKind];
 
 export const SheetGroupKind = {
   attributes: 'attributes',
+  defenses: 'defenses',
+  perception_and_saves: 'perception_and_saves',
+  lore: 'lore',
   skills: 'skills',
   proficiencies: 'proficiencies',
   weapons: 'weapons',
@@ -1669,6 +1680,8 @@ export type SheetRowKind = typeof SheetRowKind[keyof typeof SheetRowKind];
 export const SheetRowKind = {
   container_metadata: 'container_metadata',
   shield: 'shield',
+  maximum_hit_points: 'maximum_hit_points',
+  armor_class: 'armor_class',
 } as const;
 
 export interface SheetStrikeView {
@@ -8093,7 +8106,7 @@ export const getAdvanceEncounterTurnUrl = (encounterRef: string,) => {
 }
 
 export const advanceEncounterTurn = async (encounterRef: string,
-    advanceEncounterTurnRequest: AdvanceEncounterTurnRequest, options?: Parameters<typeof fetchGenerated>[1]): Promise<EncounterMutationView> => {
+    advanceEncounterTurnRequest: AdvanceEncounterTurnRequest, options?: Parameters<typeof fetchGenerated>[1]): Promise<AdvanceEncounterTurnView> => {
 
     const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
     if (!h) return {};
@@ -8109,7 +8122,7 @@ export const advanceEncounterTurn = async (encounterRef: string,
     }
     return headers;
   };
-return fetchGenerated<EncounterMutationView>(getAdvanceEncounterTurnUrl(encounterRef),
+return fetchGenerated<AdvanceEncounterTurnView>(getAdvanceEncounterTurnUrl(encounterRef),
   {
     ...options,
     method: 'POST',

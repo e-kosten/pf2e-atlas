@@ -30,6 +30,7 @@ mod similarity;
 #[cfg(test)]
 mod similarity_tests;
 pub use similarity::similarity_content_role;
+mod spellcasting;
 #[cfg(test)]
 mod tests;
 mod text;
@@ -69,6 +70,7 @@ pub use search_selection::{
     section_annotated_prepared_html, select_prepared_html_sections, select_record_search,
     single_section_annotated_prepared_html, without_standalone_reference,
 };
+pub use spellcasting::casting_slot_fields;
 pub use text::{SourceTextKind, SourceTextSource};
 
 mod trait_memberships;

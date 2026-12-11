@@ -2704,6 +2704,21 @@ describe("useSearchWorkspace", () => {
     });
   });
 
+  it("keeps one ranked request for equivalent trimmed text", async () => {
+    seedSearchUrl("fire");
+    const { result } = renderHook(
+      () => useSearchWorkspace({ searchProfile: "bge-base" }),
+      { wrapper: queryClientWrapper() },
+    );
+    await waitFor(() => expect(result.current.resultPage).toBeDefined());
+    expect(apiMocks.searchPage).toHaveBeenCalledTimes(1);
+
+    act(() => result.current.setSearch({ ...result.current.search, query: " fire " }));
+    expect(result.current.resultPage).toBeDefined();
+    await act(async () => delay(320));
+    expect(apiMocks.searchPage).toHaveBeenCalledTimes(1);
+  });
+
   it("coalesces automatic filter edits with the current persisted rank-based preference and sends them once", async () => {
     apiMocks.searchPage.mockResolvedValue({
       ...searchResultsPage(),

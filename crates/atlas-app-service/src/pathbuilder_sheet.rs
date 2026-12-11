@@ -2,9 +2,13 @@
 use crate::character_context::facts::{FactSource, ToFact, object, present};
 use crate::{AppServiceError, AppServiceResult, AtlasAppService};
 use atlas_app_model::ImportedFactValue;
+use atlas_local_state::PathbuilderFeat;
 use serde::{Deserialize, Deserializer, de::DeserializeOwned};
 use serde_json::value::RawValue;
 use std::collections::BTreeMap;
+
+mod spells;
+pub(crate) use spells::{CasterSource, indexed_values};
 
 /// A source fact and its availability, without speculative defaults.
 #[derive(Debug, Default, PartialEq, Eq)]
@@ -238,21 +242,19 @@ export_object!(ImportedArmorClass {
 });
 
 pub struct ImportedFeat {
-    pub name: String,
-    pub choice: Option<String>,
-    pub category: String,
-    pub level: i64,
+    pub authored: PathbuilderFeat,
     pub slot: ImportedField<String>,
     pub selection_kind: ImportedField<String>,
     pub selection_detail: ImportedField<String>,
 }
 
 impl ImportedFeat {
-    pub(super) const REQUIRED_FIELDS: usize = 4;
+    pub(super) const REQUIRED_FIELDS: usize = PathbuilderFeat::REQUIRED_FIELDS;
     pub(super) const OPTIONAL_FIELDS: usize = 3;
 
-    pub(super) fn accepts(raw: &str) -> bool {
-        accepts::<Self>(raw)
+    pub(super) fn represented_prefix(raw: &str) -> Option<usize> {
+        let feat: Self = serde_json::from_str(raw).ok()?;
+        Some(Self::REQUIRED_FIELDS - usize::from(feat.authored.acquired_level().is_none()))
     }
 }
 
@@ -260,19 +262,14 @@ impl<'de> Deserialize<'de> for ImportedFeat {
     fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
         use serde::de::Error as _;
         let row = Vec::<Box<RawValue>>::deserialize(deserializer)?;
-        let [name, choice, category, level, ..] = row.as_slice() else {
-            return Err(D::Error::custom("incomplete Pathbuilder feat"));
-        };
+        let authored = PathbuilderFeat::from_row(&row).map_err(D::Error::custom)?;
         let [slot, selection_kind, selection_detail] =
             std::array::from_fn::<_, { Self::OPTIONAL_FIELDS }, _>(|index| {
                 row.get(Self::REQUIRED_FIELDS + index)
                     .map_or(ImportedField::Missing, |raw| read_field(raw))
             });
         Ok(Self {
-            name: serde_json::from_str(name.get()).map_err(D::Error::custom)?,
-            choice: serde_json::from_str(choice.get()).map_err(D::Error::custom)?,
-            category: serde_json::from_str(category.get()).map_err(D::Error::custom)?,
-            level: serde_json::from_str(level.get()).map_err(D::Error::custom)?,
+            authored,
             slot,
             selection_kind,
             selection_detail,

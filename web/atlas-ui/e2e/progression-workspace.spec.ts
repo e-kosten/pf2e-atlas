@@ -721,6 +721,93 @@ test("holds a Graph when preparing its List fails and retries in place", async (
   await expect(page.getByRole("heading", { name: "Heritage choices" })).toBeVisible();
 });
 
+test("shares first connection reads with the List while keeping their failure local", async ({
+  page,
+}) => {
+  await page.goto(
+    "/characters/progression?record=classes%3AYtOm245r8GFSFYeD&view=graph",
+  );
+  const graph = page.locator(".progression-graph__viewport");
+  await expect(graph).toBeVisible();
+  const poolRequested = Promise.withResolvers<void>();
+  const releasePool = Promise.withResolvers<void>();
+  const connectionRequested = Promise.withResolvers<void>();
+  const releaseConnection = Promise.withResolvers<void>();
+  let connectionRequests = 0;
+  await page.route("**/api/records/progression", async (route) => {
+    const { read } = route.request().postDataJSON();
+    if (read.kind === "pool" && read.pool.kind === "class_feat_level") {
+      poolRequested.resolve();
+      await releasePool.promise;
+    }
+    if (
+      read.kind === "graph" &&
+      read.direction === "incoming" &&
+      read.scope === "declared_grants" &&
+      ++connectionRequests === 1
+    ) {
+      connectionRequested.resolve();
+      await releaseConnection.promise;
+      await route.fulfill({
+        status: 400,
+        json: { code: "invalid_request", message: "Grant connections could not load." },
+      });
+      return;
+    }
+    await route.continue();
+  });
+
+  try {
+    await page.getByText("List", { exact: true }).click();
+    await Promise.all([poolRequested.promise, connectionRequested.promise]);
+    await expect(graph).toBeVisible();
+    await expect(page).toHaveURL(/[?&]view=graph/);
+    releasePool.resolve();
+    await expect(
+      page.getByRole("heading", { name: "Advancement by level" }),
+    ).toBeVisible();
+    expect(connectionRequests).toBe(1);
+    releaseConnection.resolve();
+
+    const section = page.getByRole("region", { name: "Granted by" });
+    await expect(section.getByRole("alert")).toContainText(
+      "Unable to load progression",
+    );
+    await expect(graph).toHaveCount(0);
+    await section.getByRole("button", { name: "Retry", exact: true }).click();
+    await expect.poll(() => connectionRequests).toBe(2);
+  } finally {
+    releasePool.resolve();
+    releaseConnection.resolve();
+  }
+});
+
+test("keeps the List and its URL through a failed Graph switch", async ({ page }) => {
+  await page.goto("/characters/progression?record=ancestries%3ABYj5ZvlXZdpaEgA6");
+  const list = page.getByRole("heading", { name: "Heritage choices" });
+  await expect(list).toBeVisible();
+  const listUrl = page.url();
+  let failed = false;
+  await page.route("**/api/records/progression", async (route) => {
+    if (route.request().postDataJSON().read.kind === "graph" && !failed) {
+      failed = true;
+      await route.fulfill({
+        status: 400,
+        json: { code: "invalid_request", message: "Graph connections could not load." },
+      });
+      return;
+    }
+    await route.continue();
+  });
+  await page.getByText("Graph", { exact: true }).click();
+  await expect(page.getByRole("alert")).toContainText("Unable to load progression");
+  await expect(list).toBeVisible();
+  await expect(page).toHaveURL(listUrl);
+  await page.getByRole("button", { name: "Retry", exact: true }).click();
+  await expect(page.locator(".progression-graph__viewport")).toBeVisible();
+  await expect(page).toHaveURL(/[?&]view=graph/);
+});
+
 test("paginates only the selected ancestry feat level and opens exact evidence", async ({
   page,
 }) => {

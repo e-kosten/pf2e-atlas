@@ -7,7 +7,9 @@ use atlas_app_model::{
 };
 use atlas_foundry_model::{ActorSourcePF2e, SourcePresence, generated::*};
 use atlas_local_state::SpellResource;
-use atlas_record::source_record::{ItemSourceView, SourceBackedRecord, SourceNodeView};
+use atlas_record::source_record::{
+    ItemSourceView, SourceBackedRecord, SourceNodeView, casting_slot_fields,
+};
 use std::collections::BTreeMap;
 
 fn count(value: &SourcePresence<serde_json::Number>) -> Option<i64> {
@@ -23,22 +25,6 @@ fn key(parts: &[&str]) -> String {
         .map(|p| format!("{}:{p}", p.len()))
         .collect::<Vec<_>>()
         .join("/")
-}
-fn slots(system: &SpellcastingEntrySystemSource) -> Vec<(u8, &SpellSlotData)> {
-    system
-        .slots
-        .as_value()
-        .map(|s| {
-            [
-                &s.slot0, &s.slot1, &s.slot2, &s.slot3, &s.slot4, &s.slot5, &s.slot6, &s.slot7,
-                &s.slot8, &s.slot9, &s.slot10,
-            ]
-            .into_iter()
-            .enumerate()
-            .filter_map(|(r, s)| s.as_value().map(|s| (r as u8, s)))
-            .collect()
-        })
-        .unwrap_or_default()
 }
 
 pub(super) fn catalog(
@@ -113,10 +99,10 @@ pub(super) fn catalog(
             return;
         }
         let location = system.location.as_value();
-        let entry_id = location
+        let authored_entry_id = location
             .and_then(|l| l.value.as_value())
-            .map(String::as_str)
-            .unwrap_or("");
+            .map(String::as_str);
+        let entry_id = authored_entry_id.unwrap_or("");
         let entry = entries
             .get(entry_id)
             .filter(|v| v.len() == 1)
@@ -132,7 +118,15 @@ pub(super) fn catalog(
         let traits = system.traits.as_value().and_then(|t| t.value.as_value());
         let has_trait = |name: &str| traits.is_some_and(|ts| ts.iter().any(|t| t.as_str() == name));
         let automatic = has_trait("cantrip") || has_trait("focus");
-        let (known_ranks, _) = spell_context::rank_selection(record, spell, rank_context);
+        let (known_ranks, _) = spell_context::actor_spell_rank_selection(
+            record,
+            spell,
+            entry.filter(|_| authored_entry_id.is_some()),
+            rank_context,
+        );
+        let slots = entry
+            .and_then(|entry| entry.slots.as_value())
+            .map(casting_slot_fields);
         let focus_capacity =
             focus.filter(|_| has_trait("focus") && !has_trait("cantrip") && entry.is_some());
         if let Some(capacity) = focus_capacity {
@@ -168,24 +162,22 @@ pub(super) fn catalog(
                 && has_trait("cantrip")
                 && entry.is_some()
                 && (mode != Some(&SpellCollectionTypeSourceValue::Prepared)
-                    || entry.is_some_and(|e| {
-                        slots(e).into_iter().any(|(r, s)| {
-                            r == 0
-                                && s.prepared.as_value().is_some_and(|ps| {
-                                    ps.iter().any(|p| p.id.as_value() == Some(id))
-                                })
-                        })
-                    }))
+                    || slots
+                        .as_ref()
+                        .and_then(|slots| slots[0].as_value())
+                        .and_then(|slot| slot.prepared.as_value())
+                        .is_some_and(|preparations| {
+                            preparations.iter().any(|p| p.id.as_value() == Some(id))
+                        }))
             {
                 reason = None;
             } else if focus_capacity.is_some() && known_ranks.contains(&rank) {
                 resource_key = Some("focus".into());
                 reason = None;
-            } else if !automatic && let Some(entry) = entry {
-                let slot = slots(entry)
-                    .into_iter()
-                    .find(|(r, _)| *r == rank)
-                    .map(|(_, s)| s);
+            } else if !automatic && entry.is_some() {
+                let slot = slots
+                    .as_ref()
+                    .and_then(|slots| slots[usize::from(rank)].as_value());
                 let rank_text = rank.to_string();
                 match mode {
                     Some(SpellCollectionTypeSourceValue::Prepared) if !flexible => {

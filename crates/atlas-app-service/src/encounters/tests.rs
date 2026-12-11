@@ -3668,3 +3668,41 @@ fn creature_recall_knowledge_preserves_skills_when_effective_level_is_unknown() 
     };
     assert_eq!(actor.recall_knowledge.unwrap().dc.unwrap().value, 26);
 }
+
+#[test]
+fn matching_next_turn_recovers_a_commit_after_the_initial_receipt_miss() {
+    let fixture = encounter_fixture_worker();
+    let service = &fixture.worker;
+    let created = service
+        .create_encounter(CreateEncounterRequest {
+            name: "Concurrent turns".into(),
+            description: None,
+            note: None,
+        })
+        .unwrap();
+    let key = &created.encounter.encounter_key;
+    service
+        .add_encounter_manual_participant(
+            key,
+            AddEncounterManualParticipantRequest {
+                display_name: "PC".into(),
+                max_hp: None,
+                current_hp: None,
+                initiative: Some(20),
+            },
+        )
+        .unwrap();
+    let request = AdvanceEncounterTurnRequest {
+        request_id: "racing-next-turn".into(),
+        expected_revision: service.encounter(key).unwrap().revision,
+    };
+    let mut committed = None;
+    let recovered = service
+        .advance_encounter_turn_impl("concurrent-turns", request.clone(), || {
+            committed = Some(service.advance_encounter_turn(key, request).unwrap());
+        })
+        .unwrap();
+    assert_eq!(recovered, committed.unwrap());
+    assert_eq!(recovered.encounter_key, *key);
+    assert_eq!(service.encounter(key).unwrap().encounter.round_number, 1);
+}

@@ -1,5 +1,7 @@
 //! Selected source presentation, using the same authored DTO for roots and children.
-use crate::presentation::spell_context::{RankContext, ResolvedRank};
+use crate::presentation::spell_context::{
+    CastingResolution, RankContext, SpellRank, SpellResolution,
+};
 use crate::projection::{content_location, field_state, navigation_fingerprint};
 use crate::{AppServiceError, AppServiceResult};
 use atlas_app_model::*;
@@ -51,14 +53,33 @@ impl<'a> PreparedContentContext<'a> {
         retrieval: &'a atlas_search::AtlasRetrievalService,
         record: &atlas_record::source_record::SourceBackedRecord,
         owners: &[OwnedContentLocator],
-        rank: Option<ResolvedRank>,
+        resolution: Option<&CastingResolution>,
     ) -> Self {
         use atlas_record::source_record::{ActorQueryView, ItemSourceView, SourceNodeView};
         let node = record.node_at(owners);
         let mut formula = node
             .map(atlas_record::source_record::source_formula_labels)
             .unwrap_or_default();
-        formula.item_rank = rank.and_then(ResolvedRank::value);
+        let authored_default = match (resolution, node) {
+            (None, Some(SourceNodeView::Item(ItemSourceView::SpellSource(spell)))) => Some(
+                CastingResolution::Spell(SpellResolution::authored_default(record, spell)),
+            ),
+            _ => None,
+        };
+        let rank_unavailable = resolution.is_some_and(CastingResolution::unavailable);
+        let resolution = resolution.or(authored_default.as_ref());
+        // Incidental authored content keeps its known formula rank even when
+        // Atlas cannot preview the spell's heightened mechanics.
+        let authored_rank = match &authored_default {
+            Some(CastingResolution::Spell(SpellResolution {
+                rank: SpellRank::Unavailable { rank, .. },
+                ..
+            })) => Some(*rank),
+            _ => None,
+        };
+        formula.item_rank = resolution
+            .and_then(CastingResolution::value)
+            .or(authored_rank);
         if let Some(SourceNodeView::Item(item)) = node {
             formula.item_level = item.item_level().value().and_then(|n| n.as_i64())
         }
@@ -83,29 +104,14 @@ impl<'a> PreparedContentContext<'a> {
                 level
             };
         }
-        if formula.item_is_spell
-            && rank.is_none()
-            && let Some(SourceNodeView::Item(ItemSourceView::SpellSource(spell))) = node
-        {
-            let ranks = crate::presentation::spell_context::ranks(record, spell);
-            if let [rank] = ranks.as_slice() {
-                formula.item_rank = Some(*rank)
-            }
-        }
-        let mut item_traits = match node {
+        let effective_node = resolution
+            .and_then(CastingResolution::effective_spell)
+            .map(|spell| SourceNodeView::Item(ItemSourceView::SpellSource(spell)))
+            .or(node);
+        let item_traits = match effective_node {
             Some(SourceNodeView::Item(item)) => item.traits().value().unwrap_or(&[]).to_vec(),
             _ => vec![],
         };
-        if let Some(SourceNodeView::Item(ItemSourceView::SpellSource(spell))) = node
-            && let Some(rank) = formula.item_rank
-            && let Ok(effective) = crate::presentation::spell_rank::heighten(spell, rank)
-        {
-            item_traits = ItemSourceView::SpellSource(&effective)
-                .traits()
-                .value()
-                .unwrap_or(&[])
-                .to_vec();
-        }
         Self {
             include_section_rendering: false,
             fingerprint: retrieval.source_fingerprint(),
@@ -116,7 +122,7 @@ impl<'a> PreparedContentContext<'a> {
             actor_content_owner: actor_root.is_some(),
             runtime: None,
             effective_formula: None,
-            rank_unavailable: matches!(rank, Some(ResolvedRank::Unavailable)),
+            rank_unavailable,
             limited_damage: match node {
                 Some(SourceNodeView::Item(item)) => crate::encounters::inline_damage_limited(item),
                 _ => Some(false),
@@ -584,7 +590,7 @@ pub(crate) fn resolve_runtime_content(
     source: &atlas_record::source_record::SourceBackedRecord,
     view: &mut RecordDetailView,
     runtime: RuntimeContentContext,
-    rank: ResolvedRank,
+    rank: &CastingResolution,
 ) -> AppServiceResult<()> {
     let needs_context = view
         .presentation

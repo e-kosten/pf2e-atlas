@@ -10,7 +10,10 @@ use std::collections::{BTreeMap, BTreeSet};
 pub(super) fn source_baseline(
     record: &atlas_record::source_record::SourceBackedRecord,
     retrieval: &mut atlas_search::AtlasRetrievalService,
-    selection: Option<(&[atlas_domain::OwnedContentLocator], u8)>,
+    selection: Option<(
+        &[atlas_domain::OwnedContentLocator],
+        &atlas_foundry_model::generated::SpellSource,
+    )>,
 ) -> AppServiceResult<Option<super::stat_block::StatBlockView>> {
     let Some(mut baseline) =
         super::rules::authored_stat_baseline(record, retrieval.source_fingerprint(), selection)

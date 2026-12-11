@@ -30,23 +30,30 @@ impl AtlasAppService {
         &self,
         request: SavePathbuilderPcRequest,
     ) -> AppServiceResult<CharacterMutationView> {
-        let mut imported = pathbuilder::parse(&request.json)?;
+        let imported = pathbuilder::import(&request.json)?;
+        let authored = imported.authored();
         let legacy = import_intent_digest(
             &(
-                imported.name.trim(),
-                imported.level,
+                authored.name.trim(),
+                authored.level,
                 &request.party,
                 &request.expected_artifact_generation,
                 &request.character_key,
                 request.expected_character_revision,
-                &imported.reference,
+                &authored.reference,
             ),
             &request.rule_links,
         )?;
-        let full = full_import_digest(&legacy, &request.json)?;
-        let intent = CharacterSaveIntent::Pathbuilder {
-            legacy: &legacy,
-            full: &full,
+        let full = imported
+            .current()
+            .map(|source| full_import_digest(&legacy, source.json()))
+            .transpose()?;
+        let intent = match full.as_deref() {
+            Some(full) => CharacterSaveIntent::Pathbuilder {
+                legacy: &legacy,
+                full,
+            },
+            None => CharacterSaveIntent::Legacy(&legacy),
         };
         let recover = || {
             self.with_state(|session| {
@@ -60,7 +67,8 @@ impl AtlasAppService {
         if let Some(view) = recover()? {
             return Ok(view);
         }
-        let source = pathbuilder::source(request.json)?;
+        let source = imported.into_source().map_err(pathbuilder::import_error)?;
+        let mut reference = source.authored().reference.clone();
         let expected_generation = request.expected_artifact_generation.clone();
         let refresh_key = request.character_key.clone();
         let refresh_revision = request.expected_character_revision;
@@ -78,12 +86,12 @@ impl AtlasAppService {
                         .local_state()?
                         .characters()
                         .get_at_revision(key, expected)?;
-                    preserve_choices(previous.reference, &mut imported.reference);
+                    preserve_choices(previous.reference, &mut reference);
                 }
-                resolve_import(session.retrieval(), &mut imported.reference, rule_links)?;
-                Ok((imported, session.reference_revision()?))
+                resolve_import(session.retrieval(), &mut reference, rule_links)?;
+                Ok((reference, session.reference_revision()?))
             });
-        let (imported, reference_revision) = match prepared {
+        let (reference, reference_revision) = match prepared {
             Ok(result) => result,
             // Another caller may have committed this request before preparation
             // checked its saved revision. Look again after releasing the snapshot.
@@ -96,6 +104,7 @@ impl AtlasAppService {
                 return crate::characters::character_acknowledgment(&characters, &key);
             }
             session.require_reference_revision(reference_revision)?;
+            let authored = source.authored();
             let saved = if let Some(key) = &request.character_key {
                 if request.party.is_some() {
                     return Err(AppServiceError::invalid_request(
@@ -110,9 +119,9 @@ impl AtlasAppService {
                 characters.update_imported(
                     key,
                     expected,
-                    &imported.name,
-                    imported.level,
-                    &imported.reference,
+                    &authored.name,
+                    authored.level,
+                    &reference,
                     &source,
                 )?
             } else {
@@ -122,9 +131,9 @@ impl AtlasAppService {
                         .get_at_revision(&party.party_key, party.expected_revision)?;
                 }
                 let saved = characters.create_imported(
-                    &imported.name,
-                    imported.level,
-                    &imported.reference,
+                    &authored.name,
+                    authored.level,
+                    &reference,
                     &source,
                 )?;
                 crate::characters::join_party(&state, request.party.as_ref(), &saved)?;

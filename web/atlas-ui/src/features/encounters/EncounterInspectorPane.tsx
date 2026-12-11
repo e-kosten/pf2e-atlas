@@ -291,6 +291,10 @@ export function EncounterInspectorPane({
                 error={spellError}
                 recovery={recovery}
                 encounterRef={encounterKey}
+                requestedRank={preview.selection?.spell_rank ?? undefined}
+                remindersEnabled={
+                  !preview.loading && !preview.navigationPending && !preview.error
+                }
                 onAction={(action, expectedRevision) =>
                   onSpellAction(participant, action, expectedRevision)
                 }

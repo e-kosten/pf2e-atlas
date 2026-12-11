@@ -1,5 +1,7 @@
 use super::super::conditions::{ConditionRule, modeled_condition_by_rule};
+use crate::presentation::spell_context::{RankContext, SpellRank, SpellResolution};
 use atlas_local_state::*;
+use atlas_record::source_record::{ItemSourceView, SourceNodeView};
 use serde_json::json;
 fn participant() -> EncounterParticipant {
     EncounterParticipant {
@@ -158,8 +160,21 @@ fn mixed_spell_damage_adjusts_after_heightening_and_preserves_healing_only() {
         (2, ParticipantVariant::Weak, "(2d8)-4"),
     ] {
         actor.participant_variant = variant;
+        let Some(SourceNodeView::Item(ItemSourceView::SpellSource(original))) =
+            source.node_at(&owners)
+        else {
+            panic!("owned spell");
+        };
+        let resolution =
+            SpellResolution::resolve(&source, original, Some(rank), RankContext::Authored).unwrap();
+        let SpellRank::Selected {
+            source: effective, ..
+        } = resolution.rank
+        else {
+            panic!("effective spell");
+        };
         let selected =
-            super::authored_stat_baseline(&source, "fixture", Some((&owners, rank))).unwrap();
+            super::authored_stat_baseline(&source, "fixture", Some((&owners, &effective))).unwrap();
         let projected = spell(&super::project_participant(&actor, &selected, true, &[]));
         assert_eq!(projected.damage[0].damage_id, "0");
         assert_eq!(projected.damage[0].effect_kind, DamageEffectKindView::Mixed);
@@ -177,7 +192,7 @@ fn mixed_spell_damage_adjusts_after_heightening_and_preserves_healing_only() {
 }
 
 #[test]
-fn invalid_selected_rank_does_not_fall_back_to_an_exact_base_spell() {
+fn invalid_selected_rank_is_rejected_before_projecting_a_base_spell() {
     let source = source(json!(false), "1d6", Some(5));
     let baseline = super::authored_stat_baseline(&source, "fixture", None).unwrap();
     let owners = &baseline
@@ -187,29 +202,17 @@ fn invalid_selected_rank_does_not_fall_back_to_an_exact_base_spell() {
         .unwrap()
         .navigation
         .owners;
-    let selected = super::authored_stat_baseline(&source, "fixture", Some((owners, 0))).unwrap();
-    let spell = selected
-        .activities
-        .iter()
-        .find(|activity| activity.label == "Bolt")
-        .unwrap();
-    assert!(!spell.attack_unavailable.is_empty() && !spell.dc_unavailable.is_empty());
-    assert!(spell.rolls.is_empty());
-    assert!(spell.difficulty_class.is_none());
-    assert!(
-        spell
-            .damage
-            .iter()
-            .all(|damage| damage.unavailable_reason.is_some())
-    );
-    assert!(
-        selected
-            .activities
-            .iter()
-            .find(|activity| activity.label == "Strength magic")
-            .unwrap()
-            .difficulty_class
-            .is_some()
+    let Some(SourceNodeView::Item(ItemSourceView::SpellSource(original))) = source.node_at(owners)
+    else {
+        panic!("owned spell");
+    };
+    let error =
+        SpellResolution::resolve(&source, original, Some(0), RankContext::Encounter(Some(4)))
+            .err()
+            .expect("invalid selected rank");
+    assert_eq!(
+        error.into_app_error().code,
+        atlas_app_model::AppErrorCode::InvalidRequest
     );
 }
 

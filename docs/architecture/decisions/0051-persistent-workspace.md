@@ -269,7 +269,11 @@ Re-import replaces the source and the rule reference together under the existing
 character revision guard. Rule lookups continue to read the compact reference.
 Existing characters receive no synthesized export. The complete source describes
 the imported build and retains unfamiliar fields. App-service reads verified
-facts on demand, independently of the current character name and level.
+facts on demand, independently of the current character name and level. A save
+carries the admitted export and its authored identity together. The saved-state
+write compares the resolved rule reference with those authored facts. Older
+export shapes may reproduce a legacy receipt intent but cannot create or replace
+a saved export.
 
 The shared character sheet prepares a read-time Foundry `CharacterSource` and
 its owned items into one sheet view. Manual characters supply their stored name
@@ -279,6 +283,8 @@ retains original export bytes, occurrence identities, corrections, unresolved
 entries and export-level totals alongside the prepared read. Compendium
 definitions and owned item state have separate authority. The separate CLI
 context and comparison use source evidence and the original presentation labels.
+A feat without an integer acquisition level keeps its authored identity and
+rule link in Feats & features. Import details retain its original level text.
 
 Published pregens use the checked Foundry actor from the same reference snapshot
 as the record read. Character preparation applies verified Foundry defaults only

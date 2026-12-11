@@ -59,9 +59,9 @@ export function visibleCharacterStatus(
       };
   const defenses = sheet.sections
     .find((section) => section.kind === "stats")
-    ?.groups.find((group) => group.label === "Defenses")?.rows;
-  const hpRow = defenses?.find((row) => row.label === "Max HP");
-  const acRow = defenses?.find((row) => row.label === "AC");
+    ?.groups.find((group) => group.kind === "defenses")?.rows;
+  const hpRow = defenses?.find((row) => row.kind === "maximum_hit_points");
+  const acRow = defenses?.find((row) => row.kind === "armor_class");
   if (hpRow) {
     if (encounterHp || max_hp !== undefined) displacedRows.add(hpRow);
     else checksAliases.set(hpRow, `${hpTerms} ${maximumHpTerms}`);

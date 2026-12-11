@@ -983,6 +983,21 @@
         ],
         "type": "object"
       },
+      "AdvanceEncounterTurnView": {
+        "properties": {
+          "boundary_key": {
+            "type": "string"
+          },
+          "encounter_key": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "encounter_key",
+          "boundary_key"
+        ],
+        "type": "object"
+      },
       "AmmunitionReferenceView": {
         "properties": {
           "maximum_uses": {
@@ -22672,7 +22687,10 @@
           "choice",
           "acquired_level",
           "item_definition",
-          "primary"
+          "primary",
+          "rank",
+          "recorded_rank",
+          "base_modifier"
         ],
         "type": "string"
       },
@@ -22715,6 +22733,9 @@
       "SheetGroupKind": {
         "enum": [
           "attributes",
+          "defenses",
+          "perception_and_saves",
+          "lore",
           "skills",
           "proficiencies",
           "weapons",
@@ -22784,7 +22805,9 @@
       "SheetRowKind": {
         "enum": [
           "container_metadata",
-          "shield"
+          "shield",
+          "maximum_hit_points",
+          "armor_class"
         ],
         "type": "string"
       },
@@ -27082,7 +27105,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/EncounterMutationView"
+                  "$ref": "#/components/schemas/AdvanceEncounterTurnView"
                 }
               }
             },

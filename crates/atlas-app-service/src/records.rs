@@ -1,4 +1,4 @@
-use crate::presentation::spell_context::{RankContext, ResolvedRank};
+use crate::presentation::spell_context::{CastingResolution, RankContext};
 use crate::projection::{navigation_fingerprint, relationship_views};
 use crate::{AppServiceError, AppServiceResult, AtlasAppService};
 use atlas_app_model::{
@@ -356,7 +356,7 @@ impl<'a> LoadedRecordDetail<'a> {
                     "selected field is not declared content of the selected document",
                 )
             })?;
-        let rank = crate::presentation::content_casting_rank(
+        let rank = crate::presentation::resolve_casting(
             self.source(),
             node,
             request.spell_rank,
@@ -407,7 +407,7 @@ impl<'a> LoadedRecordDetail<'a> {
             self.retrieval,
             self.source(),
             &request.address.owners,
-            Some(rank),
+            Some(&rank),
         )
         .with_runtime(runtime.as_ref());
         context.apply_runtime(&cached.interactions);
@@ -425,7 +425,7 @@ impl<'a> LoadedRecordDetail<'a> {
         key: &RecordKey,
         request: &RecordSelection,
         selected: &[SourceContentSelection<'_>],
-        rank: ResolvedRank,
+        rank: &CastingResolution,
         include_section_rendering: bool,
     ) -> AppServiceResult<SelectedContent> {
         let r = self.retrieval;
@@ -622,7 +622,7 @@ impl<'a> LoadedRecordDetail<'a> {
             key,
             &request,
             &selected,
-            ResolvedRank::Unselected,
+            &CastingResolution::Plain(None),
             include_section_rendering,
         )?;
         let (relationships, links_truncated) =
@@ -667,7 +667,7 @@ impl<'a> LoadedRecordDetail<'a> {
     ) -> AppServiceResult<(
         atlas_search::SourceRecordDetail,
         RecordDetailView,
-        ResolvedRank,
+        CastingResolution,
     )> {
         let (view, _, rank) = self.project_in_context(
             request,
@@ -684,7 +684,7 @@ impl<'a> LoadedRecordDetail<'a> {
         projection: ReadingProjection<'_>,
         include_section_rendering: bool,
         rank_context: RankContext,
-    ) -> AppServiceResult<(RecordDetailView, Option<String>, ResolvedRank)> {
+    ) -> AppServiceResult<(RecordDetailView, Option<String>, CastingResolution)> {
         let r = self.retrieval;
         let detail = &self.detail;
         let key = validate_selection(r, &request)?;
@@ -733,7 +733,7 @@ impl<'a> LoadedRecordDetail<'a> {
             || request.passage.is_some()
             || projection.includes_content(&presentation.body);
         let content = if include_content {
-            self.read_fields(&key, &request, &selected, rank, include_section_rendering)?
+            self.read_fields(&key, &request, &selected, &rank, include_section_rendering)?
         } else {
             SelectedContent::default()
         };

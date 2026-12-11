@@ -1,6 +1,7 @@
 //! Release discovery and user-authorized installation belong to the desktop host.
 use std::{
-    sync::{Mutex, atomic::Ordering},
+    path::{Path, PathBuf},
+    sync::{Condvar, Mutex, atomic::Ordering},
     time::Duration,
 };
 
@@ -358,6 +359,7 @@ async fn read_descriptor(
 #[derive(Default)]
 pub(crate) struct Updates {
     state: Mutex<State>,
+    selection: SelectionDisplay,
     discovery: AsyncMutex<()>,
 }
 
@@ -476,53 +478,225 @@ pub(crate) struct BroadcastUpdates {
     pub channel: Option<ChannelSnapshot>,
 }
 
-pub(crate) fn broadcast_updates(
-    app: &AppHandle,
-    read_selection: impl FnOnce() -> Result<SelectionSnapshot, String>,
-) -> BroadcastUpdates {
-    let desktop = app.state::<Desktop>();
-    let selection = desktop
-        .workspace_route
-        .index()
-        .ok()
-        .flatten()
-        .and_then(|pinned| read_selection().ok().map(|selection| (pinned, selection)));
-    let state = lock(&desktop.updates.state);
-    let Some((pinned, selection)) = selection else {
-        return BroadcastUpdates {
+impl BroadcastUpdates {
+    fn without_selection(state: &State) -> Self {
+        Self {
             update: state.active().cloned(),
             channel: None,
-        };
+        }
+    }
+}
+
+#[derive(Clone, Copy)]
+pub(crate) enum SelectionRefresh {
+    Attach,
+    Check,
+    Changed,
+}
+
+#[derive(Default)]
+struct SelectionDisplay {
+    state: Mutex<DisplaySelection>,
+    probe_finished: Condvar,
+}
+
+impl SelectionDisplay {
+    fn probe(&self, generation: u64) -> Option<SelectionProbe<'_>> {
+        let mut state = lock(&self.state);
+        if state.suspended || state.generation != generation || !state.reading || state.probing {
+            return None;
+        }
+        state.probing = true;
+        Some(SelectionProbe(self))
+    }
+
+    fn suspend(&self) -> SelectionHandoff<'_> {
+        let mut state = lock(&self.state);
+        state.suspended = true;
+        state.generation += 1;
+        SelectionHandoff(self)
+    }
+}
+
+struct SelectionProbe<'a>(&'a SelectionDisplay);
+
+impl Drop for SelectionProbe<'_> {
+    fn drop(&mut self) {
+        lock(&self.0.state).probing = false;
+        self.0.probe_finished.notify_one();
+    }
+}
+
+struct SelectionHandoff<'a>(&'a SelectionDisplay);
+
+impl SelectionHandoff<'_> {
+    fn wait_for_probe(&self) -> Result<(), String> {
+        let (state, _) = self
+            .0
+            .probe_finished
+            .wait_timeout_while(lock(&self.0.state), Duration::from_secs(7), |state| {
+                state.probing
+            })
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        if state.probing {
+            return Err("Atlas is still checking the workspace selection. Try the update again once that check finishes.".into());
+        }
+        Ok(())
+    }
+}
+
+impl Drop for SelectionHandoff<'_> {
+    fn drop(&mut self) {
+        lock(&self.0.state).suspended = false;
+    }
+}
+
+#[derive(Default)]
+struct DisplaySelection {
+    path: Option<PathBuf>,
+    snapshot: Option<SelectionSnapshot>,
+    generation: u64,
+    reading: bool,
+    probing: bool,
+    suspended: bool,
+}
+
+impl DisplaySelection {
+    fn request(&mut self, path: Option<PathBuf>, reason: SelectionRefresh) -> Option<u64> {
+        if self.path != path || matches!(reason, SelectionRefresh::Changed) {
+            self.path = path;
+            self.snapshot = None;
+            self.generation += 1;
+        }
+        if self.reading || (matches!(reason, SelectionRefresh::Attach) && self.snapshot.is_some()) {
+            return None;
+        }
+        self.start_read()
+    }
+
+    fn start_read(&mut self) -> Option<u64> {
+        self.reading = self.path.is_some() && !self.suspended;
+        self.reading.then_some(self.generation)
+    }
+
+    fn complete(
+        &mut self,
+        generation: u64,
+        pinned: Option<&Path>,
+        snapshot: Option<SelectionSnapshot>,
+    ) -> Option<u64> {
+        if generation == self.generation {
+            self.snapshot = snapshot.filter(|_| self.path.as_deref() == pinned);
+            self.reading = false;
+            None
+        } else {
+            self.start_read()
+        }
+    }
+}
+
+pub(crate) fn refresh_selection(app: &AppHandle, reason: SelectionRefresh) {
+    refresh_selection_with(app, reason, process::workspace_selection_snapshot);
+}
+
+pub(crate) fn clear_selection(app: &AppHandle) {
+    let _ = lock(&app.state::<Desktop>().updates.selection.state)
+        .request(None, SelectionRefresh::Changed);
+    staged_setup::broadcast(app);
+}
+
+fn refresh_selection_with(
+    app: &AppHandle,
+    reason: SelectionRefresh,
+    mut read: impl FnMut() -> Result<SelectionSnapshot, String> + Send + 'static,
+) {
+    let desktop = app.state::<Desktop>();
+    // A display probe also uses the bundled CLI. Keep it out of the handoff
+    // while the installer replaces that executable.
+    if lock(&desktop.updates.state)
+        .active()
+        .is_some_and(|attempt| attempt.phase == Phase::Installing)
+    {
+        return;
+    }
+    let path = desktop
+        .staged_setup
+        .has_attached_document()
+        .then(|| desktop.workspace_route.index().ok().flatten())
+        .flatten();
+    let generation = lock(&desktop.updates.selection.state).request(path, reason);
+    if matches!(reason, SelectionRefresh::Changed) {
+        staged_setup::broadcast(app);
+    }
+    let Some(mut generation) = generation else {
+        return;
     };
-    selection_views(
-        &state,
-        pinned,
-        selection,
-        installed_build(),
-        state.update_offer(),
-    )
+    let app = app.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        loop {
+            let desktop = app.state::<Desktop>();
+            let selection = &desktop.updates.selection;
+            let snapshot = selection.probe(generation).and_then(|_probe| read().ok());
+            let pinned = desktop.workspace_route.index().ok().flatten();
+            let next = lock(&selection.state).complete(generation, pinned.as_deref(), snapshot);
+            let Some(trailing) = next else {
+                staged_setup::broadcast(&app);
+                break;
+            };
+            generation = trailing;
+        }
+    });
+}
+
+#[cfg(all(debug_assertions, target_os = "macos"))]
+pub(crate) fn smoke_selection_pending(app: &AppHandle) -> bool {
+    lock(&app.state::<Desktop>().updates.selection.state).reading
+}
+
+#[cfg(all(debug_assertions, target_os = "macos"))]
+pub(crate) fn smoke_refresh_selection(
+    app: &AppHandle,
+    read: impl FnMut() -> Result<SelectionSnapshot, String> + Send + 'static,
+) {
+    refresh_selection_with(app, SelectionRefresh::Check, read);
+}
+
+pub(crate) fn broadcast_updates(app: &AppHandle) -> BroadcastUpdates {
+    let desktop = app.state::<Desktop>();
+    let state = lock(&desktop.updates.state);
+    let selection = lock(&desktop.updates.selection.state);
+    if let Some(pinned) = selection.path.as_deref()
+        && let Some(snapshot) = selection.snapshot.as_ref()
+    {
+        selection_views(
+            &state,
+            pinned,
+            snapshot,
+            installed_build(),
+            state.update_offer(),
+        )
+    } else {
+        BroadcastUpdates::without_selection(&state)
+    }
 }
 
 fn selection_views(
     state: &State,
-    pinned: std::path::PathBuf,
-    selection: SelectionSnapshot,
+    pinned: &Path,
+    selection: &SelectionSnapshot,
     installed: Option<Build>,
     offer: Option<Snapshot>,
 ) -> BroadcastUpdates {
-    let Ok(active) = workspace_switch::running_role(&pinned, &selection) else {
-        return BroadcastUpdates {
-            update: state.active().cloned(),
-            channel: None,
-        };
+    let Ok(active) = workspace_switch::running_role(pinned, selection) else {
+        return BroadcastUpdates::without_selection(state);
     };
-    let config = selection.config;
+    let config = &selection.config;
     let changed = active != config.active;
     let check = updater_key().map(|_| {
         if let Some(reason) = if changed {
             Some(workspace_switch::CHANGED_WORKSPACE)
         } else {
-            discovery_blocked(&config)
+            discovery_blocked(config)
         } {
             CheckAvailability::Blocked { reason }
         } else {
@@ -545,12 +719,12 @@ fn selection_views(
             .filter(|pending| pending.previous_resumed && pending.before == installed);
         ChannelSnapshot {
             active,
-            workspace_path: Some(pinned),
+            workspace_path: Some(pinned.to_path_buf()),
             other_exists: selection
                 .workspaces
                 .iter()
                 .any(|workspace| workspace.role == active.other() && workspace.exists),
-            returning: config.returning,
+            returning: config.returning.clone(),
             ready: state.return_version.is_some(),
             pending_version: pending.map(|pending| pending.target.version.clone()),
             pending_revision: pending.map(|_| config.revision.to_string()),
@@ -772,6 +946,7 @@ pub(crate) async fn desktop_check_for_updates(
 ) -> Result<CheckResult, String> {
     let app = window.app_handle();
     authorize_check(app, &window, &token)?;
+    refresh_selection(app, SelectionRefresh::Check);
     let discovery = Discovery::bundled()?.ok_or("This build does not support signed updates.")?;
     poll(app, &discovery, Some((&window, &token))).await
 }
@@ -785,6 +960,8 @@ async fn poll(
     let _discovery = desktop.updates.discovery.lock().await;
     if let Some((window, token)) = caller {
         authorize_check(app, window, token)?;
+    } else {
+        refresh_selection(app, SelectionRefresh::Check);
     }
     let manual = caller.is_some();
     let generation = {
@@ -794,7 +971,11 @@ async fn poll(
         }
         state.preference_generation
     };
-    let config = workspace_switch::load_current(app)?;
+    let load_config = || {
+        workspace_switch::load_current(app)
+            .inspect_err(|_| refresh_selection(app, SelectionRefresh::Changed))
+    };
+    let config = load_config()?;
     let normal = if let Some(reason) = discovery_blocked(&config) {
         if manual {
             return Err(reason.into());
@@ -817,7 +998,8 @@ async fn poll(
         };
         (normal, Some(returning))
     };
-    if workspace_switch::load_current(app)? != config {
+    if load_config()? != config {
+        refresh_selection(app, SelectionRefresh::Changed);
         return Err("The update preference changed. Check again.".into());
     }
     let (result, changed) =
@@ -1133,7 +1315,7 @@ fn begin_install(
         if state.active().is_some() {
             return Err("Atlas is already installing an update.".into());
         }
-        if desktop.staged_setup.active() || lock(&desktop.ordinary_setup).is_some() {
+        if desktop.setup_jobs.active() {
             return Err("Wait for Atlas setup to finish and try again.".into());
         }
         let config = workspace_switch::load_current(app)?;
@@ -1182,6 +1364,7 @@ fn begin_install(
                 attempt.error = Some(error);
             }
             drop(state);
+            refresh_selection(&app, SelectionRefresh::Check);
             staged_setup::broadcast(&app);
         }
     });
@@ -1344,11 +1527,8 @@ pub(crate) async fn desktop_channel_action(
                 .operation
                 .try_lock()
                 .map_err(|_| "Atlas is already working.")?;
-            let mut state = lock(&desktop.updates.state);
-            if state.active().is_some()
-                || desktop.staged_setup.active()
-                || lock(&desktop.ordinary_setup).is_some()
-            {
+            let state = lock(&desktop.updates.state);
+            if state.active().is_some() || desktop.setup_jobs.active() {
                 return Err("Wait for Atlas to finish and try again.".into());
             }
             if config.revision.to_string() != *revision
@@ -1361,7 +1541,9 @@ pub(crate) async fn desktop_channel_action(
                 return Err("The pending switch changed. Review the release channel again.".into());
             }
             config.pending = None;
+            drop(state);
             workspace_switch::save(&app, &mut config)?;
+            let mut state = lock(&desktop.updates.state);
             state.preference_generation += 1;
             state.offer = None;
             state.channel_offer = None;
@@ -1505,12 +1687,12 @@ pub(crate) async fn desktop_channel_action(
                     .operation
                     .try_lock()
                     .map_err(|_| "Atlas is already working.")?;
-                let mut current = lock(&desktop.updates.state);
-                if current.active().is_some() {
+                if lock(&desktop.updates.state).active().is_some() {
                     return Err("Atlas is already installing an update.".into());
                 }
                 config.returning = Some(workspace_switch::ReturnChoice { workspace, updates });
                 workspace_switch::save(&app, &mut config)?;
+                let mut current = lock(&desktop.updates.state);
                 current.preference_generation += 1;
                 current.offer = None;
                 current.channel_offer = None;
@@ -1526,12 +1708,12 @@ pub(crate) async fn desktop_channel_action(
                     .operation
                     .try_lock()
                     .map_err(|_| "Atlas is already working.")?;
-                let mut current = lock(&desktop.updates.state);
-                if current.active().is_some() {
+                if lock(&desktop.updates.state).active().is_some() {
                     return Err("Atlas is already installing an update.".into());
                 }
                 config.returning = None;
                 workspace_switch::save(&app, &mut config)?;
+                let mut current = lock(&desktop.updates.state);
                 current.preference_generation += 1;
                 current.channel_offer = None;
                 current.return_version = None;
@@ -1545,7 +1727,7 @@ pub(crate) async fn desktop_channel_action(
 }
 
 pub(crate) fn refresh(app: &AppHandle) {
-    staged_setup::broadcast(app);
+    refresh_selection(app, SelectionRefresh::Changed);
     let app = app.clone();
     tauri::async_runtime::spawn(async move {
         if let Ok(Some(discovery)) = Discovery::bundled()
@@ -1600,7 +1782,7 @@ fn install(app: &AppHandle, offer: &Offer, bytes: &[u8], instance: &str) -> Resu
         .operation
         .try_lock()
         .map_err(|_| "Wait for Atlas setup to finish and try again.")?;
-    if desktop.staged_setup.active() || lock(&desktop.ordinary_setup).is_some() {
+    if desktop.setup_jobs.active() {
         return Err("Wait for Atlas setup to finish and try again.".into());
     }
     let (old_base, current_instance) = current_product(app)?;
@@ -1616,6 +1798,8 @@ fn install(app: &AppHandle, offer: &Offer, bytes: &[u8], instance: &str) -> Resu
     {
         return Err("A different Atlas install is already pending.".into());
     }
+    let selection_handoff = desktop.updates.selection.suspend();
+    selection_handoff.wait_for_probe()?;
     #[cfg(windows)]
     let windows = {
         let (launcher, worker) = lock(&desktop.launcher)
@@ -1686,7 +1870,7 @@ fn install(app: &AppHandle, offer: &Offer, bytes: &[u8], instance: &str) -> Resu
     if let Some(attempt) = &mut lock(&desktop.updates.state).attempt {
         attempt.phase = Phase::Installing;
     }
-    staged_setup::broadcast(app);
+    clear_selection(app);
     let install = launcher.release().and_then(|()| {
         #[cfg(windows)]
         {
@@ -1849,6 +2033,177 @@ mod tests {
     }
 
     #[test]
+    fn display_selection_reads_coalesce_until_the_pinned_selection_changes() {
+        let mut display = DisplaySelection::default();
+        let original = Some(PathBuf::from("/Atlas/original.sqlite"));
+        let separate = Some(PathBuf::from("/Atlas/separate.sqlite"));
+        assert_eq!(display.request(None, SelectionRefresh::Attach), None);
+
+        let original_read = display
+            .request(original.clone(), SelectionRefresh::Attach)
+            .unwrap();
+        assert_eq!(
+            display.request(original.clone(), SelectionRefresh::Attach),
+            None
+        );
+        assert_eq!(
+            display.request(original.clone(), SelectionRefresh::Check),
+            None
+        );
+        assert_eq!(
+            display.complete(
+                original_read,
+                original.as_deref(),
+                Some(SelectionSnapshot {
+                    config: Config::default(),
+                    workspaces: Vec::new(),
+                }),
+            ),
+            None,
+        );
+        assert_eq!(
+            display.request(original.clone(), SelectionRefresh::Attach),
+            None
+        );
+        assert!(display.snapshot.is_some());
+
+        let stale = display.request(original, SelectionRefresh::Check).unwrap();
+        assert_eq!(
+            display.request(separate.clone(), SelectionRefresh::Changed),
+            None
+        );
+        assert_eq!(
+            display.request(separate.clone(), SelectionRefresh::Attach),
+            None
+        );
+        assert!(display.snapshot.is_none());
+        let latest = display
+            .complete(
+                stale,
+                separate.as_deref(),
+                Some(SelectionSnapshot {
+                    config: Config::default(),
+                    workspaces: Vec::new(),
+                }),
+            )
+            .unwrap();
+        assert_eq!(display.path, separate);
+        assert_eq!(display.complete(latest, separate.as_deref(), None), None);
+        assert!(!display.reading);
+        assert!(display.snapshot.is_none());
+    }
+
+    #[test]
+    fn handoff_drains_an_admitted_probe_and_suppresses_queued_reads() {
+        use std::sync::mpsc;
+
+        let display = SelectionDisplay::default();
+        let pinned = Some(PathBuf::from("/Atlas/original.sqlite"));
+        let generation = lock(&display.state)
+            .request(pinned.clone(), SelectionRefresh::Check)
+            .unwrap();
+        std::thread::scope(|scope| {
+            let (started, active) = mpsc::channel();
+            let (release, wait) = mpsc::channel();
+            let owner = &display;
+            scope.spawn(move || {
+                let _probe = owner.probe(generation).unwrap();
+                started.send(()).unwrap();
+                wait.recv_timeout(Duration::from_secs(2)).unwrap();
+            });
+            active.recv_timeout(Duration::from_secs(2)).unwrap();
+
+            let handoff = display.suspend();
+            assert!(display.probe(generation).is_none());
+            let (waiting, waiter_started) = mpsc::channel();
+            let (drained, replacement) = mpsc::channel();
+            let (replaced, finish) = mpsc::channel();
+            scope.spawn(move || {
+                waiting.send(()).unwrap();
+                drained.send(handoff.wait_for_probe()).unwrap();
+                finish.recv_timeout(Duration::from_secs(2)).unwrap();
+            });
+            waiter_started.recv_timeout(Duration::from_secs(2)).unwrap();
+            assert!(matches!(
+                replacement.recv_timeout(Duration::from_millis(50)),
+                Err(mpsc::RecvTimeoutError::Timeout)
+            ));
+            release.send(()).unwrap();
+            replacement
+                .recv_timeout(Duration::from_secs(2))
+                .unwrap()
+                .unwrap();
+
+            let latest = {
+                let mut state = lock(&display.state);
+                assert_eq!(state.complete(generation, pinned.as_deref(), None), None);
+                assert_eq!(state.request(pinned.clone(), SelectionRefresh::Check), None);
+                state.generation
+            };
+            assert!(display.probe(latest).is_none());
+            replaced.send(()).unwrap();
+        });
+
+        let latest = lock(&display.state)
+            .request(pinned, SelectionRefresh::Check)
+            .unwrap();
+        assert!(display.probe(generation).is_none());
+        assert!(display.probe(latest).is_some());
+    }
+
+    #[test]
+    fn a_selection_mismatch_retires_a_sampled_read_even_on_the_same_path() {
+        let mut display = DisplaySelection::default();
+        let pinned = Some(PathBuf::from("/Atlas/original.sqlite"));
+        let generation = display
+            .request(pinned.clone(), SelectionRefresh::Check)
+            .unwrap();
+        let old_selection = || SelectionSnapshot {
+            config: Config::default(),
+            workspaces: Vec::new(),
+        };
+        assert_eq!(
+            display.complete(generation, pinned.as_deref(), Some(old_selection())),
+            None
+        );
+        let sampled = display
+            .request(pinned.clone(), SelectionRefresh::Check)
+            .unwrap();
+        assert_eq!(
+            display.request(pinned.clone(), SelectionRefresh::Check),
+            None
+        );
+        assert!(display.snapshot.is_some());
+
+        assert_eq!(
+            display.request(pinned.clone(), SelectionRefresh::Changed),
+            None
+        );
+        assert!(display.snapshot.is_none());
+        let trailing = display
+            .complete(sampled, pinned.as_deref(), Some(old_selection()))
+            .unwrap();
+        assert_ne!(sampled, trailing);
+        assert!(display.snapshot.is_none());
+        assert_eq!(display.complete(trailing, pinned.as_deref(), None), None);
+    }
+
+    #[test]
+    fn a_missing_display_selection_still_publishes_an_active_install() {
+        let mut state = State::default();
+        assert!(BroadcastUpdates::without_selection(&state).update.is_none());
+        state.attempt = Some(Snapshot {
+            version: "1.1.0".into(),
+            switching: true,
+            phase: Phase::Installing,
+            error: None,
+        });
+        let view = BroadcastUpdates::without_selection(&state);
+        assert!(matches!(view.update.unwrap().phase, Phase::Installing));
+        assert!(view.channel.is_none());
+    }
+
+    #[test]
     fn selection_controls_update_and_channel_views_independently() {
         use atlas_desktop_protocol::workspace_selection::{
             Config, ManagedWorkspaceInfo, ReturnChoice,
@@ -1882,7 +2237,7 @@ mod tests {
                 switching: false,
                 error: None,
             });
-            selection_views(state, pinned, selection, build, offer)
+            selection_views(state, &pinned, &selection, build, offer)
         };
         let idle = State::default();
         let ordinary = views(&idle, Role::Original, None, true);

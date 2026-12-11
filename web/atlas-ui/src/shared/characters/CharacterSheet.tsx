@@ -537,8 +537,28 @@ export function CharacterSheet({
       if (
         (sticky && top < nav.getBoundingClientRect().bottom) ||
         (compact && top > root.ownerDocument.documentElement.clientHeight * 0.45)
-      )
+      ) {
         landCharacterTarget(pane);
+        const focused = root.ownerDocument.activeElement;
+        if (
+          !sticky &&
+          focused?.closest(".character-sheet__section-picker") &&
+          compact?.contains(focused)
+        ) {
+          const panel = pane.closest<HTMLElement>("[role=tabpanel]");
+          const observer = new IntersectionObserver(([entry], observer) => {
+            observer.disconnect();
+            if (
+              !entry.isIntersecting &&
+              root.ownerDocument.activeElement === focused &&
+              panel?.classList.contains("ant-tabs-tabpane-active")
+            ) {
+              panel.focus({ preventScroll: true });
+            }
+          });
+          observer.observe(focused);
+        }
+      }
     });
   }
 
@@ -705,10 +725,10 @@ function SheetGroup({
   actionGroup: boolean;
   checksGroup: boolean;
 }) {
-  const lore = checksGroup && group.label === "Lore";
+  const lore = checksGroup && group.kind === "lore";
   const skills = group.kind === "skills" || lore;
   const quickChecks =
-    group.kind === "attributes" || group.label === "Perception & saves";
+    group.kind === "attributes" || group.kind === "perception_and_saves";
   const compact = !skills && group.rows.every((row) => row.summary_value !== undefined);
   const items = group.rows.map((row, index) => {
     const content = (
@@ -795,10 +815,10 @@ function SheetRow({
     />
   );
   if (skill) {
-    const rank = row.facts.find((fact) => fact.label === "Rank")?.value;
-    const recorded = row.facts.find((fact) => fact.label === "Recorded rank")?.value;
-    const modifier = row.facts.find((fact) => fact.label === "Base modifier")?.value;
-    const hasDetails = row.facts.some((fact) => fact.label !== "Rank");
+    const rank = row.facts.find((fact) => fact.role === "rank")?.value;
+    const recorded = row.facts.find((fact) => fact.role === "recorded_rank")?.value;
+    const modifier = row.facts.find((fact) => fact.role === "base_modifier")?.value;
+    const hasDetails = row.facts.some((fact) => fact.role !== "rank");
     const modifierValue = modifier ? (
       <span className="character-sheet__skill-number">{modifier}</span>
     ) : (

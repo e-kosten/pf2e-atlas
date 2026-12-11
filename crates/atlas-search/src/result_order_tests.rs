@@ -1,7 +1,9 @@
+use crate::test_support::baseline_similarity_request;
 use crate::{
     test_support::{input, open_input_fixture, record},
     *,
 };
+use atlas_domain::SimilaritySeed;
 use atlas_domain::{RecordKey, ResultSort};
 use serde_json::json;
 fn key(i: usize) -> RecordKey {
@@ -241,14 +243,10 @@ fn sorting_semantic_set_above_two_hundred_preserves_membership_window_and_witnes
     let (service, _artifact) = open_input_fixture(input(records, true)).unwrap();
     let read = |sort: ResultSort, page, size| {
         service
-            .similar_records(SimilarRecordRequest {
-                content_scope: atlas_domain::SearchContentScope::All,
+            .configurable_similar(ConfigurableSimilarRequest {
                 sort: sort.clone(),
-                search_profile: None,
-                record_key: &key(0),
-                filter: None,
-                scope: RecordScope::All,
                 page: SearchPage::new(page, size).unwrap(),
+                ..baseline_similarity_request(&SimilaritySeed::root(key(0)))
             })
             .unwrap()
             .unwrap()
@@ -530,14 +528,10 @@ fn sorting_adaptive_semantic_windows_preserves_expansion_for_dense_contents() {
         ),
     ] {
         let result = service
-            .similar_records(SimilarRecordRequest {
-                content_scope: atlas_domain::SearchContentScope::All,
+            .configurable_similar(ConfigurableSimilarRequest {
                 sort: sort.clone(),
-                search_profile: None,
-                record_key: &key(0),
-                filter: None,
-                scope: RecordScope::All,
                 page: SearchPage::new(1, 100).unwrap(),
+                ..baseline_similarity_request(&SimilaritySeed::root(key(0)))
             })
             .unwrap()
             .unwrap()

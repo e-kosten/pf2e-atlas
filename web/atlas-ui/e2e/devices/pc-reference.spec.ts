@@ -2178,7 +2178,21 @@ test("Magic keeps the spell list readable and reveals preparations at their expo
   const characterKey = new URL(page.url()).pathname.split("/").at(-1)!;
   const encounter = await createEncounter(page.request, `Casting base ${Date.now()}`);
   try {
-    await openCharacterSection(page, "Magic", info);
+    const viewport = page.viewportSize()!;
+    await openCharacterSection(page, "Inventory", info);
+    await page.setViewportSize({ width: 320, height: 500 });
+    const picker = page.getByRole("combobox", { name: "Character sheet section" });
+    await picker.focus();
+    await picker.press("Enter");
+    await expect(
+      page.getByRole("option", { name: "Magic", exact: true }),
+    ).toBeVisible();
+    await picker.press("ArrowDown");
+    await picker.press("Enter");
+    const magicPanel = page.getByRole("tabpanel", { name: "Magic" });
+    await expect(magicPanel).toBeFocused();
+    await expect(magicPanel).toBeInViewport();
+    await page.setViewportSize(viewport);
     const attack = { name: /Spell attack breakdown.*15/ };
     await expect(page.getByRole("button", attack).first()).toBeVisible();
     const character = (await (

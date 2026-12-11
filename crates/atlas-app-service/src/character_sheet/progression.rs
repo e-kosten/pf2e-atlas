@@ -3,28 +3,38 @@ use std::collections::BTreeMap;
 
 pub(super) fn groups(sheet: &PathbuilderSheet, keys: &AbilityKeys<'_>) -> Vec<SheetGroupView> {
     let mut levels = BTreeMap::<i64, Vec<SheetRowView>>::new();
-    for (index, feat) in normalize::indexed_values(&sheet.feats) {
-        let facts = feat_facts(feat);
-        let kind = if feat.category == "Heritage" {
-            PcAbilityKind::Heritage
-        } else {
-            PcAbilityKind::Feat
-        };
-        let mut row = ability_row(keys, kind, &feat.name, feat.choice.as_deref(), facts);
+    let mut unlevelled = Vec::new();
+    for (index, feat) in crate::pathbuilder_sheet::indexed_values(&sheet.feats) {
+        let authored = &feat.authored;
+        let mut row = ability_row(
+            keys,
+            authored.kind(),
+            &authored.name,
+            authored.choice.as_deref(),
+            feat_facts(feat),
+        );
         row.occurrence_id = Some(format!("feat-{index}"));
-        levels.entry(feat.level).or_default().push(row);
+        if let Some(level) = authored.acquired_level() {
+            levels.entry(level).or_default().push(row);
+        } else {
+            unlevelled.push(row);
+        }
     }
-    let specials = normalize::indexed_values(&sheet.specials).map(|(index, name)| {
-        let mut row = ability_row(keys, PcAbilityKind::Special, name, None, Vec::new());
-        row.occurrence_id = Some(format!("special-{index}"));
-        row
-    });
+    let specials =
+        crate::pathbuilder_sheet::indexed_values(&sheet.specials).map(|(index, name)| {
+            let mut row = ability_row(keys, PcAbilityKind::Special, name, None, Vec::new());
+            row.occurrence_id = Some(format!("special-{index}"));
+            row
+        });
     let mut groups: Vec<_> = levels
         .into_iter()
         .map(|(level, rows)| {
             typed_group(SheetGroupKind::Advancement, format!("Level {level}"), rows)
         })
         .collect();
+    if !unlevelled.is_empty() {
+        groups.push(group("Feats & features", unlevelled));
+    }
     groups.push(typed_group(
         SheetGroupKind::SpecialAbilities,
         "Special abilities",
@@ -48,17 +58,22 @@ pub(super) fn groups(sheet: &PathbuilderSheet, keys: &AbilityKeys<'_>) -> Vec<Sh
 }
 
 pub(super) fn feat_facts(feat: &crate::pathbuilder_sheet::ImportedFeat) -> Vec<SheetFactView> {
-    let mut facts = vec![
-        role_fact(SheetFactRole::Category, "Type", &feat.category),
-        role_fact(
+    let authored = &feat.authored;
+    let mut facts = vec![role_fact(
+        SheetFactRole::Category,
+        "Type",
+        &authored.category,
+    )];
+    if let Some(level) = authored.acquired_level() {
+        facts.push(role_fact(
             SheetFactRole::AcquiredLevel,
             "Acquired at level",
-            feat.level,
-        ),
-    ];
+            level,
+        ));
+    }
     add_role_facts(
         &mut facts,
-        [(SheetFactRole::Choice, "Choice", feat.choice.clone())],
+        [(SheetFactRole::Choice, "Choice", authored.choice.clone())],
     );
     if let Some(slot) = value(&feat.slot).filter(|slot| !slot.is_empty()) {
         let mut fact = fact_value("Slot", slot);

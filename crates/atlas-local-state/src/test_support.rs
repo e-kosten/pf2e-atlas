@@ -431,15 +431,18 @@ impl TestEncounters<'_> {
         intent: &serde_json::Value,
         expected_revision: i64,
         choose: impl FnOnce(&EncounterWithParticipants) -> LocalStateResult<(EncounterTurnUpdate, bool)>,
-    ) -> LocalStateResult<Option<Encounter>> {
+    ) -> LocalStateResult<Option<EncounterTurnReceipt>> {
         let mut connection = self.0.connection()?;
         let transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
         let domain = EncountersWrite::from_connection(
             &transaction,
             crate::store::local_owner(&transaction)?,
         );
+        let Some(parent) = domain.get(encounter_ref)? else {
+            return Ok(None);
+        };
         let result = domain.advance_turn_once(
-            encounter_ref,
+            &parent.encounter_key,
             request_id,
             intent,
             expected_revision,

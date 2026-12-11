@@ -37,13 +37,11 @@ import type { RecordReferenceHandler } from "./PreparedContent";
 import { useReferenceRecordNavigation } from "./ReferenceHelp";
 import { ReferenceHelpHost } from "./ReferenceHelpHost";
 import {
-  graphRequirementWitness,
   isJoin,
-  shownDependents,
   graphSubject,
   type GraphChoice,
-  type GraphContents,
   type GraphDirection,
+  type GraphItem,
 } from "./progressionGraphModel";
 import {
   ProgressionGraphCanvas,
@@ -57,18 +55,18 @@ import {
   canRestoreGraph,
   useProgressionGraph,
   type BranchStatus,
-  type InspectedChoice,
   type GraphAction,
   type GraphBookmark,
+  type GraphVisitSnapshot,
   type Operation,
   type ProgressionGraphRoot,
 } from "./progressionGraphSession";
 import {
-  choiceHasDetails,
   inspectorGroups,
-  inspectorRowKey,
+  inspectorRowPresentation,
   inspectorRowNode,
   type InspectorRow,
+  type InspectedChoice,
 } from "./progressionGraphInspection";
 import {
   useInspectorBookmark,
@@ -77,7 +75,6 @@ import {
 import {
   AccessRequirements,
   ProgressionConnectionDetails,
-  type ConnectionExplanation,
 } from "./ProgressionConnectionDetails";
 import type { ExpansionFraming, GraphViewport } from "./progressionGraphCamera";
 import type { GraphOrientation } from "./progressionGraphOrientation";
@@ -91,8 +88,8 @@ import {
 import { ProgressionError } from "./ProgressionError";
 import {
   progressionNeedsReload,
-  progressionQuery,
-  progressionOverviewQuery,
+  recordProgressionGraphQueries,
+  recordProgressionGraphRoot,
   type ProgressionRecordRoot,
   type RequirementOverview,
 } from "./recordExploreQueries";
@@ -135,7 +132,7 @@ type GraphProps = {
   onReload?: () => void;
   reloadLabel?: string;
   onList: () => void;
-  onFollow: (seed: (destinationVisit: string) => void) => void;
+  onFollow: (snapshot: GraphVisitSnapshot) => void;
   onPrepared?: (error?: unknown, retry?: () => void) => void;
 };
 
@@ -147,31 +144,22 @@ export default function ProgressionGraph(props: Props) {
   const restoring = canRestoreGraph(client, props.visit, detail);
   const inheritedReference = useReferenceRecordNavigation();
   const onReference = props.onReference ?? inheritedReference;
-  const overview = useQuery(
-    progressionOverviewQuery(
-      detail.selected.record_key,
-      detail.artifact_generation,
-      Boolean(props.workspace),
-    ),
-  );
+  const queries = recordProgressionGraphQueries(detail, Boolean(props.workspace));
+  const overview = useQuery(queries.overview);
   const graphAvailable = Boolean(overview.data && detail.progression);
   const incoming = useQuery({
-    ...progressionQuery(detail.selected.record_key, detail.artifact_generation, {
-      kind: "graph",
-      direction: "incoming",
-      offset: 0,
-    }),
+    ...queries.incoming,
     enabled: graphAvailable,
     retryOnMount: false,
   });
-  const root = useMemo<ProgressionGraphRoot>(
-    () => ({
-      kind: "record",
-      detail,
-      overview: overview.data,
-      incoming: incoming.data?.result.page,
-      incomingSettled: incoming.isFetched,
-    }),
+  const root = useMemo(
+    () =>
+      recordProgressionGraphRoot(
+        detail,
+        overview.data,
+        incoming.data?.result.page,
+        incoming.isFetched,
+      ),
     [detail, overview.data, incoming.data, incoming.isFetched],
   );
   const error =
@@ -307,7 +295,7 @@ function GraphWorkspace({
     onScroll: onEntryScroll,
     acceptInput: acceptEntryInput,
   } = useInspectorBookmark(
-    graph.bookmark?.entry ?? graph.bookmark,
+    graph.bookmark?.entry,
     (entry) => graph.rememberBookmark({ entry }),
     ready && !relationship,
     !inspectionError &&
@@ -531,13 +519,13 @@ function GraphWorkspace({
   function follow(id: string, trigger: HTMLElement) {
     const viewport = activeBody.current?.querySelector(".progression-graph__viewport");
     if (!viewport) return;
-    const seed = graph.prepareFollow(
+    const snapshot = graph.prepareFollow(
       id,
       { width: viewport.clientWidth, height: viewport.clientHeight },
       snapshotEntry(trigger),
       placement.fullscreen ? inspectorOuterScroller()?.scrollTop : undefined,
     );
-    if (seed) onFollow(seed);
+    if (snapshot) onFollow(snapshot);
   }
 
   function rememberFullscreenScroll(open: boolean) {
@@ -813,75 +801,7 @@ function GraphWorkspace({
       downstream?.rows ?? [],
     ),
   };
-  let explanation: ConnectionExplanation | undefined;
-  if (connector) {
-    const routes = new Map(connector.access?.map((route) => [route.id, route]));
-    for (const { route } of graph.connectorOffers.values()) routes.set(route.id, route);
-    const treatment = connectionTreatment(connector);
-    const witness = connector.witness
-      ? graphRequirementWitness(frame.graph, connector.witness)
-      : undefined;
-    const optionRequirements =
-      graph.relationshipRequirements ?? connector.optionRequirements;
-    const requirements =
-      witness &&
-      (witness.children.length || witness.link_suffix) &&
-      !optionRequirements?.some(({ path }) => path === witness.path)
-        ? [witness, ...(optionRequirements ?? [])]
-        : optionRequirements;
-    explanation = {
-      from: {
-        label: endpointLabel(contents, connector.source, connector.target),
-        id: connector.source,
-      },
-      to: {
-        label: endpointLabel(contents, connector.target, connector.source),
-        id: connector.target,
-      },
-      accessibleLabel: connector.ariaLabel,
-      label:
-        treatment === "multiple"
-          ? "Multiple relationships"
-          : connectionStyles[treatment].label,
-      routes: [...routes.values()],
-      targetLevel: contents.items.get(connector.target)?.level,
-      requirements,
-      prerequisite:
-        !connector.accessOnly && !connector.alternative && !connector.reference,
-    };
-  } else if (relationship?.kind === "choice") {
-    const { choice, direction } = relationship;
-    const neighbor = choice.kind === "dependent" ? choice.item.label : choice.label;
-    const source = direction === "up" ? neighbor : item.label;
-    const destination = direction === "up" ? item.label : neighbor;
-    const targetLevel = direction === "up" ? item.level : choice.item.level;
-    if (choice.kind === "access") {
-      explanation = {
-        from: { label: source },
-        to: { label: destination },
-        label: connectionStyles[choice.route.kind].label,
-        routes: [choice.route],
-        requirements: graph.relationshipRequirements ?? choice.optionRequirements,
-        targetLevel,
-      };
-    } else {
-      explanation = {
-        from: { label: source },
-        to: { label: destination },
-        label: "Prerequisite",
-        routes: [...graph.connectorOffers.values()].map(({ route }) => route),
-        targetLevel,
-        requirements: choice.clause.children.length
-          ? [choice.clause]
-          : graph.relationshipRequirements,
-        qualifier:
-          choice.kind === "dependent" && choice.requirementLabel !== item.label
-            ? choice.requirementLabel
-            : undefined,
-        prerequisite: true,
-      };
-    }
-  }
+  const { explanation } = graph;
 
   function openRowDetails(
     row: InspectorRow,
@@ -910,8 +830,7 @@ function GraphWorkspace({
   }
 
   const rowHandlers = {
-    subjectLabel: item.label,
-    subjectLevel: item.level,
+    subject: item,
     onShow: (choice: GraphChoice, direction: GraphDirection, trigger: HTMLElement) =>
       operate(selected, direction, trigger, choice),
     inspectableNode: (row: InspectorRow, direction: GraphDirection) => {
@@ -1327,8 +1246,7 @@ function focusInspectorSection(
 function InspectionRows({
   rows,
   direction,
-  subjectLabel,
-  subjectLevel,
+  subject,
   onShow,
   inspectableNode,
   onFollow,
@@ -1338,8 +1256,7 @@ function InspectionRows({
 }: {
   rows: InspectorRow[];
   direction: GraphDirection;
-  subjectLabel: string;
-  subjectLevel?: number;
+  subject: GraphItem;
   onShow: (
     choice: GraphChoice,
     direction: GraphDirection,
@@ -1360,26 +1277,11 @@ function InspectionRows({
       {rows.map((row) => {
         const known = "choice" in row ? undefined : row;
         const choice = "choice" in row ? row.choice : undefined;
-        const item = "choice" in row ? row.choice.item : row.item;
-        const id = inspectorRowKey(row);
-        const label = choice?.label ?? item.label;
+        const { id, label, description, navigation, hasDetails } =
+          inspectorRowPresentation(row, subject, direction);
         const connection = row.connector;
         const node = connection ? inspectableNode(row, direction) : undefined;
         const operation = choice && operationFor(choice);
-        const targetLevel = direction === "up" ? subjectLevel : item.level;
-        const description =
-          choice?.kind === "dependent" && choice.requirementLabel !== subjectLabel
-            ? choice.requirementLabel
-            : known?.alternative
-              ? "Alternative"
-              : undefined;
-        const hasDetails = Boolean(
-          (connection && !node) ||
-          (choice && choiceHasDetails(choice, targetLevel)) ||
-          row.relatedOffers?.some((offer) => choiceHasDetails(offer, targetLevel)),
-        );
-        const navigation =
-          choice?.kind === "prerequisite" ? choice.clause.navigation : item.navigation;
         const action = node
           ? "Follow"
           : operation?.status === "failed"
@@ -1431,7 +1333,7 @@ function InspectionRows({
                   </span>
                 )}
               </div>
-              {hasDetails && (
+              {((connection && !node) || hasDetails) && (
                 <InlineIconButton
                   className="progression-graph__choice-info"
                   label={`Details for ${label}`}
@@ -1445,8 +1347,7 @@ function InspectionRows({
               <InspectionRows
                 rows={known.inputs}
                 direction={direction}
-                subjectLabel={subjectLabel}
-                subjectLevel={subjectLevel}
+                subject={subject}
                 onShow={onShow}
                 inspectableNode={inspectableNode}
                 onFollow={onFollow}
@@ -1469,21 +1370,6 @@ function InspectionRows({
       })}
     </ul>
   );
-}
-
-function groupOwner(contents: GraphContents, id: string) {
-  const item = contents.items.get(id);
-  if (!item || !isJoin(item)) return;
-  const owner = shownDependents(contents, id)[0];
-  return contents.items.get(owner)?.label;
-}
-
-function endpointLabel(contents: GraphContents, id: string, other: string) {
-  const label = contents.items.get(id)!.label;
-  const owner = groupOwner(contents, id);
-  return owner && owner !== contents.items.get(other)?.label
-    ? `${label} (${owner})`
-    : label;
 }
 
 function LegendItem({ kind }: { kind: ConnectionTreatment }) {

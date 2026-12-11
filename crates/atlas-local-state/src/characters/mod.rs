@@ -1,6 +1,8 @@
 mod pathbuilder_source;
 mod service;
-pub use pathbuilder_source::{PathbuilderCharacter, PathbuilderSource};
+pub use pathbuilder_source::{
+    PathbuilderCharacter, PathbuilderFeat, PathbuilderImport, PathbuilderSource,
+};
 pub use service::{CharacterSaveIntent, CharactersRead, CharactersWrite};
 pub(crate) mod reference;
 pub use reference::{
