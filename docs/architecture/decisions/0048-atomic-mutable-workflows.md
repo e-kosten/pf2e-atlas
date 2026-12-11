@@ -67,9 +67,9 @@ Existing-encounter mutations return a durable receipt containing the encounter
 key. They do not hydrate reference presentation after commit. Create and delete
 retain their identity receipts. Saved-list import reuses already resolved
 reference summaries when composing its receipt. Additions retain the canonical
-encounter key resolved before source work, rather than resolving a mutable slug
-again at write time. Reads independently hydrate current presentation; a failed
-read cannot turn a committed write into a failed write.
+encounter key resolved before source work. Pathbuilder additions also check
+that key for a matching receipt after failed reference preparation. Reads
+hydrate current presentation independently of committed writes.
 
 Encounter detail and edit routes share one route-local mutation owner. It keeps
 controls pending through the write and canonical-key refresh, updates the route

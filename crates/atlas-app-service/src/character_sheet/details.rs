@@ -7,6 +7,11 @@ use atlas_app_model::{
 };
 use std::collections::{BTreeMap, HashSet};
 
+mod inventory;
+mod magic;
+mod progression;
+mod stats;
+
 impl AtlasAppService {
     pub fn character_import_details(
         &self,
@@ -68,71 +73,16 @@ pub(crate) fn compare_imports(
 ) -> AppServiceResult<ImportChangesView> {
     let mut sections = Vec::new();
     if let Some(before) = previous {
-        let before_sections = import_report::comparison_sections(&before.parsed)?;
-        let incoming_sections = import_report::comparison_sections(&incoming.parsed)?;
-        for incoming_section in &incoming_sections {
-            let empty = SheetSectionView {
-                kind: incoming_section.kind,
-                groups: Vec::new(),
-            };
-            let previous = before_sections
-                .iter()
-                .find(|previous| previous.kind == incoming_section.kind)
-                .unwrap_or(&empty);
-            let label = match incoming_section.kind {
-                SheetSectionKind::Stats => "Stats",
-                SheetSectionKind::Profile => continue,
-                SheetSectionKind::Actions => "Actions",
-                SheetSectionKind::Progression => "Progression",
-                SheetSectionKind::Magic => "Magic",
-                SheetSectionKind::Inventory => "Inventory",
-                SheetSectionKind::Companions => "Companions",
-                SheetSectionKind::Proficiencies => "Proficiencies",
-            };
-            let mut changes = if incoming_section.kind == SheetSectionKind::Magic {
-                let expanded = |section: &SheetSectionView| {
-                    let mut section = section.clone();
-                    for group in &mut section.groups {
-                        group
-                            .rows
-                            .extend(magic::comparison_rows(&group.spell_ranks));
-                    }
-                    section
-                };
-                compare_groups(
-                    &expanded(previous).groups,
-                    &expanded(incoming_section).groups,
-                )
-            } else if incoming_section.kind == SheetSectionKind::Stats {
-                // The import summary compares the same source fields even when the sheet
-                // presents the profile on its own tab.
-                compare_groups(
-                    previous
-                        .groups
-                        .iter()
-                        .chain(profile_groups(&before_sections)),
-                    incoming_section
-                        .groups
-                        .iter()
-                        .chain(profile_groups(&incoming_sections)),
-                )
-            } else {
-                compare_groups(&previous.groups, &incoming_section.groups)
-            };
-            if incoming_section.kind == SheetSectionKind::Inventory {
-                changes
-                    .changed
-                    .extend(container_renames(&before.parsed, &incoming.parsed));
-            }
-            if incoming_section.kind == SheetSectionKind::Stats {
-                if before.parsed.name.trim() != incoming.parsed.name.trim() {
-                    changes.changed.push("Imported name".into());
-                }
-                if before.parsed.level != incoming.parsed.level {
-                    changes.changed.push("Imported level".into());
-                }
-            }
-            insert_changes(&mut sections, label, changes);
+        let (before, after) = (&before.parsed, &incoming.parsed);
+        for (label, changes) in [
+            ("Stats", stats::compare(before, after)),
+            ("Progression", progression::compare(before, after)),
+            ("Magic", magic::compare(before, after)),
+            ("Inventory", inventory::compare(before, after)),
+            ("Companions", progression::compare_companions(before, after)),
+            ("Proficiencies", stats::compare_proficiencies(before, after)),
+        ] {
+            insert_changes(&mut sections, label, changes.0);
         }
     }
     if let Some(previous) = previous_reference {
@@ -208,24 +158,6 @@ pub(crate) fn compare_imports(
     })
 }
 
-fn container_renames(previous: &PathbuilderSheet, incoming: &PathbuilderSheet) -> Vec<String> {
-    let Some(previous) = value(&previous.equipment_containers) else {
-        return Vec::new();
-    };
-    value(&incoming.equipment_containers)
-        .into_iter()
-        .flatten()
-        .filter_map(|(id, container)| {
-            let before = name(
-                &value(previous.get(id)?)?.container_name,
-                "Unnamed container",
-            );
-            let after = name(&value(container)?.container_name, "Unnamed container");
-            (before != after).then(|| format!("Container · {before} → {after}"))
-        })
-        .collect()
-}
-
 fn insert_changes(
     sections: &mut Vec<ImportSectionChangesView>,
     label: &str,
@@ -237,84 +169,96 @@ fn insert_changes(
     }
 }
 
-fn profile_groups(sections: &[SheetSectionView]) -> impl Iterator<Item = &SheetGroupView> {
-    sections
-        .iter()
-        .filter(|section| section.kind == SheetSectionKind::Profile)
-        .flat_map(|section| &section.groups)
+#[derive(Default)]
+struct Changes(ImportSectionChangesView);
+
+impl Changes {
+    fn field<T: Eq>(
+        &mut self,
+        before: Option<T>,
+        after: Option<T>,
+        label: impl FnOnce() -> String,
+    ) {
+        if before != after {
+            match (before, after) {
+                (None, Some(_)) => self.0.added.push(label()),
+                (Some(_), None) => self.0.removed.push(label()),
+                _ => self.0.changed.push(label()),
+            }
+        }
+    }
+
+    fn occurrences<K: Ord, V: Ord>(
+        &mut self,
+        before: impl IntoIterator<Item = (K, V)>,
+        after: impl IntoIterator<Item = (K, V)>,
+        label: impl Fn(&K, bool) -> String,
+    ) {
+        for (key, (before, after)) in occurrence_groups(before, after) {
+            let mut counts = BTreeMap::<V, (usize, usize)>::new();
+            for value in before {
+                counts.entry(value).or_default().0 += 1;
+            }
+            for value in after {
+                counts.entry(value).or_default().1 += 1;
+            }
+            let (old, new) = counts
+                .into_values()
+                .fold((0, 0), |(old, new), (left, right)| {
+                    (
+                        old + left.saturating_sub(right),
+                        new + right.saturating_sub(left),
+                    )
+                });
+            let changed = old.min(new);
+            self.0
+                .changed
+                .extend((0..changed).map(|_| label(&key, true)));
+            self.0
+                .removed
+                .extend((changed..old).map(|_| label(&key, false)));
+            self.0
+                .added
+                .extend((changed..new).map(|_| label(&key, true)));
+        }
+    }
+
+    fn len(&self) -> usize {
+        self.0.added.len() + self.0.changed.len() + self.0.removed.len()
+    }
 }
 
-fn compare_groups<'a>(
-    previous: impl IntoIterator<Item = &'a SheetGroupView>,
-    incoming: impl IntoIterator<Item = &'a SheetGroupView>,
-) -> ImportSectionChangesView {
-    type RowFacts<'a> = (Option<&'a str>, Vec<&'a SheetFactView>);
-    type Rows<'a> = BTreeMap<(Option<&'a str>, &'a str, &'a str), (&'a str, Vec<RowFacts<'a>>)>;
-    fn rows<'a>(groups: impl IntoIterator<Item = &'a SheetGroupView>) -> Rows<'a> {
-        let mut rows = Rows::new();
-        for group in groups {
-            for row in &group.rows {
-                let container = group.container_id.as_deref();
-                let display = match group.kind {
-                    Some(SheetGroupKind::Advancement) => "Feats",
-                    Some(SheetGroupKind::Attributes) => "Ability scores",
-                    _ if group.label == "Character details" && row.label == "Key ability" => {
-                        "Ability scores"
-                    }
-                    _ => &group.label,
-                };
-                let group_key = if container.is_some() { "" } else { display };
-                rows.entry((container, group_key, &row.label))
-                    .or_insert_with(|| (display, Vec::new()))
-                    .1
-                    .push((
-                        row.summary_value.as_deref(),
-                        row.facts
-                            .iter()
-                            .filter(|fact| fact.role != Some(SheetFactRole::ItemDefinition))
-                            .collect(),
-                    ));
-            }
-        }
-        rows
+type OccurrenceGroups<K, V> = BTreeMap<K, (Vec<V>, Vec<V>)>;
+
+fn occurrence_groups<K: Ord, V>(
+    before: impl IntoIterator<Item = (K, V)>,
+    after: impl IntoIterator<Item = (K, V)>,
+) -> OccurrenceGroups<K, V> {
+    let mut groups = OccurrenceGroups::<K, V>::new();
+    for (key, occurrence) in before {
+        groups.entry(key).or_default().0.push(occurrence);
     }
-    let mut before = rows(previous);
-    let mut changes = ImportSectionChangesView::default();
-    let describe = |group: &str, label: &str| format!("{group} · {label}");
-    for ((container, group_key, label), (group, incoming)) in rows(incoming) {
-        let (old_group, previous) = before
-            .remove(&(container, group_key, label))
-            .unwrap_or((group, Vec::new()));
-        let mut unchanged = HashMap::new();
-        for facts in &previous {
-            *unchanged.entry(facts).or_insert(0usize) += 1;
-        }
-        let mut matched = 0;
-        for facts in &incoming {
-            if let Some(count) = unchanged.get_mut(facts).filter(|count| **count > 0) {
-                *count -= 1;
-                matched += 1;
-            }
-        }
-        let old_count = previous.len() - matched;
-        let new_count = incoming.len() - matched;
-        let changed = old_count.min(new_count);
-        changes
-            .changed
-            .extend((0..changed).map(|_| describe(group, label)));
-        changes
-            .removed
-            .extend((changed..old_count).map(|_| describe(old_group, label)));
-        changes
-            .added
-            .extend((changed..new_count).map(|_| describe(group, label)));
+    for (key, occurrence) in after {
+        groups.entry(key).or_default().1.push(occurrence);
     }
-    for ((_, _, label), (group, rows)) in before {
-        changes
-            .removed
-            .extend(rows.into_iter().map(|_| describe(group, label)));
-    }
-    changes
+    groups
+}
+
+fn field(field: &ImportedField<String>) -> Option<&str> {
+    value(field)
+        .map(String::as_str)
+        .filter(|text| !text.is_empty())
+}
+
+fn strings(list: &ImportedField<Vec<ImportedField<String>>>) -> Option<Vec<&str>> {
+    let strings: Vec<_> = values(list).map(String::as_str).collect();
+    (!strings.is_empty()).then_some(strings)
+}
+
+fn unordered_strings(list: &ImportedField<Vec<ImportedField<String>>>) -> Option<Vec<&str>> {
+    let mut strings = strings(list)?;
+    strings.sort_unstable();
+    Some(strings)
 }
 
 fn changed_source_fields(previous: &str, incoming: &str) -> AppServiceResult<Vec<String>> {

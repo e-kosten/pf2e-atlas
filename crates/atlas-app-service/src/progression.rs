@@ -110,12 +110,11 @@ impl AtlasAppService {
                     contents: directory::family(retrieval, &record)?,
                 },
                 ProgressionRead::Prerequisites {} => ProgressionResult::Prerequisites {
-                    prerequisites: RequirementProjection::load(
-                        retrieval,
-                        std::slice::from_ref(&key),
-                    )?
-                    .tree(&key)
-                    .0,
+                    prerequisites: prerequisites(retrieval, &key)?,
+                },
+                ProgressionRead::GraphRoot {} => ProgressionResult::GraphRoot {
+                    workspace_header: workspace_header(retrieval, &record)?,
+                    prerequisites: prerequisites(retrieval, &key)?,
                 },
                 ProgressionRead::RequiredBy {
                     offset,
@@ -644,7 +643,10 @@ fn companion_capabilities(result: &ProgressionResult) -> BTreeSet<CompanionCapab
             }
         }
         ProgressionResult::Family { .. } => {}
-        ProgressionResult::Prerequisites { prerequisites } => add(prerequisites, &mut capabilities),
+        ProgressionResult::Prerequisites { prerequisites }
+        | ProgressionResult::GraphRoot { prerequisites, .. } => {
+            add(prerequisites, &mut capabilities);
+        }
         ProgressionResult::RequiredBy { page: entries }
         | ProgressionResult::AncestryRoutes { page: entries } => {
             page(entries, &mut capabilities);
@@ -664,6 +666,17 @@ fn companion_capabilities(result: &ProgressionResult) -> BTreeSet<CompanionCapab
         ProgressionResult::Pool(entries) => pool(entries, &mut capabilities),
     }
     capabilities
+}
+
+fn prerequisites(
+    retrieval: &AtlasRetrievalService,
+    key: &RecordKey,
+) -> AppServiceResult<Vec<ProgressionRequirementView>> {
+    Ok(
+        RequirementProjection::load(retrieval, std::slice::from_ref(key))?
+            .tree(key)
+            .0,
+    )
 }
 
 fn workspace_header(

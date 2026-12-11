@@ -173,8 +173,9 @@ own relationship in Family, Graph and Has progression.
 
 The CLI and browser use the app service's focused progression reads. An
 overview composes the first prerequisite, dependent and access results within
-one reference snapshot. Each paged read carries the same reference generation
-and an explicit pool or direction. Connection pages accept an optional scope.
+one reference snapshot. Graph opens a focused record header and prerequisite tree.
+Its first incoming Records page uses the ordinary scoped connection read. Each
+paged read carries the same reference generation and an explicit pool or direction. Connection pages accept an optional scope.
 Records, native ancestry and declared grants apply to record subjects. Skill
 and companion grants connect outgoing record subjects and incoming typed
 subjects. References apply to incoming typed subjects, and rank changes apply
@@ -186,8 +187,10 @@ The app service projects each dependent with the occurrence paths that connect
 it to the matching requirements. List and Graph retain those witnesses. A feat
 can appear as both a dependent and an offering. Forward access pools project
 the requirements of each item on the selected page. Reverse provider
-summaries declare omitted coverage. Heritage routes retain their projected
-requirements. Browser layout, disclosure state and navigation remain in the
+summaries declare omitted coverage. Class and multiclass feat providers use
+the same indexed eligibility as Graph and relationship-scoped Search. Their
+List presentation paginates offer and grant rows before loading provider
+details. Heritage routes retain their projected requirements. Browser layout, disclosure state and navigation remain in the
 frontend. The CLI owns its terminal presentation and continuation arguments.
 
 Standalone class progression uses the class family read for advancement and
@@ -486,6 +489,9 @@ recovery keeps admission closed. Normal setup preserves the workspace file and
 saved tables. Existing pre-release formats are rejected explicitly.
 
 Setup owns source-fetch/offline policy, pinned model preparation and readiness.
+Each executable readiness phase checks records and vectors on one admitted
+reference snapshot. Setup reopens the reader after write-capable steps and retains
+its separate workspace identity and revision checks for desktop publication.
 For managed English source with the bundled manifest, setup requires a published
 corpus embedding seed for inputs that miss local reuse. It resolves each
 requested profile's base using a compiled tag, checksum and byte count. If a
@@ -671,7 +677,9 @@ accepts structured filters, saved-list scope and value-name `--text`; it has no
 record-query, retrieval-mode or search-profile flags. Summaries of semantic search
 candidates are deferred as a separate product capability.
 Shared browser pickers request optional counts only while open, retaining their
-independent vocabulary when counts are unavailable or fail.
+independent vocabulary when counts are unavailable or fail. Saved List
+discovery follows list membership and reference readiness. Its counts are
+independent of the Search model selected elsewhere in the browser.
 
 Index owns useful human labels alongside executable filter definitions.
 App-service adds collection-context prefixes, groups, choice and operator labels

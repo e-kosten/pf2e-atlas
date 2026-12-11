@@ -91,7 +91,19 @@ pub(crate) fn source_preparation_is_current(context: &SourceArtifactBuildContext
 }
 
 pub fn classify_reference_upgrade(c: &Connection) -> Result<ReferenceUpgrade, IndexError> {
-    Ok(upgrade_plan(c)?.0)
+    Ok(read_reference_upgrade(c)?.map_or(ReferenceUpgrade::Current, |(_, upgrade)| upgrade))
+}
+
+/// Observe the stored context and its upgrade classification in the same snapshot.
+pub fn read_reference_upgrade(
+    c: &Connection,
+) -> Result<Option<(SourceArtifactBuildContext, ReferenceUpgrade)>, IndexError> {
+    read_stored_reference_context(c)?
+        .map(|context| {
+            let (upgrade, _) = upgrade_plan(c, &context)?;
+            Ok((context, upgrade))
+        })
+        .transpose()
 }
 
 // These exact predecessors are replaced from source.
@@ -120,12 +132,10 @@ pub(crate) fn check_snapshot_contract(
 
 fn upgrade_plan(
     c: &Connection,
+    original: &SourceArtifactBuildContext,
 ) -> Result<(ReferenceUpgrade, Option<SourceArtifactBuildContext>), IndexError> {
-    let Some(original) = read_stored_reference_context(c)? else {
-        return Ok((ReferenceUpgrade::Current, None));
-    };
-    check_snapshot_contract(&original)?;
-    let replace_source = uses_retired_snapshot_contract(&original);
+    check_snapshot_contract(original)?;
+    let replace_source = uses_retired_snapshot_contract(original);
     let current_catalog = crate::query::QUERY_CAPABILITY_VERSION;
     if original.query_catalog_version == 0 || original.query_catalog_version > current_catalog {
         return Err(IndexError::Unsupported(
@@ -229,12 +239,15 @@ fn upgrade_plan(
     if sections_changed {
         return Ok((ReferenceUpgrade::SectionProjections, Some(target)));
     }
-    crate::validation::validate_open(c)?;
+    crate::validation::validate_context_for_open(c, original)?;
     Ok((ReferenceUpgrade::Current, None))
 }
 
 fn upgrade_context(c: &Connection) -> Result<Option<SourceArtifactBuildContext>, IndexError> {
-    Ok(upgrade_plan(c)?.1)
+    let Some(context) = read_stored_reference_context(c)? else {
+        return Ok(None);
+    };
+    Ok(upgrade_plan(c, &context)?.1)
 }
 
 /// Called by runtime before admitting product sessions. A newer executable may

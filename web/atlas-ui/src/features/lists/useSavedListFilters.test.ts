@@ -1,6 +1,12 @@
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { renderHook } from "@testing-library/react";
+import { createElement, type PropsWithChildren } from "react";
 import { describe, expect, it } from "vitest";
 import { DEFAULT_SEARCH_STATE } from "../../shared/filters/searchState";
-import { savedListFilterRequest } from "./useSavedListFilters";
+import {
+  savedListFilterRequest,
+  useSavedListFilterDiscovery,
+} from "./useSavedListFilters";
 
 describe("Saved List request", () => {
   it("uses endpoint inputs and preserves explicit random order", () => {
@@ -11,7 +17,10 @@ describe("Saved List request", () => {
       sort: { kind: "random" as const, seed: 7 },
     };
     const request = savedListFilterRequest(state);
-    expect(request).toEqual({ query: "heal", sort: { kind: "random", seed: 7 } });
+    expect(request).toEqual({
+      query: "heal",
+      sort: { kind: "random", seed: 7 },
+    });
     expect(
       savedListFilterRequest({
         ...state,
@@ -21,5 +30,31 @@ describe("Saved List request", () => {
         searchContent: "core",
       }),
     ).toEqual(request);
+  });
+});
+
+it("enables saved-list discovery without a Search model", () => {
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
+  client.setQueryData(
+    ["filter-discovery", "editor", false, undefined, DEFAULT_SEARCH_STATE.filter],
+    { view: { artifact_generation: "test-generation" }, toolbarKey: null },
+  );
+  const wrapper = ({ children }: PropsWithChildren) =>
+    createElement(QueryClientProvider, { client }, children);
+  const { result, rerender } = renderHook(
+    ({ ready }) => useSavedListFilterDiscovery("list-1", DEFAULT_SEARCH_STATE, ready),
+    { initialProps: { ready: false }, wrapper },
+  );
+
+  expect(result.current.filterCountsEnabled).toBe(false);
+  rerender({ ready: true });
+  expect(result.current.filterCountsEnabled).toBe(true);
+  expect(result.current.filterDiscoveryContext).toEqual({
+    kind: "saved_list",
+    list_ref: "list-1",
+    filter: DEFAULT_SEARCH_STATE.filter,
+    text: null,
   });
 });

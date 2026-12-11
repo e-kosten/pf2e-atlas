@@ -38,31 +38,6 @@ impl<'a> ImportExport<'a> {
     }
 }
 
-pub(super) fn comparison_sections(
-    sheet: &PathbuilderSheet,
-) -> AppServiceResult<Vec<SheetSectionView>> {
-    use CharacterSection as C;
-    use SheetSectionKind as S;
-
-    let mut sections = stats::comparison_sections(sheet)?;
-    let keys = AbilityKeys::default();
-    let mut items = inventory::ItemResolver::new(None);
-    for (kind, parts) in [
-        (S::Progression, &[C::CharacterOptions][..]),
-        (S::Magic, &[C::Spellcasting]),
-        (S::Inventory, &[C::Equipment, C::Money, C::Crafting]),
-        (S::Companions, &[C::Companions]),
-        (S::Proficiencies, &[C::Proficiencies]),
-    ] {
-        let mut groups = Vec::new();
-        for &part in parts {
-            groups.extend(source_groups(sheet, part, &keys, &mut items)?);
-        }
-        sections.push(section(kind, groups));
-    }
-    Ok(sections)
-}
-
 fn source_groups(
     sheet: &PathbuilderSheet,
     part: CharacterSection,

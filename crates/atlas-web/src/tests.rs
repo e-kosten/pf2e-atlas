@@ -3127,6 +3127,32 @@ async fn progression_transport_projects_both_directions_and_alternative_witness(
             .is_none()
     );
 
+    let (status, graph_root) = fixture
+        .json(
+            Method::POST,
+            "/api/records/progression",
+            Some(json!({
+                "record_key": "feats:prerequisite0003",
+                "artifact_generation": generation,
+                "read": {"kind": "graph_root"},
+            })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{graph_root}");
+    assert_eq!(
+        graph_root["record"]["navigation"]["record_key"],
+        "feats:prerequisite0003"
+    );
+    assert_eq!(&graph_root["artifact_generation"], generation);
+    assert_eq!(
+        graph_root["result"],
+        json!({
+            "kind": "graph_root",
+            "workspace_header": {"has_progression": true},
+            "prerequisites": overview["prerequisites"],
+        })
+    );
+
     let (status, reverse) = fixture
         .json(
             Method::POST,
@@ -3183,6 +3209,23 @@ async fn progression_transport_checks_root_and_generation() {
     assert_eq!(view["result"]["prerequisites"], json!([]));
     assert_eq!(view["record"]["navigation"]["record_key"], ACTION);
 
+    let (status, empty_graph_root) = fixture
+        .json(
+            Method::POST,
+            "/api/records/progression",
+            Some(request(ACTION, generation, json!({"kind":"graph_root"}))),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{empty_graph_root}");
+    assert_eq!(
+        empty_graph_root["result"],
+        json!({
+            "kind": "graph_root",
+            "workspace_header": {"has_progression": false},
+            "prerequisites": [],
+        })
+    );
+
     for (length, expected) in [(180, StatusCode::OK), (181, StatusCode::BAD_REQUEST)] {
         let (status, view) = fixture
             .json(
@@ -3236,6 +3279,18 @@ async fn progression_transport_checks_root_and_generation() {
             &json!("stale-generation"),
             json!({"kind":"overview"}),
             StatusCode::CONFLICT,
+        ),
+        (
+            ACTION,
+            &json!("stale-generation"),
+            json!({"kind":"graph_root"}),
+            StatusCode::CONFLICT,
+        ),
+        (
+            ACTION,
+            generation,
+            json!({"kind":"graph_root","offset":0}),
+            StatusCode::BAD_REQUEST,
         ),
         (
             ACTION,

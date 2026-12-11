@@ -437,7 +437,9 @@ impl Followup<'_> {
                     }
                 }
             }
-            ProgressionResult::Prerequisites { .. } | ProgressionResult::Family { .. } => {}
+            ProgressionResult::Prerequisites { .. }
+            | ProgressionResult::GraphRoot { .. }
+            | ProgressionResult::Family { .. } => {}
             ProgressionResult::RequiredBy { page } => {
                 self.next_json(&mut node["page"], PageRead::RequiredBy, page.next_offset);
             }
@@ -826,7 +828,8 @@ fn print_view(view: &ProgressionView, followup: &Followup<'_>) {
             }
         }
         ProgressionResult::Family { .. } => {}
-        ProgressionResult::Prerequisites { prerequisites } => {
+        ProgressionResult::Prerequisites { prerequisites }
+        | ProgressionResult::GraphRoot { prerequisites, .. } => {
             heading("Prerequisites");
             if prerequisites.is_empty() {
                 line(2, "No prerequisites recorded.");

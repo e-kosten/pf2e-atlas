@@ -605,6 +605,27 @@ pub(super) fn gear_facts(quantity: i64, state: &str) -> Vec<SheetFactView> {
     facts
 }
 
+pub(super) fn equipment_report_name<'a>(
+    base: &'a ImportedField<String>,
+    display: &'a ImportedField<String>,
+    fallback: &'a str,
+) -> &'a str {
+    name(display, name(base, fallback))
+}
+
+pub(super) fn imported_gear(entry: &ImportedEquipment) -> (&str, i64, Option<&str>, &str) {
+    match entry {
+        ImportedEquipment::InContainer(label, quantity, id, state) => {
+            (label, *quantity, Some(id), state)
+        }
+        ImportedEquipment::Uncontained(label, quantity, state) => (label, *quantity, None, state),
+    }
+}
+
+pub(super) fn container_name(container: &ImportedContainer) -> &str {
+    name(&container.container_name, "Unnamed container")
+}
+
 pub(super) fn equipment(
     sheet: &PathbuilderSheet,
     links: &mut ItemResolver<'_>,
@@ -614,14 +635,7 @@ pub(super) fn equipment(
         let facts = report_weapon_facts(weapon);
         let base = name(&weapon.name, "");
         let mut item = row(
-            name(
-                &weapon.display,
-                if base.is_empty() {
-                    "Unnamed weapon"
-                } else {
-                    base
-                },
-            ),
+            equipment_report_name(&weapon.name, &weapon.display, "Unnamed weapon"),
             facts,
         );
         item.occurrence_id = Some(format!("weapon-{index}"));
@@ -633,14 +647,7 @@ pub(super) fn equipment(
         let facts = armor_facts(worn, title_case);
         let base = name(&worn.name, "");
         let mut item = row(
-            name(
-                &worn.display,
-                if base.is_empty() {
-                    "Unnamed armor"
-                } else {
-                    base
-                },
-            ),
+            equipment_report_name(&worn.name, &worn.display, "Unnamed armor"),
             facts,
         );
         item.occurrence_id = Some(format!("armor-{index}"));
@@ -654,7 +661,7 @@ pub(super) fn equipment(
     let mut containers = Vec::new();
     for (id, container) in value(&sheet.equipment_containers).into_iter().flatten() {
         if let Some(container) = value(container) {
-            let label = name(&container.container_name, "Unnamed container");
+            let label = container_name(container);
             let mut metadata = row(label, container_facts(container));
             metadata.occurrence_id = Some(format!("container-{id}"));
             links.link_for_report(&mut metadata, label, &[])?;
@@ -663,18 +670,11 @@ pub(super) fn equipment(
     }
     let mut gear = Vec::new();
     for (index, entry) in crate::pathbuilder_sheet::indexed_values(&sheet.equipment) {
-        let (label, quantity, container, state) = match entry {
-            ImportedEquipment::InContainer(label, quantity, id, state) => {
-                (label, quantity, Some(id.clone()), state)
-            }
-            ImportedEquipment::Uncontained(label, quantity, state) => {
-                (label, quantity, None, state)
-            }
-        };
-        let mut item = row(label, gear_facts(*quantity, state));
+        let (label, quantity, container, state) = imported_gear(entry);
+        let mut item = row(label, gear_facts(quantity, state));
         item.occurrence_id = Some(format!("gear-{index}"));
         links.link_for_report(&mut item, label, &[])?;
-        gear.push((container, item));
+        gear.push((container.map(str::to_owned), item));
     }
 
     let mut groups = vec![
@@ -690,30 +690,44 @@ pub(super) enum ContainerLayout {
     Sheet,
 }
 
+pub(super) fn container_display_names<'a>(names: impl IntoIterator<Item = &'a str>) -> Vec<String> {
+    let names: Vec<_> = names.into_iter().collect();
+    let mut counts = HashMap::new();
+    for name in &names {
+        *counts.entry(*name).or_insert(0usize) += 1;
+    }
+    let mut ordinals = HashMap::new();
+    names
+        .into_iter()
+        .map(|name| {
+            if counts[name] > 1 {
+                let ordinal = ordinals.entry(name).or_insert(0usize);
+                *ordinal += 1;
+                format!("{name} ({ordinal})")
+            } else {
+                name.to_owned()
+            }
+        })
+        .collect()
+}
+
 pub(super) fn container_groups(
     containers: Vec<(String, String, SheetRowView)>,
     mut gear: Vec<(Option<String>, SheetRowView)>,
     layout: ContainerLayout,
 ) -> Vec<SheetGroupView> {
-    let mut counts = HashMap::new();
-    for (_, _, metadata) in &containers {
-        *counts.entry(metadata.label.clone()).or_insert(0usize) += 1;
-    }
-    let mut ordinals = HashMap::new();
+    let labels = container_display_names(
+        containers
+            .iter()
+            .map(|(_, _, metadata)| metadata.label.as_str()),
+    );
     let mut indices = HashMap::new();
     let sheet = matches!(layout, ContainerLayout::Sheet);
     let loose_label = if sheet { "Gear" } else { "Loose gear" };
     let mut groups = vec![typed_group(SheetGroupKind::Gear, loose_label, Vec::new())];
-    for (parent, id, mut metadata) in containers {
-        let name = std::mem::replace(&mut metadata.label, "Container".into());
+    for ((parent, id, mut metadata), label) in containers.into_iter().zip(labels) {
+        metadata.label = "Container".into();
         metadata.kind = Some(SheetRowKind::ContainerMetadata);
-        let label = if counts[&name] > 1 {
-            let ordinal = ordinals.entry(name.clone()).or_insert(0usize);
-            *ordinal += 1;
-            format!("{name} ({ordinal})")
-        } else {
-            name
-        };
         indices.entry(parent).or_insert(groups.len());
         let mut group = typed_group(SheetGroupKind::Container, label, vec![metadata]);
         group.container_id = Some(id);
@@ -780,18 +794,22 @@ pub(super) fn coins(sheet: &PathbuilderSheet) -> Option<SheetGroupView> {
     ))
 }
 
-fn formula_entries(
+pub(super) fn formula_entries(
     sheet: &PathbuilderSheet,
-) -> impl Iterator<Item = (String, impl Iterator<Item = &String>)> {
+) -> impl Iterator<Item = (Option<&str>, impl Iterator<Item = &String>)> {
     values(&sheet.formula).map(|formulas| {
-        let label = value(&formulas.kind)
-            .filter(|kind| !kind.is_empty())
-            .map_or_else(
-                || "Known formulas".into(),
-                |kind| format!("Known formulas · {}", sentence_case(kind)),
-            );
-        (label, values(&formulas.known))
+        let category = value(&formulas.kind)
+            .map(String::as_str)
+            .filter(|kind| !kind.is_empty());
+        (category, values(&formulas.known))
     })
+}
+
+pub(super) fn formula_label(kind: Option<&str>) -> String {
+    kind.map_or_else(
+        || "Known formulas".to_owned(),
+        |kind| format!("Known formulas · {}", sentence_case(kind)),
+    )
 }
 
 pub(super) fn sheet_formulas(
@@ -825,7 +843,7 @@ fn formula_groups(
             let rows = labels
                 .map(|label| recipe(label))
                 .collect::<AppServiceResult<_>>()?;
-            Ok((title, rows))
+            Ok((formula_label(title), rows))
         })
         .collect()
 }
