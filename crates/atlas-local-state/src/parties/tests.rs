@@ -339,3 +339,32 @@ fn append_preserves_sparse_order_and_compacts_only_at_the_position_limit() {
         ]
     );
 }
+
+#[test]
+fn append_rejects_a_fifty_member_roster_without_advancing_its_revision() {
+    let mut connection = connection();
+    let tx = connection.transaction().unwrap();
+    let parties = PartiesWrite::from_connection(&tx, 1);
+    let members = (0..49)
+        .map(|index| member(&tx, 1, &format!("Member {index}"), None))
+        .collect::<Vec<_>>();
+    let party = parties.create("Nearly full", &members).unwrap();
+    let fiftieth = member(&tx, 1, "Last member", None);
+    let extra = member(&tx, 1, "Too many", None);
+    parties
+        .append_member(&party.party_key, party.revision, &fiftieth.character_key)
+        .unwrap();
+    let full = parties.get(&party.party_key).unwrap();
+    assert_eq!(full.members.len(), 50);
+    assert_eq!(
+        full.members.last().unwrap().character_key,
+        fiftieth.character_key
+    );
+    assert!(matches!(
+        parties.append_member(&party.party_key, full.revision, &extra.character_key),
+        Err(LocalStateError::InvalidParty(
+            "A party can contain at most 50 PCs."
+        ))
+    ));
+    assert_eq!(parties.get(&party.party_key).unwrap(), full);
+}
