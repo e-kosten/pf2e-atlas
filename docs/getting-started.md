@@ -164,6 +164,11 @@ Characters for reuse.
 
 Open a character by name to see its party memberships and sheet. **Checks**
 starts with attribute modifiers, followed by other check and defense details.
+Open a skill modifier to see its proficiency and applicable equipment. An
+Untrained skill starts with +0 proficiency. A **subtotal** means Atlas could
+verify part of the calculation and identifies the missing component in the
+breakdown. Bonuses that require a specific action apply only to that check.
+Changes to rule links during import affect Checks after saving.
 Open **Profile** for available details such as ancestry, class, and languages.
 Use **Find in character** to jump to an action, check, feat, spell, piece of
 equipment, or profile detail.

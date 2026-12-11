@@ -682,7 +682,7 @@ mod duplicate_lore_tests {
         assert!(lore.rows.iter().all(|row| {
             row.facts
                 .iter()
-                .any(|fact| fact.label == "Item bonus" && fact.value == "+1")
+                .any(|fact| fact.label == "Exported Item bonus" && fact.value == "+1")
         }));
     }
 }

@@ -314,6 +314,22 @@ export_object!(ImportedFocus {
 pub enum ImportedEquipment {
     InContainer(String, i64, String, String),
     Uncontained(String, i64, String),
+    Bare(String, i64),
+    #[serde(skip_deserializing)]
+    ContainedBare(String, i64, String),
+}
+
+impl ImportedEquipment {
+    pub(crate) fn parts(&self) -> (&str, i64, Option<&str>, Option<&str>) {
+        match self {
+            Self::InContainer(label, quantity, id, state) => {
+                (label, *quantity, Some(id), Some(state))
+            }
+            Self::Uncontained(label, quantity, state) => (label, *quantity, None, Some(state)),
+            Self::Bare(label, quantity) => (label, *quantity, None, None),
+            Self::ContainedBare(label, quantity, id) => (label, *quantity, Some(id), None),
+        }
+    }
 }
 
 export_object!(ImportedContainer {
@@ -398,7 +414,27 @@ pub(crate) fn read_sheet(source: &str) -> AppServiceResult<PathbuilderSheet> {
     let invalid =
         || AppServiceError::invalid_request("Could not read the saved Pathbuilder export.");
     let Export { build } = serde_json::from_str::<Export<'_>>(source).map_err(|_| invalid())?;
-    PathbuilderSheet::from_build(&build).ok_or_else(invalid)
+    let mut sheet = PathbuilderSheet::from_build(&build).ok_or_else(invalid)?;
+    if let (ImportedField::Value(entries), ImportedField::Value(containers)) =
+        (&mut sheet.equipment, &sheet.equipment_containers)
+    {
+        for entry in entries {
+            if let ImportedField::Value(ImportedEquipment::Uncontained(label, quantity, third)) =
+                entry
+                && !matches!(third.as_str(), "" | "Invested" | "Not Invested")
+                && containers.contains_key(third)
+            {
+                // Current Pathbuilder omits the investment string when it has
+                // no value, moving the optional container into the third slot.
+                *entry = ImportedField::Value(ImportedEquipment::ContainedBare(
+                    std::mem::take(label),
+                    *quantity,
+                    std::mem::take(third),
+                ));
+            }
+        }
+    }
+    Ok(sheet)
 }
 
 fn read_build_field<T: DeserializeOwned + ExportShape>(

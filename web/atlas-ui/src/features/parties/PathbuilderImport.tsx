@@ -368,6 +368,9 @@ export function PathbuilderImport({
             {linksExpired && (
               <p role="status">Atlas rules changed. Choose your draft links again.</p>
             )}
+            {Object.keys(ruleLinks).length > 0 && (
+              <p role="status">Checks will reflect your selected links after saving.</p>
+            )}
             <CharacterSheet
               key={`${draft.artifact_generation}-${draft.character_revision ?? "new"}`}
               generation={draft.artifact_generation}

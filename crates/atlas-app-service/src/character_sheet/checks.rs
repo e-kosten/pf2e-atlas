@@ -168,27 +168,62 @@ fn attribute_rows(values: [AttributeValue; 6], display: AttributeDisplay) -> Vec
 pub(super) fn prepare(
     mechanics: &pregen::ActorMechanics,
     imported: stats::ImportChecks,
-    lore: Vec<(SheetRowView, Option<i64>)>,
-    known_untrained_base: bool,
+    lore: Vec<owned::Lore>,
+    authored: bool,
+    rules: &skill_rules::Rules,
 ) -> Checks {
     let mut visible_bonuses = std::collections::HashSet::new();
     let mut prepare_row = |mut row: SheetRowView,
                            rank: Option<i64>,
                            raw_rank: Option<i64>,
                            ability: usize,
-                           recorded: Option<i64>| {
+                           recorded: Option<i64>,
+                           skill: Option<(&str, bool)>| {
         let equipped_rank = raw_rank.or(rank.and_then(|rank| rank.checked_mul(2)));
         let modifier = mechanics.abilities[ability];
-        let (proficiency, base) = preparation::check_components(
-            mechanics.level,
-            equipped_rank,
-            modifier,
-            known_untrained_base,
-        );
+        let bonuses = imported.bonuses.get(&row.label);
+        let derived = skill.and_then(|(slug, lore)| {
+            let rank = equipped_rank.filter(|rank| matches!(rank, 0 | 2 | 4 | 6 | 8))?;
+            let baseline = if rank == 0 {
+                Some(0)
+            } else {
+                preparation::proficiency_bonus(mechanics.level?, rank, true)
+            };
+            let exported_item_bonus = bonuses.and_then(|facts| {
+                facts
+                    .iter()
+                    .find(|fact| fact.label == "Item Bonus")?
+                    .value
+                    .parse()
+                    .ok()
+            });
+            Some(rules.evaluate(
+                skill_rules::Skill {
+                    slug,
+                    attribute: ability,
+                    rank,
+                    lore,
+                },
+                baseline,
+                mechanics.abilities[0],
+                exported_item_bonus,
+            ))
+        });
+        let (proficiency, base) = if skill.is_some() {
+            let proficiency = derived.as_ref().and_then(|derived| derived.proficiency);
+            (
+                proficiency,
+                proficiency
+                    .zip(modifier)
+                    .and_then(|(p, m)| p.checked_add(m)),
+            )
+        } else {
+            preparation::check_components(mechanics.level, equipped_rank, modifier, authored)
+        };
         if let Some(rank) = equipped_rank {
             row.facts
                 .push(role_fact(SheetFactRole::Rank, "Rank", super::rank(rank)));
-        } else if !known_untrained_base && modifier.is_some() {
+        } else if !authored && modifier.is_some() {
             row.facts
                 .push(role_fact(SheetFactRole::Rank, "Rank", "Unavailable"));
         }
@@ -213,15 +248,27 @@ pub(super) fn prepare(
                 .push(fact_value("Proficiency", format!("{proficiency:+}")));
         }
         if let Some(modifier) = modifier
-            && (equipped_rank.is_some() || !known_untrained_base)
+            && (equipped_rank.is_some() || !authored)
         {
             row.facts.push(ability_modifier_fact(ability, modifier));
         }
-        if let Some(bonuses) = imported.bonuses.get(&row.label) {
-            visible_bonuses.insert(row.label.clone());
-            row.facts.extend(bonuses.iter().cloned());
+        if let Some(derived) = &derived {
+            row.facts.extend(derived.facts());
         }
-        row.summary_value = if known_untrained_base {
+        if let Some(bonuses) = bonuses {
+            visible_bonuses.insert(row.label.clone());
+            row.facts.extend(bonuses.iter().map(|fact| {
+                if skill.is_some() {
+                    fact_value(format!("Exported {}", fact.label), &fact.value)
+                } else {
+                    fact.clone()
+                }
+            }));
+        }
+        row.summary_value = if skill.is_some() {
+            base.zip(derived)
+                .and_then(|(base, derived)| derived.total(base))
+        } else if authored {
             base.map(|base| format!("{base:+}"))
         } else {
             Some(
@@ -246,31 +293,39 @@ pub(super) fn prepare(
                 imported.nonstandard_saves[index],
                 ability,
                 None,
+                None,
             );
             (!row.facts.is_empty()).then_some(row)
         })
         .collect();
     let skills = std::array::from_fn(|index| {
-        let (_, label, ability) = SKILLS[index];
+        let (slug, label, ability) = SKILLS[index];
         let row = prepare_row(
             row(label, Vec::new()),
             mechanics.skill_ranks[index],
             imported.nonstandard_skills[index],
             ability,
             mechanics.recorded_skill_ranks[index],
+            Some((slug, false)),
         );
         (!row.facts.is_empty()).then_some(row)
     });
     let lores = lore
         .into_iter()
-        .map(|(row, rank)| {
-            let nonstandard = row
-                .occurrence_id
-                .as_ref()
-                .and_then(|id| imported.nonstandard_lore.get(id))
-                .copied();
-            prepare_row(row, rank, nonstandard, 3, None)
-        })
+        .map(
+            |owned::Lore {
+                 display,
+                 rank,
+                 slug,
+             }| {
+                let nonstandard = display
+                    .occurrence_id
+                    .as_ref()
+                    .and_then(|id| imported.nonstandard_lore.get(id))
+                    .copied();
+                prepare_row(display, rank, nonstandard, 3, None, Some((&slug, true)))
+            },
+        )
         .collect();
     let bonuses = imported
         .bonuses

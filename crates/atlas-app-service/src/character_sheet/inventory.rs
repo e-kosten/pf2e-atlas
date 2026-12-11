@@ -1,12 +1,10 @@
 use super::*;
-use crate::pathbuilder_sheet::{
-    ImportedArmor, ImportedContainer, ImportedEquipment, ImportedWeapon,
-};
+use crate::pathbuilder_sheet::{ImportedArmor, ImportedContainer, ImportedWeapon};
 use atlas_app_model::SheetEquipmentSummaryView;
 use atlas_domain::RecordKind;
 use atlas_foundry_model::{
-    FoundryDocumentSource,
-    generated::{EquippedDataCarryType, ItemSourcePF2e},
+    FoundryDocumentSource, SourcePresence,
+    generated::{EquippedData, EquippedDataCarryType, IdentificationStatus, ItemSourcePF2e},
 };
 use atlas_record::source_record::{ItemSourceView, SourceBackedRecord};
 use std::collections::BTreeSet;
@@ -15,6 +13,9 @@ use std::collections::BTreeSet;
 pub(super) struct PhysicalFacts<'a> {
     pub(super) parent: Option<&'a str>,
     pub(super) carry: Option<EquippedDataCarryType>,
+    pub(super) equipped: Option<&'a EquippedData>,
+    pub(super) identified: Option<bool>,
+    pub(super) identification_omitted: bool,
     pub(super) capacity: Option<&'a serde_json::Number>,
 }
 
@@ -31,6 +32,19 @@ pub(super) fn physical(item: ItemSourceView<'_>) -> PhysicalFacts<'_> {
                         .as_value()
                         .and_then(|equipped| equipped.carry_type.as_value())
                         .copied(),
+                    equipped: system.equipped.as_value(),
+                    identified: system
+                        .identification
+                        .as_value()
+                        .and_then(|data| data.status.as_value())
+                        .map(|status| *status == IdentificationStatus::Identified),
+                    identification_omitted: match &system.identification {
+                        SourcePresence::Missing => true,
+                        SourcePresence::Value(data) => {
+                            matches!(data.status, SourcePresence::Missing)
+                        }
+                        _ => false,
+                    },
                     capacity: None,
                 })
         };
@@ -663,18 +677,11 @@ pub(super) fn equipment(
     }
     let mut gear = Vec::new();
     for (index, entry) in crate::pathbuilder_sheet::indexed_values(&sheet.equipment) {
-        let (label, quantity, container, state) = match entry {
-            ImportedEquipment::InContainer(label, quantity, id, state) => {
-                (label, quantity, Some(id.clone()), state)
-            }
-            ImportedEquipment::Uncontained(label, quantity, state) => {
-                (label, quantity, None, state)
-            }
-        };
-        let mut item = row(label, gear_facts(*quantity, state));
+        let (label, quantity, container, state) = entry.parts();
+        let mut item = row(label, gear_facts(quantity, state.unwrap_or_default()));
         item.occurrence_id = Some(format!("gear-{index}"));
         links.link_for_report(&mut item, label, &[])?;
-        gear.push((container, item));
+        gear.push((container.map(str::to_owned), item));
     }
 
     let mut groups = vec![
