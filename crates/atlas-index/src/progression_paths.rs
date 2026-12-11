@@ -7,7 +7,10 @@ use crate::{
 };
 use atlas_domain::{ProgressionDepth, ProgressionLinkType, RecordKey};
 use atlas_record::{
-    progression::{access::AccessMechanism, class_sources::CLASSES},
+    progression::{
+        access::{AccessMechanism, FeatAccess},
+        class_sources::CLASSES,
+    },
     source_content::SourceContentLocator,
 };
 use rusqlite::{
@@ -81,6 +84,13 @@ pub enum ProgressionPathRoute {
 pub struct ProgressionPathNeighbor {
     pub record_key: RecordKey,
     pub routes: Vec<ProgressionPathRoute>,
+}
+
+/// Verified class membership and the authored selectors that offer this feat.
+#[derive(Debug, Default)]
+pub struct ClassFeatProviders {
+    pub native_classes: Vec<RecordKey>,
+    pub multiclass: Vec<FeatAccess>,
 }
 
 pub(crate) fn compile_progression_from(
@@ -176,7 +186,7 @@ fn connection_sql(
     let prerequisite = "SELECT e.source_record_id AS source,e.target_record_id AS target,
                 'prerequisite' AS kind,CAST(e.edge_id AS TEXT) AS witness,
                 NULL AS level,NULL AS feat_level,NULL AS selector_level,NULL AS evidence,
-                e.occurrence_path,NULL AS mechanism,NULL AS ancestry_trait
+                e.occurrence_path,NULL AS mechanism,NULL AS ancestry_trait,NULL AS authored_target
          FROM progression_edges e WHERE e.kind='prerequisite' AND e.source_record_id IS NOT NULL"
         .to_owned();
     use ProgressionLinkType::{Grants, Offers, Prerequisites, RequiredDedications};
@@ -250,7 +260,7 @@ fn connection_sql(
                        AND printed_level<>json_extract(mechanism,'$.level')
                      THEN printed_level END AS feat_level,
                 NULL AS selector_level,coalesce(json_extract(mechanism,'$.evidence.field'),locator)
-                AS evidence,NULL AS occurrence_path,mechanism,NULL AS ancestry_trait
+                AS evidence,NULL AS occurrence_path,mechanism,NULL AS ancestry_trait,NULL AS authored_target
          FROM explicit_access WHERE json_extract(mechanism,'$.kind')<>'multiclass_pool'"
                 .to_owned(),
         );
@@ -264,11 +274,11 @@ fn connection_sql(
         let selector = multiclass_selector_sql("a.mechanism", "f.level");
         let ancestry_feat = ancestry_feat_sql("r");
         branches.push(format!(
-            "SELECT class_id,feat_id,'class_feat','class',level,NULL,NULL,NULL,NULL,NULL,NULL
+            "SELECT class_id,feat_id,'class_feat','class',level,NULL,NULL,NULL,NULL,NULL,NULL,NULL
          FROM class_feats
          UNION ALL
          SELECT a.source,f.feat_id,'multiclass_feat','selector:' || a.occurrence_id,NULL,f.level,
-                json_extract(a.mechanism,'$.selector_level'),a.locator,NULL,a.mechanism,NULL
+                json_extract(a.mechanism,'$.selector_level'),a.locator,NULL,a.mechanism,NULL,a.target
          FROM explicit_access a JOIN class_feats f ON f.class_id=a.target
          WHERE json_extract(a.mechanism,'$.kind')='multiclass_pool'
            AND a.source<>f.feat_id
@@ -277,7 +287,7 @@ fn connection_sql(
          SELECT pool.record_id,r.record_id,'ancestry_feat',
                 'ancestry:' || json_extract(access.value,'$.trait_key'),r.level,NULL,NULL,
                 json_extract(access.value,'$.locator'),NULL,
-                NULL,json_extract(access.value,'$.trait_key')
+                NULL,json_extract(access.value,'$.trait_key'),NULL
          FROM record_progression pool
          CROSS JOIN json_each(pool.ancestry_access_json) access
          CROSS JOIN trait_members tm ON tm.value=json_extract(access.value,'$.trait_key')
@@ -298,7 +308,7 @@ fn connection_sql(
                 json_extract(value,'$[2]') AS kind,'grant:' || json_extract(value,'$[3]') AS witness,
                 json_extract(value,'$[4]') AS level,NULL AS feat_level,NULL AS selector_level,
                 json_extract(value,'$[5]') AS evidence,NULL AS occurrence_path,
-                NULL AS mechanism,NULL AS ancestry_trait
+                NULL AS mechanism,NULL AS ancestry_trait,NULL AS authored_target
          FROM json_each({input})"
         ));
     }
@@ -451,20 +461,43 @@ impl SqliteIndexReader {
         Ok(page(entries, limit))
     }
 
-    pub fn class_feat_providers(&self, key: &RecordKey) -> Result<Vec<RecordKey>, IndexError> {
-        let Some(packs) = self.family_pack_policy()? else {
-            return Ok(Vec::new());
-        };
-        let mut parameters = vec![packs.into(), key.to_string().into()];
-        let members = class_feat_membership_sql("?1", &mut parameters)?;
+    pub fn class_feat_providers(&self, key: &RecordKey) -> Result<ClassFeatProviders, IndexError> {
+        let mut parameters = Vec::new();
+        let target = parameter(&mut parameters, key.to_string().into());
+        let edges = connection_sql(
+            Some(self),
+            &BTreeSet::from([ProgressionLinkType::Offers]),
+            Some((key, SourceRelationshipDirection::Incoming)),
+            &mut parameters,
+        )?;
+        // The List retains the authored class target in its row ID. The directed
+        // relation targets the concrete feat that each class selector can offer.
+        // Resolve provider summaries from the anchored edge rows.
         let sql = format!(
-            "SELECT r.key FROM ({members}) f JOIN records r ON r.record_id=f.class_id
-             WHERE f.feat_id=(SELECT record_id FROM records WHERE key=?2) ORDER BY r.key"
+            "SELECT e.kind,provider.key,e.evidence,authored.key,e.mechanism
+             FROM ({edges}) e CROSS JOIN records provider ON provider.record_id=e.source
+             LEFT JOIN records authored ON authored.record_id=e.authored_target
+             WHERE e.target=(SELECT record_id FROM records WHERE key={target})
+               AND e.kind IN ('class_feat','multiclass_feat')"
         );
         self.count_statement();
         let mut statement = self.native()?.prepare_cached(&sql)?;
-        let rows = statement.query_map(params_from_iter(parameters), |row| row.get(0))?;
-        rows.map(|row| indexed_key(row?)).collect()
+        let mut rows = statement.query(params_from_iter(parameters.iter()))?;
+        let mut providers = ClassFeatProviders::default();
+        while let Some(row) = rows.next()? {
+            if row.get::<_, String>(0)? == "class_feat" {
+                providers.native_classes.push(indexed_key(row.get(1)?)?);
+            } else {
+                let source: String = row.get(2)?;
+                let mechanism: String = row.get(4)?;
+                providers.multiclass.push(FeatAccess {
+                    source: serde_json::from_str(&source)?,
+                    target: indexed_key(row.get(3)?)?,
+                    mechanism: serde_json::from_str(&mechanism)?,
+                });
+            }
+        }
+        Ok(providers)
     }
 
     pub fn read_progression_paths(
