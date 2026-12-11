@@ -10,31 +10,18 @@ import {
 import { AtlasLink } from "../../app/AtlasLink";
 import { recordDestination } from "../../app/destinations";
 import type {
-  ProgressionPathAccessView,
   ProgressionRequirementView,
   RecordNavigationView,
 } from "../../generated/atlas";
 import { LoadingStatus } from "../ui/LoadingStatus";
 import { ProgressionError } from "./ProgressionError";
+import type { ConnectionExplanation } from "./progressionGraphInspection";
 import { accessLabel } from "./progressionGraphPresentation";
 
-type Endpoint = { label: string; id?: string };
 type ReferenceHandler = (
   event: MouseEvent<HTMLElement>,
   record: RecordNavigationView,
 ) => void;
-
-export type ConnectionExplanation = {
-  from: Endpoint;
-  to: Endpoint;
-  label: string;
-  accessibleLabel?: string;
-  routes: readonly ProgressionPathAccessView[];
-  requirements?: readonly ProgressionRequirementView[];
-  targetLevel?: number;
-  prerequisite?: boolean;
-  qualifier?: string;
-};
 
 export function ProgressionConnectionDetails({
   explanation,

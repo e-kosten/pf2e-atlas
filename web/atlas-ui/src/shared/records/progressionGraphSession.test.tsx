@@ -263,11 +263,12 @@ it("keeps the exact undrawn offer and retries its target requirements locally", 
     expect(graph.result.current.inspection.get("down")?.rows).toHaveLength(2);
     act(() => graph.result.current.retryRelationship());
     await waitFor(() =>
-      expect(graph.result.current.relationshipRequirements).toEqual([
+      expect(graph.result.current.explanation?.requirements).toEqual([
         targetRequirement,
       ]),
     );
     expect(graph.result.current.relationshipError).toBeUndefined();
+    expect(graph.result.current.explanation?.routes).toEqual([option.access[1]]);
     expect(attempts).toBe(2);
     expect(graph.result.current.frame?.layout.edges).toHaveLength(0);
     act(() =>
@@ -297,6 +298,31 @@ it("keeps the exact undrawn offer and retries its target requirements locally", 
       }),
     );
     expect(graph.result.current.connector).toBeUndefined();
+    expect(graph.result.current.explanation?.routes).toEqual([option.access[1]]);
+
+    const [otherRow] = graph.result.current.inspection.get("down")!.rows;
+    act(() =>
+      graph.result.current.operate(
+        graph.result.current.selected,
+        "down",
+        () => {},
+        otherRow.choice,
+      ),
+    );
+    await waitFor(() =>
+      expect(graph.result.current.frame?.layout.edges[0]?.access).toHaveLength(2),
+    );
+    expect(graph.result.current.explanation?.routes).toEqual([option.access[1]]);
+    act(() => graph.result.current.selectConnector(drawnRow!.connector));
+    await waitFor(() => {
+      expect(graph.result.current.relationship?.kind).toBe("connector");
+      expect(graph.result.current.explanation?.routes).toEqual(
+        expect.arrayContaining(option.access),
+      );
+      expect(graph.result.current.explanation?.requirements).toEqual([
+        targetRequirement,
+      ]);
+    });
   } finally {
     graph.close();
   }
