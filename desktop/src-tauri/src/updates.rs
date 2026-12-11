@@ -620,7 +620,7 @@ fn refresh_selection_with(
         return;
     }
     let path = desktop
-        .staged_setup
+        .product_documents
         .has_attached_document()
         .then(|| desktop.workspace_route.index().ok().flatten())
         .flatten();
@@ -929,11 +929,7 @@ fn offer_version(offer: &Option<Offer>) -> Option<&str> {
 
 fn authorize_check(app: &AppHandle, window: &WebviewWindow, token: &str) -> Result<(), String> {
     let (_, instance) = current_product(app)?;
-    if !app
-        .state::<Desktop>()
-        .staged_setup
-        .authorize_document(window, &instance, token)
-    {
+    if !crate::product_document::owns_document(window, &instance, token) {
         return Err("Open Updates again in the current Atlas window.".into());
     }
     Ok(())
@@ -1253,10 +1249,7 @@ pub(crate) async fn desktop_update_action(
     let app = window.app_handle().clone();
     let desktop = app.state::<Desktop>();
     let (_, instance) = current_product(&app)?;
-    if !desktop
-        .staged_setup
-        .authorize_document(&window, &instance, &token)
-    {
+    if !crate::product_document::owns_document(&window, &instance, &token) {
         return Err("Open the update again in the current Atlas window.".into());
     }
     let workspace = lock(&desktop.launcher)
@@ -1508,10 +1501,7 @@ pub(crate) async fn desktop_channel_action(
     let app = window.app_handle().clone();
     let desktop = app.state::<Desktop>();
     let (_, instance) = current_product(&app)?;
-    if !desktop
-        .staged_setup
-        .authorize_document(&window, &instance, &token)
-    {
+    if !crate::product_document::owns_document(&window, &instance, &token) {
         return Err("Open Updates again in the current Atlas window.".into());
     }
     let installed = installed_build().ok_or("This build does not support channel switching.")?;
@@ -1917,7 +1907,9 @@ fn recover(app: &AppHandle, old_base: Url, old_instance: &str) {
         // An independent lease kept the same service and its documents alive.
         return;
     }
-    app.state::<Desktop>().staged_setup.clear_documents();
+    let desktop = app.state::<Desktop>();
+    desktop.product_documents.clear();
+    desktop.staged_setup.reset_reference();
     let restore = move |app: &AppHandle| {
         let desktop = app.state::<Desktop>();
         let views = app
@@ -1949,7 +1941,7 @@ fn recover(app: &AppHandle, old_base: Url, old_instance: &str) {
                         if let Ok(target) = base.join(&route)
                             && target.origin() == base.origin()
                             && desktop
-                                .staged_setup
+                                .product_documents
                                 .attach_window(app, window.label(), &base, &instance)
                                 .is_ok()
                         {

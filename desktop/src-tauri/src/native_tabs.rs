@@ -100,7 +100,7 @@ pub fn desktop_native_tab_title(
         let Some(window) = app.get_webview_window(&label) else {
             return;
         };
-        if !crate::staged_setup::owns_document(&window, &instance, &token) {
+        if !crate::product_document::owns_document(&window, &instance, &token) {
             return;
         }
         if let Err(error) = with_window(&window, |native| {

@@ -1,14 +1,11 @@
-//! Desktop setup jobs and the narrow product document attachment.
+//! Desktop setup jobs and product reference status.
 use crate::bootstrap_jobs::{Attempt, BootstrapJob, Update as BootstrapUpdate};
 use crate::setup_jobs::{CancelBy, Cancellation, Identity, SetupJob};
 
-use std::{
-    collections::HashMap,
-    sync::{
-        Mutex,
-        atomic::{AtomicBool, Ordering},
-        mpsc,
-    },
+use std::sync::{
+    Mutex,
+    atomic::{AtomicBool, Ordering},
+    mpsc,
 };
 
 use atlas_desktop_protocol::{
@@ -17,31 +14,14 @@ use atlas_desktop_protocol::{
 };
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use tauri::{AppHandle, Manager, WebviewWindow, ipc::CapabilityBuilder, webview::PageLoadEvent};
-use url::Url;
+use tauri::{AppHandle, Manager, WebviewWindow};
 
 use crate::{Desktop, display, lock, opening, process, refresh_product, run_on_main, verified_url};
 
 #[derive(Default)]
 pub struct StagedSetup {
     state: Mutex<SetupState>,
-    documents: Mutex<HashMap<String, Document>>,
-    menu_requests: std::sync::atomic::AtomicUsize,
     broadcast_pending: AtomicBool,
-}
-
-#[derive(Clone)]
-struct Document {
-    instance: String,
-    origin: url::Origin,
-    token: Option<String>,
-    settings_request: Option<SettingsRequest>,
-}
-
-#[derive(Clone, Copy, Serialize)]
-struct SettingsRequest {
-    id: usize,
-    destination: crate::settings::Destination,
 }
 
 #[derive(Clone, Default, Serialize)]
@@ -101,149 +81,18 @@ impl StagedSetup {
         }
     }
 
-    pub fn attach_window(
-        &self,
-        app: &AppHandle,
-        label: &str,
-        url: &Url,
-        instance: &str,
-    ) -> Result<(), String> {
-        let origin = url.origin();
-        if lock(&self.documents)
-            .get(label)
-            .is_some_and(|doc| doc.instance == instance && doc.origin == origin)
-        {
-            return Ok(());
-        }
-        let permission = CapabilityBuilder::new(format!("atlas-setup-{label}-{instance}"))
-            .local(false)
-            .remote(format!("{}/*", origin.ascii_serialization()))
-            .webview(label)
-            .permission("allow-desktop-appearance")
-            .permission("allow-desktop-settings-open");
-        let settings_window = label == crate::settings::WINDOW;
-        let permission = if settings_window || cfg!(windows) {
-            permission
-                .permission("allow-desktop-setup-action")
-                .permission("allow-desktop-update-action")
-                .permission("allow-desktop-check-for-updates")
-                .permission("allow-desktop-channel-action")
-                .permission("allow-desktop-settings-ack")
-        } else {
-            permission
-        };
-        let permission = if settings_window {
-            permission.permission("allow-desktop-settings-pane")
-        } else {
-            let permission = permission
-                .permission("allow-desktop-tab-link")
-                .permission("allow-desktop-copy-link")
-                .permission("allow-desktop-copy-availability");
-            #[cfg(target_os = "macos")]
-            let permission = permission
-                .permission("allow-desktop-native-tab-title")
-                .permission("allow-desktop-history");
-            #[cfg(windows)]
-            let permission = permission
-                .permission("allow-desktop-tabs-state")
-                .permission("allow-desktop-tabs-ack")
-                .permission("allow-desktop-tabs-close")
-                .permission("allow-desktop-tabs-new-window")
-                .permission("allow-desktop-tabs-exit-status");
-            permission
-        };
-        app.add_capability(permission).map_err(display)?;
-        lock(&self.documents).insert(
-            label.into(),
-            Document {
-                instance: instance.into(),
-                origin,
-                token: None,
-                settings_request: None,
-            },
-        );
-        Ok(())
-    }
-
-    pub fn detach_window(&self, label: &str) {
-        lock(&self.documents).remove(label);
-    }
-
-    pub fn clear_documents(&self) {
-        lock(&self.documents).clear();
+    pub(crate) fn reset_reference(&self) {
         let mut state = lock(&self.state);
         state.reference = None;
         state.reference_loading = false;
         state.reference_request += 1;
         state.sequence += 1;
     }
-
-    pub fn attached_to(&self, label: &str, instance: &str) -> bool {
-        lock(&self.documents)
-            .get(label)
-            .is_some_and(|document| document.instance == instance)
-    }
-
-    pub fn authorize_document(&self, window: &WebviewWindow, instance: &str, token: &str) -> bool {
-        let origin = window.url().ok().map(|url| url.origin());
-        lock(&self.documents)
-            .get(window.label())
-            .is_some_and(|doc| {
-                doc.instance == instance
-                    && doc.token.as_deref() == Some(token)
-                    && origin.as_ref() == Some(&doc.origin)
-            })
-    }
-
-    pub(crate) fn has_attached_document(&self) -> bool {
-        lock(&self.documents)
-            .values()
-            .any(|document| document.token.is_some())
-    }
-
-    pub fn has_document(&self, label: &str, instance: &str) -> bool {
-        lock(&self.documents)
-            .get(label)
-            .is_some_and(|document| document.instance == instance && document.token.is_some())
-    }
-
-    pub fn request_settings(
-        &self,
-        window: &WebviewWindow,
-        instance: &str,
-        destination: crate::settings::Destination,
-    ) -> Result<(), String> {
-        // Store the intent even if the physical WebView is still mounting. Its
-        // next authenticated document snapshot will deliver the latest request.
-        let mut documents = lock(&self.documents);
-        let doc = documents
-            .get_mut(window.label())
-            .filter(|doc| doc.instance == instance)
-            .ok_or("The Settings destination is no longer available.")?;
-        doc.settings_request = Some(SettingsRequest {
-            id: self.menu_requests.fetch_add(1, Ordering::Relaxed) + 1,
-            destination,
-        });
-        drop(documents);
-        broadcast(window.app_handle());
-        Ok(())
-    }
-
-    pub fn ack_settings(&self, label: &str, token: &str, id: usize) {
-        let mut documents = lock(&self.documents);
-        if let Some(doc) = documents.get_mut(label)
-            && doc.token.as_deref() == Some(token)
-            && doc.settings_request.is_some_and(|request| request.id == id)
-        {
-            doc.settings_request = None;
-        }
-    }
 }
 
 fn deliver(
     window: &WebviewWindow,
-    document: &Document,
-    token: &str,
+    document: &crate::product_document::DocumentSnapshot,
     state: &SetupState,
     updates: &crate::updates::BroadcastUpdates,
 ) {
@@ -261,7 +110,7 @@ fn deliver(
         })
     });
     let detail = serde_json::json!({
-        "token": token, "setup": state, "reference": reference, "update": updates.update,
+        "token": document.token, "setup": state, "reference": reference, "update": updates.update,
         "channel": updates.channel,
         "referenceLoading": state.reference_loading, "settingsRequest": document.settings_request,
         "settingsWindow": window.label() == crate::settings::WINDOW,
@@ -289,66 +138,16 @@ pub(crate) fn broadcast(app: &AppHandle) {
 fn broadcast_to_documents(app: &AppHandle) {
     let desktop = app.state::<Desktop>();
     let snapshot = lock(&desktop.staged_setup.state).clone();
-    let documents = lock(&desktop.staged_setup.documents).clone();
     let updates = std::cell::LazyCell::new(|| crate::updates::broadcast_updates(app));
-    for (label, document) in documents {
-        if let Some(token) = &document.token
-            && let Some(window) = app.get_webview_window(&label)
+    for document in desktop.product_documents.ready_documents() {
+        if let Some(window) = app.get_webview_window(&document.label)
             && window
                 .url()
                 .is_ok_and(|url| url.origin() == document.origin)
         {
-            deliver(&window, &document, token, &snapshot, &updates);
+            deliver(&window, &document, &snapshot, &updates);
         }
     }
-}
-
-pub fn page_load(window: WebviewWindow, payload: tauri::webview::PageLoadPayload<'_>) {
-    if payload.event() == PageLoadEvent::Finished {
-        crate::zoom::apply(&window);
-        #[cfg(target_os = "macos")]
-        crate::find_macos::document_loaded(&window);
-    }
-    let desktop = window.state::<Desktop>();
-    let instance = lock(&desktop.launcher)
-        .as_ref()
-        .map(|launcher| launcher.ready.instance.clone());
-    let mut documents = lock(&desktop.staged_setup.documents);
-    if payload.event() == PageLoadEvent::Started {
-        let document = documents.get_mut(window.label());
-        #[cfg(target_os = "macos")]
-        let workspace = window.label() != crate::settings::WINDOW
-            && document.as_ref().is_some_and(|doc| {
-                instance.as_deref() == Some(&doc.instance) && payload.url().origin() == doc.origin
-            });
-        if let Some(doc) = document {
-            doc.token = None;
-        }
-        drop(documents);
-        #[cfg(target_os = "macos")]
-        crate::mac_history::document_committed(&window, workspace);
-        return;
-    }
-    let Some(doc) = documents.get_mut(window.label()) else {
-        return;
-    };
-    if instance.as_deref() != Some(&doc.instance) || payload.url().origin() != doc.origin {
-        return;
-    }
-    let mut token = [0; 32];
-    if getrandom::fill(&mut token).is_err() {
-        return;
-    }
-    doc.token = Some(token.iter().map(|byte| format!("{byte:02x}")).collect());
-    drop(documents);
-    load_reference(window.app_handle(), false);
-    let reason = if window.label() == crate::settings::WINDOW {
-        crate::updates::SelectionRefresh::Check
-    } else {
-        crate::updates::SelectionRefresh::Attach
-    };
-    crate::updates::refresh_selection(window.app_handle(), reason);
-    broadcast(window.app_handle());
 }
 
 fn current_launcher(app: &AppHandle) -> Option<LauncherReady> {
@@ -357,7 +156,7 @@ fn current_launcher(app: &AppHandle) -> Option<LauncherReady> {
         .map(|launcher| launcher.ready.clone())
 }
 
-fn load_reference(app: &AppHandle, force: bool) {
+pub(crate) fn load_reference(app: &AppHandle, force: bool) {
     let desktop = app.state::<Desktop>();
     let (launcher, request) = {
         let current = lock(&desktop.launcher);
@@ -1051,10 +850,7 @@ pub async fn desktop_setup_action(
         {
             let (_, instance) = crate::current_product(window.app_handle())?;
             if !matches!(action, SetupAction::ReadTerminal)
-                || !window
-                    .state::<Desktop>()
-                    .staged_setup
-                    .authorize_document(&window, &instance, &token)
+                || !crate::product_document::owns_document(&window, &instance, &token)
             {
                 return Err("Open Terminal access again in Settings.".into());
             }
@@ -1069,10 +865,7 @@ pub async fn desktop_setup_action(
         .as_ref()
         .map(|launcher| launcher.ready.instance.clone())
         .ok_or("The Atlas service stopped.")?;
-    if !desktop
-        .staged_setup
-        .authorize_document(&window, &instance, &token)
-    {
+    if !crate::product_document::owns_document(&window, &instance, &token) {
         return Err("This setup action belongs to an earlier Atlas view.".into());
     }
     if matches!(action, SetupAction::Cancel) {
@@ -1108,9 +901,7 @@ pub async fn desktop_setup_action(
                 .as_ref()
                 .map(|launcher| launcher.ready.instance.clone());
             current.as_deref() == Some(&instance)
-                && desktop
-                    .staged_setup
-                    .authorize_document(&window, &instance, &token)
+                && crate::product_document::owns_document(&window, &instance, &token)
         })
     })
     .await
@@ -1135,17 +926,18 @@ fn terminal_action(
     let authorize = || {
         let origin = window.url().map_err(display)?.origin();
         let launcher = lock(&desktop.launcher);
-        let documents = lock(&desktop.staged_setup.documents);
-        if !documents.get(window.label()).is_some_and(|doc| {
-            launcher
-                .as_ref()
-                .is_some_and(|launcher| doc.instance == launcher.ready.instance)
-                && doc.token.as_deref() == Some(token.as_str())
-                && doc.origin == origin
-        }) {
-            return Err("This terminal action belongs to an earlier Atlas view.".to_owned());
-        }
-        Ok((launcher, documents))
+        let authorization = launcher
+            .as_ref()
+            .and_then(|launcher| {
+                desktop.product_documents.authorize(
+                    window.label(),
+                    &launcher.ready.instance,
+                    &token,
+                    &origin,
+                )
+            })
+            .ok_or_else(|| "This terminal action belongs to an earlier Atlas view.".to_owned())?;
+        Ok::<_, String>((launcher, authorization))
     };
     drop(authorize()?);
     let bundled = terminal::Bundled::inspect()?;
@@ -1179,26 +971,6 @@ fn terminal_action(
         }
         _ => unreachable!(),
     }
-}
-
-#[cfg(target_os = "macos")]
-pub(crate) fn owns_attachment(window: &WebviewWindow, instance: &str, token: &str) -> bool {
-    let desktop = window.state::<Desktop>();
-    lock(&desktop.staged_setup.documents)
-        .get(window.label())
-        .is_some_and(|doc| doc.instance == instance && doc.token.as_deref() == Some(token))
-}
-
-pub(crate) fn owns_document(window: &WebviewWindow, instance: &str, token: &str) -> bool {
-    let desktop = window.state::<Desktop>();
-    let origin = window.url().ok().map(|url| url.origin());
-    lock(&desktop.staged_setup.documents)
-        .get(window.label())
-        .is_some_and(|doc| {
-            doc.instance == instance
-                && doc.token.as_deref() == Some(token)
-                && origin.as_ref() == Some(&doc.origin)
-        })
 }
 
 #[cfg(test)]
@@ -1256,31 +1028,5 @@ mod tests {
         setup.queue_broadcast(enqueue);
         setup.queue_broadcast(enqueue);
         assert_eq!(queued.get(), 2);
-    }
-
-    #[test]
-    fn settings_ack_applies_only_to_the_current_request_and_document() {
-        let setup = StagedSetup::default();
-        for label in ["first", "second"] {
-            lock(&setup.documents).insert(
-                label.into(),
-                Document {
-                    instance: "current".into(),
-                    origin: Url::parse("http://127.0.0.1:4210").unwrap().origin(),
-                    token: Some(format!("token-{label}")),
-                    settings_request: Some(SettingsRequest {
-                        id: 2,
-                        destination: crate::settings::Destination::Terminal,
-                    }),
-                },
-            );
-        }
-        let pending = |label: &str| lock(&setup.documents)[label].settings_request.is_some();
-        setup.ack_settings("first", "token-first", 1);
-        setup.ack_settings("first", "old-document", 2);
-        assert!(pending("first"));
-        setup.ack_settings("first", "token-first", 2);
-        assert!(!pending("first"));
-        assert!(pending("second"));
     }
 }

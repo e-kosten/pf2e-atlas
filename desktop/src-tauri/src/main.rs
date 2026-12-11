@@ -12,6 +12,7 @@ mod mac_history;
 mod mac_opening_cover;
 mod opening;
 mod process;
+mod product_document;
 mod settings;
 mod setup_jobs;
 #[cfg(all(debug_assertions, target_os = "macos"))]
@@ -67,6 +68,7 @@ struct Desktop {
     operation: Mutex<()>,
     updates: updates::Updates,
     staged_setup: staged_setup::StagedSetup,
+    product_documents: product_document::ProductDocuments,
     launcher: Mutex<Option<Launcher>>,
     setup_jobs: setup_jobs::SetupJobs,
     links: Mutex<VecDeque<String>>,
@@ -515,7 +517,8 @@ fn on_launcher_exit(app: &AppHandle, pid: u32) {
         return;
     }
     launcher.take();
-    desktop.staged_setup.clear_documents();
+    desktop.product_documents.clear();
+    desktop.staged_setup.reset_reference();
     desktop.recovery.store(true, Ordering::Release);
     drop(launcher);
     updates::clear_selection(app);
@@ -641,7 +644,9 @@ fn refresh_product(app: &AppHandle, semantic_only: bool) {
         return;
     };
     for window in app.webview_windows().into_values() {
-        if desktop.staged_setup.has_document(window.label(), &instance)
+        if desktop
+            .product_documents
+            .has_document(window.label(), &instance)
             && window.url().is_ok_and(|url| url.origin() == origin)
         {
             let detail = if semantic_only { "'semantic'" } else { "null" };
@@ -685,7 +690,9 @@ fn hide_bootstrap_after_delivery(app: &AppHandle) {
         #[cfg(windows)]
         if !current_product(app).is_ok_and(|(_, instance)| {
             app.webview_windows().into_values().any(|view| {
-                desktop.staged_setup.attached_to(view.label(), &instance)
+                desktop
+                    .product_documents
+                    .attached_to(view.label(), &instance)
                     && view.is_visible().unwrap_or(false)
             })
         }) {
@@ -719,7 +726,7 @@ fn open_missing_product(app: &AppHandle, route: &str) -> Result<(), String> {
                 if current == instance
                     && !app.webview_windows().keys().any(|label| {
                         app.state::<Desktop>()
-                            .staged_setup
+                            .product_documents
                             .attached_to(label, &current)
                     })
                 {
@@ -772,7 +779,9 @@ fn product_view(window: &WebviewWindow, base: &Url, instance: &str) -> bool {
     let desktop = window.state::<Desktop>();
     window.label() != settings::WINDOW
         && (window.label() != opening::PRIMARY || lock(&desktop.primary).is_product())
-        && desktop.staged_setup.attached_to(window.label(), instance)
+        && desktop
+            .product_documents
+            .attached_to(window.label(), instance)
         && window.url().is_ok_and(|url| url.origin() == base.origin())
 }
 
@@ -860,7 +869,7 @@ fn build_product(
         (1210.0, 830.0)
     };
     desktop
-        .staged_setup
+        .product_documents
         .attach_window(app, &label, &base, instance)?;
     let dark = appearance::product_dark(app);
     let window = opening::with_cover(
@@ -889,7 +898,7 @@ fn build_product(
     })
     .build()
     .map_err(display)
-    .inspect_err(|_| desktop.staged_setup.detach_window(&label))?;
+    .inspect_err(|_| desktop.product_documents.detach_window(&label))?;
     zoom::apply(&window);
     #[cfg(windows)]
     let placement = current_product(app).and_then(|(_, current)| {
@@ -916,7 +925,7 @@ fn build_product(
     });
     if let Err(error) = placement {
         let _ = destroy_window(&window);
-        desktop.staged_setup.detach_window(&label);
+        desktop.product_documents.detach_window(&label);
         return Err(error);
     }
     Ok(window)
@@ -1325,7 +1334,7 @@ fn main() {
                 #[cfg(windows)]
                 let interrupted_delivery = windows_tabs::forget(app, window.label());
                 let desktop = app.state::<Desktop>();
-                desktop.staged_setup.detach_window(window.label());
+                desktop.product_documents.detach_window(window.label());
                 lock(&desktop.presented_bootstrap).remove(window.label());
                 lock(&desktop.bootstrap_jobs).commit(window.label(), false);
                 if window.label() == opening::PRIMARY {

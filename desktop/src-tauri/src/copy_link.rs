@@ -4,7 +4,7 @@ use atlas_desktop_protocol::EntityLink;
 use tauri::{AppHandle, Manager, WebviewWindow};
 use tauri_plugin_clipboard_manager::ClipboardExt;
 
-use crate::{Desktop, current_product, display, lock, product_view, staged_setup};
+use crate::{Desktop, current_product, display, lock, product_document, product_view};
 
 #[derive(Default)]
 pub struct CopyMenu(Mutex<MenuState>);
@@ -46,7 +46,7 @@ fn document(
     #[cfg(target_os = "macos")]
     let current = Some(url.clone());
     if url.origin() != base.origin()
-        || !staged_setup::owns_document(window, &instance, token)
+        || !product_document::owns_document(window, &instance, token)
         || (require_current_route && !current.is_some_and(|url| url.as_str() == route))
     {
         return Err("This link belongs to an earlier Atlas view.".into());
@@ -249,5 +249,5 @@ pub fn page_load(window: WebviewWindow, payload: tauri::webview::PageLoadPayload
         crate::windows_tabs::forget(window.app_handle(), window.label());
         invalidate(window.app_handle(), window.label(), true);
     }
-    staged_setup::page_load(window, payload);
+    product_document::page_load(window, payload);
 }
