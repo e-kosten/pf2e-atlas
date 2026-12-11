@@ -12,7 +12,7 @@ import type { GraphContents } from "./progressionGraphModel";
 import { useProgressionGraph } from "./progressionGraphSession";
 import {
   recordProgressionRoot,
-  type ProgressionOverview,
+  type ProgressionGraphRootRead,
 } from "./recordExploreQueries";
 import { rootNavigation } from "./useReferenceReading";
 
@@ -41,27 +41,19 @@ function response(request: ProgressionRequest, result: ProgressionView["result"]
   } satisfies ProgressionView;
 }
 
-function graphOverview(result: Partial<ProgressionOverview["result"]> = {}) {
+function graphRoot(prerequisites: ProgressionRequirementView[] = []) {
   return {
     record: { navigation: subject, title: "Subject record" },
     artifact_generation: detail.artifact_generation,
     result: {
-      kind: "overview",
-      prerequisites: [],
-      required_by: { entries: [] },
-      ancestry_feat_pools: [],
-      access_pools: [],
-      available_through: {
-        access_providers: { entries: [], next_offset: null },
-        ancestry_routes: { entries: [] },
-      },
-
-      ...result,
+      kind: "graph_root",
+      workspace_header: { has_progression: true },
+      prerequisites,
     },
-  } satisfies ProgressionOverview;
+  } satisfies ProgressionGraphRootRead;
 }
 
-function runGraph(overview: ProgressionOverview) {
+function runGraph(recordRoot: ProgressionGraphRootRead) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   function Wrapper({ children }: { children: ReactNode }) {
     return <QueryClientProvider client={client}>{children}</QueryClientProvider>;
@@ -72,7 +64,7 @@ function runGraph(overview: ProgressionOverview) {
         {
           kind: "record",
           detail: recordProgressionRoot(detail),
-          overview,
+          recordRoot,
           incomingSettled: true,
         },
         "visit",
@@ -119,12 +111,9 @@ it("continues reading the same entry's rows while its drawn connection is open",
     navigation: subject,
     children: [],
   } satisfies ProgressionRequirementView;
-  const overview = graphOverview({
-    prerequisites: [
-      { ...subjectRequirement, label: "Prerequisite record", navigation: prerequisite },
-    ],
-    required_by: { entries: [], next_offset: 12 },
-  });
+  const root = graphRoot([
+    { ...subjectRequirement, label: "Prerequisite record", navigation: prerequisite },
+  ]);
   let releasePage!: () => void;
   const pageGate = new Promise<void>((resolve) => {
     releasePage = resolve;
@@ -135,6 +124,12 @@ it("continues reading the same entry's rows while its drawn connection is open",
       request.record_key !== subject.record_key
     )
       return emptyBranch(request);
+    if (request.read.offset === 0) {
+      return response(request, {
+        kind: "required_by",
+        page: { entries: [], next_offset: 12 },
+      });
+    }
     await pageGate;
     return response(request, {
       kind: "required_by",
@@ -152,7 +147,7 @@ it("continues reading the same entry's rows while its drawn connection is open",
       },
     });
   });
-  const graph = runGraph(overview);
+  const graph = runGraph(root);
   try {
     await waitFor(() =>
       expect(graph.result.current.frame?.layout.edges).toHaveLength(1),
@@ -239,7 +234,7 @@ it("keeps the exact undrawn offer and retries its target requirements locally", 
     }
     return emptyBranch(request);
   });
-  const graph = runGraph(graphOverview());
+  const graph = runGraph(graphRoot());
   try {
     await waitFor(() =>
       expect(graph.result.current.inspection.get("down")?.rows).toHaveLength(2),

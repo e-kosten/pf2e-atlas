@@ -16336,6 +16336,20 @@
           },
           {
             "properties": {
+              "kind": {
+                "enum": [
+                  "graph_root"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
               "exclude_archetype_offers": {
                 "type": "boolean"
               },
@@ -16675,6 +16689,31 @@
               }
             },
             "required": [
+              "prerequisites",
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "graph_root"
+                ],
+                "type": "string"
+              },
+              "prerequisites": {
+                "items": {
+                  "$ref": "#/components/schemas/ProgressionRequirementView"
+                },
+                "type": "array"
+              },
+              "workspace_header": {
+                "$ref": "#/components/schemas/ProgressionWorkspaceHeaderView"
+              }
+            },
+            "required": [
+              "workspace_header",
               "prerequisites",
               "kind"
             ],

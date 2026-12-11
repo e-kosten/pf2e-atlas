@@ -122,6 +122,17 @@ function overview(
   });
 }
 
+function graphRoot(
+  request: ProgressionRequest,
+  prerequisites: ProgressionRequirementView[] = [],
+) {
+  return response(request, {
+    kind: "graph_root",
+    workspace_header: { has_progression: true },
+    prerequisites,
+  });
+}
+
 function ReadAction() {
   const openProgression = useContext(OpenRecordProgression);
   return <button onClick={openProgression}>Progression</button>;
@@ -174,6 +185,8 @@ beforeEach(() => {
 function setupGraph(incoming: ProgressionPathEntryView[] = []) {
   getProgression.mockImplementation(async (request: ProgressionRequest) => {
     switch (request.read.kind) {
+      case "graph_root":
+        return graphRoot(request, incoming.length ? [] : [alternatives]);
       case "prerequisites":
         return response(request, { kind: "prerequisites", prerequisites: [] });
       case "required_by":
@@ -379,19 +392,24 @@ it("keeps the mounted List while a cold Graph layout is prepared", async () => {
       await pending;
       return originalMeasure(...args);
     });
-  getProgression.mockImplementation(async (request: ProgressionRequest) =>
-    request.read.kind === "overview"
-      ? overview(request, { prerequisites: [alternatives] })
-      : request.read.kind === "prerequisites"
-        ? response(request, { kind: "prerequisites", prerequisites: [] })
-        : request.read.kind === "graph"
-          ? response(request, {
-              ...request.read,
-              subject: { kind: "record", record_key: request.record_key },
-              page: { links: [], dependents: [] },
-            })
-          : response(request, { kind: "required_by", page: { entries: [] } }),
-  );
+  getProgression.mockImplementation(async (request: ProgressionRequest) => {
+    switch (request.read.kind) {
+      case "overview":
+        return overview(request, { prerequisites: [alternatives] });
+      case "graph_root":
+        return graphRoot(request, [alternatives]);
+      case "prerequisites":
+        return response(request, { kind: "prerequisites", prerequisites: [] });
+      case "graph":
+        return response(request, {
+          ...request.read,
+          subject: { kind: "record", record_key: request.record_key },
+          page: { links: [], dependents: [] },
+        });
+      default:
+        return response(request, { kind: "required_by", page: { entries: [] } });
+    }
+  });
 
   try {
     setup(speaker.record_key);
@@ -412,6 +430,11 @@ it("keeps the mounted List while a cold Graph layout is prepared", async () => {
     expect(item).not.toBeInTheDocument();
     expect(
       getProgression.mock.calls.filter(([request]) => request.read.kind === "overview"),
+    ).toHaveLength(1);
+    expect(
+      getProgression.mock.calls.filter(
+        ([request]) => request.read.kind === "graph_root",
+      ),
     ).toHaveLength(1);
   } finally {
     release();

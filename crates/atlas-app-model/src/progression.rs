@@ -40,6 +40,7 @@ pub enum ProgressionRead {
     },
     Family {},
     Prerequisites {},
+    GraphRoot {},
     RequiredBy {
         offset: usize,
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
@@ -80,6 +81,7 @@ impl ProgressionRead {
             Self::Overview { .. }
             | Self::Family {}
             | Self::Prerequisites {}
+            | Self::GraphRoot {}
             | Self::AvailableThrough { .. } => 0,
         }
     }
@@ -633,6 +635,10 @@ pub enum ProgressionResult {
         contents: ProgressionFamilyView,
     },
     Prerequisites {
+        prerequisites: Vec<ProgressionRequirementView>,
+    },
+    GraphRoot {
+        workspace_header: ProgressionWorkspaceHeaderView,
         prerequisites: Vec<ProgressionRequirementView>,
     },
     RequiredBy {

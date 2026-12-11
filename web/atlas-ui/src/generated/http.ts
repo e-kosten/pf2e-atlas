@@ -6116,6 +6116,8 @@ export type ProgressionRead = {
 } | {
   kind: 'prerequisites';
 } | {
+  kind: 'graph_root';
+} | {
   exclude_archetype_offers?: boolean;
   kind: 'required_by';
   /** @minimum 0 */
@@ -6166,6 +6168,10 @@ export type ProgressionResult = ProgressionOverviewView & {
 } | {
   kind: 'prerequisites';
   prerequisites: ProgressionRequirementView[];
+} | {
+  kind: 'graph_root';
+  prerequisites: ProgressionRequirementView[];
+  workspace_header: ProgressionWorkspaceHeaderView;
 } | {
   kind: 'required_by';
   page: ProgressionPageView;
