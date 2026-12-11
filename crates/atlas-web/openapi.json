@@ -15695,6 +15695,10 @@
           },
           "route": {
             "$ref": "#/components/schemas/ProgressionPathAccessView"
+          },
+          "skill_training": {
+            "$ref": "#/components/schemas/ProgressionSkillTrainingView",
+            "description": "Compact presentation for outgoing fixed skill grants."
           }
         },
         "required": [
@@ -16935,6 +16939,21 @@
             "type": "object"
           }
         ]
+      },
+      "ProgressionSkillTrainingView": {
+        "properties": {
+          "rank_label": {
+            "type": "string"
+          },
+          "skill_name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "skill_name",
+          "rank_label"
+        ],
+        "type": "object"
       },
       "ProgressionSubjectRead": {
         "oneOf": [

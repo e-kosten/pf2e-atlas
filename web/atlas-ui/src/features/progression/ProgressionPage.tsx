@@ -14,6 +14,7 @@ import {
   useLayoutEffect,
   useRef,
   useState,
+  type ComponentProps,
   type MouseEvent,
   type ReactNode,
 } from "react";
@@ -49,10 +50,12 @@ import {
 import {
   isProgressionBackEntry,
   progressionOpener,
+  progressionPreferredMode,
   progressionVisitKey,
   progressionVisitQueryOptions,
   retainProgressionVisit,
   scopeProgressionVisit,
+  setProgressionPreferredMode,
 } from "../../shared/records/progressionVisit";
 import {
   ProgressionModeControl,
@@ -62,6 +65,7 @@ import { ProgressionError } from "../../shared/records/ProgressionError";
 import { RecordProgression } from "../../shared/records/RecordProgression";
 import { useReferenceRecordNavigation } from "../../shared/records/ReferenceHelp";
 import { ReferenceHelpHost } from "../../shared/records/ReferenceHelpHost";
+import { useRecordPreview } from "../../shared/records/useRecordPreview";
 import {
   progressionNeedsReload,
   prepareProgressionList,
@@ -81,6 +85,7 @@ import {
   ProgressionPreparationStatus,
   type SubjectActivation,
 } from "../../shared/records/ProgressionSubjectLink";
+import { AddToRecordButton } from "../record-actions/AddToRecordButton";
 import { DirectoryHeader } from "../../shared/ui/pages/EntityIndexPage";
 import { ProgressionFinder, type FinderBookmark } from "./ProgressionFinder";
 import { RequirementProgression } from "./RequirementProgression";
@@ -291,8 +296,10 @@ export function ProgressionPage() {
   const content = useRef<HTMLDivElement>(null);
   const finderRegion = useRef<HTMLElement>(null);
   const serial = useRef({ request: 0 });
+  const committingMode = useRef<number>(undefined);
   const [intentRevision, setIntentRevision] = useState(0);
   const beginIntent = useCallback(() => {
+    committingMode.current = undefined;
     const next = ++serial.current.request;
     setIntentRevision(next);
     return next;
@@ -309,7 +316,6 @@ export function ProgressionPage() {
     SubjectActivation & { entry: string; failed?: true; refresh?: boolean }
   >();
   const [modeSwitch, setModeSwitch] = useState<ModeSwitch>();
-  const committingMode = useRef<number>(undefined);
   const surfaceKey = JSON.stringify([
     surfaceEntry,
     generation,
@@ -482,15 +488,34 @@ export function ProgressionPage() {
     cancelActivation();
     void reload();
   };
+  useLayoutEffect(
+    () => () => {
+      committingMode.current = undefined;
+    },
+    [generation, rejected, tab?.activation, tab?.active],
+  );
+
   const commitMode = useCallback(
-    (mode: ProgressionMode) => {
+    async (request: ModeRequest) => {
       if (!active) return;
-      void router.navigate({
-        ...progressionDestination(active.subject, mode),
+      const destination = progressionDestination(active.subject, request.mode);
+      const expectedHref = destinationHref(destination);
+      await router.navigate({
+        ...destination,
         replace: true,
         resetScroll: false,
         state: (state) => ({ ...state, atlasProgressionVisit: visit }),
       });
+      const committed = router.state.location;
+      if (
+        committingMode.current === request.intent &&
+        committed.href === expectedHref &&
+        committed.state.atlasProgressionVisit === visit &&
+        router.latestLocation.state.__TSR_key === committed.state.__TSR_key &&
+        canFocusTabElement(content.current)
+      ) {
+        setProgressionPreferredMode(router, request.mode);
+      }
     },
     [active, router, visit],
   );
@@ -507,7 +532,7 @@ export function ProgressionPage() {
       }
       committingMode.current = request.intent;
       request.rememberScroll();
-      commitMode(request.mode);
+      void commitMode(request);
     },
     [commitMode],
   );
@@ -748,10 +773,21 @@ export function ProgressionPage() {
     );
   }
 
+  function subjectFrame(viewControl: ReactNode, body: ReactNode) {
+    return (
+      <div className="progression-page__detail" data-mode={workspaceMode.mode}>
+        {subjectHeader(viewControl)}
+        <div className="progression-page__main" ref={content}>
+          {body}
+        </div>
+      </div>
+    );
+  }
+
   return (
     <ProgressionActivation
       value={{
-        mode: currentMode ?? route.state.atlasProgressionResultsMode,
+        mode: finderOpen ? progressionPreferredMode(router) : currentMode,
         pending: livePending,
         activate: (intent) => void prepare(intent),
         cancel: cancelActivation,
@@ -795,8 +831,11 @@ export function ProgressionPage() {
               aria-label="Find a progression subject"
               ref={finderRegion}
             >
-              <ProgressionFinder
-                key={resultsVisit}
+              <ProgressionFinderReader
+                key={JSON.stringify([resultsVisit, generation])}
+                fallbackFocus={() =>
+                  finderRegion.current?.querySelector<HTMLInputElement>("input")
+                }
                 generation={generation}
                 criteria={results}
                 getBookmark={getBookmark}
@@ -814,7 +853,7 @@ export function ProgressionPage() {
             </section>
           )}
           {!rejected && subject && !active && !root.isError && (
-            <div className="progression-page__main progression-page__detail">
+            <div className="progression-page__detail" data-mode={workspaceMode.mode}>
               <ProgressionSubjectHeader
                 heading={heading}
                 breadcrumb={breadcrumb}
@@ -834,30 +873,26 @@ export function ProgressionPage() {
           )}
           {!rejected && active && (
             <ReferenceHelpHost generation={active.generation}>
-              <div
-                className="progression-page__main progression-page__detail"
-                ref={content}
-                key={visit}
-              >
-                {active.kind === "record" ? (
-                  <RecordProgressionWorkspace
-                    detail={active.detail}
-                    visit={visit}
-                    transition={workspaceMode}
-                    onReload={onReload}
-                    header={subjectHeader}
-                  />
-                ) : (
-                  <RequirementProgression
-                    generation={active.generation}
-                    overview={active.overview}
-                    visit={visit}
-                    transition={workspaceMode}
-                    onReload={onReload}
-                    header={subjectHeader}
-                  />
-                )}
-              </div>
+              {active.kind === "record" ? (
+                <RecordProgressionWorkspace
+                  key={visit}
+                  detail={active.detail}
+                  visit={visit}
+                  transition={workspaceMode}
+                  onReload={onReload}
+                  frame={subjectFrame}
+                />
+              ) : (
+                <RequirementProgression
+                  key={visit}
+                  generation={active.generation}
+                  overview={active.overview}
+                  visit={visit}
+                  transition={workspaceMode}
+                  onReload={onReload}
+                  frame={subjectFrame}
+                />
+              )}
             </ReferenceHelpHost>
           )}
         </div>
@@ -866,18 +901,38 @@ export function ProgressionPage() {
   );
 }
 
+function ProgressionFinderReader({
+  fallbackFocus,
+  ...props
+}: ComponentProps<typeof ProgressionFinder> & {
+  fallbackFocus: () => HTMLElement | null | undefined;
+}) {
+  const preview = useRecordPreview(undefined, props.generation);
+  return (
+    <ReferenceHelpHost
+      generation={props.generation}
+      recordPreview={{ preview, fallbackFocus }}
+      recordActions={(record) => (
+        <AddToRecordButton recordKey={record.record_key} record={record} />
+      )}
+    >
+      <ProgressionFinder {...props} />
+    </ReferenceHelpHost>
+  );
+}
+
 function RecordProgressionWorkspace({
   detail,
   visit,
   transition,
   onReload,
-  header,
+  frame,
 }: {
   detail: ProgressionRecordRoot;
   visit: string;
   transition: WorkspaceProgressionMode;
   onReload: () => void;
-  header?: (viewControl: ReactNode) => ReactNode;
+  frame: (viewControl: ReactNode, body: ReactNode) => ReactNode;
 }) {
   const onReference = useReferenceRecordNavigation();
   if (!onReference) return null;
@@ -887,7 +942,7 @@ function RecordProgressionWorkspace({
       onReference={onReference}
       onReload={onReload}
       reloadLabel="Refresh reference data"
-      workspace={{ visit, transition, header }}
+      workspace={{ visit, transition, frame }}
     />
   );
 }
@@ -951,7 +1006,6 @@ function ProgressionSubjectHeader({
             state={{
               atlasProgressionResultsVisit: crypto.randomUUID(),
               atlasProgressionResultsOrigin: resultsOrigin,
-              atlasProgressionResultsMode: mode,
             }}
             resetScroll={false}
             ref={breadcrumb}

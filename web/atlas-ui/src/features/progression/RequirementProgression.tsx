@@ -65,14 +65,14 @@ export function RequirementProgression({
   visit,
   transition,
   onReload,
-  header,
+  frame,
 }: {
   generation: string;
   overview: RequirementOverview;
   visit: string;
   transition: WorkspaceProgressionMode;
   onReload: () => void;
-  header: (viewControl: React.ReactNode) => React.ReactNode;
+  frame: (viewControl: React.ReactNode, body: React.ReactNode) => React.ReactNode;
 }) {
   const router = useAtlasRouter();
   const client = useQueryClient();
@@ -129,16 +129,14 @@ export function RequirementProgression({
     });
   }
 
-  return (
+  return frame(
+    <ProgressionModeControl
+      mode={mode}
+      pending={pending}
+      onChange={changeView}
+      onCancel={transition.cancel}
+    />,
     <div className="record-progression__view" data-mode={mode} ref={surface}>
-      {header(
-        <ProgressionModeControl
-          mode={mode}
-          pending={pending}
-          onChange={changeView}
-          onCancel={transition.cancel}
-        />,
-      )}
       {error != null && (
         <ProgressionError
           error={error}
@@ -211,7 +209,7 @@ export function RequirementProgression({
           />
         </Suspense>
       )}
-    </div>
+    </div>,
   );
 }
 

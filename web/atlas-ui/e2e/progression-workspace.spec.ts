@@ -245,6 +245,7 @@ test("reads complete ancestry and archetype groups and jumps by heading", async 
 
 test("returning from archetype rules restores the opener on the Results page", async ({
   page,
+  context,
 }) => {
   await page.goto("/characters/progression");
   await page.getByRole("button", { name: "Classes", exact: true }).click();
@@ -256,14 +257,36 @@ test("returning from archetype rules restores the opener on the Results page", a
     name: "Read Avenger (Class Archetype) archetype rules",
     exact: true,
   });
+  await expect(page).toHaveURL(/browse=archetypes$/);
+  const directory = page.url();
   await rules.focus();
   await page.keyboard.press("Enter");
-  await expect(page).toHaveURL(/\/records\//);
-  await page.goBack();
+  const drawer = page.getByRole("dialog");
+  await expect(drawer).toBeVisible();
+  await expect(page).toHaveURL(directory);
+  await expect
+    .poll(() =>
+      drawer.evaluate((node) => node.contains(node.ownerDocument.activeElement)),
+    )
+    .toBe(true);
+  await page.keyboard.press("Escape");
+  await expect(drawer).toBeHidden();
   await expect(
     page.getByRole("heading", { name: "Progression", level: 1 }),
   ).toBeVisible();
   await expect(rules).toBeFocused();
+  const target = new URL((await rules.getAttribute("href"))!, directory);
+  const [native] = await Promise.all([
+    context.waitForEvent("page"),
+    rules.click({ modifiers: ["ControlOrMeta"] }),
+  ]);
+  try {
+    await expect(native).toHaveURL(target.href);
+    await expect(page).toHaveURL(directory);
+    await expect(drawer).toHaveCount(0);
+  } finally {
+    await native.close();
+  }
 });
 
 test("keeps Results visible until a typed graph is ready", async ({ page }) => {
@@ -539,6 +562,9 @@ test("browses a complete printed class feat level and preserves it after reading
   const results = page.getByRole("list", { name: "Progression subjects" });
   const rulesLink = results.getByRole("link", { name: "Read Summoner class rules" });
   await rulesLink.click();
+  const drawer = page.getByRole("dialog");
+  await expect(drawer).toBeVisible();
+  await drawer.getByRole("link", { name: "Open reference full page" }).click();
   await expect(page).toHaveURL(/\/records\//);
   await page.goBack();
   await expect(
@@ -1156,6 +1182,132 @@ test("a native Results link retains the same mode as primary activation", async 
   } finally {
     await native.close();
   }
+});
+
+test("remembers an explicit List switch across browser Back to older Graph results", async ({
+  page,
+  context,
+}) => {
+  await page.goto("/characters/progression?browse=archetypes");
+  await page.getByRole("link", { name: "Starlit Sentinel", exact: true }).click();
+  const mode = page.getByRole("radiogroup", { name: "Progression view" });
+  await expect(mode.getByRole("radio", { name: "List" })).toBeChecked();
+  await page.getByText("Graph", { exact: true }).click();
+  await expect(page).toHaveURL(/view=graph/);
+  await page.getByRole("link", { name: "Back to results", exact: true }).click();
+  const medic = page.getByRole("link", { name: "Medic", exact: true });
+  await expect(medic).toHaveAttribute("href", /view=graph/);
+  await medic.click();
+  await expect(mode.getByRole("radio", { name: "Graph" })).toBeChecked();
+  await page.getByText("List", { exact: true }).click();
+  await expect(page).toHaveURL(/view=list/);
+
+  await page.goBack();
+  const ritualist = page.getByRole("link", { name: "Ritualist", exact: true });
+  await expect(ritualist).toHaveAttribute("href", /view=list/);
+  await page.goForward();
+  await expect(mode.getByRole("radio", { name: "List" })).toBeChecked();
+  await page.getByRole("link", { name: "Back to results", exact: true }).click();
+  await expect(ritualist).toHaveAttribute("href", /view=list/);
+  const other = await context.newPage();
+  try {
+    await other.goto("/characters/progression?browse=archetypes");
+    await expect(
+      other.getByRole("link", { name: "Ritualist", exact: true }),
+    ).toHaveAttribute("href", /record=[^&]+$/);
+  } finally {
+    await other.close();
+  }
+});
+
+test("does not carry a pending rules drawer into another Progression visit", async ({
+  page,
+}) => {
+  await page.goto("/characters/progression?browse=archetypes");
+  await page.getByRole("link", { name: "Starlit Sentinel", exact: true }).click();
+  const subject = page.getByRole("heading", {
+    name: "Starlit Sentinel Dedication",
+    level: 1,
+  });
+  await expect(subject).toBeVisible();
+  await page.getByRole("link", { name: "Back to results", exact: true }).click();
+  const release = Promise.withResolvers<void>();
+  await page.route("**/api/records/detail", async (route) => {
+    await release.promise;
+    await route.continue();
+  });
+  const pendingRequest = page.waitForRequest((request) =>
+    request.url().endsWith("/api/records/detail"),
+  );
+  let settled: Promise<unknown> | undefined;
+  try {
+    await page
+      .getByRole("link", { name: "Read Starlit Sentinel archetype rules" })
+      .click();
+    const request = await pendingRequest;
+    settled = Promise.race([
+      page.waitForEvent("requestfinished", {
+        predicate: (finished) => finished === request,
+      }),
+      page.waitForEvent("requestfailed", { predicate: (failed) => failed === request }),
+    ]);
+    await page.goBack();
+    await expect(subject).toBeVisible();
+  } finally {
+    release.resolve();
+    await settled;
+  }
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await page.goForward();
+  await expect(
+    page.getByRole("link", { name: "Read Starlit Sentinel archetype rules" }),
+  ).toBeVisible();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+});
+
+test("groups class skill grants and keeps distinct ancestry evidence available", async ({
+  page,
+}) => {
+  await page.goto("/characters/progression?record=classes%3AY5GsHqzCzJlKka6x");
+  const training = page.getByRole("region", { name: "Skill training", exact: true });
+  await expect(training.getByRole("link")).toHaveText([
+    "Arcana",
+    "Nature",
+    "Occultism",
+    "Religion",
+  ]);
+  await expect(training.getByText("Grants skill rank")).toHaveCount(0);
+  await training.getByRole("link", { name: "Trained in Occultism" }).click();
+  await expect(
+    page.getByRole("heading", { name: "Trained in Occultism", level: 1 }),
+  ).toBeVisible();
+
+  await page.goto("/characters/progression?record=backgrounds%3A0FgYkkKv9u8zxWiO");
+  await expect(
+    training.getByRole("link", { name: "Trained in Dreamlands Lore" }),
+  ).toHaveText("Dreamlands Lore");
+  await expect(training.getByRole("link", { name: "Trained in Diplomacy" })).toHaveText(
+    "Diplomacy",
+  );
+
+  await page.goto("/characters/progression?q=Irriseni%20Ice-Witch");
+  await page.getByRole("link", { name: "Irriseni Ice-Witch", exact: true }).click();
+  const access = page.getByRole("region", { name: "Ancestry access", exact: true });
+  await expect(access.getByText(/Level 13/)).toBeVisible();
+  await expect(
+    access.getByRole("link", { name: "Read Human", exact: true }),
+  ).toBeVisible();
+  const traitSource = access.getByRole("link", { name: "Feat trait source" });
+  await expect(traitSource).toBeHidden();
+  await access.getByText("Sources", { exact: true }).click();
+  await expect(traitSource).toBeVisible();
+  await expect(
+    access.getByRole("link", { name: "Ancestry access source" }),
+  ).toBeVisible();
+  await traitSource.click();
+  await expect(page.getByRole("dialog")).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(traitSource).toBeFocused();
 });
 
 test("prepares an expired default class level before leaving Results", async ({

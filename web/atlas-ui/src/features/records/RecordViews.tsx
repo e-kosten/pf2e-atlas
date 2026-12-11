@@ -185,7 +185,10 @@ function RecordViewContent({
   return (
     <>
       <main className="record-view">
-        <DocumentPagePane layout={recordLayout(detail.data?.presentation)}>
+        <DocumentPagePane
+          layout={recordLayout(detail.data?.presentation)}
+          pending={!detail.data && detail.isLoading}
+        >
           <RecordDetailPane
             sectionLanding={route.section}
             onJournalPage={openJournalPage}
