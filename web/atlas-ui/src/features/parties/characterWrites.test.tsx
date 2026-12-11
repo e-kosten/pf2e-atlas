@@ -1,4 +1,4 @@
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { QueryClient, QueryClientProvider, useQuery } from "@tanstack/react-query";
 import {
   cleanup,
   fireEvent,
@@ -13,6 +13,7 @@ import { AtlasApiError } from "../../api/apiError";
 import type { CharacterSheetView } from "../../generated/atlas";
 import { RouterTestContext } from "../../test/router";
 import { CharacterEditor } from "./CharacterEditor";
+import { refreshCharacters } from "./characterQueries";
 import { CharacterPicker } from "./CharacterPicker";
 import { EncounterPcAdd } from "./EncounterPcAdd";
 import { PathbuilderImport } from "./PathbuilderImport";
@@ -62,6 +63,61 @@ beforeEach(() => {
   api.getParties.mockResolvedValue({ parties: [] });
 });
 afterEach(cleanup);
+
+it.each([
+  { name: "character", headerKey: ["character", "pc"] },
+  { name: "encounter PC", headerKey: ["pc-reference", "encounter", "pc"] },
+])(
+  "waits for the $name revision before refetching saved character children",
+  async ({ headerKey }) => {
+    const { client, wrapper } = setup();
+    let finishHeader!: (revision: number) => void;
+    const updated = new Promise<number>((resolve) => {
+      finishHeader = resolve;
+    });
+    const readHeader = vi
+      .fn<() => Promise<number>>()
+      .mockResolvedValueOnce(1)
+      .mockReturnValueOnce(updated);
+    const readSheet = vi.fn(async (revision: number) => revision);
+    const readDetails = vi.fn(async (revision: number) => revision);
+
+    function Reader() {
+      const revision = useQuery({ queryKey: headerKey, queryFn: readHeader }).data;
+      const sheet = useQuery({
+        queryKey: ["character-sheet", "pc", revision],
+        queryFn: () => readSheet(revision!),
+        enabled: revision !== undefined,
+      });
+      const details = useQuery({
+        queryKey: ["character-import-details", "pc", revision],
+        queryFn: () => readDetails(revision!),
+        enabled: revision !== undefined,
+      });
+      return (
+        <div>
+          Sheet {sheet.data}, details {details.data}
+        </div>
+      );
+    }
+
+    render(<Reader />, { wrapper });
+    await screen.findByText("Sheet 1, details 1");
+    const refresh = refreshCharacters(client);
+    try {
+      await waitFor(() => expect(readHeader).toHaveBeenCalledTimes(2));
+      expect(screen.getByText("Sheet 1, details 1")).toBeVisible();
+      expect(readSheet.mock.calls).toEqual([[1]]);
+      expect(readDetails.mock.calls).toEqual([[1]]);
+    } finally {
+      finishHeader(2);
+      await refresh;
+    }
+    await screen.findByText("Sheet 2, details 2");
+    expect(readSheet.mock.calls).toEqual([[1], [2]]);
+    expect(readDetails.mock.calls).toEqual([[1], [2]]);
+  },
+);
 
 it("reviews the latest party revision without discarding an inline character draft", async () => {
   api.createCharacter
