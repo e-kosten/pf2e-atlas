@@ -159,9 +159,9 @@ mod list;
 pub use character_sheet::*;
 mod pc_reference;
 pub use pc_reference::{
-    EncounterPcAssociation, EncounterPcReferenceView, PathbuilderPreviewRequest,
-    PathbuilderPreviewView, PcAbilitySectionView, PcAbilitySelection, PcAbilityView,
-    PcReferenceView, SavePathbuilderPcRequest, SavePcAbilityLinkRequest,
+    EncounterPcAssociation, EncounterPcReferenceView, PathbuilderDraftLinks,
+    PathbuilderPreviewRequest, PathbuilderPreviewView, PcAbilitySectionView, PcAbilitySelection,
+    PcAbilityView, PcReferenceView, SavePathbuilderPcRequest, SavePcAbilityLinkRequest,
     SetEncounterPcReferenceRequest,
 };
 mod party;

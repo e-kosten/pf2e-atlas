@@ -487,7 +487,7 @@ fn ability_by_label<'a>(sections: &'a [PcAbilitySectionView], label: &str) -> &'
 fn imports_reviewed_rule_links_with_party_membership_and_overrides_them_on_refresh() {
     let (_directory, service) = pathbuilder_service();
     let json = pathbuilder_export(7);
-    let draft = service.preview_pathbuilder_pc(&json, None).unwrap();
+    let draft = service.preview_pathbuilder_pc(&json, None, None).unwrap();
     let ability_key = ability_by_label(&draft.sections, "Counterspell")
         .ability_key
         .clone();
@@ -528,7 +528,7 @@ fn imports_reviewed_rule_links_with_party_membership_and_overrides_them_on_refre
     request.rule_links.insert(ability_key, practiced_rule);
     assert!(service.save_pathbuilder_pc(request.clone()).is_err());
     let review = service
-        .preview_pathbuilder_pc(&pathbuilder_export(8), Some(&saved.character_key))
+        .preview_pathbuilder_pc(&pathbuilder_export(8), Some(&saved.character_key), None)
         .unwrap();
     assert!(ability_by_label(&review.sections, "Counterspell").manual);
     let refreshed = service
@@ -596,7 +596,7 @@ fn encounter_import_rejects_unavailable_links_and_commits_valid_choices_once() {
     let (_directory, service) = pathbuilder_service();
     let key = encounter(&service);
     let json = pathbuilder_export(7);
-    let draft = service.preview_pathbuilder_pc(&json, None).unwrap();
+    let draft = service.preview_pathbuilder_pc(&json, None, None).unwrap();
     let ability_key = ability_by_label(&draft.sections, "Counterspell")
         .ability_key
         .clone();
@@ -651,7 +651,9 @@ fn imported_references_refresh_once_across_shared_parties_encounters_and_recover
     use serde_json::json;
     let (directory, service) = pathbuilder_service();
     let export = pathbuilder_export;
-    let draft = service.preview_pathbuilder_pc(&export(7), None).unwrap();
+    let draft = service
+        .preview_pathbuilder_pc(&export(7), None, None)
+        .unwrap();
     assert!(
         ability_by_label(&draft.sections, "Counterspell")
             .record_key
@@ -769,7 +771,7 @@ fn imported_references_refresh_once_across_shared_parties_encounters_and_recover
         )
         .unwrap();
     let refresh_preview = service
-        .preview_pathbuilder_pc(&export(8), Some(&linked.character_key))
+        .preview_pathbuilder_pc(&export(8), Some(&linked.character_key), None)
         .unwrap();
     assert_eq!(
         refresh_preview.character_revision,
@@ -1084,7 +1086,7 @@ fn saved_pathbuilder_sheet_preserves_full_source_and_reads_known_fields_independ
             .unwrap()
             .is_none()
     );
-    let preview = service.preview_pathbuilder_pc(json, None).unwrap();
+    let preview = service.preview_pathbuilder_pc(json, None, None).unwrap();
     let request = SavePathbuilderPcRequest {
         request_id: "full-export".into(),
         json: json.into(),
@@ -1302,7 +1304,7 @@ fn reimport_recovers_one_revision_across_concurrent_submissions_restart_and_arch
     let request = SavePathbuilderPcRequest {
         request_id: "same-reimport".into(),
         expected_artifact_generation: service
-            .preview_pathbuilder_pc(&json, None)
+            .preview_pathbuilder_pc(&json, None, None)
             .unwrap()
             .artifact_generation,
         json,
@@ -1392,7 +1394,7 @@ fn reimport_recovers_one_revision_across_concurrent_submissions_restart_and_arch
 fn legacy_pathbuilder_receipts_replay_without_replacing_the_saved_character() {
     let (directory, service) = pathbuilder_service();
     let json = pathbuilder_export(7);
-    let preview = service.preview_pathbuilder_pc(&json, None).unwrap();
+    let preview = service.preview_pathbuilder_pc(&json, None, None).unwrap();
     let generation = preview.artifact_generation;
     let mut create = SavePathbuilderPcRequest {
         request_id: "old-create".into(),
@@ -1481,7 +1483,11 @@ fn legacy_pathbuilder_receipts_replay_without_replacing_the_saved_character() {
     new_create.request_id = "new-tuple-create".into();
     let mut new_add = add.clone();
     new_add.request_id = "new-tuple-add".into();
-    assert!(restored.preview_pathbuilder_pc(&create.json, None).is_err());
+    assert!(
+        restored
+            .preview_pathbuilder_pc(&create.json, None, None)
+            .is_err()
+    );
     assert_eq!(
         restored
             .save_pathbuilder_pc(new_create)
@@ -1522,7 +1528,7 @@ fn admitted_feats_without_integer_acquisition_remain_linkable_and_keep_raw_level
     export["build"]["feats"][0][3] = serde_json::json!(2.5);
     export["build"]["feats"][1][3] = serde_json::json!(4.0);
     let json = export.to_string();
-    let preview = service.preview_pathbuilder_pc(&json, None).unwrap();
+    let preview = service.preview_pathbuilder_pc(&json, None, None).unwrap();
     let linked = ability_by_label(&preview.sections, "Counterspell")
         .ability_key
         .clone();
@@ -1654,7 +1660,9 @@ fn character_sheet_review_preserves_occurrences_and_detects_same_count_changes()
     };
     let precise = "123456789012345678901234567890.012345678901";
     let original = full_source(&source, precise);
-    let preview = service.preview_pathbuilder_pc(&original, None).unwrap();
+    let preview = service
+        .preview_pathbuilder_pc(&original, None, None)
+        .unwrap();
     let heritage = ability_by_label(&preview.sections, "Test Heritage")
         .ability_key
         .clone();
@@ -1850,7 +1858,7 @@ fn character_sheet_review_preserves_occurrences_and_detects_same_count_changes()
     weapon.remove("qty");
     let incoming = next.to_string();
     let review = service
-        .preview_pathbuilder_pc(&incoming, Some(&saved.character_key))
+        .preview_pathbuilder_pc(&incoming, Some(&saved.character_key), None)
         .unwrap();
     let changes = review.changes.unwrap();
     assert_eq!(changes.retained_corrections, 1);
@@ -1912,7 +1920,7 @@ fn character_progression_orders_levels_and_compares_repeated_feats_across_levels
         ]
     }});
     let preview = service
-        .preview_pathbuilder_pc(&source.to_string(), None)
+        .preview_pathbuilder_pc(&source.to_string(), None, None)
         .unwrap();
     let levels = &preview
         .sheet
@@ -1970,7 +1978,7 @@ fn character_progression_orders_levels_and_compares_repeated_feats_across_levels
         .unwrap();
     source["build"]["feats"].as_array_mut().unwrap().reverse();
     let reordered = service
-        .preview_pathbuilder_pc(&source.to_string(), Some(&saved.character_key))
+        .preview_pathbuilder_pc(&source.to_string(), Some(&saved.character_key), None)
         .unwrap();
     assert!(
         !reordered
@@ -1984,7 +1992,7 @@ fn character_progression_orders_levels_and_compares_repeated_feats_across_levels
     source["build"]["feats"][1][4] = json!("Class Feat · Human Feat 1");
     source["build"]["feats"][3][3] = json!(4);
     let changed = service
-        .preview_pathbuilder_pc(&source.to_string(), Some(&saved.character_key))
+        .preview_pathbuilder_pc(&source.to_string(), Some(&saved.character_key), None)
         .unwrap();
     let changes = changed.changes.unwrap();
     let progression = changes
@@ -2014,7 +2022,7 @@ fn character_inventory_distinguishes_container_metadata_and_retains_zero_and_unk
         "money":{"gp":0,"sp":0}
     }});
     let preview = service
-        .preview_pathbuilder_pc(&source.to_string(), None)
+        .preview_pathbuilder_pc(&source.to_string(), None, None)
         .unwrap();
     let groups = &preview
         .sheet

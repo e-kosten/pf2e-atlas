@@ -13267,6 +13267,31 @@
         ],
         "type": "object"
       },
+      "PathbuilderDraftLinks": {
+        "properties": {
+          "expected_artifact_generation": {
+            "type": "string"
+          },
+          "expected_character_revision": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "rule_links": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/RecordKey"
+            },
+            "propertyNames": {
+              "type": "string"
+            },
+            "type": "object"
+          }
+        },
+        "required": [
+          "rule_links",
+          "expected_artifact_generation"
+        ],
+        "type": "object"
+      },
       "PathbuilderPreviewRequest": {
         "properties": {
           "character_key": {
@@ -13274,6 +13299,9 @@
               "string",
               "null"
             ]
+          },
+          "draft_links": {
+            "$ref": "#/components/schemas/PathbuilderDraftLinks"
           },
           "json": {
             "type": "string"

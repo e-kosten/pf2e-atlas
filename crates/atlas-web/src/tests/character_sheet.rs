@@ -168,7 +168,10 @@ async fn sheet_keeps_specific_proficiencies_and_companion_occurrences_distinct()
         "feats":[],"specials":[],"spellCasters":[]
     }})
     .to_string();
-    let preview = fixture.service.preview_pathbuilder_pc(&raw, None).unwrap();
+    let preview = fixture
+        .service
+        .preview_pathbuilder_pc(&raw, None, None)
+        .unwrap();
     let saved = fixture
         .service
         .save_pathbuilder_pc(SavePathbuilderPcRequest {
@@ -311,7 +314,10 @@ async fn sheet_wire_preserves_layout_roles_and_omits_absent_optional_fields() {
         "weapons":[{"name":"Dagger","attack":0}]
     }})
     .to_string();
-    let preview = fixture.service.preview_pathbuilder_pc(&raw, None).unwrap();
+    let preview = fixture
+        .service
+        .preview_pathbuilder_pc(&raw, None, None)
+        .unwrap();
     let saved = fixture
         .service
         .save_pathbuilder_pc(SavePathbuilderPcRequest {
@@ -1149,7 +1155,7 @@ fn imported_sheet_reads_more_than_one_batch_of_mapped_action_costs() {
     .to_string();
     let preview = fixture
         .service
-        .preview_pathbuilder_pc(&source, None)
+        .preview_pathbuilder_pc(&source, None, None)
         .unwrap();
     let section = preview
         .sheet

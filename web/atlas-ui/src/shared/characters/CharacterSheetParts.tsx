@@ -45,7 +45,11 @@ export function SheetLabel({
   anchorPrefix,
   onRuleTarget,
 }: SheetPresentation & { row: SheetRowView }) {
-  const recordKey = row.ability_key ? links.get(row.ability_key) : row.record_key;
+  const recordKey = row.summary_help
+    ? undefined
+    : row.ability_key
+      ? links.get(row.ability_key)
+      : row.record_key;
   const anchorId = row.occurrence_id
     ? `${anchorPrefix}-${row.occurrence_id}`
     : undefined;
@@ -81,22 +85,26 @@ export function SheetLabel({
       {row.action_cost && (
         <ActionCost fact={{ state: "value", value: row.action_cost }} omitPassive />
       )}
-      {onRuleTarget && row.ability_key && !recordKey && (
-        <Button
-          className="character-sheet__rule-target"
-          aria-label={`Find rule for ${row.label}`}
-          size="small"
-          type="text"
-          icon={<Link2 size={14} />}
-          onClick={(event) =>
-            onRuleTarget({
-              abilityKey: row.ability_key!,
-              opener: event.currentTarget,
-              anchorId,
-            })
-          }
-        />
-      )}
+      {onRuleTarget &&
+        row.ability_key &&
+        !recordKey &&
+        !row.navigation &&
+        !row.summary_help && (
+          <Button
+            className="character-sheet__rule-target"
+            aria-label={`Find rule for ${row.label}`}
+            size="small"
+            type="text"
+            icon={<Link2 size={14} />}
+            onClick={(event) =>
+              onRuleTarget({
+                abilityKey: row.ability_key!,
+                opener: event.currentTarget,
+                anchorId,
+              })
+            }
+          />
+        )}
     </>
   );
 }

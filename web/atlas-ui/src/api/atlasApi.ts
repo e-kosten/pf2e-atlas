@@ -994,9 +994,13 @@ export function applyEncounterRecovery(
   });
 }
 
-export function previewPathbuilderPc(json: string, characterKey?: string) {
+export function previewPathbuilderPc(
+  json: string,
+  characterKey?: string,
+  draftLinks?: import("../generated/atlas").PathbuilderDraftLinks,
+) {
   return http.previewPathbuilderPc(
-    checkRequest({ json, character_key: characterKey }),
+    checkRequest({ json, character_key: characterKey, draft_links: draftLinks }),
     { intent: "read" },
   );
 }

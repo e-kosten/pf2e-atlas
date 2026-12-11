@@ -8,6 +8,19 @@ pub struct PathbuilderPreviewRequest {
     pub json: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub character_key: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "openapi", schema(nullable = false))]
+    pub draft_links: Option<PathbuilderDraftLinks>,
+}
+
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct PathbuilderDraftLinks {
+    pub rule_links: BTreeMap<String, RecordKey>,
+    pub expected_artifact_generation: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "openapi", schema(nullable = false))]
+    pub expected_character_revision: Option<i64>,
 }
 
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]

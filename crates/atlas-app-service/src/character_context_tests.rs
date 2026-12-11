@@ -6,7 +6,7 @@ use atlas_app_model::{
 use serde_json::json;
 
 fn import_source(service: &crate::AtlasAppService, json: String) -> String {
-    let preview = service.preview_pathbuilder_pc(&json, None).unwrap();
+    let preview = service.preview_pathbuilder_pc(&json, None, None).unwrap();
     service
         .save_reviewed_character_import(
             SavePathbuilderPcRequest {
@@ -214,7 +214,9 @@ fn refresh_shares_selected_groups_with_full_comparison_and_skips_unrequested_lin
     assert_eq!(service.last_read_metrics().sql_statements, 0);
     let full = preview(vec![]);
     assert!(service.last_read_metrics().sql_statements > 0);
-    let browser = service.preview_pathbuilder_pc(&source, Some(&key)).unwrap();
+    let browser = service
+        .preview_pathbuilder_pc(&source, Some(&key), None)
+        .unwrap();
     for changes in [&money.changes, &full.changes] {
         assert_eq!(
             serde_json::to_value(changes).unwrap(),
@@ -366,7 +368,7 @@ fn sheet_places_imported_stats_by_use_and_keeps_cli_section_membership() {
         "keyability": "int"
     }});
     let preview = service
-        .preview_pathbuilder_pc(&sparse.to_string(), None)
+        .preview_pathbuilder_pc(&sparse.to_string(), None, None)
         .unwrap();
     let groups = &preview
         .sheet
@@ -568,7 +570,7 @@ fn valid_manual_link_is_not_misclassified_by_automatic_ambiguity() {
         .find(|a| a.ability.label == "Counterspell")
         .unwrap();
     let generation = service
-        .preview_pathbuilder_pc(&pathbuilder_export(7), Some(&key))
+        .preview_pathbuilder_pc(&pathbuilder_export(7), Some(&key), None)
         .unwrap()
         .artifact_generation;
     service
@@ -848,7 +850,7 @@ fn source_and_sheet_keep_existing_unresolved_container_order() {
     let report =
         crate::character_context::source_sections(Some(&source), None, None, &[S::Equipment])
             .unwrap();
-    let preview = service.preview_pathbuilder_pc(&json, None).unwrap();
+    let preview = service.preview_pathbuilder_pc(&json, None, None).unwrap();
     let sheet = preview
         .sheet
         .sections
@@ -891,7 +893,7 @@ fn import_comparison_tracks_container_names_by_id_and_item_edits_separately() {
     let key = import_source(&service, previous.to_string());
     let changes = |source: &serde_json::Value| {
         service
-            .preview_pathbuilder_pc(&source.to_string(), Some(&key))
+            .preview_pathbuilder_pc(&source.to_string(), Some(&key), None)
             .unwrap()
             .changes
             .unwrap()
@@ -937,7 +939,7 @@ fn refresh_reports_rule_link_changes_when_the_previous_export_is_unavailable() {
     let source = pathbuilder_export(7);
     let manual = character(&service, "Manual", Some(1));
     let manual_changes = service
-        .preview_pathbuilder_pc(&source, Some(&manual.character_key))
+        .preview_pathbuilder_pc(&source, Some(&manual.character_key), None)
         .unwrap()
         .changes
         .unwrap();
@@ -946,7 +948,9 @@ fn refresh_reports_rule_link_changes_when_the_previous_export_is_unavailable() {
     assert!(manual_changes.additional_fields_changed.is_empty());
 
     let key = import_source(&service, source.clone());
-    let previous = service.preview_pathbuilder_pc(&source, Some(&key)).unwrap();
+    let previous = service
+        .preview_pathbuilder_pc(&source, Some(&key), None)
+        .unwrap();
     let counterspell = previous
         .sections
         .iter()
@@ -980,7 +984,7 @@ fn refresh_reports_rule_link_changes_when_the_previous_export_is_unavailable() {
     write.commit().unwrap();
 
     let retained = service
-        .preview_pathbuilder_pc(&source, Some(&key))
+        .preview_pathbuilder_pc(&source, Some(&key), None)
         .unwrap()
         .changes
         .unwrap();
@@ -996,7 +1000,7 @@ fn refresh_reports_rule_link_changes_when_the_previous_export_is_unavailable() {
         .remove(0);
     let replacement = replacement.to_string();
     let removed = service
-        .preview_pathbuilder_pc(&replacement, Some(&key))
+        .preview_pathbuilder_pc(&replacement, Some(&key), None)
         .unwrap()
         .changes
         .unwrap();
@@ -1039,7 +1043,7 @@ fn import_comparison_counts_a_single_removed_duplicate() {
     let mut after = before;
     after["build"]["equipment"].as_array_mut().unwrap().pop();
     let changes = service
-        .preview_pathbuilder_pc(&after.to_string(), Some(&key))
+        .preview_pathbuilder_pc(&after.to_string(), Some(&key), None)
         .unwrap()
         .changes
         .unwrap();

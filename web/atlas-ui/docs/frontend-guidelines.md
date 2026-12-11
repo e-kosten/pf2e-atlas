@@ -2159,7 +2159,9 @@ Keep all formula groups together below carried equipment. Container metadata
 belongs with its heading, distinct from actual items with the same name.
 Progression lists feats by level with the selected option beside the feat name
 and its category in secondary text. **Show feat sources** reveals the slot and
-selection details on their respective feats. Special abilities and ability
+selection details on their respective feats. In Pathbuilder sheets, verified
+class grants appear alongside feats at their class advancement level. Profile shows
+verified class choices beside Class. Other imported features and ability
 boosts have separate supporting sections. Use full ability names for known
 boosts and flaws.
 

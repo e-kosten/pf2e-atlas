@@ -2,7 +2,7 @@ import { literalInputProps } from "../../shared/ui/forms/literalInputProps";
 import { isUnconfirmedMutation } from "../../api/apiError";
 import { Button, Input, Space, Typography } from "antd";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { useId, useMemo, useRef, useState, type Ref } from "react";
+import { useId, useRef, useState, type Ref } from "react";
 import {
   getParty,
   getPreviewImportDetails,
@@ -52,53 +52,69 @@ export function PathbuilderImport({
   const [reviewing, setReviewing] = useState(false);
   const [review, setReview] = useState<{ data?: ImportReview; error?: Error }>({});
   const [closing, setClosing] = useState(false);
-  const [ruleLinks, setRuleLinks] = useState<
-    Record<string, { key: string; title: string }>
-  >({});
+  const [ruleLinks, setRuleLinks] = useState<Record<string, string>>({});
   const [linksExpired, setLinksExpired] = useState(false);
   const reviewedGeneration = useRef<string>(undefined);
+  const reviewVersion = useRef(0);
   const ruleLinksDialog = useRef<RuleLinksModalHandle>(null);
   const reviewLinksAction = useRef<HTMLButtonElement>(null);
   function closeImport() {
+    reviewVersion.current += 1;
     ruleLinksDialog.current?.retire();
     setClosing(true);
   }
   const chooseLink = useMutation({
     mutationFn: async ({ abilityKey, selection, recordTitle }: AbilityLinkChange) => {
-      if (selection.kind !== "manual" || !recordTitle) return;
-      if (selection.expected_artifact_generation !== reviewedGeneration.current) {
+      const current = review.data;
+      if (selection.kind !== "manual" || !recordTitle || !current) return;
+      if (selection.expected_artifact_generation !== current.view.artifact_generation) {
         throw new Error(
           "Reference data changed. Review the character again before linking.",
         );
       }
-      setRuleLinks((links) => ({
-        ...links,
-        [abilityKey]: { key: selection.record_key, title: recordTitle },
-      }));
+      const version = reviewVersion.current;
+      const next = { ...ruleLinks, [abilityKey]: selection.record_key };
+      const view = await previewPathbuilderPc(current.json, character?.character_key, {
+        rule_links: next,
+        expected_artifact_generation: current.view.artifact_generation,
+        expected_character_revision: current.view.character_revision,
+      });
+      if (version === reviewVersion.current) {
+        setRuleLinks(next);
+        setReview({ data: { ...current, view } });
+      }
     },
   });
   const paused = useSavedWritesPaused();
   const client = useQueryClient();
   const preview = useMutation({
     mutationFn: async (json: string): Promise<ImportReview> => {
-      const view = await previewPathbuilderPc(json, character?.character_key);
+      reviewVersion.current += 1;
+      const original = await previewPathbuilderPc(json, character?.character_key);
+      const previous = review.data?.view;
+      const sameReview =
+        previous &&
+        review.data?.json === json &&
+        original.artifact_generation === previous.artifact_generation &&
+        original.character_revision === previous.character_revision;
+      const view =
+        sameReview && Object.keys(ruleLinks).length
+          ? await previewPathbuilderPc(json, character?.character_key, {
+              rule_links: ruleLinks,
+              expected_artifact_generation: original.artifact_generation,
+              expected_character_revision: original.character_revision,
+            })
+          : original;
       const target = party ? await getParty(party.party_key) : undefined;
-      return {
-        view,
-        json,
-        party: target,
-      };
+      return { view, json, party: target };
     },
     onSuccess: (next) => {
       const { view } = next;
       const generationChanged = reviewedGeneration.current !== view.artifact_generation;
-      if (
-        generationChanged ||
-        review.data?.view.character_revision !== view.character_revision
-      ) {
+      const revisionChanged =
+        review.data?.view.character_revision !== view.character_revision;
+      if (generationChanged || revisionChanged) {
         ruleLinksDialog.current?.retire();
-      }
-      if (generationChanged) {
         if (Object.keys(ruleLinks).length) setLinksExpired(true);
         setRuleLinks({});
       }
@@ -133,13 +149,10 @@ export function PathbuilderImport({
     }
     const reviewed = review.data;
     if (!reviewed) return;
-    const links = Object.entries(ruleLinks);
     const fields = {
       json: text,
       expected_artifact_generation: reviewed.view.artifact_generation,
-      rule_links: links.length
-        ? Object.fromEntries(links.map(([key, link]) => [key, link.key]))
-        : undefined,
+      rule_links: Object.keys(ruleLinks).length ? ruleLinks : undefined,
     };
     save.mutate({
       ...fields,
@@ -153,24 +166,7 @@ export function PathbuilderImport({
     });
   }
   const draft = review.data?.view;
-  const sections = useMemo(
-    () =>
-      draft?.sections.map((section) => ({
-        ...section,
-        abilities: section.abilities.map((ability) => {
-          const chosen = ruleLinks[ability.ability_key];
-          return chosen
-            ? {
-                ...ability,
-                record_key: chosen.key,
-                record_title: chosen.title,
-                manual: true,
-              }
-            : ability;
-        }),
-      })) ?? [],
-    [draft, ruleLinks],
-  );
+  const sections = draft?.sections ?? [];
   const abilities = sections.flatMap((section) => section.abilities);
   const linked = abilities.filter(
     (ability) => ability.record_key && ability.record_title,
@@ -366,7 +362,9 @@ export function PathbuilderImport({
               )}
             </p>
             {linksExpired && (
-              <p role="status">Atlas rules changed. Choose your draft links again.</p>
+              <p role="status">
+                The character or Atlas rules changed. Choose your draft links again.
+              </p>
             )}
             <CharacterSheet
               key={`${draft.artifact_generation}-${draft.character_revision ?? "new"}`}

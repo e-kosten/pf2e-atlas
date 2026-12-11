@@ -5449,9 +5449,18 @@ export interface PartyMutationView {
   party_key: string;
 }
 
+export type PathbuilderDraftLinksRuleLinks = {[key: string]: RecordKey};
+
+export interface PathbuilderDraftLinks {
+  expected_artifact_generation: string;
+  expected_character_revision?: number;
+  rule_links: PathbuilderDraftLinksRuleLinks;
+}
+
 export interface PathbuilderPreviewRequest {
   /** @nullable */
   character_key?: string | null;
+  draft_links?: PathbuilderDraftLinks;
   json: string;
 }
 
