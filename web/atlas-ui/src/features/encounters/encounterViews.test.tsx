@@ -217,6 +217,10 @@ function setupPersistentReview(damageApplied = false) {
     recoveryResults: import("../../generated/atlas").PersistentRecoveryResultView[];
     afterSave?: () => void;
   } = { damageApplied, recoveryResults: [] };
+  apiMocks.advanceEncounterTurn.mockResolvedValue({
+    encounter_key: "encounter_ambush",
+    boundary_key: "original-turn",
+  });
   apiMocks.getEncounterTurnReview.mockImplementation(async () => ({
     encounter_key: "encounter_ambush",
     expected_revision: serverEncounter.revision,
@@ -414,10 +418,13 @@ describe("encounter views", () => {
     const receipt = {
       encounter_key: encounterIndexFixture().encounters[0].encounter_key,
     };
+    apiMocks.advanceEncounterTurn.mockResolvedValue({
+      ...receipt,
+      boundary_key: "outgoing",
+    });
     for (const mutation of [
       apiMocks.applyEncounterSpellAction,
       apiMocks.applyEncounterHpAction,
-      apiMocks.advanceEncounterTurn,
       apiMocks.setEncounterTurn,
       apiMocks.updateEncounter,
       apiMocks.updateEncounterParticipant,
@@ -1303,7 +1310,7 @@ describe("encounter views", () => {
         },
         current_turn_participant_key: "participant_a",
       };
-      return { encounter_key: "encounter_ambush" };
+      return { encounter_key: "encounter_ambush", boundary_key: "original-turn" };
     });
     fireEvent.click(screen.getByRole("button", { name: "Start turn" }));
     await waitFor(() =>
@@ -1322,7 +1329,7 @@ describe("encounter views", () => {
         ...serverEncounter,
         current_turn_participant_key: "participant_b",
       };
-      return { encounter_key: "encounter_ambush" };
+      return { encounter_key: "encounter_ambush", boundary_key: "original-turn" };
     });
     render(<EncounterDetailView route={{ slug: "ambush" }} />, {
       wrapper: queryClientWrapper(),
@@ -1355,7 +1362,7 @@ describe("encounter views", () => {
           ...serverEncounter,
           current_turn_participant_key: "participant_b",
         };
-        return { encounter_key: "encounter_ambush" };
+        return { encounter_key: "encounter_ambush", boundary_key: "original-turn" };
       });
       const { container } = render(<EncounterDetailView route={{ slug: "ambush" }} />, {
         wrapper: queryClientWrapper(),
@@ -1388,34 +1395,48 @@ describe("encounter views", () => {
     }
   });
 
-  it("follows the server current participant when a committed Next turn refresh is retried", async () => {
-    vi.mocked(Grid.useBreakpoint).mockReturnValue({ xs: true, md: false, xl: false });
-    const initial = encounterDetailFixture();
-    apiMocks.getEncounter
-      .mockResolvedValueOnce(initial)
-      .mockRejectedValueOnce(new Error("Artifact unavailable"))
-      .mockResolvedValue({ ...initial, current_turn_participant_key: "participant_b" });
-    render(<EncounterDetailView route={{ slug: "ambush" }} />, {
-      wrapper: queryClientWrapper(),
-    });
-    await waitFor(() =>
-      expect(screen.getByRole("button", { name: "Next turn" })).toBeEnabled(),
-    );
-    fireEvent.click(document.querySelector('[data-participant-key="participant_a"]')!);
-    const back = await screen.findByRole("button", { name: "Back to roster" });
-    fireEvent.click(
-      within(back.parentElement!).getByRole("button", { name: "Next turn" }),
-    );
-    await screen.findByText("Saved, but the encounter could not refresh");
-    expect(screen.getByLabelText("HP summary")).toHaveTextContent("10/12");
-    fireEvent.click(screen.getByRole("button", { name: "Retry encounter refresh" }));
-    await waitFor(() =>
-      expect(screen.getByLabelText("HP summary")).toHaveTextContent("24/24"),
-    );
-    expect(rosterRow("Kyra")).toHaveClass("encounter-roster__row--selected");
-    expect(apiMocks.advanceEncounterTurn).toHaveBeenCalledOnce();
-    expect(apiMocks.getEncounter).toHaveBeenCalledTimes(3);
-  });
+  it.each([false, true])(
+    "recovers the exact committed Next turn after a failed canonical read (reminders=%s)",
+    async (reminders) => {
+      vi.mocked(Grid.useBreakpoint).mockReturnValue({ xs: true, md: false, xl: false });
+      if (reminders) setupPersistentReview();
+      const initial = encounterDetailFixture();
+      apiMocks.getEncounter
+        .mockResolvedValueOnce(initial)
+        .mockRejectedValueOnce(new Error("Artifact unavailable"))
+        .mockResolvedValue({
+          ...initial,
+          current_turn_participant_key: "participant_b",
+        });
+      render(<EncounterDetailView route={{ slug: "ambush" }} />, {
+        wrapper: queryClientWrapper(),
+      });
+      await waitFor(() =>
+        expect(screen.getByRole("button", { name: "Next turn" })).toBeEnabled(),
+      );
+      fireEvent.click(
+        document.querySelector('[data-participant-key="participant_a"]')!,
+      );
+      const back = await screen.findByRole("button", { name: "Back to roster" });
+      fireEvent.click(
+        within(back.parentElement!).getByRole("button", { name: "Next turn" }),
+      );
+      await screen.findByText("Saved, but the encounter could not refresh");
+      expect(screen.getByLabelText("HP summary")).toHaveTextContent("10/12");
+      fireEvent.click(screen.getByRole("button", { name: "Retry encounter refresh" }));
+      if (reminders) {
+        const dialog = await screen.findByRole("dialog", { name: "Turn reminders" });
+        expect(rosterRow("Goblin")).toHaveClass("encounter-roster__row--selected");
+        fireEvent.click(within(dialog).getAllByRole("button", { name: "Close" })[0]);
+      }
+      await waitFor(() =>
+        expect(screen.getByLabelText("HP summary")).toHaveTextContent("24/24"),
+      );
+      expect(rosterRow("Kyra")).toHaveClass("encounter-roster__row--selected");
+      expect(apiMocks.advanceEncounterTurn).toHaveBeenCalledOnce();
+      expect(apiMocks.getEncounter).toHaveBeenCalledTimes(3);
+    },
+  );
 
   it("dims and restores a roster row without changing initiative or the current turn", async () => {
     const initial = encounterDetailFixture();
@@ -2672,7 +2693,7 @@ describe("encounter views", () => {
         ...serverEncounter,
         current_turn_participant_key: "participant_b",
       };
-      return { encounter_key: "encounter_ambush" };
+      return { encounter_key: "encounter_ambush", boundary_key: "original-turn" };
     });
     render(<EncounterDetailView route={{ slug: "ambush" }} />, {
       wrapper: queryClientWrapper(),

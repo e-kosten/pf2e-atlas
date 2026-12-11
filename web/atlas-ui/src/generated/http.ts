@@ -1043,6 +1043,11 @@ export interface AdvanceEncounterTurnRequest {
   request_id: string;
 }
 
+export interface AdvanceEncounterTurnView {
+  boundary_key: string;
+  encounter_key: string;
+}
+
 export interface AmmunitionReferenceView {
   maximum_uses: NumberFactView;
   source_uses: NumberFactView;
@@ -8059,7 +8064,7 @@ export const getAdvanceEncounterTurnUrl = (encounterRef: string,) => {
 }
 
 export const advanceEncounterTurn = async (encounterRef: string,
-    advanceEncounterTurnRequest: AdvanceEncounterTurnRequest, options?: Parameters<typeof fetchGenerated>[1]): Promise<EncounterMutationView> => {
+    advanceEncounterTurnRequest: AdvanceEncounterTurnRequest, options?: Parameters<typeof fetchGenerated>[1]): Promise<AdvanceEncounterTurnView> => {
 
     const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
     if (!h) return {};
@@ -8075,7 +8080,7 @@ export const advanceEncounterTurn = async (encounterRef: string,
     }
     return headers;
   };
-return fetchGenerated<EncounterMutationView>(getAdvanceEncounterTurnUrl(encounterRef),
+return fetchGenerated<AdvanceEncounterTurnView>(getAdvanceEncounterTurnUrl(encounterRef),
   {
     ...options,
     method: 'POST',

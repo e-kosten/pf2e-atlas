@@ -1,15 +1,15 @@
 use atlas_app_model::{
     AddEncounterInitiativeEntryRequest, AddEncounterManualParticipantRequest,
-    AddEncounterParticipantConditionRequest, AdvanceEncounterTurnRequest, AppErrorCode,
-    CreateEncounterRequest, DeleteEncounterView, EncounterCreateView, EncounterDetailView,
-    EncounterIndexView, EncounterMutationView, EncounterTurnReviewView,
+    AddEncounterParticipantConditionRequest, AdvanceEncounterTurnRequest, AdvanceEncounterTurnView,
+    AppErrorCode, CreateEncounterRequest, DeleteEncounterView, EncounterCreateView,
+    EncounterDetailView, EncounterIndexView, EncounterMutationView, EncounterTurnReviewView,
     ReorderEncounterParticipantRequest, SetEncounterTurnRequest,
     UpdateEncounterParticipantConditionRequest, UpdateEncounterParticipantEdit,
     UpdateEncounterRequest,
 };
 use atlas_local_state::{
-    AddEncounterParticipant, Encounter, EncounterParticipantCondition, NewEncounter,
-    ParticipantKind, ParticipantSide, ReorderEncounterParticipant,
+    AddEncounterParticipant, Encounter, EncounterParticipantCondition, EncounterTurnReceipt,
+    NewEncounter, ParticipantKind, ParticipantSide, ReorderEncounterParticipant,
     UpdateEncounter as LocalUpdateEncounter, UpdateEncounterParticipant, derive_slug,
 };
 
@@ -842,7 +842,21 @@ impl AtlasAppService {
         &self,
         encounter_ref: &str,
         request: AdvanceEncounterTurnRequest,
-    ) -> AppServiceResult<EncounterMutationView> {
+    ) -> AppServiceResult<AdvanceEncounterTurnView> {
+        self.advance_encounter_turn_impl(
+            encounter_ref,
+            request,
+            #[cfg(test)]
+            || {},
+        )
+    }
+
+    pub(super) fn advance_encounter_turn_impl(
+        &self,
+        encounter_ref: &str,
+        request: AdvanceEncounterTurnRequest,
+        #[cfg(test)] after_receipt_miss: impl FnOnce(),
+    ) -> AppServiceResult<AdvanceEncounterTurnView> {
         if request.expected_revision < 0 {
             return Err(AppServiceError::invalid_request(
                 "expected revision must be nonnegative",
@@ -850,20 +864,53 @@ impl AtlasAppService {
         }
         let intent = serde_json::to_value(&request)
             .map_err(|error| AppServiceError::invalid_request(error.to_string()))?;
-        if let Some(encounter) = self.with_state(|session| {
-            Ok(session.local_state()?.encounters().advance_turn_receipt(
-                encounter_ref,
+        let (encounter_key, receipt) = self.with_state(|session| {
+            let store = session.local_state()?.encounters();
+            let encounter = store
+                .get(encounter_ref)?
+                .ok_or_else(|| encounter_not_found(encounter_ref))?;
+            let receipt = store.advance_turn_receipt(
+                &encounter.encounter_key,
                 &request.request_id,
                 &intent,
-            )?)
-        })? {
-            return Ok(EncounterMutationView {
-                encounter_key: encounter.encounter_key,
-            });
-        }
+            )?;
+            Ok((encounter.encounter_key, receipt))
+        })?;
+
+        let receipt = if let Some(receipt) = receipt {
+            receipt
+        } else {
+            #[cfg(test)]
+            after_receipt_miss();
+            match self.try_advance_turn(&encounter_key, &request, &intent) {
+                Ok(receipt) => receipt,
+                Err(error) => self
+                    .with_state(|session| {
+                        Ok(session.local_state()?.encounters().advance_turn_receipt(
+                            &encounter_key,
+                            &request.request_id,
+                            &intent,
+                        )?)
+                    })?
+                    .ok_or(error)?,
+            }
+        };
+        Ok(AdvanceEncounterTurnView {
+            encounter_key: receipt.encounter_key,
+            boundary_key: receipt.boundary_key,
+        })
+    }
+    fn try_advance_turn(
+        &self,
+        encounter_key: &str,
+        request: &AdvanceEncounterTurnRequest,
+        intent: &serde_json::Value,
+    ) -> AppServiceResult<EncounterTurnReceipt> {
         let snapshot =
-            super::event_execution::snapshot(self, encounter_ref, request.expected_revision)?;
-        let encounter_key = snapshot.encounter.encounter_key.clone();
+            super::event_execution::snapshot(self, encounter_key, request.expected_revision)?;
+        if snapshot.encounter.encounter_key != encounter_key {
+            return Err(encounter_not_found(encounter_key));
+        }
         let next = super::turns::next_turn(&snapshot);
         let super::ability_state::PreparedTurnSources {
             conditions: source_conditions,
@@ -874,27 +921,22 @@ impl AtlasAppService {
             &snapshot,
             next.participant_key.as_deref(),
         )?;
-        self.with_write(move |session| {
+        self.with_write(|session| {
             // A concurrent matching request still recovers before the source guard.
-            if let Some(encounter) = session.local_state()?.encounters().advance_turn_receipt(
-                &encounter_key,
-                &request.request_id,
-                &intent,
-            )? {
-                return Ok(EncounterMutationView {
-                    encounter_key: encounter.encounter_key,
-                });
+            let store = session.local_state()?.encounters();
+            if let Some(receipt) =
+                store.advance_turn_receipt(encounter_key, &request.request_id, intent)?
+            {
+                return Ok(receipt);
             }
             if let Some(revision) = reference_revision {
                 session.require_reference_revision(revision)?;
             }
-            let encounter = session
-                .local_state()?
-                .encounters()
+            store
                 .advance_turn_once(
-                    &encounter_key,
+                    encounter_key,
                     &request.request_id,
-                    &intent,
+                    intent,
                     request.expected_revision,
                     |snapshot| {
                         let mut update = turn_update(snapshot);
@@ -946,10 +988,7 @@ impl AtlasAppService {
                         Ok((update, !turn_review(snapshot).reminders.is_empty()))
                     },
                 )?
-                .ok_or_else(|| encounter_not_found(&encounter_key))?;
-            Ok(EncounterMutationView {
-                encounter_key: encounter.encounter_key,
-            })
+                .ok_or_else(|| encounter_not_found(encounter_key))
         })
     }
 }

@@ -7,31 +7,29 @@ fn advance(
     review: bool,
 ) -> crate::LocalStateResult<Encounter> {
     let current = store.encounters().get("test")?.unwrap();
-    store
-        .encounters()
-        .advance_turn_once(
-            "test",
-            id,
-            &serde_json::json!({"next":id}),
-            current.revision,
-            |_| {
-                Ok((
-                    EncounterTurnUpdate {
-                        adjustments: vec![],
-                        turn: EncounterTurnState {
-                            participant_key: Some(key.into()),
-                            round_number: current.round_number + 1,
-                        },
-                        manual_trackers: vec![],
-                        durations: vec![],
-                        start_event: None,
-                        start_claims: vec![],
+    store.encounters().advance_turn_once(
+        "test",
+        id,
+        &serde_json::json!({"next":id}),
+        current.revision,
+        |_| {
+            Ok((
+                EncounterTurnUpdate {
+                    adjustments: vec![],
+                    turn: EncounterTurnState {
+                        participant_key: Some(key.into()),
+                        round_number: current.round_number + 1,
                     },
-                    review,
-                ))
-            },
-        )
-        .map(|value| value.unwrap())
+                    manual_trackers: vec![],
+                    durations: vec![],
+                    start_event: None,
+                    start_claims: vec![],
+                },
+                review,
+            ))
+        },
+    )?;
+    Ok(store.encounters().get("test")?.unwrap())
 }
 
 #[test]
@@ -203,26 +201,34 @@ fn tracker_turn_changes_are_atomic_and_lifetime_retries_after_reset_or_rest_do_n
         let mut elapsed = tracker.clone();
         elapsed.progress = TrackerProgress::Rounds(0);
         let intent = serde_json::json!({"next":"first"});
-        domain.advance_turn_once("test", "first", &intent, current.revision, |_| {
-            Ok((
-                EncounterTurnUpdate {
-                    adjustments: vec![],
-                    turn: EncounterTurnState {
-                        participant_key: Some(actor.participant_key.clone()),
-                        round_number: 1,
-                    },
-                    durations: vec![],
-                    start_event: None,
-                    start_claims: vec![],
-                    manual_trackers: vec![ManualTrackerChange {
-                        participant_key: actor.participant_key.clone(),
-                        tracker_key: "timer".into(),
-                        value: Some(elapsed.clone()),
-                    }],
+        let first = domain
+            .advance_turn_once(
+                &current.encounter_key,
+                "first",
+                &intent,
+                current.revision,
+                |_| {
+                    Ok((
+                        EncounterTurnUpdate {
+                            adjustments: vec![],
+                            turn: EncounterTurnState {
+                                participant_key: Some(actor.participant_key.clone()),
+                                round_number: 1,
+                            },
+                            durations: vec![],
+                            start_event: None,
+                            start_claims: vec![],
+                            manual_trackers: vec![ManualTrackerChange {
+                                participant_key: actor.participant_key.clone(),
+                                tracker_key: "timer".into(),
+                                value: Some(elapsed.clone()),
+                            }],
+                        },
+                        true,
+                    ))
                 },
-                true,
-            ))
-        })?;
+            )?
+            .unwrap();
         assert!(
             domain.latest_outgoing_turn("test")?.is_some(),
             "first-start completion must retain its incoming reminder"
@@ -235,7 +241,7 @@ fn tracker_turn_changes_are_atomic_and_lifetime_retries_after_reset_or_rest_do_n
         assert!(
             domain
                 .advance_turn_once(
-                    "test",
+                    &current.encounter_key,
                     "bad",
                     &serde_json::json!({"bad":true}),
                     after.encounter.revision,
@@ -269,7 +275,7 @@ fn tracker_turn_changes_are_atomic_and_lifetime_retries_after_reset_or_rest_do_n
         );
         assert_eq!(domain.get_with_participants("test")?.unwrap(), after);
         domain.advance_turn_once(
-            "test",
+            &current.encounter_key,
             "second",
             &serde_json::json!({"next":"second"}),
             after.encounter.revision,
@@ -312,19 +318,23 @@ fn tracker_turn_changes_are_atomic_and_lifetime_retries_after_reset_or_rest_do_n
         assert!(domain.latest_outgoing_turn("test")?.is_none());
         assert!(recovered.encounter.revision > after.encounter.revision);
         assert_eq!(
-            domain.advance_turn_receipt("test", "first", &intent)?,
-            Some(recovered.encounter.clone())
+            domain.advance_turn_receipt(&current.encounter_key, "first", &intent)?,
+            Some(first.clone())
         );
         assert!(
             domain
-                .advance_turn_receipt("test", "first", &serde_json::json!({"different":true}))
+                .advance_turn_receipt(
+                    &current.encounter_key,
+                    "first",
+                    &serde_json::json!({"different":true})
+                )
                 .is_err()
         );
         assert_eq!(
-            domain.advance_turn_once("test", "first", &intent, -1, |_| panic!(
+            domain.advance_turn_once(&current.encounter_key, "first", &intent, -1, |_| panic!(
                 "retry must recover before preparing or ticking timers"
             ))?,
-            Some(recovered.encounter.clone())
+            Some(first.clone())
         );
         assert_eq!(domain.get_with_participants("test")?.unwrap(), recovered);
         assert_eq!(
@@ -371,36 +381,43 @@ fn receipt_recovery_scopes_shared_slugs_and_request_ids_to_the_owner() -> crate:
     let advance = |domain: &EncountersWrite<'_>, intent: &serde_json::Value| {
         let actor = domain.add_participant("test", creature("Actor", Some(10), 20))?;
         let current = domain.get("test")?.unwrap();
-        domain.advance_turn_once("test", request_id, intent, current.revision, |_| {
-            Ok((
-                EncounterTurnUpdate {
-                    adjustments: vec![],
-                    turn: EncounterTurnState {
-                        participant_key: Some(actor.participant_key),
-                        round_number: 2,
+        domain.advance_turn_once(
+            &current.encounter_key,
+            request_id,
+            intent,
+            current.revision,
+            |_| {
+                Ok((
+                    EncounterTurnUpdate {
+                        adjustments: vec![],
+                        turn: EncounterTurnState {
+                            participant_key: Some(actor.participant_key),
+                            round_number: 2,
+                        },
+                        manual_trackers: vec![],
+                        durations: vec![],
+                        start_event: None,
+                        start_claims: vec![],
                     },
-                    manual_trackers: vec![],
-                    durations: vec![],
-                    start_event: None,
-                    start_claims: vec![],
-                },
-                true,
-            ))
-        })
+                    true,
+                ))
+            },
+        )
     };
-    let advanced_other = advance(&other, &foreign_intent)?.unwrap();
+    let foreign_turn = advance(&other, &foreign_intent)?.unwrap();
     let foreign_boundary = other.latest_outgoing_turn("test")?.unwrap().boundary_key;
+    assert_eq!(foreign_turn.boundary_key, foreign_boundary);
     let foreign_event = other.apply_condition_event(
         &foreign.encounter_key,
         request_id,
         &foreign_intent,
-        advanced_other.revision,
+        other.get("test")?.unwrap().revision,
         PreparedConditionEvent::default(),
     )?;
 
     assert!(
         local
-            .advance_turn_receipt("test", request_id, &local_intent)?
+            .advance_turn_receipt(&owned.encounter_key, request_id, &local_intent)?
             .is_none()
     );
     assert!(
@@ -420,27 +437,25 @@ fn receipt_recovery_scopes_shared_slugs_and_request_ids_to_the_owner() -> crate:
     );
     assert!(local.outgoing_turn("test", &foreign_boundary)?.is_none());
 
-    let advanced_local = advance(&local, &local_intent)?.unwrap();
+    let local_turn = advance(&local, &local_intent)?.unwrap();
     let local_event = local.apply_condition_event(
         &owned.encounter_key,
         request_id,
         &local_intent,
-        advanced_local.revision,
+        local.get("test")?.unwrap().revision,
         PreparedConditionEvent::default(),
     )?;
     assert_eq!(
         local
-            .advance_turn_receipt("test", request_id, &local_intent)?
-            .unwrap()
-            .encounter_key,
-        owned.encounter_key
+            .advance_turn_receipt(&owned.encounter_key, request_id, &local_intent)?
+            .unwrap(),
+        local_turn
     );
     assert_eq!(
         other
-            .advance_turn_receipt("test", request_id, &foreign_intent)?
-            .unwrap()
-            .encounter_key,
-        foreign.encounter_key
+            .advance_turn_receipt(&foreign.encounter_key, request_id, &foreign_intent)?
+            .unwrap(),
+        foreign_turn
     );
     assert_eq!(
         local.apply_condition_event_with(
@@ -515,8 +530,12 @@ fn a_turn_callback_cannot_tick_a_condition_in_another_encounter() -> crate::Loca
     let before = local.get("test")?.unwrap();
     let foreign_before = other.get_with_participants("test")?.unwrap();
     let intent = serde_json::json!({"condition":condition_id});
-    let result =
-        local.advance_turn_once("test", "wrong-condition", &intent, before.revision, |_| {
+    let result = local.advance_turn_once(
+        &before.encounter_key,
+        "wrong-condition",
+        &intent,
+        before.revision,
+        |_| {
             Ok((
                 EncounterTurnUpdate {
                     adjustments: vec![],
@@ -531,16 +550,17 @@ fn a_turn_callback_cannot_tick_a_condition_in_another_encounter() -> crate::Loca
                 },
                 true,
             ))
-        });
+        },
+    );
     assert!(matches!(
         result,
         Err(crate::LocalStateError::InvalidRollRequest(_))
     ));
-    assert_eq!(local.get("test")?, Some(before));
+    assert_eq!(local.get("test")?, Some(before.clone()));
     assert_eq!(other.get_with_participants("test")?, Some(foreign_before));
     assert!(
         local
-            .advance_turn_receipt("test", "wrong-condition", &intent)?
+            .advance_turn_receipt(&before.encounter_key, "wrong-condition", &intent)?
             .is_none()
     );
     assert!(local.latest_outgoing_turn("test")?.is_none());

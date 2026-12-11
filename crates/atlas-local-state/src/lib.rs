@@ -42,8 +42,8 @@ pub use encounters::{
     ApplyEncounterRecovery, EncounterDocument, EncounterRecordSource, ParticipantGameplay,
 };
 pub use encounters::{
-    EncounterDifficultyReference, SavedOutgoingTurn, TurnActionAdjustment, TurnActionAllocation,
-    TurnResourceEffect, TurnResources,
+    EncounterDifficultyReference, EncounterTurnReceipt, SavedOutgoingTurn, TurnActionAdjustment,
+    TurnActionAllocation, TurnResourceEffect, TurnResources,
 };
 pub use encounters::{ManualTracker, ManualTrackerChange, TrackerProgress};
 pub use error::{LocalStateError, LocalStateResult};
