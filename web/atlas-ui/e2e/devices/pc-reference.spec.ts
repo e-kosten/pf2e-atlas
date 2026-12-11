@@ -2048,6 +2048,9 @@ test("Magic keeps the spell list readable and reveals preparations at their expo
   await expect(focusHeading).toBeFocused();
   const focus = magic.getByRole("region", { name: "Focus spells", exact: true });
   await expect(focus.getByText("Focus pool 1 point", { exact: true })).toBeVisible();
+  await expect(focus.locator(".character-magic__context")).toContainText(
+    /Arcane.*Expert/,
+  );
   const dc = focus.getByRole("button", { name: /Spell DC breakdown.*25/ });
   await expect(dc).toBeVisible();
   await activate(dc, info);
@@ -2073,7 +2076,9 @@ test("Magic keeps the spell list readable and reveals preparations at their expo
   ).toBeFocused();
   await expect(innate.getByText("See the Unseen", { exact: true })).toBeVisible();
   await expect(innate).not.toContainText(/slots|remaining|Innate Yes/);
-  await expect(innate).toContainText("Expert");
+  await expect(innate.locator(".character-magic__context")).toContainText(
+    /Primal.*Expert/,
+  );
   const innateDc = innate.getByRole("button", { name: /Spell DC breakdown.*22/ });
   await expect(
     innate.getByRole("button", { name: /Spell attack breakdown.*12/ }),

@@ -15,6 +15,12 @@ import {
 } from "./CharacterSheetParts";
 import { CharacterSpellRanks, type SpellList } from "./CharacterSpellRanks";
 
+const castingContextOrder = new Map([
+  ["Tradition", 0],
+  ["Casting type", 1],
+  ["Proficiency", 2],
+]);
+
 type CasterGroup = { group: SheetGroupView; key: string; index: number };
 export function CharacterMagic({
   groups,
@@ -147,7 +153,13 @@ function CastingReadouts({
 }) {
   const entries = castingStatEntries(group);
   const summaries = group.rows.filter((row) => row.summary_value !== undefined);
-  const context = summaries.filter((row) => !castingDetailRow(row));
+  const context = summaries
+    .filter((row) => !castingDetailRow(row))
+    .sort(
+      (a, b) =>
+        (castingContextOrder.get(a.label) ?? castingContextOrder.size) -
+        (castingContextOrder.get(b.label) ?? castingContextOrder.size),
+    );
   const detailsId = castingDetailsId(group, index);
   const itemBonus = summaries.find((row) => row.label === "Item bonus")?.summary_value;
   const unappliedBonus = itemBonus && itemBonus !== "+0" ? itemBonus : undefined;
