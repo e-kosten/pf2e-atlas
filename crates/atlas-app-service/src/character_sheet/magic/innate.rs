@@ -10,6 +10,51 @@ const TRADITIONS: [(&str, &str); 4] = [
     ("primal", "castingPrimal"),
 ];
 
+#[derive(Clone)]
+enum ReportedRank {
+    Missing,
+    Invalid,
+    Known(i64),
+}
+
+impl ReportedRank {
+    fn known(&self) -> Option<i64> {
+        match self {
+            Self::Known(rank) => Some(*rank),
+            _ => None,
+        }
+    }
+}
+
+#[derive(Clone)]
+pub(super) struct RankedEvidence {
+    rank: ReportedRank,
+    attribute: Option<String>,
+    item_or_ritual: bool,
+}
+
+impl RankedEvidence {
+    pub(super) fn from_source(caster: &ImportedCaster) -> Self {
+        let rank = match checked_rank(&caster.proficiency) {
+            Some(rank) => ReportedRank::Known(rank),
+            None if matches!(caster.proficiency, ImportedField::Missing) => ReportedRank::Missing,
+            None => ReportedRank::Invalid,
+        };
+        let attribute = match &caster.ability {
+            ImportedField::Missing => Some("cha"),
+            _ => normalize::text(&caster.ability),
+        };
+        Self {
+            rank,
+            attribute: attribute.map(str::to_owned),
+            item_or_ritual: matches!(
+                normalize::text(&caster.spellcasting_type),
+                Some("items" | "ritual")
+            ),
+        }
+    }
+}
+
 #[derive(Default)]
 pub(super) struct RankEvidence {
     ordinary: i64,
@@ -20,7 +65,7 @@ pub(super) struct RankEvidence {
 impl RankEvidence {
     pub(super) fn from_import<'a>(
         sheet: &PathbuilderSheet,
-        entries: impl Iterator<Item = (&'a ImportedCaster, &'a CastingFacts)>,
+        entries: impl Iterator<Item = (&'a RankedEvidence, &'a CastingFacts)>,
     ) -> Self {
         let mut evidence = Self::default();
         let mut ordinary_by_tradition = BTreeMap::new();
@@ -34,16 +79,13 @@ impl RankEvidence {
                             *highest = (*highest).max(rank);
                         }
                     } else {
-                        evidence.note_possible(rank_or_unknown(&caster.proficiency));
+                        evidence.note_possible(caster.rank.known().unwrap_or(LEGENDARY));
                     }
                 }
                 Some("innate" | "items" | "ritual") => {}
-                Some("focus") => evidence.note_possible(rank_or_unknown(&caster.proficiency)),
-                _ if matches!(
-                    normalize::text(&caster.spellcasting_type),
-                    Some("items" | "ritual")
-                ) => {}
-                _ => evidence.note_possible(rank_or_unknown(&caster.proficiency)),
+                Some("focus") => evidence.note_possible(caster.rank.known().unwrap_or(LEGENDARY)),
+                _ if caster.item_or_ritual => {}
+                _ => evidence.note_possible(caster.rank.known().unwrap_or(LEGENDARY)),
             }
         }
         if value(&sheet.spell_casters)
@@ -118,20 +160,18 @@ impl RankEvidence {
         }
     }
 
-    pub(super) fn prepare(&self, level: i64, caster: &ImportedCaster) -> Option<CastingBaseInput> {
+    pub(super) fn prepare(&self, level: i64, caster: &RankedEvidence) -> Option<CastingBaseInput> {
         let minimum = if level >= 12 { 4 } else { 2 };
-        let recorded = checked_rank(&caster.proficiency);
-        let rank = self.ordinary.max(minimum).max(recorded.unwrap_or(0));
-        let invalid_entry_rank =
-            recorded.is_none() && !matches!(caster.proficiency, ImportedField::Missing);
-        if rank < self.possible_higher || (invalid_entry_rank && rank < LEGENDARY) {
+        let rank = self
+            .ordinary
+            .max(minimum)
+            .max(caster.rank.known().unwrap_or(0));
+        if rank < self.possible_higher
+            || (matches!(caster.rank, ReportedRank::Invalid) && rank < LEGENDARY)
+        {
             return None;
         }
-        let attribute = match &caster.ability {
-            ImportedField::Missing => "cha",
-            _ => normalize::text(&caster.ability)?,
-        };
-        CastingBaseInput::new(attribute, rank, None)
+        CastingBaseInput::new(caster.attribute.as_deref()?, rank, None)
     }
 }
 
@@ -186,6 +226,51 @@ mod tests {
                 (rank, totals)
             })
             .collect()
+    }
+
+    #[test]
+    fn normalized_casters_keep_their_own_rank_and_attribute_evidence() {
+        let mut raw = build(7, vec![wizard(8), Value::Null, innate()]);
+        raw["build"]["focus"] = json!({"arcane":{"int":{
+            "abilityBonus":4, "proficiency":4, "focusSpells":["Life Boost"]
+        }}});
+        let sheet = read_sheet(&raw.to_string()).unwrap();
+        let mut model = normalize::pathbuilder(&sheet, None, None).unwrap();
+        assert_eq!(
+            model
+                .casting
+                .iter()
+                .map(|caster| model.occurrences[caster.entry].id.as_str())
+                .collect::<Vec<_>>(),
+            ["caster-0", "caster-2", "focus-caster-0-0"]
+        );
+        model.casting.reverse();
+        let mechanics = pregen::prepare_mechanics(&model.actor, false);
+        let mut groups = Vec::new();
+        assemble(&mut groups, imported(&sheet, &model), Some(&mechanics));
+        let totals = groups
+            .into_iter()
+            .map(|group| {
+                (
+                    group.casting_mode.unwrap(),
+                    group
+                        .casting_statistics
+                        .unwrap()
+                        .attack
+                        .unwrap()
+                        .total
+                        .value,
+                )
+            })
+            .collect::<Vec<_>>();
+        assert_eq!(
+            totals,
+            [
+                (SheetCastingMode::Focus, 15),
+                (SheetCastingMode::Innate, 18),
+                (SheetCastingMode::Prepared, 19),
+            ]
+        );
     }
 
     #[test]
