@@ -88,8 +88,8 @@ import {
 import { ProgressionError } from "./ProgressionError";
 import {
   progressionNeedsReload,
-  progressionQuery,
-  progressionOverviewQuery,
+  recordProgressionGraphQueries,
+  recordProgressionGraphRoot,
   type ProgressionRecordRoot,
   type RequirementOverview,
 } from "./recordExploreQueries";
@@ -144,31 +144,22 @@ export default function ProgressionGraph(props: Props) {
   const restoring = canRestoreGraph(client, props.visit, detail);
   const inheritedReference = useReferenceRecordNavigation();
   const onReference = props.onReference ?? inheritedReference;
-  const overview = useQuery(
-    progressionOverviewQuery(
-      detail.selected.record_key,
-      detail.artifact_generation,
-      Boolean(props.workspace),
-    ),
-  );
+  const queries = recordProgressionGraphQueries(detail, Boolean(props.workspace));
+  const overview = useQuery(queries.overview);
   const graphAvailable = Boolean(overview.data && detail.progression);
   const incoming = useQuery({
-    ...progressionQuery(detail.selected.record_key, detail.artifact_generation, {
-      kind: "graph",
-      direction: "incoming",
-      offset: 0,
-    }),
+    ...queries.incoming,
     enabled: graphAvailable,
     retryOnMount: false,
   });
-  const root = useMemo<ProgressionGraphRoot>(
-    () => ({
-      kind: "record",
-      detail,
-      overview: overview.data,
-      incoming: incoming.data?.result.page,
-      incomingSettled: incoming.isFetched,
-    }),
+  const root = useMemo(
+    () =>
+      recordProgressionGraphRoot(
+        detail,
+        overview.data,
+        incoming.data?.result.page,
+        incoming.isFetched,
+      ),
     [detail, overview.data, incoming.data, incoming.isFetched],
   );
   const error =

@@ -65,7 +65,7 @@ import { ReferenceHelpHost } from "../../shared/records/ReferenceHelpHost";
 import {
   progressionNeedsReload,
   prepareProgressionList,
-  progressionQuery,
+  prepareRecordProgressionGraph,
   progressionOverviewQuery,
   type ProgressionRecordRoot,
   requirementOverviewQuery,
@@ -596,29 +596,12 @@ export function ProgressionPage() {
         if (!host || !current()) return;
         const session = import("../../shared/records/ProgressionGraph");
         if (next.kind === "record") {
-          const key = next.detail.selected.record_key;
-          const [{ prepareProgressionGraph }, overview, incoming] = await Promise.all([
+          const [{ prepareProgressionGraph }, root] = await Promise.all([
             session,
-            client.fetchQuery(progressionOverviewQuery(key, generation, true)),
-            client.fetchQuery(
-              progressionQuery(key, generation, {
-                kind: "graph",
-                direction: "incoming",
-                offset: 0,
-              }),
-            ),
+            prepareRecordProgressionGraph(client, next.detail),
           ]);
           if (!current()) return;
-          seedGraph = await prepareProgressionGraph(
-            {
-              kind: "record",
-              detail: next.detail,
-              overview,
-              incoming: incoming.result.page,
-              incomingSettled: true,
-            },
-            host,
-          );
+          seedGraph = await prepareProgressionGraph(root, host);
         } else {
           const { prepareProgressionGraph } = await session;
           if (!current()) return;
@@ -629,9 +612,6 @@ export function ProgressionPage() {
           client,
           next.detail.selected.record_key,
           generation,
-          undefined,
-          undefined,
-          true,
         );
       }
       if (!current()) return;
