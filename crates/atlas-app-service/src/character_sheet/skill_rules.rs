@@ -157,7 +157,9 @@ impl<'a> Modifiers<'a> {
             ("Armor check penalty", self.armor_penalty),
         ] {
             if let Some((source, value)) = contribution {
-                facts.push(fact_value(label, format!("{value:+} ({source})")));
+                let mut fact = fact_value(label, format!("{value:+}"));
+                fact.note = Some(source.to_owned());
+                facts.push(fact);
             }
         }
         facts

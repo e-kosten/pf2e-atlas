@@ -244,26 +244,22 @@
   overflow-wrap: anywhere;
 }
 
-.character-sheet__skill-breakdown > [data-fact-role="primary"] {
-  border-block-start: 1px solid var(--line);
-  margin-block-start: var(--space-control);
-  padding-block-start: var(--space-control);
-  font-weight: 600;
+.character-sheet__skill-breakdown {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-control);
 }
 
-.character-sheet__skill-breakdown
-  > :not([data-fact-role="state"])
-  + [data-fact-role="state"] {
-  margin-block-start: var(--space-control);
+.character-sheet__skill-breakdown > .calculation-table {
+  max-inline-size: 100%;
+  overflow-wrap: anywhere;
 }
 
-.character-sheet__skill-breakdown > [data-fact-role="state"]:has(> dd > a) {
+.character-sheet__skill-notes > [data-fact-role="state"]:has(> dd > a) {
   display: block;
 }
 
-.character-sheet__skill-breakdown
-  > [data-fact-role="state"]:has(> dd > a)
-  > :is(dt, dd) {
+.character-sheet__skill-notes > [data-fact-role="state"]:has(> dd > a) > :is(dt, dd) {
   display: inline;
 }
 

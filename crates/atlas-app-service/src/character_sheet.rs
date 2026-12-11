@@ -471,6 +471,7 @@ fn fact_value(label: impl Into<String>, value: impl Display) -> SheetFactView {
         label: label.into(),
         value: value.to_string(),
         display_value: None,
+        note: None,
         role: None,
         navigation: None,
     }

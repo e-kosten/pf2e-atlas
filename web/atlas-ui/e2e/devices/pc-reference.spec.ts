@@ -2144,7 +2144,14 @@ test("a skill with unknown worn armor shows a subtotal before opening details", 
     details.getByText("Armor check penalty unverified", { exact: true }),
   ).toBeVisible();
   await expect(details.getByText("Worn armor", { exact: true })).toBeVisible();
-  await expect(details.getByText("Verified subtotal", { exact: true })).toBeVisible();
+  const calculation = details.getByRole("region", { name: "Acrobatics calculation" });
+  const subtotal = calculation.getByRole("row", { name: "Verified subtotal +3" });
+  await expect(subtotal).toBeVisible();
+  await expect(subtotal.getByRole("cell", { name: "+3" })).toHaveCSS(
+    "text-align",
+    "right",
+  );
+  await expect(calculation.getByText("Worn armor", { exact: true })).toHaveCount(0);
   await expect(details.getByText("Base modifier", { exact: true })).toHaveCount(0);
   await expect(details.getByRole("link")).toHaveCount(0);
 });

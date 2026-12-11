@@ -8,6 +8,7 @@ import type {
 import { ActionCost } from "../records/ActionCost";
 import { ReferenceHelpLink } from "../records/ReferenceHelp";
 import { rootNavigation } from "../records/useReferenceReading";
+import { CalculationTable } from "../ui/tables/CalculationTable";
 
 export const characterSectionLabels: Record<SheetSectionKind, string> = {
   actions: "Actions",
@@ -148,5 +149,58 @@ export function SheetFacts({
         </div>
       ))}
     </dl>
+  );
+}
+
+export function SkillBreakdown({
+  row,
+  onReferenceOpen,
+  onReferenceReturn,
+}: {
+  row: SheetRowView;
+  onReferenceOpen: () => void;
+  onReferenceReturn: (origin: HTMLElement) => void;
+}) {
+  const ranks = row.facts.filter(
+    (fact) => fact.role === "rank" || fact.role === "recorded_rank",
+  );
+  const notes = row.facts.filter((fact) => fact.role === "state");
+  const rows = row.facts.flatMap((fact, index) => {
+    if (
+      fact.role === "rank" ||
+      fact.role === "recorded_rank" ||
+      fact.role === "state" ||
+      fact.role === "base_modifier"
+    ) {
+      return [];
+    }
+    return [
+      {
+        key: `${fact.label}-${index}`,
+        label: fact.label,
+        value: fact.display_value ?? fact.value,
+        note: fact.note,
+        total: fact.role === "primary",
+      },
+    ];
+  });
+
+  return (
+    <div className="character-sheet__skill-breakdown">
+      <SheetFacts facts={ranks} />
+      {rows.length > 0 && (
+        <CalculationTable
+          label={`${row.label} calculation`}
+          valueLabel="Modifier"
+          rows={rows}
+        />
+      )}
+      <SheetFacts
+        facts={notes}
+        className="character-sheet__skill-notes"
+        onReferenceOpen={onReferenceOpen}
+        onReferenceReturn={onReferenceReturn}
+      />
+    </div>
   );
 }

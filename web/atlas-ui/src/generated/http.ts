@@ -1629,6 +1629,7 @@ export interface SheetFactView {
   display_value?: string;
   label: string;
   navigation?: SheetFactNavigationView;
+  note?: string;
   role?: SheetFactRole;
   value: string;
 }

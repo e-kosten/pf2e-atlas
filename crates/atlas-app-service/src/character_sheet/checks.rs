@@ -253,7 +253,7 @@ pub(super) fn prepare(
                 .as_ref()
                 .and_then(|result| result.proficiency_source)
             {
-                fact.display_value = Some(format!("{proficiency:+} ({source})"));
+                fact.note = Some(source.to_owned());
             }
             fact
         });

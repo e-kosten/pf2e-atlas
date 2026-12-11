@@ -22661,6 +22661,9 @@
           "navigation": {
             "$ref": "#/components/schemas/SheetFactNavigationView"
           },
+          "note": {
+            "type": "string"
+          },
           "role": {
             "$ref": "#/components/schemas/SheetFactRole"
           },

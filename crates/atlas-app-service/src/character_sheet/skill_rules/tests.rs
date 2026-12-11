@@ -43,11 +43,11 @@ fn reported<'a>(sheet: &'a CharacterSheetView, name: &str) -> &'a SheetRowView {
         .unwrap()
 }
 
-fn display_proficiency(row: &SheetRowView) -> Option<&str> {
+fn note<'a>(row: &'a SheetRowView, label: &str) -> Option<&'a str> {
     row.facts
         .iter()
-        .find(|fact| fact.label == "Proficiency")?
-        .display_value
+        .find(|fact| fact.label == label)?
+        .note
         .as_deref()
 }
 
@@ -148,14 +148,8 @@ fn resolves_proficiency_with_rank_and_preserves_missing_inputs() {
             "level {level}"
         );
         assert_eq!(
-            display_proficiency(skill(&sheet, "Acrobatics")),
-            Some(
-                format!(
-                    "{:+} (Any source name)",
-                    expected.parse::<i64>().unwrap() - 4
-                )
-                .as_str()
-            )
+            note(skill(&sheet, "Acrobatics"), "Proficiency"),
+            Some("Any source name")
         );
         assert_eq!(
             fact(skill(&sheet, "Athletics"), "Proficiency"),
@@ -229,14 +223,14 @@ fn equipment_stacks_by_type_and_signed_direction_after_instance_checks() {
     let acrobatics = skill(&sheet, "Acrobatics");
     assert_eq!(acrobatics.summary_value.as_deref(), Some("+4"));
     assert_eq!(fact(acrobatics, "Base modifier"), Some("+6"));
-    assert_eq!(fact(acrobatics, "Item bonus"), Some("+2 (Strong boots)"));
+    assert_eq!(fact(acrobatics, "Item bonus"), Some("+2"));
+    assert_eq!(note(acrobatics, "Item bonus"), Some("Strong boots"));
+    assert_eq!(fact(acrobatics, "Item penalty"), Some("-2"));
+    assert_eq!(note(acrobatics, "Item penalty"), Some("Larger penalty"));
+    assert_eq!(fact(acrobatics, "Armor check penalty"), Some("-2"));
     assert_eq!(
-        fact(acrobatics, "Item penalty"),
-        Some("-2 (Larger penalty)")
-    );
-    assert_eq!(
-        fact(acrobatics, "Armor check penalty"),
-        Some("-2 (Worn uninvested armor)")
+        note(acrobatics, "Armor check penalty"),
+        Some("Worn uninvested armor")
     );
 }
 
@@ -388,17 +382,19 @@ fn pathbuilder_reconciles_checked_grants_inventory_state_and_reported_bonuses() 
     };
     let sheet = project(&json);
     assert_eq!(
-        display_proficiency(skill(&sheet, "Arcana")),
-        Some("+8 (Independent feature)")
+        note(skill(&sheet, "Arcana"), "Proficiency"),
+        Some("Independent feature")
     );
     let acrobatics = skill(&sheet, "Acrobatics");
     assert_eq!(acrobatics.summary_value.as_deref(), Some("+11"));
     assert_eq!(fact(acrobatics, "Base modifier"), Some("+11"));
+    assert_eq!(fact(acrobatics, "Armor check penalty"), Some("-2"));
     assert_eq!(
-        fact(acrobatics, "Armor check penalty"),
-        Some("-2 (Checked armor)")
+        note(acrobatics, "Armor check penalty"),
+        Some("Checked armor")
     );
-    assert_eq!(fact(acrobatics, "Item bonus"), Some("+2 (Daredevil Boots)"));
+    assert_eq!(fact(acrobatics, "Item bonus"), Some("+2"));
+    assert_eq!(note(acrobatics, "Item bonus"), Some("Daredevil Boots"));
     assert_eq!(fact(acrobatics, "Item Bonus"), None);
     assert_eq!(fact(acrobatics, "Total modifier"), Some("+11"));
     assert_eq!(
@@ -557,7 +553,8 @@ fn verified_held_item_uses_one_modifier_when_its_slug_collides() {
     let sheet = authored(vec![held, proficiency], Some(5), 2);
     let acrobatics = skill(&sheet, "Acrobatics");
     assert_eq!(acrobatics.summary_value.as_deref(), Some("+7"));
-    assert_eq!(fact(acrobatics, "Item bonus"), Some("+3 (Held bonus)"));
+    assert_eq!(fact(acrobatics, "Item bonus"), Some("+3"));
+    assert_eq!(note(acrobatics, "Item bonus"), Some("Held bonus"));
     assert_eq!(fact(acrobatics, "Proficiency"), Some("+0"));
 }
 

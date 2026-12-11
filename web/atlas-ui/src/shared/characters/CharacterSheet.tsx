@@ -38,6 +38,7 @@ import {
   findHit,
   SheetFacts,
   SheetLabel,
+  SkillBreakdown,
   type SheetPresentation,
 } from "./CharacterSheetParts";
 import { CharacterStatus, visibleCharacterStatus } from "./CharacterStatus";
@@ -698,9 +699,8 @@ function SheetRow({
             label={`Show details for ${row.label}`}
             title={row.label}
             content={(dismiss, returnFocus) => (
-              <SheetFacts
-                facts={row.facts.filter((fact) => fact.role !== "base_modifier")}
-                className="character-sheet__skill-breakdown"
+              <SkillBreakdown
+                row={row}
                 onReferenceOpen={dismiss}
                 onReferenceReturn={returnFocus}
               />
