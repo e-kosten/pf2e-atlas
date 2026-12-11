@@ -6,6 +6,9 @@ use serde::{Deserialize, Deserializer, de::DeserializeOwned};
 use serde_json::value::RawValue;
 use std::collections::BTreeMap;
 
+mod spells;
+pub(crate) use spells::{CasterSource, indexed_values};
+
 /// A source fact and its availability, without speculative defaults.
 #[derive(Debug, Default, PartialEq, Eq)]
 pub enum ImportedField<T> {

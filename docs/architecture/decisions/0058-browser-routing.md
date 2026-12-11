@@ -78,7 +78,10 @@ stable through ordinary display-name edits.
 
 Router restores page scrolling and owns contextual traversal. Explicit local
 view transitions use same-address history entries scoped to the active router
-and view session. Local owners keep bounded positions, focus, drafts and the
+and view session. Standalone Progression commits List or Graph in the route
+after the destination view is usable. Its workspace owns the pending switch.
+Embedded Progression keeps its own reading-visit mode. Local owners keep
+bounded positions, focus, drafts and the
 state required to restore an eligible view. URL updates restore only changed
 criteria or reading addresses, preserving unfinished local editors and in-progress
 reading when paging or changing profiles.

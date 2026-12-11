@@ -2150,7 +2150,9 @@ tables need more cell spacing. Keep source-authored tables as tables.
 ### Character sheets
 
 Saved character pages, encounter PC drawers and import review share the character
-sheet renderers. Choose layout from Rust-projected group kinds and fact roles;
+sheet renderers. Choose layout from Rust-projected group kinds and fact roles.
+Status and Find share the typed armor class and maximum hit points rows, and
+Checks uses typed rank and modifier facts. For all sheet sections,
 keep source interpretation and acquisition-level grouping in the app service.
 Inventory shows the supplied coin denominations in a compact line near equipment.
 Keep all formula groups together below carried equipment. Container metadata

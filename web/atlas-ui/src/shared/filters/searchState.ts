@@ -145,37 +145,6 @@ export function buildSavedListFilterDiscoveryContext(
 export function encodeSearchState(state: SearchFormState): string {
   return encodeURIComponent(JSON.stringify(state));
 }
-export function encodeSearchExecutionState(
-  state: SearchFormState,
-  search_profile?: string | null,
-  textMode?: "hybrid" | "lexical",
-): string {
-  return encodeURIComponent(
-    JSON.stringify({
-      search_profile,
-      textMode: state.query.trim() ? textMode : undefined,
-      ranking: state.ranking ?? "score",
-      similarity: state.similarSeed ? state.similarity : undefined,
-      searchContent:
-        state.similarSeed || state.query.trim()
-          ? (state.searchContent ?? "all")
-          : undefined,
-      sourceSections:
-        state.similarSeed && state.similarity?.method !== "baseline"
-          ? (state.sourceSections ?? (state.similarity?.parts ? "custom" : "all"))
-          : undefined,
-      similarityGeneration: state.similarSeed ? state.similarityGeneration : undefined,
-      sort: state.sort,
-      query: state.query,
-      similarSeed: state.similarSeed,
-      similarLocation: state.similarSeed ? state.similarLocation : undefined,
-      mode: state.mode,
-      filter: state.filter,
-      filterError: state.filterError,
-      pageSize: state.pageSize,
-    }),
-  );
-}
 export function searchStateQueryString(
   state: SearchFormState,
   search_profile?: string | null,

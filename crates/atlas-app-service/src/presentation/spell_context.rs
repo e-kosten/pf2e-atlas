@@ -28,25 +28,105 @@ pub(crate) fn base_rank(source: &SpellSource) -> Option<u8> {
         .map(|rank| rank as u8)
 }
 
-#[derive(Clone, Copy)]
-pub(crate) enum ResolvedRank {
-    Unselected,
-    Selected(u8),
-    Unavailable,
+pub(crate) enum CastingResolution {
+    Plain(Option<u8>),
+    Spell(SpellResolution),
 }
 
-impl ResolvedRank {
-    pub(crate) fn value(self) -> Option<u8> {
+impl CastingResolution {
+    pub(crate) fn value(&self) -> Option<u8> {
         match self {
-            Self::Selected(rank) => Some(rank),
+            Self::Plain(rank) => *rank,
+            Self::Spell(spell) => match spell.rank {
+                SpellRank::Selected { rank, .. } => Some(rank),
+                _ => None,
+            },
+        }
+    }
+
+    pub(crate) fn unavailable(&self) -> bool {
+        matches!(self, Self::Spell(spell) if matches!(spell.rank, SpellRank::NoActorLevel | SpellRank::Unavailable { .. }))
+    }
+
+    pub(crate) fn effective_spell(&self) -> Option<&SpellSource> {
+        match self {
+            Self::Spell(SpellResolution {
+                rank: SpellRank::Selected { source, .. },
+                ..
+            }) => Some(source),
             _ => None,
         }
     }
 }
 
-impl From<Option<u8>> for ResolvedRank {
-    fn from(rank: Option<u8>) -> Self {
-        rank.map_or(Self::Unselected, Self::Selected)
+pub(crate) struct SpellResolution {
+    pub(crate) rank: SpellRank,
+    offered: Vec<u8>,
+    encounter_default: bool,
+}
+
+pub(crate) enum SpellRank {
+    Unselected,
+    NoActorLevel,
+    Selected { rank: u8, source: Box<SpellSource> },
+    Unavailable { rank: u8, reason: String },
+}
+
+impl SpellResolution {
+    pub(crate) fn multiple(&self) -> bool {
+        self.offered.len() > 1
+    }
+
+    pub(crate) fn navigation_rank(&self) -> Option<u8> {
+        match self.offered.as_slice() {
+            [rank] if !self.encounter_default => Some(*rank),
+            _ => None,
+        }
+    }
+
+    pub(crate) fn resolve(
+        record: &SourceBackedRecord,
+        source: &SpellSource,
+        requested: Option<u8>,
+        context: RankContext,
+    ) -> crate::AppServiceResult<Self> {
+        if let Some(rank) = requested
+            && (!(1..=10).contains(&rank) || base_rank(source).is_some_and(|base| rank < base))
+        {
+            return Err(crate::AppServiceError::invalid_request(
+                "Choose a spell rank from its original rank through 10.",
+            ));
+        }
+        Ok(Self::resolve_rank(record, source, requested, context))
+    }
+
+    pub(crate) fn authored_default(record: &SourceBackedRecord, source: &SpellSource) -> Self {
+        Self::resolve_rank(record, source, None, RankContext::Authored)
+    }
+
+    fn resolve_rank(
+        record: &SourceBackedRecord,
+        source: &SpellSource,
+        requested: Option<u8>,
+        context: RankContext,
+    ) -> Self {
+        let (offered, encounter_default) = rank_selection(record, source, context);
+        let rank = match requested.or_else(|| (offered.len() == 1).then(|| offered[0])) {
+            Some(rank) => match super::spell_rank::heighten(source, rank) {
+                Ok(source) => SpellRank::Selected {
+                    rank,
+                    source: Box::new(source),
+                },
+                Err(reason) => SpellRank::Unavailable { rank, reason },
+            },
+            None if encounter_default => SpellRank::NoActorLevel,
+            None => SpellRank::Unselected,
+        };
+        Self {
+            rank,
+            offered,
+            encounter_default,
+        }
     }
 }
 

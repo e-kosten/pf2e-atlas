@@ -4,16 +4,7 @@ import {
   useQueryClient,
 } from "@tanstack/react-query";
 import { Button } from "antd";
-import {
-  lazy,
-  Suspense,
-  useCallback,
-  useContext,
-  useId,
-  useLayoutEffect,
-  useRef,
-  useState,
-} from "react";
+import { lazy, Suspense, useCallback, useId, useLayoutEffect, useRef } from "react";
 import { isPrimaryActivation } from "../../app/navigation";
 import type { ProgressionMode } from "../../app/progressionLocation";
 import { useAtlasRouter } from "../../app/router";
@@ -34,11 +25,12 @@ import {
   ProgressionReadLink,
   ProgressionRelationshipTitle,
 } from "../../shared/records/ProgressionRelationship";
-import { ProgressionModeControl } from "../../shared/records/ProgressionModeControl";
-import { ProgressionError } from "../../shared/records/ProgressionError";
-import { canFocusTabElement, useDesktopTab } from "../../app/DesktopTabContext";
 import {
-  ProgressionActivation,
+  ProgressionModeControl,
+  type WorkspaceProgressionMode,
+} from "../../shared/records/ProgressionModeControl";
+import { ProgressionError } from "../../shared/records/ProgressionError";
+import {
   ProgressionSectionJumps,
   ProgressionSubjectLink,
 } from "../../shared/records/ProgressionSubjectLink";
@@ -71,16 +63,14 @@ export function RequirementProgression({
   generation,
   overview,
   visit,
-  mode,
-  onModeChange,
+  transition,
   onReload,
   header,
 }: {
   generation: string;
   overview: RequirementOverview;
   visit: string;
-  mode: ProgressionMode;
-  onModeChange: (next: ProgressionMode) => void;
+  transition: WorkspaceProgressionMode;
   onReload: () => void;
   header: (viewControl: React.ReactNode) => React.ReactNode;
 }) {
@@ -120,23 +110,8 @@ export function RequirementProgression({
     () => surface.current?.closest(".progression-page__main") ?? null,
     [],
   );
-  const tab = useDesktopTab();
-  const activeStage = tab?.active === false ? undefined : (tab?.activation ?? 0);
-  const activation = useContext(ProgressionActivation);
-  const isCurrentIntent = activation?.isCurrent;
-  const [requestedTransition, setTransition] = useState<{
-    activation?: number;
-    intent?: number;
-    error?: unknown;
-    retry?: () => void;
-  }>();
-  const transition =
-    activeStage !== undefined &&
-    requestedTransition?.activation === activeStage &&
-    requestedTransition.intent === activation?.revision
-      ? requestedTransition
-      : undefined;
-  const staging = mode === "list" && Boolean(transition);
+  const { mode, pending, error, onGraphPrepared } = transition;
+  const staging = mode === "list" && Boolean(onGraphPrepared);
   useLayoutEffect(() => {
     const scroll = getScroller();
     const offset = client.getQueryData<Partial<Record<ProgressionMode, number>>>(
@@ -144,54 +119,14 @@ export function RequirementProgression({
     )?.[mode];
     if (scroll && offset !== undefined) scroll.scrollTop = offset;
   }, [client, getScroller, mode, graphVisit, generation, subject]);
-  const commitMode = useCallback(
-    (next: ProgressionMode) => {
+  function changeView(next: ProgressionMode) {
+    transition.request(next, () => {
       const scrollTop = getScroller()?.scrollTop;
       client.setQueryData<Partial<Record<ProgressionMode, number>>>(
         progressionVisitKey(graphVisit, generation, subject, "view"),
         (previous) => ({ ...previous, [mode]: scrollTop }),
       );
-      setTransition(undefined);
-      onModeChange(next);
-    },
-    [client, generation, getScroller, graphVisit, mode, onModeChange, subject],
-  );
-  const prepared = useCallback(
-    (error?: unknown, retry?: () => void) => {
-      if (
-        !transition ||
-        (transition.intent !== undefined && !isCurrentIntent?.(transition.intent))
-      )
-        return;
-      if (
-        !canFocusTabElement(surface.current) ||
-        client.getQueryData<{ artifact_generation?: string }>(["readiness"])
-          ?.artifact_generation !== generation
-      ) {
-        setTransition(undefined);
-        return;
-      }
-      if (error) {
-        setTransition((current) =>
-          current && current.error !== error ? { ...current, error, retry } : current,
-        );
-      } else {
-        commitMode("graph");
-      }
-    },
-    [client, commitMode, generation, isCurrentIntent, transition],
-  );
-  const showList = useCallback(() => {
-    if (mode === "graph") commitMode("list");
-    else setTransition(undefined);
-  }, [commitMode, mode]);
-  function changeView(next: ProgressionMode) {
-    if (next === "list") {
-      activation?.cancel();
-      showList();
-    } else if (mode !== "graph" && !staging) {
-      setTransition({ activation: activeStage, intent: activation?.cancel() });
-    }
+    });
   }
 
   return (
@@ -199,18 +134,15 @@ export function RequirementProgression({
       {header(
         <ProgressionModeControl
           mode={mode}
-          pending={staging && !transition?.error ? "graph" : undefined}
+          pending={pending}
           onChange={changeView}
-          onCancel={() => changeView("list")}
+          onCancel={transition.cancel}
         />,
       )}
-      {staging && transition?.error != null && (
+      {error != null && (
         <ProgressionError
-          error={transition.error}
-          retry={() => {
-            setTransition({ activation: activeStage, intent: transition.intent });
-            transition.retry?.();
-          }}
+          error={error}
+          retry={transition.retry}
           onReload={onReload}
           reloadLabel="Refresh reference data"
         />
@@ -269,8 +201,8 @@ export function RequirementProgression({
             getScroller={getScroller}
             onReload={onReload}
             reloadLabel="Refresh reference data"
-            onList={showList}
-            onPrepared={staging ? prepared : undefined}
+            onList={() => changeView("list")}
+            onPrepared={onGraphPrepared}
           />
         </Suspense>
       )}

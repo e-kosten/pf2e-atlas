@@ -980,7 +980,14 @@ mod tests {
             .find(|row| row.label == "Diplomacy")
             .unwrap();
         assert_eq!(diplomacy.summary_value, None);
-        assert_eq!(diplomacy.facts, [fact_value("Recorded rank", "Expert")]);
+        assert_eq!(
+            diplomacy.facts,
+            [role_fact(
+                SheetFactRole::RecordedRank,
+                "Recorded rank",
+                "Expert"
+            )]
+        );
     }
 
     #[test]

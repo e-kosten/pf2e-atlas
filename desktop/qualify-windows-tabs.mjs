@@ -22,11 +22,17 @@ export async function holdNextTabCommand(page, match) {
   }, match);
 }
 
+export async function openCharacterPage(page, name, options) {
+  const menu = page.getByRole("menu", { name: "Characters", exact: true });
+  if (!(await menu.isVisible())) {
+    await page.getByRole("button", { name: "Characters", exact: true }).click();
+  }
+  await menu.getByRole("link", { name, exact: true }).click(options);
+}
+
 // Exercise the installed host and real WebView2 documents after the signed
 // update. The caller owns the disposable service, installer and workspace.
 export async function qualifyWindowsTabs({ page, expect, openLink, listKey, stopWorker, nativePage, evidence, exit, windows, answer, log }) {
-  const characters = page.getByRole("link", { name: "Characters", exact: true });
-  const parties = page.getByRole("link", { name: "Parties", exact: true });
   const tab = (name) => page.getByRole("tab", { name, exact: true });
   const heading = (name) => page.getByRole("heading", { name, exact: true });
   const recordName = "Windows updater fixture";
@@ -34,12 +40,12 @@ export async function qualifyWindowsTabs({ page, expect, openLink, listKey, stop
   const recordLink = "pf2e-atlas://v1/record/actions%3Aaaaaaaaaaaaaaaaa";
   const listLink = "pf2e-atlas://v1/list/" + encodeURIComponent(listKey);
 
-  await characters.click();
-  await parties.click({ modifiers: ["Control"] });
+  await openCharacterPage(page, "All characters");
+  await openCharacterPage(page, "Parties", { modifiers: ["Control"] });
   await expect(tab("Parties")).toHaveAttribute("aria-selected", "false");
-  await parties.click();
+  await openCharacterPage(page, "Parties");
   await expect(heading("Parties")).toBeVisible();
-  await characters.click();
+  await openCharacterPage(page, "All characters");
   await expect(heading("Characters")).toBeVisible();
   await page.keyboard.press("Alt+ArrowLeft");
   await expect(heading("Parties")).toBeVisible();
@@ -100,7 +106,7 @@ export async function qualifyWindowsTabs({ page, expect, openLink, listKey, stop
   await expect(actions).toHaveCount(1);
   await page.screenshot({ path: join(evidence, "tab-selection-search.png") });
   await actions.getByRole("link", { name: "Search Atlas" }).click();
-  await expect(page.getByRole("searchbox", { name: "Search records" })).toHaveValue(/\S/);
+  await expect(page.getByRole("combobox", { name: "Search records", exact: true })).toHaveValue(/\S/);
 
   await tab("Characters").click();
   await tab("Characters").focus();
@@ -117,9 +123,8 @@ export async function qualifyWindowsTabs({ page, expect, openLink, listKey, stop
   const originalWindows = windows().filter((w) => w.menu).map((w) => w.id);
   await page.keyboard.press("Control+n");
   const secondary = await nativePage(async (candidate) => candidate !== page &&
-    await candidate.getByRole("searchbox", { name: "Search records" }).isVisible());
-  await secondary.getByRole("link", { name: "Characters", exact: true }).click();
-  await secondary.getByRole("link", { name: "Parties", exact: true }).click();
+    await candidate.getByRole("combobox", { name: "Search records", exact: true }).isVisible());
+  await openCharacterPage(secondary, "Parties");
   await secondary.getByRole("button", { name: "New party" }).click();
   const staleDraft = secondary.getByRole("textbox", { name: "Party name" });
   await staleDraft.fill("Keep this disconnected party");
@@ -166,8 +171,7 @@ export async function qualifyWindowsTabs({ page, expect, openLink, listKey, stop
   await fresh.screenshot({ path: join(evidence, "reconnected-tabs.png") });
 
   // Exit checks the live window for pending saves even with a stale draft.
-  await fresh.getByRole("link", { name: "Characters", exact: true }).click();
-  await fresh.getByRole("link", { name: "Parties", exact: true }).click();
+  await openCharacterPage(fresh, "Parties");
   await fresh.getByRole("button", { name: "New party" }).click();
   await fresh.getByRole("textbox", { name: "Party name" }).fill("Connected party");
   let release;
