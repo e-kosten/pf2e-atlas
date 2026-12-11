@@ -65,7 +65,7 @@ function rowMatch(
       : contextValues.length
         ? `${row.label} (${contextValues.join(", ")})`
         : recordedRank
-          ? "Recorded rank"
+          ? "Reported proficiency"
           : row.label;
   return {
     section,
@@ -75,7 +75,7 @@ function rowMatch(
     resultId: row.occurrence_id,
     searchable: [
       aliases,
-      recordedRank && row.label,
+      recordedRank && "Recorded rank",
       focusPool && row.label,
       focusPool && group.label,
       row.summary_value,

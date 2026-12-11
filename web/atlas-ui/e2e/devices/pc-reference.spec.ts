@@ -2033,6 +2033,7 @@ test("Magic keeps the spell list readable and reveals preparations at their expo
   );
   await openCharacterSection(importer, "Magic", info);
   const magic = importer.getByRole("tabpanel", { name: "Magic" });
+  await expect(magic.getByText("Standard base values", { exact: true })).toHaveCount(0);
   const focusLink = magic.getByRole("link", { name: "Focus spells", exact: true });
   await expect(focusLink).toHaveAttribute("href", /^#/);
   if (info.project.use.hasTouch) await activate(focusLink, info);
@@ -2071,7 +2072,7 @@ test("Magic keeps the spell list readable and reveals preparations at their expo
   await expect(innate).not.toContainText(
     /slots|remaining|Innate Yes|Spell DC|Spell attack/,
   );
-  await expect(innate).toContainText(/Recorded rank\s*Trained/);
+  await expect(innate).toContainText(/Trained \(reported\)/);
   const preparedSpells = magic.getByRole("radio", { name: "Prepared spells" });
   const knownSpells = magic.getByRole("radio", { name: "Known spells" });
   const preparedRow = magic.locator(".actor-casting__row").filter({ hasText: "Haste" });
@@ -2108,21 +2109,21 @@ test("Magic keeps the spell list readable and reveals preparations at their expo
       page.getByRole("dialog", { name: "Spell attack breakdown" }),
     ).toBeHidden();
   }
-  for (const query of ["Recorded rank Gnome", "Proficiency Gnome"]) {
+  for (const query of ["Reported proficiency Gnome", "Recorded rank Gnome"]) {
     await find.fill(query);
     await activate(
-      results.getByRole("button", { name: /Recorded rank.*Magic.*Gnome/ }),
+      results.getByRole("button", { name: /Reported proficiency.*Magic.*Gnome/ }),
       info,
     );
     await expect(innate.locator("[data-character-find-hit]")).toContainText(
-      "Recorded rank Trained",
+      "Trained (reported)",
     );
   }
   const bard = magic.getByRole("heading", { name: "Bard", exact: true }).locator("..");
   await activate(bard.getByRole("button", { name: /Show casting details/ }), info);
   const recordedDetails = page.getByRole("dialog", { name: "Show casting details" });
   await expect(recordedDetails).toContainText(
-    /does not establish standard base spell attack and DC/,
+    /enough information to calculate spell attack or DC/,
   );
   await activate(
     recordedDetails.getByRole("button", { name: "Close explanation" }),
@@ -2134,9 +2135,17 @@ test("Magic keeps the spell list readable and reveals preparations at their expo
     results.getByRole("button", { name: /Key ability.*Magic.*Gnome/ }),
     info,
   );
-  await expect(
-    innate.getByRole("button", { name: /Show casting details/ }),
-  ).toBeFocused();
+  const innateDetails = innate.getByRole("button", { name: /Show casting details/ });
+  await expect(innateDetails).toBeFocused();
+  await activate(innateDetails, info);
+  await expect(recordedDetails).toContainText(
+    "Innate spells can use a higher spellcasting proficiency.",
+  );
+  await activate(
+    recordedDetails.getByRole("button", { name: "Close explanation" }),
+    info,
+  );
+  await expect(recordedDetails).toBeHidden();
   for (const query of ["Focus pool", "Points"]) {
     await find.fill(query);
     await activate(results.getByRole("button", { name: "Focus pool Magic" }), info);
@@ -2201,7 +2210,7 @@ test("Magic keeps the spell list readable and reveals preparations at their expo
     await openCharacterSection(drawer, "Magic", info);
     await expect(drawer.getByRole("button", attack).first()).toBeVisible();
     await expect(
-      drawer.getByText("Standard base values", { exact: true }).first(),
+      drawer.getByRole("button", { name: /Spell DC breakdown.*25/ }).first(),
     ).toBeVisible();
   } finally {
     await page.request.delete(`/api/encounters/${encounter.encounter_key}`);

@@ -3,20 +3,12 @@
   font-size: var(--sheet-body-size);
 }
 
-.character-magic__stat-line,
 .character-magic__stats {
   display: flex;
   flex-wrap: wrap;
   align-items: baseline;
   gap: var(--space-control) var(--space-group);
-}
-
-.character-magic__stat-line {
-  margin-block: var(--space-control) var(--space-micro);
-}
-
-.character-magic__stats {
-  margin: 0;
+  margin: var(--space-control) 0 var(--space-micro);
   font-variant-numeric: tabular-nums;
 }
 

@@ -167,50 +167,41 @@ function CastingReadouts({
   return (
     <>
       {entries.length > 0 && (
-        <div className="character-magic__stat-line">
-          <dl className="character-magic__stats">
-            {entries.map(({ kind, label, stat }) => {
-              return (
-                <div
-                  key={kind}
-                  data-character-find-hit={findHit(
-                    highlightedRowId,
-                    stat.occurrence_id,
-                  )}
-                >
-                  <dt>{label}</dt>
-                  <dd>
-                    <ValueExplanation
-                      label={`${label} breakdown`}
-                      title={label}
-                      triggerId={`${anchorPrefix}-${stat.occurrence_id}`}
-                      content={
-                        <CastingBreakdown
-                          facts={stat.facts}
-                          unappliedBonus={unappliedBonus}
-                        />
-                      }
-                    >
-                      {castingStatValue(kind, stat.total.value)}
-                    </ValueExplanation>
-                  </dd>
-                </div>
-              );
-            })}
-          </dl>
-          <span className="character-secondary">Standard base values</span>
-        </div>
+        <dl className="character-magic__stats">
+          {entries.map(({ kind, label, stat }) => {
+            return (
+              <div
+                key={kind}
+                data-character-find-hit={findHit(highlightedRowId, stat.occurrence_id)}
+              >
+                <dt>{label}</dt>
+                <dd>
+                  <ValueExplanation
+                    label={`${label} breakdown`}
+                    title={label}
+                    triggerId={`${anchorPrefix}-${stat.occurrence_id}`}
+                    content={
+                      <CastingBreakdown
+                        facts={stat.facts}
+                        unappliedBonus={unappliedBonus}
+                      />
+                    }
+                  >
+                    {castingStatValue(kind, stat.total.value)}
+                  </ValueExplanation>
+                </dd>
+              </div>
+            );
+          })}
+        </dl>
       )}
       {(context.length > 0 || partialDetails) && (
         <div className="character-magic__context">
           {context.map((row) => {
-            const label =
-              row.label === "Proficiency" && !entries.length
-                ? "Recorded rank"
-                : row.label;
-            const visibleLabel =
-              label === "Recorded rank" ||
-              !["Tradition", "Casting type", "Proficiency"].includes(row.label);
+            const reportedRank = row.label === "Proficiency" && !entries.length;
+            const visibleLabel = !["Tradition", "Casting type", "Proficiency"].includes(
+              row.label,
+            );
             return (
               <span
                 key={row.occurrence_id ?? row.label}
@@ -220,8 +211,11 @@ function CastingReadouts({
                 data-character-find-hit={findHit(highlightedRowId, row.occurrence_id)}
                 tabIndex={-1}
               >
-                <span className={visibleLabel ? undefined : "sr-only"}>{label} </span>
+                <span className={visibleLabel ? undefined : "sr-only"}>
+                  {reportedRank ? "Reported proficiency" : row.label}{" "}
+                </span>
                 {row.summary_value}
+                {reportedRank && <span aria-hidden="true"> (reported)</span>}
               </span>
             );
           })}
@@ -235,7 +229,11 @@ function CastingReadouts({
                   <CastingBreakdown
                     facts={reportedDetails}
                     unappliedBonus={unappliedBonus}
-                    partial
+                    note={
+                      group.casting_mode === "innate"
+                        ? "Innate spells can use a higher spellcasting proficiency. Atlas couldn’t verify the rank to use for spell attack and DC."
+                        : "There isn’t enough information to calculate spell attack or DC for these spells."
+                    }
                   />
                 }
               >
@@ -253,11 +251,11 @@ function CastingReadouts({
 function CastingBreakdown({
   facts,
   unappliedBonus,
-  partial = false,
+  note,
 }: {
   facts: SheetFactView[];
   unappliedBonus?: string;
-  partial?: boolean;
+  note?: string;
 }) {
   return (
     <div className="character-magic__breakdown">
@@ -268,9 +266,7 @@ function CastingBreakdown({
           which statistic it affects.
         </p>
       )}
-      {partial && (
-        <p>The source does not establish standard base spell attack and DC.</p>
-      )}
+      {note && <p>{note}</p>}
     </div>
   );
 }
