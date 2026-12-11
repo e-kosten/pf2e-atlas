@@ -33,6 +33,7 @@ export function ValueExplanation({
   const trigger = useRef<HTMLButtonElement>(null);
   const popup = useRef<HTMLDivElement>(null);
   const popupId = useId();
+  const triggerId = `${popupId}-trigger`;
   const focusAtOpen = useRef<Element | null>(null);
   const close = () => {
     restoreOverlayFocus(trigger.current, popup.current);
@@ -55,6 +56,7 @@ export function ValueExplanation({
   };
   const triggerProps = {
     ref: trigger,
+    id: triggerId,
     "aria-haspopup": "dialog",
     "aria-expanded": open,
     "aria-controls": open ? popupId : undefined,
@@ -107,7 +109,10 @@ export function ValueExplanation({
                 () => setOpen(false),
                 (origin) => {
                   restoreOverlayFocus(
-                    () => (origin.isConnected ? origin : trigger.current),
+                    () =>
+                      origin.isConnected
+                        ? origin
+                        : origin.ownerDocument.getElementById(triggerId),
                     null,
                   );
                 },
