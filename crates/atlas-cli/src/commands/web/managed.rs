@@ -9,8 +9,8 @@ use std::{
 };
 
 use atlas_app_service::{AppServiceRetrievalMode, AtlasAppService};
+use atlas_cli_support::CliPathMode;
 use atlas_runtime::{AtlasPathOverrides, AtlasRuntime, AtlasRuntimeOptions, Workspace};
-use clap::ValueEnum;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use tokio::{
@@ -343,15 +343,12 @@ fn worker_command(
     launch_id: &str,
 ) -> Command {
     let mut command = Command::new(executable);
-    let mode = args.path_mode.to_possible_value().expect("named path mode");
+    let mode = match args.path_mode {
+        CliPathMode::Global => "global",
+        CliPathMode::Repo => "repo",
+    };
     command
-        .args([
-            "web",
-            "--managed-worker",
-            launch_id,
-            "--path-mode",
-            mode.get_name(),
-        ])
+        .args(["web", "--managed-worker", launch_id, "--path-mode", mode])
         .arg("--index")
         .arg(workspace.path());
     if let Some(source) = &args.source {
@@ -647,7 +644,6 @@ async fn own_connection(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use atlas_cli_support::CliPathMode;
     use clap::Parser;
 
     #[derive(Parser)]
