@@ -172,6 +172,7 @@
   display: grid;
   gap: var(--space-group);
   grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: start;
   inline-size: min(100%, 72rem);
 }
 

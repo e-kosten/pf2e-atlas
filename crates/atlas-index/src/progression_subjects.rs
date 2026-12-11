@@ -191,18 +191,13 @@ impl SqliteIndexReader {
     ) -> Result<ProgressionPage<SkillGrantPath>, IndexError> {
         let requested = query_limit(limit)?;
         self.count_statement();
-        let (predicate, endpoint) = if record.is_some() {
-            ("r.key=?1", "e.target_subject")
-        } else {
-            ("e.target_subject=?1", "r.key")
-        };
-        let mut statement = self.native()?.prepare_cached(&format!(
+        let sql = if record.is_some() {
             "WITH edges AS MATERIALIZED (
-                 SELECT {endpoint} AS neighbor,r.key AS owner,e.target_subject AS subject,
+                 SELECT e.target_subject AS neighbor,r.key AS owner,e.target_subject AS subject,
                         e.field_path AS field,r.level,r.name_lookup_key,e.ordinal
                  FROM progression_edges e
                  JOIN records r ON r.record_id=e.source_record_id
-                 WHERE e.kind='skill_grant' AND {predicate}
+                 WHERE e.kind='skill_grant' AND r.key=?1
              ),
              neighbors AS (
                  SELECT DISTINCT neighbor,level,name_lookup_key FROM edges
@@ -211,7 +206,15 @@ impl SqliteIndexReader {
              SELECT e.neighbor,e.owner,e.subject,e.field
              FROM neighbors p JOIN edges e USING(neighbor)
              ORDER BY p.level IS NULL,p.level,p.name_lookup_key,p.neighbor,e.ordinal"
-        ))?;
+        } else {
+            "SELECT r.key,r.key,e.target_subject,e.field_path
+             FROM progression_edges e
+             JOIN records r ON r.record_id=e.source_record_id
+             WHERE e.kind='skill_grant' AND e.target_subject=?1
+             ORDER BY r.level IS NULL,r.level,r.name_lookup_key,r.key,e.ordinal
+             LIMIT ?2 OFFSET ?3"
+        };
+        let mut statement = self.native()?.prepare_cached(sql)?;
         let anchor = record
             .map(ToString::to_string)
             .or_else(|| subject.map(str::to_owned))
@@ -225,7 +228,7 @@ impl SqliteIndexReader {
             ))
         })?;
         let entries = rows.collect::<Result<Vec<_>, _>>()?;
-        let grouped = entries.chunk_by(|a, b| a.0 == b.0);
+        let grouped = entries.chunk_by(|a, b| record.is_some() && a.0 == b.0);
         let has_more = grouped.clone().count() > limit;
         let entries = grouped
             .take(limit)

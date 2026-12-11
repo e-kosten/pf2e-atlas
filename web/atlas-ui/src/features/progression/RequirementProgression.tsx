@@ -46,6 +46,7 @@ import {
   progressionVisitKey,
 } from "../../shared/records/progressionVisit";
 import { useRecordReadingVisit } from "../../shared/records/recordExploreLocation";
+import { recordNavigationIdentity } from "../../shared/records/recordNavigationIdentity";
 import { useReferenceRecordNavigation } from "../../shared/records/ReferenceHelp";
 import {
   progressionNeedsReload,
@@ -364,6 +365,12 @@ function ConnectionRecord({
   notes?: string[];
   source?: RecordNavigationView;
 }) {
+  const read = node.navigation;
+  const distinctSource =
+    source &&
+    (!read ||
+      recordNavigationIdentity(source.record_key, source) !==
+        recordNavigationIdentity(read.record_key, read));
   const metadata = [
     node.level != null ? `Level ${node.level}` : undefined,
     detail,
@@ -374,10 +381,8 @@ function ConnectionRecord({
         <ProgressionRelationshipTitle
           actions={
             <>
-              {node.navigation && (
-                <ReadRecord navigation={node.navigation} label={`Read ${node.label}`} />
-              )}
-              {source && (
+              {read && <ReadRecord navigation={read} label={`Read ${node.label}`} />}
+              {distinctSource && (
                 <ReadRecord
                   navigation={source}
                   label={`Read source for ${node.label}`}
