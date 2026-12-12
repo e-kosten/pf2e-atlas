@@ -1,4 +1,4 @@
-import { fireEvent, screen } from "@testing-library/react";
+import { fireEvent, screen, waitFor } from "@testing-library/react";
 import type { SortDirection, SortField } from "../generated/atlas";
 
 /** Use the Select's public keyboard/ARIA surface, including selecting its current value. */
@@ -34,7 +34,8 @@ export async function chooseAttributeSort(field: SortField, direction: SortDirec
         ? "Low to high"
         : "High to low",
   );
-  fireEvent.keyDown(screen.getByRole("dialog", { name: "Sort results" }), {
-    key: "Escape",
-  });
+  fireEvent.click(screen.getByRole("button", { name: /^Sort:/ }));
+  await waitFor(() =>
+    expect(screen.queryByRole("dialog", { name: "Sort results" })).toBeNull(),
+  );
 }

@@ -167,6 +167,28 @@ for (const scenario of ["focused action", "rapid repeat", "hovered action"] as c
 }
 
 test(
+  "Escape closes Sort immediately after committing a Select option",
+  { tag: "@engine" },
+  async ({ page }, info) => {
+    await page.goto("/search");
+    const sort = page.getByRole("button", { name: /^Sort:/ });
+    await activate(sort, info);
+    const popover = page.getByRole("dialog", { name: "Sort results" });
+    const direction = popover.getByRole("combobox", { name: "Sort direction 1" });
+    await direction.press("ArrowDown");
+    await expect(direction).toHaveAttribute("aria-expanded", "true");
+    await direction.press("ArrowDown");
+    await direction.press("Enter");
+    await expect(direction).toHaveAttribute("aria-expanded", "false");
+
+    await page.keyboard.press("Escape");
+    await expect(popover).toBeHidden();
+    await expect(sort).toBeFocused();
+    await expect(sort).toHaveAccessibleName("Sort: Name ↓");
+  },
+);
+
+test(
   "an open tooltip follows a layout shift and closes when its trigger is clipped",
   { tag: "@engine" },
   async ({ page }, info) => {

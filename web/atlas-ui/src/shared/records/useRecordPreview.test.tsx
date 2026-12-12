@@ -84,22 +84,22 @@ it("suppresses effect tooltips while reading and restores them after closing", a
     { wrapper: QueryWrapper },
   );
   const link = screen.getByRole("link", { name: "Preview Spell Effect: Success" });
-  fireEvent.mouseEnter(link);
+  fireEvent.pointerOver(link, { pointerType: "mouse", clientX: 12 });
   await screen.findByRole("tooltip");
   fireEvent.click(link);
   await waitFor(() => expect(link).toHaveAttribute("aria-expanded", "true"));
   vi.useFakeTimers();
   try {
-    fireEvent.mouseLeave(link);
-    fireEvent.mouseEnter(link);
+    fireEvent.pointerOut(link, { pointerType: "mouse", clientX: 40 });
+    fireEvent.pointerOver(link, { pointerType: "mouse", clientX: 12 });
     await act(async () => vi.advanceTimersByTimeAsync(400));
     expect(screen.queryByRole("tooltip")).not.toBeInTheDocument();
   } finally {
     vi.useRealTimers();
   }
   fireEvent.click(screen.getByRole("button", { name: "Close preview" }));
-  fireEvent.mouseLeave(link);
-  fireEvent.mouseEnter(link);
+  fireEvent.pointerOut(link, { pointerType: "mouse", clientX: 40 });
+  fireEvent.pointerOver(link, { pointerType: "mouse", clientX: 12 });
   await screen.findByRole("tooltip");
 });
 

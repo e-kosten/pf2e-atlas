@@ -1,4 +1,5 @@
 import {
+  act,
   fireEvent,
   render as renderWithContext,
   screen,
@@ -6,7 +7,7 @@ import {
 } from "@testing-library/react";
 import { RouterTestContext } from "../../test/router";
 import { describe, expect, it, vi } from "vitest";
-import { ConfigProvider } from "antd";
+import { ConfigProvider, Drawer } from "antd";
 import { ReferenceHelpLink, ReferenceHelpProvider } from "./ReferenceHelp";
 import { SpellRankValue } from "./SpellRankValue";
 import type { SpellRankChangeView } from "../../generated/atlas";
@@ -24,30 +25,38 @@ const damageChange: SpellRankChangeView = {
 describe("SpellRankValue", () => {
   it("offers base context on activation and dismisses Escape without closing its host", async () => {
     const hostEscape = vi.fn();
-    window.addEventListener("keydown", hostEscape);
     render(
       <ConfigProvider theme={{ token: { motion: false } }}>
-        <SpellRankValue change={damageChange} label="Damage">
-          10d6 fire
-        </SpellRankValue>
+        <Drawer title="Reference preview" open onClose={hostEscape}>
+          <SpellRankValue change={damageChange} label="Damage">
+            10d6 fire
+          </SpellRankValue>
+        </Drawer>
       </ConfigProvider>,
     );
     const marker = screen.getByRole("button", {
       name: /Heightening details for Damage: 10d6 fire/,
     });
     fireEvent.click(marker);
-    const explanation = await screen.findByRole("dialog");
+    const explanation = await screen.findByRole("dialog", {
+      name: "Heightening details for Damage",
+    });
     expect(explanation).toHaveTextContent("Base rank: 6d6 fire");
     expect(explanation).not.toHaveTextContent("Base rank 3");
     expect(explanation).not.toHaveTextContent("+2d6 per additional rank");
-    try {
-      fireEvent.keyDown(explanation, { key: "Escape" });
-      expect(hostEscape).not.toHaveBeenCalled();
-    } finally {
-      window.removeEventListener("keydown", hostEscape);
-    }
-    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    act(() => explanation.focus());
+    expect(explanation).toHaveFocus();
+    fireEvent.keyDown(explanation, { key: "Escape" });
+    await waitFor(() =>
+      expect(
+        screen.queryByRole("dialog", { name: "Heightening details for Damage" }),
+      ).toBeNull(),
+    );
+    expect(screen.getByRole("dialog", { name: "Reference preview" })).toBeVisible();
+    expect(hostEscape).not.toHaveBeenCalled();
     await waitFor(() => expect(marker).toHaveFocus());
+    fireEvent.keyDown(marker, { key: "Escape" });
+    expect(hostEscape).toHaveBeenCalledOnce();
   });
 
   it("opens only on activation and keeps the value and open explanation when context changes", async () => {

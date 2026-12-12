@@ -1,4 +1,4 @@
-import { AtlasTooltip } from "../ui/AtlasTooltip";
+import { AtlasTooltip, hasActiveTooltip } from "../ui/AtlasTooltip";
 import {
   ArrowDownOutlined,
   ArrowUpOutlined,
@@ -110,7 +110,28 @@ export function ResultSortControl({
             role="dialog"
             aria-label="Sort results"
             onKeyDownCapture={(event) => {
-              if (event.key !== "Escape" || event.defaultPrevented) return;
+              if (
+                event.key !== "Escape" ||
+                event.defaultPrevented ||
+                event.nativeEvent.isComposing
+              )
+                return;
+              const target = event.target;
+              // A Select can retain its Escape registration during the leave
+              // animation after selection. Its closed combobox can dismiss Sort
+              // once there is no live tooltip in this popover.
+              if (
+                target instanceof HTMLInputElement &&
+                event.currentTarget.contains(target) &&
+                target.getAttribute("role") === "combobox" &&
+                target.getAttribute("aria-expanded") === "false" &&
+                !hasActiveTooltip(event.currentTarget)
+              ) {
+                event.preventDefault();
+                event.stopPropagation();
+                close();
+                return;
+              }
               // Ant arbitrates Escape at window bubble. Restore the opener only
               // when this Popover receives the close, leaving nested menus alone.
               const key = event.nativeEvent;

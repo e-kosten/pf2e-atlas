@@ -30,7 +30,6 @@ class TestResizeObserver implements ResizeObserver {
   unobserve() {}
   disconnect() {}
 }
-vi.stubGlobal("ResizeObserver", TestResizeObserver);
 class TestIntersectionObserver {
   private targets = new Set<Element>();
 
@@ -67,7 +66,16 @@ class TestIntersectionObserver {
     this.targets.clear();
   }
 }
-vi.stubGlobal("IntersectionObserver", TestIntersectionObserver);
+// Install browser defaults outside Vitest's per-test stub registry. Tests
+// resetting unrelated globals should leave these browser APIs available.
+Object.defineProperties(globalThis, {
+  ResizeObserver: { configurable: true, writable: true, value: TestResizeObserver },
+  IntersectionObserver: {
+    configurable: true,
+    writable: true,
+    value: TestIntersectionObserver,
+  },
+});
 
 // Ant's NODE_ENV=test constant IDs merge distinct portals in its Escape stack.
 // Exercise normal React IDs for cross-overlay and accessible-name behavior.
