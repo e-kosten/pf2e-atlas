@@ -7,7 +7,6 @@ import {
   Info,
   LocateFixed,
   Maximize2,
-  PanelBottom,
   RotateCw,
 } from "lucide-react";
 import {
@@ -855,7 +854,6 @@ function GraphWorkspace({
     operationFor: graph.choiceOperation,
   };
 
-  const inspectorLabel = relationship ? "Connection details" : "Selected entry";
   const canvas = (
     <ProgressionGraphCanvas
       layout={layout}
@@ -884,6 +882,14 @@ function GraphWorkspace({
             <span role="status">{layoutFeedback}</span>
           </div>
           <div className="progression-graph__toolbar-actions">
+            <Button
+              ref={inspectorButton}
+              type="link"
+              className="progression-graph__inspector-jump"
+              onClick={() => showInspector()}
+            >
+              Jump to details
+            </Button>
             <PaneIconButton
               ref={relayoutButton}
               label="Re-layout"
@@ -895,14 +901,6 @@ function GraphWorkspace({
                 if (!layoutPending) requestLayout();
               }}
             />
-            <Button
-              ref={inspectorButton}
-              className="progression-graph__inspector-jump progression-graph__inspector-jump--labeled"
-              icon={<PanelBottom size={16} aria-hidden="true" />}
-              onClick={() => showInspector()}
-            >
-              {inspectorLabel}
-            </Button>
             {!placement.fullscreen && (
               <PaneIconButton
                 ref={fullscreenButton}

@@ -71,11 +71,14 @@
   grid-area: actions;
   justify-self: end;
 }
-.progression-graph__toolbar-actions .progression-graph__inspector-jump--labeled {
+.progression-graph__toolbar-actions .progression-graph__inspector-jump {
   min-block-size: var(--graph-control-size);
   block-size: auto;
-  padding-inline: var(--space-control);
+  min-inline-size: 0;
+  margin-inline-end: var(--space-micro);
+  padding-inline: var(--space-micro);
   font-size: 0.75rem;
+  line-height: 1.2;
   white-space: normal;
   overflow-wrap: anywhere;
 }
@@ -97,12 +100,9 @@
   }
 }
 @container progression-canvas (max-width: 18rem) {
-  .progression-graph__toolbar-actions .progression-graph__inspector-jump--labeled {
-    inline-size: 6rem;
-    min-inline-size: 0;
-    gap: var(--space-micro);
-    padding-inline: var(--space-micro);
-    line-height: 1.2;
+  .progression-graph__toolbar-actions .progression-graph__inspector-jump {
+    inline-size: 5.5rem;
+    padding-inline: 0;
   }
 }
 @container progression-canvas (max-width: 12rem) {
@@ -120,7 +120,7 @@
     justify-content: flex-end;
   }
 
-  .progression-graph__toolbar-actions .progression-graph__inspector-jump--labeled {
+  .progression-graph__toolbar-actions .progression-graph__inspector-jump {
     inline-size: auto;
     max-inline-size: 100%;
   }

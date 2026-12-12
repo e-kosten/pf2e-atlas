@@ -1966,7 +1966,7 @@ test("scrolls a tall stacked inspector independently of the graph", async ({
   const inspector = page.getByRole("complementary", { name: "Selected graph entry" });
   const entries = inspector.getByRole("region", { name: "Required by" });
   await expect(entries.getByRole("listitem")).toHaveCount(28);
-  await page.getByRole("button", { name: "Selected entry", exact: true }).click();
+  await page.getByRole("button", { name: "Jump to details", exact: true }).click();
 
   const sections = inspector.locator(".progression-graph__sections");
   await sections.hover();
@@ -2009,7 +2009,7 @@ test("inspects an oversized phone branch and returns to the graph after drawing 
     await expect(expand).toBeVisible();
     const original = await graphCamera(canvas);
     const selectedEntry = page.getByRole("button", {
-      name: "Selected entry",
+      name: "Jump to details",
       exact: true,
     });
     await expand.tap();
@@ -2160,7 +2160,7 @@ test("switches the expanded graph in place and remembers the choice across recor
 
   await page.setViewportSize({ width: 320, height: 844 });
   const selectedEntry = page.getByRole("button", {
-    name: "Selected entry",
+    name: "Jump to details",
     exact: true,
   });
   await selectedEntry.click();
@@ -2329,8 +2329,8 @@ test("switches at 320 px in short fullscreen and returns with the same selection
       .boundingBox())!;
     expect(layoutGroup.y).toBeLessThan(controls.y + controls.height);
     expect((await toolbar.boundingBox())!.height).toBeLessThanOrEqual(100);
-    const selectedEntry = toolbar.getByRole("button", { name: "Selected entry" });
-    await expect(selectedEntry).toHaveText("Selected entry");
+    const selectedEntry = toolbar.getByRole("button", { name: "Jump to details" });
+    await expect(selectedEntry).toHaveText("Jump to details");
     await selectedEntry.tap();
     const inspector = page.getByRole("complementary", { name: "Selected graph entry" });
     await inspector.getByRole("button", { name: "Back to graph" }).tap();

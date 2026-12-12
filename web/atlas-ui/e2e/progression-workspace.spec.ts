@@ -1018,9 +1018,9 @@ test("stacked inline graph leaves room to see and reach its inspector", async ({
   const pane = page.locator(".progression-page__main");
   const inspector = page.locator(".progression-graph__inspector");
   const selection = inspector.getByRole("heading", { name: "Wrestler Dedication" });
-  const jump = page.getByRole("button", { name: "Selected entry", exact: true });
+  const jump = page.getByRole("button", { name: "Jump to details", exact: true });
   await expect(selection).toBeInViewport();
-  await expect(jump).toHaveText("Selected entry");
+  await expect(jump).toHaveText("Jump to details");
   const paneBox = (await pane.boundingBox())!;
   expect(
     paneBox.y + paneBox.height - (await inspector.boundingBox())!.y,
