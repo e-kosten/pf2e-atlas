@@ -135,7 +135,7 @@ type GraphProps = {
   onReference?: RecordReferenceHandler;
   onReload?: () => void;
   reloadLabel?: string;
-  onList: () => void;
+  onList: (event: MouseEvent<HTMLElement>) => void;
   onFollow: (snapshot: GraphVisitSnapshot) => void;
   onPrepared?: (error?: unknown, retry?: () => void) => void;
 };
@@ -895,25 +895,14 @@ function GraphWorkspace({
                 if (!layoutPending) requestLayout();
               }}
             />
-            {workspace && !placement.fullscreen ? (
-              <Button
-                ref={inspectorButton}
-                className="progression-graph__inspector-jump progression-graph__inspector-jump--labeled"
-                onClick={() => showInspector()}
-              >
-                {inspectorLabel}
-              </Button>
-            ) : (
-              <PaneIconButton
-                ref={inspectorButton}
-                className="progression-graph__inspector-jump"
-                label={inspectorLabel}
-                icon={<PanelBottom size={16} aria-hidden="true" />}
-                tooltip={showTooltips}
-                onFocusCapture={ignorePointerFocusForTooltip}
-                onClick={() => showInspector()}
-              />
-            )}
+            <Button
+              ref={inspectorButton}
+              className="progression-graph__inspector-jump progression-graph__inspector-jump--labeled"
+              icon={<PanelBottom size={16} aria-hidden="true" />}
+              onClick={() => showInspector()}
+            >
+              {inspectorLabel}
+            </Button>
             {!placement.fullscreen && (
               <PaneIconButton
                 ref={fullscreenButton}

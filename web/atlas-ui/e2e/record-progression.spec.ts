@@ -2330,6 +2330,7 @@ test("switches at 320 px in short fullscreen and returns with the same selection
     expect(layoutGroup.y).toBeLessThan(controls.y + controls.height);
     expect((await toolbar.boundingBox())!.height).toBeLessThanOrEqual(100);
     const selectedEntry = toolbar.getByRole("button", { name: "Selected entry" });
+    await expect(selectedEntry).toHaveText("Selected entry");
     await selectedEntry.tap();
     const inspector = page.getByRole("complementary", { name: "Selected graph entry" });
     await inspector.getByRole("button", { name: "Back to graph" }).tap();

@@ -96,7 +96,17 @@ test("opens short browse directories in one step", async ({ page }) => {
   ).toBeVisible();
   await expect(more).toHaveCount(0);
 
-  await page.getByRole("button", { name: "Classes", exact: true }).click();
+  const finder = page.getByRole("textbox", { name: "Find a progression subject" });
+  const browse = page.getByRole("group", { name: "Browse by category" });
+  await finder.fill("Medic Dedication");
+  await expect(page.getByText("Choosing a category clears the search.")).toBeVisible();
+  await expect(
+    results.getByRole("link", { name: "Medic Dedication", exact: true }),
+  ).toBeVisible();
+  await browse.getByRole("button", { name: "Classes", exact: true }).click();
+  await expect(finder).toHaveValue("");
+  await expect(page).toHaveURL(/browse=classes/);
+  await expect(page.getByText("Choosing a category clears the search.")).toBeHidden();
   await expect(
     results.getByRole("link", { name: "Fighter", exact: true }),
   ).toBeVisible();
@@ -799,7 +809,10 @@ test("holds a Graph when preparing its List fails and retries in place", async (
   await expect(page.getByRole("alert")).toContainText("Unable to load progression");
   await expect(graph).toBeVisible();
   await expect(page.getByRole("heading", { name: "Heritage choices" })).toHaveCount(0);
-  await page.getByRole("button", { name: "Retry", exact: true }).click();
+  await page.getByRole("button", { name: "Retry", exact: true }).press("Enter");
+  const option = page.getByRole("radio", { name: "List", exact: true });
+  await expect(option).toBeChecked();
+  await expect(option).toBeFocused();
   await expect(page.getByRole("heading", { name: "Heritage choices" })).toBeVisible();
 });
 
@@ -885,7 +898,10 @@ test("keeps the List and its URL through a failed Graph switch", async ({ page }
   await expect(page.getByRole("alert")).toContainText("Unable to load progression");
   await expect(list).toBeVisible();
   await expect(page).toHaveURL(listUrl);
-  await page.getByRole("button", { name: "Retry", exact: true }).click();
+  await page.getByRole("button", { name: "Retry", exact: true }).press("Enter");
+  const option = page.getByRole("radio", { name: "Graph", exact: true });
+  await expect(option).toBeChecked();
+  await expect(option).toBeFocused();
   await expect(page.locator(".progression-graph__viewport")).toBeVisible();
   await expect(page).toHaveURL(/[?&]view=graph/);
 });
@@ -1472,9 +1488,15 @@ test("standalone Graph uses a focused read and returning to List reuses its Over
   await expect(
     page.getByRole("link", { name: "Class rules", exact: true }),
   ).toBeVisible();
-  await page.getByText("Graph", { exact: true }).click();
+  const mode = page.getByRole("radiogroup", { name: "Progression view" });
+  const listOption = mode.getByRole("radio", { name: "List" });
+  const graphOption = mode.getByRole("radio", { name: "Graph" });
+  await listOption.press("ArrowRight");
   await expect(page).toHaveURL(/view=graph/);
-  await page.getByText("List", { exact: true }).click();
+  await expect(graphOption).toBeFocused();
+  await page.keyboard.press("ArrowLeft");
+  await expect(listOption).toBeChecked();
+  await expect(listOption).toBeFocused();
   await expect(
     page.getByRole("heading", { name: "Advancement by level" }),
   ).toBeVisible();
@@ -1483,6 +1505,77 @@ test("standalone Graph uses a focused read and returning to List reuses its Over
   await page.getByRole("link", { name: "Read record", exact: true }).click();
   await expect(page.getByRole("dialog", { name: "Summoner" })).toBeVisible();
   expect(reads).toContain("detail");
+});
+
+test("a prepared Graph leaves focus on the action the user moved to", async ({
+  page,
+}) => {
+  await page.goto("/characters/progression?record=classes%3AYtOm245r8GFSFYeD");
+  await expect(page.getByRole("heading", { name: "Summoner", level: 1 })).toBeVisible();
+  const release = Promise.withResolvers<void>();
+  await page.route("**/api/records/progression", async (route) => {
+    if (route.request().postDataJSON().read.kind === "graph_root")
+      await release.promise;
+    await route.continue();
+  });
+  const mode = page.getByRole("radiogroup", { name: "Progression view" });
+  const copy = page.getByRole("button", { name: "Copy progression link" });
+  try {
+    await mode.getByRole("radio", { name: "List" }).press("ArrowRight");
+    await expect(
+      page.getByRole("button", { name: "Cancel opening graph" }),
+    ).toBeVisible();
+    await expect(mode.getByRole("radio", { name: "List" })).toBeChecked();
+    await copy.focus();
+    release.resolve();
+    await expect(page).toHaveURL(/view=graph/);
+    await expect(copy).toBeFocused();
+  } finally {
+    release.resolve();
+  }
+});
+
+test("recovering from an undrawn Graph moves focus from Show list to List", async ({
+  page,
+}) => {
+  await page.addInitScript(() => {
+    let failedLayout: Promise<FontFaceSet> | undefined;
+    Object.defineProperty(document.fonts, "ready", {
+      configurable: true,
+      get: () =>
+        (failedLayout ??= Promise.reject(new Error("Graph fonts could not load."))),
+    });
+  });
+  await page.goto(
+    "/characters/progression?record=classes%3AYtOm245r8GFSFYeD&view=graph",
+  );
+  await page.getByRole("button", { name: "Show list", exact: true }).press("Enter");
+  await expect(
+    page.getByRole("heading", { name: "Advancement by level" }),
+  ).toBeVisible();
+  const list = page.getByRole("radio", { name: "List", exact: true });
+  await expect(list).toBeChecked();
+  await expect(list).toBeFocused();
+});
+
+test("a class feat jump keeps the subject controls in view on a narrow pane", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 664 });
+  await page.goto("/characters/progression?browse=classes");
+  await page.getByRole("link", { name: "Fighter", exact: true }).click();
+  const back = page.getByRole("link", { name: "Back to results" });
+  const mode = page.getByRole("radiogroup", { name: "Progression view" });
+  const body = page.locator(".progression-page__main");
+  await page.getByRole("button", { name: "Class feats", exact: true }).click();
+  const heading = page.getByRole("heading", { name: "Class feats", exact: true });
+  await expect(heading).toBeFocused();
+  await expect(heading).toBeInViewport();
+  await expect
+    .poll(() => body.evaluate((element) => element.scrollTop))
+    .toBeGreaterThan(0);
+  await expect(back).toBeInViewport({ ratio: 1 });
+  await expect(mode).toBeInViewport({ ratio: 1 });
 });
 
 test("a cold Graph opens independently of List and retries incoming records locally", async ({

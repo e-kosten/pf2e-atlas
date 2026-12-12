@@ -35,18 +35,27 @@
   flex: none;
 }
 
-.progression-page__main {
+.progression-page__detail {
   container: progression-detail / inline-size;
   display: flex;
   flex-direction: column;
+  gap: var(--space-group);
+  min-inline-size: 0;
+  min-block-size: 0;
+}
+
+.progression-page__main {
   flex: 1 1 auto;
+  min-inline-size: 0;
   min-block-size: 0;
   overflow: auto;
 }
 
 .progression-page__subject {
   position: relative;
+  z-index: 2;
   display: flex;
+  flex: none;
   align-items: center;
   justify-content: space-between;
   flex-wrap: wrap;
@@ -64,14 +73,14 @@
   line-height: 1.2;
 }
 
-.action-group.progression-page__view-actions {
-  flex-wrap: nowrap;
+.progression-page__identity {
+  flex: 1 1 16rem;
+  min-inline-size: 0;
+  overflow-wrap: anywhere;
 }
 
-@container progression-detail (max-width: 44rem) {
-  .progression-page__subject-actions {
-    inline-size: 100%;
-  }
+.progression-page__subject-actions {
+  column-gap: var(--space-group);
 }
 
 .progression-preparation-status {
@@ -102,6 +111,19 @@
   display: grid;
   gap: var(--space-control);
   max-inline-size: 44rem;
+}
+
+.progression-finder__category-caption {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: var(--space-micro) var(--space-control);
+  color: var(--muted);
+  font-size: var(--font-size-small);
+}
+
+.progression-finder__category-caption [aria-hidden="true"] {
+  visibility: hidden;
 }
 
 .progression-finder__categories,
