@@ -737,6 +737,17 @@ impl<'a> LoadedRecordDetail<'a> {
         } else {
             SelectedContent::default()
         };
+        if whole_document
+            && matches!(projection, ReadingProjection::Full)
+            && request.address.owners.is_empty()
+        {
+            presentation.archetype_link = crate::presentation::archetype_header::project(
+                node,
+                &content.fields,
+                &content.relationships,
+                r.source_fingerprint(),
+            );
+        }
         presentation.content = content.fields;
         let (relationships, grants_truncated) = if include_content {
             self.read_relationships(&key, &request, content.relationships, rank.value())?

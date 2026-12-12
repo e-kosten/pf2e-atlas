@@ -1,6 +1,10 @@
 import { referenceRecordTarget } from "./recordReferenceDestination";
 import { fireEvent, render, screen, within } from "@testing-library/react";
 import { RecordPresentation } from "./RecordPresentation";
+import { RecordDetailPane } from "./RecordDetailPane";
+import { SourceSectionSelectionContext } from "./SourceSectionSelectionContext";
+import { recordDestination } from "../../app/destinations";
+import { destinationHref } from "../../app/navigation";
 import {
   ActorActivities,
   ActorDefenses,
@@ -1521,4 +1525,106 @@ it("links the verified class using local reading and an exact native URL", () =>
   expect(open).not.toHaveBeenCalled();
   fireEvent.click(link);
   expect(open).toHaveBeenCalledExactlyOnceWith("classes:barbarian", link);
+});
+
+function dedicationFixture() {
+  const detail = detailFixture(
+    "feats-srd:dedication",
+    "Dandy Dedication",
+    "journals:archetypes",
+  );
+  const field = detail.presentation.content[0];
+  const relationship = detail.relationships[0];
+  if (relationship.destination.kind !== "resolved_record")
+    throw new Error("Expected a fixture reference");
+  const navigation = {
+    ...relationship.destination.target,
+    embedded_path: [{ collection: "/pages", identity: { Stable: "dandy" } }],
+  };
+  relationship.destination = { kind: "resolved_embedded", target: navigation };
+  detail.presentation.identity.publication = "Player Core 2";
+  field.body = {
+    kind: "html",
+    html: '<p>Dedication rules.</p><p><span data-atlas-reference="0">Dandy</span></p>',
+    controls: [],
+    inclusions: [],
+  };
+  field.section_rendering = {
+    selection_version: "structural-source-sections/v4",
+    html: '<p data-atlas-source-section="0">Dedication rules.</p><p data-atlas-source-section="1"><span data-atlas-reference="0">Dandy</span></p>',
+  };
+  detail.presentation.archetype_link = {
+    label: "Dandy",
+    navigation,
+    ordinal: 0,
+    source: field.locator,
+  };
+  return { detail, navigation };
+}
+
+it("shows the verified archetype link once above Source and follows its exact embedded address", () => {
+  const { detail, navigation } = dedicationFixture();
+  const onReference = vi.fn();
+  render(
+    <RouterTestContext>
+      <RecordDetailPane detail={detail} loading={false} onReference={onReference} />
+    </RouterTestContext>,
+  );
+
+  const link = screen.getByRole("link", { name: "Dandy" });
+  expect(link.parentElement).toHaveTextContent("Archetype: Dandy");
+  expect(link.parentElement?.nextElementSibling).toHaveTextContent(
+    "Source: Player Core 2",
+  );
+  expect(link).toHaveAttribute(
+    "href",
+    destinationHref(
+      recordDestination({ recordKey: navigation.record_key, selection: navigation }),
+    ),
+  );
+  expect(screen.getByText("Dedication rules.")).toBeVisible();
+  fireEvent.click(link, { metaKey: true });
+  expect(onReference).not.toHaveBeenCalled();
+  fireEvent.click(link);
+  expect(onReference).toHaveBeenCalledWith(navigation.record_key, link, navigation);
+});
+
+it("keeps the authored archetype occurrence available in body-only and source-section views", () => {
+  const { detail } = dedicationFixture();
+  const onReference = vi.fn();
+  const view = render(
+    <RouterTestContext>
+      <RecordPresentation
+        hideIdentity
+        presentation={detail.presentation}
+        relationships={detail.relationships}
+        onReference={onReference}
+      />
+    </RouterTestContext>,
+  );
+
+  expect(screen.getByRole("link", { name: "Dandy" })).toHaveAttribute(
+    "data-atlas-reference",
+    "0",
+  );
+  view.rerender(
+    <RouterTestContext>
+      <SourceSectionSelectionContext
+        value={{
+          seed: { kind: "record", record_key: detail.record.record_key },
+          selection: null,
+          generation: detail.artifact_generation,
+        }}
+      >
+        <RecordDetailPane detail={detail} loading={false} onReference={onReference} />
+      </SourceSectionSelectionContext>
+    </RouterTestContext>,
+  );
+  const authoredLink = screen
+    .getAllByRole("link", { name: "Dandy" })
+    .find((link) => link.hasAttribute("data-atlas-reference"));
+  expect(authoredLink?.closest("[data-atlas-source-section]")).toHaveAttribute(
+    "data-atlas-source-section",
+    "1",
+  );
 });
