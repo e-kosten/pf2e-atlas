@@ -1112,17 +1112,6 @@
 .record-progression__ancestry-layout .record-progression__feat-heading {
   min-block-size: var(--control-height);
 }
-.record-progression__ancestry-source {
-  font-size: var(--font-size-small);
-}
-.record-progression__access-evidence {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-micro) var(--space-control);
-  padding: 0;
-  margin: 0;
-  list-style: none;
-}
 .record-progression__name .inline-context-tail--rich {
   column-gap: var(--space-control);
 }
@@ -1138,21 +1127,6 @@
     inline-size: var(--progression-action-size);
     block-size: var(--progression-action-size);
     min-inline-size: var(--progression-action-size);
-  }
-}
-.record-progression__sources {
-  display: flex;
-  flex-wrap: wrap;
-  column-gap: var(--space-control);
-}
-.record-progression__sources > a {
-  display: inline-flex;
-  align-items: center;
-  min-block-size: 24px;
-}
-@media (pointer: coarse) {
-  .record-progression__sources > a {
-    min-block-size: var(--progression-action-size);
   }
 }
 .record-progression__access .record-progression__access-offerings,

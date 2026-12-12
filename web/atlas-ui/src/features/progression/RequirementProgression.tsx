@@ -288,7 +288,6 @@ function Connections({
             node={neighbor}
             detail={repeated ? undefined : accessLabel(route)}
             notes={route.notes}
-            source={route.evidence ?? undefined}
           />
         ))}
         {dependents.map((entry) => (
@@ -330,18 +329,15 @@ function Connections({
 function ReadRecord({
   navigation,
   label,
-  evidence,
 }: {
   navigation: RecordNavigationView;
   label: string;
-  evidence?: boolean;
 }) {
   const onReference = useReferenceRecordNavigation();
   return (
     <ProgressionReadLink
       navigation={navigation}
       label={label}
-      evidence={evidence}
       onClick={(event) => {
         if (!onReference || !isPrimaryActivation(event)) return;
         event.preventDefault();
@@ -355,12 +351,10 @@ function ConnectionRecord({
   node,
   detail,
   notes,
-  source,
 }: {
   node: ProgressionGraphNodeView;
   detail?: string;
   notes?: string[];
-  source?: RecordNavigationView;
 }) {
   const metadata = [
     node.level != null ? `Level ${node.level}` : undefined,
@@ -375,18 +369,9 @@ function ConnectionRecord({
           </ProgressionSubjectLink>
         }
         actions={
-          <>
-            {node.navigation && (
-              <ReadRecord navigation={node.navigation} label={`Read ${node.label}`} />
-            )}
-            {source && (
-              <ReadRecord
-                navigation={source}
-                label={`Read source for ${node.label}`}
-                evidence
-              />
-            )}
-          </>
+          node.navigation && (
+            <ReadRecord navigation={node.navigation} label={`Read ${node.label}`} />
+          )
         }
         metadata={[...metadata, ...(notes ?? [])].join(" · ")}
       />

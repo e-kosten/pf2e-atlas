@@ -1,4 +1,4 @@
-import { BookOpen, ScrollText } from "lucide-react";
+import { BookOpen } from "lucide-react";
 import type { MouseEventHandler, ReactNode, Ref } from "react";
 import { recordDestination } from "../../app/destinations";
 import { destinationHref } from "../../app/navigation";
@@ -30,17 +30,14 @@ export function ProgressionRelationshipIdentity({
 export function ProgressionReadLink({
   navigation,
   label,
-  evidence,
   ref,
   onClick,
 }: {
   navigation: RecordNavigationView;
   label: string;
-  evidence?: boolean;
   ref?: Ref<HTMLAnchorElement | HTMLButtonElement>;
   onClick: MouseEventHandler<HTMLElement>;
 }) {
-  const Icon = evidence ? ScrollText : BookOpen;
   return (
     <InlineIconLink
       ref={ref}
@@ -51,8 +48,7 @@ export function ProgressionReadLink({
         }),
       )}
       label={label}
-      title={evidence ? "Source" : undefined}
-      icon={<Icon aria-hidden="true" />}
+      icon={<BookOpen aria-hidden="true" />}
       className="record-progression__read-icon"
       onClick={onClick}
     />

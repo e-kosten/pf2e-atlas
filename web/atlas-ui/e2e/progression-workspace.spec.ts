@@ -486,8 +486,8 @@ test("opens verified versatile heritage pools directly from the directory", asyn
   const ardande = page.getByRole("region", { name: "Ardande feats", exact: true });
   const picker = ardande.getByRole("combobox", { name: "Ardande feat level" });
   await expect(picker).toBeVisible();
-  await expect(ardande.getByRole("link", { name: "Feat access source" })).toHaveCount(
-    1,
+  await expect(ardande.getByRole("link", { name: /source|access rule/i })).toHaveCount(
+    0,
   );
   await expect(page.getByRole("heading", { name: "Geniekin feats" })).toHaveCount(0);
   await picker.click();
@@ -834,7 +834,7 @@ test("keeps the List and its URL through a failed Graph switch", async ({ page }
   await expect(page).toHaveURL(/[?&]view=graph/);
 });
 
-test("paginates only the selected ancestry feat level and opens exact evidence", async ({
+test("paginates ancestry feats and opens the actual heritage and grant rules", async ({
   page,
 }) => {
   await page.goto("/characters/progression?record=ancestries%3ABYj5ZvlXZdpaEgA6");
@@ -862,7 +862,7 @@ test("paginates only the selected ancestry feat level and opens exact evidence",
     name: "Ancestry feat source",
     exact: true,
   });
-  await expect(evidence).toHaveCount(1);
+  await expect(evidence).toHaveCount(0);
   await expect(
     firstLevel.getByRole("link", { name: "Feat trait", exact: true }),
   ).toHaveCount(0);
@@ -876,14 +876,17 @@ test("paginates only the selected ancestry feat level and opens exact evidence",
   });
   await expect(readHeritage).toBeVisible();
   await expect(readFeat).toBeVisible();
-  const grantSource = grants.getByRole("link", {
-    name: "Read source for Clan Dagger",
+  await expect(
+    grants.getByRole("link", { name: "Read source for Clan Dagger" }),
+  ).toHaveCount(0);
+  const grantRead = grants.getByRole("link", {
+    name: "Read Clan Dagger",
     exact: true,
   });
   await expect(
     grants.getByRole("link", { name: "Clan Dagger", exact: true }),
   ).toBeVisible();
-  await expect(grantSource).toBeVisible();
+  await expect(grantRead).toBeVisible();
   const [heritageRow, featRow, grantRow, heritageAction, featAction, grantAction] =
     await Promise.all([
       choices.getByRole("listitem").first().boundingBox(),
@@ -891,7 +894,7 @@ test("paginates only the selected ancestry feat level and opens exact evidence",
       grants.getByRole("listitem").first().boundingBox(),
       readHeritage.boundingBox(),
       readFeat.boundingBox(),
-      grantSource.boundingBox(),
+      grantRead.boundingBox(),
     ]);
   expect(heritageRow!.height).toBeCloseTo(featRow!.height, 0);
   expect(heritageRow!.height).toBeCloseTo(grantRow!.height, 0);
@@ -908,17 +911,15 @@ test("paginates only the selected ancestry feat level and opens exact evidence",
   await expect(heritageTitle).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(readHeritage).toBeFocused();
-  await grantSource.press("Enter");
-  await expect(drawer.getByText("Dwarf", { exact: true }).first()).toBeVisible();
+  await grantRead.press("Enter");
+  await expect(
+    drawer.getByText(/You get one Clan Dagger of your clan for free/),
+  ).toBeVisible();
   await page.keyboard.press("Escape");
-  await expect(grantSource).toBeFocused();
-  await evidence.click();
-  await expect(heritageTitle).toBeVisible();
-  await page.keyboard.press("Escape");
-  await expect(evidence).toBeFocused();
+  await expect(grantRead).toBeFocused();
   await feats.getByRole("button", { name: "More feats at this level" }).click();
   await expect(rows).toHaveCount(19);
-  await expect(evidence).toHaveCount(1);
+  await expect(evidence).toHaveCount(0);
   expect((await grants.boundingBox())!.y).toBeCloseTo(grantsBox!.y, 0);
   await expect(
     feats.getByRole("button", { name: "More feats at this level" }),
@@ -929,7 +930,7 @@ test("paginates only the selected ancestry feat level and opens exact evidence",
     feats.getByRole("list", { name: "Level 5", exact: true }).locator(":scope > li"),
   ).toHaveCount(9);
   await expect(firstLevel).toHaveCount(0);
-  await expect(evidence).toHaveCount(1);
+  await expect(evidence).toHaveCount(0);
   await expect(page.getByRole("heading", { name: "Outgoing connections" })).toHaveCount(
     0,
   );
@@ -1261,9 +1262,7 @@ test("does not carry a pending rules drawer into another Progression visit", asy
   await expect(page.getByRole("dialog")).toHaveCount(0);
 });
 
-test("groups class skill grants and keeps distinct ancestry evidence available", async ({
-  page,
-}) => {
+test("groups class skill grants and skips ancestry witness links", async ({ page }) => {
   await page.goto("/characters/progression?record=classes%3AY5GsHqzCzJlKka6x");
   const training = page.getByRole("region", { name: "Skill training", exact: true });
   await expect(training.getByRole("link")).toHaveText([
@@ -1293,17 +1292,9 @@ test("groups class skill grants and keeps distinct ancestry evidence available",
   await expect(
     access.getByRole("link", { name: "Read Human", exact: true }),
   ).toBeVisible();
-  const traitSource = access.getByRole("link", { name: "Feat trait source" });
-  await expect(traitSource).toBeHidden();
-  await access.getByText("Sources", { exact: true }).click();
-  await expect(traitSource).toBeVisible();
-  await expect(
-    access.getByRole("link", { name: "Ancestry access source" }),
-  ).toBeVisible();
-  await traitSource.click();
-  await expect(page.getByRole("dialog")).toBeVisible();
-  await page.keyboard.press("Escape");
-  await expect(traitSource).toBeFocused();
+  await expect(access.getByText("Human ancestry feat pool")).toBeVisible();
+  await expect(access.getByRole("link", { name: /source|rule/i })).toHaveCount(0);
+  await expect(access.getByText("Rule details", { exact: true })).toHaveCount(0);
 });
 
 test("prepares an expired default class level before leaving Results", async ({

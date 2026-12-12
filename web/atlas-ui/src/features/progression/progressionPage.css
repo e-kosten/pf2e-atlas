@@ -429,25 +429,8 @@
   min-block-size: 24px;
 }
 
-.progression-page .record-progression__row-sources {
-  color: var(--muted);
-  font-size: 0.875em;
-}
-
-.progression-page .record-progression__row-sources summary {
-  cursor: pointer;
-  inline-size: fit-content;
-  align-content: center;
-  min-block-size: 24px;
-}
-
-.progression-page .record-progression__row-sources ul {
-  padding-inline-start: var(--space-group);
-}
-
 @media (pointer: coarse) {
-  .progression-page .record-progression__skill-training li > a,
-  .progression-page .record-progression__row-sources summary {
+  .progression-page .record-progression__skill-training li > a {
     min-block-size: 44px;
   }
 }
