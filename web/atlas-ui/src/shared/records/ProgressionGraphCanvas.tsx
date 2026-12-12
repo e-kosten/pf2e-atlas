@@ -130,6 +130,7 @@ export function ProgressionGraphCanvas({
   connector,
   getCamera,
   initialCenter,
+  keepCenterOnResize,
   branches,
   onVisible,
   onExpand,
@@ -152,6 +153,7 @@ export function ProgressionGraphCanvas({
   connector?: ProgressionEdge;
   getCamera: () => GraphCamera | undefined;
   initialCenter?: GraphViewport;
+  keepCenterOnResize: boolean;
   branches: ReadonlyMap<string, ReadonlyMap<GraphDirection, BranchStatus>>;
   onVisible: (ids: string[]) => void;
   onExpand: (
@@ -177,6 +179,7 @@ export function ProgressionGraphCanvas({
   const motionTimer = useRef<number>(undefined);
   const readCamera = useEffectEvent(getCamera);
   const transferCenter = useEffectEvent(() => initialCenter);
+  const preserveCenter = useEffectEvent(() => keepCenterOnResize);
   const renderedEdges = useRef(new Map<string, ProgressionEdge>());
   const styledConnectors = useRef(new Set<string>());
   const relationList = useRef<HTMLUListElement>(null);
@@ -655,15 +658,41 @@ export function ProgressionGraphCanvas({
       settle: () => reportCamera(true),
     };
     if (!center && savedCamera) restore(savedCamera.viewport);
+    let previousSize: ReturnType<typeof viewportSize> | undefined;
     function resize() {
-      if (center && element.clientWidth && element.clientHeight) {
-        const { x, y, zoom } = center;
-        center = undefined;
-        restore({
-          x: element.clientWidth / 2 - x * zoom,
-          y: element.clientHeight / 2 - y * zoom,
-          zoom,
-        });
+      const size = viewportSize();
+      if (size.width && size.height) {
+        if (center) {
+          const { x, y, zoom } = center;
+          center = undefined;
+          restore({
+            x: size.width / 2 - x * zoom,
+            y: size.height / 2 - y * zoom,
+            zoom,
+          });
+        } else if (
+          previousSize &&
+          renderedGraph.current &&
+          preserveCenter() &&
+          (previousSize.width !== size.width || previousSize.height !== size.height)
+        ) {
+          const view = currentView();
+          const resized = {
+            x: view.x + (size.width - previousSize.width) / 2,
+            y: view.y + (size.height - previousSize.height) / 2,
+            zoom: view.zoom,
+          };
+          const focused = document.activeElement;
+          const id =
+            focused instanceof HTMLElement && element.contains(focused)
+              ? focused.closest<HTMLElement>("[data-graph-node]")?.dataset.graphNode
+              : undefined;
+          const node = renderedGraph.current.layout.nodes.find(
+            (node) => node.id === id,
+          );
+          translate(view, node ? revealGraphCard(node, size, resized) : resized);
+        }
+        previousSize = size;
       }
       refreshVisibility();
     }
