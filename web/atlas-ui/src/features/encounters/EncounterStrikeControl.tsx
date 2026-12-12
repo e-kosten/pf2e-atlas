@@ -1,10 +1,11 @@
+import { AtlasTooltip } from "../../shared/ui/AtlasTooltip";
 import { useContextualBack } from "../../app/contextualBack";
 import { recordSelection } from "../../shared/records/recordDetailQuery";
 import { referenceQueryMeta } from "../../shared/queries/referenceQueries";
 import { isSharedFailure } from "../../shared/feedback/errorMessages";
 import { useQuery } from "@tanstack/react-query";
 import { ArrowLeft } from "lucide-react";
-import { Tooltip, Alert, Button, Popover } from "antd";
+import { Alert, Button, Popover } from "antd";
 import {
   Fragment,
   useLayoutEffect,
@@ -286,14 +287,14 @@ function StrikeRollPopover({
         >
           <div className="strike-roll-control__toolbar">
             {contextOpen && (
-              <Tooltip title="Back to roll" trigger={["hover", "focus"]}>
+              <AtlasTooltip title="Back to roll">
                 <Button
                   type="text"
                   icon={<ArrowLeft size={16} />}
                   aria-label="Back to roll"
                   onClick={closeContext}
                 />
-              </Tooltip>
+              </AtlasTooltip>
             )}
             <strong id={headingId}>
               {title} · {contextOpen ? "Target & checks" : attack ? "Attack" : "Damage"}

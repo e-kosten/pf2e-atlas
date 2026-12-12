@@ -1,4 +1,5 @@
-import { Button, Popover, theme, Tooltip } from "antd";
+import { AtlasTooltip } from "./AtlasTooltip";
+import { Button, Popover, theme } from "antd";
 import { Info, X } from "lucide-react";
 import {
   useEffect,
@@ -50,19 +51,12 @@ export function ValueExplanation({
     observer.observe(trigger.current);
     return () => observer.disconnect();
   }, [open]);
-  const dismissEscape = (event: React.KeyboardEvent) => {
-    if (event.key !== "Escape" || !open) return;
-    event.preventDefault();
-    event.stopPropagation();
-    close();
-  };
   const triggerProps = {
     ref: trigger,
     id: effectiveTriggerId,
     "aria-haspopup": "dialog",
     "aria-expanded": open,
     "aria-controls": open ? popupId : undefined,
-    onKeyDown: dismissEscape,
   } as const;
   return (
     <Popover
@@ -84,7 +78,6 @@ export function ValueExplanation({
         }
       }}
       content={
-        // eslint-disable-next-line jsx-a11y/no-noninteractive-element-interactions -- The focusable nonmodal dialog consumes Escape before its surrounding Drawer.
         <div
           ref={popup}
           id={popupId}
@@ -92,11 +85,10 @@ export function ValueExplanation({
           role="dialog"
           aria-label={label}
           tabIndex={-1}
-          onKeyDown={dismissEscape}
         >
           <div className="value-explanation__header">
             {title && <strong className="value-explanation__title">{title}</strong>}
-            <Tooltip title="Close explanation" trigger={["hover", "focus"]}>
+            <AtlasTooltip title="Close explanation">
               <Button
                 type="text"
                 size="small"
@@ -104,7 +96,7 @@ export function ValueExplanation({
                 icon={<X size={14} aria-hidden="true" />}
                 onClick={close}
               />
-            </Tooltip>
+            </AtlasTooltip>
           </div>
           {typeof content === "function"
             ? content(

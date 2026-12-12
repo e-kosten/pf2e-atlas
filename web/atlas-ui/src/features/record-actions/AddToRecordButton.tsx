@@ -32,7 +32,6 @@ import {
   InputNumber,
   Select,
   Tabs,
-  Tooltip,
   Typography,
   type InputRef,
   type RefSelectProps,
@@ -80,8 +79,6 @@ export function AddToRecordButton({
   const paused = useSavedWritesPaused();
   const { componentDisabled } = ConfigProvider.useConfig();
   const [open, setOpen] = useState(false);
-  const [hoverHint, setHoverHint] = useState(false);
-  const [focusHint, setFocusHint] = useState(false);
   const canAddEncounter = record?.kind === "creature" || record?.kind === "hazard";
   const label = encounterOnly
     ? "Add to encounter"
@@ -92,36 +89,18 @@ export function AddToRecordButton({
         : "Add to list";
   return (
     <>
-      <Tooltip
-        title={label}
-        trigger={["hover"]}
-        open={(hoverHint || focusHint) && !open}
-        onOpenChange={setHoverHint}
-      >
-        <PaneIconButton
-          disabled={paused || componentDisabled}
-          icon={<ListPlus size={16} />}
-          label={label}
-          outlined
-          tooltip={false}
-          title=""
-          // Modal returns focus during its close lifecycle. Keep that focus hint
-          // controlled instead of invoking Tooltip's synchronous focus handler.
-          onFocus={() => setFocusHint(true)}
-          onBlur={() => setFocusHint(false)}
-          onKeyDown={(event) => {
-            if (event.key !== "Escape" || open || (!hoverHint && !focusHint)) return;
-            event.stopPropagation();
-            setHoverHint(false);
-            setFocusHint(false);
-          }}
-          onClick={(event) => {
-            event.currentTarget.focus({ preventScroll: true });
-            setHoverHint(false);
-            setOpen(true);
-          }}
-        />
-      </Tooltip>
+      <PaneIconButton
+        disabled={paused || componentDisabled}
+        icon={<ListPlus size={16} />}
+        label={label}
+        outlined
+        tooltip={!open}
+        title={open ? "" : label}
+        onClick={(event) => {
+          event.currentTarget.focus({ preventScroll: true });
+          setOpen(true);
+        }}
+      />
       <AddToRecordModal
         open={open}
         recordKey={recordKey}

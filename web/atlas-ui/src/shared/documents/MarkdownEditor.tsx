@@ -1,3 +1,4 @@
+import { AtlasTooltip } from "../ui/AtlasTooltip";
 import {
   defaultKeymap,
   history,
@@ -14,7 +15,7 @@ import {
 } from "@codemirror/lang-markdown";
 import { Compartment, EditorState, type Extension } from "@codemirror/state";
 import { EditorView, keymap, type ViewUpdate } from "@codemirror/view";
-import { Button, ConfigProvider, Dropdown, Form, Segmented, Tooltip } from "antd";
+import { Button, ConfigProvider, Dropdown, Form, Segmented } from "antd";
 import {
   Bold,
   ChevronDown,
@@ -135,7 +136,7 @@ function FormatButton({
   onClick: () => void;
 }) {
   return (
-    <Tooltip title={showTooltip ? label : null} trigger={["hover", "focus"]}>
+    <AtlasTooltip title={showTooltip ? label : null}>
       <Button
         size="small"
         type="text"
@@ -146,7 +147,7 @@ function FormatButton({
         disabled={disabled}
         onClick={onClick}
       />
-    </Tooltip>
+    </AtlasTooltip>
   );
 }
 

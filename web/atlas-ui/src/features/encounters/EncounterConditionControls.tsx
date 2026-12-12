@@ -1,3 +1,4 @@
+import { AtlasTooltip } from "../../shared/ui/AtlasTooltip";
 import type {
   AddConditionDraft,
   UpdateConditionDraft,
@@ -16,7 +17,7 @@ import { EncounterPersistentRecovery } from "./EncounterPersistentRecovery";
 import { useConditionEventPreview } from "./useConditionEventPreview";
 import { conditionDurationLabel } from "./conditionDurationLabel";
 import { Pencil, Plus, X } from "lucide-react";
-import { Button, ConfigProvider, Popover, Space, Tooltip } from "antd";
+import { Button, ConfigProvider, Popover, Space } from "antd";
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import type {
   EncounterConditionDefinitionView,
@@ -448,7 +449,7 @@ export function EncounterConditionControls({
                   >
                     Apply
                   </Button>
-                  <Tooltip title="Cancel condition change" trigger={["hover", "focus"]}>
+                  <AtlasTooltip title="Cancel condition change">
                     <Button
                       size="small"
                       type="text"
@@ -456,7 +457,7 @@ export function EncounterConditionControls({
                       aria-label="Cancel condition change"
                       onClick={cancelInlineEdit}
                     />
-                  </Tooltip>
+                  </AtlasTooltip>
                 </Space>
               </div>
             }
@@ -535,7 +536,7 @@ export function EncounterConditionControls({
       )}
       <div className="encounter-conditions__header">
         <h3 className="encounter-inspector-heading">Conditions</h3>
-        <Tooltip title="Add Condition" trigger={["hover", "focus"]}>
+        <AtlasTooltip title="Add Condition">
           <Button
             size="small"
             type="text"
@@ -550,7 +551,7 @@ export function EncounterConditionControls({
               setEditor("add");
             }}
           />
-        </Tooltip>
+        </AtlasTooltip>
       </div>
       {recoveryControls.notice}
       {inherent?.unavailable_reason && (

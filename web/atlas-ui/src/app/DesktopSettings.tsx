@@ -1,6 +1,7 @@
+import { AtlasTooltip } from "../shared/ui/AtlasTooltip";
 import { isPrimaryActivation } from "./navigation";
 import { rememberReturnOrigin, returnToOrigin } from "./contextualBack";
-import { Alert, Button, Tooltip } from "antd";
+import { Alert, Button } from "antd";
 import { Link, useRouterState } from "@tanstack/react-router";
 import {
   Activity,
@@ -75,13 +76,13 @@ export function DesktopSettingsControls() {
   return (
     <>
       {windowsTabsEnabled() && (
-        <Tooltip title="Settings" trigger={["hover", "focus"]}>
+        <AtlasTooltip title="Settings">
           <Button
             aria-label="Settings"
             icon={<Settings size={18} />}
             onClick={() => open("general")}
           />
-        </Tooltip>
+        </AtlasTooltip>
       )}
       {status !== "idle" && (
         <Button icon={<Activity size={15} />} onClick={() => open("data")}>

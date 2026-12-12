@@ -1,4 +1,5 @@
-import { Button, Tooltip } from "antd";
+import { AtlasTooltip } from "../ui/AtlasTooltip";
+import { Button } from "antd";
 import { CalculationTable } from "../ui/tables/CalculationTable";
 import { ValueExplanation } from "../ui/ValueExplanation";
 import type { ReactNode } from "react";
@@ -56,7 +57,7 @@ export function factText<T>(
 function MissingFact({ label }: { label?: string }) {
   const explanation = label ? `${label} is unavailable.` : "Value is unavailable.";
   return (
-    <Tooltip title={explanation} trigger={["hover", "focus"]}>
+    <AtlasTooltip title={explanation}>
       <Button
         type="text"
         size="small"
@@ -65,7 +66,7 @@ function MissingFact({ label }: { label?: string }) {
       >
         —
       </Button>
-    </Tooltip>
+    </AtlasTooltip>
   );
 }
 

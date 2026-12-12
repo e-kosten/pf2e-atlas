@@ -1,6 +1,7 @@
+import { AtlasTooltip } from "../../shared/ui/AtlasTooltip";
 import { userErrorMessage } from "../../shared/feedback/errorMessages";
 import { DownOutlined, UndoOutlined } from "@ant-design/icons";
-import { Button, Dropdown, Space, Switch, Tooltip } from "antd";
+import { Button, Dropdown, Space, Switch } from "antd";
 import { useLayoutEffect, useRef, useState } from "react";
 import { restoreOverlayFocus } from "../../shared/ui/overlays/restoreOverlayFocus";
 import { useMenuFocus } from "../../shared/ui/overlays/useMenuFocus";
@@ -185,7 +186,7 @@ export function EncounterAbilityControls({
             >
               Use
             </Button>
-            <Tooltip title="Restore one use" trigger={["hover", "focus"]}>
+            <AtlasTooltip title="Restore one use">
               <Button
                 type="text"
                 icon={<UndoOutlined />}
@@ -193,7 +194,7 @@ export function EncounterAbilityControls({
                 disabled={unavailable || state.remaining >= state.maximum}
                 onClick={() => void update({ kind: "restore_use" })}
               />
-            </Tooltip>
+            </AtlasTooltip>
           </>
         )}
       </Space>

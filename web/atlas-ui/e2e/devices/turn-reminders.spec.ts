@@ -1004,6 +1004,7 @@ for (const recovery of ["Reset encounter", "Rest overnight"] as const) {
 }
 
 test("manual trackers persist minute countdowns and restart after elapsing", async ({
+  browserName,
   page,
 }, info) => {
   const created = await page.request.post("/api/encounters", {
@@ -1095,16 +1096,24 @@ test("manual trackers persist minute countdowns and restart after elapsing", asy
     await page.reload();
     await activate(participant, info);
     await expect(page.getByRole("status").filter({ hasText: "Elapsed" })).toBeVisible();
-    await activate(
-      page.getByRole("button", { name: "Restart Breath ready", exact: true }),
-      info,
-    );
+    const restartTracker = page.getByRole("button", {
+      name: "Restart Breath ready",
+      exact: true,
+    });
+    await activate(restartTracker, info);
     await expect(page.getByText("2 rounds remaining", { exact: true })).toBeVisible();
     const editTracker = page.getByRole("button", {
       name: "Edit tracker Breath ready",
       exact: true,
     });
-    await editTracker.focus();
+    await expect(restartTracker).toBeEnabled();
+    await restartTracker.focus();
+    await page.keyboard.press("Tab");
+    if (browserName === "webkit") {
+      // WebKit touch emulation can skip buttons in Tab order.
+      await editTracker.evaluate((button) => button.focus({ preventScroll: true }));
+    }
+    await expect(editTracker).toBeFocused();
     await expect(
       page.getByRole("tooltip", { name: "Edit", exact: true }),
     ).toBeVisible();

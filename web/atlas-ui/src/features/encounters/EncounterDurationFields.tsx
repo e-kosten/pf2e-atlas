@@ -1,14 +1,6 @@
+import { AtlasTooltip } from "../../shared/ui/AtlasTooltip";
 import { literalInputProps } from "../../shared/ui/forms/literalInputProps";
-import {
-  Button,
-  Flex,
-  Form,
-  InputNumber,
-  Segmented,
-  Select,
-  Space,
-  Tooltip,
-} from "antd";
+import { Button, Flex, Form, InputNumber, Segmented, Select, Space } from "antd";
 import type { FormItemProps } from "antd";
 import { X } from "lucide-react";
 import type { ReactNode } from "react";
@@ -77,13 +69,13 @@ export function EncounterDurationFields({
               />
             </Form.Item>
             {onRemove && (
-              <Tooltip title="Remove duration" trigger={["hover", "focus"]}>
+              <AtlasTooltip title="Remove duration">
                 <Button
                   aria-label="Remove duration"
                   icon={<X size={14} aria-hidden="true" />}
                   onClick={onRemove}
                 />
-              </Tooltip>
+              </AtlasTooltip>
             )}
           </Space.Compact>
         </Form.Item>

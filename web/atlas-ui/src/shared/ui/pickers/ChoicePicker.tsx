@@ -1,3 +1,4 @@
+import { hasActiveTooltip } from "../AtlasTooltip";
 import { literalInputProps } from "../forms/literalInputProps";
 import { FilterEditorPopover } from "./FilterEditorPopover";
 import { restoreOverlayFocus } from "../overlays/restoreOverlayFocus";
@@ -199,7 +200,15 @@ export function ChoicePicker({
     }
   }
   function closeOnEscape(event: KeyboardEvent<HTMLElement>) {
-    if (event.key !== "Escape" || !open) return;
+    // Nested explanations can render through an Ant portal and still bubble
+    // through this React tree. Their own overlay gets Escape first.
+    if (
+      event.key !== "Escape" ||
+      !open ||
+      !event.currentTarget.contains(event.target as Node) ||
+      hasActiveTooltip(event.currentTarget)
+    )
+      return;
     if (reading) {
       event.stopPropagation();
       reading.onBack();

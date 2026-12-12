@@ -1,3 +1,4 @@
+import { AtlasTooltip } from "../ui/AtlasTooltip";
 import { useContextualBack } from "../../app/contextualBack";
 import { useDismissOnReadingNavigation } from "../ui/overlays/useDismissOnReadingNavigation";
 import {
@@ -23,7 +24,6 @@ import {
   Segmented,
   Space,
   Switch,
-  Tooltip,
   Typography,
 } from "antd";
 import { ArrowLeft, SlidersHorizontal } from "lucide-react";
@@ -548,10 +548,7 @@ export function SearchSettings({
     <>
       {/* Suspend the tooltip's Escape listener while preserving the dialog opener. */}
       <Activity mode={tab?.active === false ? "hidden" : "visible"}>
-        <Tooltip
-          title={draft === null ? summary : undefined}
-          trigger={["hover", "focus"]}
-        >
+        <AtlasTooltip title={draft === null ? summary : undefined}>
           <Button
             icon={<SlidersHorizontal size={18} aria-hidden="true" />}
             aria-label="Search settings"
@@ -562,7 +559,7 @@ export function SearchSettings({
               openSettings();
             }}
           />
-        </Tooltip>
+        </AtlasTooltip>
       </Activity>
       <Modal
         title={showingSource ? "Choose sections" : "Search settings"}

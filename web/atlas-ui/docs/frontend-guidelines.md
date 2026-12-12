@@ -1273,11 +1273,15 @@ Reject unsafe integer input before creating numeric literals.
 
 ### Choosing an interaction surface
 
-Use Ant Tooltip for short action labels and optional facts. Give the trigger
-its own accessible name and enable hover and keyboard focus. Keep the bubble
-readable when the pointer moves onto it, and allow Escape to dismiss it while
-focus stays on the trigger. Close the initiating tip when opening an editor or
-other overlay. Verify touch activation, including the editor's Apply action.
+Use the shared `AtlasTooltip` for short action labels and optional facts. It
+uses Ant Design's placement and overlay handling, and keeps the trigger mounted
+while the tooltip opens and closes. Give the trigger its own accessible name.
+The tooltip follows a visible trigger and dismisses when the trigger is fully
+clipped, hidden, or activated. A touch tap on an ordinary action leaves no
+caption. Preserve explicit tap-to-read help where the caption is the action.
+Let the pointer reach the tooltip, and let Escape dismiss it without moving
+focus. Keep open menus, editors, and dialogs ahead of their trigger's caption.
+Verify nearby controls, keyboard dismissal, and touch activation.
 Reorder grips use accessible names and the sortable list's keyboard and
 screen-reader behavior without a tooltip.
 

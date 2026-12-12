@@ -343,7 +343,8 @@ it.each(["spell", "equipment", "action"])(
     expect(api.getEncounters).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
-    act(() => trigger.focus());
+    await waitFor(() => expect(trigger).toHaveFocus());
+    fireEvent.pointerOver(trigger, { pointerType: "mouse", clientX: 12 });
     expect(await screen.findByRole("tooltip")).toHaveTextContent(/^Add to list$/);
   },
 );

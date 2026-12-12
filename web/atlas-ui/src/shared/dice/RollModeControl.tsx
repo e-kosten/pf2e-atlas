@@ -1,4 +1,6 @@
-import { Tooltip, Button, Dropdown } from "antd";
+import { Button, Dropdown } from "antd";
+import { useState } from "react";
+import { AtlasTooltip } from "../ui/AtlasTooltip";
 import { ArrowDown, ArrowUp, SlidersHorizontal } from "lucide-react";
 import type { RollMode } from "../../generated/atlas";
 
@@ -13,9 +15,12 @@ export function RollModeControl({
   onChange: (value: RollMode) => void;
   disabled?: boolean;
 }) {
+  const [open, setOpen] = useState(false);
   return (
     <Dropdown
       trigger={["click"]}
+      open={open}
+      onOpenChange={setOpen}
       disabled={disabled}
       menu={{
         selectable: true,
@@ -25,10 +30,13 @@ export function RollModeControl({
           { key: "fortune", label: "Fortune" },
           { key: "misfortune", label: "Misfortune" },
         ],
-        onClick: ({ key }) => onChange(key as RollMode),
+        onClick: ({ key }) => {
+          setOpen(false);
+          onChange(key as RollMode);
+        },
       }}
     >
-      <Tooltip
+      <AtlasTooltip
         title={
           value === "normal"
             ? "Roll options"
@@ -36,13 +44,15 @@ export function RollModeControl({
               ? "Fortune"
               : "Misfortune"
         }
-        trigger={["hover", "focus"]}
+        suspended={open}
       >
         <Button
           size="small"
           disabled={disabled}
           type={value === "normal" ? "text" : "primary"}
           aria-label={`${label} roll options: ${value}`}
+          aria-haspopup="menu"
+          aria-expanded={open}
           icon={
             value === "normal" ? (
               <SlidersHorizontal size={14} />
@@ -53,7 +63,7 @@ export function RollModeControl({
             )
           }
         />
-      </Tooltip>
+      </AtlasTooltip>
     </Dropdown>
   );
 }
