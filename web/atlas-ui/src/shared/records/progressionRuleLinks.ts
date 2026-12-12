@@ -48,6 +48,6 @@ export function connectionRuleLink(
     return;
   const navigation = route.evidence;
   if (navigation && isJournalPassage(navigation)) {
-    return { navigation, label: "Read offer in archetype rules" };
+    return { navigation, label: "Read rule" };
   }
 }

@@ -247,7 +247,7 @@ test("opens the two Combat Grab offers and selects the Wrestler route on a phone
       /Wrestler Dedication offers at level 4/,
     );
     await expect(details.getByText("Printed level 2", { exact: true })).toBeVisible();
-    const rule = details.getByRole("link", { name: "Read offer in archetype rules" });
+    const rule = details.getByRole("link", { name: "Read rule" });
     await rule.tap();
     const reader = page.getByRole("dialog").filter({
       has: page.getByRole("button", { name: "Close reference preview" }),
@@ -638,7 +638,7 @@ test("shows the shared Medic connection as a prerequisite with offer details", a
   ).toBeVisible();
   await expect(details.getByText("Offers at level 4", { exact: true })).toHaveCount(0);
   const source = details.getByRole("link", {
-    name: "Read offer in archetype rules",
+    name: "Read rule",
     exact: true,
   });
   const routeLabel = details.getByText("Archetype feat", { exact: true });
@@ -980,7 +980,7 @@ test("closing a connection on a narrow screen returns above the inspector after 
     name: "Selected graph connection",
   });
   const source = details.getByRole("link", {
-    name: "Read offer in archetype rules",
+    name: "Read rule",
     exact: true,
   });
   await expect(source).toBeVisible();
@@ -1017,7 +1017,7 @@ test("Escape dismisses a source, its connection, and then the fullscreen graph",
     name: "Selected graph connection",
   });
   const source = details.getByRole("link", {
-    name: "Read offer in archetype rules",
+    name: "Read rule",
     exact: true,
   });
   await source.press("Enter");
@@ -1135,7 +1135,7 @@ test("keeps a selected Medic connector when its offer arrives later", async ({
 
     release.resolve();
     await expect(
-      details.getByRole("link", { name: "Read offer in archetype rules", exact: true }),
+      details.getByRole("link", { name: "Read rule", exact: true }),
     ).toBeVisible();
     await expect(details.getByText("Prerequisite", { exact: true })).toBeVisible();
     await expect(path).toHaveClass(/progression-graph__selected-connector/);
@@ -1225,7 +1225,7 @@ test("loads a direct connector's offer from its target while a different card is
     await expect(details.getByText("Offers at level 6", { exact: true })).toBeVisible();
     await expect(details.getByText("Printed level 4", { exact: true })).toBeVisible();
     await expect(
-      details.getByRole("link", { name: "Read offer in archetype rules", exact: true }),
+      details.getByRole("link", { name: "Read rule", exact: true }),
     ).toBeVisible();
     await details
       .getByRole("button", { name: "Close connection", exact: true })

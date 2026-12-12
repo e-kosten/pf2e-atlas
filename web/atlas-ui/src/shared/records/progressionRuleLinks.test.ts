@@ -40,7 +40,7 @@ it("requires a checked rule passage for an archetype offer", () => {
   const exact = passage("Additional Feats", 1);
   expect(connectionRuleLink(offer(exact))).toEqual({
     navigation: exact,
-    label: "Read offer in archetype rules",
+    label: "Read rule",
   });
   expect(
     connectionRuleLink({ ...offer(exact), label: "Ancestry feat" }),
