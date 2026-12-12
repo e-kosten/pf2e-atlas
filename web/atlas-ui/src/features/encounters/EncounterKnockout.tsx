@@ -1,4 +1,5 @@
-import { Tooltip, Button, Select, Space } from "antd";
+import { AtlasTooltip } from "../../shared/ui/AtlasTooltip";
+import { Button, Select, Space } from "antd";
 import { Pencil } from "lucide-react";
 import { useState } from "react";
 import type {
@@ -85,7 +86,7 @@ export function EncounterKnockout({
                 ? `Before ${participants.find((p) => p.participant_key === target)?.display_name ?? "selected turn"}`
                 : "Keep current position"}
             </span>
-            <Tooltip title="Edit initiative placement" trigger={["hover", "focus"]}>
+            <AtlasTooltip title="Edit initiative placement">
               <Button
                 size="small"
                 type="text"
@@ -94,7 +95,7 @@ export function EncounterKnockout({
                 disabled={disabled}
                 onClick={() => setEditing(true)}
               />
-            </Tooltip>
+            </AtlasTooltip>
           </>
         )}
       </div>

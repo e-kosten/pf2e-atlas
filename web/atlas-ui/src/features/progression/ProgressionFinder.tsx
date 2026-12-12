@@ -1,5 +1,6 @@
+import { AtlasTooltip } from "../../shared/ui/AtlasTooltip";
 import { useInfiniteQuery, type InfiniteData } from "@tanstack/react-query";
-import { Button, Input, Tooltip, type InputRef } from "antd";
+import { Button, Input, type InputRef } from "antd";
 import { BookOpen, Search } from "lucide-react";
 import {
   useEffect,
@@ -659,7 +660,7 @@ function DirectoryEntries({
               </div>
             )}
             {journal && (
-              <Tooltip title={rulesLabel} trigger={["hover", "focus"]}>
+              <AtlasTooltip title={rulesLabel}>
                 <AtlasButtonLink
                   {...recordDestination({
                     recordKey: journal.record_key,
@@ -673,7 +674,7 @@ function DirectoryEntries({
                   data-progression-subject={JSON.stringify(node.subject)}
                   onClick={(event) => readResult(event, node, journal, true)}
                 />
-              </Tooltip>
+              </AtlasTooltip>
             )}
           </li>
         );

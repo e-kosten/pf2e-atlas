@@ -1,6 +1,7 @@
+import { AtlasTooltip } from "../../shared/ui/AtlasTooltip";
 import type { ReorderPlacement } from "../../generated/atlas";
 import { ErrorNotice } from "../../shared/feedback/ErrorNotice";
-import { Tooltip, Button, Empty, Spin, theme } from "antd";
+import { Button, Empty, Spin, theme } from "antd";
 import { DndContext, DragOverlay } from "@dnd-kit/core";
 import { SortableContext, verticalListSortingStrategy } from "@dnd-kit/sortable";
 import { GripVertical, Trash2 } from "lucide-react";
@@ -106,7 +107,7 @@ export function ListItemsPane({
           </div>
         )}
         <div className="list-member__actions">
-          <Tooltip title="Remove" trigger={["hover", "focus"]}>
+          <AtlasTooltip title="Remove">
             <DangerActionButton
               className="list-member__remove"
               type="text"
@@ -119,7 +120,7 @@ export function ListItemsPane({
               confirmOkText="Remove"
               onConfirm={() => onRemove(item.record_key)}
             />
-          </Tooltip>
+          </AtlasTooltip>
         </div>
       </div>
     );

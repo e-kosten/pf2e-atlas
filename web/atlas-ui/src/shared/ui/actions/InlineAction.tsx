@@ -1,11 +1,6 @@
-import { Button, Tooltip } from "antd";
-import {
-  useEffect,
-  useRef,
-  useState,
-  type ComponentPropsWithRef,
-  type ReactNode,
-} from "react";
+import { Button } from "antd";
+import { AtlasTooltip } from "../AtlasTooltip";
+import type { ComponentPropsWithRef, ReactNode } from "react";
 import "../../../styles/ui/inline-action.css";
 
 type InlineActionProps = Omit<
@@ -26,27 +21,6 @@ function InlineAction({
   onClick,
   ...buttonProps
 }: InlineActionProps) {
-  const [captionOpen, setCaptionOpen] = useState(false);
-  const trigger = useRef<HTMLElement | null>(null);
-  useEffect(() => {
-    if (!captionOpen || !tooltip) return;
-    const dismiss = (event: KeyboardEvent) => {
-      if (event.key !== "Escape") return;
-      event.preventDefault();
-      event.stopPropagation();
-      setCaptionOpen(false);
-    };
-    const owner = trigger.current?.ownerDocument ?? document;
-    const outside = (event: PointerEvent) => {
-      if (!trigger.current?.contains(event.target as Node)) setCaptionOpen(false);
-    };
-    owner.addEventListener("keydown", dismiss, true);
-    owner.addEventListener("pointerdown", outside, true);
-    return () => {
-      owner.removeEventListener("keydown", dismiss, true);
-      owner.removeEventListener("pointerdown", outside, true);
-    };
-  }, [captionOpen, tooltip]);
   const action = (
     <Button
       {...buttonProps}
@@ -55,37 +29,16 @@ function InlineAction({
       aria-label={label}
       icon={icon}
       title={tooltip ? undefined : title}
-      onFocus={(event) => {
-        trigger.current = event.currentTarget;
-        buttonProps.onFocus?.(event);
-      }}
-      onMouseEnter={(event) => {
-        trigger.current = event.currentTarget;
-        buttonProps.onMouseEnter?.(event);
-      }}
-      onClick={(event) => {
-        trigger.current = event.currentTarget;
-        if (onClick || buttonProps.href !== undefined) {
-          setCaptionOpen(false);
-          onClick?.(event);
-        } else if (tooltip) {
-          event.currentTarget.focus({ preventScroll: true });
-          setCaptionOpen(true);
-        }
-      }}
+      onClick={onClick}
     />
   );
-  return tooltip ? (
-    <Tooltip
-      title={title ?? label}
-      trigger={["hover", "focus"]}
-      open={captionOpen}
-      onOpenChange={setCaptionOpen}
+  return (
+    <AtlasTooltip
+      title={tooltip ? (title ?? label) : undefined}
+      showOnActivate={!onClick && buttonProps.href === undefined}
     >
       {action}
-    </Tooltip>
-  ) : (
-    action
+    </AtlasTooltip>
   );
 }
 

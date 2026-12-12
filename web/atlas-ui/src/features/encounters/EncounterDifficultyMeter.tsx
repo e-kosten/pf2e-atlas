@@ -1,4 +1,5 @@
-import { Tooltip, theme } from "antd";
+import { AtlasTooltip } from "../../shared/ui/AtlasTooltip";
+import { theme } from "antd";
 import { useLayoutEffect, useRef } from "react";
 import type { EncounterDifficultyView } from "../../generated/atlas";
 
@@ -111,7 +112,7 @@ export function EncounterDifficultyMeter({
           return (
             <span key={xp} style={{ left: `${(xp / maximum) * 100}%` }}>
               {label ? (
-                <Tooltip title={label} trigger={["hover", "focus"]}>
+                <AtlasTooltip title={label}>
                   <button
                     type="button"
                     aria-label={label}
@@ -119,7 +120,7 @@ export function EncounterDifficultyMeter({
                   >
                     {number}
                   </button>
-                </Tooltip>
+                </AtlasTooltip>
               ) : (
                 number
               )}

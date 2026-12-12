@@ -19,7 +19,6 @@ import {
   useRef,
   useState,
   type CSSProperties,
-  type FocusEvent,
   type ReactNode,
   type Ref,
 } from "react";
@@ -96,11 +95,6 @@ export function restoreGraphCardFocus(card: HTMLButtonElement) {
   }
 }
 
-export function ignorePointerFocusForTooltip(event: FocusEvent<HTMLButtonElement>) {
-  // Pointer and programmatic focus can put a tooltip across another toolbar row.
-  if (!event.currentTarget.matches(":focus-visible")) event.stopPropagation();
-}
-
 const cardShape = "atlas-progression-card";
 const cardHosts = new WeakMap<Cell, HTMLElement>();
 Shape.HTML.register({
@@ -122,7 +116,6 @@ export function ProgressionGraphCanvas({
   frameVersion,
   layoutRevision,
   consumeExpansion,
-  showTooltips,
   layoutControl,
   toolbar,
   ref,
@@ -130,6 +123,7 @@ export function ProgressionGraphCanvas({
   connector,
   getCamera,
   initialCenter,
+  keepCenterOnResize,
   branches,
   onVisible,
   onExpand,
@@ -144,7 +138,6 @@ export function ProgressionGraphCanvas({
   frameVersion: symbol;
   layoutRevision?: symbol;
   consumeExpansion: (version: symbol) => ExpansionFraming | undefined;
-  showTooltips: boolean;
   layoutControl: ReactNode;
   toolbar: ReactNode;
   ref?: Ref<ProgressionCanvasActions>;
@@ -152,6 +145,7 @@ export function ProgressionGraphCanvas({
   connector?: ProgressionEdge;
   getCamera: () => GraphCamera | undefined;
   initialCenter?: GraphViewport;
+  keepCenterOnResize: boolean;
   branches: ReadonlyMap<string, ReadonlyMap<GraphDirection, BranchStatus>>;
   onVisible: (ids: string[]) => void;
   onExpand: (
@@ -177,6 +171,7 @@ export function ProgressionGraphCanvas({
   const motionTimer = useRef<number>(undefined);
   const readCamera = useEffectEvent(getCamera);
   const transferCenter = useEffectEvent(() => initialCenter);
+  const preserveCenter = useEffectEvent(() => keepCenterOnResize);
   const renderedEdges = useRef(new Map<string, ProgressionEdge>());
   const styledConnectors = useRef(new Set<string>());
   const relationList = useRef<HTMLUListElement>(null);
@@ -655,15 +650,41 @@ export function ProgressionGraphCanvas({
       settle: () => reportCamera(true),
     };
     if (!center && savedCamera) restore(savedCamera.viewport);
+    let previousSize: ReturnType<typeof viewportSize> | undefined;
     function resize() {
-      if (center && element.clientWidth && element.clientHeight) {
-        const { x, y, zoom } = center;
-        center = undefined;
-        restore({
-          x: element.clientWidth / 2 - x * zoom,
-          y: element.clientHeight / 2 - y * zoom,
-          zoom,
-        });
+      const size = viewportSize();
+      if (size.width && size.height) {
+        if (center) {
+          const { x, y, zoom } = center;
+          center = undefined;
+          restore({
+            x: size.width / 2 - x * zoom,
+            y: size.height / 2 - y * zoom,
+            zoom,
+          });
+        } else if (
+          previousSize &&
+          renderedGraph.current &&
+          preserveCenter() &&
+          (previousSize.width !== size.width || previousSize.height !== size.height)
+        ) {
+          const view = currentView();
+          const resized = {
+            x: view.x + (size.width - previousSize.width) / 2,
+            y: view.y + (size.height - previousSize.height) / 2,
+            zoom: view.zoom,
+          };
+          const focused = document.activeElement;
+          const id =
+            focused instanceof HTMLElement && element.contains(focused)
+              ? focused.closest<HTMLElement>("[data-graph-node]")?.dataset.graphNode
+              : undefined;
+          const node = renderedGraph.current.layout.nodes.find(
+            (node) => node.id === id,
+          );
+          translate(view, node ? revealGraphCard(node, size, resized) : resized);
+        }
+        previousSize = size;
       }
       refreshVisibility();
     }
@@ -951,29 +972,21 @@ export function ProgressionGraphCanvas({
           >
             <PaneIconButton
               label="Zoom In"
-              tooltip={showTooltips}
-              onFocusCapture={ignorePointerFocusForTooltip}
               icon={<Plus size={15} />}
               onClick={() => adjustCamera((controls) => controls.by(1.2))}
             />
             <PaneIconButton
               label="Zoom Out"
-              tooltip={showTooltips}
-              onFocusCapture={ignorePointerFocusForTooltip}
               icon={<Minus size={15} />}
               onClick={() => adjustCamera((controls) => controls.by(1 / 1.2))}
             />
             <PaneIconButton
               label="Fit View"
-              tooltip={showTooltips}
-              onFocusCapture={ignorePointerFocusForTooltip}
               icon={<Maximize size={15} />}
               onClick={() => adjustCamera((controls) => controls.fit())}
             />
             <PaneIconButton
               label="Focus selected"
-              tooltip={showTooltips}
-              onFocusCapture={ignorePointerFocusForTooltip}
               icon={<LocateFixed size={15} />}
               onClick={() =>
                 adjustCamera((controls) => {
@@ -1043,7 +1056,6 @@ export function ProgressionGraphCanvas({
               node={node}
               orientation={orientation}
               directions={branches.get(node.id)}
-              showTooltips={showTooltips}
               selected={selected === node.id}
               endpoint={node.id === connector?.source || node.id === connector?.target}
               connectionFocus={
@@ -1164,7 +1176,6 @@ function ProgressionCard({
   endpoint,
   connectionFocus,
   directions,
-  showTooltips,
   onSelect,
   onExpand,
   onFocus,
@@ -1175,7 +1186,6 @@ function ProgressionCard({
   endpoint: boolean;
   connectionFocus: boolean;
   directions?: ReadonlyMap<GraphDirection, BranchStatus>;
-  showTooltips: boolean;
   onSelect: () => void;
   onExpand: (direction: GraphDirection, trigger: HTMLElement, inspect: boolean) => void;
   onFocus: React.FocusEventHandler<HTMLButtonElement>;
@@ -1243,8 +1253,7 @@ function ProgressionCard({
                   )
                 }
                 onFocus={onFocus}
-                tooltip={inspect && showTooltips}
-                onFocusCapture={ignorePointerFocusForTooltip}
+                tooltip={inspect}
                 onClick={(event) => onExpand(direction, event.currentTarget, inspect)}
               />
             );

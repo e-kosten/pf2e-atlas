@@ -69,6 +69,21 @@
   margin-inline: auto;
 }
 
+.progression-page__main:has(
+  > .record-progression__view > .progression-graph--workspace
+),
+.progression-page__main
+  > .record-progression__view:has(> .progression-graph--workspace) {
+  display: flex;
+  flex-direction: column;
+}
+
+.progression-page__main
+  > .record-progression__view:has(> .progression-graph--workspace) {
+  flex: 1 1 0;
+  min-block-size: 0;
+}
+
 .progression-page__subject {
   position: relative;
   z-index: 2;

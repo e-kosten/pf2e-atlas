@@ -1,6 +1,7 @@
+import { AtlasTooltip } from "../../shared/ui/AtlasTooltip";
 import { literalInputProps } from "../../shared/ui/forms/literalInputProps";
 import { Pencil, Plus, RotateCcw, X } from "lucide-react";
-import { Button, Form, Input, Space, Tooltip } from "antd";
+import { Button, Form, Input, Space } from "antd";
 import { useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import type {
   ConditionDurationView,
@@ -129,7 +130,7 @@ export function EncounterManualTrackers({
         <h3 className="encounter-inspector-heading" id={heading}>
           Trackers
         </h3>
-        <Tooltip title="Add tracker" trigger={["hover", "focus"]}>
+        <AtlasTooltip title="Add tracker">
           <Button
             ref={addTrigger}
             size="small"
@@ -142,7 +143,7 @@ export function EncounterManualTrackers({
               open();
             }}
           />
-        </Tooltip>
+        </AtlasTooltip>
       </div>
       {error && !editor && (
         <ErrorNotice

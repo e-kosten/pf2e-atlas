@@ -1,5 +1,6 @@
+import { AtlasTooltip } from "../../shared/ui/AtlasTooltip";
 import { literalInputProps } from "../../shared/ui/forms/literalInputProps";
-import { Button, Input, Tooltip } from "antd";
+import { Button, Input } from "antd";
 import { useId, useRef, useState } from "react";
 import type { EncounterHpAction } from "../../generated/atlas";
 
@@ -58,10 +59,9 @@ export function EncounterHpAmount({
           }}
         />
         {actions.map((kind) => (
-          <Tooltip
+          <AtlasTooltip
             key={kind}
             title={kind === "heal" ? healUnavailableReason : undefined}
-            trigger={["hover", "focus"]}
           >
             <span>
               <Button
@@ -75,7 +75,7 @@ export function EncounterHpAmount({
                 {kind === "damage" ? "Damage" : "Heal"}
               </Button>
             </span>
-          </Tooltip>
+          </AtlasTooltip>
         ))}
       </div>
     </div>

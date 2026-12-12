@@ -1,9 +1,10 @@
+import { AtlasTooltip } from "../../shared/ui/AtlasTooltip";
 import { HitPointMeter } from "../../shared/ui/HitPointMeter";
 import { ErrorNotice } from "../../shared/feedback/ErrorNotice";
 import { EncounterHpValue } from "./EncounterHpValue";
 import { NumberFact } from "../../shared/records/presentationFacts";
 import { EncounterModal } from "./EncounterModal";
-import { Button, Tooltip } from "antd";
+import { Button } from "antd";
 import { Pencil } from "lucide-react";
 import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import type {
@@ -105,7 +106,7 @@ export function EncounterHpControls({
         </div>
         <div className="encounter-hp-panel__actions">
           {statusControl}
-          <Tooltip title="Edit HP" trigger={["hover", "focus"]}>
+          <AtlasTooltip title="Edit HP">
             <Button
               size="small"
               type="text"
@@ -117,7 +118,7 @@ export function EncounterHpControls({
                 setEditorOpen(true);
               }}
             />
-          </Tooltip>
+          </AtlasTooltip>
         </div>
       </div>
       <HitPointMeter

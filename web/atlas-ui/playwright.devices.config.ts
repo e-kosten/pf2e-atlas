@@ -20,6 +20,7 @@ const touchSpecs = [
   "pc-reference.spec.ts",
   "turn-reminders.spec.ts",
   "custom-turn.spec.ts",
+  "tooltips.spec.ts",
 ];
 
 const port = Number(process.env.ATLAS_DEVICE_PORT ?? 8796);

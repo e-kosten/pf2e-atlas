@@ -15,7 +15,6 @@ import {
   useMemo,
   useRef,
   useState,
-  useSyncExternalStore,
   type MouseEvent,
   type ReactNode,
   type RefObject,
@@ -47,7 +46,6 @@ import {
 } from "./progressionGraphModel";
 import {
   ProgressionGraphCanvas,
-  ignorePointerFocusForTooltip,
   restoreGraphCardFocus,
   type ConnectorSelectionOrigin,
   type ProgressionCanvasActions,
@@ -100,18 +98,6 @@ import { ProgressionSubjectLink } from "./ProgressionSubjectLink";
 import "./progressionGraph.css";
 
 export { prepareProgressionGraph } from "./progressionGraphSession";
-
-const graphTooltipMedia = "(hover: hover)";
-
-function subscribeToGraphTooltipMedia(notify: () => void) {
-  const media = window.matchMedia(graphTooltipMedia);
-  media.addEventListener("change", notify);
-  return () => media.removeEventListener("change", notify);
-}
-
-function canHoverGraphControls() {
-  return window.matchMedia(graphTooltipMedia).matches;
-}
 
 const layoutTooltipTrigger: TooltipProps["trigger"] = ["hover", "focus"];
 const layoutOptions = (
@@ -269,11 +255,6 @@ function GraphWorkspace({
   incomingError?: Error | null;
   retryIncoming?: () => Promise<ProgressionGraphPageView | undefined>;
 }) {
-  // A touch tap or restored focus can leave a tooltip over neighboring controls.
-  const showTooltips = useSyncExternalStore(
-    subscribeToGraphTooltipMedia,
-    canHoverGraphControls,
-  );
   const inheritedReference = useReferenceRecordNavigation();
   const onReference = readerReference ?? inheritedReference;
   const graph = useProgressionGraph(root, visit, surface);
@@ -335,6 +316,7 @@ function GraphWorkspace({
   );
   const [expansionOverflow, setExpansionOverflow] = useState(false);
   const inspectorButton = useRef<HTMLButtonElement>(null);
+  const backToGraphButton = useRef<HTMLButtonElement>(null);
   const layoutControl = useRef<HTMLDivElement>(null);
   const relayoutButton = useRef<HTMLButtonElement>(null);
   const readerReturn = useRef<{ scroller: Element; top: number } | undefined>(
@@ -495,10 +477,84 @@ function GraphWorkspace({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [relationship, relationshipKey]);
 
+  useLayoutEffect(() => {
+    const body = activeBody.current;
+    if (!workspace || !ready || placement.fullscreen || !body) return;
+
+    const controls = [inspectorButton.current, backToGraphButton.current];
+    let owner = controls.find((control) => control === document.activeElement);
+    const listeners = new AbortController();
+    const options = { signal: listeners.signal };
+    document.addEventListener(
+      "focusin",
+      (event) => {
+        owner = controls.find((control) => control === event.target);
+      },
+      options,
+    );
+    document.addEventListener(
+      "focusout",
+      (event) => {
+        if (
+          owner &&
+          event.target === owner &&
+          (event.relatedTarget || owner.getClientRects().length)
+        )
+          owner = undefined;
+      },
+      options,
+    );
+    document.addEventListener(
+      "pointerdown",
+      (event) => {
+        if (!(event.target instanceof Node) || !owner?.contains(event.target))
+          owner = undefined;
+      },
+      { ...options, capture: true },
+    );
+
+    let width = body.clientWidth;
+    let height = body.clientHeight;
+    const observer = new ResizeObserver(() => {
+      if (body.clientWidth === width && body.clientHeight === height) return;
+      width = body.clientWidth;
+      height = body.clientHeight;
+      const focused = document.activeElement;
+      // The browser may have already cleared focus when the breakpoint hid the button.
+      if (
+        owner &&
+        !owner.getClientRects().length &&
+        (focused === owner || focused === document.body)
+      ) {
+        const fallback = relayoutButton.current;
+        owner = undefined;
+        fallback?.scrollIntoView({ block: "nearest" });
+        fallback?.focus({ preventScroll: true });
+      } else if (
+        focused instanceof HTMLElement &&
+        body.contains(focused) &&
+        focused.closest(".progression-graph__toolbar, .progression-graph__inspector")
+      ) {
+        focused.scrollIntoView({ block: "nearest" });
+      }
+    });
+    observer.observe(body);
+    return () => {
+      observer.disconnect();
+      listeners.abort();
+    };
+  }, [workspace, ready, placement.fullscreen]);
+
   function returnToGraph() {
-    const trigger = inspectorOrigin.current?.isConnected
-      ? inspectorOrigin.current
-      : inspectorButton.current;
+    const origin = inspectorOrigin.current;
+    const trigger =
+      workspace && !placement.fullscreen
+        ? [origin, inspectorButton.current, relayoutButton.current].find(
+            (control) => control?.getClientRects().length,
+          )
+        : origin?.isConnected
+          ? origin
+          : inspectorButton.current;
     inspectorOrigin.current = null;
     if (!trigger) return;
     registerCameraIntent();
@@ -865,7 +921,6 @@ function GraphWorkspace({
       frameVersion={frame.version}
       layoutRevision={frame.layoutRevision}
       consumeExpansion={consumeExpansion}
-      showTooltips={showTooltips}
       layoutControl={layoutChoice}
       toolbar={
         <>
@@ -898,8 +953,6 @@ function GraphWorkspace({
               ref={relayoutButton}
               label="Re-layout"
               icon={<RotateCw size={16} aria-hidden="true" />}
-              tooltip={showTooltips}
-              onFocusCapture={ignorePointerFocusForTooltip}
               aria-disabled={layoutPending}
               onClick={() => {
                 if (!layoutPending) requestLayout();
@@ -910,8 +963,6 @@ function GraphWorkspace({
                 ref={fullscreenButton}
                 label="Open fullscreen graph"
                 icon={<Maximize2 size={16} />}
-                tooltip={showTooltips}
-                onFocusCapture={ignorePointerFocusForTooltip}
                 onClick={() => transfer(true)}
               />
             )}
@@ -923,6 +974,7 @@ function GraphWorkspace({
       connector={connector}
       getCamera={graph.getCamera}
       initialCenter={placement.center}
+      keepCenterOnResize={Boolean(workspace) && !placement.fullscreen}
       branches={graph.branches}
       onVisible={(ids) => {
         if (fullscreenActive.current === placement.fullscreen) graph.setVisible(ids);
@@ -1023,6 +1075,7 @@ function GraphWorkspace({
             </AtlasLink>
           )}
           <Button
+            ref={backToGraphButton}
             type="text"
             className="progression-graph__inspector-jump"
             onClick={returnToGraph}

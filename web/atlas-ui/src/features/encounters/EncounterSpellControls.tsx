@@ -1,3 +1,4 @@
+import { AtlasTooltip } from "../../shared/ui/AtlasTooltip";
 import { literalInputProps } from "../../shared/ui/forms/literalInputProps";
 import { referenceQueryMeta } from "../../shared/queries/referenceQueries";
 import { userErrorMessage } from "../../shared/feedback/errorMessages";
@@ -5,7 +6,7 @@ import { ErrorNotice } from "../../shared/feedback/ErrorNotice";
 import { statusReasonLabel } from "../../shared/records/statusReasonLabel";
 import { useRetainedRecord } from "../../shared/records/useRetainedRecord";
 import { EncounterModal } from "./EncounterModal";
-import { App, Button, InputNumber, Popover, Space, Tooltip, Typography } from "antd";
+import { App, Button, InputNumber, Popover, Space, Typography } from "antd";
 import { Minus, Plus, Settings2 } from "lucide-react";
 import type { CastingAnnotations } from "../../shared/records/ActorReference";
 import { useQuery } from "@tanstack/react-query";
@@ -285,10 +286,7 @@ export function EncounterSpellResources({
   };
   return (
     <>
-      <Tooltip
-        title={draft ? undefined : `Manage ${title} resources`}
-        trigger={["hover", "focus"]}
-      >
+      <AtlasTooltip title={draft ? undefined : `Manage ${title} resources`}>
         <Button
           type="text"
           size="small"
@@ -302,7 +300,7 @@ export function EncounterSpellResources({
             })
           }
         />
-      </Tooltip>
+      </AtlasTooltip>
       <EncounterModal
         title={title}
         open={!!draft}

@@ -1,3 +1,4 @@
+import { AtlasTooltip } from "../ui/AtlasTooltip";
 import { literalInputProps } from "../ui/forms/literalInputProps";
 import { FilterDisclosure, FilterDisclosureButton } from "./FilterDisclosure";
 import { FilterFieldSelect } from "./FilterFieldSelect";
@@ -22,7 +23,6 @@ import {
   Select,
   Skeleton,
   Space,
-  Tooltip,
   Typography,
   theme,
   type InputRef,
@@ -714,11 +714,10 @@ export function FilterControls({
         )}
         {additionalFilters}
         <div className="filter-panel-actions">
-          <Tooltip
+          <AtlasTooltip
             title={
               advancedApplied && !advanced ? "Additional filters applied" : undefined
             }
-            trigger={["hover", "focus"]}
           >
             <Button
               ref={advancedTrigger}
@@ -741,16 +740,16 @@ export function FilterControls({
                 )}
               </span>
             </Button>
-          </Tooltip>
+          </AtlasTooltip>
           {!pane && canClear && (
-            <Tooltip title={clearLabel} trigger={["hover", "focus"]}>
+            <AtlasTooltip title={clearLabel}>
               <Button
                 icon={<ClearOutlined aria-hidden="true" />}
                 aria-label={clearLabel}
                 aria-disabled={clearPending || undefined}
                 onClick={clear}
               />
-            </Tooltip>
+            </AtlasTooltip>
           )}
         </div>
       </div>
@@ -906,10 +905,9 @@ export function FilterControls({
                 {collapseToolbar ? (
                   <div className="filter-controls__search-actions">
                     {searchRowEnd}
-                    <Tooltip
+                    <AtlasTooltip
                       title={desktopExpanded ? "Hide filters" : undefined}
-                      open={desktopExpanded ? undefined : false}
-                      trigger={["hover", "focus"]}
+                      suspended={!desktopExpanded}
                     >
                       <FilterDisclosureButton
                         ref={disclosure}
@@ -923,7 +921,7 @@ export function FilterControls({
                           setCriteriaOpen(!criteriaOpen);
                         }}
                       />
-                    </Tooltip>
+                    </AtlasTooltip>
                   </div>
                 ) : (
                   searchRowEnd
@@ -1960,7 +1958,7 @@ function BuilderFieldSelector(props: FieldSelectorProps) {
 }
 function RemoveCondition(props: ActionProps) {
   return (
-    <Tooltip title={props.title || "Remove condition"} trigger={["hover", "focus"]}>
+    <AtlasTooltip title={props.title || "Remove condition"}>
       <Button
         className={props.className}
         data-filter-remove
@@ -1979,7 +1977,7 @@ function RemoveCondition(props: ActionProps) {
           props.handleOnClick(event);
         }}
       />
-    </Tooltip>
+    </AtlasTooltip>
   );
 }
 function GroupMatchSelector(props: CombinatorSelectorProps) {

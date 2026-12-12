@@ -1,3 +1,4 @@
+import { AtlasTooltip } from "../../shared/ui/AtlasTooltip";
 import { literalInputProps } from "../../shared/ui/forms/literalInputProps";
 import { restoreOverlayFocus } from "../../shared/ui/overlays/restoreOverlayFocus";
 import type { ReorderPlacement } from "../../generated/atlas";
@@ -11,7 +12,7 @@ import {
 } from "./InitiativeEntryEditor";
 import { CharacterPicker } from "../parties/CharacterPicker";
 import { EncounterPcAdd } from "../parties/EncounterPcAdd";
-import { Button, Dropdown, Form, InputNumber, Tooltip, Typography } from "antd";
+import { Button, Dropdown, Form, InputNumber, Typography } from "antd";
 import { DndContext, DragOverlay } from "@dnd-kit/core";
 import { SortableContext, verticalListSortingStrategy } from "@dnd-kit/sortable";
 import { SortableRow, useSortableList } from "../../shared/ui/sortable/SortableList";
@@ -740,10 +741,7 @@ function ParticipantActions({
         />
       </Dropdown>
       {!compact && (
-        <Tooltip
-          title={`Remove ${participant.display_name}`}
-          trigger={["hover", "focus"]}
-        >
+        <AtlasTooltip title={`Remove ${participant.display_name}`}>
           <Button
             ref={focusAfterRemoveButtonHides}
             type="text"
@@ -755,7 +753,7 @@ function ParticipantActions({
             icon={<Trash2 size={14} aria-hidden="true" />}
             onClick={(event) => remove(event.currentTarget)}
           />
-        </Tooltip>
+        </AtlasTooltip>
       )}
     </div>
   );

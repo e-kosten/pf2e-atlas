@@ -1,7 +1,8 @@
+import { AtlasTooltip } from "../../shared/ui/AtlasTooltip";
 import { userErrorMessage } from "../../shared/feedback/errorMessages";
 import { ErrorNotice } from "../../shared/feedback/ErrorNotice";
 import { useQuery } from "@tanstack/react-query";
-import { Alert, Button, Popover, Space, Tooltip } from "antd";
+import { Alert, Button, Popover, Space } from "antd";
 import { createContext, Fragment, use, useState, type ReactNode } from "react";
 import { Dice5, HeartPulse } from "lucide-react";
 import { RollResult } from "../../shared/dice/RollResult";
@@ -194,7 +195,7 @@ export function EncounterConditionRecovery({
           ) : null
         }
       >
-        <Tooltip title={active ? undefined : label} trigger={["hover", "focus"]}>
+        <AtlasTooltip title={active ? undefined : label}>
           <Button
             type="text"
             size="small"
@@ -214,7 +215,7 @@ export function EncounterConditionRecovery({
               if (event.key === "Escape" && !disabled) setSelected(null);
             }}
           />
-        </Tooltip>
+        </AtlasTooltip>
       </Popover>
     );
     return (

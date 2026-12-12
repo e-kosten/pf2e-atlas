@@ -1,5 +1,6 @@
+import { AtlasTooltip } from "../ui/AtlasTooltip";
 import { chipLinkClauses } from "./filterControls";
-import { Button, Space, Tooltip, Typography } from "antd";
+import { Button, Space, Typography } from "antd";
 import { CloseOutlined } from "@ant-design/icons";
 import type { QueryPredicate } from "../../generated/atlas";
 import { countLinkConditions, type LinkLeaf } from "./linkPredicates";
@@ -77,7 +78,7 @@ function LinkChip({
           {direction} {title}
         </span>
       </Button>
-      <Tooltip title="Remove relationship filter" trigger={["hover", "focus"]}>
+      <AtlasTooltip title="Remove relationship filter">
         <Button
           className="applied-filter-chip"
           color="default"
@@ -86,7 +87,7 @@ function LinkChip({
           aria-label="Remove relationship filter"
           onClick={() => onRemove(leaf)}
         />
-      </Tooltip>
+      </AtlasTooltip>
     </Space.Compact>
   );
 }
