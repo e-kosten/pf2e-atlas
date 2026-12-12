@@ -16,7 +16,7 @@ use tauri::{AppHandle, Manager, WebviewWindow, async_runtime};
 use url::{Origin, Url};
 
 use crate::{
-    current_product, display, focused_window, history::Direction, product_view, staged_setup,
+    current_product, display, focused_window, history::Direction, product_document, product_view,
 };
 
 thread_local! {
@@ -141,7 +141,7 @@ impl HistoryDelegate {
         let Some(binding) = &document.binding else {
             return false;
         };
-        if !staged_setup::owns_attachment(&state.window, &binding.instance, &binding.token) {
+        if !product_document::owns_attachment(&state.window, &binding.instance, &binding.token) {
             return false;
         }
         let Some(source) = (unsafe { view.backForwardList().currentItem() }) else {
@@ -368,7 +368,7 @@ pub async fn desktop_history(
                 if !product_view(&handle, &base, &instance) {
                     return Ok(Snapshot::default());
                 }
-                if !staged_setup::owns_document(&handle, &instance, &token) {
+                if !product_document::owns_document(&handle, &instance, &token) {
                     return Err("Atlas history belongs to an earlier document.".into());
                 }
                 let Some(proxy) = delegate(&handle) else {

@@ -1011,6 +1011,7 @@ fn repeated_participants_share_authored_baselines_and_load_source_only_on_reques
         )
         .and_then(|receipt| f.worker.encounter(&receipt.encounter_key))
         .unwrap();
+    let lookup_for_conditions = e.encounter_key.clone();
     let lookup = e.encounter_key.clone();
     let (detail, metrics, authored, baselines) = f
         .worker
@@ -1044,6 +1045,21 @@ fn repeated_participants_share_authored_baselines_and_load_source_only_on_reques
     assert_eq!(metrics.source_body_decodes, 2);
     assert_eq!(metrics.prepared_content_batches, 0);
     assert_eq!((authored, baselines), (2, 2));
+    let participants = f
+        .worker
+        .with_state(move |session| {
+            Ok(session
+                .local_state()?
+                .encounters()
+                .get_with_participants(&lookup_for_conditions)?
+                .unwrap()
+                .participants)
+        })
+        .unwrap();
+    let conditions =
+        super::hydration::read_condition_subjects(&f.worker, participants.iter()).unwrap();
+    assert_eq!(conditions.len(), participants.len());
+    assert_eq!(f.worker.last_read_metrics().source_body_decodes, 2);
     let compact = f
         .worker
         .encounter_projected(
@@ -1153,6 +1169,34 @@ fn repeated_participants_share_authored_baselines_and_load_source_only_on_reques
         panic!("prepared HTML")
     };
     assert!(html.contains("Creature prose"));
+
+    let workspace = atlas_runtime::Workspace::existing(f.worker.workspace_path()).unwrap();
+    let write = workspace
+        .write(atlas_runtime::WORKSPACE_SCHEMA_VERSION)
+        .unwrap();
+    let hazard_key = participants[3].record_key.as_deref().unwrap();
+    assert_eq!(write.connection().execute(
+        "DELETE FROM record_bodies WHERE record_id=(SELECT record_id FROM records WHERE key=?1)",
+        [hazard_key],
+    ).unwrap(), 1);
+    write.commit().unwrap();
+    let with_unavailable =
+        super::hydration::read_condition_subjects(&f.worker, participants.iter()).unwrap();
+    for participant in &participants[..3] {
+        let before = &conditions[&participant.participant_key];
+        let after = &with_unavailable[&participant.participant_key];
+        assert_eq!(after.unavailable_reason, before.unavailable_reason);
+        assert_eq!(
+            after.immunities.authored_complete,
+            before.immunities.authored_complete
+        );
+    }
+    assert_eq!(
+        with_unavailable[&participants[3].participant_key]
+            .unavailable_reason
+            .as_deref(),
+        Some("Source conditions are unavailable.")
+    );
 }
 
 #[test]

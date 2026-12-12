@@ -189,6 +189,11 @@ fn home_dir() -> Option<PathBuf> {
         .map(PathBuf::from)
 }
 
+/// Managed web discovery is shared across workspaces and does not resolve a selection.
+pub fn service_discovery_directory() -> Result<PathBuf, RuntimeError> {
+    Ok(platform_data_root()?.join("pf2e-atlas").join("services"))
+}
+
 pub(crate) fn platform_data_root() -> Result<PathBuf, RuntimeError> {
     if cfg!(target_os = "macos") {
         return home_dir()

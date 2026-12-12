@@ -304,20 +304,7 @@ fn checked_reference(
         ));
     }
     let badge_value = if let Some(condition) = condition {
-        let mut records = std::collections::BTreeMap::new();
-        super::hydration::load_participant_sources(
-            r,
-            std::slice::from_ref(participant),
-            &mut records,
-        )?;
-        let sources = super::hydration::roster_source_conditions_from_sources(
-            r,
-            std::slice::from_ref(participant),
-            &records,
-            Default::default(),
-        )?
-        .remove(participant_key)
-        .unwrap_or_else(super::rules::source_conditions::SourceConditions::unavailable);
+        let sources = super::hydration::read_participant_conditions(r, participant)?;
         super::conditions::condition_rule_for_key(condition.condition_key.as_deref()).and_then(
             |rule| {
                 super::rules::causes::condition_causes(participant, None, &sources)

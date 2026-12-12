@@ -480,14 +480,14 @@ impl AtlasRetrievalService {
             } else {
                 JournalPageSearch::Disabled
             };
-        if !self.resolve_search_name(text, request.filter)?.is_empty()
+        if self.has_search_name(text, &eligible)?
             || !self
                 .journal_search_hits(journal_pages, text, &eligible, RecordScope::All)?
                 .is_empty()
         {
             return Ok(None);
         }
-        if request.filter.is_some() && !self.resolve_search_name(text, None)?.is_empty() {
+        if request.filter.is_some() && self.has_search_name(text, &self.predicate(None)?)? {
             return Ok(Some(SearchRecovery::ClearFilters));
         }
         let tokens = words(text);
@@ -534,7 +534,7 @@ impl AtlasRetrievalService {
                     if !budget.step()? {
                         return Ok(None);
                     }
-                    if !self.resolve_search_name(label, request.filter)?.is_empty() {
+                    if self.has_search_name(label, &eligible)? {
                         queries.push(label.to_owned());
                         if queries.len() > MAX_ALTERNATIVES {
                             return Ok(None);

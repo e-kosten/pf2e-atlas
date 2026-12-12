@@ -71,11 +71,7 @@ pub(crate) fn shows_update_selection(url: &Url) -> bool {
 fn authorize(window: &WebviewWindow, token: &str) -> Result<(), String> {
     let app = window.app_handle();
     let (_, instance) = current_product(app)?;
-    if !app
-        .state::<Desktop>()
-        .staged_setup
-        .authorize_document(window, &instance, token)
-    {
+    if !crate::product_document::owns_document(window, &instance, token) {
         return Err("Open Settings again in the current Atlas window.".into());
     }
     Ok(())
@@ -104,7 +100,7 @@ pub fn desktop_settings_ack(window: WebviewWindow, token: String, id: usize) -> 
     authorize(&window, &token)?;
     window
         .state::<Desktop>()
-        .staged_setup
+        .product_documents
         .ack_settings(window.label(), &token, id);
     Ok(())
 }
@@ -220,7 +216,10 @@ fn windows_recipient(app: &AppHandle, base: &Url, instance: &str) -> Option<Webv
     // A product window can still be loading its first authenticated document.
     let attached = || {
         app.webview_windows().into_values().filter(|window| {
-            window.label() != WINDOW && desktop.staged_setup.attached_to(window.label(), instance)
+            window.label() != WINDOW
+                && desktop
+                    .product_documents
+                    .attached_to(window.label(), instance)
         })
     };
     attached()
@@ -233,16 +232,26 @@ fn windows_recipient(app: &AppHandle, base: &Url, instance: &str) -> Option<Webv
         .or_else(|| attached().next())
 }
 
-#[cfg(windows)]
-fn present_windows(
+fn request_destination(
     window: &WebviewWindow,
     instance: &str,
     destination: Destination,
 ) -> Result<(), String> {
     window
         .state::<Desktop>()
-        .staged_setup
-        .request_settings(window, instance, destination)?;
+        .product_documents
+        .request_settings(window.label(), instance, destination)?;
+    crate::staged_setup::broadcast(window.app_handle());
+    Ok(())
+}
+
+#[cfg(windows)]
+fn present_windows(
+    window: &WebviewWindow,
+    instance: &str,
+    destination: Destination,
+) -> Result<(), String> {
+    request_destination(window, instance, destination)?;
     window_host::select(window)
 }
 
@@ -306,13 +315,11 @@ fn open_mac(
     use tauri::{WebviewUrl, WebviewWindowBuilder};
     let desktop = app.state::<Desktop>();
     if let Some(window) = app.get_webview_window(WINDOW) {
-        if !desktop.staged_setup.attached_to(WINDOW, instance) {
+        if !desktop.product_documents.attached_to(WINDOW, instance) {
             recover_window(app, &window, base, instance)?;
         }
         if destination != Destination::General {
-            desktop
-                .staged_setup
-                .request_settings(&window, instance, destination)?;
+            request_destination(&window, instance, destination)?;
         }
         return window_host::select(&window);
     }
@@ -323,7 +330,7 @@ fn open_mac(
     };
     let url = base.join(target.path()).map_err(display)?;
     desktop
-        .staged_setup
+        .product_documents
         .attach_window(app, WINDOW, base, instance)?;
     // A recovered workspace service can have a new port.
     let handle = app.clone();
@@ -342,10 +349,10 @@ fn open_mac(
             current_product(&handle).is_ok_and(|(base, _)| internal_route(&base, url))
         })
         .on_new_window(|_, _| tauri::webview::NewWindowResponse::Deny)
-        .on_page_load(crate::staged_setup::page_load)
+        .on_page_load(crate::product_document::page_load)
         .build()
         .map_err(display)
-        .inspect_err(|_| desktop.staged_setup.detach_window(WINDOW))?;
+        .inspect_err(|_| desktop.product_documents.detach_window(WINDOW))?;
     crate::zoom::apply(&window);
     if let Err(error) =
         window_host::configure(&window, false).and_then(|()| window_host::select(&window))
@@ -369,7 +376,7 @@ pub fn recover_window(
         .and_then(|url| Destination::from_url(&url))
         .unwrap_or_else(|| restored_pane(app));
     app.state::<Desktop>()
-        .staged_setup
+        .product_documents
         .attach_window(app, WINDOW, base, instance)?;
     window
         .navigate(base.join(pane.path()).map_err(display)?)

@@ -29,6 +29,7 @@ fn launch(home: &std::path::Path) -> (Launcher, mpsc::Receiver<String>) {
         .arg(home.join("workspace.sqlite"))
         .env("HOME", home)
         .env("LOCALAPPDATA", home)
+        .env("XDG_DATA_HOME", home)
         .stdout(Stdio::piped())
         .spawn()
         .unwrap();
@@ -95,11 +96,36 @@ fn simultaneous_launchers_share_a_service_and_exit_releases_ownership() {
 }
 
 #[test]
-fn running_service_and_direct_search_return_the_same_projection() {
+fn explicit_workspace_with_missing_default_uses_the_same_hosted_and_direct_search() {
     use atlas_search::test_support::{input, record};
     use serde_json::{Value, json};
 
     let home = tempfile::tempdir().unwrap();
+    let data_root = if cfg!(target_os = "macos") {
+        home.path().join("Library").join("Application Support")
+    } else {
+        home.path().to_path_buf()
+    };
+    let selection_root = data_root.join("pf2e-atlas");
+    std::fs::create_dir_all(&selection_root).unwrap();
+    std::fs::write(
+        selection_root.join("workspace-selection.json"),
+        serde_json::to_vec(&atlas_desktop_protocol::workspace_selection::Config::default())
+            .unwrap(),
+    )
+    .unwrap();
+    let default_launch = Command::new(env!("CARGO_BIN_EXE_atlas"))
+        .args(["web", "--port", "0"])
+        .env("HOME", home.path())
+        .env("LOCALAPPDATA", home.path())
+        .env("XDG_DATA_HOME", data_root)
+        .output()
+        .unwrap();
+    assert!(!default_launch.status.success());
+    assert!(
+        String::from_utf8_lossy(&default_launch.stderr).contains("selected workspace is missing")
+    );
+
     let index = home.path().join("workspace.sqlite");
     let workspace = atlas_runtime::initialize_workspace(&index).unwrap();
     let source = record(
@@ -122,6 +148,7 @@ fn running_service_and_direct_search_return_the_same_projection() {
             .arg(&index)
             .env("HOME", home.path())
             .env("LOCALAPPDATA", home.path())
+            .env("XDG_DATA_HOME", home.path())
             .env("ATLAS_LOG", "info")
             .output()
             .unwrap();
