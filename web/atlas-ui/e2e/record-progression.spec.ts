@@ -4423,17 +4423,30 @@ test("adds both directions of overlapping expansions on the same card", async ({
   const after = await graphCamera(canvas);
   expect(after.zoom).toBe(before.zoom);
   await expect(anchor).toBeInViewport();
-  await expect(
-    canvas.getByRole("button", {
-      name: "Paragon Battle Medicine, Level 7",
-      exact: true,
-    }),
-  ).toHaveCount(1);
+  const paragon = canvas.getByRole("button", {
+    name: "Paragon Battle Medicine, Level 7",
+    exact: true,
+  });
+  await expect(paragon).toHaveCount(1);
   await expect(
     canvas.getByRole("button", { name: "Trained in Medicine", exact: true }),
   ).toHaveCount(1);
   await page.getByRole("button", { name: "Fit View", exact: true }).click();
   expect(await drawingFits(canvas)).toBe(true);
+  const { titleLines, bottomOverflow } = await paragon.evaluate((button) => {
+    const [title, level] = button.children;
+    const cardBottom = button.parentElement!.getBoundingClientRect().bottom;
+    return {
+      titleLines: title.clientHeight / parseFloat(getComputedStyle(title).lineHeight),
+      bottomOverflow:
+        Math.max(
+          title.getBoundingClientRect().bottom,
+          level.getBoundingClientRect().bottom,
+        ) - cardBottom,
+    };
+  });
+  expect(titleLines).toBeGreaterThan(1.5);
+  expect(bottomOverflow).toBeLessThanOrEqual(0.5);
 });
 
 test("returns to the saved camera and settles inspection interrupted by Read", async ({
