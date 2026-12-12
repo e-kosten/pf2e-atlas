@@ -102,6 +102,13 @@ retain their selection, including a verified spell rank. App-service still
 supplies the compact `effect_label` wire field for compatibility with existing
 readers.
 
+Whole dedication readers can promote a terminal standalone UUID to the header
+when the selected description resolves it to a direct Archetypes journal page.
+The read-time projection carries the displayed label, exact destination and
+authored occurrence. The browser omits that paragraph only when the shared
+header is present in ordinary reading. Canonical content, source selection,
+relationships and terminal reading keep the authored location.
+
 Strike attack effects retain each authored token and resolve to checked reading
 destinations. The normalized token first matches immediate non-melee Items on
 the actor, using their authored slug or Foundry's name-derived slug when absent.

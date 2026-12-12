@@ -34,7 +34,29 @@ function isBlankMarkup(node: Node): boolean {
   );
 }
 
-export function prepareReadingHtml(html: string) {
+function withoutWhitespace(nodes: NodeListOf<ChildNode>) {
+  return Array.from(nodes).filter(
+    (node) => node.nodeType !== Node.TEXT_NODE || node.textContent?.trim(),
+  );
+}
+
+function omitTerminalParagraph(body: Element, ordinal: number) {
+  const nodes = withoutWhitespace(body.childNodes);
+  const last = nodes[nodes.length - 1];
+  if (!(last instanceof HTMLParagraphElement) || last.hasAttributes()) return;
+  const children = withoutWhitespace(last.childNodes);
+  const marker = children[0];
+  if (
+    children.length === 1 &&
+    marker instanceof Element &&
+    marker.getAttribute("data-atlas-reference") === String(ordinal) &&
+    Array.from(marker.childNodes).every((node) => node.nodeType === Node.TEXT_NODE)
+  ) {
+    last.remove();
+  }
+}
+
+export function prepareReadingHtml(html: string, omitTerminalReference?: number) {
   const body = DOMPurify.sanitize(html, {
     FORBID_TAGS: ["script", "iframe", "object", "embed", "form"],
     FORBID_ATTR: ["style"],
@@ -42,6 +64,8 @@ export function prepareReadingHtml(html: string) {
     RETURN_DOM: true,
   });
   if (!(body instanceof Element)) return "";
+  if (omitTerminalReference !== undefined)
+    omitTerminalParagraph(body, omitTerminalReference);
 
   // Visit nested lists first so their removal can also empty a parent item.
   for (const list of Array.from(body.querySelectorAll("ul")).reverse()) {

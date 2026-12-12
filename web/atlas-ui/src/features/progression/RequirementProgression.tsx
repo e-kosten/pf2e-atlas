@@ -27,6 +27,7 @@ import {
 } from "../../shared/records/ProgressionRelationship";
 import {
   ProgressionModeControl,
+  type WorkspaceProgressionLayout,
   type WorkspaceProgressionMode,
 } from "../../shared/records/ProgressionModeControl";
 import { ProgressionError } from "../../shared/records/ProgressionError";
@@ -66,14 +67,14 @@ export function RequirementProgression({
   visit,
   transition,
   onReload,
-  header,
+  renderLayout,
 }: {
   generation: string;
   overview: RequirementOverview;
   visit: string;
   transition: WorkspaceProgressionMode;
   onReload: () => void;
-  header: (viewControl: React.ReactNode) => React.ReactNode;
+  renderLayout: WorkspaceProgressionLayout;
 }) {
   const router = useAtlasRouter();
   const client = useQueryClient();
@@ -120,26 +121,29 @@ export function RequirementProgression({
     )?.[mode];
     if (scroll && offset !== undefined) scroll.scrollTop = offset;
   }, [client, getScroller, mode, graphVisit, generation, subject]);
-  function changeView(next: ProgressionMode) {
-    transition.request(next, () => {
-      const scrollTop = getScroller()?.scrollTop;
-      client.setQueryData<Partial<Record<ProgressionMode, number>>>(
-        progressionVisitKey(graphVisit, generation, subject, "view"),
-        (previous) => ({ ...previous, [mode]: scrollTop }),
-      );
-    });
+  function changeView(next: ProgressionMode, recoveryTrigger?: HTMLElement) {
+    transition.request(
+      next,
+      () => {
+        const scrollTop = getScroller()?.scrollTop;
+        client.setQueryData<Partial<Record<ProgressionMode, number>>>(
+          progressionVisitKey(graphVisit, generation, subject, "view"),
+          (previous) => ({ ...previous, [mode]: scrollTop }),
+        );
+      },
+      undefined,
+      recoveryTrigger,
+    );
   }
 
-  return (
+  return renderLayout(
+    <ProgressionModeControl
+      mode={mode}
+      pending={pending}
+      onChange={changeView}
+      onCancel={transition.cancel}
+    />,
     <div className="record-progression__view" data-mode={mode} ref={surface}>
-      {header(
-        <ProgressionModeControl
-          mode={mode}
-          pending={pending}
-          onChange={changeView}
-          onCancel={transition.cancel}
-        />,
-      )}
       {error != null && (
         <ProgressionError
           error={error}
@@ -207,12 +211,12 @@ export function RequirementProgression({
             getScroller={getScroller}
             onReload={onReload}
             reloadLabel="Refresh reference data"
-            onList={() => changeView("list")}
+            onList={(event) => changeView("list", event.currentTarget)}
             onPrepared={onGraphPrepared}
           />
         </Suspense>
       )}
-    </div>
+    </div>,
   );
 }
 

@@ -93,6 +93,17 @@ pub enum RecordRefResolutionResult {
     Miss,
     Ambiguous(Vec<RecordResolutionResult>),
 }
+fn checked_search_name(text: &str) -> Result<&str, SearchError> {
+    atlas_index::validate_lexical_text(text).map_err(atlas_index::IndexError::from)?;
+    let query = crate::text::identity_search_text(text);
+    if query.trim().is_empty() {
+        return Err(SearchError::invalid_search_options(
+            "query must not be empty",
+        ));
+    }
+    Ok(query)
+}
+
 impl AtlasRetrievalService {
     pub fn get_records(
         &self,
@@ -214,26 +225,40 @@ impl AtlasRetrievalService {
         text: &str,
         filter: Option<&QueryPredicate>,
     ) -> Result<Vec<RecordResolutionResult>, SearchError> {
-        atlas_index::validate_lexical_text(text).map_err(atlas_index::IndexError::from)?;
-        let query = crate::text::identity_search_text(text);
-        if query.trim().is_empty() {
-            return Err(SearchError::invalid_search_options(
-                "query must not be empty",
-            ));
-        }
+        let query = checked_search_name(text)?;
         self.resolve_record(ResolveRecordRequest { query, filter })
     }
 
-    pub fn resolve_record(
+    #[cfg(feature = "search-recovery")]
+    pub(crate) fn has_search_name(
         &self,
-        request: ResolveRecordRequest<'_>,
-    ) -> Result<Vec<RecordResolutionResult>, SearchError> {
-        let mut matches = self.index.lookup_name_or_alias(request.query)?;
-        matches.extend(self.reviewed_creature_label_matches(request.query)?);
-        let keys = matches.iter().map(|m| m.key.clone()).collect::<Vec<_>>();
-        let query = self.predicate(request.filter)?;
+        text: &str,
+        filter: &atlas_index::ValidatedQuery,
+    ) -> Result<bool, SearchError> {
+        let matches = self.exact_identity_matches(checked_search_name(text)?)?;
+        Ok(!self.eligible_exact_keys(filter, &matches)?.is_empty())
+    }
+
+    fn exact_identity_matches(
+        &self,
+        query: &str,
+    ) -> Result<Vec<atlas_index::SourceIdentityMatch>, SearchError> {
+        let mut matches = self.index.lookup_name_or_alias(query)?;
+        matches.extend(self.reviewed_creature_label_matches(query)?);
+        Ok(matches)
+    }
+
+    fn eligible_exact_keys(
+        &self,
+        query: &atlas_index::ValidatedQuery,
+        matches: &[atlas_index::SourceIdentityMatch],
+    ) -> Result<Vec<RecordKey>, SearchError> {
+        let keys = matches
+            .iter()
+            .map(|matched| matched.key.clone())
+            .collect::<Vec<_>>();
         let eligible = self.index.eligible_keys(
-            &query,
+            query,
             Some(&keys),
             atlas_domain::ResultSort::attribute(
                 atlas_domain::SortField::Name,
@@ -247,7 +272,17 @@ impl AtlasRetrievalService {
                 "name resolution exceeds 1024 exact candidates",
             ));
         }
-        let summaries = self.summaries(&eligible.keys)?;
+        Ok(eligible.keys)
+    }
+
+    pub fn resolve_record(
+        &self,
+        request: ResolveRecordRequest<'_>,
+    ) -> Result<Vec<RecordResolutionResult>, SearchError> {
+        let matches = self.exact_identity_matches(request.query)?;
+        let query = self.predicate(request.filter)?;
+        let keys = self.eligible_exact_keys(&query, &matches)?;
+        let summaries = self.summaries(&keys)?;
         let selected = summaries
             .into_iter()
             .map(|record| {

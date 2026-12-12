@@ -986,7 +986,10 @@ and not-applicable parents from known zero, false and empty collections.
 Encounter read preparation separates checked roots, bounded rules facts and semantic
 presentation. Participant preparation loads each distinct source root once in its
 workspace snapshot. Difficulty reads typed level and hazard complexity; condition
-and relationship context reads source conditions through their rules owner. Mechanics
+and relationship context reads source conditions through their rules owner.
+Condition-only reads skip the arithmetic baseline. Pending HP decisions reuse
+authored conditions for the same source root in one reference snapshot, then
+evaluate saved causes for each participant. Mechanics
 consumers retain the shared numerical baseline, including its typed context, without
 composing presentation. Full encounter display
 adds localized summaries and semantic presentation for each distinct root, then

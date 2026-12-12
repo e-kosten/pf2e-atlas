@@ -20,11 +20,11 @@ use std::collections::BTreeMap;
 pub(super) struct Caster<'a> {
     label: String,
     entry: Option<&'a SpellcastingEntrySource>,
+    typed: CastingFacts,
     header: Option<SheetRowView>,
     facts: Vec<SheetFactView>,
     extra_capacity: Vec<(i64, i64)>,
     spells: Vec<SpellOccurrence>,
-    focus: bool,
     focus_context: Option<(String, String)>,
     show_without_spells: bool,
     base_input: Option<CastingBaseInput>,
@@ -43,9 +43,16 @@ pub(super) fn assemble(
 ) {
     let sheet = mechanics.is_some();
     for caster in casters {
+        let typed = caster.typed;
+        let focus_bucket = caster.focus_context.is_some();
+        let mode = if focus_bucket {
+            SheetCastingMode::Focus
+        } else {
+            typed.mode()
+        };
         let mut ranks = BTreeMap::new();
         for occurrence in caster.spells {
-            let rank = bucket(&mut ranks, occurrence.rank, caster.focus);
+            let rank = bucket(&mut ranks, occurrence.rank, focus_bucket);
             let list = if occurrence.prepared {
                 &mut rank.prepared
             } else {
@@ -54,7 +61,7 @@ pub(super) fn assemble(
             list.push(occurrence.spell);
         }
         if let Some(entry) = caster.entry {
-            let pooled = uses_rank_pool(entry);
+            let pooled = typed.uses_rank_pool();
             for (rank, slot) in casting_slots(entry) {
                 let max = slot.max.as_value().and_then(serde_json::Number::as_i64);
                 let remaining = (pooled && rank > 0)
@@ -65,7 +72,7 @@ pub(super) fn assemble(
                     || max.is_some_and(|max| max != 0)
                     || remaining.is_some()
                 {
-                    let rank = bucket(&mut ranks, key, caster.focus);
+                    let rank = bucket(&mut ranks, key, focus_bucket);
                     rank.slots = max;
                     rank.remaining_slots = remaining;
                 }
@@ -73,7 +80,7 @@ pub(super) fn assemble(
         }
         for (rank, capacity) in caster.extra_capacity {
             if capacity != 0 {
-                bucket(&mut ranks, Some(rank), caster.focus)
+                bucket(&mut ranks, Some(rank), focus_bucket)
                     .slots
                     .get_or_insert(capacity);
             }
@@ -82,14 +89,8 @@ pub(super) fn assemble(
             continue;
         }
 
-        let typed = CastingFacts::from_entry(caster.entry);
-        let mode = if caster.focus {
-            SheetCastingMode::Focus
-        } else {
-            casting_mode(caster.entry, &typed)
-        };
         let mut facts = Vec::new();
-        if !caster.focus {
+        if !focus_bucket {
             add_facts(
                 &mut facts,
                 [
@@ -156,7 +157,7 @@ pub(super) fn assemble(
             .into_iter()
             .map(|(number, mut rank)| {
                 if sheet {
-                    if mode == SheetCastingMode::Focus && !caster.focus {
+                    if mode == SheetCastingMode::Focus && !focus_bucket {
                         rank.label = match number {
                             Some(0) => "Focus cantrips".into(),
                             Some(rank) => format!("Rank {rank} focus spells"),
@@ -274,17 +275,6 @@ fn bucket(
     })
 }
 
-fn casting_mode(entry: Option<&SpellcastingEntrySource>, facts: &CastingFacts) -> SheetCastingMode {
-    match facts.preparation.as_deref() {
-        Some("prepared") if entry.is_some_and(uses_rank_pool) => SheetCastingMode::Flexible,
-        Some("prepared") => SheetCastingMode::Prepared,
-        Some("spontaneous") => SheetCastingMode::Spontaneous,
-        Some("innate") => SheetCastingMode::Innate,
-        Some("focus") => SheetCastingMode::Focus,
-        _ => SheetCastingMode::Other,
-    }
-}
-
 pub(super) fn finish_sheet(sections: &mut [SheetSectionView], authored: bool) {
     if let Some(magic) = sections
         .iter_mut()
@@ -354,26 +344,6 @@ fn place_published_focus_pool(sections: &mut [SheetSectionView]) {
     ));
 }
 
-fn uses_rank_pool(entry: &SpellcastingEntrySource) -> bool {
-    let Some(preparation) = entry
-        .system
-        .as_value()
-        .and_then(|system| system.prepared.as_value())
-    else {
-        return false;
-    };
-    match preparation
-        .value
-        .as_value()
-        .and_then(source_token)
-        .as_deref()
-    {
-        Some("spontaneous") => true,
-        Some("prepared") => preparation.flexible.as_value() == Some(&true),
-        _ => false,
-    }
-}
-
 // The CLI presents the original export's labels. Both browser loaders and
 // this raw report supply occurrences to the rank assembler.
 pub(super) fn groups(sheet: &PathbuilderSheet, abilities: &AbilityKeys<'_>) -> Vec<SheetGroupView> {
@@ -401,7 +371,11 @@ pub(super) fn groups(sheet: &PathbuilderSheet, abilities: &AbilityKeys<'_>) -> V
                         )
                     })
                     .collect();
-                ImportedCasterSummary::from_source(caster).into_view(None, spells)
+                ImportedCasterSummary::from_source(caster).into_view(
+                    None,
+                    CastingFacts::default(),
+                    spells,
+                )
             })
             .collect(),
         None,
@@ -431,30 +405,29 @@ pub(super) fn imported<'a>(
     sheet: &PathbuilderSheet,
     model: &'a normalize::NormalizedImport,
 ) -> Vec<Caster<'a>> {
-    // Normalization emits a casting record for each source in this same order.
-    let entries: Vec<_> = sheet
-        .casters()
-        .zip(&model.casting)
-        .map(|(source, casting)| {
+    let entries: Vec<_> = model
+        .casting
+        .iter()
+        .map(|casting| {
             let entry = match imported_item(model, &model.occurrences[casting.entry]) {
                 Some(ItemSourcePF2e::SpellcastingEntrySource(entry)) => Some(entry.as_ref()),
                 _ => None,
             };
-            (source, casting, entry, CastingFacts::from_entry(entry))
+            (casting, entry, CastingFacts::from_entry(entry))
         })
         .collect();
     let innate_rank = innate::RankEvidence::from_import(
         sheet,
         entries
             .iter()
-            .filter_map(|(source, _, _, typed)| match source {
-                CasterSource::Ranked { source, .. } => Some((*source, typed)),
-                CasterSource::Focus { .. } => None,
+            .filter_map(|(casting, _, typed)| match &casting.summary.source {
+                ImportedCastingEvidence::Ranked(evidence) => Some((evidence, typed)),
+                ImportedCastingEvidence::Focus { .. } => None,
             }),
     );
     entries
         .into_iter()
-        .map(|(source, casting, entry, typed)| {
+        .map(|(casting, entry, typed)| {
             let spells = model.occurrences[casting.spells.clone()]
                 .iter()
                 .map(|spell| {
@@ -477,9 +450,8 @@ pub(super) fn imported<'a>(
                     }
                 })
                 .collect();
-            let mut caster = casting.summary.clone().into_view(entry, spells);
-            caster.base_input = match source {
-                CasterSource::Ranked { source, .. } => match casting_mode(entry, &typed) {
+            let base_input = match &casting.summary.source {
+                ImportedCastingEvidence::Ranked(source) => match typed.mode() {
                     SheetCastingMode::Prepared
                     | SheetCastingMode::Flexible
                     | SheetCastingMode::Spontaneous => typed
@@ -490,48 +462,59 @@ pub(super) fn imported<'a>(
                     SheetCastingMode::Innate => innate_rank.prepare(sheet.level, source),
                     _ => None,
                 },
-                CasterSource::Focus {
+                ImportedCastingEvidence::Focus {
                     tradition,
                     attribute,
-                    source,
-                    ..
+                    proficiency,
+                    ability_bonus,
                 } => {
-                    let reported_rank = value(&source.proficiency).copied();
-                    if matches!(tradition, "arcane" | "divine" | "occult" | "primal")
-                        && typed
-                            .key_ability
-                            .as_deref()
-                            .is_none_or(|key| key == attribute)
+                    if matches!(
+                        tradition.as_str(),
+                        "arcane" | "divine" | "occult" | "primal"
+                    ) && typed
+                        .key_ability
+                        .as_ref()
+                        .is_none_or(|key| key == attribute)
                         && typed
                             .tradition
-                            .as_deref()
+                            .as_ref()
                             .is_none_or(|name| name == tradition)
                         && typed
                             .proficiency
-                            .zip(reported_rank)
+                            .zip(*proficiency)
                             .is_none_or(|(a, b)| a == b)
                     {
-                        typed.proficiency.or(reported_rank).and_then(|rank| {
-                            CastingBaseInput::new(
-                                attribute,
-                                rank,
-                                value(&source.ability_bonus).copied(),
-                            )
-                        })
+                        typed
+                            .proficiency
+                            .or(*proficiency)
+                            .and_then(|rank| CastingBaseInput::new(attribute, rank, *ability_bonus))
                     } else {
                         None
                     }
                 }
             };
+            let mut caster = casting.summary.clone().into_view(entry, typed, spells);
+            caster.base_input = base_input;
             caster
         })
         .collect()
 }
 
-#[derive(Clone, Default)]
+#[derive(Clone)]
+enum ImportedCastingEvidence {
+    Ranked(innate::RankedEvidence),
+    Focus {
+        tradition: String,
+        attribute: String,
+        proficiency: Option<i64>,
+        ability_bonus: Option<i64>,
+    },
+}
+
+#[derive(Clone)]
 pub(super) struct ImportedCasterSummary {
     label: String,
-    focus: Option<(String, String)>,
+    source: ImportedCastingEvidence,
     facts: Vec<SheetFactView>,
     extra_capacity: Vec<(i64, i64)>,
     show_without_spells: bool,
@@ -561,13 +544,15 @@ impl ImportedCasterSummary {
                 );
                 Self {
                     label: name(&source.name, "Unnamed caster").to_owned(),
+                    source: ImportedCastingEvidence::Ranked(innate::RankedEvidence::from_source(
+                        source,
+                    )),
                     facts,
                     extra_capacity: indexed_values(&source.per_day)
                         .map(|(rank, slots)| (rank as i64, *slots))
                         .collect(),
                     show_without_spells: value(&source.innate) == Some(&true)
                         || value(&source.focus_points).is_some_and(|points| *points != 0),
-                    ..Self::default()
                 }
             }
             CasterSource::Focus {
@@ -588,9 +573,16 @@ impl ImportedCasterSummary {
                     ],
                 );
                 Self {
-                    focus: Some((tradition.to_owned(), attribute.to_owned())),
+                    label: String::new(),
+                    source: ImportedCastingEvidence::Focus {
+                        tradition: tradition.to_owned(),
+                        attribute: attribute.to_owned(),
+                        proficiency: value(&source.proficiency).copied(),
+                        ability_bonus: value(&source.ability_bonus).copied(),
+                    },
                     facts,
-                    ..Self::default()
+                    extra_capacity: Vec::new(),
+                    show_without_spells: false,
                 }
             }
         }
@@ -599,15 +591,20 @@ impl ImportedCasterSummary {
     fn into_view(
         self,
         entry: Option<&SpellcastingEntrySource>,
+        typed: CastingFacts,
         spells: Vec<SpellOccurrence>,
     ) -> Caster<'_> {
-        let typed = CastingFacts::from_entry(entry);
-        let focus_context = self.focus.map(|(tradition, attribute)| {
-            (
+        let focus_context = match self.source {
+            ImportedCastingEvidence::Focus {
+                tradition,
+                attribute,
+                ..
+            } => Some((
                 sentence_case(typed.tradition.as_deref().unwrap_or(&tradition)),
                 attribute_label(typed.key_ability.as_deref().unwrap_or(&attribute)).into(),
-            )
-        });
+            )),
+            ImportedCastingEvidence::Ranked(_) => None,
+        };
         let label = if let Some((tradition, attribute)) = &focus_context {
             format!("{tradition} focus · {attribute}")
         } else {
@@ -623,7 +620,7 @@ impl ImportedCasterSummary {
             extra_capacity: self.extra_capacity,
             spells,
             show_without_spells: self.show_without_spells,
-            focus: focus_context.is_some(),
+            typed,
             focus_context,
             ..Caster::default()
         }
@@ -682,18 +679,26 @@ pub(super) fn published<'a>(
         header
             .facts
             .retain(|fact| !matches!(fact.label.as_str(), "Attack" | "DC" | "Focus pool"));
+        let typed = CastingFacts::from_entry(entry);
+        let spells = published_occurrences(
+            record,
+            known,
+            entry,
+            typed.mode() == SheetCastingMode::Innate,
+        );
         casters.push(Caster {
             label: activity.title.clone(),
             entry,
             header: Some(header),
-            spells: published_occurrences(record, known, entry),
+            typed,
+            spells,
             show_without_spells: true,
             ..Default::default()
         });
     }
     casters.push(Caster {
         label: "Other spells".into(),
-        spells: published_occurrences(record, spells, None),
+        spells: published_occurrences(record, spells, None, false),
         ..Default::default()
     });
     casters
@@ -703,9 +708,9 @@ fn published_occurrences<'a>(
     record: &SourceBackedRecord,
     spells: impl IntoIterator<Item = &'a ActorActivityView>,
     entry: Option<&SpellcastingEntrySource>,
+    innate: bool,
 ) -> Vec<SpellOccurrence> {
     let mut occurrences = Vec::new();
-    let innate = CastingFacts::from_entry(entry).preparation.as_deref() == Some("innate");
     for spell in spells {
         let cantrip = spell.traits.iter().any(|badge| badge.value == "cantrip");
         let base = spell
@@ -835,12 +840,31 @@ fn published_spell(
 struct CastingFacts {
     tradition: Option<String>,
     preparation: Option<String>,
+    flexible: bool,
     key_ability: Option<String>,
     // Presentation ranks use proficiency bonuses rather than Foundry's ranks.
     proficiency: Option<i64>,
 }
 
 impl CastingFacts {
+    fn mode(&self) -> SheetCastingMode {
+        match self.preparation.as_deref() {
+            Some("prepared") if self.flexible => SheetCastingMode::Flexible,
+            Some("prepared") => SheetCastingMode::Prepared,
+            Some("spontaneous") => SheetCastingMode::Spontaneous,
+            Some("innate") => SheetCastingMode::Innate,
+            Some("focus") => SheetCastingMode::Focus,
+            _ => SheetCastingMode::Other,
+        }
+    }
+
+    fn uses_rank_pool(&self) -> bool {
+        matches!(
+            self.mode(),
+            SheetCastingMode::Flexible | SheetCastingMode::Spontaneous
+        )
+    }
+
     fn from_entry(entry: Option<&SpellcastingEntrySource>) -> Self {
         let Some(SpellcastingEntrySystemSource {
             tradition,
@@ -861,6 +885,10 @@ impl CastingFacts {
                 .as_value()
                 .and_then(|fact| fact.value.as_value())
                 .and_then(source_token),
+            flexible: prepared
+                .as_value()
+                .and_then(|fact| fact.flexible.as_value())
+                == Some(&true),
             key_ability: ability
                 .as_value()
                 .and_then(|fact| fact.value.as_value())

@@ -336,6 +336,63 @@ test("a failed character sheet read can be retried on the same character", async
   }
 });
 
+test("editing a character waits for its new revision before refreshing the sheet", async ({
+  page,
+}, info) => {
+  const name = `Revision refresh ${info.project.name} ${Date.now()}`;
+  const json = exportedCharacter(name);
+  const preview = await page.request.post("/api/characters/pathbuilder/preview", {
+    data: { json },
+  });
+  expect(preview.ok()).toBe(true);
+  const saved = await page.request.post("/api/characters/pathbuilder", {
+    data: {
+      json,
+      request_id: crypto.randomUUID(),
+      expected_artifact_generation: (await preview.json()).artifact_generation,
+    },
+  });
+  expect(saved.ok()).toBe(true);
+  const { character_key } = await saved.json();
+  const released = Promise.withResolvers<void>();
+  const refreshing = Promise.withResolvers<void>();
+  let holdHeader = false;
+  let sheetReads = 0;
+  try {
+    await page.route(`**/api/characters/${character_key}/sheet`, async (route) => {
+      sheetReads++;
+      await route.continue();
+    });
+    await page.route(`**/api/characters/${character_key}`, async (route) => {
+      if (holdHeader && route.request().method() === "GET") {
+        refreshing.resolve();
+        await released.promise;
+      }
+      await route.continue();
+    });
+    await page.goto(`/characters/${character_key}`);
+    const hp = page.getByText("Max HP", { exact: true });
+    await expect(hp).toBeVisible();
+    const firstReads = sheetReads;
+    await activate(page.getByRole("button", { name: "Character actions" }), info);
+    await activate(page.getByRole("menuitem", { name: "Edit name and level" }), info);
+    const dialog = page.getByRole("dialog");
+    await dialog.getByRole("textbox", { name: "Name" }).fill(`${name} updated`);
+    holdHeader = true;
+    await activate(dialog.getByRole("button", { name: "Save changes" }), info);
+    await refreshing.promise;
+    await expect(hp).toBeVisible();
+    expect(sheetReads).toBe(firstReads);
+    released.resolve();
+    await expect(page.getByRole("heading", { name: `${name} updated` })).toBeVisible();
+    await expect.poll(() => sheetReads).toBe(firstReads + 1);
+    await expect(hp).toBeVisible();
+  } finally {
+    released.resolve();
+    await deleteCharacters(page.request, [character_key]);
+  }
+});
+
 test("Pathbuilder character rules stay shared between parties and encounters", async ({
   page,
 }, info) => {

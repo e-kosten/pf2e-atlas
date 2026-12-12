@@ -77,20 +77,7 @@ fn prepare(
             let target_sources = if subject.record_key == participant.record_key {
                 sources.clone()
             } else {
-                let mut records = std::collections::BTreeMap::new();
-                super::hydration::load_participant_sources(
-                    workspace.retrieval_mut(),
-                    std::slice::from_ref(subject),
-                    &mut records,
-                )?;
-                super::hydration::roster_source_conditions_from_sources(
-                    workspace.retrieval_mut(),
-                    std::slice::from_ref(subject),
-                    &records,
-                    Default::default(),
-                )?
-                .remove(key)
-                .unwrap_or_else(super::rules::source_conditions::SourceConditions::unavailable)
+                super::hydration::read_participant_conditions(workspace.retrieval_mut(), subject)?
             };
             let requirements = super::rules::relationships::targeting_requirements(
                 subject,

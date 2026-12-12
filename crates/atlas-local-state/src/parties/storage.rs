@@ -138,21 +138,33 @@ pub(super) fn replace_members(
         [owned_party_key],
     )?;
     for (position, member) in members.iter().enumerate() {
-        let inserted = connection.execute(
-            "INSERT INTO party_character_memberships(party_key,character_key,position)
-             SELECT ?1,character_key,?3 FROM characters WHERE character_key=?2 AND owner_id=?4",
-            params![
-                owned_party_key,
-                member.character_key,
-                position as i64,
-                owner
-            ],
+        insert_member(
+            connection,
+            owner,
+            owned_party_key,
+            &member.character_key,
+            position as i64,
         )?;
-        if inserted == 0 {
-            return Err(crate::LocalStateError::CharacterNotFound(
-                member.character_key.clone(),
-            ));
-        }
+    }
+    Ok(())
+}
+
+pub(super) fn insert_member(
+    connection: &Connection,
+    owner_id: i64,
+    owned_party_key: &str,
+    character_key: &str,
+    position: i64,
+) -> LocalStateResult<()> {
+    let inserted = connection.execute(
+        "INSERT INTO party_character_memberships(party_key,character_key,position)
+         SELECT ?1,character_key,?3 FROM characters WHERE character_key=?2 AND owner_id=?4",
+        params![owned_party_key, character_key, position, owner_id],
+    )?;
+    if inserted == 0 {
+        return Err(crate::LocalStateError::CharacterNotFound(
+            character_key.into(),
+        ));
     }
     Ok(())
 }

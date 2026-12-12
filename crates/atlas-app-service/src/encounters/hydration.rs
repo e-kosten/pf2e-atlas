@@ -7,6 +7,8 @@ use atlas_search::{
 };
 use std::collections::{BTreeMap, BTreeSet};
 
+use super::rules::source_conditions::SourceConditions;
+
 pub(super) fn source_baseline(
     record: &atlas_record::source_record::SourceBackedRecord,
     retrieval: &mut atlas_search::AtlasRetrievalService,
@@ -28,11 +30,18 @@ pub(super) fn source_conditions(
     record: &atlas_record::source_record::SourceBackedRecord,
     retrieval: &mut atlas_search::AtlasRetrievalService,
 ) -> AppServiceResult<super::rules::source_conditions::SourceConditions> {
+    Ok(actor_source_conditions(record, retrieval)?.unwrap_or_else(SourceConditions::unavailable))
+}
+
+fn actor_source_conditions(
+    record: &atlas_record::source_record::SourceBackedRecord,
+    retrieval: &mut atlas_search::AtlasRetrievalService,
+) -> AppServiceResult<Option<SourceConditions>> {
     if !matches!(
         record.node_at(&[]),
         Some(atlas_record::source_record::SourceNodeView::Actor(_))
     ) {
-        return Ok(super::rules::source_conditions::SourceConditions::unavailable());
+        return Ok(None);
     }
     let mut sources = super::rules::source_conditions::source_conditions(record, |uuid| {
         Ok(
@@ -50,7 +59,145 @@ pub(super) fn source_conditions(
     if !sources.entries.is_empty() || !sources.options.is_empty() || !sources.uses.is_empty() {
         sources.source_fingerprint = Some(retrieval.source_fingerprint().into());
     }
-    Ok(sources)
+    Ok(Some(sources))
+}
+
+fn read_source_root(
+    retrieval: &mut atlas_search::AtlasRetrievalService,
+    key: &RecordKey,
+) -> AppServiceResult<Option<SourceRecordDetail>> {
+    Ok(retrieval.get_record(GetRecordRequest {
+        record_key: key,
+        selected_content: &[],
+    })?)
+}
+
+fn read_authored_conditions(
+    retrieval: &mut atlas_search::AtlasRetrievalService,
+    key: &str,
+) -> AppServiceResult<Option<SourceConditions>> {
+    let Ok(key) = RecordKey::parse(key) else {
+        return Ok(None);
+    };
+    let Some(record) = read_source_root(retrieval, &key)? else {
+        return Ok(None);
+    };
+    actor_source_conditions(&record.source, retrieval)
+}
+
+pub(super) fn read_participant_conditions(
+    retrieval: &mut atlas_search::AtlasRetrievalService,
+    participant: &EncounterParticipant,
+) -> AppServiceResult<SourceConditions> {
+    match participant.record_key.as_deref() {
+        Some(key) => {
+            Ok(read_authored_conditions(retrieval, key)?
+                .unwrap_or_else(SourceConditions::unavailable))
+        }
+        None => Ok(SourceConditions::default()),
+    }
+}
+
+fn allow_unavailable_condition_reference<T>(
+    result: AppServiceResult<T>,
+) -> AppServiceResult<Option<T>> {
+    match result {
+        Ok(value) => Ok(Some(value)),
+        Err(error) => {
+            let error = error.into_app_error();
+            match error.code {
+                AppErrorCode::SetupRequired
+                | AppErrorCode::ArtifactIncompatible
+                | AppErrorCode::ArtifactGenerationChanged
+                | AppErrorCode::IndexUnavailable
+                | AppErrorCode::ArtifactNotReady => Ok(None),
+                _ => Err(error.into()),
+            }
+        }
+    }
+}
+
+pub(super) fn subject_source_unavailable() -> SourceConditions {
+    SourceConditions {
+        unavailable_reason: Some("This creature's source conditions are unavailable.".into()),
+        ..Default::default()
+    }
+}
+
+pub(super) fn condition_sources_context(
+    service: &crate::AtlasAppService,
+    participant: &EncounterParticipant,
+) -> AppServiceResult<(SourceConditions, Option<u64>)> {
+    let Some(key) = participant.record_key.clone() else {
+        return Ok((SourceConditions::default(), None));
+    };
+    Ok(
+        allow_unavailable_condition_reference(service.with_workspace(
+            &crate::ReadExecutionContext::uncancellable(),
+            move |session| {
+                let conditions = read_authored_conditions(session.retrieval_mut(), &key)?
+                    .unwrap_or_else(subject_source_unavailable);
+                Ok((conditions, Some(session.reference_revision()?)))
+            },
+        ))?
+        .unwrap_or_else(|| (SourceConditions::unavailable(), None)),
+    )
+}
+
+pub(super) fn read_condition_subjects<'a>(
+    service: &crate::AtlasAppService,
+    participants: impl Iterator<Item = &'a EncounterParticipant>,
+) -> AppServiceResult<BTreeMap<String, SourceConditions>> {
+    let mut by_participant = BTreeMap::new();
+    let mut by_root: BTreeMap<String, Vec<String>> = BTreeMap::new();
+    for participant in participants {
+        match &participant.record_key {
+            Some(key) => by_root
+                .entry(key.clone())
+                .or_default()
+                .push(participant.participant_key.clone()),
+            None => {
+                by_participant.insert(
+                    participant.participant_key.clone(),
+                    SourceConditions::default(),
+                );
+            }
+        }
+    }
+    if by_root.is_empty() {
+        return Ok(by_participant);
+    }
+    let roots = by_root.keys().cloned().collect::<Vec<_>>();
+    let checked = allow_unavailable_condition_reference(service.with_workspace(
+        &crate::ReadExecutionContext::uncancellable(),
+        move |session| {
+            let retrieval = session.retrieval_mut();
+            roots
+                .into_iter()
+                .map(|key| {
+                    let conditions = allow_unavailable_condition_reference(
+                        read_authored_conditions(retrieval, &key),
+                    )?
+                    .map(|source| source.unwrap_or_else(subject_source_unavailable))
+                    .unwrap_or_else(SourceConditions::unavailable);
+                    Ok((key, conditions))
+                })
+                .collect::<AppServiceResult<BTreeMap<_, _>>>()
+        },
+    ))?;
+    for (key, participants) in by_root {
+        let conditions = checked
+            .as_ref()
+            .and_then(|sources| sources.get(&key))
+            .cloned()
+            .unwrap_or_else(SourceConditions::unavailable);
+        by_participant.extend(
+            participants
+                .into_iter()
+                .map(|key| (key, conditions.clone())),
+        );
+    }
+    Ok(by_participant)
 }
 
 /// Populate this operation's checked roots; a selected read can seed the map.
@@ -75,10 +222,7 @@ pub(super) fn load_participant_sources(
         if records.contains_key(&key.to_string()) {
             continue;
         }
-        if let Some(detail) = r.get_record(GetRecordRequest {
-            record_key: &key,
-            selected_content: &[],
-        })? {
+        if let Some(detail) = read_source_root(r, &key)? {
             records.insert(key.to_string(), detail);
         }
     }

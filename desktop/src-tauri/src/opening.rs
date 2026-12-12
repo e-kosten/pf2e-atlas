@@ -196,7 +196,7 @@ pub fn open(app: &AppHandle, job: &BootstrapJob) -> Result<(), String> {
         .unwrap_or_else(|| "/search".into());
     let target = base.join(&route).map_err(display)?;
     desktop
-        .staged_setup
+        .product_documents
         .attach_window(app, PRIMARY, &base, &instance)?;
     let origin = target.origin();
     let bundled = window.url().map_err(display)?;

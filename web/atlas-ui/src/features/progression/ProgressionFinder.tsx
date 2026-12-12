@@ -77,6 +77,7 @@ export function ProgressionFinder({
   focusSearch: boolean;
   active: boolean;
 }) {
+  const categoriesLabel = useId();
   const field = useRef<InputRef>(null);
   const results = useRef<HTMLDivElement>(null);
   const nextFocus = useRef<number>(null);
@@ -276,10 +277,16 @@ export function ProgressionFinder({
             target.focus();
           }}
         />
+        <div className="progression-finder__category-caption">
+          <span id={categoriesLabel}>Browse by category</span>
+          <span aria-hidden={!text || undefined}>
+            Choosing a category clears the search.
+          </span>
+        </div>
         <div
           className="progression-finder__categories"
           role="group"
-          aria-label="Browse progression subjects"
+          aria-labelledby={categoriesLabel}
         >
           {categories.map(({ id, label }) => (
             <Button

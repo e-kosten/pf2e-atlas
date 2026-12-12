@@ -2118,6 +2118,11 @@ replace an encounter mutation's request/revision/retry contract.
 
 ### Grouping reference facts
 
+In a dedication reader, show a supplied archetype overview link in the header
+above Source, with the spacing and navigation of Family links. Move only the
+projected occurrence in ordinary reading. Keep the authored paragraph available
+when reading a selected field or inspecting its source sections.
+
 Numeric facts include their calculation context. Reuse `NumberFact` for supplied
 adjustments, including applied and overridden modifiers and contextual notes;
 formatting a number must not discard that metadata. For example, grouped hazard

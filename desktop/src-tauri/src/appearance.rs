@@ -43,7 +43,7 @@ pub async fn desktop_appearance(
         };
         if !window
             .state::<Desktop>()
-            .staged_setup
+            .product_documents
             .attached_to(&label, &instance)
             || !window.url().is_ok_and(|url| url.origin() == base.origin())
         {

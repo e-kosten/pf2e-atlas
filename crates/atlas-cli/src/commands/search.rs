@@ -2,7 +2,7 @@ use super::{
     filters::{build_filter, resolve_filter},
     product::{app_result, report_app_error},
 };
-use crate::client::{ClientOptions, connect};
+use crate::client::ClientOptions;
 use atlas_app_model::{RetrievalModeView, SearchCriteria, SearchPageRequest, SearchResultsRequest};
 use atlas_cli_support::write_json_data;
 use std::process::ExitCode;
@@ -40,21 +40,7 @@ pub(crate) fn run_search(o: SearchOptions) -> Result<ExitCode, String> {
     }
     let mode: RetrievalModeView = o.retrieval.unwrap_or(args::CliRetrievalMode::Hybrid).into();
     let use_embeddings = o.query.is_some() && mode != RetrievalModeView::Lexical;
-    #[cfg(feature = "web")]
-    let runtime = use_embeddings
-        .then(|| {
-            atlas_runtime::AtlasRuntime::resolve(atlas_runtime::AtlasRuntimeOptions {
-                default_search_profile: o.search_profile.clone(),
-                path_mode: crate::cli::runtime_path_mode(o.path_mode),
-                overrides: atlas_runtime::AtlasPathOverrides {
-                    index_path: o.index.clone(),
-                    embedding_cache_root: o.embedding_cache_path.clone(),
-                    source_root: None,
-                },
-            })
-        })
-        .and_then(Result::ok);
-    let service = match connect(ClientOptions {
+    let client = ClientOptions {
         search_profile: o.search_profile.clone(),
         path_mode: crate::cli::runtime_path_mode(o.path_mode),
         index: o.index.clone(),
@@ -64,9 +50,17 @@ pub(crate) fn run_search(o: SearchOptions) -> Result<ExitCode, String> {
         } else {
             atlas_app_service::AppServiceRetrievalMode::OnDemandNoQueryInference
         },
-    }) {
-        Ok(service) => service,
+    };
+    let runtime = match client.resolve() {
+        Ok(runtime) => runtime,
         Err(error) => return report_app_error(error, o.json),
+    };
+    let service = match atlas_app_service::AtlasAppService::from_runtime(
+        std::sync::Arc::clone(&runtime),
+        client.retrieval_mode,
+    ) {
+        Ok(service) => service,
+        Err(error) => return report_app_error(error.into_app_error(), o.json),
     };
     let mode = if o.query.is_some()
         && o.retrieval.is_none()
@@ -111,9 +105,9 @@ pub(crate) fn run_search(o: SearchOptions) -> Result<ExitCode, String> {
         expected_artifact_generation: o.artifact_generation.clone(),
     };
     #[cfg(feature = "web")]
-    let hosted = runtime
-        .as_ref()
-        .and_then(|runtime| super::web::managed::search(runtime, &request));
+    let hosted = use_embeddings
+        .then(|| super::web::managed::search(&runtime, &request))
+        .flatten();
     let direct = || {
         tracing::info!(target: "atlas_cli", "using direct Atlas search");
         service.search_page(

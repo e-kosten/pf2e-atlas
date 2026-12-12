@@ -7,7 +7,6 @@ import {
   Info,
   LocateFixed,
   Maximize2,
-  PanelBottom,
   RotateCw,
 } from "lucide-react";
 import {
@@ -121,7 +120,7 @@ type GraphProps = {
   onReference?: RecordReferenceHandler;
   onReload?: () => void;
   reloadLabel?: string;
-  onList: () => void;
+  onList: (event: MouseEvent<HTMLElement>) => void;
   onFollow: (snapshot: GraphVisitSnapshot) => void;
   onPrepared?: (error?: unknown, retry?: () => void) => void;
 };
@@ -836,7 +835,6 @@ function GraphWorkspace({
     operationFor: graph.choiceOperation,
   };
 
-  const inspectorLabel = relationship ? "Connection details" : "Selected entry";
   const canvas = (
     <ProgressionGraphCanvas
       layout={layout}
@@ -864,6 +862,14 @@ function GraphWorkspace({
             <span role="status">{layoutFeedback}</span>
           </div>
           <div className="progression-graph__toolbar-actions">
+            <Button
+              ref={inspectorButton}
+              type="link"
+              className="progression-graph__inspector-jump"
+              onClick={() => showInspector()}
+            >
+              Jump to details
+            </Button>
             <PaneIconButton
               ref={relayoutButton}
               label="Re-layout"
@@ -873,23 +879,6 @@ function GraphWorkspace({
                 if (!layoutPending) requestLayout();
               }}
             />
-            {workspace && !placement.fullscreen ? (
-              <Button
-                ref={inspectorButton}
-                className="progression-graph__inspector-jump progression-graph__inspector-jump--labeled"
-                onClick={() => showInspector()}
-              >
-                {inspectorLabel}
-              </Button>
-            ) : (
-              <PaneIconButton
-                ref={inspectorButton}
-                className="progression-graph__inspector-jump"
-                label={inspectorLabel}
-                icon={<PanelBottom size={16} aria-hidden="true" />}
-                onClick={() => showInspector()}
-              />
-            )}
             {!placement.fullscreen && (
               <PaneIconButton
                 ref={fullscreenButton}

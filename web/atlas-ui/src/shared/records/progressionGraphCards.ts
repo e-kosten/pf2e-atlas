@@ -1,3 +1,4 @@
+import { Dom, Markup } from "@antv/x6";
 import type { CardSize } from "./progressionGraphLayout";
 import {
   graphSubject,
@@ -21,12 +22,22 @@ export async function measureProgressionCards(
   graph: GraphContents,
   surface: HTMLElement,
 ) {
-  // Measure the actual card styles in the reader so the font, padding and wrapping
-  // seen by ELK match the DOM used inside X6.
   await document.fonts?.ready;
+  // WebKit applies page zoom differently to text inside an SVG foreignObject.
+  // Match X6's wrapper without inheriting the live canvas's camera transform.
+  const svg = Dom.createSvgElement<SVGSVGElement>("svg");
+  svg.classList.add("progression-graph__measure-surface");
+  svg.setAttribute("aria-hidden", "true");
+  svg.setAttribute("width", "1");
+  svg.setAttribute("height", "1");
+  const foreignObject = Markup.getForeignObjectMarkup();
+  foreignObject.attrs = { ...foreignObject.attrs, width: 1, height: 1 };
+  const { fragment, selectors } = Markup.parseJSONMarkup(foreignObject);
+  svg.append(fragment);
+
   const batch = document.createElement("div");
   batch.className = "progression-graph__measure";
-  batch.setAttribute("aria-hidden", "true");
+  (selectors.foContent as HTMLDivElement).append(batch);
   const cards = [...graph.items].flatMap(([id, item]) => {
     if (isJoin(item)) return [];
     const node = document.createElement("div");
@@ -50,7 +61,8 @@ export async function measureProgressionCards(
     batch.append(node);
     return [{ id, node }];
   });
-  surface.append(batch);
+  const host = surface.getClientRects().length ? surface : document.body;
+  host.append(svg);
   try {
     const sizes = new Map<string, CardSize>(
       cards.map(({ id, node }) => {
@@ -63,6 +75,6 @@ export async function measureProgressionCards(
     }
     return sizes;
   } finally {
-    batch.remove();
+    svg.remove();
   }
 }
