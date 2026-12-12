@@ -855,6 +855,7 @@ function GraphWorkspace({
     operationFor: graph.choiceOperation,
   };
 
+  const inspectorLabel = relationship ? "Connection details" : "Selected entry";
   const canvas = (
     <ProgressionGraphCanvas
       layout={layout}
@@ -894,15 +895,25 @@ function GraphWorkspace({
                 if (!layoutPending) requestLayout();
               }}
             />
-            <PaneIconButton
-              ref={inspectorButton}
-              className="progression-graph__inspector-jump"
-              label={relationship ? "Connection details" : "Selected entry"}
-              icon={<PanelBottom size={16} aria-hidden="true" />}
-              tooltip={showTooltips}
-              onFocusCapture={ignorePointerFocusForTooltip}
-              onClick={() => showInspector()}
-            />
+            {workspace && !placement.fullscreen ? (
+              <Button
+                ref={inspectorButton}
+                className="progression-graph__inspector-jump progression-graph__inspector-jump--labeled"
+                onClick={() => showInspector()}
+              >
+                {inspectorLabel}
+              </Button>
+            ) : (
+              <PaneIconButton
+                ref={inspectorButton}
+                className="progression-graph__inspector-jump"
+                label={inspectorLabel}
+                icon={<PanelBottom size={16} aria-hidden="true" />}
+                tooltip={showTooltips}
+                onFocusCapture={ignorePointerFocusForTooltip}
+                onClick={() => showInspector()}
+              />
+            )}
             {!placement.fullscreen && (
               <PaneIconButton
                 ref={fullscreenButton}
@@ -1224,7 +1235,14 @@ function GraphWorkspace({
   );
 
   return (
-    <section className="progression-graph" aria-label="Progression graph">
+    <section
+      className={
+        workspace
+          ? "progression-graph progression-graph--workspace"
+          : "progression-graph"
+      }
+      aria-label="Progression graph"
+    >
       <div
         className="progression-graph__body"
         ref={placement.fullscreen ? undefined : activeBody}
