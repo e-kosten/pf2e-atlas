@@ -360,7 +360,7 @@ jobs:
           name: web-bundle
           path: web/atlas-ui/dist
       - name: Install nextest
-        uses: taiki-e/install-action@073e1fd0bc889c9aee68dbaaa927cde1b5653a83 # v2
+        uses: taiki-e/install-action@b581dad4aab2de49d9f6c9a8dfadeeef765c8960 # v2
         with:
           tool: cargo-nextest@0.9.150
       - uses: actions/setup-node@v7
