@@ -6,7 +6,7 @@ use atlas_record::source_content::{
     ContentReferenceKind, ContentReferenceResolution, ContentReferenceTarget,
     terminal_reading_reference,
 };
-use atlas_record::source_record::{ItemSourceView, SourceNodeView};
+use atlas_record::source_record::{ItemSourceView, SourceNodeView, SourceReferenceIndex};
 use atlas_search::SourceStoredRelationship;
 
 pub(crate) fn project(
@@ -45,7 +45,7 @@ pub(crate) fn project(
     if candidates.next().is_some()
         || !is_archetypes_page(candidate)
         || terminal.preceding_ordinal.is_some_and(|ordinal| {
-            attributed.any(|previous| previous.ordinal == ordinal && is_archetypes_page(previous))
+            attributed.any(|previous| previous.ordinal == ordinal && is_archetype_option(previous))
         })
     {
         return None;
@@ -62,15 +62,43 @@ pub(crate) fn project(
     })
 }
 
-fn is_archetypes_page(occurrence: &SourceStoredRelationship) -> bool {
+fn whole_uuid(occurrence: &SourceStoredRelationship) -> Option<&str> {
     if !matches!(
         occurrence.details.reference_kind,
         Some(ContentReferenceKind::Uuid)
-    ) || !occurrence
+    ) {
+        return None;
+    }
+    occurrence
         .authored_target
-        .as_ref()
-        .is_some_and(|target| !target.contains('#'))
-    {
+        .as_deref()
+        .filter(|target| !target.contains('#'))
+}
+
+fn is_archetype_option(occurrence: &SourceStoredRelationship) -> bool {
+    if is_archetypes_page(occurrence) {
+        return true;
+    }
+    if !matches!(
+        occurrence.resolution,
+        ContentReferenceResolution::Unresolved | ContentReferenceResolution::Blocked
+    ) {
+        return false;
+    }
+    // A missing page can still have a visible label in the authored option group.
+    let Some((journal, page)) =
+        whole_uuid(occurrence).and_then(|target| target.split_once(".JournalEntryPage."))
+    else {
+        return false;
+    };
+    page.len() == 16
+        && page.bytes().all(|byte| byte.is_ascii_alphanumeric())
+        && SourceReferenceIndex::explicit_root_key(journal)
+            .is_some_and(|key| key.to_string() == ARCHETYPES_JOURNAL)
+}
+
+fn is_archetypes_page(occurrence: &SourceStoredRelationship) -> bool {
+    if whole_uuid(occurrence).is_none() {
         return false;
     }
     let ContentReferenceResolution::Resolved(ContentReferenceTarget::OwnedNode { key, owners }) =

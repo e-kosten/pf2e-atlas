@@ -1,6 +1,6 @@
 use super::{ARCHETYPES_JOURNAL, description};
 use atlas_app_model::{PreparedFieldBodyView, RecordAddress, RecordSelection};
-use atlas_domain::OwnedContentIdentity;
+use atlas_domain::{OwnedContentIdentity, SourcePassageAddress};
 use atlas_search::test_support::{open_source_fixture, record};
 use serde_json::json;
 
@@ -33,6 +33,7 @@ fn whole_dedication_promotes_only_the_verified_terminal_journal_occurrence() {
         ("dedication", format!("<p>{link} explains the rules.</p>")),
         ("dedication", format!("<p>{link}</p><p>Following text.</p>")),
         ("dedication", format!("<p>{earlier}</p><p>{link}</p>")),
+        ("dedication", format!("<p>{unresolved}</p><p>{link}</p>")),
         ("dedication", format!("<p>{fragment}</p>")),
         ("dedication", format!("<p>{unresolved}</p>")),
         ("dedication", format!("<p>{wrong}</p>")),
@@ -124,4 +125,10 @@ fn whole_dedication_promotes_only_the_verified_terminal_journal_occurrence() {
     let focused = detail(0, vec![description().into()]);
     assert!(focused.presentation.archetype_link.is_none());
     assert_eq!(focused.presentation.content[0].body, source.body);
+
+    let mut identity_passage = selection(0, vec![]);
+    identity_passage.passage = Some(SourcePassageAddress::Identity {});
+    let (_, focused) =
+        crate::records::read_record_detail(&retrieval, identity_passage, true).unwrap();
+    assert!(focused.presentation.archetype_link.is_none());
 }
