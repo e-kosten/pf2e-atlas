@@ -1,5 +1,10 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
-import type { ProgressionRequest, ProgressionView } from "../src/generated/atlas";
+import type {
+  ProgressionRequest,
+  ProgressionSubjectRequest,
+  ProgressionSubjectView,
+  ProgressionView,
+} from "../src/generated/atlas";
 
 // Exact RecordKeys from the managed PF2e source pin.
 const BATTLE_MEDICINE = "feats-srd:wYerMk6F1RZb0Fwt";
@@ -1759,28 +1764,58 @@ test("inspects all Medicine grants and draws a chosen route without growing the 
 test("keeps the first grant page visible and retries a failed continuation", async ({
   page,
 }) => {
+  const firstPageSize = 12;
   let fail = true;
+  let continuation: ProgressionSubjectView | undefined;
   await page.route("**/api/progression/subject", async (route) => {
-    const { key, read }: import("../src/generated/atlas").ProgressionSubjectRequest =
-      route.request().postDataJSON();
+    const { key, read }: ProgressionSubjectRequest = route.request().postDataJSON();
     if (
-      fail &&
-      read.kind === "connections" &&
-      read.direction === "incoming" &&
-      read.offset === 12 &&
-      key.includes('"minimum":"trained"') &&
-      key.includes('"name":"Medicine"')
+      read.kind !== "connections" ||
+      read.direction !== "incoming" ||
+      !key.includes('"minimum":"trained"') ||
+      !key.includes('"name":"Medicine"')
     ) {
-      await route.fulfill({
-        status: 400,
+      return route.continue();
+    }
+    if (read.offset === 0) {
+      const response = await route.fetch();
+      const view: ProgressionSubjectView = await response.json();
+      if (view.result.kind !== "connections")
+        throw new Error("Expected a page of Medicine providers");
+      const { links } = view.result.page;
+      continuation = {
+        ...view,
+        result: {
+          ...view.result,
+          offset: firstPageSize,
+          page: { links: links.slice(firstPageSize), dependents: [] },
+        },
+      };
+      return route.fulfill({
+        response,
         json: {
-          code: "invalid_request",
-          message: "Could not load more grant providers.",
+          ...view,
+          result: {
+            ...view.result,
+            page: {
+              ...view.result.page,
+              links: links.slice(0, firstPageSize),
+              next_offset: firstPageSize,
+            },
+          },
         },
       });
-      return;
     }
-    await route.continue();
+    if (read.offset !== firstPageSize || !continuation) return route.continue();
+    return route.fulfill({
+      status: fail ? 400 : 200,
+      headers: {
+        "x-atlas-api-contract": route.request().headers()["x-atlas-api-contract"],
+      },
+      json: fail
+        ? { code: "invalid_request", message: "Could not load more grant providers." }
+        : continuation,
+    });
   });
   await page.goto(
     `/records/${MEDIC}?record_view=explore&record_tab=progression&record_progression_view=graph`,
@@ -1795,7 +1830,7 @@ test("keeps the first grant page visible and retries a failed continuation", asy
     name: "Available through",
     exact: true,
   });
-  await expect(providers.getByRole("listitem")).toHaveCount(12);
+  await expect(providers.getByRole("listitem")).toHaveCount(firstPageSize);
   const retry = providers.getByRole("button", {
     name: "Retry access providers",
     exact: true,
@@ -2569,6 +2604,7 @@ test("retires the graph visit on a late generation mismatch from another card", 
     ).toBeVisible();
   } finally {
     release();
+    await page.unrouteAll({ behavior: "wait" });
   }
 });
 
