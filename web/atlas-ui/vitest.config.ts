@@ -25,6 +25,10 @@ const nodeTests = [
 export default defineConfig({
   // npm test generates routes first; test transforms need no route watcher/splitter.
   plugins: [atlasApiContract(), react()],
+  resolve: {
+    // X6 publishes a CommonJS main entry under "type": "module".
+    alias: [{ find: /^@antv\/x6$/, replacement: "@antv/x6/es/index.js" }],
+  },
   test: {
     // Match CI's bounded worker count for the Ant-heavy DOM suites.
     maxWorkers: 1,
