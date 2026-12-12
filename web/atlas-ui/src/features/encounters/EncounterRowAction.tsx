@@ -1,4 +1,5 @@
-import { Button, Tooltip, type ButtonProps, type TooltipProps } from "antd";
+import { Button, type ButtonProps, type TooltipProps } from "antd";
+import { AtlasTooltip } from "../../shared/ui/AtlasTooltip";
 
 export function EncounterRowAction({
   tooltip,
@@ -11,13 +12,8 @@ export function EncounterRowAction({
   tooltipPlacement?: TooltipProps["placement"];
 }) {
   return (
-    <Tooltip
-      title={tooltip}
-      placement={tooltipPlacement}
-      trigger={["hover", "focus"]}
-      open={hideTooltip ? false : undefined}
-    >
+    <AtlasTooltip title={tooltip} placement={tooltipPlacement} suspended={hideTooltip}>
       <Button {...buttonProps} type="text" size="small" />
-    </Tooltip>
+    </AtlasTooltip>
   );
 }

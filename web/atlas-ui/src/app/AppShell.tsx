@@ -1,3 +1,4 @@
+import { AtlasTooltip } from "../shared/ui/AtlasTooltip";
 import { useDesktopTab } from "./DesktopTabContext";
 import { DesktopSettingsControls } from "./DesktopSettings";
 import { DesktopHistoryControls } from "./DesktopHistoryControls";
@@ -24,16 +25,7 @@ import {
 } from "../api/availability";
 import { errorExplanation } from "../shared/feedback/errorMessages";
 import { GlobalFeedback } from "../shared/feedback/GlobalFeedback";
-import {
-  Tooltip,
-  Alert,
-  Button,
-  Menu,
-  Popover,
-  Segmented,
-  Space,
-  Typography,
-} from "antd";
+import { Alert, Button, Menu, Popover, Segmented, Space, Typography } from "antd";
 import type { MenuProps } from "antd";
 import { restoreOverlayFocus } from "../shared/ui/overlays/restoreOverlayFocus";
 import type { AppReadinessView } from "../generated/atlas";
@@ -226,11 +218,7 @@ export function AppShell({
               </div>
             }
           >
-            <Tooltip
-              title="Theme"
-              trigger={["hover", "focus"]}
-              open={themeOpen ? false : undefined}
-            >
+            <AtlasTooltip title="Theme" suspended={themeOpen}>
               <Button
                 ref={themeTrigger}
                 aria-label="Theme"
@@ -244,7 +232,7 @@ export function AppShell({
                   )
                 }
               />
-            </Tooltip>
+            </AtlasTooltip>
           </Popover>
           <DesktopSettingsControls />
         </div>

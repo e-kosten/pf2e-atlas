@@ -1,8 +1,9 @@
+import { AtlasTooltip } from "../../shared/ui/AtlasTooltip";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import { DndContext, DragOverlay } from "@dnd-kit/core";
 import { SortableContext, verticalListSortingStrategy } from "@dnd-kit/sortable";
-import { Button, Tooltip } from "antd";
+import { Button } from "antd";
 import { GripVertical, Trash2 } from "lucide-react";
 import { useRef, useState } from "react";
 import { deleteParty, getParty, updateParty } from "../../api/atlasApi";
@@ -303,10 +304,7 @@ function PartyRoster({ party }: { party: PartyView }) {
                           {member.imported ? "Pathbuilder" : "Manual"}
                         </td>
                         <td>
-                          <Tooltip
-                            title={`Remove ${member.name} from party`}
-                            trigger={["hover", "focus"]}
-                          >
+                          <AtlasTooltip title={`Remove ${member.name} from party`}>
                             <DangerActionButton
                               type="text"
                               icon={<Trash2 size={14} aria-hidden="true" />}
@@ -342,7 +340,7 @@ function PartyRoster({ party }: { party: PartyView }) {
                                 restoreOverlayFocus(() => actions.current, undefined);
                               }}
                             />
-                          </Tooltip>
+                          </AtlasTooltip>
                         </td>
                       </>
                     )}

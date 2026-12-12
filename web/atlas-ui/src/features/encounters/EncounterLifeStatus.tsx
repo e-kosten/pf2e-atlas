@@ -1,7 +1,8 @@
+import { AtlasTooltip } from "../../shared/ui/AtlasTooltip";
 import { referenceQueryMeta } from "../../shared/queries/referenceQueries";
 import { userErrorMessage } from "../../shared/feedback/errorMessages";
 import { ErrorNotice } from "../../shared/feedback/ErrorNotice";
-import { Button, Popover, Space, Tooltip } from "antd";
+import { Button, Popover, Space } from "antd";
 import { ChevronDown } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
@@ -176,10 +177,7 @@ export function EncounterLifeStatus({
             ) : (
               <>
                 {canTrack && (
-                  <Tooltip
-                    title={participant.knockout_unavailable_reason}
-                    trigger={["hover", "focus"]}
-                  >
+                  <AtlasTooltip title={participant.knockout_unavailable_reason}>
                     <span>
                       <Button
                         size="small"
@@ -192,7 +190,7 @@ export function EncounterLifeStatus({
                         Track dying
                       </Button>
                     </span>
-                  </Tooltip>
+                  </AtlasTooltip>
                 )}
               </>
             )}

@@ -1,3 +1,4 @@
+import { AtlasTooltip } from "../ui/AtlasTooltip";
 import {
   ArrowDownOutlined,
   ArrowUpOutlined,
@@ -58,6 +59,7 @@ export function ResultSortControl({
   const sort = effectiveResultSort(search, surface);
   const [open, setOpen] = useState(false);
   const trigger = useRef<HTMLButtonElement>(null);
+  const escapeIntent = useRef<KeyboardEvent | null>(null);
   const fieldRefs = useRef(new Map<SortField, GetRef<typeof Select>>());
   const summary =
     sort.kind === "attributes"
@@ -97,7 +99,10 @@ export function ResultSortControl({
         placement="bottom"
         arrow={false}
         open={open && !disabled}
-        onOpenChange={setOpen}
+        onOpenChange={(next) => {
+          if (!next && escapeIntent.current) close();
+          else setOpen(next);
+        }}
         styles={{ root: { maxWidth: "calc(100vw - 24px)" } }}
         content={
           <section
@@ -105,21 +110,14 @@ export function ResultSortControl({
             role="dialog"
             aria-label="Sort results"
             onKeyDownCapture={(event) => {
-              if (event.key === "Escape" && !event.defaultPrevented) {
-                const target = event.target;
-                // The seed editor cancels its draft before dismissing this dialog.
-                // An open Select consumes its first Escape to close its own menu.
-                if (
-                  target instanceof HTMLInputElement &&
-                  (target.closest(".result-sort__seed") ||
-                    (target.getAttribute("role") === "combobox" &&
-                      target.getAttribute("aria-expanded") === "true"))
-                )
-                  return;
-                event.preventDefault();
-                event.stopPropagation();
-                close();
-              }
+              if (event.key !== "Escape" || event.defaultPrevented) return;
+              // Ant arbitrates Escape at window bubble. Restore the opener only
+              // when this Popover receives the close, leaving nested menus alone.
+              const key = event.nativeEvent;
+              escapeIntent.current = key;
+              setTimeout(() => {
+                if (escapeIntent.current === key) escapeIntent.current = null;
+              }, 0);
             }}
           >
             <div className="result-sort__mode">
@@ -206,10 +204,7 @@ export function ResultSortControl({
                       }
                     />
                     <div className="result-sort__rule-actions">
-                      <Tooltip
-                        title={`Move sort rule ${index + 1} up`}
-                        trigger={["hover", "focus"]}
-                      >
+                      <AtlasTooltip title={`Move sort rule ${index + 1} up`}>
                         <Button
                           aria-label={`Move sort rule ${index + 1} up`}
                           icon={<ArrowUpOutlined />}
@@ -223,11 +218,8 @@ export function ResultSortControl({
                             updateRules(rules);
                           }}
                         />
-                      </Tooltip>
-                      <Tooltip
-                        title={`Move sort rule ${index + 1} down`}
-                        trigger={["hover", "focus"]}
-                      >
+                      </AtlasTooltip>
+                      <AtlasTooltip title={`Move sort rule ${index + 1} down`}>
                         <Button
                           aria-label={`Move sort rule ${index + 1} down`}
                           icon={<ArrowDownOutlined />}
@@ -241,11 +233,8 @@ export function ResultSortControl({
                             updateRules(rules);
                           }}
                         />
-                      </Tooltip>
-                      <Tooltip
-                        title={`Remove sort rule ${index + 1}`}
-                        trigger={["hover", "focus"]}
-                      >
+                      </AtlasTooltip>
+                      <AtlasTooltip title={`Remove sort rule ${index + 1}`}>
                         <Button
                           aria-label={`Remove sort rule ${index + 1}`}
                           icon={<CloseOutlined />}
@@ -257,7 +246,7 @@ export function ResultSortControl({
                             )
                           }
                         />
-                      </Tooltip>
+                      </AtlasTooltip>
                     </div>
                   </div>
                 ))}

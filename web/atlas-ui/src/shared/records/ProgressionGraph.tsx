@@ -16,7 +16,6 @@ import {
   useMemo,
   useRef,
   useState,
-  useSyncExternalStore,
   type MouseEvent,
   type ReactNode,
   type RefObject,
@@ -48,7 +47,6 @@ import {
 } from "./progressionGraphModel";
 import {
   ProgressionGraphCanvas,
-  ignorePointerFocusForTooltip,
   restoreGraphCardFocus,
   type ConnectorSelectionOrigin,
   type ProgressionCanvasActions,
@@ -101,18 +99,6 @@ import { ProgressionSubjectLink } from "./ProgressionSubjectLink";
 import "./progressionGraph.css";
 
 export { prepareProgressionGraph } from "./progressionGraphSession";
-
-const graphTooltipMedia = "(hover: hover)";
-
-function subscribeToGraphTooltipMedia(notify: () => void) {
-  const media = window.matchMedia(graphTooltipMedia);
-  media.addEventListener("change", notify);
-  return () => media.removeEventListener("change", notify);
-}
-
-function canHoverGraphControls() {
-  return window.matchMedia(graphTooltipMedia).matches;
-}
 
 const layoutTooltipTrigger: TooltipProps["trigger"] = ["hover", "focus"];
 const layoutOptions = (
@@ -270,11 +256,6 @@ function GraphWorkspace({
   incomingError?: Error | null;
   retryIncoming?: () => Promise<ProgressionGraphPageView | undefined>;
 }) {
-  // A touch tap or restored focus can leave a tooltip over neighboring controls.
-  const showTooltips = useSyncExternalStore(
-    subscribeToGraphTooltipMedia,
-    canHoverGraphControls,
-  );
   const inheritedReference = useReferenceRecordNavigation();
   const onReference = readerReference ?? inheritedReference;
   const graph = useProgressionGraph(root, visit, surface);
@@ -863,7 +844,6 @@ function GraphWorkspace({
       frameVersion={frame.version}
       layoutRevision={frame.layoutRevision}
       consumeExpansion={consumeExpansion}
-      showTooltips={showTooltips}
       layoutControl={layoutChoice}
       toolbar={
         <>
@@ -888,8 +868,6 @@ function GraphWorkspace({
               ref={relayoutButton}
               label="Re-layout"
               icon={<RotateCw size={16} aria-hidden="true" />}
-              tooltip={showTooltips}
-              onFocusCapture={ignorePointerFocusForTooltip}
               aria-disabled={layoutPending}
               onClick={() => {
                 if (!layoutPending) requestLayout();
@@ -909,8 +887,6 @@ function GraphWorkspace({
                 className="progression-graph__inspector-jump"
                 label={inspectorLabel}
                 icon={<PanelBottom size={16} aria-hidden="true" />}
-                tooltip={showTooltips}
-                onFocusCapture={ignorePointerFocusForTooltip}
                 onClick={() => showInspector()}
               />
             )}
@@ -919,8 +895,6 @@ function GraphWorkspace({
                 ref={fullscreenButton}
                 label="Open fullscreen graph"
                 icon={<Maximize2 size={16} />}
-                tooltip={showTooltips}
-                onFocusCapture={ignorePointerFocusForTooltip}
                 onClick={() => transfer(true)}
               />
             )}

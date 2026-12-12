@@ -1,5 +1,6 @@
+import { AtlasTooltip } from "../ui/AtlasTooltip";
 import { isPrimaryActivation } from "../../app/navigation";
-import { Button, Tooltip } from "antd";
+import { Button } from "antd";
 import { ArrowLeft, ExternalLink, X } from "lucide-react";
 import type { RecordPreviewContentProps } from "./recordPreviewTypes";
 export function RecordPreviewActions({
@@ -36,7 +37,7 @@ export function RecordPreviewActions({
         )}
         {actions}
         {secondaryActions}
-        <Tooltip title="Open full page" trigger={["hover", "focus"]}>
+        <AtlasTooltip title="Open full page">
           <Button
             aria-label="Open reference full page"
             icon={<ExternalLink size={16} aria-hidden="true" />}
@@ -49,15 +50,15 @@ export function RecordPreviewActions({
             }}
             size="middle"
           />
-        </Tooltip>
-        <Tooltip title="Close reference" trigger={["hover", "focus"]}>
+        </AtlasTooltip>
+        <AtlasTooltip title="Close reference">
           <Button
             aria-label="Close reference preview"
             icon={<X size={16} aria-hidden="true" />}
             onClick={onClose}
             size="middle"
           />
-        </Tooltip>
+        </AtlasTooltip>
       </div>
     </div>
   );

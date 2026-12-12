@@ -1,4 +1,5 @@
-import { Button, Tooltip } from "antd";
+import { AtlasTooltip } from "../shared/ui/AtlasTooltip";
+import { Button } from "antd";
 import { ArrowLeft, ArrowRight } from "lucide-react";
 import { useSyncExternalStore } from "react";
 import { useDesktopTab } from "./DesktopTabContext";
@@ -61,10 +62,7 @@ function HistoryButtons({
   const mac = platform === "macos";
   return (
     <div className="topbar__history" role="group" aria-label="Tab history">
-      <Tooltip
-        title={mac ? "Back (⌘[)" : "Back (Alt+Left)"}
-        trigger={["hover", "focus"]}
-      >
+      <AtlasTooltip title={mac ? "Back (⌘[)" : "Back (Alt+Left)"}>
         <Button
           type="text"
           aria-label="Back"
@@ -73,11 +71,8 @@ function HistoryButtons({
           icon={<ArrowLeft size={18} />}
           onClick={() => traverse("back")}
         />
-      </Tooltip>
-      <Tooltip
-        title={mac ? "Forward (⌘])" : "Forward (Alt+Right)"}
-        trigger={["hover", "focus"]}
-      >
+      </AtlasTooltip>
+      <AtlasTooltip title={mac ? "Forward (⌘])" : "Forward (Alt+Right)"}>
         <Button
           type="text"
           aria-label="Forward"
@@ -86,7 +81,7 @@ function HistoryButtons({
           icon={<ArrowRight size={18} />}
           onClick={() => traverse("forward")}
         />
-      </Tooltip>
+      </AtlasTooltip>
     </div>
   );
 }

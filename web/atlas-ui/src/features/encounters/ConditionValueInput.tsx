@@ -1,5 +1,6 @@
+import { AtlasTooltip } from "../../shared/ui/AtlasTooltip";
 import { literalInputProps } from "../../shared/ui/forms/literalInputProps";
-import { Button, InputNumber, Space, Tooltip } from "antd";
+import { Button, InputNumber, Space } from "antd";
 import { Minus, Plus, X } from "lucide-react";
 export function ConditionValueInput({
   value,
@@ -37,10 +38,7 @@ export function ConditionValueInput({
   const increaseLabel = `Increase ${name}`;
   return (
     <Space.Compact size={size}>
-      <Tooltip
-        title={removesCondition ? decreaseLabel : undefined}
-        trigger={["hover", "focus"]}
-      >
+      <AtlasTooltip title={removesCondition ? decreaseLabel : undefined}>
         <Button
           disabled={
             disabled ||
@@ -65,7 +63,7 @@ export function ConditionValueInput({
             }
           }}
         />
-      </Tooltip>
+      </AtlasTooltip>
       <InputNumber
         {...literalInputProps}
         aria-label={name}

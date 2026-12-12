@@ -32,9 +32,40 @@ class TestResizeObserver implements ResizeObserver {
 }
 vi.stubGlobal("ResizeObserver", TestResizeObserver);
 class TestIntersectionObserver {
-  observe() {}
-  unobserve() {}
-  disconnect() {}
+  private targets = new Set<Element>();
+
+  constructor(private readonly notify: IntersectionObserverCallback) {}
+
+  observe(target: Element) {
+    this.targets.add(target);
+    queueMicrotask(() => {
+      if (!this.targets.has(target)) return;
+      // Assume rendered DOM intersects in jsdom. Device tests exercise real clipping.
+      const rect = DOMRect.fromRect({ width: 1, height: 1 });
+      this.notify(
+        [
+          {
+            boundingClientRect: rect,
+            intersectionRatio: 1,
+            intersectionRect: rect,
+            isIntersecting: true,
+            rootBounds: rect,
+            target,
+            time: performance.now(),
+          },
+        ],
+        this as unknown as IntersectionObserver,
+      );
+    });
+  }
+
+  unobserve(target: Element) {
+    this.targets.delete(target);
+  }
+
+  disconnect() {
+    this.targets.clear();
+  }
 }
 vi.stubGlobal("IntersectionObserver", TestIntersectionObserver);
 

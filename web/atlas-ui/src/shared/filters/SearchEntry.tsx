@@ -1,14 +1,6 @@
+import { AtlasTooltip } from "../ui/AtlasTooltip";
 import { literalInputProps } from "../ui/forms/literalInputProps";
-import {
-  Tooltip,
-  Button,
-  Input,
-  Popover,
-  Space,
-  Tag,
-  theme,
-  type InputRef,
-} from "antd";
+import { Button, Input, Popover, Space, Tag, theme, type InputRef } from "antd";
 import { SearchOutlined } from "@ant-design/icons";
 import type { SimilaritySeed } from "../../generated/atlas";
 import { SimilaritySeedLink } from "../search/SimilaritySeedLink";
@@ -132,7 +124,7 @@ export function SearchEntry({
               disabled={disabled}
             />
           </span>
-          <Tooltip title="Clear similar criterion" trigger={["hover", "focus"]}>
+          <AtlasTooltip title="Clear similar criterion">
             <Button
               type="text"
               disabled={disabled}
@@ -141,16 +133,16 @@ export function SearchEntry({
               icon={<CloseCircleFilled aria-hidden="true" />}
               onClick={clear}
             />
-          </Tooltip>
+          </AtlasTooltip>
         </div>
-        <Tooltip title="Run similar search" trigger={["hover", "focus"]}>
+        <AtlasTooltip title="Run similar search">
           <Button
             disabled={disabled}
             aria-label="Run similar search"
             icon={<SearchOutlined />}
             onClick={similar.onSearch}
           />
-        </Tooltip>
+        </AtlasTooltip>
       </Space.Compact>
     );
   const inputProps: SearchTextInputProps = {
@@ -192,7 +184,7 @@ function SearchTextInput({ onClear, ...input }: SearchTextInputProps) {
       {...literalInputProps}
       className="reference-search-entry"
       suffix={
-        <Tooltip title="Clear search" trigger={["hover", "focus"]}>
+        <AtlasTooltip title="Clear search">
           <Button
             type="text"
             disabled={input.disabled}
@@ -215,7 +207,7 @@ function SearchTextInput({ onClear, ...input }: SearchTextInputProps) {
             onMouseDown={(event) => event.preventDefault()}
             onClick={onClear}
           />
-        </Tooltip>
+        </AtlasTooltip>
       }
       // Opening the narrow reader moves focus to Results; Enter must not activate it.
       onPressEnter={(event) => event.preventDefault()}

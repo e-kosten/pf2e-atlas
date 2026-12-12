@@ -1,4 +1,5 @@
-import { Tooltip, Button, Popover } from "antd";
+import { AtlasTooltip } from "../ui/AtlasTooltip";
+import { Button, Popover } from "antd";
 import { Dices, X } from "lucide-react";
 import { useId, useState } from "react";
 import { rollContent } from "../../api/atlasApi";
@@ -42,7 +43,6 @@ export function ContentRoll({
         if (next && !roll.result && !roll.error && !roll.busy) act();
       }}
       content={
-        // eslint-disable-next-line jsx-a11y/no-noninteractive-element-interactions -- The focusable nonmodal roll dialog consumes Escape before its surrounding reader Drawer.
         <div
           ref={content}
           tabIndex={-1}
@@ -50,23 +50,17 @@ export function ContentRoll({
           id={dialogId}
           aria-labelledby={headingId}
           className="atlas-dice-popover content-roll"
-          onKeyDown={(event) => {
-            if (event.key === "Escape") {
-              event.stopPropagation();
-              setOpen(false);
-            }
-          }}
         >
           <div className="content-roll__toolbar">
             <strong id={headingId}>{heading}</strong>
-            <Tooltip title="Close roll" trigger={["hover", "focus"]}>
+            <AtlasTooltip title="Close roll">
               <Button
                 type="text"
                 icon={<X size={16} />}
                 aria-label="Close roll"
                 onClick={() => setOpen(false)}
               />
-            </Tooltip>
+            </AtlasTooltip>
           </div>
           {components.map((part, index) => (
             <div key={index} className="content-roll__component">
@@ -111,9 +105,9 @@ export function ContentRoll({
         </div>
       }
     >
-      <Tooltip
+      <AtlasTooltip
         title={`${roll.result ? "View roll for" : "Roll"} ${label}`}
-        trigger={["hover", "focus"]}
+        suspended={open}
       >
         <InlineIconButton
           ref={trigger}
@@ -124,7 +118,7 @@ export function ContentRoll({
           icon={<Dices aria-hidden="true" />}
           label={`${roll.result ? "View roll for" : "Roll"} ${label}`}
         />
-      </Tooltip>
+      </AtlasTooltip>
     </Popover>
   );
 }

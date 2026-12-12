@@ -1,8 +1,9 @@
+import { AtlasTooltip } from "../../shared/ui/AtlasTooltip";
 import { literalInputProps } from "../../shared/ui/forms/literalInputProps";
 import { userErrorMessage } from "../../shared/feedback/errorMessages";
 import { ErrorNotice } from "../../shared/feedback/ErrorNotice";
 import { Dice5 } from "lucide-react";
-import { Alert, Button, Form, InputNumber, Popover, Tooltip } from "antd";
+import { Alert, Button, Form, InputNumber, Popover } from "antd";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type {
   PersistentDamageGroupView,
@@ -335,11 +336,10 @@ export function EncounterPersistentRecovery({
           </div>
         }
       >
-        <Tooltip
+        <AtlasTooltip
           title={
             appearance === "icon" && !open ? `Roll ${damageType} recovery` : undefined
           }
-          trigger={["hover", "focus"]}
         >
           <Button
             ref={trigger}
@@ -361,7 +361,7 @@ export function EncounterPersistentRecovery({
               "Roll recovery"
             )}
           </Button>
-        </Tooltip>
+        </AtlasTooltip>
       </Popover>
       {!available && unavailableReason && (
         <span className="muted">{unavailableReason}</span>

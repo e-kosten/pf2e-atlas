@@ -1,4 +1,5 @@
-import { Button, Tooltip } from "antd";
+import { Button } from "antd";
+import { AtlasTooltip } from "../AtlasTooltip";
 import type { ComponentPropsWithRef, ReactNode } from "react";
 
 type PaneActionProps = Omit<
@@ -32,13 +33,7 @@ export function PaneIconButton({
       type={outlined ? "default" : "text"}
     />
   );
-  return tooltip ? (
-    <Tooltip title={title} trigger={["hover", "focus"]}>
-      {action}
-    </Tooltip>
-  ) : (
-    action
-  );
+  return <AtlasTooltip title={tooltip ? title : undefined}>{action}</AtlasTooltip>;
 }
 
 export function PaneIconLink({
@@ -62,11 +57,5 @@ export function PaneIconLink({
       type={outlined ? "default" : "text"}
     />
   );
-  return tooltip ? (
-    <Tooltip title={title} trigger={["hover", "focus"]}>
-      {action}
-    </Tooltip>
-  ) : (
-    action
-  );
+  return <AtlasTooltip title={tooltip ? title : undefined}>{action}</AtlasTooltip>;
 }

@@ -1,7 +1,8 @@
+import { AtlasTooltip } from "../../shared/ui/AtlasTooltip";
 import { searchableSelectProps } from "../../shared/ui/pickers/searchableSelectProps";
 import { literalInputProps } from "../../shared/ui/forms/literalInputProps";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Button, Flex, Form, Input, InputNumber, Select, Space, Tooltip } from "antd";
+import { Button, Flex, Form, Input, InputNumber, Select, Space } from "antd";
 import { Copy, Pencil, Plus, X } from "lucide-react";
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { previewEncounterAdjustment } from "../../api/atlasApi";
@@ -177,11 +178,7 @@ export function EncounterAdjustments({
         <h3 id={heading} className="encounter-inspector-heading">
           Adjustments
         </h3>
-        <Tooltip
-          title="Add adjustment"
-          trigger={["hover", "focus"]}
-          open={draft ? false : undefined}
-        >
+        <AtlasTooltip title="Add adjustment" suspended={!!draft}>
           <Button
             ref={add}
             type="text"
@@ -194,7 +191,7 @@ export function EncounterAdjustments({
               open(event.currentTarget, "add");
             }}
           />
-        </Tooltip>
+        </AtlasTooltip>
       </div>
       {!data.targets.length && (
         <p className="encounter-empty-note">No adjustable stats available.</p>
