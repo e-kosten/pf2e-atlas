@@ -109,6 +109,18 @@ pub struct RecordPresentationView {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "openapi", schema(nullable = false))]
     pub class_feature_class: Option<crate::RecordTitleLinkView>,
+    /// A standalone authored archetype overview link in the root dedication description.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "openapi", schema(nullable = false))]
+    pub archetype_link: Option<ArchetypeHeaderLinkView>,
+}
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ArchetypeHeaderLinkView {
+    pub label: String,
+    pub navigation: RecordNavigationView,
+    pub source: crate::ContentLocationView,
+    pub ordinal: usize,
 }
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

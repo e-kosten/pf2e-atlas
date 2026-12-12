@@ -157,18 +157,21 @@ pub fn compose_prepared_inclusions(
         .collect()
 }
 fn isolated_marker(node: NodeRef<'_, Node>) -> Option<usize> {
-    let e = ElementRef::wrap(node)?;
-    if e.value().name() != "p" {
+    isolated_reference_element(node)?
+        .attr("data-atlas-reference")?
+        .parse()
+        .ok()
+}
+
+fn isolated_reference_element(node: NodeRef<'_, Node>) -> Option<ElementRef<'_>> {
+    if ElementRef::wrap(node)?.value().name() != "p" {
         return None;
     }
     let mut children = node
         .children()
         .filter(|n| !matches!(n.value(), Node::Text(t) if t.trim().is_empty()));
     let marker = ElementRef::wrap(children.next()?)?;
-    if children.next().is_some() {
-        return None;
-    }
-    marker.value().attr("data-atlas-reference")?.parse().ok()
+    children.next().is_none().then_some(marker)
 }
 fn render(
     node: NodeRef<'_, Node>,
@@ -405,12 +408,54 @@ fn action_heading(
 /// A terminal UUID paragraph is suppressible only for the exact pinned option.
 pub fn terminal_prepared_reference(html: &str) -> Option<usize> {
     let fragment = Html::parse_fragment(html);
-    let last = fragment
+    isolated_marker(terminal_block(&fragment)?)
+}
+
+fn terminal_block(fragment: &Html) -> Option<NodeRef<'_, Node>> {
+    fragment
         .root_element()
         .children()
         .filter(|n| !matches!(n.value(), Node::Text(t) if t.trim().is_empty()))
-        .last()?;
-    isolated_marker(last)
+        .last()
+}
+
+/// A terminal link that can be presented outside the paragraph without losing
+/// authored formatting or controls. A preceding link can signal a group.
+pub struct TerminalReadingReference {
+    pub ordinal: usize,
+    pub label: String,
+    pub preceding_ordinal: Option<usize>,
+}
+
+pub fn terminal_reading_reference(html: &str) -> Option<TerminalReadingReference> {
+    let fragment = Html::parse_fragment(html);
+    let last = terminal_block(&fragment)?;
+    let paragraph = ElementRef::wrap(last)?;
+    let marker = isolated_reference_element(last)?;
+    if paragraph.value().attrs().next().is_some()
+        || marker.value().attrs().any(|(name, _)| {
+            !matches!(
+                name,
+                "data-atlas-reference" | "data-atlas-reference-binding"
+            )
+        })
+        || !marker
+            .children()
+            .all(|node| matches!(node.value(), Node::Text(_)))
+    {
+        return None;
+    }
+    let label = marker.text().collect::<String>();
+    let label = label.trim();
+    if label.is_empty() {
+        return None;
+    }
+    Some(TerminalReadingReference {
+        ordinal: marker.attr("data-atlas-reference")?.parse().ok()?,
+        label: label.to_owned(),
+        preceding_ordinal: adjacent_element(last, true)
+            .and_then(|previous| isolated_marker(*previous)),
+    })
 }
 
 #[cfg(test)]

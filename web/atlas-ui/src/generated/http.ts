@@ -1520,6 +1520,23 @@ export interface ApplyPersistentDamageRequest {
   request_id: string;
 }
 
+/**
+ * Product content address; persisted source addresses retain their storage vocabulary.
+ */
+export interface ContentLocationView {
+  embedded_path: OwnedContentLocator[];
+  field: string;
+  record: RecordKey;
+}
+
+export interface ArchetypeHeaderLinkView {
+  label: string;
+  navigation: RecordNavigationView;
+  /** @minimum 0 */
+  ordinal: number;
+  source: ContentLocationView;
+}
+
 export interface ArmorReferenceView {
   ac_bonus: NumberFactView;
   category: FactViewString;
@@ -2519,15 +2536,6 @@ export interface ContentRollEncounterContext {
   encounter_ref: string;
   participant_key: string;
   participant_revision: number;
-}
-
-/**
- * Product content address; persisted source addresses retain their storage vocabulary.
- */
-export interface ContentLocationView {
-  embedded_path: OwnedContentLocator[];
-  field: string;
-  record: RecordKey;
 }
 
 /**
@@ -4282,6 +4290,8 @@ export interface RecordGrantsView {
 }
 
 export interface RecordPresentationView {
+  /** A standalone authored archetype overview link in the root dedication description. */
+  archetype_link?: ArchetypeHeaderLinkView;
   body: RecordBodyView;
   /** A uniquely supported class destination for the selected root class feature. */
   class_feature_class?: RecordTitleLinkView;
