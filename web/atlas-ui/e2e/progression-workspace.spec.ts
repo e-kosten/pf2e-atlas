@@ -1007,6 +1007,86 @@ test("paginates only the selected ancestry feat level and opens exact evidence",
   );
 });
 
+test("the wide standalone graph fills the page and scrolls long routes inside its inspector", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto(
+    "/characters/progression?record=ancestries%3ACYlfsYLJcBOgqKtD&view=graph",
+  );
+  const pane = page.locator(".progression-page__main");
+  const canvas = pane.locator(".progression-graph__canvas");
+  const inspector = pane.getByRole("complementary", { name: "Selected graph entry" });
+  const access = inspector.getByRole("region", { name: "Access routes" });
+  await expect(access.getByRole("listitem")).toHaveCount(41);
+  await access.getByRole("button", { name: "Show Chameleon Gnome in graph" }).click();
+  const legend = pane.getByRole("group", { name: "Connection legend" });
+  await expect(legend).toBeInViewport({ ratio: 1 });
+
+  const canvasBox = (await canvas.boundingBox())!;
+  const inspectorBox = (await inspector.boundingBox())!;
+  const legendBox = (await legend.boundingBox())!;
+  const paneBox = (await pane.boundingBox())!;
+  expect(canvasBox.y).toBeCloseTo(inspectorBox.y, 0);
+  expect(canvasBox.height).toBeCloseTo(inspectorBox.height, 0);
+  expect(legendBox.y + legendBox.height).toBeCloseTo(paneBox.y + paneBox.height, 0);
+  const routes = inspector.locator(".progression-graph__sections");
+  await routes.evaluate((element) => element.scrollBy(0, 120));
+  await expect
+    .poll(() => routes.evaluate((element) => element.scrollTop))
+    .toBeGreaterThan(0);
+  expect(await pane.evaluate((element) => element.scrollTop)).toBe(0);
+
+  await page.setViewportSize({ width: 1024, height: 380 });
+  const shortCanvas = (await canvas.boundingBox())!;
+  expect(shortCanvas.height).toBeGreaterThanOrEqual(230);
+  expect((await legend.boundingBox())!.y).toBeGreaterThanOrEqual(
+    shortCanvas.y + shortCanvas.height - 1,
+  );
+  await legend.scrollIntoViewIfNeeded();
+  await expect(legend).toBeInViewport({ ratio: 1 });
+});
+
+test("a short side-by-side requirement graph leaves room to read routes at enlarged text", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 788, height: 380 });
+  await page.goto("/characters/progression");
+  await page
+    .getByRole("textbox", { name: "Find a progression subject" })
+    .fill("Dispel Magic");
+  await page
+    .getByRole("link", {
+      name: "Dispel Magic in your spell repertoire",
+      exact: true,
+    })
+    .click();
+  await page.getByText("Graph", { exact: true }).click();
+
+  const graph = page.getByRole("region", { name: "Progression graph", exact: true });
+  const routes = graph.locator(".progression-graph__sections");
+  await expect(routes.getByRole("listitem").first()).toBeVisible();
+  await page.addStyleTag({ content: "html { font-size: 200% !important; }" });
+
+  const canvas = (await graph.locator(".progression-graph__canvas").boundingBox())!;
+  const inspector = (await graph.getByRole("complementary").boundingBox())!;
+  const routesBox = (await routes.boundingBox())!;
+  const legend = graph.getByRole("group", { name: "Connection legend" });
+  expect(inspector.x).toBeGreaterThan(canvas.x);
+  expect(inspector.y).toBeCloseTo(canvas.y, 0);
+  expect(routesBox.height).toBeGreaterThanOrEqual(100);
+  expect(routesBox.y + routesBox.height).toBeLessThanOrEqual(
+    inspector.y + inspector.height,
+  );
+  await routes.getByRole("listitem").first().scrollIntoViewIfNeeded();
+  await expect(routes.getByRole("listitem").first()).toBeInViewport();
+  await legend.scrollIntoViewIfNeeded();
+  const pane = (await page.locator(".progression-page__main").boundingBox())!;
+  const legendBox = (await legend.boundingBox())!;
+  // Scroll offsets round to whole pixels even when enlarged text makes rows fractional.
+  expect(legendBox.y + legendBox.height).toBeLessThanOrEqual(pane.y + pane.height + 1);
+});
+
 test("stacked inline graph leaves room to see and reach its inspector", async ({
   page,
 }) => {
@@ -1033,7 +1113,40 @@ test("stacked inline graph leaves room to see and reach its inspector", async ({
   expect((await canvas.boundingBox())!.height).toBeCloseTo(height, 0);
   await page.setViewportSize({ width: 1440, height: 900 });
   await expect(jump).toBeHidden();
+  const relayout = page.getByRole("button", { name: "Re-layout", exact: true });
+  await expect(relayout).toBeFocused();
   expect((await canvas.boundingBox())!.height).toBeGreaterThan(height);
+
+  const viewport = canvas.locator(".progression-graph__viewport");
+  const drawing = viewport.locator(".x6-graph-svg-viewport");
+  const center = () =>
+    drawing.evaluate((element) => {
+      const bounds = element.closest(".progression-graph__viewport")!;
+      const matrix = new DOMMatrix(element.getAttribute("transform") ?? undefined);
+      return {
+        x: (bounds.clientWidth / 2 - matrix.e) / matrix.a,
+        y: (bounds.clientHeight / 2 - matrix.f) / matrix.a,
+        scale: matrix.a,
+      };
+    });
+  await canvas.getByRole("button", { name: "Zoom In", exact: true }).click();
+  const panBox = (await viewport.boundingBox())!;
+  await page.mouse.move(panBox.x + 30, panBox.y + 45);
+  await page.mouse.down();
+  await page.mouse.move(panBox.x + 90, panBox.y + 70, { steps: 4 });
+  await page.mouse.up();
+  const inspectorLink = inspector.getByRole("link", { name: "Read record" });
+  await inspectorLink.focus();
+  const before = await center();
+  await page.setViewportSize({ width: 390, height: 664 });
+  await expect(inspectorLink).toBeFocused();
+  await expect(inspectorLink).toBeInViewport({ ratio: 1 });
+  await expect.poll(async () => (await center()).x).toBeCloseTo(before.x, 4);
+  expect((await center()).y).toBeCloseTo(before.y, 4);
+  expect((await center()).scale).toBe(before.scale);
+  await inspector.getByRole("button", { name: "Back to graph" }).focus();
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await expect(relayout).toBeFocused();
 });
 
 test("groups archetype offers by offered level and keeps their requirement and source", async ({
