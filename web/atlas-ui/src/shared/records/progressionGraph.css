@@ -269,13 +269,16 @@
   background: transparent;
   line-height: 1.15;
 }
+.progression-graph__measure-surface,
 .progression-graph__measure {
   position: absolute;
+  visibility: hidden;
+  pointer-events: none;
+}
+.progression-graph__measure {
   width: 0;
   height: 0;
   overflow: hidden;
-  visibility: hidden;
-  pointer-events: none;
 }
 .progression-graph__measure .progression-graph__node {
   inline-size: max-content;

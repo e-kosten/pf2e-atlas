@@ -2,6 +2,7 @@
 mod action_cost;
 mod activity_references;
 pub(crate) mod actor;
+pub(crate) mod archetype_header;
 pub(crate) mod class_reader;
 mod facts;
 pub(crate) mod hazard_readouts;
@@ -423,6 +424,7 @@ pub(crate) fn record_presentation(
     Ok(RecordPresentationView {
         grants: None,
         class_feature_class: None,
+        archetype_link: None,
         classification: classification(node, &identity),
         identity,
         content: vec![],

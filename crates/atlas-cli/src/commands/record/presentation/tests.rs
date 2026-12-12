@@ -385,6 +385,7 @@ fn detail(body: RecordBodyView) -> RecordDetailView {
         presentation: RecordPresentationView {
             grants: None,
             class_feature_class: None,
+            archetype_link: None,
             classification: "creature 2".into(),
             identity: summary("Custom Fireball", "spell"),
             content: vec![],
