@@ -59,6 +59,9 @@
   min-inline-size: 0;
   min-block-size: 0;
   overflow: auto;
+}
+
+.progression-page__detail[data-mode="list"] > .progression-page__main {
   scrollbar-gutter: stable both-edges;
   padding-block: var(--space-group) var(--space-section);
 }
