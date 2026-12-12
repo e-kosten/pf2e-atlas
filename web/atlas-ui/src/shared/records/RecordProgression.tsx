@@ -1083,7 +1083,6 @@ function ArchetypeFeatSection({
             context={{ ...context, companionAcquisition: first.companionAcquisition }}
             pool={pool}
             initialPage={first.page}
-            showOfferSource={!visible.allLevels}
           />
         </div>
       ))}
@@ -1840,14 +1839,12 @@ function AccessResults({
   pool,
   initialPage,
   onLevelReady,
-  showOfferSource = true,
 }: {
   selection: RecordNavigationView;
   context: ProgressionContext;
   pool?: ProgressionPoolId;
   initialPage?: ProgressionAccessPageView;
   onLevelReady?: () => void;
-  showOfferSource?: boolean;
 }) {
   const { generation } = context;
   const direction = pool ? "access_pool" : "access_providers";
@@ -1898,25 +1895,6 @@ function AccessResults({
   const archetypeLevel = pool?.kind === "archetype_feat_level";
   const fixedGrant =
     context.workspace && pool?.kind === "access" && pool.access_pool === "fixed_grants";
-  const offerSources = new Map<string, ProgressionAccessEvidenceView>();
-  if (archetypeLevel) {
-    for (const { page } of pages ?? []) {
-      for (const entry of page.entries) {
-        for (const source of entry.evidence ?? []) {
-          if (source.role === "Archetype feat" || source.role === "Skill feat") {
-            const navigation = { ...source.navigation, passage: null };
-            const destination = recordNavigationIdentity(
-              navigation.record_key,
-              navigation,
-            );
-            offerSources.set(destination, { ...source, navigation });
-          }
-        }
-      }
-    }
-  }
-  const sharedOfferSource =
-    offerSources.size === 1 ? offerSources.values().next().value : undefined;
   const ancestrySources = new Map<string, ProgressionAccessEvidenceView>();
   if (isAncestryFeatPool) {
     for (const { page } of pages ?? []) {
@@ -1934,18 +1912,6 @@ function AccessResults({
   }
   return (
     <>
-      {showOfferSource && sharedOfferSource && (
-        <div className="record-progression__sources record-progression__ancestry-source">
-          <ProgressionRecordLink
-            navigation={sharedOfferSource.navigation}
-            context={context}
-            occurrence="archetype-offer-source"
-            secondary
-          >
-            Feat sources
-          </ProgressionRecordLink>
-        </div>
-      )}
       {ancestrySources.size > 0 && (
         <div className="record-progression__sources record-progression__ancestry-source">
           {[...ancestrySources].map(([key, source]) => (
@@ -1983,30 +1949,26 @@ function AccessResults({
                       selection.record_key,
                     )
                   : requirements?.tree;
-              const evidence = isAncestryFeatPool
-                ? entry.evidence?.filter(
-                    (source) =>
-                      source.role !== ancestryBindingRole &&
-                      (source.role !== "Feat trait" ||
-                        recordNavigationIdentity(
-                          source.navigation.record_key,
-                          source.navigation,
-                        ) !==
-                          recordNavigationIdentity(
-                            entry.navigation.record_key,
-                            entry.navigation,
-                          )),
-                  )
-                : entry.evidence;
-              const rowSources = archetypeLevel
-                ? evidence?.filter(
-                    (source) =>
-                      source.role === "Archetype feat" || source.role === "Skill feat",
-                  )
-                : undefined;
-              const inlineEvidence = evidence?.filter(
-                (source) => !rowSources?.includes(source),
-              );
+              const inlineEvidence = entry.evidence?.filter((source) => {
+                if (
+                  archetypeLevel &&
+                  (source.role === "Archetype feat" || source.role === "Skill feat")
+                )
+                  return false;
+                if (!isAncestryFeatPool) return true;
+                return (
+                  source.role !== ancestryBindingRole &&
+                  (source.role !== "Feat trait" ||
+                    recordNavigationIdentity(
+                      source.navigation.record_key,
+                      source.navigation,
+                    ) !==
+                      recordNavigationIdentity(
+                        entry.navigation.record_key,
+                        entry.navigation,
+                      ))
+                );
+              });
               return (
                 <li key={entry.id} className="record-progression__access">
                   <ProgressionReference
@@ -2035,27 +1997,6 @@ function AccessResults({
                             : entry.slot
                     }
 
-                    actions={rowSources?.map((source) => (
-                      <ProgressionRecordLink
-                        key={JSON.stringify([
-                          source.location,
-                          source.occurrence,
-                          source.role,
-                        ])}
-                        navigation={source.navigation}
-                        context={{
-                          ...context,
-                          path: [...context.path, direction, entry.id],
-                        }}
-                        occurrence={JSON.stringify([
-                          source.location,
-                          source.occurrence,
-                          source.role,
-                        ])}
-                        evidence
-                        iconLabel={`Read ${source.role.toLowerCase()} source for ${entry.title}`}
-                      />
-                    ))}
                     details={
                       <>
                         {!!entry.offerings?.length && (
@@ -2704,7 +2645,6 @@ function ProgressionReference({
   metadata,
   details,
   direction,
-  actions,
 }: {
   context: ProgressionContext;
   label: string;
@@ -2718,7 +2658,6 @@ function ProgressionReference({
   metadata?: ReactNode;
   details?: ReactNode;
   direction?: "up" | "down";
-  actions?: ReactNode;
 }) {
   const branchId = useId();
   const key = JSON.stringify([...context.path, direction]);
@@ -2766,14 +2705,11 @@ function ProgressionReference({
           }
           actions={
             context.workspace ? (
-              <>
-                <ProgressionRecordLink
-                  navigation={navigation}
-                  context={context}
-                  iconLabel={`Read ${label}`}
-                />
-                {actions}
-              </>
+              <ProgressionRecordLink
+                navigation={navigation}
+                context={context}
+                iconLabel={`Read ${label}`}
+              />
             ) : (
               expanded && (
                 <OpenProgressionGraph

@@ -935,7 +935,7 @@ test("paginates only the selected ancestry feat level and opens exact evidence",
   );
 });
 
-test("groups archetype offers by offered level and keeps their requirement and source", async ({
+test("groups archetype offers by offered level and opens the feat record", async ({
   page,
 }) => {
   const root = "/characters/progression?record=";
@@ -951,17 +951,20 @@ test("groups archetype offers by offered level and keeps their requirement and s
     .filter({ hasText: "Combat Grab" });
   await expect(combatGrab).toHaveCount(1);
   await expect(combatGrab.getByText("Level 2 feat", { exact: true })).toBeVisible();
-  const offer = combatGrab.getByRole("link", {
-    name: "Read archetype feat source for Combat Grab",
+  const readCombatGrab = combatGrab.getByRole("link", {
+    name: "Read Combat Grab",
     exact: true,
   });
-  await offer.hover();
-  await expect(page.getByRole("tooltip").filter({ hasText: /^Source$/ })).toBeVisible();
-  await offer.click();
+  await expect(
+    feats.getByRole("link", {
+      name: /source for|^(?:Feat sources|Offer source|Skill feat source)$/i,
+    }),
+  ).toHaveCount(0);
+  await readCombatGrab.click();
   const drawer = page.getByRole("dialog");
-  await expect(drawer.getByText("Wrestler", { exact: true }).first()).toBeVisible();
-  await page.keyboard.press("Escape");
-  await expect(offer).toBeFocused();
+  await expect(drawer.getByRole("heading", { name: /^Combat Grab/ })).toBeVisible();
+  await drawer.getByRole("button", { name: "Close reference preview" }).click();
+  await expect(readCombatGrab).toBeFocused();
   await expect(page.getByRole("heading", { name: "Outgoing connections" })).toHaveCount(
     0,
   );
@@ -987,25 +990,21 @@ test("groups archetype offers by offered level and keeps their requirement and s
     feats.getByRole("link", { name: "Medic Dedication", exact: true }),
   ).toHaveCount(0);
   await expect(
-    feats.getByRole("link", { name: "Feat sources", exact: true }),
-  ).toHaveCount(1);
-  const doctorsSource = feats.getByRole("link", {
-    name: "Read archetype feat source for Doctor's Visitation",
+    feats.getByRole("link", { name: "Read Doctor's Visitation", exact: true }),
+  ).toBeVisible();
+  await expect(
+    feats.getByRole("link", {
+      name: /source for|^(?:Feat sources|Offer source|Skill feat source)$/i,
+    }),
+  ).toHaveCount(0);
+  const readTreatCondition = feats.getByRole("link", {
+    name: "Read Treat Condition",
     exact: true,
   });
-  const treatSource = feats.getByRole("link", {
-    name: "Read skill feat source for Treat Condition",
-    exact: true,
-  });
-  await expect(doctorsSource).toBeVisible();
-  await expect(treatSource).toBeVisible();
-  expect(await doctorsSource.getAttribute("href")).not.toBe(
-    await treatSource.getAttribute("href"),
-  );
-  await treatSource.click();
-  await expect(drawer.locator("[data-atlas-passage-target]")).toBeVisible();
-  await page.keyboard.press("Escape");
-  await expect(treatSource).toBeFocused();
+  await readTreatCondition.click();
+  await expect(drawer.getByRole("heading", { name: /^Treat Condition/ })).toBeVisible();
+  await drawer.getByRole("button", { name: "Close reference preview" }).click();
+  await expect(readTreatCondition).toBeFocused();
   await expect(
     page.getByRole("heading", { name: "Required by", exact: true }),
   ).toHaveCount(0);
@@ -1059,15 +1058,12 @@ test("keeps archetype feat actions beside their titles and omits only its own de
   for (const feat of ["Hurling Charge", "Reactive Shield"]) {
     const title = levelFour.getByRole("link", { name: feat, exact: true });
     const read = levelFour.getByRole("link", { name: `Read ${feat}`, exact: true });
-    const source = levelFour.getByRole("link", {
-      name: new RegExp(`source for ${feat}$`),
-    });
-    const [titleBox, readBox, sourceBox] = await Promise.all(
-      [title, read, source].map((link) => link.boundingBox()),
-    );
+    const [titleBox, readBox] = await Promise.all([
+      title.boundingBox(),
+      read.boundingBox(),
+    ]);
     expect(readBox!.x - (titleBox!.x + titleBox!.width)).toBeGreaterThanOrEqual(0);
     expect(readBox!.x - (titleBox!.x + titleBox!.width)).toBeLessThanOrEqual(16);
-    expect(sourceBox!.x - (readBox!.x + readBox!.width)).toBeLessThanOrEqual(12);
   }
   const hurlingCharge = levelFour.getByRole("link", {
     name: "Read Hurling Charge",
