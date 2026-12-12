@@ -3279,6 +3279,21 @@ async fn progression_transport_checks_root_and_generation() {
         "Expert in Medicine"
     );
 
+    for (offset, expected) in [(100, StatusCode::OK), (12, StatusCode::BAD_REQUEST)] {
+        let (status, view) = fixture
+            .json(
+                Method::POST,
+                "/api/progression/subject",
+                Some(json!({
+                    "key": trained_medicine,
+                    "artifact_generation": generation,
+                    "read": {"kind":"connections", "direction":"outgoing", "offset": offset}
+                })),
+            )
+            .await;
+        assert_eq!(status, expected, "{view}");
+    }
+
     for (key, generation, read, expected) in [
         (
             ACTION,

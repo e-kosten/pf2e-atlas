@@ -1332,6 +1332,60 @@ test("list tags, editing and explicit Add survive constrained space", async ({
   }
 });
 
+test("roster actions follow short content and stay visible while a long roster scrolls", async ({
+  page,
+}, info) => {
+  const created = await page.request.post("/api/encounters", {
+    data: { name: `Roster layout ${info.project.name} ${Date.now()}` },
+  });
+  expect(created.ok()).toBeTruthy();
+  const { encounter } = await created.json();
+  const path = `/api/encounters/${encounter.encounter_key}`;
+  const add = page.getByRole("button", { name: "Add participants", exact: true });
+  const participants = page.getByRole("region", { name: "Encounter participants" });
+  const rows = participants.locator("[data-participant-key]");
+  const open = () => page.goto(`/encounters/${encounter.slug}`);
+  async function append(quantity: number) {
+    const response = await page.request.post(`${path}/participants/record`, {
+      data: { request_id: crypto.randomUUID(), record_ref: sentinel, quantity },
+    });
+    expect(response.ok()).toBeTruthy();
+  }
+  async function expectActionsNear(content: Locator) {
+    await expect(content).toBeVisible();
+    await expect(add).toBeInViewport();
+    const row = (await content.boundingBox())!;
+    const action = (await add.boundingBox())!;
+    expect(action.y - (row.y + row.height)).toBeGreaterThanOrEqual(0);
+    expect(action.y - (row.y + row.height)).toBeLessThanOrEqual(24);
+  }
+  try {
+    await open();
+    await expectActionsNear(
+      participants.getByText("Add a participant or custom turn."),
+    );
+    await append(1);
+    await open();
+    await expectActionsNear(rows.first());
+
+    await append(15);
+    await open();
+    await expect(rows).toHaveCount(16);
+    const before = (await add.boundingBox())!;
+    await participants.evaluate((element) => {
+      element.scrollTop = element.scrollHeight;
+    });
+    await expect(rows.last()).toBeInViewport();
+    await expect(add).toBeInViewport();
+    expect((await add.boundingBox())!.y).toBeCloseTo(before.y, 0);
+    expect(await participants.evaluate((element) => element.scrollTop)).toBeGreaterThan(
+      0,
+    );
+  } finally {
+    await page.request.delete(path);
+  }
+});
+
 test("encounter strike controls send and display attack and damage variants", async ({
   page,
 }, info) => {

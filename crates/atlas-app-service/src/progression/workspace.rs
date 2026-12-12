@@ -28,7 +28,7 @@ impl AtlasAppService {
         request: ProgressionFinderRequest,
         execution: &ReadExecutionContext,
     ) -> AppServiceResult<ProgressionFinderView> {
-        check_offset(request.offset)?;
+        check_offset(request.offset, PAGE_SIZE)?;
         self.with_retrieval(execution, move |retrieval| {
             let generation = check_generation(retrieval, &request.artifact_generation)?;
             let mut groups = Vec::new();
@@ -72,7 +72,7 @@ impl AtlasAppService {
         execution: &ReadExecutionContext,
     ) -> AppServiceResult<ProgressionSubjectView> {
         if let ProgressionSubjectRead::Connections { offset, .. } = &request.read {
-            check_offset(*offset)?;
+            check_offset(*offset, graph::REQUIREMENT_PAGE_SIZE)?;
         }
         self.with_retrieval(execution, move |retrieval| {
             let generation = check_generation(retrieval, &request.artifact_generation)?;
@@ -135,8 +135,8 @@ fn check_generation(retrieval: &AtlasRetrievalService, expected: &str) -> AppSer
     Ok(generation)
 }
 
-fn check_offset(offset: usize) -> AppServiceResult<()> {
-    if !offset.is_multiple_of(PAGE_SIZE) || offset > u32::MAX as usize - PAGE_SIZE {
+fn check_offset(offset: usize, page_size: usize) -> AppServiceResult<()> {
+    if !offset.is_multiple_of(page_size) || offset > u32::MAX as usize - page_size {
         return Err(AppServiceError::invalid_request(
             "Invalid progression page.",
         ));

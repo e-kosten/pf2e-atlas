@@ -1,5 +1,87 @@
-import { expect, test } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
+import type {
+  ProgressionGraphPageView,
+  ProgressionSubjectView,
+} from "../src/generated/atlas";
 import { decodeFilterUrl } from "../src/shared/filters/filterUrl";
+
+async function simulateLaterMedicinePage(page: Page) {
+  let continuation: ProgressionGraphPageView | undefined;
+  await page.route("**/api/progression/subject", async (route) => {
+    const { key, read } = route.request().postDataJSON();
+    if (!key.includes('"name":"Medicine"') || !key.includes('"minimum":"trained"'))
+      return route.fallback();
+    if (read.kind === "overview") {
+      const response = await route.fetch();
+      const view: ProgressionSubjectView = await response.json();
+      if (view.result.kind !== "overview")
+        throw new Error("Expected a subject overview");
+      const outgoing = view.result.outgoing;
+      continuation = { links: [], dependents: outgoing.dependents.slice(12) };
+      outgoing.dependents = outgoing.dependents.slice(0, 12);
+      outgoing.next_offset = 100;
+      return route.fulfill({ response, json: view });
+    }
+    if (
+      read.kind === "connections" &&
+      read.direction === "outgoing" &&
+      read.offset === 100
+    ) {
+      if (!continuation)
+        throw new Error("Expected an overview before its continuation");
+      return route.fulfill({
+        json: {
+          artifact_generation: route.request().postDataJSON().artifact_generation,
+          key,
+          result: { ...read, page: continuation },
+        },
+        headers: {
+          "x-atlas-api-contract": route.request().headers()["x-atlas-api-contract"],
+        },
+      });
+    }
+    return route.fallback();
+  });
+}
+
+test("loads complete skill columns at the top with one link per read destination", async ({
+  page,
+}) => {
+  await page.goto("/characters/progression");
+  await page.getByRole("link", { name: "Expert in Deception", exact: true }).click();
+  const available = page.getByRole("region", {
+    name: "Available through",
+    exact: true,
+  });
+  const leads = page.getByRole("region", { name: "Leads to", exact: true });
+  const [incoming, outgoing] = await Promise.all([
+    available.getByRole("listitem").first().boundingBox(),
+    leads.getByRole("listitem").first().boundingBox(),
+  ]);
+  expect(incoming?.y).toBeCloseTo(outgoing!.y, 1);
+  const read = available.getByRole("link", {
+    name: "Read Alter Ego Dedication",
+    exact: true,
+  });
+  await expect(
+    available.getByRole("link", { name: "Read source for Alter Ego Dedication" }),
+  ).toHaveCount(0);
+  await read.click();
+  const drawer = page.getByRole("dialog");
+  await expect(
+    drawer.getByText("Alter Ego Dedication", { exact: true }).first(),
+  ).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(read).toBeFocused();
+
+  await page.getByRole("link", { name: "Back to results" }).click();
+  await page.getByRole("link", { name: "Trained in Nature", exact: true }).click();
+  await expect(available.getByRole("listitem")).toHaveCount(64);
+  await expect(leads.getByRole("listitem")).toHaveCount(40);
+  await expect(
+    page.getByRole("button", { name: /Show more (connections|ways to get it)/ }),
+  ).toHaveCount(0);
+});
 
 test("opens short browse directories in one step", async ({ page }) => {
   await page.goto("/characters/progression");
@@ -909,6 +991,35 @@ test("paginates only the selected ancestry feat level and opens exact evidence",
   );
 });
 
+test("stacked inline graph leaves room to see and reach its inspector", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 664 });
+  await page.goto(
+    "/characters/progression?record=feats-srd%3A5npovgLMUlvtot2J&view=graph",
+  );
+  const canvas = page.locator(".progression-graph__canvas");
+  const pane = page.locator(".progression-page__main");
+  const inspector = page.locator(".progression-graph__inspector");
+  const selection = inspector.getByRole("heading", { name: "Wrestler Dedication" });
+  const jump = page.getByRole("button", { name: "Selected entry", exact: true });
+  await expect(selection).toBeInViewport();
+  await expect(jump).toHaveText("Selected entry");
+  const paneBox = (await pane.boundingBox())!;
+  expect(
+    paneBox.y + paneBox.height - (await inspector.boundingBox())!.y,
+  ).toBeGreaterThan(56);
+  const height = (await canvas.boundingBox())!.height;
+  await jump.press("Enter");
+  await expect(selection).toBeFocused();
+  await inspector.getByRole("button", { name: "Back to graph" }).press("Enter");
+  await expect(jump).toBeFocused();
+  expect((await canvas.boundingBox())!.height).toBeCloseTo(height, 0);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await expect(jump).toBeHidden();
+  expect((await canvas.boundingBox())!.height).toBeGreaterThan(height);
+});
+
 test("groups archetype offers by offered level and keeps their requirement and source", async ({
   page,
 }) => {
@@ -1209,6 +1320,7 @@ test("prepares an expired default class level before leaving Results", async ({
 test("typed continuations retain rows on retryable errors and clear a stale generation", async ({
   page,
 }) => {
+  await simulateLaterMedicinePage(page);
   await page.goto("/characters/progression");
   await page.getByRole("link", { name: "Trained in Medicine", exact: true }).click();
   const leads = page.getByRole("region", { name: "Leads to" });
@@ -1433,6 +1545,7 @@ test("a verified equipment subject can open directly in Progression", async ({
 test("Back restores a later connection page after the query cache expires", async ({
   page,
 }) => {
+  await simulateLaterMedicinePage(page);
   await page.clock.install();
   await page.goto("/characters/progression");
   await page.getByRole("link", { name: "Trained in Medicine", exact: true }).click();

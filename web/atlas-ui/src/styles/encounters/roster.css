@@ -7,11 +7,16 @@
 
 .encounter-roster {
   container: encounter-roster / inline-size;
-  display: grid;
-  grid-template-rows: auto minmax(0, 1fr) auto;
+  display: flex;
+  flex-direction: column;
   min-height: 0;
   overflow: hidden;
   padding-block-end: 0;
+}
+
+.encounter-roster__header,
+.encounter-roster__footer {
+  flex: none;
 }
 
 .encounter-roster__header {
@@ -42,6 +47,12 @@
   min-height: 0;
   overflow: auto;
   scrollbar-gutter: stable;
+}
+
+.encounter-roster__status {
+  margin: 0;
+  padding-block: var(--space-control) var(--space-group);
+  color: var(--muted);
 }
 
 .encounter-roster__footer {
