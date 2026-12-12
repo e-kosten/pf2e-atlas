@@ -1,4 +1,5 @@
 import { Button } from "antd";
+import type { MouseEventHandler } from "react";
 import { ErrorNotice } from "../feedback/ErrorNotice";
 import { progressionNeedsReload } from "./recordExploreQueries";
 
@@ -9,7 +10,7 @@ export function ProgressionError({
   reloadLabel = "Reload record",
 }: {
   error: unknown;
-  retry?: () => void;
+  retry?: MouseEventHandler<HTMLElement>;
   onReload?: () => void;
   reloadLabel?: string;
 }) {

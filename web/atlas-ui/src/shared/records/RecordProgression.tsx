@@ -60,6 +60,7 @@ import type { RecordReferenceHandler } from "./PreparedContent";
 import { ProgressionError } from "./ProgressionError";
 import {
   ProgressionModeControl,
+  type WorkspaceProgressionLayout,
   type WorkspaceProgressionMode,
 } from "./ProgressionModeControl";
 import {
@@ -167,7 +168,7 @@ function RecordProgressionContent({
   workspace?: {
     visit: string;
     transition: WorkspaceProgressionMode;
-    header?: (viewControl: ReactNode) => ReactNode;
+    renderLayout: WorkspaceProgressionLayout;
   };
   onReference: RecordReferenceHandler;
   onReload?: () => void;
@@ -478,7 +479,7 @@ function RecordProgressionContent({
       setGraphSwitch({ ...currentSwitch, status: "canceled", intent });
   }
 
-  function changeMode(next: ProgressionMode) {
+  function changeMode(next: ProgressionMode, recoveryTrigger?: HTMLElement) {
     if (transition) {
       transition.request(
         next,
@@ -491,6 +492,7 @@ function RecordProgressionContent({
             view.featLevel,
             view.heritageLevels,
           ),
+        recoveryTrigger,
       );
     } else if (next === mode) {
       cancelMode();
@@ -523,9 +525,9 @@ function RecordProgressionContent({
       onCancel={cancelMode}
     />
   );
-  return (
+  const body = (
     <div className="record-progression__view" data-mode={requestedMode} ref={surface}>
-      {workspace?.header ? workspace.header(viewControl) : viewControl}
+      {!workspace && viewControl}
       {transition?.error != null && (
         <ProgressionError
           error={transition.error}
@@ -586,7 +588,7 @@ function RecordProgressionContent({
             onReference={onReference}
             onReload={onReload}
             reloadLabel={reloadLabel}
-            onList={() => changeMode("list")}
+            onList={(event) => changeMode("list", event.currentTarget)}
             onFollow={followGraph}
             onPrepared={
               transition
@@ -600,6 +602,7 @@ function RecordProgressionContent({
       )}
     </div>
   );
+  return workspace ? workspace.renderLayout(viewControl, body) : body;
 }
 
 function progressionScroller(node: Element | null) {

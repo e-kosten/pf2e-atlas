@@ -71,12 +71,16 @@
   grid-area: actions;
   justify-self: end;
 }
-.progression-graph__toolbar-actions .progression-graph__inspector-jump--labeled {
+.progression-graph__toolbar-actions .progression-graph__inspector-jump {
   min-block-size: var(--graph-control-size);
   block-size: auto;
-  padding-inline: var(--space-control);
+  min-inline-size: 0;
+  margin-inline-end: var(--space-micro);
+  padding-inline: var(--space-micro);
   font-size: 0.75rem;
+  line-height: 1.2;
   white-space: normal;
+  overflow-wrap: anywhere;
 }
 .progression-graph__orientation {
   box-shadow: inset 0 0 0 1px var(--line);
@@ -95,12 +99,41 @@
       "feedback actions" / minmax(0, 1fr) auto;
   }
 }
+@container progression-canvas (max-width: 18rem) {
+  .progression-graph__toolbar-actions .progression-graph__inspector-jump {
+    inline-size: 5.5rem;
+    padding-inline: 0;
+  }
+}
+@container progression-canvas (max-width: 12rem) {
+  .progression-graph__toolbar {
+    grid-template:
+      "tools"
+      "actions"
+      "feedback" / minmax(0, 1fr);
+  }
+
+  .progression-graph__toolbar-actions {
+    min-inline-size: 0;
+    max-inline-size: 100%;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+  }
+
+  .progression-graph__toolbar-actions .progression-graph__inspector-jump {
+    inline-size: auto;
+    max-inline-size: 100%;
+  }
+}
 .progression-graph__feedback {
   grid-area: feedback;
   display: grid;
+  min-inline-size: 0;
   color: var(--muted);
   font-size: 0.75rem;
-  line-height: 1.25;
+  line-height: 1.15;
+  text-wrap: balance;
+  overflow-wrap: anywhere;
 }
 .progression-graph__feedback > span {
   grid-area: 1 / 1;
