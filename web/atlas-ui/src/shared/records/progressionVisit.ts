@@ -5,6 +5,7 @@ import {
   type QueryClient,
   type QueryKey,
 } from "@tanstack/react-query";
+import type { ProgressionMode } from "../../app/progressionLocation";
 import type { AtlasRouter } from "../../app/router";
 import type {
   ProgressionGraphSubject,
@@ -47,6 +48,7 @@ const routerVisits = new WeakMap<
     id: number;
     clients: WeakMap<QueryClient, Map<string, VisitOwner>>;
     backEntry?: string;
+    preferredMode?: ProgressionMode;
     follow?: PendingFollow;
     destination?: FollowDestination;
   }
@@ -79,6 +81,17 @@ function forRouter(router: AtlasRouter) {
     });
   }
   return retention;
+}
+
+export function progressionPreferredMode(router: AtlasRouter) {
+  return forRouter(router).preferredMode;
+}
+
+export function setProgressionPreferredMode(
+  router: AtlasRouter,
+  mode: ProgressionMode,
+) {
+  forRouter(router).preferredMode = mode;
 }
 
 export function scopeProgressionVisit(router: AtlasRouter, visit: string) {

@@ -252,6 +252,16 @@ test("opens the two Combat Grab offers and selects the Wrestler route on a phone
       /Wrestler Dedication offers at level 4/,
     );
     await expect(details.getByText("Printed level 2", { exact: true })).toBeVisible();
+    const rule = details.getByRole("link", { name: "Read rule" });
+    await rule.tap();
+    const reader = page.getByRole("dialog").filter({
+      has: page.getByRole("button", { name: "Close reference preview" }),
+    });
+    const offerRule = reader.getByText(/Additional Feats: 4th Combat Grab/);
+    await expect(offerRule).toBeInViewport({ ratio: 0.9 });
+    await expect(offerRule.getByRole("link", { name: "Combat Grab" })).toBeInViewport({
+      ratio: 1,
+    });
   } finally {
     await context.close();
   }
@@ -632,7 +642,10 @@ test("shows the shared Medic connection as a prerequisite with offer details", a
     details.getByText("Doctor's Visitation · Level 4", { exact: true }),
   ).toBeVisible();
   await expect(details.getByText("Offers at level 4", { exact: true })).toHaveCount(0);
-  const source = details.getByRole("link", { name: "Source", exact: true });
+  const source = details.getByRole("link", {
+    name: "Read rule",
+    exact: true,
+  });
   const routeLabel = details.getByText("Archetype feat", { exact: true });
   await expect(source).toBeVisible();
   await expect(routeLabel).toBeVisible();
@@ -646,6 +659,20 @@ test("shows the shared Medic connection as a prerequisite with offer details", a
   const selectedPath = connection.locator("path.progression-graph__selected-connector");
   await expect(selectedPath).toBeAttached();
   expect(await selectedPath.getAttribute("stroke-dasharray")).toBeNull();
+  await source.press("Enter");
+  const reader = page.getByRole("dialog").filter({
+    has: page.getByRole("button", { name: "Close reference preview" }),
+  });
+  await expect(
+    reader
+      .locator("[data-atlas-source-section]")
+      .filter({ hasText: "Doctor's Visitation Feat 4" }),
+  ).toBeInViewport({ ratio: 1 });
+  await expect(
+    reader.getByText(/^Prerequisites Medic Dedication$/).first(),
+  ).toBeInViewport({ ratio: 1 });
+  await page.keyboard.press("Escape");
+  await expect(source).toBeFocused();
 });
 
 test("shows the two Medic prerequisites without an extra conjunction row", async ({
@@ -957,7 +984,10 @@ test("closing a connection on a narrow screen returns above the inspector after 
   const details = page.getByRole("complementary", {
     name: "Selected graph connection",
   });
-  const source = details.getByRole("link", { name: "Source", exact: true });
+  const source = details.getByRole("link", {
+    name: "Read rule",
+    exact: true,
+  });
   await expect(source).toBeVisible();
   await expect.poll(outerScroll).toBeGreaterThan(origin);
   await source.press("Enter");
@@ -991,7 +1021,10 @@ test("Escape dismisses a source, its connection, and then the fullscreen graph",
   const details = graph.getByRole("complementary", {
     name: "Selected graph connection",
   });
-  const source = details.getByRole("link", { name: "Source", exact: true });
+  const source = details.getByRole("link", {
+    name: "Read rule",
+    exact: true,
+  });
   await source.press("Enter");
   const reader = page
     .getByRole("dialog")
@@ -1107,7 +1140,7 @@ test("keeps a selected Medic connector when its offer arrives later", async ({
 
     release.resolve();
     await expect(
-      details.getByRole("link", { name: "Source", exact: true }),
+      details.getByRole("link", { name: "Read rule", exact: true }),
     ).toBeVisible();
     await expect(details.getByText("Prerequisite", { exact: true })).toBeVisible();
     await expect(path).toHaveClass(/progression-graph__selected-connector/);
@@ -1197,7 +1230,7 @@ test("loads a direct connector's offer from its target while a different card is
     await expect(details.getByText("Offers at level 6", { exact: true })).toBeVisible();
     await expect(details.getByText("Printed level 4", { exact: true })).toBeVisible();
     await expect(
-      details.getByRole("link", { name: "Source", exact: true }),
+      details.getByRole("link", { name: "Read rule", exact: true }),
     ).toBeVisible();
     await details
       .getByRole("button", { name: "Close connection", exact: true })

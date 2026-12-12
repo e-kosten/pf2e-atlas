@@ -50,10 +50,12 @@ import {
 import {
   isProgressionBackEntry,
   progressionOpener,
+  progressionPreferredMode,
   progressionVisitKey,
   progressionVisitQueryOptions,
   retainProgressionVisit,
   scopeProgressionVisit,
+  setProgressionPreferredMode,
 } from "../../shared/records/progressionVisit";
 import {
   focusProgressionMode,
@@ -65,6 +67,7 @@ import { ProgressionError } from "../../shared/records/ProgressionError";
 import { RecordProgression } from "../../shared/records/RecordProgression";
 import { useReferenceRecordNavigation } from "../../shared/records/ReferenceHelp";
 import { ReferenceHelpHost } from "../../shared/records/ReferenceHelpHost";
+import { useRecordPreview } from "../../shared/records/useRecordPreview";
 import {
   progressionNeedsReload,
   prepareProgressionList,
@@ -84,6 +87,7 @@ import {
   ProgressionPreparationStatus,
   type SubjectActivation,
 } from "../../shared/records/ProgressionSubjectLink";
+import { AddToRecordButton } from "../record-actions/AddToRecordButton";
 import { DirectoryHeader } from "../../shared/ui/pages/EntityIndexPage";
 import { ProgressionFinder, type FinderBookmark } from "./ProgressionFinder";
 import { RequirementProgression } from "./RequirementProgression";
@@ -307,8 +311,10 @@ export function ProgressionPage() {
   const viewSwitch = useRef<HTMLDivElement>(null);
   const finderRegion = useRef<HTMLElement>(null);
   const serial = useRef({ request: 0 });
+  const rememberingMode = useRef<number>(undefined);
   const [intentRevision, setIntentRevision] = useState(0);
   const beginIntent = useCallback(() => {
+    rememberingMode.current = undefined;
     const next = ++serial.current.request;
     setIntentRevision(next);
     return next;
@@ -522,15 +528,39 @@ export function ProgressionPage() {
     cancelActivation();
     void reload();
   };
+  useLayoutEffect(
+    () => () => {
+      rememberingMode.current = undefined;
+      committingMode.current = undefined;
+    },
+    [generation, rejected, tab?.activation, tab?.active],
+  );
+
   const commitMode = useCallback(
-    (mode: ProgressionMode) => {
+    async (request: ModeRequest) => {
       if (!active) return;
-      void router.navigate({
-        ...progressionDestination(active.subject, mode),
+      const destination = progressionDestination(active.subject, request.mode);
+      const expectedHref = destinationHref(destination);
+      // Focus restoration can consume the view transition before navigation resolves.
+      rememberingMode.current = request.intent;
+      await router.navigate({
+        ...destination,
         replace: true,
         resetScroll: false,
         state: (state) => ({ ...state, atlasProgressionVisit: visit }),
       });
+      const committed = router.state.location;
+      if (
+        rememberingMode.current === request.intent &&
+        committed.href === expectedHref &&
+        committed.state.atlasProgressionVisit === visit &&
+        router.latestLocation.state.__TSR_key === committed.state.__TSR_key &&
+        canFocusTabElement(content.current)
+      ) {
+        setProgressionPreferredMode(router, request.mode);
+      }
+      if (rememberingMode.current === request.intent)
+        rememberingMode.current = undefined;
     },
     [active, router, visit],
   );
@@ -560,7 +590,7 @@ export function ProgressionPage() {
             : null,
       };
       request.rememberScroll();
-      commitMode(request.mode);
+      void commitMode(request);
     },
     [active, commitMode, entry, tabId, visit],
   );
@@ -811,7 +841,7 @@ export function ProgressionPage() {
   return (
     <ProgressionActivation
       value={{
-        mode: currentMode ?? route.state.atlasProgressionResultsMode,
+        mode: finderOpen ? progressionPreferredMode(router) : currentMode,
         pending: livePending,
         activate: (intent) => void prepare(intent),
         cancel: cancelActivation,
@@ -855,8 +885,11 @@ export function ProgressionPage() {
               aria-label="Find a progression subject"
               ref={finderRegion}
             >
-              <ProgressionFinder
-                key={resultsVisit}
+              <ProgressionFinderReader
+                key={JSON.stringify([resultsVisit, generation])}
+                fallbackFocus={() =>
+                  finderRegion.current?.querySelector<HTMLInputElement>("input")
+                }
                 generation={generation}
                 criteria={results}
                 getBookmark={getBookmark}
@@ -913,6 +946,26 @@ export function ProgressionPage() {
   );
 }
 
+function ProgressionFinderReader({
+  fallbackFocus,
+  ...props
+}: ComponentProps<typeof ProgressionFinder> & {
+  fallbackFocus: () => HTMLElement | null | undefined;
+}) {
+  const preview = useRecordPreview(undefined, props.generation);
+  return (
+    <ReferenceHelpHost
+      generation={props.generation}
+      recordPreview={{ preview, fallbackFocus }}
+      recordActions={(record) => (
+        <AddToRecordButton recordKey={record.record_key} record={record} />
+      )}
+    >
+      <ProgressionFinder {...props} />
+    </ReferenceHelpHost>
+  );
+}
+
 function RecordProgressionWorkspace({
   detail,
   visit,
@@ -953,7 +1006,7 @@ function ProgressionSubjectFrame({
   viewSwitch: React.RefObject<HTMLDivElement | null>;
 }) {
   return (
-    <div className="progression-page__detail">
+    <div className="progression-page__detail" data-mode={header.mode ?? "list"}>
       <ProgressionSubjectHeader
         {...header}
         viewControl={<div ref={viewSwitch}>{viewControl}</div>}
@@ -1024,7 +1077,6 @@ function ProgressionSubjectHeader({
             state={{
               atlasProgressionResultsVisit: crypto.randomUUID(),
               atlasProgressionResultsOrigin: resultsOrigin,
-              atlasProgressionResultsMode: mode,
             }}
             resetScroll={false}
             ref={breadcrumb}

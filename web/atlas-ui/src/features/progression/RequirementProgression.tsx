@@ -23,7 +23,7 @@ import {
 import { LoadingStatus } from "../../shared/ui/LoadingStatus";
 import {
   ProgressionReadLink,
-  ProgressionRelationshipTitle,
+  ProgressionRelationshipIdentity,
 } from "../../shared/records/ProgressionRelationship";
 import {
   ProgressionModeControl,
@@ -47,7 +47,6 @@ import {
   progressionVisitKey,
 } from "../../shared/records/progressionVisit";
 import { useRecordReadingVisit } from "../../shared/records/recordExploreLocation";
-import { recordNavigationIdentity } from "../../shared/records/recordNavigationIdentity";
 import { useReferenceRecordNavigation } from "../../shared/records/ReferenceHelp";
 import {
   progressionNeedsReload,
@@ -295,7 +294,6 @@ function Connections({
             node={neighbor}
             detail={repeated ? undefined : accessLabel(route)}
             notes={route.notes}
-            source={route.evidence ?? undefined}
           />
         ))}
         {dependents.map((entry) => (
@@ -337,18 +335,15 @@ function Connections({
 function ReadRecord({
   navigation,
   label,
-  evidence,
 }: {
   navigation: RecordNavigationView;
   label: string;
-  evidence?: boolean;
 }) {
   const onReference = useReferenceRecordNavigation();
   return (
     <ProgressionReadLink
       navigation={navigation}
       label={label}
-      evidence={evidence}
       onClick={(event) => {
         if (!onReference || !isPrimaryActivation(event)) return;
         event.preventDefault();
@@ -362,50 +357,30 @@ function ConnectionRecord({
   node,
   detail,
   notes,
-  source,
 }: {
   node: ProgressionGraphNodeView;
   detail?: string;
   notes?: string[];
-  source?: RecordNavigationView;
 }) {
-  const read = node.navigation;
-  const distinctSource =
-    source &&
-    (!read ||
-      recordNavigationIdentity(source.record_key, source) !==
-        recordNavigationIdentity(read.record_key, read));
   const metadata = [
     node.level != null ? `Level ${node.level}` : undefined,
     detail,
   ].filter(Boolean);
   return (
     <li className="record-progression__relation">
-      <div className="record-progression__identity">
-        <ProgressionRelationshipTitle
-          actions={
-            <>
-              {read && <ReadRecord navigation={read} label={`Read ${node.label}`} />}
-              {distinctSource && (
-                <ReadRecord
-                  navigation={source}
-                  label={`Read source for ${node.label}`}
-                  evidence
-                />
-              )}
-            </>
-          }
-        >
+      <ProgressionRelationshipIdentity
+        title={
           <ProgressionSubjectLink subject={node.subject} label={node.label}>
             {node.label}
           </ProgressionSubjectLink>
-        </ProgressionRelationshipTitle>
-        {(metadata.length > 0 || Boolean(notes?.length)) && (
-          <div className="record-progression__meta">
-            {[...metadata, ...(notes ?? [])].join(" · ")}
-          </div>
-        )}
-      </div>
+        }
+        actions={
+          node.navigation && (
+            <ReadRecord navigation={node.navigation} label={`Read ${node.label}`} />
+          )
+        }
+        metadata={[...metadata, ...(notes ?? [])].join(" · ")}
+      />
     </li>
   );
 }
@@ -422,22 +397,20 @@ function DependentRecord({ entry }: { entry: ProgressionEntryView }) {
     entry.witnesses.every((witness) => witness.alternative);
   return (
     <li className="record-progression__relation">
-      <div className="record-progression__identity">
-        <ProgressionRelationshipTitle
-          actions={
-            <ReadRecord navigation={entry.navigation} label={`Read ${entry.title}`} />
-          }
-        >
+      <ProgressionRelationshipIdentity
+        title={
           <ProgressionSubjectLink
             subject={{ kind: "record", record_key: entry.navigation.record_key }}
             label={entry.title}
           >
             {entry.title}
           </ProgressionSubjectLink>
-        </ProgressionRelationshipTitle>
-        {entry.level != null && (
-          <div className="record-progression__meta">Level {entry.level}</div>
-        )}
+        }
+        actions={
+          <ReadRecord navigation={entry.navigation} label={`Read ${entry.title}`} />
+        }
+        metadata={entry.level != null ? `Level ${entry.level}` : undefined}
+      >
         {conditions.length > 0 && (
           <div className="record-progression__meta">
             <strong>{others ? "Also requires" : "Prerequisites"}</strong>{" "}
@@ -461,7 +434,7 @@ function DependentRecord({ entry }: { entry: ProgressionEntryView }) {
         {alternative && (
           <div className="record-progression__meta">Alternative prerequisite</div>
         )}
-      </div>
+      </ProgressionRelationshipIdentity>
     </li>
   );
 }

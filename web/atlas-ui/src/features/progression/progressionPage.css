@@ -33,15 +33,25 @@
 
 .progression-page > .directory-header {
   flex: none;
+  inline-size: min(100%, 96rem);
+  margin-inline: auto;
 }
 
 .progression-page__detail {
+  --progression-list-width: var(--document-measure);
   container: progression-detail / inline-size;
   display: flex;
   flex-direction: column;
   gap: var(--space-group);
-  min-inline-size: 0;
   min-block-size: 0;
+  min-inline-size: 0;
+}
+
+.progression-page__detail:has(
+  .record-progression__family-layout[data-paired="true"],
+  .record-progression__ancestry-layout[data-paired="true"]
+) {
+  --progression-list-width: 72rem;
 }
 
 .progression-page__main {
@@ -49,6 +59,17 @@
   min-inline-size: 0;
   min-block-size: 0;
   overflow: auto;
+}
+
+.progression-page__detail[data-mode="list"] > .progression-page__main {
+  scrollbar-gutter: stable both-edges;
+  padding-block: var(--space-group) var(--space-section);
+}
+
+.progression-page__detail[data-mode="list"]
+  :is(.progression-page__subject, .record-progression__view > .record-progression) {
+  inline-size: min(100%, var(--progression-list-width));
+  margin-inline: auto;
 }
 
 .progression-page__main:has(
@@ -74,7 +95,9 @@
   align-items: center;
   justify-content: space-between;
   flex-wrap: wrap;
-  gap: var(--space-control);
+  gap: var(--space-control) var(--space-group);
+  padding-block-end: var(--space-control);
+  border-block-end: 1px solid var(--line);
 }
 
 .progression-page__subject h1,
@@ -98,6 +121,12 @@
   column-gap: var(--space-group);
 }
 
+@container progression-detail (max-width: 48rem) {
+  .progression-page__subject-actions {
+    inline-size: 100%;
+  }
+}
+
 .progression-preparation-status {
   position: absolute;
   inset-inline-end: 0;
@@ -118,13 +147,22 @@
   gap: var(--space-group);
   flex: 1 1 auto;
   min-block-size: 0;
-  inline-size: min(100%, 72rem);
 }
 
 .progression-finder__controls {
   position: relative;
   display: grid;
   gap: var(--space-control);
+  inline-size: min(100%, 96rem);
+  margin-inline: auto;
+}
+
+.progression-finder__controls
+  > :is(
+    .ant-input-affix-wrapper,
+    .progression-finder__category-caption,
+    .progression-finder__categories
+  ) {
   max-inline-size: 44rem;
 }
 
@@ -152,7 +190,13 @@
   min-block-size: 0;
   overflow: auto;
   padding: 0 var(--space-micro) var(--space-control);
-  margin-inline: calc(-1 * var(--space-micro));
+  scrollbar-gutter: stable both-edges;
+}
+
+.progression-finder__results
+  > :is(.progression-directory, .progression-finder__matches) {
+  inline-size: min(100%, 96rem);
+  margin-inline: auto;
 }
 
 .progression-finder__matches {
@@ -271,7 +315,7 @@
 
 .progression-directory__entries {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(min(100%, 14rem), 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 17rem), 1fr));
   column-gap: var(--space-group);
 }
 
@@ -282,7 +326,7 @@
   column-gap: var(--space-control);
   row-gap: var(--space-micro);
   min-inline-size: 0;
-  padding-block: var(--space-micro);
+  padding-block: var(--space-control);
   border-block-start: 1px solid var(--line);
 }
 
@@ -370,4 +414,65 @@
   display: flex;
   flex-wrap: wrap;
   column-gap: var(--space-control);
+}
+
+.progression-page .record-progression__archetype-level {
+  gap: var(--space-micro) var(--space-group);
+}
+
+@container progression-detail (min-width: 32rem) {
+  .progression-page .record-progression__archetype-level:has(> h3) {
+    grid-template-columns: 5rem minmax(0, 1fr);
+    align-items: start;
+  }
+
+  .progression-page .record-progression__archetype-level > h3 {
+    padding-block: var(--space-control);
+  }
+
+  .progression-page .record-progression__archetype-level:has(> h3) > :not(h3) {
+    grid-column: 2;
+  }
+}
+
+.progression-page .record-progression__requirements > li + li {
+  margin-block-start: var(--space-micro);
+}
+
+.progression-page .record-progression__requirements .record-progression__relation {
+  min-block-size: 0;
+}
+
+.progression-page .record-progression__skill-training {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: var(--space-micro) var(--space-group);
+}
+
+.progression-page .record-progression__skill-training h3 {
+  color: var(--muted);
+  font-size: 1em;
+}
+
+.progression-page .record-progression__skill-training ul {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-micro) var(--space-control);
+}
+
+.progression-page .record-progression__skill-training li:not(:last-child)::after {
+  content: ",";
+}
+
+.progression-page .record-progression__skill-training li > a {
+  display: inline-flex;
+  align-items: center;
+  min-block-size: 24px;
+}
+
+@media (pointer: coarse) {
+  .progression-page .record-progression__skill-training li > a {
+    min-block-size: 44px;
+  }
 }

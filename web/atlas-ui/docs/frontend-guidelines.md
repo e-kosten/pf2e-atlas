@@ -1452,6 +1452,19 @@ can restore it. A live same-address drawer keeps the graph on its originating
 visit. Primary full-page links return to that exact graph entry before opening
 the typed destination, so Back returns to the graph with the drawer closed.
 
+Standalone Progression uses the contextual Drawer for both directory and
+subject rules links. An ordinary activation keeps the current finder or
+subject in place. Native links still open the exact journal page. In the full
+journal reader, show the document and its outline in their settled frame
+after the cold read has resolved.
+
+Within the loaded Atlas tab, a successful switch to List or Graph sets the
+default for the next selection from Results. The switch works after browser
+Back as well as after the Results breadcrumb. A full reload starts with List.
+Existing subject visits and explicit links carry their own presentation. Keep
+the switch and subject controls above the scrolling body, and center short
+Lists within the wider workspace while the Graph uses its available width.
+
 Progression keeps a bounded bookmark for each recent tab visit. A return keeps
 the visit's mode, graph and inspector state while compatible branch reads reload.
 After Router restores the page scroll, the progression view restores the saved

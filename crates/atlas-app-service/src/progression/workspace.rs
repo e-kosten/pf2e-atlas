@@ -1,7 +1,7 @@
 //! Direct reads for the progression finder and requirement-rooted workspace.
 use super::{
     PAGE_SIZE, RequirementLabel, directory, finder_requirement_labels, graph, navigation,
-    record_title,
+    record_title, skill_name,
 };
 use crate::{AppServiceError, AppServiceResult, AtlasAppService, ReadExecutionContext};
 use atlas_app_model::{
@@ -323,13 +323,6 @@ const RANKS: [ProficiencyRank; 4] = [
     ProficiencyRank::Master,
     ProficiencyRank::Legendary,
 ];
-
-fn skill_name(skill: &ProficiencySubject) -> &str {
-    match skill {
-        ProficiencySubject::Skill { name } | ProficiencySubject::Lore { name } => name,
-        _ => "",
-    }
-}
 
 fn rank_index(rank: ProficiencyRank) -> usize {
     RANKS

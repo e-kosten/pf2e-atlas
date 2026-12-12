@@ -70,6 +70,58 @@ test("journal page widens only when its outline fits beside the text", async ({
   expect(innerWidth).toBeCloseTo(text.width, 0);
 });
 
+test("an outlined archetype journal starts at its final document width", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1920, height: 1000 });
+  await page.goto("/characters/progression?browse=archetypes");
+  const href = await page
+    .getByRole("link", { name: "Read Medic archetype rules", exact: true })
+    .getAttribute("href");
+  expect(href).toBeTruthy();
+
+  const release = Promise.withResolvers<void>();
+  await page.route("**/api/records/detail", async (route) => {
+    await release.promise;
+    await route.continue();
+  });
+
+  await page.addInitScript(() => {
+    const widths: number[] = [];
+    Object.assign(window, { journalDocumentWidths: widths });
+    const started = performance.now();
+    function frame() {
+      const pane = document.querySelector(".record-view__pane--document");
+      if (pane) widths.push(Math.round(pane.getBoundingClientRect().width));
+      if (performance.now() - started < 10_000) requestAnimationFrame(frame);
+    }
+    requestAnimationFrame(frame);
+  });
+  try {
+    await page.goto(href!, { waitUntil: "domcontentloaded" });
+    await expect(page.getByRole("status", { name: "Loading record…" })).toBeVisible();
+    await expect(page.locator(".record-view__pane--document")).toHaveCount(0);
+  } finally {
+    release.resolve();
+  }
+
+  const outline = page.getByRole("navigation", { name: "On this page" });
+  await expect(outline).toBeVisible();
+  await expect
+    .poll(() =>
+      page.evaluate(() => {
+        const widths = (window as Window & { journalDocumentWidths: number[] })
+          .journalDocumentWidths;
+        return (
+          widths.length >= 2 &&
+          widths[0] > 900 &&
+          Math.max(...widths) - Math.min(...widths) <= 1
+        );
+      }),
+    )
+    .toBe(true);
+});
+
 test("Claim Corpse names effect choices across separate paragraphs", async ({
   page,
 }) => {
