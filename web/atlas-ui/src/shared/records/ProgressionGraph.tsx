@@ -7,7 +7,6 @@ import {
   Info,
   LocateFixed,
   Maximize2,
-  PanelBottom,
   RotateCw,
 } from "lucide-react";
 import {
@@ -135,7 +134,7 @@ type GraphProps = {
   onReference?: RecordReferenceHandler;
   onReload?: () => void;
   reloadLabel?: string;
-  onList: () => void;
+  onList: (event: MouseEvent<HTMLElement>) => void;
   onFollow: (snapshot: GraphVisitSnapshot) => void;
   onPrepared?: (error?: unknown, retry?: () => void) => void;
 };
@@ -887,6 +886,14 @@ function GraphWorkspace({
             <span role="status">{layoutFeedback}</span>
           </div>
           <div className="progression-graph__toolbar-actions">
+            <Button
+              ref={inspectorButton}
+              type="link"
+              className="progression-graph__inspector-jump"
+              onClick={() => showInspector()}
+            >
+              Jump to details
+            </Button>
             <PaneIconButton
               ref={relayoutButton}
               label="Re-layout"
@@ -897,15 +904,6 @@ function GraphWorkspace({
               onClick={() => {
                 if (!layoutPending) requestLayout();
               }}
-            />
-            <PaneIconButton
-              ref={inspectorButton}
-              className="progression-graph__inspector-jump"
-              label={relationship ? "Connection details" : "Selected entry"}
-              icon={<PanelBottom size={16} aria-hidden="true" />}
-              tooltip={showTooltips}
-              onFocusCapture={ignorePointerFocusForTooltip}
-              onClick={() => showInspector()}
             />
             {!placement.fullscreen && (
               <PaneIconButton
@@ -1228,7 +1226,14 @@ function GraphWorkspace({
   );
 
   return (
-    <section className="progression-graph" aria-label="Progression graph">
+    <section
+      className={
+        workspace
+          ? "progression-graph progression-graph--workspace"
+          : "progression-graph"
+      }
+      aria-label="Progression graph"
+    >
       <div
         className="progression-graph__body"
         ref={placement.fullscreen ? undefined : activeBody}

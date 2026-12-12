@@ -39,9 +39,10 @@
 
 .progression-page__detail {
   --progression-list-width: var(--document-measure);
-  container: progression-subject / inline-size;
+  container: progression-detail / inline-size;
   display: flex;
   flex-direction: column;
+  gap: var(--space-group);
   min-block-size: 0;
   min-inline-size: 0;
 }
@@ -54,10 +55,8 @@
 }
 
 .progression-page__main {
-  container: progression-detail / inline-size;
-  display: flex;
-  flex-direction: column;
   flex: 1 1 auto;
+  min-inline-size: 0;
   min-block-size: 0;
   overflow: auto;
   scrollbar-gutter: stable both-edges;
@@ -72,8 +71,9 @@
 
 .progression-page__subject {
   position: relative;
-  flex-shrink: 0;
+  z-index: 2;
   display: flex;
+  flex: none;
   align-items: center;
   justify-content: space-between;
   flex-wrap: wrap;
@@ -93,11 +93,17 @@
   line-height: 1.2;
 }
 
-.action-group.progression-page__view-actions {
-  flex-wrap: nowrap;
+.progression-page__identity {
+  flex: 1 1 16rem;
+  min-inline-size: 0;
+  overflow-wrap: anywhere;
 }
 
-@container progression-subject (max-width: 48rem) {
+.progression-page__subject-actions {
+  column-gap: var(--space-group);
+}
+
+@container progression-detail (max-width: 48rem) {
   .progression-page__subject-actions {
     inline-size: 100%;
   }
@@ -134,8 +140,25 @@
 }
 
 .progression-finder__controls
-  > :is(.ant-input-affix-wrapper, .progression-finder__categories) {
+  > :is(
+    .ant-input-affix-wrapper,
+    .progression-finder__category-caption,
+    .progression-finder__categories
+  ) {
   max-inline-size: 44rem;
+}
+
+.progression-finder__category-caption {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: var(--space-micro) var(--space-control);
+  color: var(--muted);
+  font-size: var(--font-size-small);
+}
+
+.progression-finder__category-caption [aria-hidden="true"] {
+  visibility: hidden;
 }
 
 .progression-finder__categories,
@@ -212,6 +235,7 @@
   display: grid;
   gap: var(--space-group);
   grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: start;
   inline-size: min(100%, 72rem);
 }
 

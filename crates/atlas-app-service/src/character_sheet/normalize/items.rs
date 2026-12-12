@@ -10,7 +10,7 @@ use crate::{
         owned::Placement,
         progression, strikes, value,
     },
-    pathbuilder_sheet::{CasterSource, ImportedCaster, ImportedEquipment, PathbuilderSheet},
+    pathbuilder_sheet::{CasterSource, ImportedCaster, PathbuilderSheet},
 };
 use atlas_app_model::{SheetFactRole, SheetFactView, SheetRowView};
 use atlas_domain::{RecordKey, normalize_record_name};
@@ -351,19 +351,12 @@ impl<'a> Items<'a> {
             }
         }
         for (index, item) in indexed_values(&sheet.equipment) {
-            let (label, amount, container, invested) = match item {
-                ImportedEquipment::InContainer(label, amount, container, invested) => {
-                    (label, *amount, Some(container_id(container)), invested)
-                }
-                ImportedEquipment::Uncontained(label, amount, invested) => {
-                    (label, *amount, None, invested)
-                }
-            };
+            let (label, amount, container, invested) = item.parts();
             let mut entry = ImportOccurrence::new(format!("gear-{index}"), label);
             entry.placement = Placement::Gear;
-            entry.facts = inventory::gear_facts(amount, invested);
+            entry.facts = inventory::gear_facts(amount, invested.unwrap_or_default());
             entry.record_key = self.find(label, GEAR)?;
-            entry.parent = container;
+            entry.parent = container.map(container_id);
             let mut system = quantity(Some(amount));
             let family = self.family(&entry);
             if family == Some("kit") {
@@ -372,9 +365,9 @@ impl<'a> Items<'a> {
                     .retain(|fact| fact.role != Some(SheetFactRole::Quantity));
             }
             if matches!(family, Some("armor" | "equipment" | "weapon")) {
-                let investment = match invested.as_str() {
-                    "Invested" => Some(true),
-                    "Not Invested" => Some(false),
+                let investment = match invested {
+                    Some("Invested") => Some(true),
+                    Some("Not Invested") => Some(false),
                     _ => None,
                 };
                 if let Some(investment) = investment {

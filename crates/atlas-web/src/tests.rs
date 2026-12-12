@@ -2210,6 +2210,12 @@ async fn search_recovery_clears_filters_only_for_an_excluded_exact_match() {
         ),
         ("Alternate 0", fire.clone(), json!({"kind":"clear_filters"})),
         (
+            r#""Alternate 0""#,
+            fire.clone(),
+            json!({"kind":"clear_filters"}),
+        ),
+        ("Bremble", spell.clone(), json!(null)),
+        (
             "Bremble",
             fire.clone(),
             json!({"kind":"spelling","queries":["Bramble"]}),
@@ -3272,6 +3278,21 @@ async fn progression_transport_checks_root_and_generation() {
         view["result"]["page"]["links"][0]["neighbor"]["label"],
         "Expert in Medicine"
     );
+
+    for (offset, expected) in [(100, StatusCode::OK), (12, StatusCode::BAD_REQUEST)] {
+        let (status, view) = fixture
+            .json(
+                Method::POST,
+                "/api/progression/subject",
+                Some(json!({
+                    "key": trained_medicine,
+                    "artifact_generation": generation,
+                    "read": {"kind":"connections", "direction":"outgoing", "offset": offset}
+                })),
+            )
+            .await;
+        assert_eq!(status, expected, "{view}");
+    }
 
     for (key, generation, read, expected) in [
         (

@@ -1898,13 +1898,13 @@ fn character_sheet_review_preserves_occurrences_and_detects_same_count_changes()
     assert_eq!(skills.rows.len(), 16);
     assert_eq!(skills.rows[0].label, "Acrobatics");
     assert_eq!(stat_row("Academia Lore").label, "Academia Lore");
-    assert_eq!(stat_row("Acrobatics").summary_value.as_deref(), Some("+2"));
+    assert_eq!(stat_row("Acrobatics").summary_value, None);
     assert_eq!(fact("Acrobatics", "Rank"), Some("Unavailable"));
     assert_eq!(stat_row("Athletics").summary_value.as_deref(), Some("-1"));
     assert_eq!(fact("Athletics", "Rank"), Some("Untrained"));
     assert_eq!(fact("Athletics", "Strength modifier"), Some("-1"));
-    assert_eq!(fact("Athletics", "Proficiency"), None);
-    assert_eq!(fact("Athletics", "Base modifier"), None);
+    assert_eq!(fact("Athletics", "Proficiency"), Some("+0"));
+    assert_eq!(fact("Athletics", "Base modifier"), Some("-1"));
     assert!(
         !stats
             .iter()
@@ -1917,7 +1917,20 @@ fn character_sheet_review_preserves_occurrences_and_detects_same_count_changes()
     assert_eq!(stat_row("Arcana").summary_value.as_deref(), Some("+15"));
     assert_eq!(fact("Arcana", "Base modifier"), Some("+15"));
     assert_eq!(fact("Arcana", "Intelligence modifier"), Some("+4"));
-    assert_eq!(fact("Arcana", "Item Bonus"), Some("+1"));
+    assert_eq!(fact("Arcana", "Total modifier"), Some("+15"));
+    let reported = sheet
+        .sections
+        .iter()
+        .flat_map(|section| &section.groups)
+        .find(|group| group.label == "Pathbuilder reported modifiers")
+        .unwrap();
+    let arcana = reported
+        .rows
+        .iter()
+        .find(|row| row.label == "Arcana")
+        .unwrap();
+    assert_eq!(arcana.facts[0].label, "Item Bonus");
+    assert_eq!(arcana.facts[0].value, "+1");
     assert_eq!(fact("AC", "Shield bonus"), None);
     assert!(stats.iter().all(|row| row.label != "Class DC"));
     assert_eq!(

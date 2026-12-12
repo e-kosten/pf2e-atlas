@@ -28,6 +28,7 @@ import { RecordProvenanceAction } from "./RecordProvenanceAction";
 import type { MouseEvent, ReactNode, Ref } from "react";
 import { Button, Collapse, ConfigProvider } from "antd";
 import type {
+  ArchetypeHeaderLinkView,
   NamedCreatureLinksView,
   RecordTitleLinkView,
   PreparedContentFieldView,
@@ -82,7 +83,9 @@ export function ContentFields({
   documentNavigation = false,
   sectionLanding,
   passageFocus,
+  archetypeLink,
 }: {
+  archetypeLink?: ArchetypeHeaderLinkView;
   documentNavigation?: boolean;
   sectionLanding?: string;
   passageFocus?: JournalPassageFocus;
@@ -169,6 +172,12 @@ export function ContentFields({
               documentNavigation={documentNavigation}
               sectionLanding={sectionLanding}
               passageFocus={field.role === "description" ? passageFocus : undefined}
+              omitTerminalReference={
+                archetypeLink &&
+                JSON.stringify(archetypeLink.source) === JSON.stringify(field.locator)
+                  ? archetypeLink.ordinal
+                  : undefined
+              }
               relationships={relationships}
               onReference={onReference}
             />
@@ -274,6 +283,7 @@ function NamedCreatureLinkRows({
 export function RecordIdentity({
   identity,
   classFeatureClass,
+  archetypeLink,
   equipmentFamily,
   creatureFamily,
   canonicalRecord,
@@ -300,6 +310,7 @@ export function RecordIdentity({
 }: {
   identity?: RecordSummaryView;
   classFeatureClass?: RecordTitleLinkView;
+  archetypeLink?: ArchetypeHeaderLinkView;
   equipmentFamily?: EquipmentFamilyReferenceView;
   creatureFamily?: CreatureFamilyView;
   canonicalRecord?: RecordTitleLinkView;
@@ -330,6 +341,7 @@ export function RecordIdentity({
 }) {
   const atlasRouter = useAtlasRouter();
   const referenceNavigation = useReferenceRecordNavigation();
+  const openIdentityReference = onIdentityReference ?? referenceNavigation;
   const source = identity?.publication?.trim();
   const scenario = identity?.creature_display;
   const scenarioContext = scenario?.scenario_context;
@@ -461,6 +473,28 @@ export function RecordIdentity({
               );
             }}
           />
+          {archetypeLink && (
+            <p className="record-reference__family">
+              Archetype:{" "}
+              <AtlasLink
+                {...recordDestination({
+                  recordKey: archetypeLink.navigation.record_key,
+                  selection: archetypeLink.navigation,
+                })}
+                onClick={(event) => {
+                  if (!openIdentityReference || !isPrimaryActivation(event)) return;
+                  event.preventDefault();
+                  openIdentityReference(
+                    archetypeLink.navigation.record_key,
+                    event.currentTarget,
+                    archetypeLink.navigation,
+                  );
+                }}
+              >
+                {archetypeLink.label}
+              </AtlasLink>
+            </p>
+          )}
           {showSource && (
             <p className="muted record-reference__source">
               Source: <span>{source}</span>
@@ -603,6 +637,7 @@ export function RecordPresentationIdentity({
       showOwnerReturn={showOwnerReturn}
       identity={presentation?.identity}
       classFeatureClass={presentation?.class_feature_class}
+      archetypeLink={presentation?.archetype_link}
       equipmentFamily={equipmentFamily}
       creatureFamily={creatureFamily}
       canonicalRecord={canonicalRecord}
@@ -769,6 +804,9 @@ export function RecordPresentation({
         {showInlineTitle && <h3>{inlineTitle}</h3>}
         <ContentFields
           fields={flavorFields}
+          archetypeLink={
+            !hideIdentity || identityInHost ? presentation.archetype_link : undefined
+          }
           progressionLinks={progressionLinks}
           showProgression={showProgression}
           introduction={

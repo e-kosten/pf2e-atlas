@@ -12,6 +12,7 @@ pub(super) enum Op {
 pub(super) enum Function {
     Ceil,
     Floor,
+    Clamp,
     Min,
     Max,
     Resolve,
@@ -85,6 +86,7 @@ impl Expr {
                     Self::Number(match function {
                         Function::Ceil => numbers[0].ceil(),
                         Function::Floor => numbers[0].floor(),
+                        Function::Clamp => numbers[0].max(numbers[1]).min(numbers[2]),
                         Function::Resolve => numbers[0],
                         Function::Min => numbers.into_iter().reduce(f64::min)?,
                         Function::Max => numbers.into_iter().reduce(f64::max)?,
@@ -153,6 +155,12 @@ impl Expr {
                 format!("{} (rounded down)", a[0].grouped(context))
             }
             Self::Call(Function::Resolve, a) => a[0].description(context),
+            Self::Call(Function::Clamp, a) => format!(
+                "{} (minimum {}, maximum {})",
+                a[0].description(context),
+                a[1].description(context),
+                a[2].description(context)
+            ),
             Self::Call(f, arguments) => {
                 if arguments.len() == 2
                     && let Self::Number(n) = arguments[0]
@@ -295,6 +303,7 @@ impl Parser<'_> {
             let function = match &self.input[start..self.index] {
                 b"ceil" => Function::Ceil,
                 b"floor" => Function::Floor,
+                b"clamp" => Function::Clamp,
                 b"min" => Function::Min,
                 b"max" => Function::Max,
                 b"resolve" => Function::Resolve,
@@ -310,9 +319,12 @@ impl Parser<'_> {
                 }
                 args.push(self.expression(0, depth + 1)?);
             }
-            if !self.take(b')')
-                || (!matches!(function, Function::Min | Function::Max) && args.len() != 1)
-            {
+            let valid_arity = match function {
+                Function::Min | Function::Max => true,
+                Function::Clamp => args.len() == 3,
+                _ => args.len() == 1,
+            };
+            if !self.take(b')') || !valid_arity {
                 return None;
             }
             Expr::Call(function, args)

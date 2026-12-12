@@ -119,6 +119,48 @@ impl<'a> ItemSourceView<'a> {
             _ => None,
         }
     }
+    pub fn compendium_source(self) -> SourceFieldView<'a, &'a String> {
+        super::nodes::item_fields!(
+            self,
+            source,
+            SourceFieldView::from(&source._stats).and_then(|s| (&s.compendium_source).into())
+        )
+    }
+
+    pub fn granted_by_id(self) -> SourceFieldView<'a, &'a String> {
+        super::nodes::item_fields!(
+            self,
+            source,
+            SourceFieldView::from(&source.flags)
+                .and_then(
+                    |flags| match flags.entries.iter().find(|(key, _)| key == "pf2e") {
+                        Some((_, flags)) => SourceFieldView::Value(flags),
+                        None => SourceFieldView::Missing,
+                    }
+                )
+                .and_then(|flags| (&flags.granted_by).into())
+                .and_then(|grant| (&grant.id).into())
+        )
+    }
+
+    pub fn has_applied_grant(self, owned_id: &str, flag: Option<&str>) -> bool {
+        super::nodes::item_fields!(self, source, {
+            let Some((_, flags)) = source
+                .flags
+                .as_value()
+                .and_then(|flags| flags.entries.iter().find(|(key, _)| key == "pf2e"))
+            else {
+                return false;
+            };
+            flags.item_grants.as_value().is_some_and(|grants| {
+                grants.entries.iter().any(|(key, grant)| {
+                    flag.is_none_or(|flag| flag == key)
+                        && grant.id.as_value().is_some_and(|id| id == owned_id)
+                })
+            })
+        })
+    }
+
     /// Explicit core provenance in the declared open flag namespace.
     pub fn core_source_id(self) -> SourceFieldView<'a, &'a String> {
         use atlas_foundry_model::SourceValue;

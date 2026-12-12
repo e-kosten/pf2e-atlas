@@ -91,7 +91,9 @@ export function PreparedContent({
   documentNavigation = false,
   sectionLanding,
   passageFocus,
+  omitTerminalReference,
 }: {
+  omitTerminalReference?: number;
   documentNavigation?: boolean;
   sectionLanding?: string;
   passageFocus?: JournalPassageFocus;
@@ -136,6 +138,7 @@ export function PreparedContent({
           : undefined
       }
       passageFocus={passageFocus}
+      omitTerminalReference={omitTerminalReference}
       references={references}
       onReference={onReference}
     />
@@ -151,7 +154,9 @@ export function PreparedContentBody({
   ruleTagHelp,
   sourceFingerprint,
   passageFocus,
+  omitTerminalReference,
 }: {
+  omitTerminalReference?: number;
   sourceLocation?: SourceContentLocation;
   sourceFingerprint?: string | null;
   passageFocus?: JournalPassageFocus;
@@ -213,14 +218,17 @@ export function PreparedContentBody({
     (...args) => referenceHandler.current(...args),
     [],
   );
+  // Source and passage selection depend on the original paragraph topology.
+  const omittedReference =
+    sourceSelection || passageFocus ? undefined : omitTerminalReference;
   const readingHtml = useMemo(
     () =>
       sourceHtml !== undefined
         ? prepareReadingHtml(sourceHtml)
         : body.kind === "html"
-          ? prepareReadingHtml(body.html)
+          ? prepareReadingHtml(body.html, omittedReference)
           : "",
-    [body, sourceHtml],
+    [body, sourceHtml, omittedReference],
   );
   const documentIdentity = documentNavigation?.identity;
   const prepared = useMemo(

@@ -83,7 +83,7 @@ mod tests {
 }
 
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
-#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
 pub struct OwnedContentLocator {
     pub collection: String,
     pub identity: OwnedContentIdentity,
@@ -106,7 +106,7 @@ impl OwnedContentLocator {
 }
 
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
-#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
 pub enum OwnedContentIdentity {
     /// A source ID whose validity and uniqueness were checked by the caller.
     #[serde(rename = "Stable")]

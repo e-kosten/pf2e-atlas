@@ -433,26 +433,21 @@ fn prepare_hp_sources(
     pending: &[atlas_local_state::SavedPendingConsequence],
 ) -> AppServiceResult<std::collections::BTreeMap<String, rules::source_conditions::SourceConditions>>
 {
-    let mut sources = std::collections::BTreeMap::new();
-    for saved in pending {
-        let PendingConsequence::HpLifecycle {
-            participant_key, ..
-        } = &saved.consequence
-        else {
-            continue;
-        };
-        if !sources.contains_key(participant_key)
-            && let Some(participant) = participants
-                .iter()
-                .find(|p| &p.participant_key == participant_key)
-        {
-            sources.insert(
-                participant_key.clone(),
-                workflow::condition_sources_context(service, participant)?.0,
-            );
-        }
-    }
-    Ok(sources)
+    let subjects = pending
+        .iter()
+        .filter_map(|saved| match &saved.consequence {
+            PendingConsequence::HpLifecycle {
+                participant_key, ..
+            } => Some(participant_key.as_str()),
+            _ => None,
+        })
+        .collect::<std::collections::BTreeSet<_>>();
+    super::hydration::read_condition_subjects(
+        service,
+        participants
+            .iter()
+            .filter(|participant| subjects.contains(participant.participant_key.as_str())),
+    )
 }
 
 fn pending_hp_participant(pending: &PendingConsequence) -> Option<&str> {

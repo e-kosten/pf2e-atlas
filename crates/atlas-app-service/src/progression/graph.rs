@@ -23,6 +23,8 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use ProgressionGraphSubject::{Record, Requirement};
 
+pub(super) const REQUIREMENT_PAGE_SIZE: usize = 100;
+
 fn directions(direction: ProgressionPathDirection) -> SourceRelationshipDirection {
     match direction {
         ProgressionPathDirection::Incoming => SourceRelationshipDirection::Incoming,
@@ -293,10 +295,19 @@ fn subject_paths(
 ) -> AppServiceResult<ProgressionGraphPageView> {
     let mut response = ProgressionGraphPageView::default();
     let rank = skill_rank(key);
+    let rank_change = rank
+        .as_ref()
+        .filter(|_| scope.is_none_or(|scope| scope == Scope::RankChanges))
+        .and_then(|(subject, rank)| rank_step(*rank, direction).map(|step| (subject, step)));
+    // Reserve a place for the rank change in the first page's row budget.
+    let rank_rows = usize::from(rank_change.is_some());
+    let first_rank_row = if offset == 0 { rank_rows } else { 0 };
+    let page_size = REQUIREMENT_PAGE_SIZE - first_rank_row;
+    let record_offset = offset.saturating_sub(rank_rows);
     if direction == ProgressionPathDirection::Outgoing
         && scope.is_none_or(|scope| scope == Scope::Requirements)
     {
-        let dependents = retrieval.read_subject_dependents(key, offset, PAGE_SIZE)?;
+        let dependents = retrieval.read_subject_dependents(key, record_offset, page_size)?;
         let projected = project_matched_page(
             retrieval,
             dependents
@@ -304,7 +315,7 @@ fn subject_paths(
                 .into_iter()
                 .map(|entry| (entry.record_key, entry.leaf_paths))
                 .collect(),
-            offset,
+            offset + first_rank_row,
             dependents.has_more,
             Some(key),
         )?;
@@ -325,12 +336,19 @@ fn subject_paths(
                 ));
             }
         }
-        if offset == 0
-            && scope.is_none_or(|scope| scope == Scope::CompanionAccess)
+        if scope.is_none_or(|scope| scope == Scope::CompanionAccess)
             && let Some(capability) = companion_capability(key)
         {
             for acquisition in companion_acquisition(retrieval, BTreeSet::from([capability]))? {
-                for provider in acquisition.providers {
+                if acquisition.providers.len() > offset + page_size {
+                    response.next_offset = Some(offset + page_size);
+                }
+                for provider in acquisition
+                    .providers
+                    .into_iter()
+                    .skip(offset)
+                    .take(page_size)
+                {
                     let record = &provider.record;
                     response.links.push(companion_link(
                         retrieval,
@@ -349,9 +367,10 @@ fn subject_paths(
             }
         }
         if rank.is_some() && scope.is_none_or(|scope| scope == Scope::SkillGrants) {
-            let grants = retrieval.read_skill_grant_paths(None, Some(key), offset, PAGE_SIZE)?;
+            let grants =
+                retrieval.read_skill_grant_paths(None, Some(key), record_offset, page_size)?;
             if grants.has_more {
-                response.next_offset = Some(offset + PAGE_SIZE);
+                response.next_offset = Some(offset + REQUIREMENT_PAGE_SIZE);
             }
             let records = summaries(retrieval, grants.entries.iter().map(|grant| &grant.record))?;
             for grant in grants.entries {
@@ -371,14 +390,12 @@ fn subject_paths(
     }
 
     if offset == 0
-        && scope.is_none_or(|scope| scope == Scope::RankChanges)
-        && let Some((subject, rank)) = rank
-        && let Some((adjacent, level)) = rank_step(rank, direction)
+        && let Some((subject, (adjacent, level))) = rank_change
     {
         let adjacent_key =
             skill_rank_subject_key(subject.clone(), adjacent).map_err(invalid_artifact)?;
         response.links.push(link(
-            rank_node(&adjacent_key, &subject, adjacent),
+            rank_node(&adjacent_key, subject, adjacent),
             ProgressionPathAccessKind::RankIncrease,
             "Standard skill increase",
             level,
@@ -601,6 +618,111 @@ mod tests {
     use atlas_record::progression::{ProgressionIndex, prepare};
     use atlas_search::test_support::{input, open_input_fixture, record};
     use serde_json::json;
+
+    #[test]
+    fn requirement_pages_count_rank_changes_and_keep_every_grant_path() {
+        let mut records = (0..101)
+            .map(|n| {
+                let rule = json!({
+                    "key": "ActiveEffectLike", "mode": "upgrade",
+                    "path": "system.skills.medicine.rank", "value": 2
+                });
+                let rules = if n == 0 {
+                    vec![rule.clone(), rule]
+                } else {
+                    vec![rule]
+                };
+                record(
+                    "feats",
+                    "Item",
+                    json!({
+                        "_id": format!("feat{n:012}"), "type": "feat",
+                        "name": format!("Training {n:03}"),
+                        "system": {
+                            "category": "skill",
+                            "prerequisites": {"value":[{"value":"expert in Medicine"}]},
+                            "rules": rules
+                        }
+                    }),
+                )
+            })
+            .collect::<Vec<_>>();
+        let mut index = ProgressionIndex::new().unwrap();
+        for entry in &records {
+            index.insert(&entry.record, &entry.source_path);
+        }
+        for entry in &mut records {
+            entry.progression = prepare(&entry.record, &entry.source_path, &index, &entry.content);
+        }
+        let mut input = input(records, false);
+        input.context.reference_preparation = Some(graph_preparation());
+        let hash = input.context.preparation_sha256().unwrap();
+        for entry in &mut input.records {
+            entry.preparation_context_hash.clone_from(&hash);
+        }
+        let (retrieval, _artifact) = open_input_fixture(input).unwrap();
+        let subject = Requirement {
+            key: skill_rank_subject_key(
+                ProficiencySubject::Skill {
+                    name: "Medicine".into(),
+                },
+                ProficiencyRank::Expert,
+            )
+            .unwrap(),
+        };
+
+        let incoming = page(
+            &retrieval,
+            &subject,
+            ProgressionPathDirection::Incoming,
+            0,
+            None,
+        )
+        .unwrap();
+        assert_eq!(incoming.links.len(), 100);
+        assert_eq!(incoming.links[0].neighbor.label, "Training 000");
+        assert_eq!(incoming.links[1].neighbor.label, "Training 000");
+        assert_ne!(incoming.links[0].route.id, incoming.links[1].route.id);
+        assert_eq!(incoming.links[98].neighbor.label, "Training 097");
+        assert_eq!(incoming.links[99].neighbor.label, "Trained in Medicine");
+        assert_eq!(incoming.next_offset, Some(100));
+        let more = page(
+            &retrieval,
+            &subject,
+            ProgressionPathDirection::Incoming,
+            incoming.next_offset.unwrap(),
+            None,
+        )
+        .unwrap();
+        assert_eq!(more.links.len(), 3);
+        assert_eq!(more.links[0].neighbor.label, "Training 098");
+        assert_eq!(more.next_offset, None);
+
+        let outgoing = page(
+            &retrieval,
+            &subject,
+            ProgressionPathDirection::Outgoing,
+            0,
+            None,
+        )
+        .unwrap();
+        assert_eq!(outgoing.links[0].neighbor.label, "Master in Medicine");
+        assert_eq!(outgoing.dependents.len(), 99);
+        assert_eq!(outgoing.dependents[98].title, "Training 098");
+        assert_eq!(outgoing.next_offset, Some(100));
+        let more = page(
+            &retrieval,
+            &subject,
+            ProgressionPathDirection::Outgoing,
+            outgoing.next_offset.unwrap(),
+            None,
+        )
+        .unwrap();
+        assert!(more.links.is_empty());
+        assert_eq!(more.dependents.len(), 2);
+        assert_eq!(more.dependents[0].title, "Training 099");
+        assert_eq!(more.next_offset, None);
+    }
 
     #[test]
     fn special_companion_access_preserves_the_provider_restriction_in_both_directions() {

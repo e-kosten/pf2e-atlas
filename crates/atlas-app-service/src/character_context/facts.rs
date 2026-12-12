@@ -75,20 +75,18 @@ pub(crate) fn object<const N: usize>(fields: [(&str, Fact); N]) -> Value {
 
 impl FactSource for ImportedEquipment {
     fn fact_value(&self) -> Value {
-        let (name, quantity, container, investment) = match self {
-            Self::InContainer(name, quantity, container, investment) => {
-                (name, quantity, Some(container), investment)
-            }
-            Self::Uncontained(name, quantity, investment) => (name, quantity, None, investment),
-        };
+        let (name, quantity, container, investment) = self.parts();
         object([
-            ("name", present(name.fact_value())),
-            ("quantity", present(quantity.fact_value())),
+            ("name", present(Value::Text(name.into()))),
+            ("quantity", present(Value::Integer(quantity))),
             (
                 "container_id",
-                container.map_or(Fact::Missing, |v| present(v.fact_value())),
+                container.map_or(Fact::Missing, |v| present(Value::Text(v.into()))),
             ),
-            ("investment", present(investment.fact_value())),
+            (
+                "investment",
+                investment.map_or(Fact::Missing, |v| present(Value::Text(v.into()))),
+            ),
         ])
     }
 }

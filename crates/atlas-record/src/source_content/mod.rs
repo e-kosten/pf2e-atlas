@@ -7,8 +7,8 @@
 mod contextual_formula;
 pub use contextual_formula::{
     FormulaContext, FormulaText, contextual_damage_text, contextual_roll_text,
-    describe_contextual_formula, render_contextual_interactions, resolve_contextual_formula,
-    resolved_contextual_damage, resolved_contextual_roll,
+    describe_contextual_formula, evaluate_modifier_formula, render_contextual_interactions,
+    resolve_contextual_formula, resolved_contextual_damage, resolved_contextual_roll,
 };
 mod inline_action;
 mod literal_damage;
@@ -63,8 +63,9 @@ pub use definition_references::{
 
 mod inclusion;
 pub use inclusion::{
-    PreparedHtmlInclusion, PreparedInclusionSourceLink, compose_prepared_inclusions,
-    escape_content_text, prepared_rule_tag_keys, terminal_prepared_reference,
+    PreparedHtmlInclusion, PreparedInclusionSourceLink, TerminalReadingReference,
+    compose_prepared_inclusions, escape_content_text, prepared_rule_tag_keys,
+    terminal_prepared_reference, terminal_reading_reference,
 };
 
 mod reading_metadata;

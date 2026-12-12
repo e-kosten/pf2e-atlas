@@ -11,6 +11,7 @@ mod pregen;
 mod preparation;
 mod proficiencies;
 mod progression;
+mod skill_rules;
 mod source_details;
 mod stats;
 mod strikes;
@@ -137,6 +138,12 @@ fn prepare_sheet(
         })
         .into_iter()
         .collect();
+    let skill_rules = skill_rules::collect(
+        &evidence.items,
+        mechanics.level,
+        evidence.authored,
+        retrieval,
+    )?;
     let mut owned = owned::assemble(
         evidence.items,
         retrieval.map(AtlasRetrievalService::source_fingerprint),
@@ -185,6 +192,7 @@ fn prepare_sheet(
         evidence.import_checks,
         std::mem::take(&mut owned.lore),
         evidence.authored,
+        &skill_rules,
     );
     prepared_checks.defenses = defenses;
     let has_checks = evidence.include_standard_skills
@@ -484,7 +492,9 @@ fn fact_value(label: impl Into<String>, value: impl Display) -> SheetFactView {
         label: label.into(),
         value: value.to_string(),
         display_value: None,
+        note: None,
         role: None,
+        navigation: None,
     }
 }
 

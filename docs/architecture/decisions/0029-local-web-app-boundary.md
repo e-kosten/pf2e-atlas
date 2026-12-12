@@ -74,7 +74,9 @@ The web-enabled CLI launches or attaches to one backend per canonical workspace.
 Each foreground launcher holds a mutually authenticated loopback control
 connection. Browser tabs use the embedded same-origin HTTP application and carry
 no lifecycle credentials. An owner-only discovery file publishes the ready
-endpoint and instance credential. A workspace file lock prevents duplicate
+endpoint and instance credential. Discovery uses the installed Atlas data
+directory independently of the selected workspace. The launcher passes its
+canonical database path to the worker. A workspace file lock prevents duplicate
 backends, and control connection loss handles launcher crashes. The backend
 drains accepted work within a bounded interval after the last owner leaves.
 A required workspace format upgrade acquires the same service lock before
@@ -115,7 +117,10 @@ receipt from the setup child. The child continues semantic preparation under
 the same setup guard. Desktop Settings and the workspace toolbar subscribe
 to the host's setup and update snapshot. The host validates the WebView,
 loopback origin, service instance, current document attachment and job on each
-action. Product documents disallow child frames. Settings displays stored
+action. The desktop product document registry owns attachment, token rotation,
+capabilities and pending Settings intent. Staged setup uses that registry and
+owns the reference status it sends to attached documents. Product documents
+disallow child frames. Settings displays stored
 reference metadata and the bundled source pin. The bundled setup child checks
 the offered workspace identity, published generation and requested
 configuration under setup and publication ownership before updating the

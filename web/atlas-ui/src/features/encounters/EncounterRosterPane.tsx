@@ -397,9 +397,11 @@ export function EncounterRosterPane({
         tabIndex={0}
       >
         {loading ? (
-          <div className="detail-empty">Loading encounter...</div>
+          <p className="encounter-roster__status" role="status">
+            Loading encounter…
+          </p>
         ) : participants.length === 0 ? (
-          <div className="detail-empty">Add a participant or custom turn.</div>
+          <p className="encounter-roster__status">Add a participant or custom turn.</p>
         ) : (
           <DndContext {...sortable.context}>
             <SortableContext

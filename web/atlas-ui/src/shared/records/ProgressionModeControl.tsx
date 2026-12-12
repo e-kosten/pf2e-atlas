@@ -1,9 +1,14 @@
-import { useRef } from "react";
+import { useRef, type MouseEventHandler, type ReactNode } from "react";
 import { Segmented, Spin } from "antd";
 import { PaneIconButton } from "../ui/actions/PaneAction";
 import { useDelayedLoading } from "../ui/LoadingStatus";
 import { X } from "lucide-react";
 import type { ProgressionMode } from "../../app/progressionLocation";
+
+export type WorkspaceProgressionLayout = (
+  viewControl: ReactNode,
+  body: ReactNode,
+) => ReactNode;
 
 export type WorkspaceProgressionMode = {
   mode: ProgressionMode;
@@ -13,11 +18,18 @@ export type WorkspaceProgressionMode = {
     mode: ProgressionMode,
     rememberScroll: () => void,
     prepareList?: () => Promise<unknown>,
+    recoveryTrigger?: HTMLElement,
   ) => void;
   cancel: () => void;
-  retry: () => void;
+  retry: MouseEventHandler<HTMLElement>;
   onGraphPrepared?: (error?: unknown, retry?: () => void) => void;
 };
+
+export function focusProgressionMode(control: HTMLElement | null) {
+  control
+    ?.querySelector<HTMLInputElement>("input:checked")
+    ?.focus({ preventScroll: true });
+}
 
 export function ProgressionModeControl({
   mode,
@@ -35,15 +47,14 @@ export function ProgressionModeControl({
   const loading = useDelayedLoading(Boolean(pending));
   const control = useRef<HTMLDivElement>(null);
   function cancel() {
-    control.current
-      ?.querySelector<HTMLInputElement>("input:checked")
-      ?.focus({ preventScroll: true });
+    focusProgressionMode(control.current);
     onCancel?.();
   }
   return (
     <div className="record-progression__mode" ref={control}>
       <Segmented<ProgressionMode>
         disabled={disabled}
+        tabIndex={-1}
         onKeyDown={(event) => {
           if (pending && event.key === "Escape") {
             event.preventDefault();

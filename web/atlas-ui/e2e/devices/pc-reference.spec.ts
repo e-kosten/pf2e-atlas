@@ -336,6 +336,63 @@ test("a failed character sheet read can be retried on the same character", async
   }
 });
 
+test("editing a character waits for its new revision before refreshing the sheet", async ({
+  page,
+}, info) => {
+  const name = `Revision refresh ${info.project.name} ${Date.now()}`;
+  const json = exportedCharacter(name);
+  const preview = await page.request.post("/api/characters/pathbuilder/preview", {
+    data: { json },
+  });
+  expect(preview.ok()).toBe(true);
+  const saved = await page.request.post("/api/characters/pathbuilder", {
+    data: {
+      json,
+      request_id: crypto.randomUUID(),
+      expected_artifact_generation: (await preview.json()).artifact_generation,
+    },
+  });
+  expect(saved.ok()).toBe(true);
+  const { character_key } = await saved.json();
+  const released = Promise.withResolvers<void>();
+  const refreshing = Promise.withResolvers<void>();
+  let holdHeader = false;
+  let sheetReads = 0;
+  try {
+    await page.route(`**/api/characters/${character_key}/sheet`, async (route) => {
+      sheetReads++;
+      await route.continue();
+    });
+    await page.route(`**/api/characters/${character_key}`, async (route) => {
+      if (holdHeader && route.request().method() === "GET") {
+        refreshing.resolve();
+        await released.promise;
+      }
+      await route.continue();
+    });
+    await page.goto(`/characters/${character_key}`);
+    const hp = page.getByText("Max HP", { exact: true });
+    await expect(hp).toBeVisible();
+    const firstReads = sheetReads;
+    await activate(page.getByRole("button", { name: "Character actions" }), info);
+    await activate(page.getByRole("menuitem", { name: "Edit name and level" }), info);
+    const dialog = page.getByRole("dialog");
+    await dialog.getByRole("textbox", { name: "Name" }).fill(`${name} updated`);
+    holdHeader = true;
+    await activate(dialog.getByRole("button", { name: "Save changes" }), info);
+    await refreshing.promise;
+    await expect(hp).toBeVisible();
+    expect(sheetReads).toBe(firstReads);
+    released.resolve();
+    await expect(page.getByRole("heading", { name: `${name} updated` })).toBeVisible();
+    await expect.poll(() => sheetReads).toBe(firstReads + 1);
+    await expect(hp).toBeVisible();
+  } finally {
+    released.resolve();
+    await deleteCharacters(page.request, [character_key]);
+  }
+});
+
 test("Pathbuilder character rules stay shared between parties and encounters", async ({
   page,
 }, info) => {
@@ -480,15 +537,17 @@ test("Pathbuilder character rules stay shared between parties and encounters", a
     await expect(attributes.getByText("Intelligence", { exact: true })).toBeVisible();
     await expect(checks.getByText("Key ability", { exact: true })).toHaveCount(0);
     await expect(
-      checks.getByRole("heading", { name: "Perception & saves" }),
-    ).toHaveCount(0);
+      checks.getByRole("heading", { name: "Perception & saves", exact: true }),
+    ).toBeVisible();
     const athletics = checks
       .getByRole("heading", { name: "Skills", exact: true })
       .locator("..")
       .getByRole("listitem")
       .filter({ hasText: /\bAthletics\b/ });
     await expect(athletics.getByText("Untrained", { exact: true })).toBeVisible();
-    await expect(athletics.getByLabel("Modifier unavailable")).toBeVisible();
+    await expect(
+      athletics.getByRole("button", { name: "Show details for Athletics: +0" }),
+    ).toBeVisible();
     const stealth = checks.getByRole("button", {
       name: "Show details for Stealth: +12",
     });
@@ -555,19 +614,17 @@ test("Pathbuilder character rules stay shared between parties and encounters", a
       page.getByRole("button", { name: /Rope.*Inventory.*Backpack/ }),
       info,
     );
-    const backpack = page.getByRole("heading", { name: "Backpack", exact: true });
+    const inventory = page.getByRole("tabpanel", { name: "Inventory", exact: true });
+    const backpack = inventory.getByRole("rowgroup").filter({
+      has: page.getByRole("heading", { name: "Backpack", exact: true }),
+    });
     await expect(backpack).toBeVisible();
     const ropeInBackpack = backpack
-      .locator("..")
       .locator('[tabindex="-1"][id]')
       .filter({ hasText: /^Rope$/ });
     await expect(ropeInBackpack).toBeFocused();
     await expect(ropeInBackpack).toBeInViewport();
-    await expect(
-      page
-        .getByRole("tabpanel", { name: "Inventory" })
-        .getByText("Rope", { exact: true }),
-    ).toHaveCount(2);
+    await expect(inventory.getByText("Rope", { exact: true })).toHaveCount(2);
     const reference = await openRuleLinks(page, info);
     const imported = (await (
       await page.request.get(`/api/characters/${characterKey}`)
@@ -910,6 +967,39 @@ test("an empty saved sheet imports into the same character and returns focus", a
     await expect(page).toHaveURL(new RegExp(`/characters/${character_key}/?$`));
     const checks = await expectSharedChecks(page);
     await expect(page.getByText("Max HP", { exact: true })).toBeVisible();
+    if (info.project.name === "desktop-chromium") {
+      const skillRows = checks
+        .getByRole("region", { name: "Skills", exact: true })
+        .locator(".character-sheet__skill");
+      const measurements = await skillRows.evaluateAll((rows) =>
+        rows.map((row) => {
+          const name = document.createRange();
+          name.selectNodeContents(row.firstElementChild!);
+          const proficiency = row.children[1];
+          return {
+            column: row.getBoundingClientRect().left,
+            gap:
+              proficiency.getBoundingClientRect().left -
+              name.getBoundingClientRect().right,
+          };
+        }),
+      );
+      const sectionEdges = await checks
+        .locator(".character-sheet__quick-checks, .character-sheet__skills")
+        .evaluateAll((sections) =>
+          sections.map((section) => {
+            const { left, right } = section.getBoundingClientRect();
+            return { left, right };
+          }),
+        );
+      expect(sectionEdges.length).toBeGreaterThan(1);
+      for (const edge of sectionEdges) {
+        expect(edge.left).toBeCloseTo(sectionEdges[0].left, 0);
+        expect(edge.right).toBeCloseTo(sectionEdges[0].right, 0);
+      }
+      expect(new Set(measurements.map((row) => row.column)).size).toBe(2);
+      expect(Math.max(...measurements.map((row) => row.gap))).toBeLessThanOrEqual(240);
+    }
     await expect(opener).toHaveCount(0);
     await expect(checks.getByText(/^Imported\b/)).toHaveCount(0);
     await expect(page.getByRole("button", { name: "Character actions" })).toBeFocused();
@@ -918,9 +1008,15 @@ test("an empty saved sheet imports into the same character and returns focus", a
       info,
     );
     const athletics = page.getByRole("dialog", { name: "Show details for Athletics" });
-    await expect(athletics.getByText("Custom bonus", { exact: true })).toBeVisible();
-    await expect(athletics.getByText("+2", { exact: true })).toBeVisible();
+    await expect(athletics.getByText("Total modifier", { exact: true })).toBeVisible();
+    await expect(athletics.getByText("Base modifier", { exact: true })).toHaveCount(0);
+    await expect(athletics.getByText("Custom bonus", { exact: true })).toHaveCount(0);
     await activate(athletics.getByRole("button", { name: "Close explanation" }), info);
+    const reported = checks
+      .getByRole("heading", { name: "Pathbuilder reported modifiers" })
+      .locator("..");
+    await expect(reported.getByText("Custom bonus", { exact: true })).toBeVisible();
+    await expect(reported.getByText("+2", { exact: true })).toBeVisible();
     const actions = page.getByRole("button", { name: "Character actions" });
     await activate(actions, info);
     await activate(
@@ -1143,7 +1239,7 @@ test("a published character uses the shared checks and finds each owned occurren
   const secondPack = packs.nth(1);
   await expect(secondPack.locator("..")).toBeFocused();
   const secondItem = inventory
-    .getByRole("listitem")
+    .getByRole("row")
     .filter({ has: page.getByRole("link", { name: "Copper Bolts", exact: true }) })
     .nth(1);
   await expect(secondItem.getByText("3", { exact: true })).toBeVisible();
@@ -1814,10 +1910,12 @@ test("character sheet keeps formulas together and level choices across import, p
       equipment: [
         ["Rope", 2, "Not Invested"],
         ["Container", 0, "0", "Custom state"],
+        ["Torch", 1, "satchel", "Not Invested"],
       ],
       equipmentContainers: {
         "0": { containerName: "Backpack", backpack: false },
         empty: { containerName: "Backpack", bagOfHolding: false },
+        satchel: { containerName: "Satchel", backpack: false },
       },
       formula: [
         { type: "wandering chef", known: ["Iron Wine"] },
@@ -1889,9 +1987,17 @@ test("character sheet keeps formulas together and level choices across import, p
     characterKey = new URL(page.url()).pathname.split("/").at(-1)!;
     await openCharacterSection(page, "Inventory", info);
     const inventory = page.getByRole("tabpanel", { name: "Inventory" });
-    const gear = inventory
-      .getByRole("heading", { name: "Backpack (2)", exact: true })
-      .locator("..");
+    const itemTable = inventory.getByRole("table", { name: "Inventory", exact: true });
+    await expect(itemTable.getByRole("columnheader")).toHaveText([
+      "Item",
+      "Qty",
+      "Bulk",
+    ]);
+    const backpack = itemTable.getByRole("heading", {
+      name: "Backpack (2)",
+      exact: true,
+    });
+    const gear = backpack.locator("xpath=ancestor::tbody[1]");
     const chef = inventory
       .getByRole("heading", { name: "Wandering chef", exact: true })
       .locator("..");
@@ -1903,6 +2009,23 @@ test("character sheet keeps formulas together and level choices across import, p
     await expect(
       otherGroups.last().getByText("Trail Rations", { exact: true }),
     ).toBeVisible();
+    await expect(itemTable.getByRole("heading")).toHaveText([
+      "Weapons",
+      "Gear",
+      "Backpack (1)",
+      "Backpack (2)",
+      "Satchel",
+    ]);
+    const zeroItem = itemTable.getByRole("row", { name: /^Container\b/ });
+    await expect(zeroItem.getByRole("cell").first()).toHaveText("0");
+    await activate(
+      inventory
+        .getByRole("navigation", { name: "Inventory sections" })
+        .getByRole("link", { name: "Backpack (2)", exact: true }),
+      info,
+    );
+    await expect(backpack).toBeFocused();
+    await expect(backpack).toBeInViewport();
     const gearBox = (await gear.boundingBox())!;
     const chefBox = (await chef.boundingBox())!;
     const otherBox = (await other.boundingBox())!;
@@ -1922,14 +2045,11 @@ test("character sheet keeps formulas together and level choices across import, p
     ).toBeFocused();
     await expect(inventory.getByText("Iron Wine", { exact: true })).toHaveCount(2);
     await expect(inventory.getByText("Custom state", { exact: true })).toBeVisible();
-    const weapon = inventory
-      .getByRole("heading", { name: "Weapons", exact: true })
-      .locator("..");
-    const width = await weapon.evaluate((node) => ({
-      group: node.clientWidth,
-      available: node.parentElement!.clientWidth,
+    const bounds = await itemTable.evaluate((node) => ({
+      table: node.getBoundingClientRect().width,
+      parent: node.parentElement!.getBoundingClientRect().width,
     }));
-    expect(width.group).toBe(width.available);
+    expect(bounds.table).toBeCloseTo(bounds.parent, 0);
     await noPageOverflow(page);
     await openCharacterSection(page, "Progression", info);
     await expect(
@@ -2051,9 +2171,10 @@ test("Magic keeps the spell list readable and reveals preparations at their expo
   await importer.getByLabel("Pathbuilder JSON").fill(JSON.stringify(source));
   await activate(importer.getByRole("button", { name: "Continue", exact: true }), info);
   await openCharacterSection(importer, "Inventory", info);
-  await expect(importer.getByRole("tabpanel", { name: "Inventory" })).toHaveText(
-    "Coins 0 gp",
-  );
+  const inventory = importer.getByRole("tabpanel", { name: "Inventory", exact: true });
+  await expect(inventory.getByRole("heading", { name: "Inventory" })).toBeVisible();
+  await expect(inventory.getByText("Coins 0 gp", { exact: true })).toBeVisible();
+  await expect(inventory.getByRole("table")).toHaveCount(0);
   await openCharacterSection(importer, "Magic", info);
   const magic = importer.getByRole("tabpanel", { name: "Magic" });
   await expect(magic.getByText("Standard base values", { exact: true })).toHaveCount(0);
@@ -2375,6 +2496,58 @@ test("character Find marks Speed, AC and Max HP in Status and respects encounter
     await page.request.delete(`/api/encounters/${encounter.encounter_key}`);
     await deleteCharacters(page.request, [character_key]);
   }
+});
+
+test("a skill with unknown worn armor shows a subtotal before opening details", async ({
+  page,
+}, info) => {
+  const source = JSON.parse(exportedCharacter("Skill subtotal"));
+  source.build.proficiencies.acrobatics = 0;
+  source.build.proficiencies.society = 0;
+  source.build.armor = [{ name: "Unresolved armor fixture", qty: 1, worn: true }];
+  await page.goto("/characters");
+  await activate(page.getByRole("button", { name: "Add PC", exact: true }), info);
+  await activate(page.getByRole("menuitem", { name: "From Pathbuilder" }), info);
+  const importer = page.getByRole("dialog", { name: "Import from Pathbuilder" });
+  await importer.getByLabel("Pathbuilder JSON").fill(JSON.stringify(source));
+  await activate(importer.getByRole("button", { name: "Continue", exact: true }), info);
+  const acrobatics = importer.getByRole("button", {
+    name: "Show details for Acrobatics: +3 subtotal",
+  });
+  await expect(acrobatics.getByText("+3 subtotal", { exact: true })).toBeVisible();
+  await activate(acrobatics, info);
+  const details = page.getByRole("dialog", { name: "Show details for Acrobatics" });
+  await expect(
+    details.getByText("Armor check penalty unverified", { exact: true }),
+  ).toBeVisible();
+  await expect(details.getByText("Worn armor", { exact: true })).toBeVisible();
+  const calculation = details.getByRole("region", { name: "Acrobatics calculation" });
+  await expect(
+    calculation.getByRole("columnheader", { name: "Source", exact: true }),
+  ).toBeVisible();
+  const subtotal = calculation.getByRole("row", { name: "Verified subtotal +3" });
+  await expect(subtotal).toBeVisible();
+  await expect(subtotal.getByRole("cell", { name: "+3" })).toHaveCSS(
+    "text-align",
+    "right",
+  );
+  await expect(calculation.getByText("Worn armor", { exact: true })).toHaveCount(0);
+  await expect(details.getByText("Base modifier", { exact: true })).toHaveCount(0);
+  await expect(details.getByRole("link")).toHaveCount(0);
+
+  await activate(details.getByRole("button", { name: "Close explanation" }), info);
+  await page.setViewportSize({ width: 800, height: 320 });
+  await activate(
+    importer.getByRole("button", { name: "Show details for Society: +4" }),
+    info,
+  );
+  const shortDetails = page.getByRole("dialog", { name: "Show details for Society" });
+  await expect(shortDetails.getByText("Total modifier", { exact: true })).toBeVisible();
+  await expect
+    .poll(() =>
+      shortDetails.evaluate((panel) => panel.scrollHeight - panel.clientHeight),
+    )
+    .toBe(0);
 });
 
 test("character Find lands on partial movement and defense values in a Pathbuilder draft", async ({

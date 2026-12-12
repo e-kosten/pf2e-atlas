@@ -65,6 +65,13 @@ impl FormulaText {
 pub fn resolve_contextual_formula(input: &str, context: &FormulaContext) -> Option<String> {
     Expr::parse(input)?.substitute(context)?.literal()
 }
+/// Evaluates deterministic, fully resolved arithmetic for a signed sheet modifier.
+pub fn evaluate_modifier_formula(input: &str, context: &FormulaContext) -> Option<i64> {
+    match Expr::parse(input)?.substitute(context)? {
+        Expr::Number(value) if value.fract() == 0.0 => Some(value as i64),
+        _ => None,
+    }
+}
 pub fn describe_contextual_formula(input: &str, context: &FormulaContext) -> Option<String> {
     Some(
         Expr::parse(input)?

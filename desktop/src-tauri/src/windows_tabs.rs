@@ -11,8 +11,8 @@ use tauri::{AppHandle, Manager, WebviewWindow};
 use url::Url;
 
 use crate::{
-    Desktop, current_product, display, lock, product_view, recent_product_views, run_on_main,
-    running_product, same_product_route, staged_setup, tab_links, window_host,
+    Desktop, current_product, display, lock, product_document, product_view, recent_product_views,
+    run_on_main, running_product, same_product_route, tab_links, window_host,
 };
 
 #[derive(Default)]
@@ -152,7 +152,7 @@ fn validate(window: &WebviewWindow, token: &str) -> Result<Url, String> {
 fn validate_document(window: &WebviewWindow, token: &str) -> Result<(Url, String), String> {
     let (base, instance) = current_product(window.app_handle())?;
     if !window.url().is_ok_and(|url| url.origin() == base.origin())
-        || !staged_setup::owns_document(window, &instance, token)
+        || !product_document::owns_document(window, &instance, token)
     {
         return Err("This tab command belongs to an earlier Atlas document.".into());
     }
@@ -285,7 +285,7 @@ pub fn deliver(app: &AppHandle, route: &str) -> Result<(), String> {
         if state.delivery.as_ref().is_some_and(|delivery| {
             windows.iter().any(|window| {
                 window.label() == delivery.label
-                    && staged_setup::owns_document(window, &instance, &delivery.token)
+                    && product_document::owns_document(window, &instance, &delivery.token)
             })
         }) {
             return Ok(());
@@ -298,7 +298,7 @@ pub fn deliver(app: &AppHandle, route: &str) -> Result<(), String> {
             if attached.snapshot.tabs.is_empty() {
                 return None;
             }
-            staged_setup::owns_document(window, &instance, &attached.token)
+            product_document::owns_document(window, &instance, &attached.token)
                 .then_some((window, attached))
         });
         let matching = candidates.clone().find_map(|(window, attached)| {
@@ -332,7 +332,7 @@ pub fn deliver(app: &AppHandle, route: &str) -> Result<(), String> {
             // delivery and select the tab that opened at the requested route.
             let attaching = app.webview_windows().keys().any(|label| {
                 label != crate::settings::WINDOW
-                    && desktop.staged_setup.attached_to(label, &instance)
+                    && desktop.product_documents.attached_to(label, &instance)
             });
             if !attaching && crate::setup_window_label(app) != crate::opening::PRIMARY {
                 crate::open_missing_product(app, route)?;
