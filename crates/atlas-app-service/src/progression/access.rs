@@ -45,40 +45,25 @@ pub(super) fn pools(
         (Pool::ClassArchetypeEntries, "Class archetypes"),
         (Pool::ClassArchetypeDedication, "Required dedication"),
         (Pool::ArchetypeFeats, "Archetype feats"),
-        (Pool::MulticlassFeats, "Multiclass feat options"),
     ] {
-        if let Some(route) = explicit
+        if explicit
             .iter()
-            .find(|route| pool_kind(&route.mechanism) == kind)
+            .any(|route| pool_kind(&route.mechanism) == kind)
         {
-            let notes = if kind == Pool::MulticlassFeats {
-                let AccessMechanism::MulticlassPool {
-                    maximum_feat_level, ..
-                } = route.mechanism
-                else {
-                    continue;
-                };
-                if retrieval
-                    .class_feat_pool_page(
-                        &route.target,
-                        ClassFeatSelection::Pool {
-                            maximum: maximum_feat_level,
-                            exclude: Some(&record.key),
-                        },
-                        0,
-                        1,
-                    )?
-                    .entries
-                    .is_empty()
-                {
-                    continue;
-                }
-                access_notes(&route.mechanism)
-            } else {
-                Vec::new()
-            };
-            result.push(pool(kind, label, notes));
+            result.push(pool(kind, label, Vec::new()));
         }
+    }
+    if let Some((route, selection)) = multiclass_pool(&record.key, &explicit)
+        && !retrieval
+            .class_feat_pool_page(&route.target, selection, 0, 1)?
+            .entries
+            .is_empty()
+    {
+        result.push(pool(
+            Pool::MulticlassFeats,
+            "Multiclass feat options",
+            access_notes(&route.mechanism),
+        ));
     }
     if grants
         .iter()
@@ -217,36 +202,42 @@ fn read_pool(
         return Ok(page(rows, offset));
     }
 
-    let routes = retrieval
-        .feat_access_from(&record.key)?
+    let explicit = retrieval.feat_access_from(&record.key)?;
+    if kind == Pool::MulticlassFeats {
+        let (route, selection) = multiclass_pool(&record.key, &explicit).ok_or_else(unavailable)?;
+        return class_feat_page(retrieval, &route.target, selection, offset, PAGE_SIZE);
+    }
+    let routes = explicit
         .into_iter()
         .filter(|route| pool_kind(&route.mechanism) == kind)
         .collect::<Vec<_>>();
     if routes.is_empty() {
         return Err(unavailable());
     }
-    if kind == Pool::MulticlassFeats {
-        let [route] = routes.as_slice() else {
-            return Err(unavailable());
-        };
+    forward(retrieval, record, routes, kind, offset, false)
+}
+
+fn multiclass_pool<'a>(
+    owner: &'a RecordKey,
+    explicit: &'a [FeatAccess],
+) -> Option<(&'a FeatAccess, ClassFeatSelection<'a>)> {
+    let mut selectors = explicit.iter().filter_map(|route| {
         let AccessMechanism::MulticlassPool {
             maximum_feat_level, ..
         } = route.mechanism
         else {
-            return Err(unavailable());
+            return None;
         };
-        return class_feat_page(
-            retrieval,
-            &route.target,
+        Some((
+            route,
             ClassFeatSelection::Pool {
                 maximum: maximum_feat_level,
-                exclude: Some(&record.key),
+                exclude: Some(owner),
             },
-            offset,
-            PAGE_SIZE,
-        );
-    }
-    forward(retrieval, record, routes, kind, offset, false)
+        ))
+    });
+    let selector = selectors.next()?;
+    selectors.next().is_none().then_some(selector)
 }
 
 pub(super) fn archetype_offers(

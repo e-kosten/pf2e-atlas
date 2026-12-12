@@ -116,7 +116,7 @@ fn reverse_provider_fixture() -> (AtlasRetrievalService, FixtureArtifact, Vec<Fe
             json!([]),
         ));
     }
-    for index in 0..14 {
+    for index in 0..15 {
         records.push(feat(
             selector(index),
             &format!("Selector {index}"),
@@ -153,6 +153,7 @@ fn reverse_provider_fixture() -> (AtlasRetrievalService, FixtureArtifact, Vec<Fe
     alternate.source.field = "/system/rules/1/choices/filter".into();
     offers.extend([
         alternate,
+        multiclass(selector(14), &class_key, Some(1)),
         multiclass(key(MEMBER), &class_key, Some(4)),
         multiclass(key(OTHER_SELECTOR), &class_key, Some(4)),
         FeatAccess {
@@ -199,6 +200,41 @@ fn reverse_provider_fixture() -> (AtlasRetrievalService, FixtureArtifact, Vec<Fe
     )
     .unwrap();
     (reader, fixture, offers)
+}
+
+#[test]
+fn advertised_multiclass_pool_agrees_with_initial_pool_read() {
+    let (reader, _fixture, _) = reverse_provider_fixture();
+    for (index, advertised) in [(0, true), (10, false), (14, false)] {
+        let owner = selector(index);
+        let summary = reader
+            .get_records(GetRecordsRequest {
+                record_keys: std::slice::from_ref(&owner),
+            })
+            .unwrap()
+            .records
+            .pop()
+            .unwrap();
+        assert_eq!(
+            pools(&reader, &summary)
+                .unwrap()
+                .iter()
+                .any(|pool| pool.kind == Pool::MulticlassFeats),
+            advertised,
+            "pool advertisement for selector {index}"
+        );
+        let first = from_pool(&reader, &summary, Pool::MulticlassFeats, 0);
+        if advertised {
+            let first = first.unwrap();
+            assert_eq!(first.entries.len(), 1);
+            assert_eq!(first.entries[0].navigation.record_key, MEMBER);
+            let exhausted = from_pool(&reader, &summary, Pool::MulticlassFeats, PAGE_SIZE).unwrap();
+            assert!(exhausted.entries.is_empty());
+            assert_eq!(exhausted.next_offset, None);
+        } else {
+            assert!(first.is_err(), "pool was available for selector {index}");
+        }
+    }
 }
 
 #[test]
