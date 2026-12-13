@@ -1561,14 +1561,16 @@ test("does not carry a pending rules drawer into another Progression visit", asy
   await expect(page.getByRole("dialog")).toHaveCount(0);
 });
 
-test("groups class skill grants and skips ancestry witness links", async ({ page }) => {
+test("shows full skill grant names and skips ancestry witness links", async ({
+  page,
+}) => {
   await page.goto("/characters/progression?record=classes%3AY5GsHqzCzJlKka6x");
   const training = page.getByRole("region", { name: "Skill training", exact: true });
   await expect(training.getByRole("link")).toHaveText([
-    "Arcana",
-    "Nature",
-    "Occultism",
-    "Religion",
+    "Trained in Arcana",
+    "Trained in Nature",
+    "Trained in Occultism",
+    "Trained in Religion",
   ]);
   await expect(training.getByText("Grants skill rank")).toHaveCount(0);
   await training.getByRole("link", { name: "Trained in Occultism" }).click();
@@ -1579,9 +1581,9 @@ test("groups class skill grants and skips ancestry witness links", async ({ page
   await page.goto("/characters/progression?record=backgrounds%3A0FgYkkKv9u8zxWiO");
   await expect(
     training.getByRole("link", { name: "Trained in Dreamlands Lore" }),
-  ).toHaveText("Dreamlands Lore");
+  ).toHaveText("Trained in Dreamlands Lore");
   await expect(training.getByRole("link", { name: "Trained in Diplomacy" })).toHaveText(
-    "Diplomacy",
+    "Trained in Diplomacy",
   );
 
   await page.goto("/characters/progression?q=Irriseni%20Ice-Witch");

@@ -112,10 +112,9 @@ pub use progression::{
     ProgressionPathEntryView, ProgressionPoolContentsView, ProgressionPoolId,
     ProgressionPoolPageView, ProgressionPoolView, ProgressionRead, ProgressionRecordView,
     ProgressionRequest, ProgressionRequirementCoverage, ProgressionRequirementKind,
-    ProgressionRequirementView, ProgressionResult, ProgressionRulesView,
-    ProgressionSkillTrainingView, ProgressionSubjectRead, ProgressionSubjectRequest,
-    ProgressionSubjectResult, ProgressionSubjectView, ProgressionView, ProgressionWitnessView,
-    ProgressionWorkspaceHeaderView, RecordProgressionHintView,
+    ProgressionRequirementView, ProgressionResult, ProgressionRulesView, ProgressionSubjectRead,
+    ProgressionSubjectRequest, ProgressionSubjectResult, ProgressionSubjectView, ProgressionView,
+    ProgressionWitnessView, ProgressionWorkspaceHeaderView, RecordProgressionHintView,
 };
 mod definitions;
 mod traits;

@@ -455,37 +455,3 @@
 .progression-page .record-progression__requirements .record-progression__relation {
   min-block-size: 0;
 }
-
-.progression-page .record-progression__skill-training {
-  display: flex;
-  align-items: baseline;
-  flex-wrap: wrap;
-  gap: var(--space-micro) var(--space-group);
-}
-
-.progression-page .record-progression__skill-training h3 {
-  color: var(--muted);
-  font-size: 1em;
-}
-
-.progression-page .record-progression__skill-training ul {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-micro) var(--space-control);
-}
-
-.progression-page .record-progression__skill-training li:not(:last-child)::after {
-  content: ",";
-}
-
-.progression-page .record-progression__skill-training li > a {
-  display: inline-flex;
-  align-items: center;
-  min-block-size: 24px;
-}
-
-@media (pointer: coarse) {
-  .progression-page .record-progression__skill-training li > a {
-    min-block-size: 44px;
-  }
-}

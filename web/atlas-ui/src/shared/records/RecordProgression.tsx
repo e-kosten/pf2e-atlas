@@ -49,7 +49,6 @@ import type {
   ProgressionPageView,
   ProgressionGraphPageView,
   ProgressionGraphLinkView,
-  ProgressionGraphSubject,
   ProgressionPathDirection,
   ProgressionFamilyView,
   ProgressionRequirementView,
@@ -1242,42 +1241,6 @@ function HeritageProgression({
   );
 }
 
-function groupSkillTraining(links: ProgressionGraphLinkView[]) {
-  const groups = new Map<
-    string,
-    {
-      rank: string;
-      skills: Map<
-        string,
-        { subject: ProgressionGraphSubject; name: string; label: string }
-      >;
-    }
-  >();
-  const remaining = links.filter(({ neighbor, route, skill_training: training }) => {
-    if (
-      !training ||
-      route.level != null ||
-      route.feat_level != null ||
-      route.selector_level != null ||
-      route.notes?.length
-    )
-      return true;
-    const key = training.rank_label;
-    const group = groups.get(key) ?? {
-      rank: training.rank_label,
-      skills: new Map(),
-    };
-    group.skills.set(JSON.stringify(neighbor.subject), {
-      subject: neighbor.subject,
-      name: training.skill_name,
-      label: neighbor.label,
-    });
-    groups.set(key, group);
-    return false;
-  });
-  return { groups, remaining };
-}
-
 function RecordConnections({
   first,
   direction,
@@ -1331,11 +1294,6 @@ function RecordConnections({
       return [...page.links, ...supplemental];
     }) ?? [];
   const compactConnections = Boolean(context.workspace);
-  const skillTraining =
-    compactConnections && scope === "skill_grants"
-      ? groupSkillTraining(links)
-      : undefined;
-  const rows = skillTraining?.remaining ?? links;
   const SectionHeading = compactConnections ? "h2" : "h3";
   if (query.isPending)
     return context.workspace ? null : <LoadingStatus label="Loading connections…" />;
@@ -1350,27 +1308,9 @@ function RecordConnections({
       pages={JSON.stringify(options.queryKey)}
       className={compactConnections ? "record-progression__compact-rows" : undefined}
     >
-      {Array.from(skillTraining?.groups ?? [], ([key, group]) => (
-        <div className="record-progression__skill-training" key={key}>
-          <h3>{group.rank}</h3>
-          <ul aria-label={`${group.rank} skills`}>
-            {Array.from(group.skills, ([skillKey, skill]) => (
-              <li key={skillKey}>
-                <ProgressionSubjectLink
-                  subject={skill.subject}
-                  label={skill.label}
-                  accessibleLabel={skill.label}
-                >
-                  {skill.name}
-                </ProgressionSubjectLink>
-              </li>
-            ))}
-          </ul>
-        </div>
-      ))}
-      {rows.length > 0 && (
+      {links.length > 0 && (
         <ul className="record-progression__relations">
-          {rows.map(({ neighbor, route }) => {
+          {links.map(({ neighbor, route }) => {
             const rowKey = `${JSON.stringify(neighbor.subject)}:${route.id}`;
             const qualifiers = [
               route.level != null && `Level ${route.level}`,
