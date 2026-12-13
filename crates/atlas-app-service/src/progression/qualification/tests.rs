@@ -214,6 +214,20 @@ fn waivers_retained_prerequisites_and_triggers_agree_on_existing_reads() {
             &["expert in Crafting"],
             json!([]),
         ),
+        record(
+            "classfeatures",
+            "Item",
+            json!({
+                "_id": "JH6um0St37UrjLNG",
+                "type": "feat",
+                "name": "Peerless Inventor",
+                "system": {
+                    "category": "classfeature",
+                    "description": { "value": "<p>You are constantly inventing, and your skill at crafting is unimpeachable. You gain the @UUID[Compendium.pf2e.feats-srd.Item.Inventor] skill feat, even if you don't meet its prerequisites.</p>" },
+                    "rules": [{ "key": "GrantItem", "uuid": "Compendium.pf2e.feats-srd.Item.Inventor" }]
+                }
+            }),
+        ),
         feat(
             "FFHNGhVapUycx3f5",
             "Three Clear Breaths",
@@ -331,6 +345,22 @@ fn waivers_retained_prerequisites_and_triggers_agree_on_existing_reads() {
         )
         .unwrap()
     };
+    let inventor_grants = grants("XR95taODq1sq82Du", ProgressionPathDirection::Incoming);
+    let peerless = inventor_grants
+        .links
+        .iter()
+        .find(|link| link.neighbor.label == "Peerless Inventor")
+        .and_then(|link| link.route.occurrence.as_ref())
+        .and_then(|route| route.qualification.as_deref())
+        .unwrap();
+    assert_eq!(peerless.prerequisite_policy, Policy::Waived);
+    assert!(peerless.complete && peerless.additional_requirements.is_empty());
+    assert!(peerless.trigger.is_none());
+    assert_eq!(
+        peerless.evidence[0].location.record.to_string(),
+        "classfeatures:JH6um0St37UrjLNG"
+    );
+
     let three = grants("FFHNGhVapUycx3f5", ProgressionPathDirection::Outgoing);
     let retained = three.links[0]
         .route

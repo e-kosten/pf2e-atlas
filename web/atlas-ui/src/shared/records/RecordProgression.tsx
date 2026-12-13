@@ -1484,6 +1484,7 @@ function RecordConnections({
                 )}
                 <AccessQualifications
                   occurrences={route.occurrence ? [route.occurrence] : []}
+                  ordinaryRead={read}
                   incoming={direction === "incoming"}
                   context={rowContext}
                 />
@@ -1617,11 +1618,13 @@ function AccessPool({
 function AccessQualifications({
   occurrences,
   evidence = [],
+  ordinaryRead,
   context,
   incoming,
 }: {
   occurrences: readonly ProgressionAccessOccurrenceView[];
   evidence?: readonly ProgressionAccessEvidenceView[];
+  ordinaryRead?: RecordNavigationView | null;
   context: ProgressionContext;
   incoming: boolean;
 }) {
@@ -1630,7 +1633,9 @@ function AccessQualifications({
     if (!qualification) return [];
     const notes = qualificationNotes(qualification, incoming ? "incoming" : "outgoing");
     const source =
-      incoming || !qualification.complete ? qualificationSource(occurrence) : undefined;
+      incoming || !qualification.complete
+        ? qualificationSource(occurrence, ordinaryRead)
+        : undefined;
     // The selected destination already displays its normal prerequisite tree.
     // Incoming routes add their trigger, waiver or unresolved route policy here.
     const entries = incoming ? [] : qualification.additional_requirements;
@@ -1886,6 +1891,7 @@ function AccessResults({
                         <AccessQualifications
                           occurrences={entry.access_occurrences ?? []}
                           evidence={entry.evidence}
+                          ordinaryRead={entry.navigation}
                           incoming={!pool}
                           context={{
                             ...context,
@@ -2043,6 +2049,7 @@ function ProgressionResults({
                     accessRows && (
                       <AccessQualifications
                         occurrences={entry.access_occurrences ?? []}
+                        ordinaryRead={entry.navigation}
                         incoming={direction === "ancestry_routes"}
                         context={{
                           ...context,

@@ -712,10 +712,16 @@ fn print_qualification(
                 )
         });
     if !qualification.complete && (show_requirements || unresolved_declaration) {
-        line(
-            indent,
-            "Additional conditions may apply. See the source rule.",
-        );
+        let note = if qualification.prerequisite_policy
+            == ProgressionRoutePrerequisitePolicy::Unresolved
+        {
+            "Prerequisites for this route are unverified. See the source rule."
+        } else if unresolved_declaration {
+            "Grant conditions are unverified. See the source rule."
+        } else {
+            "Some prerequisites are unverified."
+        };
+        line(indent, note);
     }
     if show_waiver {
         for evidence in &qualification.evidence {

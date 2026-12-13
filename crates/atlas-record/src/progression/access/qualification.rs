@@ -6,6 +6,7 @@ use atlas_domain::RecordKey;
 pub const LOREMASTER: &str = "feats-srd:lyD6eXl4wc7Pq61q";
 const ENIGMA: &str = "classfeatures:4ripp6EfdVpS0d60";
 const INVENTOR_DEDICATION: &str = "feats-srd:JIpjpZ8VneQomkZw";
+const PEERLESS_INVENTOR: &str = "classfeatures:JH6um0St37UrjLNG";
 const THREE_CLEAR_BREATHS: &str = "feats-srd:FFHNGhVapUycx3f5";
 const RAGING_INTIMIDATION: &str = "feats-srd:XseJI9XhKNtZN8pv";
 
@@ -19,7 +20,7 @@ pub enum AuthoredPrerequisiteRule {
 pub fn describes_grant_prerequisites(provider: &str) -> bool {
     matches!(
         provider,
-        INVENTOR_DEDICATION | THREE_CLEAR_BREATHS | RAGING_INTIMIDATION
+        INVENTOR_DEDICATION | PEERLESS_INVENTOR | THREE_CLEAR_BREATHS | RAGING_INTIMIDATION
     )
 }
 
@@ -39,6 +40,11 @@ pub fn authored_prerequisite_rule(
     let rule = match (record.key().to_string().as_str(), target.to_string().as_str()) {
         (INVENTOR_DEDICATION, "feats-srd:XR95taODq1sq82Du")
             if text.contains("You gain the @UUID[Compendium.pf2e.feats-srd.Item.Inventor] skill feat, even if you don't meet the skill feat's requirements.") =>
+        {
+            AuthoredPrerequisiteRule::Waived
+        }
+        (PEERLESS_INVENTOR, "feats-srd:XR95taODq1sq82Du")
+            if text.contains("You gain the @UUID[Compendium.pf2e.feats-srd.Item.Inventor] skill feat, even if you don't meet its prerequisites.") =>
         {
             AuthoredPrerequisiteRule::Waived
         }

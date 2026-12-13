@@ -5,6 +5,7 @@ import type {
   ProgressionSelectorView,
   RecordNavigationView,
 } from "../../generated/atlas";
+import { recordNavigationIdentity } from "./recordNavigationIdentity";
 
 export function accessSelector(
   occurrence: ProgressionAccessOccurrenceView | undefined,
@@ -59,25 +60,48 @@ export function qualificationNotes(
     for (const requirement of qualification.waived_requirements ?? [])
       notes.push(`Waives ${requirement.label}${requirement.link_suffix ?? ""}`);
   }
-  if (!complete && (context !== "incoming" || unresolvedDeclaration(qualification)))
-    notes.push("Additional conditions may apply");
+  if (!complete && (context !== "incoming" || unresolvedDeclaration(qualification))) {
+    if (policy === "unresolved")
+      notes.push("Prerequisites for this route are unverified");
+    else if (unresolvedDeclaration(qualification))
+      notes.push("Grant conditions are unverified");
+    else notes.push("Some prerequisites are unverified");
+  }
   return notes;
 }
 
 export function qualificationSource(
   occurrence: ProgressionAccessOccurrenceView,
+  ordinaryRead?: RecordNavigationView | null,
 ): RecordNavigationView | undefined {
   const qualification = occurrence.qualification;
   if (!qualification) return;
   const explanation = qualification.evidence?.[0]?.location;
   if (!explanation && !unresolvedDeclaration(qualification)) return;
-  return {
+  const source: RecordNavigationView = {
     record_key: explanation?.record ?? occurrence.provider,
     embedded_path: explanation?.embedded_path ?? [],
     field: explanation?.field ?? null,
     passage: null,
     source_fingerprint: null,
   };
+  if (
+    ordinaryRead &&
+    qualificationReadingKey(source) === qualificationReadingKey(ordinaryRead)
+  )
+    return;
+  return source;
+}
+
+function qualificationReadingKey(navigation: RecordNavigationView) {
+  // A record's main description is already visible in the ordinary reading view.
+  const selection =
+    !navigation.embedded_path.length &&
+    !navigation.passage &&
+    navigation.field === "/system/description/value"
+      ? { ...navigation, field: null }
+      : navigation;
+  return recordNavigationIdentity(selection.record_key, selection);
 }
 
 function unresolvedDeclaration(qualification: ProgressionRouteQualificationView) {

@@ -725,6 +725,16 @@ it("pages access routes independently and opens a route's record in the drawer",
           prerequisite_policy: "waived",
           additional_requirements: [],
           complete: true,
+          evidence: [
+            {
+              kind: "route_prerequisite_rule",
+              location: {
+                record: speaker.record_key,
+                embedded_path: [],
+                field: "/system/description/value",
+              },
+            },
+          ],
         },
       },
     ] satisfies ProgressionAccessOccurrenceView[],
@@ -733,7 +743,37 @@ it("pages access routes independently and opens a route's record in the drawer",
     request.read.kind === "access_providers"
       ? response(request, {
           kind: "access_providers",
-          page: { entries: [route(training, "Second route", 4)], next_offset: null },
+          page: {
+            entries: [
+              {
+                ...route(training, "Second route", 4),
+                access_occurrences: [
+                  {
+                    ...occurrence,
+                    provider: training.record_key,
+                    id: "separate-rule",
+                    mechanism: { kind: "fixed_grant", granted_level: 4 },
+                    qualification: {
+                      prerequisite_policy: "waived",
+                      additional_requirements: [],
+                      complete: true,
+                      evidence: [
+                        {
+                          kind: "route_prerequisite_rule",
+                          location: {
+                            record: speaker.record_key,
+                            embedded_path: [],
+                            field: "/system/description/value",
+                          },
+                        },
+                      ],
+                    },
+                  },
+                ],
+              },
+            ],
+            next_offset: null,
+          },
         })
       : overview(request, {
           available_through: {
@@ -753,10 +793,15 @@ it("pages access routes independently and opens a route's record in the drawer",
   ).toBeVisible();
   const first = screen.getByRole("link", { name: "First route" });
   expect(screen.getByText("Normal prerequisites waived")).toBeVisible();
+  expect(screen.queryByRole("link", { name: /^Read rule$/ })).not.toBeInTheDocument();
   expect(screen.queryByText("No additional requirements")).not.toBeInTheDocument();
 
   fireEvent.click(screen.getByRole("button", { name: "Show more" }));
   expect(await screen.findByRole("link", { name: "Second route" })).toBeVisible();
+  expect(screen.getByRole("link", { name: /^Read rule$/ })).toHaveAttribute(
+    "href",
+    expect.stringContaining(speaker.record_key),
+  );
   expect(first).toBeVisible();
   expect(getProgression.mock.calls.map(([request]) => request)).toContainEqual(
     expect.objectContaining({
@@ -882,7 +927,7 @@ it("shows acquisition routes for a nested requirement from an access pool page",
     "a familiar or another companion",
   );
   expect(screen.queryByText("Expert in Crafting")).not.toBeInTheDocument();
-  expect(screen.getByText("Additional conditions may apply")).toBeVisible();
+  expect(screen.getByText("Some prerequisites are unverified")).toBeVisible();
   fireEvent.click(acquisition);
   expect(await screen.findByRole("link", { name: "Familiar training" })).toBeVisible();
 });
