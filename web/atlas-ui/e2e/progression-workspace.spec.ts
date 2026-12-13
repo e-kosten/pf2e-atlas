@@ -1892,6 +1892,33 @@ test("a class feat jump keeps the subject controls in view on a narrow pane", as
   await expect(mode).toBeInViewport({ ratio: 1 });
 });
 
+test("compact section navigation closes when keyboard focus leaves it", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 664 });
+  await page.goto("/characters/progression?record=classes%3A8zn3cD6GSmoo1LW4");
+  const outline = page.getByRole("navigation", { name: "On this page", exact: true });
+  const trigger = outline.getByRole("button", { name: "On this page", exact: true });
+  await trigger.press("Enter");
+  for (const name of ["Advancement by level", "Class feats", "Class archetypes"]) {
+    await page.keyboard.press("Tab");
+    await expect(outline.getByRole("button", { name, exact: true })).toBeFocused();
+  }
+  await page.keyboard.press("Tab");
+  const feature = page.getByRole("link", { name: "Reactive Strike", exact: true });
+  await expect(feature).toBeFocused();
+  await expect(trigger).toHaveAttribute("aria-expanded", "false");
+  await expect(outline.getByRole("button", { name: "Class archetypes" })).toBeHidden();
+
+  await trigger.press("Enter");
+  await expect(trigger).toHaveAttribute("aria-expanded", "true");
+  await page.keyboard.press("Shift+Tab");
+  await expect(
+    page.getByRole("link", { name: "Read record", exact: true }),
+  ).toBeFocused();
+  await expect(trigger).toHaveAttribute("aria-expanded", "false");
+});
+
 test("section navigation transfers focus and closes its popup across pane sizes", async ({
   page,
 }) => {

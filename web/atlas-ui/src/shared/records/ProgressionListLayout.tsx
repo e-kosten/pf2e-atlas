@@ -295,6 +295,11 @@ export function ProgressionListLayout({
                 ref={navigation}
                 className="progression-list-jump"
                 aria-label="On this page"
+                onBlur={({ currentTarget, relatedTarget }) => {
+                  if (relatedTarget && !currentTarget.contains(relatedTarget)) {
+                    setOpen(false);
+                  }
+                }}
               >
                 <Popover
                   open={open}
