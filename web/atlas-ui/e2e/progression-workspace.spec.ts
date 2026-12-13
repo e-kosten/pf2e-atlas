@@ -1688,7 +1688,7 @@ test("shows full skill grant names and skips ancestry witness links", async ({
   await page.goto("/characters/progression?q=Irriseni%20Ice-Witch");
   await page.getByRole("link", { name: "Irriseni Ice-Witch", exact: true }).click();
   const access = page.getByRole("region", { name: "Ancestry access", exact: true });
-  await expect(access.getByText(/Level 13/)).toBeVisible();
+  await expect(access.getByText("Offered level 13", { exact: true })).toBeVisible();
   await expect(
     access.getByRole("link", { name: "Read Human", exact: true }),
   ).toBeVisible();
@@ -1999,15 +1999,17 @@ test("compact section navigation closes when keyboard focus leaves it", async ({
   const outline = page.getByRole("navigation", { name: "On this page", exact: true });
   const trigger = outline.getByRole("button", { name: "On this page", exact: true });
   await trigger.press("Enter");
-  for (const name of ["Advancement by level", "Class feats", "Class archetypes"]) {
+  for (const name of ["Advancement by level", "Class archetypes", "Class feats"]) {
     await page.keyboard.press("Tab");
     await expect(outline.getByRole("button", { name, exact: true })).toBeFocused();
   }
   await page.keyboard.press("Tab");
-  const feature = page.getByRole("link", { name: "Reactive Strike", exact: true });
+  const feature = page
+    .getByRole("table", { name: "Advancement by level" })
+    .getByRole("link", { name: "Reactive Strike", exact: true });
   await expect(feature).toBeFocused();
   await expect(trigger).toHaveAttribute("aria-expanded", "false");
-  await expect(outline.getByRole("button", { name: "Class archetypes" })).toBeHidden();
+  await expect(outline.getByRole("button", { name: "Class feats" })).toBeHidden();
 
   await trigger.press("Enter");
   await expect(trigger).toHaveAttribute("aria-expanded", "true");
