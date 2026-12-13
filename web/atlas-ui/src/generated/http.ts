@@ -5752,6 +5752,125 @@ export interface ProgressionAccessContextView {
   title: string;
 }
 
+export type ProgressionRouteEvidenceKind = typeof ProgressionRouteEvidenceKind[keyof typeof ProgressionRouteEvidenceKind];
+
+
+export const ProgressionRouteEvidenceKind = {
+  archetype_listing: 'archetype_listing',
+  class_choice: 'class_choice',
+  class_archetype_rule: 'class_archetype_rule',
+  multiclass_selector: 'multiclass_selector',
+  ancestry_pool: 'ancestry_pool',
+  grant: 'grant',
+} as const;
+
+export interface ProgressionRouteEvidenceView {
+  kind: ProgressionRouteEvidenceKind;
+  location: ContentLocationView;
+  /** @nullable */
+  occurrence?: string | null;
+}
+
+export type ProgressionPrerequisiteLevelView = {
+  authored_text: string;
+  kind: 'half_character_level';
+};
+
+export interface ProgressionSelectorView {
+  authored_notes: string[];
+  class: string;
+  dedication: string;
+  evidence: ProgressionRouteEvidenceView;
+  /**
+     * @minimum 0
+     * @nullable
+     */
+  maximum_feat_level?: number | null;
+  prerequisite_level?: ProgressionPrerequisiteLevelView | null;
+  repeatable: boolean;
+  requires_bard_muse: boolean;
+  /** @minimum 0 */
+  selector_level: number;
+  /** The checked selector declaration, distinct from any listing of the selector. */
+  witness: string;
+}
+
+export type ProgressionRank = typeof ProgressionRank[keyof typeof ProgressionRank];
+
+
+export const ProgressionRank = {
+  trained: 'trained',
+  expert: 'expert',
+  master: 'master',
+  legendary: 'legendary',
+} as const;
+
+export type ProgressionGrantConditionView = {
+  kind: 'skill_rank';
+  minimum: ProgressionRank;
+  skill: string;
+} | {
+  kind: 'unmodeled';
+};
+
+export type ProgressionAccessMechanismView = {
+  kind: 'class_feat';
+} | {
+  kind: 'archetype_feat';
+  /** @minimum 0 */
+  offered_level: number;
+  skill_feat: boolean;
+} | {
+  kind: 'class_choice';
+  /** @minimum 0 */
+  offered_level: number;
+} | {
+  kind: 'class_archetype_choice';
+  /** @minimum 0 */
+  offered_level: number;
+} | {
+  kind: 'required_dedication';
+  /** @minimum 0 */
+  level: number;
+} | {
+  kind: 'multiclass_feat';
+  selector: ProgressionSelectorView;
+} | {
+  kind: 'ancestry_feat';
+  trait_key: string;
+} | {
+  /**
+     * @minimum 0
+     * @nullable
+     */
+  granted_level?: number | null;
+  kind: 'scheduled_grant';
+} | {
+  /**
+     * @minimum 0
+     * @nullable
+     */
+  granted_level?: number | null;
+  kind: 'fixed_grant';
+} | {
+  condition?: ProgressionGrantConditionView | null;
+  kind: 'declared_grant';
+};
+
+export interface ProgressionAccessOccurrenceView {
+  evidence?: ProgressionRouteEvidenceView[];
+  /** Opaque occurrence identity in the response's reference generation. */
+  id: string;
+  mechanism: ProgressionAccessMechanismView;
+  /**
+     * @minimum 0
+     * @nullable
+     */
+  printed_level?: number | null;
+  provider: string;
+  target: string;
+}
+
 export interface ProgressionAccessEvidenceView {
   location: ContentLocationView;
   navigation: RecordNavigationView;
@@ -5813,6 +5932,7 @@ export type ProgressionRequirementCoverage = {
 };
 
 export interface ProgressionAccessEntryView {
+  access_occurrences?: ProgressionAccessOccurrenceView[];
   context: ProgressionAccessContextView[];
   evidence?: ProgressionAccessEvidenceView[];
   /**
@@ -5828,9 +5948,11 @@ export interface ProgressionAccessEntryView {
      */
   level?: number | null;
   navigation: RecordNavigationView;
+  non_selector_notes?: string[];
   notes: string[];
   offerings?: ProgressionAccessOfferingView[];
   requirements: ProgressionRequirementCoverage;
+  selector?: ProgressionSelectorView;
   /**
      * @minimum 0
      * @nullable
@@ -5867,6 +5989,7 @@ export interface ProgressionAccessPoolView {
   kind: ProgressionAccessPoolKind;
   label: string;
   notes: string[];
+  selector?: ProgressionSelectorView;
 }
 
 export interface ProgressionAncestryEvidenceView {
@@ -6101,6 +6224,7 @@ export interface ProgressionPathAccessView {
      */
   level?: number | null;
   notes?: string[];
+  occurrence?: ProgressionAccessOccurrenceView;
   /**
      * @minimum 0
      * @nullable

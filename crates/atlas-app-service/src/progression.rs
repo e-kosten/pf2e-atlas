@@ -1,6 +1,7 @@
 mod access;
 mod directory;
 mod graph;
+mod occurrence;
 mod workspace;
 
 use crate::{AppServiceError, AppServiceResult, AtlasAppService, ReadExecutionContext};
@@ -163,7 +164,7 @@ impl AtlasAppService {
                     let exclusions = if exclude_archetype_offers {
                         access::archetype_offers(retrieval, &key)?
                             .into_iter()
-                            .map(|offer| offer.target)
+                            .map(|offer| offer.fact.target)
                             .collect::<BTreeSet<_>>()
                             .into_iter()
                             .collect()
@@ -406,7 +407,32 @@ fn path_page(
                     evidence,
                     mechanism,
                     ancestry_trait,
+                    target_level,
+                    authored_target,
                 } => {
+                    let (provider, target) = match direction {
+                        ProgressionPathDirection::Incoming => (&entry.record_key, key),
+                        ProgressionPathDirection::Outgoing => (key, &entry.record_key),
+                    };
+                    let occurrence = occurrence::indexed_facts(
+                        kind,
+                        mechanism.as_deref(),
+                        evidence.as_ref(),
+                        authored_target.as_ref().unwrap_or(target),
+                        level,
+                        ancestry_trait.as_deref(),
+                        &id,
+                    )
+                    .map(|(mechanism, evidence)| {
+                        occurrence::occurrence(
+                            provider,
+                            target,
+                            &id,
+                            target_level,
+                            mechanism,
+                            evidence,
+                        )
+                    });
                     let (kind, label) = path_access_label(kind, mechanism.as_deref());
                     let mut notes = mechanism
                         .as_deref()
@@ -458,6 +484,7 @@ fn path_page(
                         evidence,
                         evidence_location,
                         additional_evidence: Vec::new(),
+                        occurrence,
                         notes,
                     });
                 }
@@ -646,16 +673,9 @@ fn pool_page(
             }
         }
         ProgressionPoolId::HeritageFeatLevel { trait_key, level } => {
-            verify_heritage_feat_pool(retrieval, record, trait_key)?;
+            let access = verify_heritage_feat_pool(retrieval, record, trait_key)?;
             ProgressionPoolContentsView::Access {
-                page: access::heritage_feat_page(
-                    retrieval,
-                    record,
-                    trait_key,
-                    FeatLevelSelection::Level(*level),
-                    offset,
-                    limit,
-                )?,
+                page: access::heritage_feat_level_page(retrieval, record, &access, *level, offset)?,
             }
         }
         ProgressionPoolId::ArchetypeFeatLevel { level } => ProgressionPoolContentsView::Access {
@@ -676,21 +696,16 @@ fn verify_heritage_feat_pool(
     retrieval: &AtlasRetrievalService,
     record: &SourceRecordSummary,
     trait_key: &str,
-) -> AppServiceResult<()> {
-    if !retrieval
+) -> AppServiceResult<atlas_record::progression::AncestryFeatAccess> {
+    retrieval
         .read_progression(&record.key)?
-        .is_some_and(|progression| {
+        .and_then(|progression| {
             progression
                 .ancestry_access
-                .iter()
-                .any(|access| access.trait_key == trait_key)
+                .into_iter()
+                .find(|access| access.trait_key == trait_key)
         })
-    {
-        return Err(AppServiceError::invalid_request(
-            "Ancestry feat pool is unavailable.",
-        ));
-    }
-    Ok(())
+        .ok_or_else(|| AppServiceError::invalid_request("Ancestry feat pool is unavailable."))
 }
 
 fn companion_capabilities(result: &ProgressionResult) -> BTreeSet<CompanionCapability> {

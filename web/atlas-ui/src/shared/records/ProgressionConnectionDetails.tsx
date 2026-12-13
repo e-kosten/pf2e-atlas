@@ -16,6 +16,7 @@ import type {
 import { LoadingStatus } from "../ui/LoadingStatus";
 import { ProgressionError } from "./ProgressionError";
 import type { ConnectionExplanation } from "./progressionGraphInspection";
+import { accessSelector, selectorSummary } from "./progressionAccessPresentation";
 import { accessLabel } from "./progressionGraphPresentation";
 import {
   progressionLevelFacts,
@@ -142,6 +143,9 @@ export function ProgressionConnectionDetails({
                       ? ruleLinkReading(ruleLink)
                       : undefined;
                   const sharedOffer = prerequisite && route.kind === "offer";
+                  const selector = accessSelector(route.occurrence);
+                  const selectorLevel =
+                    selector?.selector_level ?? route.selector_level;
                   const description =
                     sharedOffer && (route.level == null || route.level === targetLevel)
                       ? route.label
@@ -152,21 +156,30 @@ export function ProgressionConnectionDetails({
                     route.feat_level !== targetLevel;
                   return (
                     <li key={route.id} data-inspector-row={route.id}>
-                      <ProgressionRelationshipIdentity
-                        title={<strong>{description}</strong>}
-                        facts={[
-                          ...(route.label === description ? [] : [route.label]),
-                          ...progressionLevelFacts({
-                            feat_level: showPrintedLevel ? route.feat_level : undefined,
-                            selector_level: route.selector_level,
-                          }),
-                        ]}
-                      />
-                      {route.notes?.map((note, index) => (
-                        <div className="progression-graph__meta" key={index}>
-                          {note}
+                      <strong>{description}</strong>
+                      {route.label !== description && (
+                        <div className="progression-graph__meta">{route.label}</div>
+                      )}
+                      {route.feat_level != null &&
+                        (!sharedOffer ||
+                          !showTargetLevel ||
+                          route.feat_level !== targetLevel) && (
+                          <div className="progression-graph__meta">
+                            Printed level {route.feat_level}
+                          </div>
+                        )}
+                      {selectorLevel != null && (
+                        <div className="progression-graph__meta">
+                          Selector level {selectorLevel}
                         </div>
-                      ))}
+                      )}
+                      {(selector ? selectorSummary(selector) : route.notes)?.map(
+                        (note, index) => (
+                          <div className="progression-graph__meta" key={index}>
+                            {note}
+                          </div>
+                        ),
+                      )}
                       {ruleLink && reading && (
                         <AtlasLink
                           className="progression-graph__connection-source"

@@ -1,12 +1,14 @@
 use super::{
-    companion_acquisition, dependents, display_level, navigation, path_page,
+    PAGE_SIZE, companion_acquisition, dependents, display_level, navigation, occurrence, path_page,
     proficiency_rank_label, project_matched_page, record_title,
 };
 use crate::{AppServiceError, AppServiceResult};
 use atlas_app_model::{
-    ProgressionConnectionScope as Scope, ProgressionGraphLinkView, ProgressionGraphNodeView,
+    ProgressionAccessMechanismView as Mechanism, ProgressionConnectionScope as Scope,
+    ProgressionGrantConditionView, ProgressionGraphLinkView, ProgressionGraphNodeView,
     ProgressionGraphPageView, ProgressionGraphSubject, ProgressionPathAccessKind,
     ProgressionPathAccessView, ProgressionPathDirection, ProgressionRequirementKind,
+    ProgressionRouteEvidenceKind,
 };
 use atlas_domain::{CompanionCapability, RecordKey, SourceRecordSummary};
 use atlas_record::{
@@ -165,12 +167,20 @@ pub(super) fn record_paths(
                 kind,
                 label,
                 entry.level,
-                Some(evidence(entry.evidence, field.into())),
+                Some(evidence(entry.evidence.clone(), field.into())),
                 notes,
                 retrieval,
             );
             connection.route.id = id;
             if let Some(feat) = entry.feat {
+                if let Some(trait_key) = &entry.ancestry_trait {
+                    connection.route.occurrence = Some(occurrence::native_ancestry(
+                        &entry.evidence,
+                        &feat,
+                        trait_key,
+                        entry.level,
+                    ));
+                }
                 let mut witness = navigation(&feat, retrieval);
                 witness.field = Some("/system/traits/value".into());
                 connection.route.additional_evidence.push(witness);
@@ -186,7 +196,14 @@ pub(super) fn record_paths(
             response.next_offset = Some(offset + limit);
         }
         if !declared.entries.is_empty() {
-            let records = summaries(retrieval, declared.entries.iter().map(|path| &path.record))?;
+            let records = summaries(
+                retrieval,
+                declared
+                    .entries
+                    .iter()
+                    .map(|path| &path.record)
+                    .chain((direction == ProgressionPathDirection::Incoming).then_some(key)),
+            )?;
             let owners = declared
                 .entries
                 .iter()
@@ -199,28 +216,62 @@ pub(super) fn record_paths(
                 .collect::<BTreeMap<_, _>>();
             for path in declared.entries {
                 if let Some(record) = records.get(&path.record) {
-                    let notes = owners
+                    let condition = owners
                         .get(&path.owner)
-                        .and_then(|source| declared_grant_condition(source, &path.field))
+                        .and_then(|source| declared_grant_condition(source, &path.field));
+                    let notes = condition
+                        .as_ref()
                         .map(|condition| match condition {
                             DeclaredGrantCondition::SkillRank { skill, rank } => format!(
                                 "Requires {} in {skill}",
-                                proficiency_rank_label(rank).to_ascii_lowercase()
+                                proficiency_rank_label(*rank).to_ascii_lowercase()
                             ),
                             DeclaredGrantCondition::Other => "Additional conditions apply".into(),
                         })
                         .into_iter()
                         .collect();
-                    let witness = evidence(path.owner, path.field);
-                    response.links.push(link(
+                    let condition = condition.map(|condition| match condition {
+                        DeclaredGrantCondition::SkillRank { skill, rank } => {
+                            ProgressionGrantConditionView::SkillRank {
+                                skill,
+                                minimum: occurrence::rank(rank),
+                            }
+                        }
+                        DeclaredGrantCondition::Other => {
+                            ProgressionGrantConditionView::Unmodeled {}
+                        }
+                    });
+                    let (provider, target, printed_level) = match direction {
+                        ProgressionPathDirection::Incoming => {
+                            (&path.owner, key, records.get(key).and_then(display_level))
+                        }
+                        ProgressionPathDirection::Outgoing => {
+                            (key, &path.record, display_level(record))
+                        }
+                    };
+                    let witness = evidence(path.owner.clone(), path.field);
+                    let mut connection = link(
                         record_node(retrieval, record),
                         ProgressionPathAccessKind::DeclaredGrant,
                         "Declared grant",
                         None,
-                        Some(witness),
+                        Some(witness.clone()),
                         notes,
                         retrieval,
+                    );
+                    connection.route.occurrence = Some(occurrence::occurrence(
+                        provider,
+                        target,
+                        &format!("declared-grant:{}", witness.field),
+                        printed_level,
+                        Mechanism::DeclaredGrant { condition },
+                        [occurrence::evidence_view(
+                            ProgressionRouteEvidenceKind::Grant,
+                            &witness,
+                            None,
+                        )],
                     ));
+                    response.links.push(connection);
                 }
             }
         }
@@ -584,6 +635,7 @@ fn link(
             }),
             evidence_location,
             additional_evidence: Vec::new(),
+            occurrence: None,
             notes,
         },
     }

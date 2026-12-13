@@ -198,6 +198,9 @@ pub struct ProgressionAccessPoolView {
     pub kind: ProgressionAccessPoolKind,
     pub label: String,
     pub notes: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "openapi", schema(nullable = false))]
+    pub selector: Option<ProgressionSelectorView>,
 }
 
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
@@ -218,6 +221,13 @@ pub struct ProgressionAccessEntryView {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub evidence: Vec<ProgressionAccessEvidenceView>,
     pub requirements: ProgressionRequirementCoverage,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub access_occurrences: Vec<ProgressionAccessOccurrenceView>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub non_selector_notes: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "openapi", schema(nullable = false))]
+    pub selector: Option<ProgressionSelectorView>,
 }
 
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
@@ -392,6 +402,119 @@ pub enum ProgressionPathAccessKind {
 
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ProgressionAccessOccurrenceView {
+    /// Opaque occurrence identity in the response's reference generation.
+    pub id: String,
+    pub provider: String,
+    pub target: String,
+    pub printed_level: Option<u8>,
+    pub mechanism: ProgressionAccessMechanismView,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub evidence: Vec<ProgressionRouteEvidenceView>,
+}
+
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum ProgressionAccessMechanismView {
+    ClassFeat {},
+    ArchetypeFeat {
+        offered_level: u8,
+        skill_feat: bool,
+    },
+    ClassChoice {
+        offered_level: u8,
+    },
+    ClassArchetypeChoice {
+        offered_level: u8,
+    },
+    RequiredDedication {
+        level: u8,
+    },
+    MulticlassFeat {
+        selector: ProgressionSelectorView,
+    },
+    AncestryFeat {
+        trait_key: String,
+    },
+    ScheduledGrant {
+        granted_level: Option<u8>,
+    },
+    FixedGrant {
+        granted_level: Option<u8>,
+    },
+    DeclaredGrant {
+        condition: Option<ProgressionGrantConditionView>,
+    },
+}
+
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ProgressionSelectorView {
+    pub class: String,
+    pub dedication: String,
+    pub selector_level: u8,
+    pub maximum_feat_level: Option<u8>,
+    pub prerequisite_level: Option<ProgressionPrerequisiteLevelView>,
+    pub repeatable: bool,
+    pub requires_bard_muse: bool,
+    pub authored_notes: Vec<String>,
+    /// The checked selector declaration, distinct from any listing of the selector.
+    pub witness: String,
+    pub evidence: ProgressionRouteEvidenceView,
+}
+
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum ProgressionPrerequisiteLevelView {
+    HalfCharacterLevel { authored_text: String },
+}
+
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ProgressionRank {
+    Trained,
+    Expert,
+    Master,
+    Legendary,
+}
+
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum ProgressionGrantConditionView {
+    SkillRank {
+        skill: String,
+        minimum: ProgressionRank,
+    },
+    Unmodeled {},
+}
+
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ProgressionRouteEvidenceView {
+    pub kind: ProgressionRouteEvidenceKind,
+    pub location: ContentLocationView,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub occurrence: Option<String>,
+}
+
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ProgressionRouteEvidenceKind {
+    ArchetypeListing,
+    ClassChoice,
+    ClassArchetypeRule,
+    MulticlassSelector,
+    AncestryPool,
+    Grant,
+}
+
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ProgressionPathAccessView {
     pub id: String,
     pub kind: ProgressionPathAccessKind,
@@ -405,6 +528,9 @@ pub struct ProgressionPathAccessView {
     pub evidence_location: Option<ContentLocationView>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub additional_evidence: Vec<RecordNavigationView>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "openapi", schema(nullable = false))]
+    pub occurrence: Option<ProgressionAccessOccurrenceView>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub notes: Vec<String>,
 }

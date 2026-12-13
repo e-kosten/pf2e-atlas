@@ -38,6 +38,12 @@ pub struct CheckedProgressionGrant {
     occurrence_id: i64,
 }
 
+impl CheckedProgressionGrant {
+    pub fn occurrence_id(&self) -> i64 {
+        self.occurrence_id
+    }
+}
+
 #[derive(Clone, PartialEq, Eq, PartialOrd, Ord)]
 enum GrantScope {
     All,

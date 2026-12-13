@@ -1,7 +1,7 @@
 //! Read-time progression connections shared by graph pages and query membership.
 use crate::{
-    IndexError, ProgressionPage, SourceRelationshipDirection, SqliteIndexReader,
-    progression::{FeatLevelSelection, indexed_key, page, query_limit},
+    IndexError, IndexedFeatAccess, ProgressionPage, SourceRelationshipDirection, SqliteIndexReader,
+    progression::{indexed_key, page, query_limit},
     progression_families::{admitted_pack, native_ancestry_definitions},
     query::compiler::parameter,
 };
@@ -78,6 +78,8 @@ pub enum ProgressionPathRoute {
         evidence: Option<SourceContentLocator>,
         mechanism: Option<Box<AccessMechanism>>,
         ancestry_trait: Option<String>,
+        target_level: Option<u8>,
+        authored_target: Option<RecordKey>,
     },
 }
 
@@ -90,7 +92,7 @@ pub struct ProgressionPathNeighbor {
 #[derive(Debug, Default)]
 pub struct ClassFeatProviders {
     pub native_classes: Vec<RecordKey>,
-    pub multiclass: Vec<FeatAccess>,
+    pub multiclass: Vec<IndexedFeatAccess>,
 }
 
 pub(crate) fn compile_progression_from(
@@ -480,7 +482,7 @@ impl SqliteIndexReader {
         // relation targets the concrete feat that each class selector can offer.
         // Resolve provider summaries from the anchored edge rows.
         let sql = format!(
-            "SELECT e.kind,provider.key,e.evidence,authored.key,e.mechanism
+            "SELECT e.kind,provider.key,e.evidence,authored.key,e.mechanism,e.witness
              FROM ({edges}) e CROSS JOIN records provider ON provider.record_id=e.source
              LEFT JOIN records authored ON authored.record_id=e.authored_target
              WHERE e.target=(SELECT record_id FROM records WHERE key={target})
@@ -496,10 +498,13 @@ impl SqliteIndexReader {
             } else {
                 let source: String = row.get(2)?;
                 let mechanism: String = row.get(4)?;
-                providers.multiclass.push(FeatAccess {
-                    source: serde_json::from_str(&source)?,
-                    target: indexed_key(row.get(3)?)?,
-                    mechanism: serde_json::from_str(&mechanism)?,
+                providers.multiclass.push(IndexedFeatAccess {
+                    witness: row.get(5)?,
+                    fact: FeatAccess {
+                        source: serde_json::from_str(&source)?,
+                        target: indexed_key(row.get(3)?)?,
+                        mechanism: serde_json::from_str(&mechanism)?,
+                    },
                 });
             }
         }
@@ -540,8 +545,10 @@ impl SqliteIndexReader {
                 ORDER BY r.level IS NULL,r.level,r.name_lookup_key,r.key LIMIT {limit} OFFSET {offset}
              )
              SELECT n.key,e.kind,e.witness,e.level,e.feat_level,e.selector_level,e.evidence,e.occurrence_path,
-                    e.mechanism,e.ancestry_trait
+                    e.mechanism,e.ancestry_trait,target.level,authored.key
              FROM neighbors n JOIN edges e ON e.{far}=n.record_id
+             JOIN records target ON target.record_id=e.target
+             LEFT JOIN records authored ON authored.record_id=e.authored_target
              ORDER BY n.level IS NULL,n.level,n.name_lookup_key,n.key,e.kind,e.witness"
         );
         self.count_statement();
@@ -585,6 +592,11 @@ fn path_route(row: &Row<'_>) -> Result<ProgressionPathRoute, IndexError> {
         evidence: evidence.as_deref().map(serde_json::from_str).transpose()?,
         mechanism: mechanism.as_deref().map(serde_json::from_str).transpose()?,
         ancestry_trait: row.get(9)?,
+        target_level: route_level(row, 10)?,
+        authored_target: row
+            .get::<_, Option<String>>(11)?
+            .map(indexed_key)
+            .transpose()?,
     })
 }
 

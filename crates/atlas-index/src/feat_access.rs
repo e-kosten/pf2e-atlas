@@ -5,6 +5,13 @@ use atlas_record::{progression::access::FeatAccess, source_content::SourceConten
 use rusqlite::{Connection, params};
 use std::collections::BTreeMap;
 
+/// An authored access fact paired with its witness in this reference generation.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct IndexedFeatAccess {
+    pub witness: String,
+    pub fact: FeatAccess,
+}
+
 pub(crate) fn publish(
     c: &Connection,
     spool: &PublicationSpool,
@@ -39,9 +46,9 @@ fn read(
     c: &Connection,
     predicate: &str,
     values: &[&dyn rusqlite::ToSql],
-) -> Result<Vec<FeatAccess>, IndexError> {
+) -> Result<Vec<IndexedFeatAccess>, IndexError> {
     let sql = format!(
-        "SELECT s.key,t.key,e.field_path,e.mechanism_json
+        "SELECT s.key,t.key,e.field_path,e.mechanism_json,e.edge_id
          FROM progression_edges e JOIN records s ON s.record_id=e.source_record_id
          JOIN records t ON t.record_id=e.target_record_id
          WHERE e.kind='feat_access' AND ({predicate}) ORDER BY e.ordinal"
@@ -53,30 +60,43 @@ fn read(
             row.get::<_, String>(1)?,
             row.get(2)?,
             row.get::<_, String>(3)?,
+            row.get::<_, i64>(4)?,
         ))
     })?;
     rows.map(|row| {
-        let (source, target, field, mechanism) = row?;
-        Ok(FeatAccess {
-            source: SourceContentLocator {
-                record: indexed_key(source)?,
-                owners: Vec::new(),
-                field,
+        let (source, target, field, mechanism, edge_id) = row?;
+        let mechanism = serde_json::from_str(&mechanism)?;
+        let witness = if matches!(
+            mechanism,
+            atlas_record::progression::access::AccessMechanism::MulticlassPool { .. }
+        ) {
+            format!("selector:{edge_id}")
+        } else {
+            format!("offer:{edge_id}")
+        };
+        Ok(IndexedFeatAccess {
+            witness,
+            fact: FeatAccess {
+                source: SourceContentLocator {
+                    record: indexed_key(source)?,
+                    owners: Vec::new(),
+                    field,
+                },
+                target: indexed_key(target)?,
+                mechanism,
             },
-            target: indexed_key(target)?,
-            mechanism: serde_json::from_str(&mechanism)?,
         })
     })
     .collect()
 }
 
 impl SqliteIndexReader {
-    pub fn feat_access_from(&self, key: &RecordKey) -> Result<Vec<FeatAccess>, IndexError> {
+    pub fn feat_access_from(&self, key: &RecordKey) -> Result<Vec<IndexedFeatAccess>, IndexError> {
         self.count_statement();
         read(self.native()?, "s.key=?", &[&key.to_string()])
     }
 
-    pub fn feat_access_to(&self, keys: &[RecordKey]) -> Result<Vec<FeatAccess>, IndexError> {
+    pub fn feat_access_to(&self, keys: &[RecordKey]) -> Result<Vec<IndexedFeatAccess>, IndexError> {
         if keys.is_empty() {
             return Ok(Vec::new());
         }
@@ -104,7 +124,7 @@ fn validate_routes(c: &Connection, expected: &[FeatAccess]) -> Result<usize, Ind
         .map(|fact| Ok((serde_json::to_string(fact)?, fact)))
         .collect::<Result<BTreeMap<_, _>, serde_json::Error>>()?;
     let stored = read(c, "1", &[])?;
-    for fact in &stored {
+    for IndexedFeatAccess { fact, .. } in &stored {
         if expected.remove(&serde_json::to_string(fact)?).is_none() {
             return Err(IndexError::Invalid(format!(
                 "access route {} to {} differs from checked evidence",

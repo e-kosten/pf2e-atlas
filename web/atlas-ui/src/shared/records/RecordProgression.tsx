@@ -75,6 +75,11 @@ import {
   ProgressionRelationshipIdentity,
   progressionLevelFacts,
 } from "./ProgressionRelationship";
+import {
+  accessSelector,
+  selectorFacts,
+  selectorSummary,
+} from "./progressionAccessPresentation";
 import { ClassAdvancement } from "./ReferenceProfiles";
 import {
   ProgressionActivation,
@@ -832,7 +837,10 @@ function ProgressionList({
                 title={section.title}
                 heading={SectionHeading}
               >
-                {section.pool.notes.map((note) => (
+                {(section.pool.selector
+                  ? selectorSummary(section.pool.selector)
+                  : section.pool.notes
+                ).map((note) => (
                   <p key={note}>{note}</p>
                 ))}
                 <AccessResults
@@ -1288,12 +1296,14 @@ function RecordConnections({
         <ul className="record-progression__relations">
           {links.map(({ neighbor, route }) => {
             const rowKey = `${JSON.stringify(neighbor.subject)}:${route.id}`;
-            const facts = progressionLevelFacts(route);
-            if (route.level != null && route.kind === "offer")
-              facts.unshift(`Offered level ${route.level}`);
-            else if (route.level != null && route.level !== neighbor.level)
-              facts.unshift(`Level ${route.level}`);
-            facts.push(...(route.notes ?? []));
+            const selector = accessSelector(route.occurrence);
+            const qualifiers = [
+              route.level != null && `Level ${route.level}`,
+              route.feat_level != null && `Printed level ${route.feat_level}`,
+              (selector?.selector_level ?? route.selector_level) != null &&
+                `Selector level ${selector?.selector_level ?? route.selector_level}`,
+              ...(selector ? selectorSummary(selector) : (route.notes ?? [])),
+            ].filter(Boolean);
             const rowContext = {
               ...context,
               path: [...context.path, direction, rowKey],
@@ -1462,7 +1472,7 @@ function AccessPool({
       <summary>{pool.label}</summary>
       {expanded && (
         <>
-          {pool.notes.map((note) => (
+          {(pool.selector ? selectorSummary(pool.selector) : pool.notes).map((note) => (
             <p key={note}>{note}</p>
           ))}
           <AccessResults
@@ -1638,14 +1648,100 @@ function AccessResults({
           data-progression-pages={JSON.stringify(options.queryKey)}
         >
           {pages?.flatMap(({ page, companionAcquisition }) =>
-            page.entries.map((entry) => (
-              <AccessEntry
-                key={entry.id}
-                entry={entry}
-                context={{ ...context, companionAcquisition }}
-                kind={kind}
-              />
-            )),
+            page.entries.map((entry) => {
+              const requirements =
+                entry.requirements.kind === "included" ? entry.requirements : undefined;
+              const visibleRequirements =
+                archetypeLevel && requirements
+                  ? withoutOwnDedication(
+                      requirements.tree,
+                      requirements.witnesses,
+                      selection.record_key,
+                    )
+                  : requirements?.tree;
+              const selector =
+                pool?.kind === "access" && pool.access_pool === "multiclass_feats"
+                  ? undefined
+                  : (entry.selector ??
+                    entry.access_occurrences
+                      ?.map(accessSelector)
+                      .find((value) => value !== undefined));
+              const selectorLevel = selector?.selector_level ?? entry.selector_level;
+              const detailsNotes = selector
+                ? [...(entry.non_selector_notes ?? []), ...selector.authored_notes]
+                : entry.notes;
+              return (
+                <li key={entry.id} className="record-progression__access">
+                  <ProgressionReference
+                    context={{
+                      ...context,
+                      companionAcquisition,
+                      path: [...context.path, direction, entry.id],
+                    }}
+                    label={entry.title}
+                    navigation={entry.navigation}
+                    level={isLevelPool ? undefined : entry.level}
+                    requirements={visibleRequirements}
+                    witnesses={requirements?.witnesses}
+                    condensableMatch={
+                      archetypeLevel ? undefined : requirements?.condensable_match
+                    }
+                    metadata={[
+                      !isLevelPool && !fixedGrant ? entry.slot : undefined,
+                      entry.feat_level != null
+                        ? `Feat level ${entry.feat_level}`
+                        : undefined,
+                      selectorLevel != null
+                        ? `Selector level ${selectorLevel}`
+                        : undefined,
+                      ...(selector ? selectorFacts(selector) : []),
+                    ]
+                      .filter(Boolean)
+                      .join(" · ")}
+
+                    details={
+                      <>
+                        {!!entry.offerings?.length && (
+                          <ul className="record-progression__access-offerings">
+                            {entry.offerings.map((offering) => (
+                              <li key={JSON.stringify(offering)}>
+                                {offering.slot} · Level {offering.level}
+                                {offering.notes.length > 0 &&
+                                  ` · ${offering.notes.join(" · ")}`}
+                              </li>
+                            ))}
+                          </ul>
+                        )}
+                        {(entry.context.length > 0 || detailsNotes.length > 0) && (
+                          <ul className="record-progression__access-details">
+                            {entry.context.map((record) => (
+                              <li key={record.navigation.record_key}>
+                                {record.role && <span>{record.role} </span>}
+                                <ProgressionRecordLink
+                                  navigation={record.navigation}
+                                  context={context}
+                                  occurrence={JSON.stringify([
+                                    direction,
+                                    entry.id,
+                                    record.navigation.record_key,
+                                  ])}
+                                  secondary
+                                >
+                                  {record.title}
+                                </ProgressionRecordLink>
+                              </li>
+                            ))}
+                            {detailsNotes.map((note) => (
+                              <li key={note}>{note}</li>
+                            ))}
+                          </ul>
+                        )}
+                      </>
+                    }
+                  />
+                </li>
+              );
+            }),
           )}
         </ul>
       )}

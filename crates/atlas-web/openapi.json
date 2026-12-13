@@ -15095,6 +15095,12 @@
       },
       "ProgressionAccessEntryView": {
         "properties": {
+          "access_occurrences": {
+            "items": {
+              "$ref": "#/components/schemas/ProgressionAccessOccurrenceView"
+            },
+            "type": "array"
+          },
           "context": {
             "items": {
               "$ref": "#/components/schemas/ProgressionAccessContextView"
@@ -15130,6 +15136,12 @@
           "navigation": {
             "$ref": "#/components/schemas/RecordNavigationView"
           },
+          "non_selector_notes": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
           "notes": {
             "items": {
               "type": "string"
@@ -15144,6 +15156,9 @@
           },
           "requirements": {
             "$ref": "#/components/schemas/ProgressionRequirementCoverage"
+          },
+          "selector": {
+            "$ref": "#/components/schemas/ProgressionSelectorView"
           },
           "selector_level": {
             "format": "int32",
@@ -15193,6 +15208,250 @@
           "role",
           "location",
           "navigation"
+        ],
+        "type": "object"
+      },
+      "ProgressionAccessMechanismView": {
+        "oneOf": [
+          {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "class_feat"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "archetype_feat"
+                ],
+                "type": "string"
+              },
+              "offered_level": {
+                "format": "int32",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "skill_feat": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "offered_level",
+              "skill_feat",
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "class_choice"
+                ],
+                "type": "string"
+              },
+              "offered_level": {
+                "format": "int32",
+                "minimum": 0,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "offered_level",
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "class_archetype_choice"
+                ],
+                "type": "string"
+              },
+              "offered_level": {
+                "format": "int32",
+                "minimum": 0,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "offered_level",
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "required_dedication"
+                ],
+                "type": "string"
+              },
+              "level": {
+                "format": "int32",
+                "minimum": 0,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "level",
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "multiclass_feat"
+                ],
+                "type": "string"
+              },
+              "selector": {
+                "$ref": "#/components/schemas/ProgressionSelectorView"
+              }
+            },
+            "required": [
+              "selector",
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "ancestry_feat"
+                ],
+                "type": "string"
+              },
+              "trait_key": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "trait_key",
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "granted_level": {
+                "format": "int32",
+                "minimum": 0,
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "kind": {
+                "enum": [
+                  "scheduled_grant"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "granted_level": {
+                "format": "int32",
+                "minimum": 0,
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "kind": {
+                "enum": [
+                  "fixed_grant"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "condition": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/ProgressionGrantConditionView"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "kind": {
+                "enum": [
+                  "declared_grant"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind"
+            ],
+            "type": "object"
+          }
+        ]
+      },
+      "ProgressionAccessOccurrenceView": {
+        "properties": {
+          "evidence": {
+            "items": {
+              "$ref": "#/components/schemas/ProgressionRouteEvidenceView"
+            },
+            "type": "array"
+          },
+          "id": {
+            "description": "Opaque occurrence identity in the response's reference generation.",
+            "type": "string"
+          },
+          "mechanism": {
+            "$ref": "#/components/schemas/ProgressionAccessMechanismView"
+          },
+          "printed_level": {
+            "format": "int32",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "provider": {
+            "type": "string"
+          },
+          "target": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "provider",
+          "target",
+          "mechanism"
         ],
         "type": "object"
       },
@@ -15267,6 +15526,9 @@
               "type": "string"
             },
             "type": "array"
+          },
+          "selector": {
+            "$ref": "#/components/schemas/ProgressionSelectorView"
           }
         },
         "required": [
@@ -15881,6 +16143,46 @@
         ],
         "type": "object"
       },
+      "ProgressionGrantConditionView": {
+        "oneOf": [
+          {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "skill_rank"
+                ],
+                "type": "string"
+              },
+              "minimum": {
+                "$ref": "#/components/schemas/ProgressionRank"
+              },
+              "skill": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "skill",
+              "minimum",
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "unmodeled"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind"
+            ],
+            "type": "object"
+          }
+        ]
+      },
       "ProgressionGraphLinkView": {
         "properties": {
           "neighbor": {
@@ -16271,6 +16573,9 @@
             },
             "type": "array"
           },
+          "occurrence": {
+            "$ref": "#/components/schemas/ProgressionAccessOccurrenceView"
+          },
           "selector_level": {
             "format": "int32",
             "minimum": 0,
@@ -16511,6 +16816,37 @@
           "label"
         ],
         "type": "object"
+      },
+      "ProgressionPrerequisiteLevelView": {
+        "oneOf": [
+          {
+            "properties": {
+              "authored_text": {
+                "type": "string"
+              },
+              "kind": {
+                "enum": [
+                  "half_character_level"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "authored_text",
+              "kind"
+            ],
+            "type": "object"
+          }
+        ]
+      },
+      "ProgressionRank": {
+        "enum": [
+          "trained",
+          "expert",
+          "master",
+          "legendary"
+        ],
+        "type": "string"
       },
       "ProgressionRead": {
         "oneOf": [
@@ -17137,6 +17473,38 @@
           }
         ]
       },
+      "ProgressionRouteEvidenceKind": {
+        "enum": [
+          "archetype_listing",
+          "class_choice",
+          "class_archetype_rule",
+          "multiclass_selector",
+          "ancestry_pool",
+          "grant"
+        ],
+        "type": "string"
+      },
+      "ProgressionRouteEvidenceView": {
+        "properties": {
+          "kind": {
+            "$ref": "#/components/schemas/ProgressionRouteEvidenceKind"
+          },
+          "location": {
+            "$ref": "#/components/schemas/ContentLocationView"
+          },
+          "occurrence": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "kind",
+          "location"
+        ],
+        "type": "object"
+      },
       "ProgressionRulesView": {
         "oneOf": [
           {
@@ -17176,6 +17544,69 @@
             "type": "object"
           }
         ]
+      },
+      "ProgressionSelectorView": {
+        "properties": {
+          "authored_notes": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "class": {
+            "type": "string"
+          },
+          "dedication": {
+            "type": "string"
+          },
+          "evidence": {
+            "$ref": "#/components/schemas/ProgressionRouteEvidenceView"
+          },
+          "maximum_feat_level": {
+            "format": "int32",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "prerequisite_level": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ProgressionPrerequisiteLevelView"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "repeatable": {
+            "type": "boolean"
+          },
+          "requires_bard_muse": {
+            "type": "boolean"
+          },
+          "selector_level": {
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "witness": {
+            "description": "The checked selector declaration, distinct from any listing of the selector.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "class",
+          "dedication",
+          "selector_level",
+          "repeatable",
+          "requires_bard_muse",
+          "authored_notes",
+          "witness",
+          "evidence"
+        ],
+        "type": "object"
       },
       "ProgressionSubjectRead": {
         "oneOf": [

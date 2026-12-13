@@ -52,6 +52,7 @@ pub(super) fn build(
         retrieval
             .feat_access_to(&keys)?
             .into_iter()
+            .map(|route| route.fact)
             .filter(|route| {
                 matches!(
                     route.mechanism,
@@ -306,7 +307,7 @@ pub(super) fn family(
         _ if is_archetype(record) => {
             let offered_levels = access::archetype_offers(retrieval, key)?
                 .iter()
-                .map(|route| route.mechanism.level())
+                .map(|route| route.fact.mechanism.level())
                 .collect::<BTreeSet<_>>()
                 .into_iter()
                 .collect();
