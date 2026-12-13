@@ -1154,9 +1154,17 @@ test("a short side-by-side requirement graph leaves room to read routes at enlar
   await expect(routes.getByRole("listitem").first()).toBeVisible();
   await page.addStyleTag({ content: "html { font-size: 200% !important; }" });
 
-  const canvas = (await graph.locator(".progression-graph__canvas").boundingBox())!;
-  const inspector = (await graph.getByRole("complementary").boundingBox())!;
-  const routesBox = (await routes.boundingBox())!;
+  // Enlarging the text can move the entire graph between browser frames.
+  const [canvas, inspector, routesBox] = await graph.evaluate((root) =>
+    [
+      ".progression-graph__canvas",
+      ".progression-graph__inspector",
+      ".progression-graph__sections",
+    ].map((selector) => {
+      const { x, y, height } = root.querySelector(selector)!.getBoundingClientRect();
+      return { x, y, height };
+    }),
+  );
   const legend = graph.getByRole("group", { name: "Connection legend" });
   expect(inspector.x).toBeGreaterThan(canvas.x);
   expect(inspector.y).toBeCloseTo(canvas.y, 0);

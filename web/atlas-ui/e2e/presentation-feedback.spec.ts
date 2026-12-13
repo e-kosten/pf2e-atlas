@@ -48,26 +48,33 @@ test("journal page widens only when its outline fits beside the text", async ({
   await page.evaluate(() => {
     document.documentElement.style.fontSize = "20px";
   });
-  const nav = (await outline.boundingBox())!;
-  const text = (await contents.boundingBox())!;
-  expect(text.y).toBeGreaterThanOrEqual(nav.y + nav.height - 1);
-  const measure = await contents.evaluate((node) => {
+  // The pane's max-width can animate as the outline switches rows.
+  const resized = await contents.evaluate((node) => {
+    const frame = node.closest<HTMLElement>(".record-view__pane--document")!;
+    const outline = node.parentElement!.querySelector(".document-outline")!;
     const ruler = document.createElement("span");
     ruler.style.cssText = "position:absolute; inline-size:var(--document-measure)";
     node.append(ruler);
-    const width = ruler.getBoundingClientRect().width;
+    const measure = ruler.getBoundingClientRect().width;
     ruler.remove();
-    return width;
+    const style = getComputedStyle(frame);
+    const innerWidth =
+      frame.clientWidth -
+      parseFloat(style.paddingLeft) -
+      parseFloat(style.paddingRight);
+    const { top, width } = node.getBoundingClientRect();
+    return {
+      outlineBottom: outline.getBoundingClientRect().bottom,
+      top,
+      width,
+      measure,
+      innerWidth,
+    };
   });
-  expect(text.width).toBeLessThanOrEqual(measure + 1);
-  const frame = page.locator(".record-view__pane--document");
-  const innerWidth = await frame.evaluate((node) => {
-    const style = getComputedStyle(node);
-    return (
-      node.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight)
-    );
-  });
-  expect(innerWidth).toBeCloseTo(text.width, 0);
+  expect(resized.top).toBeGreaterThanOrEqual(resized.outlineBottom - 1);
+  expect(resized.width).toBeLessThanOrEqual(resized.measure + 1);
+  // clientWidth rounds to a whole CSS pixel.
+  expect(Math.abs(resized.innerWidth - resized.width)).toBeLessThanOrEqual(1);
 });
 
 test("Claim Corpse names effect choices across separate paragraphs", async ({
