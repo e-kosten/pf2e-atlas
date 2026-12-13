@@ -17,10 +17,17 @@ import { LoadingStatus } from "../ui/LoadingStatus";
 import { ProgressionError } from "./ProgressionError";
 import type { ConnectionExplanation } from "./progressionGraphInspection";
 import { accessLabel } from "./progressionGraphPresentation";
+import {
+  connectionRuleLink,
+  distinctRuleLinks,
+  ruleLinkKey,
+  ruleLinkReading,
+} from "./progressionRuleLinks";
 
 type ReferenceHandler = (
   event: MouseEvent<HTMLElement>,
   record: RecordNavigationView,
+  landing?: RecordNavigationView,
 ) => void;
 
 export function ProgressionConnectionDetails({
@@ -48,6 +55,10 @@ export function ProgressionConnectionDetails({
 }) {
   const { from, to, label, routes, requirements, targetLevel, prerequisite } =
     explanation;
+  const routeLinks = routes.map(connectionRuleLink);
+  const unreadRuleLinks = new Set(
+    distinctRuleLinks(routeLinks, from.navigation, to.navigation).map(ruleLinkKey),
+  );
   const showTargetLevel =
     prerequisite &&
     targetLevel != null &&
@@ -120,7 +131,12 @@ export function ProgressionConnectionDetails({
           <div className="progression-graph__requirements">
             {routes.length > 0 && (
               <ul className="progression-graph__rows progression-graph__connection-routes">
-                {routes.map((route) => {
+                {routes.map((route, index) => {
+                  const ruleLink = routeLinks[index];
+                  const reading =
+                    ruleLink && unreadRuleLinks.delete(ruleLinkKey(ruleLink))
+                      ? ruleLinkReading(ruleLink)
+                      : undefined;
                   const sharedOffer = prerequisite && route.kind === "offer";
                   const description =
                     sharedOffer && (route.level == null || route.level === targetLevel)
@@ -150,33 +166,20 @@ export function ProgressionConnectionDetails({
                           {note}
                         </div>
                       ))}
-                      {route.evidence && (
+                      {ruleLink && reading && (
                         <AtlasLink
                           className="progression-graph__connection-source"
                           {...recordDestination({
-                            recordKey: route.evidence.record_key,
-                            selection: route.evidence,
-                          })}
-                          onClick={(event) => onReference(event, route.evidence!)}
-                        >
-                          Source
-                        </AtlasLink>
-                      )}
-                      {route.additional_evidence?.map((evidence) => (
-                        <AtlasLink
-                          key={JSON.stringify(evidence)}
-                          className="progression-graph__connection-source"
-                          {...recordDestination({
-                            recordKey: evidence.record_key,
-                            selection: { ...evidence, field: null },
+                            recordKey: ruleLink.navigation.record_key,
+                            ...reading,
                           })}
                           onClick={(event) =>
-                            onReference(event, { ...evidence, field: null })
+                            onReference(event, reading.selection, reading.landing)
                           }
                         >
-                          Feat trait
+                          {ruleLink.label}
                         </AtlasLink>
-                      ))}
+                      )}
                     </li>
                   );
                 })}

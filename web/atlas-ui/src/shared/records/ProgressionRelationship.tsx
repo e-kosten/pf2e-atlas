@@ -1,30 +1,28 @@
-import { BookOpen, ScrollText } from "lucide-react";
+import { BookOpen } from "lucide-react";
 import type { MouseEventHandler, ReactNode, Ref } from "react";
 import { recordDestination } from "../../app/destinations";
 import { destinationHref } from "../../app/navigation";
 import type { RecordNavigationView } from "../../generated/atlas";
 import { InlineContext, InlineIconLink } from "../ui/actions/InlineAction";
 
-export function ProgressionRelationshipTitle({
-  children,
+export function ProgressionRelationshipIdentity({
+  title,
   actions,
-  alignActions = false,
+  metadata,
+  children,
 }: {
-  children: ReactNode;
+  title: ReactNode;
   actions?: ReactNode;
-  alignActions?: boolean;
+  metadata?: ReactNode;
+  children?: ReactNode;
 }) {
-  if (alignActions) {
-    return (
-      <div className="record-progression__name record-progression__name--aligned">
-        <div className="record-progression__name-content">{children}</div>
-        <div className="record-progression__name-actions">{actions}</div>
-      </div>
-    );
-  }
   return (
-    <div className="record-progression__name">
-      <InlineContext actions={actions}>{children}</InlineContext>
+    <div className="record-progression__identity">
+      <div className="record-progression__name">
+        <InlineContext actions={actions}>{title}</InlineContext>
+      </div>
+      {metadata && <div className="record-progression__meta">{metadata}</div>}
+      {children}
     </div>
   );
 }
@@ -32,17 +30,14 @@ export function ProgressionRelationshipTitle({
 export function ProgressionReadLink({
   navigation,
   label,
-  evidence,
   ref,
   onClick,
 }: {
   navigation: RecordNavigationView;
   label: string;
-  evidence?: boolean;
   ref?: Ref<HTMLAnchorElement | HTMLButtonElement>;
   onClick: MouseEventHandler<HTMLElement>;
 }) {
-  const Icon = evidence ? ScrollText : BookOpen;
   return (
     <InlineIconLink
       ref={ref}
@@ -53,8 +48,7 @@ export function ProgressionReadLink({
         }),
       )}
       label={label}
-      title={evidence ? "Source" : undefined}
-      icon={<Icon aria-hidden="true" />}
+      icon={<BookOpen aria-hidden="true" />}
       className="record-progression__read-icon"
       onClick={onClick}
     />

@@ -6062,9 +6062,16 @@ export interface ProgressionPathAccessView {
   selector_level?: number | null;
 }
 
+export interface ProgressionSkillTrainingView {
+  rank_label: string;
+  skill_name: string;
+}
+
 export interface ProgressionGraphLinkView {
   neighbor: ProgressionGraphNodeView;
   route: ProgressionPathAccessView;
+  /** Compact presentation for outgoing fixed skill grants. */
+  skill_training?: ProgressionSkillTrainingView;
 }
 
 export interface ProgressionPathEntryView {

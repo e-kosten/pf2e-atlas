@@ -1550,6 +1550,13 @@ fn display_level(summary: &SourceRecordSummary) -> Option<u8> {
         .and_then(|level| u8::try_from(level).ok())
 }
 
+fn skill_name(skill: &ProficiencySubject) -> &str {
+    match skill {
+        ProficiencySubject::Skill { name } | ProficiencySubject::Lore { name } => name,
+        _ => "",
+    }
+}
+
 fn proficiency_rank_label(rank: ProficiencyRank) -> &'static str {
     match rank {
         ProficiencyRank::Trained => "Trained",

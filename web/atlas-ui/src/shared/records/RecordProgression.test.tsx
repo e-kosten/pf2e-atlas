@@ -281,10 +281,9 @@ it("opens an access-only graph and inspects the route level separately from the 
   });
   expect(within(inspector).getByText("Offers at level 4")).toBeVisible();
   expect(within(inspector).getByText("Printed level 2")).toBeVisible();
-  expect(within(inspector).getByRole("link", { name: "Source" })).toHaveAttribute(
-    "href",
-    expect.stringContaining(heritage.record_key),
-  );
+  expect(
+    within(inspector).queryByRole("link", { name: "Read rule" }),
+  ).not.toBeInTheDocument();
 });
 
 describe("graph layout recovery", () => {

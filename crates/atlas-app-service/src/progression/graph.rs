@@ -1,12 +1,13 @@
 use super::{
     PAGE_SIZE, companion_acquisition, dependents, display_level, navigation, path_page,
-    proficiency_rank_label, project_matched_page, record_title,
+    proficiency_rank_label, project_matched_page, record_title, skill_name,
 };
 use crate::{AppServiceError, AppServiceResult};
 use atlas_app_model::{
     ProgressionConnectionScope as Scope, ProgressionGraphLinkView, ProgressionGraphNodeView,
     ProgressionGraphPageView, ProgressionGraphSubject, ProgressionPathAccessKind,
     ProgressionPathAccessView, ProgressionPathDirection, ProgressionRequirementKind,
+    ProgressionSkillTrainingView,
 };
 use atlas_domain::{CompanionCapability, RecordKey, SourceRecordSummary};
 use atlas_record::{
@@ -249,7 +250,7 @@ fn record_paths(
                 let Some((subject, rank)) = skill_rank(&grant.subject) else {
                     return Err(invalid_artifact("fixed skill grant has an invalid target").into());
                 };
-                response.links.push(link(
+                let mut grant_link = link(
                     rank_node(&grant.subject, &subject, rank),
                     ProgressionPathAccessKind::Grant,
                     "Grants skill rank",
@@ -257,7 +258,12 @@ fn record_paths(
                     Some(evidence(grant.record, grant.field)),
                     Vec::new(),
                     retrieval,
-                ));
+                );
+                grant_link.skill_training = Some(ProgressionSkillTrainingView {
+                    skill_name: skill_name(&subject).into(),
+                    rank_label: proficiency_rank_label(rank).into(),
+                });
+                response.links.push(grant_link);
             }
         }
         if offset == 0 && scope.is_none_or(|scope| scope == Scope::CompanionAccess) {
@@ -433,10 +439,7 @@ pub(super) fn rank_node(
     subject: &ProficiencySubject,
     rank: ProficiencyRank,
 ) -> ProgressionGraphNodeView {
-    let name = match subject {
-        ProficiencySubject::Skill { name } | ProficiencySubject::Lore { name } => name.as_str(),
-        _ => "",
-    };
+    let name = skill_name(subject);
     ProgressionGraphNodeView {
         subject: Requirement { key: key.into() },
         kind: ProgressionRequirementKind::Proficiency,
@@ -575,6 +578,7 @@ fn link(
     let evidence_location = evidence.clone().map(crate::projection::content_location);
     ProgressionGraphLinkView {
         neighbor,
+        skill_training: None,
         route: ProgressionPathAccessView {
             id,
             kind,
@@ -907,6 +911,13 @@ mod tests {
                 .collect::<Vec<_>>(),
             ["Expert in Medicine"]
         );
+        assert_eq!(
+            granted.links[0].skill_training,
+            Some(ProgressionSkillTrainingView {
+                skill_name: "Medicine".into(),
+                rank_label: "Expert".into(),
+            })
+        );
         let made_up = skill_rank_subject_key(
             ProficiencySubject::Skill {
                 name: "Imaginary".into(),
@@ -937,6 +948,7 @@ mod tests {
                 .find(|link| link.neighbor.label == neighbor)
                 .unwrap();
             assert_eq!(grant.route.kind, ProgressionPathAccessKind::DeclaredGrant);
+            assert!(grant.skill_training.is_none());
             assert_eq!(grant.route.notes, ["Requires master in Athletics"]);
             assert!(grant.route.id.ends_with("/system/rules/0/uuid"));
         }

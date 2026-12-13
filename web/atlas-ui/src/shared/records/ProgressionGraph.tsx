@@ -742,7 +742,11 @@ function GraphWorkspace({
     });
   }
 
-  function showReference(event: MouseEvent<HTMLElement>, record: RecordNavigationView) {
+  function showReference(
+    event: MouseEvent<HTMLElement>,
+    record: RecordNavigationView,
+    landing?: RecordNavigationView,
+  ) {
     if (!onReference || !isPrimaryActivation(event)) return;
     event.preventDefault();
     registerCameraIntent();
@@ -753,7 +757,7 @@ function GraphWorkspace({
       ? rememberDetailLink
       : rememberEntryLink;
     const linkKey = rememberLink(trigger);
-    onReference(record.record_key, trigger, record, undefined, {
+    onReference(record.record_key, trigger, record, landing, {
       kind: "progression-graph",
       linkKey,
       rememberHandoff: () => rememberLink(trigger),

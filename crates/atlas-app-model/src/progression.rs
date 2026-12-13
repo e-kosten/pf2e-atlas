@@ -387,6 +387,17 @@ pub struct ProgressionGraphNodeView {
 pub struct ProgressionGraphLinkView {
     pub neighbor: ProgressionGraphNodeView,
     pub route: ProgressionPathAccessView,
+    /// Compact presentation for outgoing fixed skill grants.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "openapi", schema(nullable = false))]
+    pub skill_training: Option<ProgressionSkillTrainingView>,
+}
+
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ProgressionSkillTrainingView {
+    pub skill_name: String,
+    pub rank_label: String,
 }
 
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
