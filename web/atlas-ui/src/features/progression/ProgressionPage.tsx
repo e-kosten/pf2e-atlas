@@ -731,11 +731,12 @@ export function ProgressionPage() {
       "[data-progression-feat-level]",
     )?.dataset;
     const level = sectionDataset?.progressionFeatLevel;
-    const featSelection =
+    const featSelection: ProgressionOpener["featSelection"] =
       level === undefined
         ? undefined
         : {
-            level: level === "unlisted" ? null : Number(level),
+            level:
+              level === "unlisted" ? null : level === "any" ? "any" : Number(level),
             heritageTrait: sectionDataset?.progressionHeritageTrait,
             pageKey: sectionDataset?.progressionPages,
           };

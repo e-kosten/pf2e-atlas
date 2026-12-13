@@ -91,6 +91,69 @@ test("stacks skill directions with outline jumps and one link per read destinati
   ).toHaveCount(0);
 });
 
+test("keeps earlier relationship facts when a skill continuation adds another route kind", async ({
+  page,
+}) => {
+  let laterProvider: ProgressionGraphPageView["links"][number] | undefined;
+  await page.route("**/api/progression/subject", async (route) => {
+    const { artifact_generation, key, read } = route.request().postDataJSON();
+    if (!key.includes('"name":"Medicine"') || !key.includes('"minimum":"trained"'))
+      return route.fallback();
+    if (read.kind === "overview") {
+      const response = await route.fetch();
+      const view: ProgressionSubjectView = await response.json();
+      if (view.result.kind !== "overview")
+        throw new Error("Expected a subject overview");
+      const incoming = view.result.incoming;
+      const [first, second, third] = incoming.links.filter(
+        ({ route }) => route.kind === "grant",
+      );
+      if (!first || !second || !third)
+        throw new Error("Expected at least three Medicine grant routes");
+      incoming.links = [first, second];
+      incoming.next_offset = 100;
+      laterProvider = {
+        ...third,
+        route: { ...third.route, kind: "declared_grant" },
+      };
+      return route.fulfill({ response, json: view });
+    }
+    if (
+      read.kind === "connections" &&
+      read.direction === "incoming" &&
+      read.offset === 100
+    ) {
+      if (!laterProvider)
+        throw new Error("Expected an overview before its continuation");
+      return route.fulfill({
+        json: {
+          artifact_generation,
+          key,
+          result: { ...read, page: { links: [laterProvider], dependents: [] } },
+        },
+        headers: {
+          "x-atlas-api-contract": route.request().headers()["x-atlas-api-contract"],
+        },
+      });
+    }
+    return route.fallback();
+  });
+  await page.goto("/characters/progression");
+  await page.getByRole("link", { name: "Trained in Medicine", exact: true }).click();
+  const providers = page.getByRole("region", {
+    name: "Available through",
+    exact: true,
+  });
+  const rows = providers.getByRole("listitem");
+  const firstFact = rows.first().getByText("Grants", { exact: true });
+  await expect(firstFact).toBeVisible();
+  await providers.getByRole("button", { name: "Show more ways to get it" }).click();
+  await expect(
+    rows.last().getByText("Declares a grant", { exact: true }),
+  ).toBeVisible();
+  await expect(firstFact).toBeVisible();
+});
+
 test("opens short browse directories in one step", async ({ page }) => {
   await page.goto("/characters/progression");
   const results = page.getByRole("list", { name: "Progression subjects" });
@@ -688,11 +751,16 @@ test("browses a complete printed class feat level and preserves it after reading
     feats.getByRole("list", { name: "Level 1", exact: true }).locator(":scope > li"),
   ).toHaveCount(8);
   const level = feats.getByRole("combobox", { name: "Class feat level" });
+  await level.click();
+  await page.getByRole("option", { name: "Level 1", exact: true }).click();
   const initialLevel = feats.getByRole("list", { name: "Level 1", exact: true });
-  const listTop = (list: Element) =>
-    list.getBoundingClientRect().top -
-    list.closest("section")!.getBoundingClientRect().top;
-  const initialTop = await initialLevel.evaluate(listTop);
+  await expect(initialLevel).toHaveAttribute("data-progression-feat-level", "1");
+  const listPosition = (list: Element) => {
+    const { left, top } = list.getBoundingClientRect();
+    const section = list.closest("section")!.getBoundingClientRect();
+    return { left: left - section.left, top: top - section.top };
+  };
+  const initialPosition = await initialLevel.evaluate(listPosition);
   const pageKey = await initialLevel.getAttribute("data-progression-pages");
   expect(pageKey).toContain('"level":1');
   const pending = Promise.withResolvers<void>();
@@ -700,9 +768,10 @@ test("browses a complete printed class feat level and preserves it after reading
   await page.route("**/api/records/progression", async (route) => {
     const read = route.request().postDataJSON().read;
     if (
-      read.kind === "pool" &&
-      read.pool.kind === "class_feat_level" &&
-      read.pool.level === 20
+      read.kind === "feat_groups" &&
+      read.pool.kind === "class" &&
+      read.selection.kind === "level" &&
+      read.selection.level === 20
     ) {
       pending.resolve();
       await resume.promise;
@@ -716,7 +785,9 @@ test("browses a complete printed class feat level and preserves it after reading
     await expect(initialLevel).toBeVisible();
     await expect(feats.getByRole("status")).toHaveText("Loading level 20…");
     await expect(initialLevel).toHaveAttribute("data-progression-pages", pageKey!);
-    expect(await initialLevel.evaluate(listTop)).toBeCloseTo(initialTop, 0);
+    const pendingPosition = await initialLevel.evaluate(listPosition);
+    expect(pendingPosition.left).toBeCloseTo(initialPosition.left, 0);
+    expect(pendingPosition.top).toBeCloseTo(initialPosition.top, 0);
   } finally {
     resume.resolve();
   }
@@ -750,9 +821,10 @@ test("Back restores the feat level and opener visible during a level change", as
   await page.route("**/api/records/progression", async (route) => {
     const { read } = route.request().postDataJSON();
     if (
-      read.kind === "pool" &&
-      read.pool.kind === "class_feat_level" &&
-      read.pool.level === 20
+      read.kind === "feat_groups" &&
+      read.pool.kind === "class" &&
+      read.selection.kind === "level" &&
+      read.selection.level === 20
     ) {
       pending.resolve();
       await resume.promise;
@@ -769,7 +841,8 @@ test("Back restores the feat level and opener visible during a level change", as
     ).toBeVisible();
     await page.goBack();
     await expect(opener).toBeFocused();
-    await expect(feats.getByText("Level 1", { exact: true }).first()).toBeVisible();
+    await expect(levelOne).toHaveAttribute("data-progression-feat-level", "any");
+    await expect(feats.getByText("Any level", { exact: true })).toBeVisible();
   } finally {
     resume.resolve();
   }
@@ -781,6 +854,13 @@ test("shows real class grants and keeps a long exact level together", async ({
   await page.goto("/characters/progression");
   await page.getByRole("button", { name: "Classes", exact: true }).click();
   await page.getByRole("link", { name: "Fighter", exact: true }).click();
+  const classFeats = page.getByRole("region", { name: "Class feats" });
+  const anyRows = classFeats.locator("[data-progression-feat-level='any'] > li");
+  await expect(anyRows).toHaveCount(72);
+  const moreFeats = classFeats.getByRole("button", { name: "More feats", exact: true });
+  await moreFeats.click();
+  await expect(anyRows).toHaveCount(117);
+  await expect(moreFeats).toHaveCount(0);
   const level = page.getByRole("combobox", { name: "Class feat level" });
   await level.click();
   await page.getByRole("option", { name: "Level 4", exact: true }).click();
@@ -905,7 +985,7 @@ test("shares first connection reads with the List while keeping their failure lo
   let connectionRequests = 0;
   await page.route("**/api/records/progression", async (route) => {
     const { read } = route.request().postDataJSON();
-    if (read.kind === "pool" && read.pool.kind === "class_feat_level") {
+    if (read.kind === "feat_groups" && read.pool.kind === "class") {
       poolRequested.resolve();
       await releasePool.promise;
     }
@@ -980,7 +1060,7 @@ test("keeps the List and its URL through a failed Graph switch", async ({ page }
   await expect(page).toHaveURL(/[?&]view=graph/);
 });
 
-test("paginates ancestry feats and opens the actual heritage and grant rules", async ({
+test("opens the complete ancestry feat browser after heritage and grant rules", async ({
   page,
 }) => {
   await page.goto("/characters/progression?record=ancestries%3ABYj5ZvlXZdpaEgA6");
@@ -992,18 +1072,31 @@ test("paginates ancestry feats and opens the actual heritage and grant rules", a
   ).toBeVisible();
   const firstLevel = feats.getByRole("list", { name: "Level 1", exact: true });
   const rows = firstLevel.locator(":scope > li");
-  await expect(rows).toHaveCount(12);
+  await expect(rows).toHaveCount(19);
+  await expect(feats.locator("[data-progression-feat-level='any'] > li")).toHaveCount(
+    48,
+  );
+  await expect(feats.getByRole("button", { name: /^More feats/ })).toHaveCount(0);
   await expect(grants).toBeVisible();
-  const [choicesBox, featsBox, grantsBox] = await Promise.all([
-    choices.boundingBox(),
-    feats.boundingBox(),
-    grants.boundingBox(),
-  ]);
-  expect(featsBox!.x).toBeCloseTo(choicesBox!.x, 0);
-  expect(grantsBox!.x).toBeCloseTo(choicesBox!.x, 0);
-  expect(featsBox!.width).toBeCloseTo(choicesBox!.width, 0);
-  expect(featsBox!.y).toBeGreaterThanOrEqual(choicesBox!.y + choicesBox!.height);
-  expect(grantsBox!.y).toBeGreaterThanOrEqual(featsBox!.y + featsBox!.height);
+  const rendered = await feats.evaluate((section) => {
+    const siblings = Array.from(section.parentElement!.children);
+    const choice = siblings.find((item) =>
+      item.textContent?.includes("Heritage choices"),
+    )!;
+    const grant = siblings.find(
+      (item) => item.querySelector("h2")?.textContent === "Grants",
+    )!;
+    return [choice, grant, section].map((item) => {
+      const { x, width, y, bottom } = item.getBoundingClientRect();
+      return { x, width, y, bottom };
+    });
+  });
+  const [choicesBox, grantsBox, featsBox] = rendered;
+  expect(featsBox.x).toBeCloseTo(choicesBox.x, 0);
+  expect(grantsBox.x).toBeCloseTo(choicesBox.x, 0);
+  expect(featsBox.width).toBeCloseTo(choicesBox.width, 0);
+  expect(grantsBox.y).toBeGreaterThanOrEqual(choicesBox.bottom);
+  expect(featsBox.y).toBeGreaterThanOrEqual(grantsBox.bottom);
 
   const evidence = feats.getByRole("link", {
     name: "Ancestry feat source",
@@ -1034,17 +1127,22 @@ test("paginates ancestry feats and opens the actual heritage and grant rules", a
     grants.getByRole("link", { name: "Clan Dagger", exact: true }),
   ).toBeVisible();
   await expect(grantRead).toBeVisible();
-  const [heritageRow, featRow, grantRow, heritageAction, featAction, grantAction] =
+  const grantRow = grants.getByRole("listitem").filter({
+    has: page.getByRole("link", { name: "Read Clan Dagger", exact: true }),
+  });
+  const grantLevel = grantRow.getByText("Level 0", { exact: true });
+  await expect(grantLevel).toBeVisible();
+  const [heritageRow, featRow, heritageAction, featAction, grantAction, grantFact] =
     await Promise.all([
       choices.getByRole("listitem").first().boundingBox(),
       rows.first().boundingBox(),
-      grants.getByRole("listitem").first().boundingBox(),
       readHeritage.boundingBox(),
       readFeat.boundingBox(),
       grantRead.boundingBox(),
+      grantLevel.boundingBox(),
     ]);
   expect(heritageRow!.height).toBeCloseTo(featRow!.height, 0);
-  expect(heritageRow!.height).toBeCloseTo(grantRow!.height, 0);
+  expect(grantFact!.y).toBeGreaterThanOrEqual(grantAction!.y + grantAction!.height);
   expect(heritageAction!.height).toBeCloseTo(featAction!.height, 0);
   expect(heritageAction!.height).toBeCloseTo(grantAction!.height, 0);
   expect(heritageAction!.width).toBeCloseTo(featAction!.width, 0);
@@ -1064,13 +1162,6 @@ test("paginates ancestry feats and opens the actual heritage and grant rules", a
   ).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(grantRead).toBeFocused();
-  await feats.getByRole("button", { name: "More feats at this level" }).click();
-  await expect(rows).toHaveCount(19);
-  await expect(evidence).toHaveCount(0);
-  const expandedFeats = (await feats.boundingBox())!;
-  expect((await grants.boundingBox())!.y).toBeGreaterThanOrEqual(
-    expandedFeats.y + expandedFeats.height,
-  );
   await page
     .getByRole("navigation", { name: "On this page" })
     .getByRole("button", { name: "Grants", exact: true })
@@ -1258,7 +1349,7 @@ test("groups archetype offers by offered level and opens the feat record", async
     .locator(":scope > li")
     .filter({ hasText: "Combat Grab" });
   await expect(combatGrab).toHaveCount(1);
-  await expect(combatGrab.getByText("Feat level 2", { exact: true })).toBeVisible();
+  await expect(combatGrab.getByText("Printed level 2", { exact: true })).toBeVisible();
   const readCombatGrab = combatGrab.getByRole("link", {
     name: "Read Combat Grab",
     exact: true,
@@ -1351,11 +1442,11 @@ test("keeps archetype feat actions beside their titles and omits only its own de
   const feats = page.getByRole("region", { name: "Archetype feats" });
   const levelFour = feats.getByRole("list", { name: "Level 4", exact: true });
   const levelTen = feats.getByRole("list", { name: "Level 10", exact: true });
-  await expect(levelFour.getByText("Feat level 1", { exact: true })).toBeVisible();
+  await expect(levelFour.getByText("Printed level 1", { exact: true })).toBeVisible();
   const quickShield = levelTen
     .getByRole("listitem")
     .filter({ hasText: "Quick Shield Block" });
-  await expect(quickShield.getByText("Feat level 8", { exact: true })).toBeVisible();
+  await expect(quickShield.getByText("Printed level 8", { exact: true })).toBeVisible();
   await expect(
     quickShield.getByRole("link", { name: "Shield Block", exact: true }),
   ).toBeVisible();
@@ -1606,7 +1697,7 @@ test("shows full skill grant names and skips ancestry witness links", async ({
   await expect(access.getByText("Rule details", { exact: true })).toHaveCount(0);
 });
 
-test("prepares an expired default class level before leaving Results", async ({
+test("prepares the expired default class feat groups before leaving Results", async ({
   page,
 }) => {
   await page.clock.install();
@@ -1629,9 +1720,9 @@ test("prepares an expired default class level before leaving Results", async ({
   await page.route("**/api/records/progression", async (route) => {
     const read = route.request().postDataJSON().read;
     if (
-      read.kind === "pool" &&
-      read.pool.kind === "class_feat_level" &&
-      read.pool.level === 1
+      read.kind === "feat_groups" &&
+      read.pool.kind === "class" &&
+      read.selection.kind === "any"
     ) {
       requested.resolve();
       await release.promise;

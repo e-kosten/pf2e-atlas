@@ -1390,7 +1390,7 @@ function InspectionRows({
       {rows.map((row) => {
         const known = "choice" in row ? undefined : row;
         const choice = "choice" in row ? row.choice : undefined;
-        const { id, label, description, navigation, hasDetails } =
+        const { id, label, level, facts, description, navigation, hasDetails } =
           inspectorRowPresentation(row, subject, direction);
         const connection = row.connector;
         const node = connection ? inspectableNode(row, direction) : undefined;
@@ -1443,6 +1443,8 @@ function InspectionRows({
                     label
                   )
                 }
+                level={level}
+                facts={facts}
                 metadata={description}
               />
               {((connection && !node) || hasDetails) && (

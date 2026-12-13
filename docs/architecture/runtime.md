@@ -195,15 +195,22 @@ List presentation paginates offer and grant rows before loading provider
 details. Heritage routes retain their projected requirements. Browser layout, disclosure state and navigation remain in the
 frontend. The CLI owns its terminal presentation and continuation arguments.
 
-Standalone class progression uses the class family read for advancement and
-available printed feat levels. The browser can read one level group through the
-pool operation. Membership uses the verified class feat filter, with a separate
-group for feats without a displayable printed level. Each response hydrates only
-its own feat prerequisites. Advancement choices use the class slot's maximum
-level for Search. Structured browsing returns complete ordered directory groups per
-category. The ancestry directory reports exact heritage counts, and the selected
-ancestry's family read carries the heritage record identities. Mixed subject
-search retains its separate continuation.
+Standalone record Progression List opts into a 72-entry page budget for its
+ordinary bounded reads. Exact class feat levels retain their larger 96-entry
+budget and typed requirement directions retain their 100-entry budget. A read
+uses its selected budget for continuation. Finder, Graph, the embedded reader,
+and CLI reads use their existing policies.
+
+The standalone feat browser reads one ordered page for Any level, an exact
+level, or the explicit unlisted group. Class, native ancestry, versatile
+heritage, and archetype use the same browser contract. Membership and
+printed or offered level are selected before the service hydrates the page's
+prerequisites and evidence. A continuation can extend a group without repeating
+its heading. Advancement choices use the class slot's maximum level for Search.
+Structured browsing returns complete ordered directory groups per category. The
+ancestry directory reports exact heritage counts, and the selected ancestry's
+family read carries the heritage record identities. Mixed subject search
+retains its separate continuation.
 
 `BuildArtifactOptions` composes source paths, locale, selected profile configurations, batching/reuse and output paths.
 `CapturedBuildInputs` owns those options, the source capture and verified supplement

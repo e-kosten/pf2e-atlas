@@ -1,7 +1,7 @@
 //! Exact native heritage choices and ancestry feat membership.
 use crate::{
     IndexError, ProgressionPage, SourceRelationshipDirection, SqliteIndexReader,
-    progression::{indexed_key, page, query_limit},
+    progression::{FeatLevelSelection, indexed_key, page, query_limit},
     progression_paths::ancestry_feat_sql,
 };
 use atlas_domain::{OwnedContentLocator, RecordKey};
@@ -262,7 +262,7 @@ impl SqliteIndexReader {
     pub fn native_ancestry_feat_page(
         &self,
         key: &RecordKey,
-        level: Option<u8>,
+        selection: FeatLevelSelection,
         offset: usize,
         limit: usize,
     ) -> Result<ProgressionPage<NativeAncestryConnection>, IndexError> {
@@ -271,6 +271,10 @@ impl SqliteIndexReader {
             return Ok(page(vec![], limit));
         };
         let definitions = native_ancestry_definitions("?1");
+        let (all_levels, level) = match selection {
+            FeatLevelSelection::Any => (true, None),
+            FeatLevelSelection::Level(level) => (false, level),
+        };
         let sql = format!(
             "WITH {definitions}
              SELECT r.key,witness.key,feats.trait,r.key,{ANCESTRY_FEAT_LEVEL}
@@ -278,13 +282,13 @@ impl SqliteIndexReader {
              JOIN records r ON r.record_id=feats.target
              JOIN records witness ON witness.record_id=feats.witness
              WHERE feats.source=(SELECT record_id FROM records WHERE key=?2)
-               AND ({ANCESTRY_FEAT_LEVEL}) IS ?3
-             ORDER BY r.name_lookup_key,r.key
-             LIMIT ?4 OFFSET ?5"
+               AND (?3 OR ({ANCESTRY_FEAT_LEVEL}) IS ?4)
+             ORDER BY ({ANCESTRY_FEAT_LEVEL}) NULLS LAST,r.name_lookup_key,r.key
+             LIMIT ?5 OFFSET ?6"
         );
         self.read_native_ancestry_connections(
             &sql,
-            params![packs, key.to_string(), level, requested, offset],
+            params![packs, key.to_string(), all_levels, level, requested, offset],
             limit,
         )
     }

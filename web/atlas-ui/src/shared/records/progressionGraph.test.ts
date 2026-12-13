@@ -7,7 +7,10 @@ import type {
   RecordNavigationView,
 } from "../../generated/atlas";
 import { progressionConnectorsAreClear } from "./progressionGraphConnectors";
-import { inspectorGroups } from "./progressionGraphInspection";
+import {
+  inspectorGroups,
+  inspectorRowPresentation,
+} from "./progressionGraphInspection";
 import {
   layoutProgression,
   type GraphLayout,
@@ -298,7 +301,16 @@ describe("Progression graph relationships", () => {
         dependents: [],
         record_routes: [direct, grouped, optionWithSameName].map((record, index) => ({
           record,
-          access: [{ id: `offer-${index}`, kind: "offer" as const, label: "Feat" }],
+          access:
+            index === 0
+              ? [4, 6].map((level) => ({
+                  id: `direct-offer-${level}`,
+                  kind: "offer" as const,
+                  label: "Feat",
+                  level,
+                  feat_level: 2,
+                }))
+              : [{ id: `offer-${index}`, kind: "offer" as const, label: "Feat" }],
         })),
       },
     };
@@ -315,6 +327,11 @@ describe("Progression graph relationships", () => {
     expect(requirements.rows[0]).toMatchObject({
       choice: { kind: "dependent", item: { navigation: navigation("direct") } },
     });
+    const directRow = requirements.rows[0];
+    expect(inspectorRowPresentation(directRow, root, "down").facts).toEqual([
+      "Printed level 2",
+    ]);
+    expect(directRow.relatedOffers?.map(({ route }) => route.level)).toEqual([4, 6]);
     expect(offers.rows).toMatchObject([
       { choice: { route: { id: "offer-1" } } },
       { choice: { route: { id: "offer-2" } } },

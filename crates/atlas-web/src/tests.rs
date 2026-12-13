@@ -3364,6 +3364,62 @@ async fn progression_transport_checks_root_and_generation() {
 }
 
 #[tokio::test]
+async fn progression_grouped_reads_check_selection_policy_and_generation() {
+    let ancestry = atlas_search::test_support::record(
+        "ancestries",
+        "Item",
+        json!({"_id":"dwarfexample0001","type":"ancestry","name":"Dwarf",
+            "system":{"traits":{"value":["dwarf"]}}}),
+    );
+    let key = ancestry.record.key().to_string();
+    let fixture = Fixture::with_reference_data(false, None, Some(true), 16, vec![ancestry]);
+    let (status, detail) = fixture
+        .json(
+            Method::POST,
+            "/api/records/detail",
+            Some(json!({"record_key": key})),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{detail}");
+    let generation = &detail["artifact_generation"];
+    let read = |list_page, selection, offset, generation| {
+        fixture.json(
+            Method::POST,
+            "/api/records/progression",
+            Some(json!({
+                "record_key":key,
+                "artifact_generation":generation,
+                "list_page":list_page,
+                "read":{"kind":"feat_groups","pool":{"kind":"ancestry"},
+                    "selection":selection,"offset":offset},
+            })),
+        )
+    };
+
+    for (list_page, offset, expected) in [
+        (false, 12, StatusCode::OK),
+        (true, 12, StatusCode::BAD_REQUEST),
+        (true, 72, StatusCode::OK),
+    ] {
+        let (status, view) = read(list_page, json!({"kind":"any"}), offset, generation).await;
+        assert_eq!(status, expected, "{view}");
+        if status == StatusCode::OK {
+            assert_eq!(
+                view["result"],
+                json!({"kind":"feat_groups","page":{"groups":[]}})
+            );
+        }
+    }
+    let (status, view) = read(true, json!({"kind":"unlisted"}), 0, generation).await;
+    assert_eq!(status, StatusCode::OK, "{view}");
+    let (status, view) = read(true, json!({"kind":"any","level":1}), 0, generation).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{view}");
+    let stale = json!("stale-generation");
+    let (status, view) = read(true, json!({"kind":"level","level":1}), 0, &stale).await;
+    assert_eq!(status, StatusCode::CONFLICT, "{view}");
+}
+
+#[tokio::test]
 async fn progression_composite_access_uses_the_same_first_pages_as_focused_reads() {
     let fixture = Fixture::new();
     let (_, detail) = fixture

@@ -128,7 +128,7 @@ export function ProgressionListContinuation({
           reloadLabel={reloadLabel}
         />
       )}
-      {more && (
+      {error == null && more && (
         <Button
           className="record-progression__more"
           size="small"

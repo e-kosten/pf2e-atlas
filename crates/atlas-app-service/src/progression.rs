@@ -8,15 +8,15 @@ use atlas_app_model::{
     AppError, AppErrorCode, AppRecoverableAction, CompanionAcquisitionView,
     CompanionOptionContextView, CompanionOptionView, CompanionProviderView, CompanionRouteView,
     PROGRESSION_PAGE_SIZE as PAGE_SIZE, ProgressionAncestryEvidenceView,
-    ProgressionAvailableThroughView, ProgressionEntryView, ProgressionGraphSubject,
-    ProgressionInlineLinkView, ProgressionOverviewView, ProgressionPageView,
-    ProgressionPathAccessKind, ProgressionPathAccessView, ProgressionPathDirection,
-    ProgressionPathEntryView, ProgressionPoolContentsView, ProgressionPoolId,
-    ProgressionPoolPageView, ProgressionPoolView, ProgressionRead, ProgressionRecordView,
-    ProgressionRequest, ProgressionRequirementCoverage, ProgressionRequirementKind,
-    ProgressionRequirementView, ProgressionResult, ProgressionRulesView, ProgressionView,
-    ProgressionWitnessView, ProgressionWorkspaceHeaderView, RecordProgressionHintView,
-    RecordRefResolutionView,
+    ProgressionAvailableThroughView, ProgressionEntryView, ProgressionFeatGroupPool,
+    ProgressionFeatGroupSelection, ProgressionGraphSubject, ProgressionInlineLinkView,
+    ProgressionOverviewView, ProgressionPageView, ProgressionPathAccessKind,
+    ProgressionPathAccessView, ProgressionPathDirection, ProgressionPathEntryView,
+    ProgressionPoolContentsView, ProgressionPoolId, ProgressionPoolPageView, ProgressionPoolView,
+    ProgressionRead, ProgressionRecordView, ProgressionRequest, ProgressionRequirementCoverage,
+    ProgressionRequirementKind, ProgressionRequirementView, ProgressionResult,
+    ProgressionRulesView, ProgressionView, ProgressionWitnessView, ProgressionWorkspaceHeaderView,
+    RecordProgressionHintView, RecordRefResolutionView,
 };
 use atlas_domain::{CompanionCapability, RecordKey, SourceRecordSummary, normalize_record_name};
 use atlas_record::progression::access::{ARCHETYPES_JOURNAL, AccessMechanism};
@@ -29,14 +29,46 @@ use atlas_record::source_record::{
     ActorSave, ClassProficiency, SourceBackedRecord, SourceNodeView,
 };
 use atlas_search::{
-    AtlasRetrievalService, GetRecordsRequest, PrerequisiteBranches, ProgressionAccessKind,
-    ProgressionPage, ProgressionPathRoute, SourceRelationshipDirection,
+    AtlasRetrievalService, FeatLevelSelection, GetRecordsRequest, PrerequisiteBranches,
+    ProgressionAccessKind, ProgressionPage, ProgressionPathRoute, SourceRelationshipDirection,
 };
 use std::collections::{BTreeMap, BTreeSet};
 
 pub enum ProgressionSubject {
     Key(RecordKey),
     Reference(String),
+}
+
+const LIST_PAGE_SIZE: usize = 72;
+const CLASS_LEVEL_PAGE_SIZE: usize = 8 * PAGE_SIZE;
+
+fn progression_page_limit(read: &ProgressionRead, list_page: bool) -> AppServiceResult<usize> {
+    let limit = match read {
+        ProgressionRead::Pool {
+            pool: ProgressionPoolId::ClassFeatLevel { .. },
+            ..
+        }
+        | ProgressionRead::FeatGroups {
+            pool: ProgressionFeatGroupPool::Class {},
+            selection:
+                ProgressionFeatGroupSelection::Level { .. } | ProgressionFeatGroupSelection::Unlisted {},
+            ..
+        } => CLASS_LEVEL_PAGE_SIZE,
+        _ if list_page => LIST_PAGE_SIZE,
+        _ => PAGE_SIZE,
+    };
+    let stride = if list_page || matches!(read, ProgressionRead::FeatGroups { .. }) {
+        limit
+    } else {
+        PAGE_SIZE
+    };
+    let offset = read.offset();
+    if !offset.is_multiple_of(stride) || offset > u32::MAX as usize - stride {
+        return Err(AppServiceError::invalid_request(
+            "Invalid progression page.",
+        ));
+    }
+    Ok(limit)
 }
 
 impl AtlasAppService {
@@ -48,10 +80,11 @@ impl AtlasAppService {
         let key = RecordKey::parse(&request.record_key).map_err(|error| {
             AppServiceError::new(AppErrorCode::InvalidRecordKey, error.to_string())
         })?;
-        self.read_progression(
+        self.read_progression_page(
             ProgressionSubject::Key(key),
             request.read,
             Some(request.artifact_generation),
+            request.list_page,
             execution,
         )
     }
@@ -63,12 +96,18 @@ impl AtlasAppService {
         expected_generation: Option<String>,
         execution: &ReadExecutionContext,
     ) -> AppServiceResult<ProgressionView> {
-        let offset = read.offset();
-        if !offset.is_multiple_of(PAGE_SIZE) || offset > u32::MAX as usize - PAGE_SIZE {
-            return Err(AppServiceError::invalid_request(
-                "Invalid progression page.",
-            ));
-        }
+        self.read_progression_page(subject, read, expected_generation, false, execution)
+    }
+
+    fn read_progression_page(
+        &self,
+        subject: ProgressionSubject,
+        read: ProgressionRead,
+        expected_generation: Option<String>,
+        list_page: bool,
+        execution: &ReadExecutionContext,
+    ) -> AppServiceResult<ProgressionView> {
+        let limit = progression_page_limit(&read, list_page)?;
         self.with_retrieval(execution, move |retrieval| {
             let generation = retrieval.artifact_generation()?;
             if let Some(expected) = expected_generation.as_deref()
@@ -105,6 +144,7 @@ impl AtlasAppService {
                     include_first_pool,
                     include_ancestry_evidence,
                     include_workspace_header,
+                    limit,
                 )?)),
                 ProgressionRead::Family {} => ProgressionResult::Family {
                     contents: directory::family(retrieval, &record)?,
@@ -131,7 +171,7 @@ impl AtlasAppService {
                         Vec::new()
                     };
                     ProgressionResult::RequiredBy {
-                        page: dependents_excluding(retrieval, &key, offset, &exclusions)?,
+                        page: dependents_excluding(retrieval, &key, offset, limit, &exclusions)?,
                     }
                 }
                 ProgressionRead::AvailableThrough {
@@ -140,15 +180,22 @@ impl AtlasAppService {
                     retrieval,
                     &record,
                     include_ancestry_evidence,
+                    limit,
                 )?),
                 ProgressionRead::AccessProviders { offset } => ProgressionResult::AccessProviders {
-                    page: access::reverse(retrieval, &record, offset)?,
+                    page: access::reverse(retrieval, &record, offset, limit)?,
                 },
                 ProgressionRead::AncestryRoutes {
                     offset,
                     include_ancestry_evidence,
                 } => ProgressionResult::AncestryRoutes {
-                    page: ancestry_routes(retrieval, &key, offset, include_ancestry_evidence)?,
+                    page: ancestry_routes(
+                        retrieval,
+                        &key,
+                        offset,
+                        include_ancestry_evidence,
+                        limit,
+                    )?,
                 },
                 ProgressionRead::Graph {
                     direction,
@@ -159,7 +206,9 @@ impl AtlasAppService {
                         record_key: key.to_string(),
                     };
                     ProgressionResult::Graph {
-                        page: graph::page(retrieval, &subject, direction, offset, scope)?,
+                        page: graph::record_paths(
+                            retrieval, &key, direction, offset, scope, limit,
+                        )?,
                         subject,
                         direction,
                         offset,
@@ -167,8 +216,15 @@ impl AtlasAppService {
                     }
                 }
                 ProgressionRead::Pool { pool, offset } => {
-                    ProgressionResult::Pool(pool_page(retrieval, &record, pool, offset)?)
+                    ProgressionResult::Pool(pool_page(retrieval, &record, pool, offset, limit)?)
                 }
+                ProgressionRead::FeatGroups {
+                    pool,
+                    selection,
+                    offset,
+                } => ProgressionResult::FeatGroups {
+                    page: access::feat_groups(retrieval, &record, pool, selection, offset, limit)?,
+                },
             };
             let companion_acquisition =
                 companion_acquisition(retrieval, companion_capabilities(&result))?;
@@ -218,6 +274,7 @@ fn overview(
     include_first_pool: bool,
     include_ancestry_evidence: bool,
     include_workspace_header: bool,
+    limit: usize,
 ) -> AppServiceResult<ProgressionOverviewView> {
     let projection = RequirementProjection::load(retrieval, std::slice::from_ref(&record.key))?;
     let ancestry_feat_pools = projection
@@ -245,31 +302,30 @@ fn overview(
                     access_pool: pool.kind,
                 })
             })
-            .map(|pool| pool_page(retrieval, record, pool, 0))
+            .map(|pool| pool_page(retrieval, record, pool, 0, limit))
             .transpose()?
     } else {
         None
     };
     let prerequisites = projection.tree(&record.key).0;
-    let required_by = dependents(retrieval, &record.key, 0)?;
-    let subject = ProgressionGraphSubject::Record {
-        record_key: record.key.to_string(),
-    };
+    let required_by = dependents(retrieval, &record.key, 0, limit)?;
     let (incoming, outgoing) =
         if include_first_pool && retrieval.record_has_progression(&record.key)? {
-            let incoming = graph::page(
+            let incoming = graph::record_paths(
                 retrieval,
-                &subject,
+                &record.key,
                 ProgressionPathDirection::Incoming,
                 0,
                 None,
+                limit,
             )?;
-            let outgoing = graph::page(
+            let outgoing = graph::record_paths(
                 retrieval,
-                &subject,
+                &record.key,
                 ProgressionPathDirection::Outgoing,
                 0,
                 None,
+                limit,
             )?;
             (Some(incoming), Some(outgoing))
         } else {
@@ -282,7 +338,7 @@ fn overview(
         workspace_header,
         prerequisites,
         required_by,
-        available_through: available_through(retrieval, record, include_ancestry_evidence)?,
+        available_through: available_through(retrieval, record, include_ancestry_evidence, limit)?,
         incoming,
         outgoing,
         ancestry_feat_pools,
@@ -301,12 +357,13 @@ fn path_page(
     key: &RecordKey,
     direction: ProgressionPathDirection,
     offset: usize,
+    limit: usize,
 ) -> AppServiceResult<RecordPathPage> {
     let source_direction = match direction {
         ProgressionPathDirection::Incoming => SourceRelationshipDirection::Incoming,
         ProgressionPathDirection::Outgoing => SourceRelationshipDirection::Outgoing,
     };
-    let page = retrieval.read_progression_paths(key, source_direction, offset, PAGE_SIZE)?;
+    let page = retrieval.read_progression_paths(key, source_direction, offset, limit)?;
     let mut fields = Vec::new();
     for field in page
         .entries
@@ -452,10 +509,17 @@ fn available_through(
     retrieval: &AtlasRetrievalService,
     record: &SourceRecordSummary,
     include_ancestry_evidence: bool,
+    limit: usize,
 ) -> AppServiceResult<ProgressionAvailableThroughView> {
     Ok(ProgressionAvailableThroughView {
-        access_providers: access::reverse(retrieval, record, 0)?,
-        ancestry_routes: ancestry_routes(retrieval, &record.key, 0, include_ancestry_evidence)?,
+        access_providers: access::reverse(retrieval, record, 0, limit)?,
+        ancestry_routes: ancestry_routes(
+            retrieval,
+            &record.key,
+            0,
+            include_ancestry_evidence,
+            limit,
+        )?,
     })
 }
 
@@ -464,8 +528,9 @@ fn ancestry_routes(
     key: &RecordKey,
     offset: usize,
     include_evidence: bool,
+    limit: usize,
 ) -> AppServiceResult<ProgressionPageView> {
-    let page = retrieval.read_ancestry_feat_access(key, offset, PAGE_SIZE, include_evidence)?;
+    let page = retrieval.read_ancestry_feat_access(key, offset, limit, include_evidence)?;
     let mut keys = Vec::with_capacity(page.entries.len());
     let mut ancestry_evidence = Vec::new();
     for (provider, witnesses) in page.entries {
@@ -515,18 +580,19 @@ fn dependents(
     retrieval: &AtlasRetrievalService,
     key: &RecordKey,
     offset: usize,
+    limit: usize,
 ) -> AppServiceResult<ProgressionPageView> {
-    dependents_excluding(retrieval, key, offset, &[])
+    dependents_excluding(retrieval, key, offset, limit, &[])
 }
 
 fn dependents_excluding(
     retrieval: &AtlasRetrievalService,
     key: &RecordKey,
     offset: usize,
+    limit: usize,
     excluded: &[RecordKey],
 ) -> AppServiceResult<ProgressionPageView> {
-    let page =
-        retrieval.read_prerequisite_dependents_excluding(key, offset, PAGE_SIZE, excluded)?;
+    let page = retrieval.read_prerequisite_dependents_excluding(key, offset, limit, excluded)?;
     project_page(
         retrieval,
         page.entries
@@ -543,6 +609,7 @@ fn pool_page(
     record: &SourceRecordSummary,
     pool: ProgressionPoolId,
     offset: usize,
+    limit: usize,
 ) -> AppServiceResult<ProgressionPoolPageView> {
     let contents = match &pool {
         ProgressionPoolId::Ancestry { trait_key } => {
@@ -550,32 +617,56 @@ fn pool_page(
             ProgressionPoolContentsView::Ancestry {
                 page: record_page(
                     retrieval,
-                    retrieval.read_ancestry_feat_pool(trait_key, offset, PAGE_SIZE)?,
+                    retrieval.read_ancestry_feat_pool(trait_key, offset, limit)?,
                     offset,
                 )?,
             }
         }
         ProgressionPoolId::Access { access_pool } => ProgressionPoolContentsView::Access {
-            page: access::from_pool(retrieval, record, *access_pool, offset)?,
+            page: access::from_pool(retrieval, record, *access_pool, offset, limit)?,
         },
         ProgressionPoolId::ClassFeatLevel { level } => ProgressionPoolContentsView::Access {
-            page: access::class_feat_level_page(retrieval, record, *level, offset)?,
+            page: access::class_list_feat_page(
+                retrieval,
+                record,
+                FeatLevelSelection::Level(*level),
+                offset,
+                limit,
+            )?,
         },
         ProgressionPoolId::NativeAncestryFeatLevel { level } => {
             ProgressionPoolContentsView::Access {
-                page: access::native_ancestry_feat_level_page(retrieval, record, *level, offset)?,
+                page: access::native_ancestry_feat_page(
+                    retrieval,
+                    record,
+                    FeatLevelSelection::Level(*level),
+                    offset,
+                    limit,
+                )?,
             }
         }
         ProgressionPoolId::HeritageFeatLevel { trait_key, level } => {
             verify_heritage_feat_pool(retrieval, record, trait_key)?;
             ProgressionPoolContentsView::Access {
-                page: access::heritage_feat_level_page(
-                    retrieval, record, trait_key, *level, offset,
+                page: access::heritage_feat_page(
+                    retrieval,
+                    record,
+                    trait_key,
+                    FeatLevelSelection::Level(*level),
+                    offset,
+                    limit,
                 )?,
             }
         }
         ProgressionPoolId::ArchetypeFeatLevel { level } => ProgressionPoolContentsView::Access {
-            page: access::archetype_feat_level_page(retrieval, record, *level, offset)?,
+            page: access::archetype_feat_page(
+                retrieval,
+                record,
+                FeatLevelSelection::Level(Some(*level)),
+                offset,
+                limit,
+            )?
+            .0,
         },
     };
     Ok(ProgressionPoolPageView { pool, contents })
@@ -664,6 +755,13 @@ fn companion_capabilities(result: &ProgressionResult) -> BTreeSet<CompanionCapab
             }
         }
         ProgressionResult::Pool(entries) => pool(entries, &mut capabilities),
+        ProgressionResult::FeatGroups { page } => {
+            for entry in page.groups.iter().flat_map(|group| &group.entries) {
+                if let ProgressionRequirementCoverage::Included { tree, .. } = &entry.requirements {
+                    add(tree, &mut capabilities);
+                }
+            }
+        }
     }
     capabilities
 }
@@ -1672,10 +1770,10 @@ mod tests {
                     "Medicine Primer".into(),
                     json!([{"value":"trained in Medicine"}]),
                 )];
-                records.extend((1..=13).map(|index| {
+                records.extend((1..=145).map(|index| {
                     feat(
                         index,
-                        format!("Wound Treatment {index:02}"),
+                        format!("Wound Treatment {index:03}"),
                         json!([{"value":"Medicine Primer"},{"value":"expert in Medicine"}]),
                     )
                 }));
@@ -1771,15 +1869,13 @@ mod tests {
                 offset: PAGE_SIZE,
                 exclude_archetype_offers: false,
             },
-            Some(focused.artifact_generation),
+            Some(focused.artifact_generation.clone()),
         );
         let ProgressionResult::RequiredBy { page } = second.result else {
             panic!("expected a dependent page");
         };
-        let [entry] = page.entries.as_slice() else {
-            panic!("expected the final dependent");
-        };
-        assert_eq!(entry.title, "Wound Treatment 13");
+        let entry = &page.entries[0];
+        assert_eq!(entry.title, "Wound Treatment 013");
         assert_eq!(
             entry.condensable_match.as_ref(),
             Some(&entry.witnesses[0].path)
@@ -1788,7 +1884,82 @@ mod tests {
             entry.requirements[0].children[1].label,
             "Expert in Medicine"
         );
-        assert_eq!(page.next_offset, None);
+        assert_eq!(page.next_offset, Some(2 * PAGE_SIZE));
+
+        let list = |read| {
+            service.record_progression(
+                ProgressionRequest {
+                    record_key: key.to_string(),
+                    artifact_generation: focused.artifact_generation.clone(),
+                    list_page: true,
+                    read,
+                },
+                &ReadExecutionContext::uncancellable(),
+            )
+        };
+        let ProgressionResult::Overview(overview) = list(ProgressionRead::Overview {
+            include_first_pool: false,
+            include_ancestry_evidence: false,
+            include_workspace_header: true,
+        })
+        .unwrap()
+        .result
+        else {
+            panic!("expected the List overview");
+        };
+        assert_eq!(overview.required_by.entries.len(), 72);
+        assert_eq!(overview.required_by.next_offset, Some(72));
+        for (offset, count, next) in [(72, 72, Some(144)), (144, 1, None)] {
+            let ProgressionResult::RequiredBy { page } = list(ProgressionRead::RequiredBy {
+                offset,
+                exclude_archetype_offers: false,
+            })
+            .unwrap()
+            .result
+            else {
+                panic!("expected a dependent page");
+            };
+            assert_eq!(page.entries.len(), count);
+            assert_eq!(page.next_offset, next);
+            assert_eq!(
+                page.entries[0].title,
+                format!("Wound Treatment {:03}", offset + 1)
+            );
+            assert!(!page.entries[0].witnesses.is_empty());
+        }
+        assert!(
+            list(ProgressionRead::RequiredBy {
+                offset: 12,
+                exclude_archetype_offers: false
+            })
+            .is_err()
+        );
+    }
+
+    #[test]
+    fn class_feat_page_admission_distinguishes_legacy_offsets_and_list_strides() {
+        let legacy = ProgressionRead::Pool {
+            pool: ProgressionPoolId::ClassFeatLevel { level: Some(4) },
+            offset: 12,
+        };
+        assert_eq!(progression_page_limit(&legacy, false).unwrap(), 96);
+        let grouped = |selection, offset| ProgressionRead::FeatGroups {
+            pool: ProgressionFeatGroupPool::Class {},
+            selection,
+            offset,
+        };
+        for (selection, limit) in [
+            (ProgressionFeatGroupSelection::Any {}, 72),
+            (ProgressionFeatGroupSelection::Level { level: 4 }, 96),
+            (ProgressionFeatGroupSelection::Unlisted {}, 96),
+        ] {
+            assert_eq!(
+                progression_page_limit(&grouped(selection, limit), true).unwrap(),
+                limit
+            );
+            assert!(progression_page_limit(&grouped(selection, 12), true).is_err());
+            assert!(progression_page_limit(&grouped(selection, usize::MAX), true).is_err());
+        }
     }
 
     #[test]

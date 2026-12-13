@@ -5986,6 +5986,42 @@ export type ProgressionFamilyView = {
   kind: 'other';
 };
 
+export interface ProgressionFeatGroupView {
+  entries: ProgressionAccessEntryView[];
+  /**
+     * @minimum 0
+     * @nullable
+     */
+  level: number | null;
+}
+
+export interface ProgressionFeatGroupPageView {
+  groups: ProgressionFeatGroupView[];
+  /** @minimum 0 */
+  next_offset?: number;
+}
+
+export type ProgressionFeatGroupPool = {
+  kind: 'class';
+} | {
+  kind: 'ancestry';
+} | {
+  kind: 'archetype';
+} | {
+  kind: 'heritage';
+  trait_key: string;
+};
+
+export type ProgressionFeatGroupSelection = {
+  kind: 'any';
+} | {
+  kind: 'level';
+  /** @minimum 0 */
+  level: number;
+} | {
+  kind: 'unlisted';
+};
+
 export type ProgressionFinderInput = {
   kind: 'search';
   text: string;
@@ -6215,6 +6251,12 @@ export type ProgressionRead = {
   /** @minimum 0 */
   offset: number;
   pool: ProgressionPoolId;
+} | {
+  kind: 'feat_groups';
+  /** @minimum 0 */
+  offset: number;
+  pool: ProgressionFeatGroupPool;
+  selection: ProgressionFeatGroupSelection;
 };
 
 export interface ProgressionRecordView {
@@ -6226,6 +6268,7 @@ export interface ProgressionRecordView {
 
 export interface ProgressionRequest {
   artifact_generation: string;
+  list_page?: boolean;
   read: ProgressionRead;
   record_key: string;
 }
@@ -6263,6 +6306,9 @@ export type ProgressionResult = ProgressionOverviewView & {
   subject: ProgressionGraphSubject;
 } | ProgressionPoolPageView & {
   kind: 'pool';
+} | {
+  kind: 'feat_groups';
+  page: ProgressionFeatGroupPageView;
 };
 
 export type ProgressionSubjectRead = {

@@ -272,7 +272,8 @@ it("opens an access-only graph and inspects the route level separately from the 
   ]);
   expect(await screen.findByTestId("painted-graph")).toBeVisible();
   const providers = screen.getByRole("region", { name: "Available through" });
-  expect(within(providers).queryByText("Offers at level 4")).not.toBeInTheDocument();
+  expect(within(providers).getByText("Offers at level 4")).toBeVisible();
+  expect(within(providers).getByText("Printed level 2")).toBeVisible();
   fireEvent.click(
     within(providers).getByRole("button", { name: "Details for Budding Speaker" }),
   );

@@ -1044,20 +1044,15 @@
 .record-progression__compact-rows .record-progression__relation {
   min-block-size: 0;
 }
-.record-progression__archetype-level {
+.record-progression__feat-level-group {
   display: grid;
   gap: var(--space-control);
   min-inline-size: 0;
 }
 
-.record-progression__archetype-level h3,
-.record-progression h3.record-progression__feat-group {
+.record-progression__feat-level-group h3 {
   color: var(--muted);
   font-size: 1em;
-}
-.record-progression__archetype-level .record-progression__access-details {
-  padding-block-end: var(--space-micro);
-  font-size: 0.875em;
 }
 
 .record-progression__name .inline-context-tail--rich {

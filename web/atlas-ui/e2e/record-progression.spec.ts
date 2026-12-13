@@ -1063,13 +1063,18 @@ test("can read a specific offer before drawing it and returns focus to that offe
     .press("Enter");
   const canvas = page.locator(".progression-graph__viewport");
   await expect(canvas.locator(".x6-edge")).toHaveCount(0);
-  await expect(providers.getByText("Offers at level 4", { exact: true })).toHaveCount(
-    0,
-  );
   const offer = providers.getByRole("button", {
     name: "Details for Wrestler Dedication",
     exact: true,
   });
+  const wrestler = providers.getByRole("listitem").filter({
+    has: page.getByRole("button", {
+      name: "Details for Wrestler Dedication",
+      exact: true,
+    }),
+  });
+  await expect(wrestler.getByText("Offers at level 4", { exact: true })).toBeVisible();
+  await expect(wrestler.getByText("Printed level 2", { exact: true })).toBeVisible();
   await offer.hover();
   await expect(page.getByRole("tooltip", { name: "Connection details" })).toBeVisible();
   await offer.press("Enter");

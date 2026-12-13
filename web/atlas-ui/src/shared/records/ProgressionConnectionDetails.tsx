@@ -18,6 +18,10 @@ import { ProgressionError } from "./ProgressionError";
 import type { ConnectionExplanation } from "./progressionGraphInspection";
 import { accessLabel } from "./progressionGraphPresentation";
 import {
+  progressionLevelFacts,
+  ProgressionRelationshipIdentity,
+} from "./ProgressionRelationship";
+import {
   connectionRuleLink,
   distinctRuleLinks,
   ruleLinkKey,
@@ -142,25 +146,22 @@ export function ProgressionConnectionDetails({
                     sharedOffer && (route.level == null || route.level === targetLevel)
                       ? route.label
                       : accessLabel(route);
+                  const showPrintedLevel =
+                    !sharedOffer ||
+                    !showTargetLevel ||
+                    route.feat_level !== targetLevel;
                   return (
                     <li key={route.id} data-inspector-row={route.id}>
-                      <strong>{description}</strong>
-                      {route.label !== description && (
-                        <div className="progression-graph__meta">{route.label}</div>
-                      )}
-                      {route.feat_level != null &&
-                        (!sharedOffer ||
-                          !showTargetLevel ||
-                          route.feat_level !== targetLevel) && (
-                          <div className="progression-graph__meta">
-                            Printed level {route.feat_level}
-                          </div>
-                        )}
-                      {route.selector_level != null && (
-                        <div className="progression-graph__meta">
-                          Selector level {route.selector_level}
-                        </div>
-                      )}
+                      <ProgressionRelationshipIdentity
+                        title={<strong>{description}</strong>}
+                        facts={[
+                          ...(route.label === description ? [] : [route.label]),
+                          ...progressionLevelFacts({
+                            feat_level: showPrintedLevel ? route.feat_level : undefined,
+                            selector_level: route.selector_level,
+                          }),
+                        ]}
+                      />
                       {route.notes?.map((note, index) => (
                         <div className="progression-graph__meta" key={index}>
                           {note}

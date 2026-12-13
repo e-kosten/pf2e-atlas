@@ -15,6 +15,7 @@ import { useAtlasRouter } from "../../app/router";
 import type {
   ProgressionGraphPageView,
   ProgressionPathDirection,
+  ProgressionPathAccessView,
   ProgressionGraphNodeView,
   ProgressionEntryView,
   RecordNavigationView,
@@ -25,6 +26,7 @@ import {
 } from "../../shared/queries/referenceQueries";
 import { LoadingStatus } from "../../shared/ui/LoadingStatus";
 import {
+  progressionLevelFacts,
   ProgressionReadLink,
   ProgressionRelationshipIdentity,
 } from "../../shared/records/ProgressionRelationship";
@@ -237,35 +239,30 @@ function Connections({
     page.links.filter(({ route }) => route.kind !== "reference"),
   );
   const dependents = pages.flatMap((page) => page.dependents);
-  const repeated =
-    links.length > 1 &&
-    links.every(({ route }) => accessLabel(route) === accessLabel(links[0].route));
   const heading = direction === "incoming" ? "Available through" : "Leads to";
   const empty = links.length === 0 && dependents.length === 0;
-  if (empty && !query.hasNextPage && !query.error)
-    return (
-      <ProgressionListSection title={heading} navigable={false}>
-        <p>No known connections.</p>
-      </ProgressionListSection>
-    );
+  const settledEmpty = empty && !query.hasNextPage && !query.error;
   return (
-    <ProgressionListSection title={heading} pages={JSON.stringify(queryKey)}>
-      {repeated && (
-        <p className="progression-finder__meta">{accessLabel(links[0].route)}</p>
+    <ProgressionListSection
+      title={heading}
+      pages={JSON.stringify(queryKey)}
+      navigable={!settledEmpty}
+    >
+      {settledEmpty && <p>No known connections.</p>}
+      {!empty && (
+        <ul className="record-progression__relations">
+          {links.map(({ neighbor, route }) => (
+            <ConnectionRecord
+              key={JSON.stringify([neighbor.subject, route.id])}
+              node={neighbor}
+              route={route}
+            />
+          ))}
+          {dependents.map((entry) => (
+            <DependentRecord key={entry.navigation.record_key} entry={entry} />
+          ))}
+        </ul>
       )}
-      <ul className="record-progression__relations">
-        {links.map(({ neighbor, route }) => (
-          <ConnectionRecord
-            key={JSON.stringify([neighbor.subject, route.id])}
-            node={neighbor}
-            detail={repeated ? undefined : accessLabel(route)}
-            notes={route.notes}
-          />
-        ))}
-        {dependents.map((entry) => (
-          <DependentRecord key={entry.navigation.record_key} entry={entry} />
-        ))}
-      </ul>
       <ProgressionListContinuation
         error={query.error}
         errorTitle="Progression connections could not load"
@@ -273,7 +270,7 @@ function Connections({
         onReload={onReload}
         reloadLabel="Refresh reference data"
         more={
-          query.hasNextPage && !query.error
+          query.hasNextPage
             ? {
                 label:
                   direction === "incoming"
@@ -312,12 +309,10 @@ function ReadRecord({
 
 function ConnectionRecord({
   node,
-  detail,
-  notes,
+  route,
 }: {
   node: ProgressionGraphNodeView;
-  detail?: string;
-  notes?: string[];
+  route?: ProgressionPathAccessView;
 }) {
   return (
     <li className="record-progression__relation">
@@ -333,7 +328,8 @@ function ConnectionRecord({
           )
         }
         level={node.level}
-        metadata={[detail, ...(notes ?? [])].filter(Boolean).join(" · ")}
+        facts={route && [accessLabel(route), ...progressionLevelFacts(route)]}
+        metadata={route?.notes?.join(" · ")}
       />
     </li>
   );

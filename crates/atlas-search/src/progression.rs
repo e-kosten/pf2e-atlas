@@ -1,8 +1,8 @@
 use crate::{AtlasRetrievalService, SearchError};
 use atlas_domain::RecordKey;
 use atlas_index::{
-    CheckedProgressionGrant, ClassFeatProviders, ClassFeatSelection, PrerequisiteDependent,
-    ProgressionPage,
+    CheckedProgressionGrant, ClassFeatProviders, ClassFeatSelection, FeatLevelSelection,
+    PrerequisiteDependent, ProgressionPage,
 };
 use atlas_record::progression::ProgressionRecord;
 use std::collections::{BTreeMap, BTreeSet};
@@ -59,13 +59,13 @@ impl AtlasRetrievalService {
     pub fn native_ancestry_feat_page(
         &self,
         key: &RecordKey,
-        level: Option<u8>,
+        selection: FeatLevelSelection,
         offset: usize,
         limit: usize,
     ) -> Result<ProgressionPage<atlas_index::NativeAncestryConnection>, SearchError> {
         Ok(self
             .index
-            .native_ancestry_feat_page(key, level, offset, limit)?)
+            .native_ancestry_feat_page(key, selection, offset, limit)?)
     }
 
     pub fn read_prerequisite_dependents_excluding(
@@ -259,13 +259,13 @@ impl AtlasRetrievalService {
     pub fn read_ancestry_feat_pool_level(
         &self,
         trait_key: &str,
-        level: Option<u8>,
+        selection: FeatLevelSelection,
         offset: usize,
         limit: usize,
     ) -> Result<ProgressionPage<RecordKey>, SearchError> {
         Ok(self
             .index
-            .read_ancestry_feat_pool_level(trait_key, level, offset, limit)?)
+            .read_ancestry_feat_pool_level(trait_key, selection, offset, limit)?)
     }
 
     pub fn ancestry_feat_pool_levels(

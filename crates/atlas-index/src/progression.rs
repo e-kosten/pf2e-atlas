@@ -70,6 +70,12 @@ pub(super) fn page<T>(mut entries: Vec<T>, limit: usize) -> ProgressionPage<T> {
     ProgressionPage { entries, has_more }
 }
 
+#[derive(Debug, Clone, Copy)]
+pub enum FeatLevelSelection {
+    Any,
+    Level(Option<u8>),
+}
+
 impl SqliteIndexReader {
     pub fn read_progression(
         &self,
@@ -217,21 +223,27 @@ impl SqliteIndexReader {
     pub fn read_ancestry_feat_pool_level(
         &self,
         trait_key: &str,
-        level: Option<u8>,
+        selection: FeatLevelSelection,
         offset: usize,
         limit: usize,
     ) -> Result<ProgressionPage<RecordKey>, IndexError> {
+        let (filter, level) = match selection {
+            FeatLevelSelection::Any => (String::new(), None),
+            FeatLevelSelection::Level(level) => {
+                (format!("AND ({ANCESTRY_FEAT_LEVEL}) IS ?5"), Some(level))
+            }
+        };
         self.read_progression_keys(
             &format!(
                 "SELECT r.key
                 {ANCESTRY_FEAT_POOL_FROM} AND {ANCESTRY_FEAT_MATCH} AND {CURRENT_SYSTEM_PACK}
-                AND ({ANCESTRY_FEAT_LEVEL}) IS ?5
-                ORDER BY r.name_lookup_key, r.key LIMIT ?3 OFFSET ?4"
+                {filter} ORDER BY ({ANCESTRY_FEAT_LEVEL}) NULLS LAST, r.name_lookup_key, r.key
+                LIMIT ?3 OFFSET ?4"
             ),
             trait_key,
             offset,
             limit,
-            Some(level),
+            level,
         )
     }
 
@@ -247,7 +259,7 @@ impl SqliteIndexReader {
         let mut statement = conn.prepare_cached(&format!(
             "SELECT DISTINCT {ANCESTRY_FEAT_LEVEL} AS level
              {ANCESTRY_FEAT_POOL_FROM} AND {ANCESTRY_FEAT_MATCH} AND {CURRENT_SYSTEM_PACK}
-             ORDER BY level IS NULL, level"
+             ORDER BY level NULLS LAST"
         ))?;
         let levels = statement.query_map(params![trait_key, packs], |row| row.get(0))?;
         Ok(levels.collect::<Result<_, _>>()?)
@@ -1253,13 +1265,18 @@ mod tests {
                 }
             })));
         }
-        for (id, trait_key) in [(feat, "dwarf"), (unrelated, "humanoid")] {
+        let listed = "listedfeat000001";
+        for (id, trait_key, level) in [
+            (feat, "dwarf", json!(1.5)),
+            (unrelated, "humanoid", json!(1.5)),
+            (listed, "dwarf", json!(3)),
+        ] {
             sources.push(record(
                 "feats-srd",
                 "Item",
                 json!({
                     "_id": id, "name": id, "type": "feat",
-                    "system": {"category": "ancestry", "level": {"value": 1.5}, "traits": {"value": [trait_key]}}
+                    "system": {"category": "ancestry", "level": {"value": level}, "traits": {"value": [trait_key]}}
                 }),
             ));
         }
@@ -1293,19 +1310,19 @@ mod tests {
         );
         assert_eq!(
             reader.native_ancestry_feat_levels(&ancestry).unwrap(),
-            vec![None]
+            vec![Some(3), None]
         );
         assert_eq!(
             reader.ancestry_feat_pool_levels("dwarf").unwrap(),
-            vec![None]
+            vec![Some(3), None]
         );
         let heritage_pool = reader
-            .read_ancestry_feat_pool_level("dwarf", None, 0, 1)
+            .read_ancestry_feat_pool_level("dwarf", FeatLevelSelection::Level(None), 0, 1)
             .unwrap();
         assert!(!heritage_pool.has_more);
         assert_eq!(heritage_pool.entries, vec![feat.clone()]);
         let unlisted = reader
-            .native_ancestry_feat_page(&ancestry, None, 0, 1)
+            .native_ancestry_feat_page(&ancestry, FeatLevelSelection::Level(None), 0, 1)
             .unwrap();
         assert!(!unlisted.has_more);
         assert_eq!(unlisted.entries[0].neighbor, feat);
@@ -1313,10 +1330,26 @@ mod tests {
         assert_eq!(unlisted.entries[0].ancestry_trait.as_deref(), Some("dwarf"));
         assert!(
             reader
-                .native_ancestry_feat_page(&ancestry, Some(1), 0, 1)
+                .native_ancestry_feat_page(&ancestry, FeatLevelSelection::Level(Some(1)), 0, 1)
                 .unwrap()
                 .entries
                 .is_empty()
+        );
+        let listed = format!("feats-srd:{listed}").parse::<RecordKey>().unwrap();
+        let heritage_any = reader
+            .read_ancestry_feat_pool_level("dwarf", FeatLevelSelection::Any, 0, 12)
+            .unwrap();
+        assert_eq!(heritage_any.entries, [listed.clone(), feat.clone()]);
+        let ancestry_any = reader
+            .native_ancestry_feat_page(&ancestry, FeatLevelSelection::Any, 0, 12)
+            .unwrap();
+        assert_eq!(
+            ancestry_any
+                .entries
+                .into_iter()
+                .map(|entry| entry.neighbor)
+                .collect::<Vec<_>>(),
+            [listed, feat.clone()]
         );
         let scope = [
             ancestry.clone(),
