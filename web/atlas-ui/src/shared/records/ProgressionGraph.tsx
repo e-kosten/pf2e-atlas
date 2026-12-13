@@ -1,3 +1,4 @@
+import { ProgressionRelationshipIdentity } from "./ProgressionRelationship";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Button, Empty, Segmented, type TooltipProps } from "antd";
 import {
@@ -742,7 +743,11 @@ function GraphWorkspace({
     });
   }
 
-  function showReference(event: MouseEvent<HTMLElement>, record: RecordNavigationView) {
+  function showReference(
+    event: MouseEvent<HTMLElement>,
+    record: RecordNavigationView,
+    landing?: RecordNavigationView,
+  ) {
     if (!onReference || !isPrimaryActivation(event)) return;
     event.preventDefault();
     registerCameraIntent();
@@ -753,7 +758,7 @@ function GraphWorkspace({
       ? rememberDetailLink
       : rememberEntryLink;
     const linkKey = rememberLink(trigger);
-    onReference(record.record_key, trigger, record, undefined, {
+    onReference(record.record_key, trigger, record, landing, {
       kind: "progression-graph",
       linkKey,
       rememberHandoff: () => rememberLink(trigger),
@@ -1421,26 +1426,25 @@ function InspectionRows({
                   }}
                 />
               )}
-              <div className="progression-graph__choice-label">
-                {navigation ? (
-                  <AtlasLink
-                    {...recordDestination({
-                      recordKey: navigation.record_key,
-                      selection: navigation,
-                    })}
-                    onClick={(event) => onReference(event, navigation)}
-                  >
-                    {label}
-                  </AtlasLink>
-                ) : (
-                  label
-                )}
-                {description && (
-                  <span className="progression-graph__route-description">
-                    {description}
-                  </span>
-                )}
-              </div>
+              <ProgressionRelationshipIdentity
+                className="progression-graph__choice-label"
+                title={
+                  navigation ? (
+                    <AtlasLink
+                      {...recordDestination({
+                        recordKey: navigation.record_key,
+                        selection: navigation,
+                      })}
+                      onClick={(event) => onReference(event, navigation)}
+                    >
+                      {label}
+                    </AtlasLink>
+                  ) : (
+                    label
+                  )
+                }
+                metadata={description}
+              />
               {((connection && !node) || hasDetails) && (
                 <InlineIconButton
                   className="progression-graph__choice-info"

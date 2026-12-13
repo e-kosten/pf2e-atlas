@@ -1,6 +1,7 @@
 import type {
   ProgressionPathAccessView,
   ProgressionRequirementView,
+  RecordNavigationView,
 } from "../../generated/atlas";
 import {
   directPrerequisitePeers,
@@ -33,7 +34,7 @@ export type GraphRelationship =
       choice: GraphChoice;
     };
 
-type Endpoint = { label: string; id?: string };
+type Endpoint = { label: string; id?: string; navigation?: RecordNavigationView };
 type Endpoints = Pick<GraphRelation, "source" | "target">;
 type Requirements = readonly ProgressionRequirementView[];
 type Offer = Extract<GraphChoice, { kind: "access" }>;
@@ -82,7 +83,6 @@ function choiceHasDetails(choice: GraphChoice, targetLevel?: number) {
   const printed = route.feat_level ?? targetLevel;
   return Boolean(
     route.kind !== "reference" ||
-    route.evidence ||
     route.notes?.length ||
     route.selector_level != null ||
     (route.level != null && printed != null && route.level !== printed) ||
@@ -180,10 +180,12 @@ export function projectConnection(
         from: {
           label: endpointLabel(contents, connector.source, connector.target),
           id: connector.source,
+          navigation: contents.items.get(connector.source)?.navigation,
         },
         to: {
           label: endpointLabel(contents, connector.target, connector.source),
           id: connector.target,
+          navigation: target?.navigation,
         },
         accessibleLabel: connector.ariaLabel,
         label:
@@ -208,16 +210,17 @@ export function projectConnection(
       (graphItemId(choice.item) === targetId ? choice.item : undefined))
     : undefined;
   const neighbor = choice.kind === "dependent" ? choice.item.label : choice.label;
-  const [from, to] =
-    direction === "up" ? [neighbor, item.label] : [item.label, neighbor];
+  const anchor = { label: item.label, navigation: item.navigation };
+  const peer = { label: neighbor, navigation: choice.item.navigation };
+  const [from, to] = direction === "up" ? [peer, anchor] : [anchor, peer];
   return {
     direct,
     target,
     witness: choice.kind === "access" ? undefined : choice.clause,
     explanation: {
       ...describeChoice(item, direction, choice),
-      from: { label: from },
-      to: { label: to },
+      from,
+      to,
       label:
         choice.kind === "access"
           ? connectionStyles[choice.route.kind].label

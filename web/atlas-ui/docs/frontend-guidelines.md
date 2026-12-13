@@ -1452,6 +1452,17 @@ can restore it. A live same-address drawer keeps the graph on its originating
 visit. Primary full-page links return to that exact graph entry before opening
 the typed destination, so Back returns to the graph with the drawer closed.
 
+Standalone Progression uses the contextual Drawer for both directory and
+subject rules links. An ordinary activation keeps the current finder or
+subject in place. Native links still open the exact journal page.
+
+Within the loaded Atlas tab, a successful switch to List or Graph sets the
+default for the next selection from Results. The switch works after browser
+Back as well as after the Results breadcrumb. A full reload starts with List.
+Existing subject visits and explicit links carry their own presentation. Keep
+the switch and subject controls above the scrolling body, and center short
+Lists within the wider workspace while the Graph uses its available width.
+
 Progression keeps a bounded bookmark for each recent tab visit. A return keeps
 the visit's mode, graph and inspector state while compatible branch reads reload.
 After Router restores the page scroll, the progression view restores the saved
@@ -2155,6 +2166,21 @@ lower. Keep unavailable schedules and unplaced features visible. Link to the
 authored spell tables in the class chapter where Atlas can verify their
 destinations. Compact table rows suit short progression values; prose-heavy roll
 tables need more cell spacing. Keep source-authored tables as tables.
+
+### Standalone Progression
+
+Use the shared List section and relationship row components for records and
+requirements. Put the title and Read action together, with level and qualifying
+facts below. Keep choice conditions visible. Keep the class advancement table
+as a table and stack it with the feat browser. Stack Available through and
+Leads to in reading order.
+
+Use the mounted section headings for **On this page**. Long Lists show a sticky
+right outline when the subject pane has sufficient width and height. Smaller
+panes put the same destinations in the subject header's compact popover. A jump
+scrolls the subject pane and focuses its heading. Keep printed and offered feat
+levels distinct and leave the displayed level and rows readable while another
+selection loads.
 
 ### Character sheets
 

@@ -1,3 +1,4 @@
+import { ProgressionRelationshipIdentity } from "../../shared/records/ProgressionRelationship";
 import { AtlasTooltip } from "../../shared/ui/AtlasTooltip";
 import { useInfiniteQuery, type InfiniteData } from "@tanstack/react-query";
 import { Button, Input, type InputRef } from "antd";
@@ -8,6 +9,7 @@ import {
   useLayoutEffect,
   useRef,
   useState,
+  type MouseEvent,
   type ReactNode,
 } from "react";
 import { AtlasButtonLink, AtlasLink } from "../../app/AtlasLink";
@@ -29,9 +31,11 @@ import type {
   ProgressionFinderInput,
   ProgressionFinderView,
   ProgressionGraphNodeView,
+  RecordNavigationView,
 } from "../../generated/atlas";
 import { boundReferenceMeta } from "../../shared/queries/referenceQueries";
 import { ErrorNotice } from "../../shared/feedback/ErrorNotice";
+import { useReferenceRecordNavigation } from "../../shared/records/ReferenceHelp";
 import { LoadingStatus } from "../../shared/ui/LoadingStatus";
 import {
   invalidProgressionResponse,
@@ -77,6 +81,7 @@ export function ProgressionFinder({
   focusSearch: boolean;
   active: boolean;
 }) {
+  const openReference = useReferenceRecordNavigation();
   const categoriesLabel = useId();
   const field = useRef<InputRef>(null);
   const results = useRef<HTMLDivElement>(null);
@@ -216,8 +221,8 @@ export function ProgressionFinder({
     setDraft(next);
   }
 
-  function rememberResult(node: ProgressionGraphNodeView, rules = false) {
-    if (retaining && !rules) {
+  function rememberResult(node: ProgressionGraphNodeView) {
+    if (retaining) {
       setDraft(shownCriteria);
       setSettledText(shownCriteria.text);
       resetScroll.current = false;
@@ -227,10 +232,30 @@ export function ProgressionFinder({
         scroll: results.current?.scrollTop ?? 0,
         subject: JSON.stringify(node.subject),
         pages: query.data?.pages.length,
+      },
+      shownCriteria,
+    );
+  }
+
+  function readResult(
+    event: MouseEvent<HTMLElement>,
+    node: ProgressionGraphNodeView,
+    navigation: RecordNavigationView,
+    rules: boolean,
+  ) {
+    if (!isPrimaryActivation(event)) return;
+    setBookmark(
+      {
+        scroll: results.current?.scrollTop ?? 0,
+        subject: JSON.stringify(node.subject),
+        pages: query.data?.pages.length,
         rules,
       },
       shownCriteria,
     );
+    if (!openReference) return;
+    event.preventDefault();
+    openReference(navigation.record_key, event.currentTarget, navigation);
   }
 
   function subjectLink(
@@ -357,8 +382,7 @@ export function ProgressionFinder({
             category={shown.category}
             groups={groups}
             subjectLink={(node) => subjectLink(node, node.label, true)}
-            onReadRules={(node) => rememberResult(node, true)}
-            onReadRecord={rememberResult}
+            readResult={readResult}
           />
         )}
         {matches.length > 0 && (
@@ -391,17 +415,13 @@ export function ProgressionFinder({
                   key={JSON.stringify(match.node.subject)}
                   className="progression-finder__match"
                 >
-                  <strong>{subjectLink(match.node, match.node.label, true)}</strong>
-                  {(match.description || match.node.level != null) && (
-                    <span className="progression-finder__meta">
-                      {[
-                        match.description,
-                        match.node.level != null && `Level ${match.node.level}`,
-                      ]
-                        .filter(Boolean)
-                        .join(" · ")}
-                    </span>
-                  )}
+                  <ProgressionRelationshipIdentity
+                    title={
+                      <strong>{subjectLink(match.node, match.node.label, true)}</strong>
+                    }
+                    level={match.node.level}
+                    metadata={match.description}
+                  />
                 </li>
               ),
             )}
@@ -425,8 +445,12 @@ export function ProgressionFinder({
 
 type DirectoryItemActions = {
   subjectLink: (node: ProgressionGraphNodeView) => ReactNode;
-  onReadRules: (node: ProgressionGraphNodeView) => void;
-  onReadRecord: (node: ProgressionGraphNodeView) => void;
+  readResult: (
+    event: MouseEvent<HTMLElement>,
+    node: ProgressionGraphNodeView,
+    navigation: RecordNavigationView,
+    rules: boolean,
+  ) => void;
 };
 
 const otherArchetypeRanges = [
@@ -572,8 +596,7 @@ function DirectoryEntries({
   entries,
   label,
   subjectLink,
-  onReadRules,
-  onReadRecord,
+  readResult,
 }: DirectoryItemActions & {
   category: ProgressionBrowseCategory;
   entries: ProgressionDirectoryEntryView[];
@@ -587,9 +610,11 @@ function DirectoryEntries({
     >
       {entries.map(({ node, explorable, source, detail, journal, heritage_count }) => {
         const metadata = [
-          detail,
           node.level != null && `Level ${node.level}`,
           source,
+          category === "archetypes" && detail === `${node.label} Dedication`
+            ? undefined
+            : detail,
           heritage_count > 0 &&
             `${heritage_count} ${heritage_count === 1 ? "heritage" : "heritages"}`,
         ].filter(Boolean);
@@ -613,9 +638,10 @@ function DirectoryEntries({
                       data-finder-result
                       data-progression-subject={JSON.stringify(node.subject)}
                       aria-label={`Read ${node.label}`}
-                      onClick={(event) => {
-                        if (isPrimaryActivation(event)) onReadRecord(node);
-                      }}
+                      onClick={(event) =>
+                        node.navigation &&
+                        readResult(event, node, node.navigation, false)
+                      }
                     >
                       Read record
                     </AtlasLink>
@@ -643,9 +669,7 @@ function DirectoryEntries({
                   aria-label={`Read ${node.label} ${rulesLabel.toLowerCase()}`}
                   data-directory-rules
                   data-progression-subject={JSON.stringify(node.subject)}
-                  onClick={(event) => {
-                    if (isPrimaryActivation(event)) onReadRules(node);
-                  }}
+                  onClick={(event) => readResult(event, node, journal, true)}
                 />
               </AtlasTooltip>
             )}

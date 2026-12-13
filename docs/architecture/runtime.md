@@ -146,8 +146,10 @@ set in the same transaction as the source records, so a changed journal can
 update an unchanged dedication. Index validation replays the access routes
 from checked evidence and compares the complete set. The app service uses
 the class reader's indexed class feat predicate for native and multiclass
-pool membership from typed class keys. Scheduled and fixed grants share the
-same checked facts across Progression pages, record hints, and Search. The
+pool membership from typed class keys. Multiclass pool discovery and pagination
+use the same selector resolver. Discovery requires one supported selector and a
+matching first feat. A valid later page can be empty after the pool is exhausted.
+Scheduled and fixed grants share the same checked facts across Progression pages, record hints, and Search. The
 admitted reader reuses verified class snapshots for feat slots and grant
 checks, and binds checked facts to SQL only when the query needs them.
 Progression pages keep the offered level, printed feat level and selector

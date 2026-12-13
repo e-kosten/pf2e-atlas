@@ -1,3 +1,4 @@
+import { ProgressionListControls } from "../../shared/records/ProgressionListLayout";
 import { useLocation } from "@tanstack/react-router";
 import {
   queryOptions,
@@ -50,10 +51,14 @@ import {
 import {
   isProgressionBackEntry,
   progressionOpener,
+  progressionPreferredMode,
   progressionVisitKey,
   progressionVisitQueryOptions,
   retainProgressionVisit,
   scopeProgressionVisit,
+  setProgressionPreferredMode,
+  type ProgressionOpener,
+  type ProgressionViewState,
 } from "../../shared/records/progressionVisit";
 import {
   focusProgressionMode,
@@ -65,6 +70,7 @@ import { ProgressionError } from "../../shared/records/ProgressionError";
 import { RecordProgression } from "../../shared/records/RecordProgression";
 import { useReferenceRecordNavigation } from "../../shared/records/ReferenceHelp";
 import { ReferenceHelpHost } from "../../shared/records/ReferenceHelpHost";
+import { useRecordPreview } from "../../shared/records/useRecordPreview";
 import {
   progressionNeedsReload,
   prepareProgressionList,
@@ -84,10 +90,30 @@ import {
   ProgressionPreparationStatus,
   type SubjectActivation,
 } from "../../shared/records/ProgressionSubjectLink";
+import { AddToRecordButton } from "../record-actions/AddToRecordButton";
 import { DirectoryHeader } from "../../shared/ui/pages/EntityIndexPage";
 import { ProgressionFinder, type FinderBookmark } from "./ProgressionFinder";
 import { RequirementProgression } from "./RequirementProgression";
 import "./progressionPage.css";
+
+function matchingOpenerLinks(
+  pane: HTMLElement | null,
+  href: string,
+  featSelection?: ProgressionOpener["featSelection"],
+) {
+  return [...(pane?.querySelectorAll<HTMLAnchorElement>("a[href]") ?? [])].filter(
+    (link) => {
+      if (link.href !== href || !canFocusTabElement(link)) return false;
+      if (!featSelection) return true;
+      const list = link.closest<HTMLElement>("[data-progression-feat-level]");
+      return (
+        list?.dataset.progressionFeatLevel ===
+          String(featSelection.level ?? "unlisted") &&
+        list.dataset.progressionPages === featSelection.pageKey
+      );
+    },
+  );
+}
 
 function identity(subject: ProgressionGraphSubject) {
   return subject.kind === "record"
@@ -307,8 +333,10 @@ export function ProgressionPage() {
   const viewSwitch = useRef<HTMLDivElement>(null);
   const finderRegion = useRef<HTMLElement>(null);
   const serial = useRef({ request: 0 });
+  const rememberingMode = useRef<number>(undefined);
   const [intentRevision, setIntentRevision] = useState(0);
   const beginIntent = useCallback(() => {
+    rememberingMode.current = undefined;
     const next = ++serial.current.request;
     setIntentRevision(next);
     return next;
@@ -436,10 +464,28 @@ export function ProgressionPage() {
         if (!current || current.pages.length < section.data.pages.length)
           client.setQueryData(section.key, section.data);
       }
-      const restore = () => {
-        const links = [...pane.querySelectorAll<HTMLAnchorElement>("a[href]")].filter(
-          (item) => item.href === origin.href && canFocusTabElement(item),
+      const featSelection = origin.featSelection;
+      if (active.kind === "record" && featSelection) {
+        const { level, heritageTrait } = featSelection;
+        client.setQueryData<ProgressionViewState>(
+          progressionVisitKey(
+            scopeProgressionVisit(router, visit),
+            active.generation,
+            active.detail.selected,
+            "view",
+          ),
+          (view) =>
+            view &&
+            (heritageTrait
+              ? {
+                  ...view,
+                  heritageLevels: { ...view.heritageLevels, [heritageTrait]: level },
+                }
+              : { ...view, featLevel: level }),
         );
+      }
+      const restore = () => {
+        const links = matchingOpenerLinks(pane, origin.href, origin.featSelection);
         const link = links[origin.occurrence] ?? links[0];
         if (!link) return false;
         if (origin.scroll != null) pane.scrollTop = origin.scroll;
@@ -522,15 +568,39 @@ export function ProgressionPage() {
     cancelActivation();
     void reload();
   };
+  useLayoutEffect(
+    () => () => {
+      rememberingMode.current = undefined;
+      committingMode.current = undefined;
+    },
+    [generation, rejected, tab?.activation, tab?.active],
+  );
+
   const commitMode = useCallback(
-    (mode: ProgressionMode) => {
+    async (request: ModeRequest) => {
       if (!active) return;
-      void router.navigate({
-        ...progressionDestination(active.subject, mode),
+      const destination = progressionDestination(active.subject, request.mode);
+      const expectedHref = destinationHref(destination);
+      // Focus restoration can consume the view transition before navigation resolves.
+      rememberingMode.current = request.intent;
+      await router.navigate({
+        ...destination,
         replace: true,
         resetScroll: false,
         state: (state) => ({ ...state, atlasProgressionVisit: visit }),
       });
+      const committed = router.state.location;
+      if (
+        rememberingMode.current === request.intent &&
+        committed.href === expectedHref &&
+        committed.state.atlasProgressionVisit === visit &&
+        router.latestLocation.state.__TSR_key === committed.state.__TSR_key &&
+        canFocusTabElement(content.current)
+      ) {
+        setProgressionPreferredMode(router, request.mode);
+      }
+      if (rememberingMode.current === request.intent)
+        rememberingMode.current = undefined;
     },
     [active, router, visit],
   );
@@ -560,7 +630,7 @@ export function ProgressionPage() {
             : null,
       };
       request.rememberScroll();
-      commitMode(request.mode);
+      void commitMode(request);
     },
     [active, commitMode, entry, tabId, visit],
   );
@@ -657,24 +727,32 @@ export function ProgressionPage() {
       ?.dataset.progressionPages;
     const key = sectionKey ? (JSON.parse(sectionKey) as QueryKey) : undefined;
     const section = key ? client.getQueryData<InfiniteData<unknown>>(key) : undefined;
-    const opener =
+    const sectionDataset = intent.trigger.closest<HTMLElement>(
+      "[data-progression-feat-level]",
+    )?.dataset;
+    const level = sectionDataset?.progressionFeatLevel;
+    const featSelection =
+      level === undefined
+        ? undefined
+        : {
+            level: level === "unlisted" ? null : Number(level),
+            heritageTrait: sectionDataset?.progressionHeritageTrait,
+            pageKey: sectionDataset?.progressionPages,
+          };
+    const opener: ProgressionOpener | undefined =
       !intent.fromResults && intent.trigger instanceof HTMLAnchorElement && active
         ? {
             entry,
             href: intent.trigger.href,
-            occurrence: [
-              ...(content.current?.querySelectorAll<HTMLAnchorElement>("a[href]") ??
-                []),
-            ]
-              .filter(
-                (item) =>
-                  item.href === (intent.trigger as HTMLAnchorElement).href &&
-                  canFocusTabElement(item),
-              )
-              .indexOf(intent.trigger),
+            occurrence: matchingOpenerLinks(
+              content.current,
+              intent.trigger.href,
+              featSelection,
+            ).indexOf(intent.trigger),
             scroll: content.current?.scrollTop,
+            featSelection,
             section:
-              key && section && section.pages.length > 1
+              key && section && (section.pages.length > 1 || level !== undefined)
                 ? { key, data: section }
                 : undefined,
           }
@@ -811,7 +889,7 @@ export function ProgressionPage() {
   return (
     <ProgressionActivation
       value={{
-        mode: currentMode ?? route.state.atlasProgressionResultsMode,
+        mode: finderOpen ? progressionPreferredMode(router) : currentMode,
         pending: livePending,
         activate: (intent) => void prepare(intent),
         cancel: cancelActivation,
@@ -855,8 +933,11 @@ export function ProgressionPage() {
               aria-label="Find a progression subject"
               ref={finderRegion}
             >
-              <ProgressionFinder
-                key={resultsVisit}
+              <ProgressionFinderReader
+                key={JSON.stringify([resultsVisit, generation])}
+                fallbackFocus={() =>
+                  finderRegion.current?.querySelector<HTMLInputElement>("input")
+                }
                 generation={generation}
                 criteria={results}
                 getBookmark={getBookmark}
@@ -913,6 +994,26 @@ export function ProgressionPage() {
   );
 }
 
+function ProgressionFinderReader({
+  fallbackFocus,
+  ...props
+}: ComponentProps<typeof ProgressionFinder> & {
+  fallbackFocus: () => HTMLElement | null | undefined;
+}) {
+  const preview = useRecordPreview(undefined, props.generation);
+  return (
+    <ReferenceHelpHost
+      generation={props.generation}
+      recordPreview={{ preview, fallbackFocus }}
+      recordActions={(record) => (
+        <AddToRecordButton recordKey={record.record_key} record={record} />
+      )}
+    >
+      <ProgressionFinder {...props} />
+    </ReferenceHelpHost>
+  );
+}
+
 function RecordProgressionWorkspace({
   detail,
   visit,
@@ -952,14 +1053,16 @@ function ProgressionSubjectFrame({
   content: React.RefObject<HTMLDivElement | null>;
   viewSwitch: React.RefObject<HTMLDivElement | null>;
 }) {
+  const [listControls, setListControls] = useState<HTMLDivElement | null>(null);
   return (
-    <div className="progression-page__detail">
+    <div className="progression-page__detail" data-mode={header.mode ?? "list"}>
       <ProgressionSubjectHeader
         {...header}
         viewControl={<div ref={viewSwitch}>{viewControl}</div>}
       />
+      <div className="progression-page__list-controls" ref={setListControls} />
       <div className="progression-page__main" ref={content}>
-        {body}
+        <ProgressionListControls value={listControls}>{body}</ProgressionListControls>
       </div>
     </div>
   );
@@ -1024,7 +1127,6 @@ function ProgressionSubjectHeader({
             state={{
               atlasProgressionResultsVisit: crypto.randomUUID(),
               atlasProgressionResultsOrigin: resultsOrigin,
-              atlasProgressionResultsMode: mode,
             }}
             resetScroll={false}
             ref={breadcrumb}

@@ -98,30 +98,3 @@ export function ProgressionPreparationStatus({ message }: { message?: string }) 
     </div>
   ) : null;
 }
-
-export function ProgressionSectionJumps({
-  sections,
-  label = "Connection directions",
-}: {
-  sections: { id: string; label: string }[];
-  label?: string;
-}) {
-  if (sections.length < 2) return null;
-  return (
-    <div className="progression-subject-list__jumps" role="group" aria-label={label}>
-      {sections.map(({ id, label }) => (
-        <Button
-          key={id}
-          size="small"
-          onClick={() => {
-            const target = document.getElementById(id);
-            target?.scrollIntoView({ block: "start" });
-            target?.focus({ preventScroll: true });
-          }}
-        >
-          {label}
-        </Button>
-      ))}
-    </div>
-  );
-}
