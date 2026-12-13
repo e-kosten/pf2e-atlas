@@ -21,7 +21,7 @@ pub(super) fn rank(rank: ProficiencyRank) -> ProgressionRank {
     }
 }
 
-pub(super) fn indexed_selector(route: &IndexedFeatAccess) -> Option<ProgressionSelectorView> {
+pub(super) fn indexed_selector(route: &IndexedFeatAccess) -> Option<Box<ProgressionSelectorView>> {
     selector(
         &route.fact.mechanism,
         &route.fact.target,
@@ -35,7 +35,7 @@ fn selector(
     class: &RecordKey,
     locator: &SourceContentLocator,
     witness: &str,
-) -> Option<ProgressionSelectorView> {
+) -> Option<Box<ProgressionSelectorView>> {
     let AccessMechanism::MulticlassPool {
         dedication,
         selector_level,
@@ -48,7 +48,7 @@ fn selector(
     else {
         return None;
     };
-    Some(ProgressionSelectorView {
+    Some(Box::new(ProgressionSelectorView {
         class: class.to_string(),
         dedication: dedication.to_string(),
         selector_level: *selector_level,
@@ -65,7 +65,7 @@ fn selector(
         authored_notes: notes.clone(),
         witness: witness.to_owned(),
         evidence: evidence_view(EvidenceKind::MulticlassSelector, locator, None),
-    })
+    }))
 }
 
 pub(super) fn explicit(

@@ -307,17 +307,17 @@ pub(super) fn family(
                                 level,
                             }),
                     );
-                    pool.source = Some(access::source_evidence(
+                    pool.source = Some(Box::new(access::source_evidence(
                         retrieval,
                         &access.locator,
                         "Feat access source",
                         None,
-                    ));
+                    )));
                     feat_pools.push(pool);
                 }
             }
             Ok(ProgressionFamilyView::Heritage {
-                parent,
+                parent: parent.map(Box::new),
                 versatile,
                 feat_pools,
             })
@@ -405,7 +405,7 @@ fn class_family(
     );
     Ok(ProgressionFamilyView::Class {
         advancement: Box::new(profile.advancement),
-        journal,
+        journal: journal.map(Box::new),
         feat_pool,
         explorable_features,
     })

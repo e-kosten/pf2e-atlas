@@ -217,7 +217,7 @@ pub struct ProgressionAccessPoolView {
     pub notes: Vec<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "openapi", schema(nullable = false))]
-    pub selector: Option<ProgressionSelectorView>,
+    pub selector: Option<Box<ProgressionSelectorView>>,
 }
 
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
@@ -244,7 +244,7 @@ pub struct ProgressionAccessEntryView {
     pub non_selector_notes: Vec<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "openapi", schema(nullable = false))]
-    pub selector: Option<ProgressionSelectorView>,
+    pub selector: Option<Box<ProgressionSelectorView>>,
 }
 
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
@@ -455,7 +455,7 @@ pub enum ProgressionAccessMechanismView {
         level: u8,
     },
     MulticlassFeat {
-        selector: ProgressionSelectorView,
+        selector: Box<ProgressionSelectorView>,
     },
     AncestryFeat {
         trait_key: String,
@@ -662,7 +662,7 @@ pub struct ProgressionDirectoryGroupView {
 pub enum ProgressionFamilyView {
     Class {
         advancement: Box<ClassAdvancementView>,
-        journal: Option<RecordNavigationView>,
+        journal: Option<Box<RecordNavigationView>>,
         feat_pool: ProgressionFeatPoolView,
         explorable_features: Vec<String>,
     },
@@ -671,7 +671,7 @@ pub enum ProgressionFamilyView {
         feat_pool: ProgressionFeatPoolView,
     },
     Heritage {
-        parent: Option<ProgressionGraphNodeView>,
+        parent: Option<Box<ProgressionGraphNodeView>>,
         versatile: bool,
         feat_pools: Vec<ProgressionFeatPoolView>,
     },
@@ -697,7 +697,7 @@ pub struct ProgressionFeatPoolView {
     pub level_kind: ProgressionPoolLevelKind,
     pub groups: Vec<ProgressionPoolId>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub source: Option<ProgressionAccessEvidenceView>,
+    pub source: Option<Box<ProgressionAccessEvidenceView>>,
 }
 
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]

@@ -749,14 +749,12 @@ fn project_offer_pages(
                             })
                             .collect();
                     }
-                    if kind == Pool::ArchetypeFeats {
-                        if let Some(selector) = selectors.get(&target.key) {
-                            row.selector = occurrence::indexed_selector(selector);
-                            row.non_selector_notes.clone_from(&row.notes);
-                            row.notes.extend(access_notes(&selector.fact.mechanism));
-                            if include_offer_sources {
-                                row.selector_level = Some(selector.fact.mechanism.level());
-                            }
+                    if let Some(selector) = selectors.get(&target.key) {
+                        row.selector = occurrence::indexed_selector(selector);
+                        row.non_selector_notes.clone_from(&row.notes);
+                        row.notes.extend(access_notes(&selector.fact.mechanism));
+                        if include_offer_sources {
+                            row.selector_level = Some(selector.fact.mechanism.level());
                         }
                     }
                     Ok(row)

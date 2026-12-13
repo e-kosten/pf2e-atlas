@@ -617,7 +617,18 @@ fn archetype_group_continuation_is_independent_of_each_level_page() {
         .unwrap()
         .records
         .remove(0);
+    let before = reader.read_metrics();
     let first = archetype_feat_groups(&reader, &summary, None).unwrap();
+    let batched = reader.read_metrics().sql_statements - before.sql_statements;
+    let before = reader.read_metrics();
+    for level in 4..24 {
+        archetype_feat_level_page(&reader, &summary, level, 0).unwrap();
+    }
+    let individual = reader.read_metrics().sql_statements - before.sql_statements;
+    assert!(
+        batched < individual,
+        "batch: {batched}, individual: {individual}"
+    );
     let last = archetype_feat_groups(&reader, &summary, first.next_after_level).unwrap();
     assert_eq!(first.groups.len(), ARCHETYPE_GROUP_WINDOW);
     assert_eq!(first.next_after_level, Some(23));
