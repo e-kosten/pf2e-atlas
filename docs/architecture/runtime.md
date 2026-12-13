@@ -201,6 +201,16 @@ rule affects prerequisite context. Reverse provider summaries declare omitted
 requirements and paginate before hydrating provider details. Route display and
 continuations continue to use these same facts in the CLI.
 
+A feat's normal prerequisite tree belongs to the feat. Access occurrences carry
+their own qualifications, including grant triggers, which normal prerequisites
+apply, and any additional requirements for using that route. The app service
+projects these facts after page selection and preserves Boolean grouping, exact
+source witnesses, and unresolved coverage. It checks explicitly authored waivers
+against the exact grant or journal offer. A declared grant's timing and condition
+come from the checked rule. List access rows, Graph edges, and CLI access text
+share this projection. The destination's prerequisite and provider reads remain
+independent of character eligibility.
+
 A family read advertises the exact pool IDs and the meaning of its level groups.
 Class and native ancestry groups use printed levels and preserve unavailable
 levels. Versatile heritage pools carry their trait key, level groups, and checked

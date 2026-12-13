@@ -16,7 +16,12 @@ import type {
 import { LoadingStatus } from "../ui/LoadingStatus";
 import { ProgressionError } from "./ProgressionError";
 import type { ConnectionExplanation } from "./progressionGraphInspection";
-import { accessRouteNotes, accessSelector } from "./progressionAccessPresentation";
+import {
+  accessRouteNotes,
+  accessSelector,
+  qualificationNotes,
+  qualificationSource,
+} from "./progressionAccessPresentation";
 import { accessLabel } from "./progressionGraphPresentation";
 import {
   progressionLevelFacts,
@@ -146,6 +151,9 @@ export function ProgressionConnectionDetails({
                   const selector = accessSelector(route.occurrence);
                   const selectorLevel =
                     selector?.selector_level ?? route.selector_level;
+                  const qualification = route.occurrence?.qualification;
+                  const source =
+                    route.occurrence && qualificationSource(route.occurrence);
                   const description =
                     sharedOffer && (route.level == null || route.level === targetLevel)
                       ? route.label
@@ -178,6 +186,38 @@ export function ProgressionConnectionDetails({
                           {note}
                         </div>
                       ))}
+                      {qualification && (
+                        <>
+                          {qualification.additional_requirements.length > 0 && (
+                            <>
+                              <div className="progression-graph__meta">
+                                Also requires
+                              </div>
+                              <AccessRequirements
+                                requirements={qualification.additional_requirements}
+                                onReference={onReference}
+                              />
+                            </>
+                          )}
+                          {qualificationNotes(qualification, "edge").map((note) => (
+                            <div className="progression-graph__meta" key={note}>
+                              {note}
+                            </div>
+                          ))}
+                          {source && (
+                            <AtlasLink
+                              className="progression-graph__connection-source"
+                              {...recordDestination({
+                                recordKey: source.record_key,
+                                selection: source,
+                              })}
+                              onClick={(event) => onReference(event, source)}
+                            >
+                              Read requirements rule
+                            </AtlasLink>
+                          )}
+                        </>
+                      )}
                       {ruleLink && reading && (
                         <AtlasLink
                           className="progression-graph__connection-source"
@@ -197,7 +237,7 @@ export function ProgressionConnectionDetails({
                 })}
               </ul>
             )}
-            {!!requirements?.length && (
+            {!!requirements?.length && (prerequisite || routes.length === 0) && (
               <section className="progression-graph__connection-requirements">
                 <h5>Prerequisites for {to.label}</h5>
                 <AccessRequirements

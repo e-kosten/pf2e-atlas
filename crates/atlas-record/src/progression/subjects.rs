@@ -216,12 +216,25 @@ pub enum DeclaredGrantCondition {
     Other,
 }
 
+#[derive(Debug, PartialEq, Eq)]
+pub struct CheckedDeclaredGrant {
+    pub condition: Option<DeclaredGrantCondition>,
+    pub reevaluate_on_update: Option<bool>,
+}
+
 /// Interpret a condition only at the exact authored GrantItem declaration.
+/// A missing result leaves coverage unknown. A checked declaration may have no condition.
 pub fn declared_grant_condition(
     record: &SourceBackedRecord,
     field: &str,
-) -> Option<DeclaredGrantCondition> {
+) -> Option<CheckedDeclaredGrant> {
     use atlas_foundry_model::generated::{PredicateStatement, StringOrNumber};
+    if crate::source_record::declares_feature_at(record, field) {
+        return Some(CheckedDeclaredGrant {
+            condition: None,
+            reevaluate_on_update: Some(false),
+        });
+    }
     let index: usize = field
         .strip_prefix("/system/rules/")?
         .strip_suffix("/uuid")?
@@ -241,15 +254,19 @@ pub fn declared_grant_condition(
     else {
         return None;
     };
-    if class_choices::unconditional(
+    let reevaluate_on_update = match grant.reevaluate_on_update {
+        SourcePresence::Missing => Some(false),
+        SourcePresence::Value(value) => Some(value),
+        _ => None,
+    };
+    let condition = if class_choices::unconditional(
         &grant.ignored,
         &grant.predicate,
         &grant.requires_equipped,
         &grant.requires_investment,
     ) {
-        return None;
-    }
-    if class_choices::unconditional(
+        None
+    } else if class_choices::unconditional(
         &grant.ignored,
         &SourcePresence::Missing,
         &grant.requires_equipped,
@@ -263,9 +280,14 @@ pub fn declared_grant_condition(
         && let Some(ProficiencySubject::Skill { name }) = named_skill(slug)
         && let Some(rank) = numeric_rank(rank.as_u64())
     {
-        return Some(DeclaredGrantCondition::SkillRank { skill: name, rank });
-    }
-    Some(DeclaredGrantCondition::Other)
+        Some(DeclaredGrantCondition::SkillRank { skill: name, rank })
+    } else {
+        Some(DeclaredGrantCondition::Other)
+    };
+    Some(CheckedDeclaredGrant {
+        condition,
+        reevaluate_on_update,
+    })
 }
 
 fn numeric_rank(rank: Option<u64>) -> Option<ProficiencyRank> {

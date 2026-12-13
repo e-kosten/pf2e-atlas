@@ -299,6 +299,7 @@ export function needsOfferRequirements(
   offers: readonly Offer[],
 ) {
   return (
+    !!projection.explanation.prerequisite &&
     !optionRequirements(projection, offers) &&
     (offers.length > 0 ||
       projection.explanation.routes.some(({ kind }) => kind === "offer"))

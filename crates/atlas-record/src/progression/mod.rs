@@ -10,8 +10,8 @@ mod mappings;
 mod parse;
 mod subjects;
 pub use subjects::{
-    DeclaredGrantCondition, FixedSkillGrant, ProgressionSubject, companion_subject_key,
-    declared_grant_condition, fixed_skill_grants, skill_rank_subject_key,
+    CheckedDeclaredGrant, DeclaredGrantCondition, FixedSkillGrant, ProgressionSubject,
+    companion_subject_key, declared_grant_condition, fixed_skill_grants, skill_rank_subject_key,
 };
 #[cfg(test)]
 mod tests;

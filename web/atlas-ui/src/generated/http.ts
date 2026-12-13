@@ -5762,6 +5762,7 @@ export const ProgressionRouteEvidenceKind = {
   multiclass_selector: 'multiclass_selector',
   ancestry_pool: 'ancestry_pool',
   grant: 'grant',
+  route_prerequisite_rule: 'route_prerequisite_rule',
 } as const;
 
 export interface ProgressionRouteEvidenceView {
@@ -5856,35 +5857,6 @@ export type ProgressionAccessMechanismView = {
   condition?: ProgressionGrantConditionView | null;
   kind: 'declared_grant';
 };
-
-export interface ProgressionAccessOccurrenceView {
-  evidence?: ProgressionRouteEvidenceView[];
-  /** Opaque occurrence identity in the response's reference generation. */
-  id: string;
-  mechanism: ProgressionAccessMechanismView;
-  /**
-     * @minimum 0
-     * @nullable
-     */
-  printed_level?: number | null;
-  provider: string;
-  target: string;
-}
-
-export interface ProgressionAccessEvidenceView {
-  location: ContentLocationView;
-  navigation: RecordNavigationView;
-  /** @nullable */
-  occurrence?: string | null;
-  role: string;
-}
-
-export interface ProgressionAccessOfferingView {
-  /** @minimum 0 */
-  level: number;
-  notes: string[];
-  slot: string;
-}
 
 export type ProgressionSkillGroup = typeof ProgressionSkillGroup[keyof typeof ProgressionSkillGroup];
 
@@ -6327,6 +6299,71 @@ export interface ProgressionRequirementView {
   subject_key?: string;
 }
 
+export type ProgressionRoutePrerequisitePolicy = typeof ProgressionRoutePrerequisitePolicy[keyof typeof ProgressionRoutePrerequisitePolicy];
+
+
+export const ProgressionRoutePrerequisitePolicy = {
+  applies: 'applies',
+  waived: 'waived',
+  adjusted: 'adjusted',
+  unresolved: 'unresolved',
+} as const;
+
+export type ProgressionGrantTriggerTiming = typeof ProgressionGrantTriggerTiming[keyof typeof ProgressionGrantTriggerTiming];
+
+
+export const ProgressionGrantTriggerTiming = {
+  on_grant: 'on_grant',
+  rechecked: 'rechecked',
+  unresolved: 'unresolved',
+} as const;
+
+export interface ProgressionGrantTriggerView {
+  condition: ProgressionGrantConditionView;
+  timing: ProgressionGrantTriggerTiming;
+}
+
+export interface ProgressionRouteQualificationView {
+  additional_requirements: ProgressionRequirementView[];
+  /** Complete only when the route policy, requirements and any trigger are known. */
+  complete: boolean;
+  evidence?: ProgressionRouteEvidenceView[];
+  prerequisite_policy: ProgressionRoutePrerequisitePolicy;
+  trigger?: ProgressionGrantTriggerView;
+  waived_requirements?: ProgressionRequirementView[];
+}
+
+export interface ProgressionAccessOccurrenceView {
+  evidence?: ProgressionRouteEvidenceView[];
+  /** Opaque occurrence identity in the response's reference generation. */
+  id: string;
+  mechanism: ProgressionAccessMechanismView;
+  /**
+     * @minimum 0
+     * @nullable
+     */
+  printed_level?: number | null;
+  provider: string;
+  /** Conditions for this occurrence. Omitted when the read did not project them. */
+  qualification?: ProgressionRouteQualificationView;
+  target: string;
+}
+
+export interface ProgressionAccessEvidenceView {
+  location: ContentLocationView;
+  navigation: RecordNavigationView;
+  /** @nullable */
+  occurrence?: string | null;
+  role: string;
+}
+
+export interface ProgressionAccessOfferingView {
+  /** @minimum 0 */
+  level: number;
+  notes: string[];
+  slot: string;
+}
+
 export interface ProgressionWitnessView {
   alternative: boolean;
   path: string;
@@ -6353,6 +6390,8 @@ export interface ProgressionAccessEntryView {
      */
   feat_level?: number | null;
   id: string;
+  /** Owner annotation retained in the legacy notes arrays for existing JSON callers. */
+  legacy_prerequisite_note?: string;
   /**
      * The route's level, if this is an exact offering or grant.
      * @minimum 0
@@ -6467,6 +6506,7 @@ export interface ProgressionArchetypeFeatGroupsView {
 }
 
 export interface ProgressionEntryView {
+  access_occurrences?: ProgressionAccessOccurrenceView[];
   condensable_match?: string;
   has_prerequisite_dependents?: boolean;
   /** @minimum 0 */

@@ -640,3 +640,141 @@ fn archetype_group_continuation_is_independent_of_each_level_page() {
         assert_eq!(group.page.next_offset, None);
     }
 }
+
+#[test]
+fn exact_class_level_choice_retains_the_selected_class_feats_prerequisites() {
+    // Natural Ambition grants an exact first-level feat from the selected class.
+    // Its choice remains a fixture here; the indexed class-level pool is reusable.
+    let swashbuckler = CLASSES
+        .iter()
+        .find(|class| class.slug == "swashbuckler")
+        .unwrap();
+    let class_key = key(&format!("classes:{}", swashbuckler.id));
+    let mut class = record(
+        "classes",
+        "Item",
+        json!({
+            "_id": swashbuckler.id, "type": "class", "name": "Swashbuckler", "system": {}
+        }),
+    );
+    class.content_hash = swashbuckler.sha256.into();
+    let class_feat = |id: &str, name: &str, class: &str, level: u8, prerequisites: Value| {
+        record(
+            "feats-srd",
+            "Item",
+            json!({
+                "_id": id, "type": "feat", "name": name,
+                "system": { "level": {"value": level}, "category": "class",
+                    "traits": {"value": [class]}, "prerequisites": {"value": prerequisites} }
+            }),
+        )
+    };
+    let ambition = key("feats-srd:NaturalAmbition1");
+    let mut records = vec![
+        class,
+        record(
+            "feats-srd",
+            "Item",
+            json!({
+                "_id": ambition.id().as_str(), "name": "Natural Ambition", "type": "feat",
+                "system": {
+                    "description": {"value": "<p>You gain a 1st-level class feat for your class. You must meet the prerequisites.</p>"},
+                    "traits": {"value": ["human"]}, "category": "ancestry", "level": {"value": 1},
+                    "rules": [{"key": "ChoiceSet", "choices": {"filter": [
+                        "item:level:1", "item:category:class", "item:trait:{actor|system.details.class.trait}"
+                    ], "itemType": "feat"}, "flag": "naturalAmbition"},
+                    {"key": "GrantItem", "uuid": "{item|flags.system.rulesSelections.naturalAmbition}"}]
+                }
+            }),
+        ),
+        class_feat(
+            "bCizH4ByTwbLcYA1",
+            "One for All",
+            "swashbuckler",
+            1,
+            json!([{"value":"trained in Diplomacy"}]),
+        ),
+        class_feat(
+            "wrongLevelFeat01",
+            "Second-Level Option",
+            "swashbuckler",
+            2,
+            json!([]),
+        ),
+        class_feat(
+            "wrongClassFeat01",
+            "Different Class Option",
+            "fighter",
+            1,
+            json!([]),
+        ),
+    ];
+    let mut index = atlas_record::progression::ProgressionIndex::new().unwrap();
+    for record in &records {
+        index.insert(&record.record, &record.source_path);
+    }
+    for record in &mut records {
+        record.progression = atlas_record::progression::prepare(
+            &record.record,
+            &record.source_path,
+            &index,
+            &record.content,
+        );
+    }
+    let mut input = input(records, false);
+    let preparation = super::super::graph_preparation();
+    input.context.reference_preparation = Some(preparation);
+    let hash = input.context.preparation_sha256().unwrap();
+    for record in &mut input.records {
+        record.preparation_context_hash.clone_from(&hash);
+    }
+    let (reader, _fixture) = open_input_fixture(input).unwrap();
+    let owner = reader
+        .get_records(GetRecordsRequest {
+            record_keys: &[class_key],
+        })
+        .unwrap()
+        .records
+        .remove(0);
+    let page = class_feat_level_page(&reader, &owner, Some(1), 0).unwrap();
+    let [entry] = page.entries.as_slice() else {
+        panic!("expected exactly one first-level Swashbuckler feat");
+    };
+    assert_eq!(entry.title, "One for All");
+    let qualification = entry.access_occurrences[0]
+        .qualification
+        .as_deref()
+        .unwrap();
+    assert!(qualification.complete);
+    assert_eq!(
+        qualification.additional_requirements[0].label,
+        "Trained in Diplomacy"
+    );
+    let choice = SourceContentLocator {
+        record: ambition.clone(),
+        owners: vec![],
+        field: "/system/rules/0/choices/filter".into(),
+    };
+    let target = key(&entry.navigation.record_key);
+    let mut fixture_route = occurrence::occurrence(
+        &ambition,
+        &target,
+        &format!("fixture-choice:{}:level-1", owner.key),
+        entry.level,
+        Mechanism::ClassChoice { offered_level: 1 },
+        [occurrence::evidence_view(
+            atlas_app_model::ProgressionRouteEvidenceKind::ClassChoice,
+            &choice,
+            None,
+        )],
+    );
+    super::qualification::project(&reader, std::iter::once(&mut fixture_route), |_| None).unwrap();
+    let wire = serde_json::to_value(fixture_route).unwrap();
+    assert_eq!(wire["provider"], ambition.to_string());
+    assert_eq!(wire["target"], target.to_string());
+    assert_eq!(wire["mechanism"]["offered_level"], 1);
+    assert_eq!(
+        wire["qualification"]["additional_requirements"][0]["label"],
+        "Trained in Diplomacy"
+    );
+}

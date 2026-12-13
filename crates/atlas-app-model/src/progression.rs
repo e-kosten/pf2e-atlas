@@ -232,6 +232,10 @@ pub struct ProgressionAccessEntryView {
     pub feat_level: Option<u8>,
     pub selector_level: Option<u8>,
     pub notes: Vec<String>,
+    /// Owner annotation retained in the legacy notes arrays for existing JSON callers.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "openapi", schema(nullable = false))]
+    pub legacy_prerequisite_note: Option<String>,
     pub context: Vec<ProgressionAccessContextView>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub offerings: Vec<ProgressionAccessOfferingView>,
@@ -381,6 +385,8 @@ pub struct ProgressionEntryView {
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub has_prerequisite_dependents: bool,
     pub requirements: Vec<ProgressionRequirementView>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub access_occurrences: Vec<ProgressionAccessOccurrenceView>,
     pub witnesses: Vec<ProgressionWitnessView>,
     #[serde(skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "openapi", schema(nullable = false))]
@@ -434,6 +440,52 @@ pub struct ProgressionAccessOccurrenceView {
     pub mechanism: ProgressionAccessMechanismView,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub evidence: Vec<ProgressionRouteEvidenceView>,
+    /// Conditions for this occurrence. Omitted when the read did not project them.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "openapi", schema(nullable = false))]
+    pub qualification: Option<Box<ProgressionRouteQualificationView>>,
+}
+
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ProgressionRouteQualificationView {
+    pub prerequisite_policy: ProgressionRoutePrerequisitePolicy,
+    pub additional_requirements: Vec<ProgressionRequirementView>,
+    /// Complete only when the route policy, requirements and any trigger are known.
+    pub complete: bool,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub waived_requirements: Vec<ProgressionRequirementView>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "openapi", schema(nullable = false))]
+    pub trigger: Option<ProgressionGrantTriggerView>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub evidence: Vec<ProgressionRouteEvidenceView>,
+}
+
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ProgressionRoutePrerequisitePolicy {
+    Applies,
+    Waived,
+    Adjusted,
+    Unresolved,
+}
+
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ProgressionGrantTriggerView {
+    pub condition: ProgressionGrantConditionView,
+    pub timing: ProgressionGrantTriggerTiming,
+}
+
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ProgressionGrantTriggerTiming {
+    OnGrant,
+    Rechecked,
+    Unresolved,
 }
 
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
@@ -495,13 +547,24 @@ pub enum ProgressionPrerequisiteLevelView {
 }
 
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ProgressionRank {
     Trained,
     Expert,
     Master,
     Legendary,
+}
+
+impl ProgressionRank {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Trained => "trained",
+            Self::Expert => "expert",
+            Self::Master => "master",
+            Self::Legendary => "legendary",
+        }
+    }
 }
 
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
@@ -534,6 +597,7 @@ pub enum ProgressionRouteEvidenceKind {
     MulticlassSelector,
     AncestryPool,
     Grant,
+    RoutePrerequisiteRule,
 }
 
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]

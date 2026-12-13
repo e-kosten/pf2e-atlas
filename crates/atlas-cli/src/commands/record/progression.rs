@@ -7,11 +7,14 @@ use crate::{
     },
 };
 use atlas_app_model::{
-    AppError, AppErrorCode, ProgressionAccessEntryView, ProgressionAccessPageView,
-    ProgressionAccessPoolKind, ProgressionAvailableThroughView, ProgressionGraphPageView,
-    ProgressionPageView, ProgressionPathDirection, ProgressionPoolContentsView, ProgressionPoolId,
+    AppError, AppErrorCode, ProgressionAccessEntryView, ProgressionAccessMechanismView,
+    ProgressionAccessOccurrenceView, ProgressionAccessPageView, ProgressionAccessPoolKind,
+    ProgressionAvailableThroughView, ProgressionGrantConditionView, ProgressionGrantTriggerTiming,
+    ProgressionGraphPageView, ProgressionPageView, ProgressionPathAccessKind,
+    ProgressionPathDirection, ProgressionPoolContentsView, ProgressionPoolId,
     ProgressionPoolPageView, ProgressionRead, ProgressionRequirementCoverage,
-    ProgressionRequirementKind, ProgressionRequirementView, ProgressionResult, ProgressionView,
+    ProgressionRequirementKind, ProgressionRequirementView, ProgressionResult,
+    ProgressionRoutePrerequisitePolicy, ProgressionRouteQualificationView, ProgressionView,
 };
 use atlas_app_service::{ProgressionSubject, ReadExecutionContext};
 use atlas_cli_support::{CliPathMode, write_json_data};
@@ -517,7 +520,9 @@ fn connection_rows(
         for route in &connection.access {
             connection_route(route, 4);
         }
-        requirements(&connection.record.requirements, None, 4);
+        if connection.access.is_empty() || !connection.record.witnesses.is_empty() {
+            requirements(&connection.record.requirements, None, 4);
+        }
     }
     for dependent in dependents {
         line(2, &dependent.title);
@@ -535,8 +540,17 @@ fn connection_route(route: &atlas_app_model::ProgressionPathAccessView, indent: 
         |level| format!("{} · Level {level}", route.label),
     );
     line(indent, &label);
-    for note in &route.notes {
-        line(indent, note);
+    let qualification = route
+        .occurrence
+        .as_ref()
+        .and_then(|route| route.qualification.as_deref());
+    if route.kind != ProgressionPathAccessKind::DeclaredGrant || qualification.is_none() {
+        for note in &route.notes {
+            line(indent, note);
+        }
+    }
+    if let Some(qualification) = qualification {
+        print_qualification(qualification, indent, true, true);
     }
 }
 
@@ -620,6 +634,7 @@ fn record_page(
     label: &str,
     read: PageRead<'_>,
     followup: &Followup<'_>,
+    show_route_requirements: bool,
 ) {
     heading(label);
     if page.entries.is_empty() {
@@ -630,12 +645,86 @@ fn record_page(
             2,
             &record_label(&row.title, row.level, &row.navigation.record_key),
         );
-        requirements(&row.requirements, row.condensable_match.as_deref(), 4);
+        if matches!(read, PageRead::Pool(_) | PageRead::Ancestry) {
+            print_access_occurrences(
+                &row.access_occurrences,
+                matches!(read, PageRead::Ancestry),
+                show_route_requirements,
+            );
+        } else {
+            requirements(&row.requirements, row.condensable_match.as_deref(), 4);
+        }
     }
     followup.next_text(read, page.next_offset);
 }
 
-fn access_entry(row: &ProgressionAccessEntryView) {
+fn print_qualification(
+    qualification: &ProgressionRouteQualificationView,
+    indent: usize,
+    show_waiver: bool,
+    show_requirements: bool,
+) {
+    if show_waiver {
+        if qualification.prerequisite_policy == ProgressionRoutePrerequisitePolicy::Waived {
+            line(indent, "Normal prerequisites waived.");
+        }
+        for waived in &qualification.waived_requirements {
+            line(
+                indent,
+                &format!(
+                    "Waives {}{}",
+                    waived.label,
+                    waived.link_suffix.as_deref().unwrap_or_default()
+                ),
+            );
+        }
+    }
+    if show_requirements && !qualification.additional_requirements.is_empty() {
+        line(indent, "Also requires");
+        for node in &qualification.additional_requirements {
+            requirement(node, indent + 2);
+        }
+    }
+    if let Some(trigger) = &qualification.trigger
+        && let ProgressionGrantConditionView::SkillRank { skill, minimum } = &trigger.condition
+    {
+        let rank = minimum.as_str();
+        let condition = match trigger.timing {
+            ProgressionGrantTriggerTiming::Rechecked => {
+                format!("Granted once you're {rank} in {skill}.")
+            }
+            ProgressionGrantTriggerTiming::OnGrant => {
+                format!("Granted if you're {rank} in {skill}.")
+            }
+            ProgressionGrantTriggerTiming::Unresolved => {
+                format!("Grant condition · {rank} in {skill}")
+            }
+        };
+        line(indent, &condition);
+    }
+    let unresolved_declaration = qualification.prerequisite_policy
+        == ProgressionRoutePrerequisitePolicy::Unresolved
+        || qualification.trigger.as_ref().is_some_and(|trigger| {
+            trigger.timing == ProgressionGrantTriggerTiming::Unresolved
+                || matches!(
+                    trigger.condition,
+                    ProgressionGrantConditionView::Unmodeled {}
+                )
+        });
+    if !qualification.complete && (show_requirements || unresolved_declaration) {
+        line(
+            indent,
+            "Additional conditions may apply. See the source rule.",
+        );
+    }
+    if show_waiver {
+        for evidence in &qualification.evidence {
+            line(indent, &format!("Rule [{}]", evidence.location.record));
+        }
+    }
+}
+
+fn access_entry(row: &ProgressionAccessEntryView, incoming: bool, show_route_requirements: bool) {
     line(2, &format!("{} [{}]", row.title, row.navigation.record_key));
     let qualified_offering = row.feat_level.is_some() || row.selector_level.is_some();
     match row.level {
@@ -668,16 +757,78 @@ fn access_entry(row: &ProgressionAccessEntryView) {
         );
         line(4, &format!("{label} [{}]", context.navigation.record_key));
     }
-    for note in &row.notes {
+    let notes = row
+        .legacy_prerequisite_note
+        .as_ref()
+        .map_or(row.notes.as_slice(), |note| {
+            row.notes
+                .strip_suffix(std::slice::from_ref(note))
+                .unwrap_or(&row.notes)
+        });
+    for note in notes {
         line(4, note);
     }
-    if let ProgressionRequirementCoverage::Included {
-        tree,
-        condensable_match,
-        ..
-    } = &row.requirements
+    print_access_occurrences(&row.access_occurrences, incoming, show_route_requirements);
+}
+
+fn print_access_occurrences(
+    occurrences: &[ProgressionAccessOccurrenceView],
+    incoming: bool,
+    show_requirements: bool,
+) {
+    let Some(first) = occurrences.first() else {
+        return;
+    };
+    if occurrences
+        .iter()
+        .all(|route| route.qualification == first.qualification)
     {
-        requirements(tree, condensable_match.as_deref(), 4);
+        if let Some(qualification) = first.qualification.as_deref() {
+            print_qualification(qualification, 4, incoming, show_requirements);
+        }
+        return;
+    }
+    for (index, route) in occurrences.iter().enumerate() {
+        let level = match route.mechanism {
+            ProgressionAccessMechanismView::ArchetypeFeat { offered_level, .. }
+            | ProgressionAccessMechanismView::ClassChoice { offered_level }
+            | ProgressionAccessMechanismView::ClassArchetypeChoice { offered_level } => {
+                Some(offered_level)
+            }
+            ProgressionAccessMechanismView::FixedGrant { granted_level }
+            | ProgressionAccessMechanismView::ScheduledGrant { granted_level } => granted_level,
+            _ => None,
+        };
+        let route_label = level.map_or_else(
+            || format!("Route {}", index + 1),
+            |level| format!("Route {} · Level {level}", index + 1),
+        );
+        line(4, &route_label);
+        if let Some(evidence) = route
+            .evidence
+            .iter()
+            .find(|source| source.occurrence.is_some())
+        {
+            line(
+                6,
+                &format!(
+                    "Source [{} · {}]",
+                    evidence.location.record,
+                    evidence.occurrence.as_deref().unwrap_or_default()
+                ),
+            );
+        }
+        if let Some(qualification) = route.qualification.as_deref() {
+            print_qualification(qualification, 6, incoming, show_requirements);
+            if qualification.complete
+                && qualification.additional_requirements.is_empty()
+                && qualification.trigger.is_none()
+            {
+                line(6, "No additional requirements.");
+            }
+        } else {
+            line(6, "Route conditions unavailable.");
+        }
     }
 }
 
@@ -686,13 +837,18 @@ fn access_page(
     label: &str,
     read: PageRead<'_>,
     followup: &Followup<'_>,
+    show_route_requirements: bool,
 ) {
     heading(label);
     if page.entries.is_empty() {
         line(2, "No records.");
     }
     for row in &page.entries {
-        access_entry(row);
+        access_entry(
+            row,
+            matches!(read, PageRead::Providers),
+            show_route_requirements,
+        );
     }
     if page
         .entries
@@ -707,7 +863,7 @@ fn access_page(
 fn available_through(
     view: &ProgressionAvailableThroughView,
     followup: &Followup<'_>,
-    show_empty: bool,
+    standalone: bool,
 ) {
     let show_providers = !view.access_providers.entries.is_empty();
     let show_ancestry = !view.ancestry_routes.entries.is_empty();
@@ -717,6 +873,7 @@ fn available_through(
             "Available through · Providers",
             PageRead::Providers,
             followup,
+            standalone,
         );
     }
     if show_ancestry {
@@ -725,9 +882,10 @@ fn available_through(
             "Available through · Ancestry",
             PageRead::Ancestry,
             followup,
+            standalone,
         );
     }
-    if show_empty && !show_providers && !show_ancestry {
+    if standalone && !show_providers && !show_ancestry {
         heading("Available through");
         line(2, "No records.");
     }
@@ -736,8 +894,12 @@ fn available_through(
 fn pool_page(view: &ProgressionPoolPageView, label: &str, followup: &Followup<'_>) {
     let read = PageRead::Pool(&view.pool);
     match &view.contents {
-        ProgressionPoolContentsView::Ancestry { page } => record_page(page, label, read, followup),
-        ProgressionPoolContentsView::Access { page } => access_page(page, label, read, followup),
+        ProgressionPoolContentsView::Ancestry { page } => {
+            record_page(page, label, read, followup, true)
+        }
+        ProgressionPoolContentsView::Access { page } => {
+            access_page(page, label, read, followup, true)
+        }
     }
 }
 
@@ -758,6 +920,7 @@ fn print_view(view: &ProgressionView, followup: &Followup<'_>) {
                     "Required by",
                     PageRead::RequiredBy,
                     followup,
+                    true,
                 );
             }
             available_through(&overview.available_through, followup, false);
@@ -840,7 +1003,7 @@ fn print_view(view: &ProgressionView, followup: &Followup<'_>) {
             }
         }
         ProgressionResult::RequiredBy { page } => {
-            record_page(page, "Required by", PageRead::RequiredBy, followup);
+            record_page(page, "Required by", PageRead::RequiredBy, followup, true);
         }
         ProgressionResult::AvailableThrough(available) => {
             available_through(available, followup, true)
@@ -851,6 +1014,7 @@ fn print_view(view: &ProgressionView, followup: &Followup<'_>) {
                 "Available through · Providers",
                 PageRead::Providers,
                 followup,
+                true,
             );
         }
         ProgressionResult::AncestryRoutes { page } => {
@@ -859,6 +1023,7 @@ fn print_view(view: &ProgressionView, followup: &Followup<'_>) {
                 "Available through · Ancestry",
                 PageRead::Ancestry,
                 followup,
+                true,
             );
         }
         ProgressionResult::Graph {

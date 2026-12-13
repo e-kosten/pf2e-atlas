@@ -1,6 +1,6 @@
 use super::{
     PAGE_SIZE, companion_acquisition, dependents, display_level, navigation, occurrence, path_page,
-    proficiency_rank_label, project_matched_page, record_title, requirement_facts,
+    proficiency_rank_label, project_matched_page, qualification, record_title, requirement_facts,
 };
 use crate::{AppServiceError, AppServiceResult};
 use atlas_app_model::{
@@ -13,9 +13,8 @@ use atlas_app_model::{
 use atlas_domain::{CompanionCapability, RecordKey, SourceRecordSummary};
 use atlas_record::{
     progression::{
-        DeclaredGrantCondition, PrerequisiteExpression, ProficiencyRank, ProficiencySubject,
-        STANDARD_SKILLS, companion_subject_key, companions::catalogs, declared_grant_condition,
-        skill_rank_subject_key,
+        PrerequisiteExpression, ProficiencyRank, ProficiencySubject, STANDARD_SKILLS,
+        companion_subject_key, companions::catalogs, skill_rank_subject_key,
     },
     source_content::SourceContentLocator,
 };
@@ -204,43 +203,8 @@ pub(super) fn record_paths(
                     .map(|path| &path.record)
                     .chain((direction == ProgressionPathDirection::Incoming).then_some(key)),
             )?;
-            let owners = declared
-                .entries
-                .iter()
-                .map(|path| path.owner.clone())
-                .collect::<BTreeSet<_>>();
-            let owners = retrieval
-                .read_source_records(&owners.into_iter().collect::<Vec<_>>())?
-                .into_iter()
-                .map(|source| (source.key().clone(), source))
-                .collect::<BTreeMap<_, _>>();
             for path in declared.entries {
                 if let Some(record) = records.get(&path.record) {
-                    let condition = owners
-                        .get(&path.owner)
-                        .and_then(|source| declared_grant_condition(source, &path.field));
-                    let notes = condition
-                        .as_ref()
-                        .map(|condition| match condition {
-                            DeclaredGrantCondition::SkillRank { skill, rank } => format!(
-                                "Requires {} in {skill}",
-                                proficiency_rank_label(*rank).to_ascii_lowercase()
-                            ),
-                            DeclaredGrantCondition::Other => "Additional conditions apply".into(),
-                        })
-                        .into_iter()
-                        .collect();
-                    let condition = condition.map(|condition| match condition {
-                        DeclaredGrantCondition::SkillRank { skill, rank } => {
-                            ProgressionGrantConditionView::SkillRank {
-                                skill,
-                                minimum: occurrence::rank(rank),
-                            }
-                        }
-                        DeclaredGrantCondition::Other => {
-                            ProgressionGrantConditionView::Unmodeled {}
-                        }
-                    });
                     let (provider, target, printed_level) = match direction {
                         ProgressionPathDirection::Incoming => {
                             (&path.owner, key, records.get(key).and_then(display_level))
@@ -256,7 +220,7 @@ pub(super) fn record_paths(
                         "Declared grant",
                         None,
                         Some(witness.clone()),
-                        notes,
+                        Vec::new(),
                         retrieval,
                     );
                     connection.route.occurrence = Some(occurrence::occurrence(
@@ -264,7 +228,7 @@ pub(super) fn record_paths(
                         target,
                         &format!("declared-grant:{}", witness.field),
                         printed_level,
-                        Mechanism::DeclaredGrant { condition },
+                        Mechanism::DeclaredGrant { condition: None },
                         [occurrence::evidence_view(
                             ProgressionRouteEvidenceKind::Grant,
                             &witness,
@@ -312,6 +276,31 @@ pub(super) fn record_paths(
                         .push(companion_link(retrieval, target, provider));
                 }
             }
+        }
+    }
+    qualification::project(
+        retrieval,
+        response
+            .links
+            .iter_mut()
+            .filter_map(|link| link.route.occurrence.as_mut()),
+        |_| None,
+    )?;
+    // Keep the existing declared-grant JSON notes alongside the typed qualification.
+    for route in response.links.iter_mut().map(|link| &mut link.route) {
+        if let Some(Mechanism::DeclaredGrant {
+            condition: Some(condition),
+        }) = route
+            .occurrence
+            .as_ref()
+            .map(|occurrence| &occurrence.mechanism)
+        {
+            route.notes.push(match condition {
+                ProgressionGrantConditionView::SkillRank { skill, minimum } => {
+                    format!("Requires {} in {skill}", minimum.as_str())
+                }
+                ProgressionGrantConditionView::Unmodeled {} => "Additional conditions apply".into(),
+            });
         }
     }
     Ok(response)

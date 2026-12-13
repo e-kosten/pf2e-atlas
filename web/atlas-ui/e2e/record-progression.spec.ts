@@ -3532,7 +3532,7 @@ test("expands prerequisites only and keeps access separate from dependents", asy
     has: page.getByRole("link", { name: "Holistic Care", exact: true }),
   });
   await expect(holistic).toContainText(
-    "Prerequisites Trained in Diplomacy and Treat Condition",
+    "Also requires Trained in Diplomacy and Treat Condition",
   );
   await expect(
     pool

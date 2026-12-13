@@ -191,7 +191,13 @@ it("continues reading the same entry's rows while its drawn connection is open",
   }
 });
 
-it("keeps the exact undrawn offer and retries its target requirements locally", async () => {
+it("keeps the exact undrawn offer and uses its route requirements", async () => {
+  const routeRequirement = {
+    kind: "unresolved",
+    label: "An authored condition",
+    path: authoredPath,
+    children: [],
+  } satisfies ProgressionRequirementView;
   const option = {
     record: {
       title: "Offered record",
@@ -206,15 +212,24 @@ it("keeps the exact undrawn offer and retries its target requirements locally", 
       level,
       feat_level: 2,
       selector_level: null,
+      occurrence: {
+        id: `occurrence-${level}`,
+        provider: subject.record_key,
+        target: target.record_key,
+        printed_level: 2,
+        mechanism: {
+          kind: "archetype_feat" as const,
+          offered_level: level,
+          skill_feat: false,
+        },
+        qualification: {
+          prerequisite_policy: "applies" as const,
+          additional_requirements: level === 4 ? [routeRequirement] : [],
+          complete: level !== 4,
+        },
+      },
     })),
   } satisfies ProgressionPathEntryView;
-  const targetRequirement = {
-    kind: "unresolved",
-    label: "An authored condition",
-    path: authoredPath,
-    children: [],
-  } satisfies ProgressionRequirementView;
-  let attempts = 0;
   getProgression.mockImplementation(async (request: ProgressionRequest) => {
     if (request.read.kind === "graph" && request.read.direction === "outgoing")
       return response(request, {
@@ -222,16 +237,6 @@ it("keeps the exact undrawn offer and retries its target requirements locally", 
         subject: { kind: "record", record_key: request.record_key },
         page: { links: [], dependents: [], record_routes: [option] },
       });
-    if (
-      request.read.kind === "prerequisites" &&
-      request.record_key === target.record_key
-    ) {
-      if (++attempts === 1) throw new Error("Target requirements unavailable");
-      return response(request, {
-        kind: "prerequisites",
-        prerequisites: [targetRequirement],
-      });
-    }
     return emptyBranch(request);
   });
   const graph = runGraph(graphRoot());
@@ -250,21 +255,10 @@ it("keeps the exact undrawn offer and retries its target requirements locally", 
     );
     expect(graph.result.current.connector).toBeUndefined();
     expect(graph.result.current.frame?.layout.edges).toHaveLength(0);
-    await waitFor(() =>
-      expect(graph.result.current.relationshipError?.message).toBe(
-        "Target requirements unavailable",
-      ),
-    );
     expect(graph.result.current.inspection.get("down")?.rows).toHaveLength(2);
-    act(() => graph.result.current.retryRelationship());
-    await waitFor(() =>
-      expect(graph.result.current.explanation?.requirements).toEqual([
-        targetRequirement,
-      ]),
-    );
     expect(graph.result.current.relationshipError).toBeUndefined();
     expect(graph.result.current.explanation?.routes).toEqual([option.access[1]]);
-    expect(attempts).toBe(2);
+    expect(graph.result.current.explanation?.requirements).toBeUndefined();
     expect(graph.result.current.frame?.layout.edges).toHaveLength(0);
     act(() =>
       graph.result.current.operate(
@@ -314,10 +308,14 @@ it("keeps the exact undrawn offer and retries its target requirements locally", 
       expect(graph.result.current.explanation?.routes).toEqual(
         expect.arrayContaining(option.access),
       );
-      expect(graph.result.current.explanation?.requirements).toEqual([
-        targetRequirement,
-      ]);
+      expect(graph.result.current.explanation?.requirements).toBeUndefined();
     });
+    expect(getProgression.mock.calls.map(([request]) => request)).not.toContainEqual(
+      expect.objectContaining({
+        record_key: target.record_key,
+        read: expect.objectContaining({ kind: "prerequisites" }),
+      }),
+    );
   } finally {
     graph.close();
   }

@@ -1,0 +1,365 @@
+use super::*;
+use crate::progression::{access, graph, graph_preparation, path_page};
+use atlas_app_model::{
+    ProgressionAccessPoolKind, ProgressionAttribute, ProgressionConnectionScope,
+    ProgressionGraphSubject, ProgressionPathDirection, ProgressionRequirementCoverage,
+};
+use atlas_record::progression::{ProgressionIndex, prepare};
+use atlas_search::{
+    GetRecordsRequest,
+    test_support::{input, open_input_fixture, record},
+};
+use serde_json::{Value, json};
+
+fn requirement(
+    path: &str,
+    kind: Kind,
+    fact: Option<Fact>,
+    children: Vec<Requirement>,
+) -> Requirement {
+    Requirement {
+        kind,
+        children,
+        label: path.into(),
+        link_suffix: None,
+        subject_key: None,
+        path: path.into(),
+        navigation: None,
+        companion: None,
+        has_prerequisites: false,
+        fact,
+        source_location: None,
+    }
+}
+
+fn attribute(path: &str, attribute: ProgressionAttribute, minimum: i8) -> Requirement {
+    requirement(
+        path,
+        Kind::AttributeMinimum,
+        Some(Fact::AttributeMinimum { attribute, minimum }),
+        vec![],
+    )
+}
+
+#[test]
+fn provider_premises_preserve_alternatives_and_stronger_thresholds() {
+    use ProgressionAttribute::{Constitution, Intelligence, Wisdom};
+    let a = attribute("a", Constitution, 2);
+    let b = attribute("b", Intelligence, 2);
+    let c = attribute("c", Constitution, 3);
+    let d = attribute("d", Wisdom, 2);
+    let alt = requirement("alt", Kind::AnyOf, None, vec![a.clone(), b.clone()]);
+    assert!(!proves(&alt, &a));
+    assert!(!proves(&a, &c));
+    assert!(proves(&c, &a));
+    let tree = requirement("root", Kind::AllOf, None, vec![alt, d.clone()]);
+    assert_eq!(remaining(&tree, &mut |node| proves(&a, node)), Some(d));
+
+    let mut occurrence = Occurrence {
+        id: "grant".into(),
+        provider: "feats-srd:exampleprovider1".into(),
+        target: "feats-srd:exampletarget001".into(),
+        printed_level: Some(2),
+        mechanism: Mechanism::FixedGrant {
+            granted_level: Some(2),
+        },
+        evidence: vec![],
+        qualification: None,
+    };
+    let retained = qualify(
+        &occurrence,
+        &[a],
+        std::slice::from_ref(&c),
+        Some(&Authored::Applies),
+        None,
+        (None, None),
+    );
+    assert_eq!(retained.additional_requirements, [c]);
+    let unknown = qualify(&occurrence, &[], &[tree], None, None, (None, None));
+    assert!(occurrence.qualification.is_none());
+    assert_eq!(unknown.prerequisite_policy, Policy::Unresolved);
+    assert!(!unknown.complete);
+    assert!(unknown.additional_requirements.is_empty());
+    let absent = serde_json::to_value(&occurrence).unwrap();
+    assert!(absent.get("qualification").is_none());
+    occurrence.qualification = Some(Box::new(unknown));
+    assert_eq!(
+        serde_json::to_value(occurrence).unwrap()["qualification"]["complete"],
+        false
+    );
+}
+
+#[test]
+fn a_later_grant_rechecks_the_providers_old_requirements() {
+    let threshold = attribute("constitution", ProgressionAttribute::Constitution, 2);
+    let route = Occurrence {
+        id: "later-grant".into(),
+        provider: "feats-srd:exampleprovider1".into(),
+        target: "feats-srd:exampletarget001".into(),
+        printed_level: Some(4),
+        mechanism: Mechanism::DeclaredGrant { condition: None },
+        evidence: vec![],
+        qualification: None,
+    };
+    let result = qualify(
+        &route,
+        std::slice::from_ref(&threshold),
+        std::slice::from_ref(&threshold),
+        Some(&Authored::Applies),
+        None,
+        (Some(Timing::Rechecked), None),
+    );
+    assert_eq!(result.additional_requirements, [threshold]);
+}
+#[test]
+fn a_muse_waiver_leaves_other_conditions_intact() {
+    let mut enigma = requirement(
+        "enigma",
+        Kind::Record,
+        Some(Fact::Record {
+            record_key: "classfeatures:4ripp6EfdVpS0d60".into(),
+        }),
+        vec![],
+    );
+    enigma.link_suffix = Some(" muse".into());
+    let skill = attribute("intelligence", ProgressionAttribute::Intelligence, 3);
+    let route = Occurrence {
+        id: "loremaster-offer".into(),
+        provider: LOREMASTER.into(),
+        target: "feats-srd:c6CS97Zs0DPmInaI".into(),
+        printed_level: Some(6),
+        mechanism: Mechanism::ArchetypeFeat {
+            offered_level: 6,
+            skill_feat: false,
+        },
+        evidence: vec![],
+        qualification: None,
+    };
+    let authored = Authored::WaiveMuse("classfeatures:4ripp6EfdVpS0d60");
+    let tree = [enigma.clone(), skill.clone()];
+    let additional = qualify(
+        &route,
+        &[],
+        &tree,
+        Some(&authored),
+        Some(true),
+        (None, None),
+    );
+    assert_eq!(additional.prerequisite_policy, Policy::Adjusted);
+    assert_eq!(additional.waived_requirements, [enigma]);
+    assert_eq!(additional.additional_requirements, [skill]);
+    let ordinary = qualify(&route, &[], &tree, None, Some(false), (None, None));
+    assert_eq!(ordinary.prerequisite_policy, Policy::Applies);
+    assert_eq!(ordinary.additional_requirements, tree);
+    let mut additional_route = route.clone();
+    additional_route.id = "loremaster-additional-offer".into();
+    additional_route.qualification = Some(Box::new(additional));
+    let mut ordinary_route = route;
+    ordinary_route.qualification = Some(Box::new(ordinary));
+    let wire = serde_json::to_value([ordinary_route, additional_route]).unwrap();
+    assert_eq!(wire[0]["provider"], wire[1]["provider"]);
+    assert_eq!(wire[0]["target"], wire[1]["target"]);
+    assert_ne!(wire[0]["id"], wire[1]["id"]);
+    assert_eq!(
+        wire[0]["qualification"]["additional_requirements"]
+            .as_array()
+            .unwrap()
+            .len(),
+        2
+    );
+    assert_eq!(
+        wire[1]["qualification"]["additional_requirements"]
+            .as_array()
+            .unwrap()
+            .len(),
+        1
+    );
+}
+
+#[test]
+fn waivers_retained_prerequisites_and_triggers_agree_on_existing_reads() {
+    let feat = |id: &str,
+                name: &str,
+                traits: &[&str],
+                description: &str,
+                prerequisites: &[&str],
+                rules: Value| {
+        record(
+            "feats-srd",
+            "Item",
+            json!({
+                "_id": id, "type": "feat", "name": name, "system": {
+                    "category": "class", "level": {"value": 2}, "traits": {"value": traits},
+                    "description": {"value": description},
+                    "prerequisites": {"value": prerequisites.iter().map(|text| json!({"value": text})).collect::<Vec<_>>()},
+                    "rules": rules
+                }
+            }),
+        )
+    };
+    let mut records = vec![
+        feat(
+            "JIpjpZ8VneQomkZw",
+            "Inventor Dedication",
+            &["archetype", "dedication"],
+            "<p>You gain the @UUID[Compendium.pf2e.feats-srd.Item.Inventor] skill feat, even if you don't meet the skill feat's requirements.</p>",
+            &["Intelligence +2"],
+            json!([{"key":"GrantItem","uuid":"Compendium.pf2e.feats-srd.Item.Inventor"}]),
+        ),
+        feat(
+            "XR95taODq1sq82Du",
+            "Inventor",
+            &[],
+            "",
+            &["expert in Crafting"],
+            json!([]),
+        ),
+        feat(
+            "FFHNGhVapUycx3f5",
+            "Three Clear Breaths",
+            &["archetype"],
+            "<p>You gain the @UUID[Compendium.pf2e.feats-srd.Item.Breath Control], @UUID[Compendium.pf2e.feats-srd.Item.Diehard], and @UUID[Compendium.pf2e.feats-srd.Item.Fast Recovery] feats. You must meet the prerequisites for these feats as normal.</p>",
+            &["Constitution +2"],
+            json!([{"key":"GrantItem","uuid":"Compendium.pf2e.feats-srd.Item.Fast Recovery"}]),
+        ),
+        feat(
+            "N8Xz5fuW6o7GW124",
+            "Fast Recovery",
+            &[],
+            "",
+            &["Constitution +2"],
+            json!([]),
+        ),
+        feat(
+            "XseJI9XhKNtZN8pv",
+            "Raging Intimidation",
+            &[],
+            "<p>As soon as you meet the prerequisites for the skill feats @UUID[Compendium.pf2e.feats-srd.Item.Intimidating Glare] and Scare to Death, you gain these feats.</p>",
+            &[],
+            json!([{"key":"GrantItem","uuid":"Compendium.pf2e.feats-srd.Item.Intimidating Glare",
+                "predicate":[{"gte":["skill:intimidation:rank",1]}],"reevaluateOnUpdate":true}]),
+        ),
+        feat(
+            "xQMz6eDgX75WX2ce",
+            "Intimidating Glare",
+            &[],
+            "",
+            &["trained in Intimidation"],
+            json!([]),
+        ),
+        feat(
+            "UnknownGrant0001",
+            "Unknown Grant",
+            &[],
+            "",
+            &[],
+            json!([{"key":"GrantItem","uuid":"Compendium.pf2e.feats-srd.Item.Intimidating Glare","predicate":["fixture-condition"]}]),
+        ),
+    ];
+    let mut index = ProgressionIndex::new().unwrap();
+    for entry in &records {
+        index.insert(&entry.record, &entry.source_path);
+    }
+    for entry in &mut records {
+        entry.progression = prepare(&entry.record, &entry.source_path, &index, &entry.content);
+    }
+    let mut input = input(records, false);
+    input.context.reference_preparation = Some(graph_preparation());
+    let preparation_hash = input.context.preparation_sha256().unwrap();
+    for record in &mut input.records {
+        record
+            .preparation_context_hash
+            .clone_from(&preparation_hash);
+    }
+    let (reader, _artifact) = open_input_fixture(input).unwrap();
+    let key = |id| RecordKey::parse(&format!("feats-srd:{id}")).unwrap();
+    let summary = |key| {
+        reader
+            .get_records(GetRecordsRequest {
+                record_keys: &[key],
+            })
+            .unwrap()
+            .records
+            .remove(0)
+    };
+    let dedication = summary(key("JIpjpZ8VneQomkZw"));
+    let inventor = summary(key("XR95taODq1sq82Du"));
+    let fixed = access::from_pool(
+        &reader,
+        &dedication,
+        ProgressionAccessPoolKind::FixedGrants,
+        0,
+    )
+    .unwrap();
+    let row = &fixed.entries[0];
+    let ProgressionRequirementCoverage::Included { tree, .. } = &row.requirements else {
+        panic!("normal prerequisites were dropped")
+    };
+    assert_eq!(tree[0].label, "Expert in Crafting");
+    let occurrence = &row.access_occurrences[0];
+    let waiver = occurrence.qualification.as_deref().unwrap();
+    assert_eq!(waiver.prerequisite_policy, Policy::Waived);
+    assert!(waiver.complete && waiver.additional_requirements.is_empty());
+    assert_eq!(waiver.evidence[0].location.record, dedication.key);
+    assert_eq!(
+        access::reverse(&reader, &inventor, 0).unwrap().entries[0]
+            .access_occurrences
+            .as_slice(),
+        std::slice::from_ref(occurrence)
+    );
+    let graph = path_page(
+        &reader,
+        &dedication.key,
+        ProgressionPathDirection::Outgoing,
+        0,
+    )
+    .unwrap();
+    assert_eq!(
+        graph.entries[0].access[0].occurrence.as_ref(),
+        Some(occurrence)
+    );
+
+    let grants = |id, direction| {
+        graph::page(
+            &reader,
+            &ProgressionGraphSubject::Record {
+                record_key: key(id).to_string(),
+            },
+            direction,
+            0,
+            Some(ProgressionConnectionScope::DeclaredGrants),
+        )
+        .unwrap()
+    };
+    let three = grants("FFHNGhVapUycx3f5", ProgressionPathDirection::Outgoing);
+    let retained = three.links[0]
+        .route
+        .occurrence
+        .as_ref()
+        .unwrap()
+        .qualification
+        .as_deref()
+        .unwrap();
+    assert_eq!(retained.prerequisite_policy, Policy::Applies);
+    assert!(retained.complete && retained.additional_requirements.is_empty());
+    let incoming = grants("xQMz6eDgX75WX2ce", ProgressionPathDirection::Incoming);
+    let qualification = |provider: &str| {
+        incoming
+            .links
+            .iter()
+            .find_map(|link| {
+                let route = link.route.occurrence.as_ref()?;
+                (route.provider == provider).then_some(route.qualification.as_deref().unwrap())
+            })
+            .unwrap()
+    };
+    let raging = qualification("feats-srd:XseJI9XhKNtZN8pv");
+    assert!(raging.complete && raging.additional_requirements.is_empty());
+    assert_eq!(raging.trigger.as_ref().unwrap().timing, Timing::Rechecked);
+    let unsupported = qualification("feats-srd:UnknownGrant0001");
+    assert!(!unsupported.complete);
+    assert!(matches!(
+        unsupported.trigger.as_ref().unwrap().condition,
+        Condition::Unmodeled {}
+    ));
+}

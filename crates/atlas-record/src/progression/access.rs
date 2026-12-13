@@ -1,6 +1,7 @@
 //! Exact evidence for selectable progression routes.
 mod class_archetype;
 mod preparation;
+pub mod qualification;
 pub use preparation::AccessPreparation;
 
 use super::normalize_title;
@@ -100,12 +101,21 @@ pub struct JournalOffers {
 impl JournalOffers {
     /// Accept exact heading/listed embeds and structured Additional Feats rows.
     pub fn read(content: &PreparedSourceContent) -> Result<Self, String> {
-        let html = Html::parse_fragment(&content.html);
+        Self::read_field(&content.locator, &content.html, &content.references)
+    }
+
+    /// Recognize journal offers using a prepared field and its checked references.
+    pub fn read_field(
+        locator: &SourceContentLocator,
+        html: &str,
+        occurrences: &[ContentReferenceOccurrence],
+    ) -> Result<Self, String> {
+        let html = Html::parse_fragment(html);
         let blocks = Selector::parse("h2, h3, h4, p").map_err(|error| error.to_string())?;
         let references =
             Selector::parse("[data-atlas-reference]").map_err(|error| error.to_string())?;
         let mut result = Self {
-            field: content.locator.clone(),
+            field: locator.clone(),
             members: Vec::new(),
             unavailable: 0,
         };
@@ -114,9 +124,9 @@ impl JournalOffers {
             if block.value().name() == "p"
                 && let Some((level, condition)) = additional_header(block)
             {
-                result.additional(content, block, level, condition);
+                result.additional(occurrences, block, level, condition);
             } else if let [marker] = markers.as_slice()
-                && let Some(reference) = reference(content, *marker)
+                && let Some(reference) = reference(occurrences, *marker)
                 && match block.value().name() {
                     "p" => {
                         matches!(reference.kind, ContentReferenceKind::Embed { .. })
@@ -179,7 +189,7 @@ impl JournalOffers {
 
     fn additional(
         &mut self,
-        content: &PreparedSourceContent,
+        occurrences: &[ContentReferenceOccurrence],
         paragraph: ElementRef<'_>,
         mut level: Option<u8>,
         condition: Option<String>,
@@ -231,7 +241,7 @@ impl JournalOffers {
                         continue;
                     }
                 }
-                if let Some(target) = reference(content, element) {
+                if let Some(target) = reference(occurrences, element) {
                     if depth > 0 {
                         suffix.push_str(&text);
                     } else if level.is_some()
@@ -306,7 +316,7 @@ fn additional_header(paragraph: ElementRef<'_>) -> Option<(Option<u8>, Option<St
 }
 
 fn reference<'a>(
-    content: &'a PreparedSourceContent,
+    occurrences: &'a [ContentReferenceOccurrence],
     element: ElementRef<'_>,
 ) -> Option<&'a ContentReferenceOccurrence> {
     let ordinal = element
@@ -314,8 +324,7 @@ fn reference<'a>(
         .attr("data-atlas-reference")?
         .parse::<usize>()
         .ok()?;
-    content
-        .references
+    occurrences
         .iter()
         .find(|reference| reference.visible && reference.ordinal == ordinal)
 }

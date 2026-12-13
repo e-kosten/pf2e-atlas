@@ -43,7 +43,8 @@ import type {
   CompanionRouteView,
   ProgressionAccessEntryView,
   ProgressionAccessPageView,
-  ProgressionFeatGroupPool,
+  ProgressionAccessOccurrenceView,
+  ProgressionAccessEvidenceView,
   ProgressionConnectionScope,
   ProgressionPoolId,
   ProgressionAccessPoolView,
@@ -78,6 +79,8 @@ import {
 import {
   accessSelector,
   accessRouteNotes,
+  qualificationNotes,
+  qualificationSource,
   selectorFacts,
   selectorSummary,
 } from "./progressionAccessPresentation";
@@ -1359,7 +1362,14 @@ function RecordConnections({
   );
   const query = useInfiniteQuery({
     ...options,
-    initialData: first ? { pages: [first], pageParams: [0] } : undefined,
+    initialData: first
+      ? {
+          pages: [
+            { ...first, companionAcquisition: [...context.companionAcquisition] },
+          ],
+          pageParams: [0],
+        }
+      : undefined,
   });
   const pages = isArtifactGenerationChanged(query.error)
     ? undefined
@@ -1384,7 +1394,10 @@ function RecordConnections({
           }
         }
       }
-      return [...page.links, ...supplemental];
+      return [...page.links, ...supplemental].map((link) => ({
+        ...link,
+        companionAcquisition: page.companionAcquisition,
+      }));
     }) ?? [];
   const compactConnections = Boolean(context.workspace);
   const SectionHeading = compactConnections ? "h2" : "h3";
@@ -1403,7 +1416,7 @@ function RecordConnections({
     >
       {links.length > 0 && (
         <ul className="record-progression__relations">
-          {links.map(({ neighbor, route }) => {
+          {links.map(({ neighbor, route, companionAcquisition }) => {
             const rowKey = `${JSON.stringify(neighbor.subject)}:${route.id}`;
             const selector = accessSelector(route.occurrence);
             const qualifiers = [
@@ -1415,6 +1428,7 @@ function RecordConnections({
             ].filter(Boolean);
             const rowContext = {
               ...context,
+              companionAcquisition,
               path: [...context.path, direction, rowKey],
             };
             const read = neighbor.navigation;
@@ -1468,6 +1482,11 @@ function RecordConnections({
                     metadata={metadata}
                   />
                 )}
+                <AccessQualifications
+                  occurrences={route.occurrence ? [route.occurrence] : []}
+                  incoming={direction === "incoming"}
+                  context={rowContext}
+                />
               </li>
             );
           })}
@@ -1595,42 +1614,107 @@ function AccessPool({
   );
 }
 
-function withoutOwnDedication(
-  tree: ProgressionRequirementView[],
-  witnesses: ProgressionWitness[],
-  recordKey: string,
-): ProgressionRequirementView[] {
-  const satisfied = new Set(
-    witnesses
-      .filter((witness) => !witness.alternative && !witness.retain_requirement)
-      .map((witness) => witness.path),
+function AccessQualifications({
+  occurrences,
+  evidence = [],
+  context,
+  incoming,
+}: {
+  occurrences: readonly ProgressionAccessOccurrenceView[];
+  evidence?: readonly ProgressionAccessEvidenceView[];
+  context: ProgressionContext;
+  incoming: boolean;
+}) {
+  const routes = occurrences.flatMap((occurrence) => {
+    const { qualification } = occurrence;
+    if (!qualification) return [];
+    const notes = qualificationNotes(qualification, incoming ? "incoming" : "outgoing");
+    const source =
+      incoming || !qualification.complete ? qualificationSource(occurrence) : undefined;
+    // The selected destination already displays its normal prerequisite tree.
+    // Incoming routes add their trigger, waiver or unresolved route policy here.
+    const entries = incoming ? [] : qualification.additional_requirements;
+    return [
+      {
+        occurrence,
+        entries,
+        notes,
+        source,
+        key: JSON.stringify([notes, entries, source]),
+      },
+    ];
+  });
+  const distinct = routes.some((route) => route.key !== routes[0]?.key);
+  return (distinct ? routes : routes.slice(0, 1)).flatMap(
+    ({ occurrence, entries, notes, source }, index) => {
+      if (!distinct && !notes.length && !entries.length && !source) return [];
+      const offeredLevel =
+        "offered_level" in occurrence.mechanism
+          ? occurrence.mechanism.offered_level
+          : undefined;
+      const listing = occurrence.evidence?.find(
+        ({ kind }) => kind === "archetype_listing",
+      );
+      const routeSource =
+        distinct && listing
+          ? evidence.find(
+              (item) =>
+                item.occurrence === listing.occurrence &&
+                item.location.record === listing.location.record &&
+                item.location.field === listing.location.field,
+            )?.navigation
+          : undefined;
+      return [
+        <Fragment key={occurrence.id}>
+          {distinct && (
+            <div className="record-progression__meta">
+              {offeredLevel == null
+                ? `Route ${index + 1}`
+                : `Offer ${index + 1} · Level ${offeredLevel}`}
+              {routeSource && (
+                <>
+                  {" · "}
+                  <ProgressionRecordLink
+                    navigation={routeSource}
+                    context={context}
+                    occurrence={occurrence.id}
+                    secondary
+                  >
+                    Read offer
+                  </ProgressionRecordLink>
+                </>
+              )}
+            </div>
+          )}
+          {distinct && !incoming && !notes.length && !entries.length && (
+            <div className="record-progression__meta">No additional requirements</div>
+          )}
+          {entries.length > 0 && (
+            <RequirementProse
+              entries={entries}
+              label="Also requires"
+              context={context}
+            />
+          )}
+          {notes.map((note) => (
+            <div key={note} className="record-progression__meta">
+              {note}
+            </div>
+          ))}
+          {source && (
+            <ProgressionRecordLink
+              navigation={source}
+              context={context}
+              occurrence={occurrence.id}
+              secondary
+            >
+              Read rule
+            </ProgressionRecordLink>
+          )}
+        </Fragment>,
+      ];
+    },
   );
-  if (!satisfied.size) return tree;
-
-  // The archetype context satisfies its own plain prerequisite. Keep
-  // alternatives and qualified requirements intact.
-  function omit(nodes: ProgressionRequirementView[]): ProgressionRequirementView[] {
-    const result = nodes.flatMap((node): ProgressionRequirementView[] => {
-      if (node.kind === "all_of") {
-        const children = omit(node.children);
-        if (children === node.children) return [node];
-        return children.length > 1 ? [{ ...node, children }] : children;
-      }
-      if (
-        node.kind === "record" &&
-        node.navigation?.record_key === recordKey &&
-        satisfied.has(node.path)
-      ) {
-        return [];
-      }
-      return [node];
-    });
-    return result.length === nodes.length &&
-      result.every((node, index) => node === nodes[index])
-      ? nodes
-      : result;
-  }
-  return omit(tree);
 }
 
 function AccessEntry({
@@ -1756,16 +1840,6 @@ function AccessResults({
         >
           {pages?.flatMap(({ page, companionAcquisition }) =>
             page.entries.map((entry) => {
-              const requirements =
-                entry.requirements.kind === "included" ? entry.requirements : undefined;
-              const visibleRequirements =
-                archetypeLevel && requirements
-                  ? withoutOwnDedication(
-                      requirements.tree,
-                      requirements.witnesses,
-                      selection.record_key,
-                    )
-                  : requirements?.tree;
               const selector =
                 pool?.kind === "access" && pool.access_pool === "multiclass_feats"
                   ? undefined
@@ -1774,9 +1848,15 @@ function AccessResults({
                       ?.map(accessSelector)
                       .find((value) => value !== undefined));
               const selectorLevel = selector?.selector_level ?? entry.selector_level;
+              const notes = selector ? (entry.non_selector_notes ?? []) : entry.notes;
+              const authoredNotes =
+                entry.legacy_prerequisite_note !== undefined &&
+                notes[notes.length - 1] === entry.legacy_prerequisite_note
+                  ? notes.slice(0, -1)
+                  : notes;
               const detailsNotes = selector
-                ? [...(entry.non_selector_notes ?? []), ...selector.authored_notes]
-                : entry.notes;
+                ? [...authoredNotes, ...selector.authored_notes]
+                : authoredNotes;
               return (
                 <li key={entry.id} className="record-progression__access">
                   <ProgressionReference
@@ -1788,11 +1868,6 @@ function AccessResults({
                     label={entry.title}
                     navigation={entry.navigation}
                     level={isLevelPool ? undefined : entry.level}
-                    requirements={visibleRequirements}
-                    witnesses={requirements?.witnesses}
-                    condensableMatch={
-                      archetypeLevel ? undefined : requirements?.condensable_match
-                    }
                     metadata={[
                       !isLevelPool && !fixedGrant ? entry.slot : undefined,
                       entry.feat_level != null
@@ -1808,6 +1883,21 @@ function AccessResults({
 
                     details={
                       <>
+                        <AccessQualifications
+                          occurrences={entry.access_occurrences ?? []}
+                          evidence={entry.evidence}
+                          incoming={!pool}
+                          context={{
+                            ...context,
+                            companionAcquisition,
+                            path: [
+                              ...context.path,
+                              direction,
+                              entry.id,
+                              "qualification",
+                            ],
+                          }}
+                        />
                         {!!entry.offerings?.length && (
                           <ul className="record-progression__access-offerings">
                             {entry.offerings.map((offering) => (
@@ -1894,6 +1984,7 @@ function ProgressionResults({
   | { direction: "pool"; traitKey: string }
 )) {
   const { generation } = context;
+  const accessRows = direction !== "required_by";
   const read =
     direction === "pool"
       ? ({ kind: "pool", pool: { kind: "ancestry", trait_key: traitKey } } as const)
@@ -1935,10 +2026,46 @@ function ProgressionResults({
           data-progression-pages={JSON.stringify(options.queryKey)}
         >
           {pages?.flatMap(({ page, companionAcquisition }) =>
-            page.entries.map((entry) => {
-              const pools =
-                direction === "ancestry_routes"
-                  ? new Set(
+            page.entries.map((entry) => (
+              <li key={entry.navigation.record_key}>
+                <ProgressionReference
+                  context={{
+                    ...context,
+                    companionAcquisition,
+                    path: [...context.path, direction, entry.navigation.record_key],
+                  }}
+                  label={entry.title}
+                  navigation={entry.navigation}
+                  requirements={accessRows ? undefined : entry.requirements}
+                  witnesses={accessRows ? undefined : entry.witnesses}
+                  condensableMatch={accessRows ? undefined : entry.condensable_match}
+                  details={
+                    accessRows && (
+                      <AccessQualifications
+                        occurrences={entry.access_occurrences ?? []}
+                        incoming={direction === "ancestry_routes"}
+                        context={{
+                          ...context,
+                          companionAcquisition,
+                          path: [
+                            ...context.path,
+                            direction,
+                            entry.navigation.record_key,
+                          ],
+                        }}
+                      />
+                    )
+                  }
+                  level={entry.level}
+                  direction={
+                    direction === "required_by" && entry.has_prerequisite_dependents
+                      ? "down"
+                      : undefined
+                  }
+                />
+                {direction === "ancestry_routes" &&
+                  Array.from(
+                    new Set(
                       (page.ancestry_evidence ?? [])
                         .filter(
                           ({ provider }) => provider === entry.navigation.record_key,

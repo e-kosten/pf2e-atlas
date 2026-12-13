@@ -15124,6 +15124,10 @@
           "id": {
             "type": "string"
           },
+          "legacy_prerequisite_note": {
+            "description": "Owner annotation retained in the legacy notes arrays for existing JSON callers.",
+            "type": "string"
+          },
           "level": {
             "description": "The route's level, if this is an exact offering or grant.",
             "format": "int32",
@@ -15442,6 +15446,10 @@
           },
           "provider": {
             "type": "string"
+          },
+          "qualification": {
+            "$ref": "#/components/schemas/ProgressionRouteQualificationView",
+            "description": "Conditions for this occurrence. Omitted when the read did not project them."
           },
           "target": {
             "type": "string"
@@ -16717,6 +16725,12 @@
       },
       "ProgressionEntryView": {
         "properties": {
+          "access_occurrences": {
+            "items": {
+              "$ref": "#/components/schemas/ProgressionAccessOccurrenceView"
+            },
+            "type": "array"
+          },
           "condensable_match": {
             "type": "string"
           },
@@ -17096,6 +17110,29 @@
             "type": "object"
           }
         ]
+      },
+      "ProgressionGrantTriggerTiming": {
+        "enum": [
+          "on_grant",
+          "rechecked",
+          "unresolved"
+        ],
+        "type": "string"
+      },
+      "ProgressionGrantTriggerView": {
+        "properties": {
+          "condition": {
+            "$ref": "#/components/schemas/ProgressionGrantConditionView"
+          },
+          "timing": {
+            "$ref": "#/components/schemas/ProgressionGrantTriggerTiming"
+          }
+        },
+        "required": [
+          "condition",
+          "timing"
+        ],
+        "type": "object"
       },
       "ProgressionGraphLinkView": {
         "properties": {
@@ -18795,7 +18832,8 @@
           "class_archetype_rule",
           "multiclass_selector",
           "ancestry_pool",
-          "grant"
+          "grant",
+          "route_prerequisite_rule"
         ],
         "type": "string"
       },
@@ -18817,6 +18855,53 @@
         "required": [
           "kind",
           "location"
+        ],
+        "type": "object"
+      },
+      "ProgressionRoutePrerequisitePolicy": {
+        "enum": [
+          "applies",
+          "waived",
+          "adjusted",
+          "unresolved"
+        ],
+        "type": "string"
+      },
+      "ProgressionRouteQualificationView": {
+        "properties": {
+          "additional_requirements": {
+            "items": {
+              "$ref": "#/components/schemas/ProgressionRequirementView"
+            },
+            "type": "array"
+          },
+          "complete": {
+            "description": "Complete only when the route policy, requirements and any trigger are known.",
+            "type": "boolean"
+          },
+          "evidence": {
+            "items": {
+              "$ref": "#/components/schemas/ProgressionRouteEvidenceView"
+            },
+            "type": "array"
+          },
+          "prerequisite_policy": {
+            "$ref": "#/components/schemas/ProgressionRoutePrerequisitePolicy"
+          },
+          "trigger": {
+            "$ref": "#/components/schemas/ProgressionGrantTriggerView"
+          },
+          "waived_requirements": {
+            "items": {
+              "$ref": "#/components/schemas/ProgressionRequirementView"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "prerequisite_policy",
+          "additional_requirements",
+          "complete"
         ],
         "type": "object"
       },

@@ -206,6 +206,8 @@ atlas record progression 'Medic Dedication' --direction pool --pool archetype-fe
 atlas record progression 'Elven Lore' --direction available-through
 atlas record progression Dwarf --direction outgoing-connections
 atlas record progression 'Battle Medicine' --direction incoming-connections --json
+atlas record progression 'Inventor Dedication' --direction pool --pool fixed-grants
+atlas record progression 'Raging Intimidation' --direction outgoing-connections
 ```
 
 The overview shows prerequisites, direct dependents, routes to the selected record,
@@ -214,11 +216,17 @@ in the overview. An entry can appear as both a direct dependent and an access
 offering, with different evidence in each section. For compact provider summaries,
 open the provider to read its prerequisites. The incoming and outgoing connection
 previews link to the first page of the corresponding connection routes. Those
-routes cover access, grants, and named-record connections. Follow the requirement
-command for the full prerequisite tree or the witnesses for qualified dependents.
+routes cover access, grants, and named-record connections. Access rows show the
+extra requirements for the stated route. For example, Inventor Dedication grants
+Inventor with its usual prerequisite waived, and Raging Intimidation shows when
+it grants Intimidating Glare. Open the destination's prerequisite read for its full
+normal requirement tree.
 
 In JSON, access rows include structured occurrences with directed endpoints,
-mechanisms and evidence. A multiclass selector distinguishes its printed feat
+mechanisms and evidence. An occurrence's qualification carries source-checked
+additional requirements, how the target's prerequisites apply, and any grant
+trigger. Incomplete qualification identifies routes that need further source
+reading. A multiclass selector distinguishes its printed feat
 cap from its prerequisite-level rule. Prerequisite leaves include a structured
 fact and source location alongside the readable label. Opaque occurrence and
 subject identities belong to the returned reference generation.

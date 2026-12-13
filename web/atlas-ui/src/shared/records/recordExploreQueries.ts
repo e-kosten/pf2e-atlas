@@ -252,20 +252,15 @@ export function progressionConnectionsQuery(
     staleTime: Infinity,
     retry: false,
     queryFn: async ({ pageParam }) => {
-      const { result } = await client.fetchQuery(
-        progressionQuery(
-          recordKey,
-          generation,
-          {
-            kind: "graph",
-            direction,
-            scope,
-            offset: pageParam,
-          },
-          listPage,
-        ),
+      const { result, companion_acquisition } = await client.fetchQuery(
+        progressionQuery(recordKey, generation, {
+          kind: "graph",
+          direction,
+          scope,
+          offset: pageParam,
+        }),
       );
-      return result.page;
+      return { ...result.page, companionAcquisition: companion_acquisition ?? [] };
     },
   });
 }

@@ -1,5 +1,7 @@
 use super::access_companion_capabilities;
-use super::{PAGE_SIZE, RequirementProjection, display_level, navigation, occurrence};
+use super::{
+    PAGE_SIZE, RequirementProjection, display_level, navigation, occurrence, qualification,
+};
 use crate::{AppServiceError, AppServiceResult};
 use atlas_app_model::{
     ProgressionAccessContextView, ProgressionAccessEntryView, ProgressionAccessEvidenceView,
@@ -188,6 +190,7 @@ fn annotate_requirements(
             if entry.selector.is_some() {
                 entry.non_selector_notes.push(note.clone());
             }
+            entry.legacy_prerequisite_note = Some(note.clone());
             entry.notes.push(note);
         }
         entry.requirements = ProgressionRequirementCoverage::Included {
@@ -196,7 +199,19 @@ fn annotate_requirements(
             condensable_match,
         };
     }
-    Ok(())
+    qualification::project(
+        retrieval,
+        pages
+            .iter_mut()
+            .flat_map(|page| &mut page.entries)
+            .flat_map(|entry| &mut entry.access_occurrences),
+        |key| {
+            unique_keys
+                .binary_search(key)
+                .is_ok()
+                .then(|| projection.tree(key).0)
+        },
+    )
 }
 
 fn read_pool(
@@ -485,19 +500,11 @@ pub(super) fn heritage_feat_page(
         .map(|key| {
             let record = records.get(key).ok_or_else(unavailable)?;
             let mut row = entry(retrieval, record, level, "Ancestry feat");
-            row.access_occurrences.push(occurrence::occurrence(
+            row.access_occurrences.push(occurrence::heritage_feat(
                 &owner.key,
                 key,
-                &format!("ancestry:{trait_key}"),
+                access,
                 display_level(record),
-                Mechanism::AncestryFeat {
-                    trait_key: trait_key.to_owned(),
-                },
-                [occurrence::evidence_view(
-                    atlas_app_model::ProgressionRouteEvidenceKind::AncestryPool,
-                    &access.locator,
-                    None,
-                )],
             ));
             Ok(row)
         })
@@ -904,7 +911,7 @@ pub(super) fn reverse(
         .map(|record| (record.key.clone(), record))
         .collect::<BTreeMap<_, _>>();
 
-    let entries = rows
+    let mut entries: Vec<_> = rows
         .into_iter()
         .filter_map(|row| {
             let owner = summaries.get(row.record)?;
@@ -946,6 +953,13 @@ pub(super) fn reverse(
             Some(entry)
         })
         .collect();
+    qualification::project(
+        retrieval,
+        entries
+            .iter_mut()
+            .flat_map(|entry| &mut entry.access_occurrences),
+        |_| None,
+    )?;
     Ok(ProgressionAccessPageView {
         entries,
         next_offset,
@@ -1098,6 +1112,7 @@ impl<'a> AccessRow<'a> {
             context: Vec::new(),
             offerings: Vec::new(),
             evidence: Vec::new(),
+            legacy_prerequisite_note: None,
             requirements: ProgressionRequirementCoverage::Omitted,
             access_occurrences: Vec::new(),
             non_selector_notes: Vec::new(),

@@ -12,6 +12,7 @@ import {
 } from "@testing-library/react";
 import { createAtlasRouter } from "../../app/router";
 import type {
+  ProgressionAccessOccurrenceView,
   ProgressionOverviewView,
   ProgressionPathEntryView,
   ProgressionRequest,
@@ -698,6 +699,36 @@ it("pages access routes independently and opens a route's record in the drawer",
     notes: [],
     requirements: { kind: "omitted" } as const,
   });
+  const occurrence = {
+    provider: speaker.record_key,
+    target: heritage.record_key,
+    printed_level: 1,
+  };
+  const firstRoute = {
+    ...route(speaker, "First route", 1),
+    access_occurrences: [
+      {
+        ...occurrence,
+        id: "choice",
+        mechanism: { kind: "class_feat" },
+        qualification: {
+          prerequisite_policy: "applies",
+          additional_requirements: [speakerTraining],
+          complete: true,
+        },
+      },
+      {
+        ...occurrence,
+        id: "grant",
+        mechanism: { kind: "fixed_grant", granted_level: 1 },
+        qualification: {
+          prerequisite_policy: "waived",
+          additional_requirements: [],
+          complete: true,
+        },
+      },
+    ] satisfies ProgressionAccessOccurrenceView[],
+  };
   getProgression.mockImplementation(async (request: ProgressionRequest) =>
     request.read.kind === "access_providers"
       ? response(request, {
@@ -708,7 +739,7 @@ it("pages access routes independently and opens a route's record in the drawer",
           available_through: {
             ...emptyAccess,
             access_providers: {
-              entries: [route(speaker, "First route", 1)],
+              entries: [firstRoute],
               next_offset: 12,
             },
           },
@@ -721,6 +752,9 @@ it("pages access routes independently and opens a route's record in the drawer",
     await screen.findByRole("heading", { name: "Available through" }),
   ).toBeVisible();
   const first = screen.getByRole("link", { name: "First route" });
+  expect(screen.getByText("Normal prerequisites waived")).toBeVisible();
+  expect(screen.queryByText("No additional requirements")).not.toBeInTheDocument();
+
   fireEvent.click(screen.getByRole("button", { name: "Show more" }));
   expect(await screen.findByRole("link", { name: "Second route" })).toBeVisible();
   expect(first).toBeVisible();
@@ -743,6 +777,23 @@ it("pages access routes independently and opens a route's record in the drawer",
 });
 
 it("shows acquisition routes for a nested requirement from an access pool page", async () => {
+  const routeRequirements = [
+    {
+      kind: "any_of",
+      path: "/0",
+      label: "Any of",
+      children: [
+        {
+          kind: "companion",
+          path: "/0/0",
+          label: "a familiar",
+          companion: "familiar",
+          children: [],
+        },
+        { kind: "unresolved", path: "/0/1", label: "another companion", children: [] },
+      ],
+    },
+  ] satisfies ProgressionRequirementView[];
   getProgression.mockImplementation(async (request: ProgressionRequest) => {
     if (request.read.kind !== "pool") {
       return overview(request, {
@@ -772,28 +823,33 @@ it("shows acquisition routes for a nested requirement from an access pool page",
                   kind: "included",
                   tree: [
                     {
-                      kind: "any_of",
-                      path: "/0",
-                      label: "Any of",
-                      children: [
-                        {
-                          kind: "companion",
-                          path: "/0/0",
-                          label: "a familiar",
-                          companion: "familiar",
-                          children: [],
-                        },
-                        {
-                          kind: "unresolved",
-                          path: "/0/1",
-                          label: "another companion",
-                          children: [],
-                        },
-                      ],
+                      kind: "proficiency",
+                      path: "/1",
+                      label: "Expert in Crafting",
+                      children: [],
                     },
+                    ...routeRequirements,
                   ],
                   witnesses: [],
                 },
+                access_occurrences: [
+                  {
+                    id: "test-route",
+                    provider: heritage.record_key,
+                    target: speaker.record_key,
+                    mechanism: {
+                      kind: "archetype_feat",
+                      offered_level: 4,
+                      skill_feat: false,
+                    },
+                    printed_level: 4,
+                    qualification: {
+                      prerequisite_policy: "applies",
+                      additional_requirements: routeRequirements,
+                      complete: false,
+                    },
+                  },
+                ],
               },
             ],
             next_offset: null,
@@ -822,9 +878,11 @@ it("shows acquisition routes for a nested requirement from an access pool page",
   fireEvent.click(screen.getByRole("button", { name: "Progression" }));
   fireEvent.click(await screen.findByText("Archetype feats", { exact: true }));
   const acquisition = await screen.findByText("Ways to get a familiar");
-  expect(screen.getByText("Prerequisites").parentElement).toHaveTextContent(
+  expect(screen.getByText("Also requires").parentElement).toHaveTextContent(
     "a familiar or another companion",
   );
+  expect(screen.queryByText("Expert in Crafting")).not.toBeInTheDocument();
+  expect(screen.getByText("Additional conditions may apply")).toBeVisible();
   fireEvent.click(acquisition);
   expect(await screen.findByRole("link", { name: "Familiar training" })).toBeVisible();
 });

@@ -2,6 +2,7 @@ mod access;
 mod directory;
 mod graph;
 mod occurrence;
+mod qualification;
 mod requirement_facts;
 mod workspace;
 
@@ -198,13 +199,7 @@ impl AtlasAppService {
                     offset,
                     include_ancestry_evidence,
                 } => ProgressionResult::AncestryRoutes {
-                    page: ancestry_routes(
-                        retrieval,
-                        &key,
-                        offset,
-                        include_ancestry_evidence,
-                        limit,
-                    )?,
+                    page: ancestry_routes(retrieval, &record, offset, include_ancestry_evidence)?,
                 },
                 ProgressionRead::Graph {
                     direction,
@@ -501,6 +496,14 @@ fn path_page(
         members.push((entry.record_key, witnesses));
         routes.push(access);
     }
+    qualification::project(
+        retrieval,
+        routes
+            .iter_mut()
+            .flatten()
+            .filter_map(|route| route.occurrence.as_mut()),
+        |_| None,
+    )?;
     let projected = project_page(retrieval, members, offset, page.has_more)?;
     Ok(RecordPathPage {
         entries: projected
@@ -547,28 +550,34 @@ fn available_through(
     limit: usize,
 ) -> AppServiceResult<ProgressionAvailableThroughView> {
     Ok(ProgressionAvailableThroughView {
-        access_providers: access::reverse(retrieval, record, 0, limit)?,
-        ancestry_routes: ancestry_routes(
-            retrieval,
-            &record.key,
-            0,
-            include_ancestry_evidence,
-            limit,
-        )?,
+        access_providers: access::reverse(retrieval, record, 0)?,
+        ancestry_routes: ancestry_routes(retrieval, record, 0, include_ancestry_evidence)?,
     })
 }
 
 fn ancestry_routes(
     retrieval: &AtlasRetrievalService,
-    key: &RecordKey,
+    target: &SourceRecordSummary,
     offset: usize,
     include_evidence: bool,
     limit: usize,
 ) -> AppServiceResult<ProgressionPageView> {
-    let page = retrieval.read_ancestry_feat_access(key, offset, limit, include_evidence)?;
-    let mut keys = Vec::with_capacity(page.entries.len());
-    let mut ancestry_evidence = Vec::new();
-    for (provider, witnesses) in page.entries {
+    let matches = retrieval.read_ancestry_feat_access(&target.key, offset, PAGE_SIZE, true)?;
+    let mut page = record_page(
+        retrieval,
+        ProgressionPage {
+            entries: matches
+                .entries
+                .iter()
+                .map(|(provider, _)| provider.clone())
+                .collect(),
+            has_more: matches.has_more,
+        },
+        offset,
+    )?;
+    let mut trees = BTreeMap::new();
+    for (entry, (provider, witnesses)) in page.entries.iter_mut().zip(matches.entries) {
+        trees.insert(provider.clone(), entry.requirements.clone());
         let mut seen = Vec::new();
         for witness in witnesses {
             let identity = (witness.trait_key.clone(), witness.locator.clone());
@@ -576,39 +585,45 @@ fn ancestry_routes(
                 continue;
             }
             seen.push(identity);
-            let locator = witness.locator;
-            let location = crate::projection::content_location(locator.clone());
-            let mut source = crate::definitions::record_navigation(
-                locator.record,
-                locator.owners,
-                retrieval.source_fingerprint(),
-            );
-            if locator.field == "/system/description/value" {
-                source.field = Some(locator.field);
+            entry.access_occurrences.push(occurrence::heritage_feat(
+                &provider,
+                &target.key,
+                &witness,
+                display_level(target),
+            ));
+            if include_evidence {
+                let locator = witness.locator;
+                let location = crate::projection::content_location(locator.clone());
+                let mut source = crate::definitions::record_navigation(
+                    locator.record,
+                    locator.owners,
+                    retrieval.source_fingerprint(),
+                );
+                if locator.field == "/system/description/value" {
+                    source.field = Some(locator.field);
+                }
+                page.ancestry_evidence
+                    .push(ProgressionAncestryEvidenceView {
+                        provider: provider.to_string(),
+                        pool: retrieval
+                            .trait_label(&witness.trait_key)
+                            .unwrap_or(&witness.trait_key)
+                            .into(),
+                        trait_key: witness.trait_key,
+                        location,
+                        source,
+                    });
             }
-            ancestry_evidence.push(ProgressionAncestryEvidenceView {
-                provider: provider.to_string(),
-                pool: retrieval
-                    .trait_label(&witness.trait_key)
-                    .unwrap_or(&witness.trait_key)
-                    .into(),
-                trait_key: witness.trait_key,
-                location,
-                source,
-            });
         }
-        keys.push(provider);
     }
-    let mut projected = record_page(
+    qualification::project(
         retrieval,
-        ProgressionPage {
-            entries: keys,
-            has_more: page.has_more,
-        },
-        offset,
+        page.entries
+            .iter_mut()
+            .flat_map(|entry| &mut entry.access_occurrences),
+        |key| trees.get(key).cloned(),
     )?;
-    projected.ancestry_evidence = ancestry_evidence;
-    Ok(projected)
+    Ok(page)
 }
 
 fn dependents(
@@ -648,14 +663,32 @@ fn pool_page(
 ) -> AppServiceResult<ProgressionPoolPageView> {
     let contents = match &pool {
         ProgressionPoolId::Ancestry { trait_key } => {
-            verify_heritage_feat_pool(retrieval, record, trait_key)?;
-            ProgressionPoolContentsView::Ancestry {
-                page: record_page(
-                    retrieval,
-                    retrieval.read_ancestry_feat_pool(trait_key, offset, limit)?,
-                    offset,
-                )?,
+            let pool_access = verify_heritage_feat_pool(retrieval, record, trait_key)?;
+            let mut page = record_page(
+                retrieval,
+                retrieval.read_ancestry_feat_pool(trait_key, offset, PAGE_SIZE)?,
+                offset,
+            )?;
+            let mut trees = BTreeMap::new();
+            for entry in &mut page.entries {
+                let target = RecordKey::parse(&entry.navigation.record_key)
+                    .map_err(graph::invalid_artifact)?;
+                entry.access_occurrences.push(occurrence::heritage_feat(
+                    &record.key,
+                    &target,
+                    &pool_access,
+                    entry.level,
+                ));
+                trees.insert(target, entry.requirements.clone());
             }
+            qualification::project(
+                retrieval,
+                page.entries
+                    .iter_mut()
+                    .flat_map(|entry| &mut entry.access_occurrences),
+                |key| trees.get(key).cloned(),
+            )?;
+            ProgressionPoolContentsView::Ancestry { page }
         }
         ProgressionPoolId::Access { access_pool } => ProgressionPoolContentsView::Access {
             page: access::from_pool(retrieval, record, *access_pool, offset, limit)?,
@@ -722,8 +755,20 @@ fn access_companion_capabilities(page: &ProgressionAccessPageView) -> Vec<Compan
         if let ProgressionRequirementCoverage::Included { tree, .. } = &entry.requirements {
             add_companion_capabilities(tree, &mut capabilities);
         }
+        for route in &entry.access_occurrences {
+            add_route_companion_capabilities(route, &mut capabilities);
+        }
     }
     capabilities.into_iter().collect()
+}
+
+fn add_route_companion_capabilities(
+    route: &atlas_app_model::ProgressionAccessOccurrenceView,
+    capabilities: &mut BTreeSet<CompanionCapability>,
+) {
+    if let Some(qualification) = &route.qualification {
+        add_companion_capabilities(&qualification.additional_requirements, capabilities);
+    }
 }
 
 fn add_companion_capabilities(
@@ -740,19 +785,16 @@ fn companion_capabilities(result: &ProgressionResult) -> BTreeSet<CompanionCapab
     fn page(page: &ProgressionPageView, capabilities: &mut BTreeSet<CompanionCapability>) {
         for entry in &page.entries {
             add_companion_capabilities(&entry.requirements, capabilities);
+            for route in &entry.access_occurrences {
+                add_route_companion_capabilities(route, capabilities);
+            }
         }
     }
     fn pool(pool: &ProgressionPoolPageView, capabilities: &mut BTreeSet<CompanionCapability>) {
         match &pool.contents {
             ProgressionPoolContentsView::Ancestry { page: entries } => page(entries, capabilities),
             ProgressionPoolContentsView::Access { page } => {
-                for entry in &page.entries {
-                    if let ProgressionRequirementCoverage::Included { tree, .. } =
-                        &entry.requirements
-                    {
-                        add_companion_capabilities(tree, capabilities);
-                    }
-                }
+                capabilities.extend(access_companion_capabilities(page));
             }
         }
     }
@@ -766,6 +808,9 @@ fn companion_capabilities(result: &ProgressionResult) -> BTreeSet<CompanionCapab
                 &overview.available_through.ancestry_routes,
                 &mut capabilities,
             );
+            capabilities.extend(access_companion_capabilities(
+                &overview.available_through.access_providers,
+            ));
             if let Some(preview) = &overview.pool_preview {
                 pool(preview, &mut capabilities);
             }
@@ -789,15 +834,28 @@ fn companion_capabilities(result: &ProgressionResult) -> BTreeSet<CompanionCapab
             page(entries, &mut capabilities);
         }
         ProgressionResult::AvailableThrough(entries) => {
-            page(&entries.ancestry_routes, &mut capabilities)
+            page(&entries.ancestry_routes, &mut capabilities);
+            capabilities.extend(access_companion_capabilities(&entries.access_providers));
         }
-        ProgressionResult::AccessProviders { .. } => {}
+        ProgressionResult::AccessProviders { page } => {
+            capabilities.extend(access_companion_capabilities(page));
+        }
         ProgressionResult::Graph { page: graph, .. } => {
             for entry in &graph.dependents {
                 add_companion_capabilities(&entry.requirements, &mut capabilities);
             }
             for entry in &graph.record_routes {
                 add_companion_capabilities(&entry.record.requirements, &mut capabilities);
+            }
+            for access in graph
+                .links
+                .iter()
+                .map(|link| &link.route)
+                .chain(graph.record_routes.iter().flat_map(|entry| &entry.access))
+            {
+                if let Some(route) = &access.occurrence {
+                    add_route_companion_capabilities(route, &mut capabilities);
+                }
             }
         }
         ProgressionResult::Pool(entries) => pool(entries, &mut capabilities),
@@ -1047,6 +1105,7 @@ fn project_matched_page(
                 .get(&key)
                 .is_some_and(|branch| branch.has_dependents),
             requirements,
+            access_occurrences: Vec::new(),
             witnesses,
             condensable_match,
         });

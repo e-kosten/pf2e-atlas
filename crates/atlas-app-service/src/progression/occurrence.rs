@@ -225,7 +225,30 @@ pub(super) fn occurrence(
         printed_level,
         mechanism,
         evidence: evidence.into_iter().collect(),
+        qualification: None,
     }
+}
+
+pub(super) fn heritage_feat(
+    heritage: &RecordKey,
+    target: &RecordKey,
+    access: &atlas_record::progression::AncestryFeatAccess,
+    printed_level: Option<u8>,
+) -> Occurrence {
+    occurrence(
+        heritage,
+        target,
+        &format!("ancestry:{}", access.trait_key),
+        printed_level,
+        Mechanism::AncestryFeat {
+            trait_key: access.trait_key.clone(),
+        },
+        [evidence_view(
+            EvidenceKind::AncestryPool,
+            &access.locator,
+            None,
+        )],
+    )
 }
 
 pub(super) fn native_ancestry(
