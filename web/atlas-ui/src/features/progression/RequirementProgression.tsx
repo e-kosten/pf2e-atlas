@@ -144,7 +144,10 @@ export function RequirementProgression({
               <ProgressionListSection title="Referenced records">
                 <ul className="record-progression__relations">
                   {references.map(({ neighbor, route }) => (
-                    <ConnectionRecord key={route.id} node={neighbor} />
+                    <ConnectionRecord
+                      key={JSON.stringify([neighbor.subject, route.id])}
+                      node={neighbor}
+                    />
                   ))}
                 </ul>
               </ProgressionListSection>
@@ -253,7 +256,7 @@ function Connections({
       <ul className="record-progression__relations">
         {links.map(({ neighbor, route }) => (
           <ConnectionRecord
-            key={route.id}
+            key={JSON.stringify([neighbor.subject, route.id])}
             node={neighbor}
             detail={repeated ? undefined : accessLabel(route)}
             notes={route.notes}

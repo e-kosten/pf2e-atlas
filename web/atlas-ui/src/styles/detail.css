@@ -100,7 +100,7 @@
   :is(
     .record-view__pane--document,
     .reference-reader--document .reference-reader__scroll > .detail-panel
-  ) {
+  ):has(.record-workspace[data-reading-mode="explore"]) {
     transition: max-width 220ms ease-in-out;
   }
 }
