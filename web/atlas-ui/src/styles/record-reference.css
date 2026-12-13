@@ -994,19 +994,17 @@
 }
 .record-progression__relation {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto var(--progression-action-size);
+  grid-template-columns: minmax(0, 1fr) var(--progression-action-size);
   align-items: center;
   column-gap: var(--space-control);
   min-block-size: calc(var(--progression-action-size) + 2 * var(--space-micro));
   padding-block: var(--space-micro);
 }
-.record-progression__relation:not(
-  :has(> :is(.record-progression__level, .pane-toggle))
-) {
+.record-progression__relation:not(:has(> .pane-toggle)) {
   grid-template-columns: minmax(0, 1fr);
 }
 .record-progression__relation > .pane-toggle {
-  grid-column: 3;
+  grid-column: 2;
   inline-size: var(--progression-action-size);
   min-block-size: var(--progression-action-size);
 }
@@ -1022,12 +1020,10 @@
   align-content: center;
   min-block-size: 32px;
 }
-.record-progression__level {
-  grid-column: 2;
-  justify-self: end;
-  color: var(--muted);
-  font-size: 0.875em;
-  white-space: nowrap;
+.record-progression__facts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-micro) var(--space-control);
   font-variant-numeric: tabular-nums;
 }
 .record-progression__meta,
@@ -1035,22 +1031,6 @@
 .record-progression__empty {
   color: var(--muted);
   font-size: 0.875em;
-}
-.record-progression__family-layout {
-  display: grid;
-  align-items: start;
-  gap: var(--space-section);
-  min-inline-size: 0;
-}
-.record-progression__class-advancement {
-  min-inline-size: 0;
-}
-.record-progression__family-layout[data-paired="true"] {
-  grid-template-columns: minmax(0, 1fr);
-}
-.record-progression__jump-to-feats.ant-btn {
-  padding-inline: 0;
-  margin-block-end: var(--space-micro);
 }
 .record-progression__feat-level {
   min-inline-size: min(100%, 9rem);
@@ -1061,33 +1041,6 @@
   flex-wrap: wrap;
   gap: var(--space-control);
 }
-@container progression-detail (min-width: 54rem) {
-  .record-progression__family-layout[data-paired="true"] {
-    grid-template-columns: minmax(0, 3fr) minmax(17rem, 2fr);
-  }
-  .record-progression__jump-to-feats.ant-btn {
-    display: none;
-  }
-}
-.record-progression__ancestry-support {
-  display: grid;
-  align-content: start;
-  gap: var(--space-section);
-  min-inline-size: 0;
-}
-.record-progression__ancestry-support:empty {
-  display: none;
-}
-@container progression-detail (min-width: 54rem) {
-  .record-progression__ancestry-layout[data-paired="true"] {
-    grid-template-columns: minmax(0, 2fr) minmax(17rem, 3fr);
-    grid-template-rows: min-content 1fr;
-  }
-  .record-progression__ancestry-layout[data-paired="true"]
-    > .record-progression__ancestry-feats {
-    grid-area: 1 / 2 / span 2;
-  }
-}
 .record-progression__compact-rows .record-progression__relation {
   min-block-size: 0;
 }
@@ -1097,7 +1050,8 @@
   min-inline-size: 0;
 }
 
-.record-progression__archetype-level h3 {
+.record-progression__archetype-level h3,
+.record-progression h3.record-progression__feat-group {
   color: var(--muted);
   font-size: 1em;
 }
@@ -1106,12 +1060,6 @@
   font-size: 0.875em;
 }
 
-.record-progression__feat-heading > .record-progression__jump-to-feats.ant-btn {
-  margin-block-end: 0;
-}
-.record-progression__ancestry-layout .record-progression__feat-heading {
-  min-block-size: var(--control-height);
-}
 .record-progression__name .inline-context-tail--rich {
   column-gap: var(--space-control);
 }
@@ -1135,15 +1083,6 @@
   gap: var(--space-micro);
   color: var(--muted);
   padding-block-end: var(--space-control);
-}
-.record-progression__access .record-progression__access-details {
-  display: flex;
-  flex-wrap: wrap;
-  column-gap: var(--space-group);
-  margin-block-start: var(--space-micro);
-}
-.record-progression__access-details > li:not(.record-progression__access-level) {
-  flex-basis: 100%;
 }
 .record-progression__branches,
 .record-progression__requirements .record-progression__requirements,

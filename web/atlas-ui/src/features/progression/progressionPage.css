@@ -38,20 +38,13 @@
 }
 
 .progression-page__detail {
-  --progression-list-width: var(--document-measure);
+  --progression-reading-width: var(--document-measure);
   container: progression-detail / inline-size;
   display: flex;
   flex-direction: column;
   gap: var(--space-group);
   min-block-size: 0;
   min-inline-size: 0;
-}
-
-.progression-page__detail:has(
-  .record-progression__family-layout[data-paired="true"],
-  .record-progression__ancestry-layout[data-paired="true"]
-) {
-  --progression-list-width: 72rem;
 }
 
 .progression-page__main {
@@ -67,9 +60,19 @@
 }
 
 .progression-page__detail[data-mode="list"]
-  :is(.progression-page__subject, .record-progression__view > .record-progression) {
-  inline-size: min(100%, var(--progression-list-width));
+  :is(.progression-page__subject, .progression-page__list-controls) {
+  inline-size: min(100%, var(--progression-reading-width));
   margin-inline: auto;
+}
+
+.progression-page__detail[data-mode="list"]:has(
+    .progression-list-layout[data-outline="true"]
+  )
+  > .progression-page__subject {
+  inline-size: min(
+    100%,
+    calc(var(--progression-reading-width) + 13rem + var(--space-section))
+  );
 }
 
 .progression-page__main:has(
@@ -229,14 +232,6 @@
   outline-offset: 2px;
 }
 
-@container progression-finder (min-width: 34rem) {
-  .progression-finder__matches:not(.progression-finder__matches--skills)
-    > .progression-finder__match:has(.progression-finder__meta) {
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-    align-items: center;
-  }
-}
-
 .progression-finder__meta {
   color: var(--muted);
   font-size: var(--font-size-small);
@@ -249,23 +244,6 @@
   min-block-size: var(--control-height);
 }
 
-.progression-subject-list {
-  display: grid;
-  gap: var(--space-group);
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  align-items: start;
-  inline-size: min(100%, 72rem);
-}
-
-.progression-subject-list__group h2 {
-  margin-block: 0 var(--space-control);
-}
-
-.progression-subject-list__references {
-  inline-size: min(100%, 44rem);
-  margin-block-end: var(--space-group);
-}
-
 .progression-subject-feedback {
   display: flex;
   align-items: baseline;
@@ -273,31 +251,66 @@
   gap: var(--space-control);
 }
 
-.progression-subject-list__jumps {
+.progression-page__list-controls:empty {
   display: none;
 }
 
-@container progression-workspace (max-width: 48rem) {
-  .progression-subject-list {
-    grid-template-columns: minmax(0, 1fr);
-  }
+.progression-list-layout {
+  --progression-outline-space: 65dvh;
+  display: grid;
+  inline-size: min(100%, var(--progression-reading-width));
+  margin-inline: auto;
+}
 
-  .progression-subject-list__jumps {
-    display: flex;
-    flex-wrap: wrap;
-    gap: var(--space-control);
-    margin-block-end: var(--space-control);
-    padding-block: var(--space-micro);
-    position: sticky;
-    inset-block-start: 0;
-    z-index: 1;
-    background: var(--bg);
-  }
+.progression-list-layout[data-outline="true"] {
+  grid-template-columns: minmax(0, var(--progression-reading-width)) 13rem;
+  gap: var(--space-section);
+  inline-size: min(
+    100%,
+    calc(var(--progression-reading-width) + 13rem + var(--space-section))
+  );
+  align-items: start;
+}
 
-  .progression-subject-list__group h2,
-  .progression-page .record-progression section h2[id] {
-    scroll-margin-block-start: calc(var(--control-height) + var(--space-group));
-  }
+.progression-list-reading {
+  grid-column: 1;
+  grid-row: 1;
+  min-inline-size: 0;
+}
+
+.progression-list-outline {
+  position: sticky;
+  inset-block-start: 0;
+  grid-column: 2;
+  grid-row: 1;
+  border-inline-start: 1px solid var(--line);
+  padding-inline-start: var(--space-group);
+  max-block-size: min(var(--progression-outline-space), 30rem);
+  overflow: auto;
+}
+.progression-list-jump ul {
+  max-block-size: min(50dvh, 20rem);
+  overflow: auto;
+}
+
+.progression-list-outline ul,
+.progression-list-jump ul {
+  list-style: none;
+  padding: 0;
+  margin-block: var(--space-micro) 0;
+}
+
+.progression-list-outline button,
+.progression-list-jump li button {
+  white-space: normal;
+  text-align: start;
+  height: auto;
+  min-height: var(--control-height);
+  padding-inline: 0;
+}
+
+.progression-list-layout h2[id] {
+  scroll-margin-block-start: var(--space-section);
 }
 
 .progression-directory {

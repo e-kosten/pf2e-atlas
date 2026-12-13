@@ -1,3 +1,4 @@
+import { ProgressionRelationshipIdentity } from "./ProgressionRelationship";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Button, Empty, Segmented, type TooltipProps } from "antd";
 import {
@@ -1425,26 +1426,25 @@ function InspectionRows({
                   }}
                 />
               )}
-              <div className="progression-graph__choice-label">
-                {navigation ? (
-                  <AtlasLink
-                    {...recordDestination({
-                      recordKey: navigation.record_key,
-                      selection: navigation,
-                    })}
-                    onClick={(event) => onReference(event, navigation)}
-                  >
-                    {label}
-                  </AtlasLink>
-                ) : (
-                  label
-                )}
-                {description && (
-                  <span className="progression-graph__route-description">
-                    {description}
-                  </span>
-                )}
-              </div>
+              <ProgressionRelationshipIdentity
+                className="progression-graph__choice-label"
+                title={
+                  navigation ? (
+                    <AtlasLink
+                      {...recordDestination({
+                        recordKey: navigation.record_key,
+                        selection: navigation,
+                      })}
+                      onClick={(event) => onReference(event, navigation)}
+                    >
+                      {label}
+                    </AtlasLink>
+                  ) : (
+                    label
+                  )
+                }
+                metadata={description}
+              />
               {((connection && !node) || hasDetails) && (
                 <InlineIconButton
                   className="progression-graph__choice-info"

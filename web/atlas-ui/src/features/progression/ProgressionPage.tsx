@@ -1,3 +1,4 @@
+import { ProgressionListControls } from "../../shared/records/ProgressionListLayout";
 import { useLocation } from "@tanstack/react-router";
 import {
   queryOptions,
@@ -56,6 +57,8 @@ import {
   retainProgressionVisit,
   scopeProgressionVisit,
   setProgressionPreferredMode,
+  type ProgressionOpener,
+  type ProgressionViewState,
 } from "../../shared/records/progressionVisit";
 import {
   focusProgressionMode,
@@ -92,6 +95,25 @@ import { DirectoryHeader } from "../../shared/ui/pages/EntityIndexPage";
 import { ProgressionFinder, type FinderBookmark } from "./ProgressionFinder";
 import { RequirementProgression } from "./RequirementProgression";
 import "./progressionPage.css";
+
+function matchingOpenerLinks(
+  pane: HTMLElement | null,
+  href: string,
+  featSelection?: ProgressionOpener["featSelection"],
+) {
+  return [...(pane?.querySelectorAll<HTMLAnchorElement>("a[href]") ?? [])].filter(
+    (link) => {
+      if (link.href !== href || !canFocusTabElement(link)) return false;
+      if (!featSelection) return true;
+      const list = link.closest<HTMLElement>("[data-progression-feat-level]");
+      return (
+        list?.dataset.progressionFeatLevel ===
+          String(featSelection.level ?? "unlisted") &&
+        list.dataset.progressionPages === featSelection.pageKey
+      );
+    },
+  );
+}
 
 function identity(subject: ProgressionGraphSubject) {
   return subject.kind === "record"
@@ -442,10 +464,28 @@ export function ProgressionPage() {
         if (!current || current.pages.length < section.data.pages.length)
           client.setQueryData(section.key, section.data);
       }
-      const restore = () => {
-        const links = [...pane.querySelectorAll<HTMLAnchorElement>("a[href]")].filter(
-          (item) => item.href === origin.href && canFocusTabElement(item),
+      const featSelection = origin.featSelection;
+      if (active.kind === "record" && featSelection) {
+        const { level, heritageTrait } = featSelection;
+        client.setQueryData<ProgressionViewState>(
+          progressionVisitKey(
+            scopeProgressionVisit(router, visit),
+            active.generation,
+            active.detail.selected,
+            "view",
+          ),
+          (view) =>
+            view &&
+            (heritageTrait
+              ? {
+                  ...view,
+                  heritageLevels: { ...view.heritageLevels, [heritageTrait]: level },
+                }
+              : { ...view, featLevel: level }),
         );
+      }
+      const restore = () => {
+        const links = matchingOpenerLinks(pane, origin.href, origin.featSelection);
         const link = links[origin.occurrence] ?? links[0];
         if (!link) return false;
         if (origin.scroll != null) pane.scrollTop = origin.scroll;
@@ -687,24 +727,32 @@ export function ProgressionPage() {
       ?.dataset.progressionPages;
     const key = sectionKey ? (JSON.parse(sectionKey) as QueryKey) : undefined;
     const section = key ? client.getQueryData<InfiniteData<unknown>>(key) : undefined;
-    const opener =
+    const sectionDataset = intent.trigger.closest<HTMLElement>(
+      "[data-progression-feat-level]",
+    )?.dataset;
+    const level = sectionDataset?.progressionFeatLevel;
+    const featSelection =
+      level === undefined
+        ? undefined
+        : {
+            level: level === "unlisted" ? null : Number(level),
+            heritageTrait: sectionDataset?.progressionHeritageTrait,
+            pageKey: sectionDataset?.progressionPages,
+          };
+    const opener: ProgressionOpener | undefined =
       !intent.fromResults && intent.trigger instanceof HTMLAnchorElement && active
         ? {
             entry,
             href: intent.trigger.href,
-            occurrence: [
-              ...(content.current?.querySelectorAll<HTMLAnchorElement>("a[href]") ??
-                []),
-            ]
-              .filter(
-                (item) =>
-                  item.href === (intent.trigger as HTMLAnchorElement).href &&
-                  canFocusTabElement(item),
-              )
-              .indexOf(intent.trigger),
+            occurrence: matchingOpenerLinks(
+              content.current,
+              intent.trigger.href,
+              featSelection,
+            ).indexOf(intent.trigger),
             scroll: content.current?.scrollTop,
+            featSelection,
             section:
-              key && section && section.pages.length > 1
+              key && section && (section.pages.length > 1 || level !== undefined)
                 ? { key, data: section }
                 : undefined,
           }
@@ -1005,14 +1053,16 @@ function ProgressionSubjectFrame({
   content: React.RefObject<HTMLDivElement | null>;
   viewSwitch: React.RefObject<HTMLDivElement | null>;
 }) {
+  const [listControls, setListControls] = useState<HTMLDivElement | null>(null);
   return (
     <div className="progression-page__detail" data-mode={header.mode ?? "list"}>
       <ProgressionSubjectHeader
         {...header}
         viewControl={<div ref={viewSwitch}>{viewControl}</div>}
       />
+      <div className="progression-page__list-controls" ref={setListControls} />
       <div className="progression-page__main" ref={content}>
-        {body}
+        <ProgressionListControls value={listControls}>{body}</ProgressionListControls>
       </div>
     </div>
   );

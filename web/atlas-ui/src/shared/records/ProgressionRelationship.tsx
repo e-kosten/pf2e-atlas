@@ -7,21 +7,32 @@ import { InlineContext, InlineIconLink } from "../ui/actions/InlineAction";
 
 export function ProgressionRelationshipIdentity({
   title,
+  className,
   actions,
+  level,
   metadata,
   children,
 }: {
   title: ReactNode;
+  className?: string;
   actions?: ReactNode;
+  level?: number | null;
   metadata?: ReactNode;
   children?: ReactNode;
 }) {
   return (
-    <div className="record-progression__identity">
+    <div
+      className={["record-progression__identity", className].filter(Boolean).join(" ")}
+    >
       <div className="record-progression__name">
         <InlineContext actions={actions}>{title}</InlineContext>
       </div>
-      {metadata && <div className="record-progression__meta">{metadata}</div>}
+      {(level != null || metadata) && (
+        <div className="record-progression__meta record-progression__facts">
+          {level != null && <span>Level {level}</span>}
+          {metadata && <span>{metadata}</span>}
+        </div>
+      )}
       {children}
     </div>
   );

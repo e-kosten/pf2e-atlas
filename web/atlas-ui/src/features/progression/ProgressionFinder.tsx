@@ -1,3 +1,4 @@
+import { ProgressionRelationshipIdentity } from "../../shared/records/ProgressionRelationship";
 import { AtlasTooltip } from "../../shared/ui/AtlasTooltip";
 import { useInfiniteQuery, type InfiniteData } from "@tanstack/react-query";
 import { Button, Input, type InputRef } from "antd";
@@ -414,17 +415,13 @@ export function ProgressionFinder({
                   key={JSON.stringify(match.node.subject)}
                   className="progression-finder__match"
                 >
-                  <strong>{subjectLink(match.node, match.node.label, true)}</strong>
-                  {(match.description || match.node.level != null) && (
-                    <span className="progression-finder__meta">
-                      {[
-                        match.description,
-                        match.node.level != null && `Level ${match.node.level}`,
-                      ]
-                        .filter(Boolean)
-                        .join(" · ")}
-                    </span>
-                  )}
+                  <ProgressionRelationshipIdentity
+                    title={
+                      <strong>{subjectLink(match.node, match.node.label, true)}</strong>
+                    }
+                    level={match.node.level}
+                    metadata={match.description}
+                  />
                 </li>
               ),
             )}

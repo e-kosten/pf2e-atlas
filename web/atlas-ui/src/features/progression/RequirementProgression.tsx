@@ -1,10 +1,14 @@
 import {
+  ProgressionListContinuation,
+  ProgressionListLayout,
+  ProgressionListSection,
+} from "../../shared/records/ProgressionListLayout";
+import {
   keepPreviousData,
   useInfiniteQuery,
   useQueryClient,
 } from "@tanstack/react-query";
-import { Button } from "antd";
-import { lazy, Suspense, useCallback, useId, useLayoutEffect, useRef } from "react";
+import { lazy, Suspense, useCallback, useLayoutEffect, useRef } from "react";
 import { isPrimaryActivation } from "../../app/navigation";
 import type { ProgressionMode } from "../../app/progressionLocation";
 import { useAtlasRouter } from "../../app/router";
@@ -15,7 +19,6 @@ import type {
   ProgressionEntryView,
   RecordNavigationView,
 } from "../../generated/atlas";
-import { ErrorNotice } from "../../shared/feedback/ErrorNotice";
 import {
   isArtifactGenerationChanged,
   boundReferenceMeta,
@@ -31,10 +34,7 @@ import {
   type WorkspaceProgressionMode,
 } from "../../shared/records/ProgressionModeControl";
 import { ProgressionError } from "../../shared/records/ProgressionError";
-import {
-  ProgressionSectionJumps,
-  ProgressionSubjectLink,
-} from "../../shared/records/ProgressionSubjectLink";
+import { ProgressionSubjectLink } from "../../shared/records/ProgressionSubjectLink";
 import {
   flatPrerequisites,
   requirementPhrase,
@@ -49,7 +49,6 @@ import {
 import { useRecordReadingVisit } from "../../shared/records/recordExploreLocation";
 import { useReferenceRecordNavigation } from "../../shared/records/ReferenceHelp";
 import {
-  progressionNeedsReload,
   requirementConnectionsQuery,
   type RequirementOverview,
 } from "../../shared/records/recordExploreQueries";
@@ -85,25 +84,6 @@ export function RequirementProgression({
     [router, client, graphVisit, generation, subject],
   );
   const surface = useRef<HTMLDivElement>(null);
-  const incomingId = useId();
-  const outgoingId = useId();
-  const directions = [
-    {
-      id: incomingId,
-      label: "Available through",
-      available:
-        overview.incoming.next_offset != null ||
-        overview.incoming.links.some((link) => link.route.kind !== "reference"),
-    },
-    {
-      id: outgoingId,
-      label: "Leads to",
-      available:
-        overview.outgoing.next_offset != null ||
-        overview.outgoing.links.length > 0 ||
-        overview.outgoing.dependents.length > 0,
-    },
-  ].filter((direction) => direction.available);
   const references = overview.incoming.links.filter(
     (link) => link.route.kind === "reference",
   );
@@ -152,40 +132,35 @@ export function RequirementProgression({
         />
       )}
       {mode === "list" && (
-        <div className="record-progression record-progression__compact-rows">
-          <ProgressionSectionJumps sections={directions} />
-          {references.length > 0 && (
-            <section
-              className="progression-subject-list__references"
-              aria-label="Referenced records"
-            >
-              <h2>Referenced records</h2>
-              <ul className="record-progression__relations">
-                {references.map(({ neighbor, route }) => (
-                  <ConnectionRecord key={route.id} node={neighbor} />
-                ))}
-              </ul>
-            </section>
-          )}
-          <div className="progression-subject-list">
-            <Connections
-              headingId={incomingId}
-              direction="incoming"
-              first={overview.incoming}
-              overview={overview}
-              generation={generation}
-              onReload={onReload}
-            />
-            <Connections
-              headingId={outgoingId}
-              direction="outgoing"
-              first={overview.outgoing}
-              overview={overview}
-              generation={generation}
-              onReload={onReload}
-            />
+        <ProgressionListLayout
+          queryKey={[
+            "progression-subject-list",
+            generation,
+            subject.kind === "requirement" ? subject.key : "",
+          ]}
+        >
+          <div className="record-progression record-progression__compact-rows">
+            {references.length > 0 && (
+              <ProgressionListSection title="Referenced records">
+                <ul className="record-progression__relations">
+                  {references.map(({ neighbor, route }) => (
+                    <ConnectionRecord key={route.id} node={neighbor} />
+                  ))}
+                </ul>
+              </ProgressionListSection>
+            )}
+            {(["incoming", "outgoing"] as const).map((direction) => (
+              <Connections
+                key={direction}
+                direction={direction}
+                first={overview[direction]}
+                overview={overview}
+                generation={generation}
+                onReload={onReload}
+              />
+            ))}
           </div>
-        </div>
+        </ProgressionListLayout>
       )}
       {(staging || mode === "graph") && (
         <Suspense
@@ -220,14 +195,12 @@ export function RequirementProgression({
 }
 
 function Connections({
-  headingId,
   direction,
   first,
   overview,
   generation,
   onReload,
 }: {
-  headingId: string;
   direction: ProgressionPathDirection;
   first: ProgressionGraphPageView;
   overview: RequirementOverview;
@@ -268,22 +241,12 @@ function Connections({
   const empty = links.length === 0 && dependents.length === 0;
   if (empty && !query.hasNextPage && !query.error)
     return (
-      <section aria-label={heading} className="progression-subject-list__group">
-        <h2 id={headingId} tabIndex={-1}>
-          {heading}
-        </h2>
+      <ProgressionListSection title={heading} navigable={false}>
         <p>No known connections.</p>
-      </section>
+      </ProgressionListSection>
     );
   return (
-    <section
-      aria-label={heading}
-      className="progression-subject-list__group"
-      data-progression-pages={JSON.stringify(queryKey)}
-    >
-      <h2 id={headingId} tabIndex={-1}>
-        {heading}
-      </h2>
+    <ProgressionListSection title={heading} pages={JSON.stringify(queryKey)}>
       {repeated && (
         <p className="progression-finder__meta">{accessLabel(links[0].route)}</p>
       )}
@@ -300,35 +263,26 @@ function Connections({
           <DependentRecord key={entry.navigation.record_key} entry={entry} />
         ))}
       </ul>
-      {query.error && (
-        <ErrorNotice
-          title="Progression connections could not load"
-          error={query.error}
-          action={
-            <Button
-              onClick={() =>
-                progressionNeedsReload(query.error)
-                  ? onReload()
-                  : void query.fetchNextPage()
+      <ProgressionListContinuation
+        error={query.error}
+        errorTitle="Progression connections could not load"
+        retry={() => void query.fetchNextPage()}
+        onReload={onReload}
+        reloadLabel="Refresh reference data"
+        more={
+          query.hasNextPage && !query.error
+            ? {
+                label:
+                  direction === "incoming"
+                    ? "Show more ways to get it"
+                    : "Show more connections",
+                loading: query.isFetchingNextPage,
+                activate: () => void query.fetchNextPage(),
               }
-            >
-              {progressionNeedsReload(query.error) ? "Refresh reference data" : "Retry"}
-            </Button>
-          }
-        />
-      )}
-      {query.hasNextPage && !query.error && (
-        <Button
-          size="small"
-          loading={query.isFetchingNextPage}
-          onClick={() => void query.fetchNextPage()}
-        >
-          {direction === "incoming"
-            ? "Show more ways to get it"
-            : "Show more connections"}
-        </Button>
-      )}
-    </section>
+            : undefined
+        }
+      />
+    </ProgressionListSection>
   );
 }
 
@@ -362,10 +316,6 @@ function ConnectionRecord({
   detail?: string;
   notes?: string[];
 }) {
-  const metadata = [
-    node.level != null ? `Level ${node.level}` : undefined,
-    detail,
-  ].filter(Boolean);
   return (
     <li className="record-progression__relation">
       <ProgressionRelationshipIdentity
@@ -379,7 +329,8 @@ function ConnectionRecord({
             <ReadRecord navigation={node.navigation} label={`Read ${node.label}`} />
           )
         }
-        metadata={[...metadata, ...(notes ?? [])].join(" · ")}
+        level={node.level}
+        metadata={[detail, ...(notes ?? [])].filter(Boolean).join(" · ")}
       />
     </li>
   );
@@ -409,7 +360,7 @@ function DependentRecord({ entry }: { entry: ProgressionEntryView }) {
         actions={
           <ReadRecord navigation={entry.navigation} label={`Read ${entry.title}`} />
         }
-        metadata={entry.level != null ? `Level ${entry.level}` : undefined}
+        level={entry.level}
       >
         {conditions.length > 0 && (
           <div className="record-progression__meta">

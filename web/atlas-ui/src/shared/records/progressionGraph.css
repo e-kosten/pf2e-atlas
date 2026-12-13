@@ -605,11 +605,6 @@
   padding-inline: 6px;
   overflow-wrap: anywhere;
 }
-.progression-graph__route-description {
-  display: block;
-  color: var(--muted);
-  font-size: 0.75rem;
-}
 .progression-graph__actions {
   padding-block: 6px;
 }

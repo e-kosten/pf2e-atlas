@@ -2167,6 +2167,21 @@ authored spell tables in the class chapter where Atlas can verify their
 destinations. Compact table rows suit short progression values; prose-heavy roll
 tables need more cell spacing. Keep source-authored tables as tables.
 
+### Standalone Progression
+
+Use the shared List section and relationship row components for records and
+requirements. Put the title and Read action together, with level and qualifying
+facts below. Keep choice conditions visible. Keep the class advancement table
+as a table and stack it with the feat browser. Stack Available through and
+Leads to in reading order.
+
+Use the mounted section headings for **On this page**. Long Lists show a sticky
+right outline when the subject pane has sufficient width and height. Smaller
+panes put the same destinations in the subject header's compact popover. A jump
+scrolls the subject pane and focuses its heading. Keep printed and offered feat
+levels distinct and leave the displayed level and rows readable while another
+selection loads.
+
 ### Character sheets
 
 Saved character pages, encounter PC drawers and import review share the character

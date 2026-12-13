@@ -5,11 +5,13 @@ import { progressionNeedsReload } from "./recordExploreQueries";
 
 export function ProgressionError({
   error,
+  title = "Unable to load progression",
   retry,
   onReload,
   reloadLabel = "Reload record",
 }: {
   error: unknown;
+  title?: string;
   retry?: MouseEventHandler<HTMLElement>;
   onReload?: () => void;
   reloadLabel?: string;
@@ -18,7 +20,7 @@ export function ProgressionError({
   return (
     <ErrorNotice
       error={error}
-      title="Unable to load progression"
+      title={title}
       action={
         (reload || retry) && (
           <Button
