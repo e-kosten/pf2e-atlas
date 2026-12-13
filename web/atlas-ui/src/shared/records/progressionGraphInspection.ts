@@ -104,7 +104,7 @@ function describeChoice(
   return {
     targetLevel: incoming ? subject.level : choice.item.level,
     qualifier:
-      choice.kind === "dependent" && choice.requirementLabel !== subject.label
+      choice.kind === "dependent" && choice.qualified
         ? choice.requirementLabel
         : undefined,
   };

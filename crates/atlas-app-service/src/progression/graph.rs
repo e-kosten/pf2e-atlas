@@ -1,6 +1,6 @@
 use super::{
     PAGE_SIZE, companion_acquisition, dependents, display_level, navigation, occurrence, path_page,
-    proficiency_rank_label, project_matched_page, record_title,
+    proficiency_rank_label, project_matched_page, record_title, requirement_facts,
 };
 use crate::{AppServiceError, AppServiceResult};
 use atlas_app_model::{
@@ -391,6 +391,7 @@ fn subject_paths(
                             label: record.title.clone(),
                             level: record.level,
                             navigation: Some(record.navigation.clone()),
+                            fact: None,
                         },
                         &provider,
                     ));
@@ -480,6 +481,7 @@ pub(super) fn rank_node(
         label: format!("{} in {name}", proficiency_rank_label(rank)),
         level: None,
         navigation: None,
+        fact: Some(requirement_facts::proficiency(subject, rank)),
     }
 }
 
@@ -511,6 +513,7 @@ pub(super) fn companion_node(
         label: label.into(),
         level: None,
         navigation: None,
+        fact: Some(atlas_app_model::ProgressionRequirementFactView::Companion { capability }),
     })
 }
 
@@ -584,6 +587,7 @@ pub(super) fn record_node(
         label: record_title(record),
         level: display_level(record),
         navigation: Some(navigation(&record.key, retrieval)),
+        fact: None,
     }
 }
 

@@ -405,7 +405,12 @@ export function ProgressionFinder({
                   <div className="progression-finder__ranks">
                     {match.ranks.map((node) => (
                       <span key={JSON.stringify(node.subject)}>
-                        {subjectLink(node, node.label.split(" ", 1)[0])}
+                        {subjectLink(
+                          node,
+                          node.fact?.kind === "proficiency"
+                            ? node.fact.rank_label
+                            : node.label,
+                        )}
                       </span>
                     ))}
                   </div>

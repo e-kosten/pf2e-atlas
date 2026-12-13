@@ -16,7 +16,7 @@ import type {
 import { LoadingStatus } from "../ui/LoadingStatus";
 import { ProgressionError } from "./ProgressionError";
 import type { ConnectionExplanation } from "./progressionGraphInspection";
-import { accessSelector, selectorSummary } from "./progressionAccessPresentation";
+import { accessRouteNotes, accessSelector } from "./progressionAccessPresentation";
 import { accessLabel } from "./progressionGraphPresentation";
 import {
   progressionLevelFacts,
@@ -173,13 +173,11 @@ export function ProgressionConnectionDetails({
                           Selector level {selectorLevel}
                         </div>
                       )}
-                      {(selector ? selectorSummary(selector) : route.notes)?.map(
-                        (note, index) => (
-                          <div className="progression-graph__meta" key={index}>
-                            {note}
-                          </div>
-                        ),
-                      )}
+                      {accessRouteNotes(route).map((note, index) => (
+                        <div className="progression-graph__meta" key={index}>
+                          {note}
+                        </div>
+                      ))}
                       {ruleLink && reading && (
                         <AtlasLink
                           className="progression-graph__connection-source"

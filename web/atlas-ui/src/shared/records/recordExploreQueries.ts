@@ -15,8 +15,7 @@ import type {
   ProgressionAccessPoolView,
   ProgressionConnectionScope,
   ProgressionFamilyView,
-  ProgressionFeatGroupPool,
-  ProgressionFeatGroupSelection,
+  ProgressionFeatPoolView,
   ProgressionGraphPageView,
   ProgressionPoolId,
   ProgressionPathDirection,
@@ -303,17 +302,6 @@ export function progressionListQueries(
   };
 }
 
-export function versatileHeritageFeatPools(
-  family: ProgressionFamilyView | undefined,
-  ancestryPools: ProgressionOverview["result"]["ancestry_feat_pools"],
-) {
-  if (family?.kind !== "heritage" || !family.versatile) return [];
-  return family.access_evidence.flatMap(({ trait_key, source, feat_levels }) => {
-    const pool = ancestryPools.find((candidate) => candidate.trait_key === trait_key);
-    return pool && feat_levels.length ? [{ ...pool, source, feat_levels }] : [];
-  });
-}
-
 export function progressionAccessQuery(
   recordKey: string,
   generation: string,
@@ -362,20 +350,44 @@ export function progressionAccessQuery(
   });
 }
 
-type FeatSection = {
-  kind: "feats";
-  title: string;
-  pickerLabel: string;
-  pool: ProgressionFeatGroupPool;
-  levels: readonly (number | null)[];
-  level: ProgressionFeatLevel;
-};
+export function progressionLevel(pool?: ProgressionPoolId) {
+  switch (pool?.kind) {
+    case "heritage_feat_level":
+    case "class_feat_level":
+    case "native_ancestry_feat_level":
+    case "archetype_feat_level":
+      return pool.level ?? null;
+  }
+}
+
+export function featPoolLevels(pool: ProgressionFeatPoolView): (number | null)[] {
+  return pool.groups.map(progressionLevel).filter((level) => level !== undefined);
+}
+
+function selectedFeatPool(
+  pool: ProgressionFeatPoolView,
+  rememberedLevel?: number | null,
+) {
+  return (
+    pool.groups.find((group) => progressionLevel(group) === rememberedLevel) ??
+    pool.groups[0]
+  );
+}
+
+type ArchetypeLevelPool = Extract<ProgressionPoolId, { kind: "archetype_feat_level" }>;
 
 type RecordListSection =
   | { kind: "class"; family: Extract<ProgressionFamilyView, { kind: "class" }> }
   | { kind: "ancestry"; family: Extract<ProgressionFamilyView, { kind: "ancestry" }> }
   | { kind: "heritage"; family: Extract<ProgressionFamilyView, { kind: "heritage" }> }
-  | FeatSection
+  | {
+      kind: "heritage-feats";
+      trait: string;
+      title: string;
+      levels: (number | null)[];
+      pool?: ProgressionPoolId;
+    }
+  | { kind: "archetype-feats"; pools: ArchetypeLevelPool[] }
   | { kind: "access-pool"; pool: ProgressionAccessPoolView; title: string }
   | {
       kind: "connection";
@@ -399,30 +411,11 @@ export function progressionListSelection(
   heritageLevels?: Readonly<Record<string, ProgressionFeatLevel>>,
 ) {
   const sections: RecordListSection[] = [];
-  const feats: FeatSection[] = [];
-  function addFeats(
-    pool: ProgressionFeatGroupPool,
-    title: string,
-    pickerLabel: string,
-    levels: readonly (number | null)[],
-    rememberedLevel: ProgressionFeatLevel | undefined,
-  ) {
-    if (!levels.length) return;
-    feats.push({
-      kind: "feats",
-      title,
-      pickerLabel,
-      pool,
-      levels,
-      level:
-        rememberedLevel !== undefined &&
-        rememberedLevel !== "any" &&
-        levels.includes(rememberedLevel)
-          ? rememberedLevel
-          : "any",
-    });
-  }
-  const offeredLevels = family?.kind === "archetype" ? family.offered_levels : [];
+  const offeredPools =
+    family?.kind === "archetype"
+      ? family.feat_pool.groups.filter((pool) => pool.kind === "archetype_feat_level")
+      : [];
+  const offeredLevels = offeredPools.map((pool) => pool.level);
   if (!overview) return { sections, offeredLevels };
 
   const {
@@ -432,24 +425,10 @@ export function progressionListSelection(
     prerequisites,
     required_by,
   } = overview;
-  if (family?.kind === "class") {
-    sections.push({ kind: "class", family });
-    addFeats(
-      { kind: "class" },
-      "Class feats",
-      "Class feat level",
-      family.feat_levels,
-      level,
-    );
-  } else if (family?.kind === "ancestry") {
-    sections.push({ kind: "ancestry", family });
-    addFeats(
-      { kind: "ancestry" },
-      "Ancestry feats",
-      "Ancestry feat level",
-      family.feat_levels,
-      level,
-    );
+  if (family?.kind === "class" || family?.kind === "ancestry") {
+    const pool = selectedFeatPool(family.feat_pool, level);
+    if (family.kind === "class") sections.push({ kind: "class", family, pool });
+    else sections.push({ kind: "ancestry", family, pool });
   } else if (family?.kind === "heritage") {
     sections.push({ kind: "heritage", family });
   }
@@ -473,13 +452,8 @@ export function progressionListSelection(
     });
   if (family?.kind === "archetype") {
     access_pools.filter(isEntryPool).forEach(addAccessPool);
-    addFeats(
-      { kind: "archetype" },
-      "Archetype feats",
-      "Offered feat level",
-      offeredLevels,
-      level,
-    );
+    if (offeredPools.length)
+      sections.push({ kind: "archetype-feats", pools: offeredPools });
   }
   if (
     offeredLevels.length ||
@@ -489,17 +463,14 @@ export function progressionListSelection(
     sections.push({ kind: "required-by" });
   }
   if (family?.kind === "heritage" && family.versatile) {
-    for (const { label, trait_key, feat_levels } of versatileHeritageFeatPools(
-      family,
-      ancestry_feat_pools,
-    )) {
-      addFeats(
-        { kind: "heritage", trait_key },
-        `${label} feats`,
-        `${label} feat level`,
-        feat_levels,
-        heritageLevels?.[trait_key],
-      );
+    for (const pool of family.feat_pools) {
+      sections.push({
+        kind: "heritage-feats",
+        trait: pool.key,
+        title: pool.label,
+        levels: featPoolLevels(pool),
+        pool: selectedFeatPool(pool, heritageLevels?.[pool.key]),
+      });
     }
   } else if (ancestry_feat_pools.length) {
     sections.push({ kind: "ancestry-access" });
@@ -537,43 +508,70 @@ export function progressionListSelection(
 export function progressionFeatGroupsQuery(
   recordKey: string,
   generation: string,
-  pool: ProgressionFeatGroupPool,
-  level: ProgressionFeatLevel,
+  offeredPools: readonly ArchetypeLevelPool[],
+  selectedLevel?: number | null,
 ) {
-  let selection: ProgressionFeatGroupSelection;
-  if (level === "any") selection = { kind: "any" };
-  else if (level === null) selection = { kind: "unlisted" };
-  else selection = { kind: "level", level };
-  const queryKey = [
-    "progression",
-    generation,
-    recordKey,
-    "feat-groups",
-    pool,
-    selection,
-  ];
+  const selected = offeredPools.find(({ level }) => level === selectedLevel);
   return infiniteQueryOptions({
-    queryKey,
+    queryKey: [
+      "progression",
+      generation,
+      recordKey,
+      "archetype-feat-groups",
+      selected ?? null,
+    ],
     meta: boundReferenceMeta(generation),
+    initialPageParam: null as number | null,
     staleTime: Infinity,
     retry: false,
-    initialPageParam: 0,
     queryFn: async ({ signal, pageParam }) => {
-      const { result, companion_acquisition } = await loadProgression(
+      if (selected) {
+        const result = await client.fetchInfiniteQuery(
+          progressionAccessQuery(recordKey, generation, selected),
+        );
+        signal.throwIfAborted();
+        return {
+          groups: [{ pool: selected, first: result.pages[0] }],
+          allLevels: false,
+          nextAfterLevel: undefined as number | undefined,
+        };
+      }
+      const view = await loadProgression(
         recordKey,
         generation,
-        { kind: "feat_groups", pool, selection, offset: pageParam },
+        { kind: "archetype_feat_groups", after_level: pageParam },
         signal,
-        true,
       );
+      const { result } = view;
+      const remaining = offeredPools.filter(
+        ({ level }) => pageParam == null || level > pageParam,
+      );
+      if (
+        (result.after_level ?? null) !== pageParam ||
+        result.groups.length > remaining.length ||
+        result.groups.some(({ pool }, index) => !samePool(remaining[index], pool)) ||
+        (result.next_after_level ?? null) !==
+          (result.groups.length < remaining.length
+            ? (progressionLevel(result.groups[result.groups.length - 1]?.pool) ?? null)
+            : null) ||
+        (remaining.length > 0 && result.groups.length === 0)
+      )
+        throw invalidProgressionResponse();
       return {
-        page: result.page,
-        companionAcquisition: companion_acquisition ?? [],
-        level,
-        queryKey,
+        groups: result.groups.map(({ page, companion_capabilities }, index) => ({
+          pool: remaining[index],
+          first: {
+            page,
+            companionAcquisition: (view.companion_acquisition ?? []).filter(
+              ({ capability }) => companion_capabilities.includes(capability),
+            ),
+          },
+        })),
+        allLevels: true,
+        nextAfterLevel: result.next_after_level ?? undefined,
       };
     },
-    getNextPageParam: ({ page }) => page.next_offset ?? undefined,
+    getNextPageParam: ({ nextAfterLevel }) => nextAfterLevel,
   });
 }
 
@@ -663,18 +661,45 @@ export async function prepareProgressionList(
   );
   const required: Promise<unknown>[] = [];
   for (const section of selection.sections) {
-    if (section.kind !== "feats") continue;
-    required.push(
-      client.fetchInfiniteQuery(
-        progressionFeatGroupsQuery(recordKey, generation, section.pool, section.level),
-      ),
-    );
-    if (section.pool.kind === "archetype") {
-      required.push(
-        client.fetchInfiniteQuery(
-          archetypeAdditionalDependentsQuery(recordKey, generation),
-        ),
-      );
+    switch (section.kind) {
+      case "archetype-feats":
+        required.push(
+          client.fetchInfiniteQuery(
+            archetypeAdditionalDependentsQuery(recordKey, generation),
+          ),
+          client.fetchInfiniteQuery(
+            archetypeFeatGroupsQuery(
+              client,
+              recordKey,
+              generation,
+              section.pools,
+              rememberedLevel ?? null,
+            ),
+          ),
+        );
+        break;
+      case "class":
+      case "ancestry":
+      case "heritage-feats":
+        if (section.pool) {
+          required.push(
+            client.fetchInfiniteQuery(
+              progressionAccessQuery(recordKey, generation, section.pool),
+            ),
+          );
+        }
+        break;
+      case "connection":
+        void client.prefetchInfiniteQuery(
+          progressionConnectionsQuery(
+            client,
+            recordKey,
+            generation,
+            section.direction,
+            section.scope,
+          ),
+        );
+        break;
     }
   }
   for (const section of selection.sections) {

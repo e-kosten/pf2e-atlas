@@ -185,32 +185,34 @@ to typed skill ranks in either direction. The requirements scope pages outgoing
 dependents for either subject type. A record's incoming authored prerequisites
 use the focused prerequisite read, which preserves the full grouping tree.
 
-The app service projects each dependent with the occurrence paths that connect
-it to the matching requirements. List and Graph retain those witnesses. A feat
-can appear as both a dependent and an offering. Forward access pools project
-the requirements of each item on the selected page. Reverse provider
-summaries declare omitted coverage. Class and multiclass feat providers use
-the same indexed eligibility as Graph and relationship-scoped Search. Their
-List presentation paginates offer and grant rows before loading provider
-details. Heritage routes retain their projected requirements. Browser layout, disclosure state and navigation remain in the
-frontend. The CLI owns its terminal presentation and continuation arguments.
+The app service projects each dependent with the exact matched prerequisite
+paths. The projected tree carries typed leaves beside their labels and locators.
+Qualified leaves keep their opaque subject identity and any exact record link.
+Presentation-only build condition operands and unresolved authored text retain
+their source coverage and wording. A feat can be both a dependent and an
+offering.
 
-Standalone record Progression List opts into a 72-entry page budget for its
-ordinary bounded reads. Exact class feat levels retain their larger 96-entry
-budget and typed requirement directions retain their 100-entry budget. A read
-uses its selected budget for continuation. Finder, Graph, the embedded reader,
-and CLI reads use their existing policies.
+List and Graph share typed access occurrences, keyed by directed endpoints and
+the indexed witness within one reference generation. Each occurrence carries a
+mechanism and its evidence. The archetype listing of a selector and expansion
+from that selector to a concrete class feat have distinct witnesses. A fixed
+maximum printed feat level governs pool membership. The authored half-level
+rule affects prerequisite context. Reverse provider summaries declare omitted
+requirements and paginate before hydrating provider details. Route display and
+continuations continue to use these same facts in the CLI.
 
-The standalone feat browser reads one ordered page for Any level, an exact
-level, or the explicit unlisted group. Class, native ancestry, versatile
-heritage, and archetype use the same browser contract. Membership and
-printed or offered level are selected before the service hydrates the page's
-prerequisites and evidence. A continuation can extend a group without repeating
-its heading. Advancement choices use the class slot's maximum level for Search.
-Structured browsing returns complete ordered directory groups per category. The
-ancestry directory reports exact heritage counts, and the selected ancestry's
-family read carries the heritage record identities. Mixed subject search
-retains its separate continuation.
+A family read advertises the exact pool IDs and the meaning of its level groups.
+Class and native ancestry groups use printed levels and preserve unavailable
+levels. Versatile heritage pools carry their trait key, level groups, and checked
+access source together. Archetypes use offered levels. A class advancement slot
+instead opens Search with the slot's maximum level. **Any level** loads a bounded
+first page of offered-level groups using one partition of the offer set per
+window and hydration of the selected rows. Each level retains its own continuation.
+Browser section layout, disclosure state, and navigation remain in the frontend.
+Structured browsing returns complete ordered directory groups per
+category. The ancestry directory reports exact heritage counts, and the selected
+ancestry's family read carries the heritage record identities. Mixed subject
+search retains its separate continuation.
 
 `BuildArtifactOptions` composes source paths, locale, selected profile configurations, batching/reuse and output paths.
 `CapturedBuildInputs` owns those options, the source capture and verified supplement

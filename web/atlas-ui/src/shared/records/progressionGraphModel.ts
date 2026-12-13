@@ -56,6 +56,7 @@ export type GraphChoice = {
       group?: ProgressionRequirementView;
       witness: string;
       requirementLabel: string;
+      qualified?: boolean;
     }
   | {
       kind: "access";
@@ -303,6 +304,7 @@ function prerequisiteChoice(
   entry: ProgressionRequirementView,
   kind: "prerequisite" | "dependent",
   group?: ProgressionRequirementView,
+  qualified?: boolean,
 ): GraphChoice {
   const owner = graphItemId(item)!;
   const witness = witnessId(owner, entry.path);
@@ -316,6 +318,7 @@ function prerequisiteChoice(
     group,
     witness,
     requirementLabel: entry.label + (entry.link_suffix ?? ""),
+    qualified,
   };
 }
 
@@ -336,7 +339,15 @@ function* dependentChoices(source: string, entry: ProgressionEntryView) {
           node.navigation &&
           recordId(node.navigation) === source))
     ) {
-      yield prerequisiteChoice(item, clause, node, "dependent", group);
+      yield prerequisiteChoice(
+        item,
+        clause,
+        node,
+        "dependent",
+        group,
+        requirementSubject(node) !== source ||
+          (node.kind === "record" && !!node.link_suffix),
+      );
     }
     for (const child of node.children) yield* visit(child, clause);
   }

@@ -142,6 +142,21 @@ fn text_and_json_keep_alternative_requirements_and_record_get_handoffs() {
     let data = successful_data(&fixture.run(&[&args[..], &["--json"]].concat()));
     let requirements = &data["result"]["prerequisites"][0]["children"];
     assert_eq!(requirements[0]["kind"], "any_of");
+    assert_eq!(requirements[1]["label"], "Trained in Medicine");
+    assert_eq!(
+        requirements[1]["fact"],
+        json!({
+            "kind": "proficiency",
+            "subject": { "kind": "skill", "name": "Medicine" },
+            "minimum": "trained",
+            "rank_label": "Trained"
+        })
+    );
+    assert!(requirements[1].get("subject_key").is_none());
+    assert_eq!(
+        requirements[0]["children"][0]["fact"]["record_key"],
+        BATTLE_MEDICINE
+    );
     let link = &requirements[0]["children"][0]["navigation"];
     assert_eq!(link["record_key"], BATTLE_MEDICINE);
     let navigation = link.to_string();

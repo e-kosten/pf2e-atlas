@@ -180,6 +180,13 @@ impl AtlasRetrievalService {
         Ok(self.index.feat_access_from(key)?)
     }
 
+    pub fn feat_access_from_keys(
+        &self,
+        keys: &[RecordKey],
+    ) -> Result<Vec<atlas_index::IndexedFeatAccess>, SearchError> {
+        Ok(self.index.feat_access_from_keys(keys)?)
+    }
+
     pub fn feat_access_to(
         &self,
         keys: &[RecordKey],

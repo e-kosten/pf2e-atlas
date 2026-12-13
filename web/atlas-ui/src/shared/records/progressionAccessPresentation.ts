@@ -1,5 +1,6 @@
 import type {
   ProgressionAccessOccurrenceView,
+  ProgressionPathAccessView,
   ProgressionSelectorView,
 } from "../../generated/atlas";
 
@@ -25,4 +26,16 @@ export function selectorFacts(selector: ProgressionSelectorView): string[] {
 
 export function selectorSummary(selector: ProgressionSelectorView): string[] {
   return [...selectorFacts(selector), ...selector.authored_notes];
+}
+
+export function accessRouteNotes(route: ProgressionPathAccessView): readonly string[] {
+  const selector = accessSelector(route.occurrence);
+  if (selector) return selectorSummary(selector);
+  const mechanism = route.occurrence?.mechanism;
+  if (mechanism?.kind !== "declared_grant") return route.notes ?? [];
+  const { condition } = mechanism;
+  if (!condition) return [];
+  return condition.kind === "skill_rank"
+    ? [`Requires ${condition.minimum} in ${condition.skill}`]
+    : ["Additional conditions apply"];
 }

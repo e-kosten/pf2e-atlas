@@ -43,8 +43,12 @@ fn multiclass(owner: RecordKey, class: &RecordKey, maximum: Option<u8>) -> FeatA
     }
 }
 
-fn reverse_provider_fixture(
-    extra_offers: Vec<FeatAccess>,
+fn reverse_provider_fixture() -> (AtlasRetrievalService, FixtureArtifact, Vec<FeatAccess>) {
+    reverse_provider_fixture_with_extra_levels([])
+}
+
+fn reverse_provider_fixture_with_extra_levels(
+    extra: impl IntoIterator<Item = u8>,
 ) -> (AtlasRetrievalService, FixtureArtifact, Vec<FeatAccess>) {
     let bard = CLASSES.iter().find(|class| class.slug == "bard").unwrap();
     let class_key = key(&format!("classes:{}", bard.id));
@@ -198,6 +202,19 @@ fn reverse_provider_fixture(
                 },
             },
         });
+    }
+    let listing = offers.last().unwrap().clone();
+    for extra in extra {
+        let mut route = listing.clone();
+        let AccessMechanism::ArchetypeFeat {
+            level, evidence, ..
+        } = &mut route.mechanism
+        else {
+            unreachable!();
+        };
+        *level = extra;
+        evidence.path = format!("/offer/level-{extra}");
+        offers.push(route);
     }
     let workspace = atlas_runtime::Workspace::at(fixture.path()).unwrap();
     let write = workspace
@@ -554,5 +571,61 @@ fn grouped_offers_keep_each_listing_witness_and_the_separate_selector_source() {
                 .iter()
                 .any(|route| route.occurrence.as_ref() == Some(occurrence))
         );
+    }
+}
+
+#[test]
+fn archetype_group_read_matches_the_single_level_contract() {
+    let (reader, _fixture, _) = reverse_provider_fixture();
+    let owner = key(DEDICATION);
+    let summary = reader
+        .get_records(GetRecordsRequest {
+            record_keys: std::slice::from_ref(&owner),
+        })
+        .unwrap()
+        .records
+        .remove(0);
+    let first = archetype_feat_groups(&reader, &summary, None).unwrap();
+    assert_eq!(first.after_level, None);
+    assert_eq!(first.next_after_level, None);
+    assert_eq!(first.groups.len(), 1);
+    assert_eq!(
+        first.groups[0].pool,
+        ProgressionPoolId::ArchetypeFeatLevel { level: 4 }
+    );
+    assert_eq!(
+        first.groups[0].page,
+        archetype_feat_level_page(&reader, &summary, 4, 0).unwrap()
+    );
+    assert!(archetype_feat_groups(&reader, &summary, Some(3)).is_err());
+    assert!(
+        archetype_feat_groups(&reader, &summary, Some(4))
+            .unwrap()
+            .groups
+            .is_empty()
+    );
+}
+
+#[test]
+fn archetype_group_continuation_is_independent_of_each_level_page() {
+    let (reader, _fixture, _) = reverse_provider_fixture_with_extra_levels(5..=26);
+    let owner = key(DEDICATION);
+    let summary = reader
+        .get_records(GetRecordsRequest {
+            record_keys: std::slice::from_ref(&owner),
+        })
+        .unwrap()
+        .records
+        .remove(0);
+    let first = archetype_feat_groups(&reader, &summary, None).unwrap();
+    let last = archetype_feat_groups(&reader, &summary, first.next_after_level).unwrap();
+    assert_eq!(first.groups.len(), ARCHETYPE_GROUP_WINDOW);
+    assert_eq!(first.next_after_level, Some(23));
+    assert_eq!(last.after_level, Some(23));
+    assert_eq!(last.next_after_level, None);
+    for (level, group) in (4..=26).zip(first.groups.into_iter().chain(last.groups)) {
+        assert_eq!(group.pool, ProgressionPoolId::ArchetypeFeatLevel { level });
+        assert_eq!(group.page.entries.len(), 1);
+        assert_eq!(group.page.next_offset, None);
     }
 }

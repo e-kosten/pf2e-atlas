@@ -96,6 +96,21 @@ impl SqliteIndexReader {
         read(self.native()?, "s.key=?", &[&key.to_string()])
     }
 
+    pub fn feat_access_from_keys(
+        &self,
+        keys: &[RecordKey],
+    ) -> Result<Vec<IndexedFeatAccess>, IndexError> {
+        if keys.is_empty() {
+            return Ok(Vec::new());
+        }
+        self.count_statement();
+        read(
+            self.native()?,
+            "e.source_record_id IN (SELECT r.record_id FROM records r WHERE r.key IN (SELECT value FROM json_each(?)))",
+            &[&serde_json::to_string(keys)?],
+        )
+    }
+
     pub fn feat_access_to(&self, keys: &[RecordKey]) -> Result<Vec<IndexedFeatAccess>, IndexError> {
         if keys.is_empty() {
             return Ok(Vec::new());

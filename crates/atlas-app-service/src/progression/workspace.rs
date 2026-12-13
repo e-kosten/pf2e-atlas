@@ -527,6 +527,7 @@ fn accumulate_requirement<'a>(
             label: label.clone(),
             level: None,
             navigation: None,
+            fact: node.fact,
         });
         candidate.linked_record = node.target.clone();
         candidate

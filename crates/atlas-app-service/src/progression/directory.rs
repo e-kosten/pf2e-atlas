@@ -3,8 +3,9 @@ use crate::AppServiceResult;
 use crate::presentation::{class_reader, reference_profiles};
 use atlas_app_model::{
     ProgressionBrowseCategory, ProgressionDirectoryEntryView, ProgressionDirectoryGroupView,
-    ProgressionFamilyView, ProgressionHeritageAccessView, RecordBodyView, RecordNavigationView,
+    ProgressionFamilyView, RecordBodyView, RecordNavigationView,
 };
+use atlas_app_model::{ProgressionFeatPoolView, ProgressionPoolId, ProgressionPoolLevelKind};
 use atlas_domain::{
     QueryExpression, QueryLiteral, QueryPredicate, QuerySetMatch, RecordKey, SourceRecordSummary,
 };
@@ -261,9 +262,18 @@ pub(super) fn family(
                 .filter(|entry| entry.parent.as_ref() == Some(key))
                 .map(|entry| entry.key)
                 .collect::<Vec<_>>();
+            let feat_levels = retrieval.native_ancestry_feat_levels(key)?;
+            let feat_pool = feat_pool(
+                key.to_string(),
+                "Ancestry feats",
+                ProgressionPoolLevelKind::Printed,
+                feat_levels
+                    .iter()
+                    .map(|&level| ProgressionPoolId::NativeAncestryFeatLevel { level }),
+            );
             Ok(ProgressionFamilyView::Ancestry {
                 choices: nodes(retrieval, &choices)?,
-                feat_levels: retrieval.native_ancestry_feat_levels(key)?,
+                feat_pool,
             })
         }
         Some("heritage") => {
@@ -277,31 +287,39 @@ pub(super) fn family(
             } else {
                 None
             };
-            let access_evidence = if versatile {
-                retrieval
-                    .read_progression(key)?
-                    .iter()
-                    .flat_map(|record| &record.ancestry_access)
-                    .map(|access| {
-                        Ok(ProgressionHeritageAccessView {
-                            trait_key: access.trait_key.clone(),
-                            feat_levels: retrieval.ancestry_feat_pool_levels(&access.trait_key)?,
-                            source: access::source_evidence(
-                                retrieval,
-                                &access.locator,
-                                "Feat access source",
-                                None,
-                            ),
-                        })
-                    })
-                    .collect::<AppServiceResult<Vec<_>>>()?
-            } else {
-                Vec::new()
-            };
+            let mut feat_pools = Vec::new();
+            if versatile && let Some(progression) = retrieval.read_progression(key)? {
+                for access in progression.ancestry_access {
+                    let trait_key = &access.trait_key;
+                    let levels = retrieval.ancestry_feat_pool_levels(trait_key)?;
+                    if levels.is_empty() {
+                        continue;
+                    }
+                    let label = retrieval.trait_label(trait_key).unwrap_or(trait_key);
+                    let mut pool = feat_pool(
+                        trait_key.clone(),
+                        label,
+                        ProgressionPoolLevelKind::Printed,
+                        levels
+                            .into_iter()
+                            .map(|level| ProgressionPoolId::HeritageFeatLevel {
+                                trait_key: trait_key.clone(),
+                                level,
+                            }),
+                    );
+                    pool.source = Some(access::source_evidence(
+                        retrieval,
+                        &access.locator,
+                        "Feat access source",
+                        None,
+                    ));
+                    feat_pools.push(pool);
+                }
+            }
             Ok(ProgressionFamilyView::Heritage {
                 parent,
                 versatile,
-                access_evidence,
+                feat_pools,
             })
         }
         _ if is_archetype(record) => {
@@ -310,8 +328,16 @@ pub(super) fn family(
                 .map(|route| route.fact.mechanism.level())
                 .collect::<BTreeSet<_>>()
                 .into_iter()
-                .collect();
-            Ok(ProgressionFamilyView::Archetype { offered_levels })
+                .collect::<Vec<_>>();
+            let feat_pool = feat_pool(
+                key.to_string(),
+                "Archetype feats",
+                ProgressionPoolLevelKind::Offered,
+                offered_levels
+                    .iter()
+                    .map(|&level| ProgressionPoolId::ArchetypeFeatLevel { level }),
+            );
+            Ok(ProgressionFamilyView::Archetype { feat_pool })
         }
         _ => Ok(ProgressionFamilyView::Other),
     }
@@ -369,10 +395,33 @@ fn class_family(
         .into_iter()
         .map(|key| key.to_string())
         .collect();
+    let feat_pool = feat_pool(
+        key.to_string(),
+        "Class feats",
+        ProgressionPoolLevelKind::Printed,
+        feat_levels
+            .iter()
+            .map(|&level| ProgressionPoolId::ClassFeatLevel { level }),
+    );
     Ok(ProgressionFamilyView::Class {
         advancement: Box::new(profile.advancement),
         journal,
-        feat_levels,
+        feat_pool,
         explorable_features,
     })
+}
+
+fn feat_pool(
+    key: String,
+    label: &str,
+    level_kind: ProgressionPoolLevelKind,
+    groups: impl Iterator<Item = ProgressionPoolId>,
+) -> ProgressionFeatPoolView {
+    ProgressionFeatPoolView {
+        key,
+        label: label.to_string(),
+        level_kind,
+        groups: groups.collect(),
+        source: None,
+    }
 }

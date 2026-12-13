@@ -217,6 +217,12 @@ previews link to the first page of the corresponding connection routes. Those
 routes cover access, grants, and named-record connections. Follow the requirement
 command for the full prerequisite tree or the witnesses for qualified dependents.
 
+In JSON, access rows include structured occurrences with directed endpoints,
+mechanisms and evidence. A multiclass selector distinguishes its printed feat
+cap from its prerequisite-level rule. Prerequisite leaves include a structured
+fact and source location alongside the readable label. Opaque occurrence and
+subject identities belong to the returned reference generation.
+
 Use an exact unambiguous name or a canonical record key. On a page with more
 results, run the printed continuation or execute that page's JSON `next_args`
 array. The command keeps the resolved key, workspace, direction, pool or access
