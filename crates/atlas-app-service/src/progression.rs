@@ -3,6 +3,8 @@ mod directory;
 mod graph;
 mod occurrence;
 mod qualification;
+#[cfg(test)]
+mod qualification_audit;
 mod requirement_facts;
 mod workspace;
 

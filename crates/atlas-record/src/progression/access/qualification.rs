@@ -5,29 +5,19 @@ use atlas_domain::RecordKey;
 
 pub const LOREMASTER: &str = "feats-srd:lyD6eXl4wc7Pq61q";
 const ENIGMA: &str = "classfeatures:4ripp6EfdVpS0d60";
-const INVENTOR_DEDICATION: &str = "feats-srd:JIpjpZ8VneQomkZw";
-const PEERLESS_INVENTOR: &str = "classfeatures:JH6um0St37UrjLNG";
-const THREE_CLEAR_BREATHS: &str = "feats-srd:FFHNGhVapUycx3f5";
-const RAGING_INTIMIDATION: &str = "feats-srd:XseJI9XhKNtZN8pv";
-
 #[derive(Debug, PartialEq, Eq)]
 pub enum AuthoredPrerequisiteRule {
     Applies,
     Waived,
+    WaiveTraining(String),
     WaiveMuse(&'static str),
 }
 
-pub fn describes_grant_prerequisites(provider: &str) -> bool {
-    matches!(
-        provider,
-        INVENTOR_DEDICATION | PEERLESS_INVENTOR | THREE_CLEAR_BREATHS | RAGING_INTIMIDATION
-    )
-}
-
-/// Only interpret reviewed wording on the reviewed provider and target or exact journal scope.
 pub fn authored_prerequisite_rule(
     record: &SourceBackedRecord,
     target: &RecordKey,
+    name: &str,
+    declaration: Option<&str>,
     additional_loremaster_feat: bool,
 ) -> Option<(AuthoredPrerequisiteRule, SourceContentLocator)> {
     let locator = SourceContentLocator {
@@ -35,36 +25,314 @@ pub fn authored_prerequisite_rule(
         owners: Vec::new(),
         field: DESCRIPTION.into(),
     };
-    let description = record.authored_content_at(&locator);
-    let text = description.value()?;
-    let rule = match (record.key().to_string().as_str(), target.to_string().as_str()) {
-        (INVENTOR_DEDICATION, "feats-srd:XR95taODq1sq82Du")
-            if text.contains("You gain the @UUID[Compendium.pf2e.feats-srd.Item.Inventor] skill feat, even if you don't meet the skill feat's requirements.") =>
-        {
-            AuthoredPrerequisiteRule::Waived
+    let text = record.authored_content_at(&locator).value()?;
+    // A scoped exception for a journal pool, not a waiver on every grant.
+    if record.key().to_string()==LOREMASTER && additional_loremaster_feat
+        && text.contains("You can take feats in the loremaster's additional feats entry even if you don't meet the @UUID[Compendium.pf2e.classfeatures.Item.Enigma]{Enigma Muse} prerequisite.") {
+        return Some((AuthoredPrerequisiteRule::WaiveMuse(ENIGMA),locator));
+    }
+    if target.pack().as_str() != "feats-srd" || name.is_empty() {
+        return None;
+    }
+    if !unique_declaration(record, target, name, declaration?) {
+        return None;
+    }
+    let html = scraper::Html::parse_fragment(text);
+    let mut recognized = None;
+    for paragraph in html.select(&scraper::Selector::parse("p").ok()?) {
+        let raw = paragraph.text().collect::<String>();
+        let Some(rule) = grant_clause(&raw, name) else {
+            continue;
+        };
+        if recognized.as_ref().is_some_and(|prior| prior != &rule) {
+            return None;
         }
-        (PEERLESS_INVENTOR, "feats-srd:XR95taODq1sq82Du")
-            if text.contains("You gain the @UUID[Compendium.pf2e.feats-srd.Item.Inventor] skill feat, even if you don't meet its prerequisites.") =>
-        {
-            AuthoredPrerequisiteRule::Waived
-        }
-        (THREE_CLEAR_BREATHS, "feats-srd:aJUXbe9HJVvv0Mxa" | "feats-srd:I0BhPWqYf1bbzEYg" | "feats-srd:N8Xz5fuW6o7GW124")
-            if text.contains("You gain the @UUID[Compendium.pf2e.feats-srd.Item.Breath Control], @UUID[Compendium.pf2e.feats-srd.Item.Diehard], and @UUID[Compendium.pf2e.feats-srd.Item.Fast Recovery] feats. You must meet the prerequisites for these feats as normal.") =>
-        {
-            AuthoredPrerequisiteRule::Applies
-        }
-        (RAGING_INTIMIDATION, "feats-srd:xQMz6eDgX75WX2ce" | "feats-srd:mZttsiWl1ql5NvrH")
-            if text.contains("As soon as you meet the prerequisites for the skill feats @UUID[Compendium.pf2e.feats-srd.Item.Intimidating Glare] and Scare to Death, you gain these feats.") =>
-        {
-            AuthoredPrerequisiteRule::Applies
-        }
-        (LOREMASTER, _)
-            if additional_loremaster_feat
-                && text.contains("You can take feats in the loremaster's additional feats entry even if you don't meet the @UUID[Compendium.pf2e.classfeatures.Item.Enigma]{Enigma Muse} prerequisite.") =>
-        {
-            AuthoredPrerequisiteRule::WaiveMuse(ENIGMA)
-        }
-        _ => return None,
+        recognized = Some(rule);
+    }
+    recognized.map(|rule| (rule, locator))
+}
+
+/// Prose names are scoped to a single literal grant for this record. The
+/// declaration has already resolved to the supplied target on this occurrence.
+fn unique_declaration(
+    record: &SourceBackedRecord,
+    target: &RecordKey,
+    name: &str,
+    field: &str,
+) -> bool {
+    use crate::source_record::SourceNodeView;
+    use atlas_foundry_model::{RuleSource, SourceContext};
+    let SourceNodeView::Item(item) = SourceNodeView::from(record.source()) else {
+        return false;
     };
-    Some((rule, locator))
+    let Some(rules) = item.rules().value() else {
+        return false;
+    };
+    let mut matching = rules.iter().enumerate().filter_map(|(index, rule)| {
+        if rule.key.as_value()?.as_str() != "GrantItem" {
+            return None;
+        }
+        let path = format!("/system/rules/{index}/uuid");
+        let RuleSource::GrantItem(grant) = rule
+            .interpret(SourceContext::new(record.key().to_string(), "grant", &path))
+            .ok()?
+        else {
+            return None;
+        };
+        let id = grant
+            .uuid
+            .as_value()?
+            .strip_prefix("Compendium.pf2e.feats-srd.Item.")?;
+        (id == name || id == target.id().as_str()).then_some(path)
+    });
+    matching.next().as_deref() == Some(field) && matching.next().is_none()
+}
+
+/// Keep references atomic while splitting sentences. Match a whole member of
+/// the grammatical grant list, never another mention elsewhere in the rule.
+fn grant_clause(text: &str, name: &str) -> Option<AuthoredPrerequisiteRule> {
+    let mut plain = String::new();
+    let mut rest = text;
+    while let Some((before, reference)) = rest.split_once("@UUID[") {
+        let (uuid, after) = reference.split_once(']')?;
+        plain.push_str(before);
+        plain.push_str(
+            uuid.strip_prefix("Compendium.pf2e.feats-srd.Item.")
+                .unwrap_or("…"),
+        );
+        rest = if let Some(label) = after.strip_prefix('{') {
+            label.split_once('}')?.1
+        } else {
+            after
+        };
+    }
+    plain.push_str(rest);
+    let normalized = plain.replace('’', "'").to_lowercase();
+    let name = name.to_lowercase();
+    let contains_target = |list: &str| {
+        let list = list
+            .trim()
+            .trim_start_matches("the ")
+            .trim_start_matches("skill feats ");
+        let list = [
+            " skill feat",
+            " general feat",
+            " general feats",
+            " skill feats",
+            " feat",
+            " feats",
+        ]
+        .into_iter()
+        .find_map(|suffix| list.strip_suffix(suffix))
+        .unwrap_or(list);
+        list.split([','])
+            .flat_map(|group| group.split(" and "))
+            .any(|member| member.trim().trim_start_matches("and ") == name)
+    };
+    let mut result = None;
+    for sentence in normalized.split(". ") {
+        let sentence = sentence.trim().trim_end_matches('.');
+        if let Some(clause) = sentence.strip_prefix("as soon as you meet the prerequisites for ")
+            && let Some((targets, then)) = clause.split_once(", ")
+            && matches!(
+                then,
+                "you gain these feats" | "you gain those feats" | "you gain the feat"
+            )
+            && contains_target(targets)
+        {
+            return Some(AuthoredPrerequisiteRule::Applies);
+        }
+        if sentence == "you must meet the prerequisites for these feats as normal"
+            && result == Some(true)
+        {
+            return Some(AuthoredPrerequisiteRule::Applies);
+        }
+        result = None;
+        let sentence = sentence.strip_prefix("additionally, ").unwrap_or(sentence);
+        let Some(grant) = sentence
+            .strip_prefix("you gain ")
+            .or_else(|| sentence.strip_prefix("you also gain "))
+        else {
+            continue;
+        };
+        if let Some(targets) = grant.strip_suffix(" without needing to meet its prerequisites")
+            && contains_target(targets)
+        {
+            return Some(AuthoredPrerequisiteRule::Waived);
+        }
+        if let Some((targets, clause)) = grant
+            .split_once(" even if you")
+            .map(|(targets, clause)| (targets, clause.trim_start()))
+        {
+            let targets = targets
+                .trim_end_matches(',')
+                .trim_end_matches(" as bonus feats")
+                .trim_end_matches(" as a bonus feat");
+            if !contains_target(targets) {
+                continue;
+            }
+            let clause = clause.split(',').next()?;
+            if clause == "would not normally qualify" {
+                return Some(AuthoredPrerequisiteRule::Waived);
+            }
+            if let Some(skill) = clause
+                .strip_prefix("aren't trained in ")
+                .or_else(|| clause.strip_prefix("'re not trained in "))
+                && let Some(super::super::ProficiencySubject::Skill { name }) =
+                    super::super::subjects::named_skill(skill)
+            {
+                return Some(AuthoredPrerequisiteRule::WaiveTraining(name));
+            }
+            let Some(waiver) = clause
+                .strip_prefix("don't meet ")
+                .or_else(|| clause.strip_prefix("do not meet "))
+            else {
+                continue;
+            };
+            if matches!(
+                waiver,
+                "the prerequisites"
+                    | "its prerequisites"
+                    | "the prerequisites for it"
+                    | "that feat's prerequisites"
+                    | "the skill feat's requirements"
+            ) {
+                return Some(AuthoredPrerequisiteRule::Waived);
+            }
+        }
+        result = Some(contains_target(grant));
+    }
+    None
+}
+
+/// Verify that a grant is inside the authored branch, before resolving its
+/// reference to an exact passage in the selected generation.
+pub fn authored_branch(record: &SourceBackedRecord, reason: &str, target: &str) -> bool {
+    let heading = match reason {
+        "evolution_branch" => "Evolution",
+        "enhancement_branch" => "Enhancement",
+        _ => return false,
+    };
+    let locator = SourceContentLocator {
+        record: record.key().clone(),
+        owners: Vec::new(),
+        field: DESCRIPTION.into(),
+    };
+    let Some(text) = record.authored_content_at(&locator).value() else {
+        return false;
+    };
+    let html = scraper::Html::parse_fragment(text);
+    let prefix = format!("You gain the @UUID[Compendium.pf2e.actionspf2e.Item.{target}]");
+    let Ok(blocks) = scraper::Selector::parse("li, p") else {
+        return false;
+    };
+    html.select(&blocks)
+        .filter(|block| {
+            let raw = block.text().collect::<String>();
+            raw.starts_with(heading) && raw.contains(&prefix)
+        })
+        .count()
+        == 1
+}
+
+/// Intrinsic background training is part of the same background package.
+/// A selected branch can also explicitly establish training before awarding
+/// the feat. Never use the order of ActiveEffectLike and GrantItem rules.
+pub fn training_at_grant(
+    record: &SourceBackedRecord,
+    field: &str,
+    target: &str,
+    branch: Option<&str>,
+) -> Vec<super::super::FixedSkillGrant> {
+    use super::super::{
+        FixedSkillGrant, ProficiencyRank, fixed_skill_grants, subjects::named_skill,
+    };
+    use crate::source_record::{ItemSourceView, SourceNodeView};
+    if !matches!(
+        SourceNodeView::from(record.source()),
+        SourceNodeView::Item(ItemSourceView::BackgroundSource(_))
+    ) {
+        return vec![];
+    }
+    if crate::source_record::declares_feature_at(record, field) {
+        return fixed_skill_grants(record)
+            .into_iter()
+            .filter(|grant| grant.field.starts_with("/system/trainedSkills/"))
+            .collect();
+    }
+    let Some(choice) = branch else { return vec![] };
+    let locator = SourceContentLocator {
+        record: record.key().clone(),
+        owners: vec![],
+        field: DESCRIPTION.into(),
+    };
+    let Some(text) = record.authored_content_at(&locator).value() else {
+        return vec![];
+    };
+    let html = scraper::Html::parse_fragment(text);
+    let (Ok(label), Ok(paragraphs)) = (
+        scraper::Selector::parse("strong"),
+        scraper::Selector::parse("p"),
+    ) else {
+        return vec![];
+    };
+    let award = format!("You gain the @UUID[Compendium.pf2e.feats-srd.Item.{target}] skill feat.");
+    let mut grants = html
+        .select(&paragraphs)
+        .filter_map(|paragraph| {
+            let title = paragraph.select(&label).next()?.text().collect::<String>();
+            if !title.eq_ignore_ascii_case(choice) {
+                return None;
+            }
+            let raw = paragraph.text().collect::<String>().replace('’', "'");
+            let before = raw.strip_suffix(&award)?.trim_end().strip_suffix('.')?;
+            let (preceding, training) = before.rsplit_once("You're trained in the ")?;
+            if !preceding.is_empty() && !preceding.ends_with(". ") && !preceding.ends_with(".\" ") {
+                return None;
+            }
+            let (skill, _) = training.split_once(" skill and the ")?;
+            Some(FixedSkillGrant {
+                field: DESCRIPTION.into(),
+                subject: named_skill(skill)?,
+                rank: ProficiencyRank::Trained,
+            })
+        })
+        .collect::<Vec<_>>();
+    if grants.len() != 1 {
+        grants.clear();
+    }
+    grants
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn each_clause_applies_only_to_its_own_list() {
+        let text = "You gain the @UUID[Compendium.pf2e.feats-srd.Item.Fleet] and @UUID[Compendium.pf2e.feats-srd.Item.Fast Recovery] general feats, even if you don't meet the prerequisites. Additionally, you gain the Fleet Foot feat.";
+        assert_eq!(
+            grant_clause(text, "Fast Recovery"),
+            Some(AuthoredPrerequisiteRule::Waived)
+        );
+        assert_eq!(
+            grant_clause(text, "Fleet"),
+            Some(AuthoredPrerequisiteRule::Waived)
+        );
+        assert_eq!(grant_clause(text, "Fleet Foot"), None);
+        assert_eq!(grant_clause(text, "Recovery"), None);
+        assert_eq!(
+            grant_clause(
+                "You gain Quick Squeeze even if you're not trained in Acrobatics.",
+                "Quick Squeeze"
+            ),
+            Some(AuthoredPrerequisiteRule::WaiveTraining("Acrobatics".into()))
+        );
+        assert_eq!(
+            grant_clause(
+                "If you are a wizard, you gain Fleet even if you don't meet its prerequisites.",
+                "Fleet"
+            ),
+            None
+        );
+    }
 }

@@ -207,7 +207,15 @@ apply, and any additional requirements for using that route. The app service
 projects these facts after page selection and preserves Boolean grouping, exact
 source witnesses, and unresolved coverage. It checks explicitly authored waivers
 against the exact grant or journal offer. A declared grant's timing and condition
-come from the checked rule. List access rows, Graph edges, and CLI access text
+come from the checked rule. The record layer interprets grouped predicates,
+exact comparisons, choice producers and explicit prerequisite clauses. The
+service checks what those facts establish at grant time. An alternative must
+hold across every branch before it can discharge a prerequisite. A provider's
+ordinary prerequisites supply a separate proof only at immediate normal entry.
+For example, Three Clear Breaths already requires the Constitution score needed
+for Fast Recovery. A later grant cannot assume that score still holds.
+
+List access rows, Graph edges, and CLI access text
 share this projection. The destination's prerequisite and provider reads remain
 independent of character eligibility.
 

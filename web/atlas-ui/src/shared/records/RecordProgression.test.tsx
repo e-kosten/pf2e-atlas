@@ -890,7 +890,11 @@ it("shows acquisition routes for a nested requirement from an access pool page",
                     printed_level: 4,
                     qualification: {
                       prerequisite_policy: "applies",
-                      additional_requirements: routeRequirements,
+                      additional_requirements: [],
+                      route_requirements: {
+                        kind: "incomplete",
+                        requirements: routeRequirements,
+                      },
                       complete: false,
                     },
                   },
@@ -927,7 +931,7 @@ it("shows acquisition routes for a nested requirement from an access pool page",
     "a familiar or another companion",
   );
   expect(screen.queryByText("Expert in Crafting")).not.toBeInTheDocument();
-  expect(screen.getByText("Some prerequisites are unverified")).toBeVisible();
+  expect(screen.queryByText(/unverified/i)).not.toBeInTheDocument();
   fireEvent.click(acquisition);
   expect(await screen.findByRole("link", { name: "Familiar training" })).toBeVisible();
 });

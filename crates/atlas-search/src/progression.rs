@@ -108,6 +108,16 @@ impl AtlasRetrievalService {
         Ok(self.index.class_feat_providers(key)?)
     }
 
+    pub fn progression_grant_sources(
+        &self,
+        keys: &[RecordKey],
+    ) -> Result<
+        BTreeMap<RecordKey, Arc<atlas_record::source_record::SourceBackedRecord>>,
+        SearchError,
+    > {
+        Ok(self.index.progression_grant_sources(keys)?)
+    }
+
     pub fn progression_class_feat_levels(&self, key: &RecordKey) -> Result<Vec<u64>, SearchError> {
         Ok(self.index.progression_class_feat_levels(key)?)
     }

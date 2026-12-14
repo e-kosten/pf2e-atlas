@@ -20,6 +20,7 @@ import {
   accessRouteNotes,
   accessSelector,
   qualificationNotes,
+  routeRequirements,
   qualificationSource,
 } from "./progressionAccessPresentation";
 import { accessLabel } from "./progressionGraphPresentation";
@@ -152,6 +153,9 @@ export function ProgressionConnectionDetails({
                   const selectorLevel =
                     selector?.selector_level ?? route.selector_level;
                   const qualification = route.occurrence?.qualification;
+                  const additional = qualification
+                    ? routeRequirements(qualification, true)
+                    : [];
                   const source =
                     route.occurrence && qualificationSource(route.occurrence);
                   const description =
@@ -188,13 +192,24 @@ export function ProgressionConnectionDetails({
                       ))}
                       {qualification && (
                         <>
-                          {qualification.additional_requirements.length > 0 && (
+                          {additional.length > 0 && (
                             <>
                               <div className="progression-graph__meta">
                                 Also requires
                               </div>
                               <AccessRequirements
-                                requirements={qualification.additional_requirements}
+                                requirements={additional}
+                                onReference={onReference}
+                              />
+                            </>
+                          )}
+                          {qualification.normal_entry?.kind === "required" && (
+                            <>
+                              <div className="progression-graph__meta">
+                                If you take {from.label} normally, also requires
+                              </div>
+                              <AccessRequirements
+                                requirements={qualification.normal_entry.requirements}
                                 onReference={onReference}
                               />
                             </>

@@ -1940,3 +1940,77 @@ fn nested_requirement_nodes_share_the_published_paths_and_alternative_context() 
             .collect::<Vec<_>>()
     );
 }
+
+#[test]
+fn grant_predicate_keeps_exact_rank_branch_scope_and_timing() {
+    use DeclaredGrantCondition as Gate;
+    let provider = record(
+        "backgrounds",
+        json!({
+            "_id":"FirstBackground1","name":"House","type":"background","system":{
+                "description":{"value":"<p><strong>Surtova</strong>: Your motto is \"Family.\" You're trained in the Deception skill and the Politics Lore skill. You gain the @UUID[Compendium.pf2e.feats-srd.Item.Charming Liar] skill feat.</p>"},
+                "rules":[
+                    {"key":"ChoiceSet","flag":"house","rollOption":"house","choices":[{"label":"Surtova","value":"surtova"}]},
+                    {"key":"GrantItem","uuid":"Compendium.pf2e.feats-srd.Item.Charming Liar","predicate":["house:surtova"]},
+                    {"key":"GrantItem","uuid":"Compendium.pf2e.feats-srd.Item.Other","predicate":["house:missing"]},
+                    {"key":"GrantItem","uuid":"Compendium.pf2e.feats-srd.Item.Scare to Death","reevaluateOnUpdate":true,"predicate":["skill:intimidation:rank:4"]},
+                    {"key":"GrantItem","uuid":"Compendium.pf2e.feats-srd.Item.Other","predicate":[{"or":[{"gte":["skill:society:rank",1]},{"not":"class:wizard"}]}]},
+                    {"key":"GrantItem","uuid":"Compendium.pf2e.feats-srd.Item.Other","predicate":[{"gte":["skill:society:rank",1],"extra":true}]}
+                ]
+            }
+        }),
+    );
+    let check = |index| {
+        declared_grant_condition(&provider, &format!("/system/rules/{index}/uuid")).unwrap()
+    };
+    let selected = check(1);
+    assert_eq!(selected.reevaluate_on_update, Some(false));
+    assert_eq!(
+        selected.condition,
+        Some(Gate::Option {
+            family: GrantOption::Choice,
+            value: "surtova".into(),
+            producer: Some(0)
+        })
+    );
+    let training = |branch| {
+        access::qualification::training_at_grant(
+            &provider,
+            "/system/rules/1/uuid",
+            "Charming Liar",
+            branch,
+        )
+    };
+    assert_eq!(
+        training(Some("surtova"))[0].subject,
+        ProficiencySubject::Skill {
+            name: "Deception".into()
+        }
+    );
+    assert!(training(Some("other")).is_empty());
+    assert!(training(None).is_empty());
+    assert!(matches!(check(2).condition, Some(Gate::Unsupported { .. })));
+    assert_eq!(check(3).reevaluate_on_update, Some(true));
+    assert!(matches!(
+        check(3).condition,
+        Some(Gate::SkillRank {
+            rank: ProficiencyRank::Legendary,
+            comparison: GrantComparison::Exact,
+            ..
+        })
+    ));
+    let Some(Gate::Any(arms)) = check(4).condition else {
+        panic!("lost alternative")
+    };
+    assert!(matches!(
+        arms.as_slice(),
+        [
+            Gate::SkillRank {
+                comparison: GrantComparison::AtLeast,
+                ..
+            },
+            Gate::Not(_)
+        ]
+    ));
+    assert!(matches!(check(5).condition, Some(Gate::Unsupported { .. })));
+}

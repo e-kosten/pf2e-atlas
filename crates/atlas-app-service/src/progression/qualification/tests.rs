@@ -50,6 +50,19 @@ fn provider_premises_preserve_alternatives_and_stronger_thresholds() {
     let d = attribute("d", Wisdom, 2);
     let alt = requirement("alt", Kind::AnyOf, None, vec![a.clone(), b.clone()]);
     assert!(!proves(&alt, &a));
+    let stronger = requirement("both", Kind::AnyOf, None, vec![b.clone(), c.clone()]);
+    assert!(proves(&stronger, &alt));
+    assert!(proves(
+        &requirement("nested", Kind::AllOf, None, vec![stronger, d.clone()]),
+        &alt
+    ));
+    let unknown_arm = requirement(
+        "partial",
+        Kind::AnyOf,
+        None,
+        vec![c.clone(), requirement("?", Kind::Unresolved, None, vec![])],
+    );
+    assert!(!proves(&unknown_arm, &alt));
     assert!(!proves(&a, &c));
     assert!(proves(&c, &a));
     let tree = requirement("root", Kind::AllOf, None, vec![alt, d.clone()]);
@@ -66,6 +79,19 @@ fn provider_premises_preserve_alternatives_and_stronger_thresholds() {
         evidence: vec![],
         qualification: None,
     };
+    let same = std::slice::from_ref(&a);
+    let silent = qualify(&occurrence, same, same, None, None, (None, None), &[]);
+    assert_eq!(silent.normal_entry, Some(Residual::Covered));
+    assert!(matches!(
+        silent.route_requirements,
+        Some(Residual::Conditional { .. })
+    ));
+    assert_eq!(silent.prerequisite_policy, Policy::Unresolved);
+    assert!(!silent.complete);
+    assert_eq!(
+        serde_json::to_value(silent).unwrap()["normal_entry"]["kind"],
+        "covered"
+    );
     let retained = qualify(
         &occurrence,
         &[a],
@@ -73,9 +99,10 @@ fn provider_premises_preserve_alternatives_and_stronger_thresholds() {
         Some(&Authored::Applies),
         None,
         (None, None),
+        &[],
     );
     assert_eq!(retained.additional_requirements, [c]);
-    let unknown = qualify(&occurrence, &[], &[tree], None, None, (None, None));
+    let unknown = qualify(&occurrence, &[], &[tree], None, None, (None, None), &[]);
     assert!(occurrence.qualification.is_none());
     assert_eq!(unknown.prerequisite_policy, Policy::Unresolved);
     assert!(!unknown.complete);
@@ -87,6 +114,37 @@ fn provider_premises_preserve_alternatives_and_stronger_thresholds() {
         serde_json::to_value(occurrence).unwrap()["qualification"]["complete"],
         false
     );
+}
+
+#[test]
+fn nested_provider_skill_minima_must_agree_with_the_trigger() {
+    use atlas_app_model::ProgressionRank;
+    let expert = requirement(
+        "skill",
+        Kind::Proficiency,
+        Some(Fact::Proficiency {
+            subject: ProgressionProficiencySubjectView::Skill {
+                name: "Society".into(),
+            },
+            minimum: ProgressionRank::Expert,
+            rank_label: "Expert".into(),
+        }),
+        vec![],
+    );
+    let exact = Expression::SkillRank {
+        skill: "Society".into(),
+        rank: ProgressionRank::Trained,
+        comparison: Comparison::Exact,
+    };
+    let children = vec![expert, attribute("wis", ProgressionAttribute::Wisdom, 2)];
+    assert!(!predicate::permits_entry(
+        &exact,
+        &[requirement("all", Kind::AllOf, None, children.clone())]
+    ));
+    assert!(predicate::permits_entry(
+        &exact,
+        &[requirement("any", Kind::AnyOf, None, children)]
+    ));
 }
 
 #[test]
@@ -108,6 +166,7 @@ fn a_later_grant_rechecks_the_providers_old_requirements() {
         Some(&Authored::Applies),
         None,
         (Some(Timing::Rechecked), None),
+        &[],
     );
     assert_eq!(result.additional_requirements, [threshold]);
 }
@@ -144,11 +203,12 @@ fn a_muse_waiver_leaves_other_conditions_intact() {
         Some(&authored),
         Some(true),
         (None, None),
+        &[],
     );
     assert_eq!(additional.prerequisite_policy, Policy::Adjusted);
     assert_eq!(additional.waived_requirements, [enigma]);
     assert_eq!(additional.additional_requirements, [skill]);
-    let ordinary = qualify(&route, &[], &tree, None, Some(false), (None, None));
+    let ordinary = qualify(&route, &[], &tree, None, Some(false), (None, None), &[]);
     assert_eq!(ordinary.prerequisite_policy, Policy::Applies);
     assert_eq!(ordinary.additional_requirements, tree);
     let mut additional_route = route.clone();
@@ -370,6 +430,11 @@ fn waivers_retained_prerequisites_and_triggers_agree_on_existing_reads() {
         .qualification
         .as_deref()
         .unwrap();
+    assert_eq!(retained.normal_entry, Some(Residual::Covered));
+    assert!(matches!(
+        retained.route_requirements,
+        Some(Residual::Required { .. })
+    ));
     assert_eq!(retained.prerequisite_policy, Policy::Applies);
     assert!(retained.complete && retained.additional_requirements.is_empty());
     let incoming = grants("xQMz6eDgX75WX2ce", ProgressionPathDirection::Incoming);

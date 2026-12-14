@@ -225,8 +225,17 @@ normal requirement tree.
 In JSON, access rows include structured occurrences with directed endpoints,
 mechanisms and evidence. An occurrence's qualification carries source-checked
 additional requirements, how the target's prerequisites apply, and any grant
-trigger. Incomplete qualification identifies routes that need further source
-reading. A multiclass selector distinguishes its printed feat
+trigger. Read `route_requirements` for the route alone. When taking the provider
+normally changes the answer, `normal_entry` gives that result. A `covered`
+requirement is already satisfied. A `waived` requirement has an explicit
+exception. Only `required` reports confirmed additional conditions in full.
+A `conditional` remainder depends on an unstated policy and `incomplete`
+preserves unresolved clauses. Absence of qualification means the read omitted it.
+
+Use `trigger.expression` and `trigger.timing` to distinguish exact rank checks,
+minimums, alternatives and rechecked grants. The older `condition` and `complete`
+fields remain conservative for compound rules. Evidence can include a
+`navigation` object for a specific passage. A multiclass selector distinguishes its printed feat
 cap from its prerequisite-level rule. Prerequisite leaves include a structured
 fact and source location alongside the readable label. Opaque occurrence and
 subject identities belong to the returned reference generation.

@@ -1,3 +1,4 @@
+use super::grant_predicate::{DeclaredGrantCondition, interpret};
 use super::{
     BuildCondition, BuildFact, PrerequisiteExpression, ProficiencyRank, ProficiencySubject,
     STANDARD_SKILLS, SelectionRequirement,
@@ -208,18 +209,10 @@ pub fn fixed_skill_grants(record: &SourceBackedRecord) -> Vec<FixedSkillGrant> {
 }
 
 #[derive(Debug, PartialEq, Eq)]
-pub enum DeclaredGrantCondition {
-    SkillRank {
-        skill: String,
-        rank: ProficiencyRank,
-    },
-    Other,
-}
-
-#[derive(Debug, PartialEq, Eq)]
 pub struct CheckedDeclaredGrant {
     pub condition: Option<DeclaredGrantCondition>,
     pub reevaluate_on_update: Option<bool>,
+    pub in_memory_only: bool,
 }
 
 /// Interpret a condition only at the exact authored GrantItem declaration.
@@ -228,11 +221,11 @@ pub fn declared_grant_condition(
     record: &SourceBackedRecord,
     field: &str,
 ) -> Option<CheckedDeclaredGrant> {
-    use atlas_foundry_model::generated::{PredicateStatement, StringOrNumber};
     if crate::source_record::declares_feature_at(record, field) {
         return Some(CheckedDeclaredGrant {
             condition: None,
             reevaluate_on_update: Some(false),
+            in_memory_only: false,
         });
     }
     let index: usize = field
@@ -254,43 +247,41 @@ pub fn declared_grant_condition(
     else {
         return None;
     };
-    let reevaluate_on_update = match grant.reevaluate_on_update {
-        SourcePresence::Missing => Some(false),
-        SourcePresence::Value(value) => Some(value),
+    let reevaluate_on_update = match (&grant.in_memory_only, &grant.reevaluate_on_update) {
+        (SourcePresence::Value(true), _) => Some(true),
+        (SourcePresence::Missing | SourcePresence::Value(false), SourcePresence::Missing) => {
+            Some(false)
+        }
+        (SourcePresence::Missing | SourcePresence::Value(false), SourcePresence::Value(value)) => {
+            Some(*value)
+        }
         _ => None,
     };
-    let condition = if class_choices::unconditional(
-        &grant.ignored,
-        &grant.predicate,
-        &grant.requires_equipped,
-        &grant.requires_investment,
-    ) {
-        None
-    } else if class_choices::unconditional(
+    let active = class_choices::unconditional(
         &grant.ignored,
         &SourcePresence::Missing,
         &grant.requires_equipped,
         &grant.requires_investment,
-    ) && let Some([PredicateStatement::GreaterThanEqualTo(check)]) =
-        grant.predicate.as_value().map(Vec::as_slice)
-        && let Some((key, StringOrNumber::Number(rank))) = check.gte.as_value()
-        && let Some(slug) = key
-            .strip_prefix("skill:")
-            .and_then(|value| value.strip_suffix(":rank"))
-        && let Some(ProficiencySubject::Skill { name }) = named_skill(slug)
-        && let Some(rank) = numeric_rank(rank.as_u64())
-    {
-        Some(DeclaredGrantCondition::SkillRank { skill: name, rank })
-    } else {
-        Some(DeclaredGrantCondition::Other)
+    );
+    let condition = match &grant.predicate {
+        _ if !active || grant.spinoff.as_value().is_some_and(|s| !s.is_empty()) => {
+            Some(DeclaredGrantCondition::Unsupported {
+                reason: "grant_activation",
+            })
+        }
+        SourcePresence::Missing => None,
+        SourcePresence::Value(statements) if statements.is_empty() => None,
+        SourcePresence::Value(statements) => Some(interpret(record, item, statements)),
+        _ => return None,
     };
     Some(CheckedDeclaredGrant {
         condition,
+        in_memory_only: grant.in_memory_only.as_value() == Some(&true),
         reevaluate_on_update,
     })
 }
 
-fn numeric_rank(rank: Option<u64>) -> Option<ProficiencyRank> {
+pub(super) fn numeric_rank(rank: Option<u64>) -> Option<ProficiencyRank> {
     match rank {
         Some(1) => Some(ProficiencyRank::Trained),
         Some(2) => Some(ProficiencyRank::Expert),
@@ -300,7 +291,7 @@ fn numeric_rank(rank: Option<u64>) -> Option<ProficiencyRank> {
     }
 }
 
-fn named_skill(value: &str) -> Option<ProficiencySubject> {
+pub(super) fn named_skill(value: &str) -> Option<ProficiencySubject> {
     STANDARD_SKILLS
         .iter()
         .find(|name| name.eq_ignore_ascii_case(value))

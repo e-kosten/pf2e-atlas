@@ -17071,6 +17071,16 @@
         ],
         "type": "object"
       },
+      "ProgressionGrantComparison": {
+        "enum": [
+          "exact",
+          "at_least",
+          "above",
+          "below",
+          "at_most"
+        ],
+        "type": "string"
+      },
       "ProgressionGrantConditionView": {
         "oneOf": [
           {
@@ -17111,6 +17121,180 @@
           }
         ]
       },
+      "ProgressionGrantExpression": {
+        "oneOf": [
+          {
+            "properties": {
+              "comparison": {
+                "$ref": "#/components/schemas/ProgressionGrantComparison"
+              },
+              "kind": {
+                "enum": [
+                  "skill_rank"
+                ],
+                "type": "string"
+              },
+              "rank": {
+                "$ref": "#/components/schemas/ProgressionRank"
+              },
+              "skill": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "skill",
+              "comparison",
+              "rank",
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "comparison": {
+                "$ref": "#/components/schemas/ProgressionGrantComparison"
+              },
+              "kind": {
+                "enum": [
+                  "level"
+                ],
+                "type": "string"
+              },
+              "level": {
+                "format": "int32",
+                "minimum": 0,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "comparison",
+              "level",
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "family": {
+                "$ref": "#/components/schemas/ProgressionGrantOption"
+              },
+              "kind": {
+                "enum": [
+                  "option"
+                ],
+                "type": "string"
+              },
+              "producer": {
+                "minimum": 0,
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "value": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "family",
+              "value",
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "children": {
+                "items": {
+                  "$ref": "#/components/schemas/ProgressionGrantExpression"
+                },
+                "type": "array"
+              },
+              "kind": {
+                "enum": [
+                  "all"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "children",
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "children": {
+                "items": {
+                  "$ref": "#/components/schemas/ProgressionGrantExpression"
+                },
+                "type": "array"
+              },
+              "kind": {
+                "enum": [
+                  "any"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "children",
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "child": {
+                "$ref": "#/components/schemas/ProgressionGrantExpression"
+              },
+              "kind": {
+                "enum": [
+                  "not"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "child",
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "unsupported"
+                ],
+                "type": "string"
+              },
+              "reason": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "reason",
+              "kind"
+            ],
+            "type": "object"
+          }
+        ]
+      },
+      "ProgressionGrantOption": {
+        "enum": [
+          "class",
+          "feat",
+          "feature",
+          "heritage",
+          "choice",
+          "familiar",
+          "junction",
+          "runtime"
+        ],
+        "type": "string"
+      },
       "ProgressionGrantTriggerTiming": {
         "enum": [
           "on_grant",
@@ -17123,6 +17307,17 @@
         "properties": {
           "condition": {
             "$ref": "#/components/schemas/ProgressionGrantConditionView"
+          },
+          "description": {
+            "description": "Display text only for a fully interpreted trigger.",
+            "type": "string"
+          },
+          "expression": {
+            "$ref": "#/components/schemas/ProgressionGrantExpression"
+          },
+          "in_memory_only": {
+            "description": "Temporary grant derived while the rule is active.",
+            "type": "boolean"
           },
           "timing": {
             "$ref": "#/components/schemas/ProgressionGrantTriggerTiming"
@@ -18560,6 +18755,102 @@
         ],
         "type": "object"
       },
+      "ProgressionResidualView": {
+        "oneOf": [
+          {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "covered"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "waived"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "required"
+                ],
+                "type": "string"
+              },
+              "requirements": {
+                "items": {
+                  "$ref": "#/components/schemas/ProgressionRequirementView"
+                },
+                "type": "array"
+              }
+            },
+            "required": [
+              "requirements",
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "description": "The grant does not state whether these ordinary requirements apply.",
+            "properties": {
+              "kind": {
+                "enum": [
+                  "conditional"
+                ],
+                "type": "string"
+              },
+              "requirements": {
+                "items": {
+                  "$ref": "#/components/schemas/ProgressionRequirementView"
+                },
+                "type": "array"
+              }
+            },
+            "required": [
+              "requirements",
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "incomplete"
+                ],
+                "type": "string"
+              },
+              "requirements": {
+                "items": {
+                  "$ref": "#/components/schemas/ProgressionRequirementView"
+                },
+                "type": "array"
+              }
+            },
+            "required": [
+              "requirements",
+              "kind"
+            ],
+            "type": "object"
+          }
+        ]
+      },
       "ProgressionResult": {
         "oneOf": [
           {
@@ -18845,6 +19136,9 @@
           "location": {
             "$ref": "#/components/schemas/ContentLocationView"
           },
+          "navigation": {
+            "$ref": "#/components/schemas/RecordNavigationView"
+          },
           "occurrence": {
             "type": [
               "string",
@@ -18885,8 +19179,16 @@
             },
             "type": "array"
           },
+          "normal_entry": {
+            "$ref": "#/components/schemas/ProgressionResidualView",
+            "description": "Present only when normal entry into the provider supplies additional facts."
+          },
           "prerequisite_policy": {
             "$ref": "#/components/schemas/ProgressionRoutePrerequisitePolicy"
+          },
+          "route_requirements": {
+            "$ref": "#/components/schemas/ProgressionResidualView",
+            "description": "Conditions independent of how the provider was acquired."
           },
           "trigger": {
             "$ref": "#/components/schemas/ProgressionGrantTriggerView"

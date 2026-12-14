@@ -6,12 +6,14 @@ mod casting_requirement;
 mod class_choice;
 pub mod class_sources;
 pub mod companions;
+mod grant_predicate;
 mod mappings;
 mod parse;
+pub use grant_predicate::{DeclaredGrantCondition, GrantComparison, GrantOption};
 mod subjects;
 pub use subjects::{
-    CheckedDeclaredGrant, DeclaredGrantCondition, FixedSkillGrant, ProgressionSubject,
-    companion_subject_key, declared_grant_condition, fixed_skill_grants, skill_rank_subject_key,
+    CheckedDeclaredGrant, FixedSkillGrant, ProgressionSubject, companion_subject_key,
+    declared_grant_condition, fixed_skill_grants, skill_rank_subject_key,
 };
 #[cfg(test)]
 mod tests;

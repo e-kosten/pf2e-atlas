@@ -449,6 +449,14 @@ pub struct ProgressionAccessOccurrenceView {
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ProgressionRouteQualificationView {
+    /// Conditions independent of how the provider was acquired.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "openapi", schema(nullable = false))]
+    pub route_requirements: Option<ProgressionResidualView>,
+    /// Present only when normal entry into the provider supplies additional facts.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "openapi", schema(nullable = false))]
+    pub normal_entry: Option<ProgressionResidualView>,
     pub prerequisite_policy: ProgressionRoutePrerequisitePolicy,
     pub additional_requirements: Vec<ProgressionRequirementView>,
     /// Complete only when the route policy, requirements and any trigger are known.
@@ -475,7 +483,17 @@ pub enum ProgressionRoutePrerequisitePolicy {
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ProgressionGrantTriggerView {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "openapi", schema(nullable = false))]
+    pub expression: Option<Box<ProgressionGrantExpression>>,
+    /// Display text only for a fully interpreted trigger.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "openapi", schema(nullable = false))]
+    pub description: Option<String>,
     pub condition: ProgressionGrantConditionView,
+    /// Temporary grant derived while the rule is active.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub in_memory_only: bool,
     pub timing: ProgressionGrantTriggerTiming,
 }
 
@@ -581,6 +599,9 @@ pub enum ProgressionGrantConditionView {
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ProgressionRouteEvidenceView {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "openapi", schema(nullable = false))]
+    pub navigation: Option<Box<RecordNavigationView>>,
     pub kind: ProgressionRouteEvidenceKind,
     pub location: ContentLocationView,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -1010,4 +1031,82 @@ pub struct ProgressionPoolPageView {
 pub enum ProgressionPoolContentsView {
     Ancestry { page: ProgressionPageView },
     Access { page: ProgressionAccessPageView },
+}
+
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum ProgressionResidualView {
+    Covered,
+    Waived,
+    Required {
+        requirements: Vec<ProgressionRequirementView>,
+    },
+    /// The grant does not state whether these ordinary requirements apply.
+    Conditional {
+        requirements: Vec<ProgressionRequirementView>,
+    },
+    Incomplete {
+        requirements: Vec<ProgressionRequirementView>,
+    },
+}
+
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ProgressionGrantComparison {
+    Exact,
+    AtLeast,
+    Above,
+    Below,
+    AtMost,
+}
+
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ProgressionGrantOption {
+    Class,
+    Feat,
+    Feature,
+    Heritage,
+    Choice,
+    Familiar,
+    Junction,
+    Runtime,
+}
+
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum ProgressionGrantExpression {
+    SkillRank {
+        skill: String,
+        comparison: ProgressionGrantComparison,
+        rank: ProgressionRank,
+    },
+    Level {
+        comparison: ProgressionGrantComparison,
+        level: u8,
+    },
+    Option {
+        family: ProgressionGrantOption,
+        value: String,
+        producer: Option<usize>,
+    },
+    All {
+        #[cfg_attr(feature = "openapi", schema(no_recursion))]
+        children: Vec<Self>,
+    },
+    Any {
+        #[cfg_attr(feature = "openapi", schema(no_recursion))]
+        children: Vec<Self>,
+    },
+    Not {
+        #[cfg_attr(feature = "openapi", schema(no_recursion))]
+        child: Box<Self>,
+    },
+    Unsupported {
+        reason: String,
+    },
 }

@@ -80,6 +80,7 @@ import {
   accessSelector,
   accessRouteNotes,
   qualificationNotes,
+  routeRequirements,
   qualificationSource,
   selectorFacts,
   selectorSummary,
@@ -1633,12 +1634,14 @@ function AccessQualifications({
     if (!qualification) return [];
     const notes = qualificationNotes(qualification, incoming ? "incoming" : "outgoing");
     const source =
-      incoming || !qualification.complete
+      incoming ||
+      qualification.evidence?.some((item) => item.navigation?.passage) ||
+      (qualification.trigger && !qualification.trigger.description)
         ? qualificationSource(occurrence, ordinaryRead)
         : undefined;
     // The selected destination already displays its normal prerequisite tree.
     // Incoming routes add their trigger, waiver or unresolved route policy here.
-    const entries = incoming ? [] : qualification.additional_requirements;
+    const entries = incoming ? [] : routeRequirements(qualification);
     return [
       {
         occurrence,
@@ -1691,9 +1694,13 @@ function AccessQualifications({
               )}
             </div>
           )}
-          {distinct && !incoming && !notes.length && !entries.length && (
-            <div className="record-progression__meta">No additional requirements</div>
-          )}
+          {distinct &&
+            !incoming &&
+            occurrence.qualification?.complete &&
+            !notes.length &&
+            !entries.length && (
+              <div className="record-progression__meta">No additional requirements</div>
+            )}
           {entries.length > 0 && (
             <RequirementProse
               entries={entries}

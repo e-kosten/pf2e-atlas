@@ -33,6 +33,25 @@ For storage, search or ingest changes, account for required migrations,
 generated artifacts, fixture/index refreshes and setup notes. Passing tests do
 not by themselves prove these obligations complete.
 
+## Progression route audit
+
+Use the private full-corpus workspace to compare route qualifications across
+List, Graph, direct levels, grouped offers and incoming provider reads. Run
+from the checkout with the matching source pin and a compatible task index.
+
+```sh
+ATLAS_AUDIT_INDEX="$PWD/.atlas/workspace.sqlite" \
+ATLAS_AUDIT_CANDIDATE="$(git rev-parse HEAD)" \
+ATLAS_AUDIT_REPORT="$PWD/.atlas/route-qualification.json" \
+cargo test --locked -p atlas-app-service --lib audit_route_qualification -- --ignored --nocapture
+```
+
+Set `ATLAS_AUDIT_BASELINE` to a prior report on the same generation to check
+for lost witnesses, policies, readings and conditions. Use separate output
+paths for the two runs. Inspect the exact routes behind changes in predicate
+families, runtime automation and unconfirmed remainders. The audit checks
+projection consistency. It cannot decide tabletop rules from automation alone.
+
 ## Local Rust gate
 
 Rust workspace tests are the primary validation surface. Add or update behavioral

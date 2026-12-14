@@ -43,29 +43,19 @@ export function qualificationNotes(
   context: "outgoing" | "incoming" | "edge",
 ): string[] {
   const notes = [];
-  const { trigger, prerequisite_policy: policy, complete } = qualification;
-  if (trigger?.condition.kind === "skill_rank") {
-    const { minimum, skill } = trigger.condition;
-    const qualification = `${minimum} in ${skill}`;
-    if (trigger.timing === "unresolved")
-      notes.push(`Grant condition · ${qualification}`);
-    else
-      notes.push(
-        `Granted ${trigger.timing === "rechecked" ? "once" : "if"} you’re ${qualification}`,
-      );
-  }
+  const { trigger, prerequisite_policy: policy } = qualification;
+  if (trigger?.description) notes.push(trigger.description);
+  if (
+    context === "edge" &&
+    qualification.normal_entry?.kind === "covered" &&
+    qualification.prerequisite_policy === "applies"
+  )
+    notes.push("Taking the provider normally satisfies the prerequisites");
   const showWaiver = context !== "outgoing";
   if (showWaiver && policy === "waived") notes.push("Normal prerequisites waived");
   if (showWaiver) {
     for (const requirement of qualification.waived_requirements ?? [])
       notes.push(`Waives ${requirement.label}${requirement.link_suffix ?? ""}`);
-  }
-  if (!complete && (context !== "incoming" || unresolvedDeclaration(qualification))) {
-    if (policy === "unresolved")
-      notes.push("Prerequisites for this route are unverified");
-    else if (unresolvedDeclaration(qualification))
-      notes.push("Grant conditions are unverified");
-    else notes.push("Some prerequisites are unverified");
   }
   return notes;
 }
@@ -76,9 +66,11 @@ export function qualificationSource(
 ): RecordNavigationView | undefined {
   const qualification = occurrence.qualification;
   if (!qualification) return;
-  const explanation = qualification.evidence?.[0]?.location;
-  if (!explanation && !unresolvedDeclaration(qualification)) return;
-  const source: RecordNavigationView = {
+  const evidence = qualification.evidence?.[0];
+  const explanation = evidence?.location;
+  if (!explanation && !(qualification.trigger && !qualification.trigger.description))
+    return;
+  const source: RecordNavigationView = evidence?.navigation ?? {
     record_key: explanation?.record ?? occurrence.provider,
     embedded_path: explanation?.embedded_path ?? [],
     field: explanation?.field ?? null,
@@ -104,10 +96,19 @@ function qualificationReadingKey(navigation: RecordNavigationView) {
   return recordNavigationIdentity(selection.record_key, selection);
 }
 
-function unresolvedDeclaration(qualification: ProgressionRouteQualificationView) {
-  return (
-    qualification.prerequisite_policy === "unresolved" ||
-    qualification.trigger?.timing === "unresolved" ||
-    qualification.trigger?.condition.kind === "unmodeled"
-  );
+export function routeRequirements(
+  qualification: ProgressionRouteQualificationView,
+  incoming = false,
+) {
+  const residual = incoming
+    ? qualification.route_requirements
+    : (qualification.normal_entry ?? qualification.route_requirements);
+  if (!residual) return qualification.additional_requirements;
+  if (
+    residual.kind === "required" ||
+    (residual.kind === "incomplete" &&
+      qualification.prerequisite_policy !== "unresolved")
+  )
+    return residual.requirements;
+  return [];
 }

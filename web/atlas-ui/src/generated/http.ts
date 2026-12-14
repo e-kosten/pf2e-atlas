@@ -5768,6 +5768,7 @@ export const ProgressionRouteEvidenceKind = {
 export interface ProgressionRouteEvidenceView {
   kind: ProgressionRouteEvidenceKind;
   location: ContentLocationView;
+  navigation?: RecordNavigationView;
   /** @nullable */
   occurrence?: string | null;
 }
@@ -6299,6 +6300,21 @@ export interface ProgressionRequirementView {
   subject_key?: string;
 }
 
+export type ProgressionResidualView = {
+  kind: 'covered';
+} | {
+  kind: 'waived';
+} | {
+  kind: 'required';
+  requirements: ProgressionRequirementView[];
+} | {
+  kind: 'conditional';
+  requirements: ProgressionRequirementView[];
+} | {
+  kind: 'incomplete';
+  requirements: ProgressionRequirementView[];
+};
+
 export type ProgressionRoutePrerequisitePolicy = typeof ProgressionRoutePrerequisitePolicy[keyof typeof ProgressionRoutePrerequisitePolicy];
 
 
@@ -6308,6 +6324,64 @@ export const ProgressionRoutePrerequisitePolicy = {
   adjusted: 'adjusted',
   unresolved: 'unresolved',
 } as const;
+
+export type ProgressionGrantComparison = typeof ProgressionGrantComparison[keyof typeof ProgressionGrantComparison];
+
+
+export const ProgressionGrantComparison = {
+  exact: 'exact',
+  at_least: 'at_least',
+  above: 'above',
+  below: 'below',
+  at_most: 'at_most',
+} as const;
+
+export type ProgressionGrantOption = typeof ProgressionGrantOption[keyof typeof ProgressionGrantOption];
+
+
+export const ProgressionGrantOption = {
+  class: 'class',
+  feat: 'feat',
+  feature: 'feature',
+  heritage: 'heritage',
+  choice: 'choice',
+  familiar: 'familiar',
+  junction: 'junction',
+  runtime: 'runtime',
+} as const;
+
+export type ProgressionGrantExpression = {
+  comparison: ProgressionGrantComparison;
+  kind: 'skill_rank';
+  rank: ProgressionRank;
+  skill: string;
+} | {
+  comparison: ProgressionGrantComparison;
+  kind: 'level';
+  /** @minimum 0 */
+  level: number;
+} | {
+  family: ProgressionGrantOption;
+  kind: 'option';
+  /**
+     * @minimum 0
+     * @nullable
+     */
+  producer?: number | null;
+  value: string;
+} | {
+  children: ProgressionGrantExpression[];
+  kind: 'all';
+} | {
+  children: ProgressionGrantExpression[];
+  kind: 'any';
+} | {
+  child: ProgressionGrantExpression;
+  kind: 'not';
+} | {
+  kind: 'unsupported';
+  reason: string;
+};
 
 export type ProgressionGrantTriggerTiming = typeof ProgressionGrantTriggerTiming[keyof typeof ProgressionGrantTriggerTiming];
 
@@ -6320,6 +6394,11 @@ export const ProgressionGrantTriggerTiming = {
 
 export interface ProgressionGrantTriggerView {
   condition: ProgressionGrantConditionView;
+  /** Display text only for a fully interpreted trigger. */
+  description?: string;
+  expression?: ProgressionGrantExpression;
+  /** Temporary grant derived while the rule is active. */
+  in_memory_only?: boolean;
   timing: ProgressionGrantTriggerTiming;
 }
 
@@ -6328,7 +6407,11 @@ export interface ProgressionRouteQualificationView {
   /** Complete only when the route policy, requirements and any trigger are known. */
   complete: boolean;
   evidence?: ProgressionRouteEvidenceView[];
+  /** Present only when normal entry into the provider supplies additional facts. */
+  normal_entry?: ProgressionResidualView;
   prerequisite_policy: ProgressionRoutePrerequisitePolicy;
+  /** Conditions independent of how the provider was acquired. */
+  route_requirements?: ProgressionResidualView;
   trigger?: ProgressionGrantTriggerView;
   waived_requirements?: ProgressionRequirementView[];
 }

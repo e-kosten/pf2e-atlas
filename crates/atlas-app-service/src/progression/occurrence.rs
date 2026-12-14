@@ -197,6 +197,7 @@ pub(super) fn evidence_view(
     occurrence: Option<&str>,
 ) -> ProgressionRouteEvidenceView {
     ProgressionRouteEvidenceView {
+        navigation: None,
         kind,
         location: crate::projection::content_location(location.clone()),
         occurrence: occurrence.map(str::to_owned),
