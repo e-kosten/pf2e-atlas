@@ -167,6 +167,10 @@ fn isolated_reference_element(node: NodeRef<'_, Node>) -> Option<ElementRef<'_>>
     if ElementRef::wrap(node)?.value().name() != "p" {
         return None;
     }
+    only_element_child(node)
+}
+
+fn only_element_child(node: NodeRef<'_, Node>) -> Option<ElementRef<'_>> {
     let mut children = node
         .children()
         .filter(|n| !matches!(n.value(), Node::Text(t) if t.trim().is_empty()));
@@ -425,14 +429,27 @@ pub struct TerminalReadingReference {
     pub ordinal: usize,
     pub label: String,
     pub preceding_ordinal: Option<usize>,
+    pub emphasized: bool,
+}
+
+fn reading_marker(
+    paragraph: NodeRef<'_, Node>,
+) -> Option<(ElementRef<'_>, Option<ElementRef<'_>>)> {
+    let child = isolated_reference_element(paragraph)?;
+    if child.value().name() == "em" && child.attr("data-atlas-reference").is_none() {
+        Some((only_element_child(*child)?, Some(child)))
+    } else {
+        Some((child, None))
+    }
 }
 
 pub fn terminal_reading_reference(html: &str) -> Option<TerminalReadingReference> {
     let fragment = Html::parse_fragment(html);
     let last = terminal_block(&fragment)?;
     let paragraph = ElementRef::wrap(last)?;
-    let marker = isolated_reference_element(last)?;
+    let (marker, emphasis) = reading_marker(last)?;
     if paragraph.value().attrs().next().is_some()
+        || emphasis.is_some_and(|em| em.value().attrs().next().is_some())
         || marker.value().attrs().any(|(name, _)| {
             !matches!(
                 name,
@@ -453,14 +470,36 @@ pub fn terminal_reading_reference(html: &str) -> Option<TerminalReadingReference
     Some(TerminalReadingReference {
         ordinal: marker.attr("data-atlas-reference")?.parse().ok()?,
         label: label.to_owned(),
+        emphasized: emphasis.is_some(),
         preceding_ordinal: adjacent_element(last, true)
-            .and_then(|previous| isolated_marker(*previous)),
+            .and_then(|previous| reading_marker(*previous))
+            .and_then(|(marker, _)| marker.attr("data-atlas-reference")?.parse().ok()),
     })
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn emphasis_is_only_transparent_around_one_plain_reading_reference() {
+        let marker = r#"<span data-atlas-reference="3">Elf</span>"#;
+        let html = format!("<p><em>{marker}</em></p>");
+        let reading = terminal_reading_reference(&html).unwrap();
+        assert!(reading.emphasized);
+        assert_eq!(reading.ordinal, 3);
+        assert!(terminal_prepared_reference(&html).is_none());
+        for unsafe_html in [
+            format!("<p><em id='section'>{marker}</em></p>"),
+            format!("<p><em><strong>{marker}</strong></em></p>"),
+            format!("<p><em>{marker}{marker}</em></p>"),
+            format!("<p><em>{marker}</em> after</p>"),
+            format!("<p><em>{marker}<br></em></p>"),
+        ] {
+            assert!(terminal_reading_reference(&unsafe_html).is_none());
+        }
+    }
+
     #[test]
     fn replaces_whole_paragraph_and_preserves_mixed_content() {
         let inserts = BTreeMap::from([(

@@ -1356,30 +1356,6 @@
         ],
         "type": "object"
       },
-      "ArchetypeHeaderLinkView": {
-        "properties": {
-          "label": {
-            "type": "string"
-          },
-          "navigation": {
-            "$ref": "#/components/schemas/RecordNavigationView"
-          },
-          "ordinal": {
-            "minimum": 0,
-            "type": "integer"
-          },
-          "source": {
-            "$ref": "#/components/schemas/ContentLocationView"
-          }
-        },
-        "required": [
-          "label",
-          "navigation",
-          "source",
-          "ordinal"
-        ],
-        "type": "object"
-      },
       "ArmorReferenceView": {
         "properties": {
           "ac_bonus": {
@@ -12630,6 +12606,42 @@
         ],
         "type": "object"
       },
+      "JournalHeaderLinkView": {
+        "properties": {
+          "kind": {
+            "$ref": "#/components/schemas/JournalLinkKind"
+          },
+          "label": {
+            "type": "string"
+          },
+          "navigation": {
+            "$ref": "#/components/schemas/RecordNavigationView"
+          },
+          "ordinal": {
+            "minimum": 0,
+            "type": "integer"
+          },
+          "source": {
+            "$ref": "#/components/schemas/ContentLocationView"
+          }
+        },
+        "required": [
+          "kind",
+          "label",
+          "navigation",
+          "source",
+          "ordinal"
+        ],
+        "type": "object"
+      },
+      "JournalLinkKind": {
+        "enum": [
+          "ancestry",
+          "archetype",
+          "mythic_destiny"
+        ],
+        "type": "string"
+      },
       "JournalPageLinkView": {
         "properties": {
           "navigation": {
@@ -19246,10 +19258,6 @@
       },
       "RecordPresentationView": {
         "properties": {
-          "archetype_link": {
-            "$ref": "#/components/schemas/ArchetypeHeaderLinkView",
-            "description": "A standalone authored archetype overview link in the root dedication description."
-          },
           "body": {
             "$ref": "#/components/schemas/RecordBodyView"
           },
@@ -19278,6 +19286,10 @@
           },
           "identity": {
             "$ref": "#/components/schemas/RecordSummaryView"
+          },
+          "journal_link": {
+            "$ref": "#/components/schemas/JournalHeaderLinkView",
+            "description": "A standalone journal overview link in the root description."
           }
         },
         "required": [

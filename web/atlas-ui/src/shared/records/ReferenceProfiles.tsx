@@ -627,16 +627,6 @@ export function ReferenceProfiles({
     return (
       <div className="reference-profile">
         {children}
-        {v.journal && (
-          <div>
-            <ClassRecordLink
-              navigation={v.journal.navigation}
-              onReference={onReference}
-            >
-              Full class rules
-            </ClassRecordLink>
-          </div>
-        )}
         <Group
           rows={[
             v.key_attribute_choice ? (

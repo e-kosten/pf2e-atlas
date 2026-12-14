@@ -28,7 +28,7 @@ import { RecordProvenanceAction } from "./RecordProvenanceAction";
 import type { MouseEvent, ReactNode, Ref } from "react";
 import { Button, Collapse, ConfigProvider } from "antd";
 import type {
-  ArchetypeHeaderLinkView,
+  JournalHeaderLinkView,
   NamedCreatureLinksView,
   RecordTitleLinkView,
   PreparedContentFieldView,
@@ -83,9 +83,9 @@ export function ContentFields({
   documentNavigation = false,
   sectionLanding,
   passageFocus,
-  archetypeLink,
+  journalLink,
 }: {
-  archetypeLink?: ArchetypeHeaderLinkView;
+  journalLink?: JournalHeaderLinkView;
   documentNavigation?: boolean;
   sectionLanding?: string;
   passageFocus?: JournalPassageFocus;
@@ -173,9 +173,9 @@ export function ContentFields({
               sectionLanding={sectionLanding}
               passageFocus={field.role === "description" ? passageFocus : undefined}
               omitTerminalReference={
-                archetypeLink &&
-                JSON.stringify(archetypeLink.source) === JSON.stringify(field.locator)
-                  ? archetypeLink.ordinal
+                journalLink &&
+                JSON.stringify(journalLink.source) === JSON.stringify(field.locator)
+                  ? journalLink.ordinal
                   : undefined
               }
               relationships={relationships}
@@ -280,10 +280,56 @@ function NamedCreatureLinkRows({
   );
 }
 
+type JournalOverview =
+  JournalHeaderLinkView | { kind: "class"; navigation: RecordNavigationView };
+
+function journalOverview(
+  presentation: RecordPresentationView,
+): JournalOverview | undefined {
+  const { body } = presentation;
+  if (body.kind === "class" && body.value.journal) {
+    return { kind: "class", navigation: body.value.journal.navigation };
+  }
+  return presentation.journal_link;
+}
+
+function JournalOverviewLink({
+  link,
+  onReference,
+}: {
+  link: JournalOverview;
+  onReference?: RecordReferenceHandler;
+}) {
+  const { navigation } = link;
+  return (
+    <p className="record-reference__family">
+      {link.kind === "archetype" && "Archetype: "}
+      {link.kind === "mythic_destiny" && "Mythic destiny: "}
+      <AtlasLink
+        {...recordDestination({
+          recordKey: navigation.record_key,
+          selection: navigation,
+        })}
+        onClick={(event) => {
+          if (!onReference || !isPrimaryActivation(event)) return;
+          event.preventDefault();
+          onReference(navigation.record_key, event.currentTarget, navigation);
+        }}
+      >
+        {link.kind === "class"
+          ? "Full class rules"
+          : link.kind === "ancestry"
+            ? "Full ancestry rules"
+            : link.label}
+      </AtlasLink>
+    </p>
+  );
+}
+
 export function RecordIdentity({
   identity,
   classFeatureClass,
-  archetypeLink,
+  journalLink,
   equipmentFamily,
   creatureFamily,
   canonicalRecord,
@@ -310,7 +356,7 @@ export function RecordIdentity({
 }: {
   identity?: RecordSummaryView;
   classFeatureClass?: RecordTitleLinkView;
-  archetypeLink?: ArchetypeHeaderLinkView;
+  journalLink?: JournalOverview;
   equipmentFamily?: EquipmentFamilyReferenceView;
   creatureFamily?: CreatureFamilyView;
   canonicalRecord?: RecordTitleLinkView;
@@ -473,27 +519,11 @@ export function RecordIdentity({
               );
             }}
           />
-          {archetypeLink && (
-            <p className="record-reference__family">
-              Archetype:{" "}
-              <AtlasLink
-                {...recordDestination({
-                  recordKey: archetypeLink.navigation.record_key,
-                  selection: archetypeLink.navigation,
-                })}
-                onClick={(event) => {
-                  if (!openIdentityReference || !isPrimaryActivation(event)) return;
-                  event.preventDefault();
-                  openIdentityReference(
-                    archetypeLink.navigation.record_key,
-                    event.currentTarget,
-                    archetypeLink.navigation,
-                  );
-                }}
-              >
-                {archetypeLink.label}
-              </AtlasLink>
-            </p>
+          {journalLink && (
+            <JournalOverviewLink
+              link={journalLink}
+              onReference={openIdentityReference}
+            />
           )}
           {showSource && (
             <p className="muted record-reference__source">
@@ -637,7 +667,7 @@ export function RecordPresentationIdentity({
       showOwnerReturn={showOwnerReturn}
       identity={presentation?.identity}
       classFeatureClass={presentation?.class_feature_class}
-      archetypeLink={presentation?.archetype_link}
+      journalLink={presentation && journalOverview(presentation)}
       equipmentFamily={equipmentFamily}
       creatureFamily={creatureFamily}
       canonicalRecord={canonicalRecord}
@@ -798,15 +828,16 @@ export function RecordPresentation({
       return () => cancelAnimationFrame(frame);
     }
   }, [focus, handlesJournalLanding, onLandingReady]);
+  const hasIdentity = !hideIdentity || identityInHost;
+  const bodyOverview =
+    !hasIdentity && body.kind === "class" && journalOverview(presentation);
   const flavor =
     flavorFields.length > 0 || showInlineTitle ? (
       <div className="record-reference__flavor">
         {showInlineTitle && <h3>{inlineTitle}</h3>}
         <ContentFields
           fields={flavorFields}
-          archetypeLink={
-            !hideIdentity || identityInHost ? presentation.archetype_link : undefined
-          }
+          journalLink={hasIdentity ? presentation.journal_link : undefined}
           progressionLinks={progressionLinks}
           showProgression={showProgression}
           introduction={
@@ -844,6 +875,7 @@ export function RecordPresentation({
       {!hideIdentity && !identityInHost && (
         <RecordPresentationIdentity
           actions={identityActions}
+          onIdentityReference={onReference}
           presentation={presentation}
           root={root}
           selection={selection}
@@ -869,7 +901,14 @@ export function RecordPresentation({
         body.kind !== "creature" &&
         body.kind !== "hazard" && (
           <ReferenceProfiles body={body} onReference={onReference}>
-            {!encounter && flavor}
+            {bodyOverview ? (
+              <>
+                {!encounter && flavor}
+                <JournalOverviewLink link={bodyOverview} onReference={onReference} />
+              </>
+            ) : (
+              !encounter && flavor
+            )}
           </ReferenceProfiles>
         )
       )}
@@ -939,7 +978,7 @@ export function RecordPresentation({
               descriptions.some((field) => field.body.kind === "html")
             }
             hideCost={
-              (!hideIdentity || identityInHost) &&
+              hasIdentity &&
               body.value.action_cost.state === "value" &&
               Boolean(body.value.action_cost.value?.glyph)
             }

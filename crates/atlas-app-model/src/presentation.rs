@@ -109,19 +109,30 @@ pub struct RecordPresentationView {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "openapi", schema(nullable = false))]
     pub class_feature_class: Option<crate::RecordTitleLinkView>,
-    /// A standalone authored archetype overview link in the root dedication description.
+    /// A standalone journal overview link in the root description.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "openapi", schema(nullable = false))]
-    pub archetype_link: Option<ArchetypeHeaderLinkView>,
+    pub journal_link: Option<JournalHeaderLinkView>,
 }
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct ArchetypeHeaderLinkView {
+pub struct JournalHeaderLinkView {
+    pub kind: JournalLinkKind,
     pub label: String,
     pub navigation: RecordNavigationView,
     pub source: crate::ContentLocationView,
     pub ordinal: usize,
 }
+
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum JournalLinkKind {
+    Ancestry,
+    Archetype,
+    MythicDestiny,
+}
+
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct RecordGrantsView {

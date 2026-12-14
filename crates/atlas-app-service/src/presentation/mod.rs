@@ -2,13 +2,13 @@
 mod action_cost;
 mod activity_references;
 pub(crate) mod actor;
-pub(crate) mod archetype_header;
 pub(crate) mod class_reader;
 mod facts;
 pub(crate) mod hazard_readouts;
 mod immunity_reading;
 mod item_reference;
 pub(crate) mod journal;
+pub(crate) mod journal_header;
 mod physical_reference;
 mod recall_knowledge;
 pub(crate) mod reference_help;
@@ -424,7 +424,7 @@ pub(crate) fn record_presentation(
     Ok(RecordPresentationView {
         grants: None,
         class_feature_class: None,
-        archetype_link: None,
+        journal_link: None,
         classification: classification(node, &identity),
         identity,
         content: vec![],

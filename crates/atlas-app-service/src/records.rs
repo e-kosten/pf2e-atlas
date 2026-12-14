@@ -741,7 +741,7 @@ impl<'a> LoadedRecordDetail<'a> {
             && matches!(projection, ReadingProjection::Full)
             && request.address.owners.is_empty()
         {
-            presentation.archetype_link = crate::presentation::archetype_header::project(
+            presentation.journal_link = crate::presentation::journal_header::project(
                 node,
                 &content.fields,
                 &content.relationships,

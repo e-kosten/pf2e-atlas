@@ -102,12 +102,20 @@ retain their selection, including a verified spell rank. App-service still
 supplies the compact `effect_label` wire field for compatibility with existing
 readers.
 
-Whole dedication readers can promote a terminal standalone UUID to the header
-when the selected description resolves it to a direct Archetypes journal page.
-The read-time projection carries the displayed label, exact destination and
-authored occurrence. The browser omits that paragraph only when the shared
-header is present in ordinary reading. Canonical content, source selection,
-relationships and terminal reading keep the authored location.
+For whole root records, app-service can promote a standalone final UUID
+paragraph from the description to a journal overview link. A dedication feat,
+mythic destiny feat or archetype artifact must resolve to a direct page of
+the Archetypes journal. An ancestry must resolve to a direct Ancestries page
+whose name and displayed link text match the ancestry. Only this redundant
+ancestry name may also be wrapped in emphasis. Mixed prose, grouped whole-page
+options and section references stay in place.
+
+The transient `journal_link` carries the semantic kind, displayed label, exact
+destination and authored occurrence. The browser omits just that paragraph
+when the shared header is present in ordinary reading. Canonical content,
+source selection, relationships and terminal reading retain the authored
+location. Classes reuse their checked class journal destination for the same
+header position and keep their separate chapter navigation.
 
 Strike attack effects retain each authored token and resolve to checked reading
 destinations. The normalized token first matches immediate non-melee Items on

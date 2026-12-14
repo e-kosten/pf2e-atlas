@@ -2129,10 +2129,16 @@ replace an encounter mutation's request/revision/retry contract.
 
 ### Grouping reference facts
 
-In a dedication reader, show a supplied archetype overview link in the header
-above Source, with the spacing and navigation of Family links. Move only the
-projected occurrence in ordinary reading. Keep the authored paragraph available
-when reading a selected field or inspecting its source sections.
+Place a projected journal overview immediately above Source in the full reader
+and reference drawer. Use “Full ancestry rules” or “Full class rules” for the
+corresponding rules page. For an archetype or mythic destiny, link the supplied
+name after “Archetype” or “Mythic destiny”. Use the spacing and navigation of Family links.
+Keep the native page destination and open the contextual drawer on ordinary
+activation. Move only the projected occurrence in ordinary reading. Preserve
+the authored paragraph for selected fields and source inspection. Keep the
+link available in body-only views and preserve class chapter shortcuts.
+See [semantic record presentation](../../../docs/architecture/decisions/0047-semantic-record-presentation.md)
+for eligibility.
 
 Numeric facts include their calculation context. Reuse `NumberFact` for supplied
 adjustments, including applied and overridden modifiers and contextual notes;

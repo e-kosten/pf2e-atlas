@@ -1520,23 +1520,6 @@ export interface ApplyPersistentDamageRequest {
   request_id: string;
 }
 
-/**
- * Product content address; persisted source addresses retain their storage vocabulary.
- */
-export interface ContentLocationView {
-  embedded_path: OwnedContentLocator[];
-  field: string;
-  record: RecordKey;
-}
-
-export interface ArchetypeHeaderLinkView {
-  label: string;
-  navigation: RecordNavigationView;
-  /** @minimum 0 */
-  ordinal: number;
-  source: ContentLocationView;
-}
-
 export interface ArmorReferenceView {
   ac_bonus: NumberFactView;
   category: FactViewString;
@@ -2536,6 +2519,15 @@ export interface ContentRollEncounterContext {
   encounter_ref: string;
   participant_key: string;
   participant_revision: number;
+}
+
+/**
+ * Product content address; persisted source addresses retain their storage vocabulary.
+ */
+export interface ContentLocationView {
+  embedded_path: OwnedContentLocator[];
+  field: string;
+  record: RecordKey;
 }
 
 /**
@@ -4289,9 +4281,25 @@ export interface RecordGrantsView {
   unavailable_count: number;
 }
 
+export type JournalLinkKind = typeof JournalLinkKind[keyof typeof JournalLinkKind];
+
+
+export const JournalLinkKind = {
+  ancestry: 'ancestry',
+  archetype: 'archetype',
+  mythic_destiny: 'mythic_destiny',
+} as const;
+
+export interface JournalHeaderLinkView {
+  kind: JournalLinkKind;
+  label: string;
+  navigation: RecordNavigationView;
+  /** @minimum 0 */
+  ordinal: number;
+  source: ContentLocationView;
+}
+
 export interface RecordPresentationView {
-  /** A standalone authored archetype overview link in the root dedication description. */
-  archetype_link?: ArchetypeHeaderLinkView;
   body: RecordBodyView;
   /** A uniquely supported class destination for the selected root class feature. */
   class_feature_class?: RecordTitleLinkView;
@@ -4301,6 +4309,8 @@ export interface RecordPresentationView {
   /** Declared recipient destinations not already presented in this document. */
   grants?: RecordGrantsView;
   identity: RecordSummaryView;
+  /** A standalone journal overview link in the root description. */
+  journal_link?: JournalHeaderLinkView;
 }
 
 export type EncounterParticipantSideView = typeof EncounterParticipantSideView[keyof typeof EncounterParticipantSideView];
