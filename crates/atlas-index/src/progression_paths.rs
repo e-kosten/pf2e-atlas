@@ -1,6 +1,7 @@
 //! Read-time progression connections shared by graph pages and query membership.
 use crate::{
-    IndexError, IndexedFeatAccess, ProgressionPage, SourceRelationshipDirection, SqliteIndexReader,
+    FeatLevelSelection, IndexError, IndexedFeatAccess, ProgressionPage,
+    SourceRelationshipDirection, SqliteIndexReader,
     progression::{indexed_key, page, query_limit},
     progression_families::{admitted_pack, native_ancestry_definitions},
     query::compiler::parameter,

@@ -52,9 +52,6 @@ pub enum ProgressionRead {
         include_workspace_header: bool,
     },
     Family {},
-    ArchetypeFeatGroups {
-        after_level: Option<u8>,
-    },
     Prerequisites {},
     GraphRoot {},
     RequiredBy {
@@ -102,7 +99,6 @@ impl ProgressionRead {
             | Self::FeatGroups { offset, .. } => *offset,
             Self::Overview { .. }
             | Self::Family {}
-            | Self::ArchetypeFeatGroups { .. }
             | Self::Prerequisites {}
             | Self::GraphRoot {}
             | Self::AvailableThrough { .. } => 0,
@@ -787,22 +783,6 @@ pub struct ProgressionFeatPoolView {
 
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct ProgressionArchetypeFeatGroupView {
-    pub pool: ProgressionPoolId,
-    pub page: ProgressionAccessPageView,
-    pub companion_capabilities: Vec<CompanionCapability>,
-}
-
-#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct ProgressionArchetypeFeatGroupsView {
-    pub after_level: Option<u8>,
-    pub next_after_level: Option<u8>,
-    pub groups: Vec<ProgressionArchetypeFeatGroupView>,
-}
-
-#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ProgressionFinderView {
     pub artifact_generation: String,
     pub matches: Vec<ProgressionMatchView>,
@@ -942,7 +922,6 @@ pub enum ProgressionResult {
     Family {
         contents: ProgressionFamilyView,
     },
-    ArchetypeFeatGroups(ProgressionArchetypeFeatGroupsView),
     Prerequisites {
         prerequisites: Vec<ProgressionRequirementView>,
     },

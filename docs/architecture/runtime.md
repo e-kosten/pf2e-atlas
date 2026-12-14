@@ -222,11 +222,21 @@ independent of character eligibility.
 A family read advertises the exact pool IDs and the meaning of its level groups.
 Class and native ancestry groups use printed levels and preserve unavailable
 levels. Versatile heritage pools carry their trait key, level groups, and checked
-access source together. Archetypes use offered levels. A class advancement slot
-instead opens Search with the slot's maximum level. **Any level** loads a bounded
-first page of offered-level groups using one partition of the offer set per
-window and hydration of the selected rows. Each level retains its own continuation.
+access source together. Archetypes use offered levels.
 Browser section layout, disclosure state, and navigation remain in the frontend.
+
+Standalone record Progression List opts into a 72-entry page budget for its
+ordinary bounded reads. Exact class feat levels retain their larger 96-entry
+budget and typed requirement directions retain their 100-entry budget. A read
+uses its selected budget for continuation. Finder, Graph, the embedded reader,
+and CLI reads use their existing policies.
+
+The standalone feat browser reads one ordered page for Any level, an exact
+level, or the explicit unlisted group. Class, native ancestry, versatile
+heritage, and archetype use the same browser contract. Membership and
+printed or offered level are selected before the service hydrates the page's
+prerequisites and evidence. A continuation can extend a group without repeating
+its heading. Advancement choices use the class slot's maximum level for Search.
 Structured browsing returns complete ordered directory groups per
 category. The ancestry directory reports exact heritage counts, and the selected
 ancestry's family read carries the heritage record identities. Mixed subject

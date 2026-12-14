@@ -443,7 +443,7 @@ impl Followup<'_> {
             ProgressionResult::Prerequisites { .. }
             | ProgressionResult::GraphRoot { .. }
             | ProgressionResult::Family { .. }
-            | ProgressionResult::ArchetypeFeatGroups(_) => {}
+            | ProgressionResult::FeatGroups { .. } => {}
             ProgressionResult::RequiredBy { page } => {
                 self.next_json(&mut node["page"], PageRead::RequiredBy, page.next_offset);
             }
@@ -1036,7 +1036,7 @@ fn print_view(view: &ProgressionView, followup: &Followup<'_>) {
                 println!("No progression recorded.");
             }
         }
-        ProgressionResult::Family { .. } | ProgressionResult::ArchetypeFeatGroups(_) => {}
+        ProgressionResult::Family { .. } | ProgressionResult::FeatGroups { .. } => {}
         ProgressionResult::Prerequisites { prerequisites }
         | ProgressionResult::GraphRoot { prerequisites, .. } => {
             heading("Prerequisites");

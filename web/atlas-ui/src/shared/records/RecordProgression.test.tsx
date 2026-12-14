@@ -1,4 +1,4 @@
-import { recordProgressionRoot } from "./recordExploreQueries";
+import { loadProgression, recordProgressionRoot } from "./recordExploreQueries";
 import { useContext } from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createMemoryHistory } from "@tanstack/react-router";
@@ -13,6 +13,7 @@ import {
 import { createAtlasRouter } from "../../app/router";
 import type {
   ProgressionAccessOccurrenceView,
+  ProgressionFeatGroupSelection,
   ProgressionOverviewView,
   ProgressionPathEntryView,
   ProgressionRequest,
@@ -622,6 +623,53 @@ it("shows a terminal match’s additional conditions without loading the branch"
   fireEvent.click(await screen.findByRole("button", { name: "Reload record" }));
   expect(reload).toHaveBeenCalledOnce();
   expect(screen.queryByText("can't have a patron deity")).not.toBeInTheDocument();
+});
+
+it("rejects misplaced feat groups and continuations that repeat or skip entries", async () => {
+  const group = (level: number | null) => ({
+    level,
+    entries: [
+      {
+        id: "offering",
+        navigation: speaker,
+        title: "Speaker",
+        slot: "Feat",
+        context: [],
+        notes: [],
+        requirements: { kind: "omitted" as const },
+      },
+    ],
+  });
+  const load = (
+    selection: ProgressionFeatGroupSelection,
+    levels: (number | null)[],
+    next_offset?: number,
+  ) => {
+    getProgression.mockImplementationOnce(async (request: ProgressionRequest) =>
+      response(request, {
+        kind: "feat_groups",
+        page: { groups: levels.map(group), next_offset },
+      }),
+    );
+    return loadProgression(
+      speaker.record_key,
+      "generation",
+      { kind: "feat_groups", pool: { kind: "class" }, selection, offset: 0 },
+      new AbortController().signal,
+      true,
+    );
+  };
+  const any = { kind: "any" } as const;
+  await expect(load({ kind: "level", level: 4 }, [6])).rejects.toThrow(
+    "Invalid progression response",
+  );
+  await expect(load({ kind: "unlisted" }, [1])).rejects.toThrow(
+    "Invalid progression response",
+  );
+  await expect(load(any, [null, 1])).rejects.toThrow("Invalid progression response");
+  await expect(load(any, [1], 0)).rejects.toThrow("Invalid progression response");
+  await expect(load(any, [1], 2)).rejects.toThrow("Invalid progression response");
+  await expect(load(any, [1, null])).resolves.toBeDefined();
 });
 
 it("loads a pool on demand and continues it with the returned offset", async () => {

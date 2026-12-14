@@ -13,15 +13,15 @@ use atlas_app_model::{
     AppError, AppErrorCode, AppRecoverableAction, CompanionAcquisitionView,
     CompanionOptionContextView, CompanionOptionView, CompanionProviderView, CompanionRouteView,
     PROGRESSION_PAGE_SIZE as PAGE_SIZE, ProgressionAccessPageView, ProgressionAncestryEvidenceView,
-    ProgressionAvailableThroughView, ProgressionEntryView, ProgressionGraphSubject,
-    ProgressionInlineLinkView, ProgressionOverviewView, ProgressionPageView,
-    ProgressionPathAccessKind, ProgressionPathAccessView, ProgressionPathDirection,
-    ProgressionPathEntryView, ProgressionPoolContentsView, ProgressionPoolId,
-    ProgressionPoolPageView, ProgressionPoolView, ProgressionRead, ProgressionRecordView,
-    ProgressionRequest, ProgressionRequirementCoverage, ProgressionRequirementKind,
-    ProgressionRequirementView, ProgressionResult, ProgressionRulesView, ProgressionView,
-    ProgressionWitnessView, ProgressionWorkspaceHeaderView, RecordProgressionHintView,
-    RecordRefResolutionView,
+    ProgressionAvailableThroughView, ProgressionEntryView, ProgressionFeatGroupPool,
+    ProgressionFeatGroupSelection, ProgressionGraphSubject, ProgressionInlineLinkView,
+    ProgressionOverviewView, ProgressionPageView, ProgressionPathAccessKind,
+    ProgressionPathAccessView, ProgressionPathDirection, ProgressionPathEntryView,
+    ProgressionPoolContentsView, ProgressionPoolId, ProgressionPoolPageView, ProgressionPoolView,
+    ProgressionRead, ProgressionRecordView, ProgressionRequest, ProgressionRequirementCoverage,
+    ProgressionRequirementKind, ProgressionRequirementView, ProgressionResult,
+    ProgressionRulesView, ProgressionView, ProgressionWitnessView, ProgressionWorkspaceHeaderView,
+    RecordProgressionHintView, RecordRefResolutionView,
 };
 use atlas_domain::{CompanionCapability, RecordKey, SourceRecordSummary, normalize_record_name};
 use atlas_record::progression::access::{ARCHETYPES_JOURNAL, AccessMechanism};
@@ -154,13 +154,6 @@ impl AtlasAppService {
                 ProgressionRead::Family {} => ProgressionResult::Family {
                     contents: directory::family(retrieval, &record)?,
                 },
-                ProgressionRead::ArchetypeFeatGroups { after_level } => {
-                    ProgressionResult::ArchetypeFeatGroups(access::archetype_feat_groups(
-                        retrieval,
-                        &record,
-                        after_level,
-                    )?)
-                }
                 ProgressionRead::Prerequisites {} => ProgressionResult::Prerequisites {
                     prerequisites: prerequisites(retrieval, &key)?,
                 },
@@ -201,7 +194,13 @@ impl AtlasAppService {
                     offset,
                     include_ancestry_evidence,
                 } => ProgressionResult::AncestryRoutes {
-                    page: ancestry_routes(retrieval, &record, offset, include_ancestry_evidence)?,
+                    page: ancestry_routes(
+                        retrieval,
+                        &record,
+                        offset,
+                        include_ancestry_evidence,
+                        limit,
+                    )?,
                 },
                 ProgressionRead::Graph {
                     direction,
@@ -552,8 +551,8 @@ fn available_through(
     limit: usize,
 ) -> AppServiceResult<ProgressionAvailableThroughView> {
     Ok(ProgressionAvailableThroughView {
-        access_providers: access::reverse(retrieval, record, 0)?,
-        ancestry_routes: ancestry_routes(retrieval, record, 0, include_ancestry_evidence)?,
+        access_providers: access::reverse(retrieval, record, 0, limit)?,
+        ancestry_routes: ancestry_routes(retrieval, record, 0, include_ancestry_evidence, limit)?,
     })
 }
 
@@ -564,7 +563,7 @@ fn ancestry_routes(
     include_evidence: bool,
     limit: usize,
 ) -> AppServiceResult<ProgressionPageView> {
-    let matches = retrieval.read_ancestry_feat_access(&target.key, offset, PAGE_SIZE, true)?;
+    let matches = retrieval.read_ancestry_feat_access(&target.key, offset, limit, true)?;
     let mut page = record_page(
         retrieval,
         ProgressionPage {
@@ -668,7 +667,7 @@ fn pool_page(
             let pool_access = verify_heritage_feat_pool(retrieval, record, trait_key)?;
             let mut page = record_page(
                 retrieval,
-                retrieval.read_ancestry_feat_pool(trait_key, offset, PAGE_SIZE)?,
+                retrieval.read_ancestry_feat_pool(trait_key, offset, limit)?,
                 offset,
             )?;
             let mut trees = BTreeMap::new();
@@ -718,7 +717,14 @@ fn pool_page(
         ProgressionPoolId::HeritageFeatLevel { trait_key, level } => {
             let access = verify_heritage_feat_pool(retrieval, record, trait_key)?;
             ProgressionPoolContentsView::Access {
-                page: access::heritage_feat_level_page(retrieval, record, &access, *level, offset)?,
+                page: access::heritage_feat_page(
+                    retrieval,
+                    record,
+                    &access,
+                    FeatLevelSelection::Level(*level),
+                    offset,
+                    limit,
+                )?,
             }
         }
         ProgressionPoolId::ArchetypeFeatLevel { level } => ProgressionPoolContentsView::Access {
@@ -818,15 +824,6 @@ fn companion_capabilities(result: &ProgressionResult) -> BTreeSet<CompanionCapab
             }
         }
         ProgressionResult::Family { .. } => {}
-        ProgressionResult::ArchetypeFeatGroups(result) => {
-            capabilities.extend(
-                result
-                    .groups
-                    .iter()
-                    .flat_map(|group| &group.companion_capabilities)
-                    .copied(),
-            );
-        }
         ProgressionResult::Prerequisites { prerequisites }
         | ProgressionResult::GraphRoot { prerequisites, .. } => {
             add_companion_capabilities(prerequisites, &mut capabilities);
@@ -864,7 +861,10 @@ fn companion_capabilities(result: &ProgressionResult) -> BTreeSet<CompanionCapab
         ProgressionResult::FeatGroups { page } => {
             for entry in page.groups.iter().flat_map(|group| &group.entries) {
                 if let ProgressionRequirementCoverage::Included { tree, .. } = &entry.requirements {
-                    add(tree, &mut capabilities);
+                    add_companion_capabilities(tree, &mut capabilities);
+                }
+                for route in &entry.access_occurrences {
+                    add_route_companion_capabilities(route, &mut capabilities);
                 }
             }
         }

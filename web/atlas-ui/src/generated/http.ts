@@ -6534,60 +6534,6 @@ export interface ProgressionAncestryEvidenceView {
   trait_key: string;
 }
 
-export type ProgressionPoolId = {
-  kind: 'ancestry';
-  trait_key: string;
-} | {
-  access_pool: ProgressionAccessPoolKind;
-  kind: 'access';
-} | {
-  kind: 'class_feat_level';
-  /**
-     * @minimum 0
-     * @nullable
-     */
-  level?: number | null;
-} | {
-  kind: 'native_ancestry_feat_level';
-  /**
-     * @minimum 0
-     * @nullable
-     */
-  level?: number | null;
-} | {
-  kind: 'archetype_feat_level';
-  /** @minimum 0 */
-  level: number;
-} | {
-  kind: 'heritage_feat_level';
-  /**
-     * @minimum 0
-     * @nullable
-     */
-  level?: number | null;
-  trait_key: string;
-};
-
-export interface ProgressionArchetypeFeatGroupView {
-  companion_capabilities: CompanionCapability[];
-  page: ProgressionAccessPageView;
-  pool: ProgressionPoolId;
-}
-
-export interface ProgressionArchetypeFeatGroupsView {
-  /**
-     * @minimum 0
-     * @nullable
-     */
-  after_level?: number | null;
-  groups: ProgressionArchetypeFeatGroupView[];
-  /**
-     * @minimum 0
-     * @nullable
-     */
-  next_after_level?: number | null;
-}
-
 export interface ProgressionEntryView {
   access_occurrences?: ProgressionAccessOccurrenceView[];
   condensable_match?: string;
@@ -6676,6 +6622,40 @@ export interface ProgressionDirectoryGroupView {
   key: string;
   label: string;
 }
+
+export type ProgressionPoolId = {
+  kind: 'ancestry';
+  trait_key: string;
+} | {
+  access_pool: ProgressionAccessPoolKind;
+  kind: 'access';
+} | {
+  kind: 'class_feat_level';
+  /**
+     * @minimum 0
+     * @nullable
+     */
+  level?: number | null;
+} | {
+  kind: 'native_ancestry_feat_level';
+  /**
+     * @minimum 0
+     * @nullable
+     */
+  level?: number | null;
+} | {
+  kind: 'archetype_feat_level';
+  /** @minimum 0 */
+  level: number;
+} | {
+  kind: 'heritage_feat_level';
+  /**
+     * @minimum 0
+     * @nullable
+     */
+  level?: number | null;
+  trait_key: string;
+};
 
 export type ProgressionPoolLevelKind = typeof ProgressionPoolLevelKind[keyof typeof ProgressionPoolLevelKind];
 
@@ -6916,13 +6896,6 @@ export type ProgressionRead = {
 } | {
   kind: 'family';
 } | {
-  /**
-     * @minimum 0
-     * @nullable
-     */
-  after_level?: number | null;
-  kind: 'archetype_feat_groups';
-} | {
   kind: 'prerequisites';
 } | {
   kind: 'graph_root';
@@ -6981,8 +6954,6 @@ export type ProgressionResult = ProgressionOverviewView & {
 } | {
   contents: ProgressionFamilyView;
   kind: 'family';
-} | ProgressionArchetypeFeatGroupsView & {
-  kind: 'archetype_feat_groups';
 } | {
   kind: 'prerequisites';
   prerequisites: ProgressionRequirementView[];

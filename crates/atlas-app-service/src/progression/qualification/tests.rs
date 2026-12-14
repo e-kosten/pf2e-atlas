@@ -1,8 +1,8 @@
 use super::*;
-use crate::progression::{access, graph, graph_preparation, path_page};
+use crate::progression::{PAGE_SIZE, access, graph, graph_preparation, path_page};
 use atlas_app_model::{
     ProgressionAccessPoolKind, ProgressionAttribute, ProgressionConnectionScope,
-    ProgressionGraphSubject, ProgressionPathDirection, ProgressionRequirementCoverage,
+    ProgressionPathDirection, ProgressionRequirementCoverage,
 };
 use atlas_record::progression::{ProgressionIndex, prepare};
 use atlas_search::{
@@ -363,6 +363,7 @@ fn waivers_retained_prerequisites_and_triggers_agree_on_existing_reads() {
         &dedication,
         ProgressionAccessPoolKind::FixedGrants,
         0,
+        PAGE_SIZE,
     )
     .unwrap();
     let row = &fixed.entries[0];
@@ -376,7 +377,9 @@ fn waivers_retained_prerequisites_and_triggers_agree_on_existing_reads() {
     assert!(waiver.complete && waiver.additional_requirements.is_empty());
     assert_eq!(waiver.evidence[0].location.record, dedication.key);
     assert_eq!(
-        access::reverse(&reader, &inventor, 0).unwrap().entries[0]
+        access::reverse(&reader, &inventor, 0, PAGE_SIZE)
+            .unwrap()
+            .entries[0]
             .access_occurrences
             .as_slice(),
         std::slice::from_ref(occurrence)
@@ -386,6 +389,7 @@ fn waivers_retained_prerequisites_and_triggers_agree_on_existing_reads() {
         &dedication.key,
         ProgressionPathDirection::Outgoing,
         0,
+        PAGE_SIZE,
     )
     .unwrap();
     assert_eq!(
@@ -394,14 +398,13 @@ fn waivers_retained_prerequisites_and_triggers_agree_on_existing_reads() {
     );
 
     let grants = |id, direction| {
-        graph::page(
+        graph::record_paths(
             &reader,
-            &ProgressionGraphSubject::Record {
-                record_key: key(id).to_string(),
-            },
+            &key(id),
             direction,
             0,
             Some(ProgressionConnectionScope::DeclaredGrants),
+            PAGE_SIZE,
         )
         .unwrap()
     };

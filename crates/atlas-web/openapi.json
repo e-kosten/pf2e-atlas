@@ -15573,58 +15573,6 @@
         ],
         "type": "object"
       },
-      "ProgressionArchetypeFeatGroupView": {
-        "properties": {
-          "companion_capabilities": {
-            "items": {
-              "$ref": "#/components/schemas/CompanionCapability"
-            },
-            "type": "array"
-          },
-          "page": {
-            "$ref": "#/components/schemas/ProgressionAccessPageView"
-          },
-          "pool": {
-            "$ref": "#/components/schemas/ProgressionPoolId"
-          }
-        },
-        "required": [
-          "pool",
-          "page",
-          "companion_capabilities"
-        ],
-        "type": "object"
-      },
-      "ProgressionArchetypeFeatGroupsView": {
-        "properties": {
-          "after_level": {
-            "format": "int32",
-            "minimum": 0,
-            "type": [
-              "integer",
-              "null"
-            ]
-          },
-          "groups": {
-            "items": {
-              "$ref": "#/components/schemas/ProgressionArchetypeFeatGroupView"
-            },
-            "type": "array"
-          },
-          "next_after_level": {
-            "format": "int32",
-            "minimum": 0,
-            "type": [
-              "integer",
-              "null"
-            ]
-          }
-        },
-        "required": [
-          "groups"
-        ],
-        "type": "object"
-      },
       "ProgressionAttribute": {
         "enum": [
           "strength",
@@ -16919,6 +16867,163 @@
           "skill"
         ],
         "type": "string"
+      },
+      "ProgressionFeatGroupPageView": {
+        "properties": {
+          "groups": {
+            "items": {
+              "$ref": "#/components/schemas/ProgressionFeatGroupView"
+            },
+            "type": "array"
+          },
+          "next_offset": {
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "groups"
+        ],
+        "type": "object"
+      },
+      "ProgressionFeatGroupPool": {
+        "oneOf": [
+          {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "class"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "ancestry"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "archetype"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "heritage"
+                ],
+                "type": "string"
+              },
+              "trait_key": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "trait_key",
+              "kind"
+            ],
+            "type": "object"
+          }
+        ]
+      },
+      "ProgressionFeatGroupSelection": {
+        "oneOf": [
+          {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "any"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "level"
+                ],
+                "type": "string"
+              },
+              "level": {
+                "format": "int32",
+                "minimum": 0,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "level",
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "unlisted"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind"
+            ],
+            "type": "object"
+          }
+        ]
+      },
+      "ProgressionFeatGroupView": {
+        "properties": {
+          "entries": {
+            "items": {
+              "$ref": "#/components/schemas/ProgressionAccessEntryView"
+            },
+            "type": "array"
+          },
+          "level": {
+            "format": "int32",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "level",
+          "entries"
+        ],
+        "type": "object"
       },
       "ProgressionFeatPoolView": {
         "properties": {
@@ -18223,28 +18328,6 @@
           },
           {
             "properties": {
-              "after_level": {
-                "format": "int32",
-                "minimum": 0,
-                "type": [
-                  "integer",
-                  "null"
-                ]
-              },
-              "kind": {
-                "enum": [
-                  "archetype_feat_groups"
-                ],
-                "type": "string"
-              }
-            },
-            "required": [
-              "kind"
-            ],
-            "type": "object"
-          },
-          {
-            "properties": {
               "kind": {
                 "enum": [
                   "prerequisites"
@@ -18891,27 +18974,6 @@
               "kind"
             ],
             "type": "object"
-          },
-          {
-            "allOf": [
-              {
-                "$ref": "#/components/schemas/ProgressionArchetypeFeatGroupsView"
-              },
-              {
-                "properties": {
-                  "kind": {
-                    "enum": [
-                      "archetype_feat_groups"
-                    ],
-                    "type": "string"
-                  }
-                },
-                "required": [
-                  "kind"
-                ],
-                "type": "object"
-              }
-            ]
           },
           {
             "properties": {

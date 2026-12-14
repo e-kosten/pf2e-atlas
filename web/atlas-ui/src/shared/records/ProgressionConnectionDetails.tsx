@@ -168,23 +168,16 @@ export function ProgressionConnectionDetails({
                     route.feat_level !== targetLevel;
                   return (
                     <li key={route.id} data-inspector-row={route.id}>
-                      <strong>{description}</strong>
-                      {route.label !== description && (
-                        <div className="progression-graph__meta">{route.label}</div>
-                      )}
-                      {route.feat_level != null &&
-                        (!sharedOffer ||
-                          !showTargetLevel ||
-                          route.feat_level !== targetLevel) && (
-                          <div className="progression-graph__meta">
-                            Printed level {route.feat_level}
-                          </div>
-                        )}
-                      {selectorLevel != null && (
-                        <div className="progression-graph__meta">
-                          Selector level {selectorLevel}
-                        </div>
-                      )}
+                      <ProgressionRelationshipIdentity
+                        title={<strong>{description}</strong>}
+                        facts={[
+                          ...(route.label === description ? [] : [route.label]),
+                          ...progressionLevelFacts({
+                            feat_level: showPrintedLevel ? route.feat_level : undefined,
+                            selector_level: selectorLevel,
+                          }),
+                        ]}
+                      />
                       {accessRouteNotes(route).map((note, index) => (
                         <div className="progression-graph__meta" key={index}>
                           {note}

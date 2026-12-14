@@ -1349,9 +1349,7 @@ test("groups archetype offers by offered level and opens the feat record", async
   await expect(
     feats.getByRole("heading", { name: "Level 4", exact: true }),
   ).toBeVisible();
-  expect(
-    initialReads.filter(({ kind }) => kind === "archetype_feat_groups"),
-  ).toHaveLength(1);
+  expect(initialReads.filter(({ kind }) => kind === "feat_groups")).toHaveLength(1);
   expect(
     initialReads.filter(
       ({ kind, pool }) => kind === "pool" && pool?.kind === "archetype_feat_level",
@@ -1445,45 +1443,6 @@ test("groups archetype offers by offered level and opens the feat record", async
   await expect(
     feats.getByRole("heading", { name: "Level 16", exact: true }),
   ).toBeVisible();
-});
-
-test("keeps later feat pages when an All levels response arrives", async ({ page }) => {
-  const pending = Promise.withResolvers<void>();
-  let requested = 0;
-  await page.route("**/api/records/progression", async (route) => {
-    const read = route.request().postDataJSON().read;
-    if (read.kind !== "archetype_feat_groups") return route.continue();
-    requested++;
-    const response = await route.fetch();
-    await pending.promise;
-    await route.fulfill({ response });
-  });
-
-  try {
-    await page.goto("/characters/progression?record=feats-srd%3AU6rhukKZTA3TLWvf");
-    const feats = page.getByRole("region", { name: "Archetype feats" });
-    const picker = feats.getByRole("combobox", { name: "Offered feat level" });
-    await expect.poll(() => requested).toBeGreaterThan(0);
-    await picker.click();
-    await page.getByRole("option", { name: "Level 4", exact: true }).click();
-    const rows = feats
-      .getByRole("list", { name: "Level 4", exact: true })
-      .locator(":scope > li");
-    await expect(rows).toHaveCount(12);
-    await feats
-      .getByRole("button", { name: "More feats at this level", exact: true })
-      .click();
-    await expect(rows).toHaveCount(13);
-    await picker.click();
-    await page.getByRole("option", { name: "Any level", exact: true }).click();
-    pending.resolve();
-    await expect(
-      feats.getByRole("heading", { name: "Level 6", exact: true }),
-    ).toBeVisible();
-    await expect(rows).toHaveCount(13);
-  } finally {
-    pending.resolve();
-  }
 });
 
 test("keeps archetype feat actions beside their titles and omits only its own dedication", async ({

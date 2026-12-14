@@ -56,24 +56,50 @@ impl Audit {
         direction: ProgressionPathDirection,
         scope: Scope,
     ) {
-        let subject = ProgressionGraphSubject::Record {
-            record_key: key.to_string(),
-        };
         let surface = format!("{direction:?}/{scope:?}");
-        let mut offset = 0;
-        loop {
-            let page = graph::page(reader, &subject, direction, offset, Some(scope)).unwrap();
+        self.check_pages(&surface, |offset, limit| {
+            let page =
+                graph::record_paths(reader, key, direction, offset, Some(scope), limit).unwrap();
             let routes = page
                 .record_routes
-                .iter()
-                .flat_map(|row| &row.access)
-                .chain(page.links.iter().map(|link| &link.route));
-            for route in routes.filter_map(|path| path.occurrence.as_ref()) {
-                self.observe(route, &surface);
+                .into_iter()
+                .flat_map(|row| row.access)
+                .chain(page.links.into_iter().map(|link| link.route))
+                .filter_map(|path| path.occurrence)
+                .collect();
+            (routes, page.next_offset)
+        });
+    }
+
+    // Only multi-page reads can change membership across the two page budgets.
+    fn check_pages(
+        &mut self,
+        surface: &str,
+        read: impl Fn(usize, usize) -> (Vec<Route>, Option<usize>),
+    ) {
+        let collect = |limit| {
+            let mut offset = 0;
+            let mut routes = Vec::new();
+            loop {
+                let (page, next) = read(offset, limit);
+                routes.extend(page);
+                let Some(next) = next else { break };
+                assert!(next > offset, "stalled {surface}");
+                offset = next;
             }
-            let Some(next) = page.next_offset else { break };
-            assert!(next > offset, "stalled {surface} {key}");
-            offset = next;
+            (routes, offset)
+        };
+        let (routes, last) = collect(PAGE_SIZE);
+        if last > 0 {
+            let (list, _) = collect(LIST_PAGE_SIZE);
+            assert_eq!(
+                routes, list,
+                "List and embedded pages disagree on {surface}"
+            );
+            *self.counts.entry(format!("paged/{surface}")).or_default() += 1;
+        }
+        for route in &routes {
+            self.observe(route, surface);
         }
     }
 
@@ -82,35 +108,49 @@ impl Audit {
         let pools = match directory::family(reader, record).unwrap() {
             Family::Class { feat_pool, .. } | Family::Ancestry { feat_pool, .. } => vec![feat_pool],
             Family::Heritage { feat_pools, .. } => feat_pools,
-            Family::Archetype { feat_pool } if feat_pool.groups.is_empty() => vec![],
-            Family::Archetype { feat_pool } => {
-                let mut after = None;
-                loop {
-                    let groups = access::archetype_feat_groups(reader, record, after).unwrap();
-                    for group in groups.groups {
-                        for route in group
-                            .page
-                            .entries
-                            .iter()
-                            .flat_map(|row| &row.access_occurrences)
-                        {
-                            self.observe(route, "Grouped");
-                        }
-                    }
-                    let Some(level) = groups.next_after_level else {
-                        break;
-                    };
-                    assert!(Some(level) > after);
-                    after = Some(level);
-                }
-                vec![feat_pool]
-            }
+            Family::Archetype { feat_pool } => vec![feat_pool],
             Family::Other => vec![],
         };
+        for family in &pools {
+            use ProgressionFeatGroupPool as Pool;
+            let pool = match family.groups.first() {
+                None => continue,
+                Some(ProgressionPoolId::ClassFeatLevel { .. }) => Pool::Class {},
+                Some(ProgressionPoolId::NativeAncestryFeatLevel { .. }) => Pool::Ancestry {},
+                Some(ProgressionPoolId::HeritageFeatLevel { trait_key, .. }) => Pool::Heritage {
+                    trait_key: trait_key.clone(),
+                },
+                Some(ProgressionPoolId::ArchetypeFeatLevel { .. }) => Pool::Archetype {},
+                _ => panic!("unexpected family pool"),
+            };
+            let mut offset = 0;
+            loop {
+                let page = access::feat_groups(
+                    reader,
+                    record,
+                    pool.clone(),
+                    ProgressionFeatGroupSelection::Any {},
+                    offset,
+                    LIST_PAGE_SIZE,
+                )
+                .unwrap();
+                for route in page
+                    .groups
+                    .iter()
+                    .flat_map(|g| &g.entries)
+                    .flat_map(|row| &row.access_occurrences)
+                {
+                    self.observe(route, "Grouped");
+                }
+                let Some(next) = page.next_offset else { break };
+                assert!(next > offset);
+                offset = next;
+            }
+        }
         for pool in pools.into_iter().flat_map(|pool| pool.groups) {
             let mut offset = 0;
             loop {
-                let contents = pool_page(reader, record, pool.clone(), offset)
+                let contents = pool_page(reader, record, pool.clone(), offset, PAGE_SIZE)
                     .unwrap()
                     .contents;
                 let ProgressionPoolContentsView::Access { page } = contents else {
@@ -124,41 +164,36 @@ impl Audit {
                 offset = next;
             }
         }
-        let mut offset = 0;
-        loop {
-            let page = ancestry_routes(reader, record, offset, true).unwrap();
-            for route in page.entries.iter().flat_map(|row| &row.access_occurrences) {
-                self.observe(route, "Ancestry");
-            }
-            let Some(next) = page.next_offset else { break };
-            assert!(next > offset);
-            offset = next;
-        }
+        self.check_pages("Ancestry", |offset, limit| {
+            let page = ancestry_routes(reader, record, offset, true, limit).unwrap();
+            (
+                page.entries
+                    .into_iter()
+                    .flat_map(|entry| entry.access_occurrences)
+                    .collect(),
+                page.next_offset,
+            )
+        });
     }
 
     fn check_lists(&mut self, reader: &AtlasRetrievalService, record: &SourceRecordSummary) {
+        let routes = |page: ProgressionAccessPageView| {
+            (
+                page.entries
+                    .into_iter()
+                    .flat_map(|entry| entry.access_occurrences)
+                    .collect(),
+                page.next_offset,
+            )
+        };
         for pool in access::pools(reader, record).unwrap() {
-            let mut offset = 0;
-            loop {
-                let page = access::from_pool(reader, record, pool.kind, offset).unwrap();
-                for route in page.entries.iter().flat_map(|row| &row.access_occurrences) {
-                    self.observe(route, "Pool");
-                }
-                let Some(next) = page.next_offset else { break };
-                assert!(next > offset);
-                offset = next;
-            }
+            self.check_pages("Pool", |offset, limit| {
+                routes(access::from_pool(reader, record, pool.kind, offset, limit).unwrap())
+            });
         }
-        let mut offset = 0;
-        loop {
-            let page = access::reverse(reader, record, offset).unwrap();
-            for route in page.entries.iter().flat_map(|row| &row.access_occurrences) {
-                self.observe(route, "Providers");
-            }
-            let Some(next) = page.next_offset else { break };
-            assert!(next > offset);
-            offset = next;
-        }
+        self.check_pages("Providers", |offset, limit| {
+            routes(access::reverse(reader, record, offset, limit).unwrap())
+        });
     }
 }
 
@@ -266,6 +301,9 @@ fn audit_route_qualification() {
     for (snapshot, shard) in shards {
         assert_eq!(generation, snapshot);
         audit.issues.extend(shard.issues);
+        for (category, count) in shard.counts {
+            *audit.counts.entry(category).or_default() += count;
+        }
         for (key, record) in shard.routes {
             if let Some(previous) = audit.routes.insert(key.clone(), record.clone())
                 && previous != record
@@ -334,6 +372,11 @@ fn audit_route_qualification() {
                 .counts
                 .entry(format!("surface/{surface}"))
                 .or_default() += 1;
+        }
+        if surfaces.contains("Grouped") != surfaces.contains("Family") {
+            audit
+                .issues
+                .insert(format!("Grouped and exact level pages disagree for {key}"));
         }
         for scope in ["DeclaredGrants", "Records", "NativeAncestry"] {
             if surfaces.contains(&format!("Incoming/{scope}"))
