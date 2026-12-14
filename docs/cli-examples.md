@@ -208,6 +208,7 @@ atlas record progression Dwarf --direction outgoing-connections
 atlas record progression 'Battle Medicine' --direction incoming-connections --json
 atlas record progression 'Inventor Dedication' --direction pool --pool fixed-grants
 atlas record progression 'Raging Intimidation' --direction outgoing-connections
+atlas record progression 'Willowshore Urchin' --direction outgoing-connections --json
 ```
 
 The overview shows prerequisites, direct dependents, routes to the selected record,
@@ -222,31 +223,36 @@ Inventor with its usual prerequisite waived, and Raging Intimidation shows when
 it grants Intimidating Glare. Open the destination's prerequisite read for its full
 normal requirement tree.
 
-In JSON, access rows include structured occurrences with directed endpoints,
-mechanisms and evidence. An occurrence's qualification carries source-checked
-additional requirements, how the target's prerequisites apply, and any grant
-trigger. Read `route_requirements` for the route alone. When taking the provider
-normally changes the answer, `normal_entry` gives that result. A `covered`
-requirement is already satisfied. A `waived` requirement has an explicit
-exception. Only `required` reports confirmed additional conditions in full.
-A `conditional` remainder depends on an unstated policy and `incomplete`
-preserves clauses with unavailable content. Absence of qualification means
-the read omitted it.
+In JSON, use the occurrence’s `id` to distinguish offers within the returned
+reference generation. For example, Chelaxian Scion Dedication offers Knowledge
+is Power at level 4 through Leroung and at level 8 through Charthagnion.
+Each offer has its own evidence and can link to a specific passage.
 
-For a leaf with `kind: unresolved`, check `fact.kind`. With `authored_text`,
-`label` gives the wording to display, such as “a bloodline that corresponds
-with a creature trait”. With `unresolved`, content was unavailable. Use the
-remainder and prerequisite policy to decide what to show. The legacy
-`complete` flag can be false even when every word is available because
-Atlas cannot mechanically check a text prerequisite.
+Read `qualification.route_requirements` for the route alone. When taking the
+provider normally, use `normal_entry` if present. It appears only when that
+changes the result. An omitted qualification means the read skipped this step.
 
-Use `trigger.expression` and `trigger.timing` to distinguish exact rank checks,
-minimums, alternatives and rechecked grants. The older `condition` and `complete`
-fields remain conservative for compound rules. Evidence can include a
-`navigation` object for a specific passage. A multiclass selector distinguishes its printed feat
-cap from its prerequisite-level rule. Prerequisite leaves include a structured
-fact and source location alongside the readable label. Opaque occurrence and
-subject identities belong to the returned reference generation.
+| Result | How to read it |
+| --- | --- |
+| `covered` | The route leaves no additional prerequisites. |
+| `waived` | An explicit exception waives the usual prerequisites. |
+| `required` | Show the remaining requirements, keeping groups of alternatives together. |
+| `conditional` | The source leaves applicability unstated. Keep these clauses separate from mandatory requirements. |
+| `incomplete` | Part of the wording is missing. The `disposition` tells you whether the group is applicable or conditional. |
+
+A leaf with `kind` set to `authored_text` has readable wording in `label`,
+such as “a bloodline that corresponds with a creature trait”. A leaf with
+`kind` set to `unavailable` lacks intact wording. Mechanical leaves carry
+typed facts. Each leaf retains its clause path and source location.
+
+For declared grants, `mechanism.declaration` contains Foundry automation
+flags, timing and an optional expression. A null declaration means the source
+could not be checked. An absent expression on a checked declaration means
+there is no predicate. Automation flags alone establish neither a character
+prerequisite nor a tabletop duration. For Willowshore Urchin, the expression
+for Charming Liar preserves the choice between No Adjustment and Family →
+Typical. The option identities and parent selection are separate from the
+English description.
 
 Use an exact unambiguous name or a canonical record key. On a page with more
 results, run the printed continuation or execute that page's JSON `next_args`

@@ -36,18 +36,25 @@ not by themselves prove these obligations complete.
 ## Progression route audit
 
 Use the private full-corpus workspace to compare route qualifications across
-List, Graph, direct levels, grouped offers and incoming provider reads. Run
+List, Graph, exact selections, grouped offers and incoming provider reads. Run
 from the checkout with the matching source pin and a compatible task index.
 
 ```sh
 ATLAS_AUDIT_INDEX="$PWD/.atlas/workspace.sqlite" \
+ATLAS_AUDIT_SOURCE="/path/to/pinned/pf2e" \
 ATLAS_AUDIT_CANDIDATE="$(git rev-parse HEAD)" \
 ATLAS_AUDIT_REPORT="$PWD/.atlas/route-qualification.json" \
-cargo test --locked -p atlas-app-service --lib audit_route_qualification -- --ignored --nocapture
+cargo test --locked -p atlas-app-service --lib progression:: -- --ignored --nocapture
 ```
 
-Set `ATLAS_AUDIT_BASELINE` to a prior report on the same generation to check
-for lost witnesses, policies, readings and conditions. Use separate output
+Use the local PF2e checkout matching the index for `ATLAS_AUDIT_SOURCE`.
+The ignored tests also compare choice captions to the pinned English catalog
+and print SQL and content read counts for representative pages. Compare counts
+on the same pages and generation. Inspect new label keys and changes to parent
+predicates before accepting a source update.
+
+Set `ATLAS_AUDIT_BASELINE` to a prior report from the same generation and
+report format to check for lost occurrences, policies, readings and conditions. Use separate output
 paths for the two runs. Inspect the exact routes behind changes in predicate
 families, runtime automation and unconfirmed remainders. Compare `text_leaves`
 by owning record and ordered clause path, including records outside access

@@ -185,49 +185,51 @@ to typed skill ranks in either direction. The requirements scope pages outgoing
 dependents for either subject type. A record's incoming authored prerequisites
 use the focused prerequisite read, which preserves the full grouping tree.
 
-The app service projects each dependent with the exact matched prerequisite
-paths. The projected tree carries typed leaves beside their labels and locators.
-Qualified leaves keep their opaque subject identity and any exact record link.
-The source-content layer distinguishes intact wording from unexpanded markup
-and placeholders for missing references, images and unknown action symbols. For a leaf without a resolved subject,
-the service projects intact wording as an `authored_text` fact and unavailable
-content as an `unresolved` fact. Both retain the outer `unresolved` kind.
-The owner and clause path distinguish repeated text. Matching labels never
-prove a prerequisite or create a link. A feat can be both a dependent and an
-offering.
+The app service projects each dependent with its exact prerequisite paths.
+A leaf keeps its location, clause path and readable label. Mechanical leaves
+also have a typed fact. The record layer distinguishes intact authored text
+from unresolved markup and placeholders. The API represents these as
+`authored_text` and `unavailable` respectively. Matching labels never prove
+a prerequisite or create a link.
 
-List and Graph share typed access occurrences, keyed by directed endpoints and
-the indexed witness within one reference generation. Each occurrence carries a
-mechanism and its evidence. The archetype listing of a selector and expansion
-from that selector to a concrete class feat have distinct witnesses. A fixed
-maximum printed feat level governs pool membership. The authored half-level
-rule affects prerequisite context. Reverse provider summaries declare omitted
-requirements and paginate before hydrating provider details. Route display and
-continuations continue to use these same facts in the CLI.
+List, Graph and CLI identify each directed access occurrence within a reference
+generation. Two offers with the same endpoints can differ in level or source.
+The listing of a selector and the expansion of that selector to a concrete
+class feat also have distinct identities. A printed feat level cap governs
+pool membership. The half-level rule affects prerequisite context. Selector
+facts and authored notes are independent.
 
-A feat's normal prerequisite tree belongs to the feat. Access occurrences carry
-their own qualifications, including grant triggers, which normal prerequisites
-apply, and any additional requirements for using that route. The app service
-projects these facts after page selection and preserves Boolean grouping, exact
-source witnesses, and unresolved coverage. It checks explicitly authored waivers
-against the exact grant or journal offer. A declared grant's timing and condition
-come from the checked rule. The record layer interprets grouped predicates,
-exact comparisons, choice producers and explicit prerequisite clauses. The
-service checks what those facts establish at grant time. An alternative must
-hold across every branch before it can discharge a prerequisite. A provider's
-ordinary prerequisites supply a separate proof only at immediate normal entry.
-For example, Three Clear Breaths already requires the Constitution score needed
-for Fast Recovery. A later grant cannot assume that score still holds.
+Each page selects members before loading details. It shares ordinary prerequisite
+trees, summaries and attributed journal fields across selected endpoints.
+Matched paths and offer evidence belong to individual rows. A reverse provider
+summary can omit the provider's tree while retaining the route qualification.
+No page data survives a reference generation change.
 
-List access rows, Graph edges, and CLI access text
-share this projection. The destination's prerequisite and provider reads remain
-independent of character eligibility.
+A feat’s normal prerequisites belong to its own record. Each projected
+qualification has an independent result and an optional override for taking
+the provider normally. For example, Three Clear Breaths already requires the
+Constitution score needed for Fast Recovery. A later grant cannot assume that
+score still holds. A prerequisite must be established in every alternative
+before the route can discharge it. Typed record identity, authored spans and
+scoped exceptions determine proof independently of title and link formatting.
 
-A family read advertises the exact pool IDs and the meaning of its level groups.
-Class and native ancestry groups use printed levels and preserve unavailable
-levels. Versatile heritage pools carry their trait key, level groups, and checked
-access source together. Archetypes use offered levels.
-Browser section layout, disclosure state, and navigation remain in the frontend.
+The checked declaration owns its automation flags and timing independently of
+its predicate. Atlas preserves explicitly requested reevaluation even when
+the declaration fails Foundry’s joint validation. A checked choice carries
+its producer, option and parent predicate. Parent choices constrain valid
+paths without introducing extra prerequisite premises. The app service resolves
+the English captions by exact source key. When an expression cannot be described
+faithfully, use a unique attributed passage or open the provider. See the
+[route audit](../development/validation.md#progression-route-audit) for checks
+when updating the source.
+
+A family read returns family-specific details and a `feat_pools` array. Each
+descriptor supplies the grouped request pool and ordered selections. The first
+selection covers all levels. An unlisted level is a separate selection. Class
+and ancestry feats use printed levels. Archetypes use offered levels. Heritage
+pools retain their own trait identity and source evidence. The browser owns
+section order, selected level and navigation. The embedded reader and CLI
+can discover access through the overview without fetching family details.
 
 Standalone record Progression List opts into a 72-entry page budget for its
 ordinary bounded reads. Exact class feat levels retain their larger 96-entry
