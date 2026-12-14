@@ -3406,12 +3406,19 @@ async fn progression_grouped_reads_check_selection_policy_and_generation() {
         if status == StatusCode::OK {
             assert_eq!(
                 view["result"],
-                json!({"kind":"feat_groups","page":{"groups":[]}})
+                json!({
+                    "kind": "feat_groups",
+                    "pool": {"kind": "ancestry"},
+                    "selection": {"kind": "any"},
+                    "offset": offset,
+                    "page": {"groups": []}
+                })
             );
         }
     }
     let (status, view) = read(true, json!({"kind":"unlisted"}), 0, generation).await;
     assert_eq!(status, StatusCode::OK, "{view}");
+    assert_eq!(view["result"]["selection"], json!({"kind":"unlisted"}));
     let (status, view) = read(true, json!({"kind":"any","level":1}), 0, generation).await;
     assert_eq!(status, StatusCode::BAD_REQUEST, "{view}");
     let stale = json!("stale-generation");
