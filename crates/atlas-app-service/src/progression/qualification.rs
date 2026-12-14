@@ -503,7 +503,7 @@ fn qualify(
     };
     let complete = policy != Policy::Unresolved
         && timing != Some(Timing::Unresolved)
-        && !additional_requirements.iter().any(unresolved)
+        && !additional_requirements.iter().any(lacks_mechanical_fact)
         && trigger.as_ref().is_none_or(|trigger| {
             trigger.timing != Timing::Unresolved
                 && !matches!(trigger.condition, Condition::Unmodeled {})
@@ -527,7 +527,7 @@ fn residual(policy: Policy, requirements: Vec<Requirement>) -> Residual {
     if requirements.is_empty() {
         return Residual::Covered;
     }
-    if requirements.iter().any(unresolved) {
+    if requirements.iter().any(missing_representation) {
         return Residual::Incomplete { requirements };
     }
     if policy == Policy::Unresolved {
@@ -536,8 +536,12 @@ fn residual(policy: Policy, requirements: Vec<Requirement>) -> Residual {
     Residual::Required { requirements }
 }
 
-fn unresolved(node: &Requirement) -> bool {
-    node.kind == Kind::Unresolved || node.children.iter().any(unresolved)
+fn lacks_mechanical_fact(node: &Requirement) -> bool {
+    node.kind == Kind::Unresolved || node.children.iter().any(lacks_mechanical_fact)
+}
+
+fn missing_representation(node: &Requirement) -> bool {
+    node.has_unavailable_text() || node.children.iter().any(missing_representation)
 }
 
 fn is_record(node: &Requirement, record: &str) -> bool {

@@ -52,6 +52,11 @@ pub(super) fn leaf(expression: &PrerequisiteExpression) -> Option<ProgressionReq
         } => View::Condition {
             condition: condition(value),
         },
+        Source::Unresolved { text }
+            if atlas_record::source_content::is_intact_prepared_text(text) =>
+        {
+            View::AuthoredText {}
+        }
         Source::Unresolved { .. } => View::Unresolved {},
     })
 }
@@ -367,7 +372,7 @@ mod tests {
     }
 
     #[test]
-    fn distinct_skills_and_unresolved_text_keep_their_leaf_classes() {
+    fn distinct_skills_and_authored_text_keep_their_leaf_classes() {
         let requirement = PrerequisiteExpression::DistinctSkillProficiencies {
             skills: DistinctSkillSet::ArcanaOrNature,
             minimums: [ProficiencyRank::Master, ProficiencyRank::Expert],
@@ -382,6 +387,12 @@ mod tests {
         assert_eq!(
             leaf(&PrerequisiteExpression::Unresolved {
                 text: "by GM decision".into()
+            }),
+            Some(ProgressionRequirementFactView::AuthoredText {})
+        );
+        assert_eq!(
+            leaf(&PrerequisiteExpression::Unresolved {
+                text: "part of Reference unavailable".into()
             }),
             Some(ProgressionRequirementFactView::Unresolved {})
         );

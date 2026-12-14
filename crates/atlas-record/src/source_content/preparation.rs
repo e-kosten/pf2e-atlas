@@ -439,8 +439,8 @@ impl Projection<'_> {
                         return format!(
                             "<span>{}</span>",
                             escape(
-                                &alt.map(|value| format!("[image unavailable: {value}]"))
-                                    .unwrap_or_else(|| "[image unavailable]".into())
+                                &alt.map(|value| format!("{UNAVAILABLE_IMAGE_PREFIX}: {value}]"))
+                                    .unwrap_or_else(|| format!("{UNAVAILABLE_IMAGE_PREFIX}]"))
                             )
                         );
                     }
@@ -981,7 +981,7 @@ impl Projection<'_> {
                 self.issue(path, ContentDiagnosticCode::UnknownActionGlyph, value);
                 return format!(
                     "<span>{}</span>",
-                    escape(&format!("[action glyph: {value}]"))
+                    escape(&format!("{UNKNOWN_GLYPH_PREFIX} {value}]"))
                 );
             }
         };
@@ -1014,6 +1014,20 @@ pub(super) fn available_remote_image(src: &str) -> bool {
     }) && is_safe_content_url(src)
 }
 
+const UNAVAILABLE_REFERENCE: &str = "Reference unavailable";
+const UNAVAILABLE_IMAGE_PREFIX: &str = "[image unavailable";
+const UNKNOWN_GLYPH_PREFIX: &str = "[action glyph:";
+
+/// Check visible, prepared wording before presenting it as an intact clause.
+/// Reference resolution is independent: an explicit label can still be read.
+pub fn is_intact_prepared_text(text: &str) -> bool {
+    !text.trim().is_empty()
+        && !text.contains(UNAVAILABLE_REFERENCE)
+        && !text.contains(UNAVAILABLE_IMAGE_PREFIX)
+        && !text.contains(UNKNOWN_GLYPH_PREFIX)
+        && super::excerpt::unresolved_macro(text).is_none()
+}
+
 fn unavailable_reference_label(target: &str) -> &str {
     // Qualified root names are authored text, not an inferred destination. An
     // opaque ID has no readable name; retain it in occurrence diagnostics rather
@@ -1038,7 +1052,7 @@ fn unavailable_reference_label(target: &str) -> &str {
     {
         name
     } else {
-        "Reference unavailable"
+        UNAVAILABLE_REFERENCE
     }
 }
 

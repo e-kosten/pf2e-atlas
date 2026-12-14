@@ -18760,6 +18760,22 @@
             "type": "object"
           },
           {
+            "description": "Readable source wording in the leaf label, without a mechanical interpretation.",
+            "properties": {
+              "kind": {
+                "enum": [
+                  "authored_text"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "description": "The prepared clause itself lacks an intact representation.",
             "properties": {
               "kind": {
                 "enum": [
@@ -18912,6 +18928,7 @@
             "type": "object"
           },
           {
+            "description": "At least one remaining clause lacks an intact representation.",
             "properties": {
               "kind": {
                 "enum": [
@@ -19232,7 +19249,7 @@
             "type": "array"
           },
           "complete": {
-            "description": "Complete only when the route policy, requirements and any trigger are known.",
+            "description": "Legacy mechanical coverage. Use the residuals for display, including authored text.",
             "type": "boolean"
           },
           "evidence": {

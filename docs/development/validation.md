@@ -49,7 +49,10 @@ cargo test --locked -p atlas-app-service --lib audit_route_qualification -- --ig
 Set `ATLAS_AUDIT_BASELINE` to a prior report on the same generation to check
 for lost witnesses, policies, readings and conditions. Use separate output
 paths for the two runs. Inspect the exact routes behind changes in predicate
-families, runtime automation and unconfirmed remainders. The audit checks
+families, runtime automation and unconfirmed remainders. Compare `text_leaves`
+by owning record and ordered clause path, including records outside access
+routes. Check labels, source locations and the counts of authored and
+unavailable leaves separately from route occurrences. The audit checks
 projection consistency. It cannot decide tabletop rules from automation alone.
 
 ## Local Rust gate

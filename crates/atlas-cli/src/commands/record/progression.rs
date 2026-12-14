@@ -606,7 +606,7 @@ fn requirement(node: &ProgressionRequirementView, indent: usize) {
     );
     if let Some(key) = key {
         line(indent, &format!("{label} [{key}]"));
-    } else if node.kind == ProgressionRequirementKind::Unresolved {
+    } else if node.has_unavailable_text() {
         line(indent, &format!("{label} [unresolved]"));
     } else {
         line(indent, &label);

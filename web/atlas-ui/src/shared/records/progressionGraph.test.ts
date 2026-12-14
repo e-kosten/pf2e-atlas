@@ -681,6 +681,41 @@ describe("Progression graph relationships", () => {
     ]);
   });
 
+  it("keeps repeated authored clauses distinct from unavailable text and missing links", () => {
+    const text = {
+      kind: "unresolved",
+      fact: { kind: "authored_text" },
+      label: "Animal Companion",
+      children: [],
+    } satisfies Omit<ProgressionRequirementView, "path">;
+    const graph = graphContents(
+      startGraph(
+        navigation("root"),
+        [
+          { ...text, path: "/0" },
+          { ...text, path: "/1" },
+          {
+            ...text,
+            path: "/2",
+            fact: { kind: "unresolved" },
+            label: "Reference unavailable",
+          },
+          { ...requirement("lost", "/3"), navigation: undefined },
+        ],
+        "Root",
+      ),
+    );
+    const cards = [...graph.items.values()].filter((item) => item.kind !== "record");
+    expect(cards.map((item) => item.kind)).toEqual([
+      "authored_text",
+      "authored_text",
+      "unresolved",
+      "unresolved",
+    ]);
+    expect(cards.every((item) => !item.navigation && !item.subjectKey)).toBe(true);
+    expect(graph.relations.size).toBe(4);
+  });
+
   it("lists the independent prerequisite inputs without a separate conjunction row", () => {
     const prerequisites = [
       group(

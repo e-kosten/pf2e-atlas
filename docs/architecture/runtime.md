@@ -188,8 +188,12 @@ use the focused prerequisite read, which preserves the full grouping tree.
 The app service projects each dependent with the exact matched prerequisite
 paths. The projected tree carries typed leaves beside their labels and locators.
 Qualified leaves keep their opaque subject identity and any exact record link.
-Presentation-only build condition operands and unresolved authored text retain
-their source coverage and wording. A feat can be both a dependent and an
+The source-content layer distinguishes intact wording from unexpanded markup
+and placeholders for missing references, images and unknown action symbols. For a leaf without a resolved subject,
+the service projects intact wording as an `authored_text` fact and unavailable
+content as an `unresolved` fact. Both retain the outer `unresolved` kind.
+The owner and clause path distinguish repeated text. Matching labels never
+prove a prerequisite or create a link. A feat can be both a dependent and an
 offering.
 
 List and Graph share typed access occurrences, keyed by directed endpoints and

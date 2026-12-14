@@ -869,120 +869,145 @@ it("pages access routes independently and opens a route's record in the drawer",
   expect(router.latestLocation.pathname).toBe("/records/" + heritage.record_key);
 });
 
-it("shows acquisition routes for a nested requirement from an access pool page", async () => {
-  const routeRequirements = [
-    {
-      kind: "any_of",
-      path: "/0",
-      label: "Any of",
-      children: [
-        {
-          kind: "companion",
-          path: "/0/0",
-          label: "a familiar",
-          companion: "familiar",
-          children: [],
-        },
-        { kind: "unresolved", path: "/0/1", label: "another companion", children: [] },
-      ],
-    },
-  ] satisfies ProgressionRequirementView[];
-  getProgression.mockImplementation(async (request: ProgressionRequest) => {
-    if (request.read.kind !== "pool") {
-      return overview(request, {
-        access_pools: [
-          { kind: "archetype_feats", label: "Archetype feats", notes: [] },
-        ],
-      });
-    }
-    return response(
-      request,
+it.each([
+  ["required", "authored_text", "applies", true],
+  ["incomplete", "unresolved", "applies", true],
+  ["conditional", "authored_text", "unresolved", false],
+  ["incomplete", "unresolved", "unresolved", false],
+] as const)(
+  "handles nested pool requirements and acquisition routes for %s with %s and policy %s",
+  async (kind, fact, policy, visible) => {
+    const routeRequirements = [
       {
-        kind: "pool",
-        pool: request.read.pool,
-        contents: {
-          kind: "access",
-          page: {
-            entries: [
-              {
-                id: "test",
-                title: "Familiar upgrade",
-                navigation: speaker,
-                level: 4,
-                slot: "Class feat",
-                context: [],
-                notes: [],
-                requirements: {
-                  kind: "included",
-                  tree: [
-                    {
-                      kind: "proficiency",
-                      path: "/1",
-                      label: "Expert in Crafting",
-                      children: [],
-                    },
-                    ...routeRequirements,
-                  ],
-                  witnesses: [],
-                },
-                access_occurrences: [
-                  {
-                    id: "test-route",
-                    provider: heritage.record_key,
-                    target: speaker.record_key,
-                    mechanism: {
-                      kind: "archetype_feat",
-                      offered_level: 4,
-                      skill_feat: false,
-                    },
-                    printed_level: 4,
-                    qualification: {
-                      prerequisite_policy: "applies",
-                      additional_requirements: [],
-                      route_requirements: {
-                        kind: "incomplete",
-                        requirements: routeRequirements,
-                      },
-                      complete: false,
-                    },
-                  },
-                ],
-              },
-            ],
-            next_offset: null,
-          },
-        },
-      },
-      {
-        companion_acquisition: [
+        kind: "any_of",
+        path: "/0",
+        label: "Any of",
+        children: [
           {
-            capability: "familiar",
-            label: "Ways to get a familiar",
-            providers: [
-              {
-                record: { navigation: training, title: "Familiar training" },
-                special: false,
-                routes: [],
-              },
-            ],
+            kind: "companion",
+            path: "/0/0",
+            label: "a familiar",
+            companion: "familiar",
+            children: [],
+          },
+          {
+            kind: "unresolved",
+            fact: { kind: fact },
+            path: "/0/1",
+            label:
+              fact === "authored_text" ? "another companion" : "Reference unavailable",
+            children: [],
           },
         ],
       },
-    );
-  });
+    ] satisfies ProgressionRequirementView[];
+    getProgression.mockImplementation(async (request: ProgressionRequest) => {
+      if (request.read.kind !== "pool") {
+        return overview(request, {
+          access_pools: [
+            { kind: "archetype_feats", label: "Archetype feats", notes: [] },
+          ],
+        });
+      }
+      return response(
+        request,
+        {
+          kind: "pool",
+          pool: request.read.pool,
+          contents: {
+            kind: "access",
+            page: {
+              entries: [
+                {
+                  id: "test",
+                  title: "Familiar upgrade",
+                  navigation: speaker,
+                  level: 4,
+                  slot: "Class feat",
+                  context: [],
+                  notes: [],
+                  requirements: {
+                    kind: "included",
+                    tree: [
+                      {
+                        kind: "proficiency",
+                        path: "/1",
+                        label: "Expert in Crafting",
+                        children: [],
+                      },
+                      ...routeRequirements,
+                    ],
+                    witnesses: [],
+                  },
+                  access_occurrences: [
+                    {
+                      id: "test-route",
+                      provider: heritage.record_key,
+                      target: speaker.record_key,
+                      mechanism: {
+                        kind: "archetype_feat",
+                        offered_level: 4,
+                        skill_feat: false,
+                      },
+                      printed_level: 4,
+                      qualification: {
+                        prerequisite_policy: policy,
+                        additional_requirements: [],
+                        route_requirements: {
+                          kind,
+                          requirements: routeRequirements,
+                        },
+                        complete: false,
+                      },
+                    },
+                  ],
+                },
+              ],
+              next_offset: null,
+            },
+          },
+        },
+        {
+          companion_acquisition: [
+            {
+              capability: "familiar",
+              label: "Ways to get a familiar",
+              providers: [
+                {
+                  record: { navigation: training, title: "Familiar training" },
+                  special: false,
+                  routes: [],
+                },
+              ],
+            },
+          ],
+        },
+      );
+    });
 
-  setup(heritage.record_key);
-  fireEvent.click(screen.getByRole("button", { name: "Progression" }));
-  fireEvent.click(await screen.findByText("Archetype feats", { exact: true }));
-  const acquisition = await screen.findByText("Ways to get a familiar");
-  expect(screen.getByText("Also requires").parentElement).toHaveTextContent(
-    "a familiar or another companion",
-  );
-  expect(screen.queryByText("Expert in Crafting")).not.toBeInTheDocument();
-  expect(screen.queryByText(/unverified/i)).not.toBeInTheDocument();
-  fireEvent.click(acquisition);
-  expect(await screen.findByRole("link", { name: "Familiar training" })).toBeVisible();
-});
+    setup(heritage.record_key);
+    fireEvent.click(screen.getByRole("button", { name: "Progression" }));
+    fireEvent.click(await screen.findByText("Archetype feats", { exact: true }));
+    await screen.findByText("Familiar upgrade");
+    if (!visible) {
+      expect(screen.queryByText("Also requires")).not.toBeInTheDocument();
+      expect(screen.queryByText("Ways to get a familiar")).not.toBeInTheDocument();
+      return;
+    }
+    const acquisition = await screen.findByText("Ways to get a familiar");
+    expect(screen.getByText("Also requires").parentElement).toHaveTextContent(
+      fact === "authored_text"
+        ? "a familiar or another companion"
+        : "a familiar or Reference unavailable",
+    );
+    expect(screen.queryByText("Expert in Crafting")).not.toBeInTheDocument();
+    expect(screen.queryByText(/unverified/i)).not.toBeInTheDocument();
+    fireEvent.click(acquisition);
+    expect(
+      await screen.findByRole("link", { name: "Familiar training" }),
+    ).toBeVisible();
+  },
+);
 
 it("reads only prerequisite branches under Prerequisites and exposes an exact Graph link", async () => {
   getProgression.mockImplementation(async (request: ProgressionRequest) => {

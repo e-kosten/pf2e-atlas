@@ -57,7 +57,11 @@ impl Fixture {
             "emergencymedic01",
             "Emergency Medic",
             2,
-            &["Battle Medicine or Steady Hands", "trained in Medicine"],
+            &[
+                "Battle Medicine or Steady Hands",
+                "trained in Medicine",
+                "at least 100 years old",
+            ],
         );
         write_feat("duplicate0000001", "Duplicate Feat", 1, &[]);
         write_feat("duplicate0000002", "Duplicate Feat", 1, &[]);
@@ -135,12 +139,25 @@ fn text_and_json_keep_alternative_requirements_and_record_get_handoffs() {
         "Battle Medicine",
         "Steady Hands",
         "Trained in Medicine",
+        "at least 100 years old",
     ] {
         assert!(text.contains(expected), "{expected} in {text}");
     }
 
     let data = successful_data(&fixture.run(&[&args[..], &["--json"]].concat()));
     let requirements = &data["result"]["prerequisites"][0]["children"];
+    assert!(!text.contains("[unresolved]"), "{text}");
+    let prose = &requirements[2];
+    assert_eq!(prose["kind"], "unresolved");
+    assert_eq!(prose["label"], "at least 100 years old");
+    assert_eq!(prose["fact"], json!({"kind":"authored_text"}));
+    assert_eq!(prose["source_location"]["record"], EMERGENCY_MEDIC);
+    assert_eq!(
+        prose["source_location"]["field"],
+        "/system/prerequisites/value/2/value"
+    );
+    assert_eq!(prose["path"], "/requirements/2/expression");
+    assert!(prose.get("navigation").is_none() && prose.get("subject_key").is_none());
     assert_eq!(requirements[0]["kind"], "any_of");
     assert_eq!(requirements[1]["label"], "Trained in Medicine");
     assert_eq!(

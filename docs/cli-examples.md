@@ -230,7 +230,15 @@ normally changes the answer, `normal_entry` gives that result. A `covered`
 requirement is already satisfied. A `waived` requirement has an explicit
 exception. Only `required` reports confirmed additional conditions in full.
 A `conditional` remainder depends on an unstated policy and `incomplete`
-preserves unresolved clauses. Absence of qualification means the read omitted it.
+preserves clauses with unavailable content. Absence of qualification means
+the read omitted it.
+
+For a leaf with `kind: unresolved`, check `fact.kind`. With `authored_text`,
+`label` gives the wording to display, such as “a bloodline that corresponds
+with a creature trait”. With `unresolved`, content was unavailable. Use the
+remainder and prerequisite policy to decide what to show. The legacy
+`complete` flag can be false even when every word is available because
+Atlas cannot mechanically check a text prerequisite.
 
 Use `trigger.expression` and `trigger.timing` to distinguish exact rank checks,
 minimums, alternatives and rechecked grants. The older `condition` and `complete`

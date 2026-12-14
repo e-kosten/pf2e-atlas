@@ -31,6 +31,9 @@ pub enum ProgressionRequirementFactView {
     Condition {
         condition: ProgressionConditionView,
     },
+    /// Readable source wording in the leaf label, without a mechanical interpretation.
+    AuthoredText {},
+    /// The prepared clause itself lacks an intact representation.
     Unresolved {},
 }
 

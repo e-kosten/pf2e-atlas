@@ -6266,6 +6266,8 @@ export type ProgressionRequirementFactView = {
   condition: ProgressionConditionView;
   kind: 'condition';
 } | {
+  kind: 'authored_text';
+} | {
   kind: 'unresolved';
 };
 
@@ -6404,7 +6406,7 @@ export interface ProgressionGrantTriggerView {
 
 export interface ProgressionRouteQualificationView {
   additional_requirements: ProgressionRequirementView[];
-  /** Complete only when the route policy, requirements and any trigger are known. */
+  /** Legacy mechanical coverage. Use the residuals for display, including authored text. */
   complete: boolean;
   evidence?: ProgressionRouteEvidenceView[];
   /** Present only when normal entry into the provider supplies additional facts. */

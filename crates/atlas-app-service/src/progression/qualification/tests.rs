@@ -117,6 +117,104 @@ fn provider_premises_preserve_alternatives_and_stronger_thresholds() {
 }
 
 #[test]
+fn authored_words_are_displayable_but_cannot_prove_another_clause() {
+    let text = requirement(
+        "a family tradition",
+        Kind::Unresolved,
+        Some(Fact::AuthoredText {}),
+        vec![],
+    );
+    let threshold = attribute("con", ProgressionAttribute::Constitution, 2);
+    let group = |kind| requirement("group", kind, None, vec![threshold.clone(), text.clone()]);
+    assert!(!proves(&text, &text));
+    assert!(!proves(&group(Kind::AnyOf), &threshold));
+
+    let grant = Occurrence {
+        id: "grant".into(),
+        provider: "feats-srd:exampleprovider1".into(),
+        target: "feats-srd:exampletarget001".into(),
+        printed_level: Some(2),
+        mechanism: Mechanism::FixedGrant {
+            granted_level: Some(2),
+        },
+        evidence: vec![],
+        qualification: None,
+    };
+    let entry = [threshold.clone(), text.clone()];
+    let check = |kind, policy| {
+        qualify(
+            &grant,
+            &entry,
+            &[group(kind)],
+            policy,
+            None,
+            (None, None),
+            &[],
+        )
+    };
+    let applies = check(Kind::AllOf, Some(&Authored::Applies));
+    assert_eq!(
+        applies.route_requirements,
+        Some(Residual::Required {
+            requirements: vec![group(Kind::AllOf)]
+        })
+    );
+    assert_eq!(
+        applies.normal_entry,
+        Some(Residual::Required {
+            requirements: vec![text.clone()]
+        })
+    );
+    assert_eq!(
+        applies.additional_requirements.as_slice(),
+        std::slice::from_ref(&text)
+    );
+    assert!(!applies.complete);
+    let unstated = check(Kind::AllOf, None);
+    assert_eq!(
+        unstated.normal_entry,
+        Some(Residual::Conditional {
+            requirements: vec![text.clone()]
+        })
+    );
+    assert!(unstated.additional_requirements.is_empty());
+    assert_eq!(
+        check(Kind::AnyOf, Some(&Authored::Applies)).normal_entry,
+        Some(Residual::Covered)
+    );
+    assert_eq!(
+        check(Kind::AllOf, Some(&Authored::Waived)).route_requirements,
+        Some(Residual::Waived)
+    );
+}
+
+#[test]
+fn missing_wording_preserves_the_group_and_its_independent_policy() {
+    let group = requirement(
+        "group",
+        Kind::AnyOf,
+        None,
+        vec![
+            attribute("con", ProgressionAttribute::Constitution, 2),
+            requirement(
+                "missing",
+                Kind::Unresolved,
+                Some(Fact::Unresolved {}),
+                vec![],
+            ),
+        ],
+    );
+    for policy in [Policy::Applies, Policy::Unresolved] {
+        assert_eq!(
+            residual(policy, vec![group.clone()]),
+            Residual::Incomplete {
+                requirements: vec![group.clone()]
+            }
+        );
+    }
+}
+
+#[test]
 fn nested_provider_skill_minima_must_agree_with_the_trigger() {
     use atlas_app_model::ProgressionRank;
     let expert = requirement(
@@ -195,7 +293,13 @@ fn a_muse_waiver_leaves_other_conditions_intact() {
         qualification: None,
     };
     let authored = Authored::WaiveMuse("classfeatures:4ripp6EfdVpS0d60");
-    let tree = [enigma.clone(), skill.clone()];
+    let prose = requirement(
+        "a secret pact",
+        Kind::Unresolved,
+        Some(Fact::AuthoredText {}),
+        vec![],
+    );
+    let tree = [enigma.clone(), skill.clone(), prose.clone()];
     let additional = qualify(
         &route,
         &[],
@@ -207,7 +311,11 @@ fn a_muse_waiver_leaves_other_conditions_intact() {
     );
     assert_eq!(additional.prerequisite_policy, Policy::Adjusted);
     assert_eq!(additional.waived_requirements, [enigma]);
-    assert_eq!(additional.additional_requirements, [skill]);
+    assert_eq!(additional.additional_requirements, [skill, prose]);
+    assert!(matches!(
+        additional.route_requirements,
+        Some(Residual::Required { .. })
+    ));
     let ordinary = qualify(&route, &[], &tree, None, Some(false), (None, None), &[]);
     assert_eq!(ordinary.prerequisite_policy, Policy::Applies);
     assert_eq!(ordinary.additional_requirements, tree);
@@ -225,14 +333,14 @@ fn a_muse_waiver_leaves_other_conditions_intact() {
             .as_array()
             .unwrap()
             .len(),
-        2
+        3
     );
     assert_eq!(
         wire[1]["qualification"]["additional_requirements"]
             .as_array()
             .unwrap()
             .len(),
-        1
+        2
     );
 }
 

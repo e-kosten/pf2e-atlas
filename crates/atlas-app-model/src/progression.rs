@@ -360,6 +360,17 @@ pub struct ProgressionRequirementView {
     pub source_location: Option<ContentLocationView>,
 }
 
+impl ProgressionRequirementView {
+    /// The outer kind also covers intact wording with no mechanical subject.
+    pub fn has_unavailable_text(&self) -> bool {
+        self.kind == ProgressionRequirementKind::Unresolved
+            && !matches!(
+                self.fact,
+                Some(ProgressionRequirementFactView::AuthoredText {})
+            )
+    }
+}
+
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ProgressionWitnessView {
@@ -455,7 +466,7 @@ pub struct ProgressionRouteQualificationView {
     pub normal_entry: Option<ProgressionResidualView>,
     pub prerequisite_policy: ProgressionRoutePrerequisitePolicy,
     pub additional_requirements: Vec<ProgressionRequirementView>,
-    /// Complete only when the route policy, requirements and any trigger are known.
+    /// Legacy mechanical coverage. Use the residuals for display, including authored text.
     pub complete: bool,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub waived_requirements: Vec<ProgressionRequirementView>,
@@ -1025,6 +1036,7 @@ pub enum ProgressionResidualView {
     Conditional {
         requirements: Vec<ProgressionRequirementView>,
     },
+    /// At least one remaining clause lacks an intact representation.
     Incomplete {
         requirements: Vec<ProgressionRequirementView>,
     },

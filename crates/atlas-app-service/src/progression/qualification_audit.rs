@@ -9,6 +9,7 @@ use std::path::PathBuf;
 #[derive(Default)]
 struct Audit {
     routes: BTreeMap<String, Value>,
+    text_leaves: BTreeMap<String, Vec<ProgressionRequirementView>>,
     surfaces: BTreeMap<String, BTreeSet<String>>,
     issues: BTreeSet<String>,
     counts: BTreeMap<String, usize>,
@@ -47,6 +48,48 @@ impl Audit {
             return;
         }
         self.routes.insert(witness, qualification);
+    }
+
+    /// Check standalone clauses too, including records with no indexed access routes.
+    fn check_text(&mut self, reader: &AtlasRetrievalService, keys: &[RecordKey]) {
+        use atlas_app_model::ProgressionRequirementFactView as Fact;
+        let projection = RequirementProjection::load(reader, keys).unwrap();
+        for (key, record) in &projection.records {
+            let (tree, _) = projection.tree(key);
+            let mut pending: Vec<_> = tree.iter().rev().collect();
+            let mut leaves = Vec::new();
+            for (index, clause) in record.requirements.iter().enumerate() {
+                clause.visit_nodes(index, |expression, path, _, _| {
+                    let PrerequisiteExpression::Unresolved { text } = expression else {
+                        return;
+                    };
+                    let leaf = loop {
+                        let node = pending.pop().expect("missing source clause");
+                        if node.kind == ProgressionRequirementKind::Unresolved {
+                            break node;
+                        }
+                        pending.extend(node.children.iter().rev());
+                    };
+                    assert_eq!(&leaf.label, text, "{key}");
+                    assert_eq!(leaf.path, path, "{key}");
+                    assert_eq!(
+                        leaf.source_location,
+                        Some(crate::projection::content_location(clause.locator.clone()))
+                    );
+                    assert!(leaf.subject_key.is_none() && leaf.navigation.is_none());
+                    let category = match leaf.fact {
+                        Some(Fact::AuthoredText {}) => "text/authored",
+                        Some(Fact::Unresolved {}) => "text/unavailable",
+                        _ => panic!("incorrect source clause fact for {key} {path}"),
+                    };
+                    *self.counts.entry(category.into()).or_default() += 1;
+                    leaves.push(leaf.clone());
+                });
+            }
+            if !leaves.is_empty() {
+                self.text_leaves.insert(key.to_string(), leaves);
+            }
+        }
     }
 
     fn check_graph(
@@ -197,6 +240,14 @@ impl Audit {
     }
 }
 
+fn has_unavailable_leaf(nodes: &Value) -> bool {
+    nodes
+        .as_array()
+        .into_iter()
+        .flatten()
+        .any(|node| node["fact"]["kind"] == "unresolved" || has_unavailable_leaf(&node["children"]))
+}
+
 fn families(expr: &Value, counts: &mut BTreeMap<String, usize>) {
     if expr.is_null() {
         return;
@@ -272,6 +323,7 @@ fn audit_route_qualification() {
                             .unwrap()
                             .records;
                         assert_eq!(records.len(), batch.len());
+                        audit.check_text(&reader, batch);
                         for record in &records {
                             for direction in [
                                 ProgressionPathDirection::Outgoing,
@@ -301,6 +353,7 @@ fn audit_route_qualification() {
     for (snapshot, shard) in shards {
         assert_eq!(generation, snapshot);
         audit.issues.extend(shard.issues);
+        audit.text_leaves.extend(shard.text_leaves);
         for (category, count) in shard.counts {
             *audit.counts.entry(category).or_default() += count;
         }
@@ -321,6 +374,14 @@ fn audit_route_qualification() {
         let witness: Value = serde_json::from_str(key).unwrap();
         let kind = witness[2].as_str().unwrap();
         let residual = &qualification["route_requirements"]["kind"];
+        for context in ["route_requirements", "normal_entry"] {
+            let result = &qualification[context];
+            if result["kind"] == "incomplete" && !has_unavailable_leaf(&result["requirements"]) {
+                audit.issues.insert(format!(
+                    "Intact wording marked incomplete in {context} {key}"
+                ));
+            }
+        }
         let condition = &qualification["trigger"]["expression"]["kind"];
         let policy = &qualification["prerequisite_policy"];
         *audit
@@ -394,6 +455,7 @@ fn audit_route_qualification() {
         "pin":pin["commit"],"generation": generation,
         "candidate":std::env::var("ATLAS_AUDIT_CANDIDATE").unwrap(),
         "seeds":keys.len(),"total":audit.routes.len(),"counts":audit.counts,
+        "text_leaves":audit.text_leaves,
         "issues":audit.issues,"surfaces":audit.surfaces,"routes":audit.routes
     });
     eprintln!(

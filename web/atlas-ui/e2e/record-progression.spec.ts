@@ -460,9 +460,14 @@ test("shows a source-text card's known dependent without empty inspector section
     "/records/feats-srd:dMzUm4TJ7KeX2DLR?record_view=explore&record_tab=progression&record_progression_view=graph",
   );
   const canvas = page.locator(".progression-graph__viewport");
-  await canvas
-    .getByRole("button", { name: "member of the Pure Legion", exact: true })
-    .press("Enter");
+  const node = canvas.locator('[data-kind="authored_text"]');
+  const card = node.getByRole("button", {
+    name: "member of the Pure Legion",
+    exact: true,
+  });
+  await expect(card).toContainText("Source text");
+  await expect(node).toHaveCSS("border-style", "solid");
+  await card.press("Enter");
 
   const inspector = graphEntry(page);
   const dependents = inspector.getByRole("region", {
