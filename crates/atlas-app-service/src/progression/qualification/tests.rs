@@ -432,7 +432,7 @@ fn waivers_retained_prerequisites_and_triggers_agree_on_existing_reads() {
             "UnknownGrant0001",
             "Unknown Grant",
             &[],
-            "",
+            "<p>See @UUID[Compendium.pf2e.feats-srd.Item.Intimidating Glare].</p><h2>Option</h2><p>You gain @UUID[Compendium.pf2e.feats-srd.Item.Intimidating Glare].</p>",
             &[],
             json!([{"key":"GrantItem","uuid":"Compendium.pf2e.feats-srd.Item.Intimidating Glare","predicate":["fixture-condition"]}]),
         ),
@@ -569,7 +569,17 @@ fn waivers_retained_prerequisites_and_triggers_agree_on_existing_reads() {
             .is_empty()
     );
     assert_eq!(declared(raging).unwrap().timing, Timing::Rechecked);
+    // Repeated references to a single target do not identify which passage
+    // explains the grant. Keep the provider reading destination instead.
     let unsupported = occurrence("feats-srd:UnknownGrant0001");
+    assert!(
+        unsupported
+            .qualification
+            .as_ref()
+            .unwrap()
+            .evidence
+            .is_empty()
+    );
     assert!(matches!(
         declared(unsupported).unwrap().expression.as_deref(),
         Some(Expression::Unsupported { .. })

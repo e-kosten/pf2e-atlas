@@ -1751,6 +1751,13 @@ test("prepares the expired default class feat groups before leaving Results", as
     name: "Eternal Boost",
     exact: true,
   });
+  // Eternal Boost is visible in both views. Wait for the default groups
+  // to leave the page before advancing their inactive cache timer.
+  const firstLevelFeat = page.getByRole("link", {
+    name: "Advanced Weaponry",
+    exact: true,
+  });
+  await expect(firstLevelFeat).toHaveCount(0);
   await expect(levelTwentyFeat).toBeVisible();
   await page.clock.fastForward(301_000);
   await page.getByRole("link", { name: "Back to results" }).click();
@@ -1777,9 +1784,7 @@ test("prepares the expired default class feat groups before leaving Results", as
       0,
     );
     release.resolve();
-    await expect(
-      page.getByRole("link", { name: "Advanced Weaponry", exact: true }),
-    ).toBeVisible();
+    await expect(firstLevelFeat).toBeVisible();
   } finally {
     release.resolve();
   }
