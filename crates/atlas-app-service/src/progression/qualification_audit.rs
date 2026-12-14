@@ -31,10 +31,16 @@ impl Audit {
             &route.id,
         ))
         .unwrap();
-        let qualification = serde_json::to_value(&route.qualification).unwrap();
+        let mut qualification = serde_json::to_value(&route.qualification).unwrap();
         if qualification.is_null() {
             self.issues
                 .insert(format!("Missing qualification {witness}"));
+        }
+        if kind == "declared_grant" {
+            if mechanism["declaration"].is_null() {
+                self.issues.insert(format!("Missing declaration {witness}"));
+            }
+            qualification["declaration"] = mechanism["declaration"].clone();
         }
         let surfaces = self.surfaces.entry(witness.clone()).or_default();
         if !surfaces.insert(surface.to_string()) {
@@ -52,7 +58,7 @@ impl Audit {
 
     /// Check standalone clauses too, including records with no indexed access routes.
     fn check_text(&mut self, reader: &AtlasRetrievalService, keys: &[RecordKey]) {
-        use atlas_app_model::ProgressionRequirementFactView as Fact;
+        use atlas_app_model::ProgressionRequirementKind as Kind;
         let projection = RequirementProjection::load(reader, keys).unwrap();
         for (key, record) in &projection.records {
             let (tree, _) = projection.tree(key);
@@ -65,7 +71,7 @@ impl Audit {
                     };
                     let leaf = loop {
                         let node = pending.pop().expect("missing source clause");
-                        if node.kind == ProgressionRequirementKind::Unresolved {
+                        if matches!(node.kind, Kind::AuthoredText | Kind::Unavailable) {
                             break node;
                         }
                         pending.extend(node.children.iter().rev());
@@ -77,9 +83,9 @@ impl Audit {
                         Some(crate::projection::content_location(clause.locator.clone()))
                     );
                     assert!(leaf.subject_key.is_none() && leaf.navigation.is_none());
-                    let category = match leaf.fact {
-                        Some(Fact::AuthoredText {}) => "text/authored",
-                        Some(Fact::Unresolved {}) => "text/unavailable",
+                    let category = match leaf.kind {
+                        Kind::AuthoredText => "text/authored",
+                        Kind::Unavailable => "text/unavailable",
                         _ => panic!("incorrect source clause fact for {key} {path}"),
                     };
                     *self.counts.entry(category.into()).or_default() += 1;
@@ -147,64 +153,59 @@ impl Audit {
     }
 
     fn check_families(&mut self, reader: &AtlasRetrievalService, record: &SourceRecordSummary) {
-        use atlas_app_model::ProgressionFamilyView as Family;
-        let pools = match directory::family(reader, record).unwrap() {
-            Family::Class { feat_pool, .. } | Family::Ancestry { feat_pool, .. } => vec![feat_pool],
-            Family::Heritage { feat_pools, .. } => feat_pools,
-            Family::Archetype { feat_pool } => vec![feat_pool],
-            Family::Other => vec![],
-        };
-        for family in &pools {
-            use ProgressionFeatGroupPool as Pool;
-            let pool = match family.groups.first() {
-                None => continue,
-                Some(ProgressionPoolId::ClassFeatLevel { .. }) => Pool::Class {},
-                Some(ProgressionPoolId::NativeAncestryFeatLevel { .. }) => Pool::Ancestry {},
-                Some(ProgressionPoolId::HeritageFeatLevel { trait_key, .. }) => Pool::Heritage {
-                    trait_key: trait_key.clone(),
-                },
-                Some(ProgressionPoolId::ArchetypeFeatLevel { .. }) => Pool::Archetype {},
-                _ => panic!("unexpected family pool"),
+        use ProgressionFeatGroupSelection as Selection;
+        for descriptor in directory::family(reader, record).unwrap().feat_pools {
+            let pool = descriptor.pool;
+            let read = |selection, list_page| {
+                let mut offset = 0;
+                let mut rows = Vec::new();
+                loop {
+                    let request = ProgressionRead::FeatGroups {
+                        pool: pool.clone(),
+                        selection,
+                        offset,
+                    };
+                    let limit = progression_page_limit(&request, list_page).unwrap();
+                    let page =
+                        access::feat_groups(reader, record, pool.clone(), selection, offset, limit)
+                            .unwrap();
+                    for group in page.groups {
+                        match selection {
+                            Selection::Any {} => {}
+                            Selection::Level { level } => assert_eq!(group.level, Some(level)),
+                            Selection::Unlisted {} => assert_eq!(group.level, None),
+                        }
+                        rows.extend(group.entries.into_iter().map(|entry| (group.level, entry)));
+                    }
+                    let Some(next) = page.next_offset else { break };
+                    assert_eq!(next, offset + limit);
+                    assert_eq!(next, rows.len());
+                    offset = next;
+                }
+                assert!(!rows.is_empty());
+                rows
             };
-            let mut offset = 0;
-            loop {
-                let page = access::feat_groups(
-                    reader,
-                    record,
-                    pool.clone(),
-                    ProgressionFeatGroupSelection::Any {},
-                    offset,
-                    LIST_PAGE_SIZE,
-                )
-                .unwrap();
-                for route in page
-                    .groups
+            let [Selection::Any {}, exact @ ..] = descriptor.selections.as_slice() else {
+                panic!("missing Any selection for {} {pool:?}", record.key);
+            };
+            let all = read(Selection::Any {}, true);
+            assert_eq!(
+                all,
+                read(Selection::Any {}, false),
+                "group paging for {} {pool:?}",
+                record.key
+            );
+            for list_page in [false, true] {
+                let partitions = exact
                     .iter()
-                    .flat_map(|g| &g.entries)
-                    .flat_map(|row| &row.access_occurrences)
-                {
-                    self.observe(route, "Grouped");
+                    .flat_map(|&selection| read(selection, list_page))
+                    .collect::<Vec<_>>();
+                assert_eq!(all, partitions, "partitions for {} {pool:?}", record.key);
+                let surface = if list_page { "Grouped" } else { "Family" };
+                let rows = if list_page { &all } else { &partitions };
+                for route in rows.iter().flat_map(|(_, row)| &row.access_occurrences) {
+                    self.observe(route, surface);
                 }
-                let Some(next) = page.next_offset else { break };
-                assert!(next > offset);
-                offset = next;
-            }
-        }
-        for pool in pools.into_iter().flat_map(|pool| pool.groups) {
-            let mut offset = 0;
-            loop {
-                let contents = pool_page(reader, record, pool.clone(), offset, PAGE_SIZE)
-                    .unwrap()
-                    .contents;
-                let ProgressionPoolContentsView::Access { page } = contents else {
-                    panic!("unexpected family pool")
-                };
-                for route in page.entries.iter().flat_map(|row| &row.access_occurrences) {
-                    self.observe(route, "Family");
-                }
-                let Some(next) = page.next_offset else { break };
-                assert!(next > offset);
-                offset = next;
             }
         }
         self.check_pages("Ancestry", |offset, limit| {
@@ -245,7 +246,7 @@ fn has_unavailable_leaf(nodes: &Value) -> bool {
         .as_array()
         .into_iter()
         .flatten()
-        .any(|node| node["fact"]["kind"] == "unresolved" || has_unavailable_leaf(&node["children"]))
+        .any(|node| node["kind"] == "unavailable" || has_unavailable_leaf(&node["children"]))
 }
 
 fn families(expr: &Value, counts: &mut BTreeMap<String, usize>) {
@@ -382,22 +383,22 @@ fn audit_route_qualification() {
                 ));
             }
         }
-        let condition = &qualification["trigger"]["expression"]["kind"];
+        let condition = &qualification["declaration"]["expression"]["kind"];
         let policy = &qualification["prerequisite_policy"];
         *audit
             .counts
             .entry(format!("{kind}/{policy}/{residual}/{condition}"))
             .or_default() += 1;
-        let expr = &qualification["trigger"]["expression"];
+        let expr = &qualification["declaration"]["expression"];
         families(expr, &mut audit.counts);
         let has_passage = passage(qualification);
         let target = witness[1].as_str().unwrap().split(':').next().unwrap();
         let provider = witness[0].as_str().unwrap().split(':').next().unwrap();
         let coverage = if has_passage {
             "passage"
-        } else if qualification["trigger"].is_null() {
+        } else if expr.is_null() {
             "no_trigger"
-        } else if qualification["trigger"]["description"].is_string() {
+        } else if qualification["declaration"]["description"].is_string() {
             "interpreted"
         } else if target == "conditionitems" || provider.ends_with("-effects") {
             "runtime_automation"
@@ -412,7 +413,12 @@ fn audit_route_qualification() {
             ) && !has_passage)
             || matches!(
                 expr["reason"].as_str(),
-                Some("unreadable_declaration" | "predicate_operator" | "predicate_depth")
+                Some(
+                    "unreadable_declaration"
+                        | "predicate_operator"
+                        | "predicate_limit"
+                        | "cyclic_choice"
+                )
             )
         {
             audit.issues.insert(format!("Missing coverage {key}"));
@@ -482,12 +488,14 @@ fn audit_route_qualification() {
         for (key, before) in prior {
             let after = &audit.routes[key];
             assert!(
-                !passage(before) || passage(after) || after["trigger"]["description"].is_string(),
+                !passage(before)
+                    || passage(after)
+                    || after["declaration"]["description"].is_string(),
                 "lost passage {key}"
             );
             assert!(
-                before["trigger"]["description"].is_null()
-                    || after["trigger"]["description"].is_string()
+                before["declaration"]["description"].is_null()
+                    || after["declaration"]["description"].is_string()
                     || passage(after),
                 "lost condition {key}"
             );

@@ -13,6 +13,30 @@ pub enum AuthoredPrerequisiteRule {
     WaiveMuse(&'static str),
 }
 
+/// The authored span can contain a qualifier omitted from the stored option label.
+pub fn is_muse_requirement(
+    expression: &super::super::PrerequisiteExpression,
+    clause: &str,
+) -> bool {
+    let super::super::PrerequisiteExpression::Record {
+        evidence: super::super::PrerequisiteEvidence::QualifiedTitle,
+        record_key,
+        text_range: Some(range),
+        ..
+    } = expression
+    else {
+        return false;
+    };
+    if record_key.pack().as_str() != "classfeatures" {
+        return false;
+    }
+    let Some(fragment) = clause.get(range.start..range.end) else {
+        return false;
+    };
+    let title = super::super::normalize_title(fragment);
+    super::super::class_choice::ClassChoice::is_muse_title(&title)
+}
+
 pub fn authored_prerequisite_rule(
     record: &SourceBackedRecord,
     target: &RecordKey,

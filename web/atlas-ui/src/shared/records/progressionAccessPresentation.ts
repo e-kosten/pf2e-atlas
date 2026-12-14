@@ -1,7 +1,7 @@
 import type {
   ProgressionAccessOccurrenceView,
   ProgressionPathAccessView,
-  ProgressionRouteQualificationView,
+  ProgressionResidualView,
   ProgressionSelectorView,
   RecordNavigationView,
 } from "../../generated/atlas";
@@ -34,17 +34,25 @@ export function selectorSummary(selector: ProgressionSelectorView): string[] {
 export function accessRouteNotes(route: ProgressionPathAccessView): readonly string[] {
   const selector = accessSelector(route.occurrence);
   if (selector) return selectorSummary(selector);
-  if (route.occurrence?.qualification && route.kind === "declared_grant") return [];
   return route.notes ?? [];
 }
 
+export function grantOf(occurrence: ProgressionAccessOccurrenceView) {
+  return occurrence.mechanism.kind === "declared_grant"
+    ? occurrence.mechanism.declaration
+    : undefined;
+}
+
 export function qualificationNotes(
-  qualification: ProgressionRouteQualificationView,
+  occurrence: ProgressionAccessOccurrenceView,
   context: "outgoing" | "incoming" | "edge",
 ): string[] {
   const notes = [];
-  const { trigger, prerequisite_policy: policy } = qualification;
-  if (trigger?.description) notes.push(trigger.description);
+  const { qualification } = occurrence;
+  if (!qualification) return [];
+  const policy = qualification.prerequisite_policy;
+  const grant = grantOf(occurrence);
+  if (grant?.description) notes.push(grant.description);
   if (
     context === "edge" &&
     qualification.normal_entry?.kind === "covered" &&
@@ -68,7 +76,8 @@ export function qualificationSource(
   if (!qualification) return;
   const evidence = qualification.evidence?.[0];
   const explanation = evidence?.location;
-  if (!explanation && !(qualification.trigger && !qualification.trigger.description))
+  const grant = grantOf(occurrence);
+  if (!explanation && !(grant === null || (grant?.expression && !grant.description)))
     return;
   const source: RecordNavigationView = evidence?.navigation ?? {
     record_key: explanation?.record ?? occurrence.provider,
@@ -96,19 +105,9 @@ function qualificationReadingKey(navigation: RecordNavigationView) {
   return recordNavigationIdentity(selection.record_key, selection);
 }
 
-export function routeRequirements(
-  qualification: ProgressionRouteQualificationView,
-  incoming = false,
-) {
-  const residual = incoming
-    ? qualification.route_requirements
-    : (qualification.normal_entry ?? qualification.route_requirements);
-  if (!residual) return qualification.additional_requirements;
-  if (
-    residual.kind === "required" ||
-    (residual.kind === "incomplete" &&
-      qualification.prerequisite_policy !== "unresolved")
-  )
-    return residual.requirements;
-  return [];
+export function routeRequirements(residual: ProgressionResidualView) {
+  return residual.kind === "required" ||
+    (residual.kind === "incomplete" && residual.disposition === "applicable")
+    ? residual.requirements
+    : [];
 }

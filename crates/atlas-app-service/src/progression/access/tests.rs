@@ -259,7 +259,7 @@ fn advertised_multiclass_pool_agrees_with_initial_pool_read() {
 
 #[test]
 fn reverse_provider_rows_keep_ids_and_enrich_only_the_selected_page() {
-    let (reader, _fixture, offers) = reverse_provider_fixture(Vec::new());
+    let (reader, _fixture, _) = reverse_provider_fixture(Vec::new());
     let member = key(MEMBER);
     let summary = reader
         .get_records(GetRecordsRequest {
@@ -302,20 +302,20 @@ fn reverse_provider_rows_keep_ids_and_enrich_only_the_selected_page() {
         .skip(3)
         .chain(&second.entries)
         .collect::<Vec<_>>();
-    let mut expected_ids = offers[..15]
+    let ids = multiclass
         .iter()
-        .map(|offer| {
-            format!(
-                "{}:Some(8):Multiclass feat choice{}",
-                offer.source.record,
-                serde_json::to_string(offer).unwrap()
-            )
-        })
-        .collect::<Vec<_>>();
-    expected_ids.sort();
-    assert_eq!(
-        multiclass.iter().map(|entry| &entry.id).collect::<Vec<_>>(),
-        expected_ids.iter().collect::<Vec<_>>(),
+        .map(|entry| &entry.id)
+        .collect::<BTreeSet<_>>();
+    assert_eq!(ids.len(), 15);
+    assert!(
+        multiclass
+            .windows(2)
+            .all(|pair| pair[0].navigation.record_key <= pair[1].navigation.record_key)
+    );
+    assert!(
+        multiclass
+            .iter()
+            .all(|entry| entry.id.starts_with("selector:") && !entry.id.contains('{'))
     );
     for entry in &multiclass {
         assert_eq!(
@@ -554,6 +554,7 @@ fn grouped_offers_keep_each_listing_witness_and_the_separate_selector_source() {
             }
         ));
     }
+    reader.reset_read_metrics();
     let graph = super::super::path_page(
         &reader,
         &owner,
@@ -562,6 +563,11 @@ fn grouped_offers_keep_each_listing_witness_and_the_separate_selector_source() {
         PAGE_SIZE,
     )
     .unwrap();
+    assert_eq!(
+        reader.read_metrics().summary_batches,
+        1,
+        "neighbors and prerequisite links must share one read"
+    );
     let routes = graph
         .entries
         .iter()
@@ -630,8 +636,29 @@ fn grouped_archetype_pages_keep_same_level_offerings_and_repeat_across_levels() 
         .unwrap()
     };
 
+    reader.reset_read_metrics();
+    let all = feat_groups(
+        &reader,
+        &owner,
+        ProgressionFeatGroupPool::Archetype {},
+        ProgressionFeatGroupSelection::Any {},
+        0,
+        2,
+    )
+    .unwrap();
+    let together = reader.read_metrics();
+    assert_eq!(
+        all.groups[0].entries[0].requirements,
+        all.groups[1].entries[0].requirements
+    );
+    reader.reset_read_metrics();
     let first = read(ProgressionFeatGroupSelection::Any {}, 0);
     assert_eq!(first.next_offset, Some(1));
+    assert_eq!(
+        together.sql_statements,
+        reader.read_metrics().sql_statements,
+        "a repeated target must not trigger an extra hydration query"
+    );
     assert_eq!(first.groups[0].level, Some(4));
     let [entry] = first.groups[0].entries.as_slice() else {
         panic!("expected one occurrence")
@@ -836,9 +863,9 @@ fn exact_class_level_choice_retains_the_selected_class_feats_prerequisites() {
         .qualification
         .as_deref()
         .unwrap();
-    assert!(qualification.complete);
+    assert!(qualification.normal_entry.is_none());
     assert_eq!(
-        qualification.additional_requirements[0].label,
+        qualification.route_requirements.applicable()[0].label,
         "Trained in Diplomacy"
     );
     let choice = SourceContentLocator {
@@ -859,13 +886,18 @@ fn exact_class_level_choice_retains_the_selected_class_feats_prerequisites() {
             None,
         )],
     );
-    super::qualification::project(&reader, std::iter::once(&mut fixture_route), |_| None).unwrap();
+    super::qualification::project(
+        &reader,
+        std::iter::once(&mut fixture_route),
+        Default::default(),
+    )
+    .unwrap();
     let wire = serde_json::to_value(fixture_route).unwrap();
     assert_eq!(wire["provider"], ambition.to_string());
     assert_eq!(wire["target"], target.to_string());
     assert_eq!(wire["mechanism"]["offered_level"], 1);
     assert_eq!(
-        wire["qualification"]["additional_requirements"][0]["label"],
+        wire["qualification"]["route_requirements"]["requirements"][0]["label"],
         "Trained in Diplomacy"
     );
 }

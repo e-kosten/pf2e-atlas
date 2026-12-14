@@ -154,7 +154,10 @@ export function ProgressionConnectionDetails({
                     selector?.selector_level ?? route.selector_level;
                   const qualification = route.occurrence?.qualification;
                   const additional = qualification
-                    ? routeRequirements(qualification, true)
+                    ? routeRequirements(qualification.route_requirements)
+                    : [];
+                  const normal = qualification?.normal_entry
+                    ? routeRequirements(qualification.normal_entry)
                     : [];
                   const source =
                     route.occurrence && qualificationSource(route.occurrence);
@@ -183,7 +186,7 @@ export function ProgressionConnectionDetails({
                           {note}
                         </div>
                       ))}
-                      {qualification && (
+                      {qualification && route.occurrence && (
                         <>
                           {additional.length > 0 && (
                             <>
@@ -196,18 +199,18 @@ export function ProgressionConnectionDetails({
                               />
                             </>
                           )}
-                          {qualification.normal_entry?.kind === "required" && (
+                          {normal.length > 0 && (
                             <>
                               <div className="progression-graph__meta">
                                 If you take {from.label} normally, also requires
                               </div>
                               <AccessRequirements
-                                requirements={qualification.normal_entry.requirements}
+                                requirements={normal}
                                 onReference={onReference}
                               />
                             </>
                           )}
-                          {qualificationNotes(qualification, "edge").map((note) => (
+                          {qualificationNotes(route.occurrence, "edge").map((note) => (
                             <div className="progression-graph__meta" key={note}>
                               {note}
                             </div>

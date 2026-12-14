@@ -5,10 +5,9 @@ use super::{
 use crate::{AppServiceError, AppServiceResult};
 use atlas_app_model::{
     ProgressionAccessMechanismView as Mechanism, ProgressionConnectionScope as Scope,
-    ProgressionGrantConditionView, ProgressionGraphLinkView, ProgressionGraphNodeView,
-    ProgressionGraphPageView, ProgressionGraphSubject, ProgressionPathAccessKind,
-    ProgressionPathAccessView, ProgressionPathDirection, ProgressionRequirementKind,
-    ProgressionRouteEvidenceKind,
+    ProgressionGraphLinkView, ProgressionGraphNodeView, ProgressionGraphPageView,
+    ProgressionGraphSubject, ProgressionPathAccessKind, ProgressionPathAccessView,
+    ProgressionPathDirection, ProgressionRequirementKind, ProgressionRouteEvidenceKind,
 };
 use atlas_domain::{CompanionCapability, RecordKey, SourceRecordSummary};
 use atlas_record::{
@@ -106,6 +105,7 @@ pub(super) fn record_paths(
         return Ok(ProgressionGraphPageView::default());
     }
     let mut response = ProgressionGraphPageView::default();
+    let mut selection = super::page::Selection::default();
     if scope == Some(Scope::Requirements) && direction == ProgressionPathDirection::Outgoing {
         let page = dependents(retrieval, key, offset, limit)?;
         response.next_offset = page.next_offset;
@@ -186,6 +186,7 @@ pub(super) fn record_paths(
             }
             response.links.push(connection);
         }
+        selection.summaries.extend(records);
     }
     if scope.is_none_or(|scope| scope == Scope::DeclaredGrants) {
         let checked = retrieval.checked_progression_grants(key, source_direction)?;
@@ -228,7 +229,7 @@ pub(super) fn record_paths(
                         target,
                         &format!("declared-grant:{}", witness.field),
                         printed_level,
-                        Mechanism::DeclaredGrant { condition: None },
+                        Mechanism::DeclaredGrant { declaration: None },
                         [occurrence::evidence_view(
                             ProgressionRouteEvidenceKind::Grant,
                             &witness,
@@ -238,6 +239,7 @@ pub(super) fn record_paths(
                     response.links.push(connection);
                 }
             }
+            selection.summaries.extend(records);
         }
     }
     if direction == ProgressionPathDirection::Outgoing {
@@ -284,25 +286,8 @@ pub(super) fn record_paths(
             .links
             .iter_mut()
             .filter_map(|link| link.route.occurrence.as_mut()),
-        |_| None,
+        selection,
     )?;
-    // Keep the existing declared-grant JSON notes alongside the typed qualification.
-    for route in response.links.iter_mut().map(|link| &mut link.route) {
-        if let Some(Mechanism::DeclaredGrant {
-            condition: Some(condition),
-        }) = route
-            .occurrence
-            .as_ref()
-            .map(|occurrence| &occurrence.mechanism)
-        {
-            route.notes.push(match condition {
-                ProgressionGrantConditionView::SkillRank { skill, minimum } => {
-                    format!("Requires {} in {skill}", minimum.as_str())
-                }
-                ProgressionGrantConditionView::Unmodeled {} => "Additional conditions apply".into(),
-            });
-        }
-    }
     Ok(response)
 }
 
@@ -976,7 +961,17 @@ mod tests {
                 .find(|link| link.neighbor.label == neighbor)
                 .unwrap();
             assert_eq!(grant.route.kind, ProgressionPathAccessKind::DeclaredGrant);
-            assert_eq!(grant.route.notes, ["Requires master in Athletics"]);
+            assert!(grant.route.notes.is_empty());
+            let occurrence = grant.route.occurrence.as_ref().unwrap();
+            let atlas_app_model::ProgressionAccessMechanismView::DeclaredGrant {
+                declaration: Some(rule),
+            } = &occurrence.mechanism
+            else {
+                panic!("missing grant declaration")
+            };
+            assert!(
+                matches!(rule.expression.as_deref(), Some(atlas_app_model::ProgressionGrantExpression::SkillRank {skill, rank:atlas_app_model::ProgressionRank::Master, comparison:atlas_app_model::ProgressionGrantComparison::AtLeast}) if skill=="Athletics")
+            );
             assert!(grant.route.id.ends_with("/system/rules/0/uuid"));
         }
     }

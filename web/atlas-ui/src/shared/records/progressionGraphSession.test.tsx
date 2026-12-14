@@ -193,7 +193,7 @@ it("continues reading the same entry's rows while its drawn connection is open",
 
 it("keeps the exact undrawn offer and uses its route requirements", async () => {
   const routeRequirement = {
-    kind: "unresolved",
+    kind: "authored_text",
     label: "An authored condition",
     path: authoredPath,
     children: [],
@@ -224,8 +224,10 @@ it("keeps the exact undrawn offer and uses its route requirements", async () => 
         },
         qualification: {
           prerequisite_policy: "applies" as const,
-          additional_requirements: level === 4 ? [routeRequirement] : [],
-          complete: level !== 4,
+          route_requirements:
+            level === 4
+              ? { kind: "required" as const, requirements: [routeRequirement] }
+              : { kind: "covered" as const },
         },
       },
     })),

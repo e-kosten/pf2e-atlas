@@ -12,7 +12,7 @@ import { walkProgressionRequirements } from "./progressionRequirements";
 export type GraphItem = {
   label: string;
   linkLabel?: string;
-  kind: ProgressionRequirementView["kind"] | "authored_text";
+  kind: ProgressionRequirementView["kind"];
   navigation?: RecordNavigationView;
   level?: number;
   subjectKey?: string;
@@ -141,8 +141,7 @@ export function startGraphForItem(
 }
 
 function requirementCardKind(entry: ProgressionRequirementView): GraphItem["kind"] {
-  if (entry.fact?.kind === "authored_text") return entry.fact.kind;
-  if (entry.kind === "record" && !entry.navigation) return "unresolved";
+  if (entry.kind === "record" && !entry.navigation) return "unavailable";
   return entry.kind;
 }
 

@@ -44,6 +44,7 @@ import type {
   ProgressionAccessEntryView,
   ProgressionAccessPageView,
   ProgressionFeatGroupPool,
+  ProgressionFeatGroupSelection,
   ProgressionAccessOccurrenceView,
   ProgressionAccessEvidenceView,
   ProgressionConnectionScope,
@@ -54,7 +55,7 @@ import type {
   ProgressionGraphLinkView,
   ProgressionGraphNodeView,
   ProgressionPathDirection,
-  ProgressionFamilyView,
+  ProgressionFamilyDetails,
   ProgressionRequirementView,
   RecordNavigationView,
 } from "../../generated/atlas";
@@ -80,6 +81,7 @@ import {
 import {
   accessSelector,
   accessRouteNotes,
+  grantOf,
   qualificationNotes,
   routeRequirements,
   qualificationSource,
@@ -109,6 +111,7 @@ import {
 } from "./recordExploreLocation";
 import {
   progressionFeatGroupsQuery,
+  selectionLevel,
   type ProgressionRecordRoot,
   progressionResultsQuery,
   progressionAccessQuery,
@@ -654,14 +657,14 @@ function ProgressionList({
   );
   const overview = useQuery(reads.overview);
   const family = useQuery({ ...reads.family, enabled: Boolean(context.workspace) });
-  const familyValue = context.workspace ? family.data?.result.contents : undefined;
+  const familyValue = context.workspace ? family.data?.result : undefined;
   const layout = progressionListSelection(
     familyValue,
     overview.data?.result,
     featLevel,
     heritageLevels,
   );
-  const additionalDependents = layout.offeredLevels.length > 0;
+  const { additionalDependents } = layout;
   const extra = useInfiniteQuery({
     ...archetypeAdditionalDependentsQuery(selection.record_key, context.generation),
     enabled: additionalDependents,
@@ -743,8 +746,8 @@ function ProgressionList({
                 title={section.title}
                 pickerLabel={section.pickerLabel}
                 pool={pool}
-                levels={section.levels}
-                level={section.level}
+                selections={section.selections}
+                selected={section.selection}
                 selection={selection}
                 context={root}
                 onLevelChange={(level) =>
@@ -908,7 +911,7 @@ function ClassProgression({
   value,
   context,
 }: {
-  value: Extract<ProgressionFamilyView, { kind: "class" }>;
+  value: Extract<ProgressionFamilyDetails, { kind: "class" }>;
   context: ProgressionContext;
 }) {
   const explorable = new Set(value.explorable_features);
@@ -1010,30 +1013,31 @@ function ProgressionFeatLevelPicker({
 function FeatLevelSection({
   title,
   pickerLabel,
-  levels,
+  selections,
   pool,
-  level,
+  selected,
   selection,
   context,
   onLevelChange,
 }: {
   title: string;
   pickerLabel: string;
-  levels: readonly (number | null)[];
+  selections: readonly ProgressionFeatGroupSelection[];
   pool: ProgressionFeatGroupPool;
-  level: ProgressionFeatLevel;
+  selected: ProgressionFeatGroupSelection;
   selection: RecordNavigationView;
   context: ProgressionContext;
   onLevelChange: (level: ProgressionFeatLevel) => void;
 }) {
   const [heading, rememberSelection, reveal] = useFeatLevelReveal();
+  const level = selectionLevel(selected);
   const value = String(level ?? "unlisted");
   const query = useInfiniteQuery({
     ...progressionFeatGroupsQuery(
       selection.record_key,
       context.generation,
       pool,
-      level,
+      selected,
     ),
     placeholderData: keepPreviousData,
   });
@@ -1078,13 +1082,13 @@ function FeatLevelSection({
           }
           value={committed ? String(committed.level ?? "unlisted") : value}
           requestedValue={value}
-          options={[
-            { value: "any", label: "Any level" },
-            ...levels.map((item) => ({
+          options={selections.map((option) => {
+            const item = selectionLevel(option);
+            return {
               value: String(item ?? "unlisted"),
-              label: featLevelLabel(item),
-            })),
-          ]}
+              label: item === "any" ? "Any level" : featLevelLabel(item),
+            };
+          })}
           onChange={(next) => {
             rememberSelection(next);
             onLevelChange(
@@ -1208,7 +1212,7 @@ function HeritageProgression({
   value,
   context,
 }: {
-  value: Extract<ProgressionFamilyView, { kind: "heritage" }>;
+  value: Extract<ProgressionFamilyDetails, { kind: "heritage" }>;
   context: ProgressionContext;
 }) {
   if (!value.parent) return value.versatile ? <p>Versatile heritage</p> : null;
@@ -1525,29 +1529,38 @@ function AccessQualifications({
   const routes = occurrences.flatMap((occurrence) => {
     const { qualification } = occurrence;
     if (!qualification) return [];
-    const notes = qualificationNotes(qualification, incoming ? "incoming" : "outgoing");
+    const notes = qualificationNotes(occurrence, incoming ? "incoming" : "outgoing");
+    const grant = grantOf(occurrence);
     const source =
       incoming ||
       qualification.evidence?.some((item) => item.navigation?.passage) ||
-      (qualification.trigger && !qualification.trigger.description)
+      grant === null ||
+      (grant?.expression && !grant.description)
         ? qualificationSource(occurrence, ordinaryRead)
         : undefined;
     // The selected destination already displays its normal prerequisite tree.
     // Incoming routes add their trigger, waiver or unresolved route policy here.
-    const entries = incoming ? [] : routeRequirements(qualification);
+    const residual = qualification.normal_entry ?? qualification.route_requirements;
+    const entries = incoming ? [] : routeRequirements(residual);
+    const covered =
+      (residual.kind === "covered" || residual.kind === "waived") &&
+      grant !== null &&
+      !grant?.expression &&
+      grant?.timing !== "unresolved";
     return [
       {
         occurrence,
         entries,
         notes,
         source,
-        key: JSON.stringify([notes, entries, source]),
+        covered,
+        key: JSON.stringify([notes, entries, source, covered]),
       },
     ];
   });
   const distinct = routes.some((route) => route.key !== routes[0]?.key);
   return (distinct ? routes : routes.slice(0, 1)).flatMap(
-    ({ occurrence, entries, notes, source }, index) => {
+    ({ occurrence, entries, notes, source, covered }, index) => {
       if (!distinct && !notes.length && !entries.length && !source) return [];
       const offeredLevel =
         "offered_level" in occurrence.mechanism
@@ -1587,13 +1600,9 @@ function AccessQualifications({
               )}
             </div>
           )}
-          {distinct &&
-            !incoming &&
-            occurrence.qualification?.complete &&
-            !notes.length &&
-            !entries.length && (
-              <div className="record-progression__meta">No additional requirements</div>
-            )}
+          {distinct && !incoming && covered && !notes.length && !entries.length && (
+            <div className="record-progression__meta">No additional requirements</div>
+          )}
           {entries.length > 0 && (
             <RequirementProse
               entries={entries}
@@ -1639,12 +1648,7 @@ function AccessEntry({
       entry.access_occurrences
         ?.map(accessSelector)
         .find((value) => value !== undefined));
-  const notes = selector ? (entry.non_selector_notes ?? []) : entry.notes;
-  const authoredNotes =
-    entry.legacy_prerequisite_note !== undefined &&
-    notes[notes.length - 1] === entry.legacy_prerequisite_note
-      ? notes.slice(0, -1)
-      : notes;
+  const authoredNotes = entry.notes;
   const detailsNotes = selector
     ? [...authoredNotes, ...selector.authored_notes]
     : authoredNotes;
@@ -1677,8 +1681,8 @@ function AccessEntry({
             />
             {!!entry.offerings?.length && (
               <ul className="record-progression__access-offerings">
-                {entry.offerings.map((offering) => (
-                  <li key={JSON.stringify(offering)}>
+                {entry.offerings.map((offering, index) => (
+                  <li key={entry.access_occurrences?.[index]?.id ?? index}>
                     {offering.slot} · Level {offering.level}
                     {offering.notes.length > 0 && ` · ${offering.notes.join(" · ")}`}
                   </li>
@@ -1699,8 +1703,8 @@ function AccessEntry({
                     </ProgressionRecordLink>
                   </li>
                 ))}
-                {detailsNotes.map((note) => (
-                  <li key={note}>{note}</li>
+                {detailsNotes.map((note, index) => (
+                  <li key={index}>{note}</li>
                 ))}
               </ul>
             )}

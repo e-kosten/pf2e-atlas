@@ -1,4 +1,8 @@
-import { loadProgression, recordProgressionRoot } from "./recordExploreQueries";
+import {
+  loadProgression,
+  progressionListSelection,
+  recordProgressionRoot,
+} from "./recordExploreQueries";
 import { useContext } from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createMemoryHistory } from "@tanstack/react-router";
@@ -13,6 +17,7 @@ import {
 import { createAtlasRouter } from "../../app/router";
 import type {
   ProgressionAccessOccurrenceView,
+  ProgressionFamilyView,
   ProgressionFeatGroupSelection,
   ProgressionOverviewView,
   ProgressionPathEntryView,
@@ -574,7 +579,7 @@ it("shows a terminal match’s additional conditions without loading the branch"
       children: [
         buddingSpeaker,
         {
-          kind: "unresolved",
+          kind: "unavailable",
           path: "/other",
           label: "can't have a patron deity",
           children: [],
@@ -625,6 +630,102 @@ it("shows a terminal match’s additional conditions without loading the branch"
   expect(screen.queryByText("can't have a patron deity")).not.toBeInTheDocument();
 });
 
+it("uses advertised pool identities, labels and selections with independent heritage memory", () => {
+  const root = {
+    kind: "overview",
+    prerequisites: [],
+    access_pools: [],
+    ancestry_feat_pools: [],
+    available_through: emptyAccess,
+    required_by: { entries: [] },
+  } satisfies Extract<ProgressionView["result"], { kind: "overview" }>;
+  const any = { kind: "any" } as const;
+  const unlisted = { kind: "unlisted" } as const;
+  const level = { kind: "level", level: 5 } as const;
+  const heritagePool = (trait_key: string, label: string) => ({
+    pool: { kind: "heritage", trait_key } as const,
+    level_kind: "printed" as const,
+    label,
+    selections: [any, level, unlisted],
+  });
+  const elf = heritagePool("elf", "Elf");
+  const aiuvarinPool = heritagePool("aiuvarin", "Aiuvarin");
+  const view: ProgressionFamilyView = {
+    details: { kind: "heritage", versatile: true },
+    feat_pools: [elf, aiuvarinPool],
+  };
+  const selected = progressionListSelection(view, root, 5, { elf: null, aiuvarin: 12 });
+  const sections = selected.sections.filter((section) => section.kind === "feats");
+  expect(sections).toMatchObject([
+    {
+      title: "Elf feats",
+      pickerLabel: "Elf feat level",
+      pool: elf.pool,
+      selection: unlisted,
+    },
+    {
+      title: "Aiuvarin feats",
+      pickerLabel: "Aiuvarin feat level",
+      pool: aiuvarinPool.pool,
+      selection: any,
+    },
+  ]);
+  expect(sections[0]?.pool).toBe(elf.pool);
+  expect(sections[0]?.selection).toBe(unlisted);
+  expect(sections[1]?.selection).toBe(any);
+
+  const archetype: ProgressionFamilyView = {
+    details: { kind: "archetype" },
+    feat_pools: [
+      {
+        pool: { kind: "archetype" },
+        label: "Archetype",
+        level_kind: "offered",
+        selections: [any, level],
+      },
+    ],
+  };
+  const offered = progressionListSelection(archetype, root, 5);
+  expect(offered.additionalDependents).toBe(true);
+  expect(offered.sections[offered.sections.length - 1]).toMatchObject({
+    title: "Archetype feats",
+    pickerLabel: "Offered feat level",
+    selection: level,
+  });
+  const empty = progressionListSelection({ ...archetype, feat_pools: [] }, root, 5);
+  expect(empty.additionalDependents).toBe(false);
+  expect(empty.sections.some(({ kind }) => kind === "feats")).toBe(false);
+});
+
+it("rejects a page for a different heritage, level selection or offset", async () => {
+  const read = {
+    kind: "feat_groups",
+    pool: { kind: "heritage", trait_key: "elf" },
+    selection: { kind: "level", level: 5 },
+    offset: 72,
+  } as const;
+  for (const mismatch of [
+    { pool: { kind: "heritage", trait_key: "aiuvarin" } },
+    { pool: { kind: "class" } },
+    { selection: { kind: "level", level: 4 } },
+    { selection: { kind: "any" } },
+    { offset: 0 },
+  ] as const) {
+    getProgression.mockImplementationOnce(async (request: ProgressionRequest) =>
+      response(request, { ...read, ...mismatch, page: { groups: [] } }),
+    );
+    await expect(
+      loadProgression(
+        aiuvarin.record_key,
+        "generation",
+        read,
+        new AbortController().signal,
+        true,
+      ),
+    ).rejects.toThrow("Invalid progression response");
+  }
+});
+
 it("rejects misplaced feat groups and continuations that repeat or skip entries", async () => {
   const group = (level: number | null) => ({
     level,
@@ -648,6 +749,9 @@ it("rejects misplaced feat groups and continuations that repeat or skip entries"
     getProgression.mockImplementationOnce(async (request: ProgressionRequest) =>
       response(request, {
         kind: "feat_groups",
+        pool: { kind: "class" },
+        selection,
+        offset: 0,
         page: { groups: levels.map(group), next_offset },
       }),
     );
@@ -761,8 +865,7 @@ it("pages access routes independently and opens a route's record in the drawer",
         mechanism: { kind: "class_feat" },
         qualification: {
           prerequisite_policy: "applies",
-          additional_requirements: [speakerTraining],
-          complete: true,
+          route_requirements: { kind: "required", requirements: [speakerTraining] },
         },
       },
       {
@@ -771,8 +874,7 @@ it("pages access routes independently and opens a route's record in the drawer",
         mechanism: { kind: "fixed_grant", granted_level: 1 },
         qualification: {
           prerequisite_policy: "waived",
-          additional_requirements: [],
-          complete: true,
+          route_requirements: { kind: "waived" },
           evidence: [
             {
               kind: "route_prerequisite_rule",
@@ -803,8 +905,7 @@ it("pages access routes independently and opens a route's record in the drawer",
                     mechanism: { kind: "fixed_grant", granted_level: 4 },
                     qualification: {
                       prerequisite_policy: "waived",
-                      additional_requirements: [],
-                      complete: true,
+                      route_requirements: { kind: "waived" },
                       evidence: [
                         {
                           kind: "route_prerequisite_rule",
@@ -871,9 +972,9 @@ it("pages access routes independently and opens a route's record in the drawer",
 
 it.each([
   ["required", "authored_text", "applies", true],
-  ["incomplete", "unresolved", "applies", true],
+  ["incomplete", "unavailable", "applies", true],
   ["conditional", "authored_text", "unresolved", false],
-  ["incomplete", "unresolved", "unresolved", false],
+  ["incomplete", "unavailable", "unresolved", false],
 ] as const)(
   "handles nested pool requirements and acquisition routes for %s with %s and policy %s",
   async (kind, fact, policy, visible) => {
@@ -891,8 +992,7 @@ it.each([
             children: [],
           },
           {
-            kind: "unresolved",
-            fact: { kind: fact },
+            kind: fact,
             path: "/0/1",
             label:
               fact === "authored_text" ? "another companion" : "Reference unavailable",
@@ -925,7 +1025,7 @@ it.each([
                   level: 4,
                   slot: "Class feat",
                   context: [],
-                  notes: [],
+                  notes: ["Requires Medic Dedication", "Requires Medic Dedication"],
                   requirements: {
                     kind: "included",
                     tree: [
@@ -952,12 +1052,15 @@ it.each([
                       printed_level: 4,
                       qualification: {
                         prerequisite_policy: policy,
-                        additional_requirements: [],
-                        route_requirements: {
-                          kind,
-                          requirements: routeRequirements,
-                        },
-                        complete: false,
+                        route_requirements:
+                          kind === "incomplete"
+                            ? {
+                                kind,
+                                requirements: routeRequirements,
+                                disposition:
+                                  policy === "applies" ? "applicable" : "conditional",
+                              }
+                            : { kind, requirements: routeRequirements },
                       },
                     },
                   ],
@@ -989,6 +1092,7 @@ it.each([
     fireEvent.click(screen.getByRole("button", { name: "Progression" }));
     fireEvent.click(await screen.findByText("Archetype feats", { exact: true }));
     await screen.findByText("Familiar upgrade");
+    expect(screen.getAllByText("Requires Medic Dedication")).toHaveLength(2);
     if (!visible) {
       expect(screen.queryByText("Also requires")).not.toBeInTheDocument();
       expect(screen.queryByText("Ways to get a familiar")).not.toBeInTheDocument();
@@ -1020,7 +1124,7 @@ it("reads only prerequisite branches under Prerequisites and exposes an exact Gr
         ? [{ ...speakerTraining, has_prerequisites: true }]
         : [
             {
-              kind: "unresolved",
+              kind: "unavailable",
               label: "A performance of your own",
               path: "/0",
               children: [],

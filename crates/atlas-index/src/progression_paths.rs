@@ -500,7 +500,7 @@ impl SqliteIndexReader {
                 let source: String = row.get(2)?;
                 let mechanism: String = row.get(4)?;
                 providers.multiclass.push(IndexedFeatAccess {
-                    witness: row.get(5)?,
+                    occurrence_id: row.get(5)?,
                     fact: FeatAccess {
                         source: serde_json::from_str(&source)?,
                         target: indexed_key(row.get(3)?)?,

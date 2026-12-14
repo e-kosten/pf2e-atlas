@@ -717,6 +717,33 @@ test("links class advancement choices to the matching feat search", async ({
   });
 });
 
+test("keeps Aiuvarin and Elf feat selections independent across Graph and List", async ({
+  page,
+}) => {
+  await page.goto("/characters/progression?record=heritages%3AN36ZR4lh9eCazDaN");
+  const elf = page.getByRole("region", { name: "Elf feats", exact: true });
+  const aiuvarin = page.getByRole("region", { name: "Aiuvarin feats", exact: true });
+  await elf.getByRole("combobox", { name: "Elf feat level" }).click();
+  await page.getByRole("option", { name: "Level 17", exact: true }).click();
+  const elfLevel = elf.getByRole("list", { name: "Level 17", exact: true });
+  await expect(elfLevel).toHaveAttribute("data-progression-feat-level", "17");
+  await expect(aiuvarin.getByText("Any level", { exact: true })).toBeVisible();
+  await expect(
+    page.getByRole("option", { name: "Level 17", exact: true }),
+  ).toBeHidden();
+  await aiuvarin.getByRole("combobox", { name: "Aiuvarin feat level" }).click();
+  await page.getByRole("option", { name: "Level 5", exact: true }).click();
+  const aiuvarinLevel = aiuvarin.getByRole("list", { name: "Level 5", exact: true });
+  await expect(aiuvarinLevel).toHaveAttribute("data-progression-feat-level", "5");
+  await expect(elfLevel).toHaveAttribute("data-progression-feat-level", "17");
+
+  await page.getByText("Graph", { exact: true }).click();
+  await expect(page.locator(".progression-graph__viewport")).toBeVisible();
+  await page.getByText("List", { exact: true }).click();
+  await expect(elfLevel).toHaveAttribute("data-progression-feat-level", "17");
+  await expect(aiuvarinLevel).toHaveAttribute("data-progression-feat-level", "5");
+});
+
 test("browses a complete printed class feat level and preserves it after reading", async ({
   page,
 }) => {
@@ -1349,12 +1376,14 @@ test("groups archetype offers by offered level and opens the feat record", async
   await expect(
     feats.getByRole("heading", { name: "Level 4", exact: true }),
   ).toBeVisible();
-  expect(initialReads.filter(({ kind }) => kind === "feat_groups")).toHaveLength(1);
-  expect(
-    initialReads.filter(
-      ({ kind, pool }) => kind === "pool" && pool?.kind === "archetype_feat_level",
-    ),
-  ).toHaveLength(0);
+  expect(initialReads.filter(({ kind }) => kind === "feat_groups")).toEqual([
+    {
+      kind: "feat_groups",
+      pool: { kind: "archetype" },
+      selection: { kind: "any" },
+      offset: 0,
+    },
+  ]);
   const combatGrab = feats
     .getByRole("list", { name: "Level 4", exact: true })
     .locator(":scope > li")

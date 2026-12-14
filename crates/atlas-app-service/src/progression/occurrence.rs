@@ -26,7 +26,7 @@ pub(super) fn indexed_selector(route: &IndexedFeatAccess) -> Option<Box<Progress
         &route.fact.mechanism,
         &route.fact.target,
         &route.fact.source,
-        &route.witness,
+        &route.occurrence_id,
     )
 }
 
@@ -34,7 +34,7 @@ fn selector(
     mechanism: &AccessMechanism,
     class: &RecordKey,
     locator: &SourceContentLocator,
-    witness: &str,
+    occurrence_id: &str,
 ) -> Option<Box<ProgressionSelectorView>> {
     let AccessMechanism::MulticlassPool {
         dedication,
@@ -63,7 +63,7 @@ fn selector(
         repeatable: *repeatable,
         requires_bard_muse: option_tag.as_deref() == Some("bard-muse"),
         authored_notes: notes.clone(),
-        witness: witness.to_owned(),
+        occurrence_id: occurrence_id.to_owned(),
         evidence: evidence_view(EvidenceKind::MulticlassSelector, locator, None),
     }))
 }
@@ -78,12 +78,12 @@ pub(super) fn explicit(
         &route.fact.mechanism,
         source,
         &route.fact.target,
-        &route.witness,
+        &route.occurrence_id,
     )?;
     Some(occurrence(
         &source.record,
         target,
-        &route.witness,
+        &route.occurrence_id,
         printed_level,
         mechanism,
         [evidence],
@@ -94,7 +94,7 @@ fn explicit_facts(
     mechanism: &AccessMechanism,
     locator: &SourceContentLocator,
     authored_target: &RecordKey,
-    witness: &str,
+    occurrence_id: &str,
 ) -> Option<(Mechanism, ProgressionRouteEvidenceView)> {
     let result = match mechanism {
         AccessMechanism::ArchetypeFeat {
@@ -143,7 +143,7 @@ fn explicit_facts(
         ),
         AccessMechanism::MulticlassPool { .. } => (
             Mechanism::MulticlassFeat {
-                selector: selector(mechanism, authored_target, locator, witness)?,
+                selector: selector(mechanism, authored_target, locator, occurrence_id)?,
             },
             evidence_view(EvidenceKind::MulticlassSelector, locator, None),
         ),
@@ -158,10 +158,10 @@ pub(super) fn indexed_facts(
     authored_target: &RecordKey,
     level: Option<u8>,
     ancestry_trait: Option<&str>,
-    witness: &str,
+    occurrence_id: &str,
 ) -> Option<(Mechanism, Vec<ProgressionRouteEvidenceView>)> {
     if let Some(authored) = authored {
-        let (facts, evidence) = explicit_facts(authored, locator?, authored_target, witness)?;
+        let (facts, evidence) = explicit_facts(authored, locator?, authored_target, occurrence_id)?;
         return Some((facts, vec![evidence]));
     }
     let facts = match kind {
@@ -207,7 +207,7 @@ pub(super) fn evidence_view(
 pub(super) fn occurrence(
     provider: &RecordKey,
     target: &RecordKey,
-    witness: &str,
+    occurrence_id: &str,
     printed_level: Option<u8>,
     mechanism: Mechanism,
     evidence: impl IntoIterator<Item = ProgressionRouteEvidenceView>,
@@ -215,7 +215,7 @@ pub(super) fn occurrence(
     let provider = provider.to_string();
     let target = target.to_string();
     let id = format!(
-        "{}:{provider}{}:{target}{witness}",
+        "{}:{provider}{}:{target}{occurrence_id}",
         provider.len(),
         target.len()
     );

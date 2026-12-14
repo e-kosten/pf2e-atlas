@@ -1964,13 +1964,15 @@ fn grant_predicate_keeps_exact_rank_branch_scope_and_timing() {
         declared_grant_condition(&provider, &format!("/system/rules/{index}/uuid")).unwrap()
     };
     let selected = check(1);
-    assert_eq!(selected.reevaluate_on_update, Some(false));
+    assert_eq!(selected.reevaluate_on_update, None);
     assert_eq!(
         selected.condition,
-        Some(Gate::Option {
-            family: GrantOption::Choice,
+        Some(Gate::Choice {
+            producer: 0,
+            option: 0,
             value: "surtova".into(),
-            producer: Some(0)
+            label_token: Some("Surtova".into()),
+            parent: None,
         })
     );
     let training = |branch| {
@@ -2013,4 +2015,153 @@ fn grant_predicate_keeps_exact_rank_branch_scope_and_timing() {
         ]
     ));
     assert!(matches!(check(5).condition, Some(Gate::Unsupported { .. })));
+}
+
+#[test]
+fn grant_choice_keeps_literal_identity_parent_logic_and_cycles_bounded() {
+    use DeclaredGrantCondition as Gate;
+    let check = |rules: serde_json::Value| {
+        let provider = record(
+            "backgrounds",
+            json!({
+                "_id":"FirstBackground1","name":"House","type":"background","system":{"rules": rules}
+            }),
+        );
+        declared_grant_condition(&provider, "/system/rules/0/uuid")
+            .unwrap()
+            .condition
+            .unwrap()
+    };
+    let mut input = json!([
+        {"key":"GrantItem","uuid":"Compendium.pf2e.feats-srd.Item.Other","predicate":["variant:family:typical"]},
+        {"key":"ChoiceSet","rollOption":"variant","flag":"same","choices":[{"value":"none","label":"No Adjustment"},{"value":"family","label":"Family"}]},
+        {"key":"ChoiceSet","rollOption":"variant:family","flag":"same","choices":[{"value":"typical","label":"Typical"}],"predicate":["variant:family"]},
+        {"key":"ChoiceSet","rollOption":"variant:other","flag":"same","choices":[{"value":"typical","label":"Different"}]}
+    ]);
+    let parent = |rules| {
+        let Gate::Choice {
+            producer: 2,
+            option: 0,
+            parent: Some(parent),
+            ..
+        } = check(rules)
+        else {
+            panic!("wrong nested choice")
+        };
+        *parent
+    };
+    assert!(
+        matches!(parent(input.clone()), Gate::Choice {producer:1,option:1,label_token:Some(label), ..} if label=="Family")
+    );
+    input[2]["predicate"] = json!([{"or":["variant:family",{"not":"variant:none"}]}]);
+    assert!(
+        matches!(parent(input.clone()), Gate::Any(branches) if matches!(branches.as_slice(), [Gate::Choice{..},Gate::Not(_)]))
+    );
+    input[2]["predicate"] = json!(["variant:family:typical"]);
+    assert!(matches!(
+        parent(input.clone()),
+        Gate::Unsupported {
+            reason: "cyclic_choice"
+        }
+    ));
+    input[3]["rollOption"] = json!("variant:family");
+    assert!(matches!(
+        check(input.clone()),
+        Gate::Unsupported {
+            reason: "ambiguous_choice"
+        }
+    ));
+    input[3]["rollOption"] = json!("different");
+    input[2]["ignored"] = json!(true);
+    assert!(matches!(
+        check(input.clone()),
+        Gate::Unsupported {
+            reason: "inactive_choice"
+        }
+    ));
+    input[2]["ignored"] = json!(false);
+    input[2]["choices"] =
+        json!([{"value":"typical","label":"One"},{"value":"typical","label":"Two"}]);
+    assert!(matches!(
+        check(input.clone()),
+        Gate::Unsupported {
+            reason: "ambiguous_choice"
+        }
+    ));
+    input[2]["choices"] = json!("skills");
+    assert!(matches!(check(input), Gate::Unsupported { .. }));
+    assert!(matches!(
+        check(json!([
+            {"key":"GrantItem","uuid":"Compendium.pf2e.feats-srd.Item.Other","predicate":["first"]},
+            {"key":"ChoiceSet","flag":"shared","choices":[{"value":"first","label":"One"}]},
+            {"key":"ChoiceSet","flag":"shared","choices":[{"value":"second","label":"Two"}]},
+            {"key":"RollOption","option":"{item|flags.system.rulesSelections.shared}"}
+        ])),
+        Gate::Unsupported {
+            reason: "ambiguous_flag"
+        }
+    ));
+}
+
+#[test]
+fn grant_timing_keeps_explicit_flags_and_checks_before_in_memory_defaults() {
+    let check = |mut rule: Value| {
+        rule["key"] = json!("GrantItem");
+        rule["uuid"] = json!("Compendium.pf2e.feats-srd.Item.Other");
+        let provider = record(
+            "backgrounds",
+            json!({
+                "_id":"FirstBackground1","name":"House","type":"background","system":{"rules":[rule]}
+            }),
+        );
+        declared_grant_condition(&provider, "/system/rules/0/uuid")
+    };
+    for (rule, memory, reevaluate, effective) in [
+        (json!({}), None, None, Some(false)),
+        (
+            json!({"inMemoryOnly":false,"reevaluateOnUpdate":false}),
+            Some(false),
+            Some(false),
+            Some(false),
+        ),
+        (json!({"inMemoryOnly":true}), Some(true), None, Some(true)),
+        (
+            json!({"inMemoryOnly":true,"reevaluateOnUpdate":false}),
+            Some(true),
+            Some(false),
+            Some(true),
+        ),
+        (
+            json!({"inMemoryOnly":true,"predicate":["class:bard"]}),
+            Some(true),
+            None,
+            Some(true),
+        ),
+        (json!({"reevaluateOnUpdate":true}), None, Some(true), None),
+        (
+            json!({"reevaluateOnUpdate":true,"inMemoryOnly":true,"predicate":[]}),
+            Some(true),
+            Some(true),
+            None,
+        ),
+        (
+            json!({"reevaluateOnUpdate":true,"predicate":["class:bard"]}),
+            None,
+            Some(true),
+            Some(true),
+        ),
+    ] {
+        let grant = check(rule.clone()).unwrap();
+        assert_eq!(grant.in_memory_only, memory);
+        assert_eq!(grant.reevaluate_on_update, reevaluate);
+        assert_eq!(
+            grant.condition.is_some(),
+            rule["predicate"]
+                .as_array()
+                .is_some_and(|tests| !tests.is_empty())
+        );
+        assert_eq!(grant.rechecks(), effective, "{rule}");
+    }
+    assert!(check(json!({"reevaluateOnUpdate":"yes"})).is_none());
+    assert!(check(json!({"inMemoryOnly":null})).is_none());
 }

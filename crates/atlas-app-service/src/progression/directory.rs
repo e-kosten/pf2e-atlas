@@ -5,7 +5,10 @@ use atlas_app_model::{
     ProgressionBrowseCategory, ProgressionDirectoryEntryView, ProgressionDirectoryGroupView,
     ProgressionFamilyView, RecordBodyView, RecordNavigationView,
 };
-use atlas_app_model::{ProgressionFeatPoolView, ProgressionPoolId, ProgressionPoolLevelKind};
+use atlas_app_model::{
+    ProgressionFamilyDetails as Details, ProgressionFeatGroupPool as Pool,
+    ProgressionFeatGroupSelection as Selection, ProgressionFeatPoolView, ProgressionPoolLevelKind,
+};
 use atlas_domain::{
     QueryExpression, QueryLiteral, QueryPredicate, QuerySetMatch, RecordKey, SourceRecordSummary,
 };
@@ -250,7 +253,7 @@ pub(super) fn family(
     record: &SourceRecordSummary,
 ) -> AppServiceResult<ProgressionFamilyView> {
     if !retrieval.is_pf2e_record(&record.key) {
-        return Ok(ProgressionFamilyView::Other);
+        return Ok(other_family());
     }
     let key = &record.key;
     match record.source_type.as_value().map(String::as_str) {
@@ -262,18 +265,17 @@ pub(super) fn family(
                 .filter(|entry| entry.parent.as_ref() == Some(key))
                 .map(|entry| entry.key)
                 .collect::<Vec<_>>();
-            let feat_levels = retrieval.native_ancestry_feat_levels(key)?;
-            let feat_pool = feat_pool(
-                key.to_string(),
-                "Ancestry feats",
-                ProgressionPoolLevelKind::Printed,
-                feat_levels
-                    .iter()
-                    .map(|&level| ProgressionPoolId::NativeAncestryFeatLevel { level }),
-            );
-            Ok(ProgressionFamilyView::Ancestry {
-                choices: nodes(retrieval, &choices)?,
-                feat_pool,
+            Ok(ProgressionFamilyView {
+                details: Details::Ancestry {
+                    choices: nodes(retrieval, &choices)?,
+                },
+                feat_pools: feat_pool(
+                    Pool::Ancestry {},
+                    "Ancestry",
+                    retrieval.native_ancestry_feat_levels(key)?,
+                )
+                .into_iter()
+                .collect(),
             })
         }
         Some("heritage") => {
@@ -292,21 +294,16 @@ pub(super) fn family(
                 for access in progression.ancestry_access {
                     let trait_key = &access.trait_key;
                     let levels = retrieval.ancestry_feat_pool_levels(trait_key)?;
-                    if levels.is_empty() {
-                        continue;
-                    }
                     let label = retrieval.trait_label(trait_key).unwrap_or(trait_key);
-                    let mut pool = feat_pool(
-                        trait_key.clone(),
+                    let Some(mut pool) = feat_pool(
+                        Pool::Heritage {
+                            trait_key: trait_key.clone(),
+                        },
                         label,
-                        ProgressionPoolLevelKind::Printed,
-                        levels
-                            .into_iter()
-                            .map(|level| ProgressionPoolId::HeritageFeatLevel {
-                                trait_key: trait_key.clone(),
-                                level,
-                            }),
-                    );
+                        levels,
+                    ) else {
+                        continue;
+                    };
                     pool.source = Some(Box::new(access::source_evidence(
                         retrieval,
                         &access.locator,
@@ -316,9 +313,11 @@ pub(super) fn family(
                     feat_pools.push(pool);
                 }
             }
-            Ok(ProgressionFamilyView::Heritage {
-                parent: parent.map(Box::new),
-                versatile,
+            Ok(ProgressionFamilyView {
+                details: Details::Heritage {
+                    parent: parent.map(Box::new),
+                    versatile,
+                },
                 feat_pools,
             })
         }
@@ -326,20 +325,19 @@ pub(super) fn family(
             let offered_levels = access::archetype_offers(retrieval, key)?
                 .iter()
                 .map(|route| route.fact.mechanism.level())
-                .collect::<BTreeSet<_>>()
+                .collect::<BTreeSet<_>>();
+            Ok(ProgressionFamilyView {
+                details: Details::Archetype,
+                feat_pools: feat_pool(
+                    Pool::Archetype {},
+                    "Archetype",
+                    offered_levels.into_iter().map(Some),
+                )
                 .into_iter()
-                .collect::<Vec<_>>();
-            let feat_pool = feat_pool(
-                key.to_string(),
-                "Archetype feats",
-                ProgressionPoolLevelKind::Offered,
-                offered_levels
-                    .iter()
-                    .map(|&level| ProgressionPoolId::ArchetypeFeatLevel { level }),
-            );
-            Ok(ProgressionFamilyView::Archetype { feat_pool })
+                .collect(),
+            })
         }
-        _ => Ok(ProgressionFamilyView::Other),
+        _ => Ok(other_family()),
     }
 }
 
@@ -363,14 +361,14 @@ fn class_family(
     let sources = retrieval.read_source_records(std::slice::from_ref(key))?;
     let Some(SourceNodeView::Item(item)) = sources.first().and_then(|source| source.node_at(&[]))
     else {
-        return Ok(ProgressionFamilyView::Other);
+        return Ok(other_family());
     };
     let Some(mut body) = reference_profiles::item(item) else {
-        return Ok(ProgressionFamilyView::Other);
+        return Ok(other_family());
     };
     reference_profiles::resolve_links(&mut body, retrieval)?;
     let RecordBodyView::Class(mut profile) = body else {
-        return Ok(ProgressionFamilyView::Other);
+        return Ok(other_family());
     };
     class_reader::attach_advancement_choices(&mut profile.advancement, record);
     let journal: Option<RecordNavigationView> = retrieval
@@ -395,33 +393,85 @@ fn class_family(
         .into_iter()
         .map(|key| key.to_string())
         .collect();
-    let feat_pool = feat_pool(
-        key.to_string(),
-        "Class feats",
-        ProgressionPoolLevelKind::Printed,
-        feat_levels
-            .iter()
-            .map(|&level| ProgressionPoolId::ClassFeatLevel { level }),
-    );
-    Ok(ProgressionFamilyView::Class {
-        advancement: Box::new(profile.advancement),
-        journal: journal.map(Box::new),
-        feat_pool,
-        explorable_features,
+    Ok(ProgressionFamilyView {
+        details: Details::Class {
+            advancement: Box::new(profile.advancement),
+            journal: journal.map(Box::new),
+            explorable_features,
+        },
+        feat_pools: feat_pool(Pool::Class {}, "Class", feat_levels)
+            .into_iter()
+            .collect(),
     })
 }
 
+fn other_family() -> ProgressionFamilyView {
+    ProgressionFamilyView {
+        details: Details::Other,
+        feat_pools: vec![],
+    }
+}
+
 fn feat_pool(
-    key: String,
+    pool: Pool,
     label: &str,
-    level_kind: ProgressionPoolLevelKind,
-    groups: impl Iterator<Item = ProgressionPoolId>,
-) -> ProgressionFeatPoolView {
-    ProgressionFeatPoolView {
-        key,
+    levels: impl IntoIterator<Item = Option<u8>>,
+) -> Option<ProgressionFeatPoolView> {
+    let level_kind = match pool {
+        Pool::Archetype {} => ProgressionPoolLevelKind::Offered,
+        Pool::Ancestry {} | Pool::Heritage { .. } | Pool::Class {} => {
+            ProgressionPoolLevelKind::Printed
+        }
+    };
+    let mut levels = levels.into_iter().peekable();
+    levels.peek()?;
+    let selections = std::iter::once(Selection::Any {})
+        .chain(levels.map(|level| match level {
+            Some(level) => Selection::Level { level },
+            None => Selection::Unlisted {},
+        }))
+        .collect();
+    Some(ProgressionFeatPoolView {
+        pool,
         label: label.to_string(),
         level_kind,
-        groups: groups.collect(),
+        selections,
         source: None,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn pools_advertise_only_available_groups_and_their_level_meaning() {
+        assert_eq!(feat_pool(Pool::Class {}, "Class", []), None);
+        for pool in [
+            Pool::Class {},
+            Pool::Ancestry {},
+            Pool::Heritage {
+                trait_key: "elf".into(),
+            },
+        ] {
+            let descriptor = feat_pool(pool.clone(), "Pool", [Some(1), Some(5), None]).unwrap();
+            assert_eq!(descriptor.pool, pool);
+            assert_eq!(descriptor.level_kind, ProgressionPoolLevelKind::Printed);
+            assert_eq!(
+                descriptor.selections,
+                [
+                    Selection::Any {},
+                    Selection::Level { level: 1 },
+                    Selection::Level { level: 5 },
+                    Selection::Unlisted {},
+                ]
+            );
+        }
+        let offered = feat_pool(Pool::Archetype {}, "Archetype", [Some(4)]).unwrap();
+        assert_eq!(offered.level_kind, ProgressionPoolLevelKind::Offered);
+        assert_eq!(
+            offered.selections,
+            [Selection::Any {}, Selection::Level { level: 4 }]
+        );
     }
 }

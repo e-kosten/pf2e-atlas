@@ -212,7 +212,24 @@ pub fn fixed_skill_grants(record: &SourceBackedRecord) -> Vec<FixedSkillGrant> {
 pub struct CheckedDeclaredGrant {
     pub condition: Option<DeclaredGrantCondition>,
     pub reevaluate_on_update: Option<bool>,
-    pub in_memory_only: bool,
+    pub in_memory_only: Option<bool>,
+}
+
+impl CheckedDeclaredGrant {
+    /// Foundry validates explicit reevaluation before applying the in-memory default.
+    pub fn rechecks(&self) -> Option<bool> {
+        if self.reevaluate_on_update == Some(true)
+            && matches!(
+                self.condition,
+                None | Some(DeclaredGrantCondition::Unsupported {
+                    reason: "grant_activation"
+                })
+            )
+        {
+            return None;
+        }
+        Some(self.in_memory_only == Some(true) || self.reevaluate_on_update == Some(true))
+    }
 }
 
 /// Interpret a condition only at the exact authored GrantItem declaration.
@@ -224,8 +241,8 @@ pub fn declared_grant_condition(
     if crate::source_record::declares_feature_at(record, field) {
         return Some(CheckedDeclaredGrant {
             condition: None,
-            reevaluate_on_update: Some(false),
-            in_memory_only: false,
+            reevaluate_on_update: None,
+            in_memory_only: None,
         });
     }
     let index: usize = field
@@ -247,16 +264,13 @@ pub fn declared_grant_condition(
     else {
         return None;
     };
-    let reevaluate_on_update = match (&grant.in_memory_only, &grant.reevaluate_on_update) {
-        (SourcePresence::Value(true), _) => Some(true),
-        (SourcePresence::Missing | SourcePresence::Value(false), SourcePresence::Missing) => {
-            Some(false)
-        }
-        (SourcePresence::Missing | SourcePresence::Value(false), SourcePresence::Value(value)) => {
-            Some(*value)
-        }
+    let flag = |input: &SourcePresence<bool>| match input {
+        SourcePresence::Missing => Some(None),
+        SourcePresence::Value(value) => Some(Some(*value)),
         _ => None,
     };
+    let reevaluate_on_update = flag(&grant.reevaluate_on_update)?;
+    let in_memory_only = flag(&grant.in_memory_only)?;
     let active = class_choices::unconditional(
         &grant.ignored,
         &SourcePresence::Missing,
@@ -276,7 +290,7 @@ pub fn declared_grant_condition(
     };
     Some(CheckedDeclaredGrant {
         condition,
-        in_memory_only: grant.in_memory_only.as_value() == Some(&true),
+        in_memory_only,
         reevaluate_on_update,
     })
 }

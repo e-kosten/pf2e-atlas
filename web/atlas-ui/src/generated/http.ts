@@ -5788,14 +5788,25 @@ export interface ProgressionSelectorView {
      * @nullable
      */
   maximum_feat_level?: number | null;
+  /** The checked selector declaration, distinct from any listing of the selector. */
+  occurrence_id: string;
   prerequisite_level?: ProgressionPrerequisiteLevelView | null;
   repeatable: boolean;
   requires_bard_muse: boolean;
   /** @minimum 0 */
   selector_level: number;
-  /** The checked selector declaration, distinct from any listing of the selector. */
-  witness: string;
 }
+
+export type ProgressionGrantComparison = typeof ProgressionGrantComparison[keyof typeof ProgressionGrantComparison];
+
+
+export const ProgressionGrantComparison = {
+  exact: 'exact',
+  at_least: 'at_least',
+  above: 'above',
+  below: 'below',
+  at_most: 'at_most',
+} as const;
 
 export type ProgressionRank = typeof ProgressionRank[keyof typeof ProgressionRank];
 
@@ -5807,13 +5818,80 @@ export const ProgressionRank = {
   legendary: 'legendary',
 } as const;
 
-export type ProgressionGrantConditionView = {
+export type ProgressionGrantOption = typeof ProgressionGrantOption[keyof typeof ProgressionGrantOption];
+
+
+export const ProgressionGrantOption = {
+  class: 'class',
+  feat: 'feat',
+  feature: 'feature',
+  heritage: 'heritage',
+  familiar: 'familiar',
+  junction: 'junction',
+  runtime: 'runtime',
+} as const;
+
+export type ProgressionGrantExpression = {
+  comparison: ProgressionGrantComparison;
   kind: 'skill_rank';
-  minimum: ProgressionRank;
+  rank: ProgressionRank;
   skill: string;
 } | {
-  kind: 'unmodeled';
+  comparison: ProgressionGrantComparison;
+  kind: 'level';
+  /** @minimum 0 */
+  level: number;
+} | {
+  family: ProgressionGrantOption;
+  kind: 'option';
+  /**
+     * @minimum 0
+     * @nullable
+     */
+  producer?: number | null;
+  value: string;
+} | {
+  kind: 'choice';
+  label?: string;
+  label_token?: string;
+  /** @minimum 0 */
+  option: number;
+  parent?: ProgressionGrantExpression;
+  /** @minimum 0 */
+  producer: number;
+  value: string;
+} | {
+  children: ProgressionGrantExpression[];
+  kind: 'all';
+} | {
+  children: ProgressionGrantExpression[];
+  kind: 'any';
+} | {
+  child: ProgressionGrantExpression;
+  kind: 'not';
+} | {
+  kind: 'unsupported';
+  reason: string;
 };
+
+export type ProgressionGrantTriggerTiming = typeof ProgressionGrantTriggerTiming[keyof typeof ProgressionGrantTriggerTiming];
+
+
+export const ProgressionGrantTriggerTiming = {
+  on_grant: 'on_grant',
+  rechecked: 'rechecked',
+  unresolved: 'unresolved',
+} as const;
+
+export interface ProgressionGrantDeclarationView {
+  /** Display text only for a fully interpreted trigger. */
+  description?: string;
+  expression?: ProgressionGrantExpression;
+  /** Authored automation flags. Omission differs from an explicit false. */
+  in_memory_only?: boolean;
+  reevaluate_on_update?: boolean;
+  timing: ProgressionGrantTriggerTiming;
+}
 
 export type ProgressionAccessMechanismView = {
   kind: 'class_feat';
@@ -5855,9 +5933,19 @@ export type ProgressionAccessMechanismView = {
   granted_level?: number | null;
   kind: 'fixed_grant';
 } | {
-  condition?: ProgressionGrantConditionView | null;
+  declaration: ProgressionGrantDeclarationView | null;
   kind: 'declared_grant';
 };
+
+export type ProgressionRecordQualification = typeof ProgressionRecordQualification[keyof typeof ProgressionRecordQualification];
+
+
+export const ProgressionRecordQualification = {
+  plain: 'plain',
+  qualified_identity: 'qualified_identity',
+  muse: 'muse',
+  other: 'other',
+} as const;
 
 export type ProgressionSkillGroup = typeof ProgressionSkillGroup[keyof typeof ProgressionSkillGroup];
 
@@ -6242,6 +6330,7 @@ export type ProgressionConditionView = {
 
 export type ProgressionRequirementFactView = {
   kind: 'record';
+  qualification: ProgressionRecordQualification;
   record_key: string;
 } | {
   kind: 'proficiency';
@@ -6265,10 +6354,6 @@ export type ProgressionRequirementFactView = {
 } | {
   condition: ProgressionConditionView;
   kind: 'condition';
-} | {
-  kind: 'authored_text';
-} | {
-  kind: 'unresolved';
 };
 
 export type ProgressionRequirementKind = typeof ProgressionRequirementKind[keyof typeof ProgressionRequirementKind];
@@ -6283,7 +6368,8 @@ export const ProgressionRequirementKind = {
   casting: 'casting',
   companion: 'companion',
   condition: 'condition',
-  unresolved: 'unresolved',
+  authored_text: 'authored_text',
+  unavailable: 'unavailable',
 } as const;
 
 export interface ProgressionRequirementView {
@@ -6302,6 +6388,14 @@ export interface ProgressionRequirementView {
   subject_key?: string;
 }
 
+export type ProgressionRequirementDisposition = typeof ProgressionRequirementDisposition[keyof typeof ProgressionRequirementDisposition];
+
+
+export const ProgressionRequirementDisposition = {
+  applicable: 'applicable',
+  conditional: 'conditional',
+} as const;
+
 export type ProgressionResidualView = {
   kind: 'covered';
 } | {
@@ -6313,6 +6407,7 @@ export type ProgressionResidualView = {
   kind: 'conditional';
   requirements: ProgressionRequirementView[];
 } | {
+  disposition: ProgressionRequirementDisposition;
   kind: 'incomplete';
   requirements: ProgressionRequirementView[];
 };
@@ -6327,94 +6422,12 @@ export const ProgressionRoutePrerequisitePolicy = {
   unresolved: 'unresolved',
 } as const;
 
-export type ProgressionGrantComparison = typeof ProgressionGrantComparison[keyof typeof ProgressionGrantComparison];
-
-
-export const ProgressionGrantComparison = {
-  exact: 'exact',
-  at_least: 'at_least',
-  above: 'above',
-  below: 'below',
-  at_most: 'at_most',
-} as const;
-
-export type ProgressionGrantOption = typeof ProgressionGrantOption[keyof typeof ProgressionGrantOption];
-
-
-export const ProgressionGrantOption = {
-  class: 'class',
-  feat: 'feat',
-  feature: 'feature',
-  heritage: 'heritage',
-  choice: 'choice',
-  familiar: 'familiar',
-  junction: 'junction',
-  runtime: 'runtime',
-} as const;
-
-export type ProgressionGrantExpression = {
-  comparison: ProgressionGrantComparison;
-  kind: 'skill_rank';
-  rank: ProgressionRank;
-  skill: string;
-} | {
-  comparison: ProgressionGrantComparison;
-  kind: 'level';
-  /** @minimum 0 */
-  level: number;
-} | {
-  family: ProgressionGrantOption;
-  kind: 'option';
-  /**
-     * @minimum 0
-     * @nullable
-     */
-  producer?: number | null;
-  value: string;
-} | {
-  children: ProgressionGrantExpression[];
-  kind: 'all';
-} | {
-  children: ProgressionGrantExpression[];
-  kind: 'any';
-} | {
-  child: ProgressionGrantExpression;
-  kind: 'not';
-} | {
-  kind: 'unsupported';
-  reason: string;
-};
-
-export type ProgressionGrantTriggerTiming = typeof ProgressionGrantTriggerTiming[keyof typeof ProgressionGrantTriggerTiming];
-
-
-export const ProgressionGrantTriggerTiming = {
-  on_grant: 'on_grant',
-  rechecked: 'rechecked',
-  unresolved: 'unresolved',
-} as const;
-
-export interface ProgressionGrantTriggerView {
-  condition: ProgressionGrantConditionView;
-  /** Display text only for a fully interpreted trigger. */
-  description?: string;
-  expression?: ProgressionGrantExpression;
-  /** Temporary grant derived while the rule is active. */
-  in_memory_only?: boolean;
-  timing: ProgressionGrantTriggerTiming;
-}
-
 export interface ProgressionRouteQualificationView {
-  additional_requirements: ProgressionRequirementView[];
-  /** Legacy mechanical coverage. Use the residuals for display, including authored text. */
-  complete: boolean;
   evidence?: ProgressionRouteEvidenceView[];
   /** Present only when normal entry into the provider supplies additional facts. */
   normal_entry?: ProgressionResidualView;
   prerequisite_policy: ProgressionRoutePrerequisitePolicy;
-  /** Conditions independent of how the provider was acquired. */
-  route_requirements?: ProgressionResidualView;
-  trigger?: ProgressionGrantTriggerView;
+  route_requirements: ProgressionResidualView;
   waived_requirements?: ProgressionRequirementView[];
 }
 
@@ -6475,8 +6488,6 @@ export interface ProgressionAccessEntryView {
      */
   feat_level?: number | null;
   id: string;
-  /** Owner annotation retained in the legacy notes arrays for existing JSON callers. */
-  legacy_prerequisite_note?: string;
   /**
      * The route's level, if this is an exact offering or grant.
      * @minimum 0
@@ -6484,7 +6495,6 @@ export interface ProgressionAccessEntryView {
      */
   level?: number | null;
   navigation: RecordNavigationView;
-  non_selector_notes?: string[];
   notes: string[];
   offerings?: ProgressionAccessOfferingView[];
   requirements: ProgressionRequirementCoverage;
@@ -6625,38 +6635,22 @@ export interface ProgressionDirectoryGroupView {
   label: string;
 }
 
-export type ProgressionPoolId = {
+export type ProgressionFamilyDetails = {
+  advancement: ClassAdvancementView;
+  explorable_features: string[];
+  journal?: RecordNavigationView | null;
+  kind: 'class';
+} | {
+  choices: ProgressionGraphNodeView[];
   kind: 'ancestry';
-  trait_key: string;
 } | {
-  access_pool: ProgressionAccessPoolKind;
-  kind: 'access';
+  kind: 'heritage';
+  parent?: ProgressionGraphNodeView | null;
+  versatile: boolean;
 } | {
-  kind: 'class_feat_level';
-  /**
-     * @minimum 0
-     * @nullable
-     */
-  level?: number | null;
+  kind: 'archetype';
 } | {
-  kind: 'native_ancestry_feat_level';
-  /**
-     * @minimum 0
-     * @nullable
-     */
-  level?: number | null;
-} | {
-  kind: 'archetype_feat_level';
-  /** @minimum 0 */
-  level: number;
-} | {
-  kind: 'heritage_feat_level';
-  /**
-     * @minimum 0
-     * @nullable
-     */
-  level?: number | null;
-  trait_key: string;
+  kind: 'other';
 };
 
 export type ProgressionPoolLevelKind = typeof ProgressionPoolLevelKind[keyof typeof ProgressionPoolLevelKind];
@@ -6666,51 +6660,6 @@ export const ProgressionPoolLevelKind = {
   printed: 'printed',
   offered: 'offered',
 } as const;
-
-export interface ProgressionFeatPoolView {
-  groups: ProgressionPoolId[];
-  key: string;
-  label: string;
-  level_kind: ProgressionPoolLevelKind;
-  source?: ProgressionAccessEvidenceView | null;
-}
-
-export type ProgressionFamilyView = {
-  advancement: ClassAdvancementView;
-  explorable_features: string[];
-  feat_pool: ProgressionFeatPoolView;
-  journal?: RecordNavigationView | null;
-  kind: 'class';
-} | {
-  choices: ProgressionGraphNodeView[];
-  feat_pool: ProgressionFeatPoolView;
-  kind: 'ancestry';
-} | {
-  feat_pools: ProgressionFeatPoolView[];
-  kind: 'heritage';
-  parent?: ProgressionGraphNodeView | null;
-  versatile: boolean;
-} | {
-  feat_pool: ProgressionFeatPoolView;
-  kind: 'archetype';
-} | {
-  kind: 'other';
-};
-
-export interface ProgressionFeatGroupView {
-  entries: ProgressionAccessEntryView[];
-  /**
-     * @minimum 0
-     * @nullable
-     */
-  level: number | null;
-}
-
-export interface ProgressionFeatGroupPageView {
-  groups: ProgressionFeatGroupView[];
-  /** @minimum 0 */
-  next_offset?: number;
-}
 
 export type ProgressionFeatGroupPool = {
   kind: 'class';
@@ -6732,6 +6681,35 @@ export type ProgressionFeatGroupSelection = {
 } | {
   kind: 'unlisted';
 };
+
+export interface ProgressionFeatPoolView {
+  label: string;
+  level_kind: ProgressionPoolLevelKind;
+  pool: ProgressionFeatGroupPool;
+  /** Any comes first, then ascending levels and Unlisted when present. */
+  selections: ProgressionFeatGroupSelection[];
+  source?: ProgressionAccessEvidenceView | null;
+}
+
+export interface ProgressionFamilyView {
+  details: ProgressionFamilyDetails;
+  feat_pools: ProgressionFeatPoolView[];
+}
+
+export interface ProgressionFeatGroupView {
+  entries: ProgressionAccessEntryView[];
+  /**
+     * @minimum 0
+     * @nullable
+     */
+  level: number | null;
+}
+
+export interface ProgressionFeatGroupPageView {
+  groups: ProgressionFeatGroupView[];
+  /** @minimum 0 */
+  next_offset?: number;
+}
 
 export type ProgressionFinderInput = {
   kind: 'search';
@@ -6852,6 +6830,14 @@ export type ProgressionPoolContentsView = {
   page: ProgressionAccessPageView;
 };
 
+export type ProgressionPoolId = {
+  kind: 'ancestry';
+  trait_key: string;
+} | {
+  access_pool: ProgressionAccessPoolKind;
+  kind: 'access';
+};
+
 export interface ProgressionPoolPageView {
   contents: ProgressionPoolContentsView;
   pool: ProgressionPoolId;
@@ -6953,8 +6939,7 @@ export interface ProgressionRequest {
 
 export type ProgressionResult = ProgressionOverviewView & {
   kind: 'overview';
-} | {
-  contents: ProgressionFamilyView;
+} | ProgressionFamilyView & {
   kind: 'family';
 } | {
   kind: 'prerequisites';
@@ -6986,7 +6971,11 @@ export type ProgressionResult = ProgressionOverviewView & {
   kind: 'pool';
 } | {
   kind: 'feat_groups';
+  /** @minimum 0 */
+  offset: number;
   page: ProgressionFeatGroupPageView;
+  pool: ProgressionFeatGroupPool;
+  selection: ProgressionFeatGroupSelection;
 };
 
 export type ProgressionSubjectRead = {

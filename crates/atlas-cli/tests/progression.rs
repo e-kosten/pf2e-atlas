@@ -148,9 +148,9 @@ fn text_and_json_keep_alternative_requirements_and_record_get_handoffs() {
     let requirements = &data["result"]["prerequisites"][0]["children"];
     assert!(!text.contains("[unresolved]"), "{text}");
     let prose = &requirements[2];
-    assert_eq!(prose["kind"], "unresolved");
+    assert_eq!(prose["kind"], "authored_text");
     assert_eq!(prose["label"], "at least 100 years old");
-    assert_eq!(prose["fact"], json!({"kind":"authored_text"}));
+    assert!(prose.get("fact").is_none());
     assert_eq!(prose["source_location"]["record"], EMERGENCY_MEDIC);
     assert_eq!(
         prose["source_location"]["field"],

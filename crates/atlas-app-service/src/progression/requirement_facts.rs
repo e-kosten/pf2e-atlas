@@ -21,12 +21,102 @@ use atlas_record::progression::{
 };
 use atlas_record::source_record::{ActorSave, ClassProficiency};
 
-pub(super) fn leaf(expression: &PrerequisiteExpression) -> Option<ProgressionRequirementFactView> {
+/// Only qualified class-feature links need the original text span. Resolve
+/// those fields together for the selected page, including grouped options.
+#[derive(Default)]
+pub(super) struct QualifiedClauses(
+    std::collections::BTreeMap<atlas_domain::RecordKey, std::collections::BTreeMap<String, String>>,
+);
+
+impl QualifiedClauses {
+    pub(super) fn load(
+        reader: &atlas_search::AtlasRetrievalService,
+        records: &std::collections::BTreeMap<
+            atlas_domain::RecordKey,
+            atlas_record::progression::ProgressionRecord,
+        >,
+    ) -> crate::AppServiceResult<Self> {
+        let mut fields = Vec::new();
+        for record in records.values() {
+            for (i, clause) in record.requirements.iter().enumerate() {
+                let mut needs_span = false;
+                clause.visit_nodes(i, |node,_,_,_| {
+                    needs_span |= matches!(node, PrerequisiteExpression::Record {
+                        record_key, evidence: atlas_record::progression::PrerequisiteEvidence::QualifiedTitle, text_range: Some(_), ..
+                    } if record_key.pack().as_str()=="classfeatures");
+                });
+                if needs_span {
+                    fields.push(clause.locator.clone());
+                }
+            }
+        }
+        let mut clauses = Self::default();
+        for batch in fields.chunks(256) {
+            for field in reader.read_content(batch)?.fields {
+                if field.locator.owners.is_empty()
+                    && let Some(html) = field.html
+                    && let Ok(text) = atlas_record::source_content::prepared_plain_text(&html)
+                {
+                    clauses
+                        .0
+                        .entry(field.locator.record)
+                        .or_default()
+                        .insert(field.locator.field, text);
+                }
+            }
+        }
+        Ok(clauses)
+    }
+
+    pub(super) fn text(
+        &self,
+        locator: &atlas_record::source_content::SourceContentLocator,
+    ) -> Option<&str> {
+        self.0
+            .get(&locator.record)?
+            .get(&locator.field)
+            .map(String::as_str)
+    }
+}
+
+pub(super) fn leaf(
+    expression: &PrerequisiteExpression,
+    clause: Option<&str>,
+) -> Option<ProgressionRequirementFactView> {
     use PrerequisiteExpression as Source;
     use ProgressionRequirementFactView as View;
+    use atlas_app_model::ProgressionRecordQualification as Qualification;
+    use atlas_record::progression::PrerequisiteEvidence::QualifiedTitle;
     Some(match expression {
         Source::AllOf { .. } | Source::AnyOf { .. } => return None,
-        Source::Record { record_key, .. } => View::Record {
+        Source::Record {
+            record_key,
+            evidence,
+            ..
+        } => View::Record {
+            qualification: match evidence {
+                // These producers resolve a named identity. Extra conditions
+                // (a cleric's font, for example) have separate sibling leaves.
+                QualifiedTitle
+                    if matches!(
+                        record_key.pack().as_str(),
+                        "feats-srd" | "classes" | "heritages"
+                    ) =>
+                {
+                    Qualification::QualifiedIdentity
+                }
+                QualifiedTitle
+                    if clause.is_some_and(|text| {
+                        atlas_record::progression::access::qualification::is_muse_requirement(
+                            expression, text,
+                        )
+                    }) =>
+                {
+                    Qualification::Muse
+                }
+                QualifiedTitle => Qualification::Other,
+                _ => Qualification::Plain,
+            },
             record_key: record_key.to_string(),
         },
         Source::Proficiency { subject, minimum } => proficiency(subject, *minimum),
@@ -52,12 +142,7 @@ pub(super) fn leaf(expression: &PrerequisiteExpression) -> Option<ProgressionReq
         } => View::Condition {
             condition: condition(value),
         },
-        Source::Unresolved { text }
-            if atlas_record::source_content::is_intact_prepared_text(text) =>
-        {
-            View::AuthoredText {}
-        }
-        Source::Unresolved { .. } => View::Unresolved {},
+        Source::Unresolved { .. } => return None,
     })
 }
 
@@ -359,7 +444,7 @@ mod tests {
                 },
             };
             assert_eq!(
-                leaf(&expression),
+                leaf(&expression, None),
                 Some(ProgressionRequirementFactView::Casting {
                     requirement: ProgressionCastingRequirementView::CastRank {
                         rank: minimum,
@@ -378,23 +463,20 @@ mod tests {
             minimums: [ProficiencyRank::Master, ProficiencyRank::Expert],
         };
         assert_eq!(
-            leaf(&requirement),
+            leaf(&requirement, None),
             Some(ProgressionRequirementFactView::DistinctSkills {
                 skills: ProgressionDistinctSkillSet::ArcanaOrNature,
                 minimums: [ProgressionRank::Master, ProgressionRank::Expert],
             })
         );
-        assert_eq!(
-            leaf(&PrerequisiteExpression::Unresolved {
-                text: "by GM decision".into()
-            }),
-            Some(ProgressionRequirementFactView::AuthoredText {})
-        );
-        assert_eq!(
-            leaf(&PrerequisiteExpression::Unresolved {
-                text: "part of Reference unavailable".into()
-            }),
-            Some(ProgressionRequirementFactView::Unresolved {})
-        );
+        for text in ["by GM decision", "part of Reference unavailable"] {
+            assert!(
+                leaf(
+                    &PrerequisiteExpression::Unresolved { text: text.into() },
+                    None
+                )
+                .is_none()
+            );
+        }
     }
 }

@@ -5,10 +5,10 @@ use atlas_record::{progression::access::FeatAccess, source_content::SourceConten
 use rusqlite::{Connection, params};
 use std::collections::BTreeMap;
 
-/// An authored access fact paired with its witness in this reference generation.
+/// An authored access fact paired with its occurrence_id in this reference generation.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct IndexedFeatAccess {
-    pub witness: String,
+    pub occurrence_id: String,
     pub fact: FeatAccess,
 }
 
@@ -66,7 +66,7 @@ fn read(
     rows.map(|row| {
         let (source, target, field, mechanism, edge_id) = row?;
         let mechanism = serde_json::from_str(&mechanism)?;
-        let witness = if matches!(
+        let occurrence_id = if matches!(
             mechanism,
             atlas_record::progression::access::AccessMechanism::MulticlassPool { .. }
         ) {
@@ -75,7 +75,7 @@ fn read(
             format!("offer:{edge_id}")
         };
         Ok(IndexedFeatAccess {
-            witness,
+            occurrence_id,
             fact: FeatAccess {
                 source: SourceContentLocator {
                     record: indexed_key(source)?,

@@ -15124,10 +15124,6 @@
           "id": {
             "type": "string"
           },
-          "legacy_prerequisite_note": {
-            "description": "Owner annotation retained in the legacy notes arrays for existing JSON callers.",
-            "type": "string"
-          },
           "level": {
             "description": "The route's level, if this is an exact offering or grant.",
             "format": "int32",
@@ -15139,12 +15135,6 @@
           },
           "navigation": {
             "$ref": "#/components/schemas/RecordNavigationView"
-          },
-          "non_selector_notes": {
-            "items": {
-              "type": "string"
-            },
-            "type": "array"
           },
           "notes": {
             "items": {
@@ -15397,10 +15387,11 @@
           },
           {
             "properties": {
-              "condition": {
+              "declaration": {
                 "oneOf": [
                   {
-                    "$ref": "#/components/schemas/ProgressionGrantConditionView"
+                    "$ref": "#/components/schemas/ProgressionGrantDeclarationView",
+                    "description": "None means the declaration could not be checked."
                   },
                   {
                     "type": "null"
@@ -15415,6 +15406,7 @@
               }
             },
             "required": [
+              "declaration",
               "kind"
             ],
             "type": "object"
@@ -16717,7 +16709,7 @@
         ],
         "type": "object"
       },
-      "ProgressionFamilyView": {
+      "ProgressionFamilyDetails": {
         "oneOf": [
           {
             "properties": {
@@ -16729,9 +16721,6 @@
                   "type": "string"
                 },
                 "type": "array"
-              },
-              "feat_pool": {
-                "$ref": "#/components/schemas/ProgressionFeatPoolView"
               },
               "journal": {
                 "oneOf": [
@@ -16752,7 +16741,6 @@
             },
             "required": [
               "advancement",
-              "feat_pool",
               "explorable_features",
               "kind"
             ],
@@ -16766,9 +16754,6 @@
                 },
                 "type": "array"
               },
-              "feat_pool": {
-                "$ref": "#/components/schemas/ProgressionFeatPoolView"
-              },
               "kind": {
                 "enum": [
                   "ancestry"
@@ -16778,19 +16763,12 @@
             },
             "required": [
               "choices",
-              "feat_pool",
               "kind"
             ],
             "type": "object"
           },
           {
             "properties": {
-              "feat_pools": {
-                "items": {
-                  "$ref": "#/components/schemas/ProgressionFeatPoolView"
-                },
-                "type": "array"
-              },
               "kind": {
                 "enum": [
                   "heritage"
@@ -16813,16 +16791,12 @@
             },
             "required": [
               "versatile",
-              "feat_pools",
               "kind"
             ],
             "type": "object"
           },
           {
             "properties": {
-              "feat_pool": {
-                "$ref": "#/components/schemas/ProgressionFeatPoolView"
-              },
               "kind": {
                 "enum": [
                   "archetype"
@@ -16831,7 +16805,6 @@
               }
             },
             "required": [
-              "feat_pool",
               "kind"
             ],
             "type": "object"
@@ -16851,6 +16824,24 @@
             "type": "object"
           }
         ]
+      },
+      "ProgressionFamilyView": {
+        "properties": {
+          "details": {
+            "$ref": "#/components/schemas/ProgressionFamilyDetails"
+          },
+          "feat_pools": {
+            "items": {
+              "$ref": "#/components/schemas/ProgressionFeatPoolView"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "details",
+          "feat_pools"
+        ],
+        "type": "object"
       },
       "ProgressionFeatCategory": {
         "enum": [
@@ -17027,20 +17018,21 @@
       },
       "ProgressionFeatPoolView": {
         "properties": {
-          "groups": {
-            "items": {
-              "$ref": "#/components/schemas/ProgressionPoolId"
-            },
-            "type": "array"
-          },
-          "key": {
-            "type": "string"
-          },
           "label": {
             "type": "string"
           },
           "level_kind": {
             "$ref": "#/components/schemas/ProgressionPoolLevelKind"
+          },
+          "pool": {
+            "$ref": "#/components/schemas/ProgressionFeatGroupPool"
+          },
+          "selections": {
+            "description": "Any comes first, then ascending levels and Unlisted when present.",
+            "items": {
+              "$ref": "#/components/schemas/ProgressionFeatGroupSelection"
+            },
+            "type": "array"
           },
           "source": {
             "oneOf": [
@@ -17054,10 +17046,10 @@
           }
         },
         "required": [
-          "key",
+          "pool",
           "label",
           "level_kind",
-          "groups"
+          "selections"
         ],
         "type": "object"
       },
@@ -17186,45 +17178,30 @@
         ],
         "type": "string"
       },
-      "ProgressionGrantConditionView": {
-        "oneOf": [
-          {
-            "properties": {
-              "kind": {
-                "enum": [
-                  "skill_rank"
-                ],
-                "type": "string"
-              },
-              "minimum": {
-                "$ref": "#/components/schemas/ProgressionRank"
-              },
-              "skill": {
-                "type": "string"
-              }
-            },
-            "required": [
-              "skill",
-              "minimum",
-              "kind"
-            ],
-            "type": "object"
+      "ProgressionGrantDeclarationView": {
+        "properties": {
+          "description": {
+            "description": "Display text only for a fully interpreted trigger.",
+            "type": "string"
           },
-          {
-            "properties": {
-              "kind": {
-                "enum": [
-                  "unmodeled"
-                ],
-                "type": "string"
-              }
-            },
-            "required": [
-              "kind"
-            ],
-            "type": "object"
+          "expression": {
+            "$ref": "#/components/schemas/ProgressionGrantExpression"
+          },
+          "in_memory_only": {
+            "description": "Authored automation flags. Omission differs from an explicit false.",
+            "type": "boolean"
+          },
+          "reevaluate_on_update": {
+            "type": "boolean"
+          },
+          "timing": {
+            "$ref": "#/components/schemas/ProgressionGrantTriggerTiming"
           }
-        ]
+        },
+        "required": [
+          "timing"
+        ],
+        "type": "object"
       },
       "ProgressionGrantExpression": {
         "oneOf": [
@@ -17302,6 +17279,44 @@
             },
             "required": [
               "family",
+              "value",
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "description": "A literal selection, scoped to its ChoiceSet. The parent constrains\nwhich prompt is shown, not the prerequisite proof of the GrantItem.",
+            "properties": {
+              "kind": {
+                "enum": [
+                  "choice"
+                ],
+                "type": "string"
+              },
+              "label": {
+                "type": "string"
+              },
+              "label_token": {
+                "type": "string"
+              },
+              "option": {
+                "minimum": 0,
+                "type": "integer"
+              },
+              "parent": {
+                "$ref": "#/components/schemas/ProgressionGrantExpression"
+              },
+              "producer": {
+                "minimum": 0,
+                "type": "integer"
+              },
+              "value": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "producer",
+              "option",
               "value",
               "kind"
             ],
@@ -17393,7 +17408,6 @@
           "feat",
           "feature",
           "heritage",
-          "choice",
           "familiar",
           "junction",
           "runtime"
@@ -17407,32 +17421,6 @@
           "unresolved"
         ],
         "type": "string"
-      },
-      "ProgressionGrantTriggerView": {
-        "properties": {
-          "condition": {
-            "$ref": "#/components/schemas/ProgressionGrantConditionView"
-          },
-          "description": {
-            "description": "Display text only for a fully interpreted trigger.",
-            "type": "string"
-          },
-          "expression": {
-            "$ref": "#/components/schemas/ProgressionGrantExpression"
-          },
-          "in_memory_only": {
-            "description": "Temporary grant derived while the rule is active.",
-            "type": "boolean"
-          },
-          "timing": {
-            "$ref": "#/components/schemas/ProgressionGrantTriggerTiming"
-          }
-        },
-        "required": [
-          "condition",
-          "timing"
-        ],
-        "type": "object"
       },
       "ProgressionGraphLinkView": {
         "properties": {
@@ -17986,96 +17974,6 @@
               "kind"
             ],
             "type": "object"
-          },
-          {
-            "properties": {
-              "kind": {
-                "enum": [
-                  "class_feat_level"
-                ],
-                "type": "string"
-              },
-              "level": {
-                "format": "int32",
-                "minimum": 0,
-                "type": [
-                  "integer",
-                  "null"
-                ]
-              }
-            },
-            "required": [
-              "kind"
-            ],
-            "type": "object"
-          },
-          {
-            "properties": {
-              "kind": {
-                "enum": [
-                  "native_ancestry_feat_level"
-                ],
-                "type": "string"
-              },
-              "level": {
-                "format": "int32",
-                "minimum": 0,
-                "type": [
-                  "integer",
-                  "null"
-                ]
-              }
-            },
-            "required": [
-              "kind"
-            ],
-            "type": "object"
-          },
-          {
-            "properties": {
-              "kind": {
-                "enum": [
-                  "archetype_feat_level"
-                ],
-                "type": "string"
-              },
-              "level": {
-                "format": "int32",
-                "minimum": 0,
-                "type": "integer"
-              }
-            },
-            "required": [
-              "level",
-              "kind"
-            ],
-            "type": "object"
-          },
-          {
-            "properties": {
-              "kind": {
-                "enum": [
-                  "heritage_feat_level"
-                ],
-                "type": "string"
-              },
-              "level": {
-                "format": "int32",
-                "minimum": 0,
-                "type": [
-                  "integer",
-                  "null"
-                ]
-              },
-              "trait_key": {
-                "type": "string"
-              }
-            },
-            "required": [
-              "trait_key",
-              "kind"
-            ],
-            "type": "object"
           }
         ]
       },
@@ -18519,6 +18417,15 @@
           }
         ]
       },
+      "ProgressionRecordQualification": {
+        "enum": [
+          "plain",
+          "qualified_identity",
+          "muse",
+          "other"
+        ],
+        "type": "string"
+      },
       "ProgressionRecordView": {
         "properties": {
           "level": {
@@ -18611,6 +18518,13 @@
           }
         ]
       },
+      "ProgressionRequirementDisposition": {
+        "enum": [
+          "applicable",
+          "conditional"
+        ],
+        "type": "string"
+      },
       "ProgressionRequirementFactView": {
         "oneOf": [
           {
@@ -18621,12 +18535,16 @@
                 ],
                 "type": "string"
               },
+              "qualification": {
+                "$ref": "#/components/schemas/ProgressionRecordQualification"
+              },
               "record_key": {
                 "type": "string"
               }
             },
             "required": [
               "record_key",
+              "qualification",
               "kind"
             ],
             "type": "object"
@@ -18758,36 +18676,6 @@
               "kind"
             ],
             "type": "object"
-          },
-          {
-            "description": "Readable source wording in the leaf label, without a mechanical interpretation.",
-            "properties": {
-              "kind": {
-                "enum": [
-                  "authored_text"
-                ],
-                "type": "string"
-              }
-            },
-            "required": [
-              "kind"
-            ],
-            "type": "object"
-          },
-          {
-            "description": "The prepared clause itself lacks an intact representation.",
-            "properties": {
-              "kind": {
-                "enum": [
-                  "unresolved"
-                ],
-                "type": "string"
-              }
-            },
-            "required": [
-              "kind"
-            ],
-            "type": "object"
           }
         ]
       },
@@ -18801,7 +18689,8 @@
           "casting",
           "companion",
           "condition",
-          "unresolved"
+          "authored_text",
+          "unavailable"
         ],
         "type": "string"
       },
@@ -18930,6 +18819,9 @@
           {
             "description": "At least one remaining clause lacks an intact representation.",
             "properties": {
+              "disposition": {
+                "$ref": "#/components/schemas/ProgressionRequirementDisposition"
+              },
               "kind": {
                 "enum": [
                   "incomplete"
@@ -18944,6 +18836,7 @@
               }
             },
             "required": [
+              "disposition",
               "requirements",
               "kind"
             ],
@@ -18975,22 +18868,25 @@
             ]
           },
           {
-            "properties": {
-              "contents": {
+            "allOf": [
+              {
                 "$ref": "#/components/schemas/ProgressionFamilyView"
               },
-              "kind": {
-                "enum": [
-                  "family"
+              {
+                "properties": {
+                  "kind": {
+                    "enum": [
+                      "family"
+                    ],
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "kind"
                 ],
-                "type": "string"
+                "type": "object"
               }
-            },
-            "required": [
-              "contents",
-              "kind"
-            ],
-            "type": "object"
+            ]
           },
           {
             "properties": {
@@ -19183,11 +19079,24 @@
                 ],
                 "type": "string"
               },
+              "offset": {
+                "minimum": 0,
+                "type": "integer"
+              },
               "page": {
                 "$ref": "#/components/schemas/ProgressionFeatGroupPageView"
+              },
+              "pool": {
+                "$ref": "#/components/schemas/ProgressionFeatGroupPool"
+              },
+              "selection": {
+                "$ref": "#/components/schemas/ProgressionFeatGroupSelection"
               }
             },
             "required": [
+              "pool",
+              "selection",
+              "offset",
               "page",
               "kind"
             ],
@@ -19242,16 +19151,6 @@
       },
       "ProgressionRouteQualificationView": {
         "properties": {
-          "additional_requirements": {
-            "items": {
-              "$ref": "#/components/schemas/ProgressionRequirementView"
-            },
-            "type": "array"
-          },
-          "complete": {
-            "description": "Legacy mechanical coverage. Use the residuals for display, including authored text.",
-            "type": "boolean"
-          },
           "evidence": {
             "items": {
               "$ref": "#/components/schemas/ProgressionRouteEvidenceView"
@@ -19266,11 +19165,7 @@
             "$ref": "#/components/schemas/ProgressionRoutePrerequisitePolicy"
           },
           "route_requirements": {
-            "$ref": "#/components/schemas/ProgressionResidualView",
-            "description": "Conditions independent of how the provider was acquired."
-          },
-          "trigger": {
-            "$ref": "#/components/schemas/ProgressionGrantTriggerView"
+            "$ref": "#/components/schemas/ProgressionResidualView"
           },
           "waived_requirements": {
             "items": {
@@ -19280,9 +19175,8 @@
           }
         },
         "required": [
-          "prerequisite_policy",
-          "additional_requirements",
-          "complete"
+          "route_requirements",
+          "prerequisite_policy"
         ],
         "type": "object"
       },
@@ -19359,6 +19253,10 @@
               "null"
             ]
           },
+          "occurrence_id": {
+            "description": "The checked selector declaration, distinct from any listing of the selector.",
+            "type": "string"
+          },
           "prerequisite_level": {
             "oneOf": [
               {
@@ -19379,10 +19277,6 @@
             "format": "int32",
             "minimum": 0,
             "type": "integer"
-          },
-          "witness": {
-            "description": "The checked selector declaration, distinct from any listing of the selector.",
-            "type": "string"
           }
         },
         "required": [
@@ -19392,7 +19286,7 @@
           "repeatable",
           "requires_bard_muse",
           "authored_notes",
-          "witness",
+          "occurrence_id",
           "evidence"
         ],
         "type": "object"

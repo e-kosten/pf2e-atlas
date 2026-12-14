@@ -683,8 +683,7 @@ describe("Progression graph relationships", () => {
 
   it("keeps repeated authored clauses distinct from unavailable text and missing links", () => {
     const text = {
-      kind: "unresolved",
-      fact: { kind: "authored_text" },
+      kind: "authored_text",
       label: "Animal Companion",
       children: [],
     } satisfies Omit<ProgressionRequirementView, "path">;
@@ -697,7 +696,7 @@ describe("Progression graph relationships", () => {
           {
             ...text,
             path: "/2",
-            fact: { kind: "unresolved" },
+            kind: "unavailable",
             label: "Reference unavailable",
           },
           { ...requirement("lost", "/3"), navigation: undefined },
@@ -709,8 +708,8 @@ describe("Progression graph relationships", () => {
     expect(cards.map((item) => item.kind)).toEqual([
       "authored_text",
       "authored_text",
-      "unresolved",
-      "unresolved",
+      "unavailable",
+      "unavailable",
     ]);
     expect(cards.every((item) => !item.navigation && !item.subjectKey)).toBe(true);
     expect(graph.relations.size).toBe(4);

@@ -60,7 +60,7 @@ fn provider_premises_preserve_alternatives_and_stronger_thresholds() {
         "partial",
         Kind::AnyOf,
         None,
-        vec![c.clone(), requirement("?", Kind::Unresolved, None, vec![])],
+        vec![c.clone(), requirement("?", Kind::Unavailable, None, vec![])],
     );
     assert!(!proves(&unknown_arm, &alt));
     assert!(!proves(&a, &c));
@@ -80,14 +80,13 @@ fn provider_premises_preserve_alternatives_and_stronger_thresholds() {
         qualification: None,
     };
     let same = std::slice::from_ref(&a);
-    let silent = qualify(&occurrence, same, same, None, None, (None, None), &[]);
+    let silent = qualify(&occurrence, same, same, None, None, &[]);
     assert_eq!(silent.normal_entry, Some(Residual::Covered));
     assert!(matches!(
         silent.route_requirements,
-        Some(Residual::Conditional { .. })
+        Residual::Conditional { .. }
     ));
     assert_eq!(silent.prerequisite_policy, Policy::Unresolved);
-    assert!(!silent.complete);
     assert_eq!(
         serde_json::to_value(silent).unwrap()["normal_entry"]["kind"],
         "covered"
@@ -98,32 +97,28 @@ fn provider_premises_preserve_alternatives_and_stronger_thresholds() {
         std::slice::from_ref(&c),
         Some(&Authored::Applies),
         None,
-        (None, None),
         &[],
     );
-    assert_eq!(retained.additional_requirements, [c]);
-    let unknown = qualify(&occurrence, &[], &[tree], None, None, (None, None), &[]);
+    assert_eq!(retained.at_normal_entry().applicable(), [c]);
+    let unknown = qualify(&occurrence, &[], &[tree], None, None, &[]);
     assert!(occurrence.qualification.is_none());
     assert_eq!(unknown.prerequisite_policy, Policy::Unresolved);
-    assert!(!unknown.complete);
-    assert!(unknown.additional_requirements.is_empty());
+    assert!(unknown.at_normal_entry().applicable().is_empty());
     let absent = serde_json::to_value(&occurrence).unwrap();
     assert!(absent.get("qualification").is_none());
     occurrence.qualification = Some(Box::new(unknown));
-    assert_eq!(
-        serde_json::to_value(occurrence).unwrap()["qualification"]["complete"],
-        false
+    let wire = serde_json::to_value(occurrence).unwrap();
+    assert!(wire["qualification"].get("complete").is_none());
+    assert!(
+        wire["qualification"]
+            .get("additional_requirements")
+            .is_none()
     );
 }
 
 #[test]
 fn authored_words_are_displayable_but_cannot_prove_another_clause() {
-    let text = requirement(
-        "a family tradition",
-        Kind::Unresolved,
-        Some(Fact::AuthoredText {}),
-        vec![],
-    );
+    let text = requirement("a family tradition", Kind::AuthoredText, None, vec![]);
     let threshold = attribute("con", ProgressionAttribute::Constitution, 2);
     let group = |kind| requirement("group", kind, None, vec![threshold.clone(), text.clone()]);
     assert!(!proves(&text, &text));
@@ -141,23 +136,13 @@ fn authored_words_are_displayable_but_cannot_prove_another_clause() {
         qualification: None,
     };
     let entry = [threshold.clone(), text.clone()];
-    let check = |kind, policy| {
-        qualify(
-            &grant,
-            &entry,
-            &[group(kind)],
-            policy,
-            None,
-            (None, None),
-            &[],
-        )
-    };
+    let check = |kind, policy| qualify(&grant, &entry, &[group(kind)], policy, None, &[]);
     let applies = check(Kind::AllOf, Some(&Authored::Applies));
     assert_eq!(
         applies.route_requirements,
-        Some(Residual::Required {
+        Residual::Required {
             requirements: vec![group(Kind::AllOf)]
-        })
+        }
     );
     assert_eq!(
         applies.normal_entry,
@@ -166,10 +151,9 @@ fn authored_words_are_displayable_but_cannot_prove_another_clause() {
         })
     );
     assert_eq!(
-        applies.additional_requirements.as_slice(),
+        applies.at_normal_entry().applicable(),
         std::slice::from_ref(&text)
     );
-    assert!(!applies.complete);
     let unstated = check(Kind::AllOf, None);
     assert_eq!(
         unstated.normal_entry,
@@ -177,14 +161,14 @@ fn authored_words_are_displayable_but_cannot_prove_another_clause() {
             requirements: vec![text.clone()]
         })
     );
-    assert!(unstated.additional_requirements.is_empty());
+    assert!(unstated.at_normal_entry().applicable().is_empty());
     assert_eq!(
         check(Kind::AnyOf, Some(&Authored::Applies)).normal_entry,
         Some(Residual::Covered)
     );
     assert_eq!(
         check(Kind::AllOf, Some(&Authored::Waived)).route_requirements,
-        Some(Residual::Waived)
+        Residual::Waived
     );
 }
 
@@ -196,18 +180,18 @@ fn missing_wording_preserves_the_group_and_its_independent_policy() {
         None,
         vec![
             attribute("con", ProgressionAttribute::Constitution, 2),
-            requirement(
-                "missing",
-                Kind::Unresolved,
-                Some(Fact::Unresolved {}),
-                vec![],
-            ),
+            requirement("missing", Kind::Unavailable, None, vec![]),
         ],
     );
     for policy in [Policy::Applies, Policy::Unresolved] {
         assert_eq!(
             residual(policy, vec![group.clone()]),
             Residual::Incomplete {
+                disposition: if policy == Policy::Applies {
+                    Disposition::Applicable
+                } else {
+                    Disposition::Conditional
+                },
                 requirements: vec![group.clone()]
             }
         );
@@ -253,7 +237,15 @@ fn a_later_grant_rechecks_the_providers_old_requirements() {
         provider: "feats-srd:exampleprovider1".into(),
         target: "feats-srd:exampletarget001".into(),
         printed_level: Some(4),
-        mechanism: Mechanism::DeclaredGrant { condition: None },
+        mechanism: Mechanism::DeclaredGrant {
+            declaration: Some(Box::new(Declaration {
+                timing: Timing::Rechecked,
+                in_memory_only: Some(true),
+                reevaluate_on_update: None,
+                expression: None,
+                description: None,
+            })),
+        },
         evidence: vec![],
         qualification: None,
     };
@@ -263,22 +255,31 @@ fn a_later_grant_rechecks_the_providers_old_requirements() {
         std::slice::from_ref(&threshold),
         Some(&Authored::Applies),
         None,
-        (Some(Timing::Rechecked), None),
         &[],
     );
-    assert_eq!(result.additional_requirements, [threshold]);
+    assert_eq!(result.at_normal_entry().applicable(), [threshold]);
 }
 #[test]
 fn a_muse_waiver_leaves_other_conditions_intact() {
-    let mut enigma = requirement(
-        "enigma",
-        Kind::Record,
-        Some(Fact::Record {
-            record_key: "classfeatures:4ripp6EfdVpS0d60".into(),
-        }),
-        vec![],
-    );
-    enigma.link_suffix = Some(" muse".into());
+    let key = "classfeatures:4ripp6EfdVpS0d60";
+    let projected = |fragment: &str, title: &str, field: bool| {
+        let clause = format!("Maestro muse or {fragment}");
+        let expression = atlas_record::progression::PrerequisiteExpression::Record {
+            record_key: RecordKey::parse(key).unwrap(),
+            label: title.to_owned(),
+            evidence: atlas_record::progression::PrerequisiteEvidence::QualifiedTitle,
+            text_range: Some(atlas_record::progression::TextRange {
+                start: clause.len() - fragment.len(),
+                end: clause.len(),
+            }),
+        };
+        let fact =
+            super::super::requirement_facts::leaf(&expression, field.then_some(clause.as_str()));
+        requirement(title, Kind::Record, fact, vec![])
+    };
+    let enigma = projected("Enigma muse", "Enigma", true);
+    assert!(!is_record(&enigma, key));
+    assert!(!proves(&enigma, &enigma));
     let skill = attribute("intelligence", ProgressionAttribute::Intelligence, 3);
     let route = Occurrence {
         id: "loremaster-offer".into(),
@@ -293,32 +294,30 @@ fn a_muse_waiver_leaves_other_conditions_intact() {
         qualification: None,
     };
     let authored = Authored::WaiveMuse("classfeatures:4ripp6EfdVpS0d60");
-    let prose = requirement(
-        "a secret pact",
-        Kind::Unresolved,
-        Some(Fact::AuthoredText {}),
-        vec![],
-    );
+    for (fragment, available, waived) in [
+        ("Enigma MUSE", true, true),
+        ("Enigma muse", false, false),
+        ("Enigma class feature", true, false),
+        ("Enigma mystery", true, false),
+    ] {
+        let mut reference = projected(fragment, "Changed title", available);
+        reference.link_suffix = Some(" muse".into());
+        let result = qualify(&route, &[], &[reference], Some(&authored), Some(true), &[]);
+        assert_eq!(!result.waived_requirements.is_empty(), waived, "{fragment}");
+    }
+    let prose = requirement("a secret pact", Kind::AuthoredText, None, vec![]);
     let tree = [enigma.clone(), skill.clone(), prose.clone()];
-    let additional = qualify(
-        &route,
-        &[],
-        &tree,
-        Some(&authored),
-        Some(true),
-        (None, None),
-        &[],
-    );
+    let additional = qualify(&route, &[], &tree, Some(&authored), Some(true), &[]);
     assert_eq!(additional.prerequisite_policy, Policy::Adjusted);
     assert_eq!(additional.waived_requirements, [enigma]);
-    assert_eq!(additional.additional_requirements, [skill, prose]);
+    assert_eq!(additional.at_normal_entry().applicable(), [skill, prose]);
     assert!(matches!(
         additional.route_requirements,
-        Some(Residual::Required { .. })
+        Residual::Required { .. }
     ));
-    let ordinary = qualify(&route, &[], &tree, None, Some(false), (None, None), &[]);
+    let ordinary = qualify(&route, &[], &tree, None, Some(false), &[]);
     assert_eq!(ordinary.prerequisite_policy, Policy::Applies);
-    assert_eq!(ordinary.additional_requirements, tree);
+    assert_eq!(ordinary.at_normal_entry().applicable(), tree);
     let mut additional_route = route.clone();
     additional_route.id = "loremaster-additional-offer".into();
     additional_route.qualification = Some(Box::new(additional));
@@ -329,14 +328,14 @@ fn a_muse_waiver_leaves_other_conditions_intact() {
     assert_eq!(wire[0]["target"], wire[1]["target"]);
     assert_ne!(wire[0]["id"], wire[1]["id"]);
     assert_eq!(
-        wire[0]["qualification"]["additional_requirements"]
+        wire[0]["qualification"]["route_requirements"]["requirements"]
             .as_array()
             .unwrap()
             .len(),
         3
     );
     assert_eq!(
-        wire[1]["qualification"]["additional_requirements"]
+        wire[1]["qualification"]["route_requirements"]["requirements"]
             .as_array()
             .unwrap()
             .len(),
@@ -482,7 +481,7 @@ fn waivers_retained_prerequisites_and_triggers_agree_on_existing_reads() {
     let occurrence = &row.access_occurrences[0];
     let waiver = occurrence.qualification.as_deref().unwrap();
     assert_eq!(waiver.prerequisite_policy, Policy::Waived);
-    assert!(waiver.complete && waiver.additional_requirements.is_empty());
+    assert!(waiver.at_normal_entry().applicable().is_empty());
     assert_eq!(waiver.evidence[0].location.record, dedication.key);
     assert_eq!(
         access::reverse(&reader, &inventor, 0, PAGE_SIZE)
@@ -525,8 +524,8 @@ fn waivers_retained_prerequisites_and_triggers_agree_on_existing_reads() {
         .and_then(|route| route.qualification.as_deref())
         .unwrap();
     assert_eq!(peerless.prerequisite_policy, Policy::Waived);
-    assert!(peerless.complete && peerless.additional_requirements.is_empty());
-    assert!(peerless.trigger.is_none());
+    assert!(peerless.at_normal_entry().applicable().is_empty());
+
     assert_eq!(
         peerless.evidence[0].location.record.to_string(),
         "classfeatures:JH6um0St37UrjLNG"
@@ -544,28 +543,80 @@ fn waivers_retained_prerequisites_and_triggers_agree_on_existing_reads() {
     assert_eq!(retained.normal_entry, Some(Residual::Covered));
     assert!(matches!(
         retained.route_requirements,
-        Some(Residual::Required { .. })
+        Residual::Required { .. }
     ));
     assert_eq!(retained.prerequisite_policy, Policy::Applies);
-    assert!(retained.complete && retained.additional_requirements.is_empty());
+    assert!(retained.at_normal_entry().applicable().is_empty());
     let incoming = grants("xQMz6eDgX75WX2ce", ProgressionPathDirection::Incoming);
-    let qualification = |provider: &str| {
+    let occurrence = |provider: &str| {
         incoming
             .links
             .iter()
             .find_map(|link| {
                 let route = link.route.occurrence.as_ref()?;
-                (route.provider == provider).then_some(route.qualification.as_deref().unwrap())
+                (route.provider == provider).then_some(route)
             })
             .unwrap()
     };
-    let raging = qualification("feats-srd:XseJI9XhKNtZN8pv");
-    assert!(raging.complete && raging.additional_requirements.is_empty());
-    assert_eq!(raging.trigger.as_ref().unwrap().timing, Timing::Rechecked);
-    let unsupported = qualification("feats-srd:UnknownGrant0001");
-    assert!(!unsupported.complete);
+    let raging = occurrence("feats-srd:XseJI9XhKNtZN8pv");
+    assert!(
+        raging
+            .qualification
+            .as_ref()
+            .unwrap()
+            .at_normal_entry()
+            .applicable()
+            .is_empty()
+    );
+    assert_eq!(declared(raging).unwrap().timing, Timing::Rechecked);
+    let unsupported = occurrence("feats-srd:UnknownGrant0001");
     assert!(matches!(
-        unsupported.trigger.as_ref().unwrap().condition,
-        Condition::Unmodeled {}
+        declared(unsupported).unwrap().expression.as_deref(),
+        Some(Expression::Unsupported { .. })
     ));
+}
+
+#[test]
+fn qualified_identities_and_unreadable_grants_do_not_depend_on_link_text() {
+    let provider = "heritages:N36ZR4lh9eCazDaN";
+    let expression = atlas_record::progression::PrerequisiteExpression::Record {
+        record_key: RecordKey::parse(provider).unwrap(),
+        label: "Aiuvarin heritage".into(),
+        evidence: atlas_record::progression::PrerequisiteEvidence::QualifiedTitle,
+        text_range: Some(atlas_record::progression::TextRange { start: 0, end: 17 }),
+    };
+    let mut needed = requirement(
+        "AIUVARIN",
+        Kind::Record,
+        super::super::requirement_facts::leaf(&expression, None),
+        vec![],
+    );
+    needed.link_suffix = Some(" heritage".into());
+    let mut route = Occurrence {
+        id: "route".into(),
+        provider: provider.into(),
+        target: "feats-srd:exampletarget001".into(),
+        printed_level: Some(2),
+        mechanism: Mechanism::AncestryFeat {
+            trait_key: "aiuvarin".into(),
+        },
+        evidence: vec![],
+        qualification: None,
+    };
+    let result = |route: &Occurrence| {
+        qualify(
+            route,
+            &[],
+            std::slice::from_ref(&needed),
+            Some(&Authored::Applies),
+            None,
+            &[],
+        )
+        .route_requirements
+    };
+    assert_eq!(result(&route), Residual::Covered);
+    route.mechanism = Mechanism::DeclaredGrant { declaration: None };
+    assert!(matches!(result(&route), Residual::Required { .. }));
+    let wire = serde_json::to_value(route).unwrap();
+    assert!(wire["mechanism"]["declaration"].is_null());
 }

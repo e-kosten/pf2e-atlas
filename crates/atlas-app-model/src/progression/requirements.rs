@@ -8,6 +8,7 @@ use serde::{Deserialize, Serialize};
 pub enum ProgressionRequirementFactView {
     Record {
         record_key: String,
+        qualification: super::ProgressionRecordQualification,
     },
     Proficiency {
         subject: ProgressionProficiencySubjectView,
@@ -31,10 +32,6 @@ pub enum ProgressionRequirementFactView {
     Condition {
         condition: ProgressionConditionView,
     },
-    /// Readable source wording in the leaf label, without a mechanical interpretation.
-    AuthoredText {},
-    /// The prepared clause itself lacks an intact representation.
-    Unresolved {},
 }
 
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
