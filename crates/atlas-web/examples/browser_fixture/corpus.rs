@@ -11,6 +11,26 @@ pub(super) fn records() -> Vec<SourceArtifactRecordInput> {
     let mut records = vec![
         record("browser-actors", "Actor", sentinel()),
         record(
+            "journals",
+            "JournalEntry",
+            json!({
+                "_id":"45SK8rdbbxvEHfMn","name":"Ancestries","pages":[{
+                    "_id":"ancestrypage0001","name":"Riverfolk","type":"text",
+                    "text":{"format":1,"content":"<p>Riverfolk traditions and heritages.</p>"}
+                }]
+            }),
+        ),
+        record(
+            "browser-ancestries",
+            "Item",
+            json!({
+                "_id":"ancestryitem0001","type":"ancestry","name":"Riverfolk",
+                "system":{"publication":{"title":"River Guide"},"description":{
+                    "value":"<p>Riverfolk travel by boat.</p><p><em>@UUID[Compendium.pf2e.journals.JournalEntry.45SK8rdbbxvEHfMn.JournalEntryPage.ancestrypage0001]{Riverfolk}</em></p>"
+                }}
+            }),
+        ),
+        record(
             "browser-conditions",
             "Item",
             json!({

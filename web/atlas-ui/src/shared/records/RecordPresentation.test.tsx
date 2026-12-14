@@ -1,6 +1,7 @@
 import { referenceRecordTarget } from "./recordReferenceDestination";
 import { fireEvent, render, screen, within } from "@testing-library/react";
 import { RecordPresentation } from "./RecordPresentation";
+import { prepareReadingHtml } from "./PreparedHtml";
 import { RecordDetailPane } from "./RecordDetailPane";
 import { SourceSectionSelectionContext } from "./SourceSectionSelectionContext";
 import { recordDestination } from "../../app/destinations";
@@ -1553,7 +1554,8 @@ function dedicationFixture() {
     selection_version: "structural-source-sections/v4",
     html: '<p data-atlas-source-section="0">Dedication rules.</p><p data-atlas-source-section="1"><span data-atlas-reference="0">Dandy</span></p>',
   };
-  detail.presentation.archetype_link = {
+  detail.presentation.journal_link = {
+    kind: "archetype",
     label: "Dandy",
     navigation,
     ordinal: 0,
@@ -1627,4 +1629,160 @@ it("keeps the authored archetype occurrence available in body-only and source-se
     "data-atlas-source-section",
     "1",
   );
+});
+
+it("moves an emphasized ancestry reference without losing the introduction or requiring a publication", () => {
+  const { detail, navigation } = dedicationFixture();
+  const { presentation } = detail;
+  const field = presentation.content[0];
+  presentation.identity.publication = null;
+  presentation.identity.title = "Elf";
+  presentation.journal_link = {
+    kind: "ancestry",
+    source: field.locator,
+    ordinal: 0,
+    navigation,
+    label: "Elf",
+  };
+  field.body = {
+    kind: "html",
+    html: '<p><em>Elven history.</em></p><p><em><span data-atlas-reference="0">Elf</span></em></p>',
+    controls: [],
+    inclusions: [],
+  };
+  const open = vi.fn();
+  render(
+    <RouterTestContext>
+      <RecordPresentation
+        presentation={presentation}
+        relationships={detail.relationships}
+        onReference={open}
+      />
+    </RouterTestContext>,
+  );
+  expect(screen.getByText("Elven history.").tagName).toBe("EM");
+  expect(screen.queryByRole("link", { name: "Elf" })).not.toBeInTheDocument();
+  const link = screen.getByRole("link", { name: "Full ancestry rules" });
+  fireEvent.click(link);
+  expect(open).toHaveBeenCalledExactlyOnceWith(navigation.record_key, link, navigation);
+});
+
+it("shows a mythic destiny with its authored rarity exactly once", () => {
+  const { detail, navigation } = dedicationFixture();
+  const { presentation } = detail;
+  const field = presentation.content[0];
+  const label = "Timewracked (Rare)";
+  presentation.journal_link = {
+    kind: "mythic_destiny",
+    source: field.locator,
+    ordinal: 0,
+    navigation,
+    label,
+  };
+  field.body = {
+    kind: "html",
+    html: '<p><span data-atlas-reference="0">Timewracked (Rare)</span></p>',
+    controls: [],
+    inclusions: [],
+  };
+  render(
+    <RouterTestContext>
+      <RecordDetailPane detail={detail} loading={false} onReference={vi.fn()} />
+    </RouterTestContext>,
+  );
+  const link = screen.getByRole("link", { name: label });
+  expect(link.parentElement).toHaveTextContent("Mythic destiny: Timewracked (Rare)");
+  expect(link.parentElement?.nextElementSibling).toHaveTextContent(
+    "Source: Player Core 2",
+  );
+});
+
+it("preserves unsafe paragraphs and suppresses only the selected final marker", () => {
+  const marker = '<span data-atlas-reference="1">Elf</span>';
+  for (const html of [
+    '<p><em id="section">' + marker + "</em></p>",
+    "<p><em>" + marker + " lore</em></p>",
+    "<p><em>" + marker + marker + "</em></p>",
+    '<p><em><span data-atlas-reference="1" data-atlas-interaction="1">Elf</span></em></p>',
+    "<p><em>" + marker + "</em></p><p>Special</p>",
+  ])
+    expect(prepareReadingHtml(html, 1)).toBe(html);
+  const first = "<p>" + marker + "</p>";
+  const last = "<p><em>" + marker + "</em></p>";
+  expect(prepareReadingHtml(first + last, 1)).toBe(first);
+  expect(prepareReadingHtml(first + last, 2)).toBe(first + last);
+});
+
+it("keeps class rules in the header, with a fallback only for body-only reading", () => {
+  const { presentation } = detailFixture("classes:fighter", "Fighter");
+  presentation.identity.publication = "Player Core";
+  presentation.content = [];
+  const navigation = {
+    record_key: "journals:classes",
+    embedded_path: [{ collection: "/pages", identity: { Stable: "fighter" } }],
+    field: null,
+    passage: null,
+    source_fingerprint: null,
+  };
+  const rank = knownFact("Trained");
+  presentation.body = {
+    kind: "class",
+    value: {
+      journal: { navigation, choices: [] },
+      advancement: {
+        features_state: "value",
+        levels: [],
+        unavailable_schedules: [],
+        unplaced_features: [],
+      },
+      additional_skills: numberFact(3),
+      hit_points: numberFact(10),
+      standard_hit_points: true,
+      key_attributes: knownFact([]),
+      trained_skills: knownFact([]),
+      advanced_weapons: rank,
+      fortitude: rank,
+      heavy_armor: rank,
+      light_armor: rank,
+      martial_weapons: rank,
+      medium_armor: rank,
+      other_weapon_rank: rank,
+      other_weapons: unavailableFact(),
+      perception: rank,
+      reflex: rank,
+      simple_weapons: rank,
+      spellcasting: rank,
+      unarmed: rank,
+      unarmored: rank,
+      weapon_exceptions: [],
+      will: rank,
+    },
+  };
+  const open = vi.fn();
+  const reader = (hideIdentity: boolean, identityInHost = false) => (
+    <RouterTestContext>
+      <RecordPresentation
+        presentation={presentation}
+        relationships={[]}
+        onReference={open}
+        hideIdentity={hideIdentity}
+        identityInHost={identityInHost}
+      />
+    </RouterTestContext>
+  );
+  const view = render(reader(false));
+  const rules = { name: "Full class rules" };
+  const link = screen.getByRole("link", rules);
+  expect(link.parentElement?.nextElementSibling).toHaveTextContent(
+    "Source: Player Core",
+  );
+  fireEvent.click(link);
+  expect(open).toHaveBeenCalledExactlyOnceWith(navigation.record_key, link, navigation);
+  view.rerender(reader(true));
+  expect(screen.getByRole("link", rules)).toHaveAttribute(
+    "href",
+    link.getAttribute("href"),
+  );
+  view.rerender(reader(true, true));
+  expect(screen.queryByRole("link", rules)).not.toBeInTheDocument();
 });

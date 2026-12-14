@@ -45,11 +45,23 @@ function omitTerminalParagraph(body: Element, ordinal: number) {
   const last = nodes[nodes.length - 1];
   if (!(last instanceof HTMLParagraphElement) || last.hasAttributes()) return;
   const children = withoutWhitespace(last.childNodes);
-  const marker = children[0];
+  if (children.length !== 1) return;
+  const child = children[0];
+  const contents =
+    child instanceof HTMLElement && child.localName === "em" && !child.hasAttributes()
+      ? withoutWhitespace(child.childNodes)
+      : children;
+  const marker = contents[0];
   if (
-    children.length === 1 &&
+    contents.length === 1 &&
     marker instanceof Element &&
     marker.getAttribute("data-atlas-reference") === String(ordinal) &&
+    marker
+      .getAttributeNames()
+      .every(
+        (name) =>
+          name === "data-atlas-reference" || name === "data-atlas-reference-binding",
+      ) &&
     Array.from(marker.childNodes).every((node) => node.nodeType === Node.TEXT_NODE)
   ) {
     last.remove();

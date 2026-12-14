@@ -3956,6 +3956,57 @@ async fn discovery_rejects_record_text_before_model_work_and_keeps_value_name_se
 }
 
 #[tokio::test]
+async fn journal_link_is_typed_on_whole_records_and_omitted_for_field_reads() {
+    use atlas_search::test_support::record;
+    let journal = record(
+        "journals",
+        "JournalEntry",
+        json!({
+            "_id":"45SK8rdbbxvEHfMn","name":"Ancestries","pages":[{
+                "_id":"ancestrypage0001","name":"Elf","type":"text",
+                "text":{"format":1,"content":"<p>Elf rules</p>"}
+            }]
+        }),
+    );
+    let ancestry = record(
+        "ancestries",
+        "Item",
+        json!({
+            "_id":"ancestryitem0001","type":"ancestry","name":"Elf",
+            "system":{"description":{"value":"<p><em>@UUID[Compendium.pf2e.journals.JournalEntry.45SK8rdbbxvEHfMn.JournalEntryPage.ancestrypage0001]{Elf}</em></p>"}}
+        }),
+    );
+    let fixture = Fixture::with_reference_data(false, None, None, 16, vec![journal, ancestry]);
+    let read = |fields| {
+        fixture.json(
+            Method::POST,
+            "/api/records/detail",
+            Some(json!({
+                "record_key":"ancestries:ancestryitem0001", "fields":fields
+            })),
+        )
+    };
+    let (status, whole) = read(json!([])).await;
+    assert_eq!(status, StatusCode::OK, "{whole}");
+    let link = &whole["presentation"]["journal_link"];
+    assert_eq!(link["kind"], "ancestry");
+    assert_eq!(link["label"], "Elf");
+    assert_eq!(link["source"]["field"], "/system/description/value");
+    assert_eq!(link["ordinal"], 0);
+    assert_eq!(
+        link["navigation"]["record_key"],
+        "journals:45SK8rdbbxvEHfMn"
+    );
+    assert_eq!(
+        link["navigation"]["embedded_path"],
+        json!([{"collection":"/pages","identity":{"Stable":"ancestrypage0001"}}])
+    );
+    let (status, focused) = read(json!(["/system/description/value"])).await;
+    assert_eq!(status, StatusCode::OK, "{focused}");
+    assert!(focused["presentation"].get("journal_link").is_none());
+}
+
+#[tokio::test]
 async fn journal_detail_embeds_the_sole_page_with_its_original_address() {
     let fixture = Fixture::with_remaster(true);
     let key = "journals:editionjournal01";

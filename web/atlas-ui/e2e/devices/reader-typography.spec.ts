@@ -1,6 +1,7 @@
 import { devices, type Locator } from "@playwright/test";
 import { expect, test } from "./fixtures";
-import { activate, noPageOverflow, sentinel } from "./reading";
+import { activate, noPageOverflow, sentinel, waitForReferenceDrawer } from "./reading";
+import { readUrl } from "../readingUrl";
 
 const fontSize = (element: Locator) =>
   element.evaluate((node) => parseFloat(getComputedStyle(node).fontSize));
@@ -302,4 +303,38 @@ test("a remaster annotation keeps its target beside the linked label at narrow w
   await expect(
     page.getByRole("heading", { name: "Class Features", exact: true }).first(),
   ).toBeVisible();
+});
+
+test("an ancestry overview opens the exact journal page from its header", async ({
+  page,
+}, info) => {
+  await page.goto("/records/browser-ancestries:ancestryitem0001");
+  const link = page.getByRole("link", { name: "Full ancestry rules", exact: true });
+  await expect(link).toBeVisible();
+  await expect(page.getByText("Riverfolk travel by boat.")).toBeVisible();
+  await expect(page.getByRole("link", { name: "Riverfolk", exact: true })).toHaveCount(
+    0,
+  );
+  const url = new URL((await link.getAttribute("href"))!, page.url());
+  expect(url.pathname).toBe("/records/journals:45SK8rdbbxvEHfMn");
+  expect(readUrl(url).embedded_path).toEqual([
+    { collection: "/pages", identity: { Stable: "ancestrypage0001" } },
+  ]);
+  if (info.project.use.hasTouch) await activate(link, info);
+  else await link.press("Enter");
+  const drawer = page.getByRole("dialog", { name: "Riverfolk", exact: true });
+  await waitForReferenceDrawer(drawer);
+  await expect(drawer.getByText("Riverfolk traditions and heritages.")).toBeVisible();
+  await noPageOverflow(page);
+  if (info.project.use.hasTouch) {
+    await activate(
+      drawer.getByRole("button", { name: "Close reference preview" }),
+      info,
+    );
+  } else {
+    await page.keyboard.press("Escape");
+  }
+  await expect(drawer).toBeHidden();
+  await expect(link).toBeVisible();
+  if (!info.project.use.hasTouch) await expect(link).toBeFocused();
 });
