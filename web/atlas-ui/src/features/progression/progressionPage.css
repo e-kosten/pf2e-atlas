@@ -232,11 +232,6 @@
   outline-offset: 2px;
 }
 
-.progression-finder__meta {
-  color: var(--muted);
-  font-size: var(--font-size-small);
-}
-
 .progression-finder__match strong a,
 .progression-finder__ranks a {
   display: inline-flex;
@@ -333,43 +328,14 @@
 }
 
 .progression-directory__entry {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  align-content: start;
-  column-gap: var(--space-control);
-  row-gap: var(--space-micro);
   min-inline-size: 0;
+  overflow-wrap: anywhere;
   padding-block: var(--space-control);
   border-block-start: 1px solid var(--line);
 }
 
-.progression-directory__name,
-.progression-directory__meta {
-  grid-column: 1;
-  min-inline-size: 0;
-}
-
-.progression-directory__name > a {
-  overflow-wrap: anywhere;
+.progression-directory__entry .record-progression__name a:not(.inline-icon-action) {
   font-weight: 600;
-}
-
-.progression-directory__meta {
-  display: flex;
-  flex-wrap: wrap;
-  column-gap: var(--space-control);
-}
-
-.progression-directory__meta > span {
-  max-inline-size: 100%;
-  overflow-wrap: anywhere;
-}
-
-.progression-directory__rules.ant-btn {
-  grid-column: 2;
-  grid-row: 1 / span 2;
-  align-self: start;
-  margin-inline-end: var(--space-micro);
 }
 
 @media (pointer: coarse) {
@@ -422,28 +388,21 @@
   gap: var(--space-micro);
 }
 
-.progression-directory__name:has(> a + a),
-.progression-directory__name:has(> span + a) {
-  display: flex;
-  flex-wrap: wrap;
-  column-gap: var(--space-control);
-}
-
-.progression-page .record-progression__archetype-level {
+.progression-page .record-progression__feat-level-group {
   gap: var(--space-micro) var(--space-group);
 }
 
 @container progression-detail (min-width: 32rem) {
-  .progression-page .record-progression__archetype-level:has(> h3) {
+  .progression-page .record-progression__feat-level-group:has(> h3) {
     grid-template-columns: 5rem minmax(0, 1fr);
     align-items: start;
   }
 
-  .progression-page .record-progression__archetype-level > h3 {
+  .progression-page .record-progression__feat-level-group > h3 {
     padding-block: var(--space-control);
   }
 
-  .progression-page .record-progression__archetype-level:has(> h3) > :not(h3) {
+  .progression-page .record-progression__feat-level-group:has(> h3) > :not(h3) {
     grid-column: 2;
   }
 }

@@ -21,12 +21,14 @@ type VisitSubject =
   RecordNavigationView | ProgressionGraphSubject | { kind: "results"; tab: string };
 type VisitFamily = "view" | "expanded" | "graph" | "finder";
 type VisitGroup = ReturnType<typeof visitGroup>;
+export type ProgressionFeatLevel = "any" | number | null;
+
 export type ProgressionViewState = {
   mode?: ProgressionMode;
   scroll: Partial<Record<ProgressionMode, number>>;
   handoffFocus?: string;
-  featLevel?: number | null;
-  heritageLevels?: Record<string, number | null>;
+  featLevel?: ProgressionFeatLevel;
+  heritageLevels?: Record<string, ProgressionFeatLevel>;
 };
 
 export type ProgressionOpener = {
@@ -34,7 +36,11 @@ export type ProgressionOpener = {
   href: string;
   occurrence: number;
   scroll?: number;
-  featSelection?: { level: number | null; heritageTrait?: string; pageKey?: string };
+  featSelection?: {
+    level: ProgressionFeatLevel;
+    heritageTrait?: string;
+    pageKey?: string;
+  };
   section?: { key: QueryKey; data: InfiniteData<unknown> };
 };
 type VisitOwner = { group: VisitGroup; mounted: number; opener?: ProgressionOpener };

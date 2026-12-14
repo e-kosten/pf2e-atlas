@@ -10,6 +10,7 @@ export function ProgressionRelationshipIdentity({
   className,
   actions,
   level,
+  facts,
   metadata,
   children,
 }: {
@@ -17,6 +18,7 @@ export function ProgressionRelationshipIdentity({
   className?: string;
   actions?: ReactNode;
   level?: number | null;
+  facts?: readonly string[];
   metadata?: ReactNode;
   children?: ReactNode;
 }) {
@@ -27,15 +29,31 @@ export function ProgressionRelationshipIdentity({
       <div className="record-progression__name">
         <InlineContext actions={actions}>{title}</InlineContext>
       </div>
-      {(level != null || metadata) && (
+      {(level != null || Boolean(facts?.length) || metadata) && (
         <div className="record-progression__meta record-progression__facts">
           {level != null && <span>Level {level}</span>}
+          {facts?.map((fact) => (
+            <span key={fact}>{fact}</span>
+          ))}
           {metadata && <span>{metadata}</span>}
         </div>
       )}
       {children}
     </div>
   );
+}
+
+export function progressionLevelFacts({
+  feat_level,
+  selector_level,
+}: {
+  feat_level?: number | null;
+  selector_level?: number | null;
+}): string[] {
+  const facts: string[] = [];
+  if (feat_level != null) facts.push(`Printed level ${feat_level}`);
+  if (selector_level != null) facts.push(`Selector level ${selector_level}`);
+  return facts;
 }
 
 export function ProgressionReadLink({

@@ -78,7 +78,8 @@ mod persistence;
 mod profile_tests;
 mod progression;
 pub use progression::{
-    PROGRESSION_RECIPE, PrerequisiteBranches, PrerequisiteDependent, ProgressionPage,
+    FeatLevelSelection, PROGRESSION_RECIPE, PrerequisiteBranches, PrerequisiteDependent,
+    ProgressionPage,
 };
 mod progression_availability;
 mod progression_families;

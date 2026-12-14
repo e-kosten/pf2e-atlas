@@ -21,7 +21,12 @@ import {
   type GraphModel,
   type GraphRelation,
 } from "./progressionGraphModel";
-import { connectionStyles, connectionTreatment } from "./progressionGraphPresentation";
+import {
+  accessLabel,
+  connectionStyles,
+  connectionTreatment,
+} from "./progressionGraphPresentation";
+import { progressionLevelFacts } from "./ProgressionRelationship";
 
 export type InspectedChoice = { choice: GraphChoice; connector?: string };
 export type GraphRelationship =
@@ -115,11 +120,34 @@ export function inspectorRowPresentation(
   const context = choice && describeChoice(subject, direction, choice);
   const targetLevel =
     context?.targetLevel ?? (direction === "up" ? subject.level : item.level);
+  const accessRoute = choice?.kind === "access" ? choice.route : undefined;
+  const routes = accessRoute
+    ? [accessRoute]
+    : (row.relatedOffers ?? []).map((offer) => offer.route);
+  const summaries = routes.map((route) => {
+    if (route.kind === "reference") return [];
+    const repeatedOfferLevel =
+      !accessRoute && route.kind === "offer" && route.level === targetLevel;
+    const repeatedPrintedLevel =
+      !accessRoute && direction === "down" && route.feat_level === item.level;
+    return [
+      ...(repeatedOfferLevel ? [] : [accessLabel(route)]),
+      ...progressionLevelFacts({
+        feat_level: repeatedPrintedLevel ? undefined : route.feat_level,
+        selector_level: route.selector_level,
+      }),
+    ];
+  });
+  const facts = (summaries[0] ?? []).filter((fact) =>
+    summaries.every((summary) => summary.includes(fact)),
+  );
   return {
     id: inspectorRowKey(row),
     label: choice?.label ?? item.label,
     navigation:
       choice?.kind === "prerequisite" ? choice.clause.navigation : item.navigation,
+    level: accessRoute?.kind === "offer" ? undefined : item.level,
+    facts,
     description:
       context?.qualifier ??
       (!("choice" in row) && row.alternative ? "Alternative" : undefined),

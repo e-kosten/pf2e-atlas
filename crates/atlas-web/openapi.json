@@ -15597,6 +15597,163 @@
           }
         ]
       },
+      "ProgressionFeatGroupPageView": {
+        "properties": {
+          "groups": {
+            "items": {
+              "$ref": "#/components/schemas/ProgressionFeatGroupView"
+            },
+            "type": "array"
+          },
+          "next_offset": {
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "groups"
+        ],
+        "type": "object"
+      },
+      "ProgressionFeatGroupPool": {
+        "oneOf": [
+          {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "class"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "ancestry"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "archetype"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "heritage"
+                ],
+                "type": "string"
+              },
+              "trait_key": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "trait_key",
+              "kind"
+            ],
+            "type": "object"
+          }
+        ]
+      },
+      "ProgressionFeatGroupSelection": {
+        "oneOf": [
+          {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "any"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "level"
+                ],
+                "type": "string"
+              },
+              "level": {
+                "format": "int32",
+                "minimum": 0,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "level",
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "unlisted"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind"
+            ],
+            "type": "object"
+          }
+        ]
+      },
+      "ProgressionFeatGroupView": {
+        "properties": {
+          "entries": {
+            "items": {
+              "$ref": "#/components/schemas/ProgressionAccessEntryView"
+            },
+            "type": "array"
+          },
+          "level": {
+            "format": "int32",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "level",
+          "entries"
+        ],
+        "type": "object"
+      },
       "ProgressionFinderInput": {
         "oneOf": [
           {
@@ -16545,6 +16702,33 @@
               "kind"
             ],
             "type": "object"
+          },
+          {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "feat_groups"
+                ],
+                "type": "string"
+              },
+              "offset": {
+                "minimum": 0,
+                "type": "integer"
+              },
+              "pool": {
+                "$ref": "#/components/schemas/ProgressionFeatGroupPool"
+              },
+              "selection": {
+                "$ref": "#/components/schemas/ProgressionFeatGroupSelection"
+              }
+            },
+            "required": [
+              "pool",
+              "selection",
+              "offset",
+              "kind"
+            ],
+            "type": "object"
           }
         ]
       },
@@ -16573,6 +16757,9 @@
         "properties": {
           "artifact_generation": {
             "type": "string"
+          },
+          "list_page": {
+            "type": "boolean"
           },
           "read": {
             "$ref": "#/components/schemas/ProgressionRead"
@@ -16917,6 +17104,24 @@
                 "type": "object"
               }
             ]
+          },
+          {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "feat_groups"
+                ],
+                "type": "string"
+              },
+              "page": {
+                "$ref": "#/components/schemas/ProgressionFeatGroupPageView"
+              }
+            },
+            "required": [
+              "page",
+              "kind"
+            ],
+            "type": "object"
           }
         ]
       },

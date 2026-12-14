@@ -1,7 +1,7 @@
 //! Read-time progression connections shared by graph pages and query membership.
 use crate::{
     IndexError, ProgressionPage, SourceRelationshipDirection, SqliteIndexReader,
-    progression::{indexed_key, page, query_limit},
+    progression::{FeatLevelSelection, indexed_key, page, query_limit},
     progression_families::{admitted_pack, native_ancestry_definitions},
     query::compiler::parameter,
 };
@@ -358,7 +358,7 @@ pub(crate) fn class_feat_membership_sql(
 }
 
 pub enum ClassFeatSelection<'a> {
-    Level(Option<u8>),
+    List(FeatLevelSelection),
     Pool {
         maximum: Option<u8>,
         exclude: Option<&'a RecordKey>,
@@ -426,9 +426,15 @@ impl SqliteIndexReader {
         let mut parameters = vec![packs.into(), key.to_string().into()];
         let members = class_feat_membership_sql("?1", &mut parameters)?;
         let (filter, order) = match selection {
-            ClassFeatSelection::Level(level) => {
-                let level = parameter(&mut parameters, level.map(i64::from).into());
-                (format!("AND ({CLASS_FEAT_LEVEL}) IS {level}"), "")
+            ClassFeatSelection::List(selection) => {
+                let filter = match selection {
+                    FeatLevelSelection::Any => String::new(),
+                    FeatLevelSelection::Level(level) => {
+                        let level = parameter(&mut parameters, level.map(i64::from).into());
+                        format!("AND ({CLASS_FEAT_LEVEL}) IS {level}")
+                    }
+                };
+                (filter, format!("({CLASS_FEAT_LEVEL}) NULLS LAST,"))
             }
             ClassFeatSelection::Pool { maximum, exclude } => {
                 let mut filter = String::new();
@@ -440,7 +446,7 @@ impl SqliteIndexReader {
                     let exclude = parameter(&mut parameters, exclude.to_string().into());
                     filter.push_str(&format!(" AND r.key<>{exclude}"));
                 }
-                (filter, "f.level IS NULL,f.level,")
+                (filter, "f.level IS NULL,f.level,".into())
             }
         };
         let requested = parameter(&mut parameters, (requested as i64).into());

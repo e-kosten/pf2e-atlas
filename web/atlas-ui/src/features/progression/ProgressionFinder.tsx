@@ -609,52 +609,30 @@ function DirectoryEntries({
       aria-label={label}
     >
       {entries.map(({ node, explorable, source, detail, journal, heritage_count }) => {
-        const metadata = [
-          node.level != null && `Level ${node.level}`,
+        const facts = [
           source,
           category === "archetypes" && detail === `${node.label} Dedication`
             ? undefined
             : detail,
           heritage_count > 0 &&
             `${heritage_count} ${heritage_count === 1 ? "heritage" : "heritages"}`,
-        ].filter(Boolean);
-        return (
-          <li
-            key={JSON.stringify(node.subject)}
-            className="progression-directory__entry"
-          >
-            <div className="progression-directory__name">
-              {explorable ? (
-                subjectLink(node)
-              ) : (
-                <>
-                  <span>{node.label}</span>
-                  {node.navigation && (
-                    <AtlasLink
-                      {...recordDestination({
-                        recordKey: node.navigation.record_key,
-                        selection: node.navigation,
-                      })}
-                      data-finder-result
-                      data-progression-subject={JSON.stringify(node.subject)}
-                      aria-label={`Read ${node.label}`}
-                      onClick={(event) =>
-                        node.navigation &&
-                        readResult(event, node, node.navigation, false)
-                      }
-                    >
-                      Read record
-                    </AtlasLink>
-                  )}
-                </>
-              )}
-            </div>
-            {metadata.length > 0 && (
-              <div className="progression-finder__meta progression-directory__meta">
-                {metadata.map((fact, index) => (
-                  <span key={index}>{fact}</span>
-                ))}
-              </div>
+        ].filter((fact): fact is string => Boolean(fact));
+        const record = explorable ? undefined : node.navigation;
+        const actions = (record || journal) && (
+          <>
+            {record && (
+              <AtlasLink
+                {...recordDestination({
+                  recordKey: record.record_key,
+                  selection: record,
+                })}
+                data-finder-result
+                data-progression-subject={JSON.stringify(node.subject)}
+                aria-label={`Read ${node.label}`}
+                onClick={(event) => readResult(event, node, record, false)}
+              >
+                Read record
+              </AtlasLink>
             )}
             {journal && (
               <AtlasTooltip title={rulesLabel}>
@@ -673,6 +651,19 @@ function DirectoryEntries({
                 />
               </AtlasTooltip>
             )}
+          </>
+        );
+        return (
+          <li
+            key={JSON.stringify(node.subject)}
+            className="progression-directory__entry"
+          >
+            <ProgressionRelationshipIdentity
+              title={explorable ? subjectLink(node) : node.label}
+              level={node.level}
+              facts={facts}
+              actions={actions}
+            />
           </li>
         );
       })}

@@ -1,6 +1,6 @@
 use super::*;
 use atlas_domain::{ProgressionDepth, ProgressionLinkType, QueryExpression, QueryPredicate};
-use atlas_record::progression::class_sources::CLASSES;
+use atlas_record::progression::{access::JournalEvidence, class_sources::CLASSES};
 use atlas_search::{
     ListRecordsRequest, ProgressionPathRoute, SearchPage,
     test_support::{FixtureArtifact, input, open_input_fixture, record},
@@ -43,7 +43,9 @@ fn multiclass(owner: RecordKey, class: &RecordKey, maximum: Option<u8>) -> FeatA
     }
 }
 
-fn reverse_provider_fixture() -> (AtlasRetrievalService, FixtureArtifact, Vec<FeatAccess>) {
+fn reverse_provider_fixture(
+    extra_offers: Vec<FeatAccess>,
+) -> (AtlasRetrievalService, FixtureArtifact, Vec<FeatAccess>) {
     let bard = CLASSES.iter().find(|class| class.slug == "bard").unwrap();
     let class_key = key(&format!("classes:{}", bard.id));
     let mut class = record(
@@ -166,6 +168,7 @@ fn reverse_provider_fixture() -> (AtlasRetrievalService, FixtureArtifact, Vec<Fe
             mechanism: AccessMechanism::ClassOption { level: 1 },
         },
     ]);
+    offers.extend(extra_offers);
     let workspace = atlas_runtime::Workspace::at(fixture.path()).unwrap();
     let write = workspace
         .write(atlas_runtime::WORKSPACE_SCHEMA_VERSION)
@@ -204,7 +207,7 @@ fn reverse_provider_fixture() -> (AtlasRetrievalService, FixtureArtifact, Vec<Fe
 
 #[test]
 fn advertised_multiclass_pool_agrees_with_initial_pool_read() {
-    let (reader, _fixture, _) = reverse_provider_fixture();
+    let (reader, _fixture, _) = reverse_provider_fixture(Vec::new());
     for (index, advertised) in [(0, true), (10, false), (14, false)] {
         let owner = selector(index);
         let summary = reader
@@ -223,12 +226,19 @@ fn advertised_multiclass_pool_agrees_with_initial_pool_read() {
             advertised,
             "pool advertisement for selector {index}"
         );
-        let first = from_pool(&reader, &summary, Pool::MulticlassFeats, 0);
+        let first = from_pool(&reader, &summary, Pool::MulticlassFeats, 0, PAGE_SIZE);
         if advertised {
             let first = first.unwrap();
             assert_eq!(first.entries.len(), 1);
             assert_eq!(first.entries[0].navigation.record_key, MEMBER);
-            let exhausted = from_pool(&reader, &summary, Pool::MulticlassFeats, PAGE_SIZE).unwrap();
+            let exhausted = from_pool(
+                &reader,
+                &summary,
+                Pool::MulticlassFeats,
+                PAGE_SIZE,
+                PAGE_SIZE,
+            )
+            .unwrap();
             assert!(exhausted.entries.is_empty());
             assert_eq!(exhausted.next_offset, None);
         } else {
@@ -239,7 +249,7 @@ fn advertised_multiclass_pool_agrees_with_initial_pool_read() {
 
 #[test]
 fn reverse_provider_rows_keep_ids_and_enrich_only_the_selected_page() {
-    let (reader, _fixture, offers) = reverse_provider_fixture();
+    let (reader, _fixture, offers) = reverse_provider_fixture(Vec::new());
     let member = key(MEMBER);
     let summary = reader
         .get_records(GetRecordsRequest {
@@ -249,7 +259,7 @@ fn reverse_provider_rows_keep_ids_and_enrich_only_the_selected_page() {
         .records
         .pop()
         .unwrap();
-    let first = reverse(&reader, &summary, 0).unwrap();
+    let first = reverse(&reader, &summary, 0, PAGE_SIZE).unwrap();
     assert_eq!(first.next_offset, Some(PAGE_SIZE));
     assert_eq!(first.entries.len(), PAGE_SIZE);
     assert_eq!(
@@ -268,7 +278,7 @@ fn reverse_provider_rows_keep_ids_and_enrich_only_the_selected_page() {
         1,
         "checked fixed grant"
     );
-    let second = reverse(&reader, &summary, PAGE_SIZE).unwrap();
+    let second = reverse(&reader, &summary, PAGE_SIZE, PAGE_SIZE).unwrap();
     assert_eq!(second.next_offset, None);
     assert_eq!(
         reader.read_metrics().source_body_decodes,
@@ -312,7 +322,7 @@ fn reverse_provider_rows_keep_ids_and_enrich_only_the_selected_page() {
 
 #[test]
 fn reverse_multiclass_eligibility_matches_graph_and_relationship_search() {
-    let (reader, _fixture, _) = reverse_provider_fixture();
+    let (reader, _fixture, _) = reverse_provider_fixture(Vec::new());
     let expected = [
         (MEMBER, 15),
         (ABOVE_CAP, 1),
@@ -368,4 +378,148 @@ fn reverse_multiclass_eligibility_matches_graph_and_relationship_search() {
             expected.into_iter().map(key).collect::<BTreeSet<_>>(),
         );
     }
+}
+
+#[test]
+fn grouped_archetype_pages_keep_same_level_offerings_and_repeat_across_levels() {
+    let owner = key(DEDICATION);
+    let source = SourceContentLocator {
+        record: owner.clone(),
+        owners: Vec::new(),
+        field: "/system/description/value".into(),
+    };
+    let routes = [
+        (4, false, "ordinary"),
+        (4, true, "skill"),
+        (6, false, "later"),
+    ]
+    .into_iter()
+    .map(|(level, skill, note)| FeatAccess {
+        source: source.clone(),
+        target: key(MEMBER),
+        mechanism: AccessMechanism::ArchetypeFeat {
+            level,
+            skill,
+            evidence: JournalEvidence {
+                field: source.clone(),
+                path: note.into(),
+                authored_target: MEMBER.into(),
+            },
+            notes: vec![note.into()],
+        },
+    })
+    .collect();
+    let (reader, _fixture, _) = reverse_provider_fixture(routes);
+    let owner = reader
+        .get_records(GetRecordsRequest {
+            record_keys: &[owner],
+        })
+        .unwrap()
+        .records
+        .pop()
+        .unwrap();
+    let read = |selection, offset| {
+        feat_groups(
+            &reader,
+            &owner,
+            ProgressionFeatGroupPool::Archetype {},
+            selection,
+            offset,
+            1,
+        )
+        .unwrap()
+    };
+
+    let first = read(ProgressionFeatGroupSelection::Any {}, 0);
+    assert_eq!(first.next_offset, Some(1));
+    assert_eq!(first.groups[0].level, Some(4));
+    let [entry] = first.groups[0].entries.as_slice() else {
+        panic!("expected one occurrence")
+    };
+    assert_eq!(entry.level, None);
+    assert_eq!(entry.offerings.len(), 2);
+    assert_eq!(entry.evidence.len(), 2);
+    assert_eq!(
+        first.groups,
+        read(ProgressionFeatGroupSelection::Level { level: 4 }, 0).groups
+    );
+
+    let second = read(ProgressionFeatGroupSelection::Any {}, 1);
+    assert_eq!(second.next_offset, None);
+    assert_eq!(second.groups[0].level, Some(6));
+    let later = &second.groups[0].entries[0];
+    assert_eq!(later.navigation, entry.navigation);
+    assert_ne!(later.id, entry.id);
+    assert_eq!(later.feat_level, Some(4));
+    assert_eq!(
+        second.groups,
+        read(ProgressionFeatGroupSelection::Level { level: 6 }, 0).groups
+    );
+}
+
+#[test]
+fn grouped_class_pages_equal_exact_partitions_and_keep_unlisted_last() {
+    let (reader, _fixture, _) = reverse_provider_fixture(Vec::new());
+    let bard = CLASSES.iter().find(|class| class.slug == "bard").unwrap();
+    let owner = reader
+        .get_records(GetRecordsRequest {
+            record_keys: &[key(&format!("classes:{}", bard.id))],
+        })
+        .unwrap()
+        .records
+        .pop()
+        .unwrap();
+    let read = |selection, offset, limit| {
+        feat_groups(
+            &reader,
+            &owner,
+            ProgressionFeatGroupPool::Class {},
+            selection,
+            offset,
+            limit,
+        )
+        .unwrap()
+    };
+
+    let first = read(ProgressionFeatGroupSelection::Any {}, 0, 3);
+    assert_eq!(first.next_offset, Some(3));
+    let second = read(ProgressionFeatGroupSelection::Any {}, 3, 3);
+    assert_eq!(second.next_offset, None);
+    assert_eq!(
+        first
+            .groups
+            .iter()
+            .map(|group| group.level)
+            .collect::<Vec<_>>(),
+        [Some(4), Some(6), None]
+    );
+    assert_eq!(second.groups[0].level, None);
+    let [level_four, level_six, unlisted] = first.groups.as_slice() else {
+        panic!("expected three groups")
+    };
+    assert_eq!(
+        level_four.entries,
+        read(ProgressionFeatGroupSelection::Level { level: 4 }, 0, 4).groups[0].entries
+    );
+    assert_eq!(
+        level_six.entries,
+        read(ProgressionFeatGroupSelection::Level { level: 6 }, 0, 4).groups[0].entries
+    );
+    let combined = unlisted
+        .entries
+        .iter()
+        .chain(&second.groups[0].entries)
+        .cloned()
+        .collect::<Vec<_>>();
+    assert_eq!(
+        combined,
+        read(ProgressionFeatGroupSelection::Unlisted {}, 0, 4).groups[0].entries
+    );
+    assert_eq!(
+        combined
+            .iter()
+            .map(|entry| entry.navigation.record_key.as_str())
+            .collect::<Vec<_>>(),
+        [MISSING_LEVEL, FRACTIONAL]
+    );
 }

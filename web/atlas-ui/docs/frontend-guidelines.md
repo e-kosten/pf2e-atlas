@@ -2172,8 +2172,17 @@ tables need more cell spacing. Keep source-authored tables as tables.
 Use the shared List section and relationship row components for records and
 requirements. Put the title and Read action together, with level and qualifying
 facts below. Keep choice conditions visible. Keep the class advancement table
-as a table and stack it with the feat browser. Stack Available through and
-Leads to in reading order.
+as a table. Stack Available through and Leads to in reading order. Place the
+dedicated feat browsers after the other sections so reading or expanding a feat
+list keeps earlier sections in place.
+
+Use the shared feat browser for all four feat families. Start a new visit at
+Any level, keep the exact and unlisted selections distinct, and restore the
+displayed selection and page when returning to an opener. Show group labels
+beside rows in a wide subject pane and above them in a narrow pane. Load one
+bounded page in the selected view and offer a continuation when it has more
+entries. Keep previous rows readable during a compatible selection change and
+retain them on retryable page failures with one retry control.
 
 Use the mounted section headings for **On this page**. Long Lists show a sticky
 right outline when the subject pane has sufficient width and height. Smaller

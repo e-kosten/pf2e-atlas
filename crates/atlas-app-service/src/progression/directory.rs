@@ -239,6 +239,10 @@ fn directory_records(
     }
 }
 
+pub(super) fn is_archetype(record: &SourceRecordSummary) -> bool {
+    has_trait(record, "dedication") || has_trait(record, "class-archetype")
+}
+
 pub(super) fn family(
     retrieval: &AtlasRetrievalService,
     record: &SourceRecordSummary,
@@ -299,7 +303,7 @@ pub(super) fn family(
                 access_evidence,
             })
         }
-        _ if has_trait(record, "dedication") || has_trait(record, "class-archetype") => {
+        _ if is_archetype(record) => {
             let offered_levels = access::archetype_offers(retrieval, key)?
                 .iter()
                 .map(|route| route.mechanism.level())

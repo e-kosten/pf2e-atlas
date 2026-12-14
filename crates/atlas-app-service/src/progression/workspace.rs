@@ -77,7 +77,6 @@ impl AtlasAppService {
         self.with_retrieval(execution, move |retrieval| {
             let generation = check_generation(retrieval, &request.artifact_generation)?;
             let key = request.key;
-            let subject = ProgressionGraphSubject::Requirement { key: key.clone() };
             let result = match request.read {
                 ProgressionSubjectRead::Overview {} => {
                     let candidate = resolve_requirement(retrieval, &key)?;
@@ -87,16 +86,16 @@ impl AtlasAppService {
                     ProgressionSubjectResult::Overview {
                         node: Box::new(candidate.into_node(retrieval)),
                         context,
-                        incoming: graph::page(
+                        incoming: graph::requirement_page(
                             retrieval,
-                            &subject,
+                            &key,
                             ProgressionPathDirection::Incoming,
                             0,
                             None,
                         )?,
-                        outgoing: graph::page(
+                        outgoing: graph::requirement_page(
                             retrieval,
-                            &subject,
+                            &key,
                             ProgressionPathDirection::Outgoing,
                             0,
                             None,
@@ -111,7 +110,7 @@ impl AtlasAppService {
                     direction,
                     offset,
                     scope,
-                    page: graph::page(retrieval, &subject, direction, offset, scope)?,
+                    page: graph::requirement_page(retrieval, &key, direction, offset, scope)?,
                 },
             };
             Ok(ProgressionSubjectView {

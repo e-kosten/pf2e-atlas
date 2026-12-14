@@ -68,6 +68,11 @@ pub enum ProgressionRead {
         pool: ProgressionPoolId,
         offset: usize,
     },
+    FeatGroups {
+        pool: ProgressionFeatGroupPool,
+        selection: ProgressionFeatGroupSelection,
+        offset: usize,
+    },
 }
 
 impl ProgressionRead {
@@ -77,7 +82,8 @@ impl ProgressionRead {
             | Self::AccessProviders { offset }
             | Self::AncestryRoutes { offset, .. }
             | Self::Graph { offset, .. }
-            | Self::Pool { offset, .. } => *offset,
+            | Self::Pool { offset, .. }
+            | Self::FeatGroups { offset, .. } => *offset,
             Self::Overview { .. }
             | Self::Family {}
             | Self::Prerequisites {}
@@ -148,7 +154,28 @@ pub enum ProgressionPoolId {
 pub struct ProgressionRequest {
     pub record_key: String,
     pub artifact_generation: String,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub list_page: bool,
     pub read: ProgressionRead,
+}
+
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+pub enum ProgressionFeatGroupPool {
+    Class {},
+    Ancestry {},
+    Archetype {},
+    Heritage { trait_key: String },
+}
+
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+pub enum ProgressionFeatGroupSelection {
+    Any {},
+    Level { level: u8 },
+    Unlisted {},
 }
 
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
@@ -239,6 +266,23 @@ pub struct ProgressionAccessContextView {
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct ProgressionAccessPageView {
     pub entries: Vec<ProgressionAccessEntryView>,
+    pub next_offset: Option<usize>,
+}
+
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ProgressionFeatGroupView {
+    #[cfg_attr(feature = "openapi", schema(required))]
+    pub level: Option<u8>,
+    pub entries: Vec<ProgressionAccessEntryView>,
+}
+
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct ProgressionFeatGroupPageView {
+    pub groups: Vec<ProgressionFeatGroupView>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "openapi", schema(nullable = false))]
     pub next_offset: Option<usize>,
 }
 
@@ -660,6 +704,9 @@ pub enum ProgressionResult {
         page: ProgressionGraphPageView,
     },
     Pool(ProgressionPoolPageView),
+    FeatGroups {
+        page: ProgressionFeatGroupPageView,
+    },
 }
 
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
