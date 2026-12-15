@@ -1274,6 +1274,7 @@ mod lifecycle_event_tests {
         let worker = crate::test_support::encounter_fixture_worker().worker;
         let encounter = worker
             .create_encounter(CreateEncounterRequest {
+                tags: vec![],
                 name: "Lifecycle".into(),
                 description: None,
                 note: None,
@@ -1409,6 +1410,7 @@ mod lifecycle_event_tests {
         let worker = &f.worker;
         let key = worker
             .create_encounter(CreateEncounterRequest {
+                tags: vec![],
                 name: "Drained preview".into(),
                 description: None,
                 note: None,

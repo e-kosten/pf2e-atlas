@@ -5,6 +5,12 @@ use std::collections::{BTreeMap, BTreeSet};
 
 #[derive(Debug, Serialize, Deserialize)]
 pub(crate) struct RecoveryEncounter {
+    #[serde(
+        default,
+        skip_serializing_if = "Vec::is_empty",
+        deserialize_with = "read_tags"
+    )]
+    tags: Vec<String>,
     snapshot: ArchiveSnapshot,
     baselines: Vec<RecoveryBaseline>,
     pending: Vec<SavedPendingConsequence>,
@@ -21,6 +27,7 @@ impl RecoveryEncounter {
         owner: i64,
         has_adjustment_table: bool,
         has_archive_column: bool,
+        has_tags_table: bool,
     ) -> LocalStateResult<Vec<Self>> {
         let roots = if has_archive_column {
             storage::list(db, owner)?
@@ -53,7 +60,9 @@ impl RecoveryEncounter {
         };
         roots
             .into_iter()
-            .map(|encounter| Self::capture(db, owner, encounter, has_adjustment_table))
+            .map(|encounter| {
+                Self::capture(db, owner, encounter, has_adjustment_table, has_tags_table)
+            })
             .collect()
     }
 
@@ -62,6 +71,7 @@ impl RecoveryEncounter {
         owner: i64,
         encounter: ArchiveRoot,
         has_adjustment_table: bool,
+        has_tags_table: bool,
     ) -> LocalStateResult<Self> {
         let key = &encounter.encounter_key;
         let id = db
@@ -90,9 +100,11 @@ impl RecoveryEncounter {
                 encounter,
                 participants,
             },
+            has_tags_table,
             None,
         )?;
         Ok(Self {
+            tags: document.tags,
             snapshot: document.snapshot,
             baselines: document.baselines.into_iter().map(Into::into).collect(),
             pending: document.pending,
@@ -120,6 +132,10 @@ impl RecoveryEncounter {
                 .iter()
                 .flat_map(|row| snapshot_markdown_keys(&row.turn.snapshot)),
         )
+    }
+
+    pub(crate) fn has_tags(&self) -> bool {
+        !self.tags.is_empty()
     }
 
     pub(crate) fn has_current_archive_flag(&self) -> bool {
@@ -177,7 +193,8 @@ impl RecoveryEncounter {
             ));
         }
         let mut document = EncounterDocument {
-            version: ARCHIVE_MEMBERSHIP_VERSION,
+            version: export_version(&self.tags),
+            tags: self.tags,
             snapshot: self.snapshot,
             baselines: self.baselines.into_iter().map(Into::into).collect(),
             pending: self.pending,

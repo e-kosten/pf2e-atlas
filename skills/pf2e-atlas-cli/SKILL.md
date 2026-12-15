@@ -590,7 +590,8 @@ context does not return it.
 ## Encounter prep
 
 Use `encounters list` to find an encounter slug and `encounters show` to read
-its roster and difficulty. The list includes archived encounters. In JSON,
+its roster and difficulty. The list includes archived encounters. Both commands
+return a `tags` array in each encounter summary. In JSON,
 `archived` is a boolean and `current_turn_participant_name` is present when
 a participant holds the turn. The web encounter and its index row offer Archive
 and Restore. Create an encounter or add opponents when the caller
@@ -598,7 +599,7 @@ requests a saved-state change:
 
 ```sh
 atlas encounters list --json
-atlas encounters create "Garden Sentries" --json
+atlas encounters create "Garden Sentries" --tag Garden --tag Patrol --json
 atlas encounters add-party garden-sentries --party PARTY_KEY --expected-party-revision PARTY_REVISION --expected-revision ENCOUNTER_REVISION --member CHARACTER_KEY=CHARACTER_REVISION --request-id ADD_ID --json
 atlas encounters add garden-sentries --record PACK:ID --quantity 2 --adjustment weak --json
 atlas encounters show garden-sentries --party-level 7 --party-size 4 --json
@@ -652,7 +653,10 @@ interpreting missing values. The party flags on `show` preview difficulty
 without saving a party override.
 
 `encounters edit ENCOUNTER --name NAME --note TEXT` changes metadata; use
-`--clear-note` or `--clear-description` to remove optional text. Remove one roster
+`--clear-note` or `--clear-description` to remove optional text. Repeat `--tag` on
+create or edit to specify the complete set of labels. On edit, omit tags to keep
+them or use `--clear-tags` alone to remove all tags. Tagged encounters require
+standalone format 5 or workspace archive 8.0 for transfer. Remove one roster
 entry with `encounters remove ENCOUNTER --participant PARTICIPANT_KEY`, taking the
 participant key from `encounters show`. To delete the encounter and its participants,
 copy `data.encounter.encounter_key` from `encounters show SLUG --json` and use

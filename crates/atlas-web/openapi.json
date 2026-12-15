@@ -4808,6 +4808,12 @@
               "string",
               "null"
             ]
+          },
+          "tags": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
           }
         },
         "required": [
@@ -4826,6 +4832,12 @@
           },
           "name": {
             "type": "string"
+          },
+          "tags": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
           }
         },
         "required": [
@@ -8341,11 +8353,18 @@
           "slug": {
             "type": "string"
           },
+          "tags": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
           "updated_at": {
             "type": "string"
           }
         },
         "required": [
+          "tags",
           "encounter_key",
           "slug",
           "name",
@@ -8862,11 +8881,18 @@
           "slug": {
             "type": "string"
           },
+          "tags": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
           "updated_at": {
             "type": "string"
           }
         },
         "required": [
+          "tags",
           "round_duration_seconds",
           "encounter_key",
           "slug",
@@ -29660,6 +29686,9 @@
           },
           "slug": {
             "$ref": "#/components/schemas/FieldEdit_String"
+          },
+          "tags": {
+            "$ref": "#/components/schemas/FieldEdit_Vec_String"
           }
         },
         "type": "object"

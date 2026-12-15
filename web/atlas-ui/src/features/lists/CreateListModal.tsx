@@ -1,19 +1,17 @@
 import { literalInputProps } from "../../shared/ui/forms/literalInputProps";
-import { searchableSelectProps } from "../../shared/ui/pickers/searchableSelectProps";
+import { SavedTagField } from "../saved-tags/SavedTagField";
 import { useSavedWritesPaused } from "../../shared/feedback/SavedWritesPaused";
 import { isUnconfirmedMutation } from "../../api/apiError";
 import { CheckListDirectory } from "./CheckListDirectory";
 import { listNameConflictHelp } from "./listNameConflict";
-import { isSharedFailure } from "../../shared/feedback/errorMessages";
 import { AtlasModal as Modal } from "../../shared/ui/overlays/AtlasModal";
 import { ErrorNotice } from "../../shared/feedback/ErrorNotice";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { Button, Form, Input, Select, Space, Typography } from "antd";
-import { useMemo, useRef, useState } from "react";
+import { Form, Input } from "antd";
+import { useRef, useState } from "react";
 import { createSavedList } from "../../api/atlasApi";
 import type { CreateSavedListRequest } from "../../generated/atlas";
-import { normalizeTags, savedListTagOptions } from "./listUtils";
-import { useSavedLists } from "./savedListQueries";
+import { normalizeTags } from "../../shared/savedTags";
 
 type CreateListFormValues = {
   name: string;
@@ -33,15 +31,6 @@ export function CreateListModal({
   const [form] = Form.useForm<CreateListFormValues>();
   const queryClient = useQueryClient();
   const inFlight = useRef(false);
-  const lists = useSavedLists({ enabled: open, includeArchived: true });
-  const tagOptions = useMemo(
-    () =>
-      savedListTagOptions(lists.data?.lists ?? []).map((tag) => ({
-        label: tag,
-        value: tag,
-      })),
-    [lists.data?.lists],
-  );
   const [directoryChecked, setDirectoryChecked] = useState(false);
   const create = useMutation({
     mutationFn: (request: CreateSavedListRequest) => createSavedList(request),
@@ -119,36 +108,7 @@ export function CreateListModal({
             }}
           />
         </Form.Item>
-        <Form.Item
-          label="Tags"
-          name="tags"
-          extra={
-            lists.error &&
-            !isSharedFailure(lists.error) && (
-              <Space wrap>
-                <Typography.Text type="secondary">
-                  Tag suggestions could not load.
-                </Typography.Text>
-                <Button
-                  size="small"
-                  loading={lists.isFetching}
-                  onClick={() => void lists.refetch()}
-                >
-                  Retry
-                </Button>
-              </Space>
-            )
-          }
-        >
-          <Select
-            {...searchableSelectProps}
-            loading={lists.isFetching}
-            mode="tags"
-            showSearch={{ optionFilterProp: "label" }}
-            options={tagOptions}
-            tokenSeparators={[","]}
-          />
-        </Form.Item>
+        <SavedTagField open={open} />
       </Form>
       {create.error && !nameConflict && (
         <ErrorNotice

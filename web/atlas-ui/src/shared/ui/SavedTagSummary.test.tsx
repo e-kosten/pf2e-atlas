@@ -1,4 +1,4 @@
-import { IndexTable } from "../../shared/ui/tables/IndexTable";
+import { IndexTable } from "./tables/IndexTable";
 import {
   act,
   fireEvent,
@@ -7,7 +7,7 @@ import {
   waitFor,
   within,
 } from "@testing-library/react";
-import { ListTagSummary } from "./ListTagSummary";
+import { SavedTagSummary } from "./SavedTagSummary";
 
 function measuredTags(initialWidth: number) {
   let width = initialWidth;
@@ -21,7 +21,7 @@ function measuredTags(initialWidth: number) {
         this.callback = callback;
       }
       observe(target: Element) {
-        if (target.classList.contains("list-tag-summary")) resize = this.callback;
+        if (target.classList.contains("saved-tag-summary")) resize = this.callback;
       }
       unobserve() {}
       disconnect() {}
@@ -30,9 +30,9 @@ function measuredTags(initialWidth: number) {
   const rect = vi
     .spyOn(HTMLElement.prototype, "getBoundingClientRect")
     .mockImplementation(function (this: HTMLElement) {
-      const measuredWidth = this.classList.contains("list-tag-summary")
+      const measuredWidth = this.classList.contains("saved-tag-summary")
         ? width
-        : this.hasAttribute("data-list-tag")
+        : this.hasAttribute("data-saved-tag")
           ? 90
           : this.tagName === "BUTTON"
             ? 60
@@ -73,7 +73,7 @@ it("counts actual hidden tags, preserves whole chips and keeps portal clicks ins
         columns={[
           {
             title: "Tags",
-            render: () => <ListTagSummary tags={["Campaign", "Boss", "Planar"]} />,
+            render: () => <SavedTagSummary tags={["Campaign", "Boss", "Planar"]} />,
           },
         ]}
       />,
@@ -89,7 +89,7 @@ it("counts actual hidden tags, preserves whole chips and keeps portal clicks ins
     expect(screen.getByText("Planar")).not.toBeVisible();
     const trigger = screen.getByRole("button", { name: "+2 more" });
     fireEvent.click(trigger);
-    const all = await screen.findByLabelText("All list tags");
+    const all = await screen.findByLabelText("All tags");
     // Mocked geometry exercises admission and portal ownership; native overlay
     // visibility and the inline position are independent browser obligations.
     expect(within(all).getByText("Planar")).toBeInTheDocument();
@@ -113,7 +113,7 @@ it("uses two compact detail lines while the same width retains one index line", 
   const geometry = measuredTags(200);
   const tags = ["One", "Two", "Three", "Four", "Five", "Six"];
   try {
-    const view = render(<ListTagSummary tags={tags} lines={2} />);
+    const view = render(<SavedTagSummary tags={tags} lines={2} />);
     expect(screen.getByText("Three")).toBeVisible();
     expect(screen.getByText("Four")).not.toBeVisible();
     expect(screen.getByRole("button", { name: "+3 more" })).toBeVisible();
@@ -121,7 +121,7 @@ it("uses two compact detail lines while the same width retains one index line", 
     expect(screen.getByText("Six")).toBeVisible();
     expect(screen.queryByRole("button", { name: /more/ })).toBeNull();
     geometry.resize(200);
-    view.rerender(<ListTagSummary tags={tags} lines={1} />);
+    view.rerender(<SavedTagSummary tags={tags} lines={1} />);
     expect(screen.getByRole("button", { name: "+5 more" })).toBeVisible();
     expect(screen.getByText("Two")).not.toBeVisible();
   } finally {

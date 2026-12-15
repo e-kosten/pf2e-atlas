@@ -3,11 +3,17 @@ import { EditEncounterModal } from "./EncounterModals";
 import { renderEncounter } from "./encounterTestFixtures";
 import type { EncounterSummaryView } from "../../generated/atlas";
 
+vi.mock("../../api/atlasApi", () => ({
+  getSavedLists: async () => ({ lists: [] }),
+  getEncounters: async () => ({ encounters: [] }),
+}));
+
 const encounter: EncounterSummaryView = {
   encounter_key: "clock",
   slug: "clock",
   name: "Clock encounter",
   archived: false,
+  tags: [],
   round_number: 1,
   round_duration_seconds: 6,
   participant_count: 0,

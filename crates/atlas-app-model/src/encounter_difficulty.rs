@@ -129,6 +129,8 @@ pub struct DraftEncounterPreviewView {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct CreateEncounterWithAdditionRequest {
+    #[serde(default)]
+    pub tags: Vec<String>,
     pub name: String,
     pub addition: crate::AddEncounterRecordParticipantRequest,
     pub expected_artifact_generation: String,

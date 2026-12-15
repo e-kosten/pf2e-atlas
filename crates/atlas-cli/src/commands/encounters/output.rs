@@ -277,6 +277,9 @@ pub(super) fn show(
         view.encounter.encounter_key,
         view.revision
     );
+    if !view.encounter.tags.is_empty() {
+        let _ = writeln!(text, "Tags: {}", view.encounter.tags.join(", "));
+    }
     if let Some(description) = &view.encounter.description {
         let _ = writeln!(text, "{description}");
     }

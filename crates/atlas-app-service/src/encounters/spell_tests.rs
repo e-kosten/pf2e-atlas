@@ -26,6 +26,7 @@ fn casting_source_fixture(
     let encounter = fixture
         .worker
         .create_encounter(CreateEncounterRequest {
+            tags: vec![],
             name: "Resource policies".into(),
             description: None,
             note: None,
@@ -301,6 +302,7 @@ fn recorded_use_is_persistent_shared_within_entry_and_isolated_between_participa
     let encounter = f
         .worker
         .create_encounter(CreateEncounterRequest {
+            tags: vec![],
             name: "Casting".into(),
             description: None,
             note: None,
@@ -456,6 +458,7 @@ fn missing_innate_counts_use_rank_independent_markers_without_inventing_limits()
     let encounter = f
         .worker
         .create_encounter(CreateEncounterRequest {
+            tags: vec![],
             name: "Innate casting".into(),
             description: None,
             note: None,
@@ -567,6 +570,7 @@ fn resource_editor_saves_one_complete_entry_atomically() {
     let encounter = f
         .worker
         .create_encounter(CreateEncounterRequest {
+            tags: vec![],
             name: "Resource editor".into(),
             description: None,
             note: None,

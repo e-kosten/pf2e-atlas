@@ -1,3 +1,4 @@
+import { normalizeTags, sameTags } from "../../shared/savedTags";
 import type { FormInstance } from "antd";
 import { useLayoutEffect, useRef, useState } from "react";
 import type {
@@ -9,6 +10,7 @@ import { savedEditConflictFields } from "../../shared/feedback/savedEditConflict
 
 type SavedSettings = {
   name: string;
+  tags: string[];
   description: string | null;
   note: string | null;
   round_duration_seconds: number;
@@ -32,6 +34,7 @@ type Conflict = {
 
 const labels = {
   name: "Name",
+  tags: "Tags",
   description: "Description",
   note: "Note",
   round_duration_seconds: "Round duration",
@@ -49,6 +52,7 @@ function savedSettings(
 ): SavedSettings {
   return {
     name: encounter.name,
+    tags: encounter.tags,
     description: encounter.description ?? null,
     note: note ?? null,
     round_duration_seconds: encounter.round_duration_seconds,
@@ -65,6 +69,7 @@ function formValues(saved: SavedSettings): EncounterSettingsValues {
 }
 
 function describe(value: SavedSettings[Setting]): string {
+  if (Array.isArray(value)) return value.join(", ") || "None";
   return value == null || value === "" ? "Empty" : String(value);
 }
 
@@ -121,6 +126,17 @@ export function useEncounterSettingsDraft({
     });
   }
 
+  function changed(
+    field: Setting,
+    original: EncounterSettingsValues,
+    current: EncounterSettingsValues,
+  ) {
+    if (!form.isFieldTouched(field)) return false;
+    return field === "tags"
+      ? !sameTags(current.tags, original.tags)
+      : original[field] !== current[field];
+  }
+
   async function submit(values: EncounterSettingsValues) {
     if (conflict) return;
     const expected = baseline.current;
@@ -129,19 +145,21 @@ export function useEncounterSettingsDraft({
       field: K,
       encode: (value: EncounterSettingsValues[K]) => SavedSettings[K],
     ) {
-      if (!form.isFieldTouched(field) || original[field] === values[field]) {
+      if (!changed(field, original, values)) {
         return undefined;
       }
       return { expected: expected[field], value: encode(values[field]) };
     }
 
     const name = edit("name", (value) => value);
+    const tags = edit("tags", normalizeTags);
     const description = edit("description", (value) => value || null);
     const note = edit("note", (value) => value || null);
     const roundDuration = edit("round_duration_seconds", (value) => value);
     try {
       await onSave({
         ...(name && { name }),
+        ...(tags && { tags }),
         ...(description && { description }),
         ...(note && { note }),
         ...(roundDuration && { round_duration_seconds: roundDuration }),
@@ -198,10 +216,8 @@ export function useEncounterSettingsDraft({
     savedName: () => baseline.current.name,
     hasChanges: () => {
       const original = formValues(baseline.current);
-      return fields.some(
-        (field) =>
-          form.isFieldTouched(field) && form.getFieldValue(field) !== original[field],
-      );
+      const current = form.getFieldsValue();
+      return fields.some((field) => changed(field, original, current));
     },
     conflict,
     reviewFields,

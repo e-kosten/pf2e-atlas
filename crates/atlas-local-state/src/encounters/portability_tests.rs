@@ -121,6 +121,49 @@ fn rejects_out_of_range_order_before_creating_a_copy() -> crate::LocalStateResul
 }
 
 #[test]
+fn tagged_encounter_copy_uses_v5_and_untagged_export_keeps_the_v4_shape()
+-> crate::LocalStateResult<()> {
+    let source = fixture("export-tags")?;
+    let mut db = source.connection()?;
+    let tx = db.transaction()?;
+    let owner = EncountersWrite::from_connection(&tx, 1);
+    let old: serde_json::Value = serde_json::from_slice(&owner.export_document("test")?.encode()?)?;
+    assert_eq!(old["version"], 4);
+    assert!(old.get("tags").is_none());
+    let original = owner.create(NewEncounter {
+        slug: "tagged".into(),
+        name: "Keep".into(),
+        description: None,
+        note: None,
+        tags: vec!["Campaign".into(), "  Forest ".into()],
+    })?;
+    let bytes = owner.export_document(&original.encounter_key)?.encode()?;
+    let value: serde_json::Value = serde_json::from_slice(&bytes)?;
+    assert_eq!(value["version"], 5);
+    assert_eq!(value["tags"], serde_json::json!(["Campaign", "Forest"]));
+    assert!(value["snapshot"]["encounter"].get("tags").is_none());
+    let copy = owner.import_document(
+        EncounterDocument::read(bytes.as_slice())?,
+        Some("copy".into()),
+    )?;
+    assert_ne!(copy.encounter_key, original.encounter_key);
+    assert_eq!(owner.tags(&copy.encounter_key)?, ["Campaign", "Forest"]);
+    for (version, tags) in [
+        (4, vec!["Campaign"]),
+        (4, vec![]),
+        (5, vec!["Campaign", "campaign"]),
+        (5, vec![" "]),
+        (5, vec![" space "]),
+    ] {
+        let mut bad = value.clone();
+        bad["version"] = version.into();
+        bad["tags"] = serde_json::json!(tags);
+        assert!(EncounterDocument::read(serde_json::to_vec(&bad)?.as_slice()).is_err());
+    }
+    Ok(())
+}
+
+#[test]
 fn portability_inventory_covers_current_encounter_tables() -> crate::LocalStateResult<()> {
     let source = fixture("encounter-portability-schema")?;
     let db = source.connection()?;
@@ -152,6 +195,7 @@ fn portability_inventory_covers_current_encounter_tables() -> crate::LocalStateR
             "encounter_pending_consequences",
             "encounter_persistent_precedence",
             "encounter_spell_resources",
+            "encounter_tags",
             "encounters",
         ],
         "review exchange coverage when a saved encounter table changes"

@@ -35,6 +35,7 @@ fn encounter(f: &FixtureWorker) -> String {
     let key = f
         .worker
         .create_encounter(CreateEncounterRequest {
+            tags: vec![],
             name: "Initiative".into(),
             description: None,
             note: None,
@@ -198,6 +199,7 @@ fn explicit_manual_modifier_does_not_require_reference_hydration() {
     let key = f
         .worker
         .create_encounter(CreateEncounterRequest {
+            tags: vec![],
             name: "Manual".into(),
             description: None,
             note: None,

@@ -192,6 +192,7 @@ fn schema_42_migrates_in_place_and_archives_only_saved_work() {
     assert_eq!(migrated.remove("encounter_pc_characters"), Some(vec![]));
     assert_eq!(migrated.remove("character_creation_receipts"), Some(vec![]));
     assert_eq!(migrated.remove("encounter_creation_receipts"), Some(vec![]));
+    assert_eq!(migrated.remove("encounter_tags"), Some(vec![]));
     assert_eq!(
         migrated.remove("party_character_memberships"),
         Some(vec![vec![
@@ -304,6 +305,7 @@ fn schema_43_archive_migration_preserves_list_and_reference_revision() {
         "encounter_pc_characters",
         "character_creation_receipts",
         "encounter_creation_receipts",
+        "encounter_tags",
     ] {
         expected.insert(table.into(), vec![]);
     }
@@ -1377,4 +1379,66 @@ fn schema_56_moves_only_generated_progression_relationships() {
         0
     );
     assert!(archive_path(&workspace).is_file());
+}
+
+#[test]
+fn schema_56_upgrade_adds_empty_tags_after_capturing_the_old_archive() {
+    let directory = tempfile::tempdir().unwrap();
+    let workspace = workspace_at_schema(&directory.path().join("workspace.sqlite"), 56);
+    let write = workspace.write(56).unwrap();
+    write.connection().execute_batch(
+        "INSERT INTO encounters(owner_id,encounter_key,slug,name,archived,round_number,revision,created_at,updated_at)
+         VALUES(1,'enc_keep','keep','Keep',1,4,7,'created','updated');
+         INSERT INTO saved_lists(owner_id,list_key,slug,name,created_at,updated_at)
+         VALUES(1,'list_keep','keep','Keep','created','updated');
+         INSERT INTO saved_list_tags(list_id,tag,created_at) SELECT id,'Prep','created' FROM saved_lists;",
+    ).unwrap();
+    write.commit().unwrap();
+    let failure = workspace
+        .migrate_history_with_capture(
+            RELEASE_HISTORY,
+            |snapshot| crate::workspace_archive::capture_upgrade_archive(&workspace, snapshot),
+            |db| {
+                assert!(sql_rows(db, "SELECT * FROM encounter_tags").is_empty());
+                Err(atlas_storage::StorageError::Migration(
+                    "injected rejection".into(),
+                ))
+            },
+        )
+        .unwrap_err();
+    assert!(failure.to_string().contains("injected rejection"));
+    let before = workspace.read(56).unwrap();
+    assert!(
+        sql_rows(
+            before.connection(),
+            "SELECT name FROM sqlite_schema WHERE name='encounter_tags'"
+        )
+        .is_empty()
+    );
+    let revision = before.reference_revision().unwrap();
+    drop(before);
+    let backup = std::fs::read(archive_path(&workspace)).unwrap();
+    WorkspaceArchive::read(backup.as_slice()).unwrap();
+    let original: serde_json::Value = serde_json::from_slice(&backup).unwrap();
+    assert_eq!(original["version"], "7.0");
+    assert!(
+        original["saved"]["owners"][0]["encounters"][0]
+            .get("tags")
+            .is_none()
+    );
+    initialize_workspace(workspace.path()).unwrap();
+    assert!(workspace.read(56).is_err());
+    let after = workspace.read(WORKSPACE_SCHEMA_VERSION).unwrap();
+    assert_eq!(after.reference_revision().unwrap(), revision);
+    let encounters = atlas_local_state::LocalStateRead::for_local(&after)
+        .unwrap()
+        .encounters();
+    assert!(encounters.tags("enc_keep").unwrap().is_empty());
+    let saved = encounters.get("enc_keep").unwrap().unwrap();
+    assert!(saved.archived);
+    assert_eq!((saved.round_number, saved.revision), (4, 7));
+    assert_eq!(
+        archived_json(WorkspaceArchive::capture(&after).unwrap()),
+        original
+    );
 }

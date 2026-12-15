@@ -6,8 +6,7 @@ import {
   characterAbilityView,
   routeSearch,
   searchPage,
-  listIndexSearch,
-  encounterIndexSearch,
+  directorySearch,
 } from "./routeSearch";
 import { parseSearchParams, stringifySearchParams } from "./urlState";
 import {
@@ -144,31 +143,46 @@ it("preserves only explicit trait profiles with singleton validation and canonic
     );
 });
 
-it("uses existing tag normalization and ordinary index parameters", () => {
-  const search = listsDestination({
-    query: " castle ",
-    include: [" Prep ", "prep", "Alpha"],
-    exclude: [" old "],
-    includeArchived: true,
-  }).search;
-  expect(search).toEqual({
-    q: "castle",
-    tag: ["Alpha", "Prep"],
-    exclude_tag: ["old"],
-    include_archived: "true",
-  });
-  expect(listIndexSearch(search)).toEqual({
-    query: "castle",
-    include: ["Alpha", "Prep"],
-    exclude: ["old"],
-    includeArchived: true,
-  });
-  expect(listIndexSearch({}).includeArchived).toBe(false);
-  expect(encountersDestination({ view: "active" }).search).toEqual({});
-  expect(encounterIndexSearch({ view: "archived" })).toEqual({ view: "archived" });
-  expect(() => canonicalRouteSearch("encounters", { view: "other" })).toThrow(
-    "view parameter",
-  );
+it.each(["lists", "encounters"] as const)(
+  "round-trips literal %s filters and scopes",
+  (kind) => {
+    const destination = kind === "lists" ? listsDestination : encountersDestination;
+    const search = destination({
+      query: " castle ",
+      include: [" Prep ", "prep", "Alpha", "Prep"],
+      exclude: [" old ", "OLD"],
+      view: "all",
+    }).search;
+    expect(search.q).toBe("castle");
+    expect(search.view).toBe("all");
+    expect(search.tag).toHaveLength(3);
+    expect(new Set(search.tag)).toEqual(new Set(["Prep", "prep", "Alpha"]));
+    expect(new Set(search.exclude_tag)).toEqual(new Set(["old", "OLD"]));
+    expect(directorySearch(kind, search)).toEqual({
+      query: "castle",
+      include: search.tag,
+      exclude: search.exclude_tag,
+      view: "all",
+    });
+    expect(destination({ view: "active" }).search).toEqual({});
+    expect(directorySearch(kind, {}).view).toBe("active");
+    expect(directorySearch(kind, { view: "archived" }).view).toBe("archived");
+    expect(() => canonicalRouteSearch(kind, { view: "other" })).toThrow(
+      "view parameter",
+    );
+    expect(() => canonicalRouteSearch(kind, { view: ["archived", "all"] })).toThrow(
+      "view parameter",
+    );
+  },
+);
+it("preserves legacy mixed list views and honors explicit scope", () => {
+  expect(
+    canonicalRouteSearch("lists", { include_archived: "true", q: " x ", tag: "Prep" }),
+  ).toEqual({ view: "all", q: "x", tag: ["Prep"] });
+  expect(
+    canonicalRouteSearch("lists", { view: "active", include_archived: "true" }),
+  ).toEqual({});
+  expect(canonicalRouteSearch("encounters", { include_archived: "true" })).toEqual({});
 });
 
 it("omits irrelevant record parameters while preserving exact rank and view", () => {

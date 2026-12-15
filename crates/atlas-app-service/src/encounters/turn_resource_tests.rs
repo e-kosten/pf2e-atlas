@@ -5,6 +5,7 @@ fn fixture() -> (FixtureWorker, String, String, String) {
     let key = f
         .worker
         .create_encounter(CreateEncounterRequest {
+            tags: vec![],
             name: "Resources".into(),
             description: None,
             note: None,
@@ -119,6 +120,7 @@ fn turn_preparation_cannot_retarget_a_reassigned_slug() {
     let create = |name: &str| {
         f.worker
             .create_encounter(CreateEncounterRequest {
+                tags: vec![],
                 name: name.into(),
                 description: None,
                 note: None,
@@ -157,6 +159,7 @@ fn turn_preparation_cannot_retarget_a_reassigned_slug() {
             .update_encounter(
                 &encounter.encounter_key,
                 UpdateEncounterRequest {
+                    tags: None,
                     round_duration_seconds: None,
                     slug: Some(FieldEdit {
                         expected: encounter.slug.clone(),
@@ -175,6 +178,7 @@ fn turn_preparation_cannot_retarget_a_reassigned_slug() {
             &a.encounter_key,
             None,
             Some(Some("Initial metadata change".into())),
+            None,
             None,
         )
         .unwrap();
@@ -973,6 +977,7 @@ fn source_condition_fixture(items: serde_json::Value) -> (FixtureWorker, String,
     let key = f
         .worker
         .create_encounter(CreateEncounterRequest {
+            tags: vec![],
             name: "Inherent conditions".into(),
             description: None,
             note: None,

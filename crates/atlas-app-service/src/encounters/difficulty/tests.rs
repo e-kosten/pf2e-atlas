@@ -84,6 +84,7 @@ fn source_effective_levels_hazard_xp_and_saved_overrides_are_projected_together(
     let encounter = f
         .worker
         .create_encounter(CreateEncounterRequest {
+            tags: vec![],
             name: "Difficulty integration".into(),
             description: None,
             note: None,
@@ -222,6 +223,7 @@ fn party_snapshots_supply_mixed_references_and_unknown_levels_stay_unknown() {
     let key = f
         .worker
         .create_encounter(CreateEncounterRequest {
+            tags: vec![],
             name: "Mixed party difficulty".into(),
             description: None,
             note: None,
@@ -409,6 +411,7 @@ fn add_preview_matches_committed_quantity_variants_and_hazards_without_writing()
     let encounter = f
         .worker
         .create_encounter(CreateEncounterRequest {
+            tags: vec![],
             name: "Add preview".into(),
             description: None,
             note: None,
@@ -717,6 +720,7 @@ fn scenario_elite_preview_and_add_preserve_the_published_stat_block() {
     let encounter = f
         .worker
         .create_encounter(CreateEncounterRequest {
+            tags: vec![],
             name: "Published creature override".into(),
             description: None,
             note: None,

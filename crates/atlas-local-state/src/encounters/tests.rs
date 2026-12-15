@@ -14,6 +14,11 @@ fn encounter_summaries_preserve_archive_turn_counts_and_order_without_roster_hyd
     let store = TestStore::open(temp_path("encounter-counts"))?;
     for slug in ["empty", "running", "archived", "other-owner"] {
         store.encounters().create(NewEncounter {
+            tags: if slug == "empty" {
+                vec![]
+            } else {
+                vec![slug.into(), " Prep ".into(), "PREP".into()]
+            },
             slug: slug.into(),
             name: slug.into(),
             description: None,
@@ -37,7 +42,7 @@ fn encounter_summaries_preserve_archive_turn_counts_and_order_without_roster_hyd
     store
         .encounters()
         .add_participant("other-owner", creature("Other", None, 20))?;
-    let connection = store.connection()?;
+    let mut connection = store.connection()?;
     connection.execute_batch(
         "INSERT INTO principals VALUES(2, 'other', 'Other owner');
          UPDATE encounters SET owner_id=2 WHERE slug='other-owner';
@@ -51,9 +56,27 @@ fn encounter_summaries_preserve_archive_turn_counts_and_order_without_roster_hyd
         "INSERT INTO encounter_ability_states(participant_key,owner_key,rule_ordinal,payload_json) VALUES(?1,'ability',-1,'invalid')",
         [&first.participant_key],
     )?;
+    use rusqlite::trace::{TraceEvent, TraceEventCodes};
+    thread_local! { static TAG_READS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) }; }
+    TAG_READS.set(0);
+    connection.trace_v2(
+        TraceEventCodes::SQLITE_TRACE_STMT,
+        Some(|event: TraceEvent<'_>| {
+            if let TraceEvent::Stmt(_, sql) = event
+                && sql.contains("encounter_tags")
+            {
+                TAG_READS.set(TAG_READS.get() + 1);
+            }
+        }),
+    )?;
     let read = EncountersRead::from_connection(&connection, 1);
     assert!(read.get_with_participants("running").is_err());
     let rows = read.list_with_participant_counts()?;
+    assert_eq!(TAG_READS.get(), 1);
+    assert_eq!(rows[0].tags, ["Prep", "running"]);
+    assert_eq!(rows[1].tags, ["archived", "Prep"]);
+    assert!(rows[2].tags.is_empty());
+    assert_eq!(read.tags(&rows[0].encounter.encounter_key)?, rows[0].tags);
     assert_eq!(
         rows.iter()
             .map(|row| (
@@ -93,11 +116,30 @@ fn encounters_bind_creation_and_child_access_to_the_selected_owner() -> crate::L
     let other = EncountersWrite::from_connection(&transaction, 2);
     let local_encounter = local.get("test")?.expect("local encounter");
     let foreign = other.create(NewEncounter {
+        tags: vec!["other".into()],
         slug: local_encounter.slug.clone(),
         name: "Other".into(),
         description: None,
         note: None,
     })?;
+    assert_eq!(other.tags(&foreign.encounter_key)?, ["other"]);
+    assert!(local.tags(&foreign.encounter_key).is_err());
+    assert!(local.tags(&local_encounter.encounter_key)?.is_empty());
+    assert!(
+        local
+            .update(UpdateEncounter {
+                encounter_key: foreign.encounter_key.clone(),
+                slug: foreign.slug.clone(),
+                name: foreign.name.clone(),
+                description: None,
+                note: None,
+                archived: false,
+                tags: Some(vec![]),
+                round_duration_seconds: None,
+            })?
+            .is_none()
+    );
+    assert_eq!(other.tags(&foreign.encounter_key)?, ["other"]);
     let foreign_participant = other.add_participant("test", creature("Other", None, 9))?;
     let foreign_condition = other.add_condition(AddEncounterParticipantCondition {
         participant_key: foreign_participant.participant_key.clone(),
@@ -336,10 +378,71 @@ fn initiative_validates_all_participants_before_saving_the_batch()
 }
 
 #[test]
+fn tag_edits_are_atomic_with_metadata_and_scoped_to_the_parent() -> crate::LocalStateResult<()> {
+    let store = TestStore::open(temp_path("tag-updates"))?;
+    let mut db = store.connection()?;
+    let tx = db.transaction()?;
+    let owner = EncountersWrite::from_connection(&tx, 1);
+    let create = |tag: &str| NewEncounter {
+        slug: "keep".into(),
+        name: "Keep".into(),
+        description: None,
+        note: None,
+        tags: vec!["A".into(), tag.into()],
+    };
+    tx.execute_batch(
+        "CREATE TRIGGER reject_tag BEFORE INSERT ON encounter_tags WHEN NEW.tag='reject'
+        BEGIN SELECT RAISE(ABORT,'injected tag failure'); END;",
+    )?;
+    assert!(owner.create(create("reject")).is_err());
+    let before = owner.create(create("active"))?;
+    let key = &before.encounter_key;
+    let edit = |tags| UpdateEncounter {
+        encounter_key: key.clone(),
+        slug: before.slug.clone(),
+        name: "Old Keep".into(),
+        description: None,
+        note: None,
+        round_duration_seconds: None,
+        archived: true,
+        tags,
+    };
+    assert!(
+        owner
+            .update(edit(Some(vec!["B".into(), "reject".into()])))
+            .is_err()
+    );
+    assert_eq!(owner.get(key)?.unwrap(), before);
+    assert_eq!(owner.tags(key)?, ["A", "active"]);
+    let after = owner.update(edit(None))?.unwrap();
+    assert_eq!(after.revision, before.revision + 1);
+    assert!(after.archived);
+    assert_eq!(owner.tags(key)?, ["A", "active"]);
+    owner.update(edit(Some(vec![
+        " École ".into(),
+        "école".into(),
+        " ".into(),
+    ])))?;
+    assert_eq!(owner.tags(key)?, ["École"]);
+    owner.update(edit(Some(vec![])))?;
+    assert!(owner.tags(key)?.is_empty());
+    owner.update(edit(Some(vec!["Test".into()])))?;
+    owner.delete(key)?;
+    assert_eq!(
+        tx.query_row("SELECT COUNT(*) FROM encounter_tags", [], |row| row
+            .get::<_, i64>(0))?,
+        0
+    );
+    tx.commit()?;
+    Ok(())
+}
+
+#[test]
 fn encounters_allow_duplicate_record_participants() -> Result<(), Box<dyn std::error::Error>> {
     let store = TestStore::open(temp_path("encounter-duplicates"))?;
     let encounters = store.encounters();
     encounters.create(NewEncounter {
+        tags: vec![],
         slug: "crypt-fight".to_string(),
         name: "Crypt Fight".to_string(),
         description: None,
@@ -365,6 +468,7 @@ fn encounters_support_manual_pc_participants() -> Result<(), Box<dyn std::error:
     let store = TestStore::open(temp_path("encounter-pcs"))?;
     let encounters = store.encounters();
     encounters.create(NewEncounter {
+        tags: vec![],
         slug: "boss-fight".to_string(),
         name: "Boss Fight".to_string(),
         description: None,
@@ -406,6 +510,7 @@ fn encounters_order_set_initiative_before_unset_and_preserve_tie_order()
     let store = TestStore::open(temp_path("encounter-initiative"))?;
     let encounters = store.encounters();
     encounters.create(NewEncounter {
+        tags: vec![],
         slug: "initiative".to_string(),
         name: "Initiative".to_string(),
         description: None,
@@ -437,6 +542,7 @@ fn deleting_encounter_cascades_participants() -> Result<(), Box<dyn std::error::
     let store = TestStore::open(temp_path("encounter-delete"))?;
     let encounters = store.encounters();
     let encounter = encounters.create(NewEncounter {
+        tags: vec![],
         slug: "delete-me".to_string(),
         name: "Delete Me".to_string(),
         description: None,
@@ -464,6 +570,7 @@ fn encounters_reorder_participants_across_initiative_buckets()
     let store = TestStore::open(temp_path("encounter-reorder"))?;
     let encounters = store.encounters();
     encounters.create(NewEncounter {
+        tags: vec![],
         slug: "reorder".to_string(),
         name: "Reorder".to_string(),
         description: None,
@@ -506,6 +613,7 @@ fn encounter_conditions_are_added_updated_removed_and_cascade()
     let store = TestStore::open(temp_path("encounter-conditions"))?;
     let encounters = store.encounters();
     let encounter = encounters.create(NewEncounter {
+        tags: vec![],
         slug: "conditions".to_string(),
         name: "Conditions".to_string(),
         description: None,
@@ -619,6 +727,7 @@ fn participant_variant_defaults_and_updates() -> Result<(), Box<dyn std::error::
     let store = TestStore::open(temp_path("participant-variant"))?;
     let encounters = store.encounters();
     encounters.create(NewEncounter {
+        tags: vec![],
         slug: "variants".to_string(),
         name: "Variants".to_string(),
         description: None,
@@ -1073,6 +1182,7 @@ fn aggregate_reads_keep_encounter_and_participant_rows_in_one_snapshot()
 fn fixture(name: &str) -> crate::LocalStateResult<TestStore> {
     let store = TestStore::open(temp_path(name))?;
     store.encounters().create(NewEncounter {
+        tags: vec![],
         slug: "test".into(),
         name: "Test".into(),
         description: None,
@@ -1508,6 +1618,7 @@ fn spell_resource_writes_roll_back_and_survive_reopening() -> Result<(), Box<dyn
     let store = TestStore::open(&path)?;
     let encounters = store.encounters();
     encounters.create(NewEncounter {
+        tags: vec![],
         slug: "casting".into(),
         name: "Casting".into(),
         description: None,
@@ -1563,6 +1674,7 @@ fn spell_expenditure_marker_survives_reopen_and_rejects_stale_restore()
     let path = temp_path("spell-markers");
     let store = TestStore::open(&path)?;
     store.encounters().create(NewEncounter {
+        tags: vec![],
         slug: "markers".into(),
         name: "Markers".into(),
         description: None,

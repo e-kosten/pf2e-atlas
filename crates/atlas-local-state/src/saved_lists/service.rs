@@ -1,3 +1,4 @@
+use crate::normalize_saved_tags;
 use std::collections::BTreeSet;
 
 use super::model::{
@@ -42,7 +43,7 @@ impl SavedListsWrite<'_> {
         crate::atomic_action::run(self.connection, || {
             validate_slug(&list.slug)?;
             let list = NewSavedList {
-                tags: normalize_tags(list.tags),
+                tags: normalize_saved_tags(list.tags),
                 ..list
             };
             let transaction = self.connection;
@@ -86,7 +87,7 @@ impl SavedListsWrite<'_> {
                 return Ok(None);
             };
             let list = UpdateSavedList {
-                tags: list.tags.map(normalize_tags).filter(|tags| {
+                tags: list.tags.map(normalize_saved_tags).filter(|tags| {
                     tags.iter().collect::<BTreeSet<_>>()
                         != current.tags.iter().collect::<BTreeSet<_>>()
                 }),
@@ -113,7 +114,7 @@ impl SavedListsWrite<'_> {
             validate_slug(&import.slug)?;
             validate_import_items(&import.items)?;
             let import = ImportSavedList {
-                tags: normalize_tags(import.tags),
+                tags: normalize_saved_tags(import.tags),
                 ..import
             };
             let transaction = self.connection;
@@ -225,23 +226,6 @@ fn validate_import_items(items: &[super::model::ImportSavedListItem]) -> LocalSt
         }
     }
     Ok(())
-}
-
-fn normalize_tags(tags: Vec<String>) -> Vec<String> {
-    let mut seen = BTreeSet::new();
-    let mut normalized = Vec::new();
-    for tag in tags {
-        let tag = tag.trim();
-        if tag.is_empty() {
-            continue;
-        }
-        let key = tag.to_lowercase();
-        if seen.insert(key) {
-            normalized.push(tag.to_string());
-        }
-    }
-    normalized.sort_by_key(|tag| tag.to_lowercase());
-    normalized
 }
 
 impl<'a> SavedListsRead<'a> {

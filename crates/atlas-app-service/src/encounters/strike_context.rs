@@ -144,6 +144,7 @@ mod tests {
         let encounter = fixture
             .worker
             .create_encounter(CreateEncounterRequest {
+                tags: vec![],
                 name: "Strike checks".into(),
                 description: None,
                 note: None,

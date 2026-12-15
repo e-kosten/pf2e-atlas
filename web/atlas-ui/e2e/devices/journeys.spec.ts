@@ -395,10 +395,15 @@ test("both list creation forms accept Unicode display names and use their return
     );
     await activate(dialog.getByRole("button", { name: "New list", exact: true }), info);
     await dialog.getByRole("textbox", { name: "New list name" }).fill("海");
+    const tags = dialog.getByRole("combobox", { name: "Tags" });
+    await tags.fill("航海");
+    await tags.press("Enter");
+    await tags.press("Escape");
     const second = createResponse();
     await activate(dialog.getByRole("button", { name: "Create & add" }), info);
     const { list: recordList } = await (await second).json();
     created.push(recordList.list_key);
+    expect(recordList.tags).toEqual(["航海"]);
     expect(directoryList.slug).not.toBe(recordList.slug);
     await expect(dialog).toBeHidden();
     const saved = await (
@@ -2241,6 +2246,7 @@ test(
         ).ok(),
       ).toBeTruthy();
       await page.reload();
+      await page.getByRole("textbox", { name: "Search encounters" }).fill(name);
       const turn = "Round 1 · Meris’s turn";
       await expect(row).toContainText(turn);
       const menu = row.getByRole("button", { name: `More actions for ${name}` });
@@ -2449,6 +2455,9 @@ test("create-and-add keeps the footer aligned and keyboard actions reachable", a
       // contexts exercise these same controls with actual taps below.
       if (!info.project.use.hasTouch) {
         await name.press("Tab");
+        const tags = dialog.getByRole("combobox", { name: "Tags" });
+        await expect(tags).toBeFocused();
+        await tags.press("Tab");
         if (kind === "list") {
           const disclosure = dialog.getByRole("button", { name: "Add a note" });
           await expect(disclosure).toBeFocused();
@@ -2489,12 +2498,8 @@ test("create-and-add keeps the footer aligned and keyboard actions reachable", a
       );
       await expect(name).toHaveValue("Retained destination idea");
       await activate(cancel, info);
-      if (kind === "list") {
-        await expect(
-          dialog.getByRole("button", { name: "Keep editing" }),
-        ).toBeFocused();
-        await activate(dialog.getByRole("button", { name: "Discard" }), info);
-      }
+      await expect(dialog.getByRole("button", { name: "Keep editing" })).toBeFocused();
+      await activate(dialog.getByRole("button", { name: "Discard" }), info);
       await expect(dialog).toBeHidden();
       await expect(trigger).toBeFocused();
     }

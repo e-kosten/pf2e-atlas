@@ -8,6 +8,7 @@ type Confirmation = {
   okText: string;
   onConfirm: () => void | Promise<unknown>;
   title: string;
+  afterClose?: () => void;
 };
 export function useConfirmDangerAction() {
   const [request, setRequest] = useState<Confirmation | null>(null);
@@ -62,7 +63,8 @@ export function useConfirmDangerAction() {
             requestAnimationFrame(() => cancel.current?.focus({ preventScroll: true }));
         }}
         afterClose={() => {
-          if (opener.current?.isConnected)
+          if (request.afterClose) request.afterClose();
+          else if (opener.current?.isConnected)
             opener.current.focus({ preventScroll: true });
           setRequest(null);
         }}

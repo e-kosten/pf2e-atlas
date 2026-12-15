@@ -41,7 +41,7 @@ transaction.
 ### Release schema and migration admission
 
 Fresh workspaces apply the frozen schema 42 baseline and subsequent migrations
-through schema 56. Schema 42 is the minimum direct upgrade. The schema 42 checksum
+through schema 57. Schema 42 is the minimum direct upgrade. The schema 42 checksum
 still binds the original domain SQL and the retired cutover inputs, including
 the schema 41 ledger fingerprint and bridge identity. Earlier builds can
 upgrade an older workspace to schema 42.
@@ -182,6 +182,13 @@ capture/resolver identities, live sets and component digests grow with corpus si
 model memory and observed process RSS remain separate measurements.
 
 ## Saved-domain integrity
+
+Schema 57 adds `encounter_tags` keyed by parent ID and label. Reads and writes
+resolve an owned encounter, and parent deletion cascades. Existing encounters
+start untagged. Labels are live metadata, so restoring a turn cannot undo a tag
+edit. Lists keep their existing storage. Both domains trim labels, ignore blanks
+and preserve the first spelling of each case-insensitive match on one item.
+Suggestions combine saved spellings across items without assigning a global identity.
 
 The encounter root has one checked archive flag. Only an explicit archive or restore
 edit changes membership during play. Schema 51 maps the former Archived phase to
@@ -330,6 +337,8 @@ and the receipt in one transaction. The receipt binds the request ID and
 normalized intent digest to the original encounter key. It survives deletion
 so confirming a lost response cannot recreate an encounter. An encounter copy
 has an independent creation history. The migration adds an empty table.
+Creation with tags binds the normalized nonempty label set to the intent.
+An empty set retains the original digest so pre-upgrade retries still match.
 
 ### Inline Markdown and custom turns
 
@@ -357,8 +366,10 @@ validates the archive and applies it to an empty saved state in one transaction
 on a current-schema workspace. Generated reference data and the SQLite
 migration backup have their own storage lifecycles.
 
-Archive versions advance independently of the database schema. Backups containing
-current-format encounters use `7.0`. Without those encounters, capture emits
+Archive versions advance independently of the database schema. A backup with
+at least one tagged encounter uses `8.0`. Other current-format encounters use
+`7.0`. Capture before schema 57 reads encounters without labels. Without
+current-format encounters, capture emits
 `6.0` for encounter creation receipts, including deleted encounters, and
 `5.0` for original Pathbuilder exports or their versioned receipt history.
 Backups that carry complete imports contain the original JSON, including
@@ -374,8 +385,10 @@ membership as a boolean. Readers import historical standalone v1/v2 and workspac
 archives through 6.x by translating their saved phase. Historical standalone
 exports with adjustment state or history required version 2.
 
-All new standalone encounter exports use version 4, including exports created
-without reference data. Version 4 permits content hashes for records linked
+Standalone encounter exports use version 5 when tagged and version 4 otherwise,
+including exports without reference data. Store tags on the document or recovery
+entry alongside the snapshot. Omit the field for untagged entries and reject
+it in earlier formats. Versions 4 and 5 permit content hashes for records linked
 only from encounter or participant notes in the current encounter or its frozen
 outgoing turn. Import still accepts versions 1–3 under their original rules,
 which permit only participant record hashes.

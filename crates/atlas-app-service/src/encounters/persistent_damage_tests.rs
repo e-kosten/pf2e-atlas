@@ -9,6 +9,7 @@ fn fixture() -> (FixtureWorker, String, String) {
     let key = f
         .worker
         .create_encounter(CreateEncounterRequest {
+            tags: vec![],
             name: "Persistent damage".into(),
             description: None,
             note: None,
@@ -522,6 +523,7 @@ fn source_petrified_fixture(
     let key = f
         .worker
         .create_encounter(CreateEncounterRequest {
+            tags: vec![],
             name: "Source Petrified".into(),
             description: None,
             note: None,

@@ -18,8 +18,7 @@ import {
   canonicalRouteSearch,
   characterAbilitySearch,
   type CharacterAbilityView,
-  type ListIndexInput,
-  type EncounterIndexInput,
+  type DirectoryInput,
 } from "./routeSearch";
 
 export type RecordPageInput = ReadingViewInput &
@@ -163,21 +162,24 @@ export function definitionDestination(input: { definitionKey: string }) {
         search: canonicalRouteSearch("definition", {}),
       });
 }
-export function listsDestination(input: ListIndexInput = {}) {
+function directoryParams(input: DirectoryInput) {
+  return {
+    q: input.query,
+    tag: input.include,
+    exclude_tag: input.exclude,
+    view: input.view,
+  };
+}
+export function listsDestination(input: DirectoryInput = {}) {
   return linkOptions({
     to: "/lists",
-    search: canonicalRouteSearch("lists", {
-      q: input.query,
-      tag: input.include,
-      exclude_tag: input.exclude,
-      include_archived: input.includeArchived ? "true" : undefined,
-    }),
+    search: canonicalRouteSearch("lists", directoryParams(input)),
   });
 }
-export function encountersDestination(input: EncounterIndexInput = {}) {
+export function encountersDestination(input: DirectoryInput = {}) {
   return linkOptions({
     to: "/encounters",
-    search: canonicalRouteSearch("encounters", { view: input.view }),
+    search: canonicalRouteSearch("encounters", directoryParams(input)),
   });
 }
 export function listEditDestination(input: { slug: string }) {

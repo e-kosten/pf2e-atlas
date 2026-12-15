@@ -42,6 +42,7 @@ pub(super) struct ParticipantPresentation {
 pub(super) fn encounter_detail_view(
     retrieval: &mut atlas_search::AtlasRetrievalService,
     encounter: Encounter,
+    tags: Vec<String>,
     participants: Vec<EncounterParticipant>,
     scope: &EncounterReadDetail,
 ) -> AppServiceResult<EncounterDetailView> {
@@ -86,6 +87,7 @@ pub(super) fn encounter_detail_view(
     }
     let mut view = encounter_detail_from_records(
         encounter,
+        tags,
         participants,
         artifact_generation,
         records_by_key,
@@ -103,6 +105,7 @@ pub(super) fn encounter_detail_view(
 
 pub(super) fn encounter_detail_from_records(
     encounter: Encounter,
+    tags: Vec<String>,
     participants: Vec<EncounterParticipant>,
     artifact_generation: Option<String>,
     records_by_key: BTreeMap<String, super::hydration::PreparedParticipantRecord>,
@@ -130,7 +133,12 @@ pub(super) fn encounter_detail_from_records(
         difficulty,
         revision: encounter.revision,
         artifact_generation,
-        encounter: encounter_summary(encounter, participant_count, current_turn_participant_name),
+        encounter: encounter_summary(
+            encounter,
+            tags,
+            participant_count,
+            current_turn_participant_name,
+        ),
         note,
         current_turn_participant_key: current_turn_participant_key.clone(),
         participants: participants
@@ -164,10 +172,12 @@ pub(super) fn encounter_detail_from_records(
 
 pub(super) fn encounter_summary(
     encounter: Encounter,
+    tags: Vec<String>,
     participant_count: u32,
     current_turn_participant_name: Option<String>,
 ) -> EncounterSummaryView {
     EncounterSummaryView {
+        tags,
         round_duration_seconds: encounter.round_duration_seconds,
         encounter_key: encounter.encounter_key,
         slug: encounter.slug,

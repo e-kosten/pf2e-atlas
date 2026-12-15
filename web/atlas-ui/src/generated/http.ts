@@ -2891,12 +2891,14 @@ export interface CreateEncounterRequest {
   name: string;
   /** @nullable */
   note?: string | null;
+  tags?: string[];
 }
 
 export interface CreateEncounterWithAdditionRequest {
   addition: AddEncounterRecordParticipantRequest;
   expected_artifact_generation: string;
   name: string;
+  tags?: string[];
 }
 
 export interface PartyMemberInput {
@@ -3885,6 +3887,7 @@ export interface EncounterSummaryView {
   round_duration_seconds: number;
   round_number: number;
   slug: string;
+  tags: string[];
   updated_at: string;
 }
 
@@ -4889,6 +4892,7 @@ export interface EncounterSettingsMetadataView {
   name: string;
   round_duration_seconds: number;
   slug: string;
+  tags: string[];
   updated_at: string;
 }
 
@@ -8503,6 +8507,7 @@ export interface UpdateEncounterRequest {
   note?: FieldEditOptionString;
   round_duration_seconds?: FieldEditI64;
   slug?: FieldEditString;
+  tags?: FieldEditVecString;
 }
 
 export interface UpdatePartyRequest {

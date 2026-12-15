@@ -36,6 +36,7 @@ fn addressed_condition_formula_includes_the_creatures_authored_condition_value()
     let encounter = f
         .worker
         .create_encounter(CreateEncounterRequest {
+            tags: vec![],
             name: "Authored condition formula".into(),
             description: None,
             note: None,
@@ -156,6 +157,7 @@ fn selected_reference_preserves_local_documents_and_composes_current_participant
     let encounter = f
         .worker
         .create_encounter(CreateEncounterRequest {
+            tags: vec![],
             name: "Selected references".into(),
             description: None,
             note: None,
@@ -471,6 +473,7 @@ fn restarted_encounter_reference_requires_reload_when_only_full_build_context_ch
     let encounter = a
         .worker
         .create_encounter(CreateEncounterRequest {
+            tags: vec![],
             name: "Generation recovery".into(),
             description: None,
             note: None,
@@ -649,6 +652,7 @@ fn contextual_reference_uses_current_actor_level_and_effective_condition_value()
     let encounter = f
         .worker
         .create_encounter(CreateEncounterRequest {
+            tags: vec![],
             name: "Context formulas".into(),
             description: None,
             note: None,
@@ -1052,6 +1056,7 @@ fn inline_dcs_follow_the_checked_participant_and_preserve_authored_checks() {
     let encounter = f
         .worker
         .create_encounter(CreateEncounterRequest {
+            tags: vec![],
             name: "Inline DCs".into(),
             description: None,
             note: None,

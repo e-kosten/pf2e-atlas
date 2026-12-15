@@ -18,18 +18,42 @@ use std::{
     io::{Read, Write},
 };
 
-const ARCHIVE_MEMBERSHIP_VERSION: u32 = 3;
-const NOTE_FINGERPRINT_VERSION: u32 = 4;
-const CURRENT_VERSION: u32 = NOTE_FINGERPRINT_VERSION;
 const LEGACY_VERSION: u32 = 1;
 const ADJUSTMENT_VERSION: u32 = 2;
+const ARCHIVE_MEMBERSHIP_VERSION: u32 = 3;
+const NOTE_FINGERPRINT_VERSION: u32 = 4;
+const TAG_VERSION: u32 = 5;
 const BYTE_LIMIT: usize = 64 * 1024 * 1024;
 const ENTRY_LIMIT: usize = 100_000;
+
+fn export_version(tags: &[String]) -> u32 {
+    if tags.is_empty() {
+        NOTE_FINGERPRINT_VERSION
+    } else {
+        TAG_VERSION
+    }
+}
+
+/// An omitted field denotes an untagged encounter. Present arrays are nonempty
+/// so that an older file version cannot silently carry the newer field.
+fn read_tags<'de, D: serde::Deserializer<'de>>(input: D) -> Result<Vec<String>, D::Error> {
+    let tags = Vec::<String>::deserialize(input)?;
+    if tags.is_empty() {
+        return Err(de::Error::custom("omit empty encounter tags"));
+    }
+    Ok(tags)
+}
 
 #[derive(Debug, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct EncounterDocument {
     version: u32,
+    #[serde(
+        default,
+        skip_serializing_if = "Vec::is_empty",
+        deserialize_with = "read_tags"
+    )]
+    tags: Vec<String>,
     snapshot: ArchiveSnapshot,
     baselines: Vec<Baseline>,
     pending: Vec<SavedPendingConsequence>,

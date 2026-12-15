@@ -32,9 +32,22 @@ impl EncounterDocument {
                 | ADJUSTMENT_VERSION
                 | ARCHIVE_MEMBERSHIP_VERSION
                 | NOTE_FINGERPRINT_VERSION
+                | TAG_VERSION
         ) || (self.version == LEGACY_VERSION && self.requires_adjustment_support())
         {
             return Err(invalid("unsupported encounter file version"));
+        }
+        let tagged = !self.tags.is_empty();
+        if tagged != (self.version == TAG_VERSION) {
+            return Err(invalid("encounter tags disagree with file version"));
+        }
+        let mut labels = BTreeSet::new();
+        if self
+            .tags
+            .iter()
+            .any(|tag| tag.is_empty() || tag != tag.trim() || !labels.insert(tag.to_lowercase()))
+        {
+            return Err(invalid("invalid or duplicate encounter tag"));
         }
         self.require_membership_shape(self.version < ARCHIVE_MEMBERSHIP_VERSION)?;
         let root = &self.snapshot.encounter;
@@ -178,7 +191,7 @@ impl EncounterDocument {
             return Err(invalid("participant and boundary keys must be nonempty"));
         }
         self.normalize_membership();
-        self.version = CURRENT_VERSION;
+        self.version = export_version(&self.tags);
         Ok(ids)
     }
 }

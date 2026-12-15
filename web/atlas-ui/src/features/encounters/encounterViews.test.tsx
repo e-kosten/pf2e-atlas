@@ -42,6 +42,7 @@ import { encounterDestination } from "../../app/destinations";
 import { navigateDestination } from "../../app/navigation";
 
 import { EncounterIndexView } from "./EncounterIndexView";
+import { useEncounterQuery } from "./useEncounterQuery";
 import { EditEncounterForm } from "./EncounterModals";
 import { parseSearchParams, selectedNavigation } from "../../app/urlState";
 import { atlasRouter } from "../../app/router";
@@ -83,6 +84,7 @@ const apiMocks = vi.hoisted(() => ({
   previewEncounterCondition: vi.fn(),
   getEncounterConditionConsequences: vi.fn(),
   encounterCastingReminders: vi.fn(),
+  getSavedLists: vi.fn(),
   getEncounters: vi.fn(),
   getPartyRosters: vi.fn(),
   getRecordDetail: vi.fn(),
@@ -126,6 +128,7 @@ vi.mock("../../api/atlasApi", async (importOriginal) => ({
   previewEncounterConditionUpdate: apiMocks.previewEncounterCondition,
   getEncounterConditionConsequences: apiMocks.getEncounterConditionConsequences,
   encounterCastingReminders: apiMocks.encounterCastingReminders,
+  getSavedLists: apiMocks.getSavedLists,
   getEncounters: apiMocks.getEncounters,
   getPartyRosters: apiMocks.getPartyRosters,
   getRecordDetail: apiMocks.getRecordDetail,
@@ -370,6 +373,7 @@ describe("encounter views", () => {
     );
     vi.spyOn(Grid, "useBreakpoint").mockReturnValue({ md: true, xl: true });
     history.replaceState(null, "", "/encounters");
+    apiMocks.getSavedLists.mockResolvedValue({ lists: [] });
     apiMocks.getEncounters.mockResolvedValue(encounterIndexFixture());
     setEncounterDetail(encounterDetailFixture());
     apiMocks.getEncounterConditionConsequences.mockResolvedValue([]);
@@ -656,6 +660,52 @@ describe("encounter views", () => {
     expect(apiMocks.getEncounterSettings).toHaveBeenCalledTimes(3);
     expect(apiMocks.getEncounter).not.toHaveBeenCalled();
   });
+
+  it.each(["ambush", "encounter_ambush"])(
+    "supersedes a pending route read for %s when archiving from another page",
+    async (slug) => {
+      const stale = deferred<EncounterDetailViewDto>();
+      const before = encounterDetailFixture();
+      const saved = {
+        ...before,
+        revision: before.revision + 1,
+        encounter: { ...before.encounter, archived: true },
+      };
+      const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+      apiMocks.getEncounter.mockReturnValueOnce(stale.promise);
+      apiMocks.updateEncounter.mockImplementationOnce(async () => {
+        setEncounterDetail(saved);
+        return { encounter_key: saved.encounter.encounter_key };
+      });
+      function Opening() {
+        const detail = useEncounterQuery(slug);
+        return (
+          <output>
+            {detail.data?.encounter.archived ? "Archived snapshot" : "Opening"}
+          </output>
+        );
+      }
+      render(
+        <>
+          <Opening />
+          <EncounterIndexView route={{}} />
+        </>,
+        { wrapper: queryClientWrapper(client) },
+      );
+      fireEvent.click(
+        await screen.findByRole("button", { name: "More actions for Ambush" }),
+      );
+      fireEvent.click(
+        await screen.findByRole("menuitem", { name: "Archive encounter" }),
+      );
+      expect(await screen.findByText("Archived snapshot")).toBeVisible();
+      await act(async () => stale.resolve(before));
+      expect(client.getQueryData(["encounter", saved.encounter.encounter_key])).toEqual(
+        saved,
+      );
+      expect(apiMocks.getEncounter).toHaveBeenCalledTimes(2);
+    },
+  );
 
   it("recovers an index archive with a lost write response using only a fresh read", async () => {
     const index = encounterIndexFixture();
@@ -3904,6 +3954,7 @@ function encounterIndexFixture(): EncounterIndexViewDto {
     encounters: [
       {
         encounter_key: "encounter_ambush",
+        tags: [],
         slug: "ambush",
         name: "Ambush",
         description: "Road fight",
@@ -3916,6 +3967,7 @@ function encounterIndexFixture(): EncounterIndexViewDto {
       },
       {
         encounter_key: "encounter_old",
+        tags: [],
         slug: "old-fight",
         name: "Old Fight",
         archived: true,

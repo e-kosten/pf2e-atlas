@@ -1324,6 +1324,7 @@ fn incompatible_supplied_source_preserves_published_reference_and_saved_state() 
         .unwrap()
         .encounters()
         .create(NewEncounter {
+            tags: vec![],
             slug: "keep-encounter".into(),
             name: "Keep encounter".into(),
             description: None,
@@ -1452,6 +1453,7 @@ fn explicit_setup_replaces_prior_model_and_preserves_saved_state() {
     let encounter = state
         .encounters()
         .create(NewEncounter {
+            tags: vec![],
             slug: "keep-upgrade".into(),
             name: "Active encounter".into(),
             description: None,
