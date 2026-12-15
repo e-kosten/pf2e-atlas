@@ -184,7 +184,11 @@ united companions. Open Progression for the full clause and its qualifications.
 In **Advanced → Relationships**, **Progression from** finds records downstream
 of a starting record. Choose which connections to follow.
 
-- **Prerequisites** follows exact named-record requirements.
+- **Prerequisites** follows named records and verified class selections.
+  Starting from Ruffian finds Brutal Beating, Vicious Debilitations and
+  Ambushing Knockdown. A selection can be one alternative in a larger
+  requirement. A mention alone adds no match. Existing saved searches
+  include these selections after the reference refresh.
 - **Offers** follows options you can choose. Wrestler Dedication offers Combat
   Grab at level 4. Combat Grab has printed level 2 for the Search Level filter.
   Ancestries and versatile heritages offer feats from their verified feat pools.

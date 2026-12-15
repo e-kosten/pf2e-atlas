@@ -57,6 +57,15 @@ grant separately. Inspect both acquisition contexts for every changed
 qualification. Check for distinct branch passages and compare award counts
 and evidence in both directions, including repeated grants to the same target.
 
+Pass the prior report path in `ATLAS_AUDIT_BASELINE` for comparison. Check
+the same source pin, seed count and occurrence coverage. Compare default
+and full access pages for identical routes, order, levels, companion
+options and pagination. Full evidence must preserve standalone trees and
+match paths. Check response size, SQL counts and source decodes in both
+modes. For class selections, compare subject keys, referenced options and
+Search pairs separately. A new prerequisite match can come from a verified
+selection without introducing a direct record edge in Graph.
+
 For a preparation recipe change, compare an upgraded private copy with a
 fresh preparation at the same source pin. Compare records by key and edges
 by source and target keys, field, ordinal and occurrence. Local SQLite IDs
@@ -65,9 +74,8 @@ source witnesses. Account for merged witnesses, distinct repeat awards and
 changes to pool membership in both directions, including Search. Check
 saved entities, interrupted preparation and retry before refreshing a preview.
 
-Set `ATLAS_AUDIT_BASELINE` to a prior report from the same generation and
-report format to check for lost occurrences, policies, readings and conditions. Use separate output
-paths for the two runs. Inspect the exact routes behind changes in predicate
+Use separate output paths for the two reports. Within one generation the
+audit compares occurrence IDs as well as source witnesses. Inspect the exact routes behind changes in predicate
 families, runtime automation and unconfirmed remainders. Inspect `details`
 by occurrence and surface for differences in printed and offered levels,
 selector identity, notes and source navigation. An opt-in reverse ancestry

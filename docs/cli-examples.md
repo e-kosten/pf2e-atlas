@@ -203,6 +203,7 @@ atlas record progression 'Medic Dedication'
 atlas record progression 'Battle Medicine' --direction required-by --json
 atlas record progression 'Medic Dedication' --direction prerequisites
 atlas record progression 'Medic Dedication' --direction pool --pool archetype-feats
+atlas record progression 'Wrestler Dedication' --direction pool --pool archetype-feats --json --include-entry-requirements
 atlas record progression 'Elven Lore' --direction available-through
 atlas record progression Dwarf --direction outgoing-connections
 atlas record progression 'Battle Medicine' --direction incoming-connections --json
@@ -223,6 +224,14 @@ extra requirements for the stated route. For example, Inventor Dedication grants
 Inventor with its usual prerequisite waived, and Raging Intimidation shows when
 it grants Intimidating Glare. Open the destination's prerequisite read for its full
 normal requirement tree.
+
+For JSON access rows, the default `requirements.kind` is `omitted`. Add
+`--include-entry-requirements` to overview, pool or available-through reads
+to get the displayed record’s ordinary tree and matching paths alongside
+the route answer. On a reverse page this is the provider’s tree. The
+`included` result can have an empty `tree` or no matching witnesses.
+Pool entries are under `page.entries`, including ancestry pools. Follow
+`next_args` to retain the detail setting and generation.
 
 In JSON, inspect each entry’s `routes` array. Use each occurrence’s `id`
 to distinguish offers within the returned reference generation. Read
@@ -299,7 +308,8 @@ atlas search --where 'progression_from("feats-srd:wYerMk6F1RZb0Fwt", ["prerequis
 connection types (`prerequisites`, `offers`, `grants`, `required_dedications`),
 and a depth (`direct`, `any_depth`, or `indirect`). Each step can use any
 of the selected types. The indirect mode matches records whose shortest path
-under those types takes at least two steps.
+under those types takes at least two steps. Prerequisites includes a verified
+class selection as one step from the selected option.
 
 Use `feat.casting_prerequisites` to find authored casting requirements.
 Match the exact spell key and its access route in one condition. The

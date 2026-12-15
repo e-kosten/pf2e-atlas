@@ -359,8 +359,15 @@ reference can serve reads. It preserves saved work and reuses compatible text
 and embeddings. Ordinary relationships retain their authored references and
 declared grant evidence.
 
-Progression recipe `record-progression/v11` stores class selector exclusions
-in the existing access mechanism. A v10 workspace requires source preparation
+Progression recipe `record-progression/v12` prepares each checked class
+selection as a typed subject with its referenced option and occurrence path.
+It retains v11 class selector exclusions. Existing class selection keys and
+record links retain their meaning. Newly classified selections have their
+own subjects. Search follows verified selections under Prerequisites, so
+saved searches can return more matches without changes to the saved filter.
+The catalog and workspace schema stay at their existing versions.
+
+A v11 workspace requires source preparation
 with compatible PF2e inputs. Run `atlas setup --check` to inspect the plan,
 then `atlas setup` to refresh. This can take several minutes. Compatible
 passages and embeddings are reusable. The workspace schema and saved entity
