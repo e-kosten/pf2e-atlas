@@ -238,7 +238,7 @@ export function graphContents(graph: GraphModel): GraphContents {
   return { items, relations, drawnWitnesses: graph.drawnWitnesses };
 }
 
-function connectorKey(source: string, target: string, reference = false) {
+export function connectorKey(source: string, target: string, reference = false) {
   return JSON.stringify([reference ? "reference" : "direct", source, target]);
 }
 

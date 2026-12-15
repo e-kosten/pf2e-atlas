@@ -1295,6 +1295,29 @@ test("keeps focus on a painted prerequisite row while its inspected relationship
   }
 });
 
+test("keeps keyboard focus when Show draws a referenced spell", async ({ page }) => {
+  await page.goto(
+    `/records/${INTERWEAVE_DISPEL}?record_view=explore&record_tab=progression&record_progression_view=graph`,
+  );
+  await page
+    .locator(".progression-graph__viewport")
+    .getByRole("button", { name: "Dispel Magic in your spell repertoire", exact: true })
+    .press("Enter");
+  const references = graphEntry(page).getByRole("region", {
+    name: "Referenced record",
+    exact: true,
+  });
+  await references
+    .getByRole("button", { name: "Show Dispel Magic in graph", exact: true })
+    .press("Enter");
+  await expect(
+    references.getByRole("button", {
+      name: "Follow Dispel Magic in graph",
+      exact: true,
+    }),
+  ).toBeFocused();
+});
+
 test("keeps focus on a referenced record’s Follow button while its details load", async ({
   page,
 }) => {

@@ -1175,15 +1175,14 @@ fn finish_requirement_nodes(
 ) {
     while stack.len() > depth {
         let Some(node) = stack.pop() else { break };
-        if let Some(parent) = stack.last_mut() {
-            match &mut parent.body {
+        let siblings = match stack.last_mut().map(|parent| &mut parent.body) {
+            Some(
                 ProgressionRequirementBody::AllOf { children }
-                | ProgressionRequirementBody::AnyOf { children } => children.push(node),
-                _ => unreachable!("the expression visitor only descends into groups"),
-            }
-        } else {
-            roots.push(node);
-        }
+                | ProgressionRequirementBody::AnyOf { children },
+            ) => children,
+            _ => &mut *roots,
+        };
+        siblings.push(node);
     }
 }
 

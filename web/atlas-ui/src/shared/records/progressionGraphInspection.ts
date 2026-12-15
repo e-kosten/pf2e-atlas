@@ -5,6 +5,7 @@ import type {
   RecordNavigationView,
 } from "../../generated/atlas";
 import {
+  connectorKey,
   directPrerequisitePeers,
   graphItemId,
   graphSubject,
@@ -341,14 +342,10 @@ export function inspectorRowNode(row: InspectorRow, direction: GraphDirection) {
 
 export function inspectorRowKey(row: InspectorRow) {
   if (!("choice" in row)) return row.id;
-  // Keep the mounted reference row and focus when its detailed read arrives.
-  // The route still has its own identity for selection and expansion.
-  if (
-    row.connector &&
-    row.choice.kind === "access" &&
-    row.choice.route.kind === "reference"
-  )
-    return row.connector;
+  // References have one row per directed pair. Its focus must survive both
+  // drawing the connector and resolving the detail behind a painted reference.
+  if (row.choice.kind === "access" && row.choice.route.kind === "reference")
+    return connectorKey(row.choice.source, row.choice.target, true);
   return row.choice.id;
 }
 
