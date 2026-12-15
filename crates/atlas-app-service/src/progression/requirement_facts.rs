@@ -13,68 +13,7 @@ use atlas_record::progression::{
     SelectionRequirement,
 };
 
-/// Only qualified class-feature links need the original text span. Resolve
-/// those fields together for the selected page, including grouped options.
-#[derive(Default)]
-pub(super) struct QualifiedClauses(
-    std::collections::BTreeMap<atlas_domain::RecordKey, std::collections::BTreeMap<String, String>>,
-);
-
-impl QualifiedClauses {
-    pub(super) fn load(
-        reader: &atlas_search::AtlasRetrievalService,
-        records: &std::collections::BTreeMap<
-            atlas_domain::RecordKey,
-            atlas_record::progression::ProgressionRecord,
-        >,
-    ) -> crate::AppServiceResult<Self> {
-        let mut fields = Vec::new();
-        for record in records.values() {
-            for (i, clause) in record.requirements.iter().enumerate() {
-                let mut needs_span = false;
-                clause.visit_nodes(i, |node,_,_,_| {
-                    needs_span |= matches!(node, PrerequisiteExpression::Record {
-                        record_key, evidence: atlas_record::progression::PrerequisiteEvidence::QualifiedTitle, text_range: Some(_), ..
-                    } if record_key.pack().as_str()=="classfeatures");
-                });
-                if needs_span {
-                    fields.push(clause.locator.clone());
-                }
-            }
-        }
-        let mut clauses = Self::default();
-        for batch in fields.chunks(256) {
-            for field in reader.read_content(batch)?.fields {
-                if field.locator.owners.is_empty()
-                    && let Some(html) = field.html
-                    && let Ok(text) = atlas_record::source_content::prepared_plain_text(&html)
-                {
-                    clauses
-                        .0
-                        .entry(field.locator.record)
-                        .or_default()
-                        .insert(field.locator.field, text);
-                }
-            }
-        }
-        Ok(clauses)
-    }
-
-    pub(super) fn text(
-        &self,
-        locator: &atlas_record::source_content::SourceContentLocator,
-    ) -> Option<&str> {
-        self.0
-            .get(&locator.record)?
-            .get(&locator.field)
-            .map(String::as_str)
-    }
-}
-
-pub(super) fn body(
-    expression: &PrerequisiteExpression,
-    clause: Option<&str>,
-) -> ProgressionRequirementBody {
+pub(super) fn body(expression: &PrerequisiteExpression) -> ProgressionRequirementBody {
     use PrerequisiteExpression as Source;
     use ProgressionRequirementBody as View;
     use atlas_app_model::ProgressionRecordQualification as Qualification;
@@ -92,24 +31,8 @@ pub(super) fn body(
             ..
         } => View::Record {
             qualification: match evidence {
-                // These producers resolve a named identity. Extra conditions
-                // (a cleric's font, for example) have separate sibling leaves.
-                QualifiedTitle
-                    if matches!(
-                        record_key.pack().as_str(),
-                        "feats-srd" | "classes" | "heritages"
-                    ) =>
-                {
+                atlas_record::progression::PrerequisiteEvidence::QualifiedIdentity => {
                     Qualification::QualifiedIdentity
-                }
-                QualifiedTitle
-                    if clause.is_some_and(|text| {
-                        atlas_record::progression::access::qualification::is_muse_requirement(
-                            expression, text,
-                        )
-                    }) =>
-                {
-                    Qualification::Muse
                 }
                 QualifiedTitle => Qualification::Other,
                 _ => Qualification::Plain,
@@ -235,8 +158,8 @@ fn qualified_subject(subject: &QualifiedProficiencySubject) -> Option<Progressio
 }
 fn condition(condition: &BuildCondition) -> Option<ProgressionConditionView> {
     use BuildCondition as Source;
-    use ProgressionConditionView as View;
-    Some(match condition {
+    use atlas_app_model::ProgressionProjectedCondition as View;
+    Some(ProgressionConditionView::Projected(match condition {
         Source::QualifiedProficiency { subject, minimum } => View::QualifiedProficiency {
             subject: qualified_subject(subject)?,
             minimum: *minimum,
@@ -355,12 +278,8 @@ fn condition(condition: &BuildCondition) -> Option<ProgressionConditionView> {
             DivineRequirement::NeitherSanctification => View::NeitherSanctification {},
         },
         Source::Fact(requirement) => match requirement {
-            BuildFact::UnarmedAttack { scope, any_of } => View::UnarmedAttack {
-                scope: *scope,
-                any_of: any_of.clone(),
-            },
-            BuildFact::PoisonStrikeFromNagajiHeritageOrFeat => {
-                View::PoisonStrikeFromNagajiHeritageOrFeat {}
+            BuildFact::Capability(fact) => {
+                return Some(ProgressionConditionView::Capability(fact.clone()));
             }
             BuildFact::WerecreatureAnimalSizeExcept { excluded } => {
                 View::WerecreatureAnimalSizeExcept {
@@ -370,44 +289,12 @@ fn condition(condition: &BuildCondition) -> Option<ProgressionConditionView> {
             BuildFact::WerecreatureAnimalSpeed { movement } => View::WerecreatureAnimalSpeed {
                 movement: movement_view(*movement),
             },
-            BuildFact::WerecreatureAnimalLandSpeedOnly => View::WerecreatureAnimalLandSpeedOnly {},
-            BuildFact::PermanentWings => View::PermanentWings {},
-            BuildFact::LacksDiseaseAndPoisonImmunity => View::LacksDiseaseAndPoisonImmunity {},
             BuildFact::LacksTraits { traits } => View::LacksTraits {
                 traits: traits.iter().map(ToString::to_string).collect(),
             },
             BuildFact::LacksAction { action } => View::LacksAction {
                 action: action.to_string(),
             },
-            BuildFact::SpeakWithAnimalType => View::SpeakWithAnimalType {},
-            BuildFact::AdvancedAlchemy => View::AdvancedAlchemy {},
-            BuildFact::RageDamageTypeChangesWithInstinct => {
-                View::RageDamageTypeChangesWithInstinct {}
-            }
-            BuildFact::ChampionReaction { effect } => View::ChampionReaction { effect: *effect },
-            BuildFact::DeityFavoredWeaponIsSimpleOrUnarmed => {
-                View::DeityFavoredWeaponIsSimpleOrUnarmed {}
-            }
-            BuildFact::DeityFavoredWeaponProficiency { minimum } => {
-                View::DeityFavoredWeaponProficiency { minimum: *minimum }
-            }
-            BuildFact::DeityDivineSkillProficiency { minimum } => {
-                View::DeityDivineSkillProficiency { minimum: *minimum }
-            }
-            BuildFact::WorshipsPsychopompUsher => View::WorshipsPsychopompUsher {},
-            BuildFact::InitialDeedDrawsWeapon => View::InitialDeedDrawsWeapon {},
-            BuildFact::InitialInnovationModification => View::InitialInnovationModification {},
-            BuildFact::KineticAuraStanceImpulse => View::KineticAuraStanceImpulse {},
-            BuildFact::AncestryWeaponAccessFromFeat => View::AncestryWeaponAccessFromFeat {},
-            BuildFact::SneakAttackDice { minimum_d6 } => View::SneakAttackDice {
-                minimum_d6: *minimum_d6,
-            },
-            BuildFact::PreciseStrikeFinisherDice { minimum_d6 } => {
-                View::PreciseStrikeFinisherDice {
-                    minimum_d6: *minimum_d6,
-                }
-            }
-            BuildFact::ImplementGrantsReaction => View::ImplementGrantsReaction {},
             BuildFact::Count { subjects, count } => {
                 let (comparison, count) = count_threshold(*count);
                 View::Count {
@@ -440,7 +327,7 @@ fn condition(condition: &BuildCondition) -> Option<ProgressionConditionView> {
                 }
             }
         },
-    })
+    }))
 }
 
 fn count_threshold(count: CountRequirement) -> (RankComparison, u8) {
@@ -550,7 +437,7 @@ mod tests {
                 },
             };
             assert_eq!(
-                body(&expression, None),
+                body(&expression),
                 ProgressionRequirementBody::Casting {
                     requirement: ProgressionCastingRequirementView::Qualified { criterion },
                 }
@@ -565,7 +452,7 @@ mod tests {
             minimums: [ProficiencyRank::Master, ProficiencyRank::Expert],
         };
         assert_eq!(
-            body(&requirement, None),
+            body(&requirement),
             ProgressionRequirementBody::DistinctSkills {
                 skills: DistinctSkillSet::ArcanaOrNature,
                 minimums: [ProficiencyRank::Master, ProficiencyRank::Expert],
@@ -582,10 +469,7 @@ mod tests {
             ),
         ] {
             assert_eq!(
-                body(
-                    &PrerequisiteExpression::Unresolved { text: text.into() },
-                    None
-                ),
+                body(&PrerequisiteExpression::Unresolved { text: text.into() }),
                 expected
             );
         }
@@ -620,7 +504,9 @@ mod tests {
                 serde_json::json!({"kind":"qualified_proficiency","subject":{"kind":"any_saving_throw"},"minimum":"expert"}),
             ),
             (
-                BuildCondition::Fact(BuildFact::SneakAttackDice { minimum_d6: 2 }),
+                BuildCondition::Fact(BuildFact::Capability(
+                    atlas_domain::BuildCapability::SneakAttackDice { minimum_d6: 2 },
+                )),
                 serde_json::json!({"kind":"sneak_attack_dice","minimum_d6":2}),
             ),
         ];

@@ -20,7 +20,9 @@ fn audit_selected_page_reads() {
         None,
     )
     .unwrap();
+    const WRESTLER: &str = "feats-srd:5npovgLMUlvtot2J";
     for (id, pool) in [
+        (WRESTLER, ProgressionFeatGroupPool::Archetype {}),
         (
             "classes:8zn3cD6GSmoo1LW4",
             ProgressionFeatGroupPool::Class {},
@@ -43,13 +45,6 @@ fn audit_selected_page_reads() {
             .records
             .pop()
             .unwrap();
-        // Loremaster needs one batch for the offer journal and a separate
-        // batch for the qualified prerequisite spans. Both are page-scoped.
-        let field_batches = if id == "feats-srd:lyD6eXl4wc7Pq61q" {
-            2
-        } else {
-            1
-        };
         reader.reset_read_metrics();
         let graph = graph::record_paths(
             &reader,
@@ -67,29 +62,54 @@ fn audit_selected_page_reads() {
         );
         let graph_reads = reader.read_metrics();
         assert_eq!(graph_reads.summary_batches, 1);
-        assert!(graph_reads.prepared_content_batches <= field_batches);
-        reader.reset_read_metrics();
-        let list = access::feat_groups(
-            &reader,
-            &record,
-            pool,
-            ProgressionFeatGroupSelection::Any {},
-            0,
-            LIST_PAGE_SIZE,
-        )
-        .unwrap();
-        let count = list
-            .groups
-            .iter()
-            .map(|group| group.entries.len())
-            .sum::<usize>();
-        eprintln!(
-            "{id} list entries={count} reads={:?}",
-            reader.read_metrics()
-        );
-        let list_reads = reader.read_metrics();
-        assert!(list_reads.summary_batches <= 2);
-        assert!(list_reads.prepared_content_batches <= field_batches);
-        assert!(count > 0 && count <= LIST_PAGE_SIZE);
+        assert!(graph_reads.prepared_content_batches <= 1);
+        let read = |full| {
+            reader.reset_read_metrics();
+            let started = std::time::Instant::now();
+            let list = access::feat_groups(
+                &mut access::Projection::new(&reader, full),
+                &record,
+                pool.clone(),
+                ProgressionFeatGroupSelection::Any {},
+                0,
+                LIST_PAGE_SIZE,
+            )
+            .unwrap();
+            let elapsed = started.elapsed();
+            let count = list
+                .groups
+                .iter()
+                .map(|group| group.entries.len())
+                .sum::<usize>();
+            let bytes = serde_json::to_vec(&list).unwrap().len();
+            let reads = reader.read_metrics();
+            eprintln!(
+                "{id} full={full} entries={count} bytes={bytes} reads={reads:?} elapsed={elapsed:?}"
+            );
+            assert!(reads.summary_batches <= 2);
+            assert!(reads.prepared_content_batches <= 1);
+            assert!(count > 0 && count <= LIST_PAGE_SIZE);
+            (list, reads)
+        };
+        let (_, compact_reads) = read(false);
+        let (full, full_reads) = read(true);
+        assert_eq!(compact_reads, full_reads, "evidence must not add queries");
+        if id == WRESTLER {
+            let mut nonempty = 0;
+            let mut matched = 0;
+            for entry in full.groups.iter().flat_map(|group| &group.entries) {
+                let atlas_app_model::ProgressionRequirementCoverage::Included {
+                    tree,
+                    witnesses,
+                    ..
+                } = &entry.requirements
+                else {
+                    panic!("missing ordinary requirements")
+                };
+                nonempty += usize::from(!tree.is_empty());
+                matched += witnesses.len();
+            }
+            assert_eq!((nonempty, matched), (12, 11));
+        }
     }
 }

@@ -1,7 +1,8 @@
 //! Opt-in audit of the real app-service readers on a private reference workspace.
 use super::*;
 use atlas_app_model::{
-    ProgressionAccessOccurrenceView as Route, ProgressionConnectionScope as Scope,
+    ProgressionAccessEntryView, ProgressionAccessOccurrenceView as Route,
+    ProgressionAccessPageView, ProgressionConnectionScope as Scope, ProgressionRequirementCoverage,
 };
 use serde_json::{Value, json};
 use std::path::PathBuf;
@@ -171,14 +172,33 @@ impl Audit {
                 let mut rows = Vec::new();
                 loop {
                     let request = ProgressionRead::FeatGroups {
+                        include_entry_requirements: false,
                         pool: pool.clone(),
                         selection,
                         offset,
                     };
                     let limit = progression_page_limit(&request, list_page).unwrap();
-                    let page =
-                        access::feat_groups(reader, record, pool.clone(), selection, offset, limit)
-                            .unwrap();
+                    let page = check_access(
+                        reader,
+                        &record.key,
+                        |projection| {
+                            access::feat_groups(
+                                projection,
+                                record,
+                                pool.clone(),
+                                selection,
+                                offset,
+                                limit,
+                            )
+                            .unwrap()
+                        },
+                        |page| {
+                            page.groups
+                                .iter_mut()
+                                .flat_map(|group| &mut group.entries)
+                                .collect()
+                        },
+                    );
                     for group in page.groups {
                         match selection {
                             Selection::Any {} => {}
@@ -218,8 +238,26 @@ impl Audit {
                 }
             }
         }
-        self.check_pages("Ancestry", |offset, limit| {
-            let page = ancestry_routes(reader, record, offset, true, limit).unwrap();
+    }
+
+    fn check_access_pages(
+        &mut self,
+        reader: &AtlasRetrievalService,
+        anchor: &RecordKey,
+        surface: &str,
+        read: impl Fn(
+            &mut access::Projection<'_>,
+            usize,
+            usize,
+        ) -> AppServiceResult<ProgressionAccessPageView>,
+    ) {
+        self.check_pages(surface, |offset, limit| {
+            let page = check_access(
+                reader,
+                anchor,
+                |projection| read(projection, offset, limit).unwrap(),
+                |page| page.entries.iter_mut().collect(),
+            );
             (
                 page.entries
                     .into_iter()
@@ -231,24 +269,107 @@ impl Audit {
     }
 
     fn check_lists(&mut self, reader: &AtlasRetrievalService, record: &SourceRecordSummary) {
-        let routes = |page: ProgressionAccessPageView| {
-            (
-                page.entries
-                    .into_iter()
-                    .flat_map(|entry| entry.routes)
-                    .collect(),
-                page.next_offset,
-            )
-        };
         for pool in access::pools(reader, record).unwrap() {
-            self.check_pages("Pool", |offset, limit| {
-                routes(access::from_pool(reader, record, pool.kind, offset, limit).unwrap())
+            self.check_access_pages(reader, &record.key, "Pool", |projection, offset, limit| {
+                access::from_pool(projection, record, pool.kind, offset, limit)
             });
         }
-        self.check_pages("Providers", |offset, limit| {
-            routes(access::reverse(reader, record, offset, limit).unwrap())
-        });
+        self.check_access_pages(
+            reader,
+            &record.key,
+            "Providers",
+            |projection, offset, limit| access::reverse(projection, record, offset, limit),
+        );
+        self.check_access_pages(
+            reader,
+            &record.key,
+            "Ancestry",
+            |projection, offset, limit| {
+                access::ancestry_routes(projection, record, offset, true, limit)
+            },
+        );
     }
+}
+
+fn check_access<P: PartialEq + std::fmt::Debug>(
+    reader: &AtlasRetrievalService,
+    anchor: &RecordKey,
+    read: impl Fn(&mut access::Projection<'_>) -> P,
+    entries: impl Fn(&mut P) -> Vec<&mut ProgressionAccessEntryView>,
+) -> P {
+    let anchor = anchor.to_string();
+    let mut compact_projection = access::Projection::new(reader, false);
+    let mut compact = read(&mut compact_projection);
+    if entries(&mut compact).is_empty() {
+        return compact;
+    }
+    let mut full_projection = access::Projection::new(reader, true);
+    let mut full = read(&mut full_projection);
+    assert_eq!(
+        compact_projection.capabilities, full_projection.capabilities,
+        "{anchor}"
+    );
+    let rows = entries(&mut full);
+    let keys = rows
+        .iter()
+        .map(|entry| RecordKey::parse(&entry.navigation.record_key).unwrap())
+        .collect::<Vec<_>>();
+    let ordinary = RequirementProjection::load(reader, &keys).unwrap();
+    for (key, entry) in keys.iter().zip(rows) {
+        let ProgressionRequirementCoverage::Included {
+            tree, witnesses, ..
+        } = std::mem::replace(
+            &mut entry.requirements,
+            ProgressionRequirementCoverage::Omitted,
+        )
+        else {
+            panic!("missing full tree for {anchor} → {key}")
+        };
+        assert_eq!(
+            tree,
+            ordinary.tree(key).0,
+            "ordinary requirements for {key}"
+        );
+        let mut pending = tree.iter().rev().collect::<Vec<_>>();
+        let mut matches = Vec::new();
+        while let Some(node) = pending.pop() {
+            if node
+                .navigation
+                .as_ref()
+                .is_some_and(|link| link.record_key == anchor)
+            {
+                matches.push(&node.path);
+            }
+            pending.extend(node.children().iter().rev());
+        }
+        assert_eq!(
+            matches,
+            witnesses.iter().map(|w| &w.path).collect::<Vec<_>>(),
+            "witnesses for {anchor} → {key}"
+        );
+    }
+    assert_eq!(compact, full, "detail changed access page for {anchor}");
+    compact
+}
+
+/// Occurrence IDs identify a row only within one generation. Use every
+/// authored coordinate across generations, rejecting ambiguous comparisons.
+fn route_keys(report: &Value, same_generation: bool) -> BTreeMap<String, &str> {
+    let mut keys = BTreeMap::new();
+    for witness in report["routes"].as_object().unwrap().keys() {
+        let key = if same_generation {
+            witness.clone()
+        } else {
+            let (provider, target, kind, locations, _id): (String, String, String, Value, String) =
+                serde_json::from_str(witness).unwrap();
+            serde_json::to_string(&(provider, target, kind, locations)).unwrap()
+        };
+        assert!(
+            keys.insert(key, witness.as_str()).is_none(),
+            "ambiguous occurrence {witness}"
+        );
+    }
+    keys
 }
 
 fn has_unavailable_leaf(nodes: &Value) -> bool {
@@ -510,20 +631,27 @@ fn audit_route_qualification() {
     std::fs::write(output, serde_json::to_vec(&report).unwrap()).unwrap();
     if let Some(path) = std::env::var_os("ATLAS_AUDIT_BASELINE") {
         let baseline: Value = serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap();
-        assert_eq!(baseline["generation"], report["generation"]);
-        let prior = baseline["routes"].as_object().unwrap();
-        let lost = prior
-            .keys()
-            .filter(|key| !audit.routes.contains_key(*key))
-            .collect::<Vec<_>>();
+        assert_eq!(baseline["pin"], report["pin"]);
+        assert_eq!(baseline["seeds"], report["seeds"]);
+        let same = baseline["generation"] == report["generation"];
         eprintln!(
-            "{} new routes, {} missing",
-            audit.routes.len() + lost.len() - prior.len(),
-            lost.len()
+            "comparing {} to {}",
+            baseline["generation"], report["generation"]
         );
-        assert!(lost.is_empty(), "missing witnesses: {:?}", lost.first());
-        for (key, before) in prior {
-            let after = &audit.routes[key];
+        let prior = route_keys(&baseline, same);
+        let current = route_keys(&report, same);
+        let mut changed = 0;
+        for (key, old) in &prior {
+            let new = current
+                .get(key)
+                .unwrap_or_else(|| panic!("missing occurrence {key}"));
+            assert_eq!(
+                baseline["surfaces"][*old], report["surfaces"][*new],
+                "surfaces {key}"
+            );
+            let before = &baseline["routes"][*old];
+            let after = &report["routes"][*new];
+            changed += usize::from(before != after);
             assert!(
                 !passage(before)
                     || passage(after)
@@ -542,12 +670,10 @@ fn audit_route_qualification() {
                 "lost policy {key}"
             );
         }
-        let changed = audit
-            .routes
-            .iter()
-            .filter(|(key, route)| baseline["routes"][key] != **route)
-            .count();
-        eprintln!("{changed} changed qualifications");
+        eprintln!(
+            "{} new routes, {changed} changed qualifications",
+            current.len() - prior.len()
+        );
     }
     assert!(audit.issues.is_empty());
 }

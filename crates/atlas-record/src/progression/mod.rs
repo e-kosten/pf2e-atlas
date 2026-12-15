@@ -9,13 +9,17 @@ mod class_choice;
 pub mod class_sources;
 pub mod companions;
 mod grant_predicate;
+mod identity;
+pub use identity::{
+    ProgressionSubject, companion_capability, companion_subject_key, selected_class_option,
+    skill_rank, skill_rank_subject_key,
+};
 mod mappings;
 mod parse;
 mod subjects;
 pub use subjects::{
-    AwardSkills, CheckedDeclaredGrant, FixedSkillGrant, ProgressionSubject, SkillChoiceGrant,
-    companion_subject_key, declared_grant_condition, fixed_skill_grants, skill_grants_at_award,
-    skill_grants_while_selected, skill_rank_subject_key,
+    AwardSkills, CheckedDeclaredGrant, FixedSkillGrant, SkillChoiceGrant, declared_grant_condition,
+    fixed_skill_grants, skill_grants_at_award,
 };
 #[cfg(test)]
 mod tests;
@@ -137,6 +141,18 @@ pub enum PrerequisiteEvidence {
     ExactTitle,
     SameArchetypeDedication,
     QualifiedTitle,
+    QualifiedIdentity,
+}
+
+impl PrerequisiteEvidence {
+    // Extra conditions on these identities appear as sibling leaves. A
+    // qualified reference to a feature or action alone proves less.
+    fn qualified(key: &RecordKey) -> Self {
+        match key.pack().as_str() {
+            "feats-srd" | "classes" | "heritages" => Self::QualifiedIdentity,
+            _ => Self::QualifiedTitle,
+        }
+    }
 }
 
 /// Byte offsets in the unmodified authored plain-text field.
@@ -270,9 +286,8 @@ pub struct ProgressionCandidate {
     dedication: bool,
     stance_feat: bool,
     skill_feat: bool,
-    class_choices: Vec<&'static ClassChoice>,
+    class_choices: Vec<class_choice::Selector>,
     item_choices: Vec<ItemChoiceRequirement>,
-    selected_class_options: Vec<SelectedClassOption>,
     philosophy: bool,
     assurance_skill_choice: bool,
     avowed_insight_heritage: bool,
@@ -353,13 +368,6 @@ impl ProgressionCandidate {
                     .is_some_and(|traits| traits.iter().any(|key| key == "stance")),
             class_choices,
             item_choices: build_condition::declared_choices(record.key(), item),
-            selected_class_options: if class_feature
-                && record.key().pack().as_str() == "classfeatures"
-            {
-                build_condition::declared_tags(item)
-            } else {
-                Vec::new()
-            },
             philosophy: matches!(item, ItemSourceView::DeitySource(deity)
                 if deity.system.as_value().is_some_and(|system| system.category.as_value()
                     == Some(&atlas_foundry_model::generated::DeityCategory::Philosophy))),
@@ -421,13 +429,11 @@ impl ProgressionIndex {
         candidates.next().is_none().then_some(candidate)
     }
 
-    fn resolve_class_choice(
+    fn resolve_class_choice<const N: usize>(
         &self,
-        bare: &str,
-        qualified: &str,
-        choice: &ClassChoice,
+        titles: [&str; N],
+        selector: class_choice::Selector,
     ) -> Option<&ProgressionCandidate> {
-        let titles = [bare, qualified];
         if titles.iter().any(|title| self.excluded.contains(*title)) {
             return None;
         }
@@ -435,7 +441,7 @@ impl ProgressionIndex {
             .into_iter()
             .filter_map(|title| self.candidates.get(title))
             .flatten()
-            .filter(|candidate| candidate.class_choices.contains(&choice));
+            .filter(|candidate| candidate.class_choices.contains(&selector));
         let candidate = candidates.next()?;
         (!candidates.any(|other| other.key != candidate.key)).then_some(candidate)
     }

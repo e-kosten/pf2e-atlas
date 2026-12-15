@@ -253,7 +253,7 @@ impl ClauseParser<'_> {
         qualifies(candidate).then(|| Expression::Record {
             record_key: candidate.key.clone(),
             label: candidate.name.clone(),
-            evidence: PrerequisiteEvidence::QualifiedTitle,
+            evidence: PrerequisiteEvidence::qualified(&candidate.key),
             text_range: name.map(Fragment::range),
         })
     }

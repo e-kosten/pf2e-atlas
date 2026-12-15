@@ -851,11 +851,15 @@ fn class_choice_resolves_a_qualified_name_and_preserves_other_requirements() {
     assert_eq!(prepared.requirements.len(), 2);
     assert_eq!(
         prepared.requirements[0].expression,
-        PrerequisiteExpression::Record {
-            record_key: option.key().clone(),
+        PrerequisiteExpression::BuildCondition {
             label: "Mastermind   Racket".into(),
-            evidence: PrerequisiteEvidence::QualifiedTitle,
-            text_range: Some(TextRange { start: 2, end: 21 }),
+            condition: BuildCondition::Selection(SelectionRequirement::ClassOption {
+                selector: SelectedClassOption::RogueRacket,
+                option: ConditionReference {
+                    record_key: option.key().clone(),
+                    name_range: TextRange { start: 2, end: 12 }
+                },
+            }),
         }
     );
     assert!(matches!(
@@ -865,6 +869,57 @@ fn class_choice_resolves_a_qualified_name_and_preserves_other_requirements() {
             ..
         }
     ));
+}
+
+#[test]
+fn a_multiword_selection_keeps_its_authored_name_span() {
+    let mut index = ProgressionIndex::new().unwrap();
+    let option = class_option(
+        "TwistingTree0001",
+        "Twisting Tree",
+        "magus",
+        "magus-hybrid-study",
+    );
+    index.insert(&option, "feature.json");
+    let raw = "  Twisting   Tree hybrid study";
+    let source = class_feat("magus", &[raw]);
+    let result = progression(&source, &index, &SourceReferenceIndex::default()).unwrap();
+    let expression = &result.requirements[0].expression;
+    let Some((key, Some(range))) = expression.linked_record() else {
+        panic!("missing linked option")
+    };
+    assert_eq!(key, option.key());
+    assert_eq!(&raw[range.start..range.end], "Twisting   Tree");
+    assert!(matches!(
+        expression.progression_subject(source.key()).unwrap(),
+        Some(ProgressionSubject::Requirement(_))
+    ));
+}
+
+#[test]
+fn equivalent_racket_phrases_have_one_subject_but_distinct_name_spans() {
+    let mut index = ProgressionIndex::new().unwrap();
+    let option = class_option("RuffianOption001", "Ruffian", "rogue", "rogue-racket");
+    index.insert(&option, "feature.json");
+    let source = class_feat("rogue", &["Ruffian racket", "  Ruffian Rogue"]);
+    let result = progression(&source, &index, &SourceReferenceIndex::default()).unwrap();
+    let [a, b] = result.requirements.as_slice() else {
+        panic!("expected two occurrences")
+    };
+    let subject = a.expression.progression_subject(source.key()).unwrap();
+    assert!(matches!(subject, Some(ProgressionSubject::Requirement(_))));
+    assert_eq!(
+        subject,
+        b.expression.progression_subject(source.key()).unwrap()
+    );
+    assert_eq!(
+        a.expression.linked_record(),
+        Some((option.key(), Some(TextRange { start: 0, end: 7 })))
+    );
+    assert_eq!(
+        b.expression.linked_record(),
+        Some((option.key(), Some(TextRange { start: 2, end: 9 })))
+    );
 }
 
 #[test]
@@ -889,7 +944,7 @@ fn shared_class_choice_qualifiers_link_each_option_in_authored_order() {
                 ("Life", "LifeOption000001"),
                 ("Tempest", "TempestOption001"),
             ][..],
-            &["life", "tempest mystery"][..],
+            &["life", "tempest"][..],
         ),
         (
             "investigator",
@@ -915,16 +970,21 @@ fn shared_class_choice_qualifiers_link_each_option_in_authored_order() {
         assert_eq!(children.len(), titles.len());
         for ((child, (name, id)), span) in children.iter().zip(titles).zip(spans) {
             let start = raw.find(span).unwrap();
+            let PrerequisiteExpression::BuildCondition {
+                label,
+                condition:
+                    BuildCondition::Selection(SelectionRequirement::ClassOption { option, .. }),
+            } = child
+            else {
+                panic!("expected a selection")
+            };
+            assert_eq!(label, name);
+            assert_eq!(option.record_key.to_string(), format!("classfeatures:{id}"));
             assert_eq!(
-                child,
-                &PrerequisiteExpression::Record {
-                    record_key: format!("classfeatures:{id}").parse().unwrap(),
-                    label: (*name).into(),
-                    evidence: PrerequisiteEvidence::QualifiedTitle,
-                    text_range: Some(TextRange {
-                        start,
-                        end: start + span.len()
-                    }),
+                option.name_range,
+                TextRange {
+                    start,
+                    end: start + span.len()
                 }
             );
         }
@@ -954,7 +1014,13 @@ fn class_choice_abstains_for_ambiguous_excluded_and_reviewed_names() {
         index.insert(&maestro, "feature.json");
         assert!(matches!(
             check(&index),
-            PrerequisiteExpression::Record { .. }
+            PrerequisiteExpression::BuildCondition {
+                condition: BuildCondition::Selection(SelectionRequirement::ClassOption {
+                    selector: SelectedClassOption::BardMuse,
+                    ..
+                }),
+                ..
+            }
         ));
         index.exclude_name("classfeatures", excluded);
         assert_eq!(
@@ -2037,13 +2103,13 @@ fn grant_predicate_keeps_exact_rank_branch_scope_and_timing() {
         )
     };
     assert_eq!(
-        training(selected.condition.as_ref()).skills[0].subject,
+        training(selected.condition.as_ref()).unwrap().0.subject,
         ProficiencySubject::Skill {
             name: "Deception".into()
         }
     );
-    assert!(training(check(2).condition.as_ref()).skills.is_empty());
-    assert!(training(None).skills.is_empty());
+    assert!(training(check(2).condition.as_ref()).is_none());
+    assert!(training(None).is_none());
     assert!(matches!(check(2).condition, Some(Gate::Unsupported { .. })));
     assert_eq!(check(3).reevaluate_on_update, Some(true));
     assert!(matches!(
@@ -2294,17 +2360,19 @@ fn only_an_unconditional_upgrade_from_the_bound_choice_establishes_training() {
         let source = record(
             "backgrounds",
             json!({"_id":"PriorBackground2","name":"Student","type":"background","system":{"rules":[
-               {"key":"ChoiceSet","flag":"option","choices":[{"value":"stealth","label":"Stealth"},{"value":"society","label":"Society"}]},upgrade
+               {"key":"ChoiceSet","flag":"option","choices":[{"value":"stealth","label":"Stealth"},{"value":"society","label":"Society"}]},
+               {"key":"GrantItem","uuid":"Compendium.pf2e.feats-srd.Item.Early"},
+               upgrade, {"key":"GrantItem","uuid":"Compendium.pf2e.feats-srd.Item.Example"}
             ]}}),
         );
         assert!(fixed_skill_grants(&source).is_empty());
-        assert!(skill_grants_at_award(&source, Some(1)).choices.is_empty());
-        let grants = skill_grants_at_award(&source, Some(2));
+        assert!(award_skills(&source, 1).choices.is_empty());
+        let grants = award_skills(&source, 3);
         assert_eq!(grants.choices.len(), usize::from(expected));
         if let Some(grant) = grants.choices.first() {
             assert_eq!(grant.producer, 0);
             assert_eq!(grant.options.len(), 2);
-            assert_eq!(grant.field, "/system/rules/1");
+            assert_eq!(grant.field, "/system/rules/2");
         }
     }
 }
@@ -2418,26 +2486,90 @@ fn an_offered_evolution_is_a_condition_only_on_its_exact_award() {
     }
 }
 
+fn award_skills(provider: &SourceBackedRecord, index: usize) -> AwardSkills {
+    let field = format!("/system/rules/{index}/uuid");
+    let grant = declared_grant_condition(provider, &field).unwrap();
+    skill_grants_at_award(
+        provider,
+        &grant,
+        &field,
+        &RecordKey::parse("feats-srd:exampletarget001").unwrap(),
+        "Example",
+    )
+}
+
 #[test]
 fn matching_rechecked_training_excludes_other_branches_and_acquisition() {
-    use atlas_domain::{GrantExpression, GrantOption};
     let provider = record(
         "classfeatures",
         json!({"_id":"ProviderGates001","type":"feat","name":"Air Gate","system":{"rules":[
             {"key":"ActiveEffectLike","mode":"upgrade","path":"system.skills.arcana.rank","value":1},
+            {"key":"GrantItem","uuid":"Compendium.pf2e.feats-srd.Item.Example","predicate":["junction:air:skill"],"reevaluateOnUpdate":true},
             {"key":"ActiveEffectLike","mode":"upgrade","path":"system.skills.athletics.rank","predicate":["junction:water:skill"],"value":1},
             {"key":"ActiveEffectLike","mode":"upgrade","path":"system.skills.stealth.rank","predicate":["junction:air:skill"],"value":1},
             {"key":"ActiveEffectLike","mode":"upgrade","path":"system.skills.society.rank","predicate":["junction:air:skill","class:rogue"],"value":1}
         ]}}),
     );
-    let condition = GrantExpression::Option {
-        family: GrantOption::Junction,
-        value: "air:skill".into(),
-        producer: None,
-        label_token: None,
-    };
-    let matched = skill_grants_while_selected(&provider, &condition);
+    let matched = award_skills(&provider, 1).fixed;
     assert_eq!(matched.len(), 1);
-    assert_eq!(matched[0].field, "/system/rules/2");
+    assert_eq!(matched[0].field, "/system/rules/3");
     assert_eq!(fixed_skill_grants(&provider)[0].field, "/system/rules/0");
+}
+
+#[test]
+fn guarded_training_belongs_to_the_exact_earlier_prompt_and_award() {
+    let provider = record(
+        "backgrounds",
+        json!({
+            "_id":"FirstBackground1","name":"Lineage","type":"background","system":{"rules":[
+                {"key":"ChoiceSet","flag":"house","rollOption":"house","choices":[{"label":"A","value":"a"},{"label":"B","value":"b"}]},
+                {"key":"ChoiceSet","flag":"line","rollOption":"line","choices":[{"label":"A","value":"a"}],"predicate":["house:a"]},
+                {"key":"ActiveEffectLike","mode":"upgrade","path":"system.skills.deception.rank","value":1,"predicate":["line:a"]},
+                {"key":"ActiveEffectLike","mode":"upgrade","path":"system.skills.arcana.rank","value":1,"predicate":["house:a"]},
+                {"key":"ActiveEffectLike","mode":"upgrade","path":"system.skills.athletics.rank","value":1,"predicate":["house:b"]},
+                {"key":"ActiveEffectLike","mode":"upgrade","path":"system.skills.stealth.rank","value":1,"predicate":[{"not":"line:a"}]},
+                {"key":"ActiveEffectLike","mode":"upgrade","path":"system.skills.society.rank","value":1,"predicate":["line:a","house:b"]},
+                {"key":"ActiveEffectLike","mode":"upgrade","path":"system.skills.crafting.rank","value":1,"predicate":["line:a"],"requiresEquipped":true},
+                {"key":"GrantItem","uuid":"Compendium.pf2e.feats-srd.Item.Example","predicate":["line:a"]},
+                {"key":"ActiveEffectLike","mode":"upgrade","path":"system.skills.crafting.rank","value":1,"predicate":["line:a"]},
+                {"key":"GrantItem","uuid":"Compendium.pf2e.feats-srd.Item.Example","predicate":["house:b"]},
+                {"key":"GrantItem","uuid":"Compendium.pf2e.feats-srd.Item.Example","predicate":["unknown:a"]},
+                {"key":"GrantItem","uuid":"Compendium.pf2e.feats-srd.Item.Example","predicate":["line:a"],"inMemoryOnly":true}
+            ]}
+        }),
+    );
+    assert!(fixed_skill_grants(&provider).is_empty());
+    for (index, expected) in [(8, "/system/rules/2"), (10, "/system/rules/4")] {
+        let matched = award_skills(&provider, index).fixed;
+        assert_eq!(matched.len(), 1, "{matched:?}");
+        assert_eq!(matched[0].field, expected);
+    }
+    for index in [11, 12] {
+        assert!(award_skills(&provider, index).fixed.is_empty());
+    }
+}
+
+#[test]
+fn linked_training_corroborates_matching_rules_without_overriding_conflicts() {
+    let award = json!({"key":"GrantItem","uuid":"Compendium.pf2e.feats-srd.Item.Example","predicate":["class:swashbuckler"]});
+    let guard = json!({"key":"ActiveEffectLike","mode":"upgrade","path":"system.skills.diplomacy.rank","value":1,"predicate":["class:swashbuckler"]});
+    let read = |rules: Value, index, skill| {
+        let provider = record(
+            "classfeatures",
+            json!({
+                "_id":"ProviderFeature1","name":"Style","type":"feat","system":{
+                    "description":{"value":format!("<p>You are trained in {skill} and gain the @UUID[Compendium.pf2e.feats-srd.Item.Example] skill feat.</p>")},
+                    "rules":rules}
+            }),
+        );
+        award_skills(&provider, index)
+    };
+    let matched = read(json!([guard, award]), 1, "Diplomacy");
+    assert!(matched.passage.is_some());
+    assert_eq!(matched.fixed.len(), 1);
+    assert_eq!(matched.fixed[0].field, "/system/rules/0");
+    assert!(read(json!([guard, award]), 1, "Deception").fixed.is_empty());
+    assert!(read(json!([award, guard]), 0, "Diplomacy").fixed.is_empty());
+    let prose_only = read(json!([award]), 0, "Diplomacy");
+    assert_eq!(prose_only.fixed[0].field, "/system/description/value");
 }

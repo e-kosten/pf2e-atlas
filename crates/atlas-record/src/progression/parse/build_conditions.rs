@@ -17,10 +17,12 @@ impl ClauseParser<'_> {
         if let Some(selection) = self.selection(&text) {
             return Some(leaf(BuildCondition::Selection(selection), fragment.text));
         }
-        if ClassChoice::for_requirement(&text, self.owner_class_traits)
-            .and_then(ClassChoice::necromancer_selector)
-            .is_some()
-        {
+        if ClassChoice::for_requirement(&text, self.owner_class_traits).is_some_and(|choice| {
+            matches!(
+                choice.selector,
+                super::super::class_choice::Selector::Necromancer(_)
+            )
+        }) {
             return Some(
                 self.class_choice(fragment, None)
                     .unwrap_or_else(|| self.unresolved()),

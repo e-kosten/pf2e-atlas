@@ -133,6 +133,13 @@ pub enum SelectedClassOption {
     DruidOrder,
     OracleMystery,
     RogueRacket,
+    BardMuse,
+    MagusHybridStudy,
+    AlchemistResearchField,
+    PsychicSubconsciousMind,
+    ClericDoctrine,
+    InvestigatorMethodology,
+    InventorInnovation,
     ClassArchetype,
 }
 
@@ -270,4 +277,46 @@ pub enum ChampionReactionEffect {
     Any,
     AllyResistanceToEnemyDamage,
     ExtraStrikeDamage,
+}
+
+/// Build requirements that need neither a source span nor a catalog translation.
+/// The prepared fact and the public condition use the same tagged values.
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum BuildCapability {
+    UnarmedAttack {
+        scope: AttackScope,
+        any_of: Vec<UnarmedAttack>,
+    },
+    /// One Strike has poison damage and a Nagaji heritage or ancestry feat origin.
+    PoisonStrikeFromNagajiHeritageOrFeat {},
+    WerecreatureAnimalLandSpeedOnly {},
+    PermanentWings {},
+    LacksDiseaseAndPoisonImmunity {},
+    SpeakWithAnimalType {},
+    AdvancedAlchemy {},
+    RageDamageTypeChangesWithInstinct {},
+    ChampionReaction {
+        effect: ChampionReactionEffect,
+    },
+    DeityFavoredWeaponIsSimpleOrUnarmed {},
+    DeityFavoredWeaponProficiency {
+        minimum: ProficiencyRank,
+    },
+    DeityDivineSkillProficiency {
+        minimum: ProficiencyRank,
+    },
+    WorshipsPsychopompUsher {},
+    InitialDeedDrawsWeapon {},
+    InitialInnovationModification {},
+    KineticAuraStanceImpulse {},
+    AncestryWeaponAccessFromFeat {},
+    SneakAttackDice {
+        minimum_d6: u8,
+    },
+    PreciseStrikeFinisherDice {
+        minimum_d6: u8,
+    },
+    ImplementGrantsReaction {},
 }

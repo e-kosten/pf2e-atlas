@@ -6,9 +6,8 @@ use super::{
     normalize_title, proficiency_subject, rank_requirement,
 };
 use crate::progression::{
-    BuildCondition, ConditionReference, DivineFont, DivineRequirement, ItemChoiceRequirement,
-    NamedSpellAccess, ProficiencyRank, SelectedClassOption, SelectionRequirement,
-    SpellQualification,
+    BuildCondition, DivineFont, DivineRequirement, ItemChoiceRequirement, NamedSpellAccess,
+    ProficiencyRank, SelectedClassOption, SelectionRequirement, SpellQualification,
 };
 
 impl ClauseParser<'_> {
@@ -193,7 +192,7 @@ impl ClauseParser<'_> {
             |candidate| Expression::Record {
                 record_key: candidate.key.clone(),
                 label: candidate.name.clone(),
-                evidence: PrerequisiteEvidence::QualifiedTitle,
+                evidence: PrerequisiteEvidence::qualified(&candidate.key),
                 text_range: written.map(Fragment::range),
             },
         )
@@ -224,19 +223,15 @@ impl ClauseParser<'_> {
         selector: SelectedClassOption,
     ) -> Expression {
         let resolved = (|| {
-            let option = self.index.unique_title(title, |candidate| {
-                candidate.key.id().as_str() == id
-                    && candidate.selected_class_options.contains(&selector)
-            })?;
-            let name = name_fragment(clause, written)?;
-            Some(leaf(
-                BuildCondition::Selection(SelectionRequirement::ClassOption {
-                    selector,
-                    option: ConditionReference {
-                        record_key: option.key.clone(),
-                        name_range: name.range(),
-                    },
-                }),
+            let selector = super::super::class_choice::Selector::Class(selector);
+            let option = self
+                .index
+                .resolve_class_choice([&normalize_title(title)], selector)
+                .filter(|option| option.key.id().as_str() == id && &option.key != self.owner)?;
+            Some(Self::selected_option(
+                option,
+                selector,
+                name_fragment(clause, written)?,
                 clause.text,
             ))
         })();

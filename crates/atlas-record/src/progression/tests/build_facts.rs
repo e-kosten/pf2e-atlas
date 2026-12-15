@@ -1,4 +1,5 @@
 use super::*;
+use atlas_domain::BuildCapability;
 
 const IRUXI: &str = "VatkAzfBYjA6z6OP";
 
@@ -89,19 +90,22 @@ fn permanent_grafts_and_animal_shape_label_keep_distinct_attack_scopes() {
     };
     assert_eq!(
         condition(0),
-        &BuildFact::UnarmedAttack {
+        &BuildFact::Capability(BuildCapability::UnarmedAttack {
             scope: AttackScope::Permanent,
             any_of: vec![UnarmedAttack::Claw, UnarmedAttack::Talon],
-        }
+        })
     );
     assert_eq!(
         condition(1),
-        &BuildFact::UnarmedAttack {
+        &BuildFact::Capability(BuildCapability::UnarmedAttack {
             scope: AttackScope::WerecreatureAnimal,
             any_of: vec![UnarmedAttack::Claw],
-        }
+        })
     );
-    assert_eq!(condition(2), &BuildFact::WerecreatureAnimalLandSpeedOnly);
+    assert_eq!(
+        condition(2),
+        &BuildFact::Capability(BuildCapability::WerecreatureAnimalLandSpeedOnly {})
+    );
     assert!(result.record_targets().is_empty());
 }
 

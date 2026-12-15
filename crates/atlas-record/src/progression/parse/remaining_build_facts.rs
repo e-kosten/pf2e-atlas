@@ -8,6 +8,7 @@ use crate::progression::{
     AttackScope, BuildCondition, BuildFact, ChampionReactionEffect, CharacterRequirement,
     CountRequirement, CountedBuildFacts, DivineRequirement, SelectedClassOption, UnarmedAttack,
 };
+use atlas_domain::BuildCapability;
 use atlas_domain::TraitKey;
 use atlas_foundry_model::generated::{
     FeatSystemSourceCategory, LabeledSpeedType as Speed, PhysicalSystemSourceSize as Size,
@@ -35,7 +36,7 @@ impl ClauseParser<'_> {
                 attack(AttackScope::Build, &[NagajiVenomousSpit])
             }
             "you possess a strike from a nagaji heritage or ancestry feat that deals poison damage" => {
-                Fact::PoisonStrikeFromNagajiHeritageOrFeat
+                BuildFact::Capability(BuildCapability::PoisonStrikeFromNagajiHeritageOrFeat {})
             }
             "quillcoat shisk or quill unarmed attack" => {
                 return Some(Operator::Or.group(vec![
@@ -51,8 +52,12 @@ impl ClauseParser<'_> {
             }
             "unarmed attack with your tongue" => attack(AttackScope::Build, &[Tongue]),
             "unarmed attack with your tail" => attack(AttackScope::Build, &[Tail]),
-            "you are not immune to diseases or poisons" => Fact::LacksDiseaseAndPoisonImmunity,
-            "you have permanent wings (such as from an ancestry or graft)" => Fact::PermanentWings,
+            "you are not immune to diseases or poisons" => {
+                BuildFact::Capability(BuildCapability::LacksDiseaseAndPoisonImmunity {})
+            }
+            "you have permanent wings (such as from an ancestry or graft)" => {
+                BuildFact::Capability(BuildCapability::PermanentWings {})
+            }
             "you're not a fey" => Fact::LacksTraits {
                 traits: trait_keys(["fey"])?,
             },
@@ -69,14 +74,16 @@ impl ClauseParser<'_> {
                     .clone(),
             },
             "ability to communicate with some type of animals (such as bats or arthropods)" => {
-                Fact::SpeakWithAnimalType
+                BuildFact::Capability(BuildCapability::SpeakWithAnimalType {})
             }
             "animal empathy or the ability to speak with a type of animal"
                 if self.owner_archetype == Some("wild-mimic") =>
             {
                 return self.animal_empathy(clause);
             }
-            "advanced alchemy" if self.owner_has("alchemist") => Fact::AdvancedAlchemy,
+            "advanced alchemy" if self.owner_has("alchemist") => {
+                BuildFact::Capability(BuildCapability::AdvancedAlchemy {})
+            }
             "acute scent or scent" if self.owner_has("barbarian") => {
                 return Some(Operator::Or.group(vec![
                     self.qualified_record(clause, "acute scent", "Acute Scent", "feat"),
@@ -91,31 +98,41 @@ impl ClauseParser<'_> {
             "an instinct that allows you to change your additional damage from rage to a different damage type"
                 if self.owner_has("barbarian") =>
             {
-                Fact::RageDamageTypeChangesWithInstinct
+                BuildFact::Capability(BuildCapability::RageDamageTypeChangesWithInstinct {})
             }
-            "champion's reaction" if self.owner_has("champion") => Fact::ChampionReaction {
-                effect: ChampionReactionEffect::Any,
-            },
-            ALLY_RESISTANCE if self.owner_has("champion") => Fact::ChampionReaction {
-                effect: AllyResistanceToEnemyDamage,
-            },
-            EXTRA_STRIKE_DAMAGE if self.owner_has("champion") => Fact::ChampionReaction {
-                effect: ExtraStrikeDamage,
-            },
+            "champion's reaction" if self.owner_has("champion") => {
+                BuildFact::Capability(BuildCapability::ChampionReaction {
+                    effect: ChampionReactionEffect::Any,
+                })
+            }
+            ALLY_RESISTANCE if self.owner_has("champion") => {
+                BuildFact::Capability(BuildCapability::ChampionReaction {
+                    effect: AllyResistanceToEnemyDamage,
+                })
+            }
+            EXTRA_STRIKE_DAMAGE if self.owner_has("champion") => {
+                BuildFact::Capability(BuildCapability::ChampionReaction {
+                    effect: ExtraStrikeDamage,
+                })
+            }
             _ if self.owner_has("champion")
                 && text.strip_prefix(ZEAL_ROUTE) == Some(ALLY_RESISTANCE) =>
             {
                 return self.zeal(clause);
             }
             "deity with a simple or unarmed attack favored weapon" => {
-                Fact::DeityFavoredWeaponIsSimpleOrUnarmed
+                BuildFact::Capability(BuildCapability::DeityFavoredWeaponIsSimpleOrUnarmed {})
             }
-            "trained with your deity's favored weapon" => Fact::DeityFavoredWeaponProficiency {
-                minimum: ProficiencyRank::Trained,
-            },
-            "expert in your deity's favoured weapon" => Fact::DeityFavoredWeaponProficiency {
-                minimum: ProficiencyRank::Expert,
-            },
+            "trained with your deity's favored weapon" => {
+                BuildFact::Capability(BuildCapability::DeityFavoredWeaponProficiency {
+                    minimum: ProficiencyRank::Trained,
+                })
+            }
+            "expert in your deity's favoured weapon" => {
+                BuildFact::Capability(BuildCapability::DeityFavoredWeaponProficiency {
+                    minimum: ProficiencyRank::Expert,
+                })
+            }
             "master in religion or your deity's divine skill" => {
                 return Some(Operator::Or.group(vec![
                     rank_requirement(
@@ -125,9 +142,9 @@ impl ClauseParser<'_> {
                         },
                     ),
                     fact_leaf(
-                        Fact::DeityDivineSkillProficiency {
+                        BuildFact::Capability(BuildCapability::DeityDivineSkillProficiency {
                             minimum: ProficiencyRank::Master,
-                        },
+                        }),
                         "master in your deity's divine skill",
                     ),
                 ]));
@@ -150,23 +167,27 @@ impl ClauseParser<'_> {
             "initial deed that allows you to interact to draw a weapon"
                 if self.owner_has("gunslinger") =>
             {
-                Fact::InitialDeedDrawsWeapon
+                BuildFact::Capability(BuildCapability::InitialDeedDrawsWeapon {})
             }
             "initial modification" if self.owner_has("inventor") => {
-                Fact::InitialInnovationModification
+                BuildFact::Capability(BuildCapability::InitialInnovationModification {})
             }
             "one or more stance impulses that affect your kinetic aura"
                 if self.owner_has("kineticist") =>
             {
-                Fact::KineticAuraStanceImpulse
+                BuildFact::Capability(BuildCapability::KineticAuraStanceImpulse {})
             }
             "a feat granting access to all weapons with an ancestry trait (such as elf or orc)" => {
-                Fact::AncestryWeaponAccessFromFeat
+                BuildFact::Capability(BuildCapability::AncestryWeaponAccessFromFeat {})
             }
-            "sneak attack 2d6" => Fact::SneakAttackDice { minimum_d6: 2 },
-            "precise strike 6d6" => Fact::PreciseStrikeFinisherDice { minimum_d6: 6 },
+            "sneak attack 2d6" => {
+                BuildFact::Capability(BuildCapability::SneakAttackDice { minimum_d6: 2 })
+            }
+            "precise strike 6d6" => {
+                BuildFact::Capability(BuildCapability::PreciseStrikeFinisherDice { minimum_d6: 6 })
+            }
             "an implement that grants a reaction" if self.owner_has("thaumaturge") => {
-                Fact::ImplementGrantsReaction
+                BuildFact::Capability(BuildCapability::ImplementGrantsReaction {})
             }
             "liturgist practice, at least one animist stance" if self.owner_has("animist") => {
                 return Some(Operator::And.group(vec![
@@ -253,7 +274,9 @@ impl ClauseParser<'_> {
             "grants a fangs or jaws unarmed attack" => attack(&[Fangs, Jaws]),
             "grants a claw unarmed attack" => attack(&[Claw]),
             "grants an antler, horn, or tusk unarmed attack" => attack(&[Antler, Horn, Tusk]),
-            "has a land speed only" => Fact::WerecreatureAnimalLandSpeedOnly,
+            "has a land speed only" => {
+                BuildFact::Capability(BuildCapability::WerecreatureAnimalLandSpeedOnly {})
+            }
             "has a swim speed" => Fact::WerecreatureAnimalSpeed {
                 movement: Speed::Swim,
             },
@@ -300,7 +323,7 @@ impl ClauseParser<'_> {
         Some(Operator::Or.group(vec![
             clause.resolved_operand("pharasma", deity),
             fact_leaf(
-                BuildFact::WorshipsPsychopompUsher,
+                BuildFact::Capability(BuildCapability::WorshipsPsychopompUsher {}),
                 "worships a psychopomp usher",
             ),
         ]))
@@ -311,7 +334,7 @@ impl ClauseParser<'_> {
             self.qualified_record(clause, "animal empathy", "Animal Empathy", "feat"),
             self.qualified_record(clause, "animal empathy", "Animal Empathy (Ranger)", "feat"),
             fact_leaf(
-                BuildFact::SpeakWithAnimalType,
+                BuildFact::Capability(BuildCapability::SpeakWithAnimalType {}),
                 name_fragment(clause, "ability to speak with a type of animal")?.text,
             ),
         ]))
@@ -329,9 +352,9 @@ impl ClauseParser<'_> {
                 self.qualified_record(clause, "retributive strike", "Retributive Strike", "action"),
             ]),
             fact_leaf(
-                BuildFact::ChampionReaction {
+                BuildFact::Capability(BuildCapability::ChampionReaction {
                     effect: ChampionReactionEffect::AllyResistanceToEnemyDamage,
-                },
+                }),
                 clause.text.get(ZEAL_ROUTE.len()..)?,
             ),
         ]))
@@ -339,10 +362,10 @@ impl ClauseParser<'_> {
 }
 
 fn attack(scope: AttackScope, attacks: &[UnarmedAttack]) -> BuildFact {
-    BuildFact::UnarmedAttack {
+    BuildFact::Capability(BuildCapability::UnarmedAttack {
         scope,
         any_of: attacks.to_vec(),
-    }
+    })
 }
 
 fn trait_keys<const N: usize>(names: [&str; N]) -> Option<Vec<TraitKey>> {

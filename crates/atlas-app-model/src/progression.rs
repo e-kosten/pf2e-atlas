@@ -2,8 +2,8 @@ mod requirements;
 pub use requirements::{
     ProgressionCastingRequirementView, ProgressionCompanionQualificationView,
     ProgressionConditionView, ProgressionCountSubjectsView, ProgressionFeatCategory,
-    ProgressionMovement, ProgressionQualifiedSubject, ProgressionRequirementBody,
-    ProgressionSanctification, ProgressionSize,
+    ProgressionMovement, ProgressionProjectedCondition, ProgressionQualifiedSubject,
+    ProgressionRequirementBody, ProgressionSanctification, ProgressionSize,
 };
 
 use crate::{ClassAdvancementView, ContentLocationView, RecordNavigationView};
@@ -39,6 +39,9 @@ pub const PROGRESSION_PAGE_SIZE: usize = 12;
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum ProgressionRead {
     Overview {
+        /// Include the displayed access records' ordinary prerequisites and matching evidence.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        include_entry_requirements: bool,
         #[serde(default)]
         include_first_pool: bool,
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
@@ -55,13 +58,22 @@ pub enum ProgressionRead {
         exclude_archetype_offers: bool,
     },
     AvailableThrough {
+        /// Include the displayed access records' ordinary prerequisites and matching evidence.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        include_entry_requirements: bool,
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         include_ancestry_evidence: bool,
     },
     AccessProviders {
+        /// Include the displayed access records' ordinary prerequisites and matching evidence.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        include_entry_requirements: bool,
         offset: usize,
     },
     AncestryRoutes {
+        /// Include the displayed access records' ordinary prerequisites and matching evidence.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        include_entry_requirements: bool,
         offset: usize,
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         include_ancestry_evidence: bool,
@@ -73,10 +85,16 @@ pub enum ProgressionRead {
         scope: Option<ProgressionConnectionScope>,
     },
     Pool {
+        /// Include the displayed access records' ordinary prerequisites and matching evidence.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        include_entry_requirements: bool,
         pool: ProgressionPoolId,
         offset: usize,
     },
     FeatGroups {
+        /// Include the displayed access records' ordinary prerequisites and matching evidence.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        include_entry_requirements: bool,
         pool: ProgressionFeatGroupPool,
         selection: ProgressionFeatGroupSelection,
         offset: usize,
@@ -84,10 +102,44 @@ pub enum ProgressionRead {
 }
 
 impl ProgressionRead {
+    pub fn include_entry_requirements(&self) -> bool {
+        match self {
+            Self::Overview {
+                include_entry_requirements,
+                ..
+            }
+            | Self::AvailableThrough {
+                include_entry_requirements,
+                ..
+            }
+            | Self::AccessProviders {
+                include_entry_requirements,
+                ..
+            }
+            | Self::AncestryRoutes {
+                include_entry_requirements,
+                ..
+            }
+            | Self::Pool {
+                include_entry_requirements,
+                ..
+            }
+            | Self::FeatGroups {
+                include_entry_requirements,
+                ..
+            } => *include_entry_requirements,
+            Self::Family {}
+            | Self::Prerequisites {}
+            | Self::GraphRoot {}
+            | Self::RequiredBy { .. }
+            | Self::Graph { .. } => false,
+        }
+    }
+
     pub fn offset(&self) -> usize {
         match self {
             Self::RequiredBy { offset, .. }
-            | Self::AccessProviders { offset }
+            | Self::AccessProviders { offset, .. }
             | Self::AncestryRoutes { offset, .. }
             | Self::Graph { offset, .. }
             | Self::Pool { offset, .. }
@@ -206,6 +258,8 @@ pub struct ProgressionAccessEntryView {
     pub title: String,
     /// Printed level of the displayed record. Offers and grants can have different levels.
     pub level: Option<u8>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub has_prerequisite_dependents: bool,
     pub context: Vec<ProgressionAccessContextView>,
     pub requirements: ProgressionRequirementCoverage,
     pub routes: Vec<ProgressionAccessOccurrenceView>,
@@ -537,7 +591,6 @@ pub enum ProgressionRecordQualification {
     Plain,
     /// The qualifier identifies the record (for example, a named heritage).
     QualifiedIdentity,
-    Muse,
     Other,
 }
 
@@ -935,7 +988,7 @@ pub enum ProgressionResult {
         page: ProgressionAccessPageView,
     },
     AncestryRoutes {
-        page: ProgressionPageView,
+        page: ProgressionAccessPageView,
     },
     Graph {
         subject: ProgressionSubject,
@@ -995,22 +1048,14 @@ pub enum ProgressionRulesView {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ProgressionAvailableThroughView {
     pub access_providers: ProgressionAccessPageView,
-    pub ancestry_routes: ProgressionPageView,
+    pub ancestry_routes: ProgressionAccessPageView,
 }
 
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ProgressionPoolPageView {
     pub pool: ProgressionPoolId,
-    pub contents: ProgressionPoolContentsView,
-}
-
-#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(tag = "kind", rename_all = "snake_case")]
-pub enum ProgressionPoolContentsView {
-    Ancestry { page: ProgressionPageView },
-    Access { page: ProgressionAccessPageView },
+    pub page: ProgressionAccessPageView,
 }
 
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
@@ -1059,5 +1104,42 @@ impl ProgressionRouteQualificationView {
         self.normal_entry
             .as_ref()
             .unwrap_or(&self.route_requirements)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn embedded_evidence_is_explicit_and_independent_of_paging_and_ancestry_navigation() {
+        for mut wire in [
+            json!({"kind":"overview", "include_first_pool":true}),
+            json!({"kind":"available_through", "include_ancestry_evidence":true}),
+            json!({"kind":"access_providers", "offset":12}),
+            json!({"kind":"ancestry_routes", "offset":12}),
+            json!({"kind":"pool", "pool":{"kind":"ancestry","trait_key":"elf"}, "offset":12}),
+            json!({"kind":"feat_groups", "pool":{"kind":"class"}, "selection":{"kind":"any"}, "offset":72}),
+        ] {
+            let compact: ProgressionRead = serde_json::from_value(wire.clone()).unwrap();
+            assert!(!compact.include_entry_requirements());
+            assert_eq!(serde_json::to_value(&compact).unwrap(), wire);
+            wire["include_entry_requirements"] = json!(true);
+            let full: ProgressionRead = serde_json::from_value(wire.clone()).unwrap();
+            assert!(full.include_entry_requirements());
+            assert_eq!(serde_json::to_value(&full).unwrap(), wire);
+            assert_eq!(full.offset(), compact.offset());
+            wire["include_entry_requirements"] = json!(null);
+            assert!(serde_json::from_value::<ProgressionRead>(wire).is_err());
+        }
+        for kind in ["prerequisites", "family", "graph_root"] {
+            assert!(
+                serde_json::from_value::<ProgressionRead>(json!({
+                    "kind":kind, "include_entry_requirements":true
+                }))
+                .is_err()
+            );
+        }
     }
 }

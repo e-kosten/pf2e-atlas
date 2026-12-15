@@ -382,3 +382,22 @@ fn focused_connections_continue_their_own_witness_pages() {
             .success()
     );
 }
+
+#[test]
+fn entry_evidence_is_an_explicit_access_json_option() {
+    let fixture = Fixture::new();
+    let base = [
+        "record",
+        "progression",
+        BATTLE_MEDICINE,
+        "--include-entry-requirements",
+    ];
+    assert!(!fixture.run(&base).status.success());
+    let invalid = fixture.run(&[&base[..], &["--json", "--direction", "prerequisites"]].concat());
+    assert!(!invalid.status.success());
+    let view = successful_data(&fixture.run(&[&base[..], &["--json"]].concat()));
+    let continuation = view["result"]["required_by"]["next_args"]
+        .as_array()
+        .unwrap();
+    assert!(!continuation.contains(&json!("--include-entry-requirements")));
+}

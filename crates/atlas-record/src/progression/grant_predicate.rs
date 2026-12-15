@@ -75,6 +75,51 @@ pub(super) fn interpret(
     condition
 }
 
+/// The source-local identity of a positive guard, excluding captions. A
+/// choice includes its entire chain of earlier prompts, from child to root.
+#[derive(PartialEq, Eq)]
+pub(super) enum Selection<'a> {
+    Class(&'a str),
+    Junction(&'a str),
+    Choice(Vec<(usize, usize, &'a str)>),
+}
+
+pub(super) fn selection(mut guard: &Condition, mut before: usize) -> Option<Selection<'_>> {
+    if let Condition::Option {
+        family,
+        value,
+        producer: None,
+        ..
+    } = guard
+    {
+        return match family {
+            GrantOption::Class => Some(Selection::Class(value)),
+            GrantOption::Junction => Some(Selection::Junction(value)),
+            _ => None,
+        };
+    }
+    let mut bindings = Vec::new();
+    while let Condition::Choice {
+        producer,
+        option,
+        value,
+        parent,
+        ..
+    } = guard
+    {
+        if *producer >= before {
+            return None;
+        }
+        bindings.push((*producer, *option, value.as_str()));
+        let Some(parent) = parent else {
+            return Some(Selection::Choice(bindings));
+        };
+        before = *producer;
+        guard = parent;
+    }
+    None
+}
+
 fn branch_option(
     item: ItemSourceView<'_>,
     branch: super::access::qualification::AuthoredBranch,

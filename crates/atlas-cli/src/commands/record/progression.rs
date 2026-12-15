@@ -10,9 +10,8 @@ use atlas_app_model::{
     AppError, AppErrorCode, ProgressionAccessEntryView, ProgressionAccessMechanismView,
     ProgressionAccessOccurrenceView, ProgressionAccessPageView, ProgressionAccessPoolKind,
     ProgressionAvailableThroughView, ProgressionGraphPageView, ProgressionPageView,
-    ProgressionPathDirection, ProgressionPoolContentsView, ProgressionPoolId,
-    ProgressionPoolPageView, ProgressionRead, ProgressionRequirementBody,
-    ProgressionRequirementCoverage, ProgressionRequirementView, ProgressionResult,
+    ProgressionPathDirection, ProgressionPoolId, ProgressionPoolPageView, ProgressionRead,
+    ProgressionRequirementBody, ProgressionRequirementView, ProgressionResult,
     ProgressionRouteLevelView, ProgressionRoutePrerequisitePolicy, ProgressionSelectorView,
     ProgressionView,
 };
@@ -51,6 +50,12 @@ pub(crate) struct ProgressionOptions {
         help = "Read only the artifact generation from the previous result"
     )]
     artifact_generation: Option<String>,
+    #[arg(
+        long,
+        requires = "json",
+        help = "Include ordinary prerequisites and matching evidence for each embedded access entry"
+    )]
+    include_entry_requirements: bool,
     #[arg(long, help = "Override the SQLite workspace path")]
     index: Option<PathBuf>,
     #[arg(long, value_enum, default_value_t = CliPathMode::Global, help = "Use global runtime paths or checkout-local repo paths")]
@@ -143,9 +148,21 @@ impl ProgressionOptions {
         if self.access_section.is_some() && self.direction != Direction::AvailableThrough {
             return Err("--access-section requires --direction available-through.".into());
         }
+        let include_entry_requirements = self.include_entry_requirements;
+        if include_entry_requirements
+            && !matches!(
+                self.direction,
+                Direction::Overview | Direction::AvailableThrough | Direction::Pool
+            )
+        {
+            return Err(
+                "--include-entry-requirements requires overview, available-through or pool.".into(),
+            );
+        }
         let offset = self.offset.unwrap_or_default();
         Ok(match self.direction {
             Direction::Overview if self.offset.is_none() => ProgressionRead::Overview {
+                include_entry_requirements,
                 include_first_pool: true,
                 include_ancestry_evidence: false,
                 include_workspace_header: false,
@@ -156,12 +173,17 @@ impl ProgressionOptions {
                 exclude_archetype_offers: false,
             },
             Direction::AvailableThrough => match self.access_section {
-                Some(AccessSection::Providers) => ProgressionRead::AccessProviders { offset },
+                Some(AccessSection::Providers) => ProgressionRead::AccessProviders {
+                    include_entry_requirements,
+                    offset,
+                },
                 Some(AccessSection::Ancestry) => ProgressionRead::AncestryRoutes {
+                    include_entry_requirements,
                     offset,
                     include_ancestry_evidence: false,
                 },
                 None if self.offset.is_none() => ProgressionRead::AvailableThrough {
+                    include_entry_requirements,
                     include_ancestry_evidence: false,
                 },
                 None => return Err("Paging available-through requires --access-section.".into()),
@@ -178,6 +200,7 @@ impl ProgressionOptions {
                 }
             }
             Direction::Pool => ProgressionRead::Pool {
+                include_entry_requirements,
                 pool: self
                     .pool
                     .clone()
@@ -241,6 +264,7 @@ pub(crate) fn run(options: ProgressionOptions) -> Result<ExitCode, String> {
         generation: &view.artifact_generation,
         workspace: workspace.as_deref().ok(),
         json: options.json,
+        include_entry_requirements: options.include_entry_requirements,
     };
     if options.json {
         let mut output = serde_json::to_value(&view).map_err(|error| error.to_string())?;
@@ -317,6 +341,7 @@ struct Followup<'a> {
     generation: &'a str,
     workspace: Option<&'a [String]>,
     json: bool,
+    include_entry_requirements: bool,
 }
 
 impl Followup<'_> {
@@ -345,6 +370,14 @@ impl Followup<'_> {
                     format!("--pool={}", pool_arg(pool)),
                 ]);
             }
+        }
+        if self.include_entry_requirements
+            && matches!(
+                read,
+                PageRead::Pool(_) | PageRead::Providers | PageRead::Ancestry
+            )
+        {
+            args.push("--include-entry-requirements".into());
         }
         if let Some(offset) = offset {
             args.push(format!("--offset={offset}"));
@@ -380,9 +413,9 @@ impl Followup<'_> {
 
     fn bind_pool_json(&self, view: &ProgressionPoolPageView, node: &mut Value) {
         self.next_json(
-            &mut node["contents"]["page"],
+            &mut node["page"],
             PageRead::Pool(&view.pool),
-            pool_next_offset(&view.contents),
+            view.page.next_offset,
         );
     }
 
@@ -584,13 +617,6 @@ fn print_routes(
     }
 }
 
-fn pool_next_offset(contents: &ProgressionPoolContentsView) -> Option<usize> {
-    match contents {
-        ProgressionPoolContentsView::Ancestry { page } => page.next_offset,
-        ProgressionPoolContentsView::Access { page } => page.next_offset,
-    }
-}
-
 fn line(indent: usize, value: &str) {
     let prefix = " ".repeat(indent.min(20));
     print!(
@@ -663,13 +689,9 @@ fn requirements(
     }
 }
 
-fn record_page(
-    page: &ProgressionPageView,
-    label: &str,
-    read: PageRead<'_>,
-    followup: &Followup<'_>,
-    show_route_requirements: bool,
-) {
+fn required_by(page: &ProgressionPageView, followup: &Followup<'_>) {
+    let label = "Required by";
+    let read = PageRead::RequiredBy;
     heading(label);
     if page.entries.is_empty() {
         line(2, "No records.");
@@ -679,24 +701,7 @@ fn record_page(
             2,
             &record_label(&row.title, row.level, &row.navigation.record_key),
         );
-        if matches!(read, PageRead::Pool(_) | PageRead::Ancestry) {
-            for route in &row.routes {
-                print_qualification(
-                    route,
-                    4,
-                    if !show_route_requirements {
-                        RouteContext::DestinationOverview
-                    } else if matches!(read, PageRead::Ancestry) {
-                        RouteContext::Independent
-                    } else {
-                        RouteContext::NormalEntry
-                    },
-                    followup,
-                );
-            }
-        } else {
-            requirements(&row.requirements, row.condensable_match.as_deref(), 4);
-        }
+        requirements(&row.requirements, row.condensable_match.as_deref(), 4);
     }
     followup.next_text(read, page.next_offset);
 }
@@ -855,20 +860,13 @@ fn access_page(
             row,
             if !show_route_requirements {
                 RouteContext::DestinationOverview
-            } else if matches!(read, PageRead::Providers) {
+            } else if matches!(read, PageRead::Providers | PageRead::Ancestry) {
                 RouteContext::Independent
             } else {
                 RouteContext::NormalEntry
             },
             followup,
         );
-    }
-    if page
-        .entries
-        .iter()
-        .any(|row| matches!(row.requirements, ProgressionRequirementCoverage::Omitted))
-    {
-        line(2, "Open provider records for their prerequisites.");
     }
     followup.next_text(read, page.next_offset);
 }
@@ -890,7 +888,7 @@ fn available_through(
         );
     }
     if show_ancestry {
-        record_page(
+        access_page(
             &view.ancestry_routes,
             "Available through · Ancestry",
             PageRead::Ancestry,
@@ -906,14 +904,7 @@ fn available_through(
 
 fn pool_page(view: &ProgressionPoolPageView, label: &str, followup: &Followup<'_>) {
     let read = PageRead::Pool(&view.pool);
-    match &view.contents {
-        ProgressionPoolContentsView::Ancestry { page } => {
-            record_page(page, label, read, followup, true)
-        }
-        ProgressionPoolContentsView::Access { page } => {
-            access_page(page, label, read, followup, true)
-        }
-    }
+    access_page(&view.page, label, read, followup, true)
 }
 
 fn print_view(view: &ProgressionView, followup: &Followup<'_>) {
@@ -928,13 +919,7 @@ fn print_view(view: &ProgressionView, followup: &Followup<'_>) {
                 }
             }
             if !overview.required_by.entries.is_empty() {
-                record_page(
-                    &overview.required_by,
-                    "Required by",
-                    PageRead::RequiredBy,
-                    followup,
-                    true,
-                );
+                required_by(&overview.required_by, followup);
             }
             available_through(&overview.available_through, followup, false);
             let pools = overview
@@ -1016,7 +1001,7 @@ fn print_view(view: &ProgressionView, followup: &Followup<'_>) {
             }
         }
         ProgressionResult::RequiredBy { page } => {
-            record_page(page, "Required by", PageRead::RequiredBy, followup, true);
+            required_by(page, followup);
         }
         ProgressionResult::AvailableThrough(available) => {
             available_through(available, followup, true)
@@ -1031,7 +1016,7 @@ fn print_view(view: &ProgressionView, followup: &Followup<'_>) {
             );
         }
         ProgressionResult::AncestryRoutes { page } => {
-            record_page(
+            access_page(
                 page,
                 "Available through · Ancestry",
                 PageRead::Ancestry,
@@ -1111,6 +1096,40 @@ mod tests {
             let heading = format!("Offered level {level} · Archetype feat");
             assert_eq!(lines(&offer, false), [heading.as_str(), "Printed level 6"]);
             assert_eq!(lines(&offer, true), [heading]);
+        }
+    }
+    #[test]
+    fn continuation_preserves_detail_only_for_access_reads() {
+        let pool = ProgressionPoolId::Ancestry {
+            trait_key: "elf".into(),
+        };
+        for full in [false, true] {
+            let follow = Followup {
+                key: "heritages:N36ZR4lh9eCazDaN",
+                generation: "current",
+                workspace: Some(&[]),
+                json: true,
+                include_entry_requirements: full,
+            };
+            for read in [
+                PageRead::Pool(&pool),
+                PageRead::Providers,
+                PageRead::Ancestry,
+                PageRead::RequiredBy,
+                PageRead::Connections(ProgressionPathDirection::Incoming),
+            ] {
+                let mut page = json!({});
+                follow.next_json(&mut page, read, Some(12));
+                let args = page["next_args"].as_array().unwrap();
+                assert!(args.contains(&json!("--offset=12")));
+                assert_eq!(
+                    args.contains(&json!("--include-entry-requirements")),
+                    full && matches!(
+                        read,
+                        PageRead::Providers | PageRead::Ancestry | PageRead::Pool(_)
+                    )
+                );
+            }
         }
     }
 }
