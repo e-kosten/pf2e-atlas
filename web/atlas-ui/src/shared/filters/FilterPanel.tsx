@@ -1750,6 +1750,7 @@ function filterFieldGroups(
   label: string;
   options: FilterFieldOption[];
 }[] {
+  const currentMetric = currentField && actorMetricKind(currentField);
   const seenKinds = new Set<ActorMetricKind>();
   return [
     ...editor.groups
@@ -1774,10 +1775,8 @@ function filterFieldGroups(
                 : !excluded?.has(field.definition.id) ||
                   field.definition.id === currentField ||
                   field.unit_fields.some((unit) => unit.field_id === currentField) ||
-                  (currentField &&
-                    actorMetricKind(currentField) &&
-                    actorMetricKind(field.definition.id) ===
-                      actorMetricKind(currentField))) &&
+                  (currentMetric &&
+                    actorMetricKind(field.definition.id) === currentMetric)) &&
               (!field.unit_fields.length ||
                 field.unit_fields[0].field_id === field.definition.id),
           )
@@ -1905,7 +1904,9 @@ function BuilderFieldSelector(props: FieldSelectorProps) {
       options={pending ? [] : groups}
       notFoundContent={
         pending ? (
-          <span role="status">{loading ? "Loading filters…" : null}</span>
+          <Typography.Text role="status">
+            {loading ? "Loading filters…" : null}
+          </Typography.Text>
         ) : undefined
       }
       labelRender={({ value, label }) => {

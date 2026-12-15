@@ -127,6 +127,45 @@ describe("combined ability and skill conditions", () => {
     ).toHaveTextContent("Expert");
   });
 
+  it("keeps the selected Skill family available when the remaining filter excludes actor metrics", async () => {
+    const editor = actorMetricCatalog();
+    editor.groups.push(
+      ...editorFixture([fieldFixture("level", "number", "Level")]).groups.map(
+        (group) => ({ ...group, id: "levels", label: "Levels" }),
+      ),
+    );
+    const remaining = structuredClone(editor);
+    for (const field of remaining.groups[0].fields) field.applicable = false;
+    const discovery = vi
+      .spyOn(atlasApi, "discoverFilterEditor")
+      .mockResolvedValue(remaining);
+    const change = renderControls(
+      editor,
+      {
+        kind: "all_of",
+        children: [
+          { kind: "compare", field: "skills.athletics.rank", op: "gte", value: 2 },
+          { kind: "compare", field: "level", op: "eq", value: 2 },
+        ],
+      },
+      null,
+      {},
+      { kind: "filtered", filter: null },
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Advanced filters" }));
+    fireEvent.mouseDown(screen.getAllByRole("combobox", { name: "Filter field" })[0]);
+    const menu = within(
+      document.querySelector<HTMLElement>(
+        ".ant-select-dropdown:not(.ant-select-dropdown-hidden)",
+      )!,
+    );
+    expect(await menu.findByText("Skill")).toBeInTheDocument();
+    expect(menu.queryByText("Ability")).toBeNull();
+    expect(menu.getByText("Level")).toBeInTheDocument();
+    expect(discovery).toHaveBeenCalledTimes(1);
+    expect(change).not.toHaveBeenCalled();
+  });
+
   it("restores an existing rank condition, including an unrecognized authored numeric rank", async () => {
     const change = renderControls(actorMetricCatalog(), {
       kind: "compare",
@@ -1571,18 +1610,18 @@ describe("field applicability while editing Boolean groups", () => {
     const discover = vi
       .spyOn(atlasApi, "discoverFilterEditor")
       .mockResolvedValue(remaining);
-    const kind = {
+    const kind: QueryPredicate = {
       kind: "in",
       field: "kind",
       values: ["character_advancement"],
-    } as const;
+    };
     try {
       const change = renderControls(
         editor,
         {
           kind: "all_of",
           children: [
-            { ...kind, values: [...kind.values] },
+            kind,
             { kind: "compare", field: "hazard.hardness", op: "eq", value: 4 },
           ],
         },
