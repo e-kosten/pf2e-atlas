@@ -636,7 +636,17 @@ describe("Progression graph relationships", () => {
         link_suffix: " muse",
       },
     ];
-    const graph = graphContents(start(view, "Harmonize"));
+    const graph = graphContents(
+      startGraph(navigation("root"), view.prerequisites, "Harmonize", 6),
+    );
+    const owner = graph.items.get("record:root")!;
+    const [choice] = branchChoices(owner, {
+      kind: "prerequisites",
+      prerequisites: view.prerequisites,
+    });
+    const row = inspectorRowPresentation({ choice }, owner, "up");
+    expect(row.level).toBeUndefined();
+    expect(row.navigation?.record_key).toBe("maestro");
     expect(graph.items.get("requirement:selected-maestro")).toMatchObject({
       label: "Maestro muse",
       linkLabel: "Maestro",
