@@ -2189,7 +2189,7 @@ tables need more cell spacing. Keep source-authored tables as tables.
 Use the shared List section and relationship row components for records and
 requirements. Put the title and Read action together, with level and qualifying
 facts below. Keep choice conditions visible. Keep the class advancement table
-as a table. Stack Available through and Leads to in reading order. Place the
+as a table. Keep Available through, rank increases and Required by separate in reading order. Place the
 dedicated feat browsers after the other sections so reading or expanding a feat
 list keeps earlier sections in place.
 
@@ -2207,6 +2207,18 @@ panes put the same destinations in the subject header's compact popover. A jump
 scrolls the subject pane and focuses its heading. Keep printed and offered feat
 levels distinct and leave the displayed level and rows readable while another
 selection loads.
+
+List and the selected Graph entry share relationship headings and level semantics.
+Use the real pool for heritage-specific feats. Preserve distinct offers, grants
+and prerequisites when they share a connector. Group controls browse the rows
+independently of the canvas. Only enable bulk actions once every contributing
+page is available. Collapse removes the selected relationships and detached
+branches while keeping shared paths and complete prerequisite expressions.
+
+Carry an explicit List jump or committed feat level into the matching Graph
+section. Otherwise restore an existing visit, including inspector disclosures,
+selection and camera. Highlight drawn group members on hover and keyboard focus.
+Keep the same actions available on touch screens.
 
 ### Character sheets
 

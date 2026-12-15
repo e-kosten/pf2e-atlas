@@ -277,11 +277,14 @@ test("distinguishes all connection treatments present in the War Mage graph", as
   await expect(legend.getByText("Offer", { exact: true })).toHaveCount(0);
   const entry = page.getByRole("complementary", { name: "Selected graph entry" });
   const required = entry.getByRole("region", { name: "Required by" });
-  const offered = entry.getByRole("region", { name: "Access routes" });
+  const offered = entry.getByRole("region", { name: "Archetype feats", exact: true });
   await showGraphRoute(required, "Arcana of Iron");
   await showGraphRoute(required, "Mage's Field Dressing");
   await showGraphRoute(offered, "Shield Spell Reinforcement");
-  await showGraphRoute(offered, "Additional Lore");
+  await showGraphRoute(
+    entry.getByRole("region", { name: "Granted by the dedication" }),
+    "Additional Lore",
+  );
 
   const strokes = new Set<string | null>();
   const canvas = page.locator(".progression-graph__viewport");
@@ -686,9 +689,9 @@ test("keeps Champion Resiliency's offer and extra requirement when drawing a sin
     await expect(button).toBeFocused();
   }
   const required = entry.getByRole("region", { name: "Required by", exact: true });
-  await checkOffer("Access routes", name);
+  await checkOffer("Archetype feats", name);
   await showGraphRoute(required, name);
-  await checkOffer("Access routes", name);
+  await checkOffer("Archetype feats", name);
   await required
     .getByRole("button", { name: `Follow ${name} in graph`, exact: true })
     .press("Enter");
@@ -2004,9 +2007,14 @@ test("keeps the first grant page visible and retries a failed continuation", asy
     exact: true,
   });
   await expect(retry).toBeVisible();
+  const bulk = providers.getByRole("button", {
+    name: /Show (all|remaining) Available through in graph/,
+  });
+  await expect(bulk).toHaveCount(0);
   fail = false;
   await retry.press("Enter");
   await expect(providers.getByRole("listitem")).toHaveCount(31);
+  await expect(bulk).toBeVisible();
   await expect(edges).toHaveCount(3);
 });
 
@@ -2045,7 +2053,7 @@ test("shares a skill-rank card and follows its rank and grant paths", async ({
   await expect(trained).toHaveCount(1);
   await trainedDownstream.press("Enter");
   await showGraphRoute(
-    graphEntry(page).getByRole("region", { name: "Access routes" }),
+    graphEntry(page).getByRole("region", { name: "Rank increases" }),
     "Expert in Medicine",
   );
   const expert = canvas.getByRole("button", {
@@ -4506,6 +4514,32 @@ test("releases a previous Hide focus when Medic's downstream side collapses", as
   ).toBeFocused();
 });
 
+test("embedded Gnome progression keeps scoped graph actions separate from browsing", async ({
+  page,
+}) => {
+  await page.goto(
+    "/records/ancestries:CYlfsYLJcBOgqKtD?record_view=explore&record_tab=progression",
+  );
+  await expect(
+    page.getByRole("heading", { name: "Heritage choices", exact: true }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("heading", { name: "Ancestry feats", exact: true }),
+  ).toBeVisible();
+  await page.getByRole("radio", { name: "Graph", exact: true }).press("Space");
+  const group = graphEntry(page).getByRole("region", {
+    name: "Heritage choices",
+    exact: true,
+  });
+  await group.getByRole("button", { name: "Heritage choices", exact: true }).click();
+  await expect(group.getByRole("listitem")).toHaveCount(0);
+  await group
+    .getByRole("button", { name: "Show all Heritage choices in graph" })
+    .click();
+  await expect(page.locator("[data-graph-node]")).toHaveCount(8);
+  await expect(group.getByRole("listitem")).toHaveCount(0);
+});
+
 test("groups shared Werecreature relationships while keeping the canvas compact", async ({
   page,
 }) => {
@@ -4514,19 +4548,24 @@ test("groups shared Werecreature relationships while keeping the canvas compact"
   );
   const entry = graphEntry(page);
   const dependents = entry.getByRole("region", { name: "Required by", exact: true });
-  const access = entry.getByRole("region", { name: "Access routes", exact: true });
+  const access = entry.getByRole("region", { name: "Archetype feats", exact: true });
   await expect(dependents.getByRole("listitem")).toHaveCount(28);
-  await expect(access.getByRole("listitem")).toHaveCount(21);
+  await expect(access.getByRole("heading").first()).toContainText("(28)");
+  await access
+    .getByRole("button", { name: "Archetype feats, Level 4", exact: true })
+    .click();
   await expect(
     access.getByRole("link", { name: "Animal Fleetness", exact: true }),
-  ).toHaveCount(0);
+  ).toHaveCount(1);
   await expect(
-    access.getByRole("button", { name: "Show Change Shape in graph", exact: true }),
+    entry
+      .getByRole("region", { name: "Granted by the dedication" })
+      .getByRole("button", { name: "Show Change Shape in graph", exact: true }),
   ).toBeVisible();
   await expect(page.locator("[data-graph-node]")).toHaveCount(1);
   await expect(
     entry.getByRole("button", { name: "Expand downstream connections", exact: true }),
-  ).toHaveCount(0);
+  ).toBeVisible();
   await showGraphRoute(dependents, "Animal Fleetness");
   await expect(page.locator("[data-graph-node]")).toHaveCount(2);
   await entry
@@ -4565,6 +4604,16 @@ test("keeps a newer camera when the inspector receives another page", async ({
     await page.getByText("Graph", { exact: true }).click();
     const canvas = page.locator(".progression-graph__viewport");
     await requested;
+    const bulk = graphEntry(page).getByRole("button", {
+      name: "Show all Required by in graph",
+    });
+    await expect(bulk).toHaveCount(0);
+    await expect(
+      graphEntry(page).getByRole("button", {
+        name: "Expand downstream connections",
+        exact: true,
+      }),
+    ).toHaveCount(0);
     await page.getByRole("button", { name: "Zoom In", exact: true }).click();
     const bounds = (await canvas.boundingBox())!;
     await page.mouse.move(bounds.x + 40, bounds.y + 30);
@@ -4578,6 +4627,7 @@ test("keeps a newer camera when the inspector receives another page", async ({
     await expect(
       inspector.getByRole("region", { name: "Required by" }).getByRole("listitem"),
     ).toHaveCount(28);
+    await expect(bulk).toBeVisible();
     expect(await graphCamera(canvas)).toEqual(manualCamera);
     await expect(canvas.locator("[data-graph-node]")).toHaveCount(1);
     await expect(

@@ -4,6 +4,7 @@ import {
   orderSections,
   section,
   featLevel,
+  featLevelLabel,
   type Section,
 } from "./progressionSections";
 import type { ProgressionFamilyView } from "../../generated/atlas";
@@ -131,6 +132,7 @@ export function inspectorRowPresentation(
   row: InspectorRow,
   subject: GraphItem,
   direction: GraphDirection,
+  groupKind?: Section["kind"],
 ) {
   const choice = "choice" in row ? row.choice : undefined;
   const item = "choice" in row ? row.choice.item : row.item;
@@ -144,13 +146,19 @@ export function inspectorRowPresentation(
     : (relatedOffers ?? []).map((offer) => offer.route);
   const summaries = routes.map((route) => {
     if (route.kind === "reference") return [];
+    const labelInHeading =
+      groupKind === "heritage_choice" ||
+      groupKind === "parent" ||
+      (direction === "down" &&
+        groupKind !== undefined &&
+        featLevel(route) !== undefined);
     const repeatedOfferLevel =
       !accessRoute && route.kind === "offer" && routeLevel(route) === targetLevel;
     const printed = distinctPrintedLevel(route);
     const repeatedPrintedLevel =
       !accessRoute && direction === "down" && printed === item.level;
     return [
-      ...(repeatedOfferLevel ? [] : [accessLabel(route)]),
+      ...(labelInHeading || repeatedOfferLevel ? [] : [accessLabel(route)]),
       ...progressionLevelFacts(route, {
         printed: repeatedPrintedLevel ? null : printed,
       }),
@@ -566,7 +574,7 @@ export function levelSections(group: InspectorSection): InspectorSection[] {
     .map(([level, rows]) => ({
       ...group,
       key: JSON.stringify([group.key, level]),
-      title: level == null ? "Unlisted" : `Level ${level}`,
+      title: featLevelLabel(level),
       rows,
     }));
 }

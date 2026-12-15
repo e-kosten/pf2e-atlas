@@ -5,6 +5,10 @@ import type {
 } from "../../generated/atlas";
 import { routeLevel } from "./progressionAccessPresentation";
 
+export function featLevelLabel(level: number | null) {
+  return level === null ? "Level not listed" : `Level ${level}`;
+}
+
 export const sectionTitles = {
   heritage_choice: "Heritage choices",
   parent: "Heritage of",
