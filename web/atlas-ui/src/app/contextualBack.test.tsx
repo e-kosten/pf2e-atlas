@@ -208,7 +208,7 @@ test("desktop draft guard checks every pivot on Read and blocks writes and forei
     await step(() => history.back(), 3);
     await step(() => history.forward(), 4);
     await step(() => history.back(), 3);
-    await step(() => result.current.ability.returnToDepth(1), 1);
+    await step(() => result.current.ability.returnToIndex(1), 1);
     await step(() => history.forward(), 2);
     await step(() => history.forward(), 3);
     await step(() => result.current.ability.returnToBase(), 0);
@@ -222,6 +222,83 @@ test("desktop draft guard checks every pivot on Read and blocks writes and forei
     );
     await step(() => history.back(), 2);
     await step(() => history.go(-2), 2);
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
+
+test("a draft can return to Read across the history limit without rebasing expired destinations", async () => {
+  vi.stubGlobal("__ATLAS_DESKTOP_SETUP__", { historyNavigation: "windows" });
+  try {
+    const history = createDesktopTabHistory("/characters");
+    const router = createAtlasRouter(history);
+    const restore = vi.fn();
+    const { result } = renderHook(
+      () => {
+        const ability = useContextualBack<number>(restore);
+        useDesktopHistoryGuard(
+          () => "dirty",
+          (from, to) =>
+            retainsContextualDraft(history, from, to, ability.ownsTraversal),
+        );
+        return ability;
+      },
+      {
+        wrapper: ({ children }) => (
+          <RouterContextProvider router={router}>{children}</RouterContextProvider>
+        ),
+      },
+    );
+    const push = async (index: number) => {
+      await act(async () => {
+        result.current.enter(index - 1, index);
+      });
+    };
+    await push(1); // Rule links
+    await push(2); // Read
+    const read = history.location.state.__TSR_index;
+    for (let i = 3; i <= 48; i++) await push(i);
+    const base = history.location;
+    await push(49);
+    const child = history.location;
+    const steps = child.state.atlasContextualSteps!;
+    expect(steps).toHaveLength(48);
+    const foreign = {
+      ...child,
+      state: {
+        ...child.state,
+        atlasContextualSteps: [{ ...steps[0]!, id: "foreign" }, ...steps.slice(1)],
+      },
+    };
+    expect(result.current.ownsTraversal(base, foreign)).toBe(false);
+    await act(async () => history.back());
+    expect(history.location).toEqual(base);
+    await act(async () => history.forward());
+    expect(history.location).toEqual(child);
+    await act(async () => {
+      expect(result.current.returnToIndex(read)).toBe(true);
+    });
+    expect(history.location.state.__TSR_index).toBe(2);
+    expect(restore).toHaveBeenLastCalledWith(2);
+    await act(async () => history.go(47));
+    expect(history.location.state.__TSR_index).toBe(49);
+    expect(result.current.returnToIndex(0)).toBe(false);
+    await push(50);
+    await act(async () => {
+      expect(result.current.returnToIndex(read)).toBe(true);
+    });
+    expect(restore).toHaveBeenLastCalledWith(2);
+    await push(3);
+    expect(result.current.returnToIndex(0)).toBe(false);
+    expect(result.current.returnToIndex(1)).toBe(false);
+    await act(async () => {
+      expect(result.current.returnToIndex(read)).toBe(true);
+    });
+    expect(history.location.state.__TSR_index).toBe(read);
+    for (let i = 3; i <= 51; i++) await push(i);
+    expect(result.current.returnToIndex(read)).toBe(false);
+    expect(result.current.returnToIndex(1)).toBe(false);
+    expect(history.location.state.__TSR_index).toBe(51);
   } finally {
     vi.unstubAllGlobals();
   }

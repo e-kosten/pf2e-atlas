@@ -54,12 +54,13 @@ export type AbilityNavigation = {
 type AbilityDocument = Pick<PcReferenceView, "sections" | "imported">;
 type AbilityFrame = {
   view: CharacterAbilityView;
-  fromReview?: boolean;
+  originIndex?: number;
+  reviewIndex?: number;
   explore?: {
     identity: string;
     tab?: RecordExploreTab;
     visit?: string;
-    readDepth: number;
+    readIndex?: number;
   };
 };
 export type RuleLinksModalHandle = {
@@ -140,7 +141,7 @@ export function CharacterRuleLinksModal({
   const view = selected ? task : null;
   const finding = view?.kind === "find";
   const canReturnToReview =
-    navigation?.canReturnToReview ?? Boolean(localFrame?.fromReview);
+    navigation?.canReturnToReview ?? localFrame?.reviewIndex !== undefined;
   const recordKey =
     view?.kind === "read" && selected?.record_title ? selected.record_key : undefined;
   const reading = useReferenceReading(
@@ -258,7 +259,11 @@ export function CharacterRuleLinksModal({
       const previous = currentFrame.current;
       const frame = {
         view: next,
-        fromReview: previous?.view.kind === "links" || previous?.fromReview,
+        originIndex: previous?.originIndex ?? history?.location.state.__TSR_index,
+        reviewIndex:
+          previous?.view.kind === "links"
+            ? history?.location.state.__TSR_index
+            : previous?.reviewIndex,
       };
       if (!previous || previous.view.kind === "links" || previous.explore)
         abilityHistory.enter(previous, frame);
@@ -272,20 +277,35 @@ export function CharacterRuleLinksModal({
     link.reset();
     if (navigation) navigation.back();
     else if (!abilityHistory.returnToPrevious())
-      showFrame(localFrame?.fromReview ? { view: { kind: "links" } } : null);
+      showFrame(
+        canReturnToReview
+          ? { view: { kind: "links" }, originIndex: localFrame?.originIndex }
+          : null,
+      );
   }
 
   function returnFromReader() {
-    if (!navigation && localFrame?.fromReview && abilityHistory.returnToDepth(1))
-      return;
-    closeTask();
+    if (navigation || localFrame?.reviewIndex === undefined) return closeTask();
+    if (abilityHistory.returnToIndex(localFrame.reviewIndex)) return;
+    // The link review may have aged out of the bounded history.
+    selection.cancel();
+    link.reset();
+    const frame: AbilityFrame = {
+      view: { kind: "links" },
+      originIndex: localFrame.originIndex,
+    };
+    abilityHistory.replaceFrame(frame);
+    showFrame(frame);
   }
 
   function closeModal() {
     selection.cancel();
     link.reset();
     if (navigation) navigation.close();
-    else if (!abilityHistory.returnToBase()) showFrame(null);
+    else if (!abilityHistory.returnToIndex(localFrame?.originIndex)) {
+      abilityHistory.retire(false);
+      showFrame(null);
+    }
   }
 
   useImperativeHandle(ref, () => ({
@@ -316,7 +336,7 @@ export function CharacterRuleLinksModal({
 
   function readDocument() {
     if (!exploring || !localFrame) return;
-    if (explore && abilityHistory.returnToDepth(explore.readDepth)) return;
+    if (explore && abilityHistory.returnToIndex(explore.readIndex)) return;
     const frame = { ...localFrame, explore: undefined };
     abilityHistory.replaceFrame(frame);
     showFrame(frame);
@@ -332,7 +352,7 @@ export function CharacterRuleLinksModal({
         explore: {
           identity: exploreIdentity,
           tab,
-          readDepth: abilityHistory.depth,
+          readIndex: history?.location.state.__TSR_index,
           visit: crypto.randomUUID(),
         },
       };
