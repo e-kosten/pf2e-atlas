@@ -502,6 +502,7 @@ export function collapseGraphBranch(
   direction: GraphDirection,
   contents: GraphContents,
   canvas: GraphContents,
+  scope?: readonly GraphChoice[],
 ) {
   const selected = contents.items.get(id);
   if (!selected || !graphSubject(selected)) return;
@@ -511,54 +512,78 @@ export function collapseGraphBranch(
     neighbors.add(to);
     adjacency.set(from, neighbors);
   };
+  const routeIds =
+    scope &&
+    new Set(
+      scope.filter((choice) => choice.kind === "access").map((choice) => choice.id),
+    );
+  const clauses =
+    scope &&
+    new Set(
+      scope.flatMap((choice) =>
+        choice.kind === "access"
+          ? []
+          : [witnessId(graphItemId(choice.item)!, choice.clause.path)],
+      ),
+    );
   let cutsDependent = false;
+  const removePrerequisites =
+    direction === "up" && graph.requirements.has(id) && (!clauses || clauses.size > 0);
+  // Cut only the matching input for reachability. Restore complete authored
+  // clauses for any dependent still reached by a different path.
   for (const [owner, requirements] of graph.requirements) {
-    if (owner === id && direction === "up") continue;
-    for (const requirement of walkProgressionRequirements(requirements)) {
-      const subject = requirementSubject(requirement);
-      const reference =
-        requirement.body.kind !== "record" && requirement.navigation
-          ? recordId(requirement.navigation)
-          : undefined;
-      for (const input of [subject, reference]) {
-        if (!input || !contents.items.has(input)) continue;
-        if (input === id && owner !== id && direction === "down") {
-          cutsDependent = true;
-          continue;
+    if (owner === id && removePrerequisites) continue;
+    for (const clause of independentClauses(requirements).clauses) {
+      const cut =
+        direction === "down" &&
+        owner !== id &&
+        (!clauses || clauses.has(witnessId(owner, clause.path)));
+      for (const node of walkProgressionRequirements([clause])) {
+        const reference =
+          node.body.kind !== "record" && node.navigation
+            ? recordId(node.navigation)
+            : undefined;
+        for (const input of [requirementSubject(node), reference]) {
+          if (!input || !contents.items.has(input)) continue;
+          if (cut && input === id) {
+            cutsDependent = true;
+            continue;
+          }
+          link(owner, input);
+          link(input, owner);
         }
-        link(owner, input);
-        link(input, owner);
       }
     }
   }
-  const access = new Map(
-    [...graph.access].filter(([, { source, target }]) => {
-      if (direction === "up" ? target === id : source === id) return false;
-      link(source, target);
-      link(target, source);
-      return true;
-    }),
-  );
-  const cutsAccess = access.size < graph.access.size;
-  if (
-    direction === "up"
-      ? !graph.requirements.has(id) && !cutsAccess
-      : !cutsDependent && !cutsAccess
-  )
-    return;
+  const access = new Map<string, GraphAccess>();
+  let cutsAccess = false;
+  for (const [key, bundle] of graph.access) {
+    const { source, target, routes } = bundle;
+    const cut = direction === "up" ? target === id : source === id;
+    const kept = !cut
+      ? routes
+      : routeIds
+        ? routes.filter(
+            (route) => !routeIds.has(JSON.stringify([source, target, route.id])),
+          )
+        : [];
+    if (kept.length !== routes.length) cutsAccess = true;
+    if (!kept.length) continue;
+    access.set(key, kept === routes ? bundle : { ...bundle, routes: kept });
+    link(source, target);
+    link(target, source);
+  }
+  if (!removePrerequisites && !cutsDependent && !cutsAccess) return;
   const reachable = new Set([id]);
   for (const owner of reachable) {
     for (const neighbor of adjacency.get(owner) ?? []) reachable.add(neighbor);
   }
-  const retained = [...reachable].filter((owner) => owner !== id || direction !== "up");
-  // Restore whole expressions after reachability. Their contextual inputs cannot
-  // reopen the branches that were disconnected by the cut.
   return pruneGraph(
     graph,
     contents,
     canvas,
     id,
-    retained,
+    [...reachable].filter((owner) => owner !== id || !removePrerequisites),
     new Map(
       [...access].filter(
         ([, { source, target }]) => reachable.has(source) && reachable.has(target),

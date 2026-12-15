@@ -1,3 +1,12 @@
+import {
+  accessSection,
+  groupedSections,
+  orderSections,
+  section,
+  featLevel,
+  type Section,
+} from "./progressionSections";
+import type { ProgressionFamilyView } from "../../generated/atlas";
 import { qualifiedRecord, requirementChildren } from "./progressionRequirements";
 import type {
   ProgressionPathAccessView,
@@ -397,9 +406,10 @@ export function inspectorGroups(
   contents: GraphContents,
   painted: readonly GraphRelation[],
   inspected: readonly InspectedChoice[],
+  family?: ProgressionFamilyView,
 ) {
   const relationships: InspectorRow[] = [];
-  const access: InspectorRow[] = [];
+  const access: InspectedChoice[] = [];
   const references: InspectorRow[] = [];
   const relationIds = new Set<string>();
   const referenceIds = new Set<string>();
@@ -410,7 +420,7 @@ export function inspectorGroups(
     } else if (row.choice.route.kind === "reference") {
       references.push(row);
       if (row.connector) referenceIds.add(row.connector);
-    } else if (!row.represented) access.push(row);
+    } else if (direction === "down" || !row.represented) access.push(row);
   }
 
   const selectedItem = contents.items.get(selected);
@@ -509,25 +519,80 @@ export function inspectorGroups(
     };
   }
 
-  return [
+  const incoming = direction === "up";
+  const groups: InspectorSection[] = [
     {
-      title:
-        direction === "down"
-          ? "Required by"
+      ...section(
+        incoming ? "prerequisites" : "required_by",
+        !incoming
+          ? undefined
           : selectedItem?.kind === "any_of"
             ? "Any one"
             : selectedItem?.kind === "all_of"
               ? "All of"
-              : "Prerequisites",
+              : undefined,
+      ),
       rows: relationships,
     },
-    {
-      title: direction === "up" ? "Available through" : "Access routes",
-      rows: access,
-    },
-    {
-      title: direction === "up" ? "Referenced record" : "Referenced by",
-      rows: references,
-    },
-  ].filter(({ rows }) => rows.length);
+    ...groupedSections(access, ({ choice }) => {
+      if (choice.kind !== "access") throw new Error("Expected an access route");
+      return accessSection(choice.route, incoming, family);
+    }),
+    { ...section(incoming ? "referenced_record" : "referenced_by"), rows: references },
+  ];
+  return orderSections(groups.filter(({ rows }) => rows.length));
+}
+
+export type InspectorSection = Section & { rows: InspectorRow[] };
+
+export function levelSections(group: InspectorSection): InspectorSection[] {
+  if (
+    !["class_feats", "ancestry_feats", "heritage_feats", "archetype_feats"].includes(
+      group.kind,
+    )
+  )
+    return [];
+  const levels = new Map<number | null, InspectorRow[]>();
+  for (const row of group.rows) {
+    if (!("choice" in row) || row.choice.kind !== "access") return [];
+    const level = featLevel(row.choice.route);
+    if (level === undefined) return [];
+    const rows = levels.get(level) ?? [];
+    rows.push(row);
+    levels.set(level, rows);
+  }
+  return [...levels]
+    .sort(([a], [b]) => (a ?? Infinity) - (b ?? Infinity))
+    .map(([level, rows]) => ({
+      ...group,
+      key: JSON.stringify([group.key, level]),
+      title: level == null ? "Unlisted" : `Level ${level}`,
+      rows,
+    }));
+}
+
+export function sectionOptions(
+  rows: readonly InspectorRow[],
+  direction: GraphDirection,
+) {
+  const options = new Map<string, boolean>();
+  const choices = new Map<string, GraphChoice>();
+  for (const row of rows) {
+    if (!("choice" in row)) continue;
+    const { choice } = row;
+    const key =
+      choice.kind === "access"
+        ? JSON.stringify([
+            direction === "up" ? choice.source : choice.target,
+            featLevel(choice.route),
+            "mechanism" in choice.route
+              ? choice.route.mechanism.kind
+              : choice.route.kind,
+          ])
+        : choice.id;
+    options.set(key, (options.get(key) ?? true) && !!row.connector);
+    choices.set(choice.id, choice);
+  }
+  const shown = [...options.values()].filter(Boolean).length;
+  return { total: options.size, shown, choices: [...choices.values()] };
 }
