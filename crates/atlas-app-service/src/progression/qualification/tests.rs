@@ -13,13 +13,13 @@ use atlas_search::{
 };
 use serde_json::{Value, json};
 
-fn all(path: &str, children: Vec<Requirement>) -> Requirement {
+pub(super) fn all(path: &str, children: Vec<Requirement>) -> Requirement {
     requirement(path, Fact::AllOf { children })
 }
-fn any(path: &str, children: Vec<Requirement>) -> Requirement {
+pub(super) fn any(path: &str, children: Vec<Requirement>) -> Requirement {
     requirement(path, Fact::AnyOf { children })
 }
-fn requirement(path: &str, body: Fact) -> Requirement {
+pub(super) fn requirement(path: &str, body: Fact) -> Requirement {
     Requirement {
         identity: None,
         label_is_summary: false,

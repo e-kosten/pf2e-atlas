@@ -218,6 +218,11 @@ impl CompanionCatalog {
         self.notes.get(key).map(String::as_str)
     }
 
+    /// Only the ordinary acquisition records, excluding selectors and special boons.
+    pub fn direct_providers(&self) -> impl Iterator<Item = &RecordKey> {
+        self.grants.iter()
+    }
+
     pub fn declared_sources(&self) -> impl Iterator<Item = &RecordKey> {
         self.declared.keys()
     }

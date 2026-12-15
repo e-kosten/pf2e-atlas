@@ -110,6 +110,7 @@ export function qualificationNotes(
   if (
     context === "edge" &&
     qualification.normal_entry?.kind === "covered" &&
+    !qualification.entry_evidence?.length &&
     qualification.prerequisite_policy === "applies"
   )
     notes.push("Taking the provider normally satisfies the prerequisites");

@@ -193,3 +193,52 @@ it("uses independent requirements once when no normal entry was projected", () =
   );
   expect(screen.queryByText("Without assuming normal entry")).toBeNull();
 });
+
+it("links the earlier grant while retaining the current possession requirement", () => {
+  const support = rootNavigation("classfeatures:yksPhweBZYVCsE1A");
+  const read = details(
+    {
+      id: "offer",
+      kind: "offer",
+      label: "Class feat",
+      provider: "classes:bYDXk9HUMKOuym9h",
+      target: "feats-srd:N7dTFxpjXGn4ddq8",
+      mechanism: { kind: "class_feat" },
+      qualification: {
+        prerequisite_policy: "applies",
+        route_requirements: {
+          kind: "required",
+          requirements: [
+            {
+              path: "familiar",
+              label: "a familiar",
+              body: { kind: "companion", capability: "familiar" },
+            },
+          ],
+        },
+        entry_evidence: [
+          {
+            path: "familiar",
+            kind: "prior_companion_grant",
+            level: 1,
+            label: "Familiar (Witch) can grant a familiar at level 1",
+            source: {
+              record: "classes:bYDXk9HUMKOuym9h",
+              embedded_path: [],
+              field: "/system/items/familiar/uuid",
+            },
+            support,
+          },
+        ],
+      },
+    },
+    "Witch",
+    "Enhanced Familiar",
+  );
+  expect(screen.getByText("Also requires").nextElementSibling).toHaveTextContent(
+    "a familiar",
+  );
+  expect(screen.queryByText("Without assuming normal entry")).toBeNull();
+  fireEvent.click(screen.getByRole("link", { name: /Familiar \(Witch\) can grant/ }));
+  expect(read).toHaveBeenCalledWith(expect.anything(), support);
+});

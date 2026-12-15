@@ -730,7 +730,9 @@ fn companion_link(
 ) -> ProgressionGraphLinkView {
     link(
         neighbor,
-        ProgressionPathAccessKind::CompanionAccess { companion_provider: Box::new(provider.clone()) },
+        ProgressionPathAccessKind::CompanionAccess {
+            companion_provider: Box::new(provider.clone()),
+        },
         if provider.special {
             "Special companion access"
         } else {
@@ -1231,11 +1233,19 @@ mod tests {
             let ProgressionPathAccessView::Relation(route) = route else {
                 panic!("expected companion link")
             };
-            let ProgressionPathAccessKind::CompanionAccess { companion_provider: provider } = &route.kind else { panic!("expected companion provider") };
+            let ProgressionPathAccessKind::CompanionAccess {
+                companion_provider: provider,
+            } = &route.kind
+            else {
+                panic!("expected companion provider")
+            };
             assert!(provider.special);
             assert!(route.notes.is_empty());
             assert_eq!(route.label, "Special companion access");
-            assert_eq!(provider.record.label.as_deref(),Some("While in Calistria’s grace"));
+            assert_eq!(
+                provider.record.label.as_deref(),
+                Some("While in Calistria’s grace")
+            );
         }
     }
 

@@ -16,6 +16,7 @@ import type {
 } from "../../generated/atlas";
 import { LoadingStatus } from "../ui/LoadingStatus";
 import { CompanionPaths } from "./CompanionPaths";
+import { ProgressionEntryEvidence } from "./ProgressionEntryEvidence";
 import { ProgressionError } from "./ProgressionError";
 import type { ConnectionExplanation } from "./progressionGraphInspection";
 import {
@@ -205,6 +206,10 @@ export function ProgressionConnectionDetails({
                       ))}
                       {qualification && occurrence && (
                         <>
+                          <ProgressionEntryEvidence
+                            qualification={qualification}
+                            onReference={onReference}
+                          />
                           {additional.length > 0 && (
                             <>
                               <div className="progression-graph__meta">

@@ -438,7 +438,9 @@ pub enum ProgressionPathAccessKind {
     },
     RankIncrease {},
     Reference {},
-    CompanionAccess { companion_provider: Box<CompanionProviderView> },
+    CompanionAccess {
+        companion_provider: Box<CompanionProviderView>,
+    },
     HeritageChoice {},
 }
 
@@ -487,6 +489,30 @@ pub struct ProgressionRouteQualificationView {
     pub waived_requirements: Vec<ProgressionRequirementView>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub evidence: Vec<ProgressionRouteEvidenceView>,
+    /// Bound to this occurrence and to paths in its independent requirements.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub entry_evidence: Vec<ProgressionEntryEvidenceView>,
+}
+
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ProgressionEntryEvidenceKind {
+    ScheduledFeature,
+    StartingSkill,
+    /// Explains an earlier grant without establishing present possession.
+    PriorCompanionGrant,
+}
+
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ProgressionEntryEvidenceView {
+    pub path: String,
+    pub kind: ProgressionEntryEvidenceKind,
+    pub level: u8,
+    pub label: String,
+    pub source: ContentLocationView,
+    pub support: RecordNavigationView,
 }
 
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]

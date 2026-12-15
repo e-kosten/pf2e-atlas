@@ -95,6 +95,13 @@ impl AtlasRetrievalService {
         Ok(self.index.checked_progression_grants(key, direction)?)
     }
 
+    pub fn checked_class_schedules(
+        &self,
+        keys: &[RecordKey],
+    ) -> Result<Arc<[CheckedProgressionGrant]>, SearchError> {
+        Ok(self.index.checked_class_schedules(keys)?)
+    }
+
     pub fn class_feat_pool_levels(&self, key: &RecordKey) -> Result<Vec<Option<u8>>, SearchError> {
         Ok(self.index.class_feat_pool_levels(key)?)
     }

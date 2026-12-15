@@ -587,6 +587,35 @@ pub fn native_option(source: &SourceBackedRecord) -> Option<(Vec<String>, Vec<St
     Some((tags.clone(), traits.value.as_value()?.clone()))
 }
 
+/// Selection and dependency checks for an already verified schedule slot.
+/// A choice made by the feature is not an unconditional class prerequisite.
+pub fn fixed_class_feature(source: &SourceBackedRecord, level: u8) -> Option<&str> {
+    use atlas_foundry_model::generated::FeatSystemSourceCategory::Classfeature;
+    let SourceNodeView::Item(item @ ItemSourceView::FeatSource(feat)) =
+        SourceNodeView::from(source.source())
+    else {
+        return None;
+    };
+    let system = feat.system.as_value()?;
+    let rules = crate::source_record::class_choices::rules(item)?;
+    if source.key().pack().as_str() != "classfeatures"
+        || system.category.as_value() != Some(&Classfeature)
+        || system.level.as_value()?.value.as_value()?.as_u64()? != u64::from(level)
+        || !system
+            .prerequisites
+            .as_value()?
+            .value
+            .as_value()?
+            .is_empty()
+        || rules
+            .iter()
+            .any(|rule| matches!(rule, RuleSource::ChoiceSet(_)))
+    {
+        return None;
+    }
+    Some(feat.name.as_value()?.as_str())
+}
+
 pub fn class_choice(source: &SourceBackedRecord) -> Option<(String, String)> {
     let SourceNodeView::Item(item) = SourceNodeView::from(source.source()) else {
         return None;

@@ -565,29 +565,36 @@ fn add_authored_qualifications(view: &mut ClassReferenceView, slug: &str) {
     let doctrine = (slug == "cleric").then(|| from_feature("Doctrine", "Doctrine"));
     for feature in view.advancement.features_mut() {
         let name = feature.grant.name.value.as_deref().unwrap_or_default();
-        feature.kind = match (slug, name) {
-            ("cleric", "Doctrine" | "Deity")
-            | ("wizard", "Arcane School" | "Arcane Thesis")
-            | (
-                "kineticist",
-                "Kinetic Gate"
-                | "Gate's Threshold"
-                | "Second Gate's Threshold"
-                | "Third Gate's Threshold"
-                | "Fourth Gate's Threshold",
-            )
-            | ("witch", "Patron")
-            | ("gunslinger", "Gunslinger's Way") => ClassFeatureKind::Choice,
-            (
-                "cleric",
-                "First Doctrine" | "Second Doctrine" | "Third Doctrine" | "Fourth Doctrine"
-                | "Fifth Doctrine" | "Final Doctrine",
-            ) => ClassFeatureKind::ChoiceBenefit,
-            _ => feature.kind,
-        };
+        let kind = advancement_feature_kind(slug, name);
+        if kind != ClassFeatureKind::ListedFeature {
+            feature.kind = kind;
+        }
         if feature.kind == ClassFeatureKind::ChoiceBenefit {
             feature.depends_on = doctrine.clone();
         }
+    }
+}
+
+pub(crate) fn advancement_feature_kind(slug: &str, name: &str) -> ClassFeatureKind {
+    match (slug, name) {
+        ("cleric", "Doctrine" | "Deity")
+        | ("wizard", "Arcane School" | "Arcane Thesis")
+        | (
+            "kineticist",
+            "Kinetic Gate"
+            | "Gate's Threshold"
+            | "Second Gate's Threshold"
+            | "Third Gate's Threshold"
+            | "Fourth Gate's Threshold",
+        )
+        | ("witch", "Patron")
+        | ("gunslinger", "Gunslinger's Way") => ClassFeatureKind::Choice,
+        (
+            "cleric",
+            "First Doctrine" | "Second Doctrine" | "Third Doctrine" | "Fourth Doctrine"
+            | "Fifth Doctrine" | "Final Doctrine",
+        ) => ClassFeatureKind::ChoiceBenefit,
+        _ => ClassFeatureKind::ListedFeature,
     }
 }
 

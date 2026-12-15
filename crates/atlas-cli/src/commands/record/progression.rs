@@ -640,7 +640,8 @@ impl<'a> Connections<'a> {
             label,
             routes: Vec::new(),
             relations: Vec::new(),
-            identity: None, level: None,
+            identity: None,
+            level: None,
             records: Vec::new(),
             dependents: Vec::new(),
         });
@@ -672,8 +673,8 @@ impl<'a> Connections<'a> {
             else {
                 continue;
             };
-            row.identity=link.neighbor.identity.as_ref();
-            row.level=link.neighbor.level;
+            row.identity = link.neighbor.identity.as_ref();
+            row.level = link.neighbor.level;
             match &link.route {
                 Access(route) => row.add_route(route),
                 Relation(r) => {
@@ -691,8 +692,8 @@ impl<'a> Connections<'a> {
                 let Some(row) = rows.neighbor(&subject, &entry.title, limit) else {
                     continue;
                 };
-                row.identity=entry.identity.as_ref();
-                row.level=entry.level;
+                row.identity = entry.identity.as_ref();
+                row.level = entry.level;
                 for route in &entry.routes {
                     row.add_route(route);
                 }
@@ -841,14 +842,25 @@ fn connection_rows(
         section(title);
         if !title.is_some_and(|t| t.label == neighbor.label) {
             match &neighbor.subject {
-                ProgressionSubject::Record{record_key} => line(2,&record_label(neighbor.label,neighbor.level,neighbor.identity,record_key)),
-                _=>line(2, neighbor.label),
+                ProgressionSubject::Record { record_key } => line(
+                    2,
+                    &record_label(
+                        neighbor.label,
+                        neighbor.level,
+                        neighbor.identity,
+                        record_key,
+                    ),
+                ),
+                _ => line(2, neighbor.label),
             }
         }
         let covered = !incoming && neighbor.offer_covers_tree();
         print_routes(neighbor.routes.into_iter(), context, followup);
         for relation in neighbor.relations {
-            if let atlas_app_model::ProgressionPathAccessKind::CompanionAccess {companion_provider} = &relation.kind {
+            if let atlas_app_model::ProgressionPathAccessKind::CompanionAccess {
+                companion_provider,
+            } = &relation.kind
+            {
                 line(4, &relation.label);
                 print_companion_paths(companion_provider);
                 continue;
@@ -1088,6 +1100,20 @@ fn print_qualification(
         return;
     };
     let show_waiver = context != RouteContext::NormalEntry;
+    if context == RouteContext::NormalEntry {
+        for fact in &qualification.entry_evidence {
+            let context = match fact.kind {
+                atlas_app_model::ProgressionEntryEvidenceKind::PriorCompanionGrant => {
+                    "Earlier grant"
+                }
+                _ => "On normal entry",
+            };
+            line(
+                indent,
+                &format!("{context} · {} [{}]", fact.label, fact.support.record_key),
+            );
+        }
+    }
     if show_waiver {
         if qualification.prerequisite_policy == ProgressionRoutePrerequisitePolicy::Waived {
             line(indent, "Normal prerequisites waived.");

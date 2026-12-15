@@ -1,4 +1,5 @@
 //! Project the requirements of a selected access occurrence without rewriting the feat's own tree.
+mod normal;
 mod predicate;
 pub(super) use predicate::{choice_labels::label as choice_label, label as option_label};
 
@@ -196,6 +197,7 @@ pub(super) fn project<'a, 'r>(
         })
         .collect::<BTreeMap<_, _>>();
     let mut projection = RouteProjection {
+        entry: normal::Entry::load(retrieval, &page, &endpoints)?,
         page: &page,
         retrieval,
         grants,
@@ -224,6 +226,7 @@ struct RouteProjection<'a, 'r> {
     retrieval: &'r AtlasRetrievalService,
     attach_navigation: bool,
     grants: Grants,
+    entry: normal::Entry,
     names: BTreeMap<RecordKey, String>,
     training: BTreeMap<(RecordKey, String), AwardSkills>,
 }
@@ -321,6 +324,8 @@ impl RouteProjection<'_, '_> {
             context,
             skills,
         );
+        self.entry
+            .apply(self.retrieval, &provider, route, &mut result);
         if let Some(locator) = authored
             .as_ref()
             .map(|(_, location)| location)
@@ -863,6 +868,7 @@ fn qualify(
     };
     ProgressionRouteQualificationView {
         route_requirements: residual(policy, independent),
+        entry_evidence: Vec::new(),
         normal_entry,
         prerequisite_policy: policy,
         waived_requirements,

@@ -49,6 +49,7 @@ enum GrantScope {
     All,
     Incoming(RecordKey),
     Outgoing(RecordKey),
+    Classes(Vec<RecordKey>),
 }
 
 impl GrantScope {
@@ -138,6 +139,25 @@ impl SqliteIndexReader {
         })
     }
 
+    /// Bound the checked schedule read to the native providers of one selected page.
+    pub fn checked_class_schedules(
+        &self,
+        keys: &[RecordKey],
+    ) -> Result<Arc<[CheckedProgressionGrant]>, IndexError> {
+        if keys.len() > CLASSES.len() || keys.iter().any(|key| key.pack().as_str() != "classes") {
+            return Err(IndexError::Invalid(
+                "invalid progression class selection".into(),
+            ));
+        }
+        match keys {
+            [] => Ok(Arc::from([])),
+            [key] => self.checked_progression_grants(key, SourceRelationshipDirection::Outgoing),
+            _ => self.with_checked_grants(GrantScope::Classes(keys.to_vec()), |batch| {
+                Ok(Arc::clone(&batch.facts))
+            }),
+        }
+    }
+
     pub(crate) fn progression_grant_input(
         &self,
         endpoint: Option<(&RecordKey, SourceRelationshipDirection)>,
@@ -204,11 +224,17 @@ impl SqliteIndexReader {
             GrantScope::All => ("", None),
             GrantScope::Incoming(key) => ("t.key=?1 AND", Some(key)),
             GrantScope::Outgoing(key) => ("r.key=?1 AND", Some(key)),
+            GrantScope::Classes(_) => ("r.key IN (SELECT value FROM json_each(?1)) AND", None),
         };
         if key.is_some_and(|key| !self.progression_pack_applies(key)) {
             return Ok(Vec::new());
         }
-        let key = key.map(ToString::to_string);
+        let key = match scope {
+            GrantScope::Classes(keys) => Some(serde_json::to_string(
+                &keys.iter().map(ToString::to_string).collect::<Vec<_>>(),
+            )?),
+            _ => key.map(ToString::to_string),
+        };
         let sql = format!(
             "SELECT o.record_id,o.target_record_id,o.occurrence_id,r.key,r.content_hash,t.key,
                     o.field_path,o.authored_target
@@ -396,6 +422,52 @@ mod tests {
             candidate("/system/items/missing/uuid", authored_target)
                 .check(&class.record)
                 .is_none()
+        );
+    }
+
+    #[test]
+    #[ignore = "requires the pinned full corpus path in ATLAS_PROGRESSION_CORPUS"]
+    fn checked_schedule_batch_matches_single_provider_reads_and_reuses_bodies() {
+        let path = std::env::var_os("ATLAS_PROGRESSION_CORPUS").unwrap();
+        let reader = open_reader(&path).unwrap();
+        let classes = [
+            "classes:8zn3cD6GSmoo1LW4",
+            "classes:bYDXk9HUMKOuym9h",
+            "classes:RwjIZzIxzPpUglnK",
+        ]
+        .map(|key| RecordKey::parse(key).unwrap());
+        let batch = reader.checked_class_schedules(&classes).unwrap();
+        let metrics = reader.read_metrics();
+        assert_eq!(metrics.source_body_decodes, 3);
+        assert!(Arc::ptr_eq(
+            &batch,
+            &reader.checked_class_schedules(&classes).unwrap()
+        ));
+        assert_eq!(reader.read_metrics(), metrics);
+        assert_eq!(
+            reader.progression_grant_sources(&classes).unwrap().len(),
+            classes.len()
+        );
+        for key in classes {
+            let one = reader
+                .checked_class_schedules(std::slice::from_ref(&key))
+                .unwrap();
+            assert!(!one.is_empty());
+            assert!(
+                batch
+                    .iter()
+                    .filter(|grant| grant.evidence.record == key)
+                    .eq(one.iter())
+            );
+        }
+        assert_eq!(
+            reader.read_metrics().source_body_decodes,
+            metrics.source_body_decodes
+        );
+        assert!(
+            reader
+                .checked_class_schedules(&[RecordKey::parse("feats-srd:N7dTFxpjXGn4ddq8").unwrap()])
+                .is_err()
         );
     }
 

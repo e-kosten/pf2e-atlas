@@ -144,8 +144,12 @@ and checks that the expression and its relationship rows agree. Companion
 possession is a typed leaf without a record destination. A bundled catalog
 supplies the reviewed routes, using admitted records, literal grants and
 checked source choices. Its identity is part of the combined reference inputs.
-The app service projects routes for the capability leaves in a progression
-response. Build conditions retain the distinction between selected options,
+On a record read the app service can omit the companion directory when
+`omit_companion_acquisition` is true. This skips directory assembly while
+preserving the requirements and direct relations. Each companion relation
+carries its provider, ordered steps and terminal edge. A link from a qualified
+requirement to a general companion subject is separate from the traversal
+edges and supplies no proof about that qualification. Build conditions retain the distinction between selected options,
 character facts and deity permissions. Exact positive selections can have
 prerequisite edges. Exclusions and affiliations without an equivalent source
 record remain conditions. Progression displays these requirements without
@@ -416,8 +420,8 @@ not participate in comparisons of choice producers and options.
 
 Each page selects members before loading details. It shares ordinary prerequisite
 trees, summaries and attributed journal fields across selected endpoints.
-Access rows return the route answer by default. Collect companion acquisition
-options while the ordinary trees are available for proof. Compute row witnesses
+Access rows return the route answer by default. When requested, the companion
+directory uses the ordinary trees available for proof. Compute row witnesses
 and attach ordinary trees only for `include_entry_requirements`. On reverse
 reads the displayed provider owns that tree. A witnessed path must match an
 actual clause. Standalone prerequisites, Required By and mixed Graph pages
@@ -430,6 +434,16 @@ Constitution score needed for Fast Recovery. A later grant cannot assume that
 score still holds. A prerequisite must be established in every alternative
 before the route can discharge it. Typed record identity, authored spans and
 scoped exceptions determine proof independently of title and link formatting.
+
+For selected native class offers, the app service batches checked class
+schedules and needed sources in the same snapshot. Normal entry can establish
+fixed starting training or an exact, unconditional class feature scheduled
+before the printed feat level. Choices, dependent features and unresolved
+timing leave the requirement in place. Each new fact identifies the original
+clause path, level, source field and supporting record. An earlier direct
+companion grant from a scheduled feature or dedication can explain a route,
+but current possession remains a separate requirement. Reverse reads retain
+the independent result.
 
 A source declaration can corroborate an award or specify a selection.
 The declared-grant page includes every declaration for each selected neighbor.

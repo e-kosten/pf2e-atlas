@@ -251,6 +251,7 @@ generation. Use the record key or subject link to return after a refresh.
 
 ```bash
 atlas record progression 'Medic Dedication'
+atlas record progression 'Enhanced Familiar' --json
 atlas record progression 'Battle Medicine' --direction required-by --json
 atlas record progression 'Medic Dedication' --direction prerequisites
 atlas record progression 'Medic Dedication' --direction pool --pool archetype-feats
@@ -325,6 +326,14 @@ The grant's `destinations` and table cells reference route IDs in `page.links`.
 An open choice can have no direct links. Count it once when paging forward.
 Use the returned `next_args` instead of computing offsets from the number of links.
 
+To find ways to get a familiar, run the Enhanced Familiar example above.
+The record’s `companion_acquisition` directory groups options by provider.
+On a companion connection, read `companion_provider` for the same structured
+paths. Start at the first item in `routes[].steps`. Each later step’s
+`incoming.kind` tells you how to reach it. The `terminal` edge leads to the
+provider’s `record`. A `special_choice` carries its own selection level. For
+example, Leshy Familiar has ordinary paths and a Pathfinder Society option.
+
 For JSON access rows, the default `requirements.kind` is `omitted`. Add
 `--include-entry-requirements` to overview, pool or available-through reads
 to get the displayed record’s ordinary tree and matching paths alongside
@@ -365,6 +374,13 @@ within one source section.
 Read `qualification.route_requirements` for the route alone. When taking the
 provider normally, use `normal_entry` if present. It appears only when that
 changes the result. An omitted qualification means the read skipped this step.
+
+For example, a Fighter gets Bravery at level 3, before Resounding Bravery at
+level 8. The Fighter offer can therefore show `normal_entry.kind` as
+`covered` while the feat still lists Bravery. Follow `entry_evidence` on the
+qualification for the original clause path, supporting record, level and
+source field. A `prior_companion_grant` explains how a Witch can get a
+familiar. Enhanced Familiar still requires you to have one.
 
 | Result | How to read it |
 | --- | --- |

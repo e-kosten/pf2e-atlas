@@ -35,7 +35,7 @@ pub use spell_advancement::SpellAdvancementPreparation;
 mod subjects;
 pub use subjects::{
     AwardSkills, CheckedDeclaredGrant, FixedSkillGrant, SkillChoiceGrant, declared_grant_condition,
-    skill_grants_at_award,
+    skill_grants_at_award, starting_class_skills,
 };
 #[cfg(test)]
 mod tests;

@@ -17,8 +17,58 @@ struct Audit {
     counts: BTreeMap<String, usize>,
 }
 
+fn check_entry_evidence(route: &Route) {
+    use atlas_app_model::{
+        ProgressionEntryEvidenceKind as Kind, ProgressionRouteLevelView as Level,
+    };
+    fn contains(tree: &[ProgressionRequirementView], path: &str) -> bool {
+        tree.iter()
+            .any(|node| node.path == path || contains(node.children(), path))
+    }
+    let Some(q) = route.qualification.as_ref() else {
+        return;
+    };
+    let mut paths = BTreeSet::new();
+    for fact in &q.entry_evidence {
+        assert!(
+            paths.insert(&fact.path),
+            "repeated entry evidence {}",
+            route.id
+        );
+        assert_eq!(fact.source.record.to_string(), route.provider);
+        assert!(contains(q.route_requirements.applicable(), &fact.path));
+        assert_eq!(
+            contains(q.at_normal_entry().applicable(), &fact.path),
+            fact.kind == Kind::PriorCompanionGrant,
+            "entry evidence {}",
+            route.id
+        );
+        match (fact.kind, route.route_level) {
+            (Kind::StartingSkill, Some(Level::Printed {})) => {
+                assert_eq!(fact.level, 1);
+                assert_eq!(fact.support.record_key, route.provider);
+                assert!(
+                    fact.source
+                        .field
+                        .starts_with("/system/trainedSkills/value/")
+                );
+            }
+            (_, Some(Level::Printed {})) => {
+                assert!(fact.level < route.printed_level.unwrap());
+                assert!(fact.source.field.starts_with("/system/items/"));
+            }
+            (Kind::PriorCompanionGrant, Some(Level::Offered { level })) => {
+                assert!(fact.level < level);
+                assert_eq!(fact.support.record_key, route.provider);
+            }
+            _ => panic!("unexpected entry evidence {}", route.id),
+        }
+    }
+}
+
 impl Audit {
     fn observe(&mut self, route: &Route, surface: &str) {
+        check_entry_evidence(route);
         let mechanism = serde_json::to_value(&route.mechanism).unwrap();
         let kind = mechanism["kind"].as_str().unwrap();
         let witness = serde_json::to_string(&(
@@ -547,6 +597,16 @@ fn audit_route_qualification() {
         let witness: Value = serde_json::from_str(key).unwrap();
         let kind = witness[2].as_str().unwrap();
         let details = &audit.details[key];
+        for evidence in qualification["entry_evidence"]
+            .as_array()
+            .into_iter()
+            .flatten()
+        {
+            *audit
+                .counts
+                .entry(format!("entry/{}", evidence["kind"]))
+                .or_default() += 1;
+        }
         let mut printed_levels = details.values().map(|route| &route["printed_level"]);
         if let Some(level) = printed_levels.next()
             && printed_levels.any(|other| other != level)

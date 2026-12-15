@@ -40,6 +40,44 @@ pub struct AwardSkills {
     pub passage: Option<SourceContentLocator>,
 }
 
+/// Only fixed, permanent class training, independent of rule-derived upgrades.
+pub fn starting_class_skills(record: &SourceBackedRecord) -> Vec<FixedSkillGrant> {
+    let SourceNodeView::Item(item @ ItemSourceView::ClassSource(_)) =
+        SourceNodeView::from(record.source())
+    else {
+        return vec![];
+    };
+    let mut skills = vec![];
+    for grant in initial_training(record, item).finish(None).grants {
+        let [choice] = grant.alternatives.as_slice() else {
+            continue;
+        };
+        if choice.picks != 0 || choice.replacement.is_some() {
+            continue;
+        }
+        for branch in &choice.effects {
+            let fact = &branch.effect;
+            if fact.lifetime.supports_permanent_training()
+                && fact.rank == ProficiencyRank::Trained
+                && fact.level.is_none()
+                && fact.availability.is_none()
+                && fact.eligibility.is_none()
+                && fact.activation.is_none()
+                && fact.restrictions.is_empty()
+                && fact.replacement.is_none()
+                && fact.with_replacement.is_none()
+            {
+                skills.push(FixedSkillGrant {
+                    field: fact.field.clone(),
+                    subject: fact.subject.clone(),
+                    rank: fact.rank,
+                });
+            }
+        }
+    }
+    skills
+}
+
 /// Check training on this declaration only. At acquisition, an upgrade can be
 /// simultaneous if it is unconditional, otherwise its binding must be earlier.
 /// Reevaluation can only use upgrades still active under the same selection.
