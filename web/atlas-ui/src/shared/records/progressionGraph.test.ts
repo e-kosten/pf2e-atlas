@@ -12,6 +12,7 @@ import {
   inspectorGroups,
   needsOfferRequirements,
   projectConnection,
+  resolveChoices,
   inspectorRowPresentation,
 } from "./progressionGraphInspection";
 import {
@@ -422,13 +423,29 @@ describe("Progression graph relationships", () => {
       "down",
       contents,
       [],
-      choices.map((choice) => ({ choice })),
+      resolveChoices(
+        "record:root",
+        "down",
+        choices.map((choice) => ({ choice })),
+      ),
     );
     expect(requirements.rows).toHaveLength(2);
     expect(requirements.rows[0]).toMatchObject({
       choice: { kind: "dependent", item: { navigation: navigation("direct") } },
     });
     const directRow = requirements.rows[0];
+    if (!("choice" in directRow)) throw new Error("Expected a resolved prerequisite");
+    const selected = projectConnection(contents, {
+      kind: "choice",
+      subject: "record:root",
+      direction: "down",
+      id: directRow.choice.id,
+      row: directRow,
+    });
+    expect(selected?.explanation.routes.map((route) => route.id)).toEqual([
+      "direct-offer-4",
+      "direct-offer-6",
+    ]);
     expect(inspectorRowPresentation(directRow, root, "down").facts).toEqual([
       "Printed level 2",
     ]);
@@ -440,6 +457,108 @@ describe("Progression graph relationships", () => {
       { choice: { route: { id: "offer-2" } } },
     ]);
   });
+
+  it.each(["up", "down"] as const)(
+    "keeps the offer distinct from a partially drawn conjunction (%s)",
+    (direction) => {
+      const prerequisite = requirement("root", "/root");
+      const hp = {
+        body: { kind: "authored_text" },
+        path: "/hp",
+        label: "At most 8 HP per level",
+      } satisfies ProgressionRequirementView;
+      const requirements = [group("all_of", "/requirements", prerequisite, hp)];
+      const listing = {
+        ...offer("champion", "root", "resiliency", 4, 4),
+        qualification: {
+          prerequisite_policy: "applies",
+          route_requirements: { kind: "required", requirements: [hp] },
+        },
+      } satisfies ProgressionAccessOccurrenceView;
+      const incoming = direction === "up";
+      const anchor = incoming ? "resiliency" : "root";
+      const graph = startGraph(navigation(anchor), [], anchor);
+      const item = graph.nodes.get(graph.anchor)!;
+      const link: GraphBranchPage = {
+        kind: "graph",
+        direction: incoming ? "incoming" : "outgoing",
+        subject: { kind: "record", record_key: anchor },
+        offset: 0,
+        page: {
+          links: [],
+          dependents: [],
+          record_routes: [
+            {
+              ...dependent(incoming ? "root" : "resiliency"),
+              requirements: incoming ? [] : requirements,
+              witnesses: incoming
+                ? []
+                : [{ path: prerequisite.path, alternative: false }],
+              routes: [listing],
+            },
+          ],
+        },
+      };
+      const choices = [
+        ...branchChoices(item, link),
+        ...(incoming
+          ? branchChoices(item, { kind: "prerequisites", prerequisites: requirements })
+          : []),
+      ];
+      const dependency = choices.find((choice) => choice.kind !== "access")!;
+      const access = choices.find((choice) => choice.kind === "access")!;
+
+      function verify(model: GraphModel) {
+        const contents = graphContents(model);
+        const canvas = canvasProgression(contents);
+        const connectors = choiceConnectors(canvas);
+        const rows = resolveChoices(
+          graph.anchor,
+          direction,
+          choices.map((choice) => ({
+            choice,
+            connector: choiceConnector(connectors, choice),
+          })),
+        );
+        const groups = inspectorGroups(
+          graph.anchor,
+          direction,
+          contents,
+          [...canvas.relations.values()],
+          rows,
+        );
+        const row = groups.find(
+          ({ title }) => title === (incoming ? "Available through" : "Access routes"),
+        )?.rows[0];
+        if (!row || !("choice" in row)) throw new Error("Expected a separate listing");
+        const projection = projectConnection(contents, {
+          kind: "choice",
+          subject: graph.anchor,
+          direction,
+          id: row.choice.id,
+          row,
+        })!;
+        expect(projection.explanation.routes).toEqual([listing]);
+      }
+      verify(graph);
+      for (const [first, second] of [
+        [dependency, access],
+        [access, dependency],
+      ]) {
+        const once = addGraphChoices(graph, item, [first])!;
+        verify(once);
+        const both = addGraphChoices(once, item, [second])!;
+        verify(both);
+        const target = graphContents(both).items.get("record:resiliency")!;
+        const siblings = branchChoices(target, {
+          kind: "prerequisites",
+          prerequisites: requirements,
+        });
+        verify(addGraphChoices(both, target, siblings)!);
+        verify(collapse(both, anchor, direction)!);
+      }
+    },
+  );
 
   it.each([" muse", undefined])(
     "keeps a qualified prerequisite separate from an offer with display suffix %s",

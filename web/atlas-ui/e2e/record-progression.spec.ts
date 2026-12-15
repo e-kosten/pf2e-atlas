@@ -615,6 +615,63 @@ test("keeps separate graph visits to the same record URL independent", async ({
   ).toBeVisible();
 });
 
+test("keeps Champion Resiliency's offer and extra requirement when drawing a single prerequisite", async ({
+  page,
+}) => {
+  const champion = "feats-srd:0YjetnLVIUz9zQt5";
+  await page.goto(
+    `/records/${champion}?record_view=explore&record_tab=progression&record_progression_view=graph`,
+  );
+  const entry = graphEntry(page);
+  const name = "Champion Resiliency";
+  const hp = /class granting no more Hit Points per level than 8/i;
+  async function checkOffer(region: string, peer: string) {
+    const offers = entry.getByRole("region", { name: region, exact: true });
+    const button = offers.getByRole("button", {
+      name: `Details for ${peer}`,
+      exact: true,
+    });
+    await button.press("Enter");
+    const details = page.getByRole("complementary", {
+      name: "Selected graph connection",
+    });
+    await expect(details.getByText(/Offers at level 4/i)).toBeVisible();
+    await expect(details.getByText(hp)).toBeVisible();
+    await expect(
+      details.getByRole("link", { name: "Read rule", exact: true }),
+    ).toHaveAttribute("href", /journals/);
+    await details.getByRole("button", { name: "Close connection" }).press("Enter");
+    await expect(button).toBeFocused();
+  }
+  const required = entry.getByRole("region", { name: "Required by", exact: true });
+  await checkOffer("Access routes", name);
+  await showGraphRoute(required, name);
+  await checkOffer("Access routes", name);
+  await required
+    .getByRole("button", { name: `Follow ${name} in graph`, exact: true })
+    .press("Enter");
+  await checkOffer("Available through", "Champion Dedication");
+  const prerequisites = entry.getByRole("region", {
+    name: "Prerequisites",
+    exact: true,
+  });
+  await prerequisites
+    .getByRole("button", {
+      name: /Show class granting no more Hit Points per level than 8/i,
+    })
+    .press("Enter");
+  await expect(
+    prerequisites.getByRole("button", {
+      name: /Follow class granting no more Hit Points per level than 8/i,
+    }),
+  ).toBeVisible();
+  await checkOffer("Available through", "Champion Dedication");
+  await entry
+    .getByRole("button", { name: "Collapse prerequisites", exact: true })
+    .press("Enter");
+  await checkOffer("Available through", "Champion Dedication");
+});
+
 test("shows the shared Medic connection as a prerequisite with offer details", async ({
   page,
 }) => {

@@ -245,11 +245,11 @@ it("keeps each Chelaxian Scion listing and its requirements through selection an
     );
     const [, row] = graph.result.current.inspection.get("down")!.rows;
     expect(row.connector).toBeUndefined();
-    act(() => graph.result.current.selectRelationship({ direction: "down", row }));
+    act(() => graph.result.current.selectRelationship("down", row.choice.id));
     await waitFor(() =>
       expect(graph.result.current.relationship).toMatchObject({
         kind: "choice",
-        choice: { route: { id: "offer-8", mechanism: { offered_level: 8 } } },
+        row: { choice: { route: { id: "offer-8", mechanism: { offered_level: 8 } } } },
       }),
     );
     expect(graph.result.current.connector).toBeUndefined();
@@ -276,13 +276,11 @@ it("keeps each Chelaxian Scion listing and its requirements through selection an
     expect(drawnRow?.connector).toBeDefined();
     act(() => graph.result.current.selectConnector());
     await waitFor(() => expect(graph.result.current.relationship).toBeUndefined());
-    act(() =>
-      graph.result.current.selectRelationship({ direction: "down", row: drawnRow! }),
-    );
+    act(() => graph.result.current.selectRelationship("down", drawnRow!.choice.id));
     await waitFor(() =>
       expect(graph.result.current.relationship).toMatchObject({
         kind: "choice",
-        choice: { route: { id: "offer-8" } },
+        row: { choice: { route: { id: "offer-8" } } },
       }),
     );
     expect(graph.result.current.connector).toBeUndefined();

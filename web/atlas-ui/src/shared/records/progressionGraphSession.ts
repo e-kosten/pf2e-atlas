@@ -37,11 +37,9 @@ import {
   graphDirections,
   hideOtherBranches,
   recordId,
-  directPrerequisitePeers,
   graphNodeItem,
   startGraphForItem,
   graphSubject,
-  isSupersededOffer,
   startGraph,
   subjectId,
   type GraphBranchPage,
@@ -60,9 +58,11 @@ import {
 } from "./progressionGraphOrientation";
 import {
   explainConnection,
+  inspectorRowKey,
   matchingRelationshipOffers,
   needsOfferRequirements,
   projectConnection,
+  resolveChoices,
   type GraphRelationship,
   type InspectedChoice,
   type RelationshipFacts,
@@ -665,29 +665,17 @@ export function useProgressionGraph(
         const inspect = id === selected;
         const scan = scanBranch(client, root, item, direction, inspect);
         const operation = operations.get(actionKey(id, direction));
-        const rows = [...scan.choices.values()].map((choice) => ({
-          choice,
-          connector: choiceConnector(painted, choice),
-        }));
-        const unseen = rows
-          .filter(({ connector }) => !connector)
+        const rows = resolveChoices(
+          id,
+          direction,
+          [...scan.choices.values()].map((choice) => ({
+            choice,
+            connector: choiceConnector(painted, choice),
+          })),
+        );
+        const expandable = rows
+          .filter(({ connector, represented }) => !connector && !represented)
           .map(({ choice }) => choice);
-        const prerequisitePeers = unseen.some(
-          (choice) => choice.kind === "access" && choice.route.kind === "offer",
-        )
-          ? directPrerequisitePeers(
-              id,
-              direction,
-              frame.contents,
-              frame.canvas.relations.values(),
-              rows,
-            )
-          : undefined;
-        const expandable = prerequisitePeers
-          ? unseen.filter(
-              (choice) => !isSupersededOffer(choice, direction, prerequisitePeers),
-            )
-          : unseen;
         if (inspect) {
           inspection.set(direction, {
             rows,
@@ -724,18 +712,17 @@ export function useProgressionGraph(
   const { branches, reads, inspection, shortcuts, retries } = branchState;
   const selectedInspection =
     selection?.kind === "choice" ? inspection.get(selection.direction) : undefined;
-  const currentChoice =
+  const currentRow =
     selection?.kind === "choice"
-      ? selectedInspection?.rows.find(({ choice }) => choice.id === selection.id)
-          ?.choice
+      ? selectedInspection?.rows.find((row) => inspectorRowKey(row) === selection.id)
       : undefined;
   const relationship = useMemo(() => {
     if (selection?.kind === "connector") return connector ? selection : undefined;
     if (!selection || selection.subject !== selected) return;
-    if (currentChoice) return { ...selection, choice: currentChoice };
+    if (currentRow) return { ...selection, row: currentRow };
     if (!selectedInspection || selectedInspection.pending || selectedInspection.error)
       return selection;
-  }, [connector, currentChoice, selected, selectedInspection, selection]);
+  }, [connector, currentRow, selected, selectedInspection, selection]);
 
   useLayoutEffect(() => {
     if (!selection || relationship || !frame) return;
@@ -876,13 +863,11 @@ export function useProgressionGraph(
     });
   }
 
-  function selectRelationship({
-    direction,
-    row,
-  }: {
-    direction: GraphDirection;
-    row: InspectedChoice;
-  }) {
+  function selectRelationship(direction: GraphDirection, id: string) {
+    const row = inspection
+      .get(direction)
+      ?.rows.find((candidate) => inspectorRowKey(candidate) === id);
+    if (!row) return;
     client.setQueryData<GraphVisitSnapshot>(key, (old) => {
       if (
         !old ||
@@ -895,8 +880,9 @@ export function useProgressionGraph(
         kind: "choice",
         subject: selected,
         direction,
-        id: row.choice.id,
-        choice: row.choice,
+        id,
+        // Keep the resolved row readable while a restored visit refetches its pages.
+        row,
       });
     });
   }
@@ -994,7 +980,7 @@ export function useProgressionGraph(
         relationship,
         read,
       });
-    if (relationship.kind === "choice" && !currentChoice && selectedInspection?.error) {
+    if (relationship.kind === "choice" && !currentRow && selectedInspection?.error) {
       for (const read of retries.get(relationship.direction) ?? [])
         owner.retries.set(JSON.stringify(read.queryKey), {
           subject: selected,
@@ -1132,13 +1118,11 @@ export function useProgressionGraph(
     relationshipPending:
       relationshipState.pending ||
       Boolean(
-        relationship?.kind === "choice" &&
-        !currentChoice &&
-        selectedInspection?.pending,
+        relationship?.kind === "choice" && !currentRow && selectedInspection?.pending,
       ),
     relationshipError:
       relationshipState.error ??
-      (relationship?.kind === "choice" && !currentChoice
+      (relationship?.kind === "choice" && !currentRow
         ? selectedInspection?.error
         : undefined),
     retryRelationship,

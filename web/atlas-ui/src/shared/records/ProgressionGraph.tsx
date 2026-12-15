@@ -65,6 +65,7 @@ import {
 } from "./progressionGraphSession";
 import {
   inspectorGroups,
+  inspectorRowKey,
   inspectorRowPresentation,
   inspectorRowNode,
   type InspectorRow,
@@ -882,7 +883,7 @@ function GraphWorkspace({
   ) {
     rememberConnectionOrigin(trigger);
     enterConnection.current = "entry";
-    if ("choice" in row) graph.selectRelationship({ direction, row });
+    if ("choice" in row) graph.selectRelationship(direction, inspectorRowKey(row));
     else if (row.connector) graph.selectConnector(row.connector);
   }
 

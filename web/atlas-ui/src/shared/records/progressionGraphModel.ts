@@ -28,6 +28,7 @@ export type GraphRelation = {
   target: string;
   alternative: boolean;
   qualified?: true;
+  direct?: true;
   witnesses?: readonly { id: string; clause: ProgressionRequirementView }[];
   reference?: true;
   accessOnly?: true;
@@ -184,19 +185,15 @@ export function graphContents(graph: GraphModel): GraphContents {
         // every other occurrence at its own exact position in the expression.
         const witness = witnessId(owner, entry.path);
         const qualified = qualifiedRecord(entry);
-        const edge =
-          target === owner &&
-          entry.body.kind === "record" &&
-          entry.navigation &&
-          !qualified
-            ? connectorKey(id, target)
-            : witness;
+        const direct = target === owner && directRecord(entry) === id;
+        const edge = direct ? connectorKey(id, target) : witness;
         relations.set(edge, {
           id: edge,
           source: id,
           target,
           alternative,
           qualified: qualified || undefined,
+          direct: direct || undefined,
           witnesses: [
             ...(relations.get(edge)?.witnesses ?? []),
             { id: witness, clause: entry },
@@ -626,61 +623,9 @@ function pruneGraph(
     return next;
 }
 
-export function isDirectPrerequisite(edge: GraphRelation, contents: GraphContents) {
-  return (
-    !edge.accessOnly &&
-    !edge.alternative &&
-    !edge.qualified &&
-    !edge.reference &&
-    contents.items.get(edge.source)?.kind === "record" &&
-    contents.items.get(edge.target)?.kind === "record" &&
-    // A simplified join can look direct on the canvas. Use the logical endpoints.
-    contents.relations.get(edge.id)?.source === edge.source
-  );
-}
-
-export function directPrerequisitePeers(
-  selected: string,
-  direction: GraphDirection,
-  contents: GraphContents,
-  painted: Iterable<GraphRelation>,
-  inspected: readonly { choice: GraphChoice; connector?: string }[],
-) {
-  const peers = new Set<string>();
-  if (contents.items.get(selected)?.kind !== "record") return peers;
-  for (const { choice, connector } of inspected) {
-    if (choice.kind === "access") continue;
-    const { clause } = choice;
-    if (
-      connector ||
-      choice.group ||
-      clause.body.kind !== "record" ||
-      !clause.navigation ||
-      qualifiedRecord(clause)
-    )
-      continue;
-    const provider = recordId(clause.navigation);
-    const peer = direction === "up" ? provider : graphItemId(choice.item);
-    if (peer && (direction === "up" || provider === selected)) peers.add(peer);
-  }
-  for (const edge of painted) {
-    const anchor = direction === "up" ? edge.target : edge.source;
-    if (anchor === selected && isDirectPrerequisite(edge, contents))
-      peers.add(direction === "up" ? edge.source : edge.target);
-  }
-  return peers;
-}
-
-export function isSupersededOffer(
-  choice: GraphChoice,
-  direction: GraphDirection,
-  prerequisitePeers: ReadonlySet<string>,
-) {
-  return (
-    choice.kind === "access" &&
-    choice.route.kind === "offer" &&
-    prerequisitePeers.has(direction === "up" ? choice.source : choice.target)
-  );
+export function directRecord(clause: ProgressionRequirementView) {
+  if (clause.body.kind === "record" && clause.navigation && !qualifiedRecord(clause))
+    return recordId(clause.navigation);
 }
 
 export function isJoin(item: GraphItem) {
