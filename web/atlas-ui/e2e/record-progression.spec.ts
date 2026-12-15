@@ -3440,7 +3440,18 @@ test("reads a class choice in a drawer and explores its level-ordered dependents
     name: "Maestro muse",
     exact: true,
   });
-  await expect(progressionChoice).toHaveAttribute("href", recordHref(MAESTRO));
+  await expect(progressionChoice).toHaveAttribute("href", /progression\?requirement=/);
+  const embedded = page.url();
+  await progressionChoice.click();
+  await expect(
+    explore.getByRole("heading", { name: "Leads to", exact: true }),
+  ).toBeVisible();
+  await expect(
+    explore.getByRole("link", { name: "Harmonize", exact: true }),
+  ).toBeVisible();
+  await expect(page).toHaveURL(embedded);
+  await page.goBack();
+
   await expect(
     requirements.getByRole("link", { name: "Read Maestro", exact: true }),
   ).toHaveAttribute("href", recordHref(MAESTRO));
