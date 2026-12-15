@@ -231,6 +231,14 @@ score still holds. A prerequisite must be established in every alternative
 before the route can discharge it. Typed record identity, authored spans and
 scoped exceptions determine proof independently of title and link formatting.
 
+At grant time a checked award can establish named training from the same
+sentence or the same selected branch. The interpreter requires an unambiguous
+declaration and linked target and retains the source location. A later grant
+cannot rely on this training. For rank predicates the service checks the
+whole provider tree against the ranks allowed by each trigger branch.
+If neither arm of an alternative fits, unrelated entry requirements cannot
+discharge a target clause.
+
 The checked declaration owns its automation flags and timing independently of
 its predicate. Atlas preserves explicitly requested reevaluation even when
 the declaration fails Foundry’s joint validation. A checked choice carries

@@ -225,21 +225,40 @@ pub(super) fn permits_entry(expr: &Expression, provider: &[super::Requirement]) 
     check_branch(vec![expr], &mut Vec::new(), provider, &mut 256)
 }
 
-fn skill_floor(node: &super::Requirement, skill: &str) -> u8 {
+// Skill requirements are lower bounds. A single assignment using the highest
+// permitted rank for each skill satisfies every satisfiable lower bound at
+// once. Evaluating the intact tree preserves alternatives without expanding
+// products of branches. Unknown operands cannot justify an extra deduction.
+fn compatible(
+    node: &super::Requirement,
+    ceilings: &std::collections::BTreeMap<&str, u8>,
+    budget: &mut usize,
+) -> bool {
     use atlas_app_model::ProgressionRequirementBody as Body;
-    let floors = node
-        .children()
-        .iter()
-        .map(|child| skill_floor(child, skill));
+    if *budget == 0 {
+        return false;
+    }
+    *budget -= 1;
     match &node.body {
-        Body::AllOf { .. } => floors.max().unwrap_or(0),
-        Body::AnyOf { .. } => floors.min().unwrap_or(0),
+        Body::AllOf { children } => {
+            !children.is_empty()
+                && children
+                    .iter()
+                    .all(|child| compatible(child, ceilings, budget))
+        }
+        Body::AnyOf { children } => children
+            .iter()
+            .any(|child| compatible(child, ceilings, budget)),
         Body::Proficiency {
             subject: ProficiencySubject::Skill { name },
             minimum,
             ..
-        } if name == skill => *minimum as u8 + 1,
-        _ => 0,
+        } => ceilings
+            .get(name.as_str())
+            .is_none_or(|rank| *rank > *minimum as u8),
+        Body::AttributeMinimum { .. } => true,
+        Body::Record { qualification, .. } => qualification.is_identity(),
+        _ => false,
     }
 }
 
@@ -304,14 +323,15 @@ fn check_branch<'a>(
         Comparison::Below => candidate < value,
         Comparison::AtMost => candidate <= value,
     };
-    facts.iter().all(|(atom, negative)| match atom {
+    let mut ceilings = std::collections::BTreeMap::new();
+    let consistent = facts.iter().all(|(atom, negative)| match atom {
         Expression::SkillRank { skill, .. } => {
-            let minimum = provider
-                .iter()
-                .map(|premise| skill_floor(premise, skill))
-                .max()
-                .unwrap_or(0);
-            (minimum..=4).any(|n| {
+            // Intersect all comparisons, including exclusions, before testing
+            // the provider.
+            if ceilings.contains_key(skill.as_str()) {
+                return true;
+            }
+            let highest = (0..=4).rev().find(|&n| {
                 facts.iter().all(|(test, neg)| match test {
                     Expression::SkillRank {
                         skill: other,
@@ -320,7 +340,13 @@ fn check_branch<'a>(
                     } if skill == other => matches(n, *comparison, *rank as u8 + 1) != *neg,
                     _ => true,
                 })
-            })
+            });
+            if let Some(n) = highest {
+                ceilings.insert(skill.as_str(), n);
+                true
+            } else {
+                false
+            }
         }
         Expression::Level { .. } => (0..=u8::MAX).any(|n| {
             facts.iter().all(|(test, neg)| match test {
@@ -354,7 +380,12 @@ fn check_branch<'a>(
             _ => true,
         }),
         _ => false,
-    })
+    });
+    consistent
+        && (ceilings.is_empty()
+            || provider
+                .iter()
+                .all(|node| compatible(node, &ceilings, budget)))
 }
 
 #[cfg(test)]

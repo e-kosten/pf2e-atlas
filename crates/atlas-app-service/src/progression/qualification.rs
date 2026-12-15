@@ -120,11 +120,7 @@ pub(super) fn project<'a, 'r>(
             };
         }
         let grant = declared(route);
-        let branch = match grant.and_then(|g| g.expression.as_deref()) {
-            Some(Expression::Choice { value, .. }) => Some(value.as_str()),
-            _ => None,
-        };
-        let skills = if grant.is_some_and(|g| g.timing == Timing::OnGrant)
+        let training = if grant.is_some_and(|g| g.timing == Timing::OnGrant)
             && !page.requirements(&target).is_empty()
             && let Some(source) = source
             && let Some(evidence) = route
@@ -135,11 +131,12 @@ pub(super) fn project<'a, 'r>(
             atlas_record::progression::access::qualification::training_at_grant(
                 source,
                 &evidence.location.field,
+                &target,
                 names.get(&target).map_or("", String::as_str),
-                branch,
+                grant.and_then(|g| g.expression.as_deref()),
             )
         } else {
-            vec![]
+            Default::default()
         };
         let mut result = qualify(
             route,
@@ -147,9 +144,9 @@ pub(super) fn project<'a, 'r>(
             page.requirements(&target),
             authored.as_ref().map(|(rule, _)| rule),
             context,
-            &skills,
+            &training.skills,
         );
-        if let Some((_, locator)) = authored {
+        if let Some(locator) = authored.map(|(_, location)| location).or(training.passage) {
             result.evidence.push(occurrence::evidence_view(
                 EvidenceKind::RoutePrerequisiteRule,
                 &locator,

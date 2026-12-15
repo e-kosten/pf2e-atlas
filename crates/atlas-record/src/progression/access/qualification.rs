@@ -289,78 +289,222 @@ pub fn authored_branch(
         .then_some(branch)
 }
 
-/// Intrinsic background training is part of the same background package.
-/// A selected branch can also explicitly establish training before awarding
-/// the feat. Never use the order of ActiveEffectLike and GrantItem rules.
+#[derive(Default)]
+pub struct GrantTraining {
+    pub skills: Vec<super::super::FixedSkillGrant>,
+    pub passage: Option<SourceContentLocator>,
+}
+
+/// The caller supplies the checked declaration for this exact occurrence at
+/// grant time. A prompt branch and the award it contains are one piece of
+/// evidence. Two neighboring rules in Foundry establish no such ordering.
 pub fn training_at_grant(
     record: &SourceBackedRecord,
     field: &str,
-    target: &str,
-    branch: Option<&str>,
-) -> Vec<super::super::FixedSkillGrant> {
-    use super::super::{
-        FixedSkillGrant, ProficiencyRank, fixed_skill_grants, subjects::named_skill,
-    };
+    target: &RecordKey,
+    name: &str,
+    condition: Option<&atlas_domain::GrantExpression>,
+) -> GrantTraining {
+    use super::super::{FixedSkillGrant, fixed_skill_grants};
     use crate::source_record::{ItemSourceView, SourceNodeView};
-    if !matches!(
-        SourceNodeView::from(record.source()),
-        SourceNodeView::Item(ItemSourceView::BackgroundSource(_))
-    ) {
-        return vec![];
-    }
+    use atlas_domain::{GrantExpression, GrantOption, ProficiencyRank};
     if crate::source_record::declares_feature_at(record, field) {
-        return fixed_skill_grants(record)
-            .into_iter()
-            .filter(|grant| grant.field.starts_with("/system/trainedSkills/"))
-            .collect();
+        if matches!(
+            SourceNodeView::from(record.source()),
+            SourceNodeView::Item(ItemSourceView::BackgroundSource(_))
+        ) {
+            return GrantTraining {
+                skills: fixed_skill_grants(record)
+                    .into_iter()
+                    .filter(|grant| grant.field.starts_with("/system/trainedSkills/"))
+                    .collect(),
+                passage: None,
+            };
+        }
+        return GrantTraining::default();
     }
-    let Some(choice) = branch else { return vec![] };
+    if target.pack().as_str() != "feats-srd"
+        || name.is_empty()
+        || !unique_declaration(record, target, name, field)
+    {
+        return GrantTraining::default();
+    }
+    let branch = match condition {
+        Some(GrantExpression::Choice {
+            value,
+            parent: None,
+            ..
+        }) => Some(value.as_str()),
+        None
+        | Some(GrantExpression::Option {
+            family: GrantOption::Class,
+            producer: None,
+            ..
+        }) => None,
+        _ => return GrantTraining::default(),
+    };
     let locator = SourceContentLocator {
         record: record.key().clone(),
         owners: vec![],
         field: DESCRIPTION.into(),
     };
-    let Some(text) = record.authored_content_at(&locator).value() else {
-        return vec![];
+    let Some(subject) = record
+        .authored_content_at(&locator)
+        .value()
+        .and_then(|text| linked_training(text, name, branch))
+    else {
+        return GrantTraining::default();
     };
-    let html = scraper::Html::parse_fragment(text);
-    let (Ok(label), Ok(paragraphs)) = (
-        scraper::Selector::parse("strong"),
-        scraper::Selector::parse("p"),
-    ) else {
-        return vec![];
-    };
-    let award = format!("You gain the @UUID[Compendium.pf2e.feats-srd.Item.{target}] skill feat.");
-    let mut grants = html
-        .select(&paragraphs)
-        .filter_map(|paragraph| {
-            let title = paragraph.select(&label).next()?.text().collect::<String>();
-            if !title.eq_ignore_ascii_case(choice) {
-                return None;
-            }
-            let raw = paragraph.text().collect::<String>().replace('’', "'");
-            let before = raw.strip_suffix(&award)?.trim_end().strip_suffix('.')?;
-            let (preceding, training) = before.rsplit_once("You're trained in the ")?;
-            if !preceding.is_empty() && !preceding.ends_with(". ") && !preceding.ends_with(".\" ") {
-                return None;
-            }
-            let (skill, _) = training.split_once(" skill and the ")?;
-            Some(FixedSkillGrant {
-                field: DESCRIPTION.into(),
-                subject: named_skill(skill)?,
-                rank: ProficiencyRank::Trained,
-            })
-        })
-        .collect::<Vec<_>>();
-    if grants.len() != 1 {
-        grants.clear();
+    GrantTraining {
+        skills: vec![FixedSkillGrant {
+            field: locator.field.clone(),
+            subject,
+            rank: ProficiencyRank::Trained,
+        }],
+        passage: Some(locator),
     }
-    grants
+}
+
+fn linked_training(
+    text: &str,
+    name: &str,
+    branch: Option<&str>,
+) -> Option<atlas_domain::ProficiencySubject> {
+    use super::super::subjects::named_skill;
+    let html = scraper::Html::parse_fragment(text);
+    let paragraphs = scraper::Selector::parse("p").ok()?;
+    let label = scraper::Selector::parse("strong").ok()?;
+    let award = format!("@UUID[Compendium.pf2e.feats-srd.Item.{name}]");
+    let mut candidates = html.select(&paragraphs).filter_map(|paragraph| {
+        let raw = paragraph.text().collect::<String>().replace('’', "'");
+        let (before, after) = raw.split_once(&award)?;
+        if after.contains(&award)
+            || ![" skill feat.", " general feat."]
+                .iter()
+                .any(|end| after.starts_with(end))
+        {
+            return None;
+        }
+        let skill = if let Some(choice) = branch {
+            let mut headings = paragraph.select(&label);
+            let title = headings.next()?.text().collect::<String>();
+            if headings.next().is_some()
+                || !title.eq_ignore_ascii_case(choice)
+                || !raw.starts_with(&format!("{title}: "))
+            {
+                return None;
+            }
+            let before = before
+                .strip_suffix("You gain the ")?
+                .trim_end()
+                .strip_suffix('.')?;
+            let training = sentence_tail(before, "You're trained in the ")?;
+            let (skill, lore) = training.split_once(" skill and the ")?;
+            let lore = lore.strip_suffix(" Lore skill")?;
+            if lore.is_empty() || lore.contains('.') {
+                return None;
+            }
+            skill
+        } else {
+            if paragraph.select(&label).next().is_some() {
+                return None;
+            }
+            sentence_tail(
+                before.strip_suffix(" and gain the ")?,
+                "You are trained in ",
+            )?
+        };
+        named_skill(skill)
+    });
+    let skill = candidates.next()?;
+    candidates.next().is_none().then_some(skill)
+}
+
+fn sentence_tail<'a>(text: &'a str, start: &str) -> Option<&'a str> {
+    let (prefix, tail) = text.rsplit_once(start)?;
+    (prefix.is_empty() || prefix.ends_with(". ") || prefix.ends_with(".\" ")).then_some(tail)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn linked_training_requires_the_same_sentence_or_the_selected_branch() {
+        use atlas_domain::ProficiencySubject;
+        let skill = Some(ProficiencySubject::Skill {
+            name: "Society".into(),
+        });
+        let link = "@UUID[Compendium.pf2e.feats-srd.Item.Example]";
+        let direct =
+            |prefix: &str| format!("<p>{prefix} and gain the {link} skill feat. Other text.</p>");
+        let yes = direct("You are trained in Society");
+        assert_eq!(linked_training(&yes, "Example", None), skill);
+        assert_eq!(
+            linked_training(&yes.replace("skill feat", "general feat"), "Example", None),
+            skill
+        );
+        let branch = format!(
+            "<p><strong>House</strong>: Your choice. You're trained in the Society skill and the Town Lore skill. You gain the {link} skill feat.(choose a terrain).</p>"
+        );
+        assert_eq!(linked_training(&branch, "Example", Some("house")), skill);
+        assert!(linked_training(&branch, "Example", Some("other")).is_none());
+        let siblings = branch.replace(
+            "Your choice.",
+            "Your choice.<br><strong>Other</strong>: Different branch.",
+        );
+        assert!(linked_training(&siblings, "Example", Some("house")).is_none());
+        assert!(linked_training(&branch, "Example", None).is_none());
+        assert!(linked_training(&yes, "Different", None).is_none());
+        assert!(linked_training(&yes.replace(link, "Example"), "Example", None).is_none());
+        assert!(linked_training(&yes.repeat(2), "Example", None).is_none());
+        for prefix in [
+            "If you have a feat, You are trained in Society",
+            "You may be trained in Society",
+            "You are trained in Society or Nature",
+            "At 6th level, you are trained in Society",
+            "You are trained in Society. You rest",
+        ] {
+            assert!(
+                linked_training(&direct(prefix), "Example", None).is_none(),
+                "{prefix}"
+            );
+        }
+    }
+
+    #[test]
+    fn training_must_bind_to_one_grant_declaration() {
+        use atlas_foundry_model::{SourceContext, admit_document_source};
+        use serde_json::json;
+        let target = RecordKey::parse("feats-srd:exampletarget001").unwrap();
+        let rule = json!({"key":"GrantItem","uuid":"Compendium.pf2e.feats-srd.Item.Example"});
+        for count in [1, 2] {
+            let body = json!({"_id":"exampleprovider1","name":"Feature","type":"feat","system":{
+                "category":"classfeature",
+                "description":{"value":"<p>You are trained in Society and gain the @UUID[Compendium.pf2e.feats-srd.Item.Example] skill feat.</p>"},
+                "rules": vec![rule.clone();count]
+            }});
+            let source = admit_document_source(
+                "Item",
+                SourceContext::new("classfeatures", "training", "$"),
+                &serde_json::to_vec(&body).unwrap(),
+            )
+            .unwrap();
+            let record = SourceBackedRecord::new("classfeatures", source.model.unwrap()).unwrap();
+            let result =
+                training_at_grant(&record, "/system/rules/0/uuid", &target, "Example", None);
+            assert_eq!(result.skills.len(), usize::from(count == 1));
+            assert_eq!(
+                result.passage.map(|l| l.record),
+                (count == 1).then(|| record.key().clone())
+            );
+            assert!(
+                training_at_grant(&record, "/system/rules/3/uuid", &target, "Example", None)
+                    .skills
+                    .is_empty()
+            );
+        }
+    }
+
     #[test]
     fn each_clause_applies_only_to_its_own_list() {
         let text = "You gain the @UUID[Compendium.pf2e.feats-srd.Item.Fleet] and @UUID[Compendium.pf2e.feats-srd.Item.Fast Recovery] general feats, even if you don't meet the prerequisites. Additionally, you gain the Fleet Foot feat.";

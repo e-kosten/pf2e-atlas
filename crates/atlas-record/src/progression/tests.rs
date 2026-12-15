@@ -2027,22 +2027,23 @@ fn grant_predicate_keeps_exact_rank_branch_scope_and_timing() {
             parent: None,
         })
     );
-    let training = |branch| {
+    let training = |branch: Option<&Gate>| {
         access::qualification::training_at_grant(
             &provider,
             "/system/rules/1/uuid",
+            &RecordKey::parse("feats-srd:B6HbYsLBWb1RR6Fx").unwrap(),
             "Charming Liar",
             branch,
         )
     };
     assert_eq!(
-        training(Some("surtova"))[0].subject,
+        training(selected.condition.as_ref()).skills[0].subject,
         ProficiencySubject::Skill {
             name: "Deception".into()
         }
     );
-    assert!(training(Some("other")).is_empty());
-    assert!(training(None).is_empty());
+    assert!(training(check(2).condition.as_ref()).skills.is_empty());
+    assert!(training(None).skills.is_empty());
     assert!(matches!(check(2).condition, Some(Gate::Unsupported { .. })));
     assert_eq!(check(3).reevaluate_on_update, Some(true));
     assert!(matches!(

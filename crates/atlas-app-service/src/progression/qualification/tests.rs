@@ -220,6 +220,86 @@ fn nested_provider_skill_minima_must_agree_with_the_trigger() {
 }
 
 #[test]
+fn entry_deductions_require_one_compatible_provider_branch() {
+    let expert = |name: &str| {
+        requirement(
+            name,
+            Fact::Proficiency {
+                subject: ProficiencySubject::Skill { name: name.into() },
+                minimum: ProficiencyRank::Expert,
+                rank_label: "Expert".into(),
+            },
+        )
+    };
+    let wisdom = attribute("wis", Attribute::Wisdom, 2);
+    let trained = |skill: &str| Expression::SkillRank {
+        skill: skill.into(),
+        comparison: Comparison::Exact,
+        rank: ProficiencyRank::Trained,
+    };
+    let society = trained("Society");
+    let both = Expression::All {
+        children: vec![society.clone(), trained("Crafting")],
+    };
+    let mut choices = vec![expert("Society"), expert("Crafting")];
+    for reorder in [false, true] {
+        if reorder {
+            choices.reverse();
+        }
+        let mut provider = vec![any("either", choices.clone()), wisdom.clone()];
+        if reorder {
+            provider.reverse();
+        }
+        let check = |trigger| {
+            let route = Occurrence {
+                kind: ProgressionAccessRole::DeclaredGrant,
+                id: "grant".into(),
+                provider: "provider".into(),
+                target: "target".into(),
+                label: String::new(),
+                printed_level: None,
+                notes: vec![],
+                qualification: None,
+                evidence: vec![],
+                mechanism: Mechanism::DeclaredGrant {
+                    declaration: Some(Box::new(Declaration {
+                        timing: Timing::OnGrant,
+                        in_memory_only: None,
+                        reevaluate_on_update: None,
+                        description: None,
+                        expression: Some(Box::new(trigger)),
+                    })),
+                },
+            };
+            qualify(
+                &route,
+                &provider,
+                std::slice::from_ref(&wisdom),
+                Some(&Authored::Applies),
+                Some(ProofContext::Rule),
+                &[],
+            )
+        };
+        let blocked = check(both.clone());
+        assert!(blocked.normal_entry.is_none());
+        assert_eq!(
+            blocked.at_normal_entry().applicable(),
+            std::slice::from_ref(&wisdom)
+        );
+        assert_eq!(check(society.clone()).normal_entry, Some(Residual::Covered));
+    }
+    let unknown = requirement("text", Fact::AuthoredText {});
+    assert!(!predicate::permits_entry(
+        &both,
+        &[any("unclear", vec![unknown, expert("Society")])]
+    ));
+    assert!(!predicate::permits_entry(
+        &both,
+        &[all("large", vec![wisdom; 256])]
+    ));
+}
+
+#[test]
 fn a_later_grant_rechecks_the_providers_old_requirements() {
     let threshold = attribute("constitution", Attribute::Constitution, 2);
     let route = Occurrence {
